@@ -94,18 +94,77 @@ def module16(path, more=None):
         end = later[0] if later else len(image)
         o = res.functions[va] = Origin(va, name)
         _judge(o, md, image, off, end, imported, set(starts[seg]))
+    # A function that calls one taking its arguments in registers, having put them there itself,
+    # was written in assembly as well (C passes arguments on the stack)
+    by_place = {d.where[va]: o for va, o in res.functions.items()}
+    takes_registers = {place for place, o in by_place.items()
+                       if any(e.startswith("argument in ") for e in o.evidence)}
+    for va, o in res.functions.items():
+        if o.language == "assembly":
+            continue
+        seg, off = d.where[va]
+        image = d.images.get(seg, b"")
+        later = [x for x in starts[seg] if x > off]
+        end = later[0] if later else len(image)
+        set_regs = set()
+        for ins in md.disasm(image[off:end], off):
+            try:
+                _r, written = ins.regs_access()
+            except capstone.CsError:
+                written = []
+            if ins.mnemonic == "call" and ins.operands and ins.operands[0].type == X.X86_OP_IMM:
+                to = ins.operands[0].imm & 0xFFFF               # (a call back down wraps round)
+                callee = by_place.get((seg, to))
+                if (seg, to) in takes_registers and callee is not None:
+                    # (whether it put them there or passes its own caller's on: C can do neither)
+                    if True:
+                        o.evidence.append("calls %s with arguments in registers (%04x)" % (callee.name, ins.address))
+                        o.language = "assembly"
+                        break
+                set_regs = set()
+                continue
+            for r in written:
+                set_regs.add(ins.reg_name(r))
     return res
 
 
 def _judge(o, md, image, start, end, imported, starts=()):
-    written, prologue_ax, frame = set(), False, False
+    written, prologue_ax, frame, last_push_seg, flags_set = set(), False, False, False, False
+    prev_call, pending, code_in = False, None, {}
     first_ins = next(md.disasm(image[start:end], start), None)
+    if first_ins is not None and first_ins.mnemonic == "pop":
+        # it takes its own return address off the stack (to take its arguments off by hand,
+        # or to return elsewhere) -- C never does
+        o.evidence.append("pops its own return address (%04x pop %s)" % (start, first_ins.op_str))
+    if first_ins is not None and first_ins.mnemonic in ("ret", "retf"):
+        # nothing but its return: every register as it came (AX too, which a caller written in
+        # assembly may go on using) -- compiled C would load its own in a prologue
+        o.evidence.append("does nothing but return (%04x %s)" % (start, first_ins.mnemonic))
+        o.language = "assembly"
+        return
     if first_ins is not None and first_ins.mnemonic in ("jmp", "ljmp") and end - start <= first_ins.size + 2:
         o.evidence.append("a jump stub (%04x %s %s)" % (start, first_ins.mnemonic, first_ins.op_str))
         o.language = "assembly"
         return
     first = True
-    for ins in md.disasm(image[start:end], start):
+    # the function's own bytes -- and, when they end without a return or a jump (the next entry
+    # lies inside its code: overlapping entry points), on until the code does leave
+    body = list(md.disasm(image[start:end], start))
+    at = body[-1].address + body[-1].size if body else start
+    straddles = next(md.disasm(image[at:at + 16], at), None)
+    code = [i for i in body if i.mnemonic not in ("nop", "int3")] or body   # (alignment after the last)
+    runs_on = bool(body) and at == end and end in starts and         code[-1].mnemonic not in ("ret", "retf", "iret", "jmp", "ljmp", "int", "hlt")
+    if runs_on:
+        # it ends where the next function starts, without returning: it runs on into it (a
+        # second entry point that first sets a register) -- C functions do not
+        o.evidence.append("runs on into the next function (%04x)" % end)
+    if (at < end and straddles is not None and at + straddles.size > end or runs_on) and             (not body or body[-1].mnemonic not in ("ret", "retf", "iret", "jmp", "ljmp")):
+        for ins in md.disasm(image[at:at + 0x400], at):
+            body.append(ins)
+            if ins.mnemonic in ("ret", "retf", "iret", "jmp", "ljmp") or len(body) > 400:
+                break
+        end = max(end, body[-1].address + body[-1].size)
+    for ins in body:
         mn = ins.mnemonic
         ops = ins.operands
         try:
@@ -121,6 +180,25 @@ def _judge(o, md, image, start, end, imported, starts=()):
             o.evidence.append("%s without REP (%04x)" % (mn.upper(), ins.address))
         elif mn == "int":
             o.evidence.append("INT %s (%04x)" % (ins.op_str, ins.address))
+        elif mn == "mov" and len(ops) == 2 and ops[1].type == X.X86_OP_REG and ops[1].reg == X.X86_REG_SP \
+                and not (ops[0].type == X.X86_OP_REG and ops[0].reg == X.X86_REG_BP):
+            # SP copied to reach the stack through another register (no frame): hand-written
+            o.evidence.append("reaches the stack through SP (%04x %s %s)" % (ins.address, mn, ins.op_str))
+        elif mn == "mov" and ins.op_str.startswith("ds, word ptr ["):
+            # DS loaded from a variable (a segment it keeps, switched to): compiled code loads DS
+            # from a register (the prologue's AX, far data), not from one of its own globals
+            o.evidence.append("loads DS from %s (%04x)" % (ins.op_str[4:], ins.address))
+        elif mn == "ljmp":
+            o.evidence.append("a far jump (%04x %s)" % (ins.address, ins.op_str))
+        elif mn == "pop" and prev_call and ins.op_str in ("ax", "bx", "cx", "dx"):
+            # a word pushed before a call taken back after it as a value (pop, then used)
+            pending = (ins.op_str, ins.address, 3)
+        elif mn == "call" and ops and ops[0].type == X.X86_OP_IMM and start < ops[0].imm & 0xFFFF < end:
+            # a call into its own body (a far entry that calls the near routine after it)
+            o.evidence.append("calls into its own body (%04x -> %04x)" % (ins.address, ops[0].imm & 0xFFFF))
+        elif mn in ("stc", "clc", "cmc"):
+            # the carry flag set as a result (callers test it): C has no word for it
+            o.evidence.append("%s: a result in the carry flag (%04x)" % (mn.upper(), ins.address))
         elif mn in _MACHINE:
             o.evidence.append("%s (%04x)" % (_MACHINE[mn], ins.address))
         explicit = [op.reg for op in ops if op.type == X.X86_OP_REG] +                    [r for op in ops if op.type == X.X86_OP_MEM for r in (op.mem.base, op.mem.index)]
@@ -134,10 +212,26 @@ def _judge(o, md, image, start, end, imported, starts=()):
             o.evidence.append("loads SS (%04x)" % ins.address)
         if X.X86_REG_SP in regs_written and mn == "mov" and ins.op_str != "sp, bp":
             o.evidence.append("moves SP (%04x)" % ins.address)
+        if mn == "enter":
+            frame = True
+        # a place through BP before the function makes its own frame: its caller's frame
+        # (a helper that works in the frame of the function that called it)
+        if not frame and mn not in ("push", "pop", "inc", "dec", "leave") and any(
+                op.type == X.X86_OP_MEM and op.mem.base == X.X86_REG_BP for op in ops):
+            o.evidence.append("works in its caller's frame (%04x %s %s)" % (ins.address, mn, ins.op_str))
         if mn == "mov" and ins.op_str == "bp, sp":
             frame = True
         elif X.X86_REG_BP in regs_written and mn not in ("push", "pop", "inc", "dec", "leave", "enter") and not frame:
             o.evidence.append("BP as a plain register (%04x)" % ins.address)
+        # a flag read before anything sets one (a jump on the carry its caller left): an
+        # argument in the flags -- C has no word for it
+        if X.X86_REG_EFLAGS in regs_read and not flags_set and mn not in ("pushf", "pushfd"):
+            o.evidence.append("argument in the flags (%04x %s)" % (ins.address, mn))
+        if X.X86_REG_EFLAGS in regs_written:
+            flags_set = True
+        # AX and DX swapped: a 32-bit result's halves put the other way round
+        if mn == "xchg" and sorted(ins.op_str.replace(" ", "").split(",")) == ["ax", "dx"]:
+            o.evidence.append("swaps AX and DX (%04x)" % ins.address)
         # registers read before written (arguments in registers)
         for r in regs_read:
             nm = ins.reg_name(r)
@@ -145,6 +239,34 @@ def _judge(o, md, image, start, end, imported, starts=()):
                     and nm[:1] + "x" not in written and nm not in written and mn not in ("push", "xor", "sub") \
                     and not (prologue_ax and nm == "ax") and nm != "es":
                 o.evidence.append("argument in %s (%04x)" % (nm.upper(), ins.address))
+        # BX, CX or DX pushed before the function set it: what its caller put there, kept (a C
+        # prologue saves SI, DI, DS -- not these)
+        if mn == "push" and ins.op_str in ("bx", "cx", "dx") and not written & {
+                ins.op_str, "e" + ins.op_str, ins.op_str[0] + "l", ins.op_str[0] + "h"}:
+            o.evidence.append("argument in %s (%04x push)" % (ins.op_str.upper(), ins.address))
+        # SI or DI pushed, as it came, right after a segment register: a far pointer made of it
+        # to pass on (a save would come at the prologue, not after `push ss`)
+        if mn == "push" and ins.op_str in ("si", "di") and ins.op_str not in written and \
+                last_push_seg:
+            o.evidence.append("argument in %s (%04x push after a segment)" % (ins.op_str.upper(), ins.address))
+        last_push_seg = mn == "push" and ins.op_str in ("ss", "ds", "es", "cs")
+        # a code address put in a register and called through it (with arguments in others)
+        if mn == "mov" and len(ops) == 2 and ops[0].type == X.X86_OP_REG and ops[1].type == X.X86_OP_IMM                 and ops[1].imm in starts:
+            code_in[ins.reg_name(ops[0].reg)] = ops[1].imm
+        elif mn == "call" and ops and ops[0].type == X.X86_OP_REG and ins.reg_name(ops[0].reg) in code_in:
+            o.evidence.append("calls a code address it put in %s (%04x call %s)" % (
+                ins.op_str, ins.address, ins.op_str))
+        if pending and ins.address != pending[1]:
+            reg = pending[0]
+            names = {ins.reg_name(r) for r in regs_read}
+            if names & {reg, reg[0] + "l", reg[0] + "h"}:
+                o.evidence.append("takes back a pushed word as a value (%04x pop %s)" % (pending[1], reg))
+                pending = None
+            elif {ins.reg_name(r) for r in regs_written} & {reg, reg[0] + "l", reg[0] + "h"} or pending[2] <= 1:
+                pending = None
+            else:
+                pending = (pending[0], pending[1], pending[2] - 1)
+        prev_call = mn in ("call", "lcall") or (prev_call and mn == "pop")
         for r in regs_written:
             nm = ins.reg_name(r)
             written.add(nm)
@@ -161,10 +283,10 @@ def _judge(o, md, image, start, end, imported, starts=()):
         # a jump out of the function: into the middle of other code (entry points sharing a
         # body -- set a register, jump to the common part) or to another function (a tail jump):
         # the C compilers of the time do neither
-        if (mn == "jmp" or mn.startswith("j")) and ops and ops[0].type == X.X86_OP_IMM                 and not start <= ops[0].imm < end and starts:
+        if (mn == "jmp" or mn.startswith("j")) and ops and ops[0].type == X.X86_OP_IMM                 and not start <= (ops[0].imm & 0xFFFF) < end and starts:
             o.evidence.append("jumps %s (%04x -> %04x)" % (
-                "to another function" if ops[0].imm in starts else "into the middle of other code",
-                ins.address, ops[0].imm))
+                "to another function" if (ops[0].imm & 0xFFFF) in starts else "into the middle of other code",
+                ins.address, (ops[0].imm & 0xFFFF)))
         # a return address of its own pushed (push the place to come back to, then jump):
         # hand-made calling
         if mn == "push" and ops and ops[0].type == X.X86_OP_IMM and ins.address < ops[0].imm < end:
@@ -174,6 +296,22 @@ def _judge(o, md, image, start, end, imported, starts=()):
                 o.evidence.append("IRET (%04x)" % ins.address)
             if mn in ("ret", "retf"):
                 pass
+
+    # SI or DI changed and never saved: given back changed -- a result, or a pointer moved on
+    # for the caller. The C compilers keep both (a register variable is pushed first).
+    changed = set()
+    for ins in body:
+        if ins.mnemonic in ("int", "call", "lcall", "pop"):
+            continue
+        try:
+            _r, w = ins.regs_access()
+        except capstone.CsError:
+            continue
+        changed |= {ins.reg_name(r) for r in w} & {"si", "di", "esi", "edi"}
+    saved = {ins.op_str for ins in body if ins.mnemonic == "push"}
+    for reg in sorted(changed):
+        if reg[-2:] not in saved and "e" + reg[-2:] not in saved:
+            o.evidence.append("gives %s back changed (never saved)" % reg[-2:].upper())
 
     # de-duplicate, keep the first few kinds
     seen, ev = set(), []

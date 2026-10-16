@@ -421,7 +421,8 @@ typedef unsigned char uint1; typedef unsigned short uint2; typedef unsigned long
 typedef unsigned char xunknown1; typedef unsigned short xunknown2; typedef unsigned long xunknown4;
 typedef unsigned char undefined; typedef unsigned char undefined1; typedef unsigned short undefined2;
 typedef unsigned long undefined4; typedef unsigned char bool; typedef unsigned long float4;
-typedef int2 code();
+typedef int2 __cdecl code();                    /* (a convention named: Watcom's own would pass the arguments in registers) */
+typedef int2 __stdcall code_callee_pops();      /* a call through a pointer whose callee removes its arguments */
 #define true 1
 uint2 codebreaker_ss(void);
 #pragma aux codebreaker_ss = "mov ax,ss" value [ax] modify exact [ax];
@@ -516,7 +517,7 @@ def _segment_registers(text):
     register held when the function was entered" -- used when it passes the address of a local
     as a far pointer (offset, SS) or a string constant as (offset, CS). Left as plain locals
     they would be garbage; they are given the register's value."""
-    return re.sub(r"(?m)^(\s+\w+ )unaff_(SS|DS|CS);\s*$",
+    return re.sub(r"(?m)^(\s+(?!return\b)\w+ )unaff_(SS|DS|CS);\s*$",     # (a declaration, not `return unaff_DS;`)
                   lambda m: "%sunaff_%s = codebreaker_%s();" % (m.group(1), m.group(2), m.group(2).lower()), text)
 
 
@@ -619,6 +620,56 @@ def _global_type(prefix, size):
         size, "uint2")
 
 
+def _loads_dgroup(code, off, dgroup):
+    """Whether a function's prologue loads DS with its own data segment: `mov ax, DGROUP`
+    then `mov ds, ax`, among its first instructions (before or after `enter`/`push bp`, saves)."""
+    import capstone
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+    loaded = False
+    for i in md.disasm(bytes(code[off:off + 24]), off):
+        if i.mnemonic == "mov" and i.op_str == "ax, 0x%x" % dgroup:
+            loaded = True
+        elif i.mnemonic == "mov" and i.op_str == "ds, ax":
+            return loaded
+        elif not (i.mnemonic in ("push", "enter", "inc", "nop", "sub")
+                  or (i.mnemonic == "mov" and i.op_str == "bp, sp")):
+            return False
+    return False
+
+
+def _selector_sites(module_path):
+    """{segment: [(offset, segment whose selector the loader puts there)]} -- the module's own
+    selector fix-ups (a selector, or the selector half of a far pointer), chains followed."""
+    from codebreaker.formats.ne import NEFile
+    nef = NEFile(module_path)
+    entries = nef.entries()
+    out = {}
+    for s in nef.segments():
+        if not s["file_off"]:
+            continue
+        raw = nef.data[s["file_off"]:s["file_off"] + s["length"]]
+        for r in nef.relocations(s):
+            if r["kind"] != "INTERNAL" or r["src"] not in (2, 3):
+                continue
+            target = r["seg"]
+            if target == 0xFF:                               # a movable segment, through its entry
+                e = entries[r["entry"] - 1] if 0 < r["entry"] <= len(entries) else None
+                target = e.get("seg") if e else None
+            if not target:
+                continue
+            at, seen = r["offset"], set()
+            while at < len(raw) - 1 and at not in seen:
+                seen.add(at)
+                out.setdefault(s["idx"], []).append((at + (2 if r["src"] == 3 else 0), target))
+                if r["additive"]:
+                    break
+                nxt = struct.unpack_from("<H", raw, at)[0]
+                if nxt == 0xFFFF:
+                    break
+                at = nxt
+    return out
+
+
 def compilable16(module_path, outdir=None):
     from codebreaker.decompile import decompiler, describe
     texts, order, by_va, d = decompiler.decompile16(module_path, outdir)
@@ -654,6 +705,13 @@ def compilable16(module_path, outdir=None):
     # each function's model as the description gives it: near or far is how it returns, and
     # the C must say it (the decompiler leaves the convention out of a head whose result is a
     # pointer -- and in the medium model an unmarked function is far)
+    callee_pops = {}                                         # function -> its pointer calls' callee removes the arguments
+    with open(d.path, encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("O\t"):
+                parts = line.rstrip("\n").split("\t")
+                if parts[4].startswith("__stdcall"):
+                    callee_pops[int(parts[2], 16)] = True
     distance = {}
     with open(d.path, encoding="utf-8") as f:
         for line in f:
@@ -691,6 +749,12 @@ def compilable16(module_path, outdir=None):
             m.novalue.add(name)
             text = "xunknown2" + text[4:]
             head = text.split("{", 1)[0]
+        byte_result = re.match(r"\s*(bool|char|int1|uint1|xunknown1|undefined1|undefined)\s+(?!\*)", head)
+        if byte_result:
+            # A result the decompiler sized as a byte is returned in AX all the same: Windows'
+            # BOOL is an int, and callers test the whole of AX (a byte would leave AH as it was)
+            text = text.replace(byte_result.group(0), ("int2 " if byte_result.group(1) in ("char", "int1") else "uint2 "), 1)
+            head = text.split("{", 1)[0]
         if not ("__stdcall16far" in head or "__cdecl16far" in head or re.search(r"\b__far\s+%s\s*\(" % re.escape(name), head)):
             m.near.add(name)                                 # near is the default and is not printed
         elif seg in d.images and bytes(d.images[seg][off:off + 3]) in (b"\x8c\xd8\x90", b"\x1e\x58\x90"):
@@ -699,16 +763,19 @@ def compilable16(module_path, outdir=None):
             # this (the compiler then writes that prologue: build/functions.py)
             text = re.sub(r"\b%s\s*\(" % re.escape(name), "__export " + name + "(", text, count=1)
             m.exported_prologue.add(name)
-        if seg in d.images and d.data_segment and len(d.images[seg]) > off + 4 \
-                and d.images[seg][off] == 0xB8 and d.images[seg][off + 3] in (0x55, 0x45) \
-                and struct.unpack_from("<H", d.images[seg], off + 1)[0] == describe.selector(d.data_segment):
-            # it starts `mov ax, DGROUP`: it loads its own data segment, whoever calls it (the
-            # source's _loadds) -- so does this
+        if seg in d.images and d.data_segment and _loads_dgroup(d.images[seg], off, describe.selector(d.data_segment)):
+            # it loads its own data segment, whoever calls it -- `mov ax, DGROUP` / `mov ds, ax`,
+            # first or after its frame is set up (the source's _loadds): so does this
             text = re.sub(r"\b%s\s*\(" % re.escape(name), "__loadds " + name + "(", text, count=1)
         if head.split()[0] in _WIDE or "*" in head.split(name)[0] and "__far" in head.split(name)[0]:
             m.wide.add(name)
         text = re.sub(r"\b_([a-z]+Ram[0-9a-f]{8})\b", r"\1", text)     # (a global the decompiler named twice)
-        m.texts[name] = _far_locals(_stack_arguments(_entry_sp(_far_addresses(_interrupts(_open_arguments(text), m.interrupts)))))
+        m.texts[name] = _near_to_far(_far_reads(_buffer_fields(_far_locals(_stack_arguments(_entry_sp(_far_addresses(_interrupts(_open_arguments(text), m.interrupts))))))))
+        if callee_pops.get(va):
+            # its calls through pointers remove nothing themselves: the callee does (the arguments
+            # are listed in stack order, so __stdcall lays them out as the original pushed them)
+            m.texts[name] = re.sub(r"\(code (__far |__near )?\*\)", lambda mm: "(code_callee_pops %s*)" % (mm.group(1) or ""),
+                                   m.texts[name])
         m.order.append(name)
         m.by_va[va] = name
         m.where[va] = d.where.get(va)
@@ -724,6 +791,46 @@ def compilable16(module_path, outdir=None):
     if values:
         for name in m.texts:
             m.texts[name] = re.sub(r"\b0x[dD]0[0-9a-fA-F]{2}\b", _value, m.texts[name])
+    # A segment of the module's own as a value -- its selector passed on, pushed, left in AX: the
+    # decompiler shows the made-up selector the description gave it. The automatic data segment
+    # is DS; a code segment, the selector of a far function in it (the loader fixes that one up).
+    own = {}
+    for va, n in m.by_va.items():
+        sg = (m.where.get(va) or (None,))[0]
+        if sg is not None and n not in m.near:
+            own.setdefault(sg, n)
+    sel_expr = {}
+    for sg in set(getattr(d, "code", {})) | ({d.data_segment} if d.data_segment else set()):
+        made_up = describe.FIRST_SELECTOR + 8 * (sg - 1)
+        if sg == d.data_segment:
+            sel_expr[made_up] = "codebreaker_ds()"
+        elif sg in own:
+            sel_expr[made_up] = "((uint2)((uint4)(void __far *)&%s >> 16))" % own[sg]
+    # ... where the function's own code holds a loader fix-up for that segment's selector: a
+    # number like 1000h is as often a plain constant
+    sites = _selector_sites(module_path)
+    starts = {}
+    for va, n in m.by_va.items():
+        sg_off = m.where.get(va)
+        if sg_off:
+            starts.setdefault(sg_off[0], []).append(sg_off[1])
+    for sg in starts:
+        starts[sg].sort()
+    if sel_expr:
+        for va, name in m.by_va.items():
+            sg_off = m.where.get(va)
+            if not sg_off or name not in m.texts:
+                continue
+            sg, off = sg_off
+            later = [o for o in starts[sg] if o > off]
+            end = later[0] if later else 0x10000
+            wanted = {describe.FIRST_SELECTOR + 8 * (t - 1) for (o, t) in sites.get(sg, ()) if off <= o < end}
+            here = {v: e for v, e in sel_expr.items() if v in wanted}
+            if not here:
+                continue
+            selector = re.compile(r"(?<![\w.])0x(%s)\b" % "|".join("%x" % v for v in here))
+            head, brace, body = m.texts[name].partition("{")
+            m.texts[name] = head + brace + selector.sub(lambda mm: here[int(mm.group(1), 16)], body)
     body = "\n".join(m.texts.values())
     called = set(re.findall(r"\b([A-Za-z_]\w*)\s*\(", body))
     m.imports = {}
@@ -757,6 +864,14 @@ def compilable16(module_path, outdir=None):
             m.selector_imports[imp] = how
             macros.append("#define %sRam%s (*(%s __far *)MK_FP(%s(&%s), 0x%x))" % (
                 prefix, addr, ty, "FP_SEG" if how == "segment" else "FP_OFF", imp, va & 0xFFFF))
+        elif seg in getattr(d, "code", {}) and any(
+                m.where.get(v, (None,))[0] == seg and n not in m.near for v, n in m.by_va.items()):
+            # in one of the module's code segments (a variable kept beside the code): that
+            # segment itself, by the selector of a far function in it -- not a copy of its bytes,
+            # which the code there would never see written
+            far = min(n for v, n in m.by_va.items() if m.where.get(v, (None,))[0] == seg and n not in m.near)
+            macros.append("#define %sRam%s (*(%s __far *)(((uint4)(uint2)((uint4)(void __far *)&%s >> 16) << 16)"
+                          " | 0x%x))" % (prefix, addr, ty, far, off))
         elif seg in d.images and off < len(d.images[seg]):
             m.segments[seg] = d.images[seg]
             macros.append("#define %sRam%s (*(%s __far *)(codebreaker_segment_%d + 0x%x))" % (prefix, addr, ty, seg, off))
@@ -869,6 +984,122 @@ def _stack_arguments(text):
         ty = {"u": "uint2", "i": "int2", "c": "char", "b": "uint1", "x": "xunknown2"}.get(mm.group(1)[:1], "uint2")
         return place(ty, int(mm.group(2), 16))
     return re.sub(r"\b_?([a-z]+)Stack([0-9a-f]{4})\b", piece, text)
+
+
+_SIZE = {"1": 1, "2": 2, "4": 4}
+_LOCAL = re.compile(r"(?m)^  (\w+?)(\d)? +(\w*Stack_([0-9a-f]+))( \[(\d+)\])?;\s*$")
+
+
+_NEAR_OF_FAR = re.compile(r"\*\((\w+(?: \w+)?) \*\)\(\((\w+) __far \*\)")
+
+
+_TO_FAR = re.compile(r"\((\w+(?: \w+)?) __far \*\)\(")
+
+
+def _near_to_far(text):
+    """`(T __far *)(n)` of a number `n` -- an offset in the data segment, as the original reads
+    it through DS: C makes a far pointer of a number with segment 0. Through a near pointer it
+    gets DS: `(T __far *)(T *)(n)`. (Not where the value is far already: MK_FP, a far cast.)"""
+    # (the function's four-byte variables already hold a segment and an offset: left as they are)
+    wide = set(re.findall(r"(?m)^\s*(?:int4|uint4|xunknown4|undefined4|float4)\s+(\w+)", text))
+    out, i = [], 0
+    for mm in _TO_FAR.finditer(text):
+        start = mm.end() - 1                                 # the "(" of the operand
+        depth, j = 0, start
+        while j < len(text):
+            if text[j] == "(":
+                depth += 1
+            elif text[j] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            j += 1
+        inner = text[start:j + 1]
+        if j >= len(text) or "__far" in inner or "MK_FP" in inner or "CONCAT" in inner or "&" in inner \
+                or re.search(r"\b(?:int4|uint4|xunknown4|undefined4)\b", inner) \
+                or any(re.search(r"\b%s\b" % re.escape(w), inner) for w in wide):
+            continue
+        if re.fullmatch(r"\(\s*0\s*\)", inner):          # (a null pointer stays null)
+            continue
+        out.append(text[i:start])
+        out.append("(%s *)" % mm.group(1))
+        i = start
+    out.append(text[i:])
+    return "".join(out)
+
+
+def _far_reads(text):
+    """`*(T *)((U __far *)MK_FP(s, o))` -- a far place read (or written) through a near cast:
+    the segment dropped, DS:o in its stead (a RECT read out of the caller's segment, read out of
+    the module's own). What is reached through a far pointer is reached far."""
+    return _NEAR_OF_FAR.sub(lambda mm: "*(%s __far *)((%s __far *)" % (mm.group(1), mm.group(2)), text)
+
+
+def _buffer_fields(text):
+    """A local the function never sets, lying past the end of an array local whose address it
+    passes on, is a field of that buffer: the callee fills the buffer, the function reads the
+    field (the analysis sized the array to reach the next thing it saw used, and made that a
+    variable of its own -- which no one writes). It is read where it is, in the buffer, and
+    the buffer is made to reach it."""
+    head, brace, body = text.partition("{")
+    decl = {}
+    for mm in _LOCAL.finditer(body):
+        typ, width, name, off, _a, count = mm.groups()
+        elem = _SIZE.get(width or "", 2) if width else 2
+        size = int(count) * elem if count else elem                  # (bytes)
+        decl[name] = (int(off, 16), size, bool(count), mm.group(0), (typ or "") + (width or ""))
+    # A local whose address is passed on, with locals of its width right after it in the frame:
+    # one buffer of them (a RECT copied into four words, its address given to a function that
+    # converts it in place -- four variables of their own, only the first where the callee
+    # writes). Made one array, as the frame has them.
+    by_off = {v[0]: n for n, v in decl.items() if not v[2]}
+    for name, (off, size, is_array, line, typ) in sorted(decl.items(), key=lambda kv: -kv[1][0]):
+        if is_array or name not in decl or not re.search(r"&%s\b" % re.escape(name), body):
+            continue
+        run, at = [name], off - size
+        while at in by_off and decl.get(by_off[at], (0, 0))[1] == size and by_off[at] not in run \
+                and decl[by_off[at]][4] == typ \
+                and not re.search(r"&%s\b" % re.escape(by_off[at]), body):
+            run.append(by_off[at])
+            at -= size
+        if len(run) < 2:
+            continue
+        arr = "a" + name
+        body = body.replace(line, "  %s %s [%d];" % (typ or "int2", arr, len(run)), 1)
+        for k, n in enumerate(run):
+            if k:
+                body = body.replace(decl[n][3], "", 1)
+            body = re.sub(r"&%s\b" % re.escape(n), "&%s[%d]" % (arr, k), body)
+            body = re.sub(r"(?<![\w.&])%s\b" % re.escape(n), "%s[%d]" % (arr, k), body)
+            decl.pop(n, None)
+        decl[arr] = (off, size * len(run), True, "  %s %s [%d];" % (typ or "int2", arr, len(run)), typ)
+    arrays = {n: v for n, v in decl.items()
+              if v[2] and re.search(r"[(,]\s*(?:\(\w+\s*\*?\))?\s*&?%s\b" % n, body)}
+    if not arrays:
+        return text
+    for name, (off, size, is_array, line, typ) in sorted(decl.items()):
+        if is_array or name in arrays:
+            continue
+        n = re.escape(name)
+        uses = len(re.findall(r"(?<![\w.])%s\b" % n, body))
+        sets = re.search(r"(?<![\w.])%s\s*(?:[-+*/|&^]|<<|>>)?=(?!=)|&%s\b|%s\s*(?:\+\+|--)|(?:\+\+|--)\s*%s\b"
+                         % (n, n, n, n), body)
+        if uses < 2 or sets:                                 # (declared and read, never set)
+            continue
+        owner = next((a for a, (ao, asz, _i, _l, _t) in arrays.items() if ao > off >= ao - asz - 0x10), None)
+        if owner is None:
+            continue
+        ao, asz, _i, aline, _atyp = arrays[owner]
+        at = ao - off                                        # bytes into the buffer
+        body = body.replace(line, "", 1)
+        body = re.sub(r"(?<![\w.])%s\b" % n, "(*(%s *)((uint1 *)%s + 0x%x))" % (typ or "int2", owner, at), body)
+        need = at + _SIZE.get(typ[-1:], 2)
+        if need > asz:
+            elem = _SIZE.get(_atyp[-1:], 2)
+            newline = re.sub(r"\[\d+\]", "[%d]" % ((need + elem - 1) // elem), aline)
+            body = body.replace(aline, newline, 1)
+            arrays[owner] = (ao, need, True, newline, _atyp)
+    return head + brace + re.sub(r"\n\n\n+", "\n\n", body)
 
 
 def _far_locals(text):
@@ -1172,7 +1403,7 @@ def interrupt_routines(vectors):
     out = ["; the software interrupts the module takes, each as the original takes it: the registers",
            "; from codebreaker_int, INT n, the registers and the carry and zero flags back into it",
            ".286", "DGROUP group _DATA", "_DATA segment word public 'DATA'", "        extrn _codebreaker_int:word",
-           "_DATA ends", "_TEXT segment word public 'CODE'", "        assume cs:_TEXT, ds:DGROUP"]
+           "_DATA ends", "_TEXT segment word public 'XCODE'", "        assume cs:_TEXT, ds:DGROUP"]
     for v in sorted(vectors):
         name = "_codebreaker_int%02x" % v
         out += ["        public %s" % name, "%s proc far" % name,

@@ -55,7 +55,7 @@ import shutil
 import struct
 import subprocess
 
-from codebreaker.base import corpus, settings
+from codebreaker.base import cache, corpus, settings
 from codebreaker.build import data, definitions, functions, resources, watcom
 from codebreaker.decompile import c_text
 from codebreaker.formats import detect
@@ -66,7 +66,8 @@ from codebreaker.formats.pe import open_pe
 _UNDEFINED = re.compile(r"(\S+) is an undefined reference")
 _BY_ADDRESS = re.compile(r"\bfunc_0x([0-9a-f]{8})\b")
 _ORDINAL_IMPORT = re.compile(r"_?([A-Za-z0-9]+)_ord_(\d+)(?:@\d+)?")
-_SEGMENT_OPTIONS = ((0x40, "preload", "loadoncall"), (0x10, "moveable", "fixed"), (0x1000, "discardable", ""))
+_SEGMENT_OPTIONS = ((0x40, "preload", "loadoncall"), (0x10, "moveable", "fixed"), (0x1000, "discardable", ""),
+                    (0x20, "shared", "nonshared"))
 RUN_LIMIT = 40                          # exported functions called when a built module is run
 
 
@@ -158,6 +159,91 @@ def _link(tool, env, folder, lines):
     return (out if os.path.isfile(out) else None), (r.stdout or "") + (r.stderr or "")
 
 
+def _result_in_ax(code, start, end):
+    """Where a function's instructions put a value in AX that it returns with: walking back
+    from each return through its straight run of instructions, the first one writing AX (or a
+    call: what the callee left there goes back to the caller as it came) --
+    one past the prologue's (`mov ax, ds` / `push ds; pop ax` / `mov ax, DGROUP` ahead of
+    `mov ds, ax`), and not a `pop ax` (its own AX given back). -> offset, or None."""
+    import capstone
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+    md.detail = True
+    ins = list(md.disasm(code[start:end], start))
+    prologue = next((i.address + i.size for i in ins[:6] if i.mnemonic == "mov" and i.op_str == "ds, ax"), start)
+    targets = set()
+    for i in ins:
+        if i.group(capstone.CS_GRP_JUMP) and i.operands and i.operands[0].type == capstone.CS_OP_IMM:
+            targets.add(i.operands[0].imm)
+    ax = {capstone.x86.X86_REG_AX, capstone.x86.X86_REG_AL, capstone.x86.X86_REG_AH, capstone.x86.X86_REG_EAX}
+    for k, i in enumerate(ins):
+        if i.mnemonic not in ("ret", "retf"):
+            continue
+        for j in range(k - 1, -1, -1):
+            p = ins[j]
+            if p.group(capstone.CS_GRP_CALL) and p.address >= prologue:
+                return p.address                            # the callee's result, passed on as it came
+            if p.address < prologue or p.mnemonic in ("jmp", "ret", "retf"):
+                break
+            _r, written = p.regs_access()
+            if ax & set(written):
+                if p.mnemonic != "pop":
+                    return p.address
+                break
+            if p.address in targets:
+                break
+    return None
+
+
+def _segment_number_fixups(nef):
+    """Whether every fix-up the original makes to a place of its own is by the segment's
+    number -- none through the entry table (a movable segment's), none a far pointer."""
+    blob = nef.data
+    seen = False
+    for s in nef.segments():
+        if not (s["flags"] & 0x100) or not s["file_off"]:
+            continue
+        at = s["file_off"] + (s["length"] or 0x10000)
+        for k in range(struct.unpack_from("<H", blob, at)[0]):
+            src, flags, _off, target = struct.unpack_from("<BBHH", blob, at + 2 + k * 8)
+            if flags & 3 == 0:                                  # a place of the module's own
+                seen = True
+                if target & 0xFF == 0xFF or src != 2:
+                    return False
+    return seen
+
+
+def _dos_stub(path, folder):
+    """The original's DOS part (the bytes before its NE header), as a stub for the linker: its
+    MZ header made to say just that much. -> the file's name, or None."""
+    with open(path, "rb") as f:
+        head = f.read(0x40)
+        if head[:2] != b"MZ":
+            return None
+        at = struct.unpack_from("<I", head, 0x3C)[0]
+        f.seek(0)
+        stub = bytearray(f.read(at))
+    if len(stub) < 0x40:
+        return None
+    struct.pack_into("<HH", stub, 2, len(stub) % 512, (len(stub) + 511) // 512)
+    with open(os.path.join(folder, "stub.exe"), "wb") as f:
+        f.write(stub)
+    return "stub.exe"
+
+
+def _whole_file_image(original, image):
+    """An original whose MZ header has DOS load the whole file (KRNL386: its real-mode start
+    reads the NE header and the segments out of memory) -- ours says the same of ours."""
+    size = os.path.getsize(original)
+    with open(original, "rb") as f:
+        last, pages = struct.unpack_from("<HH", f.read(6), 2)
+    if pages * 512 < size - 511:                               # (a stub alone: nothing to do)
+        return
+    with open(image, "r+b") as f:
+        n = os.fstat(f.fileno()).st_size
+        f.seek(2)
+        f.write(struct.pack("<HH", n % 512, (n + 511) // 512))
+
+
 def _link_resolving(b, tool, env, folder, lines, stand_in, compile_extra):
     """Link; give whatever is undefined a stand-in and link again; whatever is still undefined
     after that is left unresolved (and reported). `stand_in(symbol)` -> C text or None."""
@@ -228,6 +314,9 @@ def _assembled16(b, nef, at, segs, stems, public, folder, env, carried=(), force
         mod, which = what
         return "_%s_%s" % (re.sub(r"\W", "_", mod), which) if isinstance(which, int) else "_" + re.sub(r"\W", "_", which)
     out = {}
+    # (from nothing: what an earlier build left there is read below -- which far function may
+    # move to the segment beside depends on what the pieces refer to -- and would decide it)
+    shutil.rmtree(os.path.join(folder, "asm"), ignore_errors=True)
     os.makedirs(os.path.join(folder, "asm"), exist_ok=True)
 
     def assemble_piece(stem, f, lo, hi):
@@ -334,9 +423,9 @@ def _assembled16(b, nef, at, segs, stems, public, folder, env, carried=(), force
             if run:
                 runs.append(tuple(run))
         joined, wanted = set(), set()
-        for run in runs:
-            if run in done:
-                continue
+
+        def one(run):
+            """A run written and assembled. -> (run, Function) -- many at once: each its own files"""
             seg, off = where[run[0]]
             last = where[run[-1]][1]
             later = [o for o in starts[seg] if o > last]
@@ -355,6 +444,16 @@ def _assembled16(b, nef, at, segs, stems, public, folder, env, carried=(), force
             f = asm16.Function(nef, seg, off, end, publics, symbol_for, cs_ok=lead.get(seg, 0),
                                extra_entries=[o for (sg, o) in entries if sg == seg and off <= o < end],
                                whole=seg in whole, holes=holes)
+            f.assembled = None
+            if f.text is not None:
+                f.assembled = assemble("asm/" + stems[run[0]].replace("/", "_"), f)
+            return run, f
+
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
+            made = list(pool.map(one, [r for r in runs if r not in done]))
+        for run, f in made:
+            seg = where[run[0]][0]
             if f.text is None and (f.missing or f.far_missing):
                 # it calls into the middle of a run of assembly (in its segment, or far in
                 # another): that place is an entry of its own
@@ -369,7 +468,7 @@ def _assembled16(b, nef, at, segs, stems, public, folder, env, carried=(), force
                 if inside is not None and at[(seg, inside)] not in forced and at[(seg, inside)] in public:
                     joined.add(at[(seg, inside)])
                     continue
-            why = f.why if f.text is None else assemble("asm/" + stems[run[0]].replace("/", "_"), f)
+            why = f.why if f.text is None else f.assembled
             done[run] = ("why", why) if why else ("stem", "asm/" + stems[run[0]].replace("/", "_"), f)
         for seg, t in wanted:
             inside = max([o for o in starts[seg] if o <= t] or [None])
@@ -522,7 +621,7 @@ def _filler(folder, wasm, env, seg, stem, n):
     """An object of `n` bytes of INT 3 in code segment `seg`: a place kept where it was."""
     stem = "asm/" + stem
     with open(os.path.join(folder, stem + ".asm"), "w", newline="\n") as fh:
-        fh.write("CODE%d segment byte public 'CODE'\n        db   %d dup (0CCh)\nCODE%d ends\nend\n" % (seg, n, seg))
+        fh.write("CODE%d segment byte public 'MCODE'\n        db   %d dup (0CCh)\nCODE%d ends\nend\n" % (seg, n, seg))
     subprocess.run([wasm, "-q", "-fo=" + stem + ".obj", stem + ".asm"], cwd=folder, env=env, capture_output=True)
     return stem
 
@@ -703,7 +802,7 @@ def _build16(b, path, m, folder):
     stems, by_segment = {}, {}
     for (seg, _off), name in sorted(at.items()):
         by_segment.setdefault(seg, []).append(name)
-    cflags = [f for f in functions.CFLAGS16 if f != "-ms"] + ["-mm", "-fpi87", "-os"]   # (size: a function rebuilt from C goes back into its place when it fits)
+    cflags = [f for f in functions.CFLAGS16 if f != "-ms"] + ["-mm", "-fpi87", "-os", "-nc=MCODE"]   # (MCODE: see the link order; size: a function rebuilt from C goes back into its place when it fits)
     segment_of = {name: seg for (seg, _off), name in at.items()}
 
     def named(text, seg):
@@ -728,7 +827,9 @@ def _build16(b, path, m, folder):
         f.write(m.header)                                     # for what is compiled beside the functions
 
     def extra(stem, text):
-        return functions._compile(wcc, cflags, env, folder, stem, text)
+        # (code the build adds -- an entry stand-in, the interrupt routines' registers, stand-ins
+        # -- in a class of its own, XCODE (code to the linker: the name ends in CODE), laid out after the original's segments)
+        return functions._compile(wcc, cflags + ["-nc=XCODE"], env, folder, stem, text)
 
     # every data segment besides the automatic one is carried, whether or not the C reads it:
     # it is part of the module (and code written as its own instructions refers to it)
@@ -752,6 +853,72 @@ def _build16(b, path, m, folder):
     from codebreaker.analyze import origin
     b.origins = {o.name: o for o in origin.module16(path, more=m.by_va).functions.values()}
     forced = {n for n in m.order if n in stems and n in b.origins and b.origins[n].language == "assembly"}
+    # C the decompiler got wrong in a way that can be seen: a call it gives the caller's CS as
+    # an argument (a far call whose arguments it read a word off -- see the decompiler's
+    # far-call argument recovery). Until that is put right, such a function is rebuilt from
+    # its own instructions rather than from C that would pass the wrong arguments.
+    # ... and C with no result for a function whose instructions leave one in AX: the
+    # decompiler saw nothing in the module read it (an export: Windows reads it -- KEYBOARD's
+    # Inquire returns the size it copied), and compiled C leaves its own AX, not the original's
+    starts = {}
+    for (sg, off), n in at.items():
+        starts.setdefault(sg, []).append(off)
+    for n in [n for n in m.novalue if n in stems and n not in forced]:
+        va = next((v for v, x in m.by_va.items() if x == n), None)
+        sg, off = m.where.get(va) or (None, None)
+        if sg not in segs or not segs[sg]["file_off"]:
+            continue
+        code = bytes(nef.data[segs[sg]["file_off"]:segs[sg]["file_off"] + segs[sg]["length"]])
+        end = min([o for o in starts.get(sg, []) if o > off] + [len(code)])
+        where = _result_in_ax(code, off, end)
+        if where is not None:
+            if n in b.origins:
+                b.origins[n].evidence.append("leaves a result in AX (%04x) its C does not return (not trusted as C)"
+                                             % where)
+            forced.add(n)
+    untrusted = {n for n in m.order if n in stems and n in m.texts
+                 and re.search(r"\w+\([^;{}]*\bunaff_CS\b[^;{}]*\)", m.texts[n])}
+    for n in untrusted - forced:
+        if n in b.origins:
+            b.origins[n].evidence.append("its decompiled calls pass the caller's CS (not trusted as C)")
+    forced |= untrusted
+    # ... and C one of whose calls passes clearly fewer (or more) words than the callee takes
+    # off (its `ret N`): the decompiler kept to the pushes it could see, and the stack would
+    # come back wrong
+    arity = {}
+    with open(m.description.path, encoding="utf-8") as fh:
+        for line in fh:
+            parts = line.rstrip("\n").split("\t")
+            if parts[0] == "F" and len(parts) > 4 and parts[4].startswith("__stdcall16") and int(parts[3]) > 0:
+                arity[parts[2]] = int(parts[3]) // 2
+    for n in m.order:
+        if n in forced or n not in stems or n not in m.texts:
+            continue
+        body = m.texts[n].split("{", 1)[-1]
+        for mm in re.finditer(r"\b(%s)\s*\(" % "|".join(re.escape(x) for x in arity) if arity else r"(?!x)x", body):
+            args, _after = c_text._arguments_at(body, mm.end() - 1)
+            words = arity[mm.group(1)]
+            if len(args) * 2 < words or len(args) > words:
+                if n in b.origins:
+                    b.origins[n].evidence.append("its call of %s passes %d arguments for %d words (not trusted as C)"
+                                                 % (mm.group(1), len(args), words))
+                forced.add(n)
+                break
+    # ... and C that reads a variable nothing in it sets (the compiler's flow check): a value
+    # the original took from a register on entry or from a buffer it had filled through a
+    # pointer, which the C reads as whatever happens to be there -- right or wrong by where the
+    # build happens to put things
+    from concurrent.futures import ThreadPoolExecutor
+    left = [n for n in m.order if n not in forced and n in stems and n in texts]
+    with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
+        unset = dict(zip(left, pool.map(lambda n: functions.never_set(
+            wcc, cflags, env, os.path.join(folder, "s%02d" % segment_of[n]), n, texts[n]), left)))
+    for n, names in unset.items():
+        if names:
+            if n in b.origins:
+                b.origins[n].evidence.append("its C reads %s, which it never sets (not trusted as C)"
+                                             % ", ".join(names))
+            forced.add(n)
     # (for finding which rebuilt functions make a module misbehave: CB_ASM_ONLY=all rebuilds
     # every function from its own instructions; a comma list, those named; CB_ASM_SEGMENTS=1,3
     # those in the segments named)
@@ -760,10 +927,18 @@ def _build16(b, path, m, folder):
     if only or segs_only:
         named = set(m.order) if only == "all" else set(only.split(","))
         forced |= {n for n in m.order if n in stems and (n in named or segment_of.get(n) in segs_only)}
+    for n, why in getattr(b, "gated", {}).items():           # (C that, run, did not do what the original does)
+        if n in stems:
+            forced.add(n)
+            if n in b.origins:
+                b.origins[n].evidence.append("its C, run beside the original, differs (not trusted as C): " + why[:160])
+    forced -= set(os.environ.get("CB_FORCE_C", "").split(","))   # (and these as C whatever origin says)
     keep_c = os.environ.get("CB_ASM_KEEP_C")                 # (and the other way: C for these alone)
     if keep_c is not None:
         kept = set(keep_c.split(","))
         forced |= {n for n in m.order if n in stems and n not in kept}
+    fresh = set()                                            # (the folders beside whose header is written)
+
     def elsewhere(name):
         """A far function rebuilt from C, compiled into a code segment of its own beside its
         segment (CODE<n>X) -- for one that does not fit back into its place. -> stem or None."""
@@ -781,11 +956,13 @@ def _build16(b, path, m, folder):
                         return None                         # hand-written code beside it reaches it near
         sub = os.path.join(folder, "s%02dx" % seg)
         os.makedirs(sub, exist_ok=True)
-        if not os.path.exists(os.path.join(sub, "m.h")):        # (the header beside the function, as in its own folder)
+        if sub not in fresh:                                    # (the header beside the function, as in its own
+            fresh.add(sub)                                      # folder -- this build's, not one left from before)
             with open(os.path.join(sub, "m.h"), "w", newline="\n", encoding="utf-8") as fh:
                 fh.write(m.header)
+            functions._HEADER[sub] = cache.key(m.header)
         stem = os.path.basename(stems[name])
-        why = functions._compile(wcc, cflags + ["-nt=CODE%dX" % seg], env, sub, stem, texts[name])
+        why = functions._compile(wcc, cflags + ["-nt=CODE%dX" % seg, "-nc=XCODE"], env, sub, stem, texts[name])
         b.elsewhere_why = getattr(b, "elsewhere_why", {})
         if why:
             b.elsewhere_why[name] = why
@@ -830,7 +1007,10 @@ def _build16(b, path, m, folder):
     else:
         b.entry = "none, as in the original"
     lines.append("file data.obj")                              # first: the data segment starts with it
-    if m.interrupts:                                           # the interrupts the module takes
+    used_c = b.placed_c | getattr(b, "moved_c", set())
+    if m.interrupts and any("codebreaker_int" in m.texts.get(n, "") for n in used_c):
+        # the interrupts the module's C takes (none, with every function rebuilt from its
+        # instructions: then nothing is added to the original's segments)
         asm, c = c_text.interrupt_routines({v for v, _regs in m.interrupts})
         with open(os.path.join(folder, "interrupts.asm"), "w", newline="\n") as f:
             f.write(asm)
@@ -851,12 +1031,31 @@ def _build16(b, path, m, folder):
         flags = segs[seg]["flags"] if seg in segs else 0x1D10
         lines.append("segment 'CODE%d' %s" % (seg, " ".join(on if flags & bit else off for bit, on, off in
                                                               _SEGMENT_OPTIONS if (on if flags & bit else off))))
+    if auto in segs:                                           # the data segment, loaded as the original's
+        flags = segs[auto]["flags"]
+        how = " ".join(on if flags & bit else off for bit, on, off in _SEGMENT_OPTIONS[:2])
+        lines += ["segment class 'DATA' %s" % how, "segment class 'BSS' %s" % how]
+    # the original's DOS part (its stub -- KRNL386's is its real-mode start, which finds the
+    # NE header by its own length and runs from the whole file DOS loads)
+    stub = _dos_stub(path, folder)
+    if stub:
+        lines += ["option stub=%s" % stub, "option stubverbatim"]
+    # its file alignment, and -- where its loader fixes are all by segment number, chained, as
+    # the original linker wrote KRNL386's (which relocates itself, before there is an entry
+    # table to go through) -- ours the same
+    lines.append("option alignment=%d" % (1 << (nef.h.get("align_shift") or 9)))
+    if _segment_number_fixups(nef):
+        lines.append("option selectorfixups")
     # ... and where the original's was: its code segments first, by their numbers (segment n is
     # the original's segment n -- what reaches one by its number finds it), what the build adds
     # (CODE<n>X, the runtime's _TEXT) after them
     code_numbers = [s["idx"] for s in nef.segments() if s["kind"] == "CODE"]
     if code_numbers and all(n in by_segment for n in code_numbers):
-        lines.append("order clname CODE " + " ".join("segment CODE%d" % n for n in code_numbers))
+        order = "order clname MCODE " + " ".join("segment CODE%d" % n for n in code_numbers)
+        auto = nef.h.get("autodata_seg")
+        if auto == max(code_numbers) + 1:                   # (and the data segment next, as there)
+            order += " clname BEGDATA clname DATA clname BSS clname STACK"
+        lines.append(order + " clname XCODE clname CODE")   # (the runtime's CODE last)
     else:
         b.layout = "segments renumbered: the original's code segments %s are not all rebuilt" % (
             [n for n in code_numbers if n not in by_segment],)
@@ -1063,13 +1262,19 @@ def run(b, limit=RUN_LIMIT):
     return b
 
 
-def build(module, outdir=None, call=True, log=print):
-    """Build a module whole. -> Built"""
+def build(module, outdir=None, call=True, log=print, gated=None):
+    """Build a module whole. -> Built
+
+    A 16-bit module's functions rebuilt from C are then each run beside the original's
+    (verify/isolated16.py: on their own, every call out answered alike on both sides); one
+    that does not do what the original does is rebuilt from its own instructions instead, and
+    the module built again (b.gated: name -> how it differed). CB_NO_GATE=1 leaves them."""
     from codebreaker.verify import reconstruct
     path = corpus.retail(module)
     if not path:
         raise SystemExit("no module %r in the corpus" % module)
     b = Built(path)
+    b.gated = dict(gated or {})
     kind = reconstruct.kind_of(path)
     b.folder = folder = outdir or settings.state("build", b.name)
     os.makedirs(folder, exist_ok=True)
@@ -1082,6 +1287,16 @@ def build(module, outdir=None, call=True, log=print):
         return b
     b.image = os.path.join(folder, os.path.basename(path).lower())
     shutil.copyfile(image, b.image)
+    if b.kind == "ne":
+        _whole_file_image(path, b.image)
+        if gated is None and not os.environ.get("CB_NO_GATE"):
+            from codebreaker.verify import isolated16
+            c = sorted(b.placed_c | getattr(b, "moved_c", set()))
+            log("%s: running %d functions rebuilt from C beside the original's" % (b.name, len(c)))
+            differ = {n: why for n, verdict, why in isolated16.check(path, folder, c) if verdict == "differs"}
+            if differ:
+                log("%s: %d do not do what the original does: rebuilt from their instructions" % (b.name, len(differ)))
+                return build(module, outdir=outdir, call=call, log=log, gated=differ)
     check(b)
     if call:
         run(b)

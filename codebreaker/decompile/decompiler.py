@@ -54,8 +54,20 @@ def run(description, only=(), timeout=3600, max_instructions=None):
     # program says of it is kept under its hash (base/cache.py): a module is decompiled once.
     from codebreaker.base import cache
     with open(description, "rb") as f:
-        k = cache.key(cache.tool(_exe()), _language_stamp(), f.read(), ["%x" % va for va in only],
-                      max_instructions or "")
+        text = f.read()
+    # (by what the files it names hold, not where they are: the same module described in
+    # another build folder is the same description)
+    files = {}
+
+    def _content(mm):
+        p = mm.group(2).decode("utf-8", "replace")
+        if p not in files:
+            with open(p, "rb") as fh:
+                files[p] = cache.key(fh.read())
+        return mm.group(1) + files[p].encode() + mm.group(3)
+    text = re.sub(rb"(?m)^(bytes\t[0-9a-fA-F]+\t)([^\t\r\n]+)(\t)", _content, text)
+    k = cache.key(cache.tool(_exe()), _language_stamp(), text, ["%x" % va for va in only],
+                  max_instructions or "")
     had = cache.get("decompiled", k)
     if had is not None:
         stdout, stderr = had.decode("utf-8", "replace").split("\x00", 1)
@@ -172,7 +184,12 @@ def decompile16(module_path, outdir=None, rounds=4):
                 seg, off = describe.where(va)
                 d.names[va], d.where[va] = "sub_%d_%04X" % (seg, off), (seg, off)
                 f.write(describe.model_line(d, va, d.names[va]) + "\n")
-        more, _o, more_va, _err = run(d.path, only=sorted(new))      # only the new ones
+        # the new ones -- and again every function that calls one: it was made while the callee
+        # was unknown, a default near function (a far call's pushed CS read as its first
+        # argument, the last one lost); now its prototype is known
+        callers = {va for va, n in by_va.items()
+                   if any("func_0x%08x" % c in out.get(n, "") for c in new)}
+        more, _o, more_va, _err = run(d.path, only=sorted(new | callers))
         out.update(more)
         by_va.update(more_va)
     out = _by_their_names(out, d.names)
@@ -204,7 +221,9 @@ def _grow(d, line_for, rounds=4):
                 name, line = line_for(va)
                 d.names[va] = name
                 f.write(line + "\n")
-        more, _o, more_va, _err = run(d.path, only=sorted(new))
+        callers = {va for va, n in by_va.items()                 # (made while these were unknown)
+                   if any("func_0x%08x" % c in out.get(n, "") for c in new)}
+        more, _o, more_va, _err = run(d.path, only=sorted(new | callers))
         out.update(more)
         by_va.update(more_va)
     out = _by_their_names(out, d.names)
