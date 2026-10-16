@@ -34,6 +34,19 @@ import capstone.x86 as X
 from codebreaker.build import data as data16
 
 
+_DECODED = {}                           # (bytes, place) -> the instruction: a segment's code is decoded
+                                        # once, not again for every run and pass that goes over it
+
+
+def _decoded(md, data, at):
+    k = (data, at)
+    if k not in _DECODED:
+        if len(_DECODED) > 400000:
+            _DECODED.clear()
+        _DECODED[k] = next(md.disasm(data, at), None)
+    return _DECODED[k]
+
+
 class Function(object):
     def __init__(self, nef, seg, start, end, public, symbol_for, cs_ok=0, extra_entries=(), whole=False, holes=()):
         """`seg` the segment number (1-based), [start, end) the function in it -- or the run of
@@ -147,11 +160,11 @@ class Function(object):
         while work:
             at = work.pop()
             while start <= at < end and at not in seen and not hole_at(at):
-                ins = next(md.disasm(blob[at:min(end, at + 16)], at), None)
+                ins = _decoded(md, blob[at:min(end, at + 16)], at)
                 if ins is None or at + ins.size > end or hole_at(at + ins.size - 1):
                     break                                   # (nothing runs on into a function rebuilt from C)
                 seen.add(at)
-                covered = any(at <= o < at + ins.size for o in sites)
+                covered = any(o in sites for o in range(at, at + ins.size))   # (its few bytes, looked up)
                 b0 = ins.bytes[0]
                 mn = ins.mnemonic
                 if covered:
@@ -198,11 +211,15 @@ class Function(object):
                             self.cs_labels[at] = disp       # a table or a variable of the run: a label
                             if mn in ("jmp", "call") and op.mem.index == 0 and op.mem.base != 0:
                                 # a jump or call table: its words are places in the run to go on from
-                                t = disp
-                                while start <= t < end - 1 and t not in seen:
+                                # (it ends, at the latest, where the first place it sends to
+                                # after it begins: past that is the code it goes on to)
+                                t, first = disp, end
+                                while start <= t < min(end - 1, first) and t not in seen:
                                     target = struct.unpack_from("<H", blob, t)[0]
                                     if not start <= target < end:
                                         break
+                                    if target > disp:
+                                        first = min(first, target)
                                     self.tables.add(t)
                                     work.append(target)
                                     t += 2
@@ -252,13 +269,15 @@ class Function(object):
         self.calls = calls
         self.module, self.seg, self.public = nef.module_name(), seg, public
         # a jump into the middle of an instruction: that instruction is not written as one
+        # (each instruction's own few bytes looked up in the set: not every target for each)
         targets = {t[3] for t in self.ins.values() if t[3] is not None}
         for a in list(self.ins):
-            if any(a < x < a + len(self.ins[a][0]) for x in targets):
+            if any(x in targets for x in range(a + 1, a + len(self.ins[a][0]))):
                 del self.ins[a]
         # a place read through CS is a label too: no instruction may run over it
+        read = set(self.cs_labels.values())
         for a in list(self.ins):
-            if any(a < x < a + len(self.ins[a][0]) for x in self.cs_labels.values()):
+            if any(x in read for x in range(a + 1, a + len(self.ins[a][0]))):
                 del self.ins[a]
         for a in [a for a in self.cs_labels if a not in self.ins]:
             del self.cs_labels[a]
@@ -266,11 +285,13 @@ class Function(object):
         for a in [a for a, t in self.ins.items() if t[3] is not None and t[3] not in self.labels]:
             del self.ins[a]                                 # (its target is not an instruction start)
         self.labels |= set(self.cs_labels.values())
+        held = set()
         for t in self.tables:                               # what a jump table holds: labels, as words
             self.labels.add(struct.unpack_from("<H", blob, t)[0])
-            for a in list(self.ins):
-                if a < t + 2 and t < a + len(self.ins[a][0]):
-                    del self.ins[a]
+            held |= {t, t + 1}
+        for a in list(self.ins):
+            if any(x in held for x in range(a, a + len(self.ins[a][0]))):
+                del self.ins[a]
         self.text = self.write(set())
 
     def mnemonic(self, at):
@@ -304,11 +325,17 @@ class Function(object):
         """Whether a label is referred to from inside [lo, hi) (so a piece writes it)."""
         if not lo <= label < hi:
             return False
-        if any(lo <= a < hi and t[3] == label for a, t in self.ins.items()):
-            return True
-        if any(lo <= a < hi and d == label for a, d in self.cs_labels.items()):
-            return True
-        return any(lo <= t < hi and struct.unpack_from("<H", self.blob, t)[0] == label for t in self.tables)
+        refs = getattr(self, "_refs", None)
+        if refs is None:                                    # (who refers to each label, once)
+            refs = self._refs = {}
+            for a, t in self.ins.items():
+                if t[3] is not None:
+                    refs.setdefault(t[3], []).append(a)
+            for a, d in self.cs_labels.items():
+                refs.setdefault(d, []).append(a)
+            for t in self.tables:
+                refs.setdefault(struct.unpack_from("<H", self.blob, t)[0], []).append(t)
+        return any(lo <= a < hi for a in refs.get(label, ()))
 
     def candidates(self):
         """{offset: (text, bytes, mask)} of the instructions the assembler's spelling is probed for."""
@@ -334,7 +361,7 @@ class Function(object):
                % (self.module, self.public, self.seg, lo, hi),
                "; loader fixes and the calls out of the function are written as what they refer to;",
                "; an instruction the assembler would encode differently is given as bytes.",
-               ".386p", "CODE%d segment byte public use16 'CODE'" % self.seg,
+               ".386p", "CODE%d segment byte public use16 'MCODE'" % self.seg,
                "        assume cs:CODE%d, ds:nothing, es:nothing, ss:nothing" % self.seg]
         mine = {name for o, name in self.publics if inside(o)}
         others = {name: "near" for o, name in self.publics if not inside(o)}   # (other pieces of the frame)
