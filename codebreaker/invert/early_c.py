@@ -20,6 +20,8 @@ INV={"jge":"<","jg":"<=","jle":">","jl":">=","jne":"==","je":"!=","jz":"!=","jnz
      "ja":"<=","jae":"<","jb":">=","jbe":">","jc":">=","jnc":"<"}        # unsigned, negated (fall-through)
 CJMP=set(JCC)|{"jz","jnz","js","jns"}
 BYTEREG=("al","bl","cl","dl","ah","bh","ch","dh")        # 8-bit sub-registers (exposed as vars)
+FPCASTS=False                                              # (8087 field operands through casts: the variant model text)
+FPOPS={"fld","fild","fldz","fld1","fst","fstp","fist","fistp","fchs","fxch","fadd","faddp","fsub","fsubp","fmul","fmulp","fdiv","fdivp","fsubr","fsubrp","fdivr","fdivrp","fiadd","fisub","fimul","fidiv","fisubr","fidivr","fwait","fnop","finit","fninit","fclex","fnclex"}   # (the 8087 instructions fp_step reads)
 BYTEPARENT={"al":"ax","ah":"ax","bl":"bx","bh":"bx","cl":"cx","ch":"cx","dl":"dx","dh":"dx"}
 WORDHALVES={"ax":("al","ah"),"bx":("bl","bh"),"cx":("cl","ch"),"dx":("dl","dh")}
 TRACKED_BYTE={"mov","add","sub","or","and","xor","inc","dec","shl","sal","shr","sar","neg","not"}   # byte-reg ops tracked as breg values
@@ -44,6 +46,9 @@ RETVAL=None
 # What recover() last found of MS-C 3.00's register variables: {"saved": [si, di] the function keeps its
 # register variables in, "regparam": {register: parameter index} the parameters declared register}.
 LAST={}
+REGVARS_EAGER=False    # (a driver of 3.00 code: a register variable updated from itself - di = di >> 3 - is a statement at once)
+FRAME_AFTER_BP=False   # (a driver of 3.00 or later code: `sub sp,N` after `mov bp,sp` - no stack probe, -Gs - is its frame too)
+REGPARAM_REREAD=True    # (MS C 3.00: a register a parameter is loaded into is the parameter only if its slot is not read again)
 # Optional driver hook: SWITCH(addr_0based) -> case-target addresses (0-based, table order) of the
 # jump-table dispatch `jmp cs:[bx+table]` at that address, or None.
 SWITCH=None
@@ -94,7 +99,12 @@ def carry_kind(ins, k):
     c=ins[k]; p=ins[k-1]
     if c.mnemonic in ("rcl","rcr"):                       # 32-bit shift by one through the carry
         cd,_,cs=c.op_str.partition(", "); pd,_,ps=(p.op_str or "").partition(", ")
-        if cs!="1" or ps!="1" or cd not in _WREG or pd not in _WREG or cd==pd: return None
+        mem=False
+        if cd not in _WREG or pd not in _WREG:             # (or two adjacent words of memory: a long in place)
+            a_,b_=_memparts(pd),_memparts(cd)
+            lo_,hi_=(a_,b_) if c.mnemonic=="rcl" else (b_,a_)
+            mem=bool(a_ and b_ and a_[0]==b_[0]=="word" and a_[1]==b_[1] and hi_[2]-lo_[2]==2)
+        if cs!="1" or ps!="1" or (not mem and (cd not in _WREG or pd not in _WREG)) or cd==pd: return None
         if c.mnemonic=="rcl" and p.mnemonic in ("shl","sal"): return "shl1"      # shl LO,1 ; rcl HI,1
         if c.mnemonic=="rcr" and p.mnemonic in ("shr","sar"): return "shr1" if p.mnemonic=="shr" else "sar1"
         return None
@@ -187,6 +197,90 @@ class R:
         elif re.match(r"(0x[0-9a-f]+|\d+)$", e): e="0x%x"%(int(e,0)+2)
         else: e=e+" + 2"
         return op[:m.start()]+"["+e+"]"+op[m.end():]
+    def fp_step(s,i,out):
+        """The 8087's instructions (the emulator's calls written as them: draft.fp_native) as C: its stack of
+        values (s.fst, the top last) - a load pushes a variable, an operation combines, a store gives the top
+        to a variable. The operands' types the sizes show (LAST["fptypes"]: name -> float/double/long/int); a
+        double stored to a fixed place whose address goes to ax is the function's value (LAST["fpret"]).
+        0: not one it reads (a compare: left to the rest)"""
+        ii=s.ins[i]; mn=ii.mnemonic; ops=ii.op_str
+        st=s.__dict__.setdefault("fst",[])
+        types=LAST.setdefault("fptypes",{})
+        if mn in ("wait","fwait","fnop","finit","fninit","fclex","fnclex"): return i+1
+        def mem(op, integer):
+            m=re.match(r"(?:(\w+):\s*)?(byte|word|dword|qword|tbyte) ptr (.*)$", op)
+            if not m: return None
+            size=m.group(2)
+            nm=s.memname(("word ptr " if size!="byte" else "byte ptr ")+m.group(3))
+            if nm is None: return None
+            ty={"word":"int","dword":"long","qword":"long"}.get(size) if integer else {"dword":"float","qword":"double","tbyte":"double"}.get(size)
+            if ty and FPCASTS and re.search(r"->|\[|\.", nm) and ty != "int":
+                return "*(%s *)&%s"%(ty, nm)                    # (a field the 8087 reads at its own width - the
+                                                               #  same place may be a long one way, a double the
+                                                               #  other: a union's - written through a cast)
+            if ty: types.setdefault(nm,ty)
+            return nm
+        def sti(op):
+            m=re.fullmatch(r"st\((\d)\)",op.strip()); return int(m.group(1)) if m else (0 if op.strip()=="st" else None)
+        OPS={"fadd":"+","fsub":"-","fmul":"*","fdiv":"/","fiadd":"+","fisub":"-","fimul":"*","fidiv":"/",
+             "fsubr":"-","fdivr":"/","fisubr":"-","fidivr":"/"}
+        if mn in ("fld","fild"):
+            k=sti(ops)
+            if k is not None:
+                if k>=len(st): return 0
+                st.append(st[-1-k]); return i+1
+            x=mem(ops, mn=="fild")
+            if x is None: return 0
+            st.append(x); return i+1
+        if mn in ("fldz","fld1"): st.append("0.0" if mn=="fldz" else "1.0"); return i+1
+        if mn in ("fst","fstp","fist","fistp"):
+            if not st: return 0
+            k=sti(ops)
+            if k is not None:                              # (fstp st(i): the top to st(i))
+                v=st[-1]
+                if k: st[-1-k]=v
+                if mn.endswith("p"): st.pop()
+                return i+1
+            # the function's value: a double stored to a fixed place, then its address to ax
+            j=i+1
+            while j<len(s.ins) and s.ins[j].mnemonic in ("wait","fwait","nop"): j+=1
+            m=re.match(r"qword ptr \[(0x[0-9a-f]+|\d+)\]$", ops)
+            if m and j<len(s.ins) and s.ins[j].mnemonic=="mov" and s.ins[j].op_str=="ax, %s"%m.group(1):
+                LAST["fpret"]="double"
+                s.emit(out,"return %s;"%st[-1])
+                if mn.endswith("p"): st.pop()
+                return j+1
+            x=mem(ops, mn.startswith("fi"))
+            if x is None: return 0
+            s.emit(out,"%s = %s;"%(x,st[-1]))
+            if mn.endswith("p"): st.pop()
+            return i+1
+        if mn=="fchs":
+            if not st: return 0
+            st[-1]="(-%s)"%st[-1]; return i+1
+        if mn=="fxch":
+            k=sti(ops) or 1
+            if k>=len(st): return 0
+            st[-1],st[-1-k]=st[-1-k],st[-1]; return i+1
+        base=mn[:-1] if mn.endswith("p") and mn[:-1] in OPS else mn
+        if base in OPS:
+            op=OPS[base]; rev=base.endswith("r")
+            parts=[p.strip() for p in ops.split(",")] if ops else []
+            if len(parts)==1 and sti(parts[0]) is None:    # (a memory operand: the top with it)
+                if not st: return 0
+                x=mem(parts[0], base.startswith("fi"))
+                if x is None: return 0
+                st[-1]="(%s %s %s)"%((x,op,st[-1]) if rev else (st[-1],op,x)); return i+1
+            if not parts: parts=["st(1)","st"]             # (the bare form: st(1) op st, popped)
+            if len(parts)==1: parts=[parts[0],"st"] if mn.endswith("p") else ["st",parts[0]]
+            d,src=sti(parts[0]),sti(parts[1])
+            if d is None or src is None or max(d,src)>=len(st): return 0
+            a,b=st[-1-d],st[-1-src]
+            st[-1-d]="(%s %s %s)"%((b,op,a) if rev else (a,op,b))
+            if mn.endswith("p"): st.pop()
+            return i+1
+        return 0
+
     def memname(s,op):
         r=s._memname0(op)
         if MARK and FARPTR and r is not None and re.search(r"\bes:", op): r="FARM(es, %s)"%r   # through es, not ds
@@ -222,7 +316,9 @@ class R:
                     d=s.num(m.group(2)) if m.group(2) else 0
                     return "g_%x"%((int(cv)+(d if m.group(1)!="-" else -d))&0xffff)
             m=re.search(r"\[%s \+ (0x[0-9a-f]+|\d+)\]"%reg,op)
-            if m: return "%s->f%d"%(s._ptrbase(reg),s.num(m.group(1)))
+            if m and s.msc3 and cv is not None and str(cv)==getattr(s,"_cbw",None) and s.num(m.group(1))>=0x40:
+                return "g_%x[%s]"%(s.num(m.group(1)),cv)      # (3.00: a char widened, then a place in the
+            if m: return "%s->f%d"%(s._ptrbase(reg),s.num(m.group(1)))   #  data through it: an element there)
             m=re.search(r"\[%s - (0x[0-9a-f]+|\d+)\]"%reg,op)  # negative offset -> index back
             if m: return "%s[-%d]"%(s._ptrbase(reg),s.num(m.group(1)))
             if "[%s]"%reg in op: return "*%s"%s._ptrbase(reg)
@@ -255,7 +351,12 @@ class R:
                 setattr(s,d,val)
         elif re.match(r"(0x[0-9a-f]+|\d+)$",src):            # constant (often a data address)
             setattr(s,d,str(s.num(src)))
-        else:
+        elif s.msc3 and (re.search(r"\[(?:si|di)(?: [+-] (?:0x[0-9a-f]+|\d+))?\]", src) and src.split("[")[1][:2] != d or
+                         re.fullmatch(r"word ptr \[(?:bp [+-] (?:0x[0-9a-f]+|\d+)|bx(?: \+ (?:0x[0-9a-f]+|\d+))?|0x[0-9a-f]+|\d+)\]", src) and s._var_later(d)) \
+                and s.memname(src) is not None and s.out is not None:   # (a frame word too: a copy of it, the
+                                                                        #  register a variable - changed, or a value)
+            s.emit(s.out,"%s = %s;"%(d,s.memname(src))); setattr(s,d,d)   # (3.00: a register variable given a
+        else:                                                              #  value from memory - a statement)
             setattr(s,d,s.memname(src))
 
     def _writes(s,mn,dst,reg):
@@ -651,6 +752,14 @@ class R:
                         if d8=="ah": s.axsrc=None; s.retlive=True
                     else: s._byte_settle(d8, i)
                 return
+            if s.msc3 and not MARK and d8 in ("ah","bh","ch","dh") and mn in ("or","xor","and") and \
+                    re.match(r"(0x[0-9a-f]+|\d+)$",src) and d8 not in s.breg:   # (3.00: a high byte or-ed with a
+                w_=BYTEPARENT[d8]; k_=s.num(src)                                 #  number: the word's own op)
+                cur_=getattr(s,w_,None); cur_=cur_ if cur_ is not None else w_
+                kw=(k_<<8) if mn!="and" else ((k_<<8)|0xff)
+                setattr(s,w_,"(%s %s 0x%x)"%(cur_,{"or":"|","xor":"^","and":"&"}[mn],kw))
+                if w_=="ax": s.axsrc=None; s.retlive=True
+                return
             cur=s.breg.get(d8,pre8 if pre8 is not None else d8); opc={"add":"+","sub":"-","or":"|","and":"&","xor":"^"}[mn]
             if re.match(r"(0x[0-9a-f]+|\d+)$",src): sv=str(s.num(src))
             elif src in BYTEREG: sv=s._bval(src) if DEADREGS else s.breg.get(src,src)
@@ -659,12 +768,21 @@ class R:
         if mn in ("inc","dec") and ops in BYTEREG:             # byte-reg inc/dec
             s.breg[ops]="(%s %s 1)"%(s.breg.get(ops,pre8 if pre8 is not None else ops), "+" if mn=="inc" else "-"); return
         if mn in ("cbw","cwde") and "al" in s.breg:            # sign-extend al -> ax (int)al
-            s.ax=("SX(%s)"%s.breg["al"]) if MARK else s.breg["al"]; s.axsrc=None
+            s.ax=("SX(%s)"%s.breg["al"]) if MARK else s.breg["al"]; s.axsrc=None; s._cbw=str(s.ax)
+            if s.msc3 and not MARK and i>0 and s.ins[i-1].mnemonic=="mov":   # (3.00: the low byte of a word the
+                mb=re.match(r"al, byte ptr (\[bp [+-] (?:0x[0-9a-f]+|\d+)\])$", s.ins[i-1].op_str)   # function reads
+                if mb and any(("word ptr "+mb.group(1)) in x.op_str for x in s.ins):          # whole elsewhere: a cast)
+                    v_=str(s.ax); s.ax="(char)%s"%(v_ if re.fullmatch(r"[\w\->.]+", v_) else "(%s)"%v_)
             if DEADREGS: s.breg.pop("al",None); s.breg.pop("ah",None); s.retlive=True   # al is now the low byte of that ax
             if s.msc3: s.retlive=True                          # (3.00: a char widened for its use - or returned)
             return
         if mn in ("cbw","cwde") and MARK:                      # ax = (int)(char)ax
             s.ax="SX(%s)"%(s.ax if s.ax is not None else "ax"); s.axsrc=None; s.retlive=True; return
+        if mn in ("cbw","cwde") and s.msc3 and s.ax is not None and str(s.ax) not in ("ax","al"):   # (3.00: the low
+            v_=str(s.ax); s.ax="(char)%s"%(v_ if re.fullmatch(r"[\w\->.]+", v_) else "(%s)"%v_)   # byte of a word
+            s.axsrc=None; s.retlive=True; return                                                 # value: a cast)
+        if mn in ("cbw","cwde") and s.msc3:                    # (3.00: al of a join - a char - widened: its value)
+            s.ax="al"; s.axsrc=None; s.retlive=True; return
         if mn=="mov" and ops.startswith("ax, "):
             src=ops[4:]
             if src=="dx" and s.div: s.ax="(%s %% %s)"%s.div; s.axsrc=None
@@ -674,7 +792,10 @@ class R:
             elif re.match(r"(0x[0-9a-f]+|\d+)$",src): s.ax=s.rhs(src); s.axsrc=i  # LOADED const
             else: s.ax=s.rhs(src); s.axsrc=None
         elif mn=="mov" and ops.startswith(("si, ","di, ")):
-            d=ops[:2]; src=ops[4:]; s.movptr(d,src)
+            d=ops[:2]; src=ops[4:]
+            if s.msc3 and re.match(r"(0x[0-9a-f]+|\d+)$",src) and d in LAST.get("saved",[]) and getattr(s,"out",None) is not None:
+                s.emit(s.out,"%s = %s;"%(d,s.num(src))); setattr(s,d,None)   # (3.00: a register variable given a
+            else: s.movptr(d,src)                                           #  number - a statement, not a value to carry)
         elif mn in ("les","lds"):                              # load far pointer -> reg (near model)
             dst, _, src = ops.partition(", ")
             if dst in ("ax","bx","cx","dx","si","di"): setattr(s, dst, s.memname(src))
@@ -702,6 +823,9 @@ class R:
         elif mn in ("cwd","cdq"):
             _v=str(s.ax if s.ax is not None else "ax")
             s.dx=("65535" if int(_v)&0x8000 else "0") if re.match(r"\d+$",_v) else "(0 - (%s >> 15))"%_v
+            if s.msc3 and not MARK and re.match(r"\d+$",_v) and i+2<len(s.ins) and \
+                    [(x.mnemonic,x.op_str) for x in s.ins[i+1:i+3]]==[("push","dx"),("push","ax")]:
+                s.dx="(0 - (%s >> 15))"%_v                 # (3.00: a number widened to a long argument)
         elif mn in ("or","and") and ops=="ax, ax": pass             # `or/and ax,ax` is flag-only (ax
                                                                     # unchanged) -- never `(ax|ax)`, which
                                                                     # would DUPLICATE a call in s.ax
@@ -714,8 +838,15 @@ class R:
                 if ops.endswith("cl"): return s.breg["cl"] if "cl" in s.breg else cxv
                 return s._val(ops.split(", ")[1])
             if mn in ALU and ops.startswith("ax, "): s.ax="(%s %s %s)"%(axv,ALU[mn],s._val(ops[4:]))
-            elif mn in ("imul","mul"): s.ax="(%s * %s)"%(axv,s._val(ops))
-            elif mn in ("idiv","div"): rn=s._val(ops); s.div=(axv,rn); s.ax="(%s / %s)"%(axv,rn); s.dx="(%s %% %s)"%(axv,rn)
+            elif mn in ("imul","mul"):
+                if mn=="mul" and s.msc3 and not MARK and not str(axv).startswith("(unsigned)"):   # (3.00: a product
+                    axv="(unsigned)%s"%(axv if re.fullmatch(r"[\w\->.]+",str(axv)) else "(%s)"%axv)  #  without sign)
+                s.ax="(%s * %s)"%(axv,s._val(ops))
+            elif mn in ("idiv","div"):
+                rn=s._val(ops)
+                if mn=="div" and s.msc3 and not MARK and not str(axv).startswith("(unsigned)"):   # (3.00: a division
+                    axv="(unsigned)%s"%(axv if re.fullmatch(r"[\w\->.]+",str(axv)) else "(%s)"%axv)   # without sign)
+                s.div=(axv,rn); s.ax="(%s / %s)"%(axv,rn); s.dx="(%s %% %s)"%(axv,rn)
             elif mn in ("shl","sal") and d0 in R: setattr(s,d0,"(%s << %s)"%(rv(d0),shcnt()))
             elif mn in ("shr","sar") and d0 in R: setattr(s,d0,"(%s)"%_shr(mn,rv(d0),shcnt()))
             elif mn=="neg" and d0 in R: setattr(s,d0,"(-%s)"%rv(d0))
@@ -738,6 +869,11 @@ class R:
             mn=s.ins[j].mnemonic; ops=s.ins[j].op_str
             if mn=="cmp":
                 p=ops.split(", "); s._cmp=(resolve(p[0]), resolve(p[1]))
+                bs=re.fullmatch(r"byte ptr (\[bp [+-] (?:0x[0-9a-f]+|\d+)\])", p[0])
+                if s.msc3 and not MARK and bs and any(("word ptr "+bs.group(1)) in x.op_str for x in s.ins) \
+                        and re.fullmatch(r"\w+", str(s._cmp[0])):     # (3.00: a word's low byte compared - both
+                    k_=s.num(p[1]) if re.fullmatch(r"0x[0-9a-f]+|\d+", p[1]) else None   #  sides cast to char)
+                    s._cmp=("(char)%s"%s._cmp[0], ("(char)0x%x"%k_) if k_ is not None and k_>=0x80 else s._cmp[1])
             elif mn=="test":                                   # test X,Y; jcc == cmp (X & Y), 0
                 p=ops.split(", "); a0=resolve(p[0])
                 s._cmp=((a0 if len(p)>1 and p[0]==p[1] else "(%s & %s)"%(a0, resolve(p[1]))), "0")
@@ -953,6 +1089,12 @@ class R:
                 if s._hascall(getattr(s,r,None) or ""): s._materialize(out,r)
             a=ins[i].op_str.split(",")[0].strip(); b=ins[i+1].op_str.split(",")[0].strip()
             lo,hi=(a,b) if kind=="shl1" else (b,a)         # shr/sar HI,1 ; rcr LO,1
+            if s.msc3 and "[" in lo and "[" in hi:         # (a long in memory shifted in place: a statement)
+                ml=s.memname(lo)
+                if ml is not None:
+                    s.emit(out,"*(long *)&%s %s= 1;"%(ml, "<<" if kind=="shl1" else ">>"))
+                    if kind=="shr1": LAST.setdefault("unsigned_longs",set()).add(ml)
+                    return 2
             s._kill_aliases(i); s._kill_aliases(i+1)       # settle dependants FIRST, then read operands
             v="LONG(%s, %s)"%(s._opval(hi),s._opval(lo))
             E="%s + %s"%(v,v) if kind=="shl1" else "%s(%s)"%("LSHR" if kind=="shr1" else "LSAR",v)
@@ -1020,6 +1162,14 @@ class R:
                 tx=s.ins[s.tgt[i+1]]
                 if tx.mnemonic=="add" and re.match(r"sp, (0x[0-9a-f]+|\d+)$", tx.op_str):
                     n=s.num(tx.op_str[4:])//2
+        nx_=s.ins[i+1] if i+1<len(s.ins) else None
+        if nx_ is not None and nx_.mnemonic=="jmp" and s.tgt.get(i+1) is not None:
+            nx_=s.ins[s.tgt[i+1]]                              # (through a jump to a tail shared with another path)
+        if n is None and not pascal and s.msc3 and nx_ is not None and nx_.mnemonic=="push" and \
+                nx_.op_str in ("ax","dx"):
+            n=0                                                # (3.00: a call whose value is pushed at once, no clean-up
+                                                               #  between: no arguments of its own - the words pushed
+                                                               #  before it the outer call's)
         if n is None and not pascal and os.environ.get("MASM_CRET"):
             n=0                                                # C convention throughout: no clean-up, no arguments
                                                                # (a word pushed before the call is one saved across it)
@@ -1066,6 +1216,22 @@ class R:
                     if mn=="jmp": j=s.tgt.get(j); continue
                     if mn in CJMP: work.append((s.tgt.get(j), d))
                     j+=1
+            if not rv and s.msc3:
+                # (MS C 3.00: a path that gives ax a value itself - not a call's - after its last call, then
+                # returns, is a value returned: a function whose other paths fall off its end still returns one)
+                seen=set(); work=[(getattr(s,"emit_start",0), False)]
+                while work and not rv:
+                    j,d=work.pop()
+                    while j is not None and 0<=j<len(s.ins) and (j,d) not in seen:
+                        seen.add((j,d)); ii=s.ins[j]; mn=ii.mnemonic
+                        if mn in ("ret","retf"):
+                            if d: rv=True
+                            break
+                        if mn in ("call","lcall"): d=False
+                        elif s._axrw(mn, ii.op_str or "")=="def": d=True
+                        if mn=="jmp": j=s.tgt.get(j); continue
+                        if mn in CJMP: work.append((s.tgt.get(j), d))
+                        j+=1
             s._rv=rv
         return s._rv
 
@@ -1156,6 +1322,166 @@ class R:
         return False
 
     def step(s,i,out):
+        n=s._step0(i,out)
+        if REGVARS_EAGER and s.msc3:                       # (3.00's register variables are variables: a value given
+            for r in LAST.get("saved",()):                 #  one is a statement at once, not a value carried on -
+                v=getattr(s,r,None)                        #  a later test of it reads the variable)
+                own={r}|({s.pname(4+2*LAST["regparam"][r])} if r in LAST.get("regparam",{}) else set())
+                if v is not None and str(v)!=r and not re.match(r"-?\d+$|&|[A-Za-z_]\w*$", str(v)) and \
+                        not s._hascall(str(v)) and any(re.search(r"\b%s\b" % o, str(v)) for o in own):
+                    s._materialize(out, r)
+        return n
+
+    def _struct_copy(s,i,out):
+        """3.00's struct assignment: push si; push di; push ds; pop es; movsw x N (or mov cx,N; rep movsw);
+        pop di; pop si - *(struct _bS *)di = *(struct _bS *)si, S the bytes moved. 0: not one"""
+        ins=s.ins; seq=[(x.mnemonic,x.op_str) for x in ins[i:i+4]]
+        bare=seq[:2]==[("push","ds"),("pop","es")] and "si" in LAST.get("saved",()) and "di" in LAST.get("saved",())
+        given={}                                           # (push si; push di; mov di,X; mov si,Y; push ds: the
+        if seq[:2]==[("push","si"),("push","di")] and not bare:   #  copy's pointers given between the saves)
+            k=i+2
+            if k<len(ins) and ins[k].mnemonic=="xchg" and ins[k].op_str in ("di, si","si, di"):   # (the two swapped)
+                vs, vd = getattr(s,"si",None) or "si", getattr(s,"di",None) or "di"
+                given={"di":str(vs),"si":str(vd)}; k+=1
+            while k<i+4 and k<len(ins) and ins[k].mnemonic in ("mov","lea") and re.match(r"(di|si), ", ins[k].op_str):
+                r_, src=ins[k].op_str.split(", ")
+                if ins[k].mnemonic=="lea":                  # (the place of a field: its address)
+                    v_=s.memname(src); v_=("&%s"%v_) if v_ else None
+                elif src in ("si","di"): v_=given.get(src, getattr(s,src,None) or src)
+                elif src in ("ax","bx","cx","dx"): v_=s._val(src)
+                elif re.fullmatch(r"0x[0-9a-f]+|\d+", src): v_=("&g_%04x"%s.num(src)) if s.num(src)>0 else str(s.num(src))   # (a copy's place: data)
+                else: v_=s.memname(src)
+                if v_ is None: break
+                given[r_]=str(v_); k+=1
+                if k<len(ins) and ins[k].mnemonic=="xchg" and ins[k].op_str in ("di, si","si, di") and len(given)==2:
+                    given={"di":given["si"],"si":given["di"]}; k+=1   # (the two given, then swapped)
+            if given and [(x.mnemonic,x.op_str) for x in ins[k:k+2]]==[("push","ds"),("pop","es")]:
+                seq=[("push","si"),("push","di"),("push","ds"),("pop","es")]
+                i0=i; i=k-2                                 # (read on as the plain form from here)
+            elif given and k<len(ins) and (ins[k].mnemonic in ("movsw","movsb") or ins[k].mnemonic=="mov" and
+                    ins[k].op_str.startswith("cx, ") and k+1<len(ins) and ins[k+1].mnemonic.startswith("rep")) and \
+                    any((x.mnemonic,x.op_str)==("pop","es") for x in ins[max(0,i-24):i]):
+                seq=[("push","si"),("push","di"),("push","ds"),("pop","es")]   # (es still ds from a copy just
+                i0=i; i=k-4                                                    #  before: not set again)
+            else:
+                given={}
+        if seq!=[("push","si"),("push","di"),("push","ds"),("pop","es")] and not bare: return 0
+        j=i+(2 if bare else 4); n=0                         # (bare: si and di saved by the function itself)
+        if j+1<len(ins) and ins[j].mnemonic=="mov" and re.match(r"cx, (0x[0-9a-f]+|\d+)$",ins[j].op_str) and \
+                ins[j+1].mnemonic.startswith("rep") and "movs" in ins[j+1].mnemonic+ins[j+1].op_str:
+            n=s.num(ins[j].op_str.split(", ")[1])*(2 if "w" in (ins[j+1].mnemonic+ins[j+1].op_str).split("movs")[1][:1] else 1); j+=2
+        else:
+            while j<len(ins) and ins[j].mnemonic in ("movsw","movsb"):
+                n+=2 if ins[j].mnemonic=="movsw" else 1; j+=1
+        if not n or not bare and (j+1>=len(ins) or (ins[j].mnemonic,ins[j].op_str)!=("pop","di") or (ins[j+1].mnemonic,ins[j+1].op_str)!=("pop","si")):
+            return 0
+        d_=s.di if s.di is not None else "di"; s_=s.si if s.si is not None else "si"
+        if given:
+            d_=given.get("di", d_); s_=given.get("si", s_)
+            if not re.fullmatch(r"[\w\->.&]+", str(d_)): d_="(%s)"%d_
+            if not re.fullmatch(r"[\w\->.&]+", str(s_)): s_="(%s)"%s_
+            s.emit(out,"*(struct _b%d *)%s = *(struct _b%d *)%s;"%(n,d_,n,s_))
+            return j+2-i0
+        if bare:                                           # (the copy's own pointers given just before: their values)
+            for _ in range(2):
+                mk=re.fullmatch(r"(si|di) = (-?\d+|[\w\->.]+);", out[-1].strip()) if out else None
+                if not mk or mk.group(1) not in ("si","di") or (mk.group(1)=="si" and s_!="si") or (mk.group(1)=="di" and d_!="di"):
+                    break
+                v_=mk.group(2)
+                if re.fullmatch(r"-?\d+", v_) and (int(v_)&0xffff)>=0x100: v_="&g_%x"%(int(v_)&0xffff)   # (a place in the data)
+                if mk.group(1)=="si": s_=v_
+                else: d_=v_
+                out.pop()
+                if len(s.ranks)>len(out): s.ranks.pop(); s.regconst.pop()
+        s.emit(out,"*(struct _b%d *)%s = *(struct _b%d *)%s;"%(n,d_,n,s_))
+        if bare: s.si=s.di=None
+        return j+(0 if bare else 2)-i
+
+    def _arg_copy(s,i):
+        """3.00's argument passed by value from memory: sub sp,N; mov si,X; mov di,sp; push ss; pop es; movsw x
+        N/2 - an argument *(double *)X (8 bytes), *(struct _bN *)X else. 0: not one"""
+        ins=s.ins
+        if i+5>=len(ins) or ins[i].mnemonic!="sub" or not re.fullmatch(r"sp, (0x[0-9a-f]+|\d+)", ins[i].op_str): return 0
+        m=ins[i+1]
+        if m.mnemonic not in ("mov","lea") or not m.op_str.startswith("si, "): return 0
+        if [(x.mnemonic,x.op_str) for x in ins[i+2:i+5]]!=[("mov","di, sp"),("push","ss"),("pop","es")]: return 0
+        n=s.num(ins[i].op_str.split(", ")[1]); j=i+5; k=0
+        while j<len(ins) and ins[j].mnemonic in ("movsw","movsb"):
+            k+=2 if ins[j].mnemonic=="movsw" else 1; j+=1
+        if k!=n: return 0
+        src=m.op_str[4:]
+        if m.mnemonic=="lea":                              # (a local's own bytes: the address of it)
+            v=s.memname(src); v="&%s"%v if v and re.fullmatch(r"\w+", v) else None
+            if v is None: return 0
+        else:
+            v=s._val(src) if src in ("ax","bx","cx","dx","si","di") else (s.memname(src) or src)
+            v=str(v) if re.fullmatch(r"[\w\->.]+", str(v)) else "(%s)"%v
+        s.args.append("*(double *)%s"%v if n==8 else "*(struct _b%d *)%s"%(n,v))
+        return j-i
+
+    def _var_later(s,d):
+        """is register d, after instruction s.i, changed (inc/dec/add/sub/shift) or read as a value of its own
+        (compared, copied, pushed) - a variable, not only a pointer the code goes through"""
+        k=s.i+1
+        while k<len(s.ins) and s.ins[k].mnemonic in ("shl","sal","add") and s.ins[k].op_str.split(", ")[0]==d:
+            k+=1                                           # (an index built at once - scaled - is no variable's change)
+        for x in s.ins[k:]:
+            o=x.op_str.split(", ")
+            if x.mnemonic in ("mov","lea","lds","les") and o[0]==d and not re.search(r"\b%s\b"%d, x.op_str.split(", ",1)[-1]):
+                return False                               # (given again: this value's life over)
+            if x.mnemonic in ("inc","dec","neg","not") and x.op_str==d: return True
+            if x.mnemonic in ("add","sub","shl","shr","sar","and","or","xor","adc","sbb") and o[0]==d: return True
+            if x.mnemonic in ("cmp","test") and d in o: return True
+            if x.mnemonic=="mov" and len(o)==2 and o[1]==d and o[0]!="bx": return True   # (into bx: an address again)
+            if x.mnemonic=="push" and x.op_str==d and x is not s.ins[-1]: return True
+        return False
+
+    def _fp_arg(s,i):
+        """3.00's floating argument: sub sp,8 (or ax holding 8); mov bx,sp; fstp qword ptr [bx] - the 8087's top
+        passed as a double (a float widened). 0: not one"""
+        ins=s.ins; st=s.__dict__.get("fst") or []
+        if i+2>=len(ins) or ins[i].mnemonic!="sub" or not st: return 0
+        m=re.fullmatch(r"sp, (ax|0x8|8|4)", ins[i].op_str)
+        if not m or m.group(1)=="ax" and str(s.ax) not in ("8","4"): return 0
+        if (ins[i+1].mnemonic,ins[i+1].op_str)!=("mov","bx, sp"): return 0
+        j=i+2
+        while j<len(ins) and ins[j].mnemonic in ("wait","fwait","nop"): j+=1
+        f=re.fullmatch(r"(qword|dword) ptr \[bx\]", ins[j].op_str) if j<len(ins) else None
+        if not f or ins[j].mnemonic!="fstp": return 0
+        v=st.pop()
+        s.args.append("(double)%s"%v if f.group(1)=="qword" else "(float)%s"%v)
+        if m.group(1)=="ax": s.ax=None
+        return j+1-i
+
+    def _scratch_index(s,i):
+        """3.00's index of words in a free index register: mov di,R; shl di,1; .. [bx + di] - and di read no
+        more before it is given again: di is (R << 1) there, no variable. 0: not one"""
+        ins=s.ins
+        if i+2>=len(ins) or ins[i].mnemonic!="mov": return 0
+        m=re.fullmatch(r"(si|di), (ax|bx|cx|dx|si|di)", ins[i].op_str)
+        if not m or m.group(1)==m.group(2) or (ins[i+1].mnemonic,ins[i+1].op_str)!=("shl","%s, 1"%m.group(1)): return 0
+        r=m.group(1)
+        k=i+2
+        if "[bx + %s]"%r not in ins[k].op_str: return 0
+        for x in ins[k+1:]:                               # (read again before given again: a variable after all)
+            if x.mnemonic in CJMP or x.mnemonic in ("jmp","ret","retf","call"): break
+            if re.search(r"\b%s\b"%r, x.op_str):
+                if x.mnemonic=="mov" and x.op_str.startswith(r+", ") and not re.search(r"\b%s\b"%r, x.op_str[4:]): break
+                return 0
+        v=s._val(m.group(2)); v=str(v)
+        setattr(s,r,"(%s << 1)"%(v if re.fullmatch(r"[\w\->.]+", v) else "(%s)"%v))
+        return 2
+
+    def _step0(s,i,out):
+        if s.msc3:
+            n=s._struct_copy(i,out)
+            if n: return i+n
+            n=s._arg_copy(i)
+            if n: return i+n
+            n=s._scratch_index(i)
+            if n: return i+n
+            n=s._fp_arg(i)
+            if n: return i+n
         """Straight-line: process ins[i], maybe append a statement. Return next i."""
         s.i=i; s.out=out
         if i in s.hoisted: return i+1                          # store already emitted (hoisted)
@@ -1169,6 +1495,9 @@ class R:
         n=s._carry(i,out)
         if n: return i+n
         ii=s.ins[i]; mn=ii.mnemonic; ops=ii.op_str; d0=ops.split(",")[0].strip()
+        if mn in ("wait","fwait") or (mn.startswith("f") and mn in FPOPS):
+            n=s.fp_step(i,out)
+            if n: return n
         if mn in ("cmp","test") and ops.count(", ")==1:
             # A compare stepped over here is not followed by its jump in the same block: the
             # jump sits in a block reached by fall-through or by a plain jmp (a conditional jump
@@ -1238,7 +1567,9 @@ class R:
             return i+1
         if mn=="push":
             if ops=="cs" and i+1<len(s.ins) and s.ins[i+1].mnemonic=="call": return i+1
-            if ops=="ax": s.args.append(s.ax if s.ax is not None else "ax")
+            if ops=="ax" and s.ax is None and s.msc3 and "al" in s.breg and str(s.breg.get("ah"))=="0":
+                s.args.append(str(s.breg["al"]))             # (3.00: al given, ah cleared: the byte widened - a char)
+            elif ops=="ax": s.args.append(s.ax if s.ax is not None else "ax")
             elif ops in ("bx","cx","dx","si","di"):
                 v=getattr(s,ops,None); s.args.append(v if v is not None else ops)
             else: s.args.append(s.memname(ops) or ops)
@@ -1246,6 +1577,29 @@ class R:
         if mn=="call":
             m=re.match(r"(0x[0-9a-f]+|\d+)$", ops)
             args=", ".join(s._take_args(i, "near", s.num(m.group(1)) if m else None))
+            if not args and getattr(s,"fst",None):            # (the 8087's top taken by a routine of no
+                args=s.fst.pop()                               #  arguments: a conversion - __ftol)
+            if not args and s.msc3 and i>=3:                   # (3.00's long shifts: the value in dx:ax, the
+                pre=[(x.mnemonic,x.op_str) for x in s.ins[i-3:i]]   #  count in cl, loaded right before the call)
+                if pre[-1][0]=="mov" and pre[-1][1].startswith(("cl, ","cx, ")) and \
+                        {p_[1].split(",")[0] for p_ in pre[:2] if p_[0]=="mov"}=={"ax","dx"}:
+                    lo_=s.ax if s.ax is not None else "ax"; hi_=s.dx if s.dx is not None else "dx"
+                    args="LONG(%s, %s), %s"%(hi_, lo_, s.num(pre[-1][1].split(", ")[1]) if re.match(r"(0x[0-9a-f]+|\d+)$", pre[-1][1].split(", ")[1]) else "cl")
+                    s.ax=None; s.dx=None
+                elif pre[-1][0]=="mov" and pre[-1][1].startswith("cl, ") and \
+                        any(p_[0] in ("cdq","cwd") or p_[0]=="mov" and p_[1].startswith(("ax, ","dx, ")) for p_ in pre[:2]) and \
+                        all(p_[0] in ("mov","cdq","cwd") and not p_[1].startswith(("si,","di,")) for p_ in pre[:2]):
+                    # (the same with the value's high word spread from its low one - cdq - or left in dx from
+                    #  before, a register or the data giving the count: the count's own byte read)
+                    src_=pre[-1][1].split(", ",1)[1]
+                    cnt=s.num(src_) if re.match(r"(0x[0-9a-f]+|\d+)$", src_) else (s.memname(src_) if "[" in src_ else "cl")
+                    lo_=s.ax if s.ax is not None else "ax"
+                    if any(p_[0] in ("cdq","cwd") for p_ in pre[:2]):
+                        args="(long)%s, %s"%(lo_, cnt)
+                    else:
+                        hi_=s.dx if s.dx is not None else "dx"
+                        args="LONG(%s, %s), %s"%(hi_, lo_, cnt)
+                    s.ax=None; s.dx=None
             if m:
                 expr="sub_%x(%s)"%(s.num(m.group(1)), args)
             else:                                              # indirect call: through a ptr/reg
@@ -1311,6 +1665,7 @@ class R:
             # old value, `m++` (the store is the increment). `dec [m]; mov R,[m]`: R is `--m`.
             nm=s.memname(ops) or ops; o="++" if mn=="inc" else "--"
             nx=s.ins[i+1] if i+1<len(s.ins) else None
+            if s.msc3 and i+1 >= getattr(s,"range_hi",len(s.ins)): nx=None   # (the next block's: not this step's)
             if nx is not None and nx.mnemonic=="mov" and nx.op_str.endswith(", "+ops) and \
                nx.op_str.split(",")[0] in ("bx","si","di","ax","cx","dx"):
                 r=nx.op_str.split(",")[0]
@@ -1532,7 +1887,10 @@ class R:
             tv, ev = then_snap[r], else_snap[r]
             if tv==ev:
                 setattr(s, r, tv); continue
-            if not DEADREGS and r in s._WR and not s._live(r, s.i) and not s._hascall(tv) and not s._hascall(ev):
+            if not DEADREGS and r in s._WR and not s._live(r, s.i) and not s._hascall(tv) and not s._hascall(ev) and \
+                    not (s.msc3 and r == "ax" and s._retval() and None in (tv, ev)):   # (3.00: one arm's value
+                                                                                    #  the function returns - the
+                                                                                    #  other's set inside it)
                 setattr(s, r, None); continue              # dead after the merge: nothing to keep
             # (with DEADREGS the assignment is always written: "where we are" can sit inside a
             # nested arm that redefines r, which made this test drop live values; the liveness
@@ -1586,6 +1944,12 @@ class R:
                         return s.memname(t) or (str(s.num(t)) if re.match(r"(0x[0-9a-f]+|\d+)$",t) else t)
                     l,r=rv(p[0]),rv(p[1])
                     cond=(l if str(r)=="0" else "(%s %s %s)"%(l, JCC.get(jcc, "!=" if jcc=="jne" else "=="), r))
+                elif cm.mnemonic=="test" and "[" in cm.op_str and jcc in ("jne","je"):
+                    p=cm.op_str.split(", ")             # test MEM,K at the bottom: (MEM & K) tested
+                    v=s.memname(p[0]); k=p[1]
+                    v=v if v is not None else p[0]
+                    if k!=p[0]: v="(%s & %s)"%(v, str(s.num(k)) if re.match(r"(0x[0-9a-f]+|\d+)$",k) else (s.memname(k) or k))
+                    cond=v if jcc=="jne" else "(%s == 0)"%v
                 else: cond=s.ax if s.ax is not None else "ax"   # bare value test -> the register
                 body=s._body(i, ci)
                 out.append("do {"); out+=["    "+b for b in body]; out.append("} while (%s);"%cond)
@@ -1674,6 +2038,7 @@ class R:
         """Emit straight-line statements for instruction indices [lo, hi) via step().
         Skips indices before s.emit_start (the prologue)."""
         i = max(lo, getattr(s, "emit_start", 0))
+        s.range_hi = hi                                # (a step that reads on may not pass the range's end)
         while i < hi:
             ni = s.step(i, out)
             i = ni if ni > i else i + 1
@@ -1926,6 +2291,7 @@ class R:
                 # leave the switch, so render the dispatch as an if-chain on the selector.
                 s._tn = getattr(s, "_tn", 0) + 1; t = "t%d" % s._tn
                 out.append("%s = %s;" % (t, sel))
+                arms = [x for x in arms if "default" not in x[0]] + [x for x in arms if "default" in x[0]]   # (the rest: last)
                 def chain(k, ind):
                     if k == len(arms): return []
                     vals, body = arms[k]
@@ -2035,6 +2401,12 @@ def recover(code, base=0, cxmap=None):
                 pass
         elif ins[k].mnemonic=="xor" and ins[k].op_str.replace(" ","")=="ax,ax":
             fs=0; msc3=True; k+=2
+    if fs==0 and not msc3 and FRAME_AFTER_BP and k < len(ins) and ins[1].op_str=="bp, sp" and \
+            ins[k].mnemonic=="sub" and ins[k].op_str.startswith("sp,"):
+        try: fs=int(ins[k].op_str.split(",")[1].strip(),16); msc3=True; k+=1   # (3.00 -Gs, 5.0: sub sp after mov bp,sp)
+        except ValueError: pass
+    if not msc3 and FRAME_AFTER_BP and ins[1].op_str=="bp, sp":
+        msc3=True                                          # (-Gs and no locals: no frame to allocate at all)
     # MS-C 3.00's register variables: SI/DI saved right after the frame (`push si`), restored before the
     # epilogue; a register PARAMETER is loaded into its register at once (`mov si,[bp+N]`). The saves are
     # not arguments, the loads not statements: the registers are the variables (LAST tells the driver).
@@ -2043,9 +2415,12 @@ def recover(code, base=0, cxmap=None):
         while k<len(ins) and ins[k].mnemonic=="push" and ins[k].op_str in ("si","di"):
             LAST["saved"].append(ins[k].op_str); k+=1
         while k<len(ins) and ins[k].mnemonic=="mov":
-            m_=re.match(r"(si|di), word ptr \[bp \+ (\d+)\]$", ins[k].op_str)
+            m_=re.match(r"(si|di), word ptr \[bp \+ (0x[0-9a-f]+|\d+)\]$", ins[k].op_str)   # (10 and up print in hex)
             if not m_ or m_.group(1) not in LAST["saved"] or m_.group(1) in LAST["regparam"]: break
-            LAST["regparam"][m_.group(1)]=(int(m_.group(2))-4)//2; k+=1
+            if REGPARAM_REREAD and any("[bp + %s]" % m_.group(2) in x.op_str for x in ins[k+1:]):
+                break                                          # (the parameter read again later: the register is a
+                                                               #  local copied from it, not the parameter itself)
+            LAST["regparam"][m_.group(1)]=(int(m_.group(2),0)-4)//2; k+=1
     r=R(ins,fs,base,cxmap,msc3=msc3)
     for reg_,ix_ in LAST["regparam"].items():
         r.maxidx=max(r.maxidx, ix_)
@@ -2100,6 +2475,8 @@ def _prologue(ins):
     if fs==0 and not msc3 and k < len(ins) and ins[1].op_str=="bp, sp"        and ins[k].mnemonic=="sub" and ins[k].op_str.startswith("sp,"):
         try: fs=int(ins[k].op_str.split(",")[1].strip(),16); msc3=True; k+=1   # MS-C 5: sub sp AFTER mov bp,sp
         except ValueError: pass
+    if not msc3 and FRAME_AFTER_BP and len(ins) > 1 and ins[1].op_str=="bp, sp":
+        msc3=True                                          # (-Gs and no locals: no frame to allocate at all)
     # callee-saved register variables: `push di` / `push si` right after the frame setup, restored
     # by a matching pop in the epilogue -- register saves, NOT call arguments.
     if ins[1].op_str=="bp, sp":

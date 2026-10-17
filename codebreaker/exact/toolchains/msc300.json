@@ -25,6 +25,13 @@
  "_env_unless": "the passes' own floating point emulator stops under emulation (\"Floating point error: Stack overflow\"); with -FPi the 8087 path runs instead",
  "switches": "-Oat",
  "file_switches": "MFLAGS",
+ "fp_switch": "-FPi",
+ "probe_switch": "-Gs",
+ "_probe_switch": "the switch that leaves the stack probe out of a prologue: the draft stage gives a function the switches its prologue shows",
+ "fp_conversions": ["ftol", "_ftol", "__ftol"],
+ "long_helpers": {"lmul": "*", "ldiv": "/", "lrem": "%", "lmod": "%", "ulmul": "*", "uldiv": "/", "ulrem": "%", "ulmod": "%", "lshl": "<<", "lshr": ">>", "ulshr": ">>", "almul": "*=", "aldiv": "/=", "alrem": "%=", "aulmul": "*=", "auldiv": "/=", "aulrem": "%=", "alshl": "<<=", "alshr": ">>=", "aulshr": ">>="},
+ "_long_helpers": "the library routines of long arithmetic (their names in the program: the library stage's) and the C operator each is - an a- one assigns through its first argument",
+ "_fp_switch": "the switch a function using the 8087 (or its emulator) was compiled with: the draft stage gives it to such a function's source",
  "derive": {
   "ot": {
    "regex": "-O[a-z]*t",
@@ -353,9 +360,34 @@
   {
    "call": "flsbuf",
    "as": "putc(%s, %s)",
+   "byte_args": [0],
    "type": "FILE",
    "include": "stdio.h"
   }
  ],
- "_macros": "library macros the compiler expands in line, found by the routine the expansion calls (exact/draft.py library_macros)"
+ "_macros": "library macros the compiler expands in line, found by the routine the expansion calls (exact/draft.py library_macros)",
+ "data_macros": [
+  {
+   "base": "__iob",
+   "size": 8,
+   "names": [
+    "stdin",
+    "stdout",
+    "stderr",
+    "stdaux",
+    "stdprn"
+   ],
+   "fields": {
+    "7": "fileno(%s)"
+   },
+   "include": "stdio.h"
+  }
+ ],
+ "_data_macros": "a library's data named by macros: stdio's streams, the elements of _iob (8 bytes: ptr, cnt, base, flag, file), fileno(f) its byte at +7",
+ "table_macros": [
+  {
+   "header": "ctype.h"
+  }
+ ],
+ "_table_macros": "the macros of a kit header that read a library table (ctype.h's isdigit ..: (_ctype_+1)[c] & mask), read from the header itself"
 }

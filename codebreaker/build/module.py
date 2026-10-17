@@ -121,6 +121,19 @@ class Built(object):
             out.append("  data        %d bytes as C, %d pointers written as pointers, %d left as numbers, "
                        "%d addresses used by the code not placed" % (d.size, d.pointers, len(d.unresolved),
                                                                          self.lost_addresses))
+        disputes = getattr(self, "disputes", None)
+        if disputes:
+            out.append("  conventions %d functions whose callers contradict how they are described (who removes "
+                       "the arguments): %s" % (len(disputes), ", ".join("%s (callers: %s)" % (n, w)
+                                                                         for n, w in disputes[:12])))
+        if getattr(self, "contract_error", None):
+            out.append("  contracts   NOT CHECKED: %s" % self.contract_error)
+        if getattr(self, "gate_error", None):
+            out.append("  gate        NOT CHECKED for %s" % self.gate_error)
+        gated = getattr(self, "gated", None)
+        if gated:
+            out.append("  gated       %d functions' C differs from the original (rebuilt from their instructions)%s" % (
+                len(gated), "".join("\n              %s: %s" % (n, why[:140]) for n, why in sorted(gated.items())[:12])))
         out.append("  entry       %s" % self.entry)
         out.append("  format      %s" % ("same as the original" if self.format_same else "DIFFERENT from the original"))
         out.append("  exports     %d of %d with the original's ordinal and name (%d of them point at stand-ins)%s" % (
@@ -277,14 +290,25 @@ def _link_resolving(b, tool, env, folder, lines, stand_in, compile_extra):
     return image
 
 
+def _source_of(fn):
+    import inspect
+    return inspect.getsource(fn)
+
+
 def _assembled16(b, nef, at, segs, stems, public, folder, env, carried=(), forced=(), elsewhere=None):
     """Assembly of the module's own instructions where C does not do (build/asm16.py): each code
     segment's lead-in -- what is before its first function, often a variable the code reads
     through CS -- linked first into the segment so that it stays where it was; and each rejected
     function, instead of a stand-in, when it can be written so and assembles back to the
     original's bytes. -> {import symbol without its underscore: (module, what)} they need."""
+    import pickle
     from codebreaker.build import asm16
+    from codebreaker.source import assembly as _assembly
+    from codebreaker.build import msc6 as _msc6
     wasm = watcom.ow_tool("wasm")
+    asm_stamp = cache.key(cache.tool(wasm) if wasm else "", open(asm16.__file__, "rb").read(),
+                          open(_assembly.__file__, "rb").read(), open(_msc6.__file__, "rb").read(),
+                          _source_of(_assembled16))         # (this function's own code: the rounds are in it)
     b.lead_ins, b.placed_c, b.moved_c, b._publics = [], set(), set(), dict(public)
     if not wasm:
         return {}
@@ -320,13 +344,10 @@ def _assembled16(b, nef, at, segs, stems, public, folder, env, carried=(), force
     os.makedirs(os.path.join(folder, "asm"), exist_ok=True)
 
     def assemble_piece(stem, f, lo, hi):
-        with open(os.path.join(folder, stem + ".asm"), "w", newline="\n") as fh:
-            fh.write(f.write(f.good, lo, hi))
-        r = subprocess.run([wasm, "-q", "-zcm", "-fo=" + stem + ".obj", stem + ".asm"], cwd=folder, env=env,
-                           capture_output=True, text=True)
+        code, msg = _wasm(wasm, env, folder, stem, f.write(f.good, lo, hi))
         obj = os.path.join(folder, stem + ".obj")
-        if r.returncode or not os.path.isfile(obj):
-            return "the assembler: " + ((r.stdout or "") + (r.stderr or "")).strip()[-160:]
+        if code or not os.path.isfile(obj):
+            return "the assembler: " + msg.strip()[-160:]
         with open(obj, "rb") as fh:
             return asm16.check_piece(fh.read(), f, lo, hi)
 
@@ -336,19 +357,37 @@ def _assembled16(b, nef, at, segs, stems, public, folder, env, carried=(), force
         that did not come back as they were go back to bytes. -> "" or why it could not be."""
         from codebreaker.build import msc6
         from codebreaker.source import assembly
+        # (what the rounds came to is kept by what decides it -- the module, where the piece is,
+        # its names and holes, this code and the assembler: the same piece in a later build is
+        # written once, as it ended, and not probed and assembled round after round again)
+        k = cache.key(f.text, f.start, f.end, asm_stamp)
+        had = cache.get("assembled16", k)
+        if had is not None:
+            why, good = pickle.loads(had)
+            f.good = set(good)
+            if why:
+                return why
+            code, _msg = _wasm(wasm, env, folder, stem, f.write(f.good))
+            obj = os.path.join(folder, stem + ".obj")
+            if not code and os.path.isfile(obj):                # (checked again: the original's bytes)
+                with open(obj, "rb") as fh:
+                    got, mask = msc6.object_code(fh.read())
+                if len(got) == f.end - f.start and not asm16.differences(got, mask, f):
+                    return ""
+        result = _assemble_rounds(stem, f, msc6, assembly)
+        cache.put("assembled16", k, pickle.dumps((result, sorted(f.good))))
+        return result
+
+    def _assemble_rounds(stem, f, msc6, assembly):
         cand = f.candidates()
         ok = assembly.probe(list(cand.values()), set(), folder, mode="real16") if cand else set()
         good = {at for at, c in cand.items() if c in ok} | {at for at, t in f.ins.items() if t[3] is not None}
         why = "no rounds"
         f.good = good
         for _round in range(40):
-            with open(os.path.join(folder, stem + ".asm"), "w", newline="\n") as fh:
-                fh.write(f.write(good))
-            r = subprocess.run([wasm, "-q", "-zcm", "-fo=" + stem + ".obj", stem + ".asm"], cwd=folder, env=env,
-                               capture_output=True, text=True)
+            code, msg = _wasm(wasm, env, folder, stem, f.write(good))
             obj = os.path.join(folder, stem + ".obj")
-            if r.returncode or not os.path.isfile(obj):
-                msg = (r.stdout or "") + (r.stderr or "")
+            if code or not os.path.isfile(obj):
                 lines = f.write(good).split("\n")
                 bad = {ln.strip() for m in re.finditer(r"\((\d+)\): Error", msg) for ln in lines[int(m.group(1)) - 1:int(m.group(1))]}
                 drop = {at for at in good if at in f.ins and f.mnemonic(at) in bad}
@@ -399,6 +438,7 @@ def _assembled16(b, nef, at, segs, stems, public, folder, env, carried=(), force
     # each rejected C function on its own
     forced = set(forced)
     done = {}                                              # run (tuple of names) -> stem, or why it was refused
+    raw_reached = {}                                       # name -> where the frame's bytes call it
     for _pass in range(40):                                # (each pass may find a place entered mid-run: its run is written again)
         runs = []
         for seg in sorted(whole):                          # one frame per such segment
@@ -486,7 +526,9 @@ def _assembled16(b, nef, at, segs, stems, public, folder, env, carried=(), force
         for name in joined:
             if name in b.origins:
                 b.origins[name].language = "assembly"
-                b.origins[name].evidence.append("entered in its middle from assembly beside it")
+                b.origins[name].evidence.append(
+                    "called where it was from bytes of the assembly beside it (%04x)" % raw_reached[name]
+                    if name in raw_reached else "entered in its middle from assembly beside it")
         forced |= joined
     claimed = set()
     for run, result in done.items():
@@ -617,12 +659,42 @@ def name_of_stem(stem, cstem):
     return next(n for n, st in cstem.items() if st == stem)
 
 
+def _wasm(wasm, env, folder, stem, text, flags=("-q", "-zcm")):
+    """Assemble `text` as `stem`.asm into `stem`.obj -- what the assembler made of this text with
+    these options is kept (base/cache.py): a piece the same as in an earlier build, or earlier in
+    this one, is not assembled again. -> (0 or the assembler's exit code, its messages)"""
+    from codebreaker.base import cache
+    with open(os.path.join(folder, stem + ".asm"), "w", newline="\n") as fh:
+        fh.write(text)
+    obj = os.path.join(folder, stem + ".obj")
+    k = cache.key(cache.tool(wasm), list(flags), text)
+    had = cache.get("wasm16", k)
+    if had is not None:
+        if had[:2] == b"OK":
+            with open(obj, "wb") as fh:
+                fh.write(had[2:])
+            return 0, ""
+        return 1, had[2:].decode("utf-8", "replace")
+    try:
+        os.remove(obj)
+    except OSError:
+        pass
+    r = subprocess.run([wasm] + list(flags) + ["-fo=" + stem + ".obj", stem + ".asm"], cwd=folder, env=env,
+                       capture_output=True, text=True)
+    msg = (r.stdout or "") + (r.stderr or "")
+    if r.returncode == 0 and os.path.isfile(obj):
+        with open(obj, "rb") as fh:
+            cache.put("wasm16", k, b"OK" + fh.read())
+        return 0, msg
+    cache.put("wasm16", k, b"ER" + msg.encode("utf-8", "replace"))
+    return r.returncode or 1, msg
+
+
 def _filler(folder, wasm, env, seg, stem, n):
     """An object of `n` bytes of INT 3 in code segment `seg`: a place kept where it was."""
     stem = "asm/" + stem
-    with open(os.path.join(folder, stem + ".asm"), "w", newline="\n") as fh:
-        fh.write("CODE%d segment byte public 'MCODE'\n        db   %d dup (0CCh)\nCODE%d ends\nend\n" % (seg, n, seg))
-    subprocess.run([wasm, "-q", "-fo=" + stem + ".obj", stem + ".asm"], cwd=folder, env=env, capture_output=True)
+    _wasm(wasm, env, folder, stem, "CODE%d segment byte public 'MCODE'\n        db   %d dup (0CCh)\nCODE%d ends\nend\n"
+          % (seg, n, seg), flags=("-q",))
     return stem
 
 
@@ -641,9 +713,16 @@ def _publics(folder, stems):
     for name, stem in stems.items():
         try:
             with open(os.path.join(folder, stem + ".obj"), "rb") as f:
-                symbols = watcom._omf_publics(f.read())
+                body = f.read()
         except OSError:
             continue
+        k = cache.key(body)                                  # (an object's publics: read once, kept by its bytes)
+        had = cache.get("omf_publics", k)
+        if had is None:
+            symbols = watcom._omf_publics(body)
+            cache.put("omf_publics", k, "\n".join(sorted(symbols)).encode("utf-8"))
+        else:
+            symbols = set(had.decode("utf-8").split("\n")) - {""}
         # as the compiler decorates a C name: _name (__cdecl, or __stdcall with an open argument
         # list), _name@N (__stdcall), name_ (register arguments)
         symbol = next((s for s in sorted(symbols) if s in ("_" + name, name, name + "_") or
@@ -939,21 +1018,52 @@ def _build16(b, path, m, folder):
         forced |= {n for n in m.order if n in stems and n not in kept}
     fresh = set()                                            # (the folders beside whose header is written)
 
+    with open(path, "rb") as fh:
+        _last, _pages = struct.unpack_from("<HH", fh.read(6), 2)
+    loads_itself = _pages * 512 >= os.path.getsize(path) - 511
+
+    asm_read = {}                                            # (file -> (size, mtime, text): each read once)
+
+    def _asm_texts():
+        asm_dir = os.path.join(folder, "asm")
+        texts = []
+        for fn in (os.listdir(asm_dir) if os.path.isdir(asm_dir) else []):
+            if fn.endswith(".asm"):
+                p = os.path.join(asm_dir, fn)
+                st = os.stat(p)
+                had = asm_read.get(p)
+                if had is None or had[:2] != (st.st_size, st.st_mtime_ns):
+                    with open(p, encoding="utf-8", errors="replace") as fh:
+                        had = asm_read[p] = (st.st_size, st.st_mtime_ns, fh.read())
+                texts.append(had[2])
+        return "\n".join(texts)
+
+    near_seen = {}
+
+    def _near_reached():
+        """The symbols the hand-written code beside reaches near (`near ptr NAME`) -- found again
+        only when the assembly has changed since."""
+        text = _asm_texts()
+        k = hash(text)
+        if k not in near_seen:
+            near_seen.clear()
+            near_seen[k] = set(re.findall(r"near ptr ([\w@$?]+)", text))
+        return near_seen[k]
+
     def elsewhere(name):
         """A far function rebuilt from C, compiled into a code segment of its own beside its
-        segment (CODE<n>X) -- for one that does not fit back into its place. -> stem or None."""
+        segment (CODE<n>X) -- for one that does not fit back into its place. -> stem or None.
+        Not in a module that loads itself (KRNL386: DOS loads the whole file and its own start
+        sets up its segments and entries -- only the ones the original has; an export moved to
+        a segment of ours is a "Call to Undefined Dynalink")."""
         seg = segment_of.get(name)
-        if seg is None or name in m.near:
+        if seg is None or name in m.near or loads_itself:
             return None
         if any(c in m.near for c in re.findall(r"\b(\w+)\s*\(", texts[name].split("{", 1)[-1])):
             return None                                     # it calls near ones, which only its own segment reaches
         sym = public[name][0] if name in public else "_" + name
-        asm_dir = os.path.join(folder, "asm")
-        for fn in (os.listdir(asm_dir) if os.path.isdir(asm_dir) else []):
-            if fn.endswith(".asm"):
-                with open(os.path.join(asm_dir, fn), encoding="utf-8", errors="replace") as fh:
-                    if re.search(r"near ptr %s\b" % re.escape(sym), fh.read()):
-                        return None                         # hand-written code beside it reaches it near
+        if sym in _near_reached():
+            return None                                     # hand-written code beside it reaches it near
         sub = os.path.join(folder, "s%02dx" % seg)
         os.makedirs(sub, exist_ok=True)
         if sub not in fresh:                                    # (the header beside the function, as in its own
@@ -1281,6 +1391,15 @@ def build(module, outdir=None, call=True, log=print, gated=None):
     log("%s: decompiling" % b.name)
     m = kind.prepare(path, os.path.join(folder, "decompiled"))
     b.functions = len(m.all_keys)
+    from_cache = False
+    if b.kind == "ne" and gated is None and not os.environ.get("CB_NO_GATE"):
+        # every C function's verdict already known (kept by _gate16): the ones that differ go to
+        # assembly now, and the module is built once instead of twice
+        known = _gate16_known(path, m)
+        if known is not None:
+            b.gated, gated, from_cache = dict(known), known, True
+    if b.kind == "ne" and getattr(m, "description", None) is not None:
+        b.disputes = _disputes(m.description)
     log("%s: compiling %d functions, data and resources" % (b.name, len(m.order)))
     image = (_build16 if b.kind == "ne" else _build32)(b, path, m, folder)
     if not image:
@@ -1289,18 +1408,124 @@ def build(module, outdir=None, call=True, log=print, gated=None):
     shutil.copyfile(image, b.image)
     if b.kind == "ne":
         _whole_file_image(path, b.image)
-        if gated is None and not os.environ.get("CB_NO_GATE"):
-            from codebreaker.verify import isolated16
+        if (gated is None or from_cache) and not os.environ.get("CB_NO_GATE"):
+            # (built with the kept verdicts: only a C function not among them is run now)
             c = sorted(b.placed_c | getattr(b, "moved_c", set()))
             log("%s: running %d functions rebuilt from C beside the original's" % (b.name, len(c)))
-            differ = {n: why for n, verdict, why in isolated16.check(path, folder, c) if verdict == "differs"}
+            differ = _gate16(path, folder, c, m)
+            failed = [(n, w) for n, w in getattr(_gate16, "not_run", []) if w.startswith("the checker failed")]
+            if failed:
+                b.gate_error = "%d functions (%s)" % (len(failed), failed[0][1][:120])
+                log("%s: the gate could not run %d functions: %s" % (b.name, len(failed), failed[0][1][:120]))
+            # (and its calls beside the original's: what each call is followed by -- the check
+            # above answers a call as the description believes; this reads both as they are)
+            from codebreaker.verify import contract16
+            try:
+                for n, why in contract16.mismatches(path, folder, b.image, c).items():
+                    differ.setdefault(n, "its calls are not the original's: " + why)
+            except Exception as e:                           # (a check that fails says so: never "all agree")
+                b.contract_error = "%s: %s" % (type(e).__name__, e)
+                log("%s: the call-contract check FAILED: %s" % (b.name, b.contract_error))
+            cache.put("gate16_set", cache.key(open(path, "rb").read(), getattr(m, "header", "")),
+                      "\n".join(sorted(set(c) | set(gated or {}))).encode("utf-8"))
             if differ:
                 log("%s: %d do not do what the original does: rebuilt from their instructions" % (b.name, len(differ)))
-                return build(module, outdir=outdir, call=call, log=log, gated=differ)
+                return build(module, outdir=outdir, call=call, log=log, gated=dict(gated or {}, **differ))
     check(b)
     if call:
         run(b)
     return b
+
+
+def _disputes(d):
+    """[(name, who the callers say removes the arguments)] for each function the description
+    says otherwise of -- the original's own calls are the evidence (describe.callers_say)."""
+    from codebreaker.decompile import describe
+    try:
+        say = describe.callers_say(d)
+        out = []
+        with open(d.path, encoding="utf-8") as f:
+            for line in f:
+                p = line.rstrip("\n").split("\t")
+                if p[0] != "F" or len(p) < 4:
+                    continue
+                who = say.get(describe.where(int(p[1], 16)))
+                if who and who != ("callee" if int(p[3]) > 0 else "caller"):
+                    out.append((p[2], who))
+        return out
+    except Exception as e:                                   # (a report, not the build: never stops it)
+        return [("(not checked)", str(e)[:80])]
+
+
+def _gate16_keys(path, names, m):
+    import sys
+    from codebreaker.emulate import windows16
+    from codebreaker.verify import isolated16, win16
+    with open(path, "rb") as f:
+        module_key = cache.key(f.read())
+    tools = cache.key(cache.tool(watcom.ow_tool("wcc") or ""), functions.CFLAGS16,
+                      *[open(sys.modules[x.__name__].__file__, "rb").read() for x in (isolated16, windows16, win16)])
+    header = cache.key(getattr(m, "header", ""))
+    # (and the description's lines for the function and for each it calls: the checker answers
+    # a call as the description says the callee does -- what it removes, what it returns -- so
+    # a callee described anew is a verdict to make again)
+    name_line = {}
+    try:
+        with open(m.description.path, encoding="utf-8") as f:
+            for line in f:
+                p = line.split("\t")
+                if p[0] in ("F", "X") and len(p) > 2:
+                    name_line[p[2]] = line.rstrip("\n")
+    except (AttributeError, OSError):
+        pass
+
+    def deps(n):
+        called = set(re.findall(r"\b([A-Za-z_]\w*)\s*\(", m.texts.get(n, ""))) | {n}
+        return sorted(name_line[c] for c in called if c in name_line)
+    return {n: cache.key(module_key, tools, header, n, m.texts.get(n, ""), deps(n)) for n in names}
+
+
+def _gate16_known(path, m):
+    """{name: how it differs} when the gate's verdict is kept for every function the module has
+    as C text (the last build's set, recorded with it) -- else None."""
+    names = cache.get("gate16_set", cache.key(open(path, "rb").read(), getattr(m, "header", "")))
+    if names is None:
+        return None
+    names = [n for n in names.decode("utf-8").split("\n") if n]
+    differ = {}
+    for n, k in _gate16_keys(path, names, m).items():
+        had = cache.get("gate16", k)
+        if had is None:
+            return None
+        if had[:1] == b"D":
+            differ[n] = had[1:].decode("utf-8", "replace")
+    return differ
+
+
+def _gate16(path, folder, names, m):
+    """{name: how it differs} for the named functions rebuilt from C, each run beside the
+    original's (verify/isolated16.py). A function's verdict is kept (base/cache.py) by what
+    makes it: the original module, the function's C and the header it compiles with, the
+    compiler and its options, and the source of the checker and the emulator -- a function
+    the same as in an earlier build is not run again."""
+    from codebreaker.verify import isolated16
+    keys = _gate16_keys(path, names, m)
+    differ, run = {}, []
+    for n in names:
+        had = cache.get("gate16", keys[n])
+        if had is None:
+            run.append(n)
+        elif had[:1] == b"D":
+            differ[n] = had[1:].decode("utf-8", "replace")
+    _gate16.not_run = []
+    for n, verdict, why in isolated16.check(path, folder, run) if run else ():
+        if verdict == "not run":                             # (no verdict: not kept, and said)
+            _gate16.not_run.append((n, why))
+            continue
+        cache.put("gate16", keys[n], (b"D" + (why or "").encode("utf-8", "replace")) if verdict == "differs" else b"S")
+        if verdict == "differs":
+            differ[n] = why
+    return differ
 
 
 def main(argv):

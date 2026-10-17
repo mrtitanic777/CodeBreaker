@@ -29,6 +29,7 @@ its arithmetic helpers (__aFlmul, __aFuldiv ...), the frame it builds and takes 
 of assembly evidence makes a function assembly; the evidence is kept with the verdict.
 """
 import collections
+import struct
 
 import capstone
 import capstone.x86 as X
@@ -68,6 +69,24 @@ class Result(object):
 
 
 def module16(path, more=None):
+    """(see _module16) -- kept by the module's bytes, `more` and this file's source."""
+    import pickle
+    import sys
+    from codebreaker.base import cache
+    from codebreaker.decompile import describe as _d
+    with open(path, "rb") as f:
+        body = f.read()
+    k = cache.key(body, sorted((more or {}).items()), open(sys.modules[__name__].__file__, "rb").read(),
+                  open(_d.__file__, "rb").read())
+    had = cache.get("origin16", k)
+    if had is not None:
+        return pickle.loads(had)
+    res = _module16(path, more)
+    cache.put("origin16", k, pickle.dumps(res))
+    return res
+
+
+def _module16(path, more=None):
     """Every function of a 16-bit module, judged. `more`: {va: name} of functions found besides
     the ones the module's own tables give (the decompiler finds the ones only called). -> Result"""
     import os
@@ -94,6 +113,33 @@ def module16(path, more=None):
         end = later[0] if later else len(image)
         o = res.functions[va] = Origin(va, name)
         _judge(o, md, image, off, end, imported, set(starts[seg]))
+    # A function whose inner addresses a table names (KRNL386's fault chain: a start and an end
+    # of the instructions that may fault, with where to go on if they do) was written in
+    # assembly: its instructions have to be where the table says, which C's cannot be. Three
+    # words side by side -- a start, an end and where to go on -- all instructions of the same
+    # function and none its start.
+    for seg, offs in starts.items():
+        image = d.images.get(seg, b"")
+        inner, covered = {}, bytearray(len(image))
+        for k, off in enumerate(offs):
+            end = offs[k + 1] if k + 1 < len(offs) else len(image)
+            for ins in md.disasm(image[off:end], off):
+                if ins.address != off:
+                    inner[ins.address] = off
+                covered[ins.address:ins.address + ins.size] = b"" * ins.size
+        named = collections.defaultdict(set)
+        for at in range(0, len(image) - 5, 2):              # (a table of its own segment, not code)
+            if any(covered[at:at + 6]):
+                continue
+            a, b, c = struct.unpack_from("<HHH", image, at)
+            if a < b and a in inner and inner.get(b) == inner[a] and inner.get(c) == inner[a]:
+                named[inner[a]].add((seg, at, a, b))
+        for va, o in res.functions.items():
+            s, off = d.where[va]
+            if s == seg and off in named and o.language != "assembly":
+                s2, at, a, b = sorted(named[off])[0]
+                o.evidence.append("its instructions %04x-%04x are named by a table (%d:%04x)" % (a, b, s2, at))
+                o.language = "assembly"
     # A function that calls one taking its arguments in registers, having put them there itself,
     # was written in assembly as well (C passes arguments on the stack)
     by_place = {d.where[va]: o for va, o in res.functions.items()}
@@ -130,6 +176,7 @@ def module16(path, more=None):
 
 def _judge(o, md, image, start, end, imported, starts=()):
     written, prologue_ax, frame, last_push_seg, flags_set = set(), False, False, False, False
+    ax_from_ss = False
     prev_call, pending, code_in = False, None, {}
     first_ins = next(md.disasm(image[start:end], start), None)
     if first_ins is not None and first_ins.mnemonic == "pop":
@@ -140,6 +187,24 @@ def _judge(o, md, image, start, end, imported, starts=()):
         # nothing but its return: every register as it came (AX too, which a caller written in
         # assembly may go on using) -- compiled C would load its own in a prologue
         o.evidence.append("does nothing but return (%04x %s)" % (start, first_ins.mnemonic))
+        o.language = "assembly"
+        return
+    for kind in ("far", "near"):
+        taken = describe.popped_by_hand(image, start, kind)
+        if taken:
+            # it takes its own return address and its arguments off the stack by hand (IsZoomed:
+            # `mov cl, 20h / test ax, ... / pop ax / pop dx / pop bx / push dx / push ax`) -- a
+            # place in the first few instructions, not only the first; C cannot
+            o.evidence.append("takes its return address and %d bytes of arguments off by hand" % taken)
+            o.language = "assembly"
+            return
+    two = list(md.disasm(image[start:min(end, start + 12)], start))[:2]
+    if len(two) == 2 and two[0].mnemonic in ("call", "lcall") and two[1].mnemonic in ("ret", "retf") \
+            and not two[1].op_str:
+        # a call and a return, nothing else: whatever the callee leaves -- DS or ES from
+        # GetTaskQueueDS/ES, flags, any register -- goes back to the caller as it came. C hands
+        # back AX and DX only.
+        o.evidence.append("a call passed on (%04x %s %s; %s)" % (start, two[0].mnemonic, two[0].op_str, two[1].mnemonic))
         o.language = "assembly"
         return
     if first_ins is not None and first_ins.mnemonic in ("jmp", "ljmp") and end - start <= first_ins.size + 2:
@@ -164,6 +229,22 @@ def _judge(o, md, image, start, end, imported, starts=()):
             if ins.mnemonic in ("ret", "retf", "iret", "jmp", "ljmp") or len(body) > 400:
                 break
         end = max(end, body[-1].address + body[-1].size)
+    # It keeps DS for its caller round a call -- `push ds` in its prologue, `pop ds` before
+    # its return -- and never loads DS itself: what it calls may leave DS changed, and it gives
+    # the caller DS back as it came. C makes no such promise (a function rebuilt from it hands
+    # back whatever DS the callee left). KRNL386's far wrappers of near routines.
+    pushes = [i for i in body[:6] if i.mnemonic == "push" and i.op_str == "ds"]
+    if pushes and any(i.mnemonic in ("call", "lcall") for i in body) and \
+            not any(i.mnemonic in ("mov", "lds", "pop") and i.op_str.startswith("ds") and
+                    not (i.mnemonic == "pop" and any(r.address > i.address and r.mnemonic in ("ret", "retf")
+                                                     for r in body[body.index(i) + 1:body.index(i) + 4]))
+                    for i in body):
+        pops = [i for i in body if i.mnemonic == "pop" and i.op_str == "ds"]
+        if pops:
+            o.evidence.append("keeps DS for its caller round a call (%04x push ds .. %04x pop ds)"
+                              % (pushes[0].address, pops[-1].address))
+            o.language = "assembly"
+            return
     for ins in body:
         mn = ins.mnemonic
         ops = ins.operands
@@ -184,6 +265,10 @@ def _judge(o, md, image, start, end, imported, starts=()):
                 and not (ops[0].type == X.X86_OP_REG and ops[0].reg == X.X86_REG_BP):
             # SP copied to reach the stack through another register (no frame): hand-written
             o.evidence.append("reaches the stack through SP (%04x %s %s)" % (ins.address, mn, ins.op_str))
+        elif mn == "mov" and ins.op_str == "ds, ax" and ax_from_ss:
+            # DS made the stack segment (`mov ax, ss / mov ds, ax`): the data the callee is to
+            # see is on the stack -- switched by hand, around a call
+            o.evidence.append("loads DS with SS (%04x)" % ins.address)
         elif mn == "mov" and ins.op_str.startswith("ds, word ptr ["):
             # DS loaded from a variable (a segment it keeps, switched to): compiled code loads DS
             # from a register (the prologue's AX, far data), not from one of its own globals
@@ -267,6 +352,8 @@ def _judge(o, md, image, start, end, imported, starts=()):
             else:
                 pending = (pending[0], pending[1], pending[2] - 1)
         prev_call = mn in ("call", "lcall") or (prev_call and mn == "pop")
+        if "ax" in {ins.reg_name(r) for r in regs_written} or "eax" in {ins.reg_name(r) for r in regs_written}:
+            ax_from_ss = mn == "mov" and ins.op_str == "ax, ss"
         for r in regs_written:
             nm = ins.reg_name(r)
             written.add(nm)
