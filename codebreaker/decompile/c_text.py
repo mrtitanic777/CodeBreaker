@@ -14,6 +14,7 @@ whenever an address to one can escape. 16-bit code needs more said: which pointe
 arguments lie on the stack, what the segment registers hold. Those rules are here, per kind;
 what the two kinds share (the byte-piece notation, how a function is declared) is shared.
 """
+import os
 import re
 import struct
 
@@ -670,7 +671,41 @@ def _selector_sites(module_path):
     return out
 
 
+def _source_stamp(*modules):
+    """A digest of the source of the code that makes a result (a change to it makes it again)."""
+    from codebreaker.base import cache
+    return cache.key(*[open(mod.__file__, "rb").read() for mod in modules])
+
+
 def compilable16(module_path, outdir=None):
+    """The module made compilable (see _compilable16) -- kept (base/cache.py) by the module's
+    bytes, the decompiler and the source of what makes it: the same module built again (a
+    hunt builds one many times over) is not decompiled and made again. Its description is
+    written where it was asked for, as when it is made."""
+    import pickle
+    import sys
+    from codebreaker.base import cache
+    from codebreaker.decompile import decompiler, describe
+    with open(module_path, "rb") as f:
+        body = f.read()
+    k = cache.key(body, _source_stamp(sys.modules[__name__], decompiler, describe),
+                  cache.tool(decompiler._exe()), decompiler._language_stamp())
+    had = cache.get("compilable16", k)
+    if had is not None:
+        m, description = pickle.loads(had)
+        folder = outdir or os.path.dirname(m.description.path)
+        os.makedirs(folder, exist_ok=True)
+        m.description.path = os.path.join(folder, "description.txt")
+        with open(m.description.path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(description)
+        return m
+    m = _compilable16(module_path, outdir)
+    with open(m.description.path, encoding="utf-8") as f:
+        cache.put("compilable16", k, pickle.dumps((m, f.read())))
+    return m
+
+
+def _compilable16(module_path, outdir=None):
     from codebreaker.decompile import decompiler, describe
     texts, order, by_va, d = decompiler.decompile16(module_path, outdir)
     m = Module16()
@@ -711,19 +746,37 @@ def compilable16(module_path, outdir=None):
             if line.startswith("O\t"):
                 parts = line.rstrip("\n").split("\t")
                 if parts[4].startswith("__stdcall"):
-                    callee_pops[int(parts[2], 16)] = True
-    distance = {}
+                    # (kept by the call's own place: the function the description named for it
+                    # may since have been found to be two -- the call belongs to the one that
+                    # holds it, below)
+                    callee_pops[int(parts[1], 16)] = True
+    import bisect
+    starts_all = sorted(by_va)
+    held = {}
+    for site in callee_pops:
+        k = bisect.bisect_right(starts_all, site) - 1
+        if k >= 0 and starts_all[k] >> 16 == site >> 16:
+            held[starts_all[k]] = True
+    callee_pops = held
+    distance, model_of = {}, {}
     with open(d.path, encoding="utf-8") as f:
         for line in f:
             parts = line.rstrip("\n").split("\t")
             if parts[0] == "F" and len(parts) > 4:
                 distance[parts[2]] = "far" if parts[4].endswith("far") else "near" if parts[4].endswith("near") else None
+                if parts[4].startswith(("__stdcall16", "__cdecl16")):
+                    model_of[parts[2]] = parts[4]
     for va in sorted(by_va):
         name = by_va[va]
         raw = texts[name]
         head0 = raw.split("{", 1)[0]
         if distance.get(name) and "16near" not in head0 and "16far" not in head0 and re.search(r"\b%s\s*\(" % re.escape(name), head0):
-            raw = raw.replace(head0, re.sub(r"\b(%s\s*\()" % re.escape(name), "__%s \\1" % distance[name], head0, count=1), 1)
+            # its whole model, convention too: the decompiler leaves the default one
+            # (__stdcall16near) out, and a function with no convention named is compiled with
+            # OpenWatcom's own -- arguments in registers, where its callers push them
+            marker = model_of.get(name) if not re.search(r"__(stdcall|cdecl|pascal)\b", head0) else None
+            raw = raw.replace(head0, re.sub(r"\b(%s\s*\()" % re.escape(name), "%s \\1" % (marker or "__" + distance[name]),
+                                            head0, count=1), 1)
         far = set()
         for mm in _FACT.finditer(raw):
             if mm.group(1) == "P" and mm.group(3) == "4":
@@ -771,6 +824,8 @@ def compilable16(module_path, outdir=None):
             m.wide.add(name)
         text = re.sub(r"\b_([a-z]+Ram[0-9a-f]{8})\b", r"\1", text)     # (a global the decompiler named twice)
         m.texts[name] = _near_to_far(_far_reads(_buffer_fields(_far_locals(_stack_arguments(_entry_sp(_far_addresses(_interrupts(_open_arguments(text), m.interrupts))))))))
+        if seg in d.images:
+            m.texts[name] = _stack_segment_stores(m.texts[name], d.images[seg], off, _end_of(d, seg, off))
         if callee_pops.get(va):
             # its calls through pointers remove nothing themselves: the callee does (the arguments
             # are listed in stack order, so __stdcall lays them out as the original pushed them)
@@ -987,7 +1042,9 @@ def _stack_arguments(text):
 
 
 _SIZE = {"1": 1, "2": 2, "4": 4}
-_LOCAL = re.compile(r"(?m)^  (\w+?)(\d)? +(\w*Stack_([0-9a-f]+))( \[(\d+)\])?;\s*$")
+# (a name of its own: it was `_LOCAL` too, and replaced the 32-bit one above for every pass that
+# read it -- _keep_frame among them. A near pointer local is two bytes, its type kept for casts.)
+_LOCAL16 = re.compile(r"(?m)^  (\w+?)(\d)?(\s*\*+\s*|\s+)(\w*Stack_([0-9a-f]+))( \[(\d+)\])?;\s*$")
 
 
 _NEAR_OF_FAR = re.compile(r"\*\((\w+(?: \w+)?) \*\)\(\((\w+) __far \*\)")
@@ -1043,11 +1100,13 @@ def _buffer_fields(text):
     the buffer is made to reach it."""
     head, brace, body = text.partition("{")
     decl = {}
-    for mm in _LOCAL.finditer(body):
-        typ, width, name, off, _a, count = mm.groups()
-        elem = _SIZE.get(width or "", 2) if width else 2
+    for mm in _LOCAL16.finditer(body):
+        typ, width, stars, name, off, _a, count = mm.groups()
+        stars = (stars or "").strip()
+        elem = 2 if stars else _SIZE.get(width or "", 2) if width else 2
         size = int(count) * elem if count else elem                  # (bytes)
-        decl[name] = (int(off, 16), size, bool(count), mm.group(0), (typ or "") + (width or ""))
+        decl[name] = (int(off, 16), size, bool(count), mm.group(0),
+                      (typ or "") + (width or "") + (" " + stars if stars else ""))
     # A local whose address is passed on, with locals of its width right after it in the frame:
     # one buffer of them (a RECT copied into four words, its address given to a function that
     # converts it in place -- four variables of their own, only the first where the callee
@@ -1077,16 +1136,28 @@ def _buffer_fields(text):
               if v[2] and re.search(r"[(,]\s*(?:\(\w+\s*\*?\))?\s*&?%s\b" % n, body)}
     if not arrays:
         return text
+    # A buffer whose address is passed on is laid out as the original's frame had it: from its
+    # place up to the next buffer passed on, or the top of the frame (the saved BP, at 2) -- what
+    # the callee reads or fills is as long as the frame made room for (GetObject's 14-byte BITMAP;
+    # a WNDCLASS built word by word, then its address given to RegisterClass). Every local in that
+    # stretch, read or written, is a field of it, where it is: C would otherwise place them where
+    # it likes, and the callee would read past the buffer into whatever is there.
+    for owner, (ao, asz, _i, aline, _atyp) in list(arrays.items()):
+        others = [v[0] for k, v in arrays.items() if k != owner and v[0] < ao]
+        top = max(others + [2])
+        need = ao - top
+        if asz < need <= 0x400:
+            elem = _SIZE.get(_atyp[-1:], 2)
+            newline = re.sub(r"\[\d+\]", "[%d]" % ((need + elem - 1) // elem), aline)
+            body = body.replace(aline, newline, 1)
+            arrays[owner] = (ao, need, True, newline, _atyp)
     for name, (off, size, is_array, line, typ) in sorted(decl.items()):
         if is_array or name in arrays:
             continue
         n = re.escape(name)
-        uses = len(re.findall(r"(?<![\w.])%s\b" % n, body))
-        sets = re.search(r"(?<![\w.])%s\s*(?:[-+*/|&^]|<<|>>)?=(?!=)|&%s\b|%s\s*(?:\+\+|--)|(?:\+\+|--)\s*%s\b"
-                         % (n, n, n, n), body)
-        if uses < 2 or sets:                                 # (declared and read, never set)
+        if not re.search(r"(?<![\w.])%s\b" % n, body.replace(line, "", 1)):
             continue
-        owner = next((a for a, (ao, asz, _i, _l, _t) in arrays.items() if ao > off >= ao - asz - 0x10), None)
+        owner = next((a for a, (ao, asz, _i, _l, _t) in arrays.items() if ao > off >= ao - asz), None)
         if owner is None:
             continue
         ao, asz, _i, aline, _atyp = arrays[owner]
@@ -1100,6 +1171,54 @@ def _buffer_fields(text):
             body = body.replace(aline, newline, 1)
             arrays[owner] = (ao, need, True, newline, _atyp)
     return head + brace + re.sub(r"\n\n\n+", "\n\n", body)
+
+
+_ENDS = {}
+
+
+def _end_of(d, seg, off):
+    """Where the function at seg:off ends: the next function's start in its segment."""
+    key = (id(d), seg)
+    if key not in _ENDS:
+        _ENDS[key] = sorted(o for (s, o) in d.where.values() if s == seg)
+    starts = _ENDS[key]
+    import bisect
+    k = bisect.bisect_right(starts, off)
+    return starts[k] if k < len(starts) else len(d.images.get(seg, b""))
+
+
+def _stack_segment_stores(text, code, start, end):
+    """The original stores SS into its frame (`mov [bp-0Ch], ss`) as the segment half of a far
+    pointer it builds there to a local -- WNDCLASS.lpszClassName, CBT_CREATEWND.lpcs -- and the
+    decompiler drops that store (a copy of the incoming SS, taken for a register saved). Put back
+    where the buffer holding that place has it: SS written there just before the first call the
+    buffer's address is passed to."""
+    import capstone
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+    places = []
+    for ins in md.disasm(bytes(code[start:end]), start):
+        mm = re.fullmatch(r"word ptr \[bp - (0x[0-9a-f]+|\d+)\], ss", ins.op_str) if ins.mnemonic == "mov" else None
+        if mm:
+            places.append(int(mm.group(1), 0) + 2)              # (the decompiler's offset: from the entry SP)
+    if not places:
+        return text
+    arrays = {mm.group(2): (int(mm.group(3), 16), int(mm.group(4)), mm.group(1))
+              for mm in re.finditer(r"(?m)^  ([\w ]*?\w(?:\s*\*+)?)\s*\b(\w*Stack_([0-9a-f]+)) \[(\d+)\];", text)}
+    ss = "unaff_SS" if re.search(r"\bunaff_SS\b", text) else "codebreaker_ss()"
+    for place in sorted(set(places)):
+        for arr, (ao, count, typ) in arrays.items():
+            elem = 2 if "*" in typ else _SIZE.get(typ.strip()[-1:], 2)
+            if not ao > place >= ao - count * elem:
+                continue
+            at = ao - place
+            store = "(*(int2 *)((uint1 *)%s + 0x%x)) = %s;" % (arr, at, ss)
+            if store in text:
+                break
+            call = re.search(r"(?m)^([ \t]+)(?=[^\n;]*\w\((?:[^\n;]*[(,])?\s*(?:\(\w+\s*\*?\))?\s*&?%s\b)" % re.escape(arr), text)
+            if call:
+                text = text[:call.start()] + call.group(1) + store + "\n" + text[call.start():]
+            break
+    return text
 
 
 def _far_locals(text):
@@ -1149,11 +1268,16 @@ def interrupt_helper_name(vector, regs):
     return "int%02x_%s" % (vector, "_".join(regs) if regs else "none")
 
 
-def _far_addresses(text):
+def _far_addresses(text, pointers=None):
     """An address made of a segment the decompiler could not fold to a constant and an offset
-    (`MK_FP(seg, (T *)off)`, its printing) as a far pointer to T: `(T __far *)MK_FP(seg, off)`."""
+    (`MK_FP(seg, (T *)off)`, its printing) as a far pointer to T: `(T __far *)MK_FP(seg, off)`.
+    An offset with no cast is a pointer's own arithmetic (`MK_FP(seg, p + 2)`, p an `int2 *`:
+    the word two words on) -- the place is a T as the pointer is; only an offset that is no
+    pointer at all is taken a byte at a time."""
     if "MK_FP(" not in text:
         return text
+    if pointers is None:                                    # (the function's own: `T *name;`)
+        pointers = {name: ty for ty, name in re.findall(r"(?m)^\s+([A-Za-z_]\w*(?: [A-Za-z_]\w*)?) \*(\w+);", text)}
     out, at = [], 0
     for mm in re.finditer(r"\bMK_FP\(", text):
         if mm.start() < at:
@@ -1163,12 +1287,15 @@ def _far_addresses(text):
             continue
         seg, off = args[0].strip(), args[1].strip()
         cast = re.match(r"^\(([\w ]+?)\s*\*\)\s*(.*)$", off, re.S)
-        target = cast.group(1) if cast else "uint1"
+        base = re.match(r"^\(?\s*(\w+)\s*(?:[+-][^,]*)?\)?$", off)
+        target = cast.group(1) if cast else pointers.get(base.group(1), "uint1") if base else "uint1"
+        if target in ("void", "code"):
+            target = "uint1"
         offset = cast.group(2) if cast else off
         if text[:mm.start()].rstrip().endswith("(*") and text[after:].lstrip().startswith(")("):
             target = "code"                                # (*MK_FP(seg, off))(...): a call to code there
-        out.append(text[at:mm.start()] + "((%s __far *)MK_FP(%s, %s))" % (target, _far_addresses(seg),
-                                                                          _far_addresses(offset)))
+        out.append(text[at:mm.start()] + "((%s __far *)MK_FP(%s, %s))" % (target, _far_addresses(seg, pointers),
+                                                                          _far_addresses(offset, pointers)))
         at = after
     return "".join(out) + text[at:]
 

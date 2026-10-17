@@ -311,10 +311,134 @@ def returns(code, off, limit=600, want=None):
             if target is not None:                       # (through a table or register: not followed)
                 work.append(target)
             continue
+        if ins.mnemonic in ("ljmp", "iret"):
+            continue                                     # (a far jump leaves: what is after it is someone else's)
         if (ins.mnemonic.startswith("j") or ins.mnemonic in ("loop", "loope", "loopne", "jcxz")) and target is not None:
             work.append(target)
         work.append(ins.address + ins.size)
     return None, -1
+
+
+def callers_say(d):
+    """{(seg, off): "callee" | "caller"} -- who removes a function's arguments, as the original's
+    own calls to it show: every call that pushed something before it and is followed by
+    `add sp, n` says the caller does; every one that is not says the callee does. Only a function
+    whose calls (two at least) all say the same is in it. The callers are the original program's
+    own word on how each callee is called -- the callee's instructions can hide it (arguments
+    taken off by hand, a shared epilogue)."""
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+    votes = {}
+    for seg, img in d.images.items():
+        ins = list(md.disasm(bytes(img), 0))
+        for k, i in enumerate(ins[:-1]):
+            if i.mnemonic == "call" and i.op_str.startswith("0x") and "," not in i.op_str:
+                target = (seg, int(i.op_str, 16) & 0xFFFF)
+            elif i.mnemonic == "lcall" and "," in i.op_str and i.op_str.startswith("0x"):
+                s, o = (int(x, 16) for x in i.op_str.split(", "))
+                target = where((s << 16) | o) if s < 0xE000 else None
+            else:
+                continue
+            if target is None or k == 0 or ins[k - 1].mnemonic != "push":
+                continue                                     # (nothing pushed just before: says nothing)
+            nxt = ins[k + 1]
+            who = "caller" if nxt.mnemonic == "add" and nxt.op_str.startswith("sp, ") else "callee"
+            votes.setdefault(target, []).append(who)
+    return {t: v[0] for t, v in votes.items() if len(v) >= 2 and len(set(v)) == 1}
+
+
+def forwards(d, seg, off, kind):
+    """Bytes of arguments a thunk's caller has removed, for a thunk that puts more arguments
+    under its return address and jumps on: `pop bx / pop dx` (the return address), `push`es (the
+    words it adds), `push dx / push bx`, then `jmp` / `ljmp` to the function that does the work
+    (USER's 1:0110 adds a 0 and goes to BeginPaint's body at 1:75C8). What the target removes,
+    less the words the thunk added. -> bytes, or None when it is not such a thunk."""
+    code = (getattr(d, "images", None) or {}).get(seg) or d.segment_bytes.get(seg, b"")   # (relocated: a far jump's segment as the placeholder)
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+    ins = list(md.disasm(bytes(code[off:off + 32]), off))[:12]
+    words = 2 if kind == "far" else 1
+    regs = ("ax", "bx", "cx", "dx", "si", "di", "es")
+    if len(ins) < 2 * words + 2 or any(i.mnemonic != "pop" or i.op_str not in regs for i in ins[:words]):
+        return None
+    ret = [i.op_str for i in ins[:words]]
+    k, added = words, 0
+    while k < len(ins) and ins[k].mnemonic in ("push", "xor", "mov", "sub") and \
+            not (ins[k].mnemonic == "push" and ins[k].op_str == ret[-1]):
+        if ins[k].mnemonic == "push":
+            added += 1
+        elif any(r in ins[k].op_str.split(",")[0] for r in ret):
+            return None                                      # (its return address changed)
+        k += 1
+    back = [i.op_str for i in ins[k:k + words] if i.mnemonic == "push"]
+    if back != list(reversed(ret)) or not added or k + words >= len(ins):
+        return None
+    j = ins[k + words]
+    if j.mnemonic == "ljmp" and re.fullmatch(r"0x[0-9a-f]+(, |:)0x[0-9a-f]+", j.op_str):
+        s, o = (int(x, 16) for x in re.split(r", |:", j.op_str))
+        if s >= 0xE000:
+            return None                                      # (another module's: not known here)
+        tseg, toff = where((s << 16) | o)
+    elif j.mnemonic == "jmp" and re.fullmatch(r"0x[0-9a-f]+", j.op_str):
+        tseg, toff = seg, int(j.op_str, 16) & 0xFFFF
+    else:
+        return None
+    _k, pop = returns(d.segment_bytes.get(tseg, b""), toff, want=kind)
+    if pop is None or pop < 0:
+        return None
+    return max(0, pop - 2 * added)
+
+
+def popped_by_hand(code, off, kind):
+    """Bytes of arguments a function takes off the stack itself at its start: its return
+    address popped (one word near, two far), then more words popped, then the return address
+    pushed back. -> bytes, or None when it does not start so."""
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+    ins = list(md.disasm(bytes(code[off:off + 40]), off))[:20]
+    words = 2 if kind == "far" else 1
+    regs = ("ax", "bx", "cx", "dx", "si", "di", "bp", "es")
+
+    def quiet(i):                                            # (leaves the stack and the flow alone)
+        return i.mnemonic not in ("push", "pop", "call", "lcall", "ret", "retf", "jmp", "ljmp", "int", "enter",
+                                  "leave", "pushf", "popf", "pusha", "popa") \
+            and not i.mnemonic.startswith("j") and "sp" not in i.op_str
+    k = 0
+    while k < len(ins) and k < 3 and quiet(ins[k]):          # (IsIconic: `mov cl, 20h / test ax, ...` first)
+        k += 1
+    if k < len(ins) and ins[k].mnemonic == "call" and ins[k].op_str.startswith("0x") and "," not in ins[k].op_str:
+        # a helper does it for it (USER's PostQuitMessage, GetSysColor: `call 8128`, which pops
+        # its own return address, this one's, and the arguments, pushes this one's back and
+        # `jmp bx` home): the helper's pops past its own return address are this function's
+        helper = int(ins[k].op_str, 16) & 0xFFFF
+        if helper != off:
+            h = list(md.disasm(bytes(code[helper:helper + 40]), helper))[:20]
+            hp = []
+            j = 0
+            while j < len(h) and h[j].mnemonic == "pop" and h[j].op_str in regs:
+                hp.append(h[j].op_str)
+                j += 1
+            if len(hp) > 1 + words:
+                while j < len(h) and j < 14 and quiet(h[j]):
+                    j += 1
+                back = [i.op_str for i in h[j:j + words] if i.mnemonic == "push"]
+                rest = h[j + words:j + words + 6]
+                home = any(i.mnemonic == "jmp" and i.op_str == hp[0] for i in rest)
+                if back == list(reversed(hp[1:1 + words])) and home:
+                    return 2 * (len(hp) - 1 - words)
+        return None
+    pops = []
+    while k < len(ins) and ins[k].mnemonic == "pop" and ins[k].op_str in regs:
+        pops.append(ins[k].op_str)
+        k += 1
+    if len(pops) <= words:
+        return None
+    while k < len(ins) and k < 12 and quiet(ins[k]):         # (GetAsyncKeyState: `xor ah, ah` between)
+        if any(r in ins[k].op_str.split(",")[0] for r in pops[:words]):
+            return None                                      # (its return address changed: not given back)
+        k += 1
+    back = [i.op_str for i in ins[k:k + words] if i.mnemonic == "push"]
+    # (the return address pushed back as it came: the last popped of it first)
+    if back != list(reversed(pops[:words])):
+        return None
+    return 2 * (len(pops) - words)
 
 
 def windows_far_prologue(code, off):
@@ -359,6 +483,27 @@ def result_bytes(code, start, end, passes=None):
         for i in ins:                                        # body: its result is that one's
             if i.mnemonic == "jmp" and i.operands and i.operands[0].type == capstone.CS_OP_IMM                     and not start <= (i.operands[0].imm & 0xFFFF) < end:
                 passes.append(("into", i.operands[0].imm & 0xFFFF))
+    def _segment_in_dx(a):
+        # Before what sets AX, along the straight run into it: the first thing to set DX is a
+        # segment register put there (`mov dx, es`) -- the selector of a far pointer that goes
+        # back in DX:AX (KRNL386's `mov es, sel / mov dx, es / mov ax, es:[off]`). A number or
+        # a sum there is as often scratch, and is left out.
+        for _n in range(8):
+            prev = into.get(a, [])
+            if len(prev) != 1 or prev[0] not in at or prev[0] < prologue:
+                return False
+            a = prev[0]
+            p = ins[at[a]]
+            if p.group(capstone.CS_GRP_CALL):
+                return False
+            try:
+                _r, w = p.regs_access()
+            except capstone.CsError:
+                return False
+            if dx & set(w):
+                return p.mnemonic == "mov" and p.op_str.split(", ")[-1] in ("es", "ds", "ss", "cs")
+        return False
+
     best = 0
     for i in ins:
         if i.mnemonic not in ("ret", "retf"):
@@ -387,7 +532,7 @@ def result_bytes(code, start, end, passes=None):
                 continue
             if ax & set(written):
                 if p.mnemonic != "pop":
-                    best = max(best, 4 if wide or (dx & set(written)) else 2)
+                    best = max(best, 4 if wide or (dx & set(written)) or _segment_in_dx(p.address) else 2)
                 continue
             w = wide or bool(dx & set(written) and steps < 3 and (p.mnemonic != "pop" or not saves_dx))
             work += [(q, w, steps + (0 if p.mnemonic in ("pop", "leave", "push") else 1)) for q in into.get(a, [])]
@@ -510,7 +655,17 @@ def model_line(d, va, name, default="near"):
     else:
         kind, pop = returns(code, off)
     # A function that removes its own arguments says so in its return (`retf 6`); one that ends
-    # in a plain return leaves them to the caller.
+    # in a plain return leaves them to the caller -- unless it took them off by hand first
+    # (USER's IsChild: `pop ax; pop dx` its return address, `pop bx; pop cx` its two arguments,
+    # `push dx; push ax` the return address back, then a plain `retf`).
+    fwd = forwards(d, seg, off, kind or default)
+    if fwd is not None:
+        pop, kind = fwd, "far" if (kind or default) == "far" else kind
+    # (and what it took off by hand at its start comes on top of what its return removes: USER's
+    # call-hook dispatcher 1:8005 pops one word by hand, then `retf 8` -- five words in all)
+    hand = popped_by_hand(code, off, kind or default) or 0
+    if hand and pop >= 0:
+        pop += hand
     conv = "__stdcall16" if pop > 0 else "__cdecl16" if pop == 0 else "__stdcall16"
     # what it returns, as its instructions show (where it runs to: the next function's start)
     result = getattr(d, "results", {}).get(va)

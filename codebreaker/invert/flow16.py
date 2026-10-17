@@ -158,7 +158,7 @@ def _table_switches(blocks):
         h.selreg = reg
         h.selbase = cut                                     # (the selector's code ends there: the sub is the table's)
         h.table = None
-        h.succ = list(dict.fromkeys([t for v, t in sorted(h.cases)] + [default]))
+        h.succ = sorted(set([t for v, t in h.cases] + [default]))   # (the arms in the code's order: the source's)
         d.succ, d.term = [], "dead"
         if other != default:
             blocks[other].succ, blocks[other].term = [], "dead"
@@ -173,6 +173,11 @@ _REG16 = {"ax", "bx", "cx", "dx", "si", "di"}
 
 
 def _cmp_of(ins, reg=None):
+    if ins.mnemonic in ("or", "test", "and") and re.fullmatch(r"(\w+), \1", ins.op_str):   # (a register tested: with 0)
+        r = ins.op_str.split(",")[0]
+        if r in _REG16 | {"al"} and (not reg or r == reg):
+            return r, 0
+        return None
     if ins.mnemonic != "cmp":
         return None
     m = re.fullmatch(r"(\w+), (0x[0-9a-f]+|\d+)", ins.op_str)
@@ -205,7 +210,7 @@ def _compare_switches(blocks):
             continue
         cases, leaves, region, ok = [], set(), {h.id}, [True]
 
-        def walk(bid, v, first=False):
+        def walk(bid, v, first=False, lo=None):
             blk = blocks[bid]
             seq = blk.insns[-2:] if first else blk.insns
             k = 0
@@ -227,30 +232,62 @@ def _compare_switches(blocks):
             elif last.mnemonic in ("jne", "jnz"):
                 cases.append((v, fall))
                 follow(taken, v)
+            elif last.mnemonic in ("jl", "jb") and k:       # (below LO one way: the values from LO on the other)
+                follow(taken, v)
+                follow(fall, v, v)
+            elif last.mnemonic in ("jle", "jbe") and lo is not None and 0 <= v - lo <= 16 and not test_block(taken, reg):
+                cases.extend((x, taken) for x in range(lo, v + 1))   # (LO..HI: a run of cases the compiler tests
+                follow(fall, v)                                    #  as a range)
+            elif last.mnemonic in ("jg", "ja") and lo is not None and 0 <= v - lo <= 16 and not test_block(fall, reg):
+                cases.extend((x, fall) for x in range(lo, v + 1))
+                follow(taken, v)
             else:
                 follow(taken, v)
                 follow(fall, v)
 
-        def follow(t, v):
+        def follow(t, v, lo=None):
             if t in region:
                 return
             if test_block(t, reg) and all(p in region for p in preds[t]):
                 region.add(t)
-                walk(t, v)
+                walk(t, v, lo=lo)
             else:
                 leaves.add(t)
+                ins_ = blocks[t].insns                      # (a last compare with no jump after it: its case is
+                c_ = _cmp_of(ins_[0], reg) if ins_ else None  #  the block it falls into - the default's too)
+                if c_ and len(ins_) > 1 and ins_[1].mnemonic not in CJMP and all(p in region for p in preds[t]):
+                    cases.append((c_[1], t))
 
         walk(h.id, None, first=True)
         vals = [v for v, t in cases]
-        if not ok[0] or len(leaves) != 1 or len(set(vals)) < 3 or len(set(vals)) != len(vals):
+        # (one or two values are a switch too when the selector was loaded into the register for the tests alone -
+        #  `mov ax,[m]; cmp ax,K1; je; cmp ax,K2; je`: an if would compare the memory itself)
+        loaded = reg in ("ax", "al") and len(ins) >= 3 and ins[-3].mnemonic == "mov" and ins[-3].op_str.startswith(reg + ", ") and "[" in ins[-3].op_str
+        loaded = loaded or reg == "ax" and len(ins) >= 3 and ins[-3].mnemonic == "mov" and \
+            ins[-3].op_str in ("si, ax", "di, ax")          # (an assignment's value - c = f() - compared: a switch's)
+        loaded = loaded or reg == "ax" and len(ins) >= 4 and ins[-3].mnemonic in ("cbw", "cwde") and \
+            ins[-4].mnemonic == "mov" and ins[-4].op_str.startswith("al, ") and "[" in ins[-4].op_str   # (a byte widened)
+        computed = reg in ("ax", "al") and len(ins) >= 3 and ins[-3].mnemonic in ("and", "or", "xor", "add", "sub", "shl", "shr", "sar") \
+            and ins[-3].op_str.split(",")[0] in ("ax", "al")   # (a value worked out once, compared twice: a switch's)
+        if not ok[0] or len(leaves) != 1 or len(set(vals)) < (1 if loaded else 2 if computed else 3) or len(set(vals)) != len(vals):
             continue
         default = leaves.pop()
+
+        def through(t):                                     # (a case reached by a jmp of the compares' own - the
+            blk = blocks[t]                                 #  long form of a jump: jne over, jmp to the case)
+            if len(blk.insns) == 1 and blk.term == "jmp" and all(p in region for p in preds[t]):
+                region.add(t)
+                return blk.succ[0]
+            return t
+        cases = [(v, through(t)) for v, t in cases]
+        default = through(default)
         h.term = "switch"
         h.cases = cases
         h.default = default
         h.selreg = reg
         h.table = None
-        h.succ = list(dict.fromkeys([t for v, t in sorted(cases)] + [default]))
+        h.succ = sorted(set([t for v, t in cases] + [default]))
+        # (the arms in the code's order, the default's too - the source's, and one falls into the next as written)
         for r in region - {h.id}:
             blocks[r].succ = []
             blocks[r].term = "dead"
@@ -373,6 +410,20 @@ def structure(blocks, entry=0):
     # nested shared tails multiply: one MASM 5.10 function came out at 39,000 lines.
     emitted = set()
     _big = {}
+    def short_to(b, stops):
+        """a straight run of few blocks from b to one of stops (a switch's join, a loop's head): a tail
+        the compiler shares between arms (cross-jumped), each arm's own copy in the source"""
+        if not stops or not casestack:                      # (a switch's arms only)
+            return False
+        n, c = 0, b
+        while c not in stops:
+            blk = blocks[c]
+            if blk.term not in ("fall", "jmp") or len(blk.succ) != 1 or n >= 3:
+                return False
+            n += 1
+            c = blk.succ[0]
+        return 0 < n and sum(blocks[x].hi - blocks[x].lo for x in [b]) <= 8
+
     def big(b):
         if b not in _big:
             seen = {b}; work = [b]
@@ -384,6 +435,7 @@ def structure(blocks, entry=0):
 
     active = set()        # blocks currently being expanded on the recursion stack (ancestor guard)
     loopstack = []        # enclosing loops as (header, follow): edges to follow -> break, to header -> continue
+    casestack = []        # the arms of the switches by compares being structured: reaching another is a goto
 
     def ends_terminal(nodes):
         if not nodes: return False
@@ -401,6 +453,12 @@ def structure(blocks, entry=0):
         while b is not None and b != EXIT:
             if loopstack:                                   # break/continue for the innermost loop
                 h, fol, lbody, lflag = loopstack[-1]
+                if casestack and casestack[-1][1] == (len(loopstack), b):
+                    return out                              # (a switch's arm at its join, the loop's follow: the switch then breaks)
+                if b == fol and casestack and casestack[-1][1][0] == len(loopstack):
+                    # (a switch's arm leaving the loop: a break would leave the switch - the return
+                    #  there copied in, or a goto)
+                    out.append(('block', b) if blocks[b].term == "ret" else ('goto', None, b)); return out
                 if b == fol: out.append(('break',)); return out
                 if b == h: out.append(('continue',)); return out
                 if b not in lbody and not lflag[0]:
@@ -427,10 +485,13 @@ def structure(blocks, entry=0):
                     out.extend(sub) if ends_terminal(sub) else out.append(('goto', None, b))
                     return out
             if b in stops:
+                if casestack and b in casestack[-1][0]:
+                    out.append(('goto', None, b))       # (into another arm: the case falls into it)
                 break
             if b in active or b in local:                   # ancestor/irreducible re-entry -> goto
                 out.append(('goto', None, b)); break
-            if b in emitted and big(b) and not os.environ.get("CFG_NOCAP"):   # large region already emitted elsewhere
+            if b in emitted and big(b) and not os.environ.get("CFG_NOCAP") and not short_to(b, stops):   # large region already emitted elsewhere
+                                                                          # (a short tail to where the arm ends: copied)
                 out.append(('goto', None, b)); break
             emitted.add(b)
             local.add(b)
@@ -462,6 +523,20 @@ def structure(blocks, entry=0):
         if loopstack and join is not None:
             _h, _fol, _lbody, _lf = loopstack[-1]
             if join not in _lbody and join != _fol: join = None
+        if loopstack and loopstack[-1][0] == b and (join is None or join not in loopstack[-1][2]):
+            _h, _fol, _lbody, _lf = loopstack[-1]          # (the switch heading its loop: the join where the arms
+            def reach(t):                                   #  that stay in the loop meet, before the back edge)
+                seen_, work_ = {t}, [t]
+                while work_:
+                    for x in blocks[work_.pop()].succ:
+                        if x in _lbody and x != b and x not in seen_:
+                            seen_.add(x); work_.append(x)
+                return seen_
+            stay = [reach(t) for t in blk.succ if t in _lbody and t != b]
+            common = set.intersection(*stay) if stay else set()
+            firsts = [j for j in common if all(j == k or k in reach(j) for k in common)]
+            if len(firsts) == 1:
+                join = firsts[0]
         sub = stops | ({join} if join is not None else set())
         cases = []
         for t in blk.succ:
@@ -469,6 +544,13 @@ def structure(blocks, entry=0):
                 vals = sorted(v for v, x in blk.cases if x == t) + (["default"] if t == blk.default else [])
                 if t == join and vals == ["default"]:
                     continue                               # (no default: the rest go to the end)
+                arms = set(blk.succ) - {t, join}
+                casestack.append((arms, (len(loopstack), join)))
+                try:
+                    cases.append((vals, seq_from(t, sub | arms) if t != join else []))
+                finally:
+                    casestack.pop()
+                continue
             else:
                 vals = [i for i, x in enumerate(blk.table) if x == t]
             cases.append((vals, seq_from(t, sub) if t != join else []))
@@ -551,7 +633,12 @@ def structure(blocks, entry=0):
         # first, then walk onward; re-reaching h is the back-edge -> continue, reaching follow -> break.
         loopstack.append((h, follow, body, [False]))
         hblk = blocks[h]
-        if hblk.term == "cond":
+        if hblk.term == "switch":                          # (a switch heading the loop: its arms, then on)
+            node, after = do_switch(h, {h})
+            body_t = [node]
+            if after is not None and after != h and after != EXIT:
+                body_t += seq_from(after, {h})
+        elif hblk.term == "cond":
             node, after = do_if(h, {h})
             body_t = [node]
             if after is not None and after != h and after != EXIT:
