@@ -49,6 +49,170 @@
 #include "sleigh_arch.hh"
 #include "loadimage.hh"
 
+#include <atomic>
+#include <chrono>
+#include <new>
+#include <thread>
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <psapi.h>
+#include <io.h>
+#pragma comment(lib, "psapi.lib")
+#undef LoadImage                // (a Windows macro: the decompiler core has a class by that name)
+#else
+#include <unistd.h>
+#endif
+
+// ---- The governor: one function may not take the machine down -------------------------------
+// A wrong function start (the middle of an instruction, data that decodes) sends the analysis
+// through "flow" that never ends, and its data structures grow with the square of what it saw:
+// once, one run grew to 27 GB and the machine went down with it. So the program keeps its own
+// account of the memory it holds (every new and delete), and a function that takes more than its
+// budget (CB_MEMORY_MB, 1536 by default) or runs longer than CB_FUNCTION_SECONDS (120) is ended
+// where it is: its failure is written after its marker, and the program exits. Whoever runs it
+// starts it again from the next function (codebreaker/decompile/decompiler.py: _run_resuming).
+// And the operating system holds it to a hard ceiling besides (a Windows job), for what the
+// account does not see.
+namespace governor {
+std::atomic<long long> held{0};          // bytes held now
+long long budget = 0;                    // 0: not yet set up (before main) -- no limit
+std::atomic<bool> tripping{false};
+std::atomic<long long> started_ms{0};    // when the function being done began (0: none)
+
+void fail_and_exit(const char* why, int code) {
+  if (tripping.exchange(true)) return;
+  // (no allocation here: the stream library would come back into operator new)
+  char buf[400];
+  int n = std::snprintf(buf, sizeof(buf), "/* decompile failed: %s, in %s / %s */\n\n", why,
+                        ghidra::cb_action, ghidra::cb_rule);
+  std::fflush(stdout);
+#ifdef _WIN32
+  _write(1, buf, n);
+#else
+  ::write(1, buf, n);
+#endif
+  std::_Exit(code);
+}
+}  // namespace governor
+
+void* operator new(std::size_t n) {
+  if (governor::budget && governor::held.load(std::memory_order_relaxed) + (long long)n > governor::budget)
+    governor::fail_and_exit("over the memory budget (CB_MEMORY_MB)", 3);
+  void* p = std::malloc(n + 16);
+  if (!p) throw std::bad_alloc();
+  *(std::size_t*)p = n;
+  governor::held.fetch_add((long long)n, std::memory_order_relaxed);
+  return (char*)p + 16;
+}
+void operator delete(void* p) noexcept {
+  if (!p) return;
+  char* q = (char*)p - 16;
+  governor::held.fetch_sub((long long)*(std::size_t*)q, std::memory_order_relaxed);
+  std::free(q);
+}
+void operator delete(void* p, std::size_t) noexcept { operator delete(p); }
+void* operator new[](std::size_t n) { return operator new(n); }
+void operator delete[](void* p) noexcept { operator delete(p); }
+void operator delete[](void* p, std::size_t) noexcept { operator delete(p); }
+
+namespace governor {
+long long now_ms();
+
+long long process_bytes() {
+#ifdef _WIN32
+  PROCESS_MEMORY_COUNTERS_EX pm = {};
+  if (GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pm, sizeof(pm)))
+    return (long long)pm.PrivateUsage;
+#endif
+  return held.load();
+}
+
+// Bounded analysis (docs/CORE_ROADMAP.md, phase 1): the analysis asks, at the places it can stop
+// cleanly, whether it must. A function past three quarters of the memory budget -- what the
+// process held when it began, and then some -- or past CB_MAX_STEPS rule tests fails there, like
+// any analysis error: its memory freed, and the next function goes on in the same process.
+long long base_bytes = 0;                // what the process held when the function began
+long long soft_bytes = 0;
+unsigned long long max_steps = 0;
+char soft_why[200];
+
+const char* over_budget() {
+  if (max_steps && ghidra::cb_steps > max_steps) {
+    std::snprintf(soft_why, sizeof(soft_why), "over the analysis budget (%llu rule tests) in %s / %s",
+                  ghidra::cb_steps, ghidra::cb_action, ghidra::cb_rule);
+    return soft_why;
+  }
+  long long now = process_bytes();
+  if (soft_bytes && now - base_bytes > soft_bytes) {
+    std::snprintf(soft_why, sizeof(soft_why), "over the analysis budget (%lld MB) in %s / %s",
+                  (now - base_bytes) >> 20, ghidra::cb_action, ghidra::cb_rule);
+    return soft_why;
+  }
+  return nullptr;
+}
+
+void begin_function() {
+  ghidra::cb_steps = 0;
+  base_bytes = process_bytes();
+  started_ms = now_ms();
+}
+
+long long now_ms() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+void set_up() {
+  const char* mb = std::getenv("CB_MEMORY_MB");
+  long long limit = (mb ? std::atoll(mb) : 1536) * 1024 * 1024;
+  budget = limit;
+#ifdef _WIN32
+  // the operating system's ceiling: the budget and room for what is not counted (the
+  // runtime's own, the stream buffers)
+  HANDLE job = CreateJobObjectA(nullptr, nullptr);
+  if (job) {
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION li = {};
+    li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+    li.ProcessMemoryLimit = (SIZE_T)(limit + 512LL * 1024 * 1024);
+    if (SetInformationJobObject(job, JobObjectExtendedLimitInformation, &li, sizeof(li)))
+      AssignProcessToJobObject(job, GetCurrentProcess());
+  }
+#endif
+  soft_bytes = limit / 4 * 3;
+  const char* st = std::getenv("CB_MAX_STEPS");
+  max_steps = st ? std::strtoull(st, nullptr, 10) : 400000000ULL;
+  ghidra::cb_over_budget = over_budget;
+  const char* sec = std::getenv("CB_FUNCTION_SECONDS");
+  const long long max_ms = (sec ? std::atoll(sec) : 120) * 1000;
+  // (the count above is what was asked for; what the process really holds is more -- the
+  // allocator's own overhead, memory freed but kept by the heap: one function reached the
+  // operating system's ceiling with its count still under budget. So what Windows says the
+  // process holds is looked at too, ten times a second.)
+  // CB_TRACE=1: what the analysis is doing, five times a second, on stderr -- where a function
+  // that runs long or grows spends it (the action, the rule last applied, the steps, the memory)
+  const bool trace = std::getenv("CB_TRACE") != nullptr;
+  std::thread([max_ms, limit, trace] {
+    int tick = 0;
+    for (;;) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      if (trace && (++tick & 1) == 0 && started_ms.load())
+        std::fprintf(stderr, "[trace] %6lld ms  %-24s %-24s steps %llu  %lld MB\n", now_ms() - started_ms.load(),
+                     ghidra::cb_action, ghidra::cb_rule, ghidra::cb_steps, process_bytes() >> 20);
+      long long s = started_ms.load();
+      if (s && now_ms() - s > max_ms) fail_and_exit("over the time limit (CB_FUNCTION_SECONDS)", 4);
+#ifdef _WIN32
+      PROCESS_MEMORY_COUNTERS_EX pm = {};
+      if (GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS*)&pm, sizeof(pm)) &&
+          (long long)pm.PrivateUsage > limit)
+        fail_and_exit("over the memory budget (CB_MEMORY_MB)", 3);
+#endif
+    }
+  }).detach();
+}
+}  // namespace governor
+
 using namespace ghidra;
 
 namespace {
@@ -58,6 +222,11 @@ struct Span { uint64_t va; std::vector<uint8_t> data; };
 // A call through a pointer (a driver's dispatch table, a callback): what it is passed, as the
 // code pushed it -- the callee is not known, so the analysis cannot tell what it takes.
 struct CallSite { uint64_t site; uint64_t func; int pop; std::string model; };
+// A switch jump through a table, and the places its table sends to (`J <site> <t>,<t>,...`):
+// the describer reads the table as the code bounds it; the analysis would take the range it can
+// prove for the index, which can be wrong (USER 1:03A5: odd offsets of an even index, garbage
+// words read as places, half a segment followed).
+struct JumpOverride { uint64_t site; std::vector<uint64_t> targets; };
 
 // Imports live at made-up addresses outside the image: an import slot reads as the address of
 // "its" function, so a call through the slot resolves to a named function with a real prototype.
@@ -196,12 +365,14 @@ int main(int argc, char** argv) {
   }
   const char* specs = std::getenv("CB_LANGUAGES");
   if (!specs) { std::fprintf(stderr, "FAIL: CB_LANGUAGES is not set\n"); return 1; }
+  governor::set_up();
 
   std::string arch;
   std::vector<Fact> funcs, imports, externs;
   std::vector<std::pair<std::string, uint64_t>> regs;
   std::vector<Span> spans;
   std::vector<CallSite> calls;
+  std::vector<JumpOverride> jumps;
   {
     std::ifstream in(argv[1]);
     if (!in) { std::fprintf(stderr, "FAIL: cannot read %s\n", argv[1]); return 1; }
@@ -225,6 +396,12 @@ int main(int argc, char** argv) {
       } else if (f.size() >= 5 && f[0] == "O") {
         calls.push_back({strtoull(f[1].c_str(), nullptr, 16), strtoull(f[2].c_str(), nullptr, 16),
                          atoi(f[3].c_str()), f[4]});
+      } else if (f.size() >= 3 && f[0] == "J") {
+        JumpOverride j{strtoull(f[1].c_str(), nullptr, 16), {}};
+        std::stringstream ts(f[2]);
+        std::string t;
+        while (std::getline(ts, t, ',')) if (!t.empty()) j.targets.push_back(strtoull(t.c_str(), nullptr, 16));
+        if (!j.targets.empty()) jumps.push_back(j);
       } else if (f.size() >= 3 && f[0] == "reg") {
         regs.push_back({f[1], strtoull(f[2].c_str(), nullptr, 16)});
       }
@@ -355,6 +532,7 @@ int main(int argc, char** argv) {
     m.print->setOutputStream(&std::cout);
     for (auto& t : todo) {
       std::cout << "/*@@ " << t.second.name << " " << std::hex << t.second.va << std::dec << " */" << std::endl;
+      governor::begin_function();
       try {
         // its calls through pointers: each passed the words the code pushed before it, removed
         // by the callee (Windows' drivers and callbacks are Pascal). Every call's override is
@@ -379,6 +557,18 @@ int main(int argc, char** argv) {
           p->setOutputLock(false);
           p->setExtraPop(c.pop + (c.model.find("far") != std::string::npos ? 4 : 2));
           t.first->getOverride().insertProtoOverride(Address(code, (uintb)c.site), p);
+        }
+        // its switch jumps: each jump belongs to the function that starts last before it in its
+        // segment (the 16-bit segment is the address's upper half)
+        for (const auto& j : jumps) {
+          uint64_t owner = 0;
+          for (const auto& f : funcs)
+            if (f.va <= j.site && f.va > owner && (f.va >> 16) == (j.site >> 16)) owner = f.va;
+          if (owner != t.second.va) continue;
+          std::vector<Address> addrs;
+          for (uint64_t a : j.targets) addrs.push_back(Address(code, (uintb)a));
+          JumpTable* jt = t.first->installJumpTable(Address(code, (uintb)j.site));
+          jt->setOverride(addrs, Address(), 0, 0);
         }
         Action* act = m.allacts.getCurrent();
         act->reset(*t.first);
@@ -415,7 +605,10 @@ int main(int argc, char** argv) {
         std::cout << "/* decompile failed: " << e.explain << " */" << std::endl;
       }
       std::cout << std::endl;
+      governor::started_ms = 0;
       m.clearAnalysis(t.first);                    // free this function's analysis; keep its symbol
+      t.first->getOverride().clear();              // ...and the call overrides it was given (they were
+                                                   // kept for the whole run: every function, every call)
     }
     if (!errs.str().empty()) std::fprintf(stderr, "%s\n", errs.str().c_str());
   } catch (LowlevelError& e) {
