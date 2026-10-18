@@ -490,7 +490,49 @@ def _far(text, far):
     body = "\n".join(lines)
     # `name = (type *)expr` -> `name = (type __far *)expr`
     body = re.sub(r"\b(%s) = \(([A-Za-z_][\w ]*?) ?(\*+)\)" % names, r"\1 = (\2 __far \3)", body)
-    return head + brace + body
+    return head + brace + _far_from_stack(body, far)
+
+
+def _near_calls(text):
+    """A call through a word -- `call word ptr [18h]`, the decompiler's `(*(code *)*(xunknown2
+    *)0x18)()` -- is a near call into the function's own code segment. `code *` is a far
+    pointer in the model the 16-bit C is built in; a word made into one gets segment 0, and
+    the call faults: MSMOUS31's Disable (`call word ptr [18h]` to the hardware's own disable)
+    took a GP at Setup's restart, after the file copy. Called near, as the original does."""
+    return re.sub(r"\(\*\(code \*\)(?=\*\((?:xunknown2|int2|uint2|undefined2) \*\))", "(*(code __near *)", text)
+
+
+def _far_from_stack(body, far):
+    """A far pointer set from a near one into the frame: the original made it with SS (`push ss;
+    pop es; rep movsw` -- USER's WM_WINDOWPOSCHANGED copies each WINDOWPOS into its frame so).
+    The decompiler keeps the destination far but not the ES it was given; C makes a far pointer
+    of a near one with DS, and the 14 bytes went to the frame's offset in the data segment --
+    over the code of whatever lay there. Given SS, as the original."""
+    # (an address in the frame: an array local, or & of a local -- not the value a local holds)
+    arrays = set(re.findall(r"(?m)^\s+[\w ]+?\**\s*(\w*Stack_[0-9a-f]+) \[\d+\];", body))
+
+    def in_frame(amp, src):
+        return (amp and re.fullmatch(r"\w*Stack_[0-9a-f]+", src)) or src in arrays or (not amp and src in stack)
+    stack = set()
+    for _ in range(3):                                   # (pointers set from those, in turn)
+        for mm in re.finditer(r"(?m)^\s+(\w+) = (?:\([\w ]+\*\))?\s*(&?)(\w+)(?: \+ [\w()]+)?;", body):
+            v, amp, src = mm.groups()
+            if v not in far and in_frame(amp, src):
+                stack.add(v)
+    # (a pointer set from anything else too is not known to be in the frame)
+    for v in list(stack):
+        for mm in re.finditer(r"(?m)^\s+%s = ([^;]+);" % re.escape(v), body):
+            rhs = mm.group(1)
+            ok = re.fullmatch(r"(?:\([\w ]+\*\))?\s*(&?)(\w+)(?: \+ [\w()]+)?", rhs.strip())
+            if not ok or not in_frame(ok.group(1), ok.group(2)):
+                stack.discard(v)
+                break
+    if not stack:
+        return body
+    srcs = "|".join(re.escape(v) for v in sorted(stack, key=len, reverse=True))
+    names = "|".join(re.escape(n) for n in sorted(far, key=len, reverse=True))
+    return re.sub(r"(?m)^(\s+)(%s) = (%s);" % (names, srcs),
+                  r"\1\2 = MK_FP(codebreaker_ss(), \3);", body)
 
 
 _SIZED = {1: "uint1", 2: "uint2", 4: "uint4"}
@@ -503,14 +545,45 @@ def _pieces(text):
                                                              m.group(1), m.group(2)), text)
 
 
-def _joined_arguments(text):
+def _joined_arguments(text, widths=None):
     """`_a1` is the decompiler's spelling of "a1 and the argument after it, as one four-byte
     value" (a far pointer or a long passed as two words). Arguments lie next to each other on
     the stack, lowest first, so that value is the four bytes starting at a1."""
     # read through directly (`*_a1`): it is a far pointer; the decompiler gives no type for what it
-    # points at, and a word is what such a read or write is in nearly every case
-    text = re.sub(r"\*_(a\d+|param_\d+)\b", r"*(*(int2 __far * *)&\1)", text)
+    # points at -- a word in nearly every case, a byte where the original reads one through it
+    # (`widths`, from its instructions: USER's sub_42_038E compares `byte ptr es:[bx]` with FFh,
+    # the mark of an icon's resource number in a dialog item; read as a word it never matched,
+    # an extra 0 went into the template, and every item after the icon was read askew -- the
+    # icon message boxes failed with a divide error)
+    widths = widths or {}
+    text = re.sub(r"\*_(a\d+|param_\d+)\b",
+                  lambda mm: "*(*(%s __far * *)&%s)" % ("char" if widths.get(mm.group(1)) == 1 else "int2", mm.group(1)),
+                  text)
     return re.sub(r"(?<![\w.])_(a\d+|param_\d+)\b", r"(*(uint4 *)&\1)", text)
+
+
+def _far_argument_widths(code, start, end, far_fn):
+    """{a<n>: bytes} -- how wide the original reads through the far pointer it takes as
+    argument n: `les reg, [bp+N]`, then the first `es:[reg...]` through it."""
+    import capstone
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+    first = 6 if far_fn else 4                             # (the first argument above the return address)
+    out, held = {}, {}
+    for ins in md.disasm(bytes(code[start:end]), start):
+        mm = re.fullmatch(r"(\w+), ptr \[bp \+ (0x[0-9a-f]+|\d+)\]", ins.op_str) if ins.mnemonic == "les" else None
+        if mm:
+            n = (int(mm.group(2), 0) - first) // 2 + 1
+            if n >= 1:
+                held[mm.group(1)] = "a%d" % n
+            continue
+        for reg, arg in list(held.items()):
+            ref = re.search(r"(byte|word|dword) ptr es:\[%s\b" % reg, ins.op_str)
+            if ref:
+                out.setdefault(arg, {"byte": 1, "word": 2, "dword": 4}[ref.group(1)])
+                del held[reg]
+            elif re.match(r"\s*%s\s*," % reg, ins.op_str) or ins.mnemonic in ("call", "lcall", "ret", "retf"):
+                del held[reg]                               # (the register set again, or gone)
+    return out
 
 
 def _segment_registers(text):
@@ -785,8 +858,10 @@ def _compilable16(module_path, outdir=None):
                 a = int(mm.group(2), 16)
                 sizes[a] = max(sizes.get(a, 0), int(mm.group(3))) if int(mm.group(3)) <= 4 else sizes.get(a, 2)
         text = _LEADING.sub("", _FACT.sub("", raw))          # notes the decompiler put before the function
-        text = _null_is_zero(_segment_registers(_joined_arguments(_pieces(_far(text.strip(), far)))))
         seg, off = d.where[va]
+        widths = _far_argument_widths(d.images[seg], off, ends.get(va, off),
+                                      "far" in text.split("(", 1)[0]) if seg in d.images else {}
+        text = _near_calls(_null_is_zero(_segment_registers(_joined_arguments(_pieces(_far(text.strip(), far)), widths))))
         if seg in d.images:
             text = _far_arguments(text, _far_loads(d.images[seg], off, ends.get(va, off)), "far" not in text.split("{", 1)[0])
         if "return" in far:                                  # the function returns a far pointer
@@ -871,6 +946,7 @@ def _compilable16(module_path, outdir=None):
             starts.setdefault(sg_off[0], []).append(sg_off[1])
     for sg in starts:
         starts[sg].sort()
+    at_place = {m.where[va]: n for va, n in m.by_va.items() if m.where.get(va)}
     if sel_expr:
         for va, name in m.by_va.items():
             sg_off = m.where.get(va)
@@ -885,7 +961,22 @@ def _compilable16(module_path, outdir=None):
                 continue
             selector = re.compile(r"(?<![\w.])0x(%s)\b" % "|".join("%x" % v for v in here))
             head, brace, body = m.texts[name].partition("{")
-            m.texts[name] = head + brace + selector.sub(lambda mm: here[int(mm.group(1), 16)], body)
+            body = selector.sub(lambda mm: here[int(mm.group(1), 16)], body)
+            # a far pointer passed whole -- its offset the argument before its selector: a
+            # function's place, written by the function's name (USER's sub_1_3514 passes the
+            # callback 1:3452 to an enumeration as `0x3452, <segment 1>`: a number, it would
+            # still go where the function was if that one moved)
+            for v, expr in here.items():
+                sg_t = (v - describe.FIRST_SELECTOR) // 8 + 1
+                pair = re.compile(r"(?<![\w.])0x([0-9a-f]+)(\s*,\s*)" + re.escape(expr))
+
+                def _named(mm, sg_t=sg_t, expr=expr):
+                    fn = at_place.get((sg_t, int(mm.group(1), 16)))
+                    if not fn:
+                        return mm.group(0)
+                    return "((uint2)(uint4)(void __far *)&%s)%s%s" % (fn, mm.group(2), expr)
+                body = pair.sub(_named, body)
+            m.texts[name] = head + brace + body
     body = "\n".join(m.texts.values())
     called = set(re.findall(r"\b([A-Za-z_]\w*)\s*\(", body))
     m.imports = {}
@@ -1170,7 +1261,40 @@ def _buffer_fields(text):
             newline = re.sub(r"\[\d+\]", "[%d]" % ((need + elem - 1) // elem), aline)
             body = body.replace(aline, newline, 1)
             arrays[owner] = (ao, need, True, newline, _atyp)
+    body = _frame_block(body, arrays)
     return head + brace + re.sub(r"\n\n\n+", "\n\n", body)
+
+
+def _frame_block(body, arrays):
+    """The buffers a function passes on, kept in the order and at the distances the original's
+    frame had them: one packed structure. What a callee writes past one buffer then lands in the
+    next one, as in the original -- USER's sub_3_1C4E has GetObject write a 50-byte LOGFONT into
+    an 18-byte buffer, running on into the 32-byte one after it, which the function fills later
+    anyway. Laid out by the compiler instead, the 50 bytes went over the saved DS and the return
+    address. {name: (offset below BP, size, _, its declaration, type)}"""
+    if len(arrays) < 2:
+        return body
+    order = sorted(arrays.items(), key=lambda kv: -kv[1][0])          # (lowest address first)
+    fields, at = [], None
+    for k, (name, (off, size, _i, line, _typ)) in enumerate(order):
+        if at is not None and at > off:
+            fields.append("    uint1 codebreaker_gap%d [%d];" % (k, at - off))
+        elif at is not None and at < off:
+            return body                                                 # (overlapping: left alone)
+        fields.append("  " + line.strip())
+        at = off - size
+    for name, (off, size, _i, line, _typ) in order:
+        body = body.replace(line, "", 1)
+    decl = "  _Packed struct {\n%s\n  } codebreaker_frame;\n" % "\n".join(fields)
+    # (the declaration first among the locals: after the brace that opened the body)
+    body = re.sub(r"^\n?", "\n" + decl, body, count=1)
+    for name in arrays:
+        body = re.sub(r"(?<![\w.])%s\b" % re.escape(name), "codebreaker_frame.%s" % name, body)
+    body = body.replace("codebreaker_frame.codebreaker_frame.", "codebreaker_frame.")
+    # (the field declarations themselves keep their plain names)
+    for name in arrays:
+        body = re.sub(r"(\n {2,4}\w[\w ]*\s)codebreaker_frame\.(%s \[)" % re.escape(name), r"\1\2", body)
+    return body
 
 
 _ENDS = {}
@@ -1218,6 +1342,53 @@ def _stack_segment_stores(text, code, start, end):
             if call:
                 text = text[:call.start()] + call.group(1) + store + "\n" + text[call.start():]
             break
+        else:
+            text = _far_record(text, place, ss)
+    return text
+
+
+def _far_record(text, place, ss):
+    """The far pointer is not in a buffer but in a record of single words the decompiler split
+    into separate locals -- USER's CreateWindow builds CBT_CREATEWND {lpcs = ss:&args,
+    hwndInsertAfter} at [bp-26h] and passes its address to the CBT hook: the offset half a local
+    of its own, the SS half dropped, the next field another local. Laid out by the compiler those
+    are anywhere, and the hook read a garbage selector. Kept as one packed record, from the word
+    whose address is passed on, through SS, through the words after it with no gap."""
+    def scalar(off):
+        mm = re.search(r"(?m)^  ([\w ]*?\w(?:\s*\*+)?)\s*\b(\w*Stack_%x);[ \t]*$" % off, text)
+        if not mm:
+            return None
+        typ = mm.group(1)
+        size = 2 if "*" in typ else _SIZE.get(typ.strip()[-1:], 0)
+        return (mm.group(0), mm.group(2), size) if size == 2 else None
+    first = scalar(place + 2)
+    if not first or not re.search(r"&\s*%s\b" % first[1], text):
+        return text
+    words = [first, None]
+    off = place - 2
+    while scalar(off):
+        words.append(scalar(off))
+        off -= 2
+    rec = "codebreaker_far_%x" % (place + 2)
+    fields = []
+    for w in words:
+        fields.append("    int2 codebreaker_ss;" if w is None else "  " + w[0].strip())
+    for w in words:
+        if w:
+            text = text.replace(w[0] + "\n", "", 1)
+    decl = "  _Packed struct {\n%s\n  } %s;\n" % ("\n".join(fields), rec)
+    brace = text.find("{\n")
+    if brace < 0:
+        return text
+    text = text[:brace + 2] + decl + text[brace + 2:]
+    for w in words:
+        if w:
+            text = re.sub(r"(?<![\w.])%s\b" % re.escape(w[1]), "%s.%s" % (rec, w[1]), text)
+            text = re.sub(r"(\n {2,4}\w[\w ]*\s\**)%s\.(%s;)" % (rec, re.escape(w[1])), r"\1\2", text)
+    # (SS written with the offset: where the offset is set)
+    setit = re.search(r"(?m)^([ \t]+)%s\.%s = [^\n]*;[ \t]*$" % (rec, re.escape(first[1])), text)
+    if setit:
+        text = text[:setit.end()] + "\n" + setit.group(1) + "%s.codebreaker_ss = %s;" % (rec, ss) + text[setit.end():]
     return text
 
 

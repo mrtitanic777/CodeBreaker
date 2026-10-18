@@ -18,12 +18,14 @@ person or a later model - the ledger never counts a draft.
 
     draft.run(project) -> {address: verdict}
 """
+import difflib
 import importlib
 import itertools
 import os
 import re
 import struct
 
+from codebreaker.base import settings
 from codebreaker.exact import carve, compare, library, omf
 
 REGS = r"\b(ax|bx|cx|dx|si|di|al|ah|bl|bh|cl|ch|dl|dh|es)\b"
@@ -1324,9 +1326,11 @@ def word_offsets(text):
     compiler folds the constant into the place, [bx+si+N])"""
     def one(m):
         p, n, e = m.group(1), int(m.group(2)), m.group(3)
-        if n % 2 or not re.search(r"(?m)^[ \t]*(?:register )?int \*%s;" % re.escape(p), text):
+        if n % 2:
             return m.group(0)
-        return "%s[%s + %d]" % (p, e, n // 2)
+        if re.search(r"(?m)^[ \t]*(?:register )?int \*%s;" % re.escape(p), text):
+            return "%s[%s + %d]" % (p, e, n // 2)
+        return "((int *)%s)[%s + %d]" % (p, e, n // 2)       # (another pointer: through an int * of it)
     return re.sub(r"\(\(int \*\)\(\(char \*\)(\w+) \+ (\d+)\)\)\[([^\[\]]+)\]", one, text)
 
 
@@ -1606,10 +1610,327 @@ def goto_returns(text):
     return out
 
 
+def char_widens(text):
+    """a char local read in a test as (int)c (a variant: the compiler widens it, cbw, before comparing - or
+    compares the byte, as the source asked)"""
+    names = re.findall(r"(?m)^[ \t]*char (v\d+|[a-z]|r_\w+);", text)
+    if not names:
+        return None
+    rx = re.compile(r"(?<![\w])(?<!\(char\))(%s)\b(?!\s*=[^=])" % "|".join(map(re.escape, names)))
+    out = []
+    for l in text.split("\n"):
+        m = re.match(r"(\s*)(if|while|for|switch) \((.*)\)( \{| break;| continue;| return [^;]*;)?$", l)
+        if m:
+            l = m.group(1) + m.group(2) + " (" + rx.sub(r"(int)\1", m.group(3)) + ")" + (m.group(4) or "")
+        out.append(l)
+    t = "\n".join(out)
+    return t if t != text else None
+
+
+def tail_continues(text):
+    """a continue last in the last statement of a loop's body (an if's arm closing it): nothing - the loop goes on
+    there anyway (the compiler falls into the test; a continue is a jump to it)"""
+    lines = text.split("\n")
+    changed = True
+    while changed:
+        changed = False
+        for k, l in enumerate(lines):
+            if l.strip() != "continue;" or k + 1 >= len(lines):
+                continue
+            ind = len(l) - len(l.lstrip())
+            j = k + 1                                       # (only closing braces after it, to the loop's own)
+            while j < len(lines) and lines[j].strip() == "}":
+                op = _opener(lines, j)
+                if op is None:
+                    break
+                if re.match(r"\s*(?:while|for)\b.*\{$", lines[op]):
+                    if j > k + 1:                            # (inside an if at the body's end, not the body's own)
+                        del lines[k]
+                        changed = True
+                    break
+                if not re.match(r"\s*(?:if \(.*\) \{|\} else \{)$", lines[op]):
+                    break
+                j += 1
+            if changed:
+                break
+    return "\n".join(lines)
+
+
+def assign_loops(text):
+    """for (;;) { x = E; if (C(x)) break; S } - the value tested as it is given: while (!C((x = E))) { S }"""
+    lines = text.split("\n")
+    for k in range(len(lines) - 2):
+        m = re.fullmatch(r"(\s*)for \(;;\) \{", lines[k])
+        if not m:
+            continue
+        ind = m.group(1)
+        a = re.fullmatch(r"%s    ([a-z]|v\d+|r_\w+) = ([^;]+);" % re.escape(ind), lines[k + 1])
+        b = re.fullmatch(r"%s    if \((.+)\) break;" % re.escape(ind), lines[k + 2])
+        if not a or not b or len(re.findall(r"\b%s\b" % a.group(1), b.group(1))) != 1:
+            continue
+        end = next((j for j in range(k + 3, len(lines)) if lines[j] == ind + "}"), None)
+        body = lines[k + 3:end] if end else None
+        if body is None or any(x.strip() == "continue;" and len(x) - len(x.lstrip()) == len(ind) + 4 for x in body):
+            continue
+        cond = re.sub(r"\b%s\b" % a.group(1), "(%s = %s)" % (a.group(1), a.group(2)), b.group(1), count=1)
+        neg = _not("(%s)" % cond)
+        lines[k:k + 3] = ["%swhile %s {" % (ind, neg if neg.startswith("(") and _balanced(neg[1:-1]) else "(%s)" % neg)]
+        return "\n".join(lines)
+    return None
+
+
+def _openers(lines, k):
+    """[the line opening each block around line k, the innermost first]"""
+    out, want = [], len(lines[k]) - len(lines[k].lstrip())
+    for j in range(k - 1, -1, -1):
+        x = lines[j]
+        if not x.strip():
+            continue
+        d = len(x) - len(x.lstrip())
+        if d < want and x.rstrip().endswith("{"):
+            out.append(j)
+            want = d
+    return out
+
+
+def store_joins(text):
+    """.. r = A; L: X = r; } .. } else { .. r = B; goto L; } - one store the compiler shares between the two arms of
+    an if (the jump to it from the other): each arm its own, X = A and X = B (both arms ending there)"""
+    lines = text.split("\n")
+    for i in range(1, len(lines) - 1):
+        m = re.fullmatch(r"\s*(L_\w+):", lines[i])
+        st = re.fullmatch(r"(\s*)([\w\->.\[\]]+) = (ax|al|bx|cx|dx);", lines[i + 1]) if m else None
+        a = re.fullmatch(r"\s*%s = ([^;]+);" % st.group(3), lines[i - 1]) if st else None
+        if not a:
+            continue
+        lab = m.group(1)
+        gs = [j for j, x in enumerate(lines) if x.strip() == "goto %s;" % lab]
+        if len(gs) != 1:
+            continue
+        g = gs[0]
+        b = re.fullmatch(r"\s*%s = ([^;]+);" % st.group(3), lines[g - 1])
+        if not b:
+            continue
+        ol, og = _openers(lines, i), _openers(lines, g)
+        common = next((x for x in ol if x in og), None)    # (the innermost block around both)
+        if common is None:
+            continue
+        # (the two ways: the arms of one if below that block; after each store only blocks closing to it)
+        def closes_to(k):
+            j = k + 1
+            while j < len(lines) and lines[j].strip() in ("}", "} else {"):
+                if lines[j].strip() == "} else {":
+                    return j
+                j += 1
+            return j
+        el = next((j for j in range(min(i, g), max(i, g)) if lines[j].strip() == "} else {" and _opener(lines, j) in ol + og), None)
+        if el is None:
+            continue
+        ends = (closes_to(i + 1), closes_to(g))
+        if not all(lines[e].strip() == "} else {" and e == el or (e < len(lines) and len(lines[e]) - len(lines[e].lstrip()) <=
+                   len(lines[_opener(lines, el)]) - len(lines[_opener(lines, el)].lstrip())) for e in ends):
+            continue
+        ind_s, ind_g = st.group(1), re.match(r"\s*", lines[g]).group(0)
+        lines[g - 1:g + 1] = ["%s%s = %s;" % (ind_g, st.group(2), b.group(1))]
+        if g < i:
+            i -= 1
+        lines[i - 1:i + 2] = ["%s%s = %s;" % (ind_s, st.group(2), a.group(1))]
+        return store_joins("\n".join(lines))
+    return text
+
+
+def loop_collapse(text):
+    """L: for (;;) { for (;;) { S } break; } - an outer loop only restarting the inner one (a goto L in S): the
+    inner loop alone, the gotos its continues (the model's reading of a loop entered at a shared clean-up)"""
+    lines = text.split("\n")
+    for k in range(len(lines) - 3):
+        m = re.fullmatch(r"(\s*)(L_\w+):", lines[k])
+        if not m or lines[k + 1] != m.group(1) + "for (;;) {" or lines[k + 2] != m.group(1) + "    for (;;) {":
+            continue
+        ind, lab = m.group(1), m.group(2)
+        e_in = next((j for j in range(k + 3, len(lines)) if lines[j] == ind + "    }"), None)
+        if e_in is None or e_in + 2 >= len(lines) or lines[e_in + 1].strip() != "break;" or lines[e_in + 2] != ind + "}":
+            continue
+        body = lines[k + 3:e_in]
+        gotos = [j for j, x in enumerate(body) if x.strip() == "goto %s;" % lab]
+        def in_inner_loop(j):                               # (a loop of its own around the goto: a continue would be
+            want = len(body[j]) - len(body[j].lstrip())     #  that loop's - a switch is no loop for a continue)
+            for x in reversed(body[:j]):
+                d = len(x) - len(x.lstrip())
+                if x.strip() and d < want and x.rstrip().endswith("{"):
+                    if re.match(r"\s*(?:while|for|do)\b", x) or x.strip() == "do {":
+                        return True
+                    want = d
+            return False
+        if not gotos or re.search(r"\bgoto %s;" % lab, "\n".join(lines[:k] + lines[e_in:])) or \
+           any(in_inner_loop(j) for j in gotos):
+            continue
+        for j in gotos:
+            body[j] = body[j].replace("goto %s;" % lab, "continue;")
+        new = [ind + "for (;;) {"] + [x[4:] if x.startswith(ind + "        ") else x for x in body] + [ind + "}"]
+        return "\n".join(lines[:k] + new + lines[e_in + 3:])
+    return text
+
+
+def switch_ifs(text):
+    """switch (x) { default: S continue; case K: break; } last in a loop's body - one value passed over: if (x != K)
+    { S } (the compiler's one compare either way)"""
+    rx = re.compile(r"(?m)^([ \t]*)switch \((.+)\) \{\n\1default:\n((?:\1    .*\n)+?)\1    continue;\n\1case (-?\w+):\n\1    break;\n\1\}\n(\1[ \t]*\}|[ \t]*\})")
+
+    def one(m):
+        ind, sel, body, k, close = m.groups()
+        if len(re.match(r"\s*", close).group(0)) >= len(ind):
+            return m.group(0)
+        return "%sif ((%s != %s)) {\n%s%s}\n%s" % (ind, sel, k, body, ind, close)
+    text = rx.sub(one, text)
+    # (switch (x) { case K: break; default: S } last: the value passed over first - if (x == K) continue; S)
+    rx2 = re.compile(r"(?m)^([ \t]*)switch \((.+)\) \{\n\1case (-?\w+):\n\1    break;\n\1default:\n((?:\1    .*\n)+?)\1\}\n([ \t]*\})")
+
+    def two(m):
+        ind, sel, k, body, close = m.groups()
+        if len(re.match(r"\s*", close).group(0)) >= len(ind) or re.search(r"(?m)^%s    break;$" % re.escape(ind), body):
+            return m.group(0)
+        dd = "".join(x[4:] + "\n" if x.startswith(ind + "    ") else x + "\n" for x in body.rstrip("\n").split("\n"))
+        return "%sif ((%s == %s)) continue;\n%s%s" % (ind, sel, k, dd, close)
+    text = rx2.sub(two, text)
+    # (the same, the default first: switch (x) { default: S case K: break; } - S falls into the break)
+    rx3 = re.compile(r"(?m)^([ \t]*)switch \((.+)\) \{\n\1default:\n((?:\1    .*\n)+?)\1case (-?\w+):\n\1    break;\n\1\}\n([ \t]*\})")
+
+    def three(m):
+        ind, sel, body, k, close = m.groups()
+        return two(type("M", (), {"groups": lambda s_: (ind, sel, k, body, close), "group": lambda s_, i=0: m.group(0)})())
+    return rx3.sub(three, text)
+
+
+def ternary_joins(text):
+    """if (C) { r = A; L: V = r; S } else { r = B; goto L; } - the value of a ?: the compiler gives in each arm,
+    the two meeting at the store: V = C ? A : B; S"""
+    lines = text.split("\n")
+    k = 0
+    while k < len(lines):
+        p = _if_parts(lines, k)
+        if not p or p[2] is None or len(p[1]) < 3:
+            k += 1
+            continue
+        a = re.fullmatch(r"(\s*)(ax|al|bx|cx|dx) = ([^;]+);", p[1][0])
+        lab = re.fullmatch(r"\s*(L_\w+):", p[1][1]) if a else None
+        st = re.fullmatch(r"\s*([\w\->.\[\]]+) = %s;" % a.group(2), p[1][2]) if lab else None
+        el = [x.strip() for x in p[2] if x.strip()]
+        if not st or len(el) != 2:
+            k += 1
+            continue
+        b = re.fullmatch(r"%s = ([^;]+);" % a.group(2), el[0])
+        if not b or el[1] != "goto %s;" % lab.group(1) or \
+           len(re.findall(r"\bgoto %s;" % lab.group(1), "\n".join(lines))) != 1:
+            k += 1
+            continue
+        ind = re.match(r"\s*", lines[k]).group(0)
+        c = p[0] if p[0].startswith("(") else "(%s)" % p[0]
+        rest = [x[4:] if x.startswith(ind + "    ") else x for x in p[1][3:]]
+        lines[k:p[3]] = ["%s%s = (%s ? %s : %s);" % (ind, a.group(2), c, a.group(3), b.group(1)),   # (the register
+                         "%s%s = %s;" % (ind, st.group(1), a.group(2))] + rest                     #  still holds it)
+    return "\n".join(lines)
+
+
+def stored_values(text):
+    """V = ax; .. f(.., ax) - the register read again while it still holds what was stored from it (no write to
+    it between, no call, no label - a way in from elsewhere): V there"""
+    # (inc al; jne: a byte compared with -1 - ((r + 1) & 0xff) == 0 is (char)r == -1)
+    text = re.sub(r"\(\(\((\w+) \+ 1\) & 0xff\) ([!=]=) 0\)", r"((char)\1 \2 -1)", text)
+    lines = text.split("\n")
+    for k, l in enumerate(lines):
+        m = re.fullmatch(r"\s*([a-z]|v\d+|g_[0-9a-f]+|r_\w+) = (ax|al);", l)
+        if not m:
+            continue
+        v, r = m.group(1), m.group(2)
+        rx = re.compile(r"\b(?:ax|al|ah)\b" if r == "ax" else r"\b(?:al)\b")
+        for j in range(k + 1, len(lines)):
+            y = lines[j]
+            if re.match(r"\s*L_\w+:", y) or re.match(r"\s*(?:case\b|default:|\} else\b)", y):
+                break
+            w = re.match(r"(\s*)(?:ax|al|ah) = (.*)$", y)
+            if w:                                           # (written: its value read first, then no more)
+                if rx.search(w.group(2)) and r == "ax":
+                    lines[j] = y[:len(y) - len(w.group(2))] + re.sub(r"\bax\b", v, w.group(2))
+                break
+            if rx.search(y):
+                if r == "ax" and re.search(r"\b(?:al|ah)\b", y):
+                    break
+                lines[j] = re.sub(r"\b%s\b" % r, v, y)
+            calls = [c for c in re.findall(r"\b([A-Za-z_]\w*)\s*\(", y) if c not in ("if", "while", "for", "switch", "sizeof", "return")]
+            if calls or re.search(r"\(\*[^()]+\)\s*\(", y) or \
+               re.search(r"\b%s\s*=[^=]" % re.escape(v), y) or re.match(r"\s*(?:return|break|continue|goto)\b", y):
+                break                                       # (a call - it gives ax - or V given again: done)
+    return "\n".join(lines)
+
+
+def two_case_switches(text):
+    """r = E; if ((r != K1)) { if ((r == K2)) { L: S } } else { goto L; } - two values to one arm, the compiler's
+    compares of a switch: switch (E) { case K1: case K2: S }"""
+    lines = text.split("\n")
+    for k in range(len(lines) - 4):
+        a = re.fullmatch(r"(\s*)(ax|al|bx|cx|dx) = ([^;]+);", lines[k])
+        if not a:
+            continue
+        ind, r, e = a.groups()
+        p = _if_parts(lines, k + 1)
+        c1 = re.fullmatch(r"\(\(%s != (-?\d+)\)\)" % r, "(" + p[0] + ")") if p else None
+        if not c1 or p[2] is None or [x.strip() for x in p[2] if x.strip()][:1] != [x.strip() for x in p[2] if x.strip()] or \
+           not re.fullmatch(r"goto (L_\w+);", "".join(x.strip() for x in p[2])):
+            continue
+        lab = re.fullmatch(r"goto (L_\w+);", "".join(x.strip() for x in p[2])).group(1)
+        q = _if_parts(p[1], 0) if p[1] else None
+        c2 = re.fullmatch(r"\(\(%s == (-?\d+)\)\)" % r, "(" + q[0] + ")") if q else None
+        if not c2 or q[2] is not None or q[3] != len(p[1]) or not q[1] or q[1][0].strip() != lab + ":":
+            continue
+        body = [x[8:] if x.startswith(ind + "        ") else x for x in q[1][1:]]
+        if re.search(r"\bgoto %s;" % lab, "\n".join(lines[:k] + body + lines[p[3]:])) or \
+           any(x.strip() == "break;" for x in body) or re.search(r"\b%s\b" % r, "\n".join(body)):
+            continue
+        new = ["%sswitch (%s) {" % (ind, e if not e.startswith("(") or not _balanced(e[1:-1]) else e[1:-1]),
+               "%scase %s:" % (ind, c1.group(1)), "%scase %s:" % (ind, c2.group(1))] + \
+              ["    " + x if x.strip() else x for x in body] + ["%s}" % ind]
+        lines[k:p[3]] = new
+        return "\n".join(lines)
+    return text
+
+
+def long_tests(text):
+    """ax = E; X = ax; X' = dx; ax = (ax | dx); if ((ax == 0)) - a long given and tested at once: if ((X = E) == 0)
+    (X a long field's, a long of the data's or a local's two words)"""
+    def one(m):
+        ind, e, lo, hi, op, rest = m.groups()
+        x = _pair_long(lo, hi)
+        if not x or x.startswith("(long)"):
+            return m.group(0)
+        return "%sif (((%s = %s) %s 0))%s" % (ind, x, e, op, rest)
+    return re.sub(r"(?m)^([ \t]*)ax = ([^;\n]+);\n[ \t]*([\w\->.]+) = ax;\n[ \t]*([\w\->.]+) = dx;\n[ \t]*ax = \(ax \| dx\);\n"
+                  r"[ \t]*if \(\(ax ([!=]=) 0\)\)(.*)$", one, text)
+
+
+def _pair_long(lo, hi):
+    """the long two word expressions are, the low and the high (a long field's, a long of the data's, a long
+    local's two words, an int and its sign spread), or None"""
+    f, g = re.fullmatch(r"(\w+(?:->f\d+)*)->f(\d+)", lo), re.fullmatch(r"(\w+(?:->f\d+)*)->f(\d+)", hi)
+    if f and g and f.group(1) == g.group(1) and int(g.group(2)) == int(f.group(2)) + 2:
+        LONGINFO.setdefault("fields", set()).add(int(f.group(2)))
+        return "*(long *)&%s->f%s" % (f.group(1), f.group(2))
+    f, g = re.fullmatch(r"g_([0-9a-f]+)", lo), re.fullmatch(r"g_([0-9a-f]+)", hi)
+    if f and g and int(g.group(1), 16) == int(f.group(1), 16) + 2:
+        LONGINFO.setdefault("globals", set()).add("g_%04x" % int(f.group(1), 16))
+        return lo
+    f, g = re.fullmatch(r"v(\d+)", lo), re.fullmatch(r"v(\d+)", hi)
+    if f and g and int(g.group(1)) == int(f.group(1)) - 2:
+        return "*(long *)&%s" % lo
+    if re.fullmatch(r"\(?0 - \(%s >> 15\)\)?" % re.escape(lo), hi) and re.fullmatch(r"[\w\->.\[\]]+", lo):
+        return "(long)%s" % lo
+    return None
+
+
 def sunk_pairs(text):
-    """if (C) { .. ax = E; } else { .. ax = q->fM; dx = q->fM+2; } p->fN = ax; p->fN+2 = dx; - a long both
-    arms leave in dx:ax, stored a word at a time after them: the long store in each arm (E a long already - a
-    double converted, a long cast - or the two words of a long field)"""
+    """if (C) { .. ax = E; } else { .. ax = L; dx = H; } X = ax; X' = dx; - a long both arms leave in dx:ax,
+    stored a word at a time after them (a long field's words, a long of the data's, a long local's): the long
+    stored in each arm (E a long already - a double converted, a long cast - or the long L and H are)"""
     lines = text.split("\n")
     k = 0
     while k < len(lines):
@@ -1617,9 +1938,10 @@ def sunk_pairs(text):
         k += 1
         if not p or p[2] is None or p[3] + 1 >= len(lines):
             continue
-        st = re.fullmatch(r"(\s*)(\w+(?:->f\d+)*)->f(\d+) = ax;", lines[p[3]])
-        st2 = re.fullmatch(r"\s*(\w+(?:->f\d+)*)->f(\d+) = dx;", lines[p[3] + 1])
-        if not st or not st2 or st.group(2) != st2.group(1) or int(st2.group(2)) != int(st.group(3)) + 2:
+        st = re.fullmatch(r"(\s*)([\w\->.]+) = ax;", lines[p[3]])
+        st2 = re.fullmatch(r"\s*([\w\->.]+) = dx;", lines[p[3] + 1])
+        dst = _pair_long(st.group(2), st2.group(1)) if st and st2 else None
+        if not dst or dst.startswith("(long)"):
             continue
         if _live_after(lines, p[3] + 1, "ax", r"\b(?:ax|al|ah|dx)\b"):
             continue
@@ -1627,13 +1949,13 @@ def sunk_pairs(text):
         def value(arm):                                     # (the long an arm leaves, and the arm without it)
             body = [x for x in arm if x.strip()]
             if len(body) >= 2:
-                a = re.fullmatch(r"\s*ax = (\w+(?:->f\d+)*)->f(\d+);", body[-2]) or re.fullmatch(r"\s*dx = (\w+(?:->f\d+)*)->f(\d+);", body[-2])
-                b = re.fullmatch(r"\s*dx = (\w+(?:->f\d+)*)->f(\d+);", body[-1]) or re.fullmatch(r"\s*ax = (\w+(?:->f\d+)*)->f(\d+);", body[-1])
-                if a and b and a.group(1) == b.group(1) and body[-2].strip()[:2] != body[-1].strip()[:2]:
-                    lo = a if body[-2].strip().startswith("ax") else b
-                    hi = b if lo is a else a
-                    if int(hi.group(2)) == int(lo.group(2)) + 2:
-                        return "*(long *)&%s->f%s" % (lo.group(1), lo.group(2)), arm[:arm.index(body[-2])]
+                a = re.fullmatch(r"\s*(ax|dx) = ([^;]+);", body[-2])
+                b = re.fullmatch(r"\s*(ax|dx) = ([^;]+);", body[-1])
+                if a and b and a.group(1) != b.group(1):
+                    lo, hi = (a, b) if a.group(1) == "ax" else (b, a)
+                    v = _pair_long(lo.group(2), hi.group(2))
+                    if v:
+                        return v, arm[:arm.index(body[-2])]
             if body:
                 e = re.fullmatch(r"\s*ax = (.+);", body[-1])
                 if e and re.search(r"\(double \*\)|\(float \*\)|\(long\)|\(double\)", e.group(1)) and \
@@ -1644,10 +1966,13 @@ def sunk_pairs(text):
         if not a or not b:
             continue
         ind = st.group(1)
-        dst = "*(long *)&%s->f%s" % (st.group(2), st.group(3))
-        LONGINFO.setdefault("fields", set()).add(int(st.group(3)))
-        new = [lines[k - 1]] + a[1] + [ind + "    %s = %s;" % (dst, a[0])] + [ind + "} else {"] + b[1] + \
-              [ind + "    %s = %s;" % (dst, b[0])] + [ind + "}"]
+        same = lambda v: v == dst or v.replace("*(long *)&", "") == dst.replace("*(long *)&", "")
+        if not any(x.strip() for x in a[1] + b[1]) and (same(a[0]) or same(b[0])):
+            c = p[0] if p[0].startswith("(") else "(%s)" % p[0]   # (one way the long kept: the other's value or it -
+            new = [ind + "%s = %s ? %s : %s;" % (dst, c, a[0], b[0])]   #  a ?:)
+        else:
+            new = [lines[k - 1]] + a[1] + [ind + "    %s = %s;" % (dst, a[0])] + [ind + "} else {"] + b[1] + \
+                  [ind + "    %s = %s;" % (dst, b[0])] + [ind + "}"]
         lines[k - 1:p[3] + 2] = new
     return "\n".join(lines)
 
@@ -1719,6 +2044,9 @@ def store_loops(text):
     return rx.sub(one, text)
 
 
+GOTO_LIVE = [True]
+
+
 def _live_after(lines, k, reg, read=None):
     """is reg (or what `read` matches: its byte too) read after line k before it is given a new value - on any
     path: a value given it inside a nested block (an arm, a loop) is not on every path, so it ends nothing; one
@@ -1742,6 +2070,19 @@ def _live_after(lines, k, reg, read=None):
             continue
         if not stack and re.match(r"\s*return\b", l) and not rx.search(l):
             return False                                    # (the path ends)
+        g_ = re.match(r"\s*goto (L_\w+);", l) if GOTO_LIVE[0] and killed is None else None
+        if g_ and lines is not None:                        # (a jump elsewhere: read there before it is given?)
+            at = next((j for j, x in enumerate(lines) if x is not None and x.strip() == g_.group(1) + ":"), None)
+            if at is not None:
+                for x in lines[at + 1:at + 40]:
+                    if x is None:
+                        continue
+                    if kill.match(x):
+                        break                               # (given there first: not this value)
+                    if rx.search(x):
+                        return True
+                    if re.match(r"\s*(?:return|goto|break|continue)\b", x):
+                        break
         if not stack and re.match(r"\s*(?:break|continue);", l):
             skip = 0                                        # (to the end of the block it leaves: the rest of
             continue                                        #  it - a switch's other cases - not on its path)
@@ -4046,6 +4387,17 @@ def structs(text, widths):
         if any(whole.search(l) for l in lines if not decl.match(l)):
             text = "\n".join(l if decl.match(l) else whole.sub("%s->f0" % p, l) for l in lines)
             uses[p].add(0)
+    for p, offs in list(uses.items()):                      # (a pointer stepped and read as *p++, its places all
+        bytes_ = lambda o: (p, o) in widths or ("*", o) in widths or \
+            p.startswith("r_") and (p[2:] + "*", o) in widths and (p[2:] + "w", o) not in widths
+        if re.search(r"\*(?:%s(?:\+\+|--)|(?:\+\+|--)%s\b)" % (re.escape(p), re.escape(p)), text) and offs and \
+           max(offs) < 16 and all(bytes_(o) for o in offs):  #  bytes: a char *, the places p[N])
+            t2 = re.sub(r"\b%s->f(\d+)\b" % re.escape(p), lambda m: "*%s" % p if m.group(1) == "0" else "%s[%s]" % (p, m.group(1)), text)
+            t3 = _declare_pointer(t2, p, "char") if not re.search(r"(?m)^[ \t]*(?:register )?char \*%s;" % re.escape(p), t2) else t2
+            if t3:
+                text = t3
+                del uses[p]
+                continue
     for p, offs in list(uses.items()):                      # (a byte read inside a word read: no struct - the
         byte = lambda o: (p, o) in widths or ("*", o) in widths or \
             p.startswith("r_") and (p[2:] + "*", o) in widths and (p[2:] + "w", o) not in widths   # (a register variable's
@@ -4216,7 +4568,7 @@ def candidates(prj, text, at, names, regs, regparam, widths=()):
         t = fold_registers(stored_calls(store_loops(post_increments(widen_bytes(compare_values(chain_returns(branch_returns(push_returns(conditional_values(logical_values(step_tests(bool_trees(range_switches(loop_gotos(empty_loops(tested_zero(continue_loops(first_breaks(loop_registers(fall_dups(fall_gotos(goto_tails(t) or t))))))))))))))))))))))
         t = stored_calls(fold_registers(push_returns(t)))   # (returns again, as the passes left the arms)
         t = stored_reads(scaled_index(register_chains(word_arrays(pointer_index(test_first_loops(copy_tests(post_steps(selector_reads(lvalue_choices(t))))))))))
-        t = fold_registers(conditional_values(t))           # (the ?: values again, the elements folded)
+        t = fold_registers(stored_values(conditional_values(store_joins(ternary_joins(switch_ifs(loop_collapse(two_case_switches(long_tests(t)))))))))     # (the ?: values again, the elements folded)
         t = fold_registers(stored_tests(push_returns(temporaries(compare_values(goto_returns(sunk_tails(sunk_pairs(empty_loops(shared_arms(merge_conditions(guard_gotos(self_updates(switch_follow(t))))))))))))))
         wd = set(widths)                                    # (a parameter kept in a register: the bytes read through
         for r_, i_ in (regparam or {}).items():             #  that register its own)
@@ -4224,16 +4576,18 @@ def candidates(prj, text, at, names, regs, regparam, widths=()):
                 wd |= {(chr(97 + i_), o) for (q, o) in widths if q in (r_, r_ + "*") and (r_ + "w", o) not in widths}
         t = structs(pointer_flow(local_pointers(register_variables(shapes(long_pairs(t)), regs, regparam))), wd)
         t = re.sub(r"(?m)^[ \t]*(\w+) = \1;\n", "", t)         # (a register variable given itself: nothing)
-        t = lvalue_choices(register_values(long_ladders(long_pairs(t))))                     # (the longs again, as the passes left them)
+        t = switch_ifs(lvalue_choices(register_values(long_ladders(long_pairs(t)))))                     # (the longs again, as the passes left them)
         if re.search(r"\bbp - \d+\b", t):                   # (a frame place the passes left as bp - N: the local)
             t = buffers(t) or t
+            t = re.sub(r"\bbp - (\d+)\b", lambda m: ("v%s" % m.group(1)) if re.search(r"(?m)^[ \t]*char v%s\[" % m.group(1), t)
+                       else ("(char *)&v%s" % m.group(1)) if re.search(r"(?m)^[ \t]*\w[\w ]*\bv%s;" % m.group(1), t) else m.group(0), t)
         t = frame_chars(fn_pointers(t), widths)
         t0_ = t
         t = fill_frame(t0_, FRAME[0], bool(prj.toolchain().p.get("frame_order")))
         FILLNAME[0] = "_p%d"                                # (the filler named by its place: the frame's order
         tp_ = fill_frame(t0_, FRAME[0], bool(prj.toolchain().p.get("frame_order")))   #  lays it out - a variant)
         FILLNAME[0] = "_pf"
-        variants = [t] + [v for v in [tp_ if tp_ != t else None,store_increments(t), pre_steps(t), pre_increments(t), assign_in_tests(t), and_returns(t), inner_registers(t), for_loops(t), register_temps(t), compound_assigns(t), return_sources(t), assign_in_args(t), split_ternaries(t), default_last(t), push_tails(t), high_words(t), unmasked(t), no_default(t), unsigned_registers(t), empty_cases_first(t), register_slots(t), register_copies(t), lead_filler(t), scaled_places(t), shared_tails(t), guard_returns(t), default_after(t), frame_more(t), loop_tests(t), switch_breaks(t), register_reads(t), compare_results(t), or_loops(t), loop_guards(t), const_tests(t), flat_returns(t), return_cases_first(t), registers_last(t), guard_shared(t), guard_flat(t), _changed(common_tails, t), _changed(byte_heads, t), _changed(word_offsets, t), chain_tails(t), heads_variant(t), shared_exit(t), call_pairs(t), label_sinks(t)] + case_guards(t) if v]
+        variants = [t] + [v for v in [tp_ if tp_ != t else None,store_increments(t), pre_steps(t), pre_increments(t), assign_in_tests(t), and_returns(t), inner_registers(t), for_loops(t), register_temps(t), compound_assigns(t), return_sources(t), assign_in_args(t), split_ternaries(t), default_last(t), push_tails(t), high_words(t), unmasked(t), no_default(t), unsigned_registers(t), empty_cases_first(t), register_slots(t), register_copies(t), lead_filler(t), scaled_places(t), shared_tails(t), guard_returns(t), default_after(t), frame_more(t), loop_tests(t), switch_breaks(t), register_reads(t), compare_results(t), or_loops(t), loop_guards(t), const_tests(t), flat_returns(t), return_cases_first(t), registers_last(t), guard_shared(t), guard_flat(t), _changed(common_tails, t), _changed(byte_heads, t), _changed(word_offsets, t), chain_tails(t), heads_variant(t), shared_exit(t), call_pairs(t), label_sinks(t), assign_loops(t), char_widens(t), _changed(tail_continues, t)] + case_guards(t) if v]
         both = pre_steps(t)
         both = pre_increments(both) if both else None
         if both:
@@ -5449,13 +5803,37 @@ def _prove(prj, tc, src, a, ln, tries=4, budget=10):
     return "does not compile: %s" % (last[-1][:100] if last else "")
 
 
-def _verdict(prj, raw, a, ln):
+BATCH = int(os.environ.get("CB_BATCH", "16"))               # (candidates compiled in one run: batch.py; 0 none)
+
+
+def _batched(prj, tc, srcs, a, ln):
+    """{source: verdict} of those of srcs a batch compiled (one run of the compiler, counted as two compiles);
+    the rest are left to _prove"""
+    if len(srcs) < 2:
+        return {}
+    from codebreaker.exact import batch
+    try:
+        got = batch.compile_many(prj, tc, srcs)
+    except Exception:
+        return {}
+    _prove.spent = getattr(_prove, "spent", 0) + 2
+    out = {}
+    for i, (obj, k) in got.items():
+        try:
+            out[srcs[i]] = _verdict(prj, obj, a, ln, k)
+        except Exception:
+            pass
+    return out
+
+
+def _verdict(prj, raw, a, ln, k=0):
+    """the verdict on the k-th function of the object (a batch's: batch.compile_many)"""
     o = omf.read(raw)
     segs = omf.code_segments(o)
-    fns = omf.functions(o, segs[0]) if segs else []
-    if not fns:
+    fns = sorted(omf.functions(o, segs[0]), key=lambda f: f[1]) if segs else []
+    if len(fns) <= k:
         return "no function compiled"
-    name, off, l2 = fns[0]
+    name, off, l2 = fns[k]
     bad, notes = compare.function(o, prj.image, name, off, l2, a, prj, dict(prj.symbols()), {}, segs[0])
     if compare.identical(bad, notes) and l2 == ln:
         return "identical"
@@ -5512,6 +5890,44 @@ def _probes(code):
     return False
 
 
+HOPELESS = (0.25, 0.6)                                      # (a length off by more than this part of the function's,
+                                                            #  or more than this part of its bytes differing: no beam)
+
+
+def _hopeless(v, ln):
+    """a verdict too far from the program's code for the beam's rewrites to close (a statement missing, a loop
+    misread): the model's reading is wrong, not its spelling"""
+    m = re.match(r"differs: (\d+) bytes(?:, length (\d+) not (\d+))?", v)
+    if not m or not ln:
+        return False
+    gap = abs(int(m.group(2)) - int(m.group(3))) if m.group(2) else 0
+    # (by the length alone: a byte too many early shifts every byte after it, so the bytes that differ say
+    #  little - a function 36 bytes off by one instruction was closed by the beam)
+    return gap > max(16, HOPELESS[0] * ln)
+
+
+def _canon(src):
+    """a candidate as the compiler sees it, for telling two apart: a doubled pair of parentheses one, the
+    spacing one (neither changes a byte of the code) - not what is compiled, only what is compared"""
+    t = re.sub(r"[ \t]+", " ", src)
+    for _ in range(6):
+        t2 = re.sub(r"\(\((?P<x>[^()]*(?:\([^()]*\)[^()]*)*)\)\)", r"(\g<x>)", t)
+        if t2 == t:
+            break
+        t = t2
+    return t
+
+
+def _decl_sig(src):
+    """a candidate's declarations - its parameters' and locals' types, names aside - and whether it returns a
+    value: the kind of reading it is"""
+    head, sep, body = split_body(src)
+    decls = re.findall(r"(?m)^[ \t]*((?:register )?(?:unsigned )?(?:char|int|long|short|struct \w+|double|float)\b[^;(]*);",
+                       head.split("\n", 1)[-1] + body.split("\n\n", 1)[0])
+    norm = tuple(sorted(re.sub(r"\b(?:[a-z]|v\d+\w*|r_\w+|_p\w*)\b(?=[\[;, ]|$)", "X", d) for d in decls))
+    return norm, bool(re.search(r"\breturn [^;]", body))
+
+
 def prove_best(prj, tc, inv, text, a, ln, names, regparam=None):
     """-> (source, verdict): of the model's text and its variants, the first the compiler proves identical; else
     the first that compiles (or the first)"""
@@ -5524,9 +5940,10 @@ def prove_best(prj, tc, inv, text, a, ln, names, regparam=None):
     cands = candidates(prj, text, a, names, regs, regparam, widths)
     seen = set()
     uniq = []
-    for src, left in cands:                                 # (each text once; the first readings first, and at
-        if src not in seen:                                 #  most MAXCANDS of them: a bench must end)
-            seen.add(src)
+    for src, left in cands:                                 # (each text once - spacing and doubled parentheses
+        c_ = _canon(src)                                    #  aside; the first readings first, and at most
+        if c_ not in seen:                                  #  MAXCANDS of them: a bench must end)
+            seen.add(c_)
             uniq.append((src, left))
     cands = uniq[:MAXCANDS]
     fpsw, fsw, gs = tc.p.get("fp_switch"), tc.p.get("file_switches"), tc.p.get("probe_switch")
@@ -5545,14 +5962,21 @@ def prove_best(prj, tc, inv, text, a, ln, names, regparam=None):
     best = None
     tops = []                                               # (every reading that compiled, near or far: the beam's seeds)
     _prove.spent = 0
-    for src, left in cands:
+    known = {}                                              # (verdicts a batch gave: batch.compile_many)
+    for ci, (src, left) in enumerate(cands):
         if left:
             v = "registers left: %s" % " ".join(left)
         elif _prove.spent >= FUNC_BUDGET and best is not None:
             break                                           # (compiled enough for one function: the best so far)
         else:
-            v = _prove(prj, tc, src, a, ln)
-            src = _prove.src                                # (as the compiler's errors mended it)
+            if BATCH and src not in known:                  # (the next ones compiled together, one run of the compiler)
+                ahead = [s for s, l in cands[ci:] if not l and s not in known][:BATCH]
+                known.update(_batched(prj, tc, ahead, a, ln))
+            if src in known:
+                v = known[src]
+            else:
+                v = _prove(prj, tc, src, a, ln)
+                src = _prove.src                            # (as the compiler's errors mended it)
             if v != "identical":
                 for alt in string_variants(prj, src):       # (a number that is a string's place: the string)
                     if _prove(prj, tc, alt, a, ln) == "identical":
@@ -5565,8 +5989,18 @@ def prove_best(prj, tc, inv, text, a, ln, names, regparam=None):
             tops.append((rank, src, v))
         if best is None or rank < best[0]:
             best = (rank, src, v)
+    if best and best[2].startswith("differs") and _hopeless(best[2], ln):
+        return best[1], best[2]                             # (too far for rewrites to close: the reading's own fault)
     if best and best[2].startswith("differs"):              # (the nearest that compile, rewritten - a beam of them:
-        return refine(prj, tc, a, ln, best, seeds=sorted(tops, key=lambda x: x[0])[:BEAM])   # combinations the
+        ranked = sorted(tops, key=lambda x: x[0])
+        seeds = ranked[:BEAM]
+        kinds = {}                                          # (and the nearest of each other way of declaring the
+        for r_ in ranked:                                   #  locals - a buffer, a pointer's type - the beam's
+            sig = _decl_sig(r_[1])                          #  start from each reading, not only the nearest)
+            if sig not in kinds:
+                kinds[sig] = r_
+        seeds += [r_ for r_ in kinds.values() if r_ not in seeds][:BEAM]
+        return refine(prj, tc, a, ln, best, seeds=seeds)    # combinations the
     return best[1], best[2]                                                                  #  variants alone miss)
 
 
@@ -5593,7 +6027,7 @@ REFINERS = [lambda prj, s: [assign_in_args(s)], lambda prj, s: [return_sources(s
             lambda prj, s: [loop_tests(s)], lambda prj, s: [switch_breaks(s)], lambda prj, s: [register_reads(s)],
             lambda prj, s: [compare_results(s)], lambda prj, s: [or_loops(s)], lambda prj, s: [loop_guards(s)],
             lambda prj, s: [const_tests(s)], lambda prj, s: [flat_returns(s)], lambda prj, s: [return_cases_first(s)],
-            lambda prj, s: [registers_last(s)], lambda prj, s: unsigned_locals(s), lambda prj, s: [guard_shared(s)], lambda prj, s: [guard_flat(s)], lambda prj, s: [_changed(common_tails, s)], lambda prj, s: [_changed(byte_heads, s)], lambda prj, s: [_changed(word_offsets, s)], lambda prj, s: [chain_tails(s)], lambda prj, s: [heads_variant(s)], lambda prj, s: case_guards(s), lambda prj, s: [shared_exit(s)], lambda prj, s: [label_sinks(s)], lambda prj, s: [call_pairs(s)], lambda prj, s: adjacent_swaps(s), lambda prj, s: unsigned_fields(s),
+            lambda prj, s: [registers_last(s)], lambda prj, s: unsigned_locals(s), lambda prj, s: [guard_shared(s)], lambda prj, s: [guard_flat(s)], lambda prj, s: [_changed(common_tails, s)], lambda prj, s: [_changed(byte_heads, s)], lambda prj, s: [_changed(word_offsets, s)], lambda prj, s: [chain_tails(s)], lambda prj, s: [heads_variant(s)], lambda prj, s: case_guards(s), lambda prj, s: [shared_exit(s)], lambda prj, s: [label_sinks(s)], lambda prj, s: [call_pairs(s)], lambda prj, s: [assign_loops(s)], lambda prj, s: [char_widens(s)], lambda prj, s: [_changed(tail_continues, s)], lambda prj, s: adjacent_swaps(s), lambda prj, s: unsigned_fields(s),
             lambda prj, s: [frame_names(s, prj.toolchain().p["frame_order"]), frame_names(s, prj.toolchain().p["frame_order"], True)]
             if prj.toolchain().p.get("frame_order") else [],
             lambda prj, s: [re.sub(r"\b([A-Za-z_]\w*), 0\)", r"(long)\1)", s, count=1)],   # (a value and a zero word
@@ -5602,7 +6036,117 @@ REFINERS = [lambda prj, s: [assign_in_args(s)], lambda prj, s: [return_sources(s
             lambda prj, s: [re.sub(r"(?<=\()0, 0(?=, )", "0L", s, count=1)]]   # (the same first of more arguments)
 
 
+AIM_KIND = {                                                # (the refiners each kind of difference asks for first -
+    "frame": {"frame_names", "registers_last", "frame_more", "lead_filler", "register_slots"},   # aim.py's kinds;
+    "width": {"pointer_widths", "char_widens", "unsigned_registers", "unmasked", "byte_heads", "unsigned_fields", "high_words",   # the
+              "word_offsets", "scaled_places"},                                                  # rest after them)
+    "sign": {"unsigned_locals", "unsigned_fields", "unsigned_registers"},
+    "order": {"adjacent_swaps", "return_cases_first", "empty_cases_first", "default_after", "default_last", "switch_breaks",
+              "flat_returns", "guard_returns", "guard_shared", "guard_flat", "shared_tails", "push_tails", "loop_tests",
+              "or_loops", "loop_guards", "for_loops", "label_sinks", "shared_exit", "case_guards", "chain_tails",
+              "common_tails", "heads_variant", "no_default", "assign_loops", "tail_continues"},
+    "shape": {"assign_in_args", "return_sources", "compound_assigns", "chain_assigns", "store_increments", "pre_steps",
+              "pre_increments", "assign_in_tests", "and_returns", "register_temps", "split_ternaries", "compare_results",
+              "const_tests", "register_reads", "register_copies", "word_offsets", "call_pairs", "string_variants",
+              "address_variants"},
+}
+LINE_KINDS = AIM_KIND["shape"]                              # (rewrites of a statement: kept only where the code differs)
+
+
+def _refiner_name(f):
+    skip = {"re", "sub", "toolchain", "p", "get", "prj", "_changed", "search"}
+    return next((n for n in f.__code__.co_names if n not in skip), "other")
+
+
+_AIMS = {}
+PRIORS = {}                                                 # ({kind: {refiner: wins}} - the beam's history, learned)
+
+
+def _priors():
+    if not PRIORS:
+        try:
+            import json
+            PRIORS.update(json.load(open(settings.state("exact", "priors.json"))))
+        except Exception:
+            PRIORS["_"] = {}
+    return PRIORS
+
+
+def _learn(kinds, name):
+    """a refiner that brought a reading nearer, for a difference of these kinds: counted (state/exact/priors.json)"""
+    import json
+    p = _priors()
+    for k in kinds or ("shape",):
+        p.setdefault(k, {})
+        p[k][name] = p[k].get(name, 0) + 1
+    f = settings.state("exact", "priors.json")
+    try:                                                    # (merged with what other processes wrote meanwhile)
+        disk = json.load(open(f))
+        for k, d in disk.items():
+            for n_, c in d.items():
+                if isinstance(c, int):
+                    p.setdefault(k, {})
+                    p[k][n_] = max(p[k].get(n_, 0), c)
+    except Exception:
+        pass
+    tmp = "%s.%d.tmp" % (f, os.getpid())
+    try:
+        json.dump(p, open(tmp, "w"), sort_keys=True)
+        os.replace(tmp, f)
+    except OSError:
+        pass
+
+
+def _aim(prj, tc, src, a, ln):
+    """aim.diagnose of a candidate (one compile more, with the listing; kept per text)"""
+    if src in _AIMS:
+        return _AIMS[src]
+    from codebreaker.exact import aim
+    d = None
+    try:
+        obj, con, lst = tc.compile(src.encode("latin1", errors="replace"), headers=prj.headers(), include=prj.include,
+                                   switches=prj.switches, listing=True)
+        code = aim.listing_code(lst)
+        if obj is not None and code:
+            d = aim.diagnose(bytes(prj.image[a:a + ln]), aim.code_of(code), code)
+    except Exception:
+        d = None
+    _AIMS[src] = d
+    return d
+
+
+def _touches(s, alt, lines):
+    """does alt change s at one of these source lines (or within one of them)"""
+    if not lines:
+        return True
+    sl, al = s.split("\n"), alt.split("\n")
+    sm = difflib.SequenceMatcher(None, sl, al, autojunk=False)
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag != "equal" and any(i1 - 1 <= l - 1 <= max(i2, i1 + 1) for l in lines):
+            return True
+    return False
+
+
+def _ordered(prj, tc, s_, a, ln):
+    """the refiners in the order a reading's difference asks for: [(refiner, name, lines-filter or None)] - the
+    kinds diagnosed first (by their wins so far), the rest after"""
+    d = _aim(prj, tc, s_, a, ln)
+    kinds = sorted((d or {}).get("kinds", {}), key=lambda k: -(d["kinds"][k]))
+    pri = _priors()
+    named = [(f, _refiner_name(f)) for f in REFINERS]
+    first, rest = [], []
+    for f, n in named:
+        hit = [k for k in kinds if n in AIM_KIND.get(k, ())]
+        (first if hit else rest).append((f, n))
+    score = lambda fn: -sum(pri.get(k, {}).get(fn[1], 0) for k in (kinds or ["shape"]))
+    first.sort(key=score)
+    rest.sort(key=score)
+    lines = (d or {}).get("lines", [])[:6] if kinds and set(kinds) <= {"shape"} else None
+    return [(f, n, lines if n in LINE_KINDS else None) for f, n in first] + [(f, n, None) for f, n in rest], kinds
+
+
 BEAM = 4                                                    # (the readings the search carries on with each round)
+AIM = os.environ.get("CB_AIM", "1") != "0"                 # (the beam aimed by the differences: aim.py)
 REFINE_BUDGET = 240                                         # (the compiles it may spend on one function)
 
 
@@ -5615,35 +6159,64 @@ def refine(prj, tc, a, ln, best, rounds=6, budget=None, seeds=None):
     beam = []
     seen = set()
     for r_, s_, v_ in [best] + list(seeds or []):
-        if s_ not in seen:
-            seen.add(s_)
+        if _canon(s_) not in seen:
+            seen.add(_canon(s_))
             beam.append((r_, s_, v_))
-    beam = sorted(beam, key=lambda x: x[0])[:BEAM]
+    def keep(xs):                                           # (the nearest BEAM, and the nearest of each other kind
+        xs = sorted(xs, key=lambda x: x[0])                 #  of reading - its declarations - up to BEAM more)
+        out, kinds = xs[:BEAM], {_decl_sig(x[1]) for x in xs[:BEAM]}
+        for x in xs[BEAM:]:
+            k = _decl_sig(x[1])
+            if k not in kinds and len(out) < 2 * BEAM:
+                kinds.add(k)
+                out.append(x)
+        return out
+    beam = keep(beam)
     spent = 0
     top = beam[0]
     for _ in range(rounds):
         pool = []
         for r_, s_, v_ in beam:
-            for f in REFINERS:
+            order, kinds = _ordered(prj, tc, s_, a, ln) if AIM else ([(f, _refiner_name(f), None) for f in REFINERS], [])
+            work, deferred = [], []                         # (the rewrites of this reading, in the aim's order: those
+            for f, name, lines in order:                    #  at the lines that differ, then the rest)
                 try:
                     alts = [x for x in f(prj, s_) if x and x != s_]
                 except Exception:
                     continue
                 for alt in alts:
-                    if alt in seen:
+                    c_ = _canon(alt)
+                    if c_ in seen:
                         continue
-                    seen.add(alt)
-                    if spent >= budget:
-                        break
-                    spent += 1
-                    v2 = _prove(prj, tc, alt, a, ln, tries=2, budget=3)
+                    seen.add(c_)
+                    (deferred if lines is not None and not _touches(s_, alt, lines) else work).append((name, alt))
+            work += deferred
+            for w0 in range(0, len(work), max(1, BATCH)):
+                if spent >= budget:
+                    break
+                chunk = work[w0:w0 + max(1, BATCH)]
+                known = _batched(prj, tc, [x for _, x in chunk], a, ln) if BATCH else {}
+                spent += 2 if known else 0
+                for name, alt in chunk:
+                    if alt in known:
+                        v2, got = known[alt], alt
+                    else:
+                        if spent >= budget:
+                            break
+                        spent += 1
+                        v2 = _prove(prj, tc, alt, a, ln, tries=2, budget=3)
+                        got = _prove.src
                     if v2 == "identical":
-                        return _prove.src, v2
+                        if AIM:
+                            _learn(kinds, name)
+                        return got, v2
                     if v2.startswith("differs"):
-                        pool.append((_rank(v2), _prove.src, v2))
+                        if AIM and _rank(v2) < r_:
+                            _learn(kinds, name)
+                        pool.append((_rank(v2), got, v2))
         if not pool:
             break
-        merged = sorted(beam + pool, key=lambda x: x[0])[:BEAM]
+        merged = keep(beam + pool)
         if merged[0][0] >= top[0] and all(x in beam for x in merged):
             break                                           # (nothing nearer, nothing new: the search is done)
         beam = merged

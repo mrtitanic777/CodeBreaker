@@ -134,6 +134,10 @@ class Built(object):
         if gated:
             out.append("  gated       %d functions' C differs from the original (rebuilt from their instructions)%s" % (
                 len(gated), "".join("\n              %s: %s" % (n, why[:140]) for n, why in sorted(gated.items())[:12])))
+        hidden = getattr(self, "hidden", None)
+        if hidden:
+            out.append("  HIDDEN      %d functions begin inside another (an entry sequence after its end) and "
+                       "are not described: %s" % (len(hidden), " ".join("%d:%04X" % h for h in hidden[:16])))
         out.append("  entry       %s" % self.entry)
         out.append("  format      %s" % ("same as the original" if self.format_same else "DIFFERENT from the original"))
         out.append("  exports     %d of %d with the original's ordinal and name (%d of them point at stand-ins)%s" % (
@@ -494,6 +498,9 @@ def _assembled16(b, nef, at, segs, stems, public, folder, env, carried=(), force
             made = list(pool.map(one, [r for r in runs if r not in done]))
         for run, f in made:
             seg = where[run[0]][0]
+            for place in f.raw_far_entries:                # (from its bytes: a far call into a middle)
+                if place not in entries:
+                    wanted.add(place)
             if f.text is None and (f.missing or f.far_missing):
                 # it calls into the middle of a run of assembly (in its segment, or far in
                 # another): that place is an entry of its own
@@ -557,6 +564,116 @@ def _assembled16(b, nef, at, segs, stems, public, folder, env, carried=(), force
     return out
 
 
+_REGISTER_IN = re.compile(r"\b(?:in|unaff)_(BX|CX|DX|SI|DI)\b")
+
+
+def _registers_c_cannot_carry(nef, segs, at, texts):
+    """Functions whose C cannot say what the original passes or returns in a register.
+    -> {name: why}
+    - It sets a register just before calling one that reads that register as it comes in
+      (USER's CallMsgFilter, sub_1_80CD: `mov bx, 6` / `mov bx, -1`, then the hook caller
+      sub_1_800A, which takes the hook type in BX; the C passed no BX, the caller looked up a
+      hook record at 1 and jumped to a selector D400 -- a GP on Setup's License page).
+    - It returns a word, but the original sets DX just before it returns: a DX:AX result
+      (sub_1_81C8 returns es:[38h]:1Eh, the C 1Eh alone)."""
+    import capstone
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+    starts, takes, by_offset = {}, {}, {}
+    for (sg, o), n in at.items():
+        starts.setdefault(sg, []).append(o)
+        by_offset.setdefault(o, []).append((sg, n))
+        regs = {r.lower() for r in _REGISTER_IN.findall(texts.get(n, "").split("{", 1)[-1])}
+        if regs:
+            takes.setdefault(o, []).append((sg, n, regs))
+    for sg in starts:
+        starts[sg].sort()
+    images = {}
+    out = {}
+    for (sg, o), n in at.items():
+        text = texts.get(n)
+        if text is None or sg not in segs:
+            continue
+        if sg not in images:
+            s = segs[sg]
+            images[sg] = bytes(nef.data[s["file_off"]:s["file_off"] + s["length"]])
+        code = images[sg]
+        later = [x for x in starts[sg] if x > o]
+        ins = list(md.disasm(code[o:later[0] if later else len(code)], o))
+        wide = re.search(r"\b(?:int4|uint4|xunknown4|undefined4)\b|__far\s*\*", text.split("(", 1)[0])
+        for k, i in enumerate(ins):
+            prev = ins[max(0, k - 4):k]
+            if i.mnemonic in ("call", "lcall"):
+                try:
+                    target = int(i.op_str.split(",")[-1].strip(), 0)
+                except ValueError:
+                    continue
+                for csg, callee, regs in takes.get(target, []):
+                    if (i.mnemonic == "call" and csg != sg) or callee == n:
+                        continue
+                    set_ = [p for p in prev[-3:] if p.op_str.split(",")[0].strip() in regs
+                            and p.mnemonic in ("mov", "xor", "sub", "lea", "les", "lds", "add", "or")]
+                    if set_:
+                        out.setdefault(n, "it passes %s to %s in a register (%04x)" % (
+                            set_[-1].op_str.split(",")[0].strip().upper(), callee, i.address))
+                # ... and the caller reads ES the callee left: an ES result no C returns
+                # (USER's sub_1_281C leaves ES = the task's queue, and its caller clears a
+                # flag at es:[30h]; the C left ES at another segment, the flag stayed set and
+                # Setup sat idle on its Options page)
+                nxt = ins[k + 1] if k + 1 < len(ins) else None
+                if nxt is not None and re.search(r"\bes\b", nxt.op_str) \
+                        and not re.match(r"\s*es\s*,", nxt.op_str) and nxt.mnemonic not in ("les", "pop"):
+                    for csg, callee in by_offset.get(target, []):
+                        if not (i.mnemonic == "call" and csg != sg) and callee != n:
+                            out.setdefault(callee, "its callers read the ES it returns (%s, %04x)" % (n, nxt.address))
+            elif i.mnemonic in ("ret", "retf") and not wide:
+                if any((p.mnemonic in ("mov", "xor", "sub", "les", "lds") and p.op_str.startswith("dx,"))
+                       or p.mnemonic == "cwd" for p in prev):
+                    out.setdefault(n, "it returns DX:AX where its C returns a word (%04x)" % i.address)
+    return out
+
+
+def _pack_holes(holes, size, near, aside=(), limit=None):
+    """The functions rebuilt from C into the frame's holes: each in its own hole first, when it
+    fits; the rest packed into what room is left (near ones first, then the biggest). `holes`:
+    [(start, end, name)]; `size`: {name: bytes of code}; `aside`: far ones sent elsewhere first;
+    `limit`: where the segment's resident part ends -- a function from below it goes only into
+    a hole that ends below it too (KERNEL keeps only the first A940h bytes of its segment 1).
+    -> ([[start, end, [(pad, name)], used]], far names with no room, near names with no room)"""
+    bins, rest = [], []
+    for lo, hi, name in holes:
+        bins.append([lo, hi, [], lo])
+        if name in size and name not in aside:
+            pad = bins[-1][3] & 1                          # (OpenWatcom aligns its code to a word)
+            if pad + size[name] <= hi - lo:
+                bins[-1][2].append((pad, name))
+                bins[-1][3] += pad + size[name]
+            else:
+                rest.append(name)
+    own = {name: lo for lo, _hi, name in holes}
+    no_room_far, no_room_near = [], []
+    for name in sorted(rest, key=lambda n: (n not in near, -size[n])):         # (near ones first)
+        for bn in bins:
+            if limit is not None and own.get(name, 0) < limit and bn[1] > limit:
+                continue
+            pad = bn[3] & 1
+            if bn[3] + pad + size[name] <= bn[1]:
+                bn[2].append((pad, name))
+                bn[3] += pad + size[name]
+                break
+        else:
+            (no_room_near if name in near else no_room_far).append(name)
+    return bins, no_room_far, no_room_near
+
+
+def _resident_limit(code):
+    """Where a self-loading KERNEL cuts its own code segment after start-up: GlobalReAlloc of
+    CS to `mov cx, size` -- `mov cx, N / push cs / push dx / push cx / push dx`. -> N or None"""
+    for at in range(len(code) - 8):
+        if code[at] == 0xB9 and code[at + 3:at + 8] == b"\x0e\x52\x51\x52\x0e":
+            return code[at + 1] | code[at + 2] << 8
+    return None
+
+
 def _frame_pieces(b, f, seg, stems, folder, wasm, env, assemble_piece, elsewhere=None):
     """The frame of a segment with assembly in it, in the order the linker is to lay it out:
     its pieces at the original's places, and in the places of the functions rebuilt from C
@@ -579,39 +696,23 @@ def _frame_pieces(b, f, seg, stems, folder, wasm, env, assemble_piece, elsewhere
                 pass
     near = getattr(b, "near_names", set())
 
+    limit = getattr(b, "resident_limit", {}).get(seg)
+
     def place(aside):
-        """Each hole: [start, end, [(pad, stem)], used] -- its own function first, when it fits;
-        the rest packed in. `aside`: far ones sent to the segment beside before anything is
-        placed. -> (holes, far names that found no room, near names that found none)"""
-        bins, rest = [], []
-        for lo, hi, sym in f.holes:
-            name = name_of.get(sym)
-            bins.append([lo, hi, [], lo])
-            if name in size and name not in aside:
-                pad = bins[-1][3] & 1                      # (OpenWatcom aligns its code to a word)
-                if pad + size[name] <= hi - lo:
-                    bins[-1][2].append((pad, cstem[name]))
-                    bins[-1][3] += pad + size[name]
-                else:
-                    rest.append(name)
-        no_room_far, no_room_near = [], []
-        for name in sorted(rest, key=lambda n: (n not in near, -size[n])):     # (near ones first)
-            for bn in bins:
-                pad = bn[3] & 1
-                if bn[3] + pad + size[name] <= bn[1]:
-                    bn[2].append((pad, cstem[name]))
-                    bn[3] += pad + size[name]
-                    break
-            else:
-                (no_room_near if name in near else no_room_far).append(name)
-        return bins, no_room_far, no_room_near
+        bins, no_room_far, no_room_near = _pack_holes(
+            [(lo, hi, name_of.get(sym)) for lo, hi, sym in f.holes], size, near, aside, limit)
+        return [[lo, hi, [(pad, cstem[n]) for pad, n in objs], used] for lo, hi, objs, used in bins], \
+            no_room_far, no_room_near
 
     # A near function with no room goes after the frame and makes the segment bigger than the
     # original's -- past 64K, in the end. A far one can go to the segment beside instead: the
     # far ones give up their places, largest first, while near ones are still left over.
     aside = set()
     bins, no_room_far, no_room_near = place(aside)
-    while no_room_near and elsewhere:
+    # (no longer done: every function stays in its own segment -- a segment the original does not
+    # have renumbers the selectors of all that loads after it. The link moves far ones out of a
+    # segment only past 64K.)
+    while no_room_near and elsewhere and os.environ.get("CB_ASIDE"):
         placed_far = sorted((n for n in size if n not in near and n not in aside and n not in no_room_far),
                             key=lambda n: -size[n])
         if not placed_far:
@@ -623,12 +724,24 @@ def _frame_pieces(b, f, seg, stems, folder, wasm, env, assemble_piece, elsewhere
         b.frame_fit = getattr(b, "frame_fit", []) + [(name, hi - lo, size.get(name, 0))]
     after = []
     for name in sorted(aside) + no_room_far + no_room_near:
-        moved = elsewhere(name) if elsewhere and name not in near else None
+        # (only those that gave up their places for near ones go to the segment beside; a far one
+        # that just did not fit its own place goes after the frame, as a near one does: a segment
+        # the original does not have renumbers the selectors of all that loads after it -- USER's
+        # sub_39_05AC, sent to a new segment 46, broke Setup with sub_7_03F8 rebuilt from C as
+        # well, though it never ran. The link moves far ones out only past 64K.)
+        moved = elsewhere(name) if elsewhere and name in aside else None
         if moved:                                          # far: into the segment beside this one
             stems[name] = moved
             b.moved_c.add(name)
         else:
             after.append(cstem[name])                      # near: after the frame, in this segment
+            own = next((lo for lo, _hi, sym in f.holes if name_of.get(sym) == name), None)
+            if limit is not None and own is not None and own < limit:
+                # (past where the segment is cut after start-up: the build is done again with it
+                # as its instructions -- see _resident_limit)
+                b.resident_overflow = getattr(b, "resident_overflow", {})
+                b.resident_overflow[name] = ("its C finds no room below where segment %d is cut (%04x)"
+                                             % (seg, limit))
     for name in size:
         if name not in b.moved_c:
             b.placed_c.add(name)
@@ -877,6 +990,10 @@ def _build16(b, path, m, folder):
     segs = {s["idx"]: s for s in nef.segments()}
     at = {m.where[va]: name for va, name in m.by_va.items() if m.where.get(va)}
     b.with_text = len(m.order)
+    # the guard: a function the description does not have would be taken for the tail of the
+    # one before it, and erased with it if that one is rebuilt from C -- never silently
+    from codebreaker.decompile import describe as _describe
+    b.hidden = _describe.hidden_functions(nef, set(at))
     # each function into a code segment named for the segment it came from
     stems, by_segment = {}, {}
     for (seg, _off), name in sorted(at.items()):
@@ -964,6 +1081,24 @@ def _build16(b, path, m, folder):
     # ... and C one of whose calls passes clearly fewer (or more) words than the callee takes
     # off (its `ret N`): the decompiler kept to the pushes it could see, and the stack would
     # come back wrong
+    # ... and C that reads ES as the function was entered: no compiled C takes ES in. The
+    # original read ES as a callee left it -- USER's sub_1_7CD4 returns `mov ax, es` after
+    # KERNEL's GetCodeInfo (its unwritten second result, the module); the C returned the ES
+    # it came in with, SetWindowsHook stored that as the hook's module, and calling the hook
+    # faulted (1:8093, selector D400) on Setup's License page.
+    for n in m.order:
+        if n in forced or n not in stems or n not in m.texts:
+            continue
+        body = m.texts[n].split("{", 1)[-1]
+        if re.search(r"(?<![\w.])unaff_ES\b(?!\s*=[^=])", body):
+            forced.add(n)
+            if n in b.origins:
+                b.origins[n].evidence.append("its C reads ES as the function was entered (not trusted as C)")
+    for n, why in _registers_c_cannot_carry(nef, segs, at, m.texts).items():
+        if n not in forced and n in stems:
+            forced.add(n)
+            if n in b.origins:
+                b.origins[n].evidence.append(why + " (not trusted as C)")
     arity = {}
     with open(m.description.path, encoding="utf-8") as fh:
         for line in fh:
@@ -1021,6 +1156,50 @@ def _build16(b, path, m, folder):
     with open(path, "rb") as fh:
         _last, _pages = struct.unpack_from("<HH", fh.read(6), 2)
     loads_itself = _pages * 512 >= os.path.getsize(path) - 511
+    b.resident_limit = {}
+    if loads_itself:
+        # A module that loads itself keeps only part of a segment after start-up: KERNEL cuts its
+        # segment 1 to A940h (GlobalReAlloc of CS at 1:B567), the init code past it thrown away.
+        # A function from below that point that finds no room below it would go after the frame,
+        # past the end -- KRNL386's C fault decoder (1:A296) at 1:C602 faulted on every fault it
+        # was to decode ("Invalid DPMI return from 0367:C608"). The packing the frame will do is
+        # done here first, and only such a one stays as its instructions; one from past the
+        # point (init code) may go after the frame.
+        from codebreaker.build import msc6
+        for sg, s in segs.items():
+            if s["kind"] == "CODE":
+                lim = _resident_limit(bytes(nef.data[s["file_off"]:s["file_off"] + s["length"]]))
+                if lim and lim < s["length"]:
+                    b.resident_limit[sg] = lim
+        starts_of = {}
+        for (sg, o), nm in at.items():
+            starts_of.setdefault(sg, []).append((o, nm))
+        for sg, lim in b.resident_limit.items():
+            order = sorted(starts_of.get(sg, []))
+            size = {}
+            for o, nm in order:
+                if nm in forced or nm not in stems or stems[nm].startswith("asm/"):
+                    continue
+                try:
+                    with open(os.path.join(folder, stems[nm] + ".obj"), "rb") as fh:
+                        size[nm] = len(msc6.object_code(fh.read())[0])
+                except OSError:
+                    pass
+            while True:
+                holes = [(o, order[k + 1][0] if k + 1 < len(order) else segs[sg]["length"], nm)
+                         for k, (o, nm) in enumerate(order) if nm in size]
+                _bins, far_left, near_left = _pack_holes(holes, size, set(m.near), (), lim)
+                own = {nm: o for o, _hi, nm in holes}
+                stuck = [nm for nm in far_left + near_left if own[nm] < lim]
+                if not stuck:
+                    break
+                for nm in stuck:
+                    forced.add(nm)
+                    del size[nm]
+                    if nm in b.origins:
+                        b.origins[nm].evidence.append(
+                            "its C finds no room below where segment %d is cut (%04x) in a module that "
+                            "loads itself" % (sg, lim))
 
     asm_read = {}                                            # (file -> (size, mtime, text): each read once)
 
@@ -1059,7 +1238,8 @@ def _build16(b, path, m, folder):
         seg = segment_of.get(name)
         if seg is None or name in m.near or loads_itself:
             return None
-        if any(c in m.near for c in re.findall(r"\b(\w+)\s*\(", texts[name].split("{", 1)[-1])):
+        if any(c in m.near for c in re.findall(r"\b(\w+)\s*\(", texts[name].split("{", 1)[-1])) \
+                or "code __near *" in texts[name]:
             return None                                     # it calls near ones, which only its own segment reaches
         sym = public[name][0] if name in public else "_" + name
         if sym in _near_reached():
@@ -1163,8 +1343,23 @@ def _build16(b, path, m, folder):
     if code_numbers and all(n in by_segment for n in code_numbers):
         order = "order clname MCODE " + " ".join("segment CODE%d" % n for n in code_numbers)
         auto = nef.h.get("autodata_seg")
-        if auto == max(code_numbers) + 1:                   # (and the data segment next, as there)
-            order += " clname BEGDATA clname DATA clname BSS clname STACK"
+        # the data segments after them, each at its number as there: the automatic one (its
+        # classes) and those carried as they were (CODEBREAKER_SEGMENT_<n>, class FAR_DATA).
+        # Anything the build adds goes after all of the original's -- a runtime helper's code
+        # put before a data segment renumbers it and every selector after it (USER's
+        # segment 44, its second data segment, became 46 behind the long-division routine)
+        data_numbers = [s["idx"] for s in nef.segments() if s["kind"] != "CODE"]
+        if data_numbers and min(data_numbers) == max(code_numbers) + 1:
+            far = [n for n in data_numbers if n != auto]
+            if not far or (far == sorted(far) and (auto not in data_numbers or
+                                                   all(n < auto for n in far) or all(n > auto for n in far))):
+                pieces = []
+                for n in data_numbers:
+                    if n == auto:
+                        pieces.append("clname BEGDATA clname DATA clname BSS clname STACK")
+                    elif n == far[0]:
+                        pieces.append("clname FAR_DATA " + " ".join("segment CODEBREAKER_SEGMENT_%d" % k for k in far))
+                order += " " + " ".join(pieces)
         lines.append(order + " clname XCODE clname CODE")   # (the runtime's CODE last)
     else:
         b.layout = "segments renumbered: the original's code segments %s are not all rebuilt" % (
@@ -1402,6 +1597,10 @@ def build(module, outdir=None, call=True, log=print, gated=None):
         b.disputes = _disputes(m.description)
     log("%s: compiling %d functions, data and resources" % (b.name, len(m.order)))
     image = (_build16 if b.kind == "ne" else _build32)(b, path, m, folder)
+    if getattr(b, "resident_overflow", None):
+        log("%s: %d placed past where a segment is cut: rebuilt from their instructions"
+            % (b.name, len(b.resident_overflow)))
+        return build(module, outdir=outdir, call=call, log=log, gated=dict(b.gated, **b.resident_overflow))
     if not image:
         return b
     b.image = os.path.join(folder, os.path.basename(path).lower())
