@@ -18,6 +18,8 @@ import os
 import re
 import struct
 
+from codebreaker.decompile import ctree
+
 
 # The printed text gives a function in the module's default convention (stdcall) without saying
 # so, and spells the others out. Compile with stdcall as the default (-ecd; -ecs is __syscall) so
@@ -143,11 +145,14 @@ def _keep_frame(t):
     the callee, reading through the pointer, finds something else. When any stack local's address
     can escape, the locals are declared as the fields of one frame structure at their original
     offsets, so every address taken still points at what the original put there."""
-    locs = [m for m in _LOCAL.finditer(t) if m.group(1).strip() not in ("return", "goto")]
+    lines = _declaration_lines(t)                        # (`return x;` / `goto x;` are not declarations)
+    locs = [m for m in _LOCAL.finditer(t) if m.group(0) in lines]
     if not locs:
         return t
     names = [m.group(2) for m in locs]
-    if not (any(m.group(4) for m in locs) or re.search(r"&\s*(?:%s)\b" % "|".join(names), t)):
+    src = ctree.Source(t)
+    if not (any(m.group(4) for m in locs) or any(src.unary(n) and src.unary(n)[0] == "&"
+                                                for n in src.find("identifier") if src.at(n) in names)):
         return t
     items = []
     for m in locs:
@@ -179,51 +184,82 @@ def _keep_frame(t):
     def strip(_m):
         if first[0]:
             first[0] = False
-            return "\x00FRAME\x00"
+            return "/*codebreaker:frame*/"                # (a comment: the parser reads past it; it stopped at a NUL)
         return ""
-    t = _LOCAL.sub(lambda m: m.group(0) if m.group(1).strip() in ("return", "goto") else strip(m), t)
-    for name in sorted(names, key=len, reverse=True):
-        t = re.sub(r"(?<![\w.])%s\b" % re.escape(name), "_f." + name, t)
-    return t.replace("\x00FRAME\x00", decl)
+    t = _LOCAL.sub(lambda m: strip(m) if m.group(0) in lines else m.group(0), t)
+    wanted = set(names)
+
+    def fields(src):
+        for n in src.find("identifier"):
+            if src.at(n) in wanted:
+                src.replace(n, "_f." + src.at(n))
+    return ctree.rewrite(t, fields).replace("/*codebreaker:frame*/", decl)
 
 
 _PTR_DECL = re.compile(r"(?m)^  [A-Za-z_][\w ]*?\*+\s*(\w+)(?: \[\d+\])?;[ \t]*$")
 
 
-_OPERAND = r"(?:\(u?int4\))?(?:_f\.)?[A-Za-z_]\w*"
-
-
-_COMPARE = re.compile(r"(?<![\w.>)\]*&])(%s) (<=|>=|<|>|==|!=) (%s)(?![\w.(\[]|->)" % (_OPERAND, _OPERAND))
-
-
-_NULL = re.compile(r"([=!]=) \((?:[A-Za-z_][\w ]*?) ?\*+\)0x0\b")
+_COMPARISONS = ("<=", ">=", "<", ">", "==", "!=")
 
 
 def _null_is_zero(t):
     """`x == (int4 *)0x0` is `x == 0` whatever x is; written with the cast, it does not compile
     when x is a number."""
-    return _NULL.sub(lambda m: m.group(1) + " 0", t)
+    def fix(src):
+        for n in src.find("binary_expression"):
+            if n.child_by_field_name("operator").type in ("==", "!="):
+                r = n.child_by_field_name("right")
+                if r.type == "cast_expression" and _null_pointer(src, r):
+                    src.replace(r, "0")
+    return ctree.rewrite(t, fix)
+
+
+def _null_pointer(src, cast):
+    """`(T *)0x0`: a pointer type, the value 0x0"""
+    ty, value = cast.child_by_field_name("type"), cast.child_by_field_name("value")
+    star = ty.child_by_field_name("declarator")
+    return value.type == "number_literal" and src.at(value) == "0x0" and star is not None and \
+        star.type == "abstract_pointer_declarator"
 
 
 def _compare_as_numbers(t):
     """The core compares a pointer with a plain number freely (`if (pcVar2 < (uint4)a1)`); C does
     not allow it. Where exactly one side is a pointer variable, compare its value as a number."""
-    ptrs = set(_PTR_DECL.findall(t))
+    lines = _declaration_lines(t)
+    ptrs = {m.group(1) for m in _PTR_DECL.finditer(t) if m.group(0) in lines}
     for ln in t.split("\n"):
         if "struct {" in ln and "} _f;" in ln:
             ptrs.update(re.findall(r"\*+\s*(\w+)(?:\[\d+\])?;", ln))
     if not ptrs:
         return t
 
-    def is_ptr(x):
-        return "(" not in x and x.split(".")[-1] in ptrs
+    def operand(src, n):
+        """A variable -- itself, a field of the frame record `_f.x`, or it cast to a number: the
+        name it is a pointer by ('' when cast); None when it is not such an operand"""
+        if n.type == "cast_expression" and src.at(n.child_by_field_name("type")) in ("int4", "uint4"):
+            v = n.child_by_field_name("value")
+            return "" if v.type != "cast_expression" and operand(src, v) is not None else None
+        if n.type == "identifier":
+            return src.at(n)
+        if n.type == "field_expression" and src.at(n.child_by_field_name("argument")) == "_f" and \
+                src.at(n.child_by_field_name("operator")) == ".":
+            return src.at(n.child_by_field_name("field"))
+        return None
 
-    def fix(m):
-        l, op, r = m.groups()
-        if is_ptr(l) == is_ptr(r) or "0" in (l, r):
-            return m.group(0)
-        return "%s %s %s" % ("(uint4)" + l if is_ptr(l) else l, op, "(uint4)" + r if is_ptr(r) else r)
-    return _COMPARE.sub(fix, t)
+    def fix(src):
+        for n in src.find("binary_expression"):
+            if n.child_by_field_name("operator").type not in _COMPARISONS:
+                continue
+            sides = [n.child_by_field_name("left"), n.child_by_field_name("right")]
+            names = [operand(src, s) for s in sides]
+            if None in names:
+                continue
+            ptr = [x in ptrs for x in names]
+            if ptr[0] != ptr[1]:
+                for s, is_ptr in zip(sides, ptr):
+                    if is_ptr:
+                        src.insert(s.start_byte, "(uint4)")
+    return ctree.rewrite(t, fix)
 
 
 def _fit_calls(out, order):
@@ -241,30 +277,74 @@ def _fit_calls(out, order):
         takes[n] = 0 if inside in ("", "void") else inside.count(",") + 1
     if not takes:
         return out
-    call = re.compile(r"(?<![\w.>])(%s)\(" % "|".join(re.escape(n) for n in sorted(takes, key=len, reverse=True)))
-    fitted = {}
-    for n in order:
-        head, brace, body = out[n].partition("{")
-        pieces, at = [], 0
-        for m in call.finditer(body):
-            depth, i, commas, empty = 1, m.end(), 0, True
-            while i < len(body) and depth:
-                c = body[i]
-                if c in "([":
-                    depth += 1
-                elif c in ")]":
-                    depth -= 1
-                elif c == "," and depth == 1:
-                    commas += 1
-                if depth and not c.isspace():
-                    empty = False
-                i += 1
-            given = 0 if empty else commas + 1
-            if depth == 0 and given != takes[m.group(1)]:
-                pieces.append(body[at:m.start()] + "((int4 (*)())%s)(" % m.group(1))
-                at = m.end()
-        fitted[n] = head + brace + "".join(pieces) + body[at:] if pieces else out[n]
-    return fitted
+
+    def fit(src):
+        for c in src.find("call_expression", under=src.body()):
+            f = c.child_by_field_name("function")
+            if f.type == "identifier" and src.at(f) in takes and \
+                    len(c.child_by_field_name("arguments").named_children) != takes[src.at(f)]:
+                src.replace(f, "((int4 (*)())%s)" % src.at(f))
+    return {n: ctree.rewrite(out[n], fit) for n in order} if takes else out
+
+
+def _called(text):
+    """The names of the functions the text calls (`f(...)`; not a cast or a declaration the grammar
+    read as a call)."""
+    src = ctree.Source(text)
+    return {src.at(c.child_by_field_name("function")) for c in src.find("call_expression")
+            if c.child_by_field_name("function").type == "identifier" and src.is_call(c)}
+
+
+def _called_through(text):
+    """Globals the text calls through: `(*xRam0040c000)(...)`."""
+    src = ctree.Source(text)
+    out = set()
+    for c in src.find("call_expression"):
+        f = c.child_by_field_name("function")
+        if f.type == "parenthesized_expression" and f.named_child_count == 1:
+            p = f.named_children[0]
+            if p.type == "pointer_expression" and src.at(p.child_by_field_name("operator")) == "*" and \
+                    p.child_by_field_name("argument").type == "identifier" and \
+                    _RAM.fullmatch(src.at(p.child_by_field_name("argument"))):
+                out.add(src.at(p.child_by_field_name("argument")))
+    return out
+
+
+def _globals(text):
+    """(prefix, address) of every global the text names by its address (`iRam0040c000`)."""
+    src = ctree.Source(text)
+    return {m.groups() for m in (_RAM.fullmatch(src.at(n)) for n in src.find("identifier")) if m}
+
+
+def _without_notes(text):
+    """The text without the notes the decompiler put before the function (`/* WARNING: ... */`)."""
+    src = ctree.Source(text)
+    end = 0
+    for c in src.root.children:
+        if c.type != "comment" or not src.at(c).startswith("/*"):
+            break
+        end = c.end_byte
+    if not end:
+        return text
+    return src.data[end:].decode("utf-8").lstrip()
+
+
+def _code_pointers(text, functions):
+    """`p = sub_401000;` -- a function's address stored in a pointer the core typed loosely:
+    `p = (code *)sub_401000;` (where the statement ends its line)."""
+    src = ctree.Source(text)
+    for n in src.find("assignment_expression", "init_declarator"):
+        v = n.child_by_field_name("right" if n.type == "assignment_expression" else "value")
+        if v is not None and v.type == "identifier" and src.at(v) in functions and \
+                src.data[v.end_byte:v.end_byte + 1] == b";" and src.data[v.end_byte + 1:v.end_byte + 2] in (b"\n", b"\r", b"") \
+                and src.data[v.start_byte - 2:v.start_byte] == b"= ":
+            src.insert(v.start_byte, "(code *)")
+    return src.text()
+
+
+def _numbers(src, under=None):
+    """The number literals of the text (not inside strings or comments)."""
+    return src.find("number_literal", under=under)
 
 
 def compilable32(module_path, funcs, outdir):
@@ -293,16 +373,15 @@ def compilable32(module_path, funcs, outdir):
                 body.append(ln)
         # (a note the core put before the function -- "WARNING: Removing unreachable block" --
         # is not part of it: left in, it became the function's declaration and broke the header)
-        t = _LEADING.sub("", "\n".join(body).strip())
+        t = _without_notes("\n".join(body).strip())
         # `x._1_2_` is the core's spelling of "2 bytes of x starting at byte 1"
-        t = re.sub(r"\b([A-Za-z_]\w*)\._(\d+)_(\d+)_",
-                   lambda mm: "(*(%s *)((char *)&%s + %s))" % (_BY_SIZE.get(int(mm.group(3)), "uint4"),
-                                                               mm.group(1), mm.group(2)), t)
+        t = _pieces(t, _BY_SIZE, "uint4")
         t = _compare_as_numbers(_keep_frame(_null_is_zero(t)))
         # a function's address stored in a pointer the core typed loosely
-        t = re.sub(r"(?m)(= )((?:%s);)$" % "|".join(re.escape(x) for x in order), r"\1(code *)\2", t)
+        t = _code_pointers(t, set(order))
         # every function returns a value in EAX whether or not the core saw it used
-        t = re.sub(r"\Avoid(\s)", r"int\1", t)
+        if t.startswith("void") and t[4:5].isspace():
+            t = "int" + t[4:]
         # the compiler used here has no word for "first argument in ECX": the function is
         # declared plainly, and a #pragma in the header says where its first argument is
         if "__thiscall" in t.split("{", 1)[0]:
@@ -316,25 +395,29 @@ def compilable32(module_path, funcs, outdir):
         out[n] = t
     text = "\n".join(out.values())
     macros = []
+    underscored = {"_" + "%sRam%s" % g for t in out.values() for g in
+                   (m2.groups() for m2 in (re.fullmatch(r"_([a-z]+)Ram([0-9a-f]{8})", n2) for n2 in _identifiers(t)) if m2)}
     # a global the code calls through holds a function pointer, whatever else it is compared with
-    called_through = set(re.findall(r"\(\*([a-z]+Ram[0-9a-f]{8})\)\s*\(", text))
+    called_through = set().union(*(_called_through(t) for t in out.values())) if out else set()
     # A global the decompiler named as a number but reads through (`*iRam..`, `iRam..[n]`) is
     # read through as a pointer THERE; it stays a number everywhere else, where it is added to
     # and compared as one. (Declaring it a pointer would change what `iRam.. + 4` means.)
     kind = {"i": "int4", "u": "uint4", "x": "xunknown4"}
 
-    def through(m):
-        name = m.group(2) if m.lastindex == 2 else m.group(1)
-        if name in called_through or name[0] not in kind:
-            return m.group(0)
-        if m.lastindex == 2:
-            return "%s*(%s *)%s" % (m.group(1), kind[name[0]], name)
-        return "((%s *)%s)[" % (kind[name[0]], name)
+    def through(src):
+        for n in src.find("identifier"):
+            name = src.at(n)
+            if not _RAM.fullmatch(name) or name in called_through or name[0] not in kind:
+                continue
+            up = n.parent
+            if up.type == "pointer_expression" and src.at(up.child_by_field_name("operator")) == "*":
+                src.replace(n, "(%s *)%s" % (kind[name[0]], name))
+            elif up.type == "subscript_expression" and up.child_by_field_name("argument") == n:
+                src.replace(n, "((%s *)%s)" % (kind[name[0]], name))
     for n in order:
-        t = re.sub(r"((?<![\w)\]]))\*([a-z]+Ram[0-9a-f]{8})\b", through, out[n])
-        out[n] = re.sub(r"\b([a-z]+Ram[0-9a-f]{8})\[", through, t)
+        out[n] = ctree.rewrite(out[n], through)
     text = "\n".join(out.values())
-    for pre, addr in sorted(set(re.findall(r"\b([a-z]+)Ram([0-9a-f]{8})\b", text))):
+    for pre, addr in sorted(set().union(*(_globals(t) for t in out.values())) if out else ()):
         szs = sizes.get(int(addr, 16)) or {4}
         size = min(szs) if len(szs) > 1 and pre[0] in "cb" else max(s for s in szs if s <= 8) if any(s <= 8 for s in szs) else 4
         # `pc` is the decompiler's prefix for a pointer to char; a global is a code pointer
@@ -344,7 +427,7 @@ def compilable32(module_path, funcs, outdir):
         if pre[0] == "p" and len(pre) > 1 and ty != "code *":
             ty = _ram_type(pre, size, False)             # a pointer, by the decompiler's own naming (piRam: int *)
         macros.append("#define %sRam%s (*(%s *)0x%s)" % (pre, addr, ty, addr))
-        if re.search(r"(?<![A-Za-z0-9])_%sRam%s\b" % (pre, addr), text):
+        if ("_%sRam%s" % (pre, addr)) in underscored:
             # (the core's name for the same place read at another width: `_uRam0040c000`)
             macros.append("#define _%sRam%s (*(%s *)0x%s)" % (pre, addr, ty, addr))
         # A function that uses the place at one width other than the declared one (a byte
@@ -367,13 +450,23 @@ def compilable32(module_path, funcs, outdir):
     # same integer, whatever it points to
     pointers = [m.group(1) for m in re.finditer(r"#define (\w+Ram[0-9a-f]{8}) \(\*\([^()]*\* \*\)", "\n".join(macros))]
     if pointers:
-        cast = r"\((u?int\d)\)"
-        names = "|".join(pointers)
+        pset = set(pointers)
+
+        def same_cast(src):
+            for b in src.find("binary_expression"):
+                if b.child_by_field_name("operator").type not in _COMPARISONS:
+                    continue
+                left, right = b.child_by_field_name("left"), b.child_by_field_name("right")
+                for g, other in ((right, left), (left, right)):
+                    if g.type == "identifier" and src.at(g) in pset and other.type == "cast_expression":
+                        ty = src.at(other.child_by_field_name("type"))
+                        if re.fullmatch(r"u?int\d", ty) and re.fullmatch(r"[\w.>\-]+", src.at(other.child_by_field_name("value"))):
+                            src.insert(g.start_byte, "(%s)" % ty)
+                            break
         for n in order:
-            t = re.sub(r"(%s[\w.>\-]+\s*(?:[!=]=|[<>]=?)\s*)(%s)\b" % (cast, names), r"\1(\2)\3", out[n])
-            out[n] = re.sub(r"\b(%s)(\s*(?:[!=]=|[<>]=?)\s*%s)" % (names, cast), r"(\3)\1\2", t)
+            out[n] = ctree.rewrite(out[n], same_cast)
         text = "\n".join(out.values())
-    called = set(re.findall(r"\b([A-Za-z_]\w*)\s*\(", text))
+    called = set().union(*(_called(t) for t in out.values())) if out else set()
     used = sorted(n for n in called if n in imports and n not in out)
     decls = []
     for n in used:
@@ -499,16 +592,35 @@ def _far(text, far):
     """Declare the four-byte pointers `far` and make what is assigned to them far too."""
     if not far:
         return text
-    names = "|".join(re.escape(n) for n in sorted(far, key=len, reverse=True))
-    star = re.compile(r"(?<![\w*])(\*+)\s*(%s)\b" % names)
-    head, brace, body = text.partition("{")
-    head = star.sub(r"__far \1\2", head)                      # parameters
-    decl = re.compile(r"^\s+(?!return\b)[A-Za-z_][\w ]*?\*+\s*(?:%s)(?: \[\d+\])?;\s*$" % names)
-    lines = [star.sub(r"__far \1\2", ln) if decl.match(ln) else ln for ln in body.split("\n")]   # locals
-    body = "\n".join(lines)
-    # `name = (type *)expr` -> `name = (type __far *)expr`
-    body = re.sub(r"\b(%s) = \(([A-Za-z_][\w ]*?) ?(\*+)\)" % names, r"\1 = (\2 __far \3)", body)
-    return head + brace + _far_from_stack(body, far)
+
+    def star(src, dcl):
+        """`*name` (a pointer declarator of one of `far`) -> `__far *name`"""
+        m = re.match(r"(\*+)\s*(\w+)", src.at(dcl))
+        if m and m.group(2) in far and src.declared_name(dcl) == m.group(2):
+            src.replace((dcl.start_byte, dcl.start_byte + m.end()), "__far %s%s" % (m.group(1), m.group(2)))
+
+    def fix(src):
+        for n in src.find("parameter_declaration"):          # parameters
+            dcl = n.child_by_field_name("declarator")
+            if dcl is not None and dcl.type == "pointer_declarator":
+                star(src, dcl)
+        for n in src.find("declaration", under=src.body()):  # locals, one to a line
+            ds = n.children_by_field_name("declarator")
+            if len(ds) == 1 and ds[0].type == "pointer_declarator" and src.at(n) == src.line(n).strip():
+                star(src, ds[0])
+        for n in src.find("assignment_expression"):        # `name = (type *)expr` -> `name = (type __far *)expr`
+            left, right = n.child_by_field_name("left"), n.child_by_field_name("right")
+            while left.type == "pointer_expression" and src.at(left.child_by_field_name("operator")) == "*":
+                left = left.child_by_field_name("argument")       # (`*pp = ...`: pp is declared T __far **)
+            if src.at(n.child_by_field_name("operator")) != "=" or left.type != "identifier" or src.at(left) not in far:
+                continue
+            cast = src.leading(right, "cast_expression")       # (the cast the right side starts with)
+            if cast is not None:
+                ty = cast.child_by_field_name("type")
+                m = re.fullmatch(r"([A-Za-z_][\w ]*?) ?(\*+)", src.at(ty))
+                if m:
+                    src.replace(ty, "%s __far %s" % (m.group(1), m.group(2)))
+    return _far_from_stack(ctree.rewrite(text, fix), far)
 
 
 def _global_pointer_steps(text):
@@ -534,54 +646,106 @@ def _far_from_stack(body, far):
     The decompiler keeps the destination far but not the ES it was given; C makes a far pointer
     of a near one with DS, and the 14 bytes went to the frame's offset in the data segment --
     over the code of whatever lay there. Given SS, as the original."""
+    src = ctree.Source(body)
+    sets = []                                            # (variable, the assignment's right side) of `v = ...;` statements
+    for st in src.find("expression_statement"):
+        a = st.named_children[0] if st.named_child_count == 1 else None
+        line = src.line(st)
+        if a is not None and a.type == "assignment_expression" and src.at(a.child_by_field_name("operator")) == "=" \
+                and a.child_by_field_name("left").type == "identifier" \
+                and line[:1].isspace() and line.lstrip().startswith(src.at(st)):     # (a statement of its own line)
+            sets.append((src.at(a.child_by_field_name("left")), a.child_by_field_name("right")))
     # (an address in the frame: an array local, or & of a local -- not the value a local holds)
     arrays = set(re.findall(r"(?m)^\s+[\w ]+?\**\s*(\w*Stack_[0-9a-f]+) \[\d+\];", body))
 
-    def in_frame(amp, src):
-        return (amp and re.fullmatch(r"\w*Stack_[0-9a-f]+", src)) or src in arrays or (not amp and src in stack)
+    def origin(n):
+        """(the variable a pointer is set from, whether its address was taken): `x`, `&x`,
+        `(T *)x`, `(T *)&x`, each `+ n` -- or (None, False)"""
+        if n.type == "binary_expression" and n.child_by_field_name("operator").type == "+" and \
+                re.fullmatch(r"[\w()]+", src.at(n.child_by_field_name("right"))) and \
+                src.at(n)[len(src.at(n.child_by_field_name("left"))):].startswith(" + "):
+            n = n.child_by_field_name("left")
+        if n.type == "cast_expression" and re.fullmatch(r"[\w ]+\*", src.at(n.child_by_field_name("type"))):
+            n = n.child_by_field_name("value")
+        amp = False
+        if n.type == "pointer_expression" and src.at(n.child_by_field_name("operator")) == "&":
+            n, amp = n.child_by_field_name("argument"), True
+        return (src.at(n), amp) if n.type == "identifier" else (None, False)
+
+    def in_frame(found, stack):
+        name, amp = found
+        return name is not None and bool((amp and re.fullmatch(r"\w*Stack_[0-9a-f]+", name)) or name in arrays or
+                                         (not amp and name in stack))
     stack = set()
     for _ in range(3):                                   # (pointers set from those, in turn)
-        for mm in re.finditer(r"(?m)^\s+(\w+) = (?:\([\w ]+\*\))?\s*(&?)(\w+)(?: \+ [\w()]+)?;", body):
-            v, amp, src = mm.groups()
-            if v not in far and in_frame(amp, src):
+        for v, rhs in sets:
+            if v not in far and in_frame(origin(rhs), stack):
                 stack.add(v)
-    # (a pointer set from anything else too is not known to be in the frame)
-    for v in list(stack):
-        for mm in re.finditer(r"(?m)^\s+%s = ([^;]+);" % re.escape(v), body):
-            rhs = mm.group(1)
-            ok = re.fullmatch(r"(?:\([\w ]+\*\))?\s*(&?)(\w+)(?: \+ [\w()]+)?", rhs.strip())
-            if not ok or not in_frame(ok.group(1), ok.group(2)):
+    # (a pointer set from anything else too is not known to be in the frame -- nor, then, one set
+    # from it: dropped until none is left to drop, so the answer does not depend on the order a
+    # set is gone through, which changes from run to run)
+    dropped = True
+    while dropped:
+        dropped = False
+        for v in sorted(stack):
+            if any(not in_frame(origin(rhs), stack) for w, rhs in sets if w == v):
                 stack.discard(v)
-                break
+                dropped = True
     if not stack:
         return body
-    srcs = "|".join(re.escape(v) for v in sorted(stack, key=len, reverse=True))
-    names = "|".join(re.escape(n) for n in sorted(far, key=len, reverse=True))
-    return re.sub(r"(?m)^(\s+)(%s) = (%s);" % (names, srcs),
-                  r"\1\2 = MK_FP(codebreaker_ss(), \3);", body)
+    for v, rhs in sets:
+        if v in far and rhs.type == "identifier" and src.at(rhs) in stack:
+            src.replace(rhs, "MK_FP(codebreaker_ss(), %s)" % src.at(rhs))
+    return src.text()
 
 
 _SIZED = {1: "uint1", 2: "uint2", 4: "uint4"}
 
 
 _SIGNED = {1: "int1", 2: "int2", 4: "int4"}
-_ORDER = re.compile(r"(?:<=|>=|(?<![<>])<(?![<=])|(?<![->])>(?![>=]))")
+_ORDERING = ("<", ">", "<=", ">=")
 
 
-def _pieces(text):
-    """`x._2_2_` is the decompiler's spelling of "2 bytes of x starting at byte 2". Unsigned,
-    except as one side of an ordering comparison: the core prints its signed compare
-    (INT_SLESS) with no cast there, and an unsigned piece made it unsigned -- USER's
-    sub_10_2F28 `xRam116001bc._2_2_ < a1` took the other branch for a1 = FFFFh. (Against an
-    unsigned other side a signed piece of the same size still compares unsigned in C.)"""
-    def piece(m):
-        before = text[max(0, m.start() - 4):m.start()].rstrip()
-        after = text[m.end():m.end() + 4].lstrip()
-        ordered = _ORDER.match(after) or (before and _ORDER.search(before[-2:]) and before[-2:].strip()[-1:] in "<>=")
-        size = int(m.group(3))
-        ty = (_SIGNED if ordered else _SIZED).get(size, "uint2")
-        return "(*(%s *)((char *)&%s + %s))" % (ty, m.group(1), m.group(2))
-    return re.sub(r"\b([A-Za-z_]\w*)\._(\d+)_(\d+)_", piece, text)
+def _pieces(text, sized=None, default="uint2", spell=None):
+    """`x._2_2_` is the decompiler's spelling of "2 bytes of x starting at byte 2": the bytes at
+    that place, as the type of that size (`spell(x, offset, type)` writes it another way).
+    Unsigned, except as one side of an ordering comparison: the core prints its signed compare
+    (INT_SLESS) with no cast there, and an unsigned piece made it unsigned -- USER's sub_10_2F28
+    `xRam116001bc._2_2_ < a1` took the other branch for a1 = FFFFh. (Against an unsigned other
+    side a signed piece of the same size still compares unsigned in C.)"""
+    spell = spell or (lambda x, off, ty: "(*(%s *)((char *)&%s + %s))" % (ty, x, off))
+
+    def fix(src):
+        for n in src.find("field_expression"):
+            m = re.fullmatch(r"_(\d+)_(\d+)_", src.at(n.child_by_field_name("field")))
+            if m and src.at(n.child_by_field_name("operator")) == "." and not _has_piece(n.child_by_field_name("argument")):
+                table = sized or (_SIGNED if _ordered(src, n) else _SIZED)
+                src.replace(n, spell(src.at(n.child_by_field_name("argument")), m.group(1),
+                                     table.get(int(m.group(2)), default)))
+    before = None
+    while before != text:                                # (a piece of a piece: the inner one first)
+        before, text = text, ctree.rewrite(text, fix)
+    return text
+
+
+def _ordered(src, n):
+    """Is this expression (in parentheses or not) one side of <, >, <= or >=?"""
+    up = n.parent
+    while up is not None and up.type == "parenthesized_expression":
+        up = up.parent
+    return up is not None and up.type == "binary_expression" and \
+        src.at(up.child_by_field_name("operator")) in _ORDERING
+
+
+def _has_piece(n):
+    todo = [n]
+    while todo:
+        c = todo.pop()
+        f = c.child_by_field_name("field") if c.type == "field_expression" else None
+        if f is not None and re.fullmatch(rb"_\d+_\d+_", f.text or b""):
+            return True
+        todo.extend(c.children)
+    return False
 
 
 def _joined_arguments(text, widths=None):
@@ -595,10 +759,21 @@ def _joined_arguments(text, widths=None):
     # an extra 0 went into the template, and every item after the icon was read askew -- the
     # icon message boxes failed with a divide error)
     widths = widths or {}
-    text = re.sub(r"\*_(a\d+|param_\d+)\b",
-                  lambda mm: "*(*(%s __far * *)&%s)" % ("char" if widths.get(mm.group(1)) == 1 else "int2", mm.group(1)),
-                  text)
-    return re.sub(r"(?<![\w.])_(a\d+|param_\d+)\b", r"(*(uint4 *)&\1)", text)
+
+    def through(name):
+        return "*(*(%s __far * *)&%s)" % ("char" if widths.get(name) == 1 else "int2", name)
+
+    def fix(src):
+        for n in src.find("identifier"):
+            m = re.fullmatch(r"_(a\d+|param_\d+)", src.at(n))
+            if not m:
+                continue
+            op = src.unary(n)
+            if op and op[0] == "*":
+                src.replace((op[1], n.end_byte), through(m.group(1)))
+            else:
+                src.replace(n, "(*(uint4 *)&%s)" % m.group(1))
+    return ctree.rewrite(text, fix)
 
 
 def _far_argument_widths(code, start, end, far_fn):
@@ -630,8 +805,14 @@ def _segment_registers(text):
     register held when the function was entered" -- used when it passes the address of a local
     as a far pointer (offset, SS) or a string constant as (offset, CS). Left as plain locals
     they would be garbage; they are given the register's value."""
-    return re.sub(r"(?m)^(\s+(?!return\b)\w+ )unaff_(SS|DS|CS);\s*$",     # (a declaration, not `return unaff_DS;`)
-                  lambda m: "%sunaff_%s = codebreaker_%s();" % (m.group(1), m.group(2), m.group(2).lower()), text)
+    def fix(src):
+        for n in src.find("declaration"):
+            ds = n.children_by_field_name("declarator")
+            if len(ds) == 1 and ds[0].type == "identifier" and src.at(n.child_by_field_name("type")).isidentifier():
+                m = re.fullmatch(r"unaff_(SS|DS|CS)", src.at(ds[0]))
+                if m:
+                    src.insert(ds[0].end_byte, " = codebreaker_%s()" % m.group(1).lower())
+    return ctree.rewrite(text, fix)
 
 
 _FAR_LOAD = re.compile(r"\[bp \+ (0x[0-9a-f]+|\d+)\]")
@@ -660,30 +841,49 @@ def _far_arguments(text, loads, near):
     function and 4 in a near one."""
     if not loads:
         return text
-    head, brace, body = text.partition("{")
-    m = re.search(r"\(([^()]*)\)\s*$", head)
-    if not m or m.group(1).strip() in ("", "void"):
+    src = ctree.Source(text)
+    params = src.parameters()
+    if params is None or ",".join(params).strip() in ("", "void"):
         return text
     at, where = (4 if near else 6), {}
-    params = [x.strip() for x in m.group(1).split(",")]
     for prm in params:
         words = prm.split()
         name = words[-1].lstrip("*")
         wide = "*" in prm and "__far" in prm or words[0] in _WIDE
         where[at] = (name, words[0], wide)
         at += 4 if wide else 2
+    segment_of = {}
     for off in sorted(loads):
         if off not in where or off + 2 not in where:
             continue
         (name, kind, wide), (segment, kind2, wide2) = where[off], where[off + 2]
         if wide or wide2 or kind not in ("int2", "uint2", "xunknown2") or kind2 not in ("int2", "uint2", "xunknown2"):
             continue
-        n = re.escape(name)
-        body = re.sub(r"\*\(([A-Za-z_]\w*) \*\)\(%s \+ ([^()]*)\)" % n,
-                      lambda mm: "*(%s __far *)CODEBREAKER_FAR(%s, %s + %s)" % (mm.group(1), segment, name, mm.group(2)), body)
-        body = re.sub(r"\*\(([A-Za-z_]\w*) \*\)%s(?![\w(])" % n,
-                      lambda mm: "*(%s __far *)CODEBREAKER_FAR(%s, %s)" % (mm.group(1), segment, name), body)
-    return head + brace + body
+        segment_of.setdefault(name, segment)
+    if not segment_of:
+        return text
+    for cast in src.find("cast_expression", under=src.body()):
+        op = src.unary(cast)
+        ty = re.fullmatch(r"([A-Za-z_]\w*) \*", src.at(cast.child_by_field_name("type")))
+        if not op or op[0] != "*" or not ty:
+            continue
+        v = cast.child_by_field_name("value")
+        if v.type == "identifier" and src.at(v) in segment_of:              # *(T *)name
+            name, rest = src.at(v), ""
+        elif v.type == "parenthesized_expression" and v.named_child_count == 1 and \
+                v.named_children[0].type == "binary_expression" and \
+                v.named_children[0].child_by_field_name("operator").type == "+" and \
+                src.at(v.named_children[0].child_by_field_name("left")) in segment_of and \
+                "(" not in src.at(v)[1:-1] and ")" not in src.at(v)[1:-1]:      # *(T *)(name + offset)
+            b = v.named_children[0]
+            name = src.at(b.child_by_field_name("left"))
+            rest = " + " + src.at(v)[1:-1].split("+", 1)[1].strip() if src.at(v)[1:-1].startswith(name + " + ") else None
+            if rest is None:
+                continue
+        else:
+            continue
+        src.replace((op[1], cast.end_byte), "*(%s __far *)CODEBREAKER_FAR(%s, %s%s)" % (ty.group(1), segment_of[name], name, rest))
+    return src.text()
 
 
 def _open_arguments(text):
@@ -694,11 +894,12 @@ def _open_arguments(text):
     passes three words where the definition takes one far pointer and a word is the same bytes on
     the stack, but not the same C. In the older style the definition says what the function
     takes and each call is compiled as written."""
-    head, brace, body = text.partition("{")
-    m = re.match(r"(?s)(.*?)\(([^()]*)\)\s*$", head)
-    if not m or not brace:
+    src = ctree.Source(text)
+    plist = src.parameter_list()
+    body = src.body()
+    if plist is None or body is None or any("(" in p or ")" in p for p in src.parameters()):
         return text
-    params = [x.strip() for x in m.group(2).split(",")] if m.group(2).strip() not in ("", "void") else []
+    params = [p for p in src.parameters() if p not in ("", "void")] if src.parameters() != ["void"] else []
     names = []
     for prm in params:
         nm = re.search(r"([A-Za-z_]\w*)\s*(?:\[\d*\])?$", prm)
@@ -706,7 +907,8 @@ def _open_arguments(text):
             return text
         names.append(nm.group(1))
     decls = "".join("%s;\n" % prm for prm in params)
-    return "%s(%s)\n%s%s%s" % (m.group(1).rstrip(), ",".join(names), decls, brace, body)
+    before = src.data[:plist.start_byte].decode("utf-8").rstrip()
+    return "%s(%s)\n%s%s" % (before, ",".join(names), decls, src.data[body.start_byte:].decode("utf-8"))
 
 
 def declaration(text):
@@ -719,8 +921,7 @@ def declaration(text):
     return head[:head.index("(")] + "();"
 
 
-_RAM = re.compile(r"\b([a-z]+)Ram([0-9a-f]{8})\b")
-_LEADING = re.compile(r"\A(?:\s*/\*.*?\*/)+\s*", re.S)
+_RAM = re.compile(r"([a-z]+)Ram([0-9a-f]{8})")
 
 
 def _global_type(prefix, size, elem=None):
@@ -827,6 +1028,81 @@ def compilable16(module_path, outdir=None):
     return m
 
 
+def _before_name(text, name, word):
+    """`word` written before the function's name in its heading (`__export F(`)."""
+    src = ctree.Source(text)
+    n = src.function_name()
+    if n is None or src.at(n) != name:
+        return text
+    src.insert(n.start_byte, word)
+    return src.text()
+
+
+def _far_before_name(text, name):
+    """Is the function declared `__far name(`?"""
+    src = ctree.Source(text)
+    n = src.function_name()
+    return n is not None and src.at(n) == name and \
+        src.data[:n.start_byte].decode("utf-8").rstrip().endswith("__far")
+
+
+def _far_result(text, name):
+    """The `*` of the result in the heading made `__far *` (the function returns a far pointer)."""
+    src = ctree.Source(text)
+    n = src.function_name()
+    if n is None or src.at(n) != name:
+        return text
+    at = n.start_byte
+    while at > 0 and (chr(src.data[at - 1]).isspace() or chr(src.data[at - 1]).isalnum() or src.data[at - 1:at] == b"_"):
+        at -= 1                                          # (back over the words between: `* __stdcall16far name`)
+    if src.data[at - 1:at] != b"*":
+        return text
+    src.replace((at - 1, at), "__far *")
+    return src.text()
+
+
+def _byte_result(text):
+    """(the type, where what follows it starts) when the function's result is a byte type, else None"""
+    src = ctree.Source(text)
+    for f in src.find("function_definition"):
+        ty = f.child_by_field_name("type")
+        dcl = f.child_by_field_name("declarator")
+        if src.at(ty) in ("bool", "char", "int1", "uint1", "xunknown1", "undefined1", "undefined") and \
+                dcl is not None and dcl.type != "pointer_declarator" and not src.data[:ty.start_byte].strip():
+            end = ty.end_byte
+            while end < len(src.data) and chr(src.data[end]).isspace():
+                end += 1
+            return src.at(ty), len(src.data[:end].decode("utf-8"))
+        break
+    return None
+
+
+def _one_name_for_globals(text):
+    """`_iRam0040c000` -> `iRam0040c000`: the decompiler's second name for a global (read at
+    another width) is the global."""
+    src = ctree.Source(text)
+    for n in src.find("identifier"):
+        if re.fullmatch(r"_[a-z]+Ram[0-9a-f]{8}", src.at(n)):
+            src.replace(n, src.at(n)[1:])
+    return src.text()
+
+
+def _callee_pops(text):
+    """Calls through pointers whose callee removes the arguments: `(code *)` -> `(code_callee_pops *)`."""
+    src = ctree.Source(text)
+    for c in src.find("cast_expression"):
+        ty = c.child_by_field_name("type")
+        m = re.fullmatch(r"code (__far |__near )?\*", src.at(ty))
+        if m:
+            src.replace(ty, "code_callee_pops %s*" % (m.group(1) or ""))
+    return src.text()
+
+
+def _identifiers(text):
+    src = ctree.Source(text)
+    return [src.at(n) for n in src.find("identifier")]
+
+
 def _compilable16(module_path, outdir=None):
     from codebreaker.decompile import decompiler, describe
     texts, order, by_va, d = decompiler.decompile16(module_path, outdir)
@@ -893,13 +1169,17 @@ def _compilable16(module_path, outdir=None):
         name = by_va[va]
         raw = texts[name]
         head0 = raw.split("{", 1)[0]
-        if distance.get(name) and "16near" not in head0 and "16far" not in head0 and re.search(r"\b%s\s*\(" % re.escape(name), head0):
+        named = ctree.Source(raw).function_name()
+        if distance.get(name) and "16near" not in head0 and "16far" not in head0 and named is not None and \
+                named.start_byte < len(head0.encode("utf-8")) and named.text.decode("utf-8") == name:
             # its whole model, convention too: the decompiler leaves the default one
             # (__stdcall16near) out, and a function with no convention named is compiled with
             # OpenWatcom's own -- arguments in registers, where its callers push them
-            marker = model_of.get(name) if not re.search(r"__(stdcall|cdecl|pascal)\b", head0) else None
-            raw = raw.replace(head0, re.sub(r"\b(%s\s*\()" % re.escape(name), "%s \\1" % (marker or "__" + distance[name]),
-                                            head0, count=1), 1)
+            words = head0.replace("(", " ").replace(")", " ").replace("*", " ").split()
+            marker = model_of.get(name) if not set(words) & {"__stdcall", "__cdecl", "__pascal"} else None
+            at = named.start_byte
+            raw = (raw.encode("utf-8")[:at] + ("%s " % (marker or "__" + distance[name])).encode("utf-8") +
+                   raw.encode("utf-8")[at:]).decode("utf-8")
         far = set()
         for mm in _FACT.finditer(raw):
             if mm.group(1) == "P" and mm.group(3) == "4":
@@ -909,7 +1189,7 @@ def _compilable16(module_path, outdir=None):
                 sizes[a] = max(sizes.get(a, 0), int(mm.group(3))) if int(mm.group(3)) <= 4 else sizes.get(a, 2)
                 if mm.group(4) and int(mm.group(4)) in (1, 2, 4):
                     elems[a] = int(mm.group(4))
-        text = _LEADING.sub("", _FACT.sub("", raw))          # notes the decompiler put before the function
+        text = _without_notes(_FACT.sub("", raw))            # notes the decompiler put before the function
         seg, off = d.where[va]
         widths = _far_argument_widths(d.images[seg], off, ends.get(va, off),
                                       "far" in text.split("(", 1)[0]) if seg in d.images else {}
@@ -917,9 +1197,7 @@ def _compilable16(module_path, outdir=None):
         if seg in d.images:
             text = _far_arguments(text, _far_loads(d.images[seg], off, ends.get(va, off)), "far" not in text.split("{", 1)[0])
         if "return" in far:                                  # the function returns a far pointer
-            head, brace, body = text.partition("{")
-            head = re.sub(r"\*(?=[\s\w]*\b%s\s*\()" % re.escape(name), "__far *", head, count=1)
-            text = head + brace + body
+            text = _far_result(text, name)
             m.wide.add(name)
         head = text.split("{", 1)[0]
         if head.split()[0] == "void":
@@ -929,50 +1207,55 @@ def _compilable16(module_path, outdir=None):
             m.novalue.add(name)
             text = "xunknown2" + text[4:]
             head = text.split("{", 1)[0]
-        byte_result = re.match(r"\s*(bool|char|int1|uint1|xunknown1|undefined1|undefined)\s+(?!\*)", head)
+        byte_result = _byte_result(text)
         if byte_result:
             # A result the decompiler sized as a byte is returned in AX all the same: Windows'
             # BOOL is an int, and callers test the whole of AX (a byte would leave AH as it was)
-            text = text.replace(byte_result.group(0), ("int2 " if byte_result.group(1) in ("char", "int1") else "uint2 "), 1)
+            text = ("int2 " if byte_result[0] in ("char", "int1") else "uint2 ") + text[byte_result[1]:]
             head = text.split("{", 1)[0]
-        if not ("__stdcall16far" in head or "__cdecl16far" in head or re.search(r"\b__far\s+%s\s*\(" % re.escape(name), head)):
+        if not ("__stdcall16far" in head or "__cdecl16far" in head or _far_before_name(text, name)):
             m.near.add(name)                                 # near is the default and is not printed
         elif seg in d.images and bytes(d.images[seg][off:off + 3]) in (b"\x8c\xd8\x90", b"\x1e\x58\x90"):
             # The original starts `mov ax,ds; nop` -- the prologue Windows rewrites, for an export,
             # to load the module's own data segment: the source marked it _export, and so does
             # this (the compiler then writes that prologue: build/functions.py)
-            text = re.sub(r"\b%s\s*\(" % re.escape(name), "__export " + name + "(", text, count=1)
+            text = _before_name(text, name, "__export ")
             m.exported_prologue.add(name)
         if seg in d.images and d.data_segment and _loads_dgroup(d.images[seg], off, describe.selector(d.data_segment)):
             # it loads its own data segment, whoever calls it -- `mov ax, DGROUP` / `mov ds, ax`,
             # first or after its frame is set up (the source's _loadds): so does this
-            text = re.sub(r"\b%s\s*\(" % re.escape(name), "__loadds " + name + "(", text, count=1)
+            text = _before_name(text, name, "__loadds ")
         if head.split()[0] in _WIDE or "*" in head.split(name)[0] and "__far" in head.split(name)[0]:
             m.wide.add(name)
-        text = re.sub(r"\b_([a-z]+Ram[0-9a-f]{8})\b", r"\1", text)     # (a global the decompiler named twice)
+        text = _one_name_for_globals(text)                  # (a global the decompiler named twice)
         m.texts[name] = _near_to_far(_far_reads(_buffer_fields(_far_locals(_stack_arguments(_entry_sp(_far_addresses(_interrupts(_open_arguments(text), m.interrupts))))))))
         if seg in d.images:
             m.texts[name] = _stack_segment_stores(m.texts[name], d.images[seg], off, _end_of(d, seg, off))
         if callee_pops.get(va):
             # its calls through pointers remove nothing themselves: the callee does (the arguments
             # are listed in stack order, so __stdcall lays them out as the original pushed them)
-            m.texts[name] = re.sub(r"\(code (__far |__near )?\*\)", lambda mm: "(code_callee_pops %s*)" % (mm.group(1) or ""),
-                                   m.texts[name])
+            m.texts[name] = _callee_pops(m.texts[name])
         m.order.append(name)
         m.by_va[va] = name
         m.where[va] = d.where.get(va)
     # an import's value used bare (mov es, __0040H; test ax, __WINFLAGS) is the import
     values = getattr(d, "selector_imports", {})
 
-    def _value(mm):
-        if int(mm.group(0), 16) not in values:
-            return mm.group(0)
-        imp, how = values[int(mm.group(0), 16)]
+    def _value(number):
+        if int(number, 16) not in values:
+            return number
+        imp, how = values[int(number, 16)]
         m.selector_imports[imp] = how
         return "%s(&%s)" % ("FP_SEG" if how == "segment" else "FP_OFF", imp)
     if values:
         for name in m.texts:
-            m.texts[name] = re.sub(r"\b0x[dD]0[0-9a-fA-F]{2}\b", _value, m.texts[name])
+            src = ctree.Source(m.texts[name])
+            for num in _numbers(src):
+                if re.fullmatch(r"0x[dD]0[0-9a-fA-F]{2}", src.at(num)):
+                    new = _value(src.at(num))
+                    if new != src.at(num):
+                        src.replace(num, new)
+            m.texts[name] = src.text()
     # A segment of the module's own as a value -- its selector passed on, pushed, left in AX: the
     # decompiler shows the made-up selector the description gave it. The automatic data segment
     # is DS; a code segment, the selector of a far function in it (the loader fixes that one up).
@@ -1011,26 +1294,30 @@ def _compilable16(module_path, outdir=None):
             here = {v: e for v, e in sel_expr.items() if v in wanted}
             if not here:
                 continue
-            selector = re.compile(r"(?<![\w.])0x(%s)\b" % "|".join("%x" % v for v in here))
-            head, brace, body = m.texts[name].partition("{")
-            body = selector.sub(lambda mm: here[int(mm.group(1), 16)], body)
+            spelled = {"0x%x" % v: v for v in here}
+            src = ctree.Source(m.texts[name])
+            for num in _numbers(src, under=src.body()):
+                if src.at(num) in spelled:
+                    src.replace(num, here[spelled[src.at(num)]])
+            t = src.text()
             # a far pointer passed whole -- its offset the argument before its selector: a
             # function's place, written by the function's name (USER's sub_1_3514 passes the
             # callback 1:3452 to an enumeration as `0x3452, <segment 1>`: a number, it would
             # still go where the function was if that one moved)
-            for v, expr in here.items():
-                sg_t = (v - describe.FIRST_SELECTOR) // 8 + 1
-                pair = re.compile(r"(?<![\w.])0x([0-9a-f]+)(\s*,\s*)" + re.escape(expr))
-
-                def _named(mm, sg_t=sg_t, expr=expr):
-                    fn = at_place.get((sg_t, int(mm.group(1), 16)))
-                    if not fn:
-                        return mm.group(0)
-                    return "((uint2)(uint4)(void __far *)&%s)%s%s" % (fn, mm.group(2), expr)
-                body = pair.sub(_named, body)
-            m.texts[name] = head + brace + body
+            src = ctree.Source(t)
+            by_expr = {expr: (v - describe.FIRST_SELECTOR) // 8 + 1 for v, expr in here.items()}
+            for args in src.find("argument_list", under=src.body()):
+                items = args.named_children
+                for a, b in zip(items, items[1:]):
+                    sg_t = by_expr.get(src.at(b).strip())
+                    if sg_t is None or a.type != "number_literal" or not re.fullmatch(r"0x[0-9a-f]+", src.at(a)):
+                        continue
+                    fn = at_place.get((sg_t, int(src.at(a), 16)))
+                    if fn:
+                        src.replace(a, "((uint2)(uint4)(void __far *)&%s)" % fn)
+            m.texts[name] = src.text()
     body = "\n".join(m.texts.values())
-    called = set(re.findall(r"\b([A-Za-z_]\w*)\s*\(", body))
+    called = set().union(*(_called(t) for t in m.texts.values())) if m.texts else set()
     m.imports = {}
     for nm in d.imports:
         if nm in called and nm not in m.texts:
@@ -1042,8 +1329,8 @@ def _compilable16(module_path, outdir=None):
     # the module carries that segment's bytes, and the global is a place in them.
     macros, m.segments = [], {}
     # a global the code calls through holds a function pointer -- near or far by its size
-    called_through = set(re.findall(r"\(\*([a-z]+Ram[0-9a-f]{8})\)\s*\(", body))
-    for prefix, addr in sorted(set(_RAM.findall(body))):
+    called_through = set().union(*(_called_through(t) for t in m.texts.values())) if m.texts else set()
+    for prefix, addr in sorted(set().union(*(_globals(t) for t in m.texts.values())) if m.texts else ()):
         va = int(addr, 16)
         seg, off = describe.where(va)
         ty = _global_type(prefix, sizes.get(va, 2), elems.get(va))
@@ -1090,7 +1377,7 @@ def _compilable16(module_path, outdir=None):
                 m.imports[n] = (mm.group(1), int(mm.group(2)))
     decls += ["extern uint4 __far __stdcall %s();" % nm for nm in sorted(m.imports) if nm not in m.selector_imports]
     decls += [declaration(m.texts[n]) for n in m.order]
-    intrinsics = [INTRINSICS16[n] for n in sorted(INTRINSICS16) if re.search(r"\b%s\s*\(" % n, body)]
+    intrinsics = [INTRINSICS16[n] for n in sorted(INTRINSICS16) if n in called]
     intrinsics += interrupt_helpers(m.interrupts)
     if ("MK_FP(" in body or getattr(m, "bios_data", False)) and not m.selector_imports:
         intrinsics.append("#define MK_FP(s, o) ((void __far *)(((uint4)(uint2)(s) << 16) | (uint2)(o)))")
@@ -1108,8 +1395,8 @@ def _compilable16(module_path, outdir=None):
 # A register the code did not set before the interrupt (the decompiler passes it on as in_BX,
 # unaff_DS ...) is not an argument: it keeps the value it has -- DS the caller's data segment.
 INTERRUPT_REGISTERS = ("ax", "bx", "cx", "dx", "si", "di", "ds", "es")
-_INT_CALL = re.compile(r"\bint([0-9a-f]{2})\(")
-_INT_RESULT = re.compile(r"\bint_E?([A-Z][A-Z])(?:_[0-9a-f]+)?\b")
+_INT_CALL_NAME = re.compile(r"int[0-9a-f]{2}")
+_INT_RESULT = re.compile(r"int_E?([A-Z][A-Z])(?:_[0-9a-f]+)?")
 
 
 def _arguments_at(text, open_paren):
@@ -1136,22 +1423,32 @@ def _interrupts(text, used):
     """A function's interrupts and their results as the C helpers take them (see above)."""
     if "int" not in text:
         return text
-    out, at = [], 0
-    for mm in _INT_CALL.finditer(text):
-        if mm.start() < at:
-            continue
-        args, after = _arguments_at(text, mm.end() - 1)
-        args = args[:len(INTERRUPT_REGISTERS)]
-        regs = tuple(r for r, a in zip(INTERRUPT_REGISTERS, args) if not _passed_on(a, r))
-        values = [a for r, a in zip(INTERRUPT_REGISTERS, args) if r in regs]
-        used.add((int(mm.group(1), 16), regs))
-        out.append(text[at:mm.start()] + "%s(%s)" % (interrupt_helper_name(int(mm.group(1), 16), regs),
-                                                     ",".join(values)))
-        at = after
-    text = "".join(out) + text[at:]
+
+    def calls(src):
+        for n in src.find("call_expression"):
+            m = re.fullmatch(r"int([0-9a-f]{2})", src.at(n.child_by_field_name("function")))
+            if not m or any(_INT_CALL_NAME.fullmatch(src.at(up.child_by_field_name("function")))
+                            for up in src.ancestors(n, "call_expression")):
+                continue                                     # (one inside another's arguments: as it was)
+            args = src.raw_arguments(n)[:len(INTERRUPT_REGISTERS)]
+            regs = tuple(r for r, a in zip(INTERRUPT_REGISTERS, args) if not _passed_on(a, r))
+            values = [a for r, a in zip(INTERRUPT_REGISTERS, args) if r in regs]
+            used.add((int(m.group(1), 16), regs))
+            src.replace(n, "%s(%s)" % (interrupt_helper_name(int(m.group(1), 16), regs), ",".join(values)))
+    text = ctree.rewrite(text, calls)
+
     # the results: no variables of their own -- the registers as the interrupt left them
-    text = re.sub(r"(?m)^[ \t]+[\w ]+?[ *]\**int_E?[A-Z][A-Z](?:_[0-9a-f]+)?;[ \t]*\n", "", text)
-    return _INT_RESULT.sub(lambda r: "int_" + r.group(1), text)
+    def results(src):
+        for n in src.find("declaration"):
+            ds = n.children_by_field_name("declarator")
+            name = src.declared_name(ds[0]) if len(ds) == 1 else None
+            if name and _INT_RESULT.fullmatch(name) and src.at(n) == src.line(n).strip():
+                src.replace(src.line_span(n), "")
+        for n in src.find("identifier"):
+            m = _INT_RESULT.fullmatch(src.at(n))
+            if m and n.parent.type != "declaration" and not (n.parent.type == "pointer_declarator"):
+                src.replace(n, "int_" + m.group(1))
+    return ctree.rewrite(text, results)
 
 
 def _entry_sp(text):
@@ -1159,9 +1456,17 @@ def _entry_sp(text):
     the stack pointer, or makes an address on the stack from it): codebreaker_entry_sp(). A place
     on the stack it names by that (stack0xffec: entry SP - 0x14, above the function's own frame,
     the caller's) is that address."""
-    text = text.replace("register0x00000010", "codebreaker_entry_sp()")
-    return re.sub(r"&stack0x([0-9a-f]{4})\b",
-                  lambda m: "((uint1 *)codebreaker_entry_sp() + (int2)0x%s)" % m.group(1), text)
+    def fix(src):
+        for n in src.find("identifier"):
+            name = src.at(n)
+            if name == "register0x00000010":
+                src.replace(n, "codebreaker_entry_sp()")
+                continue
+            m = re.fullmatch(r"stack0x([0-9a-f]{4})", name)
+            op = src.unary(n) if m else None
+            if op and op[0] == "&":
+                src.replace((op[1], n.end_byte), "((uint1 *)codebreaker_entry_sp() + (int2)0x%s)" % m.group(1))
+    return ctree.rewrite(text, fix)
 
 
 def _stack_arguments(text):
@@ -1171,20 +1476,46 @@ def _stack_arguments(text):
     plus its offset."""
     def place(ty, off):
         return "codebreaker_stack(%s, 0x%x)" % (ty, off)
-    for mm in list(re.finditer(r"(?m)^[ \t]+([\w ]+?) (in_stack_([0-9a-f]{8}));[ \t]*\n", text)):
-        ty, name, off = mm.group(1).strip(), mm.group(2), int(mm.group(3), 16)
-        if "*" in ty or off >= 0x10000:
-            continue
-        text = text.replace(mm.group(0), "", 1)
-        text = re.sub(r"\b%s\b" % name, place(ty, off), text)
-    declared = set(re.findall(r"(?m)^[ \t]+[\w ]+?\**(\w+)(?: \[\d+\])?;[ \t]*$", text))
 
-    def piece(mm):
-        if mm.group(0) in declared:
-            return mm.group(0)
-        ty = {"u": "uint2", "i": "int2", "c": "char", "b": "uint1", "x": "xunknown2"}.get(mm.group(1)[:1], "uint2")
-        return place(ty, int(mm.group(2), 16))
-    return re.sub(r"\b_?([a-z]+)Stack([0-9a-f]{4})\b", piece, text)
+    def declared_alone(src, n):
+        """(type, name) of a declaration of one plain variable alone on its line, else None"""
+        ds = n.children_by_field_name("declarator")
+        if len(ds) != 1 or ds[0].type != "identifier":
+            return None
+        line = src.line(n)
+        if src.at(n) != line.strip():
+            return None
+        return line.strip()[:-1].rsplit(None, 1)[0].strip(), src.at(ds[0])
+
+    def arguments(src):
+        locals_ = {}
+        for n in src.find("declaration", under=src.body()):
+            got = declared_alone(src, n)
+            m = re.fullmatch(r"in_stack_([0-9a-f]{8})", got[1]) if got else None
+            if m and int(m.group(1), 16) < 0x10000 and got[1] not in locals_:
+                locals_[got[1]] = (got[0], int(m.group(1), 16))
+                src.replace(src.line_span(n), "")
+        for n in src.find("identifier"):
+            name = src.at(n)
+            if name in locals_ and n.parent.type != "declaration":
+                src.replace(n, place(*locals_[name]))
+    text = ctree.rewrite(text, arguments)
+
+    def pieces(src):
+        body = src.body()
+        declared = set()
+        for n in src.find("declaration", under=body):
+            if src.at(n) == src.line(n).strip():
+                for dcl in n.children_by_field_name("declarator"):
+                    while dcl.type in ("pointer_declarator", "array_declarator"):
+                        dcl = dcl.child_by_field_name("declarator")
+                    declared.add(src.at(dcl))
+        for n in src.find("identifier"):
+            m = re.fullmatch(r"_?([a-z]+)Stack([0-9a-f]{4})", src.at(n))
+            if m and src.at(n) not in declared:
+                ty = {"u": "uint2", "i": "int2", "c": "char", "b": "uint1", "x": "xunknown2"}.get(m.group(1)[:1], "uint2")
+                src.replace(n, place(ty, int(m.group(2), 16)))
+    return ctree.rewrite(text, pieces)
 
 
 _SIZE = {"1": 1, "2": 2, "4": 4}
@@ -1201,10 +1532,8 @@ def _elem16(typ):
 _LOCAL16 = re.compile(r"(?m)^  (\w+?)(\d)?(\s*\*+\s*|\s+)(\w*Stack_([0-9a-f]+))( \[(\d+)\])?;\s*$")
 
 
-_NEAR_OF_FAR = re.compile(r"\*\((\w+(?: \w+)?) \*\)\(\((\w+) __far \*\)")
 
 
-_TO_FAR = re.compile(r"\((\w+(?: \w+)?) __far \*\)\(")
 
 
 def _near_to_far(text):
@@ -1212,38 +1541,107 @@ def _near_to_far(text):
     it through DS: C makes a far pointer of a number with segment 0. Through a near pointer it
     gets DS: `(T __far *)(T *)(n)`. (Not where the value is far already: MK_FP, a far cast.)"""
     # (the function's four-byte variables already hold a segment and an offset: left as they are)
-    wide = set(re.findall(r"(?m)^\s*(?:int4|uint4|xunknown4|undefined4|float4)\s+(\w+)", text))
-    out, i = [], 0
-    for mm in _TO_FAR.finditer(text):
-        start = mm.end() - 1                                 # the "(" of the operand
-        depth, j = 0, start
-        while j < len(text):
-            if text[j] == "(":
-                depth += 1
-            elif text[j] == ")":
-                depth -= 1
-                if depth == 0:
-                    break
-            j += 1
-        inner = text[start:j + 1]
-        if j >= len(text) or "__far" in inner or "MK_FP" in inner or "CONCAT" in inner or "&" in inner \
-                or re.search(r"\b(?:int4|uint4|xunknown4|undefined4)\b", inner) \
-                or any(re.search(r"\b%s\b" % re.escape(w), inner) for w in wide):
-            continue
-        if re.fullmatch(r"\(\s*0\s*\)", inner):          # (a null pointer stays null)
-            continue
-        out.append(text[i:start])
-        out.append("(%s *)" % mm.group(1))
-        i = start
-    out.append(text[i:])
-    return "".join(out)
+    def fix(src):
+        wide = set()                                         # (four-byte variables and arrays of them)
+        for n in src.find("declaration"):
+            if src.at(n.child_by_field_name("type")) in ("int4", "uint4", "xunknown4", "undefined4", "float4"):
+                dcl = n.children_by_field_name("declarator")
+                dcl = dcl[0] if dcl else None
+                while dcl is not None and dcl.type in ("init_declarator", "array_declarator"):
+                    dcl = dcl.child_by_field_name("declarator")
+                if dcl is not None and dcl.type == "identifier":
+                    wide.add(src.at(dcl))
+        for n in src.find("cast_expression"):
+            far = re.fullmatch(r"(\w+(?: \w+)?) __far \*", src.at(n.child_by_field_name("type")))
+            value = n.child_by_field_name("value")
+            if not far or value.type != "parenthesized_expression":
+                continue
+            inner = src.at(value)
+            if "__far" in inner or "MK_FP" in inner or "CONCAT" in inner or "&" in inner \
+                    or re.search(r"\b(?:int4|uint4|xunknown4|undefined4)\b", inner) \
+                    or any(re.search(r"\b%s\b" % re.escape(w), inner) for w in wide) \
+                    or re.fullmatch(r"\(\s*0\s*\)", inner):          # (a null pointer stays null)
+                continue
+            src.insert(value.start_byte, "(%s *)" % far.group(1))
+    return ctree.rewrite(text, fix)
 
 
 def _far_reads(text):
     """`*(T *)((U __far *)MK_FP(s, o))` -- a far place read (or written) through a near cast:
     the segment dropped, DS:o in its stead (a RECT read out of the caller's segment, read out of
     the module's own). What is reached through a far pointer is reached far."""
-    return _NEAR_OF_FAR.sub(lambda mm: "*(%s __far *)((%s __far *)" % (mm.group(1), mm.group(2)), text)
+    def fix(src):
+        for cast in src.find("cast_expression"):
+            op = src.unary(cast)
+            if not op or op[0] != "*":
+                continue
+            ty = cast.child_by_field_name("type")
+            near = re.fullmatch(r"(\w+(?: \w+)?) \*", src.at(ty))
+            inner = cast.child_by_field_name("value")
+            inner = inner.named_children[0] if inner.type == "parenthesized_expression" and inner.named_child_count == 1 else None
+            if near and inner is not None and inner.type == "cast_expression" and \
+                    re.fullmatch(r"\w+ __far \*", src.at(inner.child_by_field_name("type"))):
+                src.insert(ty.start_byte + len(near.group(1)), " __far")
+    return ctree.rewrite(text, fix)
+
+
+def _declaration_lines(text):
+    """The lines of the function's body that are a declaration and nothing else, as written --
+    what a pattern for `  T name;` may take apart (it took `  return uStack_6;` for one, of type
+    `return`)."""
+    src = ctree.Source(text)
+    return {src.line(n) for n in src.find("declaration", under=src.body()) if src.at(n) == src.line(n).strip()}
+
+
+def _is_declarator(n):
+    """`n` is the name a declaration declares, not a use of it"""
+    up = n.parent
+    while up is not None and up.type in ("pointer_declarator", "array_declarator", "init_declarator",
+                                         "parenthesized_declarator"):
+        if up.type == "array_declarator" and up.child_by_field_name("declarator") != n and \
+                up.child_by_field_name("size") is not None and up.child_by_field_name("size").start_byte <= n.start_byte:
+            return False                                 # (in an array's size)
+        if up.type == "init_declarator" and up.child_by_field_name("value") is not None and \
+                up.child_by_field_name("value").start_byte <= n.start_byte:
+            return False                                 # (in an initial value)
+        n, up = up, up.parent
+    return up is not None and up.type in ("declaration", "parameter_declaration")
+
+
+def _uses(text, name):
+    """Where `name` is used (not declared), outside strings and comments: [node], and the source."""
+    src = ctree.Source(text)
+    return [n for n in src.find("identifier") if src.at(n) == name and not _is_declarator(n)], src
+
+
+def _rename(text, name, new):
+    """Every use of the variable `name` written as `new` (its declaration left as it is)."""
+    nodes, src = _uses(text, name)
+    for n in nodes:
+        src.replace(n, new)
+    return src.text()
+
+
+def _addressed(text, name):
+    """Is the address of `name` (or of an element of it) taken: `&name`, `&name[2]`?"""
+    nodes, src = _uses(text, name)
+    for n in nodes:
+        op = src.unary(n)
+        if op and op[0] == "&":
+            return True
+        up = n.parent
+        if up is not None and up.type == "subscript_expression" and up.child_by_field_name("argument") == n:
+            op = src.unary(up)
+            if op and op[0] == "&" and op[1] + 1 == n.start_byte:
+                return True
+    return False
+
+
+def _passed(text, name):
+    """Is `name` handed over -- right after a `(` or a `,`, through a cast of a word or a pointer
+    to one and an `&` at most (`f(x, &name)`, `CONCAT22(s, (int2)name)`)?"""
+    nodes, src = _uses(text, name)
+    return any(re.search(r"[(,]\s*(?:\(\w+\s*\*?\))?\s*&?\s*\Z", src.data[:n.start_byte].decode("utf-8")) for n in nodes)
 
 
 def _buffer_fields(text):
@@ -1253,43 +1651,45 @@ def _buffer_fields(text):
     variable of its own -- which no one writes). It is read where it is, in the buffer, and
     the buffer is made to reach it."""
     head, brace, body = text.partition("{")
+    lines = _declaration_lines(text)
     decl = {}
     for mm in _LOCAL16.finditer(body):
+        if mm.group(0).split("\n")[0] not in lines:
+            continue                                     # (a statement the pattern took for a declaration)
         typ, width, stars, name, off, _a, count = mm.groups()
         stars = (stars or "").strip()
         elem = 2 if stars else _SIZE.get(width or "", 2) if width else _elem16(typ or "")
         size = int(count) * elem if count else elem                  # (bytes)
         decl[name] = (int(off, 16), size, bool(count), mm.group(0),
                       (typ or "") + (width or "") + (" " + stars if stars else ""))
+    text = head + brace + body
     # A local whose address is passed on, with locals of its width right after it in the frame:
     # one buffer of them (a RECT copied into four words, its address given to a function that
     # converts it in place -- four variables of their own, only the first where the callee
     # writes). Made one array, as the frame has them.
     by_off = {v[0]: n for n, v in decl.items() if not v[2]}
     for name, (off, size, is_array, line, typ) in sorted(decl.items(), key=lambda kv: -kv[1][0]):
-        if is_array or name not in decl or not re.search(r"&%s\b" % re.escape(name), body):
+        if is_array or name not in decl or not _addressed(text, name):
             continue
         run, at = [name], off - size
         while at in by_off and decl.get(by_off[at], (0, 0))[1] == size and by_off[at] not in run \
                 and decl[by_off[at]][4] == typ \
-                and not re.search(r"&%s\b" % re.escape(by_off[at]), body):
+                and not _addressed(text, by_off[at]):
             run.append(by_off[at])
             at -= size
         if len(run) < 2:
             continue
         arr = "a" + name
-        body = body.replace(line, "  %s %s [%d];" % (typ or "int2", arr, len(run)), 1)
+        text = _replace_in_body(text, line, "  %s %s [%d];" % (typ or "int2", arr, len(run)))
         for k, n in enumerate(run):
             if k:
-                body = body.replace(decl[n][3], "", 1)
-            body = re.sub(r"&%s\b" % re.escape(n), "&%s[%d]" % (arr, k), body)
-            body = re.sub(r"(?<![\w.&])%s\b" % re.escape(n), "%s[%d]" % (arr, k), body)
+                text = _replace_in_body(text, decl[n][3], "")
+            text = _rename(text, n, "%s[%d]" % (arr, k))
             decl.pop(n, None)
         decl[arr] = (off, size * len(run), True, "  %s %s [%d];" % (typ or "int2", arr, len(run)), typ)
-    arrays = {n: v for n, v in decl.items()
-              if v[2] and re.search(r"[(,]\s*(?:\(\w+\s*\*?\))?\s*&?%s\b" % n, body)}
+    arrays = {n: v for n, v in decl.items() if v[2] and _passed(text, n)}
     if not arrays:
-        return text
+        return head + brace + body if text == head + brace + body else text
     # A buffer whose address is passed on is laid out as the original's frame had it: from its
     # place up to the next buffer passed on, or the top of the frame (the saved BP, at 2) -- what
     # the callee reads or fills is as long as the frame made room for (GetObject's 14-byte BITMAP;
@@ -1302,45 +1702,59 @@ def _buffer_fields(text):
         need = ao - top
         if asz < need <= 0x400:
             elem = _elem16(_atyp)
-            newline = re.sub(r"\[\d+\]", "[%d]" % ((need + elem - 1) // elem), aline)
-            body = body.replace(aline, newline, 1)
+            newline = _resized(aline, (need + elem - 1) // elem)
+            text = _replace_in_body(text, aline, newline)
             arrays[owner] = (ao, need, True, newline, _atyp)
     for name, (off, size, is_array, line, typ) in sorted(decl.items()):
         if name in arrays:
             continue
-        n = re.escape(name)
-        if not re.search(r"(?<![\w.])%s\b" % n, body.replace(line, "", 1)):
+        if not _uses(_replace_in_body(text, line, ""), name)[0]:
             continue
         owner = next((a for a, (ao, asz, _i, _l, _t) in arrays.items() if ao > off >= ao - asz), None)
         if owner is None:
             continue
         ao, asz, _i, aline, _atyp = arrays[owner]
         at = ao - off                                        # bytes into the buffer
-        body = body.replace(line, "", 1)
+        text = _replace_in_body(text, line, "")
         # (an array there is the rest of the buffer too: USER's sub_2_03A4 fills 'a'..'z' and
         # 'A'..'Z' as two arrays of 26 and measures the 52 as one string -- two arrays of their
         # own, the compiler put them apart, and every dialog came out the wrong width)
         place = "((%s *)((uint1 *)%s + 0x%x))" % (typ or "int2", owner, at)
-        body = re.sub(r"(?<![\w.])%s\b" % n, place if is_array else "(*%s)" % place, body)
+        text = _rename(text, name, place if is_array else "(*%s)" % place)
         if is_array:
             need = at + size
             if need > asz:
                 elem = _elem16(_atyp)
-                newline = re.sub(r"\[\d+\]", "[%d]" % ((need + elem - 1) // elem), aline)
-                body = body.replace(aline, newline, 1)
+                newline = _resized(aline, (need + elem - 1) // elem)
+                text = _replace_in_body(text, aline, newline)
                 arrays[owner] = (ao, need, True, newline, _atyp)
             continue
         need = at + _elem16(typ)
         if need > asz:
             elem = _elem16(_atyp)
-            newline = re.sub(r"\[\d+\]", "[%d]" % ((need + elem - 1) // elem), aline)
-            body = body.replace(aline, newline, 1)
+            newline = _resized(aline, (need + elem - 1) // elem)
+            text = _replace_in_body(text, aline, newline)
             arrays[owner] = (ao, need, True, newline, _atyp)
-    body = _frame_block(body, arrays)
-    return head + brace + re.sub(r"\n\n\n+", "\n\n", body)
+    text = _frame_block(text, arrays)
+    head, brace, body = text.partition("{")
+    while "\n\n\n" in body:
+        body = body.replace("\n\n\n", "\n\n")
+    return head + brace + body
 
 
-def _frame_block(body, arrays):
+def _replace_in_body(text, old, new):
+    """`old` (a line of the body, as written) replaced by `new`, once."""
+    head, brace, body = text.partition("{")
+    return head + brace + body.replace(old, new, 1)
+
+
+def _resized(line, count):
+    """An array's declaration with another element count: `  char a [4];` -> `  char a [6];`"""
+    left, _sep, right = line.rpartition("[")
+    return "%s[%d]%s" % (left, count, right[right.index("]") + 1:]) if _sep and "]" in right else line
+
+
+def _frame_block(text, arrays):
     """The buffers a function passes on, kept in the order and at the distances the original's
     frame had them: one packed structure. What a callee writes past one buffer then lands in the
     next one, as in the original -- USER's sub_3_1C4E has GetObject write a 50-byte LOGFONT into
@@ -1348,39 +1762,35 @@ def _frame_block(body, arrays):
     anyway. Laid out by the compiler instead, the 50 bytes went over the saved DS and the return
     address. {name: (offset below BP, size, _, its declaration, type)}"""
     if len(arrays) < 2:
-        return body
+        return text
     order = sorted(arrays.items(), key=lambda kv: -kv[1][0])          # (lowest address first)
     fields, at = [], None
     for k, (name, (off, size, _i, line, _typ)) in enumerate(order):
         if at is not None and at > off:
             fields.append("    uint1 codebreaker_gap%d [%d];" % (k, at - off))
         elif at is not None and at < off:
-            return body                                                 # (overlapping: left alone)
+            return text                                                 # (overlapping: left alone)
         fields.append("  " + line.strip())
         at = off - size
     for name, (off, size, _i, line, _typ) in order:
-        body = body.replace(line, "", 1)
+        text = _replace_in_body(text, line, "")
     decl = "  _Packed struct {\n%s\n  } codebreaker_frame;\n" % "\n".join(fields)
     # (the declaration first among the locals: after the brace that opened the body)
-    body = re.sub(r"^\n?", "\n" + decl, body, count=1)
-    for name in arrays:
-        body = re.sub(r"(?<![\w.])%s\b" % re.escape(name), "codebreaker_frame.%s" % name, body)
-    body = body.replace("codebreaker_frame.codebreaker_frame.", "codebreaker_frame.")
-    # (the field declarations themselves keep their plain names)
-    for name in arrays:
-        body = re.sub(r"(\n {2,4}\w[\w ]*\s)codebreaker_frame\.(%s \[)" % re.escape(name), r"\1\2", body)
-    return body
-
-
-_ENDS = {}
+    head, brace, body = text.partition("{")
+    text = head + brace + "\n" + decl + (body[1:] if body.startswith("\n") else body)
+    for name in arrays:                                  # (the fields' own declarations keep their names)
+        text = _rename(text, name, "codebreaker_frame.%s" % name)
+    return text
 
 
 def _end_of(d, seg, off):
-    """Where the function at seg:off ends: the next function's start in its segment."""
-    key = (id(d), seg)
-    if key not in _ENDS:
-        _ENDS[key] = sorted(o for (s, o) in d.where.values() if s == seg)
-    starts = _ENDS[key]
+    """Where the function at seg:off ends: the next function's start in its segment. (Kept on the
+    description: kept by id() it was given to the next module's description when that one came
+    to the same address -- and its functions were cut at the other module's starts.)"""
+    ends = d.__dict__.setdefault("_ends", {})
+    if seg not in ends:
+        ends[seg] = sorted(o for (s, o) in d.where.values() if s == seg)
+    starts = ends[seg]
     import bisect
     k = bisect.bisect_right(starts, off)
     return starts[k] if k < len(starts) else len(d.images.get(seg, b""))
@@ -1401,9 +1811,21 @@ def _stack_segment_stores(text, code, start, end):
             places.append(int(mm.group(1), 0) + 2)              # (the decompiler's offset: from the entry SP)
     if not places:
         return text
-    arrays = {mm.group(2): (int(mm.group(3), 16), int(mm.group(4)), mm.group(1))
-              for mm in re.finditer(r"(?m)^  ([\w ]*?\w(?:\s*\*+)?)\s*\b(\w*Stack_([0-9a-f]+)) \[(\d+)\];", text)}
-    ss = "unaff_SS" if re.search(r"\bunaff_SS\b", text) else "codebreaker_ss()"
+    src = ctree.Source(text)
+    arrays = {}
+    for n in src.find("declaration", under=src.body()):
+        ds = n.children_by_field_name("declarator")
+        a = ds[0] if len(ds) == 1 else None
+        while a is not None and a.type == "pointer_declarator":
+            a = a.child_by_field_name("declarator")
+        if a is None or a.type != "array_declarator" or not src.line(n).startswith("  "):
+            continue
+        name, size = src.at(a.child_by_field_name("declarator")), a.child_by_field_name("size")
+        m = re.fullmatch(r"\w*Stack_([0-9a-f]+)", name)
+        if m and size is not None and size.type == "number_literal" and src.at(size).isdigit():
+            typ = src.at(n)[:src.at(n).index(name)].strip()
+            arrays.setdefault(name, (int(m.group(1), 16), int(src.at(size)), typ))
+    ss = "unaff_SS" if any(src.at(n) == "unaff_SS" for n in src.find("identifier")) else "codebreaker_ss()"
     for place in sorted(set(places)):
         for arr, (ao, count, typ) in arrays.items():
             elem = 2 if "*" in typ else _SIZE.get(typ.strip()[-1:], 2)
@@ -1417,14 +1839,37 @@ def _stack_segment_stores(text, code, start, end):
             store = "(*(int2 *)((uint1 *)%s + 0x%x)) = %s;" % (ref, at, ss)
             if store in text:
                 break
-            call = re.search(r"(?m)^([ \t]+)(?=[^\n;]*\w\((?:[^\n;]*[(,])?\s*(?:\(\w+\s*\*?\))?\s*&?(?:codebreaker_frame\.)?%s\b)"
-                             % re.escape(arr), text)
-            if call:
-                text = text[:call.start()] + call.group(1) + store + "\n" + text[call.start():]
+            before = _first_passing(ctree.Source(text), arr)
+            if before is not None:
+                text = text[:before[0]] + before[1] + store + "\n" + text[before[0]:]
             break
         else:
             text = _far_record(text, place, ss)
     return text
+
+
+def _first_passing(src, arr):
+    """(where its line starts, its indentation) of the first statement with a call whose
+    arguments use `arr` -- passed, or anything made from it (`f((int2)*(char **)(arr + 2), ss)`:
+    the far pointer kept in the buffer handed on) -- or None. A buffer kept in the frame's layout
+    is a field of codebreaker_frame by now, and found by that name too."""
+    best = None
+    framed = "codebreaker_frame." + arr
+    for c in src.find("call_expression", under=src.body()):
+        args = c.child_by_field_name("arguments")
+        if not src.is_call(c) or not (any(src.at(n) == arr for n in src.find("identifier", under=args)) or
+                                      any(src.at(n) == framed for n in src.find("field_expression", under=args))):
+            continue
+        st = c                                       # (the statement it is in: after a label, not before it)
+        while st.parent is not None and st.parent.type not in ("compound_statement", "labeled_statement"):
+            st = st.parent
+        if best is None or st.start_byte < best.start_byte:
+            best = st
+    if best is None:
+        return None
+    start = src.line_span(best)[0]
+    line = src.line(best)
+    return start, line[:len(line) - len(line.lstrip())]
 
 
 def _far_record(text, place, ss):
@@ -1434,15 +1879,19 @@ def _far_record(text, place, ss):
     of its own, the SS half dropped, the next field another local. Laid out by the compiler those
     are anywhere, and the hook read a garbage selector. Kept as one packed record, from the word
     whose address is passed on, through SS, through the words after it with no gap."""
+    lines = _declaration_lines(text)
+
     def scalar(off):
-        mm = re.search(r"(?m)^  ([\w ]*?\w(?:\s*\*+)?)\s*\b(\w*Stack_%x);[ \t]*$" % off, text)
-        if not mm:
-            return None
-        typ = mm.group(1)
-        size = 2 if "*" in typ else _SIZE.get(typ.strip()[-1:], 0)
-        return (mm.group(0), mm.group(2), size) if size == 2 else None
+        """(its declaration, its name, 2) of the word-sized local at `off`, else None"""
+        for mm in re.finditer(r"(?m)^  ([\w ]*?\w(?:\s*\*+)?)\s*\b(\w*Stack_%x);[ \t]*$" % off, text):
+            if mm.group(0) not in lines:
+                continue
+            typ = mm.group(1)
+            size = 2 if "*" in typ else _SIZE.get(typ.strip()[-1:], 0)
+            return (mm.group(0), mm.group(2), size) if size == 2 else None
+        return None
     first = scalar(place + 2)
-    if not first or not re.search(r"&\s*%s\b" % first[1], text):
+    if not first or not _addressed(text, first[1]):
         return text
     words = [first, None]
     off = place - 2
@@ -1461,61 +1910,113 @@ def _far_record(text, place, ss):
     if brace < 0:
         return text
     text = text[:brace + 2] + decl + text[brace + 2:]
-    for w in words:
+    for w in words:                                      # (the fields' own declarations keep their names)
         if w:
-            text = re.sub(r"(?<![\w.])%s\b" % re.escape(w[1]), "%s.%s" % (rec, w[1]), text)
-            text = re.sub(r"(\n {2,4}\w[\w ]*\s\**)%s\.(%s;)" % (rec, re.escape(w[1])), r"\1\2", text)
-    # (SS written with the offset: where the offset is set)
-    setit = re.search(r"(?m)^([ \t]+)%s\.%s = [^\n]*;[ \t]*$" % (rec, re.escape(first[1])), text)
-    if setit:
-        text = text[:setit.end()] + "\n" + setit.group(1) + "%s.codebreaker_ss = %s;" % (rec, ss) + text[setit.end():]
-    return text
+            text = _rename(text, w[1], "%s.%s" % (rec, w[1]))
+    # (SS written with the offset: where the offset is set -- a statement of its own line)
+    src = ctree.Source(text)
+    for st in src.find("expression_statement", under=src.body()):
+        a = st.named_children[0] if st.named_child_count == 1 else None
+        line = src.line(st)
+        if a is not None and a.type == "assignment_expression" and src.at(a.child_by_field_name("operator")) == "=" \
+                and src.at(a.child_by_field_name("left")) == "%s.%s" % (rec, first[1]) and line.strip() == src.at(st) \
+                and line[:1].isspace():
+            end = src.line_span(st)[1]
+            end -= 1 if src.data[end - 1:end] == b"\n" else 0
+            indent = line[:len(line) - len(line.lstrip())]
+            src.insert(end, "\n" + indent + "%s.codebreaker_ss = %s;" % (rec, ss))
+            break
+    return src.text()
 
 
 def _far_locals(text):
     """A four-byte local the code reads THROUGH holds a far pointer: it is set from a segment and
     an offset (CONCAT22(seg, off)) and the decompiler casts that to a near pointer, which in C
     would keep the offset alone. Declared as the far pointer it is, to what that cast names."""
+    def concat_sets(src, name, any_value=False):
+        """`name = (T *)CONCAT22(...)` (with `any_value`, `name = (T *)` anything): [(the cast's
+        type node, T)]"""
+        out = []
+        for a in src.find("assignment_expression"):
+            left, right = a.child_by_field_name("left"), a.child_by_field_name("right")
+            if src.at(a.child_by_field_name("operator")) != "=" or left.type != "identifier" or src.at(left) != name:
+                continue
+            cast = src.leading(right, "cast_expression")
+            ty = cast.child_by_field_name("type") if cast is not None else None
+            m = re.fullmatch(r"([\w ]+?) \*", src.at(ty)) if ty is not None else None
+            v = cast.child_by_field_name("value") if m else None
+            if v is not None and (any_value or v.type == "call_expression" and
+                                  src.at(v.child_by_field_name("function")) == "CONCAT22"):
+                out.append((ty, m.group(1)))
+        return out
+
+    def far_casts(t, name, any_value=False):
+        """`name = (T *)CONCAT22(` -> `name = (T __far *)CONCAT22(` (with `any_value`, any cast set)"""
+        src = ctree.Source(t)
+        for ty, to in concat_sets(src, name, any_value):
+            src.replace(ty, "%s __far *" % to)
+        return src.text()
+    lines = _declaration_lines(text)
     for mm in list(re.finditer(r"(?m)^([ \t]+)(?:xunknown4|uint4|int4|undefined4) (\w+);[ \t]*$", text)):
-        name = mm.group(2)
-        if not re.search(r"(?<![\w)\]])\*%s\b" % name, text):
+        if mm.group(0) not in lines:
             continue
-        sets = re.findall(r"\b%s = \(([\w ]+?) \*\)" % name, text)
-        to = sets[0] if sets else "xunknown1"
+        name = mm.group(2)
+        nodes, src = _uses(text, name)
+        if not any(src.unary(n) and src.unary(n)[0] == "*" for n in nodes):
+            continue                                     # (read through: `*name`, also after a cast)
+        sets = concat_sets(src, name, any_value=True)
+        to = sets[0][1] if sets else "xunknown1"
         text = text.replace(mm.group(0), "%s%s __far *%s;" % (mm.group(1), to, name), 1)
         # (whatever it is set from: a far pointer a call returns -- `(T *)GlobalLock(h)` -- cast
         # near first kept the offset alone and C gave it DS: USER's sub_43_032F copied from its
         # own data segment instead of the block GlobalLock locked)
-        text = re.sub(r"\b(%s = )\(([\w ]+?) \*\)" % name, r"\1(\2 __far *)", text)
+        text = far_casts(text, name, any_value=True)
     # `_p` beside `p`: the decompiler's name for the whole four bytes whose low half is the near
     # pointer p -- a far pointer, and p its offset
+    lines = _declaration_lines(text)
     for mm in list(re.finditer(r"(?m)^([ \t]+)([\w ]+?) \*(\w+);[ \t]*$", text)):
+        if mm.group(0) not in lines:
+            continue
         lead, to, name = mm.groups()
         whole = "_" + name
-        if not re.search(r"\b%s\b" % whole, text) or re.search(r"(?m)^[ \t]+[\w ]+\*?\s*%s;" % whole, text):
+        nodes, src = _uses(text, whole)
+        if not nodes or any(_declares(src, n, whole) for n in src.find("declaration")):
             continue
-        assigned = re.search(r"(?<![=!<>])\b%s\s*=[^=]" % name, text) or re.search(r"&\s*%s\b" % name, text)
+        assigned = _addressed(text, name) or any(
+            src.at(a.child_by_field_name("operator")) == "=" and a.child_by_field_name("left").type == "identifier"
+            and src.at(a.child_by_field_name("left")) == name for a in src.find("assignment_expression"))
         decl = "%s%s __far *%s;" % (lead, to, whole)
         text = text.replace(mm.group(0), (mm.group(0) + "\n" if assigned else "") + decl, 1)
-        text = re.sub(r"\b(%s = )\(([\w ]+?) \*\)CONCAT22\(" % whole, r"\1(\2 __far *)CONCAT22(", text)
+        text = far_casts(text, whole)
         if not assigned:
-            text = re.sub(r"(?<!_)\b%s\b" % name, "((%s *)(uint2)(uint4)%s)" % (to, whole), text)
+            text = _rename(text, name, "((%s *)(uint2)(uint4)%s)" % (to, whole))
     # one pointer local set from another the decompiler typed differently (int2 __far ** from
     # int2 **): what is kept is the value, in the type of the one it goes into
+    lines = _declaration_lines(text)
     types = {m2.group(2): m2.group(1).strip() for m2 in
-             re.finditer(r"(?m)^[ \t]+([\w ]+?[\w ]*\*+)\s*(\w+);[ \t]*$", text)}
+             re.finditer(r"(?m)^[ \t]+([\w ]+?[\w ]*\*+)\s*(\w+);[ \t]*$", text) if m2.group(0) in lines}
+    src = ctree.Source(text)
+    for st in src.find("expression_statement", under=src.body()):
+        a = st.named_children[0] if st.named_child_count == 1 else None
+        if a is None or a.type != "assignment_expression" or src.at(a.child_by_field_name("operator")) != "=":
+            continue
+        left, right = a.child_by_field_name("left"), a.child_by_field_name("right")
+        if left.type == "identifier" and right.type == "identifier" and src.line(st).strip() == src.at(st) and \
+                src.line(st)[:1].isspace() and src.at(left) in types and src.at(right) in types and \
+                types[src.at(left)] != types[src.at(right)]:
+            src.insert(right.start_byte, "(%s)" % types[src.at(left)])
+    return src.text()
 
-    def cast(m2):
-        a, b = m2.group(2), m2.group(3)
-        if a in types and b in types and types[a] != types[b]:
-            return "%s%s = (%s)%s;" % (m2.group(1), a, types[a], b)
-        return m2.group(0)
-    return re.sub(r"(?m)^([ \t]+)(\w+) = (\w+);[ \t]*$", cast, text)
+
+def _declares(src, decl, name):
+    """Does declaration node `decl` declare `name`?"""
+    return any(src.declared_name(dcl) == name for dcl in decl.children_by_field_name("declarator"))
 
 
 def _passed_on(arg, reg):
     """Is `arg` the register `reg` itself as the function had it -- not set for the interrupt?"""
-    return re.fullmatch(r"\s*(?:in|unaff)_E?%s\s*" % reg.upper(), arg) is not None
+    r = reg.upper()
+    return arg.strip() in ("in_" + r, "in_E" + r, "unaff_" + r, "unaff_E" + r)
 
 
 def interrupt_helper_name(vector, regs):
@@ -1530,28 +2031,65 @@ def _far_addresses(text, pointers=None):
     pointer at all is taken a byte at a time."""
     if "MK_FP(" not in text:
         return text
+    src = ctree.Source(text)
     if pointers is None:                                    # (the function's own: `T *name;`)
-        pointers = {name: ty for ty, name in re.findall(r"(?m)^\s+([A-Za-z_]\w*(?: [A-Za-z_]\w*)?) \*(\w+);", text)}
-    out, at = [], 0
-    for mm in re.finditer(r"\bMK_FP\(", text):
-        if mm.start() < at:
-            continue
-        args, after = _arguments_at(text, mm.end() - 1)
+        pointers = {}
+        for n in src.find("declaration"):
+            if not src.line(n)[:1].isspace():
+                continue                                    # (a parameter's, in the older style: not the function's own)
+            ds = n.children_by_field_name("declarator")
+            ty = src.at(n.child_by_field_name("type"))
+            if len(ds) == 1 and ds[0].type == "pointer_declarator" and ds[0].child_by_field_name("declarator").type == "identifier" \
+                    and re.fullmatch(r"[A-Za-z_]\w*(?: [A-Za-z_]\w*)?", ty) and src.at(ds[0]).startswith("*"):
+                pointers[src.at(ds[0].child_by_field_name("declarator"))] = ty
+
+    def leftmost(n):
+        """what an offset counts from: itself, or the first term of a sum or difference"""
+        while True:
+            while n.type == "parenthesized_expression" and n.named_child_count == 1:
+                n = n.named_children[0]
+            if n.type == "binary_expression" and n.child_by_field_name("operator").type in ("+", "-"):
+                n = n.child_by_field_name("left")
+            else:
+                return n
+
+    def pointer_cast(n):
+        """T of a cast to `T *`, else None"""
+        if n.type != "cast_expression":
+            return None
+        ty = src.at(n.child_by_field_name("type")).strip()
+        return ty[:-1].strip() if ty.endswith("*") and ty.count("*") == 1 else None
+
+    def far(n):
+        """MK_FP(seg, off) as a far pointer to what is there; None for any other node"""
+        if n.type != "call_expression" or src.at(n.child_by_field_name("function")) != "MK_FP":
+            return None
+        args = n.child_by_field_name("arguments").named_children
         if len(args) != 2:
-            continue
-        seg, off = args[0].strip(), args[1].strip()
-        cast = re.match(r"^\(([\w ]+?)\s*\*\)\s*(.*)$", off, re.S)
-        base = re.match(r"^\(?\s*(\w+)\s*(?:[+-][^,]*)?\)?$", off)
-        target = cast.group(1) if cast else pointers.get(base.group(1), "uint1") if base else "uint1"
+            return None
+        seg, off = args
+        first = leftmost(off)
+        if pointer_cast(off):                              # (T *)x: a T there, at x
+            target, offset = pointer_cast(off), off.child_by_field_name("value")
+        elif pointer_cast(first):                          # (T *)x + n: a T there, the sum as written
+            target, offset = pointer_cast(first), off
+        else:                                              # p + n, p a T *: as the pointer is
+            target, offset = pointers.get(src.at(first) if first.type == "identifier" else None, "uint1"), off
         if target in ("void", "code"):
             target = "uint1"
-        offset = cast.group(2) if cast else off
-        if text[:mm.start()].rstrip().endswith("(*") and text[after:].lstrip().startswith(")("):
+        up = n.parent
+        if up is not None and up.type == "pointer_expression" and up.parent is not None and \
+                up.parent.type == "parenthesized_expression" and up.parent.parent is not None and \
+                up.parent.parent.type == "call_expression" and up.parent.parent.child_by_field_name("function") == up.parent:
             target = "code"                                # (*MK_FP(seg, off))(...): a call to code there
-        out.append(text[at:mm.start()] + "((%s __far *)MK_FP(%s, %s))" % (target, _far_addresses(seg, pointers),
-                                                                          _far_addresses(offset, pointers)))
-        at = after
-    return "".join(out) + text[at:]
+        return "((%s __far *)MK_FP(%s, %s))" % (target, src.render(seg, far), src.render(offset, far))
+    for n in src.find("call_expression"):
+        if src.at(n.child_by_field_name("function")) == "MK_FP" and \
+                not any(src.at(up.child_by_field_name("function")) == "MK_FP" for up in src.ancestors(n, "call_expression")):
+            new = far(n)
+            if new is not None:
+                src.replace(n, new)
+    return src.text()
 
 
 def interrupt_helpers(used):
@@ -1628,11 +2166,10 @@ static void codebreaker_trap(uint4 to, int8 a, int8 b, uint8 ua, uint8 ub) {
 #define trapWord(to, a, b) codebreaker_trap((uint4)(to), (int8)(int4)(a), (int8)(int4)(b), (uint8)(uint4)(a), (uint8)(uint4)(b))
 #define trapDoubleWord(to, a, b) codebreaker_trap((uint4)(to), (int8)(a), (int8)(b), (uint8)(a), (uint8)(b))
 """
-_WIDE_ADDRESS = re.compile(r"\b0xffffffff([89a-f][0-9a-f]{7})\b")
-_PIECE = re.compile(r"\b([A-Za-z_]\w*(?:\[[^\[\]]*\])?)\._(\d+)_(\d+)_")
+_WIDE_ADDRESS = re.compile(r"0xffffffff([89a-f][0-9a-f]{7})")
 
 
-_HOME = re.compile(r"\b_?([a-z]+)Stack(000000[0-9a-f]{2})\b")
+_HOME = re.compile(r"_?([a-z]+)Stack(000000[0-9a-f]{2})")
 
 
 class ModulePowerPC(object):
@@ -1644,20 +2181,36 @@ def _homed_arguments(t):
     each, from 0x10 above the stack pointer at entry), and a function that needs an argument's
     address stores it there. The decompiler shows that slot as a stack variable of the CALLER's
     frame; it is the argument, and is written as the argument."""
-    head = t.split("{", 1)[0]
-    m = re.search(r"\(([^()]*)\)", head)
-    names = [x.strip().split()[-1].lstrip("*") for x in m.group(1).split(",")]         if m and m.group(1).strip() not in ("", "void") else []
+    src = ctree.Source(t)
+    params = src.parameters()
+    names = [x.split()[-1].lstrip("*") for x in params] if params and ",".join(params).strip() not in ("", "void") else []
 
     def slot(off):
         k = (off - 0x10) // 8
         return names[k] if 0 <= k < len(names) and off % 8 in (0, 4) else None
-    head, brace, body = t.partition("{")
-    # the slot's own declaration goes; every other mention becomes the argument
-    body = re.sub(r"(?m)^  [A-Za-z_][\w ]*?[ *]_?[a-z]+Stack(000000[0-9a-f]{2})(?: \[\d+\])?;[ \t]*\n",
-                  lambda mm: "" if slot(int(mm.group(1), 16)) else mm.group(0), body)
-    body = _HOME.sub(lambda mm: slot(int(mm.group(2), 16)) or mm.group(0), body)
-    body = re.sub(r"(?m)^\s*(\w+) = \1;[ \t]*\n", "", body)   # the store into its own slot
-    return head + brace + body
+
+    def home(src):
+        # the slot's own declaration goes; every other mention becomes the argument
+        for n in src.find("declaration", under=src.body()):
+            ds = n.children_by_field_name("declarator")
+            name = src.declared_name(ds[0]) if len(ds) == 1 else None
+            m = _HOME.fullmatch(name or "")
+            if m and src.line(n).startswith("  ") and src.at(n) == src.line(n).strip() and slot(int(m.group(2), 16)):
+                src.replace(src.line_span(n), "")
+        for n in src.find("identifier", under=src.body()):
+            m = _HOME.fullmatch(src.at(n))
+            if m and slot(int(m.group(2), 16)) and n.parent.type not in ("declaration", "pointer_declarator", "array_declarator"):
+                src.replace(n, slot(int(m.group(2), 16)))
+
+    def own_slot(src):                                       # the store into its own slot: `a1 = a1;`
+        for st in src.find("expression_statement", under=src.body()):
+            a = st.named_children[0] if st.named_child_count == 1 else None
+            if a is not None and a.type == "assignment_expression" and src.at(a.child_by_field_name("operator")) == "=" \
+                    and a.child_by_field_name("left").type == "identifier" \
+                    and src.at(a.child_by_field_name("left")) == src.at(a.child_by_field_name("right")) \
+                    and src.line(st).strip() == src.at(st):
+                src.replace(src.line_span(st), "")
+    return ctree.rewrite(ctree.rewrite(t, home), own_slot)
 
 
 def _ram_type(prefix, size, called):
@@ -1684,23 +2237,14 @@ def call_counts(texts, names):
     a function outside it takes; that all its callers set up the same number is the evidence
     there is."""
     seen = {}
-    pat = re.compile(r"\b(%s)\s*\(" % "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))) if names else None
-    for t in texts.values() if pat else ():
-        body = t.split("{", 1)[-1]
-        for m in pat.finditer(body):
-            depth, count, i, empty = 1, 1, m.end(), True
-            while i < len(body) and depth:
-                c = body[i]
-                if c in "([":
-                    depth += 1
-                elif c in ")]":
-                    depth -= 1
-                elif c == "," and depth == 1:
-                    count += 1
-                if depth and not c.isspace():
-                    empty = False
-                i += 1
-            seen.setdefault(m.group(1), set()).add(0 if empty else count)
+    for t in texts.values() if names else ():
+        src = ctree.Source(t)
+        for c in src.find("call_expression", under=src.body()):
+            f = c.child_by_field_name("function")
+            if f.type == "field_expression":                  # (`p->name(...)` counts as a call of name)
+                f = f.child_by_field_name("field")
+            if src.at(f) in names:
+                seen.setdefault(src.at(f), set()).add(len(c.child_by_field_name("arguments").named_children))
     return {n: next(iter(c)) for n, c in seen.items() if len(c) == 1}
 
 
@@ -1730,22 +2274,27 @@ def compilable_powerpc(module_path, outdir):
             elif not ln.startswith("/*@P "):
                 body.append(ln)
         t = "\n".join(body).strip()
-        t = _WIDE_ADDRESS.sub(r"0x\1", t)
-        t = _PIECE.sub(lambda mm: "PIECE(%s, %s, %s)" % (mm.group(1), mm.group(2), _BY_SIZE.get(int(mm.group(3)), "uint4")), t)
+        src = ctree.Source(t)
+        for num in _numbers(src):
+            wide = _WIDE_ADDRESS.fullmatch(src.at(num))
+            if wide:
+                src.replace(num, "0x" + wide.group(1))
+        t = src.text()
+        t = _pieces(t, _BY_SIZE, "uint4", lambda x, off, ty: "PIECE(%s, %s, %s)" % (x, off, ty))
         t = _compare_as_numbers(t)
-        t = re.sub(r"(?m)(= )((?:%s);)$" % "|".join(re.escape(x) for x in order), r"\1(code *)\2", t)
+        t = _code_pointers(t, set(order))
         t = _homed_arguments(t)
-        lead = _LEADING.match(t)
-        body = t[lead.end():] if lead else t
+        body = _without_notes(t)
+        lead = t[:len(t) - len(body)]
         if body.startswith("void") and not body[4:5].isalnum():
             # every function leaves something in r3 and callers are free to use it
             novalue.add(n)
-            t = (lead.group(0) if lead else "") + "uint8" + body[4:]
+            t = lead + "uint8" + body[4:]
         out[n] = _open_arguments(t)
     text = "\n".join(out.values())
     macros = []
-    called_through = set(re.findall(r"\(\*([a-z]+Ram[0-9a-f]{8})\)\s*\(", text))
-    for pre, addr in sorted(set(_RAM.findall(text))):
+    called_through = set().union(*(_called_through(t) for t in out.values())) if out else set()
+    for pre, addr in sorted(set().union(*(_globals(t) for t in out.values())) if out else ()):
         szs = sizes.get(int(addr, 16)) or {4}
         size = max((x for x in szs if x <= 8), default=4)
         macros.append("#define %sRam%s (*(%s *)0x%s)" % (
@@ -1754,13 +2303,14 @@ def compilable_powerpc(module_path, outdir):
     # in the original, which is in memory beside the rebuilt image when it is judged
     lo_image = min(va for va, _off, _size in img.spans)
     hi_image = max(va + size for va, _off, size in img.spans)
-    for addr in sorted(set(re.findall(r"\bfunc_0x([0-9a-f]{8})\b", text))):
+    for addr in sorted({n[len("func_0x"):] for t in out.values() for n in _identifiers(t)
+                        if re.fullmatch(r"func_0x[0-9a-f]{8}", n)}):
         if lo_image <= int(addr, 16) < hi_image and "func_0x" + addr not in out:
             macros.append("#define func_0x%s ((code *)0x%s)" % (addr, addr))
-    used = sorted(set(re.findall(r"\b(import\d+_ord_\d+)\s*\(", text)))
+    used = sorted({n for t in out.values() for n in _called(t) if re.fullmatch(r"import\d+_ord_\d+", n)})
     decls = ["uint8 %s();" % n for n in used]
     for n in order:
-        head = " ".join(_LEADING.sub("", out[n]).split("{", 1)[0].split())
+        head = " ".join(_without_notes(out[n]).split("{", 1)[0].split())
         if "(" not in head:
             continue
         decls.append(head[:head.index("(")] + "();")
