@@ -70,19 +70,35 @@ def _fingerprint(r, wide, data_len):
                                                      for i, w in enumerate(ws))))
     for h in r.get("imports_hit") or ():
         calls.append("api " + win16._call(h, [], entry))
-    ds = (r.get("layout") or {}).get("ds_base")
+    lay = r.get("layout") or {}
+    ds = lay.get("ds_base")
+    stack = lay.get("stack_base")
     state, before = {}, {}
+    # (and what it leaves anywhere else but its stack: a caller's buffer reached through a far
+    # pointer, a block it was given -- the same place on both sides, the module's own segments
+    # sitting at the same bases. The data segment alone hid a function filling a RECT wrongly)
+    far, far_before = {}, {}
     for w in r.get("mem_writes") or ():
         a, n, val = w["addr"], w["size"], w["value"] or 0
-        if ds is None or not ds <= a < ds + data_len:
-            continue
+        if ds is not None and ds <= a < ds + data_len:
+            into, at = state, before
+            base = ds
+        elif stack is not None and stack <= a < stack + 0x10000:
+            continue                                         # (its frame, its arguments)
+        else:
+            into, at = far, far_before
+            base = 0
         for i in range(min(n, 4)):
-            k = a - ds + i
-            before.setdefault(k, ((w.get("old") or 0) >> (8 * i)) & 0xFF)
-            state[k] = (val >> (8 * i)) & 0xFF
+            k = a - base + i
+            at.setdefault(k, ((w.get("old") or 0) >> (8 * i)) & 0xFF)
+            into[k] = (val >> (8 * i)) & 0xFF
     state = {k: x for k, x in state.items() if x != before.get(k)}
+    # (through a far pointer: what is written, not whether it changed what was there -- the place
+    # may be in the module's own segments, whose bytes the two builds lay out differently: USER's
+    # GetCaretPos wrote 0 over 56F8h in the original and over 007Bh in the build, and its high
+    # byte "changed" on one side only)
     regs = r.get("exit_regs") or {}
-    out = {"exit": ex, "calls": tuple(calls), "data": tuple(sorted(state.items()))}
+    out = {"exit": ex, "calls": tuple(calls), "data": tuple(sorted(state.items())), "far": tuple(sorted(far.items()))}
     if ex == "ret":
         out["result"] = (r.get("ret32") if wide else r.get("ret"))
         if r.get("unsure"):                                  # a callee removing it is not known how many
@@ -97,14 +113,26 @@ def _fingerprint(r, wide, data_len):
 
 def _differ(a, b):
     """The first way two fingerprints differ, in words, or None."""
+    if "truncated" in (a.get("exit"), b.get("exit")):
+        # (a run stopped at the instruction cap says nothing past where it stopped: a long loop --
+        # a count read from the patterned memory -- ran its 1,052nd pass in the original and not
+        # in the build, whose body is a few instructions longer. What both did, the calls up to
+        # the shorter run's last, is what compares)
+        x, y = a.get("calls") or (), b.get("calls") or ()
+        n = min(len(x), len(y))
+        if tuple(x[:n]) != tuple(y[:n]):
+            i = next(i for i, (p, q) in enumerate(zip(x, y)) if p != q)
+            return "calls: original %s, ours %s" % (list(x[i:i + 2]), list(y[i:i + 2]))
+        return None
     for k, what in (("exit", "ends"), ("calls", "calls"), ("data", "leaves in the data segment"),
+                    ("far", "leaves through a far pointer"),
                     ("result", "returns"), ("pop", "removes argument bytes"), ("kept", "keeps SI, DI, DS")):
         if a.get(k) != b.get(k):
             x, y = a.get(k), b.get(k)
             if k == "calls":
                 i = next((i for i, (p, q) in enumerate(zip(x, y)) if p != q), min(len(x), len(y)))
                 x, y = list(x[i:i + 2]), list(y[i:i + 2])
-            elif k == "data":
+            elif k in ("data", "far"):
                 dx, dy = dict(x), dict(y)
                 at = sorted({o for o in set(dx) | set(dy) if dx.get(o) != dy.get(o)})[:4]
                 x = ["%04x=%s" % (o, dx.get(o)) for o in at]
@@ -131,7 +159,10 @@ def check(original, folder, names, image=None, inputs=None, workers=None, tables
     """Each named function (one the build has as C) beside the original's. Yields
     (name, "same" | "differs" | "not run", why). Many at once: shared out over processes."""
     names = list(names)
-    workers = workers or min(os.cpu_count() or 4, 12)
+    # (four: the machine is Logan's to work on while it runs -- twelve made it crawl. More than
+    # one per hardware thread gains nothing: the run is computation, the emulator calling back
+    # into Python on every instruction. CB_GATE_WORKERS for another number)
+    workers = workers or max(1, int(os.environ.get("CB_GATE_WORKERS", "4")))
     tables = tables or _tables(original)
     if workers > 1 and len(names) > 2 * workers and inputs is None and not chain:
         # (each share a Python of its own, started fresh: nothing of the caller's script runs again)
@@ -180,7 +211,14 @@ def check(original, folder, names, image=None, inputs=None, workers=None, tables
     nef = NEFile(original)
     auto = nef.h.get("autodata_seg")
     seg = next((s for s in nef.segments() if s["idx"] == auto), None)   # (a driver may have none)
-    data = bytes(nef.data[seg["file_off"]:seg["file_off"] + seg["length"]]) if seg and seg["file_off"] else b""
+    data = emu.relocated_data(original) if seg and seg["file_off"] else b""   # (fixed up, as loaded)
+    # (and the scattered inputs once more over a data segment whose zeros are a pattern, the
+    # same on both sides: much of it is zeros at load, and a C function reading the global
+    # beside the one it should read the zero beside a zero -- planted so, 9 of 40 went unseen)
+    noisy = bytes(b if b else (((i * 0x9E3779B1) >> 13) & 0xFF) | 1 for i, b in enumerate(data))
+    noisy_runs = [dict(v, noisy=True) for v in win16.vectors()[-4:]] if data else []
+    # (where the original's data ends and its segment ends: past them both sides hold the same)
+    data_end = (seg["length"], max(seg["length"], seg.get("minalloc") or 0) or 0x10000) if seg else None
     callees_orig = {place[n]: (n, pop, far) for n, (pop, far) in funcs.items() if n in place}
     callees_ours = {ours[n]: (n, pop, far) for n, (pop, far) in funcs.items() if n in ours}
     if chain:
@@ -198,12 +236,15 @@ def check(original, folder, names, image=None, inputs=None, workers=None, tables
         # (and inputs aimed at what its own code tests: the constants it compares with)
         later = [o for (sg, o) in place.values() if sg == oseg and o > ooff]
         aimed = win16.directed(original, oseg, (ooff, min(later) if later else 0x10000), most=12)
-        for v in (inputs or win16.vectors() + aimed):
+        for v in (inputs or win16.vectors() + aimed + noisy_runs):
             try:
+                dimg = noisy if v.get("noisy") else None
                 a = emu.probe(original, seg=oseg, offset=ooff, args=v["args"], near=not far,
-                              callees=callees_orig, insn_cap=200000 if chain else 20000)
+                              callees=callees_orig, insn_cap=200000 if chain else 20000, data_end=data_end,
+                              data_image=dimg)
                 b = emu.probe(image, seg=bseg, offset=boff, args=v["args"], near=not far,
-                              callees=callees_ours, insn_cap=200000 if chain else 20000, data_image=data)
+                              callees=callees_ours, insn_cap=200000 if chain else 20000, data_image=dimg or data,
+                              data_end=data_end)
             except Exception as e:                           # (the emulator itself fell over)
                 why = why or "the emulator: %s" % type(e).__name__
                 continue

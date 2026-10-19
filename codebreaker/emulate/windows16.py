@@ -47,6 +47,8 @@ def _sel(index, rpl=0):
 
 SCRATCH_BASE = 0xB00000        # fallback segment every "unknown" selector points at
 _N_GDT = 512                   # dense GDT: fill every selector index so loads/far-rets never #GP
+_FIXED_SLOT = 101              # the stack's GDT index (the sentinel's next): the same for any module
+_MODULE_SLOT = 300             # the module's segment n is at GDT index _MODULE_SLOT + n - 1
 
 
 def _build_harness(uc, U, segs):
@@ -91,7 +93,11 @@ def _load_ne(uc, U, nef):
     sels is indexed by NE segment number (1-based); sels[0] is unused."""
     segs = nef.segments()
     seg_bases = {}
-    harness_list = []                                        # (base, limit, is_code) per NE seg
+    # The module's segments sit high in the GDT, past every selector a plain number given as an
+    # input names (20h, 60h, 100h ...): at index n those numbers were selectors of the module's
+    # own code, and a function handed one as a far pointer read its own instructions -- which
+    # differ between the original and a rebuild, so 17 of USER's functions "differed" by it.
+    harness_list = [(SCRATCH_BASE, 0xFFFF, False)] * (_MODULE_SLOT - 1)
     for s in segs:
         base = SEG_ORIGIN + s["idx"] * SEG_STRIDE
         seg_bases[s["idx"]] = base
@@ -100,16 +106,25 @@ def _load_ne(uc, U, nef):
         if body:
             uc.mem_write(base, body)
         harness_list.append((base, 0xFFFF, s["kind"] == "CODE"))
-    # stack + import-sentinel segments appended after the NE segments
+    # stack + import-sentinel segments, at the same selectors whatever the module's segment
+    # count: a build with another number of segments had another stack selector, and a word
+    # equal to one side's SS (a loop counter at 170h) was "SS" there and a number on the other
+    # -- USER's sub_35_2008 and five more "differed"
     uc.mem_map(STACK_BASE, 0x10000)
     uc.mem_map(SENT_BASE, 0x10000)
-    harness_list.append((STACK_BASE, 0xFFFF, False))
-    harness_list.append((SENT_BASE, 0xFFFF, True))            # code: far calls/rets land here
+    try:
+        uc.mem_map(SCRATCH_BASE, 0x10000)
+    except U.UcError:
+        pass
+    harness_list[_FIXED_SLOT - 1] = (STACK_BASE, 0xFFFF, False)
+    harness_list[_FIXED_SLOT] = (SENT_BASE, 0xFFFF, True)    # code: far calls/rets land here
+    if len(harness_list) > _N_GDT - 24:                      # (the top indices are the heaps')
+        raise ValueError("%d segments: more than the GDT holds" % len(segs))
     sels_all = _build_harness(uc, U, harness_list)
-    # sels_all: [null, seg1, seg2, ..., segN, stack, sent]
-    sels = {s["idx"]: sels_all[s["idx"]] for s in segs}
-    stack_sel = sels_all[len(segs) + 1]
-    sent_sel = sels_all[len(segs) + 2]
+    # sels_all: [null, scratch..., stack, sent, scratch..., seg1, ..., segN]
+    sels = {s["idx"]: sels_all[_MODULE_SLOT + s["idx"] - 1] for s in segs}
+    stack_sel = sels_all[_FIXED_SLOT]
+    sent_sel = sels_all[_FIXED_SLOT + 1]
     return sels, seg_bases, stack_sel, sent_sel
 
 
@@ -217,9 +232,34 @@ NEAR_RET = 0xFFEE                 # where a near function entered by the tracer 
 FAR_RET = 0xFFF0                  # offset in the sentinel segment a far function returns to
 
 
+_RELOCATED = {}
+
+
+def relocated_data(path):
+    """The module's data segment as the loader leaves it -- its fix-ups applied (the selectors
+    of far pointers kept in it) -- the bytes a rebuilt module is given in place of its own, so
+    both sides start from the same globals. The file's bytes, unfixed, made every far pointer
+    in the data a different one on the build's side: run against itself, 23 of USER's 1,613
+    functions "differed". -> bytes (empty when it has no data segment)"""
+    if path in _RELOCATED:
+        return _RELOCATED[path]
+    import unicorn as U
+    nef = NEFile(path)
+    auto = nef.h.get("autodata_seg") or 0
+    seg = next((s for s in nef.segments() if s["idx"] == auto), None)
+    out = b""
+    if seg and seg["file_off"]:
+        uc = U.Uc(U.UC_ARCH_X86, U.UC_MODE_32)
+        sels, seg_bases, _stack, sent_sel = _load_ne(uc, U, nef)
+        _apply_relocs(uc, nef, sels, seg_bases, sent_sel, {})
+        out = bytes(uc.mem_read(seg_bases[auto], seg["length"]))
+    _RELOCATED[path] = out
+    return out
+
+
 def trace_function16(path, ordinal=None, seg=None, offset=None, args=None, arity=0,
                      insn_cap=_MAX_INSNS, import_stub=None, prelude=None, near=False, data_image=None,
-                     callees=None):
+                     callees=None, data_end=None):
     """Trace one exported 16-bit function. Identify it by `ordinal` (entry-table) or explicit
     (seg, offset). `args` are 16-bit Pascal args (pushed left-to-right); a far-RET sentinel sits
     under them. Returns a TraceRecord dict like tracer.trace_function.
@@ -280,6 +320,21 @@ def trace_function16(path, ordinal=None, seg=None, offset=None, args=None, arity
     entry_sp = [0]
     if data_image and seg_bases.get(auto) is not None:
         uc.mem_write(seg_bases[auto], bytes(data_image[:0x10000]))
+    if data_end and seg_bases.get(auto) is not None:
+        # (past the original's data, the same on both sides: zeros to where its segment ends --
+        # what the loader gives -- then a pattern to 64K. A build's own data segment is laid out
+        # longer, and a read past the end -- a pointer near FFFFh -- found the build's bytes on
+        # one side and nothing on the other: USER's sub_15_1772 and four more "differed")
+        base = seg_bases[auto]
+        start = len(data_image) if data_image else data_end[0]
+        for page in range((base + start) & ~0xFFF, base + 0x10000, 0x1000):
+            try:
+                uc.mem_map(page, 0x1000)
+            except U.UcError:
+                pass                                         # (mapped already)
+        uc.mem_write(base + start, bytes(max(0, data_end[1] - start)))
+        uc.mem_write(base + data_end[1], bytes(((base + a) * 0x9E3779B1 >> 13) & 0xFF      # (emulator._pattern's)
+                                               for a in range(data_end[1], 0x10000)))
     _enter(seg, offset, args)
 
     rec = {"schema": "cb.behavior.trace16/1", "module": os.path.basename(path),
@@ -310,8 +365,18 @@ def trace_function16(path, ordinal=None, seg=None, offset=None, args=None, arity
         first = spn + (4 if far else 2)
         words = [int.from_bytes(uc.mem_read(STACK_BASE + ((first + 2 * k) & 0xFFFF), 2), "little")
                  for k in range(pop // 2)]
-        rec["calls_out"].append({"name": name, "args": words, "sp": spn})
-        h = int(hashlib.sha1(("%s%r" % (name, words)).encode()).hexdigest()[:8], 16)
+        rec["calls_out"].append({"name": name, "args": words, "sp": spn, "n": rec["insn_count"],
+                                 "ret_ip": ip})
+        # (the made-up result is made from the words as they compare between builds: a place in
+        # the stack, or the stack's or data's selector, legitimately differs -- USER's eleven
+        # RegisterClass callers kept a result made from their frame's address, and "differed")
+        ss_now, ds_now = uc.reg_read(UC_X86_REG_SS), uc.reg_read(UC_X86_REG_DS)
+        same = []
+        for i, w in enumerate(words):
+            nxt = words[i + 1] if i + 1 < len(words) else None
+            same.append("SS" if w == ss_now else "DS" if w == ds_now
+                        else "stack" if nxt == ss_now or 0xE000 <= w < 0xFFF0 else w)
+        h = int(hashlib.sha1(("%s%r" % (name, same)).encode()).hexdigest()[:8], 16)
         uc.reg_write(UC_X86_REG_EAX, h & 0xFFFF)
         uc.reg_write(UC_X86_REG_EDX, (h >> 16) & 0xFFFF)
         uc.reg_write(UC_X86_REG_ESP, (first + pop) & 0xFFFF)
@@ -342,6 +407,8 @@ def trace_function16(path, ordinal=None, seg=None, offset=None, args=None, arity
                                          "little") for k in range(12)]
             hit = dict(imports.get(slot, {"slot": slot}))
             hit["args_stack"] = args_stack
+            hit["n"] = rec["insn_count"]
+            hit["ret_ip"] = ip
             rec["imports_hit"].append(hit)
             res = import_stub(hit, uc, U) if import_stub else None
             ax = (res or {}).get("ax", 0) & 0xFFFF
@@ -352,7 +419,7 @@ def trace_function16(path, ordinal=None, seg=None, offset=None, args=None, arity
             uc.reg_write(UC_X86_REG_EDX, dx)
             uc.reg_write(UC_X86_REG_CS, cs); uc.reg_write(UC_X86_REG_EIP, ip)
 
-    hook_mem, hook_unmapped = _memory_hooks(U, rec, set())
+    hook_mem, hook_unmapped = _memory_hooks(U, rec, set(), fill=not os.environ.get("CB_GATE_ZERO"))
 
     uc.hook_add(U.UC_HOOK_CODE, hook_code)
     uc.hook_add(U.UC_HOOK_MEM_READ | U.UC_HOOK_MEM_WRITE, hook_mem)
@@ -390,7 +457,10 @@ def trace_function16(path, ordinal=None, seg=None, offset=None, args=None, arity
 
     try:
         uc.emu_start(offset, SENT_BASE, count=insn_cap + 1)
-        rec["exit"] = "truncated" if rec["truncated"] else "ret" if rec.get("returned") else "stopped"
+        # (neither returned nor stopped by a hook: emu_start's own instruction count ran out --
+        # just short of the cap, the skipped calls counting too. That is a run cut off, as much
+        # as one the hook stops: "stopped" made a long loop in each build look like an ending)
+        rec["exit"] = "ret" if rec.get("returned") else "truncated"
     except U.UcError as e:
         rec["exit"] = "exception: %s" % e
         # fault detail: disassemble the instruction at the faulting CS:EIP (helps triage which
@@ -507,7 +577,7 @@ def default_stub(hit, uc, U, ctx):
 
 
 def probe(dll, ordinal=None, seg=None, offset=None, args=None, stub=default_stub, insn_cap=None,
-          prelude=None, cdecl=False, near=False, data_image=None, callees=None):
+          prelude=None, cdecl=False, near=False, data_image=None, callees=None, data_end=None):
     """Run one NE function under the controlled Win16 environment. Returns the tracer16 TraceRecord
     (with rec['layout'] + rec['imports_hit'] + rec['mem_*'] + rec['ret']).
 
@@ -537,7 +607,8 @@ def probe(dll, ordinal=None, seg=None, offset=None, args=None, stub=default_stub
         kw["insn_cap"] = insn_cap
     rec = trace_function16(dll, ordinal=ordinal, seg=seg, offset=offset,
                              args=args, arity=len(args or []), import_stub=_stub,
-                             prelude=prelude, near=near, data_image=data_image, callees=callees, **kw)
+                             prelude=prelude, near=near, data_image=data_image, callees=callees,
+                             data_end=data_end, **kw)
     rec["heaps"] = {"base": HEAP_BASE, "stride": HEAP_STRIDE}
     ctx = ctx_box.get("ctx")
     rec["heap_sels"] = {s: b for s, (b, _sz) in ctx.heaps.items()} if ctx else {}

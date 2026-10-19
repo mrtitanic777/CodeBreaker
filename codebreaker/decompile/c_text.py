@@ -281,12 +281,14 @@ def compilable32(module_path, funcs, outdir):
     numbered = describe.BY_NUMBER.get(module_path) or {}
     imports.update({n: stem for n, (stem, _number, _pop) in numbered.items() if n not in imports})
     sizes, in_ecx, in_edx = {}, set(), set()
+    own = {}                                  # function -> address of a global -> bytes of its uses there
     for n in order:
         body = []
         for ln in out[n].split("\n"):
-            m = re.match(r"/\*@G ([0-9a-f]+) (\d+) \*/$", ln)
+            m = re.match(r"/\*@G ([0-9a-f]+) (\d+)(?: \d+)? \*/$", ln)
             if m:
                 sizes.setdefault(int(m.group(1), 16), set()).add(int(m.group(2)))
+                own.setdefault(n, {}).setdefault(int(m.group(1), 16), set()).add(int(m.group(2)))
             else:
                 body.append(ln)
         # (a note the core put before the function -- "WARNING: Removing unreachable block" --
@@ -345,9 +347,25 @@ def compilable32(module_path, funcs, outdir):
         if re.search(r"(?<![A-Za-z0-9])_%sRam%s\b" % (pre, addr), text):
             # (the core's name for the same place read at another width: `_uRam0040c000`)
             macros.append("#define _%sRam%s (*(%s *)0x%s)" % (pre, addr, ty, addr))
+        # A function that uses the place at one width other than the declared one (a byte
+        # stored where other functions read a word) uses it at its own width: the declared
+        # width would store, or read, the bytes beside it too.
+        if ty in _BY_SIZE.values() or re.fullmatch(r"int\d", ty):
+            name = "%sRam%s" % (pre, addr)
+            for n in order:
+                mine = own.get(n, {}).get(int(addr, 16))
+                if mine and len(mine) == 1 and min(mine) != size and min(mine) in _BY_SIZE:
+                    w = min(mine)
+                    alias = "%s_%d" % (name, w)
+                    out[n] = re.sub(r"(?<![A-Za-z0-9_])%s\b" % name, alias, out[n])
+                    m = "#define %s (*(%s *)0x%s)" % (alias, "int%d" % w if pre[0] == "i" else _BY_SIZE[w], addr)
+                    if m not in macros:
+                        macros.append(m)
+    text = "\n".join(out.values())
     # a pointer-typed global compared with a number the decompiler cast to an integer
-    # (`(uint4)pcVar3 != pcRam004094b0`) is compared as the same integer
-    pointers = [m.group(1) for m in re.finditer(r"#define (\w+Ram[0-9a-f]{8}) \(\*\((?:char|code) \* \*\)", "\n".join(macros))]
+    # (`(uint4)pcVar3 != pcRam004094b0`, `(uint4)piVar3 == piRambff4b328`) is compared as the
+    # same integer, whatever it points to
+    pointers = [m.group(1) for m in re.finditer(r"#define (\w+Ram[0-9a-f]{8}) \(\*\([^()]*\* \*\)", "\n".join(macros))]
     if pointers:
         cast = r"\((u?int\d)\)"
         names = "|".join(pointers)
@@ -469,7 +487,7 @@ uint2 codebreaker_entry_sp(void);
 #define CODEBREAKER_FAR(seg, off) ((void __far *)(((uint4)(uint2)(seg) << 16) | (uint2)(off)))
 """
 
-_FACT = re.compile(r"(?m)^/\*@([GP]) (\S+) (\d+) \*/\n?")
+_FACT = re.compile(r"(?m)^/\*@([GP]) (\S+) (\d+)(?: (\d+))? \*/\n?")
 _WIDE = ("xunknown4", "int4", "uint4", "undefined4", "float4")
 
 
@@ -491,6 +509,14 @@ def _far(text, far):
     # `name = (type *)expr` -> `name = (type __far *)expr`
     body = re.sub(r"\b(%s) = \(([A-Za-z_][\w ]*?) ?(\*+)\)" % names, r"\1 = (\2 __far \3)", body)
     return head + brace + _far_from_stack(body, far)
+
+
+def _global_pointer_steps(text):
+    """`pxRam1160012e + 2` -- arithmetic on a pointer the core keeps in an unnamed global -- is
+    in bytes: the original reads [[12Eh]+2] (USER's DisableOEMLayer and ExitWindows), while the
+    global's own type points at words and C would step 4. Stepped as bytes; a plain `*p` keeps
+    its type."""
+    return re.sub(r"(?<![\w*)])(p+[a-z]*Ram[0-9a-f]{8}) \+ ", r"(uint1 *)\1 + ", text)
 
 
 def _near_calls(text):
@@ -538,11 +564,24 @@ def _far_from_stack(body, far):
 _SIZED = {1: "uint1", 2: "uint2", 4: "uint4"}
 
 
+_SIGNED = {1: "int1", 2: "int2", 4: "int4"}
+_ORDER = re.compile(r"(?:<=|>=|(?<![<>])<(?![<=])|(?<![->])>(?![>=]))")
+
+
 def _pieces(text):
-    """`x._2_2_` is the decompiler's spelling of "2 bytes of x starting at byte 2"."""
-    return re.sub(r"\b([A-Za-z_]\w*)\._(\d+)_(\d+)_",
-                  lambda m: "(*(%s *)((char *)&%s + %s))" % (_SIZED.get(int(m.group(3)), "uint2"),
-                                                             m.group(1), m.group(2)), text)
+    """`x._2_2_` is the decompiler's spelling of "2 bytes of x starting at byte 2". Unsigned,
+    except as one side of an ordering comparison: the core prints its signed compare
+    (INT_SLESS) with no cast there, and an unsigned piece made it unsigned -- USER's
+    sub_10_2F28 `xRam116001bc._2_2_ < a1` took the other branch for a1 = FFFFh. (Against an
+    unsigned other side a signed piece of the same size still compares unsigned in C.)"""
+    def piece(m):
+        before = text[max(0, m.start() - 4):m.start()].rstrip()
+        after = text[m.end():m.end() + 4].lstrip()
+        ordered = _ORDER.match(after) or (before and _ORDER.search(before[-2:]) and before[-2:].strip()[-1:] in "<>=")
+        size = int(m.group(3))
+        ty = (_SIGNED if ordered else _SIZED).get(size, "uint2")
+        return "(*(%s *)((char *)&%s + %s))" % (ty, m.group(1), m.group(2))
+    return re.sub(r"\b([A-Za-z_]\w*)\._(\d+)_(\d+)_", piece, text)
 
 
 def _joined_arguments(text, widths=None):
@@ -684,9 +723,15 @@ _RAM = re.compile(r"\b([a-z]+)Ram([0-9a-f]{8})\b")
 _LEADING = re.compile(r"\A(?:\s*/\*.*?\*/)+\s*", re.S)
 
 
-def _global_type(prefix, size):
+def _global_type(prefix, size, elem=None):
     if prefix[0] == "p" and len(prefix) > 1:             # a pointer, by the decompiler's own naming (piRam: int *)
         to = {"i": "int2", "u": "uint2", "c": "char", "b": "bool"}.get(prefix.lstrip("p")[:1], "xunknown2")
+        # (px..: a pointer to an unknown of 1, 2 or 4 bytes -- the core says which; `p + 2` counts
+        # in those: USER's DisableOEMLayer read [[12Eh]+4] for the original's [[12Eh]+2])
+        if elem and len(prefix) - len(prefix.lstrip("p")) == 1:
+            letter = prefix.lstrip("p")[:1]
+            to = {"x": "xunknown", "i": "int", "u": "uint"}.get(letter, "")
+            to = (to + str(elem)) if to else {"c": "char", "b": "bool"}.get(letter, "xunknown%d" % elem)
         stars = "*" * (len(prefix) - len(prefix.lstrip("p")))
         return "%s %s%s" % (to, "__far " if size == 4 else "", stars)
     signed = prefix.startswith("i") or prefix.startswith("c")
@@ -734,7 +779,11 @@ def _selector_sites(module_path):
             at, seen = r["offset"], set()
             while at < len(raw) - 1 and at not in seen:
                 seen.add(at)
-                out.setdefault(s["idx"], []).append((at + (2 if r["src"] == 3 else 0), target))
+                # (the target of a far call or jump into the segment is not its selector as a
+                # value: with one in the function, a plain `push 1000h` became segment 1's)
+                opcode = at - (1 if r["src"] == 3 else 3)
+                if not (opcode >= 0 and raw[opcode] in (0x9A, 0xEA)):
+                    out.setdefault(s["idx"], []).append((at + (2 if r["src"] == 3 else 0), target))
                 if r["additive"]:
                     break
                 nxt = struct.unpack_from("<H", raw, at)[0]
@@ -788,6 +837,7 @@ def _compilable16(module_path, outdir=None):
     m.selector_imports = {}                                  # imports used for their selector
     m.exported_prologue = set()                              # far functions the original starts with Windows' prologue
     sizes = {}                                               # address of a global -> bytes of the access
+    elems = {}                                               # ... a pointer's -> bytes of what it points at
     ends, starts = {}, {}                                    # where each function's code stops: at the next one
     for va in sorted(d.where):
         starts.setdefault(d.where[va][0], []).append((d.where[va][1], va))
@@ -857,11 +907,13 @@ def _compilable16(module_path, outdir=None):
             elif mm.group(1) == "G":
                 a = int(mm.group(2), 16)
                 sizes[a] = max(sizes.get(a, 0), int(mm.group(3))) if int(mm.group(3)) <= 4 else sizes.get(a, 2)
+                if mm.group(4) and int(mm.group(4)) in (1, 2, 4):
+                    elems[a] = int(mm.group(4))
         text = _LEADING.sub("", _FACT.sub("", raw))          # notes the decompiler put before the function
         seg, off = d.where[va]
         widths = _far_argument_widths(d.images[seg], off, ends.get(va, off),
                                       "far" in text.split("(", 1)[0]) if seg in d.images else {}
-        text = _near_calls(_null_is_zero(_segment_registers(_joined_arguments(_pieces(_far(text.strip(), far)), widths))))
+        text = _global_pointer_steps(_near_calls(_null_is_zero(_segment_registers(_joined_arguments(_pieces(_far(text.strip(), far)), widths)))))
         if seg in d.images:
             text = _far_arguments(text, _far_loads(d.images[seg], off, ends.get(va, off)), "far" not in text.split("{", 1)[0])
         if "return" in far:                                  # the function returns a far pointer
@@ -994,11 +1046,14 @@ def _compilable16(module_path, outdir=None):
     for prefix, addr in sorted(set(_RAM.findall(body))):
         va = int(addr, 16)
         seg, off = describe.where(va)
-        ty = _global_type(prefix, sizes.get(va, 2))
+        ty = _global_type(prefix, sizes.get(va, 2), elems.get(va))
         if "%sRam%s" % (prefix, addr) in called_through:
             ty = "code __far *" if sizes.get(va, 2) == 4 else "code __near *"
-        if seg == d.data_segment:
-            macros.append("#define %sRam%s (*(%s *)0x%x)" % (prefix, addr, ty, off))
+        if seg == d.data_segment or (va >> 16) == 0:
+            # (segment 0: an address the core folded to a constant -- a table index after it
+            # copied a shared tail, LZEXPAND's sub_11_00AB `cRam00000095` -- an offset through
+            # DS like the rest; it was declared nowhere and the C did not compile)
+            macros.append("#define %sRam%s (*(%s *)0x%x)" % (prefix, addr, ty, va & 0xFFFF if (va >> 16) == 0 else off))
         elif (va >> 16) == 0x40:
             # through the selector 0040h itself: the BIOS's data, which Windows keeps at that selector
             macros.append("#define %sRam%s (*(%s __far *)MK_FP(0x40, 0x%x))" % (prefix, addr, ty, va & 0xFFFF))
@@ -1133,6 +1188,14 @@ def _stack_arguments(text):
 
 
 _SIZE = {"1": 1, "2": 2, "4": 4}
+
+
+def _elem16(typ):
+    """Bytes in one of a 16-bit local's type, as written: `int2`, `uint1`, `char`, `code *`."""
+    typ = (typ or "").strip()
+    if typ.endswith("*"):
+        return 2
+    return _SIZE.get(typ[-1:]) or (1 if typ in ("char", "uchar", "byte") else 2)
 # (a name of its own: it was `_LOCAL` too, and replaced the 32-bit one above for every pass that
 # read it -- _keep_frame among them. A near pointer local is two bytes, its type kept for casts.)
 _LOCAL16 = re.compile(r"(?m)^  (\w+?)(\d)?(\s*\*+\s*|\s+)(\w*Stack_([0-9a-f]+))( \[(\d+)\])?;\s*$")
@@ -1194,7 +1257,7 @@ def _buffer_fields(text):
     for mm in _LOCAL16.finditer(body):
         typ, width, stars, name, off, _a, count = mm.groups()
         stars = (stars or "").strip()
-        elem = 2 if stars else _SIZE.get(width or "", 2) if width else 2
+        elem = 2 if stars else _SIZE.get(width or "", 2) if width else _elem16(typ or "")
         size = int(count) * elem if count else elem                  # (bytes)
         decl[name] = (int(off, 16), size, bool(count), mm.group(0),
                       (typ or "") + (width or "") + (" " + stars if stars else ""))
@@ -1238,12 +1301,12 @@ def _buffer_fields(text):
         top = max(others + [2])
         need = ao - top
         if asz < need <= 0x400:
-            elem = _SIZE.get(_atyp[-1:], 2)
+            elem = _elem16(_atyp)
             newline = re.sub(r"\[\d+\]", "[%d]" % ((need + elem - 1) // elem), aline)
             body = body.replace(aline, newline, 1)
             arrays[owner] = (ao, need, True, newline, _atyp)
     for name, (off, size, is_array, line, typ) in sorted(decl.items()):
-        if is_array or name in arrays:
+        if name in arrays:
             continue
         n = re.escape(name)
         if not re.search(r"(?<![\w.])%s\b" % n, body.replace(line, "", 1)):
@@ -1254,10 +1317,22 @@ def _buffer_fields(text):
         ao, asz, _i, aline, _atyp = arrays[owner]
         at = ao - off                                        # bytes into the buffer
         body = body.replace(line, "", 1)
-        body = re.sub(r"(?<![\w.])%s\b" % n, "(*(%s *)((uint1 *)%s + 0x%x))" % (typ or "int2", owner, at), body)
-        need = at + _SIZE.get(typ[-1:], 2)
+        # (an array there is the rest of the buffer too: USER's sub_2_03A4 fills 'a'..'z' and
+        # 'A'..'Z' as two arrays of 26 and measures the 52 as one string -- two arrays of their
+        # own, the compiler put them apart, and every dialog came out the wrong width)
+        place = "((%s *)((uint1 *)%s + 0x%x))" % (typ or "int2", owner, at)
+        body = re.sub(r"(?<![\w.])%s\b" % n, place if is_array else "(*%s)" % place, body)
+        if is_array:
+            need = at + size
+            if need > asz:
+                elem = _elem16(_atyp)
+                newline = re.sub(r"\[\d+\]", "[%d]" % ((need + elem - 1) // elem), aline)
+                body = body.replace(aline, newline, 1)
+                arrays[owner] = (ao, need, True, newline, _atyp)
+            continue
+        need = at + _elem16(typ)
         if need > asz:
-            elem = _SIZE.get(_atyp[-1:], 2)
+            elem = _elem16(_atyp)
             newline = re.sub(r"\[\d+\]", "[%d]" % ((need + elem - 1) // elem), aline)
             body = body.replace(aline, newline, 1)
             arrays[owner] = (ao, need, True, newline, _atyp)
@@ -1335,10 +1410,15 @@ def _stack_segment_stores(text, code, start, end):
             if not ao > place >= ao - count * elem:
                 continue
             at = ao - place
-            store = "(*(int2 *)((uint1 *)%s + 0x%x)) = %s;" % (arr, at, ss)
+            # (a buffer kept in the frame's layout is a field of codebreaker_frame by now: found
+            # by its bare name the store was never put in -- USER's eleven RegisterClass callers
+            # in segment 3 gave the class name's far pointer no segment)
+            ref = "codebreaker_frame." + arr if "codebreaker_frame." + arr in text else arr
+            store = "(*(int2 *)((uint1 *)%s + 0x%x)) = %s;" % (ref, at, ss)
             if store in text:
                 break
-            call = re.search(r"(?m)^([ \t]+)(?=[^\n;]*\w\((?:[^\n;]*[(,])?\s*(?:\(\w+\s*\*?\))?\s*&?%s\b)" % re.escape(arr), text)
+            call = re.search(r"(?m)^([ \t]+)(?=[^\n;]*\w\((?:[^\n;]*[(,])?\s*(?:\(\w+\s*\*?\))?\s*&?(?:codebreaker_frame\.)?%s\b)"
+                             % re.escape(arr), text)
             if call:
                 text = text[:call.start()] + call.group(1) + store + "\n" + text[call.start():]
             break
@@ -1400,10 +1480,13 @@ def _far_locals(text):
         name = mm.group(2)
         if not re.search(r"(?<![\w)\]])\*%s\b" % name, text):
             continue
-        sets = re.findall(r"\b%s = \(([\w ]+?) \*\)CONCAT22\(" % name, text)
+        sets = re.findall(r"\b%s = \(([\w ]+?) \*\)" % name, text)
         to = sets[0] if sets else "xunknown1"
         text = text.replace(mm.group(0), "%s%s __far *%s;" % (mm.group(1), to, name), 1)
-        text = re.sub(r"\b(%s = )\(([\w ]+?) \*\)CONCAT22\(" % name, r"\1(\2 __far *)CONCAT22(", text)
+        # (whatever it is set from: a far pointer a call returns -- `(T *)GlobalLock(h)` -- cast
+        # near first kept the offset alone and C gave it DS: USER's sub_43_032F copied from its
+        # own data segment instead of the block GlobalLock locked)
+        text = re.sub(r"\b(%s = )\(([\w ]+?) \*\)" % name, r"\1(\2 __far *)", text)
     # `_p` beside `p`: the decompiler's name for the whole four bytes whose low half is the near
     # pointer p -- a far pointer, and p its offset
     for mm in list(re.finditer(r"(?m)^([ \t]+)([\w ]+?) \*(\w+);[ \t]*$", text)):
@@ -1641,7 +1724,7 @@ def compilable_powerpc(module_path, outdir):
     for n in order:
         body = []
         for ln in out[n].split("\n"):
-            m = re.match(r"/\*@G ([0-9a-f]+) (\d+) \*/$", ln)
+            m = re.match(r"/\*@G ([0-9a-f]+) (\d+)(?: \d+)? \*/$", ln)
             if m:
                 sizes.setdefault(int(m.group(1), 16), set()).add(int(m.group(2)))
             elif not ln.startswith("/*@P "):
