@@ -2245,9 +2245,57 @@ void ActionReturnSplit::gatherReturnGotos(FlowBlock *parent,vector<FlowBlock *> 
 /// Given a BasicBlock ending in a RETURN operation, determine
 /// if there is any other substantive operation going on in the block. If there
 /// is, the block is deemed too complicated to split.
+///
+/// CodeBreaker: a short tail of plain operations (arithmetic, loads, stores -- at most
+/// \b maxSplitOps of them) is split too, not only a block of copies: each path that would
+/// \e goto the shared tail gets its own copy of it, which is the same program (the block has no
+/// flow out, so nothing after it sees the difference). Up to \b maxSplitCalls calls are copied
+/// too, each with its own call specification and side-effects (CloneBlockOps).
 /// \param b is the given BasicBlock
 /// \return \b true if the block can be split
 bool ActionReturnSplit::isSplittable(BlockBasic *b)
+
+{
+  int4 plain = 0;
+  int4 calls = 0;
+  return tally(b,plain,calls,false);
+}
+
+/// CodeBreaker: does an address come from the stack pointer (through additions, copies and joins)?
+/// A load or store through one is a stack variable the analysis has already settled: a copy of it
+/// made now restarts the stack's heritage, and the frame's locals come out worse (KERNEL32
+/// SetMailslotInfo: its frame printed as `register0x00000010 + -4`).
+/// \param vn is the address
+/// \param depth is how far back to look
+/// \return \b true if it is (or may be) an address on the stack
+static bool stackAddress(const Varnode *vn,int4 depth)
+
+{
+  if (vn->isSpacebase()) return true;
+  if (!vn->isWritten() || depth == 0) return false;
+  const PcodeOp *op = vn->getDef();
+  switch(op->code()) {
+  case CPUI_INT_ADD: case CPUI_INT_SUB: case CPUI_PTRSUB: case CPUI_PTRADD: case CPUI_COPY:
+  case CPUI_CAST: case CPUI_MULTIEQUAL: case CPUI_INDIRECT:
+    for(int4 i=0;i<op->numInput();++i) {
+      const Varnode *in = op->getIn(i);
+      if (in->isConstant() || in->isAnnotation()) continue;
+      if (stackAddress(in,depth-1)) return true;
+    }
+    return false;
+  default:
+    return false;
+  }
+}
+
+/// CodeBreaker: count the ops of a block that would be copied, against \b maxSplitOps and
+/// \b maxSplitCalls, the counts carried in from other blocks of the same tail
+/// \param b is the block
+/// \param plain is the running count of plain ops
+/// \param calls is the running count of calls
+/// \param branchEnd is \b true if the block may end in a BRANCH (removed when it is joined to its successor)
+/// \return \b true if the block (with what was counted before) can be copied
+bool ActionReturnSplit::tally(BlockBasic *b,int4 &plain,int4 &calls,bool branchEnd)
 
 {
   list<PcodeOp *>::const_iterator iter;
@@ -2257,15 +2305,42 @@ bool ActionReturnSplit::isSplittable(BlockBasic *b)
     op = *iter;
     OpCode opc = op->code();
     if (opc == CPUI_MULTIEQUAL) continue;
-    if ((opc == CPUI_COPY)||(opc == CPUI_RETURN)) {
-      for(int4 i=0;i<op->numInput();++i) {
-	if (op->getIn(i)->isConstant()) continue;
-	if (op->getIn(i)->isAnnotation()) continue;
-	if (op->getIn(i)->isFree()) return false;
-      }
-      continue;
+    if (branchEnd && opc == CPUI_BRANCH && op == b->lastOp()) continue;
+    if (opc == CPUI_INDIRECT) {
+      // (a side-effect is copied with what causes it, which must be in the block too)
+      const Varnode *iop = op->getIn(1);
+      if (iop->getSpace()->getType() != IPTR_IOP || PcodeOp::getOpFromConst(iop->getAddr())->getParent() != b)
+	return false;
     }
-    return false;
+    else if (opc == CPUI_CALL || opc == CPUI_CALLIND) {
+      if (++calls > maxSplitCalls) return false;
+    }
+    else if (opc != CPUI_COPY && opc != CPUI_RETURN) {
+      if (op->isCall() || op->isBranch() || opc == CPUI_NEW || opc == CPUI_CPOOLREF)
+	return false;
+      if ((opc == CPUI_LOAD || opc == CPUI_STORE) && stackAddress(op->getIn(1),6))
+	return false;			// (a stack variable reached through a pointer)
+      if (++plain > maxSplitOps) return false;
+    }
+    for(int4 i=0;i<op->numInput();++i) {
+      if (op->getIn(i)->isConstant()) continue;
+      if (op->getIn(i)->isAnnotation()) continue;
+      if (op->getIn(i)->isFree()) return false;
+    }
+  }
+  return true;
+}
+
+/// CodeBreaker: the blocks the upstream splitter splits -- copies and the RETURN, nothing else
+/// \param b is the given BasicBlock
+/// \return \b true if it holds nothing else
+bool ActionReturnSplit::onlyCopies(BlockBasic *b)
+
+{
+  list<PcodeOp *>::const_iterator iter;
+  for(iter=b->beginOp();iter!=b->endOp();++iter) {
+    OpCode opc = (*iter)->code();
+    if (opc != CPUI_MULTIEQUAL && opc != CPUI_COPY && opc != CPUI_RETURN) return false;
   }
   return true;
 }
@@ -2289,6 +2364,11 @@ int4 ActionReturnSplit::apply(Funcdata &data)
     parent = op->getParent();
     if (parent->sizeIn() <= 1) continue;
     if (!isSplittable(parent)) continue;
+    // CodeBreaker: a tail of more than copies is split at most maxResplits times per function:
+    // the analysis can join identical tails back together, and splitting them again each time
+    // could go on without end
+    const bool more = !onlyCopies(parent);
+    if (more && splitCount[op->getAddr()] >= maxResplits) continue;
     vector<FlowBlock *> gotoblocks;
     gatherReturnGotos(parent,gotoblocks);
     if (gotoblocks.empty()) continue;
@@ -2318,7 +2398,10 @@ int4 ActionReturnSplit::apply(Funcdata &data)
     if (parent->sizeIn() == splitcount) {
       splitedge.pop_back();
       retnode.pop_back();
+      splitcount -= 1;
     }
+    if (more && splitcount > 0)
+      splitCount[op->getAddr()] += 1;
   }
 
   for(int4 i=0;i<splitedge.size();++i) {
@@ -2329,7 +2412,100 @@ int4 ActionReturnSplit::apply(Funcdata &data)
       data.getArch()->printWarning("Block structure is not consistent");
 #endif
   }
+  if (splitedge.empty() && !joinReturn(data))
+    splitJoin(data);
   return 0;
+}
+
+/// CodeBreaker: a block reached by \e goto that flows only into a shared return block gets its
+/// own copy of the return block, joined to it: the block then ends in its own RETURN, and is
+/// split onto the \e goto paths on the next pass (as any return block). A longer tail is
+/// absorbed a block at a time. Only done when the joined block can then be split (its ops within
+/// \b maxSplitOps and \b maxSplitCalls), and at most \b maxResplits times per block per function.
+/// One block per pass: the graph has changed.
+/// \param data is the function
+bool ActionReturnSplit::joinReturn(Funcdata &data)
+
+{
+  const BlockGraph &graph(data.getBasicBlocks());
+  for(int4 i=0;i<graph.getSize();++i) {
+    BlockBasic *x = (BlockBasic *)graph.getBlock(i);
+    if (x->sizeOut() != 1 || x->sizeIn() <= 1) continue;
+    BlockBasic *r = (BlockBasic *)x->getOut(0);
+    if (r == x || r->sizeOut() != 0 || r->sizeIn() <= 1) continue;
+    PcodeOp *ret = r->lastOp();
+    if (ret == (PcodeOp *)0 || ret->code() != CPUI_RETURN) continue;
+    int4 plain = 0;
+    int4 calls = 0;
+    if (!tally(x,plain,calls,true) || !tally(r,plain,calls,false)) continue;
+    if (x->getStart().isInvalid() || joinCount[x->getStart()] >= maxResplits) continue;
+    vector<FlowBlock *> gotoblocks;
+    gatherReturnGotos(x,gotoblocks);
+    for(int4 j=0;j<gotoblocks.size();++j)
+      gotoblocks[j]->clearMark();
+    if (gotoblocks.empty()) continue;
+    int4 slot = -1;
+    for(int4 j=0;j<r->sizeIn();++j)
+      if (r->getIn(j) == x) slot = j;
+    if (slot < 0) continue;
+    joinCount[x->getStart()] += 1;
+    data.nodeSplit(r,slot);		// x's own copy of the return block...
+    data.spliceBlockBasic(x);		// ...joined to it
+    count += 1;
+    return true;
+  }
+  return false;
+}
+
+/// CodeBreaker: a \e goto that jumps over a small block every other path runs (`if (a) { ...;
+/// goto L; } x = 0; L: ...`): the block is a join -- several ways in, one way out, into the goto's
+/// target. Each way in is given its own copy of it (Funcdata::nodeSplitThrough), one per pass, so
+/// the paths no longer meet before the target and nest as if/else. Only the jump-over shape: one
+/// way into the block is the \e else of a branch whose other side reaches the target directly or
+/// through one block; only small blocks (the split limits) with exactly two ways in, whose values
+/// reach the target only through its MULTIEQUALs; once per block per function. Split more widely,
+/// it copied code without removing gotos (COMMAND.COM).
+/// \param data is the function
+/// \return \b true if a block was split
+bool ActionReturnSplit::jumpedOver(BlockBasic *x,BlockBasic *t)
+
+{
+  for(int4 i=0;i<x->sizeIn();++i) {
+    FlowBlock *c = x->getIn(i);
+    if (c->sizeOut() != 2) continue;
+    FlowBlock *other = c->getOut(c->getOut(0) == x ? 1 : 0);
+    if (other == t) return true;
+    if (other->sizeOut() == 1 && other->getOut(0) == t) return true;
+  }
+  return false;
+}
+
+bool ActionReturnSplit::splitJoin(Funcdata &data)
+
+{
+  const BlockGraph &graph(data.getBasicBlocks());
+  for(int4 i=0;i<graph.getSize();++i) {
+    BlockBasic *t = (BlockBasic *)graph.getBlock(i);
+    if (t->sizeIn() <= 1) continue;
+    vector<FlowBlock *> gotoblocks;
+    gatherReturnGotos(t,gotoblocks);
+    for(int4 j=0;j<gotoblocks.size();++j)
+      gotoblocks[j]->clearMark();
+    if (gotoblocks.empty()) continue;
+    for(int4 j=0;j<t->sizeIn();++j) {
+      BlockBasic *x = (BlockBasic *)t->getIn(j);
+      if (x->sizeIn() != 2 || !jumpedOver(x,t) || !data.canSplitThrough(x)) continue;
+      int4 plain = 0;
+      int4 calls = 0;
+      if (!tally(x,plain,calls,true)) continue;
+      if (x->getStart().isInvalid() || throughCount[x->getStart()] >= 1) continue;
+      throughCount[x->getStart()] += 1;
+      data.nodeSplitThrough(x,x->sizeIn()-1);
+      count += 1;
+      return true;
+    }
+  }
+  return false;
 }
 
 int4 ActionNodeJoin::apply(Funcdata &data)

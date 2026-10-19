@@ -337,10 +337,22 @@ public:
 ///
 /// Introduce RETURN operations corresponding to individual branches flowing to the epilog.
 class ActionReturnSplit : public Action {
+  static const int4 maxSplitOps = 8;		///< CodeBreaker: the most plain ops a tail copied per path may have
+  static const int4 maxSplitCalls = 2;		///< CodeBreaker: ...and the most calls
+  map<Address,int4> splitCount;	///< CodeBreaker: times each RETURN's tail of more than copies was split
+  static const int4 maxResplits = 4;	///< CodeBreaker: ...and the most times one may be
   static void gatherReturnGotos(FlowBlock *parent,vector<FlowBlock *> &vec);
   static bool isSplittable(BlockBasic *b);		///< Determine if a RETURN block can be split
+  bool joinReturn(Funcdata &data);		///< CodeBreaker: give a goto target its own copy of its return block
+  bool splitJoin(Funcdata &data);		///< CodeBreaker: copy a small join block that a goto jumps over
+  static bool jumpedOver(BlockBasic *x,BlockBasic *t);	///< CodeBreaker: is x the else of a branch whose other side reaches t
+  map<Address,int4> throughCount;	///< CodeBreaker: times each join block was split
+  static bool onlyCopies(BlockBasic *b);		///< CodeBreaker: is the block only copies and the RETURN
+  static bool tally(BlockBasic *b,int4 &plain,int4 &calls,bool branchEnd);	///< CodeBreaker: count what a copy would hold
+  map<Address,int4> joinCount;	///< CodeBreaker: times each block was given its own copy of the return it flows into
 public:
   ActionReturnSplit(const string &g) : Action(0,"returnsplit",g) {}		///< Constructor
+  virtual void reset(Funcdata &data) { Action::reset(data); splitCount.clear(); joinCount.clear(); throughCount.clear(); }
   virtual Action *clone(const ActionGroupList &grouplist) const {
     if (!grouplist.contains(getGroup())) return (Action *)0;
     return new ActionReturnSplit(getGroup());

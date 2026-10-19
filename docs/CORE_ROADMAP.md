@@ -98,3 +98,48 @@ RISC-V Sail, Intel XED).
   `jmp cs:[reg+table]` its exact targets (`J` lines) and the core's switch-variable search no
   longer takes an unrelated MULT for the index's scale (USER sub_1_032E: 0.37 s, was a runaway).
   Open: other jump-table forms (GDI 2, COMM 2 "flow exceeded"), GDI32's 38 failures, COMMAND.COM.
+- A -- verified SLEIGH (2026-10-18): every instruction form the golden 16-bit corpus uses checked
+  against Unicorn (tools/sleigh_verify.py; docs/SLEIGH_VERIFY.md): 476 forms, 399 agree, 9 differ
+  on purpose, 68 untested; four spec bugs fixed (pushf bit 1, iret flags, aad/aam flags, shr/shrd
+  OF). x86-32 (KERNEL32, GDI32, flat): 277 forms, 247 agree, 1 differs on purpose, 29 untested;
+  no bug found. PowerPC next.
+- B -- parallel analysis in one process (2026-10-18): `CB_THREADS=N` (setting `threads`), each
+  thread its own Architecture over one shared read-only image (core change C11). Output identical
+  to one thread on all 11 modules. Golden corpus: 868 s -> 366 s at 4 threads (2.4x); peak memory
+  ~3x (USER 72 -> 216 MB, KERNEL32 89 -> 261 MB). Found on the way: a function's C depended on
+  the functions decompiled before it in the same process (the globals an analysis named, and their
+  types, stayed for the next) -- each function now starts from the description alone; 418 golden
+  functions changed, every one in a global's name, size or type. Results were already cached per
+  function by input hash (codebreaker/decompile/decompiler.py), which this makes sound.
+- C -- structures from the code's own accesses (2026-10-18), `CB_STRUCTS=1`, off by default until
+  c_text.py takes in the `/*@S` notes (decompiler.cc, "Structures"; core change C12). Every load
+  and store through `v + c` is a constraint on v (a field of that size at c), followed back through
+  constant additions, copies and a near segment; a variable whose constraints agree (two or more
+  fields, none overlapping, never indexed at run time; reads only probed or written back do not
+  count) gets a structure with exactly those fields and the function is analysed again with it.
+  Golden (tools/struct_report.py): 2,349 structures, 9,096 fields in 1,701 functions;
+  `*(T *)(p + n)` 17,302 -> 7,347 (-58%); no new failures (COMMAND.COM's two are its time limit
+  under load, with or without). SDK: of 25 exported parameters the header declares a pointer to an
+  SDK structure, 24 agree field for field (85 of 91 fields; the other is CHARSETINFO, copied a
+  DWORD at a time). Found: OpenWatcom's wingdi.h declares FONTSIGNATURE `fsCsb[4]`; Microsoft's
+  SDK and GDI32 itself have `fsCsb[2]` (24 bytes). One thread and four agree byte for byte.
+  Next: far pointers (phase 2's segment types), structures passed between functions.
+- D -- fewer gotos (2026-10-18; tools/goto_report.py): a short return tail that paths reach by
+  `goto` is copied onto each path (core change C13). Golden: gotos 6,923 -> 6,449, 20.2 -> 17.9
+  per 1,000 lines; to a bare `return` 225 -> 26; 203 functions changed, no new failures. What is
+  left is mostly loops the structurer could not make one (2,453 backward) and crossing forward
+  jumps (3,266): those need restructuring proper (condition-based refinement, "no more gotos"),
+  the next step. Found on the way: the 7B governor could stop a function at once, "over the time
+  limit", when the one before it on its thread had run long (fixed, 067b32e).
+  Then (C14) tails holding calls: the core's block copier now copies calls and their side
+  effects, so `goto L; ... L: f(); return x;` becomes the call and the return in place. Gotos
+  6,449 -> 5,701 (18.8 -> 15.7 per 1,000 lines; KERNEL32 -25%, GDI32 -29%, USER -20%); 350
+  functions changed, no new failures, one thread and four agree. Left: 2,341 backward, 3,096
+  forward, mostly COMMAND.COM (hand-written assembly; 3,090 of them) -- loops with several
+  entries and crossing jumps, for restructuring proper.
+  Then (C15) a goto target that flows into the shared return is given its own copy of it and
+  joined to it, so it too can be split: 5,701 -> 5,417 (14.9 per 1,000 lines); 136 functions
+  changed, no new failures. Since the start of 7D: 6,923 -> 5,417 (-22%).
+  Then (C16) a goto that jumps over a small join block (`if (a) { ...; goto L; } x = 0; L:`):
+  the block is copied for each way in -- the core can now split a block that flows on, patching
+  its successor's MULTIEQUALs -- 5,417 -> 5,361, no module worse. Since the start: -23%.
