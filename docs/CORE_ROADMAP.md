@@ -102,7 +102,9 @@ RISC-V Sail, Intel XED).
   against Unicorn (tools/sleigh_verify.py; docs/SLEIGH_VERIFY.md): 476 forms, 399 agree, 9 differ
   on purpose, 68 untested; four spec bugs fixed (pushf bit 1, iret flags, aad/aam flags, shr/shrd
   OF). x86-32 (KERNEL32, GDI32, flat): 277 forms, 247 agree, 1 differs on purpose, 29 untested;
-  no bug found. PowerPC next.
+  no bug found. PowerPC (2026-10-19; tools/sleigh_verify_ppc.py): the Xbox 360 SDK's instructions
+  against Unicorn (32-bit mode) and the PowerPC interpreter: 279 forms, 226 -> 233 agree, 4
+  explained, 42 untested (VMX); fixed mtxer/mfxer, stwcx./stdcx., fctid/fctiw (L6).
 - B -- parallel analysis in one process (2026-10-18): `CB_THREADS=N` (setting `threads`), each
   thread its own Architecture over one shared read-only image (core change C11). Output identical
   to one thread on all 11 modules. Golden corpus: 868 s -> 366 s at 4 threads (2.4x); peak memory
@@ -111,8 +113,9 @@ RISC-V Sail, Intel XED).
   types, stayed for the next) -- each function now starts from the description alone; 418 golden
   functions changed, every one in a global's name, size or type. Results were already cached per
   function by input hash (codebreaker/decompile/decompiler.py), which this makes sound.
-- C -- structures from the code's own accesses (2026-10-18), `CB_STRUCTS=1`, off by default until
-  c_text.py takes in the `/*@S` notes (decompiler.cc, "Structures"; core change C12). Every load
+- C -- structures from the code's own accesses (2026-10-18), `CB_STRUCTS=1`; on by default for 32-bit
+  x86 since 2026-10-19 (setting `struct_recovery`: off / 32 / all -- 16-bit waits on the Win16 gate and
+  the VM; decompiler.cc, "Structures"; core change C12). Every load
   and store through `v + c` is a constraint on v (a field of that size at c), followed back through
   constant additions, copies and a near segment; a variable whose constraints agree (two or more
   fields, none overlapping, never indexed at run time; reads only probed or written back do not
@@ -124,6 +127,36 @@ RISC-V Sail, Intel XED).
   DWORD at a time). Found: OpenWatcom's wingdi.h declares FONTSIGNATURE `fsCsb[4]`; Microsoft's
   SDK and GDI32 itself have `fsCsb[2]` (24 bytes). One thread and four agree byte for byte.
   Next: far pointers (phase 2's segment types), structures passed between functions.
+  Turned on for 32-bit (2026-10-19): c_text declares each `/*@S` structure (packed, at its exact
+  layout, filler between fields) before the prototypes; an offset with no field (`&p->field_0x4`,
+  `&p[1].field_0x8`) is the bytes there; the structures' sizes keep a frame's locals at their
+  offsets; a pointer -- parameter or cast -- compared with a number is compared as one; and on the
+  second analysis the globals keep the first one's types (a structure is the function's own: a
+  global copied from a variable given one took it over). The setting is part of the cache key.
+  Behaviour (measure + tools/verdict_diff.py, off vs on): KERNEL32 1,867 and GDI32 865 functions,
+  no verdict better or worse; 790 read differently (fields for `*(T *)(p + n)`). The first try was
+  111 not compiling (from 33) and 18 worse. Far pointers (16-bit, `les bx, p; es:[bx+8]`) are
+  recognized too, not measured yet; 16-bit stays off.
+  16-bit, segments reached through a selector (2026-10-19; c_text `_selector_structs`, with
+  struct_recovery = all): `*MK_FP(sel,(int2 *)0x3e)` -- a selector, a variable or a plain read,
+  used at constant offsets -- reads as one packed structure, `SEG_PTR(seg_f_sel, sel)->f_3e` (the
+  L2 proposal's `record` behind `FarAddress(selector, 0)`, selector.of "runtime"). Per function;
+  one structure per selector text. With 16-bit structures on, the pass alone (CB_SELECTOR_STRUCTS=0
+  vs 1): USER 1 better, 0 worse, 87 functions read with fields; KRNL386 2 better, 1 worse (an
+  unset DX returned -- `CONCAT22(in_DX, ...)` -- that any change to the function moves), 156 read
+  with fields. The core's own 16-bit structures, measured for the first time (a cache key had
+  served them the C made without): USER 378 -> 356 verified, 100 -> 146 not compiling; KRNL386
+  142 -> 141, 44 -> 54 -- the work before 16-bit can be on (offsets with no field, near and far
+  casts, behaviour changes in USER).
+  Then (2026-10-19, evening): the core took a far pointer passed as two words (`a2:a1`, segment a
+  stack parameter) for a near base -- only a segment register the function entered with (DS, SS)
+  is near now; c_text's offsets with no field keep the base's distance in 16-bit (`uint1 __far *`
+  for a far one, the declaration or the cast says which; an unknown one is left); a global
+  selector (`xRam10000002`, KRNL386's in 28 functions) is one structure for the module, its fields
+  every function's together, where they agree. 16-bit off vs all, from scratch: USER 1 better, 3
+  worse (already divergent, now not compiling), 382 functions read differently; KRNL386 2 better,
+  2 worse (sub_1_0A80's unset DX; one not compiling), 213 read differently. No function that
+  behaved like the original stopped doing so. Ready for the Win16 gate and the VM with "all".
 - D -- fewer gotos (2026-10-18; tools/goto_report.py): a short return tail that paths reach by
   `goto` is copied onto each path (core change C13). Golden: gotos 6,923 -> 6,449, 20.2 -> 17.9
   per 1,000 lines; to a bare `return` 225 -> 26; 203 functions changed, no new failures. What is
@@ -143,3 +176,13 @@ RISC-V Sail, Intel XED).
   Then (C16) a goto that jumps over a small join block (`if (a) { ...; goto L; } x = 0; L:`):
   the block is copied for each way in -- the core can now split a block that flows on, patching
   its successor's MULTIEQUALs -- 5,417 -> 5,361, no module worse. Since the start: -23%.
+  Then (C17, 2026-10-19) a goto into a small tail region -- a shared clean-up with a branch and
+  calls in it, ending in RETURNs -- gets its own copy of the whole region: 5,384 -> 5,046 (-6%;
+  KERNEL32 -20%), no module worse, no new failures, one thread and four agree. Left: loops with
+  several exits that do not end in a return, and crossing jumps.
+  Then (C18) a loop whose normal exit is one block before the place a goto from inside also
+  reaches: that place is the loop's exit, the block joins the body, the goto is a break. 5,046 ->
+  5,034, behaviour unchanged. What is left (outside COMMAND.COM, ~1,980): forward out of several
+  nested blocks (~630), backward into the middle of a loop -- a second entry, irreducible (~590),
+  forward out of a loop past more than a block (~450), into a sibling block (~260). Those need
+  condition-based restructuring ("no more gotos") or node splitting for multi-entry loops.

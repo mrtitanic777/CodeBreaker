@@ -39,6 +39,7 @@
 // `/*@G <hexVA> <bytes> <bytes pointed at, or 0> */` (the printed name of an unnamed global
 // carries neither its size nor, for a pointer, the size of what it points at).
 // CB_LANGUAGES names the folder of language files (*.sla, *.ldefs, *.pspec, *.cspec).
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -619,7 +620,8 @@ void forgetGlobals(Analysis& a) {
 // a constraint on the variable it goes through: "points at something with a field of this size at
 // this offset". The address is followed back through constant additions (`q = p + 8; *(q + 4)` is
 // p's field at 12) and, in 16-bit code, through a near segment (the DS or SS the function was
-// entered with; a far pointer's segment is phase 2's). A variable's constraints are solved
+// entered with) or a far pointer -- a four-byte variable whose high word is the segment and whose
+// low word, plus constants, the offset (`les bx, p; mov ax, es:[bx+8]`). A variable's constraints are solved
 // together: it is a structure when it has fields at two or more offsets, none overlapping, none
 // negative, and it is never indexed by a value only known when the program runs (that is an
 // array). Such a variable is given a structure with exactly those fields -- their offsets and
@@ -627,10 +629,134 @@ void forgetGlobals(Analysis& a) {
 // with it, so its C reads `p->f_8`. Each structure is the function's own, named after it and the
 // variable, and reported before the function as
 //   /*@S <name> <bytes> <offset>:<bytes>:<type> ... */
+// (each type one word: see typeToken)
 // The function's prototype is put back afterwards: what one function learned about its own
 // parameters does not change how the next one sees its calls (each function from the description
 // alone, as with the globals).
 bool g_structs = false;
+
+// ----------------------------------------------------------------------------------------------- L2
+// PrintIR, first stage (docs/IR_UNIFICATION.md, docs/L2_BINARY_TYPES.md): with CB_L2=1, each
+// function is preceded by `/*@L2 {...} */`, its type as L2 JSON -- the hub IR's "fn": convention,
+// near or far, the bytes it removes, each parameter's type and where it is (stack offset or
+// register), the result's type and where it is. Pointers carry their address space. Off by
+// default: the C is not changed. (Bodies come later; codebreaker.translate.l2.validate judges it.)
+bool g_l2 = false;
+
+std::string jsonText(const std::string& s) {
+  std::string out = "\"";
+  for (char c : s) {
+    if (c == '"' || c == '\\') { out += '\\'; out += c; }
+    else if ((unsigned char)c < 0x20) { char b[8]; std::snprintf(b, sizeof b, "\\u%04x", c); out += b; }
+    else out += c;
+  }
+  return out + "\"";
+}
+
+std::string l2Type(Datatype* t, bool flat, int depth = 0) {
+  if (t == nullptr || depth > 6) return "{\"kind\":\"class\",\"name\":\"undefined\"}";
+  int n = (int)t->getSize();
+  switch (t->getMetatype()) {
+  case TYPE_VOID: return "{\"kind\":\"void\"}";
+  case TYPE_BOOL: return "{\"kind\":\"bool\"}";
+  case TYPE_FLOAT: return n == 4 ? "{\"kind\":\"f32\"}" : n == 8 ? "{\"kind\":\"f64\"}" : "{\"kind\":\"f80\"}";
+  case TYPE_INT:
+  case TYPE_UINT: {
+    bool u = t->getMetatype() == TYPE_UINT;
+    if (n == 1 && t->getName().find("char") != std::string::npos)
+      return std::string("{\"kind\":\"char\",\"signed\":") + (u ? "false" : "true") + "}";
+    if (n == 1 || n == 2 || n == 4 || n == 8)
+      return "{\"kind\":\"" + std::string(u ? "u" : "i") + std::to_string(n * 8) + "\"}";
+    break;
+  }
+  case TYPE_PTR: {
+    Datatype* to = ((TypePointer*)t)->getPtrTo();
+    std::string space = flat ? "flat" : n == 4 ? "far" : "near";
+    if (to != nullptr && to->getMetatype() == TYPE_CODE)
+      return "{\"kind\":\"fnptr\",\"space\":\"" + space + "\",\"fn\":{\"kind\":\"fn\",\"conv\":\"cdecl\","
+             "\"params\":[],\"result\":{\"at\":\"none\"}}}";
+    std::string seg = (!flat && n == 2) ? ",\"seg\":\"ds\"" : "";
+    return "{\"kind\":\"ptr\",\"space\":\"" + space + "\"" + seg + ",\"to\":" + l2Type(to, flat, depth + 1) + "}";
+  }
+  case TYPE_ARRAY: {
+    TypeArray* a = (TypeArray*)t;
+    return "{\"kind\":\"array\",\"elem\":" + l2Type(a->getBase(), flat, depth + 1) +
+           ",\"count\":" + std::to_string(a->numElements()) + "}";
+  }
+  case TYPE_STRUCT: {
+    TypeStruct* s = (TypeStruct*)t;
+    std::string f;
+    for (auto it = s->beginField(); it != s->endField(); ++it) {
+      if (!f.empty()) f += ",";
+      f += "{\"name\":" + jsonText(it->name) + ",\"offset\":" + std::to_string(it->offset) +
+           ",\"type\":" + l2Type(it->type, flat, depth + 1) + "}";
+    }
+    return "{\"kind\":\"record\",\"name\":" + jsonText(t->getName()) + ",\"role\":\"struct\",\"size\":" +
+           std::to_string(n) + ",\"packed\":true,\"fields\":[" + f + "]}";
+  }
+  default: break;
+  }
+  // (what has no L2 kind of its own: a nominal type by the core's name for it)
+  return "{\"kind\":\"class\",\"name\":" + jsonText(t->getName()) + "}";
+}
+
+std::string l2Location(Architecture& m, const Address& a, int size) {
+  if (a.isInvalid()) return "\"none\"";
+  AddrSpace* sp = a.getSpace();
+  if (sp->getType() == IPTR_SPACEBASE) {                 // the stack: the offset from the entry SP, signed
+    int bits = 8 * (int)sp->getAddrSize();
+    long long off = (long long)a.getOffset();
+    if (bits < 64 && ((off >> (bits - 1)) & 1)) off -= 1ll << bits;
+    return "{\"stack\":" + std::to_string(off) + "}";
+  }
+  if (sp->getType() == IPTR_PROCESSOR) {
+    std::string r = m.translate->getRegisterName(sp, a.getOffset(), size);
+    if (!r.empty()) return "{\"reg\":" + jsonText(r) + "}";
+    if (size == 4 && !m.translate->getRegisterName(sp, a.getOffset() + 2, 2).empty())
+      return "{\"regs\":[" + jsonText(m.translate->getRegisterName(sp, a.getOffset() + 2, 2)) + "," +
+             jsonText(m.translate->getRegisterName(sp, a.getOffset(), 2)) + "]}";
+  }
+  return "\"none\"";
+}
+
+std::string l2Function(Architecture& m, Funcdata* fd, bool flat) {
+  const FuncProto& p = fd->getFuncProto();
+  std::string model = p.getModelName();
+  std::string conv = model.find("cdecl") != std::string::npos ? "cdecl"
+                   : model.find("pascal") != std::string::npos ? "pascal"
+                   : model.find("stdcall") != std::string::npos ? "stdcall"
+                   : model.find("fastcall") != std::string::npos ? "fastcall"
+                   : model.find("thiscall") != std::string::npos ? "thiscall" : "register";
+  std::string distance = flat ? "flat" : model.find("far") != std::string::npos ? "far" : "near";
+  int ret = flat ? 4 : distance == "far" ? 4 : 2;
+  int xp = p.getExtraPop();
+  std::string pops = xp == ProtoModel::extrapop_unknown ? "null" : std::to_string(xp - ret);
+  std::string params;
+  for (int i = 0; i < p.numParams(); ++i) {
+    ProtoParameter* q = p.getParam(i);
+    if (!params.empty()) params += ",";
+    params += "{\"name\":" + jsonText(q->getName()) + ",\"type\":" + l2Type(q->getType(), flat) +
+              ",\"at\":" + l2Location(m, q->getAddress(), q->getType() ? (int)q->getType()->getSize() : 0) + "}";
+  }
+  ProtoParameter* o = p.getOutput();
+  Datatype* ot = o ? o->getType() : nullptr;
+  std::string result = (ot == nullptr || ot->getMetatype() == TYPE_VOID)
+      ? "{\"at\":\"none\"}"
+      : "{\"type\":" + l2Type(ot, flat) + ",\"at\":" + l2Location(m, o->getAddress(), (int)ot->getSize()) + "}";
+  std::string fn = "{\"kind\":\"fn\",\"conv\":\"" + conv + "\",\"distance\":\"" + distance + "\",\"pops\":" + pops +
+                   ",\"params\":[" + params + "],\"result\":" + result + ",\"variadic\":" +
+                   (p.isDotdotdot() ? "true" : "false") + "}";
+  // (where it is in the original: a 16-bit function by segment and offset -- the description gives
+  // segment n the made-up selector 1000h + 8(n-1) -- a 32-bit one by its address)
+  uint64_t va = fd->getAddress().getOffset();
+  std::string origin = flat ? "{\"module\":\"\",\"va\":" + std::to_string(va) + "}"
+      : "{\"module\":\"\",\"segment\":" + std::to_string((((va >> 16) & 0xFFFF) - 0x1000) / 8 + 1) +
+        ",\"offset\":" + std::to_string(va & 0xFFFF) + "}";
+  return "{\"node\":\"MethodDecl\",\"name\":" + jsonText(fd->getName()) + ",\"kind\":\"function\"," +
+         "\"sym\":{\"kind\":\"function\",\"name\":" + jsonText(fd->getName()) + ",\"static\":true,\"type\":" + fn + "}," +
+         "\"ret\":" + (ot == nullptr ? std::string("{\"kind\":\"void\"}") : l2Type(ot, flat)) +
+         ",\"origin\":" + origin + "}";
+}
 
 struct FieldUse { int size; Datatype* type; };
 
@@ -668,6 +794,7 @@ void restoreProto(FuncProto& fp, const ProtoSnap& s) {
 struct Sketch {
   std::map<int64_t, FieldUse> fields;
   bool bad = false;
+  bool isFar = false;                                // (16-bit: reached as a far pointer)
 };
 
 // The high-level variable a varnode belongs to, or null (an annotation has none)
@@ -715,8 +842,37 @@ Varnode* nearOffset(Varnode* addr) {
   if (!addr->isWritten() || addr->getDef()->code() != CPUI_SEGMENTOP) return addr;
   PcodeOp* seg = addr->getDef();
   const Varnode* s = seg->getIn(1);
-  if (s->isConstant() || s->isInput()) return seg->getIn(2);
+  // (the segment the function was entered with is a register -- DS, SS; a parameter on the
+  // stack is an input too, but the high word of a far pointer passed as two words: USER
+  // sub_7_3B0C's `a2:a1`, its offset half typed a near structure, read a byte at a time)
+  if (s->isConstant() || (s->isInput() && s->getSpace()->getType() == IPTR_PROCESSOR)) return seg->getIn(2);
   return nullptr;
+}
+
+// The four-byte variable a 16-bit far address `segment(s, o)` is made from: s its high word and o
+// its low word (plus constants, added to `off`), or null
+Varnode* farBase(Varnode* addr, int64_t& off) {
+  if (!addr->isWritten() || addr->getDef()->code() != CPUI_SEGMENTOP) return nullptr;
+  PcodeOp* seg = addr->getDef();
+  Varnode* s = seg->getIn(1);
+  Varnode* lo;
+  if (!baseOf(seg->getIn(2), lo, off)) return nullptr;
+  auto piece = [](Varnode* v, int at) -> Varnode* {   // v = SUBPIECE(w, at) of a 4-byte w, through copies
+    for (int depth = 0; depth < 8 && v->isWritten(); ++depth) {
+      PcodeOp* d = v->getDef();
+      if (d->code() == CPUI_COPY) { v = d->getIn(0); continue; }
+      if (d->code() == CPUI_SUBPIECE && d->getIn(0)->getSize() == 4 && (int)d->getIn(1)->getOffset() == at)
+        return d->getIn(0);
+      return nullptr;
+    }
+    return nullptr;
+  };
+  Varnode* hi = piece(s, 2);
+  Varnode* low = piece(lo, 0);
+  if (hi == nullptr || low == nullptr) return nullptr;
+  HighVariable* a = highOf(hi);
+  if (hi != low && (a == nullptr || a != highOf(low))) return nullptr;
+  return low;
 }
 
 // Is any member of h added to a value not known until run time (an index: an array, not a
@@ -740,6 +896,23 @@ bool indexed(HighVariable* h) {
     }
   }
   return false;
+}
+
+// A field's type as one word for the `/*@S` note: its name (`int2`, `xunknown4`, `code`, another
+// structure's), and for a pointer the pointed-at type's word followed by `*` -- or, a 16-bit far
+// pointer (four bytes in a two-byte program), by `^`
+std::string typeToken(Datatype* t, bool seg16, int depth = 0) {
+  if (t == nullptr) return "xunknown1";
+  if (t->getMetatype() == TYPE_PTR && depth < 4) {
+    const TypePointer* p = (const TypePointer*)t;
+    return typeToken(p->getPtrTo(), seg16, depth + 1) + ((seg16 && p->getSize() == 4) ? "^" : "*");
+  }
+  std::string n = t->getName();
+  bool plain = !n.empty();
+  for (char c : n)
+    if (!(std::isalnum((unsigned char)c) || c == '_')) plain = false;
+  if (!plain) return "xunknown" + std::to_string(t->getSize() > 0 ? t->getSize() : 1);
+  return n;
 }
 
 std::string hexOf(int64_t v) {
@@ -779,12 +952,20 @@ std::string recoverStructs(Machine& m, Funcdata* fd, const Fact& f, bool seg16, 
     if (op->code() == CPUI_LOAD ? probeLoad(op)
                                 : val->isWritten() && val->getDef()->code() == CPUI_LOAD && probeLoad(val->getDef()))
       continue;
-    if (seg16 && (addr = nearOffset(addr)) == nullptr) continue;
     Varnode* base;
     int64_t off;
     HighVariable* bh;
-    if (!baseOf(addr, base, off) || (bh = highOf(base)) == nullptr) continue;
+    bool isFar = false;
+    if (seg16) {
+      Varnode* nearAddr = nearOffset(addr);
+      if (nearAddr != nullptr) addr = nearAddr;
+      else if ((base = farBase(addr, off)) != nullptr) isFar = true;
+      else continue;
+    }
+    if (isFar ? (bh = highOf(base)) == nullptr : !baseOf(addr, base, off) || (bh = highOf(base)) == nullptr) continue;
     Sketch& s = sketches[bh];
+    if (!s.fields.empty() && s.isFar != isFar) { s.bad = true; continue; }   // (near and far at once: neither)
+    s.isFar = isFar;
     if (off < 0 || off > 0xffff) { s.bad = true; continue; }
     auto at = s.fields.find(off);
     if (at != s.fields.end() && at->second.size != val->getSize()) { s.bad = true; continue; }
@@ -801,7 +982,7 @@ std::string recoverStructs(Machine& m, Funcdata* fd, const Fact& f, bool seg16, 
   for (auto& kv : sketches) {
     HighVariable* h = kv.first;
     const Sketch& s = kv.second;
-    if (s.bad || s.fields.size() < 2 || h->getInstance(0)->getSize() != ptr_size) continue;
+    if (s.bad || s.fields.size() < 2 || h->getInstance(0)->getSize() != (s.isFar ? 4 : ptr_size)) continue;
     Symbol* sym = h->getSymbol();
     // (the function's own: a global is every function's, and not this one's to type)
     if (sym == nullptr || sym->getScope() != loc || indexed(h)) continue;
@@ -830,6 +1011,8 @@ std::string recoverStructs(Machine& m, Funcdata* fd, const Fact& f, bool seg16, 
     if (!done.insert(c.sym).second) continue;      // (two variables of one symbol: typed once)
     std::string name = "s_" + f.name + "_" +
                        (!c.name.empty() ? c.name : c.param ? "p" + std::to_string(c.index + 1) : std::string("v"));
+    for (char& ch : name)                          // (a C name: a decorated function's `?`, `@` ...)
+      if (!(std::isalnum((unsigned char)ch) || ch == '_')) ch = '_';
     if (m.types->findByName(name) != nullptr) continue;
     TypeStruct* st = m.types->getTypeStruct(name);
     std::vector<TypeField> fields;
@@ -842,10 +1025,10 @@ std::string recoverStructs(Machine& m, Funcdata* fd, const Fact& f, bool seg16, 
         ft = m.types->getBase(fu.second.size, TYPE_UNKNOWN);
       fields.emplace_back(id++, (int4)fu.first, "f_" + hexOf(fu.first), ft);
       line += " " + hexOf(fu.first) + ":" + std::to_string(fu.second.size) + ":" +
-              (ft->getMetatype() == TYPE_PTR ? std::string("ptr") : ft->getName());
+              typeToken(ft, seg16);
     }
     m.types->assignFixedFields(st, fields, (int4)c.end);
-    Datatype* ptr = m.types->getTypePointer(ptr_size, st, m.getDefaultDataSpace()->getWordSize());
+    Datatype* ptr = m.types->getTypePointer(c.sketch->isFar ? 4 : ptr_size, st, m.getDefaultDataSpace()->getWordSize());
     if (c.param) {
       param_types[c.index] = ptr;
     } else {
@@ -940,6 +1123,16 @@ void decompileOne(Analysis& a, const Description& d, size_t i, std::ostream& out
                                     proto_changed, changed);
       if (changed) {                             // analysed again, with its structures --
         governor::begin_function();              // a new analysis, with its own time and steps
+        // -- its globals kept as the first analysis typed them: a structure is the function's
+        // own, and a global copied to or from a variable given one took it over (GDI32
+        // `piRambff4b328->f_10`, a global printed as a structure nothing declares it as)
+        Scope* glb = m.symboltab->getGlobalScope();
+        std::vector<Symbol*> made;
+        for (MapIterator it = glb->begin(); it != glb->end(); ++it) {
+          Symbol* sym = (*it)->getSymbol();
+          if (!a.registered.count(sym) && !sym->isTypeLocked()) made.push_back(sym);
+        }
+        for (Symbol* sym : made) glb->setAttribute(sym, Varnode::typelock);
         m.clearAnalysis(t.first);
         act->reset(*t.first);
         act->perform(*t.first);
@@ -989,6 +1182,7 @@ void decompileOne(Analysis& a, const Description& d, size_t i, std::ostream& out
         out << "/*@P return " << rt->getSize() << " */" << std::endl;
     }
     out << struct_notes;
+    if (g_l2) out << "/*@L2 " << l2Function(m, t.first, d.x86_32) << " */" << std::endl;
     m.print->docFunction(t.first);
   } catch (LowlevelError& e) {
     out << "/* decompile failed: " << e.explain << " */" << std::endl;
@@ -1057,6 +1251,7 @@ int main(int argc, char** argv) {
       for (++i; i < argc && argv[i][0] != '-'; ++i) d.only.insert(strtoull(argv[i], nullptr, 16));
   d.x86_32 = d.arch.rfind("x86:LE:32", 0) == 0;
   if (const char* sv = std::getenv("CB_STRUCTS")) g_structs = std::atoi(sv) != 0;
+  if (const char* lv = std::getenv("CB_L2")) g_l2 = std::atoi(lv) != 0;
 
   try {
     startDecompilerLibrary(std::vector<std::string>{});

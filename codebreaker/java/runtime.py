@@ -71,8 +71,8 @@ APPLET_H = _load_canonical('Applet.h')
 # avoid colliding with system <math.h> on a case-insensitive filesystem).
 # java.lang.String -> a thin std::string subclass that adds Java's String methods, so calls
 # like s.equals(t) / s.trim() / s.startsWith(p) compile even when the receiver's type wasn't
-# resolved at translation time (the receiver-type-gated rewrites in statements.py handle the
-# resolved cases; this catches the rest). Implicit ctors from const char*/std::string keep
+# resolved at translation time (the back end handles the resolved cases;
+# this catches the rest). Implicit ctors from const char*/std::string keep
 # literals and concat/substr results assignable.
 JAVASTRING_H = _load_canonical('JavaString.h')
 
@@ -329,7 +329,7 @@ def _ns_stub(name, consts=(), void_fns=(), ret_fns=(), includes=(), fwds=()):
 
 
 # Return-type registry for the emitted stub classes, so expression-type inference (the `.` vs `->`
-# chain resolver in emit/statements.py) can type a chain THROUGH a stub method result -- e.g.
+# chain resolver of the old text translator) can type a chain THROUGH a stub method result -- e.g.
 # `Runtime::getRuntime()->maxMemory()`, `getDocumentBase()->getHost()`, `var->getParentFile()->mkdirs()`.
 # Populated as each stub is built: {class: {'parent': base_or_None, 'methods': {method: cpp_ret_type}}}.
 # Last definition wins (matches _GENERATED overwrite for classes redefined, e.g. File). The pipeline
@@ -446,6 +446,33 @@ _GENERATED['Keyboard.h'] = _ns_stub('Keyboard',
     ret_fns=[('getEventKey', ('int', '0')), ('getEventKeyState', ('bool', 'false')),
              ('getEventCharacter', ('char', '0')), ('isKeyDown', ('bool', 'false')),
              ('next', ('bool', 'false')), ('getKeyName', ('std::string', 'std::string()'))])
+# LWJGL 2's Keyboard.getKeyName: a key's constant without KEY_ (17 -> "W"), null for an unnamed code --
+# what the options screen prints for each binding. Taken from lwjgl-2.9.3 itself (getKeyName(0..255)).
+# FIXED BUG keyname-stub: it returned "", so every binding read "Forward: ". The 360 replaces Keyboard.h
+# with the Input reference layer, which has its own.
+_LWJGL_KEY_NAMES = dict(kv.split('=', 1) for kv in (
+    '0=NONE 1=ESCAPE 2=1 3=2 4=3 5=4 6=5 7=6 8=7 9=8 10=9 11=0 12=MINUS 13=EQUALS 14=BACK 15=TAB 16=Q '
+    '17=W 18=E 19=R 20=T 21=Y 22=U 23=I 24=O 25=P 26=LBRACKET 27=RBRACKET 28=RETURN 29=LCONTROL 30=A 31=S '
+    '32=D 33=F 34=G 35=H 36=J 37=K 38=L 39=SEMICOLON 40=APOSTROPHE 41=GRAVE 42=LSHIFT 43=BACKSLASH 44=Z '
+    '45=X 46=C 47=V 48=B 49=N 50=M 51=COMMA 52=PERIOD 53=SLASH 54=RSHIFT 55=MULTIPLY 56=LMENU 57=SPACE '
+    '58=CAPITAL 59=F1 60=F2 61=F3 62=F4 63=F5 64=F6 65=F7 66=F8 67=F9 68=F10 69=NUMLOCK 70=SCROLL '
+    '71=NUMPAD7 72=NUMPAD8 73=NUMPAD9 74=SUBTRACT 75=NUMPAD4 76=NUMPAD5 77=NUMPAD6 78=ADD 79=NUMPAD1 '
+    '80=NUMPAD2 81=NUMPAD3 82=NUMPAD0 83=DECIMAL 87=F11 88=F12 100=F13 101=F14 102=F15 103=F16 104=F17 '
+    '105=F18 112=KANA 113=F19 121=CONVERT 123=NOCONVERT 125=YEN 141=NUMPADEQUALS 144=CIRCUMFLEX 145=AT '
+    '146=COLON 147=UNDERLINE 148=KANJI 149=STOP 150=AX 151=UNLABELED 156=NUMPADENTER 157=RCONTROL '
+    '167=SECTION 179=NUMPADCOMMA 181=DIVIDE 183=SYSRQ 184=RMENU 196=FUNCTION 197=PAUSE 199=HOME 200=UP '
+    '201=PRIOR 203=LEFT 205=RIGHT 207=END 208=DOWN 209=NEXT 210=INSERT 211=DELETE 218=CLEAR 219=LMETA '
+    '220=RMETA 221=APPS 222=POWER 223=SLEEP '
+).split())
+_kn = ['\tinline JavaString getKeyName(int key) {', '\t\tswitch (key) {']
+_kn += ['\t\tcase %s: return JavaString("%s");' % (k, v) for k, v in sorted(_LWJGL_KEY_NAMES.items(), key=lambda kv: int(kv[0]))]
+_kn += ['\t\t}', '\t\treturn JavaString();   // null, as LWJGL', '\t}',
+        '\tinline int getKeyIndex(const std::string& name) {']
+_kn += ['\t\tif (name == "%s") return %s;' % (v, k) for k, v in sorted(_LWJGL_KEY_NAMES.items(), key=lambda kv: int(kv[0]))]
+_kn += ['\t\treturn 0;   // KEY_NONE, as LWJGL', '\t}']
+_GENERATED['Keyboard.h'] = _GENERATED['Keyboard.h'].replace(
+    '\tinline std::string getKeyName(...) { return std::string(); }   // J2X-STUB[Keyboard]: returns default -- verify',
+    '\n'.join(_kn)).replace('#include <string>', '#include <string>\n#include "JavaString.h"', 1)
 _GENERATED['Mouse.h'] = _ns_stub('Mouse',
     void_fns=['create', 'destroy', 'setNativeCursor', 'setGrabbed', 'setCursorPosition'],
     ret_fns=[('getDX', ('int', '0')), ('getDY', ('int', '0')), ('getX', ('int', '0')),
@@ -517,16 +544,15 @@ for _b in ('FloatBuffer', 'IntBuffer', 'ByteBuffer'):
 # REAL canonical java.io byte codecs (big-endian, NBT/packet-faithful) -- were no-op stubs.
 _GENERATED['DataInput.h'] = _load_canonical('DataInput.h')
 _GENERATED['DataOutput.h'] = _load_canonical('DataOutput.h')
-# java.util.regex (Beta: chunk-filename matching in ChunkFilePattern/ChunkFolderPattern). The 360
-# has no regex engine and file-based chunk save is stubbed, so these are compile-only stubs: match
-# calls return defaults. Replace with hand C++ string parsing if region-file loading is ever wired.
-_GENERATED['Matcher.h'] = _class_stub('Matcher', includes=['JavaString'],
-    ret_methods=[('matches', ('bool', 'false')), ('find', ('bool', 'false')),
-                 ('lookingAt', ('bool', 'false')), ('group', ('JavaString', 'JavaString()')),
-                 ('groupCount', ('int', '0')), ('start', ('int', '0')), ('end', ('int', '0'))])
-_GENERATED['Pattern.h'] = _class_stub('Pattern', includes=['Matcher'],
-    ret_methods=[('matcher', ('Matcher*', 'new Matcher()'))],
-    extra=['static Pattern* compile(...) { return new Pattern(); }'])
+# java.util.regex: a backtracking matcher for the subset the games use (Regex.h), under real Pattern and
+# Matcher classes (Beta's chunk-file names, JSON numbers) -- were stubs whose matches() was always false.
+_GENERATED['Regex.h'] = _load_canonical('Regex.h')
+_GENERATED['Matcher.h'] = _load_canonical('Matcher.h')
+_GENERATED['Pattern.h'] = _load_canonical('Pattern.h')
+STUB_MEMBERS['Matcher'] = {'parent': None, 'methods': {'matches': 'bool', 'find': 'bool', 'lookingAt': 'bool',
+    'group': 'JavaString', 'groupCount': 'int', 'start': 'int', 'end': 'int', 'reset': 'Matcher*'}}
+STUB_MEMBERS['Pattern'] = {'parent': None, 'methods': {'compile': 'Pattern*', 'matcher': 'Matcher*',
+    'matches': 'bool', 'pattern': 'JavaString', 'split': 'JArray<JavaString>'}}
 # java.io.FileFilter (Beta ChunkFolderPattern extends it) -- like FilenameFilter.
 _GENERATED['FileFilter.h'] = _class_stub('FileFilter', fwds=['File'],
     ret_methods=[('accept', ('bool', 'false'))])
@@ -799,11 +825,10 @@ _GENERATED['Entry.h'] = (
 _GENERATED['NumberFormat.h'] = _load_canonical('NumberFormat.h')
 STUB_MEMBERS['NumberFormat'] = {'parent': None, 'methods': {'format': 'std::string',
     'getInstance': 'NumberFormat*', 'getIntegerInstance': 'NumberFormat*', 'getNumberInstance': 'NumberFormat*'}}
-# java.security.MessageDigest (Beta MD5). Real hashing is MCHash/MD5String platform code.
-_GENERATED['MessageDigest.h'] = _class_stub('MessageDigest', includes=['JArray'],
-    void_methods=['update', 'reset'],
-    ret_methods=[('digest', ('JArray<unsigned char >', 'JArray<unsigned char >()'))],
-    extra=['static MessageDigest* getInstance(...) { return new MessageDigest(); }'])
+# java.security.MessageDigest (Beta MD5String, the login hash).
+_GENERATED['MessageDigest.h'] = _load_canonical('MessageDigest.h')   # real MD5
+STUB_MEMBERS['MessageDigest'] = {'parent': None, 'methods': {'getInstance': 'MessageDigest*',
+    'digest': 'JArray<unsigned char >'}}
 # AWT / misc leaf stubs (dead on the 360).
 _GENERATED['RenderingHints.h'] = _class_stub('RenderingHints', void_methods=['put'],
     extra=['static const int s_KEY_INTERPOLATION = 0;',   # opaque hint keys/values (dead: no AWT on the 360)
@@ -1316,9 +1341,10 @@ _GENERATED['ByteArrayInputStream.h'] = _load_canonical('ByteArrayInputStream.h')
 # java.util.zip exceptions
 _GENERATED['DataFormatException.h'] = _class_stub('DataFormatException', bases=['Exception'], includes=['Exception'])
 _GENERATED['NoSuchAlgorithmException.h'] = _class_stub('NoSuchAlgorithmException', bases=['Exception'], includes=['Exception'])
-# java.math / java.security (MD5String checksum -- dead: no auth on the console)
-_GENERATED['BigInteger.h'] = _class_stub('BigInteger',
-    ret_methods=[('toString', ('std::string', 'std::string()')), ('abs', ('BigInteger*', '0'))])
+# java.math.BigInteger (MD5String prints the digest with it)
+_GENERATED['BigInteger.h'] = _load_canonical('BigInteger.h')   # sign + magnitude, toString(radix)
+STUB_MEMBERS['BigInteger'] = {'parent': None, 'methods': {'toString': 'std::string', 'abs': 'BigInteger*',
+    'signum': 'int'}}
 # java.lang.ref (RegionFileCache soft cache -> just holds the referent)
 # java.lang.ref.SoftReference -- REAL strong ref (no GC on the console). FIXED BUG regionfile-cache-never-hits:
 # the old stub's get()->0 permanently defeated RegionFileCache (every lookup missed -> a fresh RegionFile per
@@ -1545,6 +1571,44 @@ def annotate_stub(text, class_name, platform_id):
 _PLATFORM_BANNER_OLD = 'the real behaviour is the Xbox 360 platform layer'
 _PLATFORM_BANNER_SDK_OLD = '// (Direct3D 9 / XInput / file IO / sound).'
 
+# The file layer's out-of-line definitions for a conversion with no platform (see generate_files): what
+# FileIO.reference.cpp gives the 360 through CreateFile, here through stdio.
+HOST_IO_CPP = '''#include "stdafx.h"
+#include "JavaRT.h"
+#include <cstdio>
+#include "File.h"
+#include "FileInputStream.h"
+
+JavaString File::s_separator = JavaString("\\\\");
+
+void FileInputStream::_load(const char* p) {
+	FILE* f = p && p[0] ? std::fopen(p, "rb") : 0;
+	if (!f) return;                                     // _data stays NULL -> read() == -1 (EOF)
+	if (std::fseek(f, 0, SEEK_END) == 0) {
+		long sz = std::ftell(f);
+		if (sz > 0 && std::fseek(f, 0, SEEK_SET) == 0) {
+			_data = new unsigned char[sz]();
+			_size = (int)std::fread(_data, 1, (size_t)sz, f);
+		}
+	}
+	std::fclose(f);
+}
+
+FileInputStream::FileInputStream(File* f) : _data(0), _size(0), _pos(0) { _load(f ? f->path.c_str() : ""); }
+
+// Class.getResourceAsStream: the file under the current folder, or null when there is none (as Java,
+// when the resource is not on the classpath)
+InputStream* J2X_getResourceAsStream(const char* name) {
+	while (name && (*name == '/' || *name == '\\\\')) ++name;
+	if (!name || !*name) return 0;
+	FILE* f = std::fopen(name, "rb");
+	if (!f) return 0;
+	std::fclose(f);
+	return new FileInputStream(std::string(name));
+}
+'''
+
+
 def generate_files(cpp_std=None, platform_id=None):
     """Dynamically generate the full runtime file set, applying C++ standard
     transforms and platform-specific stub annotations on the fly.
@@ -1571,6 +1635,10 @@ def generate_files(cpp_std=None, platform_id=None):
         # Every emitted file includes stdafx.h; with no platform it is the generic one (the C/C++
         # standard library and the fixed-width typedefs), so a platform-less conversion compiles.
         out['stdafx.h'] = generate_stdafx('generic', std_label)
+        # ... and the out-of-line pieces of the file layer that a platform's reference layer defines
+        # (FileIO.reference.cpp on the 360), in standard C, so a program that opens a file still links
+        # (WorldProvider, CanvasIsomPreview: undefined FileInputStream::FileInputStream(File*)).
+        out['j2x_host_io.cpp'] = HOST_IO_CPP
 
     is_non_windows = platform_id in ('ps3', 'wii', 'psp', 'nds')
 

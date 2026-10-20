@@ -91,10 +91,15 @@ inline long long j2xUshr(long long v, int n) { return (long long)((unsigned long
 struct JCat {
 	std::string _s;
 	template<class T> JCat& operator+(const T& v) { std::ostringstream o; o << v; _s += o.str(); return *this; }
+	JCat& operator+(double v) { _s += j2xNumberText(v, false); return *this; }      // as Java prints a double
+	JCat& operator+(signed char v) { std::ostringstream o; o << (int)v; _s += o.str(); return *this; }  // a byte: its number
+	JCat& operator+(float v) { _s += j2xNumberText(v, true); return *this; }        // ... and a float
 	JCat& operator+(bool v) { _s += (v ? "true" : "false"); return *this; }   // Java prints true/false
 	JCat& operator+(const char* v) { if (v) _s += v; return *this; }
 	JCat& operator+(const std::string& v) { _s += v; return *this; }
+	JCat& operator+(const JCat& v) { _s += v._s; return *this; }   // a nested concatenation (it converts to both JavaString and JObject)
 	operator JavaString() const { return JavaString(_s); }   // also reaches std::string (its base)
+	int hashCode() const { return JavaString(_s).hashCode(); }   // ("" + x).hashCode()
 	// Java lets you keep calling String methods on a concatenation result, e.g.
 	// `("" + name).trim()`. trim() drops leading/trailing chars <= ' ' (Java semantics).
 	JavaString trim() const {
@@ -118,6 +123,9 @@ struct StringBuilder {
 	StringBuilder(int /*capacity*/) {}
 	StringBuilder(const JavaString& s) : _s(s) {}
 	template<class T> StringBuilder* append(const T& v) { std::ostringstream o; o << v; _s += o.str(); return this; }
+	StringBuilder* append(double v) { _s += j2xNumberText(v, false); return this; }
+	StringBuilder* append(signed char v) { std::ostringstream o; o << (int)v; _s += o.str(); return this; }
+	StringBuilder* append(float v) { _s += j2xNumberText(v, true); return this; }
 	StringBuilder* append(bool v) { _s += (v ? "true" : "false"); return this; }   // Java prints true/false
 	StringBuilder* append(char v) { _s += v; return this; }
 	StringBuilder* append(const char* v) { if (v) _s += v; return this; }
@@ -190,8 +198,8 @@ struct JObject {
 	JObject(bool v) : kind(7), i(v ? 1 : 0), d(0), p(0), ti(0) {}
 	JObject(float v) : kind(8), i((long long)v), d(v), p(0), ti(0) {}   // boxed Float
 	JObject(double v) : kind(8), i((long long)v), d(v), p(0), ti(0) {}  // boxed Double
-	JObject(const char* v) : kind(4), i(0), d(0), s(v), p(0), ti(0) {}
-	JObject(const JavaString& v) : kind(4), i(0), d(0), s(v), p(0), ti(0) {}
+	JObject(const char* v) : kind(v ? 4 : 0), i(0), d(0), s(v), p(0), ti(0) {}
+	JObject(const JavaString& v) : kind(v.isNull() ? 0 : 4), i(0), d(0), s(v), p(0), ti(0) {}   // a null String boxes to null
 	// box a string-concat builder as its String (a varargs `Object...` element is often a `"x" + n`
 	// concat -> JCat; without this it needs two user conversions to reach JObject and silently degrades
 	// to the built-in comma operator in the JArrayInit chain -- GuiConnectFailed(..., "..." + host)).
@@ -202,10 +210,10 @@ struct JObject {
 	template<class T> JObject(const JArray<T>& v) : kind(5), i(0), d(0), p(new JArray<T>(v)), ti(&typeid(JArray<T>)) {}
 	// box a value-container Map the same way (`Object o = map` / a generics bridge returning Map as
 	// Object, argo's JsonNodeSelectors). `(Map)o` unboxes via the operator below.
-	template<class K, class V> JObject(const JMap<K, V>& m) : kind(5), i(0), d(0), p(new JMap<K, V>(m)), ti(&typeid(JMap<K, V>)) {}
+	template<class K, class V> JObject(const JMap<K, V>& m) : kind(m.isNull() ? 0 : 5), i(0), d(0), p(m.isNull() ? 0 : new JMap<K, V>(m)), ti(m.isNull() ? 0 : &typeid(JMap<K, V>)) {}
 	// box a value-container List too (`Object o = list`, argo's element/array node selectors). `(List)o`
 	// unboxes via the operator below.
-	template<class T> JObject(const JList<T>& v) : kind(5), i(0), d(0), p(new JList<T>(v)), ti(&typeid(JList<T>)) {}
+	template<class T> JObject(const JList<T>& v) : kind(v.isNull() ? 0 : 5), i(0), d(0), p(v.isNull() ? 0 : new JList<T>(v)), ti(v.isNull() ? 0 : &typeid(JList<T>)) {}
 	// A raw `void*` (opaque handle / a JList<void*> element): can't `typeid(*v)` a void*, so tag it with
 	// typeid(void). Non-template -> beats the T* template below for void* args.
 	JObject(void* v) : kind(v ? 5 : 0), i(0), d(0), p(v), ti(v ? &typeid(void) : 0) {}
@@ -271,17 +279,17 @@ struct JObject {
 };
 
 // unbox a String: `(String)o`, `String s = o` -> the boxed string (empty if o didn't box one).
-inline JavaString::JavaString(const JObject& o) : std::string(o.s) {}
+inline JavaString::JavaString(const JObject& o) : std::string(o.s), _null(o.kind == 0) {}   // (String)null is null
 // unbox a boxed array: `(int[])o` -> the stored JArray (empty if o didn't box a JArray<T>).
 template<class T> JArray<T>::JArray(const JObject& o) : _buf(0), length(0) {
 	if (o.kind == 5 && o.p && o.ti && *o.ti == typeid(JArray<T>)) *this = *(const JArray<T>*)o.p;
 }
 // unbox a boxed Map: `(Map)o` -> the stored JMap (empty if o didn't box a JMap<K,V>).
-template<class K, class V> JMap<K, V>::JMap(const JObject& o) {
+template<class K, class V> JMap<K, V>::JMap(const JObject& o) : _null(o.kind == 0) {   // (Map)null is null
 	if (o.kind == 5 && o.p && o.ti && *o.ti == typeid(JMap<K, V>)) *this = *(const JMap<K, V>*)o.p;
 }
 // unbox a boxed List: `(List)o` -> the stored JList (empty if o didn't box a JList<T>).
-template<class T> JList<T>::JList(const JObject& o) {
+template<class T> JList<T>::JList(const JObject& o) : _null(o.kind == 0) {   // (List)null is null
 	if (o.kind == 5 && o.p && o.ti && *o.ti == typeid(JList<T>)) *this = *(const JList<T>*)o.p;
 }
 
@@ -332,7 +340,7 @@ inline std::ostream& operator<<(std::ostream& o, const JObject& j) {
 		case 2: return o << (char)j.i;
 		case 4: return o << j.s;
 		case 7: return o << (j.i ? "true" : "false");
-		case 8: return o << j.d;
+		case 8: return o << j2xNumberText(j.d, false);
 		case 0: return o << "null";
 		default: return o << "[object]";
 	}
@@ -394,12 +402,15 @@ namespace Double {
 	inline double valueOf(double v) { return v; }
 	inline bool isNaN(double v) { return v != v; }
 	inline bool isInfinite(double v) { return v != 0.0 && v * 2.0 == v; }   // only +/-inf: x*2==x (NaN fails, 0 excluded)
-	inline std::string toString(double v) { std::ostringstream o; o << v; return o.str(); }
+	inline std::string toString(double v) { return j2xNumberText(v, false); }
 }
 // java.lang.String STATIC methods (String.valueOf / String.format). The String TYPE maps to
 // JavaString; this namespace holds only the statics, accessed as String::valueOf(...) (no clash).
 namespace String {
 	template<class T> inline JavaString valueOf(const T& v) { std::ostringstream o; o << v; return JavaString(o.str()); }
+	inline JavaString valueOf(double v) { return JavaString(j2xNumberText(v, false)); }
+	inline JavaString valueOf(signed char v) { std::ostringstream o; o << (int)v; return JavaString(o.str()); }
+	inline JavaString valueOf(float v) { return JavaString(j2xNumberText(v, true)); }
 	template<class A> inline JavaString valueOf(const A& a, int, int) { std::ostringstream o; o << a; return JavaString(o.str()); }  // String.valueOf(char[], off, len) (stub)
 	inline JavaString valueOf(const JArray<unsigned char>& a, int off, int n) {   // String.valueOf(char[], off, len)
 		std::string s; for (int i = 0; i < n; ++i) s += (char)a[off + i]; return JavaString(s);
@@ -420,6 +431,7 @@ namespace Float {
 	const float NEGATIVE_INFINITY = -3.4e38f;
 	inline float parseFloat(const std::string& s) { return _javart_parse<float>(s); }
 	inline float valueOf(float v) { return v; }
+	inline std::string toString(float v) { return j2xNumberText(v, true); }
 	inline bool isNaN(float v) { return v != v; }
 	inline int floatToRawIntBits(float v) { union { float f; int i; } u; u.f = v; return u.i; }
 	inline float intBitsToFloat(int v) { union { float f; int i; } u; u.i = v; return u.f; }
@@ -467,5 +479,10 @@ namespace Arrays {
 	template<class A> inline std::string toString(const A&) { return std::string(); }   // debug only
 	template<class A> inline JList<void* > asList(const A&) { return JList<void* >(); }  // stub: empty (elements not recoverable)
 }
+
+// A dereference where Java would throw NullPointerException and a catch is waiting for it: the
+// translator wraps the receiver (j2xNN<NullPointerException>(p)->f), so C++ throws Java's exception
+// to that catch instead of crashing. E is complete where it is used (the .cpp includes it).
+template<class E, class T> inline T* j2xNN(T* p) { if (!p) throw new E(); return p; }
 
 #endif // JAVART_H

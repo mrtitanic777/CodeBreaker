@@ -48,8 +48,24 @@ def _functions(m):
     return out
 
 
-def _word(w, entry, nxt):
+def _gdt_span():
+    from codebreaker.emulate import windows16 as emu
+    return emu.GDT_ADDR, emu.GDT_ADDR + emu._N_GDT * 8
+
+
+_GDT = _gdt_span()
+
+
+def _word(w, entry, nxt, places=None):
     """An argument word as what it is, where two builds legitimately differ in its bits."""
+    if places and nxt is not None:
+        # (the offset half of a far pointer to one of the module's own functions -- a timer's or
+        # an enumeration's callback -- is that function: it sits elsewhere in a rebuild. USER's
+        # SetCaretBlinkTime passes 13:0D65 in the original, 13:04B6 in the build: the same one)
+        from codebreaker.emulate import windows16 as emu
+        seg = (nxt >> 3) - emu._MODULE_SLOT + 1
+        if (seg, w) in places:
+            return "&" + places[(seg, w)]
     if w == entry.get("DS"):
         return "DS"
     if w == entry.get("SS"):
@@ -59,14 +75,14 @@ def _word(w, entry, nxt):
     return "%x" % w
 
 
-def _fingerprint(r, wide, data_len):
+def _fingerprint(r, wide, data_len, places=None):
     entry = r.get("entry_regs") or {}
     ex = str(r.get("exit"))
     ex = "fault" if ("exception" in ex or "fault" in ex) else ex
     calls = []
     for c in r.get("calls_out") or ():
         ws = c["args"]
-        calls.append("%s(%s)" % (c["name"], ",".join(_word(w, entry, ws[i + 1] if i + 1 < len(ws) else None)
+        calls.append("%s(%s)" % (c["name"], ",".join(_word(w, entry, ws[i + 1] if i + 1 < len(ws) else None, places)
                                                      for i, w in enumerate(ws))))
     for h in r.get("imports_hit") or ():
         calls.append("api " + win16._call(h, [], entry))
@@ -85,6 +101,11 @@ def _fingerprint(r, wide, data_len):
             base = ds
         elif stack is not None and stack <= a < stack + 0x10000:
             continue                                         # (its frame, its arguments)
+        elif _GDT[0] <= a < _GDT[1]:
+            # (the processor marking a descriptor accessed as a selector is loaded -- `lds si, p`
+            # sets a bit at GDT+400h for selector 400h -- is not the function's doing: GDI's
+            # sub_9_1110 loads DS before a loop that does not run; its C loads nothing)
+            continue
         else:
             into, at = far, far_before
             base = 0
@@ -105,6 +126,11 @@ def _fingerprint(r, wide, data_len):
             return dict(out, result=out["result"])           # bytes: the stack after it says nothing
         if out["result"] is not None and (out["result"] & 0xFFFF) == entry.get("DS") and not wide:
             out["result"] = "DS"
+        from codebreaker.emulate import windows16 as emu
+        if isinstance(out["result"], int) and (out["result"] & 0xFFFF) == emu.ENTRY_AX and not wide:
+            out["result"] = "none"                           # (AX as it came in: no result set)
+        elif isinstance(out["result"], int) and (out["result"] & 0xFF00) == emu.ENTRY_AX & 0xFF00 and not wide:
+            out["result"] = ("byte", out["result"] & 0xFF)   # (AL set, AH the caller's: a byte result)
         out["pop"] = r.get("sp_delta")
         out["kept"] = (regs.get("SI") == entry.get("SI"), regs.get("DI") == entry.get("DI"),
                        regs.get("DS") == entry.get("DS"))
@@ -127,6 +153,14 @@ def _differ(a, b):
     for k, what in (("exit", "ends"), ("calls", "calls"), ("data", "leaves in the data segment"),
                     ("far", "leaves through a far pointer"),
                     ("result", "returns"), ("pop", "removes argument bytes"), ("kept", "keeps SI, DI, DS")):
+        if k == "result" and a.get(k) == "none":
+            continue
+        if k == "result" and isinstance(a.get(k), tuple) and a[k][0] == "byte":
+            mine = b.get(k)                                  # (the original returns a byte: AL is all)
+            low = mine[1] if isinstance(mine, tuple) else (mine & 0xFF) if isinstance(mine, int) else mine
+            if low == a[k][1]:
+                continue                                         # (the original sets none: nothing to match --
+                                                             # CopyRect only copies, AX is the caller's)
         if a.get(k) != b.get(k):
             x, y = a.get(k), b.get(k)
             if k == "calls":
@@ -148,11 +182,31 @@ def _part(job):
 
 
 def _tables(original):
-    """What check() needs of the decompiled module: {funcs, place, wide} (made once)."""
-    from codebreaker.decompile import c_text
+    """What check() needs of the decompiled module: {funcs, place, wide} (made once, and kept:
+    decompiling the whole module again was 85% of a gate run -- four minutes before anything ran).
+    Kept by the original and all that makes the decompiled text: the decompiler, the passes over
+    its output, what is known of Windows' functions."""
+    import glob
+    import json
+    from codebreaker.base import cache
+    from codebreaker.decompile import c_text, decompiler
+    from codebreaker.symbols import api_arguments
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    sources = sorted(glob.glob(os.path.join(root, "decompile", "*.py")) + glob.glob(os.path.join(root, "symbols", "*.py")))
+    try:
+        sizes = open(api_arguments._cache16_path(), "rb").read()
+    except OSError:
+        sizes = b""
+    with open(original, "rb") as f:
+        k = cache.key(f.read(), cache.tool(decompiler._exe()), sizes, *[open(p, "rb").read() for p in sources])
+    got = cache.get("gate16_tables", k)
+    if got is not None:
+        return json.loads(got)
     m = c_text.compilable16(original)
-    return {"funcs": _functions(m), "wide": sorted(m.wide),
-            "place": {n: list(m.where[va]) for va, n in m.by_va.items() if m.where.get(va)}}
+    out = {"funcs": _functions(m), "wide": sorted(m.wide),
+           "place": {n: list(m.where[va]) for va, n in m.by_va.items() if m.where.get(va)}}
+    cache.put("gate16_tables", k, json.dumps(out).encode("utf-8"))
+    return out
 
 
 def check(original, folder, names, image=None, inputs=None, workers=None, tables=None, chain=False):
@@ -219,12 +273,46 @@ def check(original, folder, names, image=None, inputs=None, workers=None, tables
     noisy_runs = [dict(v, noisy=True) for v in win16.vectors()[-4:]] if data else []
     # (where the original's data ends and its segment ends: past them both sides hold the same)
     data_end = (seg["length"], max(seg["length"], seg.get("minalloc") or 0) or 0x10000) if seg else None
+    # (functions both sides know by name: a data symbol -- the build's codebreaker_data at DS:0 --
+    # or a name only one side's map has would make "0, DS" a pointer on one side alone)
+    named = set(funcs) & set(place) & set(ours)
+    places_orig = {tuple(place[n]): n for n in named}
+    places_ours = {tuple(ours[n]): n for n in named}
     callees_orig = {place[n]: (n, pop, far) for n, (pop, far) in funcs.items() if n in place}
     callees_ours = {ours[n]: (n, pop, far) for n, (pop, far) in funcs.items() if n in ours}
     if chain:
         # (chained: the module's other functions run for real on both sides -- what one function
         # leaves for another, through the stack, registers or memory, is then seen)
         callees_orig = callees_ours = None
+    # The original's side of a run is the same whatever build it is compared with: kept, keyed on
+    # all it depends on (the original, the checker and emulator as written, how its callees and
+    # Windows' functions are answered, the input), so a module gated again after a change to the
+    # decompiler runs only its own side. (The self-test, the teeth and the build share it too.)
+    import pickle
+    from codebreaker.base import cache
+    from codebreaker.emulate import emulator as _emulator
+    from codebreaker.formats import ne as _ne
+    from codebreaker.symbols import api_arguments
+    try:
+        sizes = open(api_arguments._cache16_path(), "rb").read()
+    except OSError:
+        sizes = b""
+    with open(original, "rb") as f:
+        original_key = cache.key(
+            f.read(), sizes, repr(sorted((callees_orig or {}).items())), repr(data_end), bool(chain),
+            *[open(mod.__file__, "rb").read() for mod in (emu, _emulator, _ne, win16)] + [open(__file__, "rb").read()])
+
+    def original_run(name, oseg, ooff, far, wide, v, dimg):
+        k = cache.key(original_key, name, oseg, ooff, far, wide, tuple(v["args"]), bool(v.get("noisy")))
+        got = cache.get("gate16_original", k)
+        if got is not None:
+            return pickle.loads(got)
+        a = emu.probe(original, seg=oseg, offset=ooff, args=v["args"], near=not far,
+                      callees=callees_orig, insn_cap=200000 if chain else 20000, data_end=data_end,
+                      data_image=dimg)
+        fa = _fingerprint(a, wide, len(data), places_orig)
+        cache.put("gate16_original", k, pickle.dumps(fa))
+        return fa
     for name in names:
         if name not in place or name not in ours or name not in funcs:
             yield name, "not run", "not found on both sides"
@@ -239,16 +327,24 @@ def check(original, folder, names, image=None, inputs=None, workers=None, tables
         for v in (inputs or win16.vectors() + aimed + noisy_runs):
             try:
                 dimg = noisy if v.get("noisy") else None
-                a = emu.probe(original, seg=oseg, offset=ooff, args=v["args"], near=not far,
-                              callees=callees_orig, insn_cap=200000 if chain else 20000, data_end=data_end,
-                              data_image=dimg)
+                fa = original_run(name, oseg, ooff, far, wide, v, dimg)
                 b = emu.probe(image, seg=bseg, offset=boff, args=v["args"], near=not far,
                               callees=callees_ours, insn_cap=200000 if chain else 20000, data_image=dimg or data,
                               data_end=data_end)
             except Exception as e:                           # (the emulator itself fell over)
                 why = why or "the emulator: %s" % type(e).__name__
                 continue
-            fa, fb = _fingerprint(a, wide, len(data)), _fingerprint(b, wide, len(data))
+            fb = _fingerprint(b, wide, len(data), places_ours)
+            if fa.get("exit") == "fault" and fb.get("exit") != "fault":
+                # An input the original faults on (a selector it loads at once, `lds si, p`, that
+                # no caller would pass) is no behavior to match: its C, loading a selector only to
+                # use it, went on. What the original did before it faulted must still be done.
+                x, y = fa.get("calls") or (), fb.get("calls") or ()
+                if tuple(y[:len(x)]) != tuple(x):
+                    yield name, "differs", "args %s: calls: original %s, ours %s" % (
+                        " ".join("%x" % w for w in v["args"][:4]), list(x[:2]), list(y[:2]))
+                    break
+                continue
             d = _differ(fa, fb)
             if d:
                 yield name, "differs", "args %s: %s" % (" ".join("%x" % w for w in v["args"][:4]), d)
