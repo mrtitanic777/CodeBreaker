@@ -66,8 +66,63 @@ def make_cd(out, replace):
     joliet = "/WIN95/MINI.CAB" if iso.has_joliet() else None
     iso.rm_file(iso_path="/WIN95/MINI.CAB;1", joliet_path=joliet)
     iso.add_fp(io.BytesIO(data), len(data), "/WIN95/MINI.CAB;1", joliet_path=joliet)
+    # The rest of Setup's own programs -- SUWIN, SETUPX and the others, in PRECOPY2.CAB, and
+    # SETUP.EXE loose beside the cabinets -- rebuilt from ours where `replace` names them: a
+    # cabinet holding one is written again with the original's other files and its set fields
+    rest = {k: v for k, v in up.items() if k not in {n.upper() for n in names}}
+    if rest:
+        _replace_on_cd(iso, rest, out)
     iso.write(out)
     iso.close()
+
+
+def _replace_on_cd(iso, rest, out):
+    """Put the files of `rest` {NAME: path} in place on the open CD under /WIN95: a loose file
+    replaced, a file in a cabinet by the cabinet written again."""
+    import shutil
+    import tempfile
+    from codebreaker.formats import cab
+    work = tempfile.mkdtemp(prefix="cd_", dir=os.path.dirname(os.path.abspath(out)))
+    try:
+        idents = {c.file_identifier().decode().split(";")[0].upper(): c.file_identifier().decode()
+                  for c in iso.list_children(iso_path="/WIN95") if c.file_identifier() not in (b".", b"..")}
+        cabs = {}
+        for name in idents:                                  # (every cabinet, beside the others: a file
+            if name.endswith(".CAB"):                        # one cabinet continues into the next is
+                raw = io.BytesIO()                           # read from both)
+                iso.get_file_from_iso_fp(raw, iso_path="/WIN95/" + idents[name])
+                with open(os.path.join(work, name), "wb") as f:
+                    f.write(raw.getvalue())
+                cabs[name] = cab.read(os.path.join(work, name))
+        new = {name: open(rest[name], "rb").read() for name in rest if name in idents}   # (loose: SETUP.EXE)
+        # A cabinet holding one of ours is written again -- with the whole set it belongs to:
+        # PRECOPY1's last three files run on into PRECOPY2, and PRECOPY2 rewritten alone left
+        # PRECOPY1 pointing into a cabinet that no longer continued them ("Could not decompress
+        # this Setup (.CAB) file"). Each file is now whole in the cabinet it starts in.
+        todo = set()
+        for name, c in cabs.items():
+            if {e.name.upper() for e in c.files} & set(rest):
+                k = name
+                while cabs.get(k) and cabs[k].info.get("prev"):
+                    k = cabs[k].info["prev"].upper()
+                while k in cabs:
+                    todo.add(k)
+                    k = (cabs[k].info.get("next") or "").upper()
+        for name in todo:
+            c = cabs[name]
+            got = cab.extract(os.path.join(work, name), os.path.join(work, name + ".d"))
+            files = [(e.name, open(rest.get(e.name.upper()) or got[e.name], "rb").read())
+                     for e in c.files if e.folder not in (0xFFFD, 0xFFFF)]   # (continued: in the one before)
+            i = c.info
+            cab.write(files, os.path.join(work, name + ".new"), compress="mszip", set_id=i.get("set_id", 0),
+                      index=i.get("index", 0), prev=i.get("prev"), next=i.get("next"))
+            new[name] = open(os.path.join(work, name + ".new"), "rb").read()
+        for name, data in new.items():
+            joliet = ("/WIN95/" + name) if iso.has_joliet() else None
+            iso.rm_file(iso_path="/WIN95/" + idents[name], joliet_path=joliet)
+            iso.add_fp(io.BytesIO(data), len(data), "/WIN95/" + idents[name], joliet_path=joliet)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)              # (no copies left behind)
 
 
 class _Monitor(object):

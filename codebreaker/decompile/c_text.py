@@ -136,7 +136,7 @@ _SIZEOF = {"int1": 1, "uint1": 1, "xunknown1": 1, "char": 1, "bool": 1, "undefin
            "int8": 8, "uint8": 8, "xunknown8": 8, "undefined8": 8, "float8": 8, "float10": 10}
 
 
-def _keep_frame(t):
+def _keep_frame(t, sizes=None):
     """Keep a function's stack locals where the original had them, relative to one another.
 
     The original often builds a small structure in its frame and passes its address
@@ -144,7 +144,8 @@ def _keep_frame(t):
     recovers the fields as separate locals; a C compiler then places them wherever it likes, and
     the callee, reading through the pointer, finds something else. When any stack local's address
     can escape, the locals are declared as the fields of one frame structure at their original
-    offsets, so every address taken still points at what the original put there."""
+    offsets, so every address taken still points at what the original put there. `sizes`: more
+    types' sizes -- the structures recovered for the function (`/*@S` notes)."""
     lines = _declaration_lines(t)                        # (`return x;` / `goto x;` are not declarations)
     locs = [m for m in _LOCAL.finditer(t) if m.group(0) in lines]
     if not locs:
@@ -157,7 +158,7 @@ def _keep_frame(t):
     items = []
     for m in locs:
         ty = " ".join(m.group(1).split())
-        size = 4 if ty.endswith("*") else _SIZEOF.get(ty)
+        size = 4 if ty.endswith("*") else _SIZEOF.get(ty) or (sizes or {}).get(ty)
         if size is None:
             return t                                       # a type whose size we do not know
         count = int(m.group(4)) if m.group(4) else 1
@@ -222,15 +223,22 @@ def _null_pointer(src, cast):
         star.type == "abstract_pointer_declarator"
 
 
+_CAST_PTR = "(cast to a pointer)"
+
+
 def _compare_as_numbers(t):
     """The core compares a pointer with a plain number freely (`if (pcVar2 < (uint4)a1)`); C does
     not allow it. Where exactly one side is a pointer variable, compare its value as a number."""
     lines = _declaration_lines(t)
     ptrs = {m.group(1) for m in _PTR_DECL.finditer(t) if m.group(0) in lines}
+    # (and the parameters declared pointers: `a1 == (uint4)psVar1`, a1 a structure's pointer)
+    head = t.split("{", 1)[0]
+    if "(" in head:
+        ptrs.update(re.findall(r"\*+\s*(\w+)\s*(?=[,)])", head[head.index("("):]))
     for ln in t.split("\n"):
         if "struct {" in ln and "} _f;" in ln:
             ptrs.update(re.findall(r"\*+\s*(\w+)(?:\[\d+\])?;", ln))
-    if not ptrs:
+    if not ptrs and "*)" not in t:
         return t
 
     def operand(src, n):
@@ -239,6 +247,8 @@ def _compare_as_numbers(t):
         if n.type == "cast_expression" and src.at(n.child_by_field_name("type")) in ("int4", "uint4"):
             v = n.child_by_field_name("value")
             return "" if v.type != "cast_expression" and operand(src, v) is not None else None
+        if n.type == "cast_expression" and src.at(n.child_by_field_name("type")).replace(" ", "").endswith("*"):
+            return _CAST_PTR                                 # (`(s_f_p *)(q + n)`: a pointer, as cast)
         if n.type == "identifier":
             return src.at(n)
         if n.type == "field_expression" and src.at(n.child_by_field_name("argument")) == "_f" and \
@@ -254,7 +264,10 @@ def _compare_as_numbers(t):
             names = [operand(src, s) for s in sides]
             if None in names:
                 continue
-            ptr = [x in ptrs for x in names]
+            if _CAST_PTR in names and "" not in names:
+                continue                                     # (a pointer cast only against a number cast:
+                                                             # a global's type is not seen here)
+            ptr = [x in ptrs or x == _CAST_PTR for x in names]
             if ptr[0] != ptr[1]:
                 for s, is_ptr in zip(sides, ptr):
                     if is_ptr:
@@ -329,6 +342,110 @@ def _without_notes(text):
     return src.data[end:].decode("utf-8").lstrip()
 
 
+# The decompiler's note for a structure it recovered from a variable's field accesses (CB_STRUCTS):
+#   /*@S <name> <bytes> <offset>:<bytes>:<type> ...*/  -- offsets in hex; a type is one word, a
+# pointer's ending in `*` (or `^`, a 16-bit far pointer)
+_STRUCT_NOTE = re.compile(r"/\*@S (\w+) (\d+)((?: [0-9a-f]+:\d+:[\w*^]+)*) \*/")
+_C_WORDS = {"char", "short", "int", "long", "float", "double", "void", "code"}
+
+
+def _struct_sizes(notes):
+    """{structure name: its bytes} from `/*@S` notes"""
+    out = {}
+    for note in notes:
+        mm = _STRUCT_NOTE.fullmatch(note.strip())
+        if mm:
+            out.setdefault(mm.group(1), int(mm.group(2)))
+    return out
+
+
+def _struct_decls(notes, header, far16=False):
+    """The C declaring the structures of the `/*@S` notes -- every name first (`typedef struct
+    s_f_p s_f_p;`, so one may point at another), then each at its exact layout: its fields at
+    their offsets with filler between, the whole its full size, packed (the 32-bit header packs
+    everything; a 16-bit structure says so itself). A field type the header does not know is
+    the bytes it takes."""
+    found = {}
+    for note in notes:
+        mm = _STRUCT_NOTE.fullmatch(note.strip())
+        if mm and mm.group(1) not in found:
+            found[mm.group(1)] = (int(mm.group(2)), [(int(o, 16), int(z), t) for o, z, t in
+                                                     (f.split(":") for f in mm.group(3).split())])
+    if not found:
+        return []
+    known = set(re.findall(r"typedef [^;()]*?\b(\w+);", header)) | _C_WORDS | set(found)
+    lines = ["typedef struct %s %s;" % (n, n) for n in found]
+    for name, (size, fields) in found.items():
+        body, at = [], 0
+        for off, width, tok in sorted(fields):
+            if off < at or off + width > size:              # (overlapping or outside: left as bytes)
+                continue
+            if off > at:
+                body.append("uint1 _pad_%x[%d];" % (at, off - at))
+            base = tok.rstrip("*^")
+            stars = tok[len(base):]
+            if base not in known:
+                base = "xunknown%d" % width if not stars and width in (1, 2, 4, 8) else "xunknown1"
+            if not stars and base in found:                  # (a structure held whole: its bytes)
+                base = "xunknown1" if width not in (1, 2, 4, 8) else "xunknown%d" % width
+            ptr = "".join(" __far *" if c == "^" else " *" for c in stars)
+            body.append("%s%s f_%x;" % (base, ptr, off))
+            at = off + width
+        if size > at:
+            body.append("uint1 _pad_%x[%d];" % (at, size - at))
+        lines.append("%sstruct %s { %s };" % ("_Packed " if far16 else "", name, " ".join(body)))
+    return lines
+
+
+_GAP_FIELD = re.compile(r"field_0x([0-9a-f]+)")
+
+
+def _struct_gaps(text, distance=None):
+    """`&p->field_0x1` -- the core's name for an offset of a recovered structure that holds no
+    field of it (`p` stepped a byte along, `p + 4` read where nothing else is): the bytes at that
+    offset, `((uint1 *)p + 0x1)`, and `p->field_0x1` the byte there. With `.` the same from the
+    structure's own address: `&p[1].field_0x4` (past its end) is `((uint1 *)&(p[1]) + 0x4)`.
+    `distance` (16-bit): {variable: "far" or "near"} -- the byte pointer keeps the variable's
+    distance (`uint1 __far *` for a far one); where the base is no variable of known distance the
+    offset is left as it is."""
+    if "field_0x" not in text:
+        return text
+    for _ in range(4):                                   # (one inside another: the outer first)
+        src = ctree.Source(text)
+        taken = []
+        for f in src.find("field_expression"):
+            name = f.child_by_field_name("field")
+            mm = _GAP_FIELD.fullmatch(src.at(name)) if name is not None else None
+            op = f.child_by_field_name("operator")
+            if not mm or op is None or src.at(op) not in ("->", ".") or \
+                    any(s <= f.start_byte and f.end_byte <= e for s, e in taken):
+                continue
+            arg = src.at(f.child_by_field_name("argument"))
+            ptr = "uint1 *"
+            if distance is not None:
+                root = re.match(r"\(*(\w+)", arg)
+                d = distance.get(root.group(1)) if root else None
+                cast = re.match(r"\(+\s*\w+\s*(__far\s*)?\*\s*\)", arg)    # (a cast says its own distance)
+                if cast:
+                    d = "far" if cast.group(1) else "near"
+                if d is None:
+                    continue                                 # (a base of unknown distance: as it was)
+                ptr = "uint1 __far *" if d == "far" else "uint1 *"
+            if src.at(op) == ".":
+                arg = "&(%s)" % arg
+            up = f.parent
+            if up is not None and up.type == "pointer_expression" and src.at(up.child_by_field_name("operator")) == "&":
+                src.replace(up, "((%s)(%s) + 0x%s)" % (ptr, arg, mm.group(1)))
+                taken.append((up.start_byte, up.end_byte))
+            else:
+                src.replace(f, "(*((%s)(%s) + 0x%s))" % (ptr, arg, mm.group(1)))
+                taken.append((f.start_byte, f.end_byte))
+        if not taken:
+            break
+        text = src.text()
+    return text
+
+
 def _code_pointers(text, functions):
     """`p = sub_401000;` -- a function's address stored in a pointer the core typed loosely:
     `p = (code *)sub_401000;` (where the statement ends its line)."""
@@ -362,11 +479,14 @@ def compilable32(module_path, funcs, outdir):
     imports.update({n: stem for n, (stem, _number, _pop) in numbered.items() if n not in imports})
     sizes, in_ecx, in_edx = {}, set(), set()
     own = {}                                  # function -> address of a global -> bytes of its uses there
+    struct_notes = []                         # the structures the decompiler recovered (`/*@S`)
     for n in order:
         body = []
         for ln in out[n].split("\n"):
             m = re.match(r"/\*@G ([0-9a-f]+) (\d+)(?: \d+)? \*/$", ln)
-            if m:
+            if ln.startswith("/*@S "):
+                struct_notes.append(ln)
+            elif m:
                 sizes.setdefault(int(m.group(1), 16), set()).add(int(m.group(2)))
                 own.setdefault(n, {}).setdefault(int(m.group(1), 16), set()).add(int(m.group(2)))
             else:
@@ -376,9 +496,10 @@ def compilable32(module_path, funcs, outdir):
         t = _without_notes("\n".join(body).strip())
         # `x._1_2_` is the core's spelling of "2 bytes of x starting at byte 1"
         t = _pieces(t, _BY_SIZE, "uint4")
-        t = _compare_as_numbers(_keep_frame(_null_is_zero(t)))
+        t = _compare_as_numbers(_keep_frame(_null_is_zero(t), _struct_sizes(struct_notes)))
         # a function's address stored in a pointer the core typed loosely
         t = _code_pointers(t, set(order))
+        t = _struct_gaps(t)                      # an offset of a recovered structure with no field
         # every function returns a value in EAX whether or not the core saw it used
         if t.startswith("void") and t[4:5].isspace():
             t = "int" + t[4:]
@@ -507,7 +628,9 @@ def compilable32(module_path, funcs, outdir):
     own = {d.split("(")[0].split()[-1].lstrip("*") for d in decls if "(" in d}
     helpers = re.sub(r"double (%s)\([^)]*\); ?" % "|".join(_LIBM), lambda m: "" if m.group(1) in own else m.group(0),
                      _X86_HELPERS) if own & set(_LIBM) else _X86_HELPERS
-    preamble = _TYPES + "\n".join(odd) + "\n" + _HELPERS + helpers + "\n".join(decls) + "\n" + "\n".join(macros) + "\n"
+    structs = _struct_decls(struct_notes, _TYPES + "\n".join(odd))
+    preamble = (_TYPES + "\n".join(odd) + "\n" + "".join(t + "\n" for t in structs) + _HELPERS + helpers +
+                "\n".join(decls) + "\n" + "\n".join(macros) + "\n")
     from codebreaker.decompile import struct_text
     preamble, out = struct_text.apply(module_path, preamble, out, by_va)       # `p->field` for `*(T *)(p + N)`
     return preamble, out, order, by_va, used, in_ecx, in_edx
@@ -1011,8 +1134,13 @@ def compilable16(module_path, outdir=None):
     from codebreaker.decompile import decompiler, describe
     with open(module_path, "rb") as f:
         body = f.read()
+    from codebreaker.base import settings
+    # (the setting struct_recovery too: with structures the C is other C -- without it here, a
+    # run with them was handed the C made without)
     k = cache.key(body, _source_stamp(sys.modules[__name__], decompiler, describe),
-                  cache.tool(decompiler._exe()), decompiler._language_stamp())
+                  cache.tool(decompiler._exe()), decompiler._language_stamp(),
+                  (settings.get("struct_recovery") or "off").strip().lower(),
+                  os.environ.get("CB_SELECTOR_STRUCTS", ""))       # (_selector_structs' off switch)
     had = cache.get("compilable16", k)
     if had is not None:
         m, description = pickle.loads(had)
@@ -1113,6 +1241,10 @@ def _compilable16(module_path, outdir=None):
     m.selector_imports = {}                                  # imports used for their selector
     m.exported_prologue = set()                              # far functions the original starts with Windows' prologue
     sizes = {}                                               # address of a global -> bytes of the access
+    struct_notes = []                                        # the structures the decompiler recovered (`/*@S`)
+    selector_structs = []                                    # ... and those a segment holds (_selector_structs)
+    shared_selectors = {}                                    # ... a global selector's: the module's
+    by_selector = decompiler._structs(d.path) == "1" and os.environ.get("CB_SELECTOR_STRUCTS") != "0"   # (with structures)
     elems = {}                                               # ... a pointer's -> bytes of what it points at
     ends, starts = {}, {}                                    # where each function's code stops: at the next one
     for va in sorted(d.where):
@@ -1181,6 +1313,7 @@ def _compilable16(module_path, outdir=None):
             raw = (raw.encode("utf-8")[:at] + ("%s " % (marker or "__" + distance[name])).encode("utf-8") +
                    raw.encode("utf-8")[at:]).decode("utf-8")
         far = set()
+        struct_notes += [ln for ln in raw.split("\n") if ln.startswith("/*@S ")]
         for mm in _FACT.finditer(raw):
             if mm.group(1) == "P" and mm.group(3) == "4":
                 far.add(mm.group(2))
@@ -1228,6 +1361,9 @@ def _compilable16(module_path, outdir=None):
         if head.split()[0] in _WIDE or "*" in head.split(name)[0] and "__far" in head.split(name)[0]:
             m.wide.add(name)
         text = _one_name_for_globals(text)                  # (a global the decompiler named twice)
+        if by_selector:
+            text = _selector_structs(text, name, selector_structs, shared_selectors)
+            text = _struct_gaps(text, _pointer_distances(text))
         m.texts[name] = _near_to_far(_far_reads(_buffer_fields(_far_locals(_stack_arguments(_entry_sp(_far_addresses(_interrupts(_open_arguments(text), m.interrupts))))))))
         if seg in d.images:
             m.texts[name] = _stack_segment_stores(m.texts[name], d.images[seg], off, _end_of(d, seg, off))
@@ -1271,6 +1407,12 @@ def _compilable16(module_path, outdir=None):
             sel_expr[made_up] = "codebreaker_ds()"
         elif sg in own:
             sel_expr[made_up] = "((uint2)((uint4)(void __far *)&%s >> 16))" % own[sg]
+    # ... and a data segment besides the automatic one, by the bytes the build carries for it
+    # (USER's segment 44 handed to GetProfileString as the far pointer to a string in it)
+    other_data = set(getattr(d, "images", {})) - set(getattr(d, "code", {})) - {d.data_segment}
+    for sg in other_data:
+        sel_expr[describe.FIRST_SELECTOR + 8 * (sg - 1)] = \
+            "((uint2)((uint4)(void __far *)codebreaker_segment_%d >> 16))" % sg
     # ... where the function's own code holds a loader fix-up for that segment's selector: a
     # number like 1000h is as often a plain constant
     sites = _selector_sites(module_path)
@@ -1310,9 +1452,12 @@ def _compilable16(module_path, outdir=None):
                 items = args.named_children
                 for a, b in zip(items, items[1:]):
                     sg_t = by_expr.get(src.at(b).strip())
-                    if sg_t is None or a.type != "number_literal" or not re.fullmatch(r"0x[0-9a-f]+", src.at(a)):
+                    # (an offset of 8000h or more the core writes negative: GetFilePortName's
+                    # dialog procedure 1:9D0F was `-0x62f1`, left a number)
+                    lit = re.fullmatch(r"(-?)0x([0-9a-f]+)", src.at(a).replace(" ", ""))
+                    if sg_t is None or a.type not in ("number_literal", "unary_expression") or not lit:
                         continue
-                    fn = at_place.get((sg_t, int(src.at(a), 16)))
+                    fn = at_place.get((sg_t, (-int(lit.group(2), 16) if lit.group(1) else int(lit.group(2), 16)) & 0xFFFF))
                     if fn:
                         src.replace(a, "((uint2)(uint4)(void __far *)&%s)" % fn)
             m.texts[name] = src.text()
@@ -1328,6 +1473,9 @@ def _compilable16(module_path, outdir=None):
     # the original. In another segment (constants kept beside the code, a second data segment):
     # the module carries that segment's bytes, and the global is a place in them.
     macros, m.segments = [], {}
+    for sg in other_data:                                    # (a segment's selector used as a value)
+        if any(re.search(r"\bcodebreaker_segment_%d\b" % sg, t) for t in m.texts.values()):
+            m.segments[sg] = d.images[sg]
     # a global the code calls through holds a function pointer -- near or far by its size
     called_through = set().union(*(_called_through(t) for t in m.texts.values())) if m.texts else set()
     for prefix, addr in sorted(set().union(*(_globals(t) for t in m.texts.values())) if m.texts else ()):
@@ -1381,7 +1529,11 @@ def _compilable16(module_path, outdir=None):
     intrinsics += interrupt_helpers(m.interrupts)
     if ("MK_FP(" in body or getattr(m, "bios_data", False)) and not m.selector_imports:
         intrinsics.append("#define MK_FP(s, o) ((void __far *)(((uint4)(uint2)(s) << 16) | (uint2)(o)))")
-    m.header = HEADER + "\n" + "\n".join(intrinsics + macros + decls) + "\n"
+    selector_structs += _shared_selector_structs(shared_selectors, m.texts)
+    if selector_structs:
+        intrinsics.append(SEG_PTR)
+    m.header = HEADER + "\n" + "\n".join(intrinsics + macros + _struct_decls(struct_notes, HEADER, True) +
+                                          selector_structs + decls) + "\n"
     m.description = d
     return m
 
@@ -1858,6 +2010,7 @@ def _first_passing(src, arr):
     is a field of codebreaker_frame by now, and found by that name too."""
     best = None
     framed = "codebreaker_frame." + arr
+    opening = src.text().find("{")
     for c in src.find("call_expression", under=src.body()):
         args = c.child_by_field_name("arguments")
         if not src.is_call(c) or not (any(src.at(n) == arr for n in src.find("identifier", under=args)) or
@@ -1866,6 +2019,9 @@ def _first_passing(src, arr):
         st = c                                       # (the statement it is in: after a label, not before it)
         while st.parent is not None and st.parent.type not in ("compound_statement", "labeled_statement"):
             st = st.parent
+        if st.start_byte <= opening:
+            continue                                 # (not inside the body: a header the parser misread
+                                                     # -- SUWIN's sub_4_9324 got the store above it)
         if best is None or st.start_byte < best.start_byte:
             best = st
     if best is None:
@@ -2024,6 +2180,126 @@ def _passed_on(arg, reg):
 
 def interrupt_helper_name(vector, regs):
     return "int%02x_%s" % (vector, "_".join(regs) if regs else "none")
+
+
+def _pointer_distances(text):
+    """{name: "far" | "near"} of the function's pointer variables and parameters, by how each is
+    declared (`T __far *p` far, `T *p` near) -- after _far has marked the far ones"""
+    out = {}
+    for m in re.finditer(r"(?<![\w*])[A-Za-z_]\w*\s+(__far\s*)?\*+\s*(\w+)\s*[,;)\[]", text):
+        out.setdefault(m.group(2), "far" if m.group(1) else "near")
+    return out
+
+
+SEG_PTR = "#define SEG_PTR(T, s) ((T __far *)((uint4)(uint2)(s) << 16))   /* a structure at the start of a segment */"
+
+
+def _seg_layout(fields):
+    """the fields of a selector's structure, {offset: type}, as a declaration's body; None when
+    they overlap"""
+    body, at = [], 0
+    for off in sorted(fields):
+        if off < at:
+            return None
+        if off > at:
+            body.append("uint1 _pad_%x[%d];" % (at, off - at))
+        body.append("%s f_%x;" % (fields[off], off))
+        at = off + _SIZEOF[fields[off]]
+    return body
+
+
+def _shared_selector_structs(shared, texts):
+    """The structures of global selectors (_selector_structs' `shared`): one per global for the
+    whole module -- the fields every function saw, together -- where they agree (one type per
+    offset, none overlapping); where they do not, each function's own, as for a local selector.
+    `texts` {function: text} has the names put right. -> declarations"""
+    out = []
+    for name, per in sorted(shared.items()):
+        every = {}
+        for fields in per.values():
+            for off, ty in fields.items():
+                if every.setdefault(off, ty) != ty:
+                    every = None
+                    break
+            if every is None:
+                break
+        body = _seg_layout(every) if every is not None else None
+        if body is not None:
+            out.append("typedef _Packed struct %s { %s } %s;" % (name, " ".join(body), name))
+            continue
+        for fname, fields in sorted(per.items()):
+            own = "seg_%s_%s" % (re.sub(r"\W", "_", fname), name[4:])
+            out.append("typedef _Packed struct %s { %s } %s;" % (own, " ".join(_seg_layout(fields)), own))
+            texts[fname] = texts[fname].replace("SEG_PTR(%s," % name, "SEG_PTR(%s," % own)
+    return out
+
+
+def _selector_structs(text, fname, decls, shared=None):
+    """A segment reached through a selector at constant offsets -- `*MK_FP(xVar2,(int2 *)0x3e)`,
+    `*MK_FP(*(xunknown2 *)(a1 + 0x18),(int2 *)0x40)`: a structure that segment holds (a task's
+    or a module's database) -- read as one: `SEG_PTR(seg_f_xVar2, xVar2)->f_3e` (SEG_PTR: the segment's start as a far pointer), its fields at
+    exactly those offsets with exactly those types (the same place, the same width: the same
+    program). Per function, for a selector that is a variable or a plain read (no call in it),
+    used at two offsets or more, each always with one type and none overlapping. The structures
+    are appended to `decls`, packed. A global selector's (`xRam10000002`, the same segment in
+    every function) is the module's, `seg_xRam10000002`: its fields go to `shared` {name:
+    {function: fields}}, declared once by _shared_selector_structs. -> the text"""
+    if "MK_FP(" not in text:
+        return text
+    src = ctree.Source(text)
+    groups = {}                                         # selector text -> [(node, offset, type)]
+    for n in src.find("call_expression"):
+        if src.at(n.child_by_field_name("function")) != "MK_FP":
+            continue
+        args = n.child_by_field_name("arguments").named_children
+        if len(args) != 2 or args[1].type != "cast_expression":
+            continue
+        ty = src.at(args[1].child_by_field_name("type")).replace(" ", "")
+        val = args[1].child_by_field_name("value")
+        if not ty.endswith("*") or ty.count("*") != 1 or val.type != "number_literal":
+            continue
+        try:
+            off = int(src.at(val), 0)
+        except ValueError:
+            continue
+        sel = " ".join(src.at(args[0]).split())
+        if args[0].type not in ("identifier", "pointer_expression", "field_expression"):
+            continue
+        if any(c.type == "call_expression" for c in src.find("call_expression", under=args[0])):
+            continue
+        if any(src.at(up.child_by_field_name("function")) == "MK_FP" for up in src.ancestors(n, "call_expression")):
+            continue                                     # (one inside another's arguments: a far call
+                                                         # through a far pointer -- left as it is)
+        groups.setdefault(sel, []).append((n, off, ty[:-1]))
+    made = 0
+    for sel, uses in groups.items():
+        fields = {}
+        for _n, off, ty in uses:
+            if fields.get(off, ty) != ty:
+                fields = None
+                break
+            fields[off] = ty
+        if not fields or len(fields) < 2 or any(_SIZEOF.get(t) is None for t in fields.values()):
+            continue
+        body = _seg_layout(fields)
+        if body is None:
+            continue                                     # (overlapping: not one layout)
+        made += 1
+        if shared is not None and _RAM.fullmatch(sel):
+            name = "seg_" + sel                          # (the module's: see _shared_selector_structs)
+            shared.setdefault(name, {})[fname] = fields
+        else:
+            tag = sel if re.fullmatch(r"[A-Za-z_]\w*", sel) else "sel%d" % made
+            name = "seg_%s_%s" % (re.sub(r"\W", "_", fname), tag)   # (not s_..: the core's own structures)
+            decls.append("typedef _Packed struct %s { %s } %s;" % (name, " ".join(body), name))
+        for n, off, _ty in uses:
+            ptr = "SEG_PTR(%s, %s)" % (name, src.at(n.child_by_field_name("arguments").named_children[0]))
+            up = n.parent
+            if up is not None and up.type == "pointer_expression" and src.at(up.child_by_field_name("operator")) == "*":
+                src.replace(up, "%s->f_%x" % (ptr, off))
+            else:
+                src.replace(n, "(&%s->f_%x)" % (ptr, off))     # (parenthesized: `MK_FP(...)[1]` indexes the address)
+    return src.text() if made else text
 
 
 def _far_addresses(text, pointers=None):

@@ -506,7 +506,15 @@ def header_offsets(text, old, notes, fname):
     return "\n".join(lines)
 
 
-def struct_sizes(text, old, notes, fname):
+def prefix_member(lay, n):
+    """the member a structure's old layout has at the offset n (not its start, not its end) - where a block of n
+    bytes, a prefix of the structure, ended then; or None"""
+    if not lay or n <= 0 or n >= lay.get("@size", 0):
+        return None
+    return next((k for k, v in lay.items() if k != "@size" and v[0] == n), None)
+
+
+def struct_sizes(text, old, notes, fname, allocs=()):
     """(struct S *)malloc(n + 29): the recovered source gave a structure's size as the number it was (the bytes the
     same) - now sizeof(struct S) and the rest: a structure of today's layout is longer"""
     code = blank(text)
@@ -518,9 +526,23 @@ def struct_sizes(text, old, notes, fname):
         st_ = ptr_of.get(m.group(1))
         if not st_ or st_ not in old or m.group(2) in KEYWORDS or "alloc" in m.group(2):
             continue
+        lits = [int(a_.strip(), 0) for a_ in m.group(3).split(",")
+                if re.fullmatch(r"\s*(?:0[xX][0-9a-fA-F]+|[1-9]\d*)\s*", a_)]
+        tab = [a_ for a_ in m.group(3).split(",") if re.fullmatch(r"\s*[A-Za-z_]\w*\s*", a_) and
+               re.search(r"\b%s\s*=\s*\w+\s*\[[^\]]*\]\s*\.\s*\w+\s*;" % re.escape(a_.strip()), code)]
+        if old[st_]["@size"] in lits or m.group(2) in allocs and (   # (or, to an allocator, a part's size:
+                len([n_ for n_ in lits if prefix_member(old[st_], n_)]) == 1 or   #  s = f(1, 10), s = f(far, sz))
+                (len(tab) == 1 and not lits)):
+            ins.append((m.start(2), "(%s *)" % st_))        # (its size, or a prefix's: s = f(1, 10), 10 where a
+                                                            #  member of it began)
+    for m in re.finditer(r"\b(\w+)\s*=\s*([A-Za-z_]\w*)\s*\(\s*([A-Za-z_]\w*)\s*\(([^()]*)\)\s*\)", code):
+        st_ = ptr_of.get(m.group(1))                        # (t = f08e60(f0a42b(3, 22)); t a struct pnode *: the
+        if not st_ or st_ not in old or m.group(3) in KEYWORDS or "alloc" in m.group(3):   # block made, then
+            continue                                        #  filled - the inner call's block of its old size)
         if any(re.fullmatch(r"\s*(?:0[xX][0-9a-fA-F]+|[1-9]\d*)\s*", a_) and int(a_.strip(), 0) == old[st_]["@size"]
-               for a_ in m.group(3).split(",")):
-            ins.append((m.start(2), "(%s *)" % st_))
+               for a_ in m.group(4).split(",")):
+            ins.append((m.start(3), "(%s *)" % st_))
+    ins.sort()
     for at, cast in reversed(ins):
         text = text[:at] + cast + text[at:]
     code = blank(text)
@@ -566,7 +588,39 @@ def struct_sizes(text, old, notes, fname):
             whole = [(a_, b_) for a_, b_ in args             #  arguments the old size itself)
                      if re.fullmatch(r"\s*(?:0[xX][0-9a-fA-F]+|[1-9]\d*)\s*", code[a_:b_]) and
                      int(code[a_:b_].strip(), 0) == old[s]["@size"]]
+            if len(whole) != 1 and m.group(2) not in allocs:
+                continue                                    # (a part's size: only to an allocator's call)
             if len(whole) != 1:
+                tabled = [(a_, b_) for a_, b_ in args       # (s = f(far, sz), sz = g_11a8[kind].n: a size a table
+                          if re.fullmatch(r"\s*[A-Za-z_]\w*\s*", code[a_:b_]) and   #  of old byte counts gives,
+                          re.search(r"\b%s\s*=\s*\w+\s*\[[^\]]*\]\s*\.\s*\w+\s*;" %   #  by kind - the structure whole
+                                    re.escape(code[a_:b_].strip()), code)]   #  now: no part of it is read past
+                if len(tabled) == 1 and not any(re.fullmatch(r"\s*(?:0[xX][0-9a-fA-F]+|[1-9]\d*)\s*", code[a_:b_])
+                                                for a_, b_ in args):   #  the kind's own part)
+                    a_, b_ = tabled[0]
+                    lead = code[a_:b_][:len(code[a_:b_]) - len(code[a_:b_].lstrip())]
+                    edits.append((a_, b_, "%ssizeof(%s)" % (lead, s)))
+                    notes["a structure's block of a size a table of old byte counts gives (a part of it, by kind): "
+                          "the whole structure now"].append("%s:%d (%s: %s)" % (
+                              fname, code.count("\n", 0, a_) + 1, s, code[a_:b_].strip()))
+                    continue
+                a_, b_ = args[-1]                           # (its size the allocator's last argument: a block of
+                lits = [x for x in re.finditer(r"(?<![\w.])(0[xX][0-9a-fA-F]+|[1-9]\d*)(?![\w.])", code[a_:b_])
+                        if not re.search(r"(?:[=!<>]=|[<>])\s*$", code[a_:b_][:x.start()]) and   # (a
+                        not re.match(r"\s*(?:[=!<>]=|[<>])", code[a_:b_][x.end():])]   #  compared one: no size)
+                ok = lits and all(int(x.group(1), 0) == old[s]["@size"] or   #  prefix of it - as many bytes as
+                                  prefix_member(old[s], int(x.group(1), 0)) for x in lits)   #  its members up to
+                if ok and any(prefix_member(old[s], int(x.group(1), 0)) for x in lits):   # the one there - the
+                    for x in reversed(lits):                #  structure whole now: the program stepped a word past
+                        edits.append((a_ + x.start(), a_ + x.end(), "sizeof(%s)" % s))   # its part at times (a
+                                                            #  label's num over sa), harmless in the old pool
+                    cm = re.match(r"\s*\(\s*(?:unsigned\s+|signed\s+)?char\s*\)", code[a_:b_])
+                    if cm:                                  # ((char)(...): a byte held the old size - not now)
+                        edits.append((a_ + cm.start() + len(code[a_:b_]) - len(code[a_:b_].lstrip()), a_ + cm.end(),
+                                      ""))
+                    notes["a block of a structure's first members, given as the bytes they were: the whole "
+                          "structure"].append("%s:%d (%s: %s)" % (
+                              fname, code.count("\n", 0, a_) + 1, s, code[a_:b_].strip()))
                 continue
             args = whole
         a, b = args[0] if m.group(2) != "realloc" else args[-1]
@@ -759,6 +813,7 @@ class Port:
         self.cast_twins()
         self.fnptr_returns()
         self.link_words()
+        self.array_tails()
         casts = set()                                       # (struct rfld *)&sym->u.rfl: a structure of its own laid
         for t in self.files.values():                       #  over a view of the union - laid out as the view is
             for m in re.finditer(r"\(\s*struct\s+(\w+)\s*(?:far\s*|near\s*|huge\s*)?\*\s*\)\s*&[^;,)]*?\bu\.(\w+)",
@@ -948,6 +1003,89 @@ class Port:
                         "%s:%d (%s: %d for %s)" % (n, x + 1, f, size, ", ".join(structs))]
                 t = "\n".join(lines)
             self.files[n] = t
+
+    def array_bounds(self):
+        """if (x >= g_16ec) - x a struct xstate * into g_123c[200], g_16ec the variable the old linker put right
+        after g_123c (another type's): the comparison was with g_123c's end - (g_123c + 200)"""
+        if getattr(self, "_bounds_done", False):
+            return
+        self._bounds_done = True
+        ds = dict(getattr(self, "ds", {}) or {})
+        if not ds:
+            return
+        for t in self.originals.values():                   # (a variable named by its place, g_748e: there)
+            for nm in set(re.findall(r"\bg_([0-9a-f]{4})\b", t)):
+                ds.setdefault("g_" + nm, int(nm, 16))
+        old = self.old_layouts()
+        arrays = {}                                         # (name: (base type, elements, old element size))
+        for t in self.originals.values():
+            code = blank(t)
+            dps = depths(code.split("\n"))
+            for i, l in enumerate(code.split("\n")):
+                if dps[i] or l.lstrip().startswith(("extern", "#", "typedef")):
+                    continue
+                m = re.match(r"\s*(?:static\s+)?((?:struct|union)\s+\w+|(?:unsigned\s+)?\w+)\s+(\*?)\s*(\w+)\s*\[\s*(\d+)\s*\]"
+                             r"\s*[;=]", l)
+                if not m or m.group(3) not in ds:
+                    continue
+                base = re.sub(r"\s+", " ", m.group(1))
+                esz = 2 if m.group(2) else old[base]["@size"] if base in old else OLD_SCALARS.get(base, 0)
+                if esz:
+                    arrays[m.group(3)] = (base + (" *" if m.group(2) else ""), int(m.group(4)), esz)
+        starts = {}
+        for nm, at in ds.items():
+            starts.setdefault(at, []).append(nm)
+        tables = dict(arrays)                               # (and a table only declared, extern int g_748e[] - in
+        for t in self.originals.values():                   #  the BSS: as many as up to the next variable)
+            for l in blank(t).split("\n"):
+                m = re.match(r"\s*extern\s+((?:unsigned\s+)?\w+)\s+(.*);", l)
+                if not m or m.group(1) in ("struct", "union"):
+                    continue
+                base = re.sub(r"\s+", " ", m.group(1))
+                esz = OLD_SCALARS.get(base, 0)
+                for nm in re.findall(r"(?:^|,)\s*(\w+)\s*\[\s*\]", m.group(2)):
+                    if not esz or nm in tables or nm not in ds:
+                        continue
+                    nxt = min((v for v in ds.values() if v > ds[nm]), default=None)
+                    if nxt is not None and (nxt - ds[nm]) % esz == 0:
+                        tables[nm] = (base, (nxt - ds[nm]) // esz, esz)
+        same_ = lambda u: {"int16_t": "int", "short": "int", "uint16_t": "unsigned", "unsigned int": "unsigned",
+                           "int8_t": "char"}.get(re.sub(r"\s+", " ", u).strip(), re.sub(r"\s+", " ", u).strip())
+        for a, (base, cnt, esz) in sorted(tables.items()):
+            after = [b for b in starts.get(ds[a] + cnt * esz, []) if b != a]
+            for b in after:
+                bbase = arrays.get(b, (None,))[0]
+                if bbase == base:
+                    continue                                # (one type: the tables' join does it)
+                for n in sorted(self.files):
+                    t = self.files[n]
+                    code = blank(t)
+                    edits = []
+                    for m in re.finditer(r"(?<![\w.>])([\w.\->]+)\s*(>=|<=|<|>)\s*%s\b(?!\s*[\[.(])|"
+                                         r"(?<![\w.>])%s\b(?!\s*[\[.(])\s*(>=|<=|<|>)\s*([\w.\->]+)" %
+                                         (re.escape(b), re.escape(b)), code):
+                        v = m.group(1) or m.group(4)
+                        last = re.findall(r"\w+", v)[-1]
+                        pt = self.pointee_of(t, last) if re.fullmatch(r"\w+", v) else None
+                        if not pt and re.fullmatch(r"\w+", v):          # (or a number's: int *g_0524)
+                            sm = re.search(r"\b((?:unsigned\s+)?(?:int|short|char|long|unsigned|u?int(?:8|16|32)_t))"
+                                           r"\s*\*\s*(?:\w+\s*,\s*\*?\s*)*%s\b\s*[;,)=]" % re.escape(v), code)
+                            pt = sm.group(1) if sm else None
+                        if pt and same_(pt) == same_(base.replace(" *", "")):
+                            bs, be = (m.start(), m.end())
+                            seg = code[bs:be]
+                            k = seg.rfind(b) if m.group(1) else seg.find(b)
+                            edits.append((bs + k, bs + k + len(b), "(%s + %d)" % (a, cnt)))
+                    for x, y, new in sorted(edits, reverse=True):
+                        t = t[:x] + new + t[y:]
+                    if edits:
+                        if not re.search(r"\b%s\b" % re.escape(a), code):   # (the table named here: declared)
+                            self.extra_decls.setdefault(n, set()).add(
+                                "extern %s%s%s[%d];" % (base.replace(" *", ""), " *" if base.endswith("*") else " ",
+                                                        a, cnt))
+                        self.files[n] = t
+                        self.notes["a pointer into a table compared with the variable the old linker put after it: "
+                                   "the table's end"].append("%s (%s: %s + %d)" % (n, b, a, cnt))
 
     def word_stacks(self):
         """int *sp; ... sp[1] = out; fp = (int *)sp[2]; - words that held pointers as well as numbers (a stack of
@@ -1191,6 +1329,7 @@ class Port:
             self.files[n] = "\n".join(lines)
 
     def modernize(self):
+        self.array_bounds()
         self.word_stacks()
         self.merge_tables()
         self.fixed_allocators()
@@ -1314,7 +1453,7 @@ class Port:
             t = block_heads(t, self.notes, n, self.ptr2_names())
             t = self.bss_ends(t, n)
             t = formats(t, code, self.notes, n, self.int16, self.profile.get("printf_hex_upper", False))
-            t = struct_sizes(t, self.old_layouts_for(n), self.notes, n)
+            t = struct_sizes(t, self.old_layouts_for(n), self.notes, n, self.allocators())
             t = header_offsets(t, self.old_layouts_for(n), self.notes, n)
             t = mem_sizes(t, self.old_var_sizes(), self.old_elem_sizes(), self.notes, n)
             out[n] = t
@@ -1382,6 +1521,7 @@ class Port:
                 out[h] = "#ifndef %s\n#define %s\n%s\n#endif\n" % (g_, g_, out[h].rstrip("\n"))
         for n, t in out.items():
             out[n] = self.finish(n, t)
+        agree_wide(out, self.bss_definitions(), self.notes)
         self.out = out
         return out
 
@@ -1395,6 +1535,8 @@ class Port:
                 loose[self.renames.get(f.name, f.name)] = [
                     bool(re.fullmatch(r"(?:register\s+)?(?:unsigned\s+int|unsigned|short|int|signed|intptr_t)\s+\w+",
                                       t.strip())) for n_, t in f.params]
+            elif getattr(f, "va_slots", False):             # (its variable arguments a slot each: every one of them
+                loose[self.renames.get(f.name, f.name)] = [False] * len(f.params) + [True] * 32   # an intptr_t)
         if not loose:
             return
         pat = re.compile(r"\b(%s)\s*\(" % "|".join(map(re.escape, sorted(loose))))
@@ -1414,7 +1556,8 @@ class Port:
                     ints = loose[m.group(1)]
                     for k, (a_, b_) in reversed(list(enumerate(spans))):
                         arg = l[m.start() + a_:m.start() + b_]
-                        if k >= len(ints) or not ints[k] or not arg.strip() or arg.strip().startswith("(intptr_t)"):
+                        if k >= len(ints) or not ints[k] or not arg.strip() or arg.strip().startswith("(intptr_t)") or \
+                                arg.strip() == "..." or re.search(r"\bchar\s*\*", arg):   # (a head's own: f(char *s, ...))
                             continue
                         lead = arg[:len(arg) - len(arg.lstrip())]
                         l = l[:m.start() + a_] + lead + "(intptr_t)(%s)" % arg.strip() + l[m.start() + b_:]
@@ -1505,6 +1648,50 @@ class Port:
                 ls[at:at] = own
                 t = "\n".join(ls)
             self.files[n] = t
+
+    def array_tails(self):
+        """struct pnode { ...; struct pnode *kid[2]; int pa; ... } - kid[k] for k up to 2 (three children), pa never
+        named: the word after an array, of its elements' old size, at the place its next element would be, is
+        that element - the array one longer, the word gone"""
+        from codebreaker.port import asm16
+        lays = asm16.CTypes._layouts(list(self.originals.values()), 2, 4)
+        allcode = "\n".join(blank(t) for t in self.files.values())
+        for n in sorted(self.files):
+            t = self.files[n]
+            for sm in list(re.finditer(r"\bstruct\s+(\w+)\s*\{([^{}]*)\}", blank(t))):
+                tag, lay = sm.group(1), lays.get("struct " + sm.group(1))
+                if not lay:
+                    continue
+                body = t[sm.start(2):sm.end(2)]
+                decls = [(m_.start(), m_.end(), m_.group(0)) for m_ in re.finditer(r"[^;{}]+;", body)]
+                for (a1, b1, d1), (a2, b2, d2) in zip(decls, decls[1:]):
+                    r1 = declarators(blank(d1).strip().rstrip(";"), TYPEWORDS | STDINT)
+                    r2 = declarators(blank(d2).strip().rstrip(";"), TYPEWORDS | STDINT)
+                    if not r1 or not r2 or len(r1[1]) != 1 or len(r2[1]) != 1:
+                        continue
+                    (an, ad), (wn, wd) = r1[1][0], r2[1][0]
+                    am = re.fullmatch(r"(\**)\s*%s\s*\[\s*(\d+)\s*\]" % re.escape(an), ad.strip())
+                    if not am or wd.strip() != wn or an not in lay or wn not in lay:
+                        continue
+                    count = int(am.group(2))
+                    esz = lay[an][1] // max(1, count)
+                    if lay[wn][0] != lay[an][0] + lay[an][1] or lay[wn][1] != esz:
+                        continue                            # (not where, nor of the size, the next element is)
+                    if re.search(r"(?:->|\.)\s*%s\b" % re.escape(wn), allcode) or \
+                            re.search(r"(?m)^\s*#\s*define\s+\w+.*\b%s\b" % re.escape(wn), allcode):
+                        continue                            # (the word named somewhere: a member of its own)
+                    if not re.search(r"(?:->|\.)\s*%s\s*\[\s*(?![0-%d]\s*\])[^\]]+\]" % (re.escape(an), count - 1),
+                                     allcode):
+                        continue                            # (the array only ever indexed within it)
+                    new_d1 = d1.replace("[%s]" % am.group(2), "[%d]" % (count + 1), 1)
+                    new_d1 = re.sub(r"\[\s*%d\s*\]" % count, "[%d]" % (count + 1), d1, count=1)
+                    body2 = body[:a1] + new_d1 + body[b1:a2] + "\t/* (%s: the word after it, its element %d) */" % (
+                        wn, count) + body[b2:]
+                    t = t[:sm.start(2)] + body2 + t[sm.end(2):]
+                    self.files[n] = t
+                    self.notes["a word after an array that its next element was (indexed past it, never named): "
+                               "the array one longer"].append("%s (struct %s: %s[%d], %s)" % (n, tag, an, count, wn))
+                    break
 
     def link_words(self):
         """#define NEXT(s) (*(struct isym **)(s)) - NEXT(s) = *pp: a structure's first word its chain's link (an
@@ -2057,20 +2244,44 @@ class Port:
                 if n.endswith(".c"):
                     for m in re.finditer(r"\bstruct\s+(\w+)\s*\{", blank(t_)):
                         local.setdefault("struct " + m.group(1), n)
-            alltext = "\n".join(blank(t_) for t_ in self.files.values())
-            for x, n in local.items():
+            exp_ = {}                                       # (#define L(s) ((struct lsym *)(s)): its uses the casts)
+            for n_, t_ in self.files.items():
+                b_ = blank(t_)
+                for mm in re.finditer(r"(?m)^\s*#\s*define\s+(\w+)\s*\(\s*(\w+)\s*\)\s*\(\s*\(\s*((?:struct|union)"
+                                      r"\s+\w+)\s*\*\s*\)\s*\(?\s*\2\s*\)?\s*\)\s*$", b_):
+                    b_ = re.sub(r"\b%s\s*\(\s*(\w+)\s*\)" % re.escape(mm.group(1)),
+                                lambda u, x_=mm.group(3): "((%s *)%s)" % (x_, u.group(1)), b_)
+                exp_[n_] = b_
+            alltext = "\n".join(exp_.values())
+            heads_ = {}
+            for n, t_ in self.files.items():               # (a header's structure that never has an object of
+                if n.endswith(".h"):                        #  its own - no variable, no sizeof: every pointer to
+                    for m in re.finditer(r"\bstruct\s+(\w+)\s*\{", blank(t_)):   # it came from another's - a view
+                        x_ = "struct " + m.group(1)         #  too, if the evidence names one)
+                        if x_ in local:
+                            continue
+                        sx = re.escape(m.group(1))
+                        if re.search(r"\bstruct\s+%s\s+(?!\{)\**\s*\w+\s*(?:\[[^\]]*\]\s*)?[;=,](?<!\*)" % sx,
+                                     re.sub(r"\bstruct\s+%s\s*\*" % sx, "", alltext)) or \
+                                re.search(r"sizeof\s*\(\s*struct\s+%s\s*\)" % sx, alltext):
+                            continue
+                        heads_.setdefault(x_, n)
+            for x, n in list(local.items()) + list(heads_.items()):
                 lx = old.get(x)
                 if not lx:
                     continue
+                pmx = ptr_mem if x not in heads_ else \
+                    {k_: v_ for k_, v_ in ptr_mem.items() if len(v_) == 1}   # (a header's: a member's name
+                                                            #  that one structure has, alone)
                 ys = set()
                 for m in re.finditer(r"\(\s*%s\s*\*\s*\)\s*([\w.\->\[\]]+)" % re.escape(x).replace(r"\ ", r"\s+"),
                                      alltext):
                     last = re.findall(r"\w+", m.group(1))
-                    ys |= ptr_mem.get(last[-1], set()) if last else set()
+                    ys |= pmx.get(last[-1], set()) if last else set()
                     if last and re.fullmatch(r"\w+", m.group(1)):   # (a variable's: as it is declared)
-                        n_ = next((n__ for n__, t__ in self.files.items() if m.start() < len(t__) and
+                        n_ = next((n__ for n__, t__ in exp_.items() if
                                    re.search(r"\(\s*%s\s*\*\s*\)\s*%s\b" % (re.escape(x).replace(r"\ ", r"\s+"),
-                                                                           re.escape(m.group(1))), blank(t__))), None)
+                                                                           re.escape(m.group(1))), t__)), None)
                         py = None
                         for (fn_, pk), pt in self.param_types.items():
                             if pt.split("*")[-1].strip() == m.group(1) and self.fns.get(fn_) and \
@@ -2079,6 +2290,22 @@ class Port:
                         py = py or (self.pointee_of(self.files[n_], m.group(1)) if n_ else None)
                         if py:
                             ys = {py}
+                for m in re.finditer(r"\(\s*%s\s*\*\s*\)\s*\(?\s*[\w.\->\[\]]*?(?:->|\.)\s*(\w+)\s*\)?" %
+                                     re.escape(x).replace(r"\ ", r"\s+"), alltext):
+                    for am in re.finditer(r"(?:->|\.)\s*%s\s*=\s*([A-Za-z_]\w*)\s*\(" % re.escape(m.group(1)),
+                                          alltext):         # ((struct func *)node->i2, and n->i2 = f0b6cc() -
+                        rm = re.search(r"\b((?:struct|union)\s+\w+)\s*\*\s*%s\s*\(" % re.escape(am.group(1)),
+                                       alltext)             #  a struct isym *: what the member holds)
+                        if rm and re.sub(r"\s+", " ", rm.group(1)) != x:
+                            ys.add(re.sub(r"\s+", " ", rm.group(1)))
+                xs_ = re.escape(x).replace(r"\ ", r"\s+")   # (or a variable of it given what a function of
+                for n_, t_ in exp_.items():                  #  another's gives: p = f0b67a(sh), struct isym *)
+                    for vv in set(re.findall(r"\b%s\s*\*\s*(\w+)\s*[;,=)]" % xs_, t_)):
+                        for am in re.finditer(r"(?<![\w.>])%s\s*=\s*([A-Za-z_]\w*)\s*\(" % re.escape(vv), t_):
+                            rm = re.search(r"\b((?:struct|union)\s+\w+)\s*\*\s*%s\s*\(" % re.escape(am.group(1)),
+                                           t_ + "\n" + alltext)
+                            if rm and re.sub(r"\s+", " ", rm.group(1)) != x:
+                                ys.add(re.sub(r"\s+", " ", rm.group(1)))
                 for fn in self.fns.values():                # (or what the callers give a parameter of it)
                     for k, (pn, pt) in enumerate(fn.params):
                         if re.search(r"%s\s*\*" % re.escape(x).replace(r"\ ", r"\s+"), pt):
@@ -2100,8 +2327,16 @@ class Port:
                                             ys.add(py)
                                             continue
                                     if last and re.fullmatch(r"[\w.\->\[\]]+", a_):
-                                        ys |= ptr_mem.get(last[-1], set())
-                ys = {y_ for y_ in ys if y_ not in local}   # (the other a header's: two files' own copies of one
+                                        ys |= pmx.get(last[-1], set())
+                                        if re.search(r"(?:->|\.)\s*%s$" % re.escape(last[-1]), a_):
+                                            for am in re.finditer(   # (f(text, node->i2), n->i2 = f0b6cc():
+                                                    r"(?:->|\.)\s*%s\s*=\s*([A-Za-z_]\w*)\s*\(" %   # a word
+                                                    re.escape(last[-1]), alltext):   # holding a struct isym *)
+                                                rm = re.search(r"\b((?:struct|union)\s+\w+)\s*\*\s*%s\s*\(" %
+                                                               re.escape(am.group(1)), alltext)
+                                                if rm and re.sub(r"\s+", " ", rm.group(1)) != x:
+                                                    ys.add(re.sub(r"\s+", " ", rm.group(1)))
+                ys = {y_ for y_ in ys if y_ not in local and y_ != x}   # (the other a header's: two files' own copies of one
                 if len(ys) != 1:                            #  structure are each as it is)
                     continue
                 y = ys.pop()
@@ -2120,6 +2355,13 @@ class Port:
                             if k2 != "@size":
                                 ymem.append((v[0] + v2[0], v2[1], "%s.%s" % (k, k2), v2))
                 ymem.sort(key=lambda z: (z[0], -z[1]))
+                if x in heads_:                             # (a header's: only when its link to its own kind is
+                    selfx = {v[0] for k, v in lx.items() if k != "@size" and v[4] and   #  where the other's own
+                             re.sub(r"\s+", " ", str(v[2])) == x}                       #  link is - one list, two
+                    selfy = {ym[0] for ym in ymem if ym[3][4] and                       #  names)
+                             re.sub(r"\s+", " ", str(ym[3][2])) == y}
+                    if not selfx or not selfx <= selfy:
+                        continue
                 mapping = {}
                 for k, v in lx.items():
                     if k == "@size":
@@ -2129,35 +2371,87 @@ class Port:
                     if same:                                                       #  type the best)
                         best = next((ym for ym in same if str(ym[3][2]) == str(v[2]) and ym[3][4] == v[4]),
                                     next((ym for ym in same if ym[3][4] == v[4]), same[0]))
+                        ct0 = {"char": "char", "unsigned char": "unsigned char", "int": "int16_t",
+                               "short": "int16_t", "unsigned": "uint16_t", "unsigned int": "uint16_t",
+                               "unsigned short": "uint16_t"}.get(re.sub(r"\s+", " ", str(v[2])).strip())
+                        if not v[4] and best[3][4] and ct0 and x in heads_:   # (a number kept in the other's
+                                                            #  pointer's place - hi in
+                            mapping[k] = ("pun", best[2], 0, ct0)   #  left: the word there, read as a number)
+                            continue
                         mapping[k] = [best[2]]
                         continue
                     top = [ym for ym in ymem if "." not in ym[2]]
                     cover = [ym for ym in top if lo <= ym[0] < hi]
+                    ct_ = {"char": "char", "unsigned char": "unsigned char", "int": "int16_t", "short": "int16_t",
+                           "unsigned": "uint16_t", "unsigned int": "uint16_t", "unsigned short": "uint16_t",
+                           "long": "int32_t", "unsigned long": "uint32_t"}.get(re.sub(r"\s+", " ", str(v[2])).strip())
+                    inside = [ym for ym in top if ym[0] <= lo and hi <= ym[0] + ym[1] and ym[1] > v[1]]
+                    if inside and ct_ and not v[4] and y.startswith("struct "):   # (a union's all at 0: none)
+                        mapping[k] = ("pun", inside[0][2], lo - inside[0][0], ct_)   # (a byte of a word of the
+                        continue                                                     #  other's: that byte)
                     if not cover or cover[0][0] != lo or cover[-1][0] + cover[-1][1] != hi:
                         mapping = None
                         break
+                    if len(cover) > 1 and v[1] <= 2 and ct_ and not v[4] and y.startswith("struct ") and \
+                            all(not c[3][4] and "[" not in str(c[3][3]) for c in cover):
+                        mapping[k] = ("pun", cover[0][2], 0, ct_)    # (a word over two bytes of the other's: the
+                        continue                                     #  word there)
                     mapping[k] = [c[2] for c in cover]
+                if mapping and x in heads_:                 # (a header's: only a view whose link is the other's
+                    links = [k for k, v in lx.items() if k != "@size" and v[4] and   #  under another name - u6.n
+                             re.sub(r"\s+", " ", str(v[2])) == x]                   #  for next: two structures
+                    if all(isinstance(mapping.get(k), list) and mapping[k] == [k] for k in links):   # sharing a
+                        mapping = None                      #  head, each its own, are not one)
+                    ytop = {ym[2]: ym[3] for ym in ymem}
+                    if mapping and any(v[4] and isinstance(mapping.get(k), list) and   # (nor one whose pointer
+                                       not all(ytop.get(w, (0, 0, "", "", False))[4] for w in mapping[k])
+                                       for k, v in lx.items() if k != "@size"):     #  lies on the other's number)
+                        mapping = None
+                    def ptr_union(w):                       # (a union of the other's whose members are all pointers)
+                        if not re.match(r"union\b", str(ytop.get(w.split(".")[0], (0, 0, ""))[2])):
+                            return False
+                        sub = (getattr(old, "inner", {}).get("%s.%s" % (y, w.split(".")[0])) or (None, None))[1] or \
+                            old.get("%s.%s" % (y, w.split(".")[0]))
+                        return bool(sub) and all(v_[4] for k2, v_ in sub.items() if k2 != "@size")
+                    if mapping and any(not lx[k_][4] and ptr_union(w) for k_, m_ in mapping.items()
+                                       for w in (m_ if isinstance(m_, list) else [m_[1]])):
+                        mapping = None                      # (nor one with a number on the other's union of pointers:
+                                                            #  MC2's stor's st_off over ruse's r_u - two kinds, not one)
                 if mapping:
                     self._views[x] = (y, mapping, n)
-        views = {x: v for x, v in self._views.items() if v[2] == fname}
+        views = {x: v for x, v in self._views.items() if v[2] == fname or v[2].endswith(".h")}
         if not views:
             return t
         for x, (y, mapping, n) in views.items():
             code = blank(t)
             vars_ = set(re.findall(r"%s\s*\*\s*(\w+)" % re.escape(x).replace(r"\ ", r"\s+"), code))
+            macs = [mm.group(1) for mm in re.finditer(r"(?m)^\s*#\s*define\s+(\w+)\s*\(\s*(\w+)\s*\)\s*\(\s*\(\s*%s"
+                                                      r"\s*\*\s*\)\s*\(?\s*\2\s*\)?\s*\)\s*$" %
+                                                      re.escape(x).replace(r"\ ", r"\s+"), code)]
             edits = []
-            for m in re.finditer(r"\b(%s)\s*->\s*(\w+)\b" % "|".join(map(re.escape, sorted(vars_))) if vars_ else r"(?!)",
-                                 code):
-                ms = mapping.get(m.group(2))
+            pats = []
+            if vars_:
+                pats.append(r"\b(?P<v>%s)\s*->\s*(?P<m>\w+)\b" % "|".join(map(re.escape, sorted(vars_))))
+            if macs:                                        # (L(s)->num: the macro's cast, the other's member)
+                pats.append(r"\b(?:%s)\s*\(\s*(?P<v>\w+)\s*\)\s*->\s*(?P<m>\w+)\b" % "|".join(map(re.escape, macs)))
+            found_ = []
+            for p_ in pats:
+                found_ += [(m.start(), m.end(), m.group("v"), m.group("m")) for m in re.finditer(p_, code)]
+            for st0, en0, var0, mem0 in sorted(found_):
+                ms = mapping.get(mem0)
                 if not ms:
                     continue
-                pre = code[:m.start()].rstrip()
-                post = code[m.end():].lstrip()
+                pre = code[:st0].rstrip()
+                post = code[en0:].lstrip()
                 as_arg = pre.endswith(("(", ",")) and post.startswith((",", ")"))
+                if isinstance(ms, tuple):                   # (a part of a member of the other's, or a word over two)
+                    _, base_, off_, ct_ = ms
+                    edits.append((st0, en0, "(*(%s *)((char *)&((%s *)%s)->%s + %d))" % (ct_, y, var0, base_, off_)))
+                    continue
                 if len(ms) == 1:
-                    edits.append((m.start(), m.end(), "((%s *)%s)->%s" % (y, m.group(1), ms[0])))
+                    edits.append((st0, en0, "((%s *)%s)->%s" % (y, var0, ms[0])))
                 elif as_arg:
-                    edits.append((m.start(), m.end(), ", ".join("((%s *)%s)->%s" % (y, m.group(1), w) for w in ms)))
+                    edits.append((st0, en0, ", ".join("((%s *)%s)->%s" % (y, var0, w) for w in ms)))
             for a, b, new in sorted(edits, reverse=True):
                 t = t[:a] + new + t[b:]
             if edits:
@@ -2227,6 +2521,71 @@ class Port:
                        "members' places): one variable of it"].append("%s (%s: %s)" % (
                            var, st_, ", ".join("%s=.%s" % (nm, m_) for nm, m_ in run)))
 
+    def allocators(self):
+        """the program's functions that give blocks of memory: a call of one given a structure's whole old size
+        somewhere ((struct inode *)f0a42b(2, 32)) - the evidence that a number given it is a size"""
+        if not hasattr(self, "_allocs"):
+            old = self.old_layouts()
+            out = set()
+            for t in self.originals.values():
+                code = blank(t)
+                ptr_of = {m.group(2): re.sub(r"\s+", " ", m.group(1)) for m in
+                          re.finditer(r"\b((?:struct|union)\s+\w+)\s*\*\s*(\w+)\s*[;,)=]", code)}
+                for m in re.finditer(r"(?:\(\s*((?:struct|union)\s+\w+)\s*\*\s*\)|\b(\w+)\s*=)\s*"
+                                     r"(?:\w+\s*\(\s*)?([A-Za-z_]\w*)\s*\(([^()]*)\)", code):
+                    st_ = re.sub(r"\s+", " ", m.group(1)) if m.group(1) else ptr_of.get(m.group(2))
+                    if not st_ or st_ not in old or m.group(3) in KEYWORDS:
+                        continue
+                    if any(re.fullmatch(r"\s*(?:0[xX][0-9a-fA-F]+|[1-9]\d*)\s*", a_) and
+                           int(a_.strip(), 0) == old[st_]["@size"] for a_ in m.group(4).split(",")):
+                        out.add(m.group(3))
+            self._allocs = out
+        return self._allocs
+
+    def bss_decls(self):
+        """{BSS name: (base type, declarator)} - what the program's externs say of each of its arrays"""
+        bss = getattr(self, "bss", {}) or {}
+        decl = {}
+        for t in [blank(t) for n, t in self.originals.items() if n.endswith((".c", ".h"))]:
+            ds = depths(t.split("\n"))
+            for i, l in enumerate(t.split("\n")):
+                st_ = l.strip()
+                if ds[i] or not st_.startswith("extern") or not st_.endswith(";") or "(" in st_.replace("(*", ""):
+                    continue
+                r = declarators(re.sub(r"^extern\s+", "", st_).rstrip(";"))
+                for nm, dcl in (r[1] if r else []):
+                    if nm in bss and "[" in dcl:
+                        decl.setdefault(nm, (re.sub(r"\s+", " ", r[0]).strip(), dcl))
+        return decl
+
+    def join_bss(self, var):
+        """a BSS array the program went past the end of into the variable after it (in the old layout: the
+        BSS list's order) - the two one array, the second's name a place in it, when they are arrays of one
+        element type; -> whether they were"""
+        bss = getattr(self, "bss", {}) or {}
+        names = list(bss)
+        joined = getattr(self, "bss_joined", {})
+        head = next((h for h, rest in joined.items() if var in rest), var)
+        chain = [head] + joined.get(head, [])
+        if chain[-1] not in names or names.index(chain[-1]) + 1 >= len(names):
+            return False
+        nxt = names[names.index(chain[-1]) + 1]
+        decls = self.bss_decls()
+        a, b = decls.get(head), decls.get(nxt)
+
+        def shape(d):                                       # (*v[64] and *w[64]: one shape)
+            return re.sub(r"\[[^\]]*\]", "[]", re.sub(r"[A-Za-z_]\w*", "@", d[1], count=1))
+        if not a or not b or a[0] != b[0] or shape(a) != shape(b) or nxt in getattr(self, "bss_struct", {}):
+            return False
+        self.bss_joined = joined
+        joined[head] = joined.get(head, []) + [nxt] + joined.pop(nxt, [])
+        self.bss_definitions()                              # (the places' names now: their externs dropped)
+        n_ = re.search(r"\[(\d+)\]", self.aliases[nxt][1])
+        if n_:                                              # (and the array's own externs of its new size)
+            self.decl_rules.append((r"(\bextern\b[^;\n]*?\b%s\s*\[)\s*\d*\s*\]" % re.escape(head),
+                                    r"\g<1>%s]" % n_.group(1)))
+        return True
+
     def bss_definitions(self):
         """the definitions of the BSS list's variables no file of the program defines: the type its extern says,
         an array of as many elements as its old bytes hold"""
@@ -2264,6 +2623,11 @@ class Port:
             if nm in defined or nm in self.profile.get("runtime_internals", ()) or nm.startswith("_") or \
                     nm in members_:
                 continue
+            joined = getattr(self, "bss_joined", {})
+            if any(nm in rest for rest in joined.values()):
+                continue                                    # (a place in the array before it: joined)
+            parts = [nm] + joined.get(nm, [])
+            size = sum(bss.get(p_, 0) for p_ in parts)
             base, dcl = decl.get(nm, ("char", "%s[]" % nm))
             if "[" not in dcl:
                 out.append("%s %s;" % (base, dcl))
@@ -2273,6 +2637,14 @@ class Port:
             esz = 2 if "*" in el else old[base]["@size"] if base in old else OLD_SCALARS.get(base, 2)
             for d_ in inner:
                 esz *= int(d_)
+            if len(parts) > 1:                              # (the names after it: places in it)
+                at_ = 0
+                full = "%s %s;" % (base, re.sub(r"\[\s*\]|\[[^\]]*\]", "[%d]" % max(1, size // max(1, esz)), dcl,
+                                                count=1))
+                for p_ in parts:
+                    if p_ != nm:
+                        self.aliases[p_] = ("(&%s[%d])" % (nm, at_ // max(1, esz)), full)
+                    at_ += bss.get(p_, 0)
             room = 16 if base == "char" and esz == 1 else 0   # (bytes: a block's head may have grown)
             out.append("%s %s;\t/* (%d bytes then%s) */" % (base, re.sub(r"\[\s*\]|\[[^\]]*\]", "[%d]" % (max(
                 1, size // max(1, esz)) + room), dcl, count=1), size, ", and room" if room else ""))
@@ -2384,10 +2756,6 @@ class Port:
         for rx, new in self.decl_rules:
             text = re.sub(rx, new, text)
         text = apply_local_retypes(text, fname, self.local_retypes)
-        for f_, var_, typ_ in getattr(self, "np_rules", ()):    # (p[0]->op, p[0] a small number at times: read
-            if f_ == fname:                                 #  through the null segment there, as on DOS)
-                text = sub_code(text, re.compile(r"(?<![\w.>])(%s\s*\[[^\[\]]*\])(?=\s*->)" % re.escape(var_)),
-                                lambda m: "((%s)dos_np(%s))" % (typ_, m.group(1)))
         sizes = getattr(self, "array_sizes", {})
         if sizes:                                           # (extern T a[]; - its size, where it is defined)
             text = re.sub(r"(?m)^(\s*extern\b[^;(){}]*?\b(%s))\s*\[\s*\]" % "|".join(map(re.escape, sorted(sizes))),
@@ -2399,7 +2767,18 @@ class Port:
             out.append(self.line_fixes.get((fname, l, k), self.line_fixes.get((fname, l), l)))
             origin[i + 1] = (l, k)
         self.line_origin[fname] = origin
-        return "\n".join(out)
+        text = "\n".join(out)
+        for rule_ in getattr(self, "np_rules", ()):         # (p[0]->op, p[0] a small number at times, or l->op, l
+            f_, var_, typ_ = rule_[:3]                      #  a NULL: read through the null segment there, as on DOS
+            if f_ != fname:                                 #  - on the lines as mended: their rules are by the text
+                continue                                    #  before)
+            if rule_[3:] == ("var",):
+                text = sub_code(text, re.compile(r"(?<![\w.>])(%s)(?=\s*->)" % re.escape(var_)),
+                                lambda m: "((%s)dos_np(%s))" % (typ_, m.group(1)))
+            else:
+                text = sub_code(text, re.compile(r"(?<![\w.>])(%s\s*\[[^\[\]]*\])(?=\s*->)" % re.escape(var_)),
+                                lambda m: "((%s)dos_np(%s))" % (typ_, m.group(1)))
+        return text
 
     def _preprocessor(self, text, fname):
         """#include of the old library's headers -> port.h; the program's own macros for what the C library
@@ -2437,6 +2816,32 @@ class Port:
                     g.params[pk] = (g.params[pk][0], t)
             body = "\n".join(code[j:k + 1])
             last = g.params[-1] if len(g.params) >= 2 else None
+            walk = re.search(r"\b(\w+)\s*=\s*(?:\([^()]*\)\s*)?&\s*%s\s*;" % re.escape(last[0]), body) if last else None
+            if walk and re.search(r"\bchar\s*\*", g.params[-2][1]) and \
+                    re.search(r"\b(?:int|short|int16_t|unsigned)\s*\*\s*%s\s*;" % re.escape(walk.group(1)), body) and \
+                    not re.search(r"[(,]\s*%s&\s*%s\s*[,)]" % (ARGCAST, re.escape(last[0])), body):
+                # (a function that walks its own arguments from the place of the first, by a format of its own -
+                #  "PNTPN": ap = &args; *ap; ap++ - each argument a word (two a long) then: here a slot each, read
+                #  from the variable arguments; its callers give each as an intptr_t)
+                ap_ = walk.group(1)
+                g.varargs = (last[0], g.params[-2][0])
+                g.va_slots = True
+                g.loose = False
+                g.params = g.params[:-1]
+                for x in range(j, k + 1):
+                    l_ = lines[x]
+                    l_ = re.sub(r"\b%s\s*=\s*(?:\([^()]*\)\s*)?&\s*%s\s*;" % (re.escape(ap_), re.escape(last[0])),
+                                "%s = dos_args_;" % ap_, l_)
+                    l_ = re.sub(r"\b(?:int|short|int16_t|unsigned)(\s*\*\s*%s\s*;)" % re.escape(ap_), r"intptr_t\1", l_)
+                    l_ = re.sub(r"\*\s*\(\s*long\s*\*\s*\)\s*%s\b" % re.escape(ap_), "((int32_t)*%s)" % ap_, l_)
+                    l_ = re.sub(r"\b%s\s*\+=\s*2\s*;" % re.escape(ap_), "%s += 1;" % ap_, l_)
+                    lines[x] = l_
+                lines[j] = lines[j].rstrip() + " DOS_VA_ARGS(dos_args_, %s);" % g.varargs[1]
+                self.notes["function walking its own arguments from the place of the first (by a format of its "
+                           "own): the variable arguments, a slot each (DOS_VA_ARGS)"].append(
+                    "%s:%d (%s)" % (fname, s + 1, f.name))
+                body = "\n".join(blank("\n".join(lines)).split("\n")[j:k + 1])
+                last = None
             if last and re.search(r"[(,]\s*%s&\s*%s\s*[,)]" % (ARGCAST, re.escape(last[0])), body) and \
                     re.fullmatch(r"(?:register\s+)?(?:int|short|unsigned|int16_t|intptr_t)\s+%s" % re.escape(last[0]),
                                  last[1].strip()) and re.search(r"\bchar\s*\*", g.params[-2][1]):
@@ -2460,15 +2865,15 @@ class Port:
             if f.name == "main":
                 g.ret = g.ret or "int"
             g.void = not valued and not g.ret and f.name != "main" and not getattr(g, "keep_int", False)
-            if not valued and not bare and g.ret and g.ret.strip() not in ("void", "static void") and \
-                    f.name != "main":
+            if not valued and not bare and (g.ret or getattr(g, "keep_int", False)) and \
+                    (g.ret or "int").strip() not in ("void", "static void") and f.name != "main":
                 # (a function that gives a value, falling off its end: what the register held - the value of
                 # its last assignment of a call's, when nothing after it gives the register another)
                 stmts = [x for x in range(j + 1, k) if code[x].strip()]
                 last = None
                 tail = re.fullmatch(r"(\w+)\s*\([^;]*\)\s*;", code[stmts[-1]].strip()) if stmts else None
                 callee = self.fns.get(tail.group(1)) if tail else None
-                if callee and (callee.ret or "").strip() not in ("", "void") and not callee.void and \
+                if callee and (callee.ret or "int").strip() not in ("", "void") and not callee.void and \
                         depths(code)[stmts[-1]] == depths(code)[j] + 1:
                     x = stmts[-1]                           # (its last statement a call of one that gives a value:
                     ind = re.match(r"\s*", lines[x]).group(0)   #  what that gave was in the register - so given)
@@ -2491,6 +2896,33 @@ class Port:
                         "end) */\n" % last[1] + lines[k]
                     self.notes["function giving a value that fell off its end (the value in the register): its "
                                "last value returned"].append("%s:%d (%s)" % (fname, k + 1, f.name))
+            if valued and (g.ret or "int").strip() not in ("void", "static void") and f.name != "main":
+                # (a function that gives a value but whose last statement, an if-else, has a branch falling off
+                # its end after x = f(...): what the register held then was that value - given)
+                dep, at_ = 0, []
+                for x in range(j, k + 1):
+                    at_.append(dep)
+                    dep += code[x].count("{") - code[x].count("}")
+                D = at_[1] if len(at_) > 1 else 1           # (the body's depth)
+                body_ = [x for x in range(j + 1, k) if code[x].strip()]
+                closes = [x for x in body_ if code[x].strip().startswith("}") and at_[x - j] == D + 1 and
+                          re.fullmatch(r"\}\s*(?:else\b.*)?", code[x].strip())]
+                if closes and closes[-1] == body_[-1] and \
+                        re.match(r"\s*(?:if|else)\b", "\n".join(code[x] for x in body_ if at_[x - j] == D)
+                                 .split("\n")[-1] if any(at_[x - j] == D for x in body_) else "") and \
+                        any(re.search(r"\belse\b", code[c_]) for c_ in closes):
+                    for c_ in closes:
+                        prev = max((x for x in body_ if x < c_ and code[x].strip()), default=None)
+                        if prev is None or at_[prev - j] != D + 1:
+                            continue
+                        s_ = code[prev].strip()
+                        if re.fullmatch(r"[\w.\->\[\]]+\s*=\s*\w+\s*\([^;]*\)\s*;", s_) and \
+                                not s_.startswith("return"):
+                            ind = re.match(r"\s*", lines[prev]).group(0)
+                            lines[prev] = ind + "return " + lines[prev].lstrip()
+                            self.notes["function giving a value whose branch fell off its end after an assignment "
+                                       "of a call (the value in the register): that value returned"].append(
+                                "%s:%d (%s)" % (fname, prev + 1, f.name))
             if bare and (valued or not g.void) and (g.ret or "int").strip() != "void":   # (or an int to its callers)
                 g.bare = len(bare)
                 for x in range(j, k + 1):
@@ -3337,6 +3769,49 @@ def word_unions(t, notes, fname, olds=()):
     return re.sub(r"\bunion(\s+\w+)?\s*\{([^{}]*)\}", one, t)
 
 
+def agree_wide(out, extra, notes):
+    """extern intptr_t g_74be; in some files (a pointer held there), extern int16_t g_74be, g_8672; in another: one
+    variable, one width - intptr_t in every file (a file that wrote 16 bits where the others read 64)"""
+    wide = set()
+    for t in list(out.values()) + ["\n".join(extra)]:
+        code = blank(t or "")
+        ds = depths(code.split("\n"))
+        for i, l in enumerate(code.split("\n")):
+            m = re.match(r"\s*(?:extern\s+|static\s+)?intptr_t\s+([^;()]*);", l)
+            if not ds[i] and m:
+                wide |= {d.strip() for d in m.group(1).split(",") if re.fullmatch(r"\s*\w+\s*", d)}
+    if not wide:
+        return
+    rx = re.compile(r"(?m)^([ \t]*(?:extern\s+)?)((?:u?int16_t|int|short|unsigned))\s+([\w\s,]+);")
+    for n, t in list(out.items()):
+        if not t:
+            continue
+        code = blank(t)
+        ds = depths(code.split("\n"))
+        starts = [0]
+        for l in code.split("\n"):
+            starts.append(starts[-1] + len(l) + 1)
+        edits = []
+        for m in rx.finditer(code):
+            line = code.count("\n", 0, m.start())
+            if ds[line] or "extern" not in m.group(1):
+                continue
+            names = [w.strip() for w in m.group(3).split(",")]
+            hit = [w for w in names if w in wide]
+            if not hit:
+                continue
+            rest = [w for w in names if w not in wide]
+            new = ("%s%s %s; " % (m.group(1), m.group(2), ", ".join(rest)) if rest else m.group(1)) + \
+                ("intptr_t %s;" % ", ".join(hit) if not rest else "extern intptr_t %s;" % ", ".join(hit))
+            edits.append((m.start(), m.end(), new))
+        for a, b, new in reversed(edits):
+            t = t[:a] + new + t[b:]
+        if edits:
+            out[n] = t
+            notes["a variable intptr_t in some files (it holds a pointer), a number of 16 bits in another: intptr_t "
+                  "in all"].append(n)
+
+
 def stored_wide(port, out):
     """push(n) intptr_t n; { s->v = n; } - pop() { int v; v = s->v; return v; }: an intptr_t parameter (a pointer
     it carries) kept in a member, and taken out again by a function giving it back - the member, the local and the
@@ -3573,6 +4048,17 @@ def mend(port, out, diags):
                     k = int(g("n")) - 1
                     at = (g("fn"), k, spans[k]) if spans and k < len(spans) else at
                 fn = port.fns.get(at[0]) if at else None
+                if at and "pointer from integer" in d["text"] + (g("how") or "") or \
+                        at and "integer to pointer" in d["text"]:
+                    a, b = at[2]                            # (a word of 16 bits laid over two bytes - *(int *)&s->sa -
+                    arg = l[a:b].strip()                    #  given as a pointer: it holds a handle; the pointer)
+                    if re.match(r"\(?\s*\*\s*\(\s*(?:u?int16_t|int|short|unsigned)\s*\*\s*\)", arg):
+                        lead = l[a:b][:len(l[a:b]) - len(l[a:b].lstrip())]
+                        l = l[:a] + lead + "dos_hp(%s)" % arg + l[b:]
+                        notes["a word of two bytes given as a pointer (a pointer kept there in two bytes): the handle "
+                              "it holds, the pointer"].append("%s:%d" % (f, ln))
+                        changed = True
+                        continue
                 want = next((re.search(r"expected '(?P<to>[^']*)'(?: \{aka '[^']*'\})? but argument is of type", x) for x in
                              d.get("notes", []) if "expected '" in x), None)
                 if not fn and at and want:                  # (a parameter of the C library's: what it takes)
@@ -3856,6 +4342,17 @@ def mend(port, out, diags):
                               "(uint16_t)-1"].append("%s:%d" % (f, ln))
                         changed = True
             elif kind == "intptr":
+                eq_ = l.find("=", max(0, col - 1))
+                if eq_ > 0 and l[eq_ + 1:eq_ + 2] != "=" and \
+                        re.search(r"\*\s*\(\s*(?:u?int16_t|int|short|unsigned)\s*\*\s*\)\s*&[^=]*$", l[:eq_]):
+                    end_ = l.find(";", eq_)                 # (*(int *)&s->sa = str: a pointer kept in a word laid
+                    rhs_ = l[eq_ + 1:end_].strip() if end_ > eq_ else ""   #  over two bytes - its handle there)
+                    if rhs_ and not rhs_.startswith("dos_ph("):
+                        l = l[:eq_ + 1] + " dos_ph(%s)" % rhs_ + l[end_:]
+                        notes["a pointer kept in a word of two bytes laid over others (*(int *)&s->sa): its handle "
+                              "(dos_ph)"].append("%s:%d" % (f, ln))
+                        changed = True
+                        continue
                 x = re.match(r"\s*(\w+)\s*=", l)
                 t = ctype(g("frm"), tags)
                 if not x:                                   # (if ((fp = fopen(..)) == 0): the name before the =)
@@ -4054,6 +4551,25 @@ def mend(port, out, diags):
                         notes["integer parameter made a pointer (it held one: both were 16 bits): intptr_t"].append(
                             "%s:%d (%s, %s)" % (f, ln, fn.name, var))
                         changed = True
+                    calls_ = []                             # (the others of the line: f(.., (char *)a) && f(.., b) -
+                    for cm in re.finditer(r"\b(\w+)\s*\(", l):   #  one complaint a line - in the same place of a
+                        sp_ = call_args(l[cm.start():], cm.group(1)) or []   # call of the same function)
+                        calls_.append((cm.group(1), [l[cm.start() + a_:cm.start() + b_].strip() for a_, b_ in sp_]))
+                    cast_ = r"(?:\(\s*(?:(?:struct|union)\s+\w+|\w+)[\w\s]*\*+\s*\)\s*)?\(?\s*(\w+)\s*\)?"
+                    places = {(nm_, i_) for nm_, as_ in calls_ for i_, a_ in enumerate(as_)
+                              if re.fullmatch(cast_, a_) and re.fullmatch(cast_, a_).group(1) == var}
+                    others = {re.fullmatch(cast_, a_).group(1) for nm_, as_ in calls_ for i_, a_ in enumerate(as_)
+                              if (nm_, i_) in places and re.fullmatch(cast_, a_)}
+                    for y in others:
+                        k2 = next((i for i, (pn, pt) in enumerate(fn.params) if pn == y and pn != var), None)
+                        if k2 is not None and re.fullmatch(r"(?:register\s+)?(?:u?int16_t|int|unsigned|short)\s+\w+",
+                                                           fn.params[k2][1].strip()):
+                            pn2 = fn.params[k2][0]
+                            fn.params[k2] = (pn2, "intptr_t %s" % pn2)
+                            port.param_types[(fn.name, k2)] = fn.params[k2][1]
+                            notes["integer parameter made a pointer (it held one: both were 16 bits): intptr_t"].append(
+                                "%s:%d (%s, %s)" % (f, ln, fn.name, pn2))
+                            changed = True
                     continue
                 local = fn_at and declares_local(out[f], fn_at, var)
                 key_ = (f, fn_at[0], var) if local else var

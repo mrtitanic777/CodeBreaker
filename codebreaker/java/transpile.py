@@ -38,96 +38,11 @@ _GL_TO_D3D9 = False
 # languages catalog (kind == 'api', opengl-family) at convert() time; this default covers GL11/GLU.
 _GL_NAMESPACES = ('GL11', 'GLU')
 
-# Corpus field names whose declared type is an ARRAY. JArray's `length` is a VALUE member (`.length`),
-# so when the member-env misses an array field reached through a pointer the emitter can leave a wrong
-# `field->length`; _finalize_emitted flips those back to `.length`. Gated on THIS set so a real scalar
-# `length` field on a class pointer (e.g. Indev's `World.length`: this->length / worldObj->length) is
-# NOT clobbered. Populated per-conversion by convert(); empty = flip only call/index results.
-_LENGTH_ARRAY_FIELDS = set()
-# Classes that declare (or inherit) a SCALAR `length` field (Indev's `World.length`), and the names of
-# fields/methods whose type is one of those classes (`worldObj`, `getWorld`). A `->length` reached
-# through such a receiver -- `((World*)var1)->length`, `getWorld()->length`, `worldObj->length` -- is a
-# real pointer member access and keeps its `->`. Populated per-conversion alongside _LENGTH_ARRAY_FIELDS.
-_LENGTH_SCALAR_CLASSES = set()
-_LENGTH_SCALAR_RECEIVERS = set()
-
-
-def compute_length_sets(classes):
-    """(array_field_names, scalar_length_classes, scalar_length_receivers) for the `->length` finalize
-    flip: names of array-typed fields; classes with a non-array `length` field (own or inherited); and
-    names of fields + methods whose (non-array) type is one of those classes."""
-    array_fields, scalar_classes, receivers = set(), set(), set()
-    for c in classes:
-        for f in list(getattr(c, 'fields', ()) or ()) + list(getattr(c, 'inherited_fields', ()) or ()):
-            jt = getattr(f, 'jtype', None)
-            if jt is None:
-                continue
-            if jt.is_array:
-                array_fields.add(f.name)
-            elif f.name == 'length':
-                scalar_classes.add(c.name)
-    if scalar_classes:
-        for c in classes:
-            for f in getattr(c, 'fields', ()) or ():
-                jt = getattr(f, 'jtype', None)
-                if jt is not None and not jt.is_array and jt.name in scalar_classes:
-                    receivers.add(f.name)
-            for m in getattr(c, 'methods', ()) or ():
-                rt = getattr(m, 'return_type', None)
-                if rt is not None and not rt.is_array and rt.name in scalar_classes:
-                    receivers.add(m.name)
-    return array_fields, scalar_classes, receivers
-
-
-def _match_open_paren(text, close_idx):
-    """Index of the '(' matching the ')' at close_idx, or -1."""
-    depth = 0
-    for i in range(close_idx, -1, -1):
-        c = text[i]
-        if c == ')':
-            depth += 1
-        elif c == '(':
-            depth -= 1
-            if depth == 0:
-                return i
-    return -1
-
-
-_CAST_PREFIX_RE = re.compile(r'\(\s*(?:\w+::)*(\w+)\s*\*\s*\)')
-_STATIC_CAST_TAIL_RE = re.compile(r'_cast\s*<\s*(?:\w+::)*(\w+)\s*\*\s*>\s*$')
-_CALLEE_TAIL_RE = re.compile(r'(\w+)\s*$')
-
-
-def _paren_receiver_is_scalar_length(text, close_idx):
-    """True when the parenthesised receiver ending at close_idx points at a scalar-`length` class: a C
-    cast `((World*)x)`, a `static_cast<World*>(x)`, or a call `getWorld()` whose method returns one."""
-    if not _LENGTH_SCALAR_CLASSES:
-        return False
-    open_idx = _match_open_paren(text, close_idx)
-    if open_idx < 0:
-        return False
-    m = _CAST_PREFIX_RE.match(text[open_idx + 1:close_idx].lstrip())
-    if m and m.group(1) in _LENGTH_SCALAR_CLASSES:
-        return True
-    head = text[max(0, open_idx - 200):open_idx]
-    m = _STATIC_CAST_TAIL_RE.search(head)
-    if m and m.group(1) in _LENGTH_SCALAR_CLASSES:
-        return True
-    m = _CALLEE_TAIL_RE.search(head)
-    return bool(m and m.group(1) in _LENGTH_SCALAR_RECEIVERS)
-
-
-def _flip_length_after_bracket(m):
-    if m.group(1) == ')' and _paren_receiver_is_scalar_length(m.string, m.start(1)):
-        return m.group(0)
-    return m.group(1) + '.length'
-
-
-def _flip_length_after_ident(m):
-    name = m.group(1)
-    if name in _LENGTH_ARRAY_FIELDS and name not in _LENGTH_SCALAR_RECEIVERS:
-        return name + '.length'
-    return m.group(0)
+# classes whose construction hands `this` to someone (a registry, a list, a listener) -- set per convert
+_THIS_ESCAPES = set()
+# the project of this conversion (codebreaker/java/projects), set per convert
+from codebreaker.java import projects as _projects_mod  # noqa: E402
+_PROJECT = _projects_mod.GENERIC
 
 
 def _convert_gl_to_d3d9(text):
@@ -162,165 +77,39 @@ def _trace_guest_throws(text):
     return '\n'.join(out)
 
 
-# --- Minecraft-family GL-selection picking -> screen-center raycast (xbox360) -----------------------
-# GL selection-mode picking (glRenderMode(GL_SELECT) + gluPickMatrix + a glPushName name stack) has NO
-# Direct3D equivalent. Stage 3 could only route the *calls* to the d3d9 layer, where they were software-
-# emulated -- fragile, viewport/cursor-dependent, and effectively non-functional on console. The correct
-# port replaces the whole idiom with a raycast (an ALGORITHM, not a call mapping), leaving the game with
-# ZERO GL selection semantics. This finalizer detects the idiom in emitted game code and rewrites it:
-#   * the DRIVER   -- a `Class::pick(` body containing GL_SELECT  -> screen-center voxel raycast
-#   * the RENDERER -- a body containing glPushName (name stack)   -> emptied (dead after the raycast)
-#   * the PICK CAM -- a body containing gluPickMatrix              -> emptied (dead after the raycast)
-# The raycast references Minecraft-family members (this->player{x,y,z,xo,yo,zo,xRot,yRot},
-# this->level->isSolidTile, this->hitResult, HitResult(x,y,z,o,face)); it is installed only when those
-# members are present in the file (can_raycast), so a non-Minecraft port is left untouched.
-_RAYCAST_PICK_BODY = (
-    "\n"
-    "\t// [J2X-BUGFIX raycast-pick] GL selection-mode picking has no Direct3D equivalent; replaced at the\n"
-    "\t// converter level with a screen-center raycast that ray-marches the voxel grid from the interpolated\n"
-    "\t// eye along the view vector. Emits the same HitResult(x,y,z,0,face); the face convention matches the\n"
-    "\t// place/destroy offsets in the game's render(). Also fixes the original per-frame HitResult leak.\n"
-    "\tdelete this->hitResult;\n"
-    "\tthis->hitResult = NULL;\n"
-    "\tif (this->player == NULL || this->level == NULL) { return; }\n"
-    "\tconst float j2xD2R = 3.14159265358979f / 180.0f;\n"
-    "\tfloat yawRad   = this->player->yRot * j2xD2R;\n"
-    "\tfloat pitchRad = this->player->xRot * j2xD2R;\n"
-    "\t// Camera-forward vector (world space) for the RubyDung view matrix Rx(xRot)*Ry(yRot):\n"
-    "\t//   forward = ( sin(yaw)cos(pitch), -sin(pitch), -cos(yaw)cos(pitch) ).\n"
-    "\t// xRot is POSITIVE looking DOWN (Entity::turn does xRot -= yo), hence dirY = -sin(pitch); the\n"
-    "\t// horizontal signs match where the CAMERA looks (not RubyDung's movement-forward, which is opposite).\n"
-    "\tfloat dirX =  sinf(yawRad) * cosf(pitchRad);\n"
-    "\tfloat dirY = -sinf(pitchRad);\n"
-    "\tfloat dirZ = -cosf(yawRad) * cosf(pitchRad);\n"
-    "\tfloat px = this->player->xo + (this->player->x - this->player->xo) * a;\n"
-    "\tfloat py = this->player->yo + (this->player->y - this->player->yo) * a;\n"
-    "\tfloat pz = this->player->zo + (this->player->z - this->player->zo) * a;\n"
-    "\tint lastX = (int)floorf(px), lastY = (int)floorf(py), lastZ = (int)floorf(pz);\n"
-    "\tbool hadLast = false;\n"
-    "\tfor (float dist = 0.0f; dist < 5.0f; dist += 0.05f) {\n"
-    "\t\tint bx = (int)floorf(px + dirX * dist);\n"
-    "\t\tint by = (int)floorf(py + dirY * dist);\n"
-    "\t\tint bz = (int)floorf(pz + dirZ * dist);\n"
-    "\t\tif (this->level->isSolidTile(bx, by, bz)) {\n"
-    "\t\t\t// J2X-REVIEW[side-effect-in-branch]: confirmed intentional -- the raycast records exactly one\n"
-    "\t\t\t// HitResult under the solid-tile guard, then returns; the side effect must stay guarded here.\n"
-    "\t\t\tint face = 1;\n"
-    "\t\t\tif (hadLast) {\n"
-    "\t\t\t\tint dx = bx - lastX, dy = by - lastY, dz = bz - lastZ;\n"
-    "\t\t\t\tif (dy < 0) { face = 1; }\n"
-    "\t\t\t\telse if (dy > 0) { face = 0; }\n"
-    "\t\t\t\telse if (dz < 0) { face = 3; }\n"
-    "\t\t\t\telse if (dz > 0) { face = 2; }\n"
-    "\t\t\t\telse if (dx < 0) { face = 5; }\n"
-    "\t\t\t\telse if (dx > 0) { face = 4; }\n"
-    "\t\t\t}\n"
-    "\t\t\tthis->hitResult = new HitResult(bx, by, bz, 0, face);\n"
-    "\t\t\treturn;\n"
-    "\t\t}\n"
-    "\t\tlastX = bx; lastY = by; lastZ = bz; hadLast = true;\n"
-    "\t}\n"
-)
-_EMPTY_PICK_HELPER = (
-    "\n"
-    "\t// [J2X-BUGFIX raycast-pick] GL-selection helper removed -- pick() now raycasts the voxel grid\n"
-    "\t// directly, so this name-stack / pick-matrix code is dead (no GL selection semantics remain).\n"
-)
-
-
-def _convert_gl_pick_to_raycast(text):
-    """Rewrite the Minecraft-family GL-selection picking idiom to a raycast (see block comment above).
-    Operates on emitted C++ text. Matches only real method DEFINITIONS (`Class::method(...) {`), never
-    control-flow blocks, and brace-matches each body while skipping string/char literals."""
-    if 'GL_SELECT' not in text and 'glPushName' not in text and 'gluPickMatrix' not in text:
-        return text
-    import re as _re
-    can_raycast = ('this->player' in text and 'this->level' in text and 'this->hitResult' in text)
-    spans = []   # (body_start, body_end_excl, replacement) -- in order, non-overlapping
-    for m in _re.finditer(r'\b[A-Za-z_]\w*::[A-Za-z_]\w*\s*\([^;{}]*\)\s*(?:const\s*)?\{', text):
-        open_brace = m.end() - 1
-        i, n, depth, close = open_brace, len(text), 0, None
-        while i < n:
-            c = text[i]
-            if c == '"' or c == "'":
-                q = c; i += 1
-                while i < n:
-                    if text[i] == '\\': i += 2; continue
-                    if text[i] == q: break
-                    i += 1
-            elif c == '{': depth += 1
-            elif c == '}':
-                depth -= 1
-                if depth == 0: close = i; break
-            i += 1
-        if close is None:
-            continue
-        body = text[open_brace + 1:close]
-        repl = None
-        if 'GL_SELECT' in body and can_raycast:
-            repl = _RAYCAST_PICK_BODY
-        elif 'glPushName' in body or 'gluPickMatrix' in body:
-            repl = _EMPTY_PICK_HELPER      # dead GL-selection helper; safe to strip on D3D
-        if repl is not None:
-            spans.append((open_brace + 1, close, repl))
-    if not spans:
-        return text
-    out, idx = [], 0
-    for s, e, r in spans:
-        out.append(text[idx:s]); out.append(r); idx = e
-    out.append(text[idx:])
-    return ''.join(out)
-
-
 def _finalize_emitted(text):
     """Global text finalizers applied to EVERY emitted .h/.cpp (so they also catch source.py-emitted
     static-data arrays and inlined ctor bodies, not just method-body lines):
       - enum-constant refs colliding with macros (EnumX::NULL -> EnumX::NULL_)
       - the invalid `'\\u0000'` C++ char literal -> the standard `'\\0'`
-      - `new X(...)->m` -> `(new X(...))->m` (C++ precedence: the member binds to the call otherwise)
-      - `"lit".method()` -> `JavaString("lit").method()` (a bare literal has no Java String methods)"""
+      - a discarded `new X(...);` -> `delete new X(...);`"""
     from codebreaker.java.emit.std_transforms import sanitize_reserved_members
-    from codebreaker.java.emit.statements.expr import java_int_casts
-    from codebreaker.java.emit.statements import _wrap_new_alloc_chains, _wrap_literal_method, _paren_shift_operands
     text = sanitize_reserved_members(text)
     if _GL_TO_D3D9:
-        text = _convert_gl_pick_to_raycast(text)   # rip GL_SELECT picking -> raycast BEFORE the ns rename
+        text = _PROJECT.finalize_text(text, 'xbox360')   # the project's last word (Minecraft: GL picking
+        #                                                  -> a raycast), BEFORE the ns rename
         text = _convert_gl_to_d3d9(text)
     if _TRACE_THROWS:
         text = _trace_guest_throws(text)   # tag every throw with its site (throws are no-op landmines here)
     text = text.replace(chr(39) + chr(92) + 'u0000' + chr(39), chr(39) + chr(92) + '0' + chr(39))
-    # Java's (int)/(long) of a float or double saturates; C++'s is undefined out of range (JavaRT.h)
-    text = java_int_casts(text)
     # `new Object()` (a bare java.lang.Object, used only as a monitor/lock) -> a JObject VALUE. Object
     # has no C++ class; the universal box default-constructs, and the sync object is never used on the port.
     text = re.sub(r'\bnew\s+Object\s*\(\s*\)', 'JObject()', text)
-    # `arr->length` -> `arr.length`: JArray's `length` (no parens) is a VALUE member, so a pointer deref
-    # of it is wrong -- it happens when the member-env misses an array FIELD reached through a typed
-    # pointer (e.g. RenderEngine's var2->imageData->length). BUT a real scalar `length` FIELD on a class
-    # pointer (Indev's `World` has `int length`: this->length / worldObj->length) must KEEP its `->`, so
-    # this must NOT be a blanket flip. Flip a call/index result (`)->length` / `]->length` -- almost
-    # always a JArray), and flip an identifier receiver ONLY when it names an array-typed field
-    # (_LENGTH_ARRAY_FIELDS). `->length(` (a method) and `->lengthX` are untouched either way.
-    # Either flip is skipped when the receiver is typed as a scalar-`length` class (a `(World*)` cast,
-    # a World-returning call, a World-typed field: _LENGTH_SCALAR_*); an identifier naming BOTH an array
-    # field and a World-typed field is ambiguous and is left as emitted.
-    text = re.sub(r'([)\]])->length\b(?!\s*\()', _flip_length_after_bracket, text)
-    text = re.sub(r'\b(\w+)->length\b(?!\s*\()', _flip_length_after_ident, text)
     # DISCARDED-NEW LEAK: a statement that is a bare `new X(...);` (allocation whose result is never stored)
     # is a no-op in Java (the temporary is GC'd immediately) but LEAKS in C++. Faithful even in the original
     # -- e.g. RubyDung.render() has Notch's stray `new Cube(0, 0);`. Rewrite to `delete new X(...);` so the
     # ctor's side effects (if any) still run and the object is freed. Skips args containing a nested `new`
-    # (deleting the outer object could double-free the inner one) -- left as-is for manual review.
+    # (deleting the outer object could double-free the inner one) -- left as-is for manual review -- and
+    # FIXED BUG discarded-new-escapes: a class whose constructor hands out `this` (Item registers itself
+    # in Item.itemsList) is kept by someone else; deleting it left them a dangling pointer.
     def _fix_discarded_new(_m):
         indent, stmt = _m.group(1), _m.group(2)
         if re.search(r'\bnew\b', stmt[3:]):
             return _m.group(0)
+        if re.match(r'new\s+([A-Za-z_]\w*)', stmt).group(1) in _THIS_ESCAPES:
+            return _m.group(0)
         return '%sdelete %s  // J2X-BUGFIX discarded-new-leak' % (indent, stmt)
-    text = re.sub(r'(?m)^(\s*)(new\s+[A-Za-z_][\w:]*\s*\([^;]*\)\s*;)\s*$', _fix_discarded_new, text)
-    # `a - 3 >> 4` -> `(a - 3) >> 4`: parenthesize a shift's arithmetic operand (MSVC C4554). Behaviour-
-    # preserving (Java/C++ agree additive/multiplicative binds tighter than shift); only silences the warn.
-    return '\n'.join(_paren_shift_operands(_wrap_literal_method(_wrap_new_alloc_chains(ln)))
-                     for ln in text.split('\n'))
+    return re.sub(r'(?m)^(\s*)(new\s+[A-Za-z_][\w:]*\s*\([^;]*\)\s*;)\s*$', _fix_discarded_new, text)
 
 
 def discover(java_dir):
@@ -805,6 +594,38 @@ def derive_nullability(classes, resolver):
     return getters, gtypes
 
 
+_THIS_AS_VALUE = re.compile(r'\bthis\b(?!\s*(?:\.|->|\())')
+
+
+def compute_this_escapes(classes):
+    """The classes whose constructor (or instance initialiser) uses `this` as a value -- stores it, passes
+    it -- and every class below one (its constructor runs the parent's). An object of one of these is kept
+    by someone else after `new`, so it must not be freed where the `new` is a bare statement."""
+    by_name = dict((c.name, c) for c in classes)
+    own = set()
+    for c in classes:
+        parts = [t for k in c.constructors() for _ln, t in (k.body or ())]
+        parts += [f.initializer for f in c.instance_fields() if f.initializer]
+        for block in getattr(c, 'inst_inits', ()) or ():
+            parts += [t for _ln, t in block]
+        if any(_THIS_AS_VALUE.search(t) for t in parts):
+            own.add(c.name)
+    out = set()
+    for c in classes:
+        k = c
+        while k is not None:
+            if k.name in own:
+                out.add(c.name)
+                break
+            k = by_name.get(k.parent)
+    return out
+
+
+def _read_text(path):
+    with open(path, encoding='utf-8', errors='replace') as f:
+        return f.read()
+
+
 def build_resolver(classes, value_types=None):
     names = set(c.name for c in classes)
     enums = set(c.name for c in classes if c.is_enum)
@@ -1078,7 +899,6 @@ _ONE_AT_A_TIME = threading.Lock()
 def _convert_restoring(java_dir, out_dir, value_types, ledger, write_report, cpp_std, platform, progress_cb,
                        platform_refs, sdk_override, emit_debug, overlay_dir, edition, mc_version):
     from codebreaker.java import profiles as _profiles
-    from codebreaker.java.emit import statements as _statements
     _prev_profile = _profiles.active().name
     _base_getters = set(typemap.KNOWN_NULLABLE_GETTERS)
     _base_gtypes = dict(typemap.NULLABLE_GETTER_RETURN_TYPE)
@@ -1091,7 +911,10 @@ def _convert_restoring(java_dir, out_dir, value_types, ledger, write_report, cpp
     finally:
         typemap.KNOWN_NULLABLE_GETTERS.clear(); typemap.KNOWN_NULLABLE_GETTERS.update(_base_getters)
         typemap.NULLABLE_GETTER_RETURN_TYPE.clear(); typemap.NULLABLE_GETTER_RETURN_TYPE.update(_base_gtypes)
-        _statements.refresh_nullable_getters()
+        from codebreaker.java.emit import source as _emit_source
+        _emit_source.TREE_BODIES = None                # phase 1's IR bodies never outlive their conversion
+        global _PROJECT
+        _PROJECT = _projects_mod.GENERIC              # nor does its project
         if _profiles.active().name != _prev_profile:
             _profiles.use(_prev_profile)
 
@@ -1163,9 +986,13 @@ def _convert(java_dir, out_dir, value_types=None, ledger=None, write_report=True
     # typemap/rules/vcxproj/signatures/pipeline, so it MUST run before build_resolver (which reads
     # typemap.DEFAULT_VALUE_TYPES). convert() restores it in a `finally` (even on an exception), so
     # repeated in-process conversions can't drift.
-    from codebreaker.java import profiles as _profiles, edition as _edition
+    from codebreaker.java import profiles as _profiles, projects as _projects
+    global _PROJECT
+    _PROJECT = _projects.choose(classes, edition=edition, mc_version=mc_version)
+    if _PROJECT is not _projects.GENERIC:
+        _prog('[project] %s' % _PROJECT.name)
     _prev_profile = _profiles.active().name
-    _ed_name = _edition.resolve(edition, mc_version=mc_version, classes=classes)
+    _ed_name = _PROJECT.profile_for(edition, mc_version=mc_version, classes=classes)
     if _ed_name and _ed_name != _profiles.active().name:
         _profiles.use(_ed_name)
         _prog('[edition] active target profile: %s' % _ed_name)
@@ -1177,14 +1004,17 @@ def _convert(java_dir, out_dir, value_types=None, ledger=None, write_report=True
     compute_mi_forwards(classes)
     resolver = build_resolver(classes, value_types)
     resolver.markers = markers                            # dropped EmptyN markers -> strip their call-site args
+    # classes whose constructor makes a virtual call Java would dispatch to the override (Block's
+    # isOpaqueCube, Entity's entityInit): built in two phases, `(new C())->j2xInit(args)` (see twophase.py)
+    from codebreaker.java import twophase as _twophase
+    resolver.two_phase = _twophase.compute(classes, resolver.values)
+    if resolver.two_phase:
+        _prog('[resolve] %d class(es) built in two phases (virtual calls in constructors)' % len(resolver.two_phase))
     _prog('[resolve] done (%d known classes, %d interfaces, %d enums)'
           % (len(resolver.known), len(resolver.interfaces), len(resolver.enums)))
 
-    # Corpus array-FIELD names -> gate the `->length`->`.length` finalize flip so a real scalar `length`
-    # field on a class pointer (Indev World.length) keeps its `->` while a missed array-field length is
-    # still corrected. (See _finalize_emitted.)
-    global _LENGTH_ARRAY_FIELDS, _LENGTH_SCALAR_CLASSES, _LENGTH_SCALAR_RECEIVERS
-    _LENGTH_ARRAY_FIELDS, _LENGTH_SCALAR_CLASSES, _LENGTH_SCALAR_RECEIVERS = compute_length_sets(classes)
+    global _THIS_ESCAPES
+    _THIS_ESCAPES = compute_this_escapes(classes)
 
     # Java collection out-params -> C++ references. A method that MUTATES a List/Map/Set param writes the
     # caller's collection; modelled as a value struct it would copy instead, silently dropping the writes
@@ -1195,14 +1025,12 @@ def _convert(java_dir, out_dir, value_types=None, ledger=None, write_report=True
     # DERIVE nullable getters from the corpus and union into the guarded set for THIS conversion, so
     # emit-time null-guarding + the null-deref rule cover getters that can `return null` on any corpus
     # (not just the Alpha whitelist). convert()'s `finally` restores the module globals across calls.
-    from codebreaker.java.emit import statements as _statements
     _base_getters = set(typemap.KNOWN_NULLABLE_GETTERS)
     _base_gtypes = dict(typemap.NULLABLE_GETTER_RETURN_TYPE)
     d_getters, d_gtypes = derive_nullability(classes, resolver)
     typemap.KNOWN_NULLABLE_GETTERS |= d_getters
     for _k, _v in d_gtypes.items():
         typemap.NULLABLE_GETTER_RETURN_TYPE.setdefault(_k, _v)
-    _statements.refresh_nullable_getters()
     _prog('[nullability] derived %d additional nullable getter(s) from the corpus'
           % len(d_getters - _base_getters))
 
@@ -1269,6 +1097,25 @@ def _convert(java_dir, out_dir, value_types=None, ledger=None, write_report=True
             _write(os.path.join(out_dir, 'Inflate' + _ext),
                    _read(_data_path('platform', 'reference', 'Inflate.reference' + _ext)))
 
+    # THE TRANSLATOR (docs/TRANSLATOR_DESIGN.md): every method body, constructor and initialiser comes from
+    # javac's typed tree through codebreaker/translate's IR and C++03 back end.
+    from codebreaker.java import probe as _probe
+    from codebreaker.translate.backends import cpp03 as _cpp03
+    from codebreaker.verify import java as _vjava
+    from codebreaker.base import settings as _settings
+    _cp = list(_probe.libraries())
+    _shim = _probe.shims(_settings.state('translate'), _vjava.jdk()[0]) if _cp else ''
+    _ctx = _cpp03.Context(resolver, classes)
+    _ctx.ledger = ledger
+    _ctx.char_map = dict(_PROJECT.char_map)
+    _units = _cpp03.java_units(java_dir, ([_shim] if _shim else []) + _cp)
+    # the console's fixes to the game's own logic, made on the tree before it is written (by shape, so no
+    # printing of the C++ hides a site): sound routed to XACT, the applet ping, the render budget and NaN
+    _patched = _PROJECT.ir_patches(_units, platform)
+    tree = _cpp03.Bodies(_ctx, _units)
+    emit_source.TREE_BODIES = tree
+    _prog('[translate] the IR front end lowered %d classes' % len(tree.decls))
+
     headers = sources = 0
     init_classes = []                                # concrete classes whose initStatics() does real work
     total = len(classes)
@@ -1315,69 +1162,14 @@ def _convert(java_dir, out_dir, value_types=None, ledger=None, write_report=True
     # from the registration table, and reuse sites (BlockSign/SpawnerAnimals) call it via a shared
     # header. Runs before the rules scan so the reflection-unsupported findings drop.
     from codebreaker.java import reflection_factory
-    _rf = reflection_factory.run(out_dir)
+    _rf = reflection_factory.run(out_dir, registrars=_PROJECT.registrars)
     if _rf['total_sites']:
         _prog('[reflect] %d registries -> factories (%d classes), %d sites rewritten (%d reused)'
               % (len(_rf['registries']), _rf['total_classes'], _rf['total_sites'], len(_rf['reused'])))
 
-    # SFX BYPASS (console): SoundManager gates every sound effect on the OGG sound pool, which is EMPTY on
-    # the console (sound comes from XACT banks via the Audio.reference bridge) -> getRandomSoundFromSoundPool
-    # returns NULL -> all SFX silent. Drop the null-guard and route the sound name straight to the bridge as
-    # the XACT cue, migrating the Alpha/Indev hand-fix into the emitter so every convert gets working SFX from
-    # one place (Beta's SoundManager overlay had FORGOTTEN it -> silent). xbox360 only (depends on the real
-    # Audio bridge). See j2ctool/sound_fix.py. Runs before overlays so an overlaid SoundManager can still win.
-    if platform == 'xbox360':
-        from codebreaker.java.console import sound_fix as _sfx
-        _sf = _sfx.run(out_dir)
-        if _sf['sites']:
-            _prog('[sound] SFX+music bypass: %d site(s) routed to the XACT bridge across %d file(s)'
-                  % (_sf['sites'], len(_sf['files'])))
-        if _sf['stranded']:
-            _prog('[sound] WARNING: a soundPool*->getRandomSound null-guard survived in %s -- sound may be '
-                  'silent there (guard shape changed; update sound_fix.py)' % ', '.join(_sf['stranded']))
-
-    # CONTROLLER MENU NAVIGATION: inject the D-pad menu nav adapter into GuiScreen + the per-frame call, so
-    # button menus are navigable with a pad on the console. The nav ALGORITHM lives in Input.reference
-    # (Input::menuNavSelect); this only injects the thin, edition-uniform adapter. Migrated from the Alpha
-    # hand-port overlay so no edition ships a dead menu again. xbox360 only; before overlays (overlay wins).
-    if platform == 'xbox360':
-        from codebreaker.java.console import controller_nav as _cnav
-        _cn = _cnav.run(out_dir)
-        if _cn['guiscreen_cpp'] and _cn['callsite']:
-            _prog('[controller] menu nav injected into GuiScreen (+ per-frame call)')
-        if _cn['missing']:
-            _prog('[controller] WARNING: menu-nav anchor(s) not found -> menus may be un-navigable: %s'
-                  % '; '.join(_cn['missing']))
-
-    # APPLET ANTI-PIRACY PING: early MC's setLevel opens getDocumentBase()->openStream() (a level-count /
-    # minecraft.net host check). On console URL.openStream() is a NULL stub -> readLine() faults (uncatchable)
-    # -> pressing "Create" crashes on setLevel's first line. Drop the ping, set the level directly (matches the
-    # OG Indev hand-port). xbox360 only; before overlays. See j2ctool/applet_ping.py.
-    if platform == 'xbox360':
-        from codebreaker.java.console import applet_ping as _ap
-        _apr = _ap.run(out_dir)
-        if _apr['sites']:
-            _prog('[applet] anti-piracy URL ping neutralized: %d site(s) across %d file(s)'
-                  % (_apr['sites'], len(_apr['files'])))
-        if _apr['stranded']:
-            _prog('[applet] WARNING: a getDocumentBase()->openStream() ping survived in %s -- may crash on '
-                  'setLevel (ping shape changed; update applet_ping.py)' % ', '.join(_apr['stranded']))
-
-    # CONSOLE RENDER FIXES: (1) RenderGlobal::updateRenderers rebuilt EVERY dirty chunk in one frame -- a
-    # fresh world is 1000+ chunks, so the frame never presented (stuck on "Spawning"); cap to a few chunk
-    # rebuilds/frame (nearest first). (2) EntityRenderer::hurtCameraEffect divided 0/0 on spawn
-    # (hurtTime=0) -> NaN camera matrix -> invisible world; guard hurtTime>0. Both match the proven OG
-    # hand-ports. xbox360 only; before overlays. See j2ctool/render_fix.py.
-    if platform == 'xbox360':
-        from codebreaker.java.console import render_fix as _rfx
-        _rf = _rfx.run(out_dir)
-        if _rf['update']:
-            _prog('[render] chunk-rebuild budget applied to updateRenderers (%d site(s))' % _rf['update'])
-        if _rf['hurt']:
-            _prog('[render] hurt-camera 0/0 NaN guard applied (%d site(s))' % _rf['hurt'])
-        if _rf['stranded']:
-            _prog('[render] WARNING: a render-fix trigger survived in %s -- first in-game frame may hang '
-                  'or be invisible (shape changed; update render_fix.py)' % ', '.join(_rf['stranded']))
+    # the project's fixes and checks on the written program (Minecraft: the console's sound, menu
+    # navigation, applet ping and render fixes), before overlays so an overlay still has the last word
+    _PROJECT.after_emit(out_dir, platform, _patched, _prog)
 
     # PROJECT OVERLAYS: re-apply game/version-specific hand-fixes to GENERATED files -- leak `delete`s in
     # specific methods, the scheduled-tick value-comparing std::set, UI tweaks (OSK/FPS/tooltip), input
@@ -1392,15 +1184,20 @@ def _convert(java_dir, out_dir, value_types=None, ledger=None, write_report=True
     if _applied:
         _prog('[overlay] %d project overlay file(s) re-applied from %s' % (len(_applied), _ov_dir))
 
-    # KEYBIND MARKING (console): the game drives F1/F2/F3/F5/F8/F11/ESC/hotbar/... off physical keyboard
-    # keys that DON'T EXIST on the console. Tag every hardcoded key-press site with a greppable
-    # J2X-KEYBIND marker + KEYBIND_INDEX.md so each can be deliberately routed to a controller button or a
-    # menu toggle -- instead of discovering them one at a time in-game (the Show-FPS/F3 case).
-    if platform == 'xbox360':
-        from codebreaker.java import keybind_mark as _kbm
-        _kb = _kbm.run(out_dir)
-        _prog('[keybind] tagged %d keyboard key-press site(s) -> KEYBIND_INDEX.md (route to controller/menu)'
-              % len(_kb['sites']))
+    # TWO-PHASE CONSTRUCTION: every `new C(args)` of a two-phase class -- the emitted code's, the generated
+    # factories', the reference layer's and the overlays' -- becomes `(new C())->j2xInit(args)`. Last of the
+    # rewrites, so nothing after it makes a plain `new C(...)` again.
+    _tp = _twophase.run(out_dir, resolver.two_phase)
+    if _tp['sites']:
+        _prog('[twophase] %d construction site(s) across %d file(s) -> (new C())->j2xInit(...)'
+              % (_tp['sites'], len(_tp['files'])))
+    _stale = [c for c in sorted(resolver.two_phase) if os.path.isfile(os.path.join(out_dir, c + '.cpp'))
+              and ('%s::j2xInit(' % c) not in _read_text(os.path.join(out_dir, c + '.cpp'))]
+    if _stale:
+        _prog('[twophase] WARNING: %s has no j2xInit (an overlay replaced it?) -- it will not link' % ', '.join(_stale))
+
+    # the project's markers over the final code (Minecraft: keyboard keys the console does not have)
+    _PROJECT.after_construction(out_dir, platform, _prog)
 
     # FORWARDER COALESCE: fold pure redirect headers (ByteBuffer.h -> NIOBuffers.h, Keyboard.h -> Input.h)
     # into their targets and delete them -- fewer files, no shims. Runs BEFORE the prune so the prune sees
@@ -1427,19 +1224,6 @@ def _convert(java_dir, out_dir, value_types=None, ledger=None, write_report=True
                                    meta={'output_dir': os.path.abspath(out_dir), 'profile': 'rewrite (j2ctool)'})
         _prog('[report] written to %s' % rep)
 
-    # asset manifest: what textures/sounds/music/lang files must ship in the content folder
-    from codebreaker.java import content
-    cm = content.write_content_md(java_dir, out_dir)
-    _prog('[content] asset manifest written to %s' % cm)
-
-    # achievement conversion: map the program's achievements to the console achievement system
-    # (title config + networked profile write) -- only if the program actually defines any.
-    from codebreaker.java.console import achievements as _ach
-    _found = _ach.scan_achievements(out_dir)
-    if _found:
-        _ach.run(out_dir, out_dir)
-        _prog('[achievements] %d found -> ACHIEVEMENTS.md + achievements.xlast + Achievements.h/.cpp' % len(_found))
-
     # the single debug file: one master switch (DEBUG_ENABLED) gating every DBG_* macro, so all
     # debug instrumentation across the codebase is toggled from one place. Concise + rate-limited.
     # Opt-in: the UI/CLI decides whether the port gets debug support at all.
@@ -1450,15 +1234,8 @@ def _convert(java_dir, out_dir, value_types=None, ledger=None, write_report=True
     else:
         _prog('[debug] debug support NOT emitted (opt-in disabled)')
 
-    # platform-layer coverage: which video/input/audio/fileIO/network/memory symbols the game uses,
-    # classified REUSABLE (Alpha reference) / STUB / MISSING, with an implementation-choice menu.
-    from codebreaker.java.console import platform_coverage
-    from codebreaker.java._paths import data_path as _data_path
-    _ref_dir = _data_path('platform', 'reference')
-    pc_path, _pc = platform_coverage.write_report(
-        out_dir, reference_dir=(_ref_dir if os.path.isdir(_ref_dir) else None),
-        runtime_files=set(rt_files.keys()))
-    _prog('[platform] coverage report written to %s' % pc_path)
+    # the project's own reports (Minecraft: asset manifest, achievements, platform-layer coverage)
+    _PROJECT.reports(java_dir, out_dir, rt_files.keys(), _prog)
 
     # API-mapping coverage: which external Java/library symbols the source references, resolved
     # against the API-mapping registry for the target language+dialect. APIMAP.md is the enumerable
@@ -1488,6 +1265,11 @@ def _convert(java_dir, out_dir, value_types=None, ledger=None, write_report=True
 
     # (the nullable-getter globals and the target profile are restored by convert()'s `finally`)
 
+    emit_source.TREE_BODIES = None
+    _prog('[translate] %d method bodies from the IR; %d untranslated (J2X-GAP%s)'
+          % (tree.written, sum(tree.declined.values()),
+             ''.join(', %s %d' % kv for kv in tree.declined.most_common(8))))
+
     cats = ledger.totals_by_category()
     sevs = ledger.totals_by_severity()
     _prog('[done] %d events: %d PORTED, %d GUESSED, %d STUBBED, %d RISK, %d HIGH-sev'
@@ -1497,6 +1279,7 @@ def _convert(java_dir, out_dir, value_types=None, ledger=None, write_report=True
     return {
         'parsed': len(classes), 'headers': headers, 'sources': sources,
         'markers': sorted(markers),             # empty decompiler marker classes, dropped on purpose
+        'tree_bodies': (tree.written, dict(tree.declined)),
         'rule_findings': rule_findings, 'events': len(ledger),
         'high': sevs.get(Severity.HIGH, 0),
         'report': rep,
