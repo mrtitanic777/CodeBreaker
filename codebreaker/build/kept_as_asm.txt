@@ -1,0 +1,4 @@
+# Functions a module build keeps as their instructions, whatever the gate says of their C:
+# C that passes the gate but that a run of the whole module showed wrong. One per line --
+#   <module>  <function>  <what its C did wrong, and where it showed>
+# A line goes when the decompiler writes that function right (the module run again to show it).

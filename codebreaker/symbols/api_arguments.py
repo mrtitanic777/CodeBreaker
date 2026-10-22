@@ -315,10 +315,23 @@ _product = None
 
 
 def _cache16_path():
-    """One table per product: USER.171 is not the same function in every Windows."""
+    """One table per product: USER.171 is not the same function in every Windows -- and per way
+    of reading it: named by the code that reads an export (arg_bytes, describe.returns and
+    .forwards), so a table made by an older reading is not reused. (The one table kept before
+    went on giving the sizes it was first given: USER.471, lstrcmpi, at 12 bytes long after the
+    reading said 10.)"""
     from codebreaker.base import corpus, settings
     name = corpus.current()
-    return settings.state("api16.json" if name == settings.get("target") else "api16_%s.json" % name)
+    return settings.state(("api16.%s.json" if name == settings.get("target") else "api16_" + name + ".%s.json")
+                          % _reading())
+
+
+def _reading():
+    import hashlib
+    import inspect
+    from codebreaker.decompile import describe
+    src = "".join(inspect.getsource(f) for f in (arg_bytes, describe.returns, describe.forwards))
+    return hashlib.sha1(src.encode("utf-8")).hexdigest()[:10]
 
 
 def _load16():
@@ -372,8 +385,17 @@ def arg_bytes(module, ordinal):
             s = segs.get(e["seg"]) if e else None
             if s and s["kind"] == "CODE" and s["file_off"]:
                 code = nef.data[s["file_off"]:s["file_off"] + s["length"]]
+                # (a thunk that puts a word of its own under the return address and goes on:
+                # what its callers push is what the body removes less what it added -- Win95
+                # USER.471, lstrcmpi, read as its body's `retf 0Ah` gave the C two arguments too many)
+                own = type("Exporter", (), {})()
+                own.segment_bytes = {k: bytes(nef.data[g["file_off"]:g["file_off"] + g["length"]])
+                                     for k, g in segs.items() if g["kind"] == "CODE" and g["file_off"]}
+                fwd = describe.forwards(own, e["seg"], e["offset"], "far")
                 kind, pop = describe.returns(code, e["offset"])
-                if kind == "far" and pop >= 0:
+                if fwd is not None:
+                    value = fwd
+                elif kind == "far" and pop >= 0:
                     value = pop
         cache[key] = value
         try:
