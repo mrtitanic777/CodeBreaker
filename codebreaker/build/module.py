@@ -332,9 +332,20 @@ def _assembled16(b, nef, at, segs, stems, public, folder, env, carried=(), force
     def symbol_for(kind, *what):
         if kind == "function":
             name = at.get(what)
-            return public[name][0] if name in public else entries.get(what)
+            if name in public:
+                return public[name][0]
+            if what not in entries and name in stems:
+                # (a function built on its own -- from C, or assembled by itself -- by the name it
+                # links under: NETDI's 9:0000 and 48:0000, far pointers to them in assembly
+                # beside -- with no symbol, 76 functions of four segments were refused as assembly)
+                return "_" + name
+            return entries.get(what)
         if kind == "segment":
-            return in_segment.get(what[0])
+            # (any symbol in the segment gives its selector -- a function of it built on its own
+            # too: NETDI's segments 9 and 48 hold one each, written in assembly, and the selectors
+            # of them in the code beside had no symbol)
+            return in_segment.get(what[0]) or next(
+                ("_" + n for (sg, _o), n in sorted(at.items()) if sg == what[0] and n in stems), None)
         if kind == "data":                                   # a data segment: the auto one, or one carried
             if what[0] == nef.h.get("autodata_seg"):
                 return "_codebreaker_data"
@@ -511,14 +522,16 @@ def _assembled16(b, nef, at, segs, stems, public, folder, env, carried=(), force
             if f.text is None and f.reaches is not None:
                 # it jumps into the middle of a function beside it: that one was written in
                 # assembly too (nothing in its own code said so); the run takes it in
-                inside = max([o for o in starts[seg] if o <= f.reaches] or [None])
+                inside = max([o for o in starts.get(seg, ()) if o <= f.reaches] or [None])
                 if inside is not None and at[(seg, inside)] not in forced and at[(seg, inside)] in public:
                     joined.add(at[(seg, inside)])
                     continue
             why = f.why if f.text is None else f.assembled
             done[run] = ("why", why) if why else ("stem", "asm/" + stems[run[0]].replace("/", "_"), f)
         for seg, t in wanted:
-            inside = max([o for o in starts[seg] if o <= t] or [None])
+            # (a segment no function is known to start in has nothing to give an entry: KRNL386's
+            # segment 4 and GDI's 45, reached far from a run's bytes -- the build stopped there)
+            inside = max([o for o in starts.get(seg, ()) if o <= t] or [None])
             name = at.get((seg, inside)) if inside is not None else None
             if name is None:
                 continue
@@ -564,7 +577,10 @@ def _assembled16(b, nef, at, segs, stems, public, folder, env, carried=(), force
     return out
 
 
-_REGISTER_IN = re.compile(r"\b(?:in|unaff)_(BX|CX|DX|SI|DI)\b")
+_REGISTER_IN = re.compile(r"\b(?:in|unaff)_(AL|AH|AX|BL|BH|BX|CL|CH|CX|DL|DH|DX|SI|DI)\b")
+_WHOLE = {"al": "a", "ah": "a", "ax": "a", "eax": "a", "bl": "b", "bh": "b", "bx": "b", "ebx": "b",
+          "cl": "c", "ch": "c", "cx": "c", "ecx": "c", "dl": "d", "dh": "d", "dx": "d", "edx": "d",
+          "si": "si", "esi": "si", "di": "di", "edi": "di"}      # (a register by its whole: AL, AH and AX are A)
 
 
 def _registers_c_cannot_carry(nef, segs, at, texts):
@@ -582,7 +598,7 @@ def _registers_c_cannot_carry(nef, segs, at, texts):
     for (sg, o), n in at.items():
         starts.setdefault(sg, []).append(o)
         by_offset.setdefault(o, []).append((sg, n))
-        regs = {r.lower() for r in _REGISTER_IN.findall(texts.get(n, "").split("{", 1)[-1])}
+        regs = {_WHOLE[r.lower()] for r in _REGISTER_IN.findall(texts.get(n, "").split("{", 1)[-1])}
         if regs:
             takes.setdefault(o, []).append((sg, n, regs))
     for sg in starts:
@@ -620,7 +636,10 @@ def _registers_c_cannot_carry(nef, segs, at, texts):
                 for csg, callee, regs in takes.get(target, []):
                     if (i.mnemonic == "call" and csg != sg) or callee == n:
                         continue
-                    set_ = [p for p in prev[-3:] if p.op_str.split(",")[0].strip() in regs
+                    # (by the whole register: SUWIN's 7:0056 `mov ax, es:[si]` / `call 0`, and
+                    # 7:0000 compares AL with the character looked for -- the C passed no AL, found
+                    # no dot, and Setup set MSDOS.SYS aside as WINBOOT.---: Windows never started)
+                    set_ = [p for p in prev[-3:] if _WHOLE.get(p.op_str.split(",")[0].strip()) in regs
                             and p.mnemonic in ("mov", "xor", "sub", "lea", "les", "lds", "add", "or")]
                     if set_:
                         out.setdefault(n, "it passes %s to %s in a register (%04x)" % (
@@ -1807,7 +1826,9 @@ def _gate16(path, folder, names, m):
 
 
 def main(argv):
-    """python -m codebreaker build <module> [--out DIR] [--no-run]"""
+    """python -m codebreaker build <module> [--out DIR] [--no-run]
+
+    Without --out the build goes into the module's project folder: Converted/<name>/build/."""
     out = argv[argv.index("--out") + 1] if "--out" in argv else None
     names = [a for a in argv if not a.startswith("--") and a != out]
     if not names:
@@ -1815,8 +1836,19 @@ def main(argv):
         return 2
     bad = 0
     for name in names:
-        b = build(name, outdir=out, call="--no-run" not in argv)
+        proj = None
+        where = out
+        if not where:
+            from codebreaker.base import converted
+            path = corpus.retail(name)
+            if path:
+                proj = converted.project(path)
+                where = proj.build
+        b = build(name, outdir=where, call="--no-run" not in argv)
         print(b.report())
+        if proj:
+            proj.record("build", [proj.build], notes="the whole module built from its recovered source: %s"
+                        % ("linked: %s" % b.image if b.linked else "did not link"))
         if b.linked:
             print("  image       %s" % b.image)
         bad += 0 if b.linked else 1
