@@ -262,6 +262,278 @@ def test_object_file_of_the_16_bit_compiler_is_read():
                                  "#define __stdcall16far __far __stdcall\n", "")
     assert "#define __far _far" in header and "pragma aux" not in header and "long long" not in header
     assert "#define __stdcall16far __far __stdcall" in header
+    header, _text = msc6.dialect("extern char __based(__segname(\"S\")) s[];\n", "")
+    assert "#define __based _based" in header and "#define __segname _segname" in header
+
+
+def test_the_16_bit_compiler_s_function_is_cut_out_by_its_name():
+    """A header's own functions come first in the code segment: the function judged is found by
+    its public name, from there to the next public, with its fix-ups marked."""
+    from codebreaker.build import msc6
+
+    def record(kind, body):
+        return bytes([kind]) + (len(body) + 1).to_bytes(2, "little") + body + b"\0"
+    helper, judged = bytes([0x55, 0x8B, 0xEC, 0x5D, 0xC3]), bytes([0x55, 0x9A, 0, 0, 0, 0, 0x5D, 0xCB])
+    obj = (record(0x80, b"\x03f.c")
+           + record(0x96, b"\x00\x05_TEXT\x04CODE")                        # names 1 (empty), 2, 3
+           + record(0x98, bytes([0x28]) + (len(helper + judged)).to_bytes(2, "little") + b"\x02\x03\x01")
+           + record(0x90, b"\x00\x01" + b"\x07_helper\x00\x00\x00" + b"\x07_judged" + (5).to_bytes(2, "little") + b"\x00")
+           + record(0x8C, b"\x04_ext\x00")                                  # external 1, the call's target
+           + record(0xA0, b"\x01\x00\x00" + helper + judged)
+           + record(0x9C, bytes([0xCC, 0x06, 0x26, 0x01, 0x01]))            # a far pointer at +6 (judged's +1)
+           + record(0x8A, b"\x00"))
+    assert msc6.function_code(obj, "judged") == (judged, bytes([0, 1, 1, 1, 1, 0, 0, 0]))
+    assert msc6.function_code(obj, "_HELPER")[0] == helper and msc6.function_code(obj, "none") is None
+
+
+def test_pascal_calls_are_said_first_pushed_first():
+    """OpenWatcom's __stdcall lists arguments right to left; said as Microsoft's _pascal the list is
+    turned around, and an offset with its segment register is one far pointer (SUWIN's sub_1_06AA:
+    GetClientRect(hwnd, &rc) then Rectangle(hdc, left, top, right, bottom))."""
+    from codebreaker.build import msc6
+    text = ("int2 __stdcall16near f(param_1,param_2)\n{\n"
+            "  USER_33((int2)&aiStack_c[0],unaff_SS,param_1);\n"
+            "  return GDI_22(aiStack_c[3],aiStack_c[2],g(a, b),aiStack_c[0],param_2);\n"
+            "  x = USER_25(\"a,(b\",0);\n}")
+    names = msc6.pascal_names("extern uint4 __far __stdcall GDI_22();\nextern uint4 __far __stdcall USER_33();", text)
+    assert names == {"USER_33", "GDI_22", "f"}
+    out = msc6.pascal_order(text, names)
+    assert "f(param_2, param_1)" in out
+    assert "USER_33(param_1, (void __far *)&aiStack_c[0])" in out
+    assert "GDI_22(param_2, aiStack_c[0], g(a, b), aiStack_c[2], aiStack_c[3])" in out
+    assert 'USER_25("a,(b",0)' in out                          # not a pascal callee: as it was
+    # a 4-byte value split into its two words is the value (lstrcpy's LPCSTR in SUWIN's sub_2_30FC)
+    assert msc6.pascal_order("KERNEL_88((int2)param_1, (int2)((uint4)param_1 >> 0x10));", {"KERNEL_88"}) == \
+        "KERNEL_88(param_1);"
+
+
+def test_a_constant_near_address_is_a_variable_and_a_batch_s_errors_name_their_functions(tmp_path):
+    """`*(int2 *)0x63b2` is said as a data-segment variable (Microsoft C addresses a variable
+    directly, a constant pointer through a register); and a source file of several functions that
+    the compiler refuses names the functions its errors are in, so the rest stay together."""
+    from codebreaker.build import msc6
+    decls, text = msc6.ds_globals("  *(xunknown1 *)0x34ee = 1;\n  x = *(int2 *)0x63b2 + *(int2 *)0x63b2;\n"
+                                  "  y = *(uint2 __far *)p;\n")
+    assert decls == "extern char codebreaker_d34ee[];\nextern char codebreaker_d63b2[];\n"
+    assert "(*(xunknown1 *)codebreaker_d34ee) = 1;" in text and "*(uint2 __far *)p" in text
+    files, starts = msc6._batch_files([["a", "b"]], {"a": (0, "int f()\n{\n}"), "b": (0, "int g()\n{\n}")}, "B")
+    assert files == [("B0", "int f()\n{\n}\n\nint g()\n{\n}")] and starts == [[(3, "a"), (7, "b")]]
+    (tmp_path / "B0.TXT").write_text("B0.C\nB0.C(8) : error C2065: 'x' : undeclared identifier\n")
+    assert msc6._refused(str(tmp_path / "B0.TXT"), starts[0]) == ["b"]
+    (tmp_path / "B1.TXT").write_text("B1.C\nm.h(211) : error C2059: syntax error : '('\n")
+    assert msc6._refused(str(tmp_path / "B1.TXT"), starts[0]) == []     # the header's: none told apart
+
+
+def test_an_api_called_by_number_is_said_through_the_sdk_where_its_arguments_fit():
+    """USER_107 is DefWindowProc(HWND, UINT, WPARAM, LPARAM): five words are four parameters, the
+    last two one LONG (MAKELONG, low first); a void API whose value is taken, and a call whose
+    arguments fit neither way, keep their numbers."""
+    from codebreaker.build import msc6
+    sdk = ("LRESULT WINAPI DefWindowProc(HWND, UINT, WPARAM, LPARAM);\nvoid    WINAPI MessageBeep(UINT);\n"
+           "LPSTR   WINAPI lstrcpy(LPSTR, LPCSTR);\n")
+    protos = msc6.sdk_prototypes(sdk)
+    assert protos["DefWindowProc"] == ["HWND", "UINT", "WPARAM", "LPARAM"] and protos.void == {"MessageBeep"}
+    text = "  x = USER_107(a5, a4, a3, a2, a1);\n  y = USER_104(a1);\n  USER_104(a1);\n  KERNEL_88(a2, a1, b);\n"
+    out = msc6.sdk_calls(text, protos)
+    assert "x = DefWindowProc(a5, a4, a3, MAKELONG(a1, a2));" in out
+    assert "y = USER_104(a1);" in out and "  MessageBeep(a1);" in out and "KERNEL_88(a2, a1, b);" in out
+
+
+def test_a_temporary_used_once_goes_back_into_its_expression():
+    """SUWIN's sub_2_40D8 was LocalAlloc(LMEM_ZEROINIT, lstrlen(s) + 1) in one expression: the
+    decompiler's temporaries -- one reassigned at once, a constant used two statements on -- fold
+    back; one used twice, or in a loop's condition, stays."""
+    from codebreaker.build import msc6
+    text = ("int2 __stdcall16far f(a1,a2)\nint2 a1;\nint2 a2;\n{\n  int2 iVar1;\n  int2 unaff_DS = codebreaker_ds();\n"
+            "  int2 a2_00;\n  int2 n;\n  int2 w;\n  \n  a2_00 = 0x40;\n  iVar1 = KERNEL_90(a1,a2);\n"
+            "  iVar1 = KERNEL_5(iVar1 + 1,a2_00);\n  n = g();\n  h(n, n);\n  w = g();\n  while (w != 0) {\n  }\n"
+            "  return iVar1;\n}")
+    out = msc6.fold_temporaries(text)
+    assert "  iVar1 = KERNEL_5(KERNEL_90(a1,a2) + 1,0x40);\n" in out and "a2_00" not in out
+    assert "  n = g();\n  h(n, n);" in out and "  w = g();\n  while (w != 0)" in out
+
+
+def test_a_pair_of_parameters_used_only_together_is_one_far_pointer_and_a_c_named_import_is_cdecl():
+    """sub_2_40D8's (a1, a2) is only ever passed on as a pair -- offset then segment -- so it was one
+    far pointer; a2 used alone keeps them apart. An import exported under a C name (_SUFORMATMESSAGEBOX)
+    is a cdecl function."""
+    from codebreaker.build import msc6
+    text = "int2 __stdcall16far f(a1,a2)\nint2 a1;\nint2 a2;\n{\n  x = KERNEL_90(a1,a2);\n  KERNEL_88(b, a1, a2);\n}"
+    out = msc6.join_far_parameters(text)
+    assert out.startswith("int2 __stdcall16far f(a1)\nvoid __far * a1;\n{") and "KERNEL_90(a1)" in out and "KERNEL_88(b, a1)" in out
+    assert msc6.join_far_parameters(text.replace("}", "  y = a2;\n}")) == text.replace("}", "  y = a2;\n}")
+    header = "extern uint4 __far __stdcall SETUPX_132();\nextern uint4 __far __stdcall USER_33();\n"
+    out = msc6.cdecl_imports(header, sdk="")
+    assert "__cdecl SETUPX_132();" in out and "__stdcall USER_33();" in out
+
+
+def test_the_last_mile_search_rewrites_a_comparison_the_way_a_source_had_it():
+    """Ghidra writes `0x19 < iVar1`; SUWIN's sub_3_200C was `iVar1 >= 0x1a` (cmp cx, 1Ah; jl):
+    the search's comparison rewrites give both sides of a constant, and either order of operands."""
+    import random
+    from codebreaker.verify import search16
+    assert search16._LEFT.sub(search16._left, "if (0x19 < iVar1) {") == "if (iVar1 >= 0x1a) {"
+    assert search16._COMPARE.sub(search16._compare, "x <= 0x19 && y > 3 && z >= -0x2") == \
+        "x < 0x1a && y >= 0x4 && z > -0x3"
+    text = "int f()\n{\n  int2 a;\n  uint2 b;\n  \n  if (0x19 < a) {\n  }\n}"
+    seen = {search16.rewrite(text, random.Random(s)) for s in range(40)}
+    assert text.replace("(0x19 < a)", "(a >= 0x1a)") in seen
+    assert text.replace("  int2 a;\n  uint2 b;", "  uint2 b;\n  int2 a;") in seen       # declaration order
+    assert text.replace("  int2 a;", "  uint2 a;") in seen                               # signedness
+    assert search16.rewrite("int f()\n{\n  return 0;\n}", random.Random(0)) is None
+
+
+def test_the_frame_structure_is_taken_apart_into_the_locals_a_source_declares():
+    """SUWIN's sub_2_0A92: two 260-byte buffers (one reached 10 bytes below its member, as the
+    decompiler printed it) and a word read through the structure become two buffers and a variable."""
+    from codebreaker.build import msc6
+    text = ("int2 f()\n{\n  _Packed struct {\n  xunknown1 axStack_200 [250];\n  xunknown1 axStack_106 [260];\n"
+            "  } codebreaker_frame;\n  int2 iVar1;\n\n  g((int2)codebreaker_frame.axStack_106);\n"
+            "  g((int2)(codebreaker_frame.axStack_200 + -10));\n"
+            "  iVar1 = (*(int2 *)((uint1 *)codebreaker_frame.axStack_200 + 0xf8));\n  return iVar1;\n}")
+    out = msc6.split_frame(text)
+    assert "codebreaker_frame" not in out
+    assert "xunknown1 local_106[260];" in out and "xunknown1 local_20a[258];" in out and "int2 local_108;" in out
+    assert "g((int2)((xunknown1 *)&local_106));" in out and "g((int2)((xunknown1 *)&local_20a));" in out
+    assert "iVar1 = local_108;" in out
+    # a frame reached some other way is left as it was
+    odd = text.replace("(int2)codebreaker_frame.axStack_106", "(int2)codebreaker_frame.axStack_999")
+    assert msc6.split_frame(odd) == odd
+
+
+def test_a_c_function_s_arguments_are_what_its_caller_takes_off():
+    """`add sp, 6` after a direct call: six bytes; at /Os `pop bx; pop cx`: four; a pop of DX
+    (a result's high word) says nothing."""
+    import capstone
+    from codebreaker.decompile import describe
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+    code = bytes.fromhex("6a5c5250" "9a00000000" "83c406" "9a00000000" "5b59" "9a00000000" "5a")
+    ins = list(md.disasm(code, 0))
+    assert [describe._caller_cleanup(ins, k) for k, i in enumerate(ins) if i.mnemonic == "lcall"] == [6, 4, 0]   # (used with CB_CALLER_ARGS=1)
+
+
+def test_source_files_are_told_by_push_cs_calls_and_an_if_else_can_be_turned_around():
+    """SUWIN's sub_2_594A calls sub_2_595C as `push cs; call` -- the same source file, so it and
+    everything between them is one file; a function no such call reaches is a file of its own.
+    The search's branch rewrite: `if (a == 0) {A} else {B}` -> `if (a != 0) {B} else {A}`."""
+    import random
+    from codebreaker.verify import match16, search16
+    # three functions of segment 2 at 0x10, 0x20, 0x30: the first calls the third near (push cs; call)
+    a = bytes([0x0E, 0xE8]) + (0x30 - (0x10 + 4)).to_bytes(2, "little", signed=True) + bytes([0xCB])
+    where = {1: (2, 0x10), 2: (2, 0x20), 3: (2, 0x30), 4: (2, 0x40)}
+    originals = {1: (a, b"\0" * len(a)), 2: (b"\xcb", b"\0"), 3: (b"\xcb", b"\0"), 4: (b"\xcb", b"\0")}
+    address = {"f1": 1, "f2": 2, "f3": 3, "f4": 4}
+    assert match16.source_files(["f1", "f2", "f3", "f4"], where, originals, address) == [["f1", "f2", "f3"], ["f4"]]
+    text = "int f()\n{\n  int2 a;\n  \n  if (a == 0) {\n    g();\n  }\n  else {\n    h();\n  }\n  return a;\n}"
+    seen = {search16.rewrite(text, random.Random(s)) for s in range(60)}
+    assert "int f()\n{\n  int2 a;\n  \n  if (a != 0) {\n    h();\n  }\n  else {\n    g();\n  }\n  return a;\n}" in seen
+
+
+def test_a_cextdef_is_numbered_with_the_other_externals():
+    """Microsoft C 8 names some externals through LNAMES (CEXTDEF, 0xBC): a fix-up's external index
+    counts them with the EXTDEFs (SETUPX's file of sub_2_1D92 at /O1 stopped the reader)."""
+    from codebreaker.formats import omf
+
+    def record(kind, body):
+        return bytes([kind]) + (len(body) + 1).to_bytes(2, "little") + body + b"\0"
+    code = bytes([0x9A, 0, 0, 0, 0, 0xCB])
+    obj = (record(0x80, b"\x03f.c") + record(0x96, b"\x00\x05_TEXT\x04CODE\x04_far")
+           + record(0x98, bytes([0x28]) + len(code).to_bytes(2, "little") + b"\x02\x03\x01")
+           + record(0xBC, b"\x04\x00")                                      # external 1: name 4, _far
+           + record(0x8C, b"\x04_ext\x00")                                  # external 2
+           + record(0xA0, b"\x01\x00\x00" + code)
+           + record(0x9C, bytes([0xCC, 0x01, 0x26, 0x02, 0x02]))            # a far pointer at +1, to external 2
+           + record(0x8A, b"\x00"))
+    o = omf.read(obj)
+    assert o.ext == ["_far", "_ext"] and o.fix[0][3] == ("ext", "_ext")
+
+
+def test_wine_s_spec_types_an_import_and_its_calls_are_said_one_argument_to_a_parameter():
+    """Wine's .spec: `33 pascal -ret16 GetClientRect(word ptr)`, a stub's arguments in its comment.
+    lstrcpy(segptr, str) called with four words gets its pointers joined, high word first; a call
+    whose words fit neither way leaves its import without a prototype."""
+    from codebreaker.build import msc6
+    from codebreaker.symbols import wine16
+    spec = wine16.read_spec("33  pascal -ret16 GetClientRect(word ptr) GetClientRect16\n"
+                            "7    stub     IpFindFirstLine #(word str str ptr)\n"
+                            "88  pascal   lstrcpy(segptr str) lstrcpy16\n1 pascal X(double) X16\n")
+    assert spec[33] == wine16.Export("GetClientRect", "pascal", ["word", "ptr"], True, False)
+    assert spec[7].args == ["word", "str", "str", "ptr"] and spec[7].stub and spec[1].args is None
+    ex = {("USER", 33): spec[33], ("KERNEL", 88): spec[88], ("USER", 1): wine16.Export("Y", "pascal", ["word"], True, False)}
+    header = ("extern uint4 __far __stdcall USER_33();\nextern uint4 __far __stdcall KERNEL_88();\n"
+              "extern uint4 __far __stdcall USER_1();\n")
+    texts = {"f": "  USER_33(param_1, (void __far *)&rc);\n  KERNEL_88(a2, a1, b2, b1);\n  USER_1(1, 2);\n"}
+    h, t = msc6.wine_typing(header, texts, lambda m, n: ex.get((m, n)))
+    assert "extern uint2 __far __stdcall USER_33(uint2, void __far *);" in h
+    assert "extern uint4 __far __stdcall KERNEL_88(void __far *, void __far *);" in h
+    assert "extern uint4 __far __stdcall USER_1();" in h
+    assert "KERNEL_88((void __far *)(((uint4)(uint2)(a2) << 16) | (uint2)(a1)), " \
+           "(void __far *)(((uint4)(uint2)(b2) << 16) | (uint2)(b1)));" in t["f"]
+    assert "USER_1(1, 2);" in t["f"]
+
+
+def test_a_run_time_library_routine_is_named_outside_the_linker_s_bytes(monkeypatch):
+    """A function that is a library routine byte for byte, outside the places the linker filled in
+    (the routine's fix-ups, the original's relocations), is the library's -- __aFlmul in SUWIN."""
+    from codebreaker.verify import runtime16
+    routine = bytes([0x55, 0x8B, 0xEC, 0x9A, 0, 0, 0, 0, 0x5D, 0xCA, 0x08, 0x00])
+    mask = bytes([0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0])
+    monkeypatch.setattr(runtime16, "_routines", [("MDLLCEW.LIB:__aFlmul", routine, mask)])
+    linked = bytes([0x55, 0x8B, 0xEC, 0x9A, 0x34, 0x12, 0xFF, 0xFF, 0x5D, 0xCA, 0x08, 0x00])
+    other = bytes([0x55, 0x8B, 0xEC, 0x9A, 0x34, 0x12, 0xFF, 0xFF, 0x5D, 0xCA, 0x06, 0x00])
+    got = runtime16.identify({"f": (linked, b"\0" * 12), "g": (other, b"\0" * 12)})
+    assert got == {"f": "MDLLCEW.LIB:__aFlmul"}
+
+
+def test_a_function_reading_ax_dx_or_bx_before_writing_it_takes_them_as_fastcall_arguments():
+    """SUWIN's 7:0000 begins `push bp / mov bp, sp / push ax` -- its char argument kept in its frame:
+    Microsoft's _fastcall. `xor ax, ax` writes AX without reading it; cdq writes DX (as EDX)."""
+    from codebreaker.decompile import describe
+    fastcall = bytes.fromhex("55" "8bec" "50" "a07a6c" "3846fe" "7504" "33c0" "c9" "c3")
+    plain = bytes.fromhex("c8080000" "57" "56" "33c0" "6699" "8956fa" "c9" "c3")     # enter; xor ax,ax; cdq; mov [bp-6],dx
+    assert describe.register_arguments(fastcall, 0)
+    assert not describe.register_arguments(plain, 0)
+
+
+def test_an_exported_function_s_parameters_are_typed_by_wine_s_spec():
+    """IpFindFirstLine(word, str, str, ptr), pascal: in stack order a pointer, two strings, a word --
+    seven words as decompiled, four parameters as written; a half used alone is FP_OFF / FP_SEG."""
+    from codebreaker.build import msc6
+    from codebreaker.symbols.wine16 import Export
+    text = ("int2 __stdcall16far IPFINDFIRSTLINE(a1,a2,a3,a4,a5,a6,a7)\nint2 a1;\nint2 a2;\nint2 a3;\nint2 a4;\n"
+            "int2 a5;\nint2 a6;\nint2 a7;\n{\n  x = g(a1,a2);\n  y = a3 + 1;\n  h(a4, a5,a6);\n  return a7;\n}")
+    out = msc6.wine_definition(text, Export("IpFindFirstLine", "pascal", ["word", "str", "str", "ptr"], False, True))
+    assert out.startswith("int2 __stdcall16far IPFINDFIRSTLINE(a1,a3,a5,a7)\nvoid __far * a1;\nvoid __far * a3;\n"
+                          "void __far * a5;\nint2 a7;\n{")
+    assert "x = g(a1);" in out and "y = FP_OFF(a3) + 1;" in out and "h(FP_SEG(a3), a5);" in out
+    assert msc6.wine_definition(text, Export("X", "pascal", ["word"], False, False)) == text   # (words that do not add up)
+
+
+def test_only_visual_c_1_52c_runs_without_the_emulator(monkeypatch):
+    """C/C++ 8.00c's CL is a Win32 program and runs on Windows itself; Microsoft C 6.0a is DOS's and
+    keeps the emulator; native16 = off keeps the emulator for both."""
+    from codebreaker.base import settings
+    from codebreaker.build import msc6
+    assert msc6._native("msc6") is None
+    real = settings.get
+    monkeypatch.setattr(settings, "get", lambda k, *a: "off" if k == "native16" else real(k, *a))
+    assert msc6._native("msvc152") is None
+
+
+def test_a_backpatch_record_is_added_into_the_code():
+    """Microsoft C 8 at /Od writes `sub sp, 0` and gives the frame's size in a BAKPAT record after
+    the function: the reader adds it in (SUWIN's sub_1_06AA is the original's bytes only with it)."""
+    from codebreaker.formats import omf
+
+    def record(kind, body):
+        return bytes([kind]) + (len(body) + 1).to_bytes(2, "little") + body + b"\0"
+    code = bytes([0x55, 0x8B, 0xEC, 0x81, 0xEC, 0, 0, 0x8B, 0xE5, 0x5D, 0xC3])
+    obj = (record(0x80, b"\x03f.c") + record(0x96, b"\x00\x05_TEXT\x04CODE")
+           + record(0x98, bytes([0x28]) + len(code).to_bytes(2, "little") + b"\x02\x03\x01")
+           + record(0xA0, b"\x01\x00\x00" + code)
+           + record(0xB2, b"\x01\x01" + (5).to_bytes(2, "little") + (10).to_bytes(2, "little"))
+           + record(0x8A, b"\x00"))
+    assert omf.read(obj).seg["_TEXT"][3:7] == bytes([0x81, 0xEC, 10, 0])
 
 
 def test_a_verdict_is_for_the_compiled_code():

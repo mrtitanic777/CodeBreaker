@@ -30,6 +30,7 @@ line and nothing above it.
 | x86 | 8086 - x86-64 | DOS, Windows 3.x/95, drivers | yes | yes (x86-64 spec present, unused) | Unicorn: DOS, Win16, Win32, VxD | yes |
 | PowerPC | 32/64-bit, VMX128 | Xbox 360, PowerPC images | yes (XEX, STFS, discs, GoD, FATX) | yes (Xenon: VMX128) | own interpreter | yes |
 | Bytecode | JVM | Java source to C++03 | n/a | n/a | the JVM | yes |
+| Bytecode | .NET CIL | XNA games (Xbox 360 Indie / Arcade, PC): `xna`, then `xna port` | yes (STFS, folders; XNB content, XACT banks) | n/a (ILSpy decompiles CIL to C#) | MonoGame (xna/runtime: content incl. Xbox byte order for buffers and textures, effects recovered as HLSL from Xenos microcode and compiled by mgfxc, players, storage, XACT, the controller with the keyboard; generated XNA API stubs; de4dot for obfuscated assemblies) | builds and runs (no per-function judge) |
 | 8-bit | 6502 (2A03) | NES | yes (iNES, NES 2.0) | yes (checked: 151/151) | own 6502 interpreter | yes |
 | 8-bit | Z80 | Master System, Game Gear, SG-1000 | yes (.sms .gg .sg; Sega mapper) | own table (every opcode, undocumented included) | own Z80 interpreter | yes (WLA-DX source) |
 | 8-bit | Z80 | ZX Spectrum, MSX | yes (.sna .z80 .tap; .rom up to 48 KB) | own table | own Z80 interpreter | yes (sjasmplus / pasmo source) |
@@ -38,7 +39,7 @@ line and nothing above it.
 | 8/16-bit | 6502, 65816, Z80, 68000, SPC700 | Atari, SNES, Neo Geo, C64, Apple II, arcade | no | 6502, Z80, 68000 yes | 6502, Z80, 68000 yes | no |
 | x86, console | Pentium III | original Xbox (XBE) | yes (as a PE image; kernel imports named) | yes | Unicorn (the 32-bit lane) | yes |
 | MIPS, SuperH | R3000, R4300, R5900, SH-2, SH-4 | PS1, N64, PS2, Saturn, Dreamcast, arcade | no | no | no | no |
-| PowerPC, Cell | Gekko, Broadway, Xenon, Cell PPU/SPU | GameCube, Wii, Xbox 360, PS3 | no | PPU yes, SPU no | no | no |
+| PowerPC, Cell | Gekko, Broadway, Cell PPU/SPU | GameCube, Wii, PS3 (the Xbox 360 is the PowerPC row above) | no | PPU yes, SPU no | no | no |
 | x86-64, ARM | x86-64, ARM7/9, ARMv7, AArch64 | PC 64-bit, GBA, DS, 3DS, Xbox One, PS4/5, phones, Switch | no | no | no | no |
 | Firmware | 8051, AVR, PIC, ARM Cortex-M, Xtensa | microcontrollers, BIOS/UEFI, device firmware | no | no | no | no |
 | Bytecode | Dalvik, .NET IL, scripts | Android, .NET, Lua and others | no | no | no | no |
