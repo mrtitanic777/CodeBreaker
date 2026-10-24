@@ -676,6 +676,15 @@ uint2 codebreaker_entry_sp(void);
 #define __stdcall16near __near __stdcall
 #define __cdecl16far __far __cdecl
 #define __cdecl16near __near __cdecl
+#ifdef __WATCOMC__
+/* Microsoft's _fastcall (describe: a near function reading AX, DX or BX before it writes them):
+   its arguments in AX, DX, BX, its result where Watcom puts one too (AL, AX, DX:AX: a `value
+   [ax]` here made every long-returning one "invalid return register"), and the registers
+   Microsoft C lets a function overwrite. Watcom has no keyword for it: each such function is
+   named in a pragma after its declaration. */
+#pragma aux codebreaker_fastcall "_*" parm caller [ax] [dx] [bx] modify [ax bx cx dx es];
+#define __fastcall16near __near
+#endif
 #define CONCAT11(a,b) ((uint2)(((uint2)(uint1)(a) << 8) | (uint1)(b)))
 #define CONCAT22(a,b) ((uint4)(((uint4)(uint2)(a) << 16) | (uint2)(b)))
 #define CONCAT13(a,b) ((uint4)(((uint4)(uint1)(a) << 24) | ((uint4)(b) & 0xFFFFFFUL)))
@@ -752,6 +761,34 @@ def _global_pointer_steps(text):
     global's own type points at words and C would step 4. Stepped as bytes; a plain `*p` keeps
     its type."""
     return re.sub(r"(?<![\w*)])(p+[a-z]*Ram[0-9a-f]{8}) \+ ", r"(uint1 *)\1 + ", text)
+
+
+def _own_segment_calls(text, seg):
+    """`(*MK_FP(0x1000, *(xunknown2 *)0x18))()` -- a near call through a word, `call word ptr
+    [18h]`, as the decompiler prints it: the target is in the caller's own code segment (CS, which
+    it takes as the segment's number times 1000h). Made a far call to that constant, it faulted:
+    MSMOUS31's Disable took a GP at Setup's restart, after the file copy. A near call, as the
+    original makes."""
+    if "MK_FP(" not in text:
+        return text
+    src = ctree.Source(text)
+    for n in src.find("call_expression"):
+        fn = n.child_by_field_name("function")
+        while fn is not None and fn.type == "parenthesized_expression" and fn.named_child_count == 1:
+            fn = fn.named_children[0]
+        if fn is None or fn.type != "pointer_expression":
+            continue
+        target = fn.child_by_field_name("argument")
+        while target is not None and target.type == "parenthesized_expression" and target.named_child_count == 1:
+            target = target.named_children[0]
+        if target is None or target.type != "call_expression" or src.at(target.child_by_field_name("function")) != "MK_FP":
+            continue
+        args = target.child_by_field_name("arguments").named_children
+        if len(args) == 2 and args[0].type == "number_literal" and int(src.at(args[0]), 0) == seg << 12:
+            src.replace(fn, "(*(code __near *)%s)" % src.at(args[1]))
+    # and a read of the code segment's own bytes (`mov ax, cs:[si]`, a table beside the code):
+    # through CS as it runs, not the constant (no selector of that number exists)
+    return re.sub(r"\bMK_FP\(0x%x," % (seg << 12), "MK_FP(codebreaker_cs(),", src.text())
 
 
 def _near_calls(text):
@@ -1369,6 +1406,7 @@ def _compilable16(module_path, outdir=None):
         if by_selector:
             text = _selector_structs(text, name, selector_structs, shared_selectors)
             text = _struct_gaps(text, _pointer_distances(text))
+        text = _own_segment_calls(text, seg)
         m.texts[name] = _near_to_far(_far_reads(_buffer_fields(_far_concat_casts(_far_locals(_stack_arguments(_entry_sp(_far_addresses(_interrupts(_open_arguments(text), m.interrupts)))))))))
         if seg in d.images:
             m.texts[name] = _stack_segment_stores(m.texts[name], d.images[seg], off, _end_of(d, seg, off))
@@ -1532,6 +1570,8 @@ def _compilable16(module_path, outdir=None):
                 m.imports[n] = (mm.group(1), int(mm.group(2)))
     decls += ["extern uint4 __far __stdcall %s();" % nm for nm in sorted(m.imports) if nm not in m.selector_imports]
     decls += [declaration(m.texts[n]) for n in m.order]
+    decls += ["#ifdef __WATCOMC__\n#pragma aux (codebreaker_fastcall) %s;\n#endif" % n for n in m.order
+              if "__fastcall16near" in m.texts[n].split("(", 1)[0]]
     intrinsics = [INTRINSICS16[n] for n in sorted(INTRINSICS16) if n in called]
     intrinsics += interrupt_helpers(m.interrupts)
     if ("MK_FP(" in body or getattr(m, "bios_data", False)) and not m.selector_imports:

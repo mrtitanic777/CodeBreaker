@@ -57,7 +57,7 @@ def _gap(path, head):
     if head[:4] == b"\x7fELF" and len(head) >= 20:
         machine = int.from_bytes(head[18:20], "little" if head[5] == 1 else "big")
         cpu = {0x08: "MIPS", 0x14: "PowerPC", 0x15: "PowerPC 64", 0x28: "ARM", 0x3E: "x86-64", 0x03: "x86",
-               0xB7: "AArch64", 0x2A: "SuperH", 0x17: "Cell SPU"}.get(machine, "machine %d" % machine)
+               0xB7: "AArch64", 0x2A: "SuperH", 0x17: "Cell SPU"}.get(machine, "machine 0x%X" % machine)
         return "ELF program", cpu
     if head[:2] == b"PK" and ext == ".apk":
         return "Android app", "Dalvik"
@@ -121,12 +121,11 @@ def _unpack(path, limit, log):
     from codebreaker.base import settings
     from codebreaker.formats import media
     try:
-        vols = media.volumes(path)
-    except Exception as e:                                   # noqa: BLE001 (any reader's error)
-        log("  %s: not opened (%s)" % (os.path.basename(path), str(e)[:80]))
+        entries = [(v, e) for v in media.volumes(path) for e in v.files()
+                   if not e.is_dir and e.path.lower().endswith(_PROGRAM_EXTS) and 0 < e.size < 512 << 20]
+    except Exception as e:                                   # noqa: BLE001 (any reader's error, listing too)
+        log("  %s: not opened (%s: %s)" % (os.path.basename(path), type(e).__name__, str(e)[:80]))
         return []
-    entries = [(v, e) for v in vols for e in v.files()
-               if not e.is_dir and e.path.lower().endswith(_PROGRAM_EXTS) and 0 < e.size < 512 << 20]
     entries.sort(key=lambda ve: ve[1].size)
     key = hashlib.sha1(os.path.abspath(path).encode("utf-8", "replace")).hexdigest()[:12]
     out = []
@@ -190,30 +189,80 @@ def _tools():
         return "?"
 
 
+def _job(proc):
+    """A Windows job that holds `proc` and everything it starts (None elsewhere)."""
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateJobObjectW.restype = wintypes.HANDLE
+    job = k.CreateJobObjectW(None, None)
+
+    class Limits(ctypes.Structure):                          # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        _fields_ = [("a", ctypes.c_int64 * 2), ("flags", wintypes.DWORD), ("b", ctypes.c_size_t * 2),
+                    ("c", wintypes.DWORD), ("d", ctypes.c_size_t), ("e", wintypes.DWORD),
+                    ("f", wintypes.DWORD), ("io", ctypes.c_uint64 * 6), ("g", ctypes.c_size_t * 4)]
+    lim = Limits()
+    lim.flags = 0x2000                                       # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    k.SetInformationJobObject(wintypes.HANDLE(job), 9, ctypes.byref(lim), ctypes.sizeof(lim))
+    k.AssignProcessToJobObject(wintypes.HANDLE(job), wintypes.HANDLE(int(proc._handle)))
+    return (k, job)
+
+
+def _end(job, proc):
+    """Stop `proc` and everything it started."""
+    if job:
+        from ctypes import wintypes
+        k, h = job
+        k.TerminateJobObject(wintypes.HANDLE(h), 1)
+        k.CloseHandle(wintypes.HANDLE(h))
+    elif proc.poll() is None:
+        proc.kill()
+    proc.wait()
+
+
 def judge(path, timeout):
     """Run the platform's lane on one program in its own process. -> {"tally", "seconds", "stopped"}"""
+    import tempfile
     t0 = time.time()
     stopped = ""
+    # Output to a file, not a pipe, and the whole process tree in one job: a stopped `measure`
+    # leaves its worker processes behind otherwise, and they hold a pipe (and the run) open.
+    with tempfile.TemporaryFile() as out:
+        proc = subprocess.Popen([sys.executable, "-m", "codebreaker", "measure", path], stdout=out,
+                                stderr=subprocess.STDOUT)
+        job = _job(proc)
+        try:
+            code = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            code, stopped = None, "timed out after %d s" % timeout
+        _end(job, proc)
+        if code:
+            out.seek(0)
+            text = out.read().decode("utf-8", "replace").strip().splitlines()
+            stopped = (text or ["exit %d" % code])[-1][:160]
+    tally, why = tally_of(path)
+    return {"tally": tally, "seconds": round(time.time() - t0, 1), "stopped": stopped or why}
+
+
+def tally_of(path):
+    """(the function store's {class: count} for a program, "" or why there is none)."""
+    tally, stopped = {}, ""
     try:
-        r = subprocess.run([sys.executable, "-m", "codebreaker", "measure", path], capture_output=True,
-                           text=True, errors="replace", timeout=timeout)
-        if r.returncode:
-            stopped = ((r.stderr or r.stdout).strip().splitlines() or ["exit %d" % r.returncode])[-1][:160]
-    except subprocess.TimeoutExpired:
-        stopped = "timed out after %d s" % timeout
-    tally = {}
-    try:
+        from codebreaker.base import corpus
         from codebreaker.store import functions as F
         from codebreaker.verify import reconstruct
-        sha, digest = reconstruct.identity(path)
+        sha, digest = reconstruct.identity(corpus.retail(path))   # (filed as `measure` files it: a .xex
+                                                                    # under the basefile inside it)
         fs = F.open()
         try:
             tally = fs.tally(digest, sha)
         finally:
             fs.close()
     except Exception as e:                                   # noqa: BLE001
-        stopped = stopped or "no tally: %s" % str(e)[:120]
-    return {"tally": tally, "seconds": round(time.time() - t0, 1), "stopped": stopped}
+        stopped = "no tally: %s" % str(e)[:120]
+    return tally, stopped
 
 
 def spread(rows, n, max_size):
@@ -226,7 +275,8 @@ def spread(rows, n, max_size):
 
 
 def run(inputs, per_platform=5, do_judge=False, timeout=300, containers=20, name="reach", again=False,
-        max_size=4 << 20, log=print):
+        max_size=4 << 20, log=None):
+    log = log or (lambda text: print(text, flush=True))
     from codebreaker.base import settings
     store = settings.state("reach", name + ".json")
     old = {}
@@ -248,6 +298,12 @@ def run(inputs, per_platform=5, do_judge=False, timeout=300, containers=20, name
             continue
         seen.add(row["sha"])
         rows.append(row)
+    def save():                                              # after every program: a stopped run keeps its results
+        kept = rows + [r for r in old.values() if r["sha"] not in seen]   # (and what earlier runs measured)
+        with open(store, "w", encoding="utf-8") as f:
+            json.dump({"when": time.strftime("%Y-%m-%d %I:%M %p"), "inputs": [os.path.abspath(i) for i in inputs],
+                       "tools": tools, "programs": kept}, f, indent=1)
+
     # which get judged: programs of a platform with a lane, smallest first, per_platform of each
     by_platform = collections.defaultdict(list)
     for r in rows:
@@ -267,13 +323,9 @@ def run(inputs, per_platform=5, do_judge=False, timeout=300, containers=20, name
                 j = r["judged"]
                 log("  %s%s" % (", ".join("%s %d" % kv for kv in j["tally"].items() if kv[1]) or "nothing recorded",
                                "; " + j["stopped"] if j["stopped"] else ""))
-    for r in old.values():                                   # keep what earlier runs measured
-        if r["sha"] not in seen:
-            rows.append(r)
-    with open(store, "w", encoding="utf-8") as f:
-        json.dump({"when": time.strftime("%Y-%m-%d %I:%M %p"), "inputs": [os.path.abspath(i) for i in inputs],
-                   "tools": tools, "programs": rows}, f, indent=1)
-    text = report(rows)
+                save()
+    save()
+    text = report(rows + [r for r in old.values() if r["sha"] not in seen])
     with open(settings.state("reach", name + ".md"), "w", encoding="utf-8") as f:
         f.write(text)
     return rows, text
@@ -287,13 +339,16 @@ def report(rows):
     for r in sorted(progs, key=lambda r: (r["lane"] is None, r["platform"])):
         plats.setdefault(r["platform"], []).append(r)
     lines = ["# Reach", "", "What CodeBreaker made of every program it was given (`python -m codebreaker reach`).",
-             "", "| Platform | Programs | Lane | Judged | Functions | Verified | Weak | Unverified | Stopped |",
+             "Functions and percentages are those of the judged programs that finished; a program stopped at",
+             "its time limit is counted under Stopped only.", "",
+             "| Platform | Programs | Lane | Judged | Functions | Verified | Weak | Unverified | Stopped |",
              "|---|---|---|---|---|---|---|---|---|"]
     for plat, rs in plats.items():
         judged = [r for r in rs if r.get("judged")]
         t = collections.Counter()
-        for r in judged:
-            t.update(r["judged"]["tally"])
+        for r in judged:                                     # (a program stopped at its time limit:
+            if not r["judged"]["stopped"].startswith("timed out"):   # its functions never reached
+                t.update(r["judged"]["tally"])               # are not failures; counted as stopped)
         total = sum(t.values())
         pct = (lambda n: "%d (%d%%)" % (n, 100 * n // total) if total else "-")
         stopped = sum(1 for r in judged if r["judged"]["stopped"])
