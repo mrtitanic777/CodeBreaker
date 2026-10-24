@@ -43,15 +43,24 @@
                                     function; --at ADDR --size N for one; --check compiles it)
     recompile-project <title> [--check [s]]     an Xbox 360 title (a .xex, package, disc image or folder)
                                     as a project that builds and runs on a PC (docs/RECOMPILE.md)
+    xenon-recompile <config.toml>   XenonRecomp on a configuration, its output folder synced (changed files in,
+                                    stale ones out): what a build runs, the Xbox 360 Dashboard's modules too
     heavyiron <cmd> <file.ho> ...   Heavy Iron GoodEngine archives (Up, WALL-E, SpongeBob): list, extract,
                                     replace an asset, textures as PNG
     gfx <cmd> <file> ...            Scaleform GFx menus: movies, images, fonts, placements; a font as TTF
     xex-imports <module.xex>        its imports: library, ordinal, name, function or variable, slot, thunk
+    xex-edit <op> <file.xex> ...     change its privilege flags, or its code at an address (nop, bytes, asm, hook)
+    ppc-calls <.xex or image> [-o F] what its calls show: argument counts, registers kept, variadic functions
+    xna <package, folder or .exe> [--name N]   an XNA game: C# of its assemblies (ILSpy) and its content as PNG/JSON
     xdk-match <.xex or image> [libs] [-o F]   name the XDK library functions it was linked with
     system-ui <update package> <dir>    the Xbox 360 runtime's system UI assets from the owner's system update
+    crypto <tool> [args]            Xbox 360 console crypto (XeCrypt, keyvaults, boot chain, NAND, shadowboots)
     classes <.xex or image> [-o F]  its C++ classes from run-time type information: bases, virtual
                                     function tables, which class introduces each virtual function
     coverage [--module NAME]        how much of every corpus module is accounted for, and in what state
+    reach <file or folder> [--judge]    anything at all: what each program is, its platform (or the
+                                    platform there is no lane for yet), and with --judge how far its
+                                    lane gets; a few of each platform, one at a time
     serve [--port N] [--open]       the local web console (127.0.0.1 only)
     progress [--once] [--window]    watch a running sweep
     app [file-or-module]            the desktop window
@@ -108,6 +117,7 @@ COMMANDS = {
     "info": ("codebreaker.formats.inspect", []),
     "xex": ("codebreaker.formats.xex", []),
     "coverage": ("codebreaker.coverage.ledger", []),
+    "reach": ("codebreaker.coverage.reach", []),
     "serve": ("codebreaker.ui.server", []),
     "progress": ("codebreaker.ui.progress", []),
     "app": ("codebreaker.ui.app", []),
@@ -117,13 +127,18 @@ COMMANDS = {
     "settings": ("codebreaker.base.settings", []),
     "recompile": ("codebreaker.recompile.powerpc", []),
     "recompile-project": ("codebreaker.recompile.project", []),
+    "xenon-recompile": ("codebreaker.recompile.xenon", []),
     "xdk-match": ("codebreaker.symbols.xdk_libraries", []),
     "xex-imports": ("codebreaker.formats.xex_imports", []),
+    "xex-edit": ("codebreaker.formats.xex_edit", []),
+    "ppc-calls": ("codebreaker.analyze.ppc_calls", []),
     "heavyiron": ("codebreaker.formats.xbox.heavyiron", []),
     "gfx": ("codebreaker.formats.gfx", []),
     "classes": ("codebreaker.symbols.cpp_classes", []),
     "system-ui": ("codebreaker.formats.xbox.system_ui", []),
+    "crypto": ("codebreaker.formats.xbox.crypto", []),
     "java": ("codebreaker.java.run", []),
+    "xna": ("codebreaker.xna.run", []),
 }
 
 

@@ -103,10 +103,11 @@ CodeBreaker's `formats`/`analyze`/`coverage`:
 
 ## G. Keep separate (not source-reconstruction)
 
-- **Live-console & security:** `NexGen` (and `XboxTranspiler/xbox` + `crypto`): XBDM, JRPC2,
+- **Live-console & security:** `NexGen` (and `XboxTranspiler/xbox`): XBDM, JRPC2,
   memory scan, NAND/keyvault/forensics, a LIVE server. A large, self-contained Xbox 360
   security/homebrew toolkit — **not** part of taking software back to source. Keep it its own
-  project (or an optional plugin); don't fold it into the core pipeline.
+  project (or an optional plugin); don't fold it into the core pipeline. (Its `crypto/` was
+  absorbed after all, Logan 2026-10-23: `codebreaker/formats/xbox/crypto`, the `crypto` command.)
 - **Forward compiler / OS:** `NexiaCompiler` (from-scratch C++ → PowerPC → XEX) and `NexiaOS`
   (a research kernel that runs XEX via its own PPC interpreter). These are *builders and
   runtimes*, the opposite direction from reconstruction. Their **lessons** (a complete PPC
@@ -143,18 +144,44 @@ deleted without Logan's yes; "trim" means build output, logs and caches inside a
 | Folder | Size | Holds | Status in CodeBreaker | Proposed |
 |---|---|---|---|---|
 | `MinecraftPC` | 1.8 G | Minecraft: Xbox 360 Edition **TU0** disc files; earlier port attempts (`Source/`) | recompiled and playing: `Converted/Minecraft` (its XEX in `original/`, its files in `assets/`) | delete once Logan has played it |
-| `UP` | 8.3 G | Up disc files (`UP_Native_PC_Port/GameData`); four earlier ports; **IronKit** (mod kit); HiHoTool (third-party) | recompiled: `Converted/Up` (its files in `assets/`). IronKit absorbed (2026-10-22): `heavyiron` (formats/xbox/heavyiron.py: .HO archives read, replaced in place or grown, textures; a `media` volume), DXT decoding in formats/xbox/texture.py, `gfx` (formats/gfx.py: Scaleform GFx movies, images, fonts, placements; a font as TrueType). Superseded: its trace replay (the old port's own log; the renderer replays GPU traces). Note: tests/test_xbox_formats.py's real-file samples are under `UP/PixarUP` and `XboxTranspiler/samples` | move the test samples out, then delete |
-| `Shared` | 248 M | the ports' runtime (absorbed: `native/x360`), XenonRecomp (absorbed), docs and LIVE server (absorbed), `tools/scripts` | absorbed: switch scanner, XEX basic, import stubs, instruction tests; and (2026-10-22) `nand_fs_extract` -> `formats/xbox/nand.py` (a `media` volume), `xdk_libmatch` -> `xdk-match` (`symbols/xdk_libraries.py`, signatures cached: 11 s a title), `rtti_vtables` -> `classes` (`symbols/cpp_classes.py`; `demangle.type_name`), `extract_system_ui` -> `system-ui`, `xex_imports` -> `xex-imports`, `gen_fma_tests` -> `native/xenonrecomp/ppc_tests/own/gen_fused_madd.py`. Superseded (Ghidra only): `annotate_decomp`, `xex_symbols`, `ghidra_scripts`. Still elsewhere: `nand_keyvault`, `make_game_package`, `import_profile`, `prepare_module` (the runtime's comments name them; they are in the Dashboard repository, not here) | delete once Logan agrees (the Dashboard keeps its own `Shared`) |
-| `XboxTranspiler` | 1.2 G | the sibling toolkit | VMX128, XBE, formats folded (waves A, C, D). Not yet: the matching-decompilation engine (`match/`), `xex_patch/sign/inject`, crypto, NAND, `identify`/`report`/`refscan` | absorb the rest (the biggest remaining wave), then delete |
+| `UP` | 8.3 G | Up disc files (`UP_Native_PC_Port/GameData`); four earlier ports; **IronKit** (mod kit); HiHoTool (third-party) | recompiled: `Converted/Up` (its files in `assets/`). IronKit absorbed (2026-10-22): `heavyiron` (formats/xbox/heavyiron.py: .HO archives read, replaced in place or grown, textures; a `media` volume), DXT decoding in formats/xbox/texture.py, `gfx` (formats/gfx.py: Scaleform GFx movies, images, fonts, placements; a font as TrueType). Superseded: its trace replay (the old port's own log; the renderer replays GPU traces). The test samples moved out (2026-10-23): `../xbox-samples` | deleted (2026-10-23; the earlier ports too, replaced by the recompile) |
+| `Shared` | 248 M | the ports' runtime (absorbed: `native/x360`), XenonRecomp (absorbed), docs and LIVE server (absorbed), `tools/scripts` | absorbed: switch scanner, XEX basic, import stubs, instruction tests; and (2026-10-22) `nand_fs_extract` -> `formats/xbox/nand.py` (a `media` volume), `xdk_libmatch` -> `xdk-match` (`symbols/xdk_libraries.py`, signatures cached: 11 s a title), `rtti_vtables` -> `classes` (`symbols/cpp_classes.py`; `demangle.type_name`), `extract_system_ui` -> `system-ui`, `xex_imports` -> `xex-imports`, `gen_fma_tests` -> `native/xenonrecomp/ppc_tests/own/gen_fused_madd.py`. Superseded (Ghidra only): `annotate_decomp`, `xex_symbols`, `ghidra_scripts`. Still elsewhere: `nand_keyvault`, `make_game_package`, `import_profile`, `prepare_module` (the runtime's comments name them; they are in the Dashboard repository, not here) | delete once Logan agrees. 2026-10-23 (owner: CodeBreaker is the only home of XenonRecomp): the dashboard's XenonRecomp line (b904d22) merged into `native/xenonrecomp` (0fe68354a), Shared-unified's runtime taken whole into `native/x360/system` (997e52325), its tools and docs mapped (`docs/x360/dashboard_from_codebreaker.md`, e99866498); the dashboard switches after its master build, then the owner decides about the Shared folders |
+| `XboxTranspiler` | 1.2 G | the sibling toolkit | VMX128, XBE, formats folded (waves A, C, D). `crypto/` absorbed and deleted from Projects/ (2026-10-23): `codebreaker/formats/xbox/crypto` (GoobyCorp's Xbox-360-Crypto, BSD-3, kept as written with its LICENSE and ATTRIBUTION.md; the `crypto` command; tests/test_xbox_crypto.py; not carried: its `bin/` (Microsoft LZX libraries, binutils, captured LIVE requests), `kv_checker.py`, `assembler.py`). The matching-decompilation engine (`match/`) dropped (Logan, 2026-10-23). Its test samples moved to `../xbox-samples`. Not yet: `xex_patch/sign/inject`, `identify`/`report`/`refscan` | absorb the rest, then delete |
 | `xam` | 43 M | clean-room decompile of xam.xex (91.7 %), `ppc2c.py`, arity/clobber inference | not yet | absorb the inference passes and keep the corpus as a reference target; then delete |
 | `Arcadecraft` | 2.2 G | XNA / C# (managed) decompilation | the XNA/C# platform lane is not built yet | build the lane, then delete |
-| `cl-re`, `c1-re`, `c2-re`, `link-re`, `imagexex-re`, `deltaxex-re`, `mspdb-re`, `xma2-re`, `xui-re`, `xenon-shader-re`, `disc-re`, `xdk-build-demo` | ~180 M | XDK toolchain studies (notes, small recon code) | their findings are in `docs/XBOX360_TOOLCHAIN.md` and the PowerPC `match`/`repair` work (wave A) | check each against the doc, then delete |
+| `cl-re`, `c1-re`, `c2-re`, `link-re`, `imagexex-re`, `deltaxex-re`, `mspdb-re`, `xma2-re`, `xui-re`, `xenon-shader-re`, `disc-re` | ~180 M | XDK toolchain studies (notes, reconstructed source) | each is a Converted project now (2026-10-23): `Converted/cl`, `c1`, `c2`, `link`, `imagexex`, `deltaxex`, `mspdb`, `xma2`, `xui`, `xenon-shader`, `disc` -- the tool in `original/`, the reconstructed source in `src/`, what was built from it in `build/`, notes, the raw decompile and the study's scripts in `reports/`, its git history as `reports/history.bundle` | deleted from Projects/ (2026-10-23) |
+| `xdk-build-demo` | 2.5 M | a hello-world built with the XDK (not a study of a binary) | -- | keep or delete: Logan's call |
 | `Xbox-vs-360-Kernel-Diff` | 1.5 M | kernel export comparison | used for the XBE lane's kernel names (wave C) | check, then delete |
-| `powerpc-samples` | 19 M | the 12 Xbox 360 images the function store judged | **the only copy** (NOT_IN_REPO points at `../powerpc-samples`, which does not exist) | move to `../powerpc-samples`, not delete |
+| `powerpc-samples` | 19 M | the 12 Xbox 360 images the function store judged | copied to `../powerpc-samples` (2026-10-23), where NOT_IN_REPO points | deleted from Projects/ (2026-10-23) |
 | `NexGen`, `NexiaCompiler`, `NexiaOS` | 2.3 G | security/homebrew toolkit; a forward compiler; a research OS | not reconstruction tools (section G) | move out to their own repos beside CodeBreaker |
 | `rexglue-sdk` | 1.5 G | the rexglue SDK (third-party, public) | the parts used are vendored in `native/rexglue` | delete (it is on GitHub) |
 | `ghidra`, `ghidra_12.1.3_PUBLIC` | 1.1 G | Ghidra source and install (third-party) | CodeBreaker no longer needs them (its own decompiler) | removed |
 | `Xbox 360 IDA`, `XuiWorkshop` | 390 M | third-party IDA plugins and installer; a 2014 XUI tool | not used | delete |
+
+## Projects/ emptied (2026-10-23, with Logan's yes)
+
+Logan's rule: what something better has replaced is worthless.
+
+- **Deleted, replaced:** `MinecraftPC` (every game file is in `Converted/Minecraft`; its earlier ports are
+  replaced by the recompile), `Shared` (its runtime, recompiler, docs, server and scripts are absorbed). **This broke the
+  Dashboard:** `Dashboard\Shared` was a junction to it, and its git repo had no remote. Recovered the same
+  day from a Recycle Bin `Shared.rar` (HEAD 5e484ee, Oct 22 5:07 PM; extracted to `../Shared-recovered`),
+  three-way merged with `Dashboard\Sharedv2` and the Dashboard session's redone edits into
+  `Dashboard\Shared-unified` (main 8cf0cc5; `Dashboard\Shared` is a junction to it; DashRecomp builds against it), `rexglue-sdk` (public on GitHub; the parts used are in `native/rexglue`, and
+  its own recompiler is replaced by XenonRecomp), `UP` (above).
+- **Deleted, third-party and unused:** `Xbox 360 IDA`, `XuiWorkshop`.
+- **Converted project:** `Xbox-vs-360-Kernel-Diff` is `Converted/xboxkrnl` (the kernels in `original/`, the
+  recovered Rtl time functions in `src/`, the diff data, report and scripts in `reports/`).
+- **Moved beside CodeBreaker** (Logan's own projects, nothing lost; what CodeBreaker still wants from them is
+  absorbed from there): `../NexGen`, `../NexiaCompiler`, `../NexiaOS`, `../XboxTranspiler` (absorbed in full
+  2026-10-23: `xex-edit` takes its privilege editor and code injection, `build/ppc_asm.py` its PowerPC
+  assembler; signing, limits and delta patches were already `xex`; `info` covers identify/report/refscan), `../xam` (its inference passes absorbed 2026-10-23 as `ppc-calls`,
+  analyze/ppc_calls.py: call-site arity, import arity, GPR / FP clobber summaries, variadic functions; the
+  decompiled corpus stays there as a reference target), `../Arcadecraft`
+  (its pipeline is the `xna` lane, 2026-10-23: codebreaker/xna, formats/xnb.py; the MonoGame port and the
+  game-specific SunBurn model and scene readers stay there), `../xdk-build-demo`.
+- **Still under Projects/, locked by another process:** `TetrisPC` (empty folders) and `xam` (copied whole to
+  `../xam`); delete both when the lock is gone.
 
 ## Removed
 

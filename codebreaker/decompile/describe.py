@@ -680,6 +680,38 @@ def popped_by_hand(code, off, kind):
     return 2 * (len(pops) - words)
 
 
+def args_read(code, start, end, kind):
+    """The bytes of arguments a function reads -- through BP, after the prologue sets it
+    (`enter`, or `push bp / mov bp, sp`) -- or None when it keeps no such frame (its reads are
+    not known here)."""
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+    md.detail = True
+    X = capstone.x86
+    if windows_far_prologue(code, start):
+        return None
+    ins = list(md.disasm(bytes(code[start:min(end, start + 0x4000)]), start))
+    if ins and ins[0].mnemonic == "enter":
+        k = 1
+    elif len(ins) > 1 and ins[0].mnemonic == "push" and ins[0].op_str == "bp" and \
+            ins[1].mnemonic == "mov" and ins[1].op_str == "bp, sp":
+        k = 2
+    else:
+        return None
+    first = 6 if kind == "far" else 4                        # (past the saved BP and the return address)
+    most = 0
+    for i in ins[k:]:
+        if i.mnemonic in ("mov", "lea", "pop", "xchg") and i.op_str.startswith("bp"):
+            break                                            # (BP made something else: no longer the frame)
+        for op in i.operands:
+            if op.type == X.X86_OP_MEM and op.mem.base == X.X86_REG_BP and op.mem.index == 0 and \
+                    op.mem.segment in (0, X.X86_REG_SS) and op.mem.disp >= first:
+                # (a far pointer loaded or called through is four bytes, whatever Capstone says)
+                size = 2 if i.mnemonic == "lea" else \
+                    4 if i.mnemonic in ("les", "lds", "lss", "lfs", "lgs", "lcall", "ljmp") else op.size
+                most = max(most, op.mem.disp + max(size, 2) - first)
+    return most + (most & 1)
+
+
 def windows_far_prologue(code, off):
     """The prologue of a far function that Windows calls (exports, callbacks): `mov ax,ds` or
     `push ds; pop ax`, `nop`, `inc bp; push bp` -- the odd BP marking a far frame."""
@@ -877,6 +909,25 @@ def jump_tables(d):
     return lines
 
 
+def _caller_cleanup(ins, j):
+    """the bytes of arguments the caller takes off right after the call ins[j] -- `add sp, n`, or
+    `pop bx` / `pop cx` a word each (never DX, where a result's high word comes back) -- or 0"""
+    nxt = ins[j + 1] if j + 1 < len(ins) else None
+    if nxt is None:
+        return 0
+    m = re.fullmatch(r"sp, (0x[0-9a-f]+|\d+)", nxt.op_str) if nxt.mnemonic == "add" else None
+    if m:
+        n = int(m.group(1), 0)
+        return n if 0 < n < 0x100 and n % 2 == 0 else 0
+    words = 0
+    for p in ins[j + 1:j + 4]:
+        if p.mnemonic == "pop" and p.op_str in ("bx", "cx"):
+            words += 1
+        else:
+            break
+    return 2 * words
+
+
 def call_overrides(d):
     """`O` lines: for each call through a pointer (a driver's dispatch table, a callback), the
     words the code pushed for it just before -- the callee is unknown, so the analysis cannot
@@ -912,9 +963,24 @@ def call_overrides(d):
                     break
             targets.add(prologue)
             for j, i in enumerate(ins):
-                if not i.group(capstone.CS_GRP_CALL) or not i.operands or i.operands[0].type == X.X86_OP_IMM:
-                    continue                                 # (a direct call: its callee is described)
-                if i.mnemonic == "lcall" and i.operands[0].type == X.X86_OP_IMM:
+                if not i.group(capstone.CS_GRP_CALL) or not i.operands:
+                    continue
+                if i.operands[0].type == X.X86_OP_IMM:
+                    # A direct call's callee is described -- but a C function's description says
+                    # only that it removes nothing, not what it takes: its caller says that, in the
+                    # cleanup right after the call (`add sp, 6`; at /Os `pop bx`/`pop cx` for each
+                    # word). SUWIN's sub_2_0A92 passed sub_8_0F24 a far pointer and a character
+                    # (`add sp, 6`); without this the call came out with no arguments at all.
+                    # (opt-in, CB_CALLER_ARGS=1, until a Setup run has shown it: on SUWIN as many
+                    # functions are the original's bytes with it as without -- 37 -- once each is
+                    # compiled in its own source file)
+                    took = _caller_cleanup(ins, j) if os.environ.get("CB_CALLER_ARGS") == "1" else 0
+                    if took:
+                        # (`push cs; call` is a far call to a function of the same file: the pushed CS
+                        # is the return address's segment, not an argument)
+                        far = i.mnemonic == "lcall" or (j > 0 and ins[j - 1].mnemonic == "push" and ins[j - 1].op_str == "cs")
+                        lines.append("O\t%x\t%x\t%d\t%s" % (address(sg, i.address), va, took,
+                                                            "__cdecl16" + ("far" if far else "near")))
                     continue
                 pushed = 0
                 for p in reversed(ins[:j]):
@@ -978,6 +1044,40 @@ def results(d):
     return {va: size.get(where(va), 0) for va in d.names}
 
 
+_FASTCALL_REGS = {"ax": "ax", "al": "ax", "ah": "ax", "eax": "ax", "dx": "dx", "dl": "dx", "dh": "dx", "edx": "dx",
+                  "bx": "bx", "bl": "bx", "bh": "bx", "ebx": "bx"}
+
+
+def register_arguments(code, off):
+    """Whether the function at `off` takes arguments in AX, DX or BX -- Microsoft C's _fastcall: its
+    straight-line start (to the first jump, call or return) reads one of them (or AL, DL, BL) before
+    it writes it. SUWIN's 7:0000 begins `push bp / mov bp, sp / push ax` -- its char argument, kept in
+    its frame -- and its callers load AX just before the call."""
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+    md.detail = True
+    written = set()
+    for i in md.disasm(bytes(code[off:off + 64]), off):
+        if i.group(capstone.CS_GRP_JUMP) or i.group(capstone.CS_GRP_CALL) or i.group(capstone.CS_GRP_RET) \
+                or i.mnemonic in ("int", "iret", "retf"):
+            return False
+        try:
+            reads, writes = i.regs_access()
+        except capstone.CsError:
+            return False
+        ops = [o.strip() for o in i.op_str.split(",")]
+        same = i.mnemonic in ("xor", "sub", "sbb") and len(ops) == 2 and ops[0] == ops[1]
+        if not same:
+            for r in reads:
+                full = _FASTCALL_REGS.get(i.reg_name(r))
+                if full and full not in written:
+                    return True
+        for r in writes:
+            full = _FASTCALL_REGS.get(i.reg_name(r))
+            if full:
+                written.add(full)
+    return False
+
+
 def model_line(d, va, name, default="near"):
     """The description line for a function at `va`."""
     seg, off = where(va)
@@ -1005,6 +1105,10 @@ def model_line(d, va, name, default="near"):
     if hand and pop >= 0:
         pop += hand
     conv = "__stdcall16" if pop > 0 else "__cdecl16" if pop == 0 else "__stdcall16"
+    # (opt-in until a Setup run has shown it; near ones only -- a far _fastcall function cannot be
+    # compiled with /Gw, the Windows prolog loading DS through AX: "illegal far _fastcall function")
+    if os.environ.get("CB_FASTCALL") == "1" and (kind or default) == "near" and register_arguments(code, off):
+        conv = "__fastcall16"
     # what it returns, as its instructions show (where it runs to: the next function's start)
     result = getattr(d, "results", {}).get(va)
     if result is None:                                       # (one found later: on its own)
