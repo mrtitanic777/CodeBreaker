@@ -111,6 +111,86 @@ BY_NUMBER = {}
 IN_ECX = {}                             # module file -> names of its functions that take an argument in ECX
 
 
+def _zeros(outdir, size):
+    """A file of at least `size` zero bytes in `outdir`, for describing memory the file does not hold."""
+    os.makedirs(outdir, exist_ok=True)                   # (the first time, before anything else is there)
+    path = os.path.join(outdir, "zeros.bin")
+    if not os.path.isfile(path) or os.path.getsize(path) < size:
+        with open(path, "wb") as f:
+            f.truncate(max(size, 1 << 20))
+    return os.path.abspath(path)
+
+
+def _register_holds_known(img, fn, i, reg):
+    """Whether the register a call at fn.insns[i] goes through was last loaded, earlier in the
+    function, with an import's address (`mov esi, [slot]`) or a constant (a function's address):
+    the core then calls that function, with its own declaration."""
+    for p in reversed(fn.insns[:i]):
+        if reg not in p.wr:
+            continue
+        if p.mn == "mov" and len(p.ops) == 2:
+            src = p.ops[1]
+            if src[0] == "i":
+                return True
+            if src[0] == "m" and src[1] is None and src[2] is None:   # (an absolute address: no base, no index)
+                return src[4] in img.imports
+        return False
+    return False
+
+
+def _pointer_calls32(module_path, funcs):
+    """`O <site> <function> <bytes> <model>` for each call through a pointer (a register, a
+    variable; not an import's slot): the bytes the code pushed just before it, and who takes them
+    off -- the caller (`add esp, N` right after: __cdecl) or the callee (__stdcall). The core
+    otherwise calls through a pointer with no arguments at all: msjava.dll's
+    `pcVar7 = cond ? CoTaskMemAlloc : CoTaskMemRealloc; (*pcVar7)();`, the original having pushed
+    one or two, so the callee took off what the rebuild never pushed."""
+    from codebreaker.analyze import image
+    try:
+        img = image.load(module_path)
+    except Exception:
+        return []
+    wanted, out = set(funcs), []
+    for fn in img.each():
+        if fn.start not in wanted:
+            continue
+        # (the pushes a function opens with save registers: never a call's arguments)
+        opening = 0
+        while opening < len(fn.insns) and fn.insns[opening].mn == "push":
+            opening += 1
+        for i, ins in enumerate(fn.insns):
+            if ins.flow != "call" or ins.target is not None or image.destination(img, ins) is not None:
+                continue
+            if ins.ops and ins.ops[0][0] == "r" and _register_holds_known(img, fn, i, image.family(ins.ops[0][1])):
+                continue                                   # (`mov esi, [lstrcatA's slot] / call esi`: the core knows it)
+            nxt = fn.insns[i + 1] if i + 1 < len(fn.insns) else None
+            if nxt is not None and nxt.mn == "add" and len(nxt.ops) == 2 and nxt.ops[0][0] == "r" \
+                    and image.family(nxt.ops[0][1]) == "esp" and nxt.ops[1][0] == "i":
+                # the caller takes them off: exactly as many as it says
+                out.append("O\t%x\t%x\t%d\t__cdecl" % (ins.addr, fn.start, nxt.ops[1][1]))
+                continue
+            pushed, k = 0, i - 1
+            while k >= max(opening, i - 40):
+                p = fn.insns[k]
+                if p.mn == "push":
+                    pushed += 4
+                elif p.flow or p.mn in ("pop", "leave", "enter", "pushal", "popal") or "esp" in p.wr:
+                    break
+                k -= 1
+            if pushed:
+                # (a method called through its object's table -- `mov ecx, esi / call [eax+8]` --
+                # takes the object in ECX beside what was pushed: __thiscall, or it is lost)
+                this = False
+                for p in reversed(fn.insns[max(0, i - 12):i]):
+                    if p.flow:
+                        break
+                    if "ecx" in p.wr:
+                        this = True
+                        break
+                out.append("O\t%x\t%x\t%d\t%s" % (ins.addr, fn.start, pushed, "__thiscall" if this else "__stdcall"))
+    return out
+
+
 def describe32(module_path, funcs, outdir):
     """Write the description of a PE module for the native program: its processor, where its
     bytes sit in memory, and the facts about `funcs` (addresses) and its imports.
@@ -148,6 +228,13 @@ def describe32(module_path, funcs, outdir):
             if size and sec["rawptr"]:
                 lines.append("bytes\t%x\t%s\t%x\t%x" % (pe.image_base + sec["vaddr"],
                                                         os.path.abspath(module_path), sec["rawptr"], size))
+            # The part of a section the file does not hold (.bss; a section's tail past its raw
+            # size) is zeros when the module is loaded: described as such, its globals are the
+            # image's, and their sizes reach the C (undescribed, every one was declared 4 bytes:
+            # setup32's `dec word ptr [40e36c]` stored over the word beside it).
+            if (sec["vsize"] or 0) > size:
+                lines.append("bytes\t%x\t%s\t0\t%x" % (pe.image_base + sec["vaddr"] + size,
+                                                     _zeros(outdir, sec["vsize"] - size), sec["vsize"] - size))
     mod = api_stack._Mod(module_path) if x86 else None
     # Functions that take an argument in ECX and nothing else in a register: a C++ member
     # function's object. Read from the code (ECX is used before anything is put in it), and said
@@ -160,8 +247,14 @@ def describe32(module_path, funcs, outdir):
             found = conventions.functions(image.load(module_path))
             in_ecx = {va for va, fact in found.items() if fact.get("convention") == "thiscall"}
             in_edx = {va for va, fact in found.items() if fact.get("convention") == "fastcall"}   # ECX and EDX
-        except Exception:
-            in_ecx = set()
+        except Exception as e:
+            # (said, not swallowed: without it no function takes its object in ECX, and every
+            # C++ method of the module loses it -- msjava.dll's analysis stopped on a function
+            # of padding alone, and 116 of its functions passed EnterCriticalSection garbage)
+            import sys
+            print("describe32: %s: calling conventions not found (%s: %s); no function takes ECX or EDX"
+                  % (os.path.basename(module_path), type(e).__name__, e), file=sys.stderr)
+            in_ecx, in_edx = set(), set()
     IN_ECX[module_path] = {names[va] for va in funcs if va in in_ecx}
     for va in funcs:
         pop = None
@@ -198,6 +291,11 @@ def describe32(module_path, funcs, outdir):
             continue
         pop = api_stack.stack_bytes(stem, name) if x86 else None
         lines.append("I\t%x\t%s\t%d" % (slot, _ident(name), -1 if pop is None else pop))
+    # (CB_POINTER_CALLS=1: say what each call through a pointer was pushed. Off: on the 32-bit
+    # sample it fixed no program and made msjava.dll worse -- 280 unverified to 377 -- where a
+    # pointer call's pushes are not all its arguments; to be made right before it is on)
+    if x86 and os.environ.get("CB_POINTER_CALLS") == "1":
+        lines += _pointer_calls32(module_path, funcs)
     os.makedirs(outdir, exist_ok=True)
     path = os.path.join(outdir, "description.txt")
     with open(path, "w", newline="\n", encoding="utf-8") as f:
@@ -950,6 +1048,50 @@ def _caller_cleanup(ins, j):
     return 2 * words
 
 
+def _leave_follows(ins, j):
+    """nothing after the call ins[j] touches the stack before the frame's LEAVE"""
+    import capstone
+    for q in ins[j + 1:j + 12]:
+        if q.mnemonic == "leave" or (q.mnemonic == "mov" and q.op_str == "sp, bp"):
+            return True
+        if q.mnemonic in ("push", "pop", "pushf", "popf", "enter", "ret", "retf") or \
+                q.group(capstone.CS_GRP_CALL) or q.group(capstone.CS_GRP_JUMP):
+            return False
+        try:
+            _r, w = q.regs_access()
+        except capstone.CsError:
+            return False
+        if capstone.x86.X86_REG_SP in w:
+            return False
+    return False
+
+
+def _pushed_before(ins, j, targets, X):
+    """the bytes pushed just before the call ins[j] (back to a jump target, the prologue, or
+    anything else that moves SP); `push cs` of a near call to a far function not counted"""
+    import capstone
+    pushed = 0
+    before = ins[:j]
+    if before and before[-1].mnemonic == "push" and before[-1].op_str == "cs":
+        before = before[:-1]
+    for p in reversed(before):
+        if p.mnemonic == "push":
+            pushed += 4 if p.operands and p.operands[0].size == 4 else 2
+            if p.address in targets:
+                break
+            continue
+        if p.group(capstone.CS_GRP_CALL) or p.group(capstone.CS_GRP_JUMP) or \
+                p.mnemonic in ("ret", "retf", "pop", "leave", "enter") or p.address in targets:
+            break
+        try:
+            _r, w = p.regs_access()
+        except capstone.CsError:
+            break
+        if X.X86_REG_SP in w:
+            break
+    return pushed
+
+
 def call_overrides(d):
     """`O` lines: for each call through a pointer (a driver's dispatch table, a callback), the
     words the code pushed for it just before -- the callee is unknown, so the analysis cannot
@@ -997,6 +1139,15 @@ def call_overrides(d):
                     # bytes with it as without -- 37 -- once each is compiled in its own source file;
                     # Setup on the 15 MINI.CAB modules rebuilt with it ran to the desktop)
                     took = _caller_cleanup(ins, j) if os.environ.get("CB_CALLER_ARGS") != "0" else 0
+                    if not took and os.environ.get("CB_CALLER_ARGS") != "0" and i.mnemonic == "call" \
+                            and _leave_follows(ins, j):
+                        # (or none: Microsoft C 8 leaves a call's arguments to the frame's LEAVE when
+                        # the function ends there -- SETUPX's 4:16D8 pushes sub_4_1470 six words and
+                        # never takes them off. The pushes are the arguments, when the callee is one
+                        # that leaves them to its caller: its own return says so)
+                        target = i.operands[0].imm & 0xFFFF
+                        if returns(d.segment_bytes.get(sg, b""), target)[1] == 0:
+                            took = _pushed_before(ins, j, targets, X)
                     if took:
                         # (`push cs; call` is a far call to a function of the same file: the pushed CS
                         # is the return address's segment, not an argument)
@@ -1063,7 +1214,160 @@ def results(d):
                     size[place], changed = got, True
         if not changed:
             break
+    if os.environ.get("CB_CALLER_RESULTS") != "0" and getattr(d, "images", None):
+        edges = []
+        for place in callers_read_dx(d, edges):              # (what the callers read after it)
+            if place in size and size[place] < 4:
+                size[place] = 4
+        writes = _writes_dx(d, {callee for _c, callee in edges})
+        for _round in range(8):                              # (and what a four-byte caller hands back
+            changed = False                                  #  as it is: its callee's DX:AX too --
+            for caller, callee in edges:                     #  one that sets DX at all: KEYBOARD's
+                if size.get(caller, 0) >= 4 and callee in size and size[callee] < 4 \
+                        and callee in writes:                #  9:0367 leaves it as its caller had it)
+                    size[callee], changed = 4, True
+            if not changed:
+                break
     return {va: size.get(where(va), 0) for va in d.names}
+
+
+def _writes_dx(d, places):
+    """{(seg, off)} of `places` whose own code (to the next function's start) writes DX other than
+    by popping back what it pushed -- or calls out, which may set it"""
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+    md.detail = True
+    dx = {capstone.x86.X86_REG_DX, capstone.x86.X86_REG_DL, capstone.x86.X86_REG_DH, capstone.x86.X86_REG_EDX}
+    starts = {}
+    for va in d.names:
+        sg, o = where(va)
+        starts.setdefault(sg, []).append(o)
+    out = set()
+    for sg, off in places:
+        img = d.images.get(sg)
+        if img is None:
+            continue
+        later = sorted(o for o in starts.get(sg, []) if o > off)
+        end = later[0] if later else len(img)
+        saved = False
+        reach = off                                      # (the furthest a jump seen so far goes)
+        for i in md.disasm(bytes(img[off:end]), off):
+            if i.group(capstone.CS_GRP_JUMP) and i.operands and i.operands[0].type == capstone.CS_OP_IMM:
+                reach = max(reach, i.operands[0].imm & 0xFFFF)
+            if i.mnemonic in ("ret", "retf") and reach <= i.address:
+                break                                    # (its end: what follows is another's)
+            if i.mnemonic == "push" and i.op_str == "dx":
+                saved = True
+                continue
+            if i.mnemonic == "pop" and i.op_str == "dx" and saved:
+                continue
+            if i.group(capstone.CS_GRP_CALL) and i.mnemonic == "call" and "[" not in i.op_str:
+                out.add((sg, off))                           # (a callee of its own may set it)
+                break
+            try:
+                if dx & set(i.regs_access()[1]):
+                    out.add((sg, off))
+                    break
+            except capstone.CsError:
+                continue
+    return out
+
+
+def callers_read_dx(d, edges=None):
+    """{(seg, off)} of the functions a call to which is followed, before anything else could set
+    it, by a read of DX -- the callee returns four bytes, DX:AX, whatever its own instructions
+    let one tell: a compiler reads DX after a call only for a long or a far pointer it returned
+    (SETUPX's 4:6C9C: `lcall SUREGCREATEKEY / or dx, ax`, the key's LONG result, read as an int and
+    a DX nothing in the C had set). `edges`, given a list, has [(caller, callee)] added for each
+    call whose AX and DX go back to the caller's own caller as they are (nothing writes either
+    before the return, a jump to it followed): if the caller returns four bytes, so does the
+    callee (SUREGQUERYVALUEEX hands back sub_31_002A's)."""
+    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+    md.detail = True
+    dx = {capstone.x86.X86_REG_DX, capstone.x86.X86_REG_DL, capstone.x86.X86_REG_DH, capstone.x86.X86_REG_EDX}
+    ax = {capstone.x86.X86_REG_AX, capstone.x86.X86_REG_AL, capstone.x86.X86_REG_AH, capstone.x86.X86_REG_EAX}
+    out = set()
+    code_segs = getattr(d, "code", None) or {}
+    starts = {}
+    for va in d.names:
+        sg, o = where(va)
+        starts.setdefault(sg, []).append(o)
+    for sg in starts:
+        starts[sg].sort()
+    import bisect
+    for seg, img in d.images.items():
+        if code_segs and seg not in code_segs:
+            continue                                         # (a data segment: no calls in it)
+        ins = list(md.disasm(bytes(img), 0))
+        at = {i.address: n for n, i in enumerate(ins)}
+        for k, i in enumerate(ins[:-1]):
+            if edges is not None and (i.mnemonic in ("call", "lcall")) and seg in starts:
+                own = starts[seg][bisect.bisect_right(starts[seg], i.address) - 1] \
+                    if bisect.bisect_right(starts[seg], i.address) else None
+                n, hops, through = k + 1, 0, None
+                while own is not None and n < len(ins) and hops < 12:
+                    q = ins[n]
+                    if q.mnemonic in ("ret", "retf"):
+                        through = True
+                        break
+                    if q.mnemonic == "jmp" and q.op_str.startswith("0x") and int(q.op_str, 16) in at:
+                        n, hops = at[int(q.op_str, 16)], hops + 1
+                        continue
+                    if q.group(capstone.CS_GRP_JUMP) or q.group(capstone.CS_GRP_CALL):
+                        break
+                    try:
+                        _r, w = q.regs_access()
+                    except capstone.CsError:
+                        break
+                    if (ax | dx) & set(w):
+                        break
+                    n, hops = n + 1, hops + 1
+                if through:
+                    tgt = None
+                    if i.mnemonic == "call" and i.op_str.startswith("0x") and "," not in i.op_str:
+                        tgt = (seg, int(i.op_str, 16) & 0xFFFF)
+                    elif i.mnemonic == "lcall" and "," in i.op_str and i.op_str.startswith("0x"):
+                        s, o = (int(x, 16) for x in i.op_str.split(", "))
+                        tgt = where((s << 16) | o) if s < 0xE000 else None
+                    if tgt is not None:
+                        edges.append(((seg, own), tgt))
+            if i.mnemonic == "call" and i.op_str.startswith("0x") and "," not in i.op_str:
+                target = (seg, int(i.op_str, 16) & 0xFFFF)
+            elif i.mnemonic == "lcall" and "," in i.op_str and i.op_str.startswith("0x"):
+                s, o = (int(x, 16) for x in i.op_str.split(", "))
+                target = where((s << 16) | o) if s < 0xE000 else None
+            else:
+                continue
+            if target is None:
+                continue
+            # (not when the caller set DX itself just before: what it reads may be its own, kept --
+            # KEYBOARD's 9:0367 saves AX and BX and leaves DX alone -- nor for a _fastcall callee,
+            # whose DX may be its argument)
+            set_before = False
+            for q in ins[max(0, k - 6):k]:
+                try:
+                    if dx & set(q.regs_access()[1]):
+                        set_before = True
+                except capstone.CsError:
+                    pass
+            if set_before or (target[0] in getattr(d, "segment_bytes", {}) and
+                              register_arguments(d.segment_bytes[target[0]], target[1])):
+                continue
+            for q in ins[k + 1:k + 8]:
+                if q.group(capstone.CS_GRP_JUMP) or q.group(capstone.CS_GRP_CALL) or q.group(capstone.CS_GRP_RET) \
+                        or q.mnemonic in ("int", "iret", "leave"):
+                    break
+                try:
+                    r, w = q.regs_access()
+                except capstone.CsError:
+                    break
+                if q.mnemonic == "xor" and q.op_str in ("dx, dx",) or q.mnemonic == "sub" and q.op_str == "dx, dx":
+                    break                                    # (cleared: written, not read)
+                if dx & set(r):
+                    out.add(target)
+                    break
+                if dx & set(w):
+                    break
+    return out
 
 
 _FASTCALL_REGS = {"ax": "ax", "al": "ax", "ah": "ax", "eax": "ax", "dx": "dx", "dl": "dx", "dh": "dx", "edx": "dx",

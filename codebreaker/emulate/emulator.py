@@ -222,6 +222,58 @@ def _resolve_func_(module, func):
 
 
 _RETSENT_BASE = 0xB1B10000                                # unique per-call external-return marker
+_OUT_HANDLE = 0x0000A100                                  # the handle a stubbed API gives back (+ 4 x its parameter's place)
+_HANDLE_OUT_TYPES = ("PHKEY", "PHANDLE", "LPHANDLE")
+_NUMBER_OUT_TYPES = ("LPDWORD", "PDWORD", "LPLONG", "PLONG", "PULONG", "LPUINT", "PUINT")
+_OUTS = {}
+
+
+def _callee_pops(uc, ret):
+    """Bytes of arguments a call that returns to `ret` leaves for its callee to take off: the
+    pushes just before the call -- read back from the code before `ret`, the decoding that ends
+    exactly on the call -- unless the caller takes them off itself (`add esp, N` at `ret`). 0
+    when the code does not say."""
+    try:
+        after = bytes(uc.mem_read(ret, 3))
+        if after[:2] in (bytes((0x83, 0xC4)), bytes((0x81, 0xC4))):   # add esp, imm: the caller's
+            return 0
+        before = bytes(uc.mem_read(ret - 64, 64))
+    except Exception:
+        return 0
+    md = _md()
+    for start in range(0, 60):
+        insns = list(md.disasm(before[start:], ret - 64 + start))
+        if not insns or insns[-1].address + insns[-1].size != ret or insns[-1].mnemonic != "call":
+            continue
+        pushed = 0
+        for ins in reversed(insns[:-1]):
+            if ins.mnemonic == "push":
+                pushed += 4
+                continue
+            if ins.mnemonic in ("call", "ret", "pop", "leave", "enter", "pushal", "popal") or                     ins.mnemonic.startswith("j") or ins.op_str.startswith("esp"):
+                break
+        return pushed if pushed <= 64 else 0
+    return 0
+
+
+def _outs(name):
+    """[(place, value)] of an API's parameters through which it gives something back, by its
+    declaration: a handle (value None: _OUT_HANDLE by its place) or a number (0)."""
+    if name not in _OUTS:
+        try:
+            from codebreaker.symbols import prototypes
+            proto = prototypes.of(name) or {}
+        except Exception:                                   # (no headers here: nothing is given back)
+            proto = {}
+        out = []
+        for i, (ty, _n) in enumerate(proto.get("parameters") or []):
+            t = ty.split()[-1]
+            if t in _HANDLE_OUT_TYPES:
+                out.append((i, None))
+            elif t in _NUMBER_OUT_TYPES:
+                out.append((i, 0))
+        _OUTS[name] = out
+    return _OUTS[name]
 
 
 _INSN = {}                # (module file, its hash) -> {address: (text, is a call, direct target)}
@@ -567,7 +619,7 @@ def trace_function(module, func=None, args=None, arity=None, insn_cap=_MAX_INSNS
                    stub_externals=None, stub_ret=0, stub_cleanup=0, sig_resolver=None,
                    stub_ret_unique=False, overlay=None, sentinels=None, reads=True, stop_wild=False,
                    quiet_stack=False, reuse=False, fast=False, lean=False, ecx=None, edx=None,
-                   pads=None, branches=False):
+                   pads=None, branches=False, stub_at=None):
     """Run one function under Unicorn with full hooks; return a TraceRecord (a plain dict).
 
     module  -- e.g. "gdi32.dll"; resolved through the active target like difftest.
@@ -615,6 +667,10 @@ def trace_function(module, func=None, args=None, arity=None, insn_cap=_MAX_INSNS
         mach = _machine(U, path, sha, va0, code, secbase, size, imports, overlay, stub_externals,
                         () if reuse else mem_init)
     uc, sentinel_map, statics = mach["uc"], mach["sentinels"], mach["statics"]
+    if stub_at and stub_externals:
+        # functions entered as if they were imports: {address: (dll, name)} -- a flat thunk's
+        # stubs, which go on into 16-bit code through a pointer only Windows fills in
+        sentinel_map = {**sentinel_map, **stub_at}
     mapped = set(mach["mapped"]) if reuse else mach["mapped"]
     init_pages = set(mach["init_pages"])
     for addr, data in mem_init:
@@ -779,6 +835,18 @@ def trace_function(module, func=None, args=None, arity=None, insn_cap=_MAX_INSNS
                 rec["api_deps"].append(api)
             argc = 0 if dll == "CALLBACK" else sig_resolver(dll, name) if sig_resolver else None
             cleanup = 4 * argc if argc is not None else stub_cleanup
+            if not argc:
+                # A callback, or an import nothing here gives the argument count of (a driver's
+                # NDIS.SYS calls), removes what its call site pushed when its caller does not take
+                # them off (as Windows' callbacks and stdcall imports do). Left on the stack, the
+                # original got over it (its frame pointer puts ESP back) and the rebuild, keeping
+                # no frame pointer, returned to whatever was there: pjlmon's sub_001D2A, to 0.
+                # (Only removed: what each side recorded of the call stays as it was -- worked out
+                # from each side's own code, the two would not record alike.)
+                try:
+                    cleanup = _callee_pops(uc, int.from_bytes(uc.mem_read(uc.reg_read(UC_X86_REG_ESP), 4), "little")) or cleanup
+                except Exception:
+                    pass
             try:
                 esp_now = uc.reg_read(UC_X86_REG_ESP)
                 ret_addr = int.from_bytes(uc.mem_read(esp_now, 4), "little")
@@ -791,6 +859,21 @@ def trace_function(module, func=None, args=None, arity=None, insn_cap=_MAX_INSNS
                     seq.append((api, None if argc is None else
                                 [int.from_bytes(uc.mem_read(esp_now + 4 + 4 * i, 4), "little")
                                  for i in range(argc)]))
+                # What the API gives back through a pointer -- a handle (RegOpenKeyExA's PHKEY), a
+                # number (RegQueryInfoKeyA's count of subkeys) -- is given: the same on every run,
+                # so the caller goes on with what it would have from Windows. Left out, each build
+                # went on with whatever its own stack held there (shlwapi: a stale return address
+                # against 0).
+                if argc and dll != "CALLBACK":
+                    for i, given in _outs(name):
+                        if i >= argc:
+                            continue
+                        p = int.from_bytes(uc.mem_read(esp_now + 4 + 4 * i, 4), "little")
+                        if p:
+                            try:
+                                uc.mem_write(p, (given if given is not None else _OUT_HANDLE + 4 * i).to_bytes(4, "little"))
+                            except Exception:
+                                pass
                 # unique per-call return marker (interproc v2 value-flow), else the fixed stub_ret
                 nstub = rec.get("stubbed_externals", 0)
                 rv = (_RETSENT_BASE + nstub) if stub_ret_unique else stub_ret
