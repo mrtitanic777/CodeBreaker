@@ -24,6 +24,7 @@ table, the entry point and the stack. Kinds of file: MZ programs (unpacked first
 stores them packed -- the rebuilt program is the unpacked one), .COM files, and device drivers
 that are plain images.
 """
+import json
 import os
 import re
 import struct
@@ -551,7 +552,15 @@ def _kernel(module_path, outdir, log=None):
     h = dos._mz(exe)
     image = exe[h["header"]:h["size"]]
     relocs = [struct.unpack_from("<HH", exe, h["reloc_off"] + 4 * i) for i in range(h["nreloc"])]
-    packed, (cs, ip, _ss, _sp) = exepack.pack(image, [seg * 16 + off for off, seg in relocs], (h["cs"], h["ip"]),
+    sites = [seg * 16 + off for off, seg in relocs]
+    try:                                                     # (the table in the order the original's lists it)
+        oh = dos._mz(bytes(original))
+        theirs = dos.unpack_exepack(bytes(original)[oh["header"]:oh["size"]], oh["cs"], oh["ip"])[1]
+        if sorted(theirs) == sorted(sites):
+            sites = theirs
+    except (ValueError, KeyError, struct.error):
+        pass
+    packed, (cs, ip, _ss, _sp) = exepack.pack(image, sites, (h["cs"], h["ip"]),
                                               (h["ss"], h["sp"]), _read_fills(fills), stub_code, layout.words)
     with open(built["msload"], "rb") as f:
         loader = bytearray(f.read())
@@ -566,6 +575,8 @@ def _kernel(module_path, outdir, log=None):
         result["notes"].append("the MZ header in msload does not describe what was built: %s" % ", ".join(
             "%s %#x, built %#x" % (k, a, b) for k, (a, b) in sorted(wrong.items())))
     joined = bytes(loader) + kernel + packed
+    with open(os.path.join(outdir, "kernel.build.json"), "w") as f:     # (what rebuild() joins, from the folder)
+        json.dump({"file": os.path.basename(module_path).upper(), "words": layout.words, "order": sites}, f, indent=1)
     out = os.path.join(outdir, os.path.basename(module_path).lower())
     with open(out, "wb") as f:
         f.write(joined)
@@ -603,23 +614,19 @@ def _as_file(p, outdir, stem, linked, result, log=None):
     """The built program as a file laid out as the original is (build/mzfile.py): its header's
     own data (<stem>.hdr), the load module -- packed as LINK /EXEPACK stored it when the
     original is (build/exepack.py: the fills in <stem>.pack, the unpacker from exepack.asm) --
-    and the bytes behind the load module (<stem>.ovl). result["file"], result["file_same"]."""
-    from codebreaker.build import exepack, mzfile
+    and the bytes behind the load module (<stem>.ovl). result["file"], result["file_same"].
+    What the layout takes from the original is read from it once and kept beside the source
+    (<stem>.build.json, with the side files), so rebuild() makes the file from the folder alone."""
     with open(p.path, "rb") as f:
         data = f.read()
-    oh = dos._mz(data, stub=True)                            # (a Windows module's program stub too)
     with open(linked, "rb") as f:
         exe = f.read()
-    h = dos._mz(exe)
-    module = exe[h["header"]:h["size"]]
-    relocs = [struct.unpack_from("<HH", exe, h["reloc_off"] + 4 * i) for i in range(h["nreloc"])]
-    # the memory the program needs beyond its load module: as far as its stack reaches (the
-    # linker's own figure goes wrong -- FFFF -- for a stack that lies inside the file)
-    beyond = max(0, (h["ss"] * 16 + h["sp"] - len(module) + 15) // 16)
     os.makedirs(os.path.join(outdir, "file"), exist_ok=True)
     out = os.path.join(outdir, "file", os.path.basename(p.path).upper())
     if p.packer == "PKLITE":
-        _as_pklite_file(p, data, oh, exe, h, module, outdir, stem, out, result, log)
+        oh = dos._mz(data, stub=True)
+        h = dos._mz(exe)
+        _as_pklite_file(p, data, oh, exe, h, exe[h["header"]:h["size"]], outdir, stem, out, result, log)
         return
     if p.packer not in (None, "EXEPACK", "moves itself"):
         # stored by a packer this does not write (PKLITE ...): the program as linked
@@ -629,78 +636,170 @@ def _as_file(p, outdir, stem, linked, result, log=None):
         result.setdefault("remarks", []).append("the original is stored packed by %s; the file is the program "
                                                 "unpacked" % p.packer)
         return
-    tpl = _beside(os.path.join(outdir, stem + ".hdr"), lambda: mzfile.template(data[:oh["header"]]))
-    overlay = _beside(os.path.join(outdir, stem + ".ovl"), lambda: p.overlay) if p.overlay else b""
+    facts = _facts(p, data, outdir, stem, log)
+    result["facts"] = facts
+    body = _compose(outdir, stem, exe, facts, result)
+    with open(out, "wb") as f:
+        f.write(body)
+    result.update(file=out, file_same=body == data)
+    if not result["file_same"]:
+        n = min(len(body), len(data))
+        first = next((a for a in range(n) if body[a] != data[a]), n)
+        result.setdefault("remarks", []).append("the file differs from the original's at %#x (%d bytes, original %d)" % (
+            first, len(body), len(data)))
+
+
+def _facts(p, data, outdir, stem, log=None):
+    """What laying the file out takes from the original: written to the side files (<stem>.hdr,
+    .ovl, .pack, the unpacker's own folder) and returned as a dict for <stem>.build.json."""
+    from codebreaker.build import exepack, mzfile
+    oh = dos._mz(data, stub=True)                            # (a Windows module's program stub too)
+    _beside(os.path.join(outdir, stem + ".hdr"), lambda: mzfile.template(data[:oh["header"]]))
+    if p.overlay:
+        _beside(os.path.join(outdir, stem + ".ovl"), lambda: p.overlay)
+    facts = {"file": os.path.basename(p.path).upper(), "packer": p.packer, "overlay": bool(p.overlay),
+             "min_alloc": oh["min_alloc"], "full_last": struct.unpack_from("<H", data, 2)[0] == 512}
+    if p.packer == "EXEPACK":
+        layout = exepack.layout(data[oh["header"]:oh["size"]], oh["cs"], oh["ip"])
+        _beside(os.path.join(outdir, stem + ".pack"), lambda: _fills_text(layout).replace("SYSINIT", p.name).encode())
+        stub_dir = os.path.join(outdir, "exepack")
+        if not os.path.isfile(os.path.join(stub_dir, "exepack.bin")):
+            r = _program(dos.exepack_stub(p.path, layout), stub_dir, "exepack", log)
+            if not r["same"]:
+                raise ValueError("the EXEPACK unpacker does not build back")
+        facts.update(words=layout.words,
+                     order=dos.unpack_exepack(data[oh["header"]:oh["size"]], oh["cs"], oh["ip"])[1])
+    else:
+        facts["order"] = [list(struct.unpack_from("<HH", data, oh["reloc_off"] + 4 * i)) for i in range(oh["nreloc"])]
+    return facts
+
+
+def _compose(outdir, stem, exe, facts, result):
+    """The file, from what was linked (exe) and the folder: header data, packing, overlay."""
+    from codebreaker.build import exepack, mzfile
+    if facts["packer"] == "PKLITE":
+        return _compose_pklite(outdir, stem, exe, facts, result)
+    h = dos._mz(exe)
+    module = exe[h["header"]:h["size"]]
+    relocs = [struct.unpack_from("<HH", exe, h["reloc_off"] + 4 * i) for i in range(h["nreloc"])]
+    # the memory the program needs beyond its load module: as far as its stack reaches (the
+    # linker's own figure goes wrong -- FFFF -- for a stack that lies inside the file)
+    beyond = max(0, (h["ss"] * 16 + h["sp"] - len(module) + 15) // 16)
+    with open(os.path.join(outdir, stem + ".hdr"), "rb") as f:
+        tpl = f.read()
+    overlay = b""
+    if facts["overlay"]:
+        with open(os.path.join(outdir, stem + ".ovl"), "rb") as f:
+            overlay = f.read()
     try:
-        if p.packer == "EXEPACK":
-            layout = exepack.layout(data[oh["header"]:oh["size"]], oh["cs"], oh["ip"])
-            fills = os.path.join(outdir, stem + ".pack")
-            _beside(fills, lambda: _fills_text(layout).replace("SYSINIT", p.name).encode())
-            stub_dir = os.path.join(outdir, "exepack")
-            stub_bin = os.path.join(stub_dir, "exepack.bin")
-            if not os.path.isfile(stub_bin):
-                r = _program(dos.exepack_stub(p.path, layout), stub_dir, "exepack", log)
-                if not r["same"]:
-                    raise ValueError("the EXEPACK unpacker does not build back")
-            with open(stub_bin, "rb") as f:
+        if facts["packer"] == "EXEPACK":
+            with open(os.path.join(outdir, "exepack", "exepack.bin"), "rb") as f:
                 stub_code = f.read()
-            packed, (cs, ip, ss, sp) = exepack.pack(module, [seg * 16 + off for off, seg in relocs],
-                                                    (h["cs"], h["ip"]), (h["ss"], h["sp"]), _read_fills(fills),
-                                                    stub_code, layout.words)
+            sites = [seg * 16 + off for off, seg in relocs]
+            theirs = facts["order"]
+            if sorted(theirs) == sorted(sites) and theirs != sites:
+                sites = theirs
+                result.setdefault("remarks", []).append("the relocation table is written in the original linker's order")
+            packed, (cs, ip, ss, sp) = exepack.pack(module, sites, (h["cs"], h["ip"]), (h["ss"], h["sp"]),
+                                                    _read_fills(os.path.join(outdir, stem + ".pack")), stub_code,
+                                                    facts["words"])
             # the memory it asks for beyond the stored module: the unpacked program and its stack
             # (EXEPACK counted both down to whole paragraphs), or the unpacker's copy and stack
             # behind it (counted from the stored module rounded up) -- whichever is more
             program = (len(module) + 15) // 16 + max(0, h["ss"] * 16 + h["sp"] - len(module)) // 16 - len(packed) // 16
             unpacker = ss + sp // 16 - (len(packed) + 15) // 16
-            body = mzfile.compose(tpl, packed, [], cs, ip, ss, sp, max(program, unpacker))
+            memory = max(program, unpacker)
+            if abs(facts["min_alloc"] - memory) == 1:
+                # (LINK rounded this count down for some programs and up for others -- CL.EXE of
+                # MSC 6.0a one way, C1.EXE the other -- by a rule not yet found: the original's)
+                result.setdefault("remarks", []).append("the memory it asks for is the original's (%d paragraphs; "
+                                                        "the rule gives %d)" % (facts["min_alloc"], memory))
+                memory = facts["min_alloc"]
+            body = mzfile.compose(tpl, packed, [], cs, ip, ss, sp, memory, facts.get("full_last", False))
         else:
-            body = mzfile.compose(tpl, module, relocs, h["cs"], h["ip"], h["ss"], h["sp"], beyond)
+            # the relocation table as the original's linker wrote it -- each entry in the frame of
+            # the segment it was recorded in, in the order of its records -- when it names the
+            # same places as the build's; and the memory the original asks for beyond its stack
+            # (a segment of no bytes behind it) when that is more than the stack needs
+            theirs = [tuple(x) for x in facts["order"]]
+            if sorted(seg * 16 + off for off, seg in relocs) == sorted(seg * 16 + off for off, seg in theirs) \
+                    and theirs != relocs:
+                relocs = theirs
+                result.setdefault("remarks", []).append("the relocation table is written in the original linker's frames and order")
+            if facts["min_alloc"] > beyond:
+                result.setdefault("remarks", []).append("the original asks for %d bytes more memory than its stack needs" % (
+                    16 * (facts["min_alloc"] - beyond)))
+                beyond = facts["min_alloc"]
+            body = mzfile.compose(tpl, module, relocs, h["cs"], h["ip"], h["ss"], h["sp"], beyond, facts.get("full_last", False))
     except ValueError as e:
         result.setdefault("notes", []).append("not laid out as the original file: %s" % e)
         body = exe
-    with open(out, "wb") as f:
-        f.write(body + overlay)
-    result.update(file=out, file_same=body + overlay == data)
-    if not result["file_same"]:
-        n = min(len(body + overlay), len(data))
-        first = next((a for a in range(n) if (body + overlay)[a] != data[a]), n)
-        result.setdefault("remarks", []).append("the file differs from the original's at %#x (%d bytes, original %d)" % (
-            first, len(body + overlay), len(data)))
+    return body + overlay
 
 
 def _as_pklite_file(p, data, oh, exe, h, module, outdir, stem, out, result, log=None):
     """A program the original stores packed by PKLITE: packed the same way (build/pklite.py),
     behind PKLITE's entry code and decompressor (written as source, pklite/pklite.asm), in a
     header laid out as the original's -- which keeps, after PKLITE's notice, a copy of the
-    program's own header: its min-alloc is the memory the program asks for beyond itself."""
+    program's own header: its min-alloc is the memory the program asks for beyond itself.
+    The relocation table is the original's -- PKLITE wrote its runs in the order and the segment
+    frames the linker gave it -- when it names the same places as the build's."""
     from codebreaker.build import mzfile, pklite
-    tpl = _beside(os.path.join(outdir, stem + ".hdr"), lambda: mzfile.template(data[:oh["header"]]))
+    _beside(os.path.join(outdir, stem + ".hdr"), lambda: mzfile.template(data[:oh["header"]]))
+    if p.overlay:
+        _beside(os.path.join(outdir, stem + ".ovl"), lambda: p.overlay)
     head_dir = os.path.join(outdir, "pklite")
-    head_bin = os.path.join(head_dir, "pklite.bin")
-    if not os.path.isfile(head_bin):
+    if not os.path.isfile(os.path.join(head_dir, "pklite.bin")):
         start = pklite.stream_start(data[oh["header"]:oh["size"]])
         r = _program(dos.pklite_head(p.path, start), head_dir, "pklite", log)
         if not r["same"]:
             raise ValueError("PKLITE's decompressor does not build back")
-    with open(head_bin, "rb") as f:
+    stored = pklite.read(data[oh["header"]:oh["size"]])
+    facts = {"file": os.path.basename(p.path).upper(), "packer": "PKLITE", "overlay": bool(p.overlay),
+             "order": [[seg, off] for seg, offs in stored.relocs for off in offs], "min_alloc": oh["min_alloc"]}
+    result["facts"] = facts
+    body = _compose(outdir, stem, exe, facts, result)
+    with open(out, "wb") as f:
+        f.write(body)
+    result.update(file=out, file_same=body == data)
+    if not result["file_same"]:
+        n = min(len(body), len(data))
+        first = next((a for a in range(n) if body[a] != data[a]), n)
+        result.setdefault("remarks", []).append("the file differs from the original's at %#x (%d bytes, original %d)" % (
+            first, len(body), len(data)))
+
+
+def _compose_pklite(outdir, stem, exe, facts, result):
+    from codebreaker.build import mzfile, pklite
+    h = dos._mz(exe)
+    module = exe[h["header"]:h["size"]]
+    with open(os.path.join(outdir, stem + ".hdr"), "rb") as f:
+        tpl = f.read()
+    with open(os.path.join(outdir, "pklite", "pklite.bin"), "rb") as f:
         head = f.read()
     at = tpl.find(b"Reserved")
     if at < 0:
         raise ValueError("no copy of the program's header behind PKLITE's notice in %s.hdr" % stem)
     memory = struct.unpack_from("<H", tpl, at + 8 + 4 + 8)[0]
     relocs = [struct.unpack_from("<HH", exe, h["reloc_off"] + 4 * i)[::-1] for i in range(h["nreloc"])]
+    theirs = [tuple(x) for x in facts["order"]]
+    if sorted(seg * 16 + off for seg, off in relocs) == sorted(seg * 16 + off for seg, off in theirs) and theirs != relocs:
+        relocs = theirs
+        result.setdefault("remarks", []).append("the relocation table is written in the original's frames and order")
     packed, hd = pklite.pack(module, relocs, (h["cs"], h["ip"], h["ss"], h["sp"]), head, memory)
+    memory = hd["min_alloc"]
+    if facts.get("min_alloc") is not None and facts["min_alloc"] != memory:
+        # (PKLITE's own figure for the memory it asks for, by a rule not yet found: the original's)
+        result.setdefault("remarks", []).append("the memory it asks for is the original's (%d paragraphs; the rule "
+                                                "gives %d)" % (facts["min_alloc"], memory))
+        memory = facts["min_alloc"]
     body = mzfile.compose(tpl, packed, [(off, seg) for off, seg in hd["relocs"]], hd["cs"], hd["ip"], hd["ss"],
-                          hd["sp"], hd["min_alloc"])
-    overlay = _beside(os.path.join(outdir, stem + ".ovl"), lambda: p.overlay) if p.overlay else b""
-    with open(out, "wb") as f:
-        f.write(body + overlay)
-    result.update(file=out, file_same=body + overlay == data)
-    if not result["file_same"]:
-        n = min(len(body + overlay), len(data))
-        first = next((a for a in range(n) if (body + overlay)[a] != data[a]), n)
-        result.setdefault("remarks", []).append("the file differs from the original's at %#x (%d bytes, original %d)" % (
-            first, len(body + overlay), len(data)))
+                          hd["sp"], memory)
+    overlay = b""
+    if facts["overlay"]:
+        with open(os.path.join(outdir, stem + ".ovl"), "rb") as f:
+            overlay = f.read()
+    return body + overlay
 
 
 def _program(p, outdir, stem, log=None):
@@ -769,6 +868,13 @@ def _program(p, outdir, stem, log=None):
             result.update(same=not notes, notes=notes)
             if not w.flat and result["same"] and not getattr(p, "in_kernel", False):
                 _as_file(p, outdir, stem, image, result, log)
+            if result["same"]:                               # (SYSINIT of IO.SYS too: joined by _rebuild_kernel)
+                patched = any("entry and stack set" in i for i in result.get("remarks", []))
+                desc = {"stem": stem, "product": os.path.basename(out), "flat": bool(w.flat),
+                        "regs": [(p.ss - dos.LOAD) & 0xFFFF, p.sp, p.ip, (p.cs - dos.LOAD) & 0xFFFF] if patched else None,
+                        "facts": result.get("facts")}
+                with open(os.path.join(outdir, stem + ".build.json"), "w") as f:
+                    json.dump(desc, f, indent=1)
             break
         # which instructions did not come back as they were -- found instruction by instruction,
         # so one that came back a byte longer is blamed itself and not everything behind it
@@ -789,6 +895,93 @@ def _program(p, outdir, stem, log=None):
         if log:
             log("  round %d: differs at %#x; %s goes back to bytes" % (rounds, at, w.mnemonic(hit[0])))
     return result
+
+
+def _rebuild_kernel(srcdir, log=None):
+    """IO.SYS from its folder: its four programs built, SYSINIT packed, the three joined."""
+    from codebreaker.build import exepack
+    with open(os.path.join(srcdir, "kernel.build.json")) as f:
+        k = json.load(f)
+    made = {stem: rebuild(srcdir, log, desc=stem + ".build.json") for stem in ("exepack", "msload", "msdos", "sysinit")}
+    with open(made["exepack"], "rb") as f:
+        stub_code = f.read()
+    with open(made["sysinit"], "rb") as f:
+        exe = f.read()
+    h = dos._mz(exe)
+    packed, _regs = exepack.pack(exe[h["header"]:h["size"]], k["order"], (h["cs"], h["ip"]), (h["ss"], h["sp"]),
+                                 _read_fills(os.path.join(srcdir, "sysinit.pack")), stub_code, k["words"])
+    with open(made["msload"], "rb") as f:
+        loader = f.read()
+    with open(made["msdos"], "rb") as f:
+        kernel = f.read()
+    os.makedirs(os.path.join(srcdir, "file"), exist_ok=True)
+    out = os.path.join(srcdir, "file", k["file"])
+    with open(out, "wb") as f:
+        f.write(loader + kernel + packed)
+    return out
+
+
+def rebuild(srcdir, log=None, desc=None):
+    """Make the program from its folder alone (what dos-source wrote: <stem>.asm, .lnk, .build.json
+    and the side files): assemble, link, set the header's entry and stack where the source cannot
+    say them, lay the file out. -> the path of the file made."""
+    srcdir = os.path.abspath(srcdir)
+    if desc is None and os.path.isfile(os.path.join(srcdir, "kernel.build.json")):
+        return _rebuild_kernel(srcdir, log)
+    desc_path = os.path.join(srcdir, desc) if desc else         next((os.path.join(srcdir, f) for f in sorted(os.listdir(srcdir)) if f.endswith(".build.json")), None)
+    if not desc_path:
+        raise SystemExit("%s: no .build.json (write it with dos-source)" % srcdir)
+    with open(desc_path) as f:
+        desc = json.load(f)
+    stem = desc["stem"]
+    facts = desc.get("facts")
+    if facts and facts.get("packer") in ("EXEPACK", "PKLITE"):    # (its unpacker first: a program of its own)
+        rebuild(os.path.join(srcdir, facts["packer"].lower()), log)
+    obj, messages = assembly.assemble(os.path.join(srcdir, stem + ".asm"), srcdir)
+    if not obj:
+        raise SystemExit("assembler: " + messages[-500:])
+    out = os.path.join(srcdir, desc["product"])
+    with open(os.path.join(srcdir, os.path.splitext(desc["product"])[0] + ".lnk")) as f:
+        lines = [l for l in f.read().splitlines() if l.strip() and not l.lower().startswith("name ")]
+    image, messages = assembly.link(lines, out, srcdir)
+    if not image:
+        raise SystemExit("linker: " + messages[-500:])
+    if desc.get("regs"):
+        ss, sp, ip, cs = desc["regs"]
+        with open(image, "r+b") as f:
+            f.seek(0x0E)
+            f.write(struct.pack("<HH", ss, sp))
+            f.seek(0x14)
+            f.write(struct.pack("<HH", ip, cs))
+    if not facts:
+        return image
+    with open(image, "rb") as f:
+        exe = f.read()
+    body = _compose(srcdir, stem, exe, facts, {})
+    os.makedirs(os.path.join(srcdir, "file"), exist_ok=True)
+    made = os.path.join(srcdir, "file", facts["file"])
+    with open(made, "wb") as f:
+        f.write(body)
+    return made
+
+
+def build_main(argv):
+    """python -m codebreaker dos-build <source folder> [--against ORIGINAL]
+
+    Make a real-mode program from the folder dos-source wrote, without the original."""
+    args = [a for a in argv if not a.startswith("--")]
+    against = argv[argv.index("--against") + 1] if "--against" in argv else None
+    args = [a for a in args if a != against]
+    if not args:
+        print(build_main.__doc__)
+        return 2
+    made = rebuild(args[0])
+    if against:
+        same = open(made, "rb").read() == open(against, "rb").read()
+        print("%s: %s" % (made, "THE SAME as %s" % against if same else "differs from %s" % against))
+        return 0 if same else 1
+    print(made)
+    return 0
 
 
 def main(argv):
