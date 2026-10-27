@@ -142,20 +142,9 @@ def distance(built, original):
     fills in. -> (verdict, number of bytes that differ, total bytes compared, first differing
     offset or -1). When the lengths differ the whole tail counts as differing, so a longer or
     shorter function is always farther than one of the right length."""
+    from codebreaker.compare import image
     (a, ma), (b, mb) = _trim(*built), original
-    n = min(len(a), len(b))
-    diff = first = 0
-    saw = False
-    for i in range(n):
-        if ma[i] or mb[i]:
-            continue
-        if a[i] != b[i]:
-            diff += 1
-            if not saw:
-                first, saw = i, True
-    diff += abs(len(a) - len(b))
-    verdict = "identical" if diff == 0 else "same size" if len(a) == len(b) else "different"
-    return verdict, diff, max(len(a), len(b)), (first if saw else (n if len(a) != len(b) else -1))
+    return image.distance(a, b, ma, mb)
 
 
 def relocation_targets(path):
@@ -337,7 +326,10 @@ def run(module_path, flags, work, jobs=4):
     out_dir = os.path.join(work, re.sub(r"\W+", "_", flags).strip("_") or "default")
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "m.h"), "w", newline="\n", encoding="utf-8") as f:
-        f.write(m.header.replace("unsigned long long", "unsigned __int64").replace("long long", "__int64"))
+        # (the 32-bit C 8.00 of 1993 -- C13232 -- has no 64-bit integer: a function using one does not match anyway)
+        wide = "double" if os.path.isfile(os.path.join(os.path.dirname(cl), "C13232.EXE")) else "__int64"
+        f.write(m.header.replace("unsigned long long", "unsigned " + wide).replace("long long", wide)
+                .replace("unsigned double", "double"))
     env = dict(os.environ, PATH=os.path.dirname(cl) + os.pathsep + os.environ.get("PATH", ""),
                INCLUDE=os.path.join(os.path.dirname(os.path.dirname(cl)), "INCLUDE"))
     names = list(m.order)
