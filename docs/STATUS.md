@@ -14,8 +14,37 @@ drivers, 8-bit and 16-bit consoles) the whole program is also rebuilt from its s
 byte for byte.
 
 How far "verified" can be trusted is itself measured: `teeth` breaks functions the judge passed and
-counts how many breaks it catches (README, "What a verdict means"). It has been run on
-a few modules only; a corpus-wide figure is still to do.
+counts how many breaks it catches (README, "What a verdict means"). Measured 2026-10-27 on 13
+modules (9 32-bit Windows, 3 16-bit Windows, 1 Xbox 360; the reach sample below plus six earlier
+ones), three rounds each, `state/teeth/2026-10-27/`:
+
+| verdict | breaks caught |
+|---|---|
+| VERIFIED | 800 of 1,005 (80%) -- from 66% (calc.exe, wfm0203.acv) to 95% (nec24pin.drv) |
+| VERIFIED (weak) | 175 of 261 (67%) |
+
+By kind of break: a comparison turned round 95%, two arguments swapped 92%, a constant one higher
+68%, a plus made a minus 58%, a store left out 56%. So a VERIFIED function is right about four times
+in five against one small wrong change; read the verified shares below with that margin. Two thirds
+of the breaks that survived (131 of 199) were in functions whose every instruction ran: the inputs
+reached the broken line and the judge did not see its effect -- a store to memory it does not compare,
+a constant whose +1 the inputs do not distinguish. That is the next work on the judge, ahead of more
+inputs.
+
+Looking at those survivors line by line (`teeth` now records the line it changed): the memory the
+inputs gave was too even. Every global read as zero (the emulator does not load a module's data), so
+two globals swapped, or a loop that clears a table it no longer reaches, changed nothing; every
+object was the same word all through, so a field read one byte off read the same value. Since
+2026-10-27 (32-bit lane, PIPE_REV 45) the inputs also give every word of the original's writable
+data a value of its own (a landing pad: called, it returns, and which was called is seen), each
+global it reads its own value, and objects whose words are zero and non-zero by turns. On calc,
+shlwapi and setup32 this caught no correct body (every verdict that changed was checked) and found
+two real faults that zero globals had hidden (shlwapi's `PathCompactPathExW` never calls
+`CharNextW`; the body at bfe5518b goes wrong behind `if (global != 0)`). The judge costs about 7%
+more time. Teeth after: calc.exe 67% -> 76%, wordpad.exe 79% -> 80%, comctl32.dll 84% -> 85%.
+Most of what still survives at full coverage is Microsoft C's exception-frame bookkeeping (the
+`fs:[0]` registration, the try level, handler addresses): seen only when an exception is raised,
+which no input does. The rest is mostly a constant whose +1 changes nothing the inputs show.
 
 ## Reach: a sample of every platform on this PC
 
@@ -99,6 +128,9 @@ cannot say), 57 calls through a pointer the test leaves empty, 14 jumps through 
 
 ## Gaps found by this run
 
+- On a fresh run (no verdicts kept) MXF.Xact.dll and MXF.Graphics.dll do not compile: every function
+  fails with C2061 on a structure type it names and nothing declares (`s_sub_98001008_param_1`).
+  The verdicts in the table above were reached before; a fresh store does not reproduce them.
 - `serife.fon` (a 16-bit font resource file) crashes the 16-bit lane: `IndexError: pop from empty list`.
 - Seven Xbox 360 packages in the library do not open: five STFS packages ("index out of range")
   and two `.xenon.package` files of a format not yet known.
