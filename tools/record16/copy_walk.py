@@ -8,13 +8,12 @@ import sys
 import shutil
 import subprocess
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import fastqemu  # noqa: F401  (QEMU_FAST=1: Hyper-V)
 import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 from codebreaker.base import settings
-from codebreaker.verify import setup16 as s
+from codebreaker.verify.gate16 import setup16 as s
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 tag = sys.argv[1]
@@ -145,7 +144,6 @@ try:
         keys = {"	": "tab", " ": "spc", "-": "minus"}
         mon.send(*["sendkey " + keys.get(ch, ch) for ch in text])
     if "W95KEY" not in os.environ:                   # (the key, from settings.json: a run started from a
-        import re                                    # shell without it typed nothing and gave no verdict)
         from codebreaker.base import settings as _s
         os.environ["W95KEY"] = _s.get("w95_key") or ""   # (settings.json, local)
     key = os.environ["W95KEY"].split("-OEM-")
