@@ -22,10 +22,10 @@ the original module's data and every global is then where the original had it.
 import os
 import re
 import subprocess
-from concurrent.futures import ThreadPoolExecutor
 
 from codebreaker.build import watcom as period_tools
 from codebreaker.formats import omf
+from codebreaker.jobs import pool
 
 # Medium model (far code, near data), as the module build has it (build/module.py): the C
 # runtime's helpers (long multiply, divide, shifts) are then called far, so a function reaches them
@@ -187,8 +187,7 @@ def compile_all(cc, cflags, env, header, texts, order, outdir, jobs=None, more=N
     with open(os.path.join(outdir, "m.h"), "w", newline="\n", encoding="utf-8") as f:
         f.write(header)
     stems = {n: "f%04d" % i for i, n in enumerate(order)}
-    with ThreadPoolExecutor(max_workers=jobs) as ex:
-        errors = list(ex.map(lambda n: _compile(cc, cflags + more.get(n, []), env, outdir, stems[n], texts[n]), order))
+    errors = pool.threads(lambda n: _compile(cc, cflags + more.get(n, []), env, outdir, stems[n], texts[n]), order, jobs=jobs)
     dropped = {n: e for n, e in zip(order, errors) if e}
     for n in list(dropped):                                  # callers of a rejected function still link
         if _compile(cc, cflags + more.get(n, []), env, outdir, stems[n], stand_in(texts[n])):
@@ -218,10 +217,32 @@ def _link(wlink, env, outdir, lines):
     return None, (errors[0][:200] if errors else log[-160:]) or "the linker produced nothing"
 
 
-def build16(header, texts, order, imports, outdir, segments=None, jobs=None, code_segment=None):
+def _interrupt_routines(wcc, env, outdir, interrupts):
+    """The link lines for the routines the interrupt helpers call (decompile/c_text.py
+    interrupt_routines, as build/module.py adds them) when the module's C takes an interrupt
+    (the helpers are in the header): without them a helper's call went to 0:0 and its registers
+    to offset 0 of the data segment."""
+    if not interrupts:
+        return []
+    from codebreaker.decompile import c_text
+    asm, c = c_text.interrupt_routines(interrupts)
+    with open(os.path.join(outdir, "interrupts.asm"), "w", newline="\n") as f:
+        f.write(asm)
+    r = subprocess.run([period_tools.ow_tool("wasm"), "-q", "interrupts.asm"], cwd=outdir, env=env,
+                       capture_output=True, text=True)
+    if r.returncode or _compile(wcc, CFLAGS16, env, outdir, "interrupt_registers", c.replace('#include "m.h"\n', "")):
+        return []
+    return ["file interrupts.obj", "file interrupt_registers.obj"]
+
+
+def build16(header, texts, order, imports, outdir, segments=None, jobs=None, code_segment=None, interrupts=None,
+            code_data=None):
     """`code_segment` {name: the number of the original's segment the function is in}: the
     functions of one segment are put in one segment again. A segment holds 64K at most, and
-    functions of one segment call each other near, of different ones far -- as in the original."""
+    functions of one segment call each other near, of different ones far -- as in the original.
+    `interrupts` {vector}: the software interrupts the texts take (c_text: m.interrupts).
+    `code_data` {segment: C}: the original's data its functions read through CS (c_text:
+    m.code_data), compiled into that code segment."""
     wcc, wlink = period_tools.ow_tool("wcc"), period_tools.ow_tool("wlink")
     if not (wcc and wlink):
         raise RuntimeError("OpenWatcom's 16-bit compiler is not set up (settings.json: openwatcom)")
@@ -239,7 +260,11 @@ def build16(header, texts, order, imports, outdir, segments=None, jobs=None, cod
     lines = ["system windows dll", "name m.dll", "option quiet, map, nodefaultlibs, caseexact, undefsok",
              "libpath %s" % period_tools.ow_lib("ne")]
     lines += ["file %s.obj" % stems[n] for n in order if n in stems]
+    for seg, text in sorted((code_data or {}).items()):     # (beside the functions of its segment)
+        if not _compile(wcc, CFLAGS16 + ["-nt=CODE%d" % seg], env, outdir, "code%02d" % seg, text):
+            lines.append("file code%02d.obj" % seg)
     lines += ["file data.obj", "library clibm.lib"]
+    lines += _interrupt_routines(wcc, env, outdir, interrupts)
     # a C name compiled as __stdcall with an open argument list is the symbol `_name`
     lines += ["import _%s %s.%d" % (nm, mod, ordn) for nm, (mod, ordn) in sorted(imports.items())]
     dll, why = _link(wlink, env, outdir, lines)
@@ -442,8 +467,7 @@ def build_powerpc(header, texts, order, externs, outdir, base, jobs=None):
     with open(os.path.join(outdir, "m.h"), "w", newline="\n", encoding="utf-8") as f:
         f.write(header)
     stems = {n: "f%04d" % i for i, n in enumerate(order)}
-    with ThreadPoolExecutor(max_workers=jobs) as ex:
-        errors = list(ex.map(lambda n: _compile_powerpc(cl, outdir, stems[n], texts[n]), order))
+    errors = pool.threads(lambda n: _compile_powerpc(cl, outdir, stems[n], texts[n]), order, jobs=jobs)
     dropped = {n: e for n, e in zip(order, errors) if e}
     for n in list(dropped):
         if _compile_powerpc(cl, outdir, stems[n], stand_in(texts[n])):

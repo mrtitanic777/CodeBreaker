@@ -37,6 +37,7 @@ from capstone import x86 as X
 
 from codebreaker.base import corpus, settings
 from codebreaker.decompile import describe
+from codebreaker.formats import detect
 from codebreaker.formats import le as le_format
 from codebreaker.formats import pe_functions
 from codebreaker.formats.ne import NEFile
@@ -111,6 +112,11 @@ class Image(object):
         self._md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32 if bits == 32 else capstone.CS_MODE_16)
         self._md.detail = True
         self._regs = {}
+
+    @property
+    def flat(self):
+        """A flat 32-bit image (PE): one address space from its base, run in user mode."""
+        return detect.flat(self.kind)
 
     # ---- the bytes ---------------------------------------------------------------------------
     def _finish(self):
@@ -335,7 +341,7 @@ class Image(object):
         off, n = va - span[0], 0
         for ci in self._md.disasm(bytes(span[1][off:off + 16 * most]), va):
             mn = ci.mnemonic
-            if mn.split()[-1] in _NEVER or (self.kind == "pe" and mn in _PRIVILEGED) \
+            if mn.split()[-1] in _NEVER or (self.flat and mn in _PRIVILEGED) \
                     or bytes(ci.bytes[:2]) == b"\x00\x00":
                 return False
             if self.pointers:                            # an address the loader writes must be an operand
@@ -707,17 +713,18 @@ def _load_le(path, member, work):
     return img
 
 
+def kind_of(path):
+    """'pe', 'ne' or 'le' for what load() reads (a bundle of drivers, vmm32.vxd's W3, is read as
+    its drivers), else the file's lane (base/corpus.lane)."""
+    return "le" if detect.format_of(path) == "W3" else corpus.lane(path)
+
+
 def load(module, work=None):
     """The image of a module the corpus names (or a path). A driver inside a bundle is named
     "vmm32.vxd#vmm"."""
     name, _, member = module.partition("#")
     path = corpus.resolve(name)
-    kind = corpus.lane(path)
-    if kind not in ("pe", "ne", "le"):
-        with open(path, "rb") as f:                      # a bundle of drivers (vmm32.vxd) has a header of its own
-            head = f.read(0x40)
-            f.seek(struct.unpack_from("<I", head, 0x3C)[0] if len(head) == 0x40 and head[:2] == b"MZ" else 0)
-            kind = "le" if f.read(2) == b"W3" else kind
+    kind = kind_of(path)
     if kind not in ("pe", "ne", "le"):
         raise ValueError("%s: not a 32-bit module, a 16-bit module or a driver" % os.path.basename(path))
     work = work or settings.state("analyze", "work", os.path.basename(path).lower() + ("-" + member if member else ""))

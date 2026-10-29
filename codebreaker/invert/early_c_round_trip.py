@@ -4,7 +4,8 @@ For each probe function: oracle-compile -> extract bytes -> mc2inv.recover -> to
 oracle-recompile -> masked byte-compare. Exercises unused-local gaps + temp-shifted
 locals, which the old `int v<off>` emission could not reproduce.
 """
-from codebreaker.invert import omf as objextract
+from codebreaker.compare import mask as masks
+from codebreaker.formats import omf
 from codebreaker.invert import early_c as mc2inv
 from codebreaker.invert.early_c_check import external_branches as mask_external_branches
 from codebreaker.invert.compilers import mc_compile_multi
@@ -37,28 +38,22 @@ def extract_one(csrc):
     """compile a single-function C string, return (bytes, mask_offsets) for its function."""
     obj = compilers.mc_compile(csrc)
     if not obj: return None, None
-    fns = objextract.Obj(obj).functions()
+    fns = omf.function_bytes(obj)
     if not fns: return None, None
     v = next(iter(fns.values()))
     return v[0], (v[1] if len(v)>1 else None)
 
 def masked_eq(a, b, extra_mask):
     if len(a)!=len(b): return False, "len %d/%d"%(len(a),len(b))
-    m=bytearray(len(a))
-    if extra_mask:
-        try:
-            for i in extra_mask:
-                if 0<=i<len(m): m[i]=1
-        except TypeError: pass
-    for i,x in enumerate(mask_external_branches(a)):
-        if x and i<len(m): m[i]=1
-    ok=all(m[i] or a[i]==b[i] for i in range(len(a)))
-    diffs=[i for i in range(len(a)) if not m[i] and a[i]!=b[i]]
+    try: m=masks.of(extra_mask or (), len(a))
+    except TypeError: m=bytearray(len(a))
+    diffs=masks.differing(a, b, m, mask_external_branches(a))
+    ok=not diffs
     return ok, ("BYTE-EXACT" if ok else "diff@%s"%diffs[:6])
 
 def main():
     obj = mc_compile_multi(BATTERY)
-    fns = objextract.Obj(obj).functions()
+    fns = omf.function_bytes(obj)
     ok=0; tot=0
     for k in sorted(fns.keys(), key=lambda s:s.upper()):
         code = fns[k][0]

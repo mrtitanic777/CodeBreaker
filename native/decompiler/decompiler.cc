@@ -672,7 +672,7 @@ std::string jsonText(const std::string& s) {
 }
 
 std::string l2Type(Datatype* t, bool flat, int depth = 0) {
-  if (t == nullptr || depth > 6) return "{\"kind\":\"class\",\"name\":\"undefined\"}";
+  if (t == nullptr || depth > 32) return "{\"kind\":\"class\",\"name\":\"undefined\"}";
   int n = (int)t->getSize();
   switch (t->getMetatype()) {
   case TYPE_VOID: return "{\"kind\":\"void\"}";
@@ -709,13 +709,25 @@ std::string l2Type(Datatype* t, bool flat, int depth = 0) {
       f += "{\"name\":" + jsonText(it->name) + ",\"offset\":" + std::to_string(it->offset) +
            ",\"type\":" + l2Type(it->type, flat, depth + 1) + "}";
     }
-    return "{\"kind\":\"record\",\"name\":" + jsonText(t->getName()) + ",\"role\":\"struct\",\"size\":" +
+    return "{\"kind\":\"record\",\"name\":" + jsonText(t->getDisplayName()) + ",\"role\":\"struct\",\"size\":" +
            std::to_string(n) + ",\"packed\":true,\"fields\":[" + f + "]}";
   }
   default: break;
   }
-  // (what has no L2 kind of its own: a nominal type by the core's name for it)
-  return "{\"kind\":\"class\",\"name\":" + jsonText(t->getName()) + "}";
+  // (what has no L2 kind of its own: a nominal type by the name PrintC prints for it -- a type with
+  // no name, a 3-byte one, by PrintC::genericTypeName's: unkint3, unkbyte3, BADSPACEBASE)
+  std::string name = t->getDisplayName();
+  if (name.empty()) {
+    switch (t->getMetatype()) {
+    case TYPE_INT: name = "unkint" + std::to_string(n); break;
+    case TYPE_UINT: name = "unkuint" + std::to_string(n); break;
+    case TYPE_UNKNOWN: name = "unkbyte" + std::to_string(n); break;
+    case TYPE_FLOAT: name = "unkfloat" + std::to_string(n); break;
+    case TYPE_SPACEBASE: name = "BADSPACEBASE"; break;
+    default: name = "BADTYPE"; break;
+    }
+  }
+  return "{\"kind\":\"class\",\"name\":" + jsonText(name) + "}";
 }
 
 std::string l2Location(Architecture& m, const Address& a, int size) {
@@ -773,6 +785,9 @@ std::string l2Function(Architecture& m, Funcdata* fd, bool flat) {
   return "{\"node\":\"MethodDecl\",\"name\":" + jsonText(fd->getName()) + ",\"kind\":\"function\"," +
          "\"sym\":{\"kind\":\"function\",\"name\":" + jsonText(fd->getName()) + ",\"static\":true,\"type\":" + fn + "}," +
          "\"ret\":" + (ot == nullptr ? std::string("{\"kind\":\"void\"}") : l2Type(ot, flat)) +
+         // the convention's word where PrintC writes one in the declaration (a model other than
+         // the default): a modifier of the declaration as written
+         (p.printModelInDecl() ? ",\"mods\":[" + jsonText(p.getModelName()) + "]" : std::string()) +
          ",\"origin\":" + origin + "}";
 }
 
@@ -795,7 +810,9 @@ class PrintL2 : public PrintC {
   struct Item {                            // one statement, or the condition a branch tests
     std::string stmt, expr;
     bool cond = false;
+    bool comment = false;                  // a Comment statement
   };
+  std::vector<std::string> header_;                 // the function's header comments (its warnings), JSON strings
   std::ostringstream sink_;
   std::vector<std::pair<Tree*, int>> stack_;        // operators waiting for operands, and how many they have
   std::unique_ptr<Tree> open_;                      // the expression being placed
@@ -830,6 +847,17 @@ class PrintL2 : public PrintC {
     adjustTypeOperators();
   }
   int unsupported(void) const { return unsupported_; }
+  const std::vector<std::string>& header(void) const { return header_; }
+
+  // A comment, where PrintC writes one (emitCommentFuncHeader, emitCommentGroup,
+  // emitCommentBlockTree): one of the header's (indent 0 or 1), or a Comment statement in the
+  // list being built, at its place among the statements.
+  void emitLineComment(int4 indent, const Comment* comm) override {
+    std::string text = jsonText(comm->getText());
+    if (indent >= 0) header_.push_back(text);
+    else if (!lists_.empty()) lists_.back().push_back({"{\"node\":\"Comment\",\"text\":" + text + "}", "", false, true});
+    comm->setEmitted(true);
+  }
 
   void placeOp(const OpToken* tok, const PcodeOp* op) override {
     auto t = std::make_unique<Tree>();
@@ -844,7 +872,12 @@ class PrintL2 : public PrintC {
     cast_ = nullptr;
     PrintC::pushType(ct);
   }
+  std::string* spell_ = nullptr;                    // set: the next leaf is only read for its text
   void placeAtom(const Atom& a) override {
+    if (spell_ != nullptr) {
+      *spell_ = a.name;
+      return;
+    }
     auto t = std::make_unique<Tree>();
     t->name = a.name;
     t->atype = a.type;
@@ -865,6 +898,8 @@ class PrintL2 : public PrintC {
   std::string lit(const Tree& t) {
     const Varnode* vn = t.vn;
     std::string ty = (vn != nullptr) ? ",\"type\":" + type(vn->getHighTypeReadFacing(t.op)) : "";
+    // and PrintC's spelling of it (base, a U suffix, a character escape), which the C back end prints
+    if (!t.name.empty() && t.name[0] != '"') ty += ",\"text\":" + jsonText(t.name);
     if (!t.name.empty() && t.name[0] == '"')         // a string: its C text, quotes taken off
       return "{\"node\":\"Lit\"" + ty + ",\"value\":" + jsonText(t.name.substr(1, t.name.size() - 2)) + "}";
     if (vn != nullptr && vn->isConstant()) {
@@ -909,22 +944,32 @@ class PrintL2 : public PrintC {
     }
   }
   // the arguments of a call: the comma operators PrintC joins them with, flattened
-  void args(const Tree& t, std::vector<std::string>& out) {
+  void args(const Tree& t, std::vector<std::string>& out, const OpToken* parent) {
     if (t.tok != nullptr && t.tok->type == OpToken::binary && t.tok->print1 == ",") {
-      for (auto& k : t.kids) args(*k, out);
+      for (auto& k : t.kids) args(*k, out, t.tok);
       return;
     }
     if (t.tok == nullptr && t.atype == blanktoken) return;      // f(): no arguments
-    out.push_back(expr(t));
+    out.push_back(expr(t, parent));
+  }
+  // Does PrintC bracket the operand of a hidden function (an extension it does not print) placed
+  // under `parent`? Its rule (PrintLanguage::parentheses, hiddenfunction): an operator beside a
+  // binary or prefix one of no lower precedence is bracketed -- also the same associative one,
+  // `(a & 0xcff) & 0xffffff03` where a ZEXT lies between -- which the tree alone would not show.
+  static bool hiddenBrackets(const OpToken* parent, const Tree& kid) {
+    if (kid.tok == nullptr) return false;                      // (a leaf is never bracketed)
+    if (parent == nullptr) return true;
+    if (parent->type != OpToken::binary && parent->type != OpToken::unary_prefix) return false;
+    return parent->precedence >= kid.tok->precedence;
   }
   std::string optype(const Tree& t) {
     const Varnode* out = (t.op != nullptr) ? t.op->getOut() : nullptr;
     return (out != nullptr && out->getHigh() != nullptr) ? ",\"type\":" + type(out->getHighTypeDefFacing()) : "";
   }
-  std::string expr(const Tree& t) {
+  std::string expr(const Tree& t, const OpToken* parent = nullptr) {
     if (t.tok == nullptr) return leaf(t);
     const OpToken& k = *t.tok;
-    auto kid = [&](size_t i) { return i < t.kids.size() ? expr(*t.kids[i]) : unsupported("missing", k.print1); };
+    auto kid = [&](size_t i) { return i < t.kids.size() ? expr(*t.kids[i], &k) : unsupported("missing", k.print1); };
     switch (k.type) {
     case OpToken::binary: {
       const std::string& p = k.print1;
@@ -947,7 +992,7 @@ class PrintL2 : public PrintC {
     case OpToken::postsurround:
       if (k.print1 == "(") {                                  // a call: the function, then its arguments
         std::vector<std::string> a;
-        if (t.kids.size() > 1) args(*t.kids[1], a);
+        if (t.kids.size() > 1) args(*t.kids[1], a, &k);
         std::string list;
         for (auto& s : a) list += (list.empty() ? "" : ",") + s;
         return "{\"node\":\"Call\"" + optype(t) + ",\"target\":" + kid(0) + ",\"args\":[" + list + "]}";
@@ -958,11 +1003,15 @@ class PrintL2 : public PrintC {
     case OpToken::presurround:
       if (k.print1 == "(" && !t.kids.empty() && (t.ct != nullptr || (t.op != nullptr && t.op->getOut() != nullptr)))
         return "{\"node\":\"Cast\",\"type\":" + type(t.ct ? t.ct : t.op->getOut()->getHighTypeDefFacing()) +
-               ",\"x\":" + expr(*t.kids.back()) + "}";                     // a cast: (type) x
+               ",\"x\":" + expr(*t.kids.back(), &k) + "}";                 // a cast: (type) x
       break;
     case OpToken::hiddenfunction:
+      if (t.kids.size() == 1)                                 // nothing printed: what it applies to,
+        return hiddenBrackets(parent, *t.kids[0])             // in the brackets PrintC gives it there
+            ? "{\"node\":\"Paren\",\"x\":" + expr(*t.kids[0], &k) + "}" : expr(*t.kids[0], &k);
+      break;
     case OpToken::space:
-      if (t.kids.size() == 1) return kid(0);                  // nothing printed: what it applies to
+      if (t.kids.size() == 1) return kid(0);
       break;
     }
     return unsupported("operator", k.print1 + k.print2);
@@ -1030,13 +1079,16 @@ class PrintL2 : public PrintC {
     std::vector<Item> got = collect(bl, on, off);
     std::string e;
     for (auto& i : got) {
-      std::string x = i.expr.empty() ? unsupported("statement", "") : i.expr;
+      // (a comment the core sorted into a loop's comma list has no statement to stand beside: L2
+      // cannot say where PrintC writes it, so the back end keeps the printed C)
+      std::string x = i.comment ? unsupported("comment", i.stmt) : i.expr.empty() ? unsupported("statement", "") : i.expr;
       e = e.empty() ? x : "{\"node\":\"Binary\",\"op\":\",\",\"left\":" + e + ",\"right\":" + x + "}";
     }
     return e.empty() ? unsupported("condition", "") : e;
   }
 
   void emitBlockBasic(const BlockBasic* bb) override {
+    commsorter.setupBlockList(bb);
     addLabel(bb);
     if (isSet(only_branch)) {
       const PcodeOp* inst = bb->lastOp();
@@ -1050,8 +1102,19 @@ class PrintL2 : public PrintC {
       if (inst->isBranch() && (isSet(no_branch) || inst->code() == CPUI_BRANCH)) continue;
       const Varnode* vn = inst->getOut();
       if (vn != nullptr && vn->isImplied()) continue;
+      if (!isSet(comma_separate)) emitCommentGroup(inst);     // (the comments before it, as PrintC)
       statement(inst);
     }
+    emitCommentGroup(nullptr);                                // (and any left in the block)
+  }
+  // the comments PrintC writes for a condition's blocks before the statement that tests it
+  // (emitCommentBlockTree), as Comment statements
+  std::vector<Item> comments(const FlowBlock* bl) {
+    lists_.emplace_back();
+    emitCommentBlockTree(bl);
+    std::vector<Item> got = std::move(lists_.back());
+    lists_.pop_back();
+    return got;
   }
   void statement(const PcodeOp* inst) {
     std::vector<std::string> e = capture([&] { emitExpression(inst); });
@@ -1091,6 +1154,8 @@ class PrintL2 : public PrintC {
     popMod();
     bl->getBlock(n - 1)->emit(this);                         // the last keeps the caller's modes
   }
+  std::vector<const Symbol*> declared_;             // the locals emitLocalVarDecls named
+  void emitVarDeclStatement(const Symbol* sym) override { declared_.push_back(sym); }
   void emitBlockCondition(const BlockCondition* bl) override {
     if (isSet(no_branch)) {
       bl->getBlock(0)->emit(this);
@@ -1100,7 +1165,10 @@ class PrintL2 : public PrintC {
       std::string a = condition(bl->getBlock(0), 0);
       std::string b = condition(bl->getBlock(1), comma_separate, only_branch);
       std::string op = bl->getOpcode() == CPUI_BOOL_AND ? "&&" : "||";
-      lists_.back().push_back({"", "{\"node\":\"Binary\",\"op\":\"" + op + "\",\"left\":" + a + ",\"right\":" + b + "}", true});
+      // PrintC brackets both sides of a condition joined by the structure (emitBlockCondition):
+      // `(a) && (b)`, where an && inside one expression is printed bare
+      lists_.back().push_back({"", "{\"node\":\"Binary\",\"op\":\"" + op + "\",\"left\":{\"node\":\"Paren\",\"x\":" + a +
+                                   "},\"right\":{\"node\":\"Paren\",\"x\":" + b + "}}", true});
     }
   }
   void emitBlockIf(const BlockIf* bl) override {
@@ -1108,17 +1176,26 @@ class PrintL2 : public PrintC {
     unsetMod(no_branch | only_branch | pending_brace);
     const FlowBlock* cb = bl->getBlock(0);
     for (auto& i : collect(cb, no_branch)) lists_.back().push_back(i);
+    for (auto& i : comments(cb)) lists_.back().push_back(i);
     std::string cond = condition(cb, only_branch);
     FlowBlock::block_type t = bl->getType();
     std::string s = "{\"node\":\"If\",\"cond\":" + cond + ",\"then\":";
     std::vector<Item> after;
     if (t == FlowBlock::t_ifgoto) {
       const BlockIfGoto* g = (const BlockIfGoto*)bl;
-      s += "[" + jump(g->getGotoTarget(), g->getGotoType()) + "]";
+      s += jump(g->getGotoTarget(), g->getGotoType());       // one statement, not a block: PrintC
+                                                             // writes it braceless, `if (c) goto x;`
     }
     else {
       s += array(collect(bl->getBlock(1), no_branch));
-      if (t == FlowBlock::t_ifelse) s += ",\"orelse\":" + array(collect(bl->getBlock(2), no_branch));
+      if (t == FlowBlock::t_ifelse) {
+        // PrintC merges `else` and `if` only where the else-part IS an if; one that only holds an
+        // if keeps its braces -- as a Block here, so the C back end can tell them apart
+        FlowBlock::block_type et = bl->getBlock(2)->getType();
+        std::string e = array(collect(bl->getBlock(2), no_branch));
+        bool merges = et == FlowBlock::t_if || et == FlowBlock::t_ifelse || et == FlowBlock::t_ifgoto;
+        s += ",\"orelse\":" + (merges ? e : "[{\"node\":\"Block\",\"stmts\":" + e + "}]");
+      }
       else if (t == FlowBlock::t_ifnoexit) after = collect(bl->getBlock(2), no_branch);
     }
     add(s + "}");
@@ -1131,6 +1208,7 @@ class PrintL2 : public PrintC {
     addAnyLabel(bl);
     const FlowBlock* cb = bl->getBlock(0);
     if (bl->getIterateOp() != nullptr) {                      // PrintC::emitForLoop
+      for (auto& i : comments(cb)) lists_.back().push_back(i);
       std::string init, step;
       if (const PcodeOp* op = bl->getInitializeOp())
         for (auto& e : capture([&] { pushMod(); setMod(comma_separate); emitExpression(op); popMod(); }))
@@ -1143,12 +1221,14 @@ class PrintL2 : public PrintC {
     }
     else if (bl->hasOverflowSyntax()) {                       // while (true) { cond's statements; if (c) break; ...
       std::vector<Item> body = collect(cb, no_branch);
-      body.push_back({"{\"node\":\"If\",\"cond\":" + condition(cb, only_branch) + ",\"then\":[{\"node\":\"Break\"}]}", "", false});
+      for (auto& i : comments(cb)) body.push_back(i);
+      body.push_back({"{\"node\":\"If\",\"cond\":" + condition(cb, only_branch) + ",\"then\":{\"node\":\"Break\"}}", "", false});   // (braceless)
       for (auto& i : collect(bl->getBlock(1), no_branch)) body.push_back(i);
       add("{\"node\":\"While\",\"cond\":{\"node\":\"Lit\",\"type\":{\"kind\":\"bool\"},\"value\":true},\"body\":" +
           array(body) + "}");
     }
     else {
+      for (auto& i : comments(cb)) lists_.back().push_back(i);
       std::string cond = condition(cb, comma_separate);
       add("{\"node\":\"While\",\"cond\":" + cond + ",\"body\":" + array(collect(bl->getBlock(1), no_branch)) + "}");
     }
@@ -1186,7 +1266,15 @@ class PrintL2 : public PrintC {
           int bits = 8 * (int)ct->getSize();
           std::string value = (ct->getMetatype() == TYPE_INT && bits < 64 && ((v >> (bits - 1)) & 1))
               ? std::to_string((long long)v - (1ll << bits)) : std::to_string((unsigned long long)v);
-          labels += (labels.empty() ? "" : ",") + ("{\"node\":\"Lit\",\"type\":" + type(ct) + ",\"value\":" + value + "}");
+          // and as PrintC::emitSwitchCase spells it (`'\"'`, a hexadecimal one)
+          std::string text;
+          uint4 format = bl->getDisplayFormat() != 0 ? bl->getDisplayFormat() : ct->getDisplayFormat();
+          spell_ = &text;
+          pushConstant(v, ct, casetoken, nullptr, bl->getCaseBlock(i)->firstOp(), format);
+          recurse();
+          spell_ = nullptr;
+          labels += (labels.empty() ? "" : ",") + ("{\"node\":\"Lit\",\"type\":" + type(ct) + ",\"value\":" + value +
+                    (text.empty() ? "" : ",\"text\":" + jsonText(text)) + "}");
         }
       std::vector<Item> body;
       if (bl->getGotoType(i) != 0) body.push_back({jump(bl->getCaseBlock(i), bl->getGotoType(i)), "", false});
@@ -1204,18 +1292,23 @@ class PrintL2 : public PrintC {
   // the body: the locals, then the statements
   std::string body(Funcdata* fd) {
     lists_.clear();
+    header_.clear();
+    // the comments, sorted to their places as PrintC::docFunction sorts them; the header's first
+    commsorter.setupFunctionList(instr_comment_type | head_comment_type, fd, *fd->getArch()->commentdb, option_unplaced);
+    emitCommentFuncHeader(fd);
     lists_.emplace_back();
     pushScope(fd->getScopeLocal());                          // (names as seen from inside: no `f::x`)
     const BlockGraph& g = fd->getStructure();
     if (g.getSize() != 0) g.emit(this);
     else emitBlockGraph(&fd->getBasicBlocks());              // (not structured: the blocks in order)
+    // the locals PrintC declares, in its order: its own walk of the scopes, each declaration
+    // caught (emitVarDeclStatement, below) instead of printed
+    declared_.clear();
+    emitLocalVarDecls(fd);
     std::string locals;
-    ScopeLocal* loc = fd->getScopeLocal();
     std::set<std::string> said;
-    for (MapIterator it = loc->begin(); it != loc->end(); ++it) {
-      const Symbol* s = (*it)->getSymbol();
-      if (s == nullptr || s->getCategory() == Symbol::function_parameter || s->getType() == nullptr) continue;
-      if (s->getType()->getMetatype() == TYPE_CODE || !said.insert(s->getDisplayName()).second) continue;
+    for (const Symbol* s : declared_) {
+      if (s->getType() == nullptr || !said.insert(s->getDisplayName()).second) continue;
       locals += (locals.empty() ? "" : ",") + ("{\"node\":\"Local\",\"sym\":" + sym("local", s->getDisplayName()) +
                 ",\"type\":" + type(s->getType()) + "}");
     }
@@ -1237,16 +1330,19 @@ std::string l2Document(Architecture& m, Funcdata* fd, bool flat, int* unsupporte
     params += (params.empty() ? "" : ",") + ("{\"node\":\"Param\",\"sym\":{\"kind\":\"param\",\"name\":" +
               jsonText(q->getName()) + "},\"type\":" + l2Type(q->getType(), flat) + "}");
   }
-  std::string body;
+  std::string body, comments;
   try {
     PrintL2 l2(&m, flat);
     body = l2.body(fd);
     if (unsupported) *unsupported = l2.unsupported();
+    for (const std::string& c : l2.header()) comments += (comments.empty() ? "" : ",") + c;
   } catch (LowlevelError& e) {
     body = "[{\"node\":\"Unsupported\",\"kind\":\"body\",\"raw\":" + jsonText(e.explain) + "}]";
     if (unsupported) *unsupported = 1;
   }
-  decl.pop_back();                                            // (the closing brace: two more fields)
+  decl.pop_back();                                            // (the closing brace: more fields)
+  // the comments PrintC writes above the function (its warnings), each as the core wrote it
+  if (!comments.empty()) decl += ",\"comments\":[" + comments + "]";
   return decl + ",\"params\":[" + params + "],\"body\":" + body + "}";
 }
 

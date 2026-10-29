@@ -19,10 +19,10 @@ setting for one run.
 | Visual C++ 2.0 (the 32-bit compiler of 1994) | `toolchains/period/compilers/msvc-2.0/BIN` | `period_compiler` |
 | Visual C++ 4.0's C runtime libraries (LIBC, LIBCMT, MSVCRT: only to learn runtime signatures from, `identify --learn`) | `toolchains/period/compilers/msvc-4.0/LIB` | (named on the command line) |
 | The Windows 3.1 DLL kit (lean MDLLCEW.LIB, LIBW.LIB, LIBENTRY.OBJ) | `toolchains/period/libs/win31-kit` | (found there) |
-| Microsoft C 2.03 (MC1, MC2) | `binaries/latticec/oracle16` | `msc203` |
+| Microsoft C 2.03 (MC1, MC2) | `binaries/latticec/oracle16` | `kits`: `msc203` |
 | MASM (BIN, INC, LIB) | `toolchains/masmroot` | `masm` |
 | A MASM-compatible NASM | built from `native/nasm` (default `native/nasm/build/bin/nasm.exe`) | `nasm` |
-| The XENIX C compiler of Microsoft's 1984 tools | `xcc.py`'s folder | `xenix_c` |
+| The XENIX C compiler of Microsoft's 1984 tools (its files; the LINK/LIB reconstruction it is compared with: `xcc.py`'s folder) | | `kits`: `xenix86`; `xenix_c` |
 | PowerPC compiler, linker and runtime | | `powerpc_tools`, `powerpc_lib` |
 | A C++ compiler for judging transpiled Java (g++) | `C:/msys64/mingw64/bin/g++.exe` (or g++ on PATH) | `host_cxx` |
 | Java (a JDK 8+: java and javac), to decompile a jar and to run classes beside their translation | `JAVA_HOME`, or `java` on PATH | `java` |
@@ -62,7 +62,7 @@ What CodeBreaker makes of a binary goes into that binary's project folder under 
       build/         programs and libraries built from src/
       reports/       analysis, listings, disassembly, logs
 
-`decompile`, `take-apart` (and the Workbench), `recompile --all`, `recompile-project`,
+`decompile`, `recompile --all`, `recompile-project`,
 `resources` and `build` write there unless given `--out` / `-o`. A binary's project is found again
 by its SHA-1, so every command run on one file adds to one folder.
 

@@ -62,6 +62,7 @@ from codebreaker.formats import detect, omf
 from codebreaker.formats import resources as resource_reader
 from codebreaker.formats.ne import NEFile
 from codebreaker.formats.pe import open_pe
+from codebreaker.jobs import pool
 
 _UNDEFINED = re.compile(r"(\S+) is an undefined reference")
 _BY_ADDRESS = re.compile(r"\bfunc_0x([0-9a-f]{8})\b")
@@ -121,6 +122,9 @@ class Built(object):
             out.append("  data        %d bytes as C, %d pointers written as pointers, %d left as numbers, "
                        "%d addresses used by the code not placed" % (d.size, d.pointers, len(d.unresolved),
                                                                          self.lost_addresses))
+        if getattr(self, "code_data", None):
+            out.append("  code data   the original's bytes the C reads through CS, in its segment: %s" % ", ".join(
+                "%d (for %s)" % (sg, ", ".join(ns[:4]) + (" ..." if len(ns) > 4 else "")) for sg, ns in self.code_data))
         disputes = getattr(self, "disputes", None)
         if disputes:
             out.append("  conventions %d functions whose callers contradict how they are described (who removes "
@@ -233,12 +237,11 @@ def _dos_stub(path, folder):
     """The original's DOS part (the bytes before its NE header), as a stub for the linker: its
     MZ header made to say just that much. -> the file's name, or None."""
     with open(path, "rb") as f:
-        head = f.read(0x40)
-        if head[:2] != b"MZ":
+        h = detect.dos_header(f.read(0x40))
+        if h is None:
             return None
-        at = struct.unpack_from("<I", head, 0x3C)[0]
         f.seek(0)
-        stub = bytearray(f.read(at))
+        stub = bytearray(f.read(h["new_header"]))
     if len(stub) < 0x40:
         return None
     struct.pack_into("<HH", stub, 2, len(stub) % 512, (len(stub) + 511) // 512)
@@ -504,9 +507,7 @@ def _assembled16(b, nef, at, segs, stems, public, folder, env, carried=(), force
                 f.assembled = assemble("asm/" + stems[run[0]].replace("/", "_"), f)
             return run, f
 
-        from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
-            made = list(pool.map(one, [r for r in runs if r not in done]))
+        made = pool.threads(one, [r for r in runs if r not in done], jobs=os.cpu_count() or 4)
         for run, f in made:
             seg = where[run[0]][0]
             for place in f.raw_far_entries:                # (from its bytes: a far call into a middle)
@@ -1267,11 +1268,9 @@ def _build16(b, path, m, folder):
     # the original took from a register on entry or from a buffer it had filled through a
     # pointer, which the C reads as whatever happens to be there -- right or wrong by where the
     # build happens to put things
-    from concurrent.futures import ThreadPoolExecutor
     left = [n for n in m.order if n not in forced and n in stems and n in texts]
-    with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
-        unset = dict(zip(left, pool.map(lambda n: functions.never_set(
-            wcc, cflags, env, os.path.join(folder, "s%02d" % segment_of[n]), n, texts[n]), left)))
+    unset = dict(zip(left, pool.threads(lambda n: functions.never_set(
+        wcc, cflags, env, os.path.join(folder, "s%02d" % segment_of[n]), n, texts[n]), left, jobs=os.cpu_count() or 4)))
     for n, names in unset.items():
         if names:
             if n in b.origins:
@@ -1336,6 +1335,17 @@ def _build16(b, path, m, folder):
                 lim = _resident_limit(bytes(nef.data[s["file_off"]:s["file_off"] + s["length"]]))
                 if lim and lim < s["length"]:
                     b.resident_limit[sg] = lim
+        # (the data such a segment's C reads through CS is linked after its frame: past the cut,
+        # thrown away with the init code -- a function that reads it stays as its instructions,
+        # which read the original's bytes where they are)
+        for n in m.order:
+            sg = segment_of.get(n)
+            if sg in b.resident_limit and n in stems and n not in forced and \
+                    re.search(r"\bcodebreaker_code_%d\b" % sg, texts.get(n, "")):
+                forced.add(n)
+                if n in b.origins:
+                    b.origins[n].evidence.append("it reads data beside its code through CS, in a segment cut "
+                                                 "after start-up (%04x)" % b.resident_limit[sg])
         starts_of = {}
         for (sg, o), nm in at.items():
             starts_of.setdefault(sg, []).append((o, nm))
@@ -1404,7 +1414,8 @@ def _build16(b, path, m, folder):
         if seg is None or name in m.near or loads_itself:
             return None
         if any(c in m.near for c in re.findall(r"\b(\w+)\s*\(", texts[name].split("{", 1)[-1])) \
-                or "code __near *" in texts[name] or "codebreaker_cs()" in texts[name]:
+                or "code __near *" in texts[name] or "codebreaker_cs()" in texts[name] \
+                or re.search(r"\bcodebreaker_code_\d+\b", texts[name]):
             return None                                     # it calls near ones, which only its own segment reaches
                                                             # (or reads its segment's own bytes through CS)
         sym = public[name][0] if name in public else "_" + name
@@ -1485,6 +1496,20 @@ def _build16(b, path, m, folder):
     lines += ["file %s.obj" % s for s in dict.fromkeys(stems[n] for n in m.order if n in stems)
               if s not in b.lead_ins]                                   # (a run of
     # functions written in assembly is one object)
+    # the original's data that the C of a segment reads through CS (c_text: codebreaker_code_<n>),
+    # after the segment's code -- for a segment with any such function rebuilt from C
+    b.code_data = []
+    for seg, text in sorted(getattr(m, "code_data", {}).items()):
+        readers = [n for n in by_segment.get(seg, ()) if n in stems and not stems[n].startswith("asm/")
+                   and re.search(r"\bcodebreaker_code_%d\b" % seg, texts.get(n, ""))]
+        if not readers:
+            continue
+        why = functions._compile(wcc, cflags + ["-nt=CODE%d" % seg], env, folder, "code%02d" % seg, text)
+        if why:
+            b.error = b.error or "the data code segment %d's C reads through CS: %s" % (seg, why)
+        else:
+            lines.append("file code%02d.obj" % seg)
+            b.code_data.append((seg, readers))
     if cs and entry not in public:
         lines.append("file entry.obj")
     for seg in sorted(by_segment):                             # each code segment loaded as the original's was
@@ -1688,7 +1713,7 @@ def check(b):
     b.imports_extra = sorted(have - want, key=str)
     original = resource_reader.read(orig)
     if original:
-        r = resources.compare(original, resource_reader.read(image), b.kind == "pe")
+        r = resources.compare(original, resource_reader.read(image), detect.wide_resources(b.kind))
         b.resources_same = r.same
         w = b.resources
         b.resources_line = "%d of %d the same in the image (%d identical, %d equivalent)" % (
@@ -1838,9 +1863,12 @@ def _gate16_keys(path, names, m):
         sizes = open(api_arguments._cache16_path(), "rb").read()     # checker answers calls by it)
     except OSError:
         sizes = b""
+    from codebreaker.verify import guided, lane_common
+    # (and the branch-guided inputs the checker runs: the explorer, its limits, whether it is on)
     tools = cache.key(cache.tool(watcom.ow_tool("wcc") or ""), functions.CFLAGS16, sizes,
+                      lane_common.guided_on(), lane_common.GUIDED_BUDGET, lane_common.MAX_GUIDED,
                       *[open(sys.modules[x.__name__].__file__, "rb").read()
-                        for x in (isolated16, windows16, win16, api_arguments)])
+                        for x in (isolated16, windows16, win16, api_arguments, guided, lane_common)])
     header = cache.key(getattr(m, "header", ""))
     # (and the description's lines for the function and for each it calls: the checker answers
     # a call as the description says the callee does -- what it removes, what it returns -- so

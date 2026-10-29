@@ -284,6 +284,7 @@ DESCRIPTOR = (("next", 0x00, "I"), ("kit_version", 0x04, "H"), ("device_id", 0x0
               ("pm_api_address", 0x28, "I"), ("reference_data", 0x2C, "I"), ("service_table", 0x30, "I"),
               ("service_count", 0x34, "I"))
 _DESCRIPTOR_AT = {name: off for name, off, _fmt in DESCRIPTOR}
+_FIELD_AT = {name: off for name, off, _fmt in _FIELDS}
 
 
 def header_fields(lf):
@@ -593,11 +594,26 @@ def read_image(lf):
     front of the header), "header" (the header's own bytes), "objects" [{vsize, base, flags,
     reserved, first_page, page_count}], "pages" [(kind, bytes)] (all of them, in page-map
     order; an object owns a run of them), "resident" / "nonresident" [(name, ordinal)],
-    "entry_table" (bytes), "fixups" {page: [record bytes]}, "import_modules" [names],
-    "import_names" (bytes), "align" (what the data pages are aligned to in the file), "gaps"
-    (the filler in front of the data pages and in front of the non-resident names), "after"
-    (everything behind the data pages and the non-resident names: debug information,
-    resources)}. Change a part, write it back."""
+    "entry_table" (bytes), "fixups" {page: [record bytes]} (by the page's place in the page
+    map, whatever its number), "import_modules" [names],
+    "import_names" (bytes), "align" (what the data pages are aligned to in the file),
+    "last_page_bytes" (the header's count of bytes on the last page, or None to count the
+    last page written; a linker's 0 for a full last page is kept), "gaps" (the filler in front
+    of the data pages, written when it still fits exactly, and the filler in front of the
+    non-resident names), "after" (everything behind the data pages and the non-resident
+    names: debug information, resources), "moved" (where the parts of "after" the header
+    points at were)}. Change a part, write it back.
+
+    write_image also takes what a driver rebuilt from recovered code keeps of its original
+    linker's layout, which read_image leaves out: "page_map" (the page map's bytes as that
+    linker numbered the pages), "tables_tail" (bytes kept right behind the import names,
+    outside the fix-up section's size), "data_pages" (the file offset the data pages stay at
+    while the tables fit in front of it), "in_pages" ({header field: file offset} for parts
+    that sit among the data pages, as a container's member keeps its non-resident names and
+    resources: the field points there, moved with the data pages, and a non-resident name table
+    there is not written again) and "fill_from" (the original file, whose trailing bytes fill
+    out a written file that comes out shorter). "resident" and
+    "nonresident" may also be a name table's bytes, kept as stored."""
     d, h = lf.d, header_fields(lf)
     member = is_member(lf)
     pm = page_map(lf)
@@ -608,9 +624,12 @@ def read_image(lf):
     # the file keeps pages in the order of their numbers; that is the page-map order in every
     # image seen, and write_image numbers them that way again
     pages = [(kind, _page(lf, number, kind, last)) for number, kind in pm]
+    kept = [body for kind, body in pages if kind not in (2, 3) and body]
+    full_last = bool(kept) and len(kept[-1]) == lf.pagesize
     fix = {}
-    for pg, rec in fixup_records(lf):
-        fix.setdefault(pg, []).append(rec["raw"])
+    page_of = {number: i + 1 for i, (number, _kind) in reversed(list(enumerate(pm))) if number}
+    for row, rec in fixup_records(lf):                 # a row is a page's number: kept by the page
+        fix.setdefault(page_of.get(row, row), []).append(rec["raw"])
     res, non = names(lf)
     names_end = (h["nonresident_names"] + h["nonresident_size"]) if non else 0
     pages_end = lf.datapages + ((last - 1) * lf.pagesize + (lf.last_page_bytes or lf.pagesize) if last else 0)
@@ -623,58 +642,84 @@ def read_image(lf):
             "resident": res, "nonresident": non, "entry_table": bytes(d[lf.entrytab:lf.entrytab + _entry_table_size(lf)]),
             "fixups": fix, "import_modules": lf.import_modules(),
             "import_names": bytes(d[ip:ie]) if h["import_names"] and lf.lfa < ip < ie <= len(d) else b"",
-            "align": align, "last_page_bytes": lf.last_page_bytes,
+            "align": align, "last_page_bytes": 0 if not lf.last_page_bytes and full_last else None,
             "gaps": (bytes(d[ie:lf.datapages]) if lf.lfa < ie <= lf.datapages and not member else b"",
-                     bytes(d[pages_end:h["nonresident_names"]]) if non and pages_end <= h["nonresident_names"] else b""),
+                     bytes(d[pages_end:h["nonresident_names"]])
+                     if non and pages_end <= h["nonresident_names"] < pages_end + 16 else b""),
             "after": b"" if member else bytes(d[max(pages_end, names_end):]),
             "moved": {"debug_info": h["debug_info"], "resource_data": h["resource_data"],
                       "from": max(pages_end, names_end)}}
 
 
 def _name_table(pairs):
+    """A name table: its bytes when given as stored, else built from [(name, ordinal)]."""
+    if isinstance(pairs, (bytes, bytearray)):
+        return bytes(pairs)
     return b"".join(bytes([len(n)]) + n.encode("latin1") + struct.pack("<H", o) for n, o in pairs) + b"\0"
 
 
+def object_table(objects):
+    """The object table: each object's size, base, flags, first page and page count, and the four
+    bytes behind them ("reserved"; a driver's linker leaves the object's name there)."""
+    return b"".join(struct.pack("<IIIII", o["vsize"], o["base"], o["flags"], o["first_page"], o["page_count"])
+                    + o.get("reserved", b"\0\0\0\0") for o in objects)
+
+
+def fixup_tables(fixups, pages):
+    """The fix-up page table and record table for {page: [record bytes]} over pages 1..`pages`:
+    where each page's records start, and where the last one's end. -> (page table, records)"""
+    table, records = bytearray(), bytearray()
+    for pg in range(1, pages + 1):
+        table += struct.pack("<I", len(records))
+        records += b"".join(fixups.get(pg, ()))
+    table += struct.pack("<I", len(records))
+    return bytes(table), bytes(records)
+
+
 def write_image(image):
-    """The file for an image as read_image describes it: the stub, the header with every
-    offset and size worked out again, the object table, the page map, the name and entry
-    tables, the fix-up tables, the import names, the data pages, the non-resident names and
-    whatever came after. Pages are stored and numbered in page-map order."""
+    """The file for an image as read_image describes it: the stub (the header sits right behind
+    it), the header with every offset and size worked out again, the object table, the page
+    map, the name and entry tables, the fix-up tables, the import names and the tables'
+    tail, the filler and the data pages, the filler and the non-resident names, and whatever came after. Pages are
+    numbered in page-map order, unless the image keeps its own page map; either way each page is
+    stored at the place its number gives and its fix-ups go in the row of that number (a loader
+    finds both by the number), the highest-numbered page last and not filled out."""
     hdr = bytearray(image["header"].ljust(HEADER_SIZE, b"\0"))
     page_size = struct.unpack_from("<I", hdr, 0x28)[0]
-    table, pmap, data, number, last_len = bytearray(), bytearray(), bytearray(), 0, 0
+    table = object_table(image["objects"])
     kinds = image["pages"]
-    for o in image["objects"]:
-        table += struct.pack("<IIIII", o["vsize"], o["base"], o["flags"], o["first_page"], o["page_count"])
-        table += o.get("reserved", b"\0\0\0\0")
     stored = [i for i, (kind, body) in enumerate(kinds) if kind not in (2, 3) and body]
-    for i, (kind, body) in enumerate(kinds):
-        if i in stored:
-            number += 1
-            pmap += number.to_bytes(3, "big") + bytes([kind])
-            last_len = len(body) if i == stored[-1] else page_size
-            data += body if i == stored[-1] else body.ljust(page_size, b"\0")
-        else:
-            pmap += bytes(3) + bytes([kind])
+    if image.get("page_map") is not None:
+        pmap = image["page_map"]
+        number = {i: int.from_bytes(pmap[4 * i:4 * i + 3], "big") for i in stored}
+    else:
+        number = {i: n + 1 for n, i in enumerate(stored)}
+        pmap = b"".join(number.get(i, 0).to_bytes(3, "big") + bytes([kind]) for i, (kind, _body) in enumerate(kinds))
+    at = {n: i for i, n in number.items()}
+    top = max(at, default=0)
+    data = b"".join(kinds[at[n]][1] if n == top else kinds[at[n]][1].ljust(page_size, b"\0") if n in at
+                    else bytes(page_size) for n in range(1, top + 1))
+    last_len = len(kinds[at[top]][1]) if top else 0
     resident = _name_table(image["resident"])
-    fix_pages, fix_records = bytearray(), bytearray()
-    for pg in range(1, len(kinds) + 1):
-        fix_pages += struct.pack("<I", len(fix_records))
-        fix_records += b"".join(image["fixups"].get(pg, ()))
-    fix_pages += struct.pack("<I", len(fix_records))
+    fix_pages, fix_records = fixup_tables({number.get(pg - 1, pg): recs for pg, recs in image["fixups"].items()},
+                                          len(kinds))
     modules = b"".join(bytes([len(n)]) + n.encode("latin1") for n in image["import_modules"])
+    tail = image.get("tables_tail") or b""
     at = HEADER_SIZE
     where = {}
     for key, part in (("object_table", table), ("page_map", pmap), ("resident_names", resident),
                       ("entry_table", image["entry_table"]), ("fixup_pages", fix_pages),
                       ("fixup_records", fix_records), ("import_modules", modules),
-                      ("import_names", image["import_names"])):
+                      ("import_names", image["import_names"]), ("tables_tail", tail)):
         where[key] = at
         at += len(part)
     base = len(image["stub"])
-    pages_at = -(-(base + at) // image["align"]) * image["align"]
+    pages_at = image.get("data_pages") or 0
+    if pages_at < base + at:
+        pages_at = -(-(base + at) // image["align"]) * image["align"]
+    last = image.get("last_page_bytes")
     put = lambda off, v: struct.pack_into("<I", hdr, off, v)        # noqa: E731
-    put(0x14, len(kinds)), put(0x2C, last_len if image.get("last_page_bytes") or last_len != page_size else 0)
+    put(0x14, len(kinds)), put(0x2C, last_len if last is None else last)
     put(0x30, len(fix_pages) + len(fix_records) + len(modules) + len(image["import_names"]))
     put(0x38, where["fixup_pages"] - HEADER_SIZE)
     put(0x40, where["object_table"]), put(0x44, len(image["objects"])), put(0x48, where["page_map"])
@@ -683,17 +728,24 @@ def write_image(image):
     put(0x70, where["import_modules"]), put(0x74, len(image["import_modules"]))
     put(0x78, where["import_names"]), put(0x80, pages_at)
     out = bytearray(image["stub"]) + hdr + table + pmap + resident + image["entry_table"] + fix_pages + \
-        fix_records + modules + image["import_names"]
+        fix_records + modules + image["import_names"] + tail
     gap, names_gap = image.get("gaps") or (b"", b"")
     out += (gap if len(gap) == pages_at - len(out) else bytes(pages_at - len(out))) + data
     non = _name_table(image["nonresident"]) if image["nonresident"] else b""
-    out += names_gap if non and len(names_gap) < 16 else b""
-    put(0x88, len(out) if non else 0), put(0x8C, len(non))
-    out += non
+    out += names_gap
+    in_pages = image.get("in_pages") or {}
+    put(0x8C, len(non))
+    if "nonresident_names" not in in_pages:          # else already among the data pages
+        put(0x88, len(out) if non else 0)
+        out += non
     shift = len(out) - image["moved"]["from"]
     for off, key in ((0x98, "debug_info"), (0xB8, "resource_data")):
         put(off, image["moved"][key] + shift if image["moved"][key] and image["after"] else image["moved"][key])
+    for key, at in in_pages.items():
+        put(_FIELD_AT[key], at + pages_at - image["data_pages"])
     out += image["after"]
+    fill = image.get("fill_from") or b""
+    out += fill[len(out):]
     out[base:base + HEADER_SIZE] = hdr
     return bytes(out)
 
@@ -866,16 +918,6 @@ def corpus_files():
     name, smallest first."""
     import os
     from codebreaker.base import corpus
-    out = []
-    for _name, cands in corpus.index().items():
-        try:
-            with open(cands[0], "rb") as f:
-                head = f.read(0x40)
-                if head[:2] != b"MZ" or len(head) < 0x40:
-                    continue
-                f.seek(struct.unpack_from("<I", head, 0x3C)[0])
-                if f.read(2) in (b"LE", b"LX", b"W3", b"W4"):
-                    out.append(cands[0])
-        except OSError:
-            continue
+    from codebreaker.formats import detect
+    out = [cands[0] for _name, cands in corpus.index().items() if detect.holds_drivers(cands[0])]
     return sorted(out, key=lambda p: (os.path.getsize(p), p.lower()))
