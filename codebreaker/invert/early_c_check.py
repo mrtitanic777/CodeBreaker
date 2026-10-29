@@ -8,7 +8,7 @@ put the text to that compiler.
     text, same, note = early_c_check.reconstruct(image_bytes, offset, size)
 
 The model (early_c.py) reads the function into C; the text is compiled by the compiler itself --
-Microsoft C 2.03, MC1 and MC2 (settings: msc203, the folder holding them; dosbox_x) -- and the
+Microsoft C 2.03, MC1 and MC2 (settings: kits.msc203, the folder holding them) -- and the
 function's bytes are compared with the original's, outside the places the linker fills in: the
 fix-ups of the object file and the distance of every call or jump that leaves the function.
 `same` is None when the text was not compiled (verify=False).
@@ -56,7 +56,8 @@ def source(code, name):
 
 def reconstruct(image, off, size, verify=True):
     """-> (C text or None, True/False/None, what happened)"""
-    from codebreaker.invert import compilers, omf
+    from codebreaker.formats import omf
+    from codebreaker.invert import compilers
     code = bytes(image[off:off + size])
     if len(code) < 4:
         return None, False, "too small to be a function"
@@ -70,7 +71,7 @@ def reconstruct(image, off, size, verify=True):
     obj = compilers.mc_compile(text)
     if not obj:
         return text, False, "does not compile"
-    functions = omf.functions(obj)
+    functions = omf.function_bytes(obj)
     built = next((v for k, v in functions.items() if k.upper().lstrip("_") == name.upper()), None) or \
         (next(iter(functions.values())) if functions else None)
     if built is None:

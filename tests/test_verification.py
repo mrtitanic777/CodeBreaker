@@ -475,10 +475,11 @@ def test_wine_s_spec_types_an_import_and_its_calls_are_said_one_argument_to_a_pa
 def test_a_run_time_library_routine_is_named_outside_the_linker_s_bytes(monkeypatch):
     """A function that is a library routine byte for byte, outside the places the linker filled in
     (the routine's fix-ups, the original's relocations), is the library's -- __aFlmul in SUWIN."""
+    from codebreaker.symbols import libraries
     from codebreaker.verify.gate16 import runtime16
     routine = bytes([0x55, 0x8B, 0xEC, 0x9A, 0, 0, 0, 0, 0x5D, 0xCA, 0x08, 0x00])
     mask = bytes([0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0])
-    monkeypatch.setattr(runtime16, "_routines", [("MDLLCEW.LIB:__aFlmul", routine, mask)])
+    monkeypatch.setattr(runtime16, "_routines", [libraries.Function("MDLLCEW.LIB:__aFlmul", routine, mask, 0)])
     linked = bytes([0x55, 0x8B, 0xEC, 0x9A, 0x34, 0x12, 0xFF, 0xFF, 0x5D, 0xCA, 0x08, 0x00])
     other = bytes([0x55, 0x8B, 0xEC, 0x9A, 0x34, 0x12, 0xFF, 0xFF, 0x5D, 0xCA, 0x06, 0x00])
     got = runtime16.identify({"f": (linked, b"\0" * 12), "g": (other, b"\0" * 12)})
@@ -583,8 +584,47 @@ def test_cache_files_results_under_what_made_them():
         assert cache.get(kind, k) is None
     finally:
         del os.environ["CB_NO_CACHE"]
+    v = cache.key("a value")
+    assert cache.value(kind, v) is None
+    cache.keep(kind, v, ({"kind": "error"}, (1, 2)))
+    assert cache.value(kind, v) == ({"kind": "error"}, (1, 2))
     import shutil
-    shutil.rmtree(os.path.dirname(os.path.dirname(cache._path(kind, k))), ignore_errors=True)
+    shutil.rmtree(os.path.dirname(os.path.dirname(cache.path(kind, k))), ignore_errors=True)
+
+
+def test_every_kind_keeps_fingerprints_and_writes_calls_alike():
+    from codebreaker.verify import compare, lane_common
+    kept, runs = {}, []
+    was = compare.cache_get, compare.cache_put, os.environ.pop("CB_NO_FP_CACHE", None)
+    compare.cache_get, compare.cache_put = kept.get, kept.__setitem__
+    try:
+        def run():
+            runs.append(1)
+            return {"exit": "ret", "truncated": len(runs) == 1}
+        lane_common.remembered("k", run, keep=lambda fp: not fp["truncated"])        # turned down: made again
+        lane_common.remembered("k", run, keep=lambda fp: not fp["truncated"])
+        lane_common.remembered("k", run)
+        assert len(runs) == 2 and "k" in kept
+        lane_common.remembered("e", lambda: {"err": "x"})                              # not an observation
+        assert "e" not in kept
+        os.environ["CB_NO_FP_CACHE"] = "1"                                              # every kind obeys it
+        lane_common.remembered("k", run)
+        assert len(runs) == 3
+    finally:
+        compare.cache_get, compare.cache_put = was[:2]
+        os.environ.pop("CB_NO_FP_CACHE", None)
+        if was[2] is not None:
+            os.environ["CB_NO_FP_CACHE"] = was[2]
+    # one normaliser: inputs by position, small constants signed, the frame and the own image by kind
+    arg = lane_common.argument
+    assert arg(0x1234, [0x99, 0x1234]) == "a1" and arg(0x12, [0x12], above=0xFF) == "12"
+    assert arg(0xFFFFFFFE, small=True) == "-2" and arg(0x7000, frame=((0x6000, 0x8000), None)) == "S"
+    assert arg(0x10, image=(0, 0x100)) == "P" and arg(0x10, image=lambda v: False) == "10"
+    seq = [("A", [1, 2]), ("NOISE", [3]), ("B", None)] * 3
+    assert lane_common.calls(seq, str, skip=lambda n: n == "NOISE", cap=4) == ("A(1,2)", "B", "A(1,2)", "B", "...")
+    from codebreaker.verify.lanes import win16
+    assert win16._call({"api": "KERNEL.X", "arg_bytes": 6, "args_stack": [0x10, 0x1F, 0x1234]},
+                       [0x1234], {"SS": 0x1F, "DS": 0x2F}) == "KERNEL.X(stack,SS,a0)"
 
 
 def test_a_call_through_a_word_stays_near():
@@ -597,6 +637,40 @@ def test_a_call_through_a_word_stays_near():
     assert "((*(code __near *)*(xunknown2 *)0x18))()" in out, out
     assert "MK_FP(codebreaker_cs(), (int2 *)0x40)" in out and "0x1000" not in out, out
     assert c_text._own_segment_calls(text, 2).count("0x1000") == 2      # (another segment's: as it was)
+    # segment 9 is the made-up selector 1040h (not 9000h); a call through a cast pointer too
+    text = ("int2 f()\n{\n  (*((code_callee_pops __far *)MK_FP(0x1040, pcVar3)))();\n"
+            "  return *((char __far *)MK_FP(0x1040, (char *)0x2e9));\n}\n")
+    out = c_text._own_segment_calls(text, 9)
+    assert "((*(code_callee_pops __near *)pcVar3))()" in out, out
+    assert "MK_FP(codebreaker_cs(), (char *)0x2e9)" in out and "0x1040" not in out, out
+
+
+def test_data_beside_the_code_is_read_by_its_place():
+    # KEYBOARD's GetKeyNameText: tables beside its code at 9:0261 and 9:0290, read through CS by
+    # a pointer set to the first and a number set to the second; a word table at 1C7h of places
+    # it then reads; a step (`+ 1`), a count (`iVar8 = 0x2f`) and an index (`uStack_c = 0`, set
+    # from arithmetic too) are no places
+    from codebreaker.decompile import c_text
+    text = ("int2 f(int2 a5)\n{\n  char *pcVar11;\n  char *pcVar12;\n  int2 iVar10;\n  int2 iVar8;\n"
+            "  uint2 uStack_c;\n  char __far *pcVar2;\n  int2 unaff_CS = codebreaker_cs();\n\n"
+            "  pcVar11 = (char *)0x261;\n  iVar10 = 0x290;\n  iVar8 = 0x2f;\n  pcVar12 = pcVar11;\n"
+            "  uStack_c = (a5 + -1) * 2;\n  if (a5 == 7) {\n    uStack_c = 0;\n  }\n"
+            "  pcVar2 = ((char __far *)MK_FP(unaff_CS, pcVar11));\n  pcVar11 = pcVar11 + 1;\n"
+            "  iVar8 = *((char __far *)MK_FP(unaff_CS, pcVar11 + iVar10 + (-1 - (int2)pcVar12)));\n"
+            "  pcVar11 = (char *)*((xunknown2 __far *)MK_FP(codebreaker_cs(), ((a5 & 0xff) * 2 + 0x1c7)));\n"
+            "  iVar8 = iVar8 + *((char __far *)MK_FP(unaff_CS, pcVar11));\n"
+            "  return iVar8 + *((char __far *)MK_FP(unaff_CS, uStack_c + 0x30));\n}\n")
+    src, reads, far, types, sets, cs = c_text._cs_reads(text)
+    assert cs == {"unaff_CS"} and len(reads) == 5 and not far
+    places, kinds, _unknown, _each, unsafe = c_text._cs_places(src, reads, far, types, sets, cs, lambda v: 0 < v < 0x305)
+    assert sorted(v for _t, v in places.values()) == [0x30, 0x1c7, 0x261, 0x290], places
+    assert kinds == {0x1c7: "pointers"} and not unsafe, (kinds, unsafe)
+    # a far pointer passed as (offset, CS): the offset is a place too
+    got = c_text._cs_reads("int2 g()\n{\n  int2 unaff_CS = codebreaker_cs();\n\n"
+                           "  return KERNEL_128(0x5a,unaff_CS,0x3f);\n}\n")
+    assert [got[0].at(e) for e in got[2]] == ["0x5a"]
+    assert c_text._string_literal(b"type\0subtype\0") == '"type\\000subtype"'
+    assert c_text._string_literal(b"\x04\x00\x22\x00") is None
 
 
 def test_the_governor_shares_one_budget():
@@ -660,8 +734,10 @@ def test_programs_stored_one_after_another_are_each_found():
 
 def main():
     for fn in (test_programs_stored_one_after_another_are_each_found, test_the_governor_shares_one_budget, test_an_instruction_is_decoded_once,
-               test_chunks_come_back_in_address_order, test_a_call_through_a_word_stays_near, test_function_store, test_variant_store, test_repair_knobs_preserve_meaning,
+               test_chunks_come_back_in_address_order, test_a_call_through_a_word_stays_near,
+               test_data_beside_the_code_is_read_by_its_place, test_function_store, test_variant_store, test_repair_knobs_preserve_meaning,
                test_a_verdict_holds_until_what_it_was_for_changes, test_cache_files_results_under_what_made_them,
+               test_every_kind_keeps_fingerprints_and_writes_calls_alike,
                test_period_source_gives_the_declarations_an_author_had, test_breaks_change_what_a_function_does,
                test_field_accesses_are_written_as_fields, test_other_shapes_of_the_same_function,
                test_object_file_of_the_16_bit_compiler_is_read, test_a_verdict_is_for_the_compiled_code,

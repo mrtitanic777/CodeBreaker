@@ -12,7 +12,7 @@
   "period_compiler": "<optional: folder of a period 32-bit CL.EXE, for `match` and `repair`>",
   "dosbox_x": "<optional: dosbox-x.exe, for the DOS compilers and assemblers>",
   "msc6": "<optional: folder of Microsoft C 6.0a>",
-  "msc203": "<optional: folder holding MC1.EXE and MC2.EXE (Microsoft C 2.03)>",
+  "kits": {"msc203": "<optional: folder holding MC1.EXE and MC2.EXE (Microsoft C 2.03)>", "xenix86": "<optional: the XENIX C compiler's files (lib/c1, lib/c2 ...)>"},
   "masm": "<optional: folder of a Microsoft Macro Assembler (BIN\\MASM.EXE)>",
   "nasm": "<optional: nasm.exe of the nasm-masm project (a MASM-compatible NASM)>",
   "msvc152": "<optional: folder of Visual C++ 1.52c's compiler (BIN\\CL.EXE)>",
@@ -23,6 +23,8 @@
   "host_cxx": "<optional: full path to the C++ compiler that judges transpiled Java (g++.exe); default g++ on PATH>",
   "msbuild": "<optional: MSBuild.exe, to build a transpiled game's Visual Studio project>",
   "java_overlays": "<optional: folder of per-project hand fixes for transpiled Java; default state/java/overlays>",
+  "qemu": "<optional: qemu-system-i386.exe, for the Windows 95 boot checks>",
+  "win95_installed_hd": "<optional: raw image of a disk with Windows 95 installed, for `vxd boot` (read only)>",
   "workers": 0,
   "min_free_gb": 6
 }

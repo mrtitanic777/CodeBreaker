@@ -19,6 +19,7 @@ import subprocess
 import sys
 import time
 
+from codebreaker.base import cache, ctext
 from codebreaker.port import pre_ansi
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -157,9 +158,6 @@ def memory_guard(out):
     threading.Thread(target=watch, daemon=True, name="memory-guard").start()
 
 
-CHECK_CACHE = os.path.join(os.path.expanduser("~"), ".cache", "codebreaker", "checks")
-
-
 def check_key(spec, cc, n, res):
     """what one file's check depends on: the compiler and its command, the file, every header it reaches"""
     import hashlib
@@ -175,25 +173,6 @@ def check_key(spec, cc, n, res):
     return h.hexdigest()
 
 
-def check_cached(key):
-    try:
-        return json.load(open(os.path.join(CHECK_CACHE, key[:2], key + ".json"), encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-
-
-def check_store(key, diags):
-    d = os.path.join(CHECK_CACHE, key[:2])
-    try:
-        os.makedirs(d, exist_ok=True)
-        json.dump(diags, open(os.path.join(d, key + ".json"), "w", encoding="utf-8"))
-    except (OSError, TypeError):
-        pass
-
-
-OBJ_CACHE = os.path.join(os.path.expanduser("~"), ".cache", "codebreaker", "objects")
-
-
 def build(spec, cc, tpl, out, srcs, exe, objdir):
     """the port built a C file at a time, side by side (the workbench's workers, at most four), each file's object
     kept by all it depends on (the compiler and its command, the file, every header it reaches): a file as it was
@@ -203,8 +182,8 @@ def build(spec, cc, tpl, out, srcs, exe, objdir):
         return run(spec, args(tpl, cc=cc, inc=".", out=exe, srcs=srcs), out, cc)
     import hashlib
     import threading
-    from concurrent.futures import ThreadPoolExecutor
     from codebreaker.base import parallel
+    from codebreaker.jobs import pool
     cargv = args([a for i, a in enumerate(tpl) if i not in (at - 1, at) and a != "{srcs}"], cc=cc, inc=".", out="")
     objdir = os.path.abspath(objdir) + ".%d" % os.getpid()   # (its own: two ports of one folder at once apart)
     os.makedirs(objdir, exist_ok=True)
@@ -238,9 +217,9 @@ def build(spec, cc, tpl, out, srcs, exe, objdir):
 
     def one(n):
         k = keys[n]
-        o = os.path.join(OBJ_CACHE, k[:2], k + ".o")
+        o = cache.path("port-objects", k) + ".o"
         mine = os.path.join(objdir, n[:-2] + ".o")
-        if sound(o):                                        # (as the last time: its object, and what it said then)
+        if not cache.off() and sound(o):                                        # (as the last time: its object, and what it said then)
             try:
                 shutil.copyfile(o, mine)
                 os.utime(o)
@@ -249,7 +228,7 @@ def build(spec, cc, tpl, out, srcs, exe, objdir):
             except OSError:
                 pass
         p = run(spec, cargv + ["-c", n, "-o", mine], out, cc)
-        if p.returncode == 0 and sound(mine):
+        if p.returncode == 0 and not cache.off() and sound(mine):
             try:
                 os.makedirs(os.path.dirname(o), exist_ok=True)
                 tmp = o + ".%d.%d.tmp" % (os.getpid(), threading.get_ident())
@@ -261,8 +240,7 @@ def build(spec, cc, tpl, out, srcs, exe, objdir):
                 pass
         return p.returncode, p.stdout + p.stderr
 
-    with ThreadPoolExecutor(max_workers=max(1, min(4, parallel.workers(), len(cs) or 1))) as ex:
-        done = list(ex.map(one, cs))
+    done = pool.threads(one, cs, jobs=min(4, parallel.workers(), len(cs) or 1))
     logs = "".join(t for r, t in done)
     if any(r for r, t in done):
         shutil.rmtree(objdir, ignore_errors=True)
@@ -272,7 +250,7 @@ def build(spec, cc, tpl, out, srcs, exe, objdir):
             for n in srcs]
     p = run(spec, args(tpl, cc=cc, inc=".", out=exe, srcs=objs), out, cc)
     shutil.rmtree(objdir, ignore_errors=True)
-    prune_objects()
+    cache.prune("port-objects", 3 << 30)                     # (the kept objects held under 3 GB)
     return subprocess.CompletedProcess(p.args, p.returncode, logs + p.stdout, p.stderr)
 
 
@@ -284,27 +262,6 @@ def sound(path):
         return os.path.getsize(path) > 64 and head.strip(b"\0") != b""
     except OSError:
         return False
-
-
-def prune_objects(cap=3 << 30):
-    """the kept objects held under cap bytes: the longest unused gone first"""
-    fs = []
-    for d, _, ns in os.walk(OBJ_CACHE):
-        for n in ns:
-            try:
-                st = os.stat(os.path.join(d, n))
-                fs.append((st.st_mtime, st.st_size, os.path.join(d, n)))
-            except OSError:
-                pass
-    total = sum(s for t, s, p in fs)
-    for t, s, p in sorted(fs):
-        if total <= cap * 0.8:
-            break
-        try:
-            os.remove(p)
-            total -= s
-        except OSError:
-            pass
 
 
 def changed_files(res, before, cfiles):
@@ -425,7 +382,7 @@ def c_declared(texts):
                 macros.add(m.group(1))
     out = {}
     for t in texts:
-        for m in re.finditer(r"\bextern\s+([\w\s*]+?)\b([A-Za-z_]\w*)\s*\(\s*\)\s*;", pre_ansi.blank(t)):
+        for m in re.finditer(r"\bextern\s+([\w\s*]+?)\b([A-Za-z_]\w*)\s*\(\s*\)\s*;", ctext.blank(t)):
             words = [w for w in re.findall(r"\w+|\*", m.group(1)) if w not in asm16.CALL_WORDS and w not in macros]
             stars = words.count("*")
             base = " ".join(w for w in words if w != "*")
@@ -479,12 +436,12 @@ def call_arg_types(fn, texts, origs, ct):
     if far is None or call_arg_types.key is not origs:
         far = set()
         for t in origs:
-            for d in re.finditer(r"(?m)^[^;(){}]*\bfar\b[^;(){}]*?\b(\w+)\s*(?:\[[^\]]*\])?\s*;", pre_ansi.blank(t)):
+            for d in re.finditer(r"(?m)^[^;(){}]*\bfar\b[^;(){}]*?\b(\w+)\s*(?:\[[^\]]*\])?\s*;", ctext.blank(t)):
                 far.add(d.group(1))
         call_arg_types.far, call_arg_types.key = far, origs
     best = []
     for t in texts:
-        for line in pre_ansi.blank(t).split("\n"):
+        for line in ctext.blank(t).split("\n"):
             if not re.search(r"\b%s\s*\(" % re.escape(fn), line) or re.match(r"\s*(?:extern\b|\w[\w\s*]*\b%s\s*\([^)]*\)\s*$)"
                                                                            % re.escape(fn), line):
                 continue
@@ -501,7 +458,7 @@ def call_arg_types(fn, texts, origs, ct):
                     out.append((4 if m.group(1) in far else 2, v[0].strip() + (" " + "*" * stars if stars else "")))
                     continue
                 loc = re.search(r"\b((?:struct|union)\s+\w+|char|unsigned\s+char|int16_t|uint16_t)\s*(\*+)\s*%s\s*[;,)=]"
-                                % re.escape(arg), pre_ansi.blank(t)) if re.fullmatch(r"\w+", arg) else None
+                                % re.escape(arg), ctext.blank(t)) if re.fullmatch(r"\w+", arg) else None
                 if loc:                                     # (a variable of the calling file: a parameter, a local)
                     stars = len(loc.group(2))
                     out.append((2, re.sub(r"\s+", " ", loc.group(1)) + (" " + "*" * (stars - 1) if stars > 1 else "")))
@@ -511,7 +468,7 @@ def call_arg_types(fn, texts, origs, ct):
                     continue
                 v = ct.var(arg) if re.fullmatch(r"\w+", arg) else None
                 lng = re.fullmatch(r"\w+", arg) and re.search(r"\b(?:long|int32_t|uint32_t)\s+(?:[^;(){}]*,\s*)?%s\s*[;,=]"
-                                                           % re.escape(arg), pre_ansi.blank(t))
+                                                           % re.escape(arg), ctext.blank(t))
                 out.append((4 if (v and re.search(r"\b(long|int32_t|uint32_t)\b", v[0])) or lng or
                             re.fullmatch(r"(?:0[xX][0-9a-fA-F]+|\d+)[lL]", arg) else 2, None))
             if sum(1 for s, to in out if to) > sum(1 for s, to in best if to):
@@ -577,8 +534,8 @@ def asm_modules(port, out, res, asm, paths, roles, profile, opt, compilers):
     texts = [t for n, t in res.items() if n.endswith((".c", ".h"))]
     origs = list(port.originals.values())
     ct = asm16.CTypes(texts, origs)
-    calls = set(re.findall(r"\b([A-Za-z_]\w*)\s*\(", "\n".join(pre_ansi.blank(t) for t in texts)))
-    far = set(re.findall(r"\bfar\b[^;(){}]*?\b(\w+)\s*\(", "\n".join(pre_ansi.blank(t) for t in origs)))
+    calls = set(re.findall(r"\b([A-Za-z_]\w*)\s*\(", "\n".join(ctext.blank(t) for t in texts)))
+    far = set(re.findall(r"\bfar\b[^;(){}]*?\b(\w+)\s*\(", "\n".join(ctext.blank(t) for t in origs)))
     old_asm = opt("--asm16") or (settings.get("port") or {}).get("asm16") if hasattr(settings, "get") else None
     ml = find(compilers.get("ml64", {}).get("find", []))
     objs, protos, notes = [], {}, []
@@ -828,8 +785,8 @@ def main(argv):
         cl = find(compilers["clang"]["find"])
         if cl:
             checkers.append((compilers["clang"], cl))
-    from concurrent.futures import ThreadPoolExecutor
     from codebreaker.base import parallel
+    from codebreaker.jobs import pool
     for k_, (spec_, cc_) in enumerate(checkers):
         start = rounds
         seen_text, seen_diags, t_round, same, last_said = {}, {}, time.time(), 0, None                  # (what each file was, and what the compiler said of it)
@@ -842,17 +799,16 @@ def main(argv):
             todo = changed_files(res, seen_text, cfiles)   # (the files whose text, or a header's they include,
             keys = {n: check_key(spec_, cc_, n, res) for n in todo}   # changed: the others said it already - and
             for n in list(todo):                            #  what an earlier run's compiler said of the same
-                got = check_cached(keys[n])                 #  text, kept: not said again)
+                got = cache.value("port-checks", keys[n])  #  text, kept: not said again)
                 if got is not None:
                     seen_diags[n] = got
                     todo.remove(n)
-            with ThreadPoolExecutor(max(1, parallel.workers())) as ex:
-                done = dict(zip(todo, ex.map(lambda n: run(spec_, args(spec_["check"], cc=cc_, inc=".", src=n), out,
-                                                           cc_), todo)))
+            done = dict(zip(todo, pool.threads(lambda n: run(spec_, args(spec_["check"], cc=cc_, inc=".", src=n), out,
+                                                             cc_), todo, jobs=parallel.workers())))
             for n in cfiles:                                # (in the files' order, as one compiler would say them)
                 if n in done:
                     seen_diags[n] = diagnostics(spec_, done[n].stdout + done[n].stderr, out)
-                    check_store(keys[n], seen_diags[n])
+                    cache.keep("port-checks", keys[n], seen_diags[n])
                 diags += seen_diags.get(n, [])
             seen_text = dict(res)
             sys.stderr.write("port: round %d (%s): %d of %d files checked, %d errors, %d warnings, %.0fs\n" % (

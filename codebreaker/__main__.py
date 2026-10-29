@@ -1,4 +1,8 @@
 """python -m codebreaker <command> [arguments]
+python -m codebreaker               with no command, in a terminal: the terminal interface (ui)
+
+    ui [module]                     CodeBreaker in the command prompt: the corpus, a module's functions,
+                                    their C, assembly, calls and verdicts, jobs followed live
 
     module <name> [--no-verify]     reconstruct one module: decompile, build, judge, write its source
     scoreboard                      rewrite the scoreboard from stored results
@@ -68,13 +72,8 @@
     reach <file or folder> [--judge]    anything at all: what each program is, its platform (or the
                                     platform there is no lane for yet), and with --judge how far its
                                     lane gets; a few of each platform, one at a time
-    serve [--port N] [--open]       the local web console (127.0.0.1 only)
     mcp [--http PORT]               CodeBreaker as an MCP server for an assistant (stdio; or HTTP with a token)
-    progress [--once] [--window]    watch a running sweep
-    app [file-or-module]            the desktop window
-    workbench [--forms]             the Workbench: the earlier CodeBreaker's Windows 95-style window
-    live <binary>                   the Live reconstruction window: the file's bytes and its C appearing
-    take-apart <binary>             what the Workbench does with a dropped program, to a folder
+    progress [--once]               watch a running sweep
     settings                        every setting, and whether what it names is there
     java <tool> ...                 the Java transpiler: a Java program as C++03 (convert, decompile,
                                     worklist, ...; `java --help` lists them)
@@ -84,6 +83,7 @@
 Every command is listed here, by name. Nothing is discovered by scanning folders.
 """
 import importlib
+import importlib.util
 import sys
 
 COMMANDS = {
@@ -131,13 +131,9 @@ COMMANDS = {
     "xex": ("codebreaker.formats.xex", []),
     "coverage": ("codebreaker.coverage.ledger", []),
     "reach": ("codebreaker.coverage.reach", []),
-    "serve": ("codebreaker.ui.server", []),
     "mcp": ("codebreaker.ui.mcp_server", []),
+    "ui": ("codebreaker.ui.terminal", []),
     "progress": ("codebreaker.ui.progress", []),
-    "app": ("codebreaker.ui.app", []),
-    "workbench": ("codebreaker.ui.workbench", []),
-    "live": ("codebreaker.ui.live", []),
-    "take-apart": ("codebreaker.ui.take_apart", []),
     "settings": ("codebreaker.base.settings", []),
     "recompile": ("codebreaker.recompile.powerpc", []),
     "recompile-project": ("codebreaker.recompile.project", []),
@@ -159,6 +155,8 @@ COMMANDS = {
 def main(argv):
     from codebreaker.base import corpus
     argv = corpus.take_option(argv)                          # --corpus NAME, for any command
+    if not argv and sys.stdin.isatty() and sys.stdout.isatty() and importlib.util.find_spec("textual"):
+        argv = ["ui"]                                        # (no command, in a terminal: the interface)
     if not argv or argv[0] in ("-h", "--help", "help") or argv[0] not in COMMANDS:
         print(__doc__)
         return 0 if argv and argv[0] in ("-h", "--help", "help") else 2

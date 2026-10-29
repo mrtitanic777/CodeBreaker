@@ -113,13 +113,65 @@ The order, each step gated by `tools/golden.py` and the emulator judge before th
    C19, `placeOp`/`placeAtom`), so the tree has PrintC's casts, fields, indexing and negated
    conditions. `python tools/l2check.py`: all 6,808 golden functions the core decompiles give a valid
    document, with no Unsupported node left (45 more fail in the core itself and have no C either).
-   The C is unchanged: `tools/golden.py check` gives the same differences as master's build. (Not yet carried: comments, and the address of each statement as `origin`.)
+   The C is unchanged: `tools/golden.py check` gives the same differences as master's build. (Not yet carried: the address of each statement as `origin`. Comments: carried since 2026-10-28, step 3.)
 2. **The C back end** (`translate/backends/c.py`): L2 to C that compiles with OpenWatcom. Done when,
    on the golden corpus, it compiles everywhere today's C compiles and the judge gives the same
    verdicts. Today's path stays the default until then.
+   **Done 2026-10-28.** `translate/backends/c.py` writes an L2 function document as C in the
+   decompiler's own dialect, from PrintC's own rules: the core's operator table and its bracketing
+   rule (`PrintLanguage::parentheses`: an operand of equal precedence is bracketed unless it is the
+   same associative operator, `(a + b) - c`), the brackets of conditions the structure joined
+   (`(a) && (b)`, none on the right side or in a loop's comma list), `if (c) goto x;` braceless.
+   What only PrintC knew, PrintL2 now writes into L2: a literal's spelling (`Lit.text`: base, `U`,
+   character escapes; a schema addition), the convention's word where it is not the default
+   (`MethodDecl.mods`), the locals in PrintC's order and with PrintC's names for nameless types
+   (`unkint3`), an if-goto's jump as one statement rather than a block, an `else` that only holds an
+   `if` as a Block. `python tools/l2c.py` holds it to the printed C token for token and in its
+   spacing, which c_text's passes read (`xunknown1 axStack_4c [52];`: written `a[52]`, the frame
+   pass missed it and one calc.exe body went wrong): 6,807 of the 6,808 golden functions the same
+   (the one left, VKD 1:0922, brackets across a hidden cast L2 does not show). With
+   `CB_C_FROM_L2=1` the decompiler's C for each function is the back end's
+   (decompiler.c_from_l2). `python tools/l2c.py --made MODULE ...` takes a module the whole way to
+   compilable C both ways, each in a process of its own, and compares every function's final text:
+   lzexpand, keyboard, comm, lz32 -- and USER, GDI and KRNL386 -- all the same, token for token.
+   (A first check by the judge, 2026-10-28, gave the same verdicts on lzexpand, lz32, keyboard,
+   comm and calc; for the 16-bit three it proved nothing: c_text.compilable16's cache was not keyed
+   by CB_C_FROM_L2 and handed back the printed C. Keyed now.) Today's path stays the default.
+   (Comments and where PrintC breaks a long line: carried since 2026-10-28, step 3.)
 3. **Retire c_text into L2 passes,** one at a time, in L2_BINARY_TYPES.md's order (pointers with
    an address space first: `_far`, `_far_from_stack`, `_near_calls`). Each pass moved is one regex
    gone; the count above is the to-do list.
+   **Begun 2026-10-28: `_far` and `_near_calls` moved** (`backends/c.MOVED`). The back end writes
+   `__far` on a four-byte pointer's declaration and on the cast assigned to it, and `code __near *`
+   on a call through a word; c_text leaves its own out for a function whose C the back end wrote
+   (decompiler.FROM_L2 marks it; one it declined -- an Unsupported node -- keeps the printed C and
+   every pass). Gate: `--made` on the seven modules above, 5,336 functions, all the same.
+   **Pointer passes done 2026-10-28:** `_far_from_stack` moved too (`backends/c._far_from_stack`, a
+   dataflow over the statements: a far pointer set from a near one into the frame gets SS). Which
+   pointers are far now comes from L2's types alone, not the `/*@P name 4 */` notes: measured on
+   every 16-bit function of the golden corpus (4,064) and of USER, GDI, KRNL386, LZEXPAND,
+   KEYBOARD and COMM, the two sets are the same (the three USER/GDI functions that once differed
+   no longer do). PrintL2 brackets a hidden function's operand as PrintC does (`(a & 0xcff) &
+   0xffffff03` across a ZEXT), so `tools/l2c.py` gives 6,808 of 6,808. Two pointer bugs the
+   stronger 16-bit judge found were fixed in both paths: a constant data address assigned to a far
+   pointer stays near, so C makes it far with DS (LZEXPAND's LZDONE wrote through 0000:0032;
+   `c_text.data_address`), and a frame buffer reached through its address as a number is written
+   with SS (KEYBOARD's NEWTABLEEX; `c_text._frame_through_ss`, not yet a tree pass).
+   **Comments and line breaks carried 2026-10-28.** PrintL2 writes PrintC's comments into L2 where
+   PrintC writes them (it sorts them with the core's CommentSorter and catches emitLineComment): the
+   function's warnings as `MethodDecl.comments`, the others as `Comment` statements at their places
+   (a schema addition). The one place L2 cannot hold one is a loop's comma list (`while (a, b)`),
+   where the core can sort a comment between two parts: that becomes Unsupported, and the printed C
+   stays; there is none in the golden corpus or the seven `--made` modules.
+   The back end lays its text out as PrintC does, by the rule rather than by carried break points:
+   it makes the same calls to the core's emitter in the same order -- each expression and type
+   through a reverse-Polish stack as PrintLanguage::pushOp/pushAtom place it -- and runs them
+   through a port of EmitPrettyPrint (`backends/c._Pretty`: lines of 100, broken where the groups
+   allow, a comment's broken line filled). What a moved pass adds (`__far`, `MK_FP(...)`) is given
+   no room, as c_text adds it to the printed C after the layout. `tools/l2c.py` now holds the back
+   end to the printed C character for character, comments and line breaks included: 6,808 of
+   6,808. `--made` on the seven modules: 5,336 functions, all the same, none "but for comments and
+   line breaks". Next: the c_text passes after the pointer ones, in L2_BINARY_TYPES.md's order.
 4. **Opaque machine fragments**: the assembly lanes' functions (source/image_writer.py, the NASM
    writers) as L2 `asm` nodes, so one tree holds a whole module whatever each part came back as.
 5. **One verdict vocabulary** for binaries and source pairs (item 5 above), read by the module
