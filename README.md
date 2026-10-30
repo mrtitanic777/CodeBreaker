@@ -35,7 +35,9 @@ Every platform plugs into one path (`verify/reconstruct.py`) through one descrip
 codebreaker/
   base/        settings.py   where things are on this machine (settings.json)
                corpus.py     the original binaries: find one, identify it
-               cache.py      results kept by what made them: nothing is compiled or decompiled twice
+               cache.py      results kept by what made them: nothing is compiled or decompiled twice;
+                             old generations dropped, all of it under a cap (cache_max_gb)
+               runs.py       a run's own folder (disk and CD copies), deleted when the run ends
                parallel.py   the one number of things that run side by side
   formats/     reading files: pe, ne, le (drivers), dos, powerpc_image, resources, cab, media, fonts
   decompile/   describe.py   take a file apart and describe it to the decompiler
@@ -79,7 +81,8 @@ codebreaker/
                emit/, rules.py, runtime.py, profiles/ (Minecraft eras), platform/ (the console layer)
                console/      the Xbox 360 port: assets, XACT audio, achievements, the post-convert
                              rewrites, the Visual Studio project; run.py: `java <tool>`
-  ui/          the terminal interface (terminal.py), the MCP server, and service.py under both
+  ui/          the terminal interface (terminal.py), the MCP server, service.py under both, and
+               serve.py, the service process they are clients of
 native/decompiler/   the native decompiler (C++): decompiler.cc around the Ghidra decompiler core
                      in core/ (Apache-2.0, see core/LICENSE, core/NOTICE); upstream
                      version and every local patch: docs/GHIDRA_FORK.md
@@ -102,6 +105,34 @@ compilers, DOSBox-X, MASM, the PowerPC compiler -- and docs/NOT_IN_REPO.md lists
 setting. `workers` is how many things run at once (default half the processors, at most 6).
 What CodeBreaker makes of each binary goes into its own folder under `Converted/` (original/, src/,
 assets/, build/, reports/, README.txt; docs/NOT_IN_REPO.md); caches go to `state/`. Neither is committed.
+
+### What is kept, and how big it gets
+
+`state/` looks after its own size. Three rules keep it there:
+
+- **The cache holds one generation, under a cap.** Every kept result -- decompiled C, compiled
+  objects, the judge's fingerprints, assembled listings -- is filed by a hash of what made it, in
+  one sqlite file per kind (`state/cache/<kind>/<generation>.sqlite`), not millions of small files.
+  A kind's generation is the version of the code that makes it (the comparer's `REV`, the
+  decompiler's build and languages: `GENERATIONS` in base/cache.py); when the code moves on, the
+  results of the old generation are dropped the first time the kind is used -- one file deleted.
+  All of the caches together stay under `cache_max_gb` (default 2): as results are written, past
+  the cap the ones used longest ago go first. `CB_NO_CACHE=1` keeps nothing for a run.
+- **A run's copies are the run's.** Every harness that boots a copied disk or CD (`setup16`, `vxd
+  boot`, the record16 tools) works in `state/<tool>/runs/<run>/`, deleted when the run ends; a run
+  that was killed is swept by the next run of that tool once it is a day old. Only the last
+  screenshot and log of each tag are kept, in the tool's one results folder (`state/phase3/shots`,
+  `state/vxdboot/shots`).
+- **Every tool writes under its own folder**, `state/<tool>/`, never loose at the top of `state/`.
+
+```
+python -m codebreaker cache               what is kept, kind by kind, its generations, the cap
+python -m codebreaker cache --prune       old generations dropped, the cap held
+python -m codebreaker cache --clear       all of it gone (costs time, nothing else)
+python -m codebreaker tidy-state [--dry]  state/'s size by part; the stale removed: killed runs, old
+                                          caches, build objects of Converted projects idle two weeks
+                                          (--stray: also what no part of CodeBreaker writes)
+```
 
 ## Use
 
@@ -153,6 +184,19 @@ background job). `.mcp.json` registers it for this project; elsewhere,
 `claude mcp add --scope user codebreaker -- python -m codebreaker mcp`. `--http PORT` serves it
 over HTTP behind a token, and `--public` limits that to the reading tools for the internet.
 docs/MCP.md has every tool, how to connect, and a worked example.
+
+### One process behind them: the service
+
+The terminal interface and every MCP server are clients of one process, the CodeBreaker service
+(`python -m codebreaker serve`, codebreaker/ui/serve.py): it keeps the binaries' databases open,
+the engine's step versions, the slow answers (a decompile, the ledger) and the jobs, so two
+interfaces see the same jobs and one's answer is the other's at once. Nobody starts it by hand --
+an interface starts it the first time it needs it -- and it exits after `service_idle_minutes`
+(default 20) with no call and no job, or as soon as its own code or settings.json changes. The
+`facts` command uses it when it runs. It answers on 127.0.0.1 only, each request carrying the
+token in state/service/, one per checkout. `serve --status` says whether one runs, `serve --stop`
+stops it; `CB_SERVICE=0` keeps everything in process, as before (and anything answers in process
+when the service is not there).
 
 ## What a verdict means
 

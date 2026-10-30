@@ -21,6 +21,7 @@ import re
 import struct
 
 import capstone  # (here, once: imported inside functions, threads of a build raced to a half-made module)
+from codebreaker import platforms
 
 
 # language id by PE machine type
@@ -82,7 +83,7 @@ def import_names16(nef):
     """{symbol: name} for a 16-bit module's imports by number: the symbol the C text and the
     link use (`USER_91`) and the function's real name (`GetDlgItem`), where the exporting
     module or its definition file gives one that is a C name."""
-    from codebreaker.symbols import ordinals
+    from codebreaker import knowledge
     refs = nef.module_refs()
     out = {}
     for s in nef.segments():
@@ -90,7 +91,7 @@ def import_names16(nef):
             if r["kind"] == "IMPORTORD" and 0 < r["module"] <= len(refs):
                 symbol = re.sub(r"\W", "_", "%s_%d" % (refs[r["module"] - 1], r["ordinal"]))
                 if symbol not in out:
-                    out[symbol] = ordinals.identifier(refs[r["module"] - 1], r["ordinal"])
+                    out[symbol] = knowledge.import_name(refs[r["module"] - 1], r["ordinal"])
     return {symbol: name for symbol, name in out.items() if name}
 
 
@@ -195,8 +196,8 @@ def describe32(module_path, funcs, outdir):
     """Write the description of a PE module for the native program: its processor, where its
     bytes sit in memory, and the facts about `funcs` (addresses) and its imports.
     -> (path of the description, {va: name})"""
+    from codebreaker import knowledge
     from codebreaker.symbols import api_arguments as api_stack
-    from codebreaker.symbols import ordinals
     from codebreaker.build import watcom as B
     from codebreaker.formats.pe import open_pe
     pe = open_pe(module_path)
@@ -275,21 +276,21 @@ def describe32(module_path, funcs, outdir):
         stem = os.path.splitext(dll)[0].upper()
         if not name or name.startswith("#"):
             number = int(name[1:]) if name and name[1:].isdigit() else 0
-            real = ordinals.identifier(stem, number)
+            real = knowledge.import_name(stem, number)
             if real and taken.setdefault(real, (stem, number)) == (stem, number):
-                pop = api_stack.header_bytes(real)
-                pop = api_stack.stack_bytes(stem, name) if pop is None else pop
+                pop = knowledge.declared_argument_bytes(real)
+                pop = knowledge.argument_bytes("win32", name, stem) if pop is None else pop
                 lines.append("I\t%x\t%s\t%d" % (slot, real, -1 if pop is None else pop))
                 numbered[real] = (stem, number, pop)
             else:
                 # no name for it -- but the module that exports it still says how many bytes of
                 # arguments it removes, and without that the call is recovered with none
-                pop = api_stack.stack_bytes(stem, name) if name else None
+                pop = knowledge.argument_bytes("win32", name, stem) if name else None
                 lines.append("I\t%x\t%s\t%d" % (slot, _ident("%s_ord_%s" % (stem, (name or "#0")[1:])),
                                                 -1 if pop is None else pop))
                 numbered[_ident("%s_ord_%s" % (stem, (name or "#0")[1:]))] = (stem, number, pop)
             continue
-        pop = api_stack.stack_bytes(stem, name) if x86 else None
+        pop = knowledge.argument_bytes("win32", name, stem) if x86 else None
         lines.append("I\t%x\t%s\t%d" % (slot, _ident(name), -1 if pop is None else pop))
     # (CB_POINTER_CALLS=1: say what each call through a pointer was pushed. Off: on the 32-bit
     # sample it fixed no program and made msjava.dll worse -- 280 unverified to 377 -- where a
@@ -338,8 +339,25 @@ def inside(d, va):
 
 
 class Description(object):
+    """What is said of a module before it is decompiled. `lines` are the description itself --
+    its facts, one to a line (F a function, X an import, O a call's convention, bytes, reg ...);
+    the file at `path` is written from them (write) for the native decompiler, which reads it.
+    Python reads the lines (records), not the file back."""
     def __init__(self, path, names, where, imports):
         self.path, self.names, self.where, self.imports = path, names, where, imports
+        self.lines = []
+        self.notes = {}                  # {function: its facts from the decompiler} (decompiler.split_notes)
+
+    def write(self, path=None):
+        """The file the native decompiler reads, written from the lines (at `path`: there from now on)."""
+        self.path = path or self.path
+        with open(self.path, "w", newline="\n", encoding="utf-8") as f:
+            f.write("\n".join(self.lines) + "\n")
+        return self.path
+
+    def records(self, *kinds):
+        """[fields of each line] of those kinds (`F`, `O` ...), in order."""
+        return [p for p in (ln.split("\t") for ln in self.lines) if p[0] in kinds]
 
 
 def _near_call_targets(code):
@@ -422,9 +440,14 @@ _ENDS = ("ret", "retf", "iret", "jmp", "ljmp")
 # The instruction at an offset of a code segment, decoded once. Finding functions, their returns
 # and the stubs in front of them walks the same bytes again and again, one instruction at a time:
 # COMPOBJ's 75,000 instructions were decoded 752,000 times, a quarter of describing it. Kept per
-# segment (the object itself, held so its id is not reused), with a decoder per thread.
+# segment (the object itself, held so its id is not reused).
 _DECODED = {}
-_DECODER = __import__("threading").local()
+
+def decoder16(detail=False):
+    """A 16-bit x86 decoder (platforms.decoder: one of each kind per thread and kept, since
+    describing USER made 17,000 of them). `detail`: with each instruction's operands and registers."""
+    return platforms.decoder(16, detail=detail)
+
 
 
 def _one(code, at):
@@ -435,10 +458,7 @@ def _one(code, at):
     seen = held[1]
     if at in seen:
         return seen[at]
-    md = getattr(_DECODER, "md", None)
-    if md is None:
-        md = _DECODER.md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
-    ins = seen[at] = next(md.disasm(bytes(code[at:at + 16]), at), None)
+    ins = seen[at] = next(platforms.decoder(16).disasm(bytes(code[at:at + 16]), at), None)
     return ins
 
 
@@ -453,7 +473,7 @@ def _is_prologue(code, o):
 def prologues_after_ends(code):
     """Offsets in one code segment where an entry sequence follows the end of code (a return or
     a jump, then padding): where a function begins, whether or not anything seen reaches it."""
-    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+    md = decoder16()
     out, at, n = [], 0, len(code)
     while at < n:
         ins = _one(code, at)
@@ -472,7 +492,7 @@ def prologues_after_ends(code):
 
 def _calls_followed(code, start, limit=20000):
     """Near call targets in the code reached from `start` (fall-through and jumps followed)."""
-    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+    md = decoder16()
     calls, seen, work, n = set(), set(), [start], len(code)
     while work and len(seen) < limit:
         at = work.pop()
@@ -546,6 +566,85 @@ def _far_pointer_targets(nef, s, code, segs):
     return out
 
 
+def _push_bytes(i):
+    """Bytes a push puts on the 16-bit stack (2, or 4 for a 32-bit one), 0 for anything else."""
+    if i.mnemonic != "push":
+        return 0
+    return 4 if i.op_str.startswith(("e", "dword")) else 2
+
+
+def _return_pops(i):
+    """Bytes a plain `ret` / `retf` takes off for the address it goes to (none when it also removes
+    arguments: `retf 6` is a function's own return)."""
+    if i.mnemonic not in ("ret", "retf") or i.op_str:
+        return 0
+    return 2 if i.mnemonic == "ret" else 4
+
+
+def jump_by_return(ins, k, targets=()):
+    """Is ins[k] a return that is a jump -- the instructions straight before it push exactly what it
+    takes off (`push dx / push ax / retf`, `push ax / ret`), none of them a place jumped to, and
+    what they push is not a return address popped earlier? It goes to the address pushed, the
+    stack as the function was entered: a tail call through a pointer. VER's sub_4_003E jumps so
+    to the LZEXPAND function GetProcAddress gave it (`mov dx, [4] / mov ax, [2] ... push dx /
+    push ax / retf`). USER's 1:81F5 is not one: `pop ax / pop dx / pop bx / pop cx ... push dx /
+    push ax / retf` takes its arguments off by hand and returns to where it was called from --
+    what is pushed was last set by a pop, and is left a return (as is anything not found)."""
+    want = _return_pops(ins[k])
+    if not want or ins[k].address in targets:
+        return False
+    got, j, regs = 0, k - 1, []
+    while j >= 0 and got < want:
+        n = _push_bytes(ins[j])
+        if not n or ins[j].address + ins[j].size != ins[j + 1].address:
+            return False
+        got += n
+        if got < want and ins[j].address in targets:
+            return False
+        regs.append(ins[j].op_str)
+        j -= 1
+    if got != want:
+        return False
+    # (what set each pushed register last, straight back from the pushes: a constant pushed is
+    # an address of its own -- `push seg / push off / retf`)
+    for reg in regs:
+        if reg.startswith(("0x", "word ptr", "cs", "ss", "ds", "es")) or reg.isdigit():
+            continue
+        found = False
+        for q in reversed(ins[:j + 1]):
+            if q.mnemonic in ("ret", "retf", "iret", "jmp", "ljmp"):
+                break                                    # (what is before is not on the way in)
+            try:
+                written = q.regs_access()[1]
+            except Exception:
+                return False
+            if any(q.reg_name(w) == reg for w in written):
+                if q.mnemonic == "pop":
+                    return False                         # (a return address given back)
+                found = True
+                break
+        if not found:
+            return False
+    return True
+
+
+def return_jumps(d):
+    """[(address of a return that is a jump)] in every code segment (jump_by_return)."""
+    md = platforms.decoder(16, detail=True)
+    code_segs = getattr(d, "code", None) or {}
+    out = []
+    for seg, img in sorted(d.images.items()):
+        if code_segs and seg not in code_segs:
+            continue
+        ins = list(md.disasm(bytes(img), 0))
+        targets = {i.operands[0].imm & 0xFFFF for i in ins
+                   if i.group(capstone.CS_GRP_JUMP) and i.operands and i.operands[0].type == capstone.CS_OP_IMM}
+        for k, i in enumerate(ins):
+            if i.mnemonic in ("ret", "retf") and not i.op_str and jump_by_return(ins, k, targets):
+                out.append(address(seg, i.address))
+    return out
+
+
 def returns(code, off, limit=600, want=None):
     """How the function at `off` returns: ("far" | "near" | None, bytes of arguments removed).
 
@@ -553,7 +652,7 @@ def returns(code, off, limit=600, want=None):
     near one, and the operand is what it removes. That is the function's own statement of how
     it must be called; where it was found (entry table, a relocation, a near call) only says
     how SOMEONE calls it. None when no return is met within `limit` instructions."""
-    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+    md = decoder16()
     # The code is followed, not read straight down: functions share epilogues (Windows exports
     # beside each other jump into one `retf 8` that may lie BEFORE them), and straight down from
     # a jump is often someone else's code and someone else's return. The nearest return by the
@@ -616,7 +715,7 @@ def callers_say(d):
     whose calls (two at least) all say the same is in it. The callers are the original program's
     own word on how each callee is called -- the callee's instructions can hide it (arguments
     taken off by hand, a shared epilogue)."""
-    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+    md = decoder16()
     votes = {}
     for seg, img in d.images.items():
         ins = list(md.disasm(bytes(img), 0))
@@ -651,7 +750,7 @@ def forwards(d, seg, off, kind):
     (USER's 1:0110 adds a 0 and goes to BeginPaint's body at 1:75C8). What the target removes,
     less the words the thunk added. -> bytes, or None when it is not such a thunk."""
     code = (getattr(d, "images", None) or {}).get(seg) or d.segment_bytes.get(seg, b"")   # (relocated: a far jump's segment as the placeholder)
-    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+    md = decoder16()
     # (read along the way it runs: a near jump inside the segment followed, not listed -- USER's
     # 1:2440 `pop ax / pop dx / xor cx, cx / jmp 244C` into 1:2446's `push cx / push dx / push
     # ax`, then on into the body they share, which ends `retf 0Eh`: its callers push six words,
@@ -750,7 +849,7 @@ def popped_by_hand(code, off, kind):
     """Bytes of arguments a function takes off the stack itself at its start: its return
     address popped (one word near, two far), then more words popped, then the return address
     pushed back. -> bytes, or None when it does not start so."""
-    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+    md = decoder16()
     ins = list(md.disasm(bytes(code[off:off + 40]), off))[:20]
     words = 2 if kind == "far" else 1
     regs = ("ax", "bx", "cx", "dx", "si", "di", "bp", "es")
@@ -804,8 +903,7 @@ def args_read(code, start, end, kind):
     """The bytes of arguments a function reads -- through BP, after the prologue sets it
     (`enter`, or `push bp / mov bp, sp`) -- or None when it keeps no such frame (its reads are
     not known here)."""
-    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
-    md.detail = True
+    md = decoder16(detail=True)
     X = capstone.x86
     if windows_far_prologue(code, start):
         return None
@@ -839,18 +937,34 @@ def windows_far_prologue(code, off):
     return head[:4] in (b"\x8c\xd8\x90\x45", b"\x1e\x58\x90\x45") or head[:2] == b"\x45\x55"
 
 
-def result_bytes(code, start, end, passes=None):
+def result_bytes(code, start, end, passes=None, voided=None):
     """What a function returns, by its instructions: 2 when on a way to one of its returns the
     last thing to set AX is its own (past the prologue's `mov ax, ds` / `push ds; pop ax` /
     `mov ax, DGROUP` ahead of `mov ds, ax`, and not a `pop ax` -- AX given back as it came) or
     a call (what the callee left there goes back as it came); 4 when DX is set there as well.
     0 when no return is seen to carry anything. Walked back from each return through its
-    straight run of instructions."""
+    straight run of instructions.
+    0 as well when a way to a return sets AX nowhere past that prologue: AX is then the data
+    segment the prologue loaded -- a register as it came, not a result -- and a function that
+    returns nothing on one way returns nothing at all (LZEXPAND's LZDONE: `dec word ptr [32h] /
+    jne` straight to the return, the other way copying globals through AX) -- unless on another
+    way AX is set and not read again before the return (LMOUSE31's CPLAPPLET: `mov ax, 0 / jmp`
+    to the return; DS on its other way is a nonzero answer as well). `voided`, given a
+    list, has what the other ways would have made it appended (results() keeps that where a
+    caller reads AX after all), and `passes` is emptied."""
     import capstone
-    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
-    md.detail = True
+    md = decoder16(detail=True)
     ins = list(md.disasm(code[start:end], start))
-    prologue = next((i.address + i.size for i in ins[:6] if i.mnemonic == "mov" and i.op_str == "ds, ax"), start)
+    # (Windows' own prologue loads DS seventh or eighth: `mov ax, ds` or `push ds; pop ax`, `nop`,
+    # `inc bp; push bp; mov bp, sp; push ds; mov ds, ax`)
+    windows = windows_far_prologue(code, start)
+    head = [i for i in ins[:8 if windows else 6] if i.mnemonic == "mov" and i.op_str == "ds, ax"]
+    prologue = head[0].address + head[0].size if head else start
+    # (AX there is the data segment -- the caller's, which Windows makes the module's own, or
+    # DGROUP's `mov ax, seg` -- not an argument loaded into DS)
+    k = ins.index(head[0]) if head else 0
+    ds_in_ax = bool(head) and (windows or k > 0 and ins[k - 1].mnemonic == "mov" and
+                               re.fullmatch(r"ax, (0x[0-9a-f]+|\d+)", ins[k - 1].op_str) is not None)
     targets = set()
     for i in ins:
         if i.group(capstone.CS_GRP_JUMP) and i.operands and i.operands[0].type == capstone.CS_OP_IMM:
@@ -929,20 +1043,35 @@ def result_bytes(code, start, end, passes=None):
             read = read or _reads_dx(p, _r)                  # (DX read on the way: scratch)
         return False
 
-    best = 0
-    for i in ins:
+    # (`bare`: a way to a return sets no AX past the prologue; `evident`: on one, what sets AX
+    # last is not read again before the return -- `mov ax, 0 / jmp done` -- a value set for the
+    # caller, where one read on the way -- `mov ax, [34h] / mov [44h], ax` -- was a scratch copy)
+    best, bare, evident = 0, False, False
+    for k_ret, i in enumerate(ins):
         if i.mnemonic not in ("ret", "retf"):
+            continue
+        if jump_by_return(ins, k_ret, targets):
+            # (a jump through the address pushed: what the function jumped to returns -- a call's
+            # result, passed on; DX:AX here were the address, not a result)
+            if passes is not None:
+                passes.append(None)
+            else:
+                best = max(best, 2)
             continue
         # back from the return along every way into it, to what last set AX on each
         # (DX set too makes it four bytes only right at the end -- `mov ax, lo / mov dx, hi` --
         # or by what sets AX itself: DX on the way is as often a scratch register)
-        work, seen = [(p, False, 0) for p in into.get(i.address, [])], set()
+        work, seen = [(p, False, 0, False, False) for p in into.get(i.address, [])], set()
         while work:
-            a, wide, steps = work.pop()
-            if (a, wide) in seen or a not in at or a < prologue:
+            a, wide, steps, opaque, used = work.pop()
+            if a in at and ds_in_ax and a < prologue and not opaque:
+                bare = True                                  # (into the prologue, AX still its DS)
+            if (a, wide, opaque, used) in seen or a not in at or a < prologue:
                 continue
-            seen.add((a, wide))
+            seen.add((a, wide, opaque, used))
             p = ins[at[a]]
+            # (an interrupt's results are not all in what Capstone says it writes)
+            opaque = opaque or p.mnemonic in ("int", "into", "int3")
             if p.group(capstone.CS_GRP_CALL):
                 if passes is not None:                      # (its size is the callee's: see results())
                     near = p.operands and p.operands[0].type == capstone.CS_OP_IMM and p.bytes[0] == 0xE8
@@ -958,9 +1087,18 @@ def result_bytes(code, start, end, passes=None):
             if ax & set(written):
                 if p.mnemonic != "pop":
                     best = max(best, 4 if wide or (dx & set(written)) or _segment_in_dx(p.address) else 2)
+                    evident = evident or not used
                 continue
             w = wide or bool(dx & set(written) and steps < 3 and (p.mnemonic != "pop" or not saves_dx))
-            work += [(q, w, steps + (0 if p.mnemonic in ("pop", "leave", "push") else 1)) for q in into.get(a, [])]
+            u = used or bool(ax & set(_r))
+            work += [(q, w, steps + (0 if p.mnemonic in ("pop", "leave", "push") else 1), opaque, u)
+                     for q in into.get(a, [])]
+    if bare and not evident and (best or passes):
+        if voided is not None:
+            voided.append(best or 2)
+        if passes is not None:
+            del passes[:]
+        return 0
     return best
 
 
@@ -977,7 +1115,7 @@ def jump_tables(d):
     compare that guards the jump (`cmp reg, n` / `ja`), the index a byte offset unless doubled
     before (`shl bx, 1` / `add bx, bx`) -- and no further than where the code it sends to begins."""
     import capstone
-    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+    md = decoder16()
     lines = []
     for sg, code in d.segment_bytes.items():
         at = 0
@@ -1098,8 +1236,7 @@ def call_overrides(d):
     tell what it takes, and drops what was pushed. Removed by the callee (Pascal: Windows'
     drivers and callbacks) unless the caller takes them off itself right after (`add sp, n`)."""
     import capstone
-    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
-    md.detail = True
+    md = decoder16(detail=True)
     X = capstone.x86
     by_seg = {}
     for va in d.names:
@@ -1189,14 +1326,20 @@ def results(d):
     for va in d.names:
         sg, off = where(va)
         by_seg.setdefault(sg, []).append(off)
-    own, passes = {}, {}
+    own, passes, voided = {}, {}, {}
     for sg, offs in by_seg.items():
         code = d.segment_bytes.get(sg, b"")
         offs = sorted(offs)
         for k, off in enumerate(offs):
-            p = []
-            own[(sg, off)] = result_bytes(code, off, offs[k + 1] if k + 1 < len(offs) else len(code), p)
+            p, v = [], []
+            own[(sg, off)] = result_bytes(code, off, offs[k + 1] if k + 1 < len(offs) else len(code), p, v)
             passes[(sg, off)] = p
+            if v:
+                voided[(sg, off)] = v[0]
+    if voided and getattr(d, "images", None):
+        # (one with a way that sets no AX, whose result a caller reads all the same: a result)
+        for place in callers_read_ax(d, set(voided)):
+            own[place] = voided[place]
     size = dict(own)
     for _round in range(8):                                   # (wrappers of wrappers)
         changed = False
@@ -1214,65 +1357,171 @@ def results(d):
                     size[place], changed = got, True
         if not changed:
             break
-    # (off unless CB_CALLER_RESULTS=1: with it, USER's C no longer starts Windows 95 Setup -- "not
-    # enough memory to run Setup" -- and which of the functions it makes four-byte does that is not
-    # yet found; SETUPX, which it was for, goes into the Setup that boots as its instructions)
+    # (off unless CB_CALLER_RESULTS=1 until Windows 95 Setup has been booted with it: before the
+    # callee had to hand back a DX of its own, USER's C stopped Setup -- "not enough memory to
+    # run Setup" -- see _DxReturns)
     if os.environ.get("CB_CALLER_RESULTS") == "1" and getattr(d, "images", None):
         edges = []
-        for place in callers_read_dx(d, edges):              # (what the callers read after it)
-            if place in size and size[place] < 4:
-                size[place] = 4
-        writes = _writes_dx(d, {callee for _c, callee in edges})
-        for _round in range(8):                              # (and what a four-byte caller hands back
-            changed = False                                  #  as it is: its callee's DX:AX too --
-            for caller, callee in edges:                     #  one that sets DX at all: KEYBOARD's
-                if size.get(caller, 0) >= 4 and callee in size and size[callee] < 4 \
-                        and callee in writes:                #  9:0367 leaves it as its caller had it)
-                    size[callee], changed = 4, True
-            if not changed:
+        read = {p for p in callers_read_dx(d, edges) if p in size and size[p] < 4}   # (what the callers read after it)
+        handed = {callee for caller, callee in edges if callee in size and size[callee] < 4}
+        own = _DxReturns(d)
+        # (all taken as four-byte, then each that does not hand back a DX of its own under that
+        # dropped, until none is left to drop: a wrapper's DX is its callee's, and the callee is
+        # four-byte only through the wrapper's callers -- USER's 25:107F `call 1:1292 / leave /
+        # ret 8`, 1292 handing back GDI's GetTextExtent)
+        base = {p for p, n in size.items() if n >= 4}
+        made = read | handed
+        for _round in range(len(made) + 1):
+            four = base | made
+            keep = {p for p in read if own.every_way(p, four)}
+            keep |= {callee for caller, callee in edges
+                     if caller in four and callee in handed and own.every_way(callee, four)}
+            keep &= made
+            if keep == made:
                 break
+            made = keep
+        for p in made:
+            size[p] = 4
     return {va: size.get(where(va), 0) for va in d.names}
 
 
-def _writes_dx(d, places):
-    """{(seg, off)} of `places` whose own code (to the next function's start) writes DX other than
-    by popping back what it pushed -- or calls out, which may set it"""
-    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
-    md.detail = True
-    dx = {capstone.x86.X86_REG_DX, capstone.x86.X86_REG_DL, capstone.x86.X86_REG_DH, capstone.x86.X86_REG_EDX}
-    starts = {}
-    for va in d.names:
-        sg, o = where(va)
-        starts.setdefault(sg, []).append(o)
-    out = set()
-    for sg, off in places:
-        img = d.images.get(sg)
-        if img is None:
-            continue
-        later = sorted(o for o in starts.get(sg, []) if o > off)
-        end = later[0] if later else len(img)
-        saved = False
-        reach = off                                      # (the furthest a jump seen so far goes)
-        for i in md.disasm(bytes(img[off:end]), off):
-            if i.group(capstone.CS_GRP_JUMP) and i.operands and i.operands[0].type == capstone.CS_OP_IMM:
-                reach = max(reach, i.operands[0].imm & 0xFFFF)
-            if i.mnemonic in ("ret", "retf") and reach <= i.address:
-                break                                    # (its end: what follows is another's)
-            if i.mnemonic == "push" and i.op_str == "dx":
-                saved = True
-                continue
-            if i.mnemonic == "pop" and i.op_str == "dx" and saved:
-                continue
-            if i.group(capstone.CS_GRP_CALL) and i.mnemonic == "call" and "[" not in i.op_str:
-                out.add((sg, off))                           # (a callee of its own may set it)
-                break
-            try:
-                if dx & set(i.regs_access()[1]):
-                    out.add((sg, off))
+class _DxReturns:
+    """Does a function hand back a DX of its own -- on every way to each of its returns, the last
+    thing to set DX is one of its own instructions (not a `pop dx` giving back what it saved), an
+    import or interrupt, or a call (or a jump on) to a function that returns four bytes itself?
+
+    Only then is it four-byte when a caller reads DX after it. Where DX on some way is still what
+    it was given, the caller read its own DX, kept across the call: made four-byte, the callee's C
+    hands back an uninitialised `in_DX` in its place, where the original -- and the C with the
+    callee two-byte, the call keeping DX -- give the caller's back. USER's listbox window
+    procedure 35:0100 sign-extends -1 into DX (`cwd`) before calling sub_35_20AC and returns
+    DX:AX after it; 20AC, which loops over the selection, sets no DX when the range is empty, and
+    four-byte its C handed back garbage as the high word of the LONG the window returns. USER's
+    11:0088 reads the DL it set itself after `call 005E` (a character-class helper that never
+    touches DX). (USER with the rule on, before this, stopped Setup: "not enough memory".)"""
+
+    def __init__(self, d):
+        self.d = d
+        self.md = decoder16(detail=True)
+        self.starts = {}
+        for va in d.names:
+            sg, o = where(va)
+            self.starts.setdefault(sg, []).append(o)
+        for sg in self.starts:
+            self.starts[sg].sort()
+        self.code = {}
+
+    def _function(self, place):
+        if place not in self.code:
+            sg, off = place
+            img = self.d.images.get(sg)
+            if img is None:
+                self.code[place] = None
+                return None
+            later = [o for o in self.starts.get(sg, []) if o > off]
+            end = later[0] if later else len(img)
+            ins = list(self.md.disasm(bytes(img[off:end]), off))
+            # (one that runs on into the next function's start, with no return or jump of its own
+            # at the end, is that code too: SETUPX's 3:8246 is cut by a start found inside one of
+            # its instructions, 3:8259)
+            for _n in range(4):
+                if not ins or ins[-1].mnemonic in ("ret", "retf", "iret", "jmp", "ljmp") or                         end - (ins[-1].address + ins[-1].size) >= 16 or end >= len(img):
                     break
-            except capstone.CsError:
+                later = [o for o in later if o > end]
+                end = later[0] if later else len(img)
+                ins = list(self.md.disasm(bytes(img[off:end]), off))
+            at = {i.address: k for k, i in enumerate(ins)}
+            into = {}
+            for k, i in enumerate(ins):
+                if k + 1 < len(ins) and i.mnemonic not in ("jmp", "ljmp", "ret", "retf", "iret"):
+                    into.setdefault(ins[k + 1].address, []).append(i.address)
+                if i.group(capstone.CS_GRP_JUMP) and i.operands and i.operands[0].type == capstone.CS_OP_IMM                         and i.mnemonic != "ljmp":
+                    into.setdefault(i.operands[0].imm & 0xFFFF, []).append(i.address)
+            self.code[place] = (ins, at, into, end, any(i.mnemonic == "push" and i.op_str == "dx" for i in ins))
+        return self.code[place]
+
+    def _target(self, sg, i):
+        """(seg, off) of a direct call's or jump's target in the module, "out" for an import, None
+        for one through a register or memory"""
+        if not i.operands or i.operands[0].type != capstone.CS_OP_IMM:
+            return None
+        if i.mnemonic in ("lcall", "ljmp"):
+            s, o = (int(x, 16) for x in i.op_str.split(":" if ":" in i.op_str else ", "))
+            return "out" if s >= 0xE000 else where((s << 16) | o)
+        return (sg, i.operands[0].imm & 0xFFFF)
+
+    def every_way(self, place, four):
+        f = self._function(place)
+        if f is None:
+            return False
+        ins, at, into, end, saves_dx = f
+        sg, off = place
+        dx = {capstone.x86.X86_REG_DX, capstone.x86.X86_REG_DL, capstone.x86.X86_REG_DH, capstone.x86.X86_REG_EDX}
+
+        def handed_on(i):                                    # (a call, or a jump on: its callee's DX --
+            t = self._target(sg, i)                          #  an import's, or one through a pointer:
+            return t in ("out", None) or t in four           #  SETUPX's 28:111C `call far es:[bx+4]`)
+
+        # (the instructions reached from its start -- what lies past a jump on, a jump to an import
+        # (GETTICKCOUNT: `jmp far KERNEL`), is not its; through a jump table everything may be)
+        reach, todo = set(), [off]
+        while todo:
+            a = todo.pop()
+            if a in reach or a not in at:
                 continue
-    return out
+            reach.add(a)
+            i = ins[at[a]]
+            if i.group(capstone.CS_GRP_JUMP) and i.operands and i.operands[0].type == capstone.CS_OP_IMM \
+                    and i.mnemonic != "ljmp":
+                todo.append(i.operands[0].imm & 0xFFFF)
+            elif i.group(capstone.CS_GRP_JUMP) and i.mnemonic == "jmp":
+                reach = set(at)                              # (a jump through a table or register)
+                break
+            if i.mnemonic not in ("jmp", "ljmp", "ret", "retf", "iret"):
+                todo.append(i.address + i.size)
+        ends = [i for k, i in enumerate(ins) if i.mnemonic in ("ret", "retf") and i.address in reach
+                and not jump_by_return(ins, k)]      # (a jump through a pointer: its callee's DX)
+        jumped_on = False
+        for i in ins:                                        # (a jump on to another function: its result)
+            if i.address not in reach:
+                continue
+            if i.mnemonic in ("jmp", "ljmp"):
+                t = self._target(sg, i)
+                if t == "out" or (t is not None and t != place and not (t[0] == sg and off <= t[1] < end)):
+                    if not handed_on(i):
+                        return False
+                    jumped_on = True
+        if not ends and not jumped_on:
+            return False
+        work, seen = [], set()
+        for r in ends:
+            work += into.get(r.address, []) or [None]
+        while work:
+            a = work.pop()
+            if a is None or a not in at:
+                return False                                 # (reached from what is not seen: DX unknown)
+            if a in seen:
+                continue
+            seen.add(a)
+            p = ins[at[a]]
+            if p.group(capstone.CS_GRP_CALL):
+                if handed_on(p):
+                    continue
+                return False                                 # (a two-byte callee: DX as it was)
+            if p.mnemonic in ("int", "into"):
+                continue
+            try:
+                written = set(p.regs_access()[1])
+            except capstone.CsError:
+                return False
+            if dx & written:
+                if p.mnemonic == "pop" and saves_dx:
+                    return False                             # (DX given back as it came)
+                continue
+            if a == off:
+                return False                                 # (DX as the caller had it)
+            work += into.get(a, []) or [None]
+        return True
 
 
 def callers_read_dx(d, edges=None):
@@ -1284,8 +1533,7 @@ def callers_read_dx(d, edges=None):
     call whose AX and DX go back to the caller's own caller as they are (nothing writes either
     before the return, a jump to it followed): if the caller returns four bytes, so does the
     callee (SUREGQUERYVALUEEX hands back sub_31_002A's)."""
-    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
-    md.detail = True
+    md = decoder16(detail=True)
     dx = {capstone.x86.X86_REG_DX, capstone.x86.X86_REG_DL, capstone.x86.X86_REG_DH, capstone.x86.X86_REG_EDX}
     ax = {capstone.x86.X86_REG_AX, capstone.x86.X86_REG_AL, capstone.x86.X86_REG_AH, capstone.x86.X86_REG_EAX}
     out = set()
@@ -1373,6 +1621,90 @@ def callers_read_dx(d, edges=None):
     return out
 
 
+_KEPT_BY_C = {"si": "si", "esi": "si", "di": "di", "edi": "di", "ds": "ds"}
+
+
+def register_helper(code, off, end=None):
+    """Is the function at `off` a helper whose effect is on its caller's registers: a short
+    straight run to a plain `ret` -- no frame, no branch, no call -- that leaves SI, DI or DS
+    changed, registers a C function keeps for its caller? KEYBOARD's sub_9_0A6B, `push ax / push
+    bx / mov ax, ds / add ax, 8 / mov ds, ax / xor si, si / pop bx / pop ax / ret`, moves
+    OEMTOANSI's source pointer DS:SI on to the next 64K of a huge buffer. As a function of its
+    own its C can only `return`, and the caller's C goes on through the old pointer (its copy
+    past 64K went back over the start). Such a helper is decompiled as part of each caller --
+    the description's `inline` -- so the caller's C moves its own pointer."""
+    md = decoder16(detail=True)
+    stop = off + 48 if end is None else min(end, off + 48)
+    pushed, changed = [], set()
+    for k, i in enumerate(md.disasm(bytes(code[off:stop]), off)):
+        if k >= 16:
+            return False
+        if i.mnemonic == "ret" and not i.op_str:
+            return not pushed and bool(changed)
+        if i.group(capstone.CS_GRP_JUMP) or i.group(capstone.CS_GRP_CALL) or i.group(capstone.CS_GRP_RET) or \
+                i.group(capstone.CS_GRP_INT) or i.mnemonic in ("retf", "iret", "enter", "leave", "int", "into"):
+            return False
+        try:
+            reads, writes = i.regs_access()
+        except capstone.CsError:
+            return False
+        names = {i.reg_name(r) for r in reads} | {i.reg_name(r) for r in writes}
+        if names & {"bp", "ebp", "sp", "esp"} - ({"sp", "esp"} if i.mnemonic in ("push", "pop") else set()):
+            return False                                     # (a frame, or its caller's: not this)
+        if i.mnemonic == "push":
+            pushed.append(i.op_str)
+            continue
+        if i.mnemonic == "pop":
+            if not pushed or pushed.pop() != i.op_str:
+                return False
+            changed.discard(_KEPT_BY_C.get(i.op_str))
+            continue
+        changed |= {_KEPT_BY_C[i.reg_name(r)] for r in writes if i.reg_name(r) in _KEPT_BY_C}
+    return False
+
+
+def callers_read_ax(d, places):
+    """{(seg, off)} of `places` a call to which is followed, before anything sets it, by a read of
+    AX (`or ax, ax`, `mov [x], ax`, `push ax`): what it leaves there is a result its caller uses."""
+    md = decoder16(detail=True)
+    ax = {capstone.x86.X86_REG_AX, capstone.x86.X86_REG_AL, capstone.x86.X86_REG_AH, capstone.x86.X86_REG_EAX}
+    code_segs = getattr(d, "code", None) or {}
+    out = set()
+    for seg, img in d.images.items():
+        if code_segs and seg not in code_segs:
+            continue
+        ins = list(md.disasm(bytes(img), 0))
+        for k, i in enumerate(ins[:-1]):
+            if i.mnemonic == "call" and i.op_str.startswith("0x") and "," not in i.op_str:
+                target = (seg, int(i.op_str, 16) & 0xFFFF)
+            elif i.mnemonic == "lcall" and "," in i.op_str and i.op_str.startswith("0x"):
+                s, o = (int(x, 16) for x in i.op_str.split(", "))
+                target = where((s << 16) | o) if s < 0xE000 else None
+            else:
+                continue
+            if target not in places or target in out:
+                continue
+            for q in ins[k + 1:k + 8]:
+                if q.group(capstone.CS_GRP_JUMP) or q.group(capstone.CS_GRP_CALL) or q.group(capstone.CS_GRP_RET) \
+                        or q.mnemonic in ("int", "iret", "leave"):
+                    break
+                ops = [o.strip() for o in q.op_str.split(",")]
+                if q.mnemonic in ("xor", "sub") and len(ops) == 2 and ops[0] == ops[1]:
+                    if ops[0] in ("ax", "al", "ah", "eax"):
+                        break                                # (cleared: written, not read)
+                    continue
+                try:
+                    r, w = q.regs_access()
+                except capstone.CsError:
+                    break
+                if ax & set(r):
+                    out.add(target)
+                    break
+                if ax & set(w):
+                    break
+    return out
+
+
 _FASTCALL_REGS = {"ax": "ax", "al": "ax", "ah": "ax", "eax": "ax", "dx": "dx", "dl": "dx", "dh": "dx", "edx": "dx",
                   "bx": "bx", "bl": "bx", "bh": "bx", "ebx": "bx"}
 
@@ -1382,8 +1714,7 @@ def register_arguments(code, off):
     straight-line start (to the first jump, call or return) reads one of them (or AL, DL, BL) before
     it writes it. SUWIN's 7:0000 begins `push bp / mov bp, sp / push ax` -- its char argument, kept in
     its frame -- and its callers load AX just before the call."""
-    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
-    md.detail = True
+    md = decoder16(detail=True)
     written = set()
     for i in md.disasm(bytes(code[off:off + 64]), off):
         if i.group(capstone.CS_GRP_JUMP) or i.group(capstone.CS_GRP_CALL) or i.group(capstone.CS_GRP_RET) \
@@ -1434,9 +1765,10 @@ def model_line(d, va, name, default="near"):
     if hand and pop >= 0:
         pop += hand
     conv = "__stdcall16" if pop > 0 else "__cdecl16" if pop == 0 else "__stdcall16"
-    # (CB_FASTCALL=0 turns it off; near ones only -- a far _fastcall function cannot be compiled
-    # with /Gw, the Windows prolog loading DS through AX: "illegal far _fastcall function")
-    if os.environ.get("CB_FASTCALL") != "0" and (kind or default) == "near" and register_arguments(code, off):
+    # (CB_FASTCALL=0 turns it off. A far one only without the Windows prolog: under /Gw, which
+    # loads DS through AX, C 8 says "illegal far _fastcall function" -- without it, as in SUWIN,
+    # a far _fastcall takes AX, DX, BX as a near one does: measured, `retf` / `retf n`)
+    if os.environ.get("CB_FASTCALL") != "0" and ((kind or default) == "near" or not windows_far_prologue(code, off))             and register_arguments(code, off):
         conv = "__fastcall16"
     # what it returns, as its instructions show (where it runs to: the next function's start)
     result = getattr(d, "results", {}).get(va)
@@ -1595,19 +1927,31 @@ def describe16(module_path, outdir):
                        + bytes(max(0, min(s["minalloc"] or 0x10000, 0x10000) - s["length"]))
                        for s in segs if s["kind"] == "CODE" and s["file_off"]}
     d.results = results(d)
+    d.inlined = set()                                        # helpers made part of their callers
+    starts16 = {}
+    for va, _nm, _dist in funcs:
+        starts16.setdefault(where[va][0], []).append(where[va][1])
     for va, nm, dist in funcs:
+        seg, off = where[va]
+        later = [o for o in starts16.get(seg, ()) if o > off]
+        if dist == "near" and (seg, off) not in exported and os.environ.get("CB_INLINE_HELPERS") != "0" and \
+                register_helper(d.segment_bytes.get(seg, b""), off, min(later) if later else None):
+            d.inlined.add(va)
+            lines.append("F\t%x\t%s\t-1\tinline" % (va, nm))
+            continue
         lines.append(model_line(d, va, nm, default=dist))
     if not os.environ.get("CB_NO_CALL_OVERRIDES"):
         lines += call_overrides(d)
     lines += jump_tables(d)
-    from codebreaker.symbols import api_arguments as api16
+    # (each return that is a jump -- jump_by_return -- is a call through the address pushed,
+    # followed by a return: the decompiler's CALL_RETURN flow override, `R <address>`)
+    lines += ["R	%x" % va for va in return_jumps(d)]
+    from codebreaker import knowledge
     for nm in order:                 # Windows API: far, and the callee removes its arguments --
-        size = api16.of(nm)          # how many bytes is read from the module that exports it
+        size = knowledge.argument_bytes("win16", nm)     # how many bytes is read from the module that exports it
         lines.append("X\t%x\t%s\t%d\t__stdcall16far" % (imports[nm], nm, -1 if size is None else size))
-    path = os.path.join(outdir, "description.txt")
-    with open(path, "w", newline="\n", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
-    d.path = path
+    d.lines = lines
+    d.write(os.path.join(outdir, "description.txt"))
     return d
 
 
@@ -1709,8 +2053,8 @@ def describe_le(lf, name, outdir):
     d = Description(os.path.join(outdir, "description.txt"), names, {}, [])
     d.spans = {obj: (le_address(obj, 0), len(images[obj])) for obj in execs}
     d.device = (ddb or {}).get("name") or name
-    with open(d.path, "w", newline="\n", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
+    d.lines = lines
+    d.write()
     return d
 
 
@@ -1752,8 +2096,8 @@ def describe_dos(module_path, outdir):
     for call in found.interrupts:
         if call.function is not None:
             d.interrupts.setdefault(call.function.name, []).append(call)
-    with open(d.path, "w", newline="\n", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
+    d.lines = lines
+    d.write()
     return d
 
 
