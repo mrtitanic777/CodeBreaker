@@ -29,6 +29,7 @@ from codebreaker.base import settings as paths                          # noqa: 
 from codebreaker.formats.pe import open_pe                 # noqa: E402
 from codebreaker.formats.pe_functions import PeSeg               # noqa: E402
 from codebreaker.formats.pe_functions import PeCarve           # noqa: E402
+from codebreaker import platforms
 
 
 
@@ -87,9 +88,7 @@ def _md():
     cost that dominates -- same lesson difftest._md() records)."""
     global _MD
     if _MD is None:
-        import capstone
-        _MD = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
-        _MD.detail = True
+        _MD = platforms.decoder(32, detail=True)
     return _MD
 
 
@@ -261,8 +260,8 @@ def _outs(name):
     declaration: a handle (value None: _OUT_HANDLE by its place) or a number (0)."""
     if name not in _OUTS:
         try:
-            from codebreaker.symbols import prototypes
-            proto = prototypes.of(name) or {}
+            from codebreaker import knowledge
+            proto = knowledge.prototype("win32", name) or {}
         except Exception:                                   # (no headers here: nothing is given back)
             proto = {}
         out = []
@@ -383,8 +382,17 @@ def _memory_hooks(U, rec, mapped, reads=True, static=(), quiet=None, saved=None,
 def _pattern(base):
     """What a page nothing set holds, when a run asks for one filled: every byte made from its
     own address, the same on any build. Zeros hid a C function reading the wrong field of a
-    caller's structure -- zero there, zero where it should have read, the same either way."""
-    return bytes(((base + i) * 0x9E3779B1 >> 13) & 0xFF for i in range(_PAGE))
+    caller's structure -- zero there, zero where it should have read, the same either way.
+    (Made once per page and kept: a gate run maps the same pages thousands of times.)"""
+    got = _PATTERNS.get(base)
+    if got is None:
+        if len(_PATTERNS) > 4096:
+            _PATTERNS.clear()
+        got = _PATTERNS[base] = bytes(((base + i) * 0x9E3779B1 >> 13) & 0xFF for i in range(_PAGE))
+    return got
+
+
+_PATTERNS = {}                       # page -> _pattern(page)
 
 
 # Branch log (trace_function(branches=True)): for each conditional jump of the function itself,
@@ -619,7 +627,7 @@ def trace_function(module, func=None, args=None, arity=None, insn_cap=_MAX_INSNS
                    stub_externals=None, stub_ret=0, stub_cleanup=0, sig_resolver=None,
                    stub_ret_unique=False, overlay=None, sentinels=None, reads=True, stop_wild=False,
                    quiet_stack=False, reuse=False, fast=False, lean=False, ecx=None, edx=None,
-                   pads=None, branches=False, stub_at=None):
+                   pads=None, branches=False, stub_at=None, shadow=None):
     """Run one function under Unicorn with full hooks; return a TraceRecord (a plain dict).
 
     module  -- e.g. "gdi32.dll"; resolved through the active target like difftest.
@@ -639,6 +647,9 @@ def trace_function(module, func=None, args=None, arity=None, insn_cap=_MAX_INSNS
                it does not model the API's real effects.
     branches -- also log each conditional jump of the function itself: which way it went and
                what the comparison before it compared (rec["branches"]; see _branch_hook).
+    shadow  -- an emulate/shadow.py Shadow32 kept up beside the run (the path explorer's): stepped
+               before each instruction, told of each import or callback answered and of what the
+               answer wrote. One instruction at a time (not `fast`); the run is the same run.
     """
     import unicorn as U
     from unicorn.x86_const import (UC_X86_REG_ESP, UC_X86_REG_EAX, UC_X86_REG_EIP,
@@ -750,7 +761,7 @@ def trace_function(module, func=None, args=None, arity=None, insn_cap=_MAX_INSNS
     pending = [None]        # index of a call whose actual destination is the next instruction
     zeros = [0]             # consecutive 00-00 ("add [eax],al") instructions -> crawling zeros
     skip = [None]
-    fast = bool(fast) and not _GOV["ceil"]
+    fast = bool(fast) and not _GOV["ceil"] and shadow is None
 
     def hook_code(uc, address, csize, _ud):
         if skip[0] is not None:
@@ -807,6 +818,8 @@ def trace_function(module, func=None, args=None, arity=None, insn_cap=_MAX_INSNS
                     uc.reg_write(UC_X86_REG_EIP, ret_addr)
                     rec["bogus_stubs"] = rec.get("bogus_stubs", 0) + 1
                     zeros[0] = 0
+                    if shadow is not None:
+                        shadow.after_call(uc, False, 0)
                     return
                 if zeros[0] > 16:
                     rec["truncated"] = True
@@ -872,6 +885,8 @@ def trace_function(module, func=None, args=None, arity=None, insn_cap=_MAX_INSNS
                         if p:
                             try:
                                 uc.mem_write(p, (given if given is not None else _OUT_HANDLE + 4 * i).to_bytes(4, "little"))
+                                if shadow is not None:
+                                    shadow.written(p, 4)
                             except Exception:
                                 pass
                 # unique per-call return marker (interproc v2 value-flow), else the fixed stub_ret
@@ -880,6 +895,8 @@ def trace_function(module, func=None, args=None, arity=None, insn_cap=_MAX_INSNS
                 uc.reg_write(UC_X86_REG_EAX, rv & 0xFFFFFFFF)
                 uc.reg_write(UC_X86_REG_EIP, ret_addr)
                 rec["stubbed_externals"] = nstub + 1
+                if shadow is not None:                       # (its result: stub_ret, an input of the run)
+                    shadow.after_call(uc, not stub_ret_unique, rv)
                 if pending[0] is not None:                   # annotate the call record, if via CALL
                     cr = rec["calls"][pending[0]]
                     cr.update(resolved_target=address, external=True, api=api, stubbed=True,
@@ -946,6 +963,8 @@ def trace_function(module, func=None, args=None, arity=None, insn_cap=_MAX_INSNS
                                      "into_func": bool(tgt is not None
                                                        and func_lo <= tgt < func_hi)})
                 pending[0] = len(rec["calls"]) - 1
+        if shadow is not None:
+            shadow.step(uc, address)
 
     # FAST: told of a whole straight run of instructions at once, not of each. Calling back per
     # instruction is most of what a run costs, and a straight run of the file's own code holds
@@ -1128,45 +1147,55 @@ def trace_function(module, func=None, args=None, arity=None, insn_cap=_MAX_INSNS
     return rec
 
 
-# Built-in stdcall argument counts for common Win32 APIs. These are public, documented ABI
-# facts (the number of dword arguments each API takes) -- not inferences about the binary -- so
-# the environment can clean the stack correctly for the frequent cases with no SDK configured.
-# Extend as real targets surface more. wsprintf-family (cdecl/variadic) are intentionally absent
-# (cdecl cleanup is 0, the default). Keyed by bare name; A/W variants share a count.
-_WIN32_ARGC = {
-    # kernel32
-    "GetLastError": 0, "SetLastError": 1, "GlobalAlloc": 2, "GlobalFree": 1, "GlobalLock": 1,
-    "GlobalUnlock": 1, "GlobalReAlloc": 3, "GlobalSize": 1, "GlobalHandle": 1, "GlobalFlags": 1,
-    "LocalAlloc": 2, "LocalFree": 1, "LocalLock": 1, "LocalUnlock": 1, "lstrlen": 1, "lstrcpy": 2,
-    "lstrcpyn": 3, "lstrcat": 2, "lstrcmp": 2, "lstrcmpi": 2, "GetModuleHandle": 1,
-    "GetProcAddress": 2, "LoadLibrary": 1, "LoadLibraryEx": 3, "FreeLibrary": 1, "CloseHandle": 1,
-    "GetCurrentProcess": 0, "GetCurrentProcessId": 0, "GetCurrentThreadId": 0, "GetTickCount": 0,
-    "Sleep": 1, "GetVersion": 0, "GetVersionEx": 1, "HeapAlloc": 3, "HeapFree": 3, "HeapReAlloc": 4,
-    "GetProcessHeap": 0, "MultiByteToWideChar": 6, "WideCharToMultiByte": 8, "GetModuleFileName": 3,
-    "OutputDebugString": 1, "InterlockedIncrement": 1, "InterlockedDecrement": 1,
-    "InterlockedExchange": 2, "EnterCriticalSection": 1, "LeaveCriticalSection": 1,
-    "InitializeCriticalSection": 1, "DeleteCriticalSection": 1, "GetProfileInt": 3,
-    "GetPrivateProfileInt": 4, "WritePrivateProfileString": 4, "GetPrivateProfileString": 6,
-    "TlsAlloc": 0, "TlsGetValue": 1, "TlsSetValue": 2, "TlsFree": 1, "GetCommandLine": 0,
-    # advapi32
-    "RegOpenKey": 3, "RegOpenKeyEx": 5, "RegQueryValue": 4, "RegQueryValueEx": 6, "RegCloseKey": 1,
-    "RegCreateKey": 3, "RegCreateKeyEx": 9, "RegSetValue": 5, "RegSetValueEx": 6, "RegEnumKey": 4,
-    "RegEnumKeyEx": 8, "RegEnumValue": 8, "RegDeleteKey": 2, "RegDeleteValue": 2, "RegFlushKey": 1,
-    # user32
-    "GetDC": 1, "ReleaseDC": 2, "GetDesktopWindow": 0, "GetSystemMetrics": 1, "LoadString": 4,
-    "LoadCursor": 2, "LoadIcon": 2, "MessageBox": 4, "CharNext": 1, "CharPrev": 2, "CharUpper": 1,
-    "CharLower": 1, "GetKeyboardLayout": 1, "GetSysColor": 1, "GetWindowDC": 1,
-    # gdi32
-    "GetStockObject": 1, "DeleteObject": 1, "GetObject": 3, "SelectObject": 2, "DeleteDC": 1,
-    "CreateCompatibleDC": 1, "GetDeviceCaps": 2, "SetBkMode": 2, "SetTextColor": 2,
-    "CreateCompatibleBitmap": 3,
-}
+_HARNESS = "add byte ptr [eax], al"     # (a call through nothing lands in zeros: the stand-in's write)
+
+
+def record(rec, sentinels=None):
+    """trace_function's record as the one run record (emulate/run.py): EAX (and x87 ST0) the
+    results, the imports and callbacks entered with their arguments, EBX ESI EDI EBP against the
+    sentinels they were given (`sentinels`, else SAVED_SENTINELS), every instruction run (first
+    seen first). A write made on the way out of zeros is the harness's. A lean run's writes carry
+    what their bytes held before the run (its pages as first written)."""
+    from codebreaker.emulate.run import Call, Run, Write
+    ws = rec.get("mem_writes") or []
+    mn = rec.get("mnemonics") or {}
+    pages = rec.get("pages0")
+    writes = []
+    if pages is not None:
+        for a, n, v, pc in ws:
+            old = 0
+            for i in range(min(n, 8)):
+                b = a + i
+                old |= pages[b & ~(_PAGE - 1)][b & (_PAGE - 1)] << (8 * i)
+            writes.append(Write(a, n, v, old, bool(pc) and mn.get("0x%x" % pc) == _HARNESS))
+    else:
+        for w in ws:
+            writes.append(Write(w["addr"], w["size"], w["value"] or 0, (w.get("old") or 0) if "old" in w else None,
+                                mn.get("0x%x" % w["pc"]) == _HARNESS))
+    saved = rec.get("saved_regs")
+    preserved = None if saved is None else dict(zip(("EBX", "ESI", "EDI", "EBP"),
+                                                    zip(tuple(sentinels or SAVED_SENTINELS), saved)))
+    if preserved is not None and len(saved) != len(tuple(sentinels or SAVED_SENTINELS)):
+        preserved = None
+    return Run(rec.get("exit"), results={"EAX": rec.get("ret"), "ST0": rec.get("st0")}, writes=writes,
+               capped=rec.get("writes_seen", len(ws)) >= _MAX_MEM,
+               calls=[Call(api, args, None) for api, args in rec.get("api_calls") or ()],
+               stack=rec.get("esp_delta"), preserved=preserved,
+               path=tuple(int(k, 16) if isinstance(k, str) else k for k in mn),
+               steps=rec.get("insn_count"), truncated=rec.get("truncated"), raw=rec)
+
+
+def recorded(module, **kw):
+    """The platform's runner (platforms/win32.py emulator.run): trace_function(module, **kw) as a Run."""
+    return record(trace_function(module, **kw), kw.get("sentinels"))
 
 
 def _builtin_argc(name):
+    """Argument count from the knowledge base's win32 api_model (knowledge/models/win32.json:
+    documented counts for common APIs, A/W variants sharing one), or None."""
+    from codebreaker import knowledge
     n = (name or "")
-    if n in _WIN32_ARGC:
-        return _WIN32_ARGC[n]
-    if n and n[-1] in ("A", "W") and n[:-1] in _WIN32_ARGC:   # ANSI/Wide variant
-        return _WIN32_ARGC[n[:-1]]
-    return None
+    model = knowledge.api_model("win32", n)
+    if model is None and n and n[-1] in ("A", "W"):          # ANSI/Wide variant
+        model = knowledge.api_model("win32", n[:-1])
+    return model.get("argc") if model else None

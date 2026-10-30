@@ -31,6 +31,45 @@ def _reach_kinds():
                    "game.z64": ("Nintendo 64 (MIPS R4300)", None), "notes.txt": ("", None)}
 
 
+def _slots():
+    """The one lane interface (docs/ARCHITECTURE.md part 4): every platform has the six slots;
+    every one with a lane fills its loader and its packager, and its processor unless its code is
+    not machine code; every Ref a slot names resolves to something that exists."""
+    bad = []
+    for p in platforms.all():
+        if list(p.slots()) != list(platforms.SLOTS):
+            bad.append((p.name, "slots"))
+        if p.lane and not (p.loader.container and p.packager):
+            bad.append((p.name, "loader or packager"))
+        if p.lane and p.source != "java -> c++" and not str(p.cpu):
+            bad.append((p.name, "cpu"))
+        for slot, s in p.slots().items():
+            for field, v in s.given().items():
+                if isinstance(v, platforms.Ref):
+                    try:
+                        v.target()
+                    except Exception as e:
+                        bad.append((p.name, slot, field, repr(e)))
+    return not bad or print(bad)
+
+
+def _the_old_tables():
+    """What the lanes and module.build had written for themselves is what the slots give."""
+    from codebreaker.build import functions, module
+    from codebreaker.decompile import c_text
+    from codebreaker.emulate import emulator, windows16
+    w16, w32 = platforms.of("ne"), platforms.of("pe")
+    return (w16.compiler.options() == functions.CFLAGS16 and w32.compiler.options() == c_text.CFLAGS
+            and w16.convention.arguments == 8 and w32.convention.arguments == 4
+            and w16.packager.link.target() is module._build16 and w32.packager.link.target() is module._build32
+            and w16.emulator.run.target() is windows16.recorded and w32.emulator.run.target() is emulator.recorded
+            and platforms.of("dos").emulator.run is None
+            and platforms.step_modules()["win16"] == "codebreaker.engine.win16"
+            and {i for i, m in platforms.step_modules().items() if m == "codebreaker.engine.lanes"}
+            == {p.id for p in platforms.all() if p.lane and p.id != "win16"}
+            and platforms.named("win16") is w16 and str(w16.cpu) == "x86:LE:16:Protected Mode:default")
+
+
 def main():
     from codebreaker import emulate
     from codebreaker.base import corpus
@@ -44,11 +83,11 @@ def main():
             "sms": "codebreaker.verify.lanes.sms", "gb": "codebreaker.verify.lanes.gb", "genesis": "codebreaker.verify.lanes.genesis",
             "zx": "codebreaker.verify.lanes.zx", "msx": "codebreaker.verify.lanes.msx"}),
         ("every runner", emulate.RUNNERS == {
-            "pe": ("codebreaker.emulate.emulator", "trace_function"), "ne": ("codebreaker.emulate.windows16", "probe"),
-            "le": ("codebreaker.emulate.driver", "run"), "powerpc": ("codebreaker.emulate.powerpc", "run"),
-            "nes": ("codebreaker.emulate.m6502", "run"), "sms": ("codebreaker.emulate.z80", "run"),
-            "gb": ("codebreaker.emulate.sm83", "run"), "genesis": ("codebreaker.emulate.m68k", "run"),
-            "zx": ("codebreaker.emulate.z80", "run"), "msx": ("codebreaker.emulate.z80", "run")}),
+            "pe": ("codebreaker.emulate.emulator", "recorded"), "ne": ("codebreaker.emulate.windows16", "recorded"),
+            "le": ("codebreaker.emulate.driver", "recorded"), "powerpc": ("codebreaker.emulate.powerpc", "recorded"),
+            "nes": ("codebreaker.emulate.m6502", "recorded"), "sms": ("codebreaker.emulate.z80", "recorded"),
+            "gb": ("codebreaker.emulate.sm83", "recorded"), "genesis": ("codebreaker.emulate.m68k", "recorded"),
+            "zx": ("codebreaker.emulate.z80", "recorded"), "msx": ("codebreaker.emulate.z80", "recorded")}),
         ("languages", (describe._arch(0x14C), describe._arch(0x1F2), describe._arch(0x8664), describe.ARCH,
                        describe.LE_ARCH, describe.DOS_ARCH) == (
             "x86:LE:32:default:windows", "PowerPC:BE:64:Xenon:homed", None, "x86:LE:16:Protected Mode:default",
@@ -57,6 +96,8 @@ def main():
         ("a file nothing recognises", platforms.identify(__file__) is None),
         ("a plain file reads as itself", corpus._readable(__file__) == __file__),
         ("reach: platforms, gaps and data told apart", _reach_kinds()),
+        ("every platform fills the six slots", _slots()),
+        ("the slots say what the lanes' own tables said", _the_old_tables()),
     ]
     for name, ok in checks:
         print("  %-4s %s" % ("ok" if ok else "FAIL", name))

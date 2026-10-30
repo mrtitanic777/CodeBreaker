@@ -97,11 +97,9 @@ def console_import_names(path, used=()):
     image extracted by other means is taken to have the kernel first and the system library
     second, the order every image seen has them in -- a call's arguments bear it out (number 16
     of the kernel takes a category, a setting, a buffer, its size and a length)."""
-    import json
+    from codebreaker import knowledge
     from codebreaker.formats import powerpc_image, xex
-    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "symbols",
-                           "console_ordinals.json"), encoding="utf-8") as f:
-        table = json.load(f)
+    table = knowledge.table("xbox360", "ordinal_names")      # (console_ordinals.json, as the knowledge base has it)
     names = xex.import_libraries(path) or ["xboxkrnl.exe", "xam.xex"]
     libraries = {i: table.get(n.lower(), {}) for i, n in enumerate(names)}
     found = {}
@@ -418,7 +416,7 @@ def scoreboard(out_dir=None, log=print):
              "| Module | Kind | Functions | Verified | Verified (weak) | Identified (runtime library) | Unverified | Not judged | Does not compile | No source | Builds whole | Runs in place |",
              "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---|"]
     tot = dict.fromkeys(ORDER, 0)
-    where = dict(fs.db.execute("SELECT sha, path FROM module").fetchall())
+    where = {sha: path for sha, _name, path, _kind in fs.module_rows()}
     mods = sorted((name, kind, sha, d) for d, kind in current.items() for sha, name in fs.modules(d)
                   if in_corpus(where.get(sha) or ""))          # this product's modules, no other's
     for name, kind, sha, d in mods:

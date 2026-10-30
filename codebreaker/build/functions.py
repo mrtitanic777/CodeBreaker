@@ -23,6 +23,7 @@ import os
 import re
 import subprocess
 
+from codebreaker import platforms
 from codebreaker.build import watcom as period_tools
 from codebreaker.formats import omf
 from codebreaker.jobs import pool
@@ -179,20 +180,40 @@ def _note_objects(outdir, stems, dropped, gone=()):
 def compile_all(cc, cflags, env, header, texts, order, outdir, jobs=None, more=None):
     """Compile every function. -> ({name: object file stem}, {name: why it was rejected}).
     `more` gives switches of a function's own: {name: [switch, ...]}."""
+    return compile_groups(cc, env, header, texts, [(cflags, order, outdir)], jobs=jobs, more=more)[0]
+
+
+def compile_groups(cc, env, header, texts, groups, jobs=None, more=None):
+    """compile_all for several folders at once -- `groups` [(cflags, order, outdir)], a 16-bit
+    module's code segments each into a folder of its own -- every function of every folder in
+    the one pool, so that a segment of a few functions does not leave the compilers idle while
+    it ends. -> [({name: object file stem}, {name: why it was rejected})], one for each group."""
     more = more or {}
     from codebreaker.base import cache, parallel
     jobs = jobs or parallel.workers()
-    os.makedirs(outdir, exist_ok=True)
-    _HEADER[outdir] = cache.key(header)
-    with open(os.path.join(outdir, "m.h"), "w", newline="\n", encoding="utf-8") as f:
-        f.write(header)
-    stems = {n: "f%04d" % i for i, n in enumerate(order)}
-    errors = pool.threads(lambda n: _compile(cc, cflags + more.get(n, []), env, outdir, stems[n], texts[n]), order, jobs=jobs)
-    dropped = {n: e for n, e in zip(order, errors) if e}
-    for n in list(dropped):                                  # callers of a rejected function still link
-        if _compile(cc, cflags + more.get(n, []), env, outdir, stems[n], stand_in(texts[n])):
-            stems.pop(n)                                     # not even a stand-in: left unresolved
-    return stems, dropped
+    work = []
+    for cflags, order, outdir in groups:
+        os.makedirs(outdir, exist_ok=True)
+        _HEADER[outdir] = cache.key(header)
+        with open(os.path.join(outdir, "m.h"), "w", newline="\n", encoding="utf-8") as f:
+            f.write(header)
+        stems = {n: "f%04d" % i for i, n in enumerate(order)}
+        work += [(cflags, outdir, stems, n) for n in order]
+    # (the largest first: a long function started last would be the one the rest wait for)
+    order_run = sorted(range(len(work)), key=lambda i: -len(texts[work[i][3]]))
+    got = pool.threads(lambda i: _compile(cc, work[i][0] + more.get(work[i][3], []), env, work[i][1],
+                                          work[i][2][work[i][3]], texts[work[i][3]]), order_run, jobs=jobs)
+    errors = dict(zip(order_run, got))
+    out, k = [], 0
+    for cflags, order, outdir in groups:
+        stems = work[k][2] if order else {}
+        dropped = {n: errors[k + i] for i, n in enumerate(order) if errors[k + i]}
+        k += len(order)
+        for n in list(dropped):                              # callers of a rejected function still link
+            if _compile(cc, cflags + more.get(n, []), env, outdir, stems[n], stand_in(texts[n])):
+                stems.pop(n)                                 # not even a stand-in: left unresolved
+        out.append((stems, dropped))
+    return out
 
 
 _LINKED = {}                     # build folder -> what the linker said last
@@ -228,7 +249,7 @@ def _interrupt_routines(wcc, env, outdir, interrupts):
     asm, c = c_text.interrupt_routines(interrupts)
     with open(os.path.join(outdir, "interrupts.asm"), "w", newline="\n") as f:
         f.write(asm)
-    r = subprocess.run([period_tools.ow_tool("wasm"), "-q", "interrupts.asm"], cwd=outdir, env=env,
+    r = subprocess.run([platforms.of("ne").packager.assembler(), "-q", "interrupts.asm"], cwd=outdir, env=env,
                        capture_output=True, text=True)
     if r.returncode or _compile(wcc, CFLAGS16, env, outdir, "interrupt_registers", c.replace('#include "m.h"\n', "")):
         return []
@@ -236,17 +257,21 @@ def _interrupt_routines(wcc, env, outdir, interrupts):
 
 
 def build16(header, texts, order, imports, outdir, segments=None, jobs=None, code_segment=None, interrupts=None,
-            code_data=None):
+            code_data=None, code_image=None):
     """`code_segment` {name: the number of the original's segment the function is in}: the
     functions of one segment are put in one segment again. A segment holds 64K at most, and
     functions of one segment call each other near, of different ones far -- as in the original.
     `interrupts` {vector}: the software interrupts the texts take (c_text: m.interrupts).
     `code_data` {segment: C}: the original's data its functions read through CS (c_text:
-    m.code_data), compiled into that code segment."""
-    wcc, wlink = period_tools.ow_tool("wcc"), period_tools.ow_tool("wlink")
+    m.code_data), compiled into that code segment. `code_image` {segment: bytes}: the original's
+    whole segment, put at the start of the rebuilt one -- for C that still reads its code segment
+    at the original's offsets (c_text: m.code_reads "left"), so that what it reads there is what
+    the original has; the functions come after it. Left out again when the segment would not fit."""
+    P = platforms.of("ne")                                    # (16-bit Windows: its compiler and packager)
+    wcc, wlink = P.compiler.tool(), P.packager.linker()
     if not (wcc and wlink):
         raise RuntimeError("OpenWatcom's 16-bit compiler is not set up (settings.json: openwatcom)")
-    env = period_tools.ow_env("ne")
+    env = P.compiler.env()
     more = {n: ["-nt=CODE%d" % s] for n, s in (code_segment or {}).items()}
     stems, dropped = compile_all(wcc, CFLAGS16, env, header, texts, order, outdir, jobs, more)
     live = [n for n in order if n not in dropped]
@@ -259,6 +284,15 @@ def build16(header, texts, order, imports, outdir, segments=None, jobs=None, cod
     _compile(wcc, CFLAGS16, env, outdir, "data", "\n".join(data))
     lines = ["system windows dll", "name m.dll", "option quiet, map, nodefaultlibs, caseexact, undefsok",
              "libpath %s" % period_tools.ow_lib("ne")]
+    images = []                                              # (first in their segments: at offset 0)
+    for seg, image in sorted((code_image or {}).items()):
+        if not _compile(wcc, CFLAGS16 + ["-nt=CODE%d" % seg], env, outdir, "image%02d" % seg,
+                        'uint1 __based(__segname("_CODE")) codebreaker_code_image_%d[] = {\n%s\n};' % (seg, ",\n".join(
+                            ",".join(str(x) for x in image[i:i + 32]) for i in range(0, len(image), 32)))):
+            images.append((seg, "file image%02d.obj" % seg))
+    if images:                                               # (each its own segment, not packed after another)
+        lines.append("option packcode=0")
+    lines += [line for _seg, line in images]
     lines += ["file %s.obj" % stems[n] for n in order if n in stems]
     for seg, text in sorted((code_data or {}).items()):     # (beside the functions of its segment)
         if not _compile(wcc, CFLAGS16 + ["-nt=CODE%d" % seg], env, outdir, "code%02d" % seg, text):
@@ -289,6 +323,11 @@ def build16(header, texts, order, imports, outdir, segments=None, jobs=None, cod
         if dll or not over or not code_segment:
             break
         seg, need = int(over.group(1)), int(over.group(2)) + 512
+        image = next((line for sg, line in images if sg == seg and line in lines), None)
+        if image:                                            # (the original's image goes first)
+            lines.remove(image)
+            dll, why = _link(wlink, env, outdir, lines)
+            continue
         sized = sorted(((os.path.getsize(os.path.join(outdir, stems[n] + ".obj")), n) for n in live
                         if code_segment.get(n) == seg and n in stems and n not in dropped), reverse=True)
         freed = 0
@@ -344,7 +383,7 @@ def _in_the_original(outdir, env, undefined, originals):
     lines += ["_TEXT ends", "end"]
     with open(os.path.join(outdir, "original.asm"), "w", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
-    wasm = period_tools.ow_tool("wasm")
+    wasm = platforms.of("pe").packager.assembler()
     if not wasm:
         return None
     try:

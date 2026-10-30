@@ -1,6 +1,6 @@
 """module.py -- build a whole module from its reconstruction, and check what came out.
 
-    python -m codebreaker build <module> [--out DIR] [--no-run]
+    python -m codebreaker build <module> [--out DIR] [--no-run] [--engine]
 
     from codebreaker.build import module
     b = module.build("lzexpand.dll")          # -> Built; b.image is the linked file
@@ -49,13 +49,14 @@ Toolchain facts this relies on (each cost a failed build once):
     function at the original's entry address; a library with no entry point is not loadable
     as one, so one whose entry was not reconstructed gets a stand-in that reports success.
 """
+import json
 import os
 import re
 import shutil
 import struct
 import subprocess
 
-from codebreaker.base import cache, corpus, settings
+from codebreaker.base import cache, corpus, parallel, settings
 from codebreaker.build import data, definitions, functions, resources, watcom
 from codebreaker.decompile import c_text
 from codebreaker.formats import detect, omf
@@ -63,6 +64,7 @@ from codebreaker.formats import resources as resource_reader
 from codebreaker.formats.ne import NEFile
 from codebreaker.formats.pe import open_pe
 from codebreaker.jobs import pool
+from codebreaker import platforms
 
 _UNDEFINED = re.compile(r"(\S+) is an undefined reference")
 _BY_ADDRESS = re.compile(r"\bfunc_0x([0-9a-f]{8})\b")
@@ -187,8 +189,7 @@ def _result_in_ax(code, start, end):
     one past the prologue's (`mov ax, ds` / `push ds; pop ax` / `mov ax, DGROUP` ahead of
     `mov ds, ax`), and not a `pop ax` (its own AX given back). -> offset, or None."""
     import capstone
-    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
-    md.detail = True
+    md = platforms.decoder(16, detail=True)
     ins = list(md.disasm(code[start:end], start))
     prologue = next((i.address + i.size for i in ins[:6] if i.mnemonic == "mov" and i.op_str == "ds, ax"), start)
     targets = set()
@@ -312,7 +313,7 @@ def _assembled16(b, nef, at, segs, stems, public, folder, env, carried=(), force
     from codebreaker.build import asm16
     from codebreaker.source import assembly as _assembly
     from codebreaker.build import msc6 as _msc6
-    wasm = watcom.ow_tool("wasm")
+    wasm = platforms.of("ne").packager.assembler()
     asm_stamp = cache.key(cache.tool(wasm) if wasm else "", open(asm16.__file__, "rb").read(),
                           open(_assembly.__file__, "rb").read(), open(_msc6.__file__, "rb").read(),
                           _source_of(_assembled16))         # (this function's own code: the rounds are in it)
@@ -507,7 +508,7 @@ def _assembled16(b, nef, at, segs, stems, public, folder, env, carried=(), force
                 f.assembled = assemble("asm/" + stems[run[0]].replace("/", "_"), f)
             return run, f
 
-        made = pool.threads(one, [r for r in runs if r not in done], jobs=os.cpu_count() or 4)
+        made = pool.threads(one, [r for r in runs if r not in done], jobs=parallel.workers())
         for run, f in made:
             seg = where[run[0]][0]
             for place in f.raw_far_entries:                # (from its bytes: a far call into a middle)
@@ -593,8 +594,7 @@ def _registers_c_cannot_carry(nef, segs, at, texts):
       hook record at 1 and jumped to a selector D400 -- a GP on Setup's License page).
     - It returns a word, but the original sets DX just before it returns: a DX:AX result
       (sub_1_81C8 returns es:[38h]:1Eh, the C 1Eh alone)."""
-    import capstone
-    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+    md = platforms.decoder(16)
     starts, takes, by_offset = {}, {}, {}
     for (sg, o), n in at.items():
         starts.setdefault(sg, []).append(o)
@@ -862,7 +862,11 @@ def _wasm(wasm, env, folder, stem, text, flags=("-q", "-zcm")):
         with open(obj, "rb") as fh:
             cache.put("wasm16", k, b"OK" + fh.read())
         return 0, msg
-    cache.put("wasm16", k, b"ER" + msg.encode("utf-8", "replace"))
+    # (a failure that says nothing is the assembler stopped from outside -- a build interrupted --
+    # not the text: kept, every later build of the module found that piece "not assembling" and
+    # gave up its whole frame, USER's segment 1 with all its C)
+    if msg.strip():
+        cache.put("wasm16", k, b"ER" + msg.encode("utf-8", "replace"))
     return r.returncode or 1, msg
 
 
@@ -876,8 +880,7 @@ def _near_pointer_tables(nef, at):
     SETUPX at 0003:3700 as Setup began to copy). A run of three or more words in a row that are all
     function starts of one code segment, or two that the segment's code loads as the table's address,
     and that segment calls or jumps through a word in memory."""
-    import capstone
-    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+    md = platforms.decoder(16)
     segs = {s["idx"]: s for s in nef.segments()}
     auto = nef.h.get("autodata_seg")
     if not auto or auto not in segs or not segs[auto]["file_off"]:
@@ -922,8 +925,7 @@ def _register_argument_calls(nef, at):
     entry (INT 2Fh AX=1684h), the service number in AX and the arguments read from the caller's
     frame as it is (SETUPX's CONFIGMG wrappers 4:13E6, 4:1470, 4:149E ...). The decompiler drops
     the register and C has no way to set it, nor to lay the frame out as the entry reads it."""
-    import capstone
-    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+    md = platforms.decoder(16)
     segs = {s["idx"]: s for s in nef.segments()}
     by_seg = {}
     for (sg, off), name in at.items():
@@ -1127,10 +1129,11 @@ def _build32(b, path, m, folder):
 # 16-bit
 # ---------------------------------------------------------------------------------------------
 def _build16(b, path, m, folder):
-    wcc, wlink = watcom.ow_tool("wcc"), watcom.ow_tool("wlink")
+    P = platforms.of("ne")                                    # (16-bit Windows: its compiler and packager)
+    wcc, wlink = P.compiler.tool(), P.packager.linker()
     if not (wcc and wlink):
         raise RuntimeError("OpenWatcom's 16-bit compiler is not set up (settings.json: openwatcom)")
-    env, nef = watcom.ow_env("ne"), NEFile(path)
+    env, nef = P.compiler.env(), NEFile(path)
     segs = {s["idx"]: s for s in nef.segments()}
     at = {m.where[va]: name for va, name in m.by_va.items() if m.where.get(va)}
     b.with_text = len(m.order)
@@ -1156,11 +1159,11 @@ def _build16(b, path, m, folder):
         return _BY_ADDRESS.sub(fix, text)
 
     texts = {name: named(m.texts[name], segment_of[name]) for name in segment_of}
-    for seg, names in sorted(by_segment.items()):
-        sub = "s%02d" % seg
-        got, rejected = functions.compile_all(wcc, cflags + ["-nt=CODE%d" % seg], env, m.header,
-                                              texts, names, os.path.join(folder, sub))
-        stems.update({n: "%s/%s" % (sub, s) for n, s in got.items()})
+    segments = sorted(by_segment.items())                    # (every segment's functions in the one pool)
+    for (seg, _names), (got, rejected) in zip(segments, functions.compile_groups(
+            wcc, env, m.header, texts,
+            [(cflags + ["-nt=CODE%d" % seg], names, os.path.join(folder, "s%02d" % seg)) for seg, names in segments])):
+        stems.update({n: "s%02d/%s" % (seg, s) for n, s in got.items()})
         b.rejected.update(rejected)
 
     with open(os.path.join(folder, "m.h"), "w", newline="\n", encoding="utf-8") as f:
@@ -1270,7 +1273,7 @@ def _build16(b, path, m, folder):
     # build happens to put things
     left = [n for n in m.order if n not in forced and n in stems and n in texts]
     unset = dict(zip(left, pool.threads(lambda n: functions.never_set(
-        wcc, cflags, env, os.path.join(folder, "s%02d" % segment_of[n]), n, texts[n]), left, jobs=os.cpu_count() or 4)))
+        wcc, cflags, env, os.path.join(folder, "s%02d" % segment_of[n]), n, texts[n]), left, jobs=parallel.workers())))
     for n, names in unset.items():
         if names:
             if n in b.origins:
@@ -1485,7 +1488,7 @@ def _build16(b, path, m, folder):
         asm, c = c_text.interrupt_routines({v for v, _regs in m.interrupts})
         with open(os.path.join(folder, "interrupts.asm"), "w", newline="\n") as f:
             f.write(asm)
-        r = subprocess.run([watcom.ow_tool("wasm"), "-q", "interrupts.asm"], cwd=folder, env=env,
+        r = subprocess.run([P.packager.assembler(), "-q", "interrupts.asm"], cwd=folder, env=env,
                            capture_output=True, text=True)
         why = extra("interrupt_registers", c.replace('#include "m.h"\n', ""))
         if r.returncode == 0 and not why:
@@ -1582,7 +1585,7 @@ def _build16(b, path, m, folder):
             src += ["public %s" % symbol(e), "%s equ 0%Xh" % (symbol(e), e.address[1])]
         with open(os.path.join(folder, "constants.asm"), "w", newline="\n") as f:
             f.write("\n".join(src + ["end", ""]))
-        r = subprocess.run([watcom.ow_tool("wasm"), "-q", "constants.asm"], cwd=folder, env=env,
+        r = subprocess.run([P.packager.assembler(), "-q", "constants.asm"], cwd=folder, env=env,
                            capture_output=True, text=True)
         if r.returncode == 0:
             lines.append("file constants.obj")
@@ -1669,7 +1672,49 @@ def _build16(b, path, m, folder):
         if not (group and mine and group.groups() == mine.groups()):
             b.data_error = "the data did not land at the start of the automatic data segment"
     _write_definitions(path, folder, lambda e: c_text.declaration(m.texts[at[e.address]]) if e.address in at else None)
+    # the module as one L2 tree, whatever each function came back as (docs/IR_UNIFICATION.md step 4)
+    b.l2 = module_document(b.name, m, b.assembled, stems, folder, {n: s["length"] for n, s in segs.items()})
+    with open(os.path.join(folder, "module.l2.json"), "w", newline="\n", encoding="utf-8") as fh:
+        json.dump(b.l2, fh)
     return image
+
+
+def module_document(module, m, assembled, stems, folder, lengths=None):
+    """The whole module as one L2 tree (docs/IR_UNIFICATION.md step 4): a Module whose units are
+    its functions in address order, each as it came back -- one rebuilt from C as its L2 document
+    (its MethodDecl, where CB_C_FROM_L2 gave one: m.l2; else its name and place alone), one kept
+    as its instructions as a MachineFragment: its place, length, why, and the assembly the build
+    wrote for it (a run of them assembled as one file: the text on the first, the others `within`
+    it). `assembled`: {name: why} (Build.assembled); `stems`: {name: object stem}; `lengths`:
+    {segment: bytes}, for the last function of each."""
+    places = sorted((m.where[va], n) for va, n in m.by_va.items() if m.where.get(va))
+    docs = getattr(m, "l2", None) or {}
+    units, holder = [], {}                                    # (asm stem -> the fragment that holds its text)
+    for k, ((seg, off), name) in enumerate(places):
+        after = places[k + 1][0] if k + 1 < len(places) else None
+        end = after[1] if after and after[0] == seg else (lengths or {}).get(seg)
+        origin = {"module": module, "segment": seg, "offset": off}
+        if name in assembled:
+            frag = {"node": "MachineFragment", "origin": origin, "name": name, "reason": assembled[name],
+                    "syntax": "wasm"}
+            if end is not None and end > off:
+                frag["length"] = end - off
+            stem = stems.get(name)
+            if stem in holder:
+                frag["asm"], frag["within"] = None, holder[stem]
+            else:
+                try:
+                    with open(os.path.join(folder, stem + ".asm"), encoding="utf-8", errors="replace") as fh:
+                        frag["asm"] = fh.read()
+                except (OSError, TypeError):
+                    frag["asm"] = None
+                holder[stem] = name
+            units.append(frag)
+        elif name in docs:
+            units.append(dict(docs[name], origin=origin))
+        else:
+            units.append({"node": "MethodDecl", "name": name, "kind": "function", "origin": origin})
+    return {"node": "Module", "units": units}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1735,22 +1780,10 @@ def _sections(path):
 
 
 def _call(path, kind, export):
-    """Load a module in the emulator and call one exported function with zero arguments.
-    -> (how it ended, its result)"""
-    from codebreaker.emulate import emulator, windows16
-    from codebreaker.verify import compare
-    try:
-        if kind == "ne":
-            r = windows16.probe(path, ordinal=export.ordinal, args=[0] * 8)
-        else:
-            from codebreaker.verify.lanes import win32
-            r = emulator.trace_function(path, func=export.address, args=[0] * 4, mem_init=_sections(path),
-                                        stub_externals=True, sig_resolver=win32._argc)
-    except ImportError:
-        raise
-    except Exception as e:                                    # the emulator giving up is a result too
-        return "error: %s" % type(e).__name__, None
-    return compare._exit_norm(r.get("exit")), r.get("ret")
+    """Load a module in the emulator and call one exported function with zero arguments: the
+    platform's emulator does it (codebreaker/platforms: emulator.call). -> (how it ended, its result)"""
+    from codebreaker import platforms
+    return platforms.of(kind).emulator.call(path, export)
 
 
 def run(b, limit=RUN_LIMIT):
@@ -1760,6 +1793,15 @@ def run(b, limit=RUN_LIMIT):
         got, want = _call(b.image, b.kind, mine[e.ordinal]), _call(b.original, b.kind, e)
         b.ran.append((e.name or "@%d" % e.ordinal, got[0], want[0], got == want))
     return b
+
+
+def _linker(b):
+    """What links a module of this kind: its platform's packager (_build16, _build32)."""
+    from codebreaker import platforms
+    link = platforms.of(b.kind).packager.link
+    if link is None:
+        raise SystemExit("%s: a %s module is not linked whole here" % (b.name, platforms.of(b.kind).title))
+    return link
 
 
 def build(module, outdir=None, call=True, log=print, gated=None):
@@ -1773,6 +1815,12 @@ def build(module, outdir=None, call=True, log=print, gated=None):
     path = corpus.retail(module)
     if not path:
         raise SystemExit("no module %r in the corpus" % module)
+    if os.environ.get("CB_ENGINE") == "1" and gated is None:
+        # (on the engine: the same build made of facts, only what changed made again -- engine/win16.py, engine/lanes.py for a 32-bit one)
+        from codebreaker import platforms
+        p = platforms.identify(path)
+        if p is not None and p.steps:
+            return p.steps_module().build(path, outdir=outdir, call=call, log=log)
     b = Built(path)
     b.gated = dict(gated or {})
     kind = reconstruct.kind_of(path)
@@ -1791,7 +1839,7 @@ def build(module, outdir=None, call=True, log=print, gated=None):
     if b.kind == "ne" and getattr(m, "description", None) is not None:
         b.disputes = _disputes(m.description)
     log("%s: compiling %d functions, data and resources" % (b.name, len(m.order)))
-    image = (_build16 if b.kind == "ne" else _build32)(b, path, m, folder)
+    image = _linker(b)(b, path, m, folder)
     if getattr(b, "resident_overflow", None):
         log("%s: %d placed past where a segment is cut: rebuilt from their instructions"
             % (b.name, len(b.resident_overflow)))
@@ -1859,16 +1907,18 @@ def _gate16_keys(path, names, m):
     with open(path, "rb") as f:
         module_key = cache.key(f.read())
     from codebreaker.symbols import api_arguments
-    try:                                                     # (what each Windows call removes: the
-        sizes = open(api_arguments._cache16_path(), "rb").read()     # checker answers calls by it)
-    except OSError:
-        sizes = b""
-    from codebreaker.verify import guided, lane_common
-    # (and the branch-guided inputs the checker runs: the explorer, its limits, whether it is on)
-    tools = cache.key(cache.tool(watcom.ow_tool("wcc") or ""), functions.CFLAGS16, sizes,
+    sizes = api_arguments.sizes16()                          # (what each Windows call removes: the checker answers calls by it)
+    from codebreaker.emulate import pcode, shadow, symbolic
+    from codebreaker.verify import concolic, guided, lane_common
+    # (and the branch-guided inputs the checker runs: the explorers, their limits, whether they are
+    # on -- the path explorer's lifter too)
+    ready = win16.concolic_ready()
+    tools = cache.key(cache.tool(platforms.of("ne").compiler.tool() or ""), functions.CFLAGS16, sizes,
                       lane_common.guided_on(), lane_common.GUIDED_BUDGET, lane_common.MAX_GUIDED,
+                      ready, lane_common.PATH_BUDGET, lane_common.MAX_PATHS, pcode.stamp() if ready else "",
                       *[open(sys.modules[x.__name__].__file__, "rb").read()
-                        for x in (isolated16, windows16, win16, api_arguments, guided, lane_common)])
+                        for x in (isolated16, windows16, win16, api_arguments, guided, lane_common, concolic,
+                                  shadow, symbolic, pcode)])
     header = cache.key(getattr(m, "header", ""))
     # (and the description's lines for the function and for each it calls: the checker answers
     # a call as the description says the callee does -- what it removes, what it returns -- so
@@ -1952,11 +2002,13 @@ def _gate16(path, folder, names, m):
 
 
 def main(argv):
-    """python -m codebreaker build <module> [--out DIR] [--no-run]
+    """python -m codebreaker build <module> [--out DIR] [--no-run] [--engine]
 
     Without --out the build goes into the module's project folder: Converted/<name>/build/."""
     out = argv[argv.index("--out") + 1] if "--out" in argv else None
     names = [a for a in argv if not a.startswith("--") and a != out]
+    if "--engine" in argv:                                   # (a 16-bit or 32-bit module made by the engine)
+        os.environ["CB_ENGINE"] = "1"
     if not names:
         print(__doc__)
         return 2

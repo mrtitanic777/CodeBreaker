@@ -12,9 +12,11 @@ is entered the way it is really called (far or near). Memory is kept by the same
 import hashlib
 import os
 import sys
+from codebreaker.emulate import fast_uc
 from codebreaker.emulate.emulator import _MAX_INSNS, _PAGE, _memory_hooks
 from codebreaker.formats.ne import NEFile
 import json
+from codebreaker import platforms
 
 
 # ---- GDT / memory layout (linear, 32-bit protected mode) -------------------
@@ -90,6 +92,15 @@ _IMPORT_SENT_STRIDE = 0x10                                    # per-import slot 
 def segment_base(idx):
     """Where the module's segment `idx` (1-based) is laid out: its own 64K window."""
     return SEG_ORIGIN + idx * SEG_STRIDE
+
+
+def selector_base(uc, sel):
+    """The base the descriptor for `sel` gives, read from the GDT as it is now (0 past its end)."""
+    try:
+        d = bytes(uc.mem_read(GDT_ADDR + (sel >> 3) * 8, 8))
+    except Exception:
+        return 0
+    return d[2] | d[3] << 8 | d[4] << 16 | d[7] << 24
 
 
 def _load_ne(uc, U, nef):
@@ -331,8 +342,8 @@ def _branch_hook16(rec, cs_base, lo, hi):
     compare) to rec["branches"] as emulator._branch_hook does, every address a linear one."""
     import capstone
     from codebreaker.emulate.emulator import _BRANCH_CAP
-    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
-    md.detail = True
+    from codebreaker.decompile.describe import decoder16
+    md = decoder16(detail=True)
     log = rec["branches"] = []
     state = [None, None]                                     # [pending jump, compare in force]
     loaded = {}                                              # register -> (address, size) it was loaded from
@@ -394,7 +405,8 @@ def _branch_hook16(rec, cs_base, lo, hi):
 
 def trace_function16(path, ordinal=None, seg=None, offset=None, args=None, arity=0,
                      insn_cap=_MAX_INSNS, import_stub=None, prelude=None, near=False, data_image=None,
-                     callees=None, data_end=None, context=None, mem_init=None, branches=None):
+                     callees=None, data_end=None, context=None, mem_init=None, branches=None, bp=None,
+                     ports=False, shadow=None):
     """Trace one exported 16-bit function. Identify it by `ordinal` (entry-table) or explicit
     (seg, offset). `args` are 16-bit Pascal args (pushed left-to-right); a far-RET sentinel sits
     under them. Returns a TraceRecord dict like tracer.trace_function.
@@ -425,16 +437,29 @@ def trace_function16(path, ordinal=None, seg=None, offset=None, args=None, arity
     an offset in the module's data segment, wherever this build has it.
 
     branches: (low, high) offsets in the function's segment -- also log each conditional jump
-    there: which way it went and what was compared (rec["branches"]; _branch_hook16)."""
+    there: which way it went and what was compared (rec["branches"]; _branch_hook16).
+
+    bp: BP as the function is entered (else as the emulator starts it, 0) -- for a helper that
+    works in its caller's frame (verify/lanes/win16.py, CALLER_BP).
+
+    ports: `in` and `out` reach the UARTs and interrupt controllers of emulate/ports16.py, fresh
+    for the run, and what was done to them is rec["io"] ([(step, "in"|"out", port, value)]);
+    else an `in` reads 0 and an `out` goes nowhere.
+
+    shadow: an emulate/shadow.py Shadow16 kept up beside the run (the path explorer's): told the
+    arguments' places, stepped before each instruction of the module's code, told of each call
+    the environment answers. The run is the same run with it or without."""
     import unicorn as U
     from unicorn.x86_const import (UC_X86_REG_CS, UC_X86_REG_DS, UC_X86_REG_SS, UC_X86_REG_ES,
-                                   UC_X86_REG_ESP, UC_X86_REG_EIP, UC_X86_REG_EAX, UC_X86_REG_EDX)
+                                   UC_X86_REG_ESP, UC_X86_REG_EIP, UC_X86_REG_EAX, UC_X86_REG_EDX,
+                                   UC_X86_REG_EBP)
     # (a module is parsed and fixed up once per process: each run after the first writes the
     # fixed-up segments as they were -- walking every fix-up chain again was most of a run's setup)
     st = os.stat(path)
     known = _LOADED.get((path, st.st_size, st.st_mtime_ns))
     nef = known[0] if known else NEFile(path)
     uc = U.Uc(U.UC_ARCH_X86, U.UC_MODE_32)
+    fast_uc.speed_up(uc)                                     # (the same reads, for less: emulate/fast_uc.py)
     sels, seg_bases, stack_sel, sent_sel = _load_ne(uc, U, nef)
     if known:
         for base, body in known[1].items():
@@ -467,9 +492,11 @@ def trace_function16(path, ordinal=None, seg=None, offset=None, args=None, arity
         if context:
             return _enter_recorded(sseg, soff)
         sp = 0xFFF0
+        arg_places[:] = []
         for a in sargs:
             sp = (sp - 2) & 0xFFFF
             uc.mem_write(STACK_BASE + sp, (int(a) & 0xFFFF).to_bytes(2, "little"))
+            arg_places.append((STACK_BASE + sp, int(a) & 0xFFFF))
         if near:                                             # near call: just the return offset
             sp = (sp - 2) & 0xFFFF; uc.mem_write(STACK_BASE + sp, NEAR_RET.to_bytes(2, "little"))
         else:
@@ -481,6 +508,8 @@ def trace_function16(path, ordinal=None, seg=None, offset=None, args=None, arity
         uc.reg_write(UC_X86_REG_SS, stack_sel); uc.reg_write(UC_X86_REG_ESP, sp)
         uc.reg_write(UC_X86_REG_DS, ds_sel); uc.reg_write(UC_X86_REG_ES, ds_sel)
         uc.reg_write(UC_X86_REG_EAX, ENTRY_AX)               # (a function that sets no result returns it)
+        if bp is not None:
+            uc.reg_write(UC_X86_REG_EBP, bp & 0xFFFF)
         uc.reg_write(UC_X86_REG_CS, sels[sseg]); uc.reg_write(UC_X86_REG_EIP, soff)
         return soff
 
@@ -514,6 +543,7 @@ def trace_function16(path, ordinal=None, seg=None, offset=None, args=None, arity
         return soff
 
     entry_sp = [0]
+    arg_places = []                                          # (where each argument word is pushed, its value)
     if data_image and seg_bases.get(auto) is not None:
         uc.mem_write(seg_bases[auto], bytes(data_image[:0x10000]))
     if data_end and seg_bases.get(auto) is not None:
@@ -554,6 +584,7 @@ def trace_function16(path, ordinal=None, seg=None, offset=None, args=None, arity
                      "autodata_seg": auto, "seg_stride": SEG_STRIDE,
                      "stack_base": STACK_BASE, "scratch_base": SCRATCH_BASE, "sent_base": SENT_BASE}
 
+    code_at = {sels[i] & ~3: seg_bases[i] for i in seg_bases if i in sels and i != auto}   # (selector -> base)
     intercept = {}
     places = {(cseg, coff): what[0] for (cseg, coff), what in (callees or {}).items()}
     for (cseg, coff), what in (callees or {}).items():
@@ -591,9 +622,13 @@ def trace_function16(path, ordinal=None, seg=None, offset=None, args=None, arity
         # (a place in the caller's stack handed over, `&local, SS`, the callee fills: a word made
         # up the same way. Left as it was, the caller read what its frame held before -- another
         # thing in each build: LookupMenuHandle's result, written by sub_10_009C)
+        if shadow is not None:
+            shadow.after_call(uc, False, 0, STACK_BASE + first, len(words), "callee")
         for i, w in enumerate(words[:-1]):
             if words[i + 1] == ss_now:
                 uc.mem_write(STACK_BASE + w, (((h >> 7) ^ (0x9E37 * (i + 1))) & 0xFFFF).to_bytes(2, "little"))
+                if shadow is not None:
+                    shadow.written(STACK_BASE + w, 2)
         uc.reg_write(UC_X86_REG_EAX, h & 0xFFFF)
         uc.reg_write(UC_X86_REG_EDX, (h >> 16) & 0xFFFF)
         uc.reg_write(UC_X86_REG_ESP, (first + pop) & 0xFFFF)
@@ -636,6 +671,16 @@ def trace_function16(path, ordinal=None, seg=None, offset=None, args=None, arity
             hit["args_stack"] = args_stack
             hit["n"] = rec["insn_count"]
             hit["ret_ip"] = ip
+            hit["ret_cs"] = cs                               # (the caller's own code segment)
+            # (and what a far pointer into one of the module's code segments points at: up to 32
+            # bytes, to the first zero -- a string kept in the code, at its own offset in each build)
+            for k in range(len(args_stack) - 1):
+                base = code_at.get(args_stack[k + 1] & ~3)
+                if base is not None:
+                    try:
+                        hit.setdefault("pointed", {})[k] = bytes(uc.mem_read(base + args_stack[k], 32)).split(b"\0")[0]
+                    except U.UcError:
+                        pass
             called = uc.reg_read(UC_X86_REG_CS)
             if context and called != sent_sel:
                 called |= 3                                  # (loaded as conforming code: RPL 0)
@@ -658,6 +703,14 @@ def trace_function16(path, ordinal=None, seg=None, offset=None, args=None, arity
             uc.reg_write(UC_X86_REG_EAX, (dx << 16) | ax)
             uc.reg_write(UC_X86_REG_EDX, dx)
             uc.reg_write(UC_X86_REG_CS, cs); uc.reg_write(UC_X86_REG_EIP, ip)
+            if shadow is not None:
+                # (an unmodelled call's result is an input, `ret`; a modelled one's is made from
+                # its arguments, which the shadow does not follow into the model)
+                free = bool(hit.get("unmodelled"))
+                shadow.after_call(uc, free, (dx << 16) | ax, STACK_BASE + ((spn + 4) & 0xFFFF), pop // 2,
+                                  None if free else "call:%s" % hit.get("api"))
+        elif shadow is not None:
+            shadow.step(uc, address, shadow.segbase(uc, uc.reg_read(UC_X86_REG_CS)))
 
     hook_mem, hook_unmapped = _memory_hooks(U, rec, set(), fill=not os.environ.get("CB_GATE_ZERO"))
 
@@ -675,13 +728,39 @@ def trace_function16(path, ordinal=None, seg=None, offset=None, args=None, arity
             return
         return hook_mem(uc, access, address, msize, value, ud)
 
+    def hook_intr(uc, intno, _ud):
+        # `int 21h` in a Windows module is DOS3Call by another door -- the same service, which
+        # Windows documents as the faster way in; a module's own code picks one by a flag its
+        # start-up sets (LZEXPAND's sub_11_0042 tests CS:[71h]), and a rebuild in C calls
+        # DOS3Call. So it is answered as that import is, recorded as that call. Any other
+        # interrupt, or a processor exception, ends the run as it did without this hook.
+        if intno == 0x21 and import_stub is not None:
+            hit = {"api": "KERNEL.@102", "slot": None, "args_stack": [], "n": rec["insn_count"], "int": 0x21}
+            rec["imports_hit"].append(hit)
+            res = import_stub(hit, uc, U) or {}
+            ax, dx = res.get("ax", 0) & 0xFFFF, res.get("dx", 0) & 0xFFFF
+            uc.reg_write(UC_X86_REG_EAX, (dx << 16) | ax)
+            uc.reg_write(UC_X86_REG_EDX, dx)
+            if shadow is not None:
+                free = bool(hit.get("unmodelled"))
+                shadow.after_call(uc, free, (dx << 16) | ax, None, 0, None if free else "call:KERNEL.@102")
+            return
+        rec["interrupt"] = intno
+        uc.emu_stop()
+
     uc.hook_add(U.UC_HOOK_CODE, hook_code)
+    uc.hook_add(U.UC_HOOK_INTR, hook_intr)
     if branches:
         uc.hook_add(U.UC_HOOK_CODE, _branch_hook16(rec, cs_base, branches[0], branches[1]), None,
                     cs_base + branches[0], cs_base + branches[1] - 1)
     uc.hook_add(U.UC_HOOK_MEM_READ | U.UC_HOOK_MEM_WRITE, hook_limited)
     uc.hook_add(U.UC_HOOK_MEM_READ_UNMAPPED | U.UC_HOOK_MEM_WRITE_UNMAPPED
                 | U.UC_HOOK_MEM_FETCH_UNMAPPED, hook_unmapped)
+    devices = None
+    if ports:
+        from codebreaker.emulate import ports16
+        devices = ports16.Devices(clock=lambda: rec["insn_count"])
+        ports16.hook(uc, U, devices)
 
     # prelude: run setup calls first (sharing this uc's DGROUP state + the import_stub ctx), then
     # discard their trace so only the main function's memory/imports are captured.
@@ -698,6 +777,8 @@ def trace_function16(path, ordinal=None, seg=None, offset=None, args=None, arity
     if prelude:
         rec["mem_reads"] = []; rec["mem_writes"] = []; rec["imports_hit"] = []
         rec["path"] = []; rec["insn_count"] = 0; rec["prelude_ran"] = len(prelude)
+        if devices:
+            devices.log.clear()                              # (the devices keep their state)
         _enter(seg, offset, args)
 
     # snapshot the register file the main function sees at entry (the implicit inputs behind
@@ -712,6 +793,9 @@ def trace_function16(path, ordinal=None, seg=None, offset=None, args=None, arity
         "DS": uc.reg_read(UC_X86_REG_DS), "ES": uc.reg_read(UC_X86_REG_ES),
         "SS": uc.reg_read(UC_X86_REG_SS)}
 
+    if shadow is not None:
+        shadow.enter([] if context else list(arg_places))
+    failed = None
     try:
         uc.emu_start(offset, SENT_BASE, count=insn_cap + 1)
         # (neither returned nor stopped by a hook: emu_start's own instruction count ran out --
@@ -720,18 +804,21 @@ def trace_function16(path, ordinal=None, seg=None, offset=None, args=None, arity
         rec["exit"] = "ret" if rec.get("returned") else "truncated"
         if rec.get("limit_fault"):
             rec["exit"] = "exception: past the end of a segment"
+        if rec.get("interrupt") is not None:                 # (hook_intr: as Unicorn says it unhooked)
+            failed = "Unhandled CPU exception (UC_ERR_EXCEPTION)"
     except U.UcError as e:
-        rec["exit"] = "exception: %s" % e
+        failed = str(e)
+    if failed:
+        rec["exit"] = "exception: %s" % failed
         # fault detail: disassemble the instruction at the faulting CS:EIP (helps triage which
         # 16-bit construct the segmented emulator still can't handle).
         try:
-            import capstone
             feip = uc.reg_read(UC_X86_REG_EIP) & 0xFFFF
             fcs = uc.reg_read(UC_X86_REG_CS)
             csbase = next((b for sidx, b in seg_bases.items() if sels.get(sidx) == fcs), None)
             if csbase is not None:
                 fb = bytes(uc.mem_read(csbase + feip, 16))
-                ins = next(capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16).disasm(fb, feip), None)
+                ins = next(platforms.decoder(16).disasm(fb, feip), None)
                 rec["fault"] = {"cs": fcs, "eip": feip,
                                 "insn": ("%s %s" % (ins.mnemonic, ins.op_str)).strip() if ins else None,
                                 "bytes": fb[:8].hex()}
@@ -746,6 +833,8 @@ def trace_function16(path, ordinal=None, seg=None, offset=None, args=None, arity
                         "DS": uc.reg_read(UC_X86_REG_DS)}
     rec["ret32"] = ((uc.reg_read(UC_X86_REG_EDX) & 0xFFFF) << 16) | rec["ret"]
     rec["n_imports"] = len(imports)
+    if devices:
+        rec["io"] = list(devices.log)
     return rec
 
 
@@ -763,7 +852,8 @@ def _retf_bytes(context, sel, offset):
     key = (context.get("key"), at)
     if key not in _RETF:
         import capstone
-        md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+        from codebreaker.decompile.describe import decoder16
+        md = decoder16()
         got = 0
         for ins in md.disasm(bytes(snap[at:at + 0x2000]), offset):
             if ins.mnemonic in ("retf", "lret"):
@@ -868,6 +958,7 @@ if ROOT not in sys.path:
 HEAP_BASE = 0xB00000        # first far-heap block (distinct from seg/stack/scratch/sentinel windows)
 HEAP_STRIDE = 0x10000
 SAFE_ARG = _sel(200)      # a selector that names a real, writable scratch segment
+STACK_SEL = _sel(_FIXED_SLOT)   # the stack's selector, whatever the module (_load_ne)
 
                             # returns to the sentinel regardless, so surplus args are harmless
 
@@ -898,57 +989,46 @@ class _Ctx(object):
         return sel
 
 
-# Well-known Win16 KERNEL.EXE ordinals -- fallback when the SDK ordinal oracle (symdb) doesn't
-# resolve them (it can come back as 'KERNEL.@15'). These are the stable KERNEL export ordinals.
-KERNEL_ORD = {
-    15: "GLOBALALLOC", 16: "GLOBALREALLOC", 17: "GLOBALFREE", 18: "GLOBALLOCK",
-    19: "GLOBALUNLOCK", 20: "GLOBALSIZE", 21: "GLOBALHANDLE", 22: "GLOBALFLAGS",
-    23: "LOCKSEGMENT", 24: "UNLOCKSEGMENT", 26: "GLOBALDOSALLOC",
-    81: "_LCLOSE", 82: "_LREAD", 83: "_LCREAT", 84: "_LLSEEK", 85: "_LOPEN", 86: "_LWRITE",
-}
-
-
 def _api(hit):
-    """Bare API function name, upper-cased (drop the 'MODULE.' prefix); resolve KERNEL @ordinals."""
+    """Bare API function name, upper-cased (drop the 'MODULE.' prefix); resolve KERNEL @ordinals
+    (the knowledge base's win16 kernel_ordinal: KERNEL's numbers for the functions modelled, for
+    when the call is reported by number, 'KERNEL.@15')."""
     api = (hit.get("api") or "").upper()
     fn = api.split(".", 1)[1] if "." in api else api
     if fn.startswith("@") and api.startswith("KERNEL"):
         try:
-            fn = KERNEL_ORD.get(int(fn[1:]), fn)
+            from codebreaker import knowledge
+            fn = knowledge.table("win16", "kernel_ordinal").get(str(int(fn[1:])), fn)
         except ValueError:
             pass
     return fn
 
 
 def default_stub(hit, uc, U, ctx):
-    """Model the Win16 APIs an LZ-class module calls. Returns {ax, dx, pop}. `pop` = total Pascal
-    arg bytes the callee removes (WORD=2, DWORD / far ptr = 4)."""
-    fn = _api(hit)
+    """Model the Win16 APIs an LZ-class module calls, as the knowledge base's win16 api_model says
+    (knowledge/models/win16.json). Returns {ax, dx, pop}. `pop` = total Pascal arg bytes the
+    callee removes (WORD=2, DWORD / far ptr = 4)."""
+    from codebreaker import knowledge
+    model = knowledge.api_model("win16", _api(hit))
+    if model is None:
+        return {"ax": 0}                                     # unknown: benign 0 (stack may drift)
     a = hit.get("args_stack", [])
-    if fn in ("GLOBALALLOC", "GLOBALDOSALLOC"):        # (wFlags:W, dwBytes:D) -> HGLOBAL(sel)
-        return {"ax": ctx.alloc_heap(), "pop": 6}
-    if fn in ("GLOBALLOCK",):                            # (hMem:W) -> far ptr sel:0000  (DX:AX)
-        return {"ax": 0, "dx": a[0] if a else 0, "pop": 2}
-    if fn in ("GLOBALFREE", "GLOBALUNLOCK", "GLOBALHANDLE"):
-        return {"ax": 0, "pop": 2}
-    if fn in ("_LOPEN", "_LCREAT"):                      # -> HFILE (pretend a valid handle)
-        return {"ax": 0x0080, "pop": 6}
-    if fn in ("_LCLOSE",):
-        return {"ax": 0, "pop": 2}
-    if fn in ("_LLSEEK",):                               # (hf:W, off:D, org:W) -> LONG new pos
-        return {"ax": (a[1] if len(a) > 1 else 0), "dx": (a[2] if len(a) > 2 else 0), "pop": 8}
-    if fn in ("_LREAD", "_HREAD"):                       # (hf:W, buf:far, cb:W) -> bytes read
-        cb = a[3] if len(a) > 3 else 0
-        return {"ax": cb, "pop": 8}
-    if fn in ("_LWRITE", "_HWRITE"):
-        cb = a[3] if len(a) > 3 else 0
-        return {"ax": cb, "pop": 8}
-    return {"ax": 0}                                     # unknown: benign 0 (stack may drift)
+    out = {}
+    for reg in ("ax", "dx", "pop"):
+        if reg in model:
+            v = model[reg]
+            if v == "heap":                                  # a new selector of the stand-in heap
+                v = ctx.alloc_heap()
+            elif isinstance(v, str) and v.startswith("arg"):  # the Nth word of the arguments, as pushed
+                n = int(v[3:])
+                v = a[n] if len(a) > n else 0
+            out[reg] = v
+    return out
 
 
 def probe(dll, ordinal=None, seg=None, offset=None, args=None, stub=default_stub, insn_cap=None,
           prelude=None, cdecl=False, near=False, data_image=None, callees=None, data_end=None,
-          context=None, stub_ret=None, mem_init=None, branches=None):
+          context=None, stub_ret=None, mem_init=None, branches=None, bp=None, ports=False, shadow=None):
     """Run one NE function under the controlled Win16 environment. Returns the tracer16 TraceRecord
     (with rec['layout'] + rec['imports_hit'] + rec['mem_*'] + rec['ret']).
 
@@ -957,7 +1037,7 @@ def probe(dll, ordinal=None, seg=None, offset=None, args=None, stub=default_stub
     reversed to land in the right slots (this is how the LZDecompress reset path was reached).
 
     stub_ret: what a Windows function `stub` does not model returns in DX:AX (else 0). mem_init,
-    branches: as trace_function16."""
+    branches, bp, ports, shadow: as trace_function16."""
     if cdecl and args:
         args = list(reversed(args))
     ctx_box = {}
@@ -966,6 +1046,7 @@ def probe(dll, ordinal=None, seg=None, offset=None, args=None, stub=default_stub
         if "ctx" not in ctx_box:
             ctx_box["ctx"] = _Ctx(uc, u)
         res = stub(hit, uc, u, ctx_box["ctx"]) or {}
+        hit["unmodelled"] = "pop" not in res                 # (its result: stub_ret, for the path explorer)
         if "pop" not in res and stub_ret is not None:        # (not modelled: the result asked for)
             res = dict(res, ax=stub_ret & 0xFFFF, dx=(stub_ret >> 16) & 0xFFFF)
         if "pop" not in res:                                 # remove the arguments, as the real one would
@@ -984,11 +1065,32 @@ def probe(dll, ordinal=None, seg=None, offset=None, args=None, stub=default_stub
     rec = trace_function16(dll, ordinal=ordinal, seg=seg, offset=offset,
                              args=args, arity=len(args or []), import_stub=_stub,
                              prelude=prelude, near=near, data_image=data_image, callees=callees,
-                             data_end=data_end, context=context, mem_init=mem_init, branches=branches, **kw)
+                             data_end=data_end, context=context, mem_init=mem_init, branches=branches, bp=bp,
+                             ports=ports, shadow=shadow, **kw)
     rec["heaps"] = {"base": HEAP_BASE, "stride": HEAP_STRIDE}
     ctx = ctx_box.get("ctx")
     rec["heap_sels"] = {s: b for s, (b, _sz) in ctx.heaps.items()} if ctx else {}
     return rec
+
+
+def record(rec):
+    """probe's record as the one run record (emulate/run.py): AX and DX:AX the results, every
+    Windows call made with its hit (the detail: what the lane names it from), the devices' log,
+    SI DI DS as they went in and came out, the linear addresses run in order."""
+    from codebreaker.emulate.run import IO, Call, Run, Write
+    entry, out = rec.get("entry_regs") or {}, rec.get("exit_regs") or {}
+    return Run(rec.get("exit"), results={"AX": rec.get("ret"), "DX:AX": rec.get("ret32")},
+               writes=[Write(w["addr"], w["size"], w["value"] or 0, w.get("old") or 0, False)
+                       for w in rec.get("mem_writes") or ()],
+               calls=[Call(h.get("api"), h.get("args_stack"), h) for h in rec.get("imports_hit") or ()],
+               io=[IO(n, what, port, value, None) for n, what, port, value in rec.get("io") or ()],
+               stack=rec.get("sp_delta"), preserved={r: (entry.get(r), v) for r, v in out.items()},
+               path=rec.get("path") or (), steps=rec.get("insn_count"), truncated=rec.get("truncated"), raw=rec)
+
+
+def recorded(dll, **kw):
+    """The platform's runner (platforms/win16.py emulator.run): probe(dll, **kw) as a Run."""
+    return record(probe(dll, **kw))
 
 
 _REF = ("docs", "reference")

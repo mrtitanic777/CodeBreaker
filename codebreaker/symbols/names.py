@@ -28,9 +28,10 @@ A function's name is taken from the first of these that has one:
 The same function is linked into many modules -- the C runtime, helper libraries, code shared
 between the 16-bit and 32-bit halves of a component. Its body is recognised by a digest of its
 bytes with everything the linker fills in left out (addresses inside the module, calls and
-jumps out of the function), so the digest is the same wherever the code sits. The function
-store keeps one row per body per module; a name given to a body is kept once and read back for
-every module that has it.
+jumps out of the function), so the digest is the same wherever the code sits. The knowledge
+base keeps one row per body per module (knowledge/store.py, reached through the function
+store's body calls); a name given to a body is kept once and read back for every module that
+has it -- `knowledge.name(digest)` from anywhere.
 """
 import hashlib
 import os
@@ -43,6 +44,7 @@ from codebreaker.formats.ne import NEFile
 from codebreaker.formats.pe import open_pe
 from codebreaker.store import functions as store
 from codebreaker.symbols import demangle, ordinals, runtime_library
+from codebreaker import platforms
 
 _SMALLEST = 24                  # bytes; a body shorter than this is everybody's
 _ENDS = ("ret", "retf", "retn", "jmp", "ljmp", "iret", "iretd")
@@ -110,9 +112,8 @@ def _bodies32(path):
 
 
 def _bodies16(path):
-    import capstone
     nef = NEFile(path)
-    md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_16)
+    md = platforms.decoder(16)
     segs = {s["idx"]: s for s in nef.segments()}
     starts = {}
     for (seg, off) in describe.functions(nef):

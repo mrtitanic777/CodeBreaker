@@ -73,8 +73,18 @@ python -m codebreaker               with no command, in a terminal: the terminal
                                     platform there is no lane for yet), and with --judge how far its
                                     lane gets; a few of each platform, one at a time
     mcp [--http PORT]               CodeBreaker as an MCP server for an assistant (stdio; or HTTP with a token)
+    serve [--status|--stop]         the CodeBreaker service: one process the terminal interface, the MCP
+                                    servers and `facts` all ask (started on demand; exits when idle)
     progress [--once]               watch a running sweep
     settings                        every setting, and whether what it names is there
+    cache [--stats|--prune|--clear] what the cache keeps, kind by kind; old generations dropped, the cap
+                                    held (setting cache_max_gb, default 2); or all of it gone
+    facts <binary> [kind [key]]     what a binary's database holds (the engine's facts) and what each
+                                    was made from; --make to make one current, --databases for all
+    knowledge [platform [kind [key]]]  the knowledge base: every platform's names, prototypes, signatures,
+                                    structures and stand-ins, and where each came from
+    tidy-state [--dry] [--stray]    state/'s size by part, and what is stale in it removed (killed runs'
+                                    disk copies, old caches, idle build objects)
     java <tool> ...                 the Java transpiler: a Java program as C++03 (convert, decompile,
                                     worklist, ...; `java --help` lists them)
 
@@ -132,9 +142,14 @@ COMMANDS = {
     "coverage": ("codebreaker.coverage.ledger", []),
     "reach": ("codebreaker.coverage.reach", []),
     "mcp": ("codebreaker.ui.mcp_server", []),
+    "serve": ("codebreaker.ui.serve", []),
     "ui": ("codebreaker.ui.terminal", []),
     "progress": ("codebreaker.ui.progress", []),
     "settings": ("codebreaker.base.settings", []),
+    "cache": ("codebreaker.base.cache", []),
+    "facts": ("codebreaker.engine.show", []),
+    "knowledge": ("codebreaker.knowledge.show", []),
+    "tidy-state": ("codebreaker.base.tidy_state", []),
     "recompile": ("codebreaker.recompile.powerpc", []),
     "recompile-project": ("codebreaker.recompile.project", []),
     "xenon-recompile": ("codebreaker.recompile.xenon", []),
