@@ -185,6 +185,76 @@ A function the back end declines is one the decompiler could not make (GDI's sub
 statements PrintL2 cannot all write yet). docs/IR_UNIFICATION.md step 3 has the passes left in
 c_text and why; c_text.py is 3,284 lines (3,621 before).
 
+Since 2026-10-30 the back end also does, on the tree, the selector structures and structure gaps,
+the calls through the function's own code segment, the interrupts, the definition in the older
+style, the entry SP and the caller's stack words (what they find for the module -- structures,
+interrupts -- comes back as facts that c_text gathers), and decompile16's rounds read calls and
+arguments off the L2 documents, and the far-pointer chain has begun (`_far_addresses`,
+`_far_casts`). `l2c --made` now also holds each module's header and tables to the reference
+(recorded again from e93d9f5d7).
+
+Later on 2026-10-30 the rest of the 16-bit per-function passes moved: the far-pointer chain's
+`_far_locals`, `_far_concat_casts`, `_buffer_fields` (with `_frame_block`), `_far_reads` and
+`_near_to_far`, then `_stack_segment_stores` (where a function stores SS into its frame is now a
+module fact, `ss_stores`) and `_callee_pops` (a fact too, `callee_pops`, found before the C is
+written). c_text's `_one16` only takes the core's notes off each text now. To do what c_text did
+on the text, the back end can declare a local otherwise, rewrite the locals' declarations as a
+text, rename a local's uses, put a statement before or after another, and ask what the text shows
+as it is written now (`_seen`: one layout on one line, where each name is written and what is
+before it). Gate: references recorded again from master 2d2a195fc (a copy in
+state/work/item3c/refs/); after each pass every function, header and table of LZEXPAND, KEYBOARD,
+COMM, LZ32, KRNL386, GDI and USER the same, character for character. c_text.py is 2,178 lines.
+What is left in c_text: the module-wide assembly of the 16-bit module (`_caller_frame_slots`
+first -- the per-function passes now run before it, where c_text ran them after; no gated module
+showed a difference), its Module classes, the 32-bit and PowerPC paths.
+
+Later still on 2026-10-30 the module-wide passes moved too (IR_UNIFICATION.md step 3 has each):
+the 16-bit module is written in two rounds -- every function once, each pass reporting what the
+module decides from (a helper working in its caller's frame, the imports used for their value,
+the numbers a read through CS may come from, the names and calls written, the heading and its
+calls), then the functions the module's plans name (caller frames, the module's own segments as
+values, the code segment's data, a global selector's structure of a function's own) a second time
+with them -- and the header is built from the reports: `_caller_frame_slots`, the import values,
+the own segments and far pointers passed whole, `_cs_reads` / `_cs_places`, the globals' macros,
+`prototypes` and `declaration`, the shared selector structures' renames and `_one16` are gone from
+c_text. Its Module, Module16 and ModulePowerPC are one class of the module model,
+`translate/l2.Made` (an L2 Module document with the lane's tables beside it). The 32-bit path
+writes each function with the module's facts now, and the back end does five of its passes on the
+tree (`void` -> `int`, `__thiscall` / `__fastcall`, the structure gaps, the code pointers,
+comparisons as numbers). Gate: every function, header and table of the seven `l2c --made` modules
+the same after each pass; the 32-bit (six modules, five more with structures recovered) and
+PowerPC (the Xbox 360 HUD module) paths held to references recorded from master first
+(state/work/item3d/), all the same. c_text.py is 1,860 lines. Left: the 32-bit path's `_keep_frame`,
+global rules, `_fit_calls`, odd types and struct_text; the PowerPC path, which decompiles without
+L2 and is still text throughout; the module assembly itself (orchestration and the facts read from
+the bytes), which is no text pass but still lives in c_text.
+
+Later still on 2026-10-30 c_text lost its last text pass (IR_UNIFICATION.md step 3 has each, one
+commit apiece). The 32-bit path's frame structure, global rules, call fitting, odd-size types and
+structure fields are the back end's, on the tree: what the module decides over all its functions is
+decided from their trees before any is written (backends/c.module_names32), each function written
+with its part, and struct_text only decides which accesses are fields (struct_text.plan). A
+function the back end declines is one the decompiler could not make (2 of 7,291 measured), so the
+printed C's fallback went. PowerPC decompiles with L2 now (the native decompiler writes a document
+for every processor but 16-bit x86, and no longer crashes on a constant with no variable), the back
+end's C matches the printed C on all 665 functions of the Xbox 360 HUD module, and its eight passes
+and the module's tables come from the trees (backends/c.POWERPC). The 16-bit build declares each
+export from the back end's L2 heading (Made.declarations). One output change, a fix: the old
+pattern for structure fields misread `*(int4 *)a1->f_1c` as a field of a1 (COMDLG32, COMCTL32,
+SHELL32). c_text no longer imports ctree; it is the module assembly and the facts read from the
+original's code bytes, 1,420 lines (1,860 before).
+
+The 16-bit frame and shape passes (`CB_FRAME16=1`, off by default; from `wip/frame16`) are tree
+passes too: decompile/frame16.py lays a function's locals out as the original's frame and
+decompile/shape16.py writes its statements in the form C 8 makes them, on its L2 tree before the
+back end writes it (decompiler.c_from_l2, beside asm_blocks). The decompiler gives each L2 Local
+its place (`at`) only with the switch on, so the default output is unchanged (IR_UNIFICATION.md
+step 3). Measured by Microsoft C 8.00c byte matches, the gate and OpenWatcom on SUWIN, VERX, COMM
+and LZEXPAND, neither it nor `CB_ASM_BLOCKS` gains a function (SUWIN 37 of 779 identical with
+every setting), so both stay off; the frame half now leaves the frames the back end's
+`_buffer_fields` lays out itself, and the blocks' carry test jumps to C labels OpenWatcom's inline
+assembler cannot reach (IR_UNIFICATION.md step 3, "Measured").
+
 Gate: `tools/l2c.py --made` holds each function's final C to the printed path's texts, recorded
 before the deletions: LZEXPAND, KEYBOARD, COMM, LZ32, KRNL386 the same, GDI but sub_22_0B96; the
 module's tables (near, wide, novalue, exported_prologue, interrupts, selector imports,
@@ -692,6 +762,7 @@ as inputs of their facts (an engine step asks symbols/ as before, so a changed p
 yet make the facts made from it stale by itself); that is the next step, with the service of
 phase B owning the one open base. verify/lanes/win32's argc and c_text's argument sizes go
 through api_arguments and so through the base, unchanged in their own code (other agents' areas).
+(Done 2026-10-30: "Built: the knowledge base's pieces as inputs of facts" below.)
 
 ## Built: every lane on the engine, one function store (2026-10-29)
 
@@ -804,10 +875,196 @@ objects are per text, not per binary: they need a compile step the build asks, a
 function.object). The engine path is behind its switch; the old reconstruct.run and module.build
 paths stay the default until the switch is turned on for all.
 
+## Built: one Module model, the writers as back ends (2026-10-30)
+
+**One Module model (item 6).** A module, of any lane and whatever each part came back as, is one
+L2 Module document (translate/l2.py, "the module model": `l2.module`, `l2.function`,
+`l2.fragment`, `l2.comment`, `l2.units`, `l2.texts`). Two schema fields were added for what is
+still text: `MethodDecl.text` (a function's C as the store holds it, which the readable pass's text
+passes read) and `Module.header` (the module's declarations). The separate Module classes went:
+
+    source/readable.Module(texts, string_at, header)   ->  readable.Readable(doc, string_at)
+    port/asm16.Module(text, ctypes, ...)               ->  asm16.Port(doc, ctypes, ...)    (asm16.module(name, text): a
+                                                           source file as a Module of one masm MachineFragment)
+    exact/library.Module(tag, name, raw, rank)         ->  library.Member(...): .l2 its Module (each public a
+                                                           MachineFragment at its segment and offset); .pubs read from it;
+                                                           the bytes, holes and segment lengths stay the object's facts
+
+**The writers as back ends (item 10).** Two back ends beside translate/backends/c.py:
+
+    translate/backends/asm.py           a Module of MachineFragments (and Comments) as the file its
+                                        assembler reads: module(doc), lines(doc) (the line each unit begins on)
+    translate/backends/module_file.py   the module's source file people read: c(doc, facts, split) and
+                                        asm(doc, facts) -- the tree's units under their status lines, the
+                                        status at the head from the store's facts (counts, digest, build, rows)
+
+Each assembly writer builds its file as one Module as it writes it (`l2.Assembly`, a list its
+helpers append to, `part()` beginning the next MachineFragment with its origin and length) and
+asks the back end for the text: ne_writer (a fragment per segment and per stretch between),
+pe_writer (headers, each section), le_writer (each object, the fixup tables), driver_writer (each
+object), dos_writer (each segment), image_writer.emit (each function; the console writers' banks
+and segments by hand: nes, sms, gb, genesis, z80 for zx and msx). The writer keeps its tree as
+`w.l2`. module_writer builds the module as the store holds it (one tree, through
+readable.Readable), then the module as written (MethodDecl: C + status line; Comment: a function
+with none) and hands both back ends the facts. Hand-written asm stays asm: the trees hold the
+writers' own text.
+
+Gate (state/work/items610/gate.py, each case a process of its own, before = e93d9f5d7): every file
+each writer wrote, its result, and the built image, compared byte for byte (the case's folder and
+the day of a status line normalised; two runs before the change agree with each other the same way):
+
+    ne_writer   lzexpand.dll, keyboard.drv, comm.drv, krnl386.exe       12 files the same (builds back THE SAME)
+    le_writer   splitter.vxd, vkd.vxd                                    6 the same
+    pe_writer   lz32.dll                                                 3 the same
+    driver_writer (MASM)  splitter.vxd, vkd.vxd                         10 the same (the .vxd linked as before)
+    dos_writer  choice.com                                               5 the same
+    consoles    HelloWorld.sms, ucity.gbc, genesis 2048, Icarus.tap, nohzdyve.rom   13 the same
+    module_writer   lzexpand.dll, lz32.dll (C + .h), splitter.vxd, choice.com (asm)  10 the same
+    port (asm16)    link-2.40, link-2.44 (their *64.asm, PORT.md, the C)              63 the same
+    exact library   MASM 4.00, MASM 5.10 (the CRTLIB map)                              4 the same
+    all: 126 files the same, 0 differ
+
+The trees are valid L2 (lzexpand 26 fragments, lz32 8, splitter LE 6, splitter MASM 3). Tests:
+tests/translate/test_module_model.py (7, new); test_frozen, test_verification, test_whole_module,
+test_engine, test_translate, test_plumbing, test_drivers, test_xex, test_readable, test_dos,
+test_nes, test_z80, test_m68k, test_port, test_platforms and tools/check_imports pass.
+
+**Left.** decompile/c_text.py's three Module classes (Module, Module16, ModulePowerPC) were
+folded into this model later the same day: `translate/l2.Made`, the module made compilable as an
+L2 Module document with the lane's tables beside it. build/module.module_document writes its Module as
+dicts of its own (the same shape; l2.fragment/l2.function would order the keys of module.l2.json
+differently, so it was left). The xbox360 lane has no assembly writer of its own (its module file is
+module_writer's C path, gated here only through the pe and ne cases); the java lane writes C++ by
+translate/backends/cpp03.py already. Since later on 2026-10-30 (IR_UNIFICATION.md step 4, "L2
+everywhere") the 32-bit build writes its module as one tree too (module_document32, module.l2.json)
+and declares its exports from L2 (Made.declarations), the VxD build (driver_writer) writes its tree
+as module.l2.json, every statement of the decompiler's L2 carries its instructions as `origin`, and
+the NASM and MASM driver writers (ne_writer, pe_writer, le_writer, driver_writer) cut their trees at
+each function -- output unchanged. The trees hold assembly text: what each
+instruction is (an L1 or instruction node) is not yet in them. store/functions._Module (a database
+handle) and ui/terminal.Module (a screen) are not module models and keep their names.
+
+## Built: the knowledge base's pieces as inputs of facts (2026-10-30)
+
+A fact made by a step that read the knowledge base names each piece it read as an input, beside
+the facts it read: ("kb", "platform:kind:key", the piece's hash) -- "platform:kind:*" for a kind
+read whole (the runtime-library signatures, knowledge.table), "bodies:name:<digest>" and
+"bodies:names:<module sha>" for the name store. A piece not there is "absent", so one added later
+is a change too. The engine treats them as any input: a changed piece makes stale exactly the
+facts that read it, and nothing made only from those facts is made again unless their value
+changes (the engine's early cutoff).
+
+How the reads are known (knowledge/reads.py): the engine runs every step inside
+`reads.recording()` (a context variable), and the accessors that answer from the base record what
+they read -- knowledge/__init__ (known, table, api_model), symbols/prototypes.of,
+api_arguments.header_bytes / stack_bytes / arg_bytes (so argc, describe's sizes, c_text's argument
+sizes and verify/lanes/win32's `_argc` with no change of their own), ordinals' names,
+sdk_structs.layout / pointed_to, runtime_library.match, xdk_libraries.signatures, and the store's
+name / names_from_bodies. Work a step hands to threads (jobs/pool.threads, as_done) runs in a
+copy of the step's context; work handed to worker processes (pool.run) is wrapped in `reads.Carry`,
+which brings each item's reads back with its result. lane.K.verdict attributes each function's
+reads to that function's verdict (a batch step otherwise gives its reads to all its keys). A
+piece's hash is the base's own (store.hashes: read once per process, again when another process
+wrote the file -- SQLite's data_version); an authored or derived kind is brought up to date with
+its file or headers before its hashes are compared.
+
+Evidence (lz32.dll on the engine, a state folder of its own, CB_NO_FP_CACHE=1): cold 14.1s, the
+facts recording 99 pieces (lane.pe.module 29: argument sizes, prototypes, an ordinal name;
+lane.pe.verdict 70: the imports' argument sizes and two stand-in models); warm 1.0s, every fact
+kept; one learned argument size changed by hand (win32 argument_bytes.code KERNEL32.#41, read by
+the decompile and by two functions' judges): the module made again, and 2 verdicts judged, 37
+kept. Default C output the same (l2c --made lzexpand, keyboard, comm, lz32: 223 of 223).
+
+Tests: tests/test_knowledge_reads.py (7: a changed prototype remakes only the fact that read it
+and what changes with it; an absent piece that appears; argc through api_arguments; a named body;
+reads on threads, in-process and in worker processes; a batch step's keys keep their own reads;
+nothing recorded outside a step).
+
+**Left.** What a program of its own reads is not seen (the native decompiler reads the description
+a step wrote; the 16-bit gate's processes are pool.run's and are seen). The stages' inner caches
+(state/cache: c_text's, the decompiler's) are keyed as before -- a fact made again after a piece
+changed may take the inner cache's answer, as the lz32 run's 1.7s decompile did; they go as the
+stages become steps. A long-lived process keeps a kind's values as first read (store._tables)
+while its hashes follow other processes' writes: the service should own the one open base.
+
+## Built: one verdict vocabulary (2026-10-30)
+
+IR_UNIFICATION item 5. `codebreaker/verify/verdicts.py` (V) holds the words; every producer emits
+them and every consumer reads them through it. Three things are said, each in one set:
+
+    a judge of a pair      equivalent  consistent  divergent  inconclusive  no-compile  no-source
+    (binary or source)     V.GOOD = equivalent, consistent; V.NOT_RUN; V.SAID (a report's word)
+    what it amounts to     verified  weak  identified  unverified  not-judged  no-compile  no-source
+                           V.ORDER, V.SCORED, V.BUILT, V.TITLE (files, reports), V.LABEL (the
+                           terminal's short form), V.WEAK_LIMITS, V.classify(verdict, limits)
+    a byte comparison      identical  same size  different  no original extent  no-compile
+                           (identified: a runtime library's, linked not written); V.MATCH_LABEL
+
+Older spellings are read as the words now -- V.verdict(), V.klass(), V.match() -- so a store or
+a cache written before keeps meaning what it meant:
+
+    old word                      where it came from                              now
+    no-synth                      reconstruct.run, engine/lanes (no C for it)     no-source
+    same / differs / not run      verify/gate16/isolated16, engine/win16's gate   equivalent / divergent / inconclusive
+    same / DIFFERS (a bool)       port/verify's cases                             equivalent / divergent
+    alike, different, untested    IR_UNIFICATION's proposal                       equivalent, divergent, inconclusive
+    does not compile              verify/authored/match, match16, scoreboard16    no-compile
+    run-time library              match16, scoreboard16                           identified
+    same length, different / different length   build/period16's log (kept)    same size / different
+    VERIFIED (weak), not judged, runtime library  (titles and labels)            weak, not-judged, identified
+
+Producers on it: verify/compare, lane_common, every lane (win32, win16, powerpc, driver, java,
+image_lane, dos), reconstruct, engine/lanes, engine/win16, verify/gate16/isolated16,
+compare/versions, compare/mask, verify/authored (match, match16, repair, search16), gate16's
+scoreboard16, port/verify. Consumers: store/functions (ORDER, TITLE, WEAK, classify are V's; the
+verdict and variant tables are written in today's words and read through V), the terminal (its
+TITLE is V.LABEL), the MCP server, the module writer, coverage/ledger, measure, teeth, tools
+(verdict_diff, gate_teeth16, record16/replay). The module writer builds its tree with each
+function's provenance, origin {module, va}, and reads the function's verdict by it (V.Index): a
+function renamed in the file keeps its verdict.
+
+Wording a person sees that changed (only where it said one thing two ways):
+
+    scoreboard16's report          "(run-time library aside)"  ->  "(runtime library aside)"
+    match16's tally                "run-time library N"        ->  "runtime library N"
+    match's 32-bit tally order     ..., does not compile, no original extent  ->  ..., no original extent,
+                                   does not compile (as the PowerPC tally and the ranking had it)
+    match --json "verdict"         "does not compile"          ->  "no-compile" (read back through V.match)
+    a stored row's raw verdict     "no-synth"                  ->  "no-source" (its class was no-source already)
+    the 16-bit gate's facts        "same" / "differs" / "not run"  ->  "equivalent" / "divergent" / "inconclusive"
+                                   (engine `facts`/`why`; record16/replay still prints same / differs / not run)
+
+Everything else -- the module files' status lines, the terminal, the MCP classes, the ledger,
+the port's report -- reads as before.
+
+Gate: the module writer's files for lzexpand.dll, lz32.dll (C and .h), choice.com and
+splitter.vxd (asm), and each module's stored rows (address, verdict, class, reason) as read back,
+measured and written from nothing (a state folder of its own each) by the tree before and after
+the change: 10 files, all the same. Default C output
+the same (l2c --made lzexpand, keyboard, comm, lz32: 223 of 223). Tests: tests/test_verdicts.py
+(6: the classes as they were for every word and limit, every older spelling read as now, one
+title and label per class, a store written before read in today's words, the module writer's
+lookup by provenance, the producers on it); test_engine's made-up lane now expects no-source for
+a function with no C; test_frozen, test_verification, test_whole_module, test_engine, test_store,
+test_knowledge(_reads), test_ui, test_service, test_port, test_dos, test_translate, test_plumbing,
+test_drivers, test_xex and tools/check_imports pass (test_mcp's test_what_was_made needs the
+temporary folder outside the project: it is, in a normal run).
+
+**Left.** exact/'s byte ledger (src/LEDGER files: identical, differs, no place, does not compile,
+and "equivalent" for bytes equal up to another compiler state's habits) and exact/draft's free-form
+headers keep their own words: a ledger of bytes, written into other repositories. The whole-image
+writers' printed "builds back THE SAME" and build/driver's same/DIFFERS checks are bools, not
+verdicts. driver.py's limit `layout-differs` is not in V.WEAK_LIMITS (so it does not make a match
+weak), as before. coverage/reach.md's "Unverified" column counts no-compile too.
+
 ## Decisions, and what is left open
 
-- Python stays the language of the engine and the steps; the native decompiler stays a step. The
-  Rust core of CORE_ROADMAP Track 2 can later replace steps one at a time, behind the same facts.
+- C++ wherever possible (Logan, 2026-10-30; this reverses "Python stays the language of the
+  engine and the steps"). The computing parts move to C++ one step at a time, each behind a
+  switch, gated on identical output, then made the default, then the Python deleted at the next
+  milestone; Python keeps the glue (command line, terminal UI, MCP). The plan, in measured-cost
+  order, is docs/NATIVE.md. Step 1 is done: the 32-bit run recorder (native/tracer, cbtrace.dll:
+  trace_function's hooks, `CB_NATIVE_TRACE`).
 - SQLite, not a server database: one file per binary is easy to delete, copy and inspect.
 - Open: how a fact made by a period compiler (DOSBox-X) is keyed (the kit's files' hashes); how the
   service and other sessions share a machine (the load setting). (Decided: verdicts from before the

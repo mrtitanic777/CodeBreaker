@@ -113,7 +113,7 @@ The order, each step gated by `tools/golden.py` and the emulator judge before th
    C19, `placeOp`/`placeAtom`), so the tree has PrintC's casts, fields, indexing and negated
    conditions. `python tools/l2check.py`: all 6,808 golden functions the core decompiles give a valid
    document, with no Unsupported node left (45 more fail in the core itself and have no C either).
-   The C is unchanged: `tools/golden.py check` gives the same differences as master's build. (Not yet carried: the address of each statement as `origin`. Comments: carried since 2026-10-28, step 3.)
+   The C is unchanged: `tools/golden.py check` gives the same differences as master's build. (Each statement's addresses as `origin` {"at": [...]}: ExprStmt, Return and If since 2026-10-28, every other statement since 2026-10-30 -- step 4. Comments: carried since 2026-10-28, step 3.)
 2. **The C back end** (`translate/backends/c.py`): L2 to C that compiles with OpenWatcom. Done when,
    on the golden corpus, it compiles everywhere today's C compiles and the judge gives the same
    verdicts. Today's path stays the default until then.
@@ -231,6 +231,246 @@ The order, each step gated by `tools/golden.py` and the emulator judge before th
    rounds still find the calls to places not yet known (`func_0x...`) and count each call's
    arguments in the printed C; the L2 documents' Call nodes say the same, and that is the next
    to move off text.
+   **More of c_text's 16-bit passes on the tree, 2026-10-30** (backends/c, `MOVED` and
+   `IN_MODULE`, run as `_write16` writes each function with the module's facts):
+   `_selector_structs` and `_struct_gaps` (each structure's declaration, and a global selector's
+   fields, go to the facts -- "selector_decls", "selector_shared" -- which c_text gathers in
+   address order and declares once with `_shared_selector_structs`, as before);
+   `_own_segment_calls` (the function's own made-up selector is a fact, "selector");
+   `_interrupts` (the interrupts taken are a fact, "interrupts"; an interrupt result's local goes:
+   the back end can now leave a declaration out, `_now['drop']`); the definition in the older
+   style (`_old_style`, c_text's `_open_arguments`: `_caller_frame_slots` now writes the helper's
+   heading in that style itself; `_open_arguments` stays for PowerPC); `_entry_sp` and
+   `_stack_arguments`. The last four moved ahead of `_far_addresses` and `_far_casts`, which do not
+   read or write what they do -- but for one thing each: the selector structures are named by the
+   selector as written before the interrupts' results are renamed (KEYBOARD's
+   `seg_sub_2_031F_int_DS_00`), so those two moved together; and `_far_addresses` takes away a
+   local that only holds a far pointer's high word, which `_entry_sp` then never saw as a local of
+   the frame (`backends/c._unused_high_halves`: five USER and GDI functions). The tree passes read
+   the text as c_text's parser read it: tree-sitter does not know the decompiler's type names, and
+   takes `(int2)&x` for a bitwise and unless what follows binds tighter (`(int2)&p->f + 2` is a
+   cast), `(int2)*p` for a product (`backends/c._unary_as_read`). `_struct_gaps` stays in c_text
+   for the 32-bit and PowerPC paths. decompile16's rounds read the calls, their arguments and
+   each function's own arguments and convention off the L2 documents (`decompiler._l2_calls`,
+   `_own_arguments`; a function without one from its text). Gate: `l2c --made` now also holds
+   each module's header and tables (near, wide, novalue, exported_prologue, interrupts,
+   prototyped, selector imports, failed) to the reference; the references were recorded again,
+   with them, from master as it was (e93d9f5d7): LZEXPAND 55, KEYBOARD 79, COMM 50, LZ32 39,
+   KRNL386 1,175, GDI 1,666 and USER 2,326 entries (functions and nine for the module), all the
+   same; where they differ only in line breaks (KRNL386 73, GDI 194, USER 75, LZEXPAND 1,
+   KEYBOARD 1) a heading in the older style fits on one line where PrintC broke the longer one,
+   or a rewrite is laid out by its own text. c_text.py is 3,026 lines (3,284 before).
+   **The far-pointer chain begun, 2026-10-30:** `_far_addresses` (with `_whole_far_arguments`:
+   MK_FP as a far pointer to what the offset names, a far pointer's halves as its own
+   arithmetic or passed whole, an unused high-half local and its statement gone -- the back end
+   can now leave a statement out, `_now['gone']`) and `_far_casts` (a cast before a far name
+   made far, CONCAT22 of its halves `(int4)p`, its low word moved on as its arithmetic) are the
+   back end's. The MK_FP texts the earlier passes write (a far pointer from the frame, a data
+   address, a frame buffer through its address, `_caller_frame_slots`' arguments) take the
+   far-address form where it is moved. Their rewrites are given no room in the layout (as long as
+   c_text made them: given the room of what PrintC printed, a `;` or `)(...)` was left on a line
+   of its own), so more functions differ from the reference in line breaks alone (LZEXPAND 9,
+   KEYBOARD 6, COMM 12, KRNL386 212, GDI 509, USER 427); every token, and each module's header
+   and tables, is the same. c_text.py is 2,863 lines.
+   **Every 16-bit per-function pass on the tree, 2026-10-30** (backends/c, `MOVED`, `IN_MODULE`,
+   `_PASSES`; one commit each, c_text's function, frozen fixture and freeze_tests entry deleted,
+   its cases ported to tests/translate/test_c_backend.py): `_far_locals` (a four-byte local read
+   through declared `T __far *`, its casts far; `_p` beside a near p the far pointer, p its offset
+   where nothing sets p; a pointer set from one typed otherwise cast to its own type),
+   `_far_concat_casts`, `_buffer_fields` with `_frame_block` (runs of words made one array,
+   buffers laid out to the next one passed on or the saved BP, never-set locals inside one read
+   as its fields, two buffers or more one packed `codebreaker_frame`), `_far_reads`,
+   `_near_to_far`, `_stack_segment_stores` with `_far_record` (where the function stores SS into
+   its frame is a module fact now, "ss_stores": c_text._ss_store_places) and `_callee_pops` (a
+   fact too, "callee_pops", worked out before the C is written; the last pass). c_text's `_one16`
+   only takes the core's notes off each text.
+   What the back end gained for them: a local declared otherwise (`_now['decls']`); the locals'
+   declarations rewritten as a text (`_now['locals_text']`, written in their place -- c_text's
+   line edits, blank lines included, on that text alone); a local's uses renamed
+   (`_now['ren']`, read lazily, so a buffer's later frame name reaches every text written from
+   it, the entry-SP pass's included: `_local_text`); a statement put before or after another
+   (`_now['before']`, `_now['after']`; "before" is the statement C's grammar has the call in:
+   `_statement_keys`, an else-if's first if, a case's last label); and the text as it is written
+   now (`_seen`: one layout on one line, recording each node shown, each name's place and what is
+   before it -- through a moved pass's rewrite to the text around it -- so "passed on" and "its
+   address taken" read as c_text's parser read them, `(char *)&x` inside a piece of x included).
+   Quirks kept as c_text had them: `x->f` is no read through `*x` (L2's Select of *x);
+   `(int4)*p` is an indirection behind casts with no `*`, after a product or a quotient only
+   behind one cast, never after a prefix operator (`_star_as_read`); `T **` made far is written
+   `T * __far*`; a structure gap's far byte pointer gets `_near_to_far`'s `(uint1 *)` where its
+   brackets hold a number (`_gap_cast`). One change of order: c_text ran these passes after
+   `_caller_frame_slots` (module-wide, on the text); they now run before it, as the function is
+   written -- no gated module shows a difference, and moving `_caller_frame_slots` onto the
+   tree next removes the question.
+   Gate: the references were recorded again from master 2d2a195fc (the old ones were lost with
+   their worktree; a copy in state/work/item3c/refs/), and after every pass `l2c --made` gives
+   LZEXPAND 55, KEYBOARD 79, COMM 50, LZ32 39, KRNL386 1,175, GDI 1,666 and USER 2,326 entries
+   (functions, the header and the tables) the same as the reference character for character --
+   none different, none in line breaks only. c_text.py is 2,178 lines (2,863 before).
+   **The module-wide passes on the tree, 2026-10-30** (one commit each). What the module decides
+   from every function is now decided from what writing each one found, and the functions it
+   names are written again with the decision: `_write16` writes every function once (each pass
+   reporting into the facts what the module needs: `frame`, `selector_imports`, `code_reads`,
+   `names`, `heading`), `_compilable16` makes the module's plans from those reports and writes the
+   functions they name a second time with them (merged, one second writing each), and builds the
+   header from the reports -- no function's text is read back. In order: `_caller_frame_slots`
+   (backends/c._caller_frame_slots + `caller_frame_plan`: the helper's heading in the older style
+   with far-pointer parameters, each caller's plain calls given its locals' addresses, a local it
+   never declared declared first, `_now['declare_first']`; the per-function passes and this one
+   now run in the order they are written in); an import's value used bare (`_selector_imports`,
+   given the module's `selector_values`); the module's own segments as values and far pointers
+   passed whole (`_segment_values` + `segment_plan`, after the first writing says which functions
+   are far; GDI's sub_42_231C taught it to read a call's arguments as written whatever rewrite
+   holds them); `_code_segment_data` (`_code_segment_reads` finds every number a read through CS
+   may come from, by its node -- the selector structures' `SEG_PTR(name, CS)` among the far
+   pointers passed as (offset, CS), as c_text's parser read that text, and a local by the name it
+   is written as: KRNL386's int_DI -- and c_text keeps only the layout over the segment's data,
+   the second writing given `code_places`); the globals' macros, the imports, the segments carried,
+   the intrinsics (`_names_used`: the tree's names and calls as printed, and those in the text the
+   passes wrote); `prototypes` / `declaration` (`_heading_facts` + backends/c.`prototypes`, with
+   `arguments_at`, `argument_words`, `words`, `parameters`; one quirk kept: a heading in the newer
+   style is none c_text's pattern read -- the blank line before its `{` -- so it gets no
+   prototype); a global selector's structure that is each function's own (`selector_renames`, 52
+   of KRNL386's functions); and `_one16` (the core's notes left out by the back end:
+   `without_notes`). c_text's helpers nothing called any more went with them.
+   **c_text's Module classes folded,** into `translate/l2.Made`: the module made compilable as one
+   L2 Module document (`m.doc`; each function a MethodDecl with its C as `text` and its place as
+   `origin` {module, va}, the header the Module's), the lane's tables beside it as attributes;
+   `texts`, `order`, `by_va`, `header`, `functions` are views of the document, and setting texts
+   or header makes a new document (a `copy.copy` of the module keeps its own).
+   **The 32-bit path begun:** compilable32 keeps the L2 documents (`decompiler.raw(write=False)`)
+   and writes each function with the module's facts, so the back end does the passes that are for
+   the module's C alone (backends/c.`FLAT`, `FLAT_ONLY`): a `void` result `int`; `__thiscall` /
+   `__fastcall` left out of the heading and reported (`registers`: the module's in_ecx / in_edx);
+   the structure gaps; the code pointers (`functions`); a pointer compared with a number as one.
+   compilable32 keeps its text rules for C the back end declined.
+   Gate: after every pass `l2c --made` gives LZEXPAND 55, KEYBOARD 79, COMM 50, LZ32 39, KRNL386
+   1,175, GDI 1,666 and USER 2,326 entries the same as the references (master 2d2a195fc),
+   character for character, and the 16-bit modules' code data, code reads, imports and segments
+   carried the same as master's; the 32-bit and PowerPC passes are held by state/work/item3d/gate.py
+   to references recorded from master 1821606f9 before any change (a copy in
+   state/work/item3d/refs/): every text, the header and the tables of LZ32 44, VERSION 49, IMM32 78,
+   TAPI32 191, WINSPOOL 87, MPR 231 entries; with structures recovered (struct_recovery 32) MPR,
+   VERSION, TAPI32, WINSPOOL and COMDLG32 239; PowerPC: the Xbox 360 HUD module 670 -- all the same.
+   No output changed. c_text.py is 1,860 lines (2,412 before).
+   **Left in c_text.** The 16-bit path's module assembly is no text pass any more, but it is still
+   in c_text: `_compilable16` (the orchestration and the header), the module's facts from the
+   bytes (`module_facts16`, `_far_argument_widths`, `_far_loads`, `_loads_dgroup`,
+   `_ss_store_places`, `_selector_sites`, `_keeps_frame`, `_code_bytes`, `_data_runs`,
+   `_code_segment_data`'s layout), `HEADER`, `interrupt_helpers`, `interrupt_routines`,
+   `INTRINSICS16`, `_global_type`; and `declaration(text)`, which build/module still reads each
+   function's heading with. The 32-bit path's text passes on C from L2: `_keep_frame` (the frame
+   structure `_f` where a local's address escapes), the globals read through as pointers
+   (`through`), a global used at another width (its alias), pointer globals compared with a cast
+   number (`same_cast`), `_fit_calls`, the odd-size typedefs, struct_text.apply (`p->field`); and,
+   for C the back end declines, `_pieces`, `_null_is_zero`, `_compare_as_numbers`,
+   `_code_pointers`, `_struct_gaps`. The PowerPC path is not begun: it decompiles without L2
+   (`decompiler.raw` with no `l2`), so every pass there (`_WIDE_ADDRESS`, `_struct_gaps`,
+   `_pieces` with PIECE, `_compare_as_numbers`, `_code_pointers`, `_homed_arguments`, void ->
+   uint8, `_open_arguments`, the globals, `call_counts`) is still on text; it needs PrintL2's
+   PowerPC documents held to the printed C first (tools/l2c.py has no PowerPC corpus).
+   **The 32-bit and PowerPC paths on the tree, and c_text without text passes, 2026-10-30** (one
+   commit each). 32-bit: `_keep_frame` (backends/c._keep_frame: the frame structure `_f` where a
+   frame local's address escapes, the other declarations' lines left empty as c_text left them,
+   the names written after the layout; the structure sizes are the facts' `struct_sizes`); C the
+   back end declines is now a function the decompiler could not make (no C, as a failed decompile:
+   measured on LZ32, VERSION, IMM32, TAPI32, WINSPOOL, MPR, COMDLG32, KERNEL32, USER32, GDI32,
+   ADVAPI32, COMCTL32 and SHELL32 -- 7,291 functions -- the back end declines 2, COMCTL32's
+   sub_02C195 and SHELL32's sub_0252EC, each for an expression PrintL2 has no node for), so the
+   fallback's text rules went (`_null_is_zero`, `_keep_frame`, and the 32-bit uses of `_pieces`,
+   `_compare_as_numbers`, `_code_pointers`, `_struct_gaps`); the global rules -- what compilable32
+   decides over the module is decided from every function's tree before any is written
+   (backends/c.`module_names32`: the names each writes, its calls, the globals it calls through)
+   and each function written with its part (`_globals_through`, `_global_now` for the width
+   aliases, `_same_cast`), the imports used from the trees' calls, each function declared with its
+   heading as the back end writes it (the facts' `declared`), the comments before a function left
+   out by the back end (`without_notes`); `_fit_calls` (`takes32` from each heading,
+   `_fit_calls`); the odd-size typedefs (`type_names`: the types each tree writes); and
+   struct_text: `struct_text.plan` decides the fields from the trees and the headings and the
+   functions it names are written again with theirs (`_struct_fields`), `struct_text.apply` and
+   its patterns gone. One output change, a fix: the pattern over the text took `*(int4 *)a1->f_1c`
+   for `*(int4 *)a1` and wrote `((struct_7 *)a1)->f_0->f_1c` (another place, and no C: f_0 is an
+   int4); COMDLG32 (structures recovered) sub_00BF00, and 9 COMCTL32 and 9 SHELL32 functions
+   (and the headers) change so, four COMCTL32 structures whose only second field was that misreading no longer
+   declared. PowerPC: the native decompiler writes an L2 document for every processor but 16-bit
+   x86 (Description.flat), and a constant PrintC made up with no variable of its own no longer
+   crashes PrintL2 (PrintL2::readType: two HUD functions died there with the notes on); on the Xbox
+   360 HUD module the back end's C is the printed C for all 665 functions, character for character
+   (state/work/item3e/ppc_l2.py). compilable_powerpc writes each function from L2 with the passes
+   `backends/c.POWERPC` (the facts' `lane`): `_wide_address`, `_struct_gaps`, `_pieces` (spelled
+   `PIECE(x, off, T)`), `_compare_as_numbers`, `_code_pointers`, `_homed_arguments` (the slot the
+   caller keeps for a register argument is the argument), `uint8_result` (void is uint8, the facts'
+   `novalue`), `open_arguments` (the older style); and the module's globals, the calls through
+   them, the `func_0x` addresses, the imports, the declarations and how many arguments each callee
+   is called with (`Made.calls`, which the PowerPC lane reads too) come from the trees. c_text's
+   `_pieces`, `_compare_as_numbers`, `_code_pointers`, `_struct_gaps`, `_open_arguments`,
+   `_homed_arguments`, the text `call_counts` and the text readers (`_called`, `_called_through`,
+   `_globals`, `_identifiers`, `_without_notes`, `_declaration_lines`) are deleted, with their
+   frozen fixtures; c_text no longer imports ctree. 16-bit: build/module declares each export
+   with the declaration the back end wrote from the function's L2 heading (`Made.declarations`),
+   not `declaration(text)`, which is deleted.
+   Gate (state/work/item3e, references from fcf307c52 re-verified before the first change): after
+   each pass the seven 16-bit modules' 5,390 entries and tables the same; the 32-bit references
+   (LZ32 44, VERSION 49, IMM32 78, TAPI32 191, WINSPOOL 87, MPR 231; with structures recovered MPR,
+   VERSION, TAPI32, WINSPOOL, COMDLG32 239) and more recorded from fcf307c52 for rules the first set
+   barely reaches (KERNEL32 1,871, USER32 550, GDI32 832, ADVAPI32 177, COMCTL32 1,105, SHELL32
+   1,902) the same but for the two changes above (recorded again for them); PowerPC: the HUD
+   module's 670 entries the same.
+   **Left in c_text** (no text pass): the three paths' module assembly -- `compilable32` (the
+   module's decisions and header), `_compilable16` / `_write16` and the facts from the code bytes
+   (`module_facts16`, `_far_argument_widths`, `_far_loads`, `_loads_dgroup`, `_ss_store_places`,
+   `_selector_sites`, `_code_bytes`, `_code_segment_data`'s layout), `compilable_powerpc`, the
+   header texts and `_struct_decls`, `interrupt_helpers` / `interrupt_routines`, `call_counts` (on
+   the trees' calls). (The 32-bit lane's build/module read a prototype from each text,
+   `functions.prototype`; since 2026-10-30 it declares each export from L2, `Made.declarations`:
+   step 4.) c_text.py is 1,420 lines (1,860 before).
+   **The 16-bit frame and shape passes, on the tree, 2026-10-30** (the Windows 95 session's
+   `wip/frame16`, ported; off unless `CB_FRAME16=1`). `decompile/frame16.py` lays a 16-bit
+   function's locals out as the original's frame, so that C 8 places them where the original had
+   them: the places every `[bp-k]` reaches (one whose address is taken a buffer, up to the next
+   place), each local's place from its L2 Local `at` or the instruction that assigns it, the
+   pieces of a buffer made one byte array read at their offsets, a bool kept in a word an int2,
+   the locals declared nearest the frame pointer first. `decompile/shape16.py` writes `x++` /
+   `x--` where the instruction is an inc / dec and the statement is x's own step of one (or a
+   place in the frame set to a number: the WIP rewrote any statement of an inc / dec, which
+   changed what `iVar6 = iVar6 + 3` or `bVar8 = pxVar5 == 0` do), and turns an if-return round
+   where the original has the other return first. Both are passes on the function's L2 tree before the C back end
+   writes it, beside asm_blocks (`decompiler.c_from_l2`, given the code when `tree_images()`;
+   once per function, `facts["placed"]`), so the module's L2 tree is made of the trees so laid
+   out. The decompiler gives each Local its place (`at`, a Location; a schema addition) only
+   with CB_FRAME16=1 (decompiler.cc `g_frame16`), and the switch is in the decompiler's and
+   compilable16's cache keys; the back end writes a postfix `++` / `--` (PrintC's
+   post_increment, which the decompiler never needs). Gate with the switch off: every function,
+   header and table of the seven `--made` modules the same (5,390), and the 32-bit and PowerPC
+   paths too. With it on, the functions it changes are the WIP's but for the wrong increments
+   (LZEXPAND 7 of 9, KEYBOARD 9 of 12, COMM 4, SUWIN 365 of 376), no function is declined, and
+   OpenWatcom gives the same errors as without it. Test: tests/translate/test_frame16.py.
+   **Measured, 2026-10-30, and left off.** Both switches, by the measure they exist for: Microsoft
+   C 8.00c (match16, Visual C++ 1.52c's CL run on Windows, the module's own switches per segment,
+   the SDK way of saying each function among its ways) turning each function back into the
+   original's bytes, with the 16-bit gate (isolated16 + contract16) and OpenWatcom per function.
+   SUWIN (779 functions): 37 identical with every setting -- CB_FRAME16, CB_ASM_BLOCKS and both
+   change no function's verdict, gain none and lose none (3:5DAA comes from 91 differing bytes to
+   34 with the blocks, not to 0); VERX 9 of 61, COMM 1 of 41 and LZEXPAND (LINK 5.10, the C 6
+   generation) 0 of 46 the same each way. The frame half had to be mended first: on SUWIN it
+   lost 6:6562 (matched) and made 59 functions C 8 refuses, and the gate found four that no longer
+   behaved as the original (2:410C, 4:503E, 4:7210, and VERX's VERQUERYVALUE, which the build
+   left to assembly unjudged). What it did wrong is what backends/c._buffer_fields does since --
+   the frame's buffers laid out as the original's, one packed structure, the words a callee fills
+   read as fields -- and the two fought: it now leaves a buffer holding a far pointer (inside a
+   cast its __far was lost), a frame with an array local, and a buffer another local overlaps;
+   reads a piece of a piece (`x._2_2_`) at its place; and retypes only a bool, not an xunknown.
+   After that FRAME16 changes no gate verdict but SUWIN 3:5E72, where the call contract check now
+   counts the 6 bytes its call of SETUPX.132 pushes against the original's 18 -- the same call in
+   the C either way -- and of the functions C 8 compiles both ways it brings 18 of SUWIN's nearer
+   the original's bytes and 20 further (VERX 1 and 4). CB_ASM_BLOCKS failed every function with a block (the back end's branch
+   still wrote to the old printer's list); mended, with a `;` after a label that ends a block and
+   a local kept whose joined name `_x` the C uses, it changes no verdict, but OpenWatcom's inline
+   assembler cannot jump to a C label (`jb L_5dde`): the four functions whose carry test it makes a
+   second block (3:2BD2, 3:5DAA, 8:1704, 8:1794) no longer compile with OpenWatcom and the build
+   assembles them. So neither switch is turned on for Microsoft C 8 modules; the C 8 form the
+   frame was to give is the back end's already, and what still differs round the blocks is
+   elsewhere in the decompiler's C.
 4. **Opaque machine fragments**: the assembly lanes' functions (source/image_writer.py, the NASM
    writers) as L2 `asm` nodes, so one tree holds a whole module whatever each part came back as.
    **Begun 2026-10-29, for the 16-bit module build.** The node is L2's `MachineFragment`
@@ -243,8 +483,45 @@ The order, each step gated by `tools/golden.py` and the emulator judge before th
    its L2 document (decompiler.run keeps them with CB_C_FROM_L2: `c_text.Module16.l2`), and one with
    no L2 its name and place. `backends/c.module` writes the whole tree back: the C of each
    function, a note in each fragment's place, and the assembly beside it, which the lane assembles
-   on its own as today. Not yet: the 32-bit and VxD lanes, source/image_writer.py and the NASM/MASM
-   writers producing the node; a fragment inside a function (a block). Test:
-   tests/translate/test_c_backend.py.
+   on its own as today. Not yet: a fragment inside a function (a block) outside the _asm-block
+   pass. Test: tests/translate/test_c_backend.py.
+   **The assembly writers, 2026-10-30.** source/image_writer.py (the six console and home-computer
+   writers), the NASM writers (ne_writer, pe_writer, le_writer) and the MASM writers (driver_writer,
+   dos_writer) build their file as one Module of MachineFragments as they write it (`l2.Assembly`:
+   a section, segment, object, bank or function each), and the text is the assembly back end's
+   (`translate/backends/asm.py`); identical output on every module gated (docs/ARCHITECTURE.md,
+   "Built: one Module model, the writers as back ends"). Test: tests/translate/test_module_model.py.
+   **L2 everywhere, 2026-10-30** (one commit each). *The 32-bit and VxD module builds*: `_build32`
+   writes its module as one Module too (`module_document32`, `b.l2`, module.l2.json): each function
+   in address order its L2 document (compilable32 keeps them: `Made.l2`) placed by its address, one
+   with no L2 its name and place; driver_writer (the VxD lane's build) gives every function a
+   MachineFragment of its own (`Writer.function_starts`: the entry points and every place a call
+   lands) and writes its tree as module.l2.json beside the source. *Prototypes from L2*: `_build32`
+   declares each export with the back end's heading (`Made.declarations`: compilable32's, as last
+   written -- after the structure fields' second writing), not `functions.prototype` of its text;
+   checked first on every function of LZ32, VERSION, IMM32, TAPI32, WINSPOOL, MPR, the structures-on
+   five, KERNEL32, USER32, GDI32, ADVAPI32, COMCTL32 and SHELL32 (7,829 functions): they agree on
+   every function with C (the two the back end declines have neither). *Statement provenance*: PrintL2 gives every statement its instructions as
+   `origin` -- While, DoWhile, For and Switch their test's (as If), each part of a for's init and
+   update its own, a Goto, Break or Continue the branch it is (none for a break the structure adds),
+   a label and a case where their block begins, a comment the instruction it is attached to.
+   On the golden corpus (6,808 functions, all valid L2) every ExprStmt, Return, If, While, For, Switch, Case, Labeled and Comment has an origin; DoWhile 2,091 of 2,314, Goto 3,625 of 5,040 and Break 1,525 of 1,948 (the rest made by no instruction: an endless loop, a fall-through goto, a case's break); a Block has none. The C is unchanged. *A fragment per function in the NASM writers*: ne_writer (entries, CS:IP, near calls, far
+   calls through a relocation into the module), pe_writer (the entry, pe_functions' starts, near
+   calls) and le_writer (the entry points, services and calls) cut their trees at each function as
+   driver_writer does; nothing is decoded differently. Gate: the C of every gate set the same as the
+   references (the seven `--made` modules, the 32-bit six, the structures-on five, refs_extra's six,
+   the PowerPC HUD), the module builds of lz32.dll and version.dll and the driver builds of vkd.vxd and
+   splitter.vxd the same but for timestamps (module.l2.json added), the NASM writers' 21 files of
+   seven modules byte for byte.
 5. **One verdict vocabulary** for binaries and source pairs (item 5 above), read by the module
    writer from L2 provenance (module + address).
+   **Done 2026-10-30** (codebreaker/verify/verdicts.py; docs/ARCHITECTURE.md, "Built: one verdict
+   vocabulary"). Three sets of words, one each: what a judge says of a pair (equivalent,
+   consistent, divergent, inconclusive, no-compile, no-source -- the emulator lanes, the 16-bit
+   gate, the port's cases, Java, the whole-image lanes), what it amounts to (verified, weak,
+   identified, unverified, not-judged, no-compile, no-source, with one TITLE and one LABEL each),
+   and what a byte comparison says (identical, same size, different, no original extent,
+   no-compile). Older spellings map on read (no-synth, same, differs, not run, does not compile,
+   run-time library ...). The module writer builds its tree with each function's origin
+   {module, va} and reads its verdict by that (`V.Index`). Left: exact/'s byte ledger keeps its own
+   words (its "equivalent" is "equal up to another compiler state's habits", not the judge's).

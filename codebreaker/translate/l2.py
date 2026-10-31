@@ -210,3 +210,198 @@ def validate(doc):
     """Raise jsonschema.ValidationError if `doc` is not L2."""
     import jsonschema
     jsonschema.Draft202012Validator(schema()).validate(doc)
+
+
+# ------------------------------------------------------------------------------------ the module model
+# A module, of any lane and whatever each part of it came back as, is one L2 Module document: its units
+# in order -- a function rebuilt as a tree (a MethodDecl with a body), one whose source is still text
+# (a MethodDecl with `text`), what stays machine code (a MachineFragment: its assembly, or only its name
+# and place), a comment at its place. Every lane's module is this one model (docs/ARCHITECTURE.md, "one
+# Module model"): the decompiler's (build/module.module_document), the readable pass's
+# (source/readable.Readable), the 16-bit port's (port/asm16.Port), a library's members
+# (exact/library.Member), and every assembly writer's (l2.Assembly, written by backends/asm.py).
+def module(units=(), header=None, origin=None):
+    """A Module document. -> {"node": "Module", "units": [...]}"""
+    d = {"node": "Module", "units": list(units)}
+    if header is not None:
+        d["header"] = header
+    if origin is not None:
+        d["origin"] = origin
+    return d
+
+
+def function(name, text=None, origin=None, comments=None, **fields):
+    """A function of a module: a MethodDecl (kind "function"), its source as `text` while it is not a tree."""
+    d = {"node": "MethodDecl", "name": name, "kind": "function"}
+    if origin is not None:
+        d["origin"] = origin
+    if comments is not None:
+        d["comments"] = list(comments)
+    if text is not None:
+        d["text"] = text
+    d.update(fields)
+    return d
+
+
+def fragment(asm=None, name=None, syntax=None, origin=None, reason=None, why=None, length=None, within=None):
+    """What stays machine code: a MachineFragment (L2_BINARY_TYPES.md section 7)."""
+    d = {"node": "MachineFragment"}
+    for k, v in (("origin", origin), ("name", name), ("reason", reason), ("why", why), ("length", length),
+                 ("syntax", syntax), ("asm", asm), ("within", within)):
+        if v is not None:
+            d[k] = v
+    return d
+
+
+def comment(text):
+    return {"node": "Comment", "text": text}
+
+
+def units(doc, node=None):
+    """The units of a Module document (those of one kind, given `node`)."""
+    us = doc.get("units") or []
+    us = us if isinstance(us, list) else [us]
+    return [u for u in us if node is None or u.get("node") == node]
+
+
+def texts(doc):
+    """{name: text} of a module's functions whose source is text, in their order."""
+    return {u["name"]: u["text"] for u in units(doc, "MethodDecl") if u.get("text") is not None}
+
+
+class Made(object):
+    """A module made compilable for a lane's build (decompile/c_text: compilable16, compilable32,
+    compilable_powerpc), as the one module model: an L2 Module document, `doc` -- each function a
+    MethodDecl with its C as `text` and its place as `origin` ({module, va}), in the module's
+    order, the header the Module's -- and, beside it, what the lane keeps
+    of the module as attributes (16-bit: near, wide, novalue, interrupts, selector_imports, ...;
+    32-bit: imports, in_ecx, in_edx; PowerPC: externs, argc, image).
+
+        m = l2.Made("lzexpand.dll", header, texts, order, by_va, where=...)
+        m.texts / m.order / m.by_va / m.header / m.functions               views of m.doc
+        m.texts[name] = text, m.texts = {...}, m.header = ...              rewrite m.doc (a copy of
+                                                                           the module keeps its own)
+        m.add(name, text, va)                                              one more function, last
+
+    (A change makes a new document rather than changing the one there: copy.copy(m) and m share
+    it until one of them changes.)"""
+
+    def __init__(self, name="", header="", texts=None, order=None, by_va=None, **facts):
+        self.name = name
+        self.doc = module(header=header)
+        texts = dict(texts or {})
+        place = {n: va for va, n in (by_va or {}).items()}
+        order = list(order) if order is not None else list(texts)
+        listed = set(order)
+        self.doc["units"] = [function(n, texts.get(n), origin={"module": name, "va": place[n]} if n in place else None)
+                             for n in order + [n for n in texts if n not in listed]]
+        self.__dict__.update(facts)
+
+    def add(self, name, text, va=None):
+        origin = {"module": self.name, "va": va} if va is not None else None
+        self.doc = dict(self.doc, units=units(self.doc) + [function(name, text, origin=origin)])
+
+    def _functions(self):
+        return units(self.doc, "MethodDecl")
+
+    def _view(self, key, make):
+        """a view of the document as it is now (kept until the document is another)"""
+        cache = self.__dict__.setdefault("_views", {})
+        got = cache.get(key)
+        if got is None or got[0] is not self.doc or got[1] is not self:
+            got = cache[key] = (self.doc, self, make())
+        return got[2]
+
+    def __getstate__(self):
+        return {k: v for k, v in self.__dict__.items() if k != "_views"}
+
+    def __copy__(self):
+        new = object.__new__(type(self))
+        new.__dict__.update(self.__getstate__())
+        return new
+
+    @property
+    def texts(self):
+        return self._view("texts", lambda: _Texts(self))
+
+    @texts.setter
+    def texts(self, new):
+        new = dict(new)
+        us = [dict(u, text=new[u["name"]]) if u.get("node") == "MethodDecl" and u["name"] in new else u
+              for u in units(self.doc)]
+        have = {u["name"] for u in us if u.get("node") == "MethodDecl"}
+        us += [function(n, t) for n, t in new.items() if n not in have]
+        self.doc = dict(self.doc, units=us)
+
+    @property
+    def header(self):
+        return self.doc.get("header") or ""
+
+    @header.setter
+    def header(self, text):
+        self.doc = dict(self.doc, header=text)
+
+    @property
+    def order(self):
+        return self._view("order", lambda: [u["name"] for u in self._functions()])
+
+    @property
+    def by_va(self):
+        return self._view("by_va", lambda: {u["origin"]["va"]: u["name"] for u in self._functions()
+                                            if "va" in (u.get("origin") or {})})
+
+    @property
+    def functions(self):
+        """{address: (name, text)}"""
+        return self._view("functions", lambda: {u["origin"]["va"]: (u["name"], u.get("text")) for u in self._functions()
+                                                if "va" in (u.get("origin") or {})})
+
+
+class _Texts(dict):
+    """Made.texts: {name: C text}, in the module's order; setting one rewrites the module's document."""
+
+    def __init__(self, made):
+        dict.__init__(self, texts(made.doc))
+        self._made = made
+
+    def __setitem__(self, name, text):
+        dict.__setitem__(self, name, text)
+        self._made.texts = {name: text}
+
+    def update(self, *args, **kw):
+        new = dict(*args, **kw)
+        dict.update(self, new)
+        self._made.texts = new
+
+    def __reduce__(self):                                # (pickled as the plain dict it is)
+        return dict, (dict(self),)
+
+
+class Assembly(list):
+    """A module being written as assembly language, built as its L2 Module as it goes.
+
+        L = l2.Assembly(["; head ..."], syntax="nasm", module="lzexpand.dll")
+        L.append(...); L.extend(...)                 # lines, as to a list (every writer's helpers take one)
+        L.part("seg1", origin={"module": ..., "segment": 1, "offset": 0})   # the next fragment begins here
+        doc = L.document()                           # a Module of MachineFragments: backends/asm.py writes it
+
+    Each part() begins a MachineFragment at the next line; the lines before the first part are the
+    head's. A part with no lines is left out, so the fragments joined by a line break are the lines
+    joined, as they were written."""
+
+    def __init__(self, lines=(), syntax=None, module=None, name="head", reason="head"):
+        list.__init__(self, lines)
+        self.syntax, self.module = syntax, module
+        self._parts = [(0, name, reason, None, None)]
+
+    def part(self, name, reason="section", origin=None, length=None):
+        self._parts.append((len(self), name, reason, origin, length))
+
+    def document(self):
+        out = []
+        ends = [p[0] for p in self._parts[1:]] + [len(self)]
+        for (start, name, reason, origin, length), end in zip(self._parts, ends):
+            if end > start:
+                out.append(fragment("\n".join(self[start:end]), name=name, syntax=self.syntax, origin=origin,
+                                    reason=reason, length=length))
+        return module(out)

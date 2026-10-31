@@ -20,6 +20,8 @@ and are named in one file, `settings.json` at the top of the checkout:
     xenix_c         folder holding xcc.py (the XENIX C compiler of Microsoft's 1984 tools)
     decompiler_bin  folder of the native decompiler executables   (default: native/decompiler/build/bin)
     xex_bin         folder of the Xbox 360 executable reader, xex.exe (default: native/xex/build/bin)
+    tracer_bin      folder of the run recorder, cbtrace.dll: the 32-bit tracer's hooks in C++
+                    (default: native/tracer/build/bin)
     visual_studio   a Visual Studio install with clang-cl (VC/Tools/Llvm), which builds XenonRecomp
                     and recompiled Xbox 360 projects  (default: the newest vswhere finds)
     ppc_binutils    folder of PowerPC binutils that know VMX128 (powerpc-none-elf-as/objdump), for
@@ -72,6 +74,7 @@ DEFAULTS = {
     "openwatcom": "",
     "decompiler_bin": os.path.join("native", "decompiler", "build", "bin"),
     "xex_bin": os.path.join("native", "xex", "build", "bin"),
+    "tracer_bin": os.path.join("native", "tracer", "build", "bin"),
     "ppc_binutils": os.path.join("toolchains", "binutils-ppc"),
     "converted": "Converted",
     "nasm": os.path.join("native", "nasm", "build", "bin", "nasm.exe"),
@@ -82,7 +85,7 @@ DEFAULTS = {
                                        # with the functions shared among processes as the governor allows (base/parallel.py)
     "struct_recovery": "all",          # structures from field accesses: off, 32 (32-bit x86 only), all
 }
-_PATHS = ("corpus", "openwatcom", "decompiler_bin", "xex_bin", "state", "powerpc_tools", "powerpc_lib", "period_compiler", "dosbox_x", "msc6", "xenix_c", "masm", "nasm", "msvc152",
+_PATHS = ("corpus", "openwatcom", "decompiler_bin", "xex_bin", "tracer_bin", "state", "powerpc_tools", "powerpc_lib", "period_compiler", "dosbox_x", "msc6", "xenix_c", "masm", "nasm", "msvc152",
           "java", "retromcp", "xbox360_sdk", "host_cxx", "msbuild", "java_overlays", "java_libs",
           "visual_studio", "ppc_binutils", "converted", "xbox360_keys", "xbox360_crypto_bin", "ilspycmd", "xna_overlays",
           "win95_installed_hd")
@@ -118,6 +121,26 @@ def tool(key, name=None):
     if p and (os.path.exists(p) or shutil.which(p)):
         return p
     return shutil.which(name or key)
+
+
+def dosbox_x(require=False):
+    """The DOSBox-X emulator path (settings: dosbox_x), used ONLY for the optional period-compiler
+    byte-match spot-check -- the `match`, `score16`, `build16`, `vxd masm`, `ne-asm`, `repair
+    --truth`, `invert` and `exact` lanes. The routine paths (`sweep`, `build`, `driver-build`,
+    the native behaviour gate) never ask for it and so never spawn it.
+
+    Set CB_NO_DOSBOX=1 to forbid every DOSBox launch: a routine run then provably spawns none,
+    and the on-demand byte-match lanes refuse with a clear message instead of silently running
+    the emulator. With it set, this returns "" (a lane that degrades gracefully reports "not set
+    up") or, with require=True, raises so an explicitly-asked byte-match says why it stopped."""
+    if os.environ.get("CB_NO_DOSBOX"):
+        if require:
+            raise RuntimeError(
+                "DOSBox is disabled (CB_NO_DOSBOX=1): the optional period-compiler byte-match "
+                "cannot run. Unset CB_NO_DOSBOX to allow the spot-check (the native behaviour "
+                "gate does not need it).")
+        return ""
+    return get("dosbox_x")
 
 
 def corpora():
