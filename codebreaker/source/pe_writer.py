@@ -33,6 +33,8 @@ from codebreaker.base import settings
 from codebreaker.formats import pe_functions
 from codebreaker.formats.pe import open_pe
 from codebreaker.source import assembly, image_writer
+from codebreaker.translate import l2
+from codebreaker.translate.backends import asm
 from codebreaker import platforms
 
 _BRANCH = re.compile(r"^(j\w+|call|loop\w*|jecxz|jcxz)$")
@@ -143,6 +145,7 @@ class Writer(object):
             return any(s["va"] <= a < s["va"] + s["rawsize"] for s in code)
         seeds = [self.B + self.pe.entry] if self.pe.entry else []
         seeds += sorted(pe_functions.function_spans(self.path))
+        entries = list(seeds)                                # (the entry and the functions found: each a function)
         seeds += sorted(v for v in self.sites.values() if in_code(v))
         work = [a for a in seeds if in_code(a)]
         while work:
@@ -166,6 +169,10 @@ class Writer(object):
                     break
                 a += one.size
         self.covered = covered
+        # where each function begins, for the fragment each is in the file's L2 tree: those and every
+        # place a near call lands, where an instruction was found
+        self.starts = {a for a in entries if a in self.insns} | {
+            t for t in (self._target(i) for i in self.insns.values() if i.mnemonic == "call") if t in self.insns}
 
     def _fits(self, i):
         """Every relocated place inside the instruction is its whole 4-byte displacement or immediate."""
@@ -308,12 +315,13 @@ class Writer(object):
                     self.placed[va] = self.name(va)
         for st in {self.covered[v] for v in want if v in self.covered and v not in self.insns}:
             self.placed[st] = self.name(st)
-        L, lines_of = [], {}
-        L.append("; %s -- assembled with NASM: nasm -f bin -o %s %s" % (
-            os.path.basename(self.path), os.path.basename(self.path), "this file"))
+        name = os.path.basename(self.path)
+        L, lines_of = l2.Assembly(syntax="nasm", module=name), {}     # (the file as one L2 tree, as it is written)
+        L.append("; %s -- assembled with NASM: nasm -f bin -o %s %s" % (name, name, "this file"))
         L.append("bits 32")
         L.append("IMAGE equ 0x%x" % self.B)
         L.extend(_PRELUDE)
+        L.part("hdr", "headers", {"module": name, "va": self.B}, self.headers)
         L.append("")
         L.append("section hdr start=0 vstart=0x%x align=1" % self.B)
         if stub:
@@ -329,6 +337,7 @@ class Writer(object):
                 gaps[s["nasm"]] = (ends, s["rawptr"])
             ends = max(ends, s["rawptr"] + s["rawsize"])
         for s in self.secs:
+            L.part(s["nasm"], "section", {"module": name, "va": s["va"]}, s["rawsize"] if s["file"] else None)
             L.append("")
             if s["nasm"] in gaps:
                 lo, hi = gaps[s["nasm"]]
@@ -341,9 +350,13 @@ class Writer(object):
                 continue
             L.append("section %s progbits start=0x%x vstart=0x%x align=1" % (s["nasm"], s["rawptr"], s["va"]))
             a, end = s["va"], s["va"] + s["rawsize"]
+            mine = sorted(x for x in self.starts if a <= x < end)
+            starts = dict(zip(mine, mine[1:] + [end]))       # (a function runs to the next one)
             while a < end:
                 if a in self.insns:
                     i = self.insns[a]
+                    if a in starts:                          # (each function a fragment of its own)
+                        L.part(self.placed.get(a) or self.name(a), "function", {"module": name, "va": a}, starts[a] - a)
                     if a in self.placed:
                         L.append("%s:" % self.placed[a])
                     for k, t in enumerate(self.text(i, a in raw)):
@@ -360,11 +373,13 @@ class Writer(object):
             for v in sorted(x for x in self.placed if end <= x < s["va"] + s["extent"]):
                 L.append("%s equ $+0x%x" % (self.placed[v], v - end))
         if self.tail:
+            L.part("tail", "after the sections", length=self.tail)
             L.append("")
             L.append("section tail start=0x%x vstart=0 align=1" % (len(self.d) - self.tail))
             L.extend("    " + x for x in assembly.data_lines(self.d[len(self.d) - self.tail:]))
         L.append("")
-        return "\n".join(L), lines_of
+        self.l2 = L.document()
+        return asm.module(self.l2), lines_of
 
     def _bss(self, L, s):
         a, end = s["va"], s["va"] + s["extent"]

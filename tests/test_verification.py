@@ -43,7 +43,7 @@ def test_reconstruct_is_incremental():
     assert t["verified"] >= 8 and t["verified"] + t["weak"] >= 24, t     # 8 and 18 today
     assert sum(t.values()) == len(pipeline.functions("pe", p)), t
     assert all(r["reason"] for r in first if r["verdict"] == "divergent")
-    assert all(r["source"] for r in first if r["verdict"] != "no-synth")
+    assert all(r["source"] for r in first if r["verdict"] not in ("no-synth", "no-source"))
     log[:] = []
     reconstruct.run(p, fs=fs, log=log.append)
     assert " 0 judged now" in log[0], log
@@ -199,30 +199,6 @@ def test_breaks_change_what_a_function_does():
     assert "y != 3" in made["comparison"] and "a1 - a2" in made["operator"]
     assert "g(a2,a1)" in made["arguments"] and "*(int4 *)a1 =" not in made["store"]
     assert all(t.startswith("int4 f(int4 a1,int4 a2)") for t in made.values())
-
-
-def test_field_accesses_are_written_as_fields():
-    """`*(T *)(p + N)` through an argument known to be a structure becomes `p->f_N`, declared at
-    that offset with that type; an access of another type at the same place is left alone."""
-    from codebreaker.analyze import image, structures
-    from codebreaker.decompile import struct_text
-    from codebreaker.verify.authored import match
-    texts = {"f": "int4 f(int4 a1,int4 a2)\n{\n  *(int4 *)(a1 + 8) = *(int4 *)a1 + a2;\n"
-                  "  return *(uint1 *)(a1 + 8) + *(int4 *)(a1 + 8) + (**(code **)(a1 + 0x10))(a2);\n}",
-             "g": "int4 g(int4 a1)\n{\n  return *(int4 *)(a1 + 8);\n}"}
-    found = [{"name": "struct_1", "roots": [("arg", 0x1000, 0)]}]
-    real = (image.load, structures.recover)
-    image.load, structures.recover = (lambda path: None), (lambda img: found)
-    try:
-        header, out = struct_text.apply("x.dll", "typedef int int4;\n", texts, {0x1000: "f", 0x2000: "g"})
-    finally:
-        image.load, structures.recover = real
-    assert "((struct_1 *)a1)->f_8 = ((struct_1 *)a1)->f_0 + a2;" in out["f"], out["f"]
-    assert "*(uint1 *)(a1 + 8) + ((struct_1 *)a1)->f_8 + (*((struct_1 *)a1)->f_10)(a2)" in out["f"], out["f"]
-    assert out["g"] == texts["g"]                                   # g's argument is not known to be one
-    assert "typedef struct struct_1 {\n  int4 f_0;\n  uint1 _gap_4[4];\n  int4 f_8;\n  uint1 _gap_c[4];\n  code *f_10;\n} struct_1;" in header, header
-    near = match.needed_header(header, out["f"])
-    assert "int4 f_8;" in near and "struct_1" not in match.needed_header(header, out["g"])
 
 
 def test_other_shapes_of_the_same_function():
@@ -513,6 +489,24 @@ def test_a_function_reading_ax_dx_or_bx_before_writing_it_takes_them_as_fastcall
     assert not describe.register_arguments(plain, 0)
 
 
+def test_a_callee_that_gives_back_the_caller_s_ax_returns_no_dx_either():
+    """The caller-results rule (CB_CALLER_RESULTS=1) makes a callee four-byte only where it hands
+    back a DX of its own. KEYBOARD's 9:0367 saves AX and BX, calls the VxD's entry through [20h]
+    and gives both back: no result at all. The same call with AX left as the call set it hands
+    the call's DX:AX on; one that sets AX before it pushes it (KRNL386's 2:4C91) saves nothing."""
+    from types import SimpleNamespace
+    from codebreaker.decompile import describe
+    saved = bytes.fromhex("50" "53" "bb3a00" "b81400" "ff1e2000" "5b" "58" "c3")   # push ax/bx ... pop bx/ax; ret
+    passed = bytes.fromhex("b81400" "ff1e2000" "c3")                               # mov ax, 14h; lcall [20h]; ret
+    made = bytes.fromhex("b80100" "50" "ba0200" "58" "c3")                          # mov ax, 1; push ax; mov dx, 2; pop ax
+    code = saved.ljust(0x20, b"\x90") + passed.ljust(0x20, b"\x90") + made
+    d = SimpleNamespace(names={describe.address(1, o): "f%x" % o for o in (0, 0x20, 0x40)}, images={1: code})
+    own = describe._DxReturns(d)
+    assert not own.every_way((1, 0), set())
+    assert own.every_way((1, 0x20), set())
+    assert own.every_way((1, 0x40), set())
+
+
 def test_an_exported_function_s_parameters_are_typed_by_wine_s_spec():
     """IpFindFirstLine(word, str, str, ptr), pascal: in stack order a pointer, two strings, a word --
     seven words as decompiled, four parameters as written; a half used alone is FP_OFF / FP_SEG."""
@@ -645,52 +639,6 @@ def test_every_kind_keeps_fingerprints_and_writes_calls_alike():
                        [0x1234], {"SS": 0x1F, "DS": 0x2F}) == "KERNEL.X(stack,SS,a0)"
 
 
-def test_a_call_through_a_word_stays_near():
-    # MSMOUS31's Disable, `call word ptr [18h]`, as the decompiler prints it: made a far call to
-    # segment 1000h it faulted at Setup's restart
-    from codebreaker.decompile import c_text
-    text = ("int2 f()\n{\n  int2 i;\n  i = (*MK_FP(0x1000, *(xunknown2 *)0x18))();\n"
-            "  return i + *((int2 __far *)MK_FP(0x1000, (int2 *)0x40));\n}\n")
-    out = c_text._own_segment_calls(text, 1)
-    assert "((*(code __near *)*(xunknown2 *)0x18))()" in out, out
-    assert "MK_FP(codebreaker_cs(), (int2 *)0x40)" in out and "0x1000" not in out, out
-    assert c_text._own_segment_calls(text, 2).count("0x1000") == 2      # (another segment's: as it was)
-    # segment 9 is the made-up selector 1040h (not 9000h); a call through a cast pointer too
-    text = ("int2 f()\n{\n  (*((code_callee_pops __far *)MK_FP(0x1040, pcVar3)))();\n"
-            "  return *((char __far *)MK_FP(0x1040, (char *)0x2e9));\n}\n")
-    out = c_text._own_segment_calls(text, 9)
-    assert "((*(code_callee_pops __near *)pcVar3))()" in out, out
-    assert "MK_FP(codebreaker_cs(), (char *)0x2e9)" in out and "0x1040" not in out, out
-
-
-def test_data_beside_the_code_is_read_by_its_place():
-    # KEYBOARD's GetKeyNameText: tables beside its code at 9:0261 and 9:0290, read through CS by
-    # a pointer set to the first and a number set to the second; a word table at 1C7h of places
-    # it then reads; a step (`+ 1`), a count (`iVar8 = 0x2f`) and an index (`uStack_c = 0`, set
-    # from arithmetic too) are no places
-    from codebreaker.decompile import c_text
-    text = ("int2 f(int2 a5)\n{\n  char *pcVar11;\n  char *pcVar12;\n  int2 iVar10;\n  int2 iVar8;\n"
-            "  uint2 uStack_c;\n  char __far *pcVar2;\n  int2 unaff_CS = codebreaker_cs();\n\n"
-            "  pcVar11 = (char *)0x261;\n  iVar10 = 0x290;\n  iVar8 = 0x2f;\n  pcVar12 = pcVar11;\n"
-            "  uStack_c = (a5 + -1) * 2;\n  if (a5 == 7) {\n    uStack_c = 0;\n  }\n"
-            "  pcVar2 = ((char __far *)MK_FP(unaff_CS, pcVar11));\n  pcVar11 = pcVar11 + 1;\n"
-            "  iVar8 = *((char __far *)MK_FP(unaff_CS, pcVar11 + iVar10 + (-1 - (int2)pcVar12)));\n"
-            "  pcVar11 = (char *)*((xunknown2 __far *)MK_FP(codebreaker_cs(), ((a5 & 0xff) * 2 + 0x1c7)));\n"
-            "  iVar8 = iVar8 + *((char __far *)MK_FP(unaff_CS, pcVar11));\n"
-            "  return iVar8 + *((char __far *)MK_FP(unaff_CS, uStack_c + 0x30));\n}\n")
-    src, reads, far, types, sets, cs = c_text._cs_reads(text)
-    assert cs == {"unaff_CS"} and len(reads) == 5 and not far
-    places, kinds, _unknown, _each, unsafe = c_text._cs_places(src, reads, far, types, sets, cs, lambda v: 0 < v < 0x305)
-    assert sorted(v for _t, v in places.values()) == [0x30, 0x1c7, 0x261, 0x290], places
-    assert kinds == {0x1c7: "pointers"} and not unsafe, (kinds, unsafe)
-    # a far pointer passed as (offset, CS): the offset is a place too
-    got = c_text._cs_reads("int2 g()\n{\n  int2 unaff_CS = codebreaker_cs();\n\n"
-                           "  return KERNEL_128(0x5a,unaff_CS,0x3f);\n}\n")
-    assert [got[0].at(e) for e in got[2]] == ["0x5a"]
-    assert c_text._string_literal(b"type\0subtype\0") == '"type\\000subtype"'
-    assert c_text._string_literal(b"\x04\x00\x22\x00") is None
-
-
 def test_the_judge_s_build_has_the_original_s_code_segment_where_c_still_reads_it():
     # KEYBOARD's ENABLE reads its segment through CS at offsets from a register: c_text could not
     # name them, so the judge's build puts the original's segment 10 first in the rebuilt one
@@ -809,17 +757,17 @@ def test_programs_stored_one_after_another_are_each_found():
 
 def main():
     for fn in (test_programs_stored_one_after_another_are_each_found, test_the_governor_shares_one_budget, test_an_instruction_is_decoded_once,
-               test_chunks_come_back_in_address_order, test_a_call_through_a_word_stays_near,
-               test_data_beside_the_code_is_read_by_its_place,
+               test_chunks_come_back_in_address_order,
                test_the_judge_s_build_has_the_original_s_code_segment_where_c_still_reads_it,
                test_the_uart_and_the_interrupt_controller_answer_as_the_chips_do, test_function_store, test_variant_store, test_repair_knobs_preserve_meaning,
                test_a_verdict_holds_until_what_it_was_for_changes, test_cache_files_results_under_what_made_them,
                test_every_kind_keeps_fingerprints_and_writes_calls_alike,
                test_period_source_gives_the_declarations_an_author_had, test_breaks_change_what_a_function_does,
-               test_field_accesses_are_written_as_fields, test_other_shapes_of_the_same_function,
+               test_other_shapes_of_the_same_function,
                test_object_file_of_the_16_bit_compiler_is_read, test_a_verdict_is_for_the_compiled_code,
                test_repair_search_with_any_compiler, test_period_compiler_gives_the_original_back,
-               test_reconstruct_is_incremental):
+               test_reconstruct_is_incremental,
+               test_a_callee_that_gives_back_the_caller_s_ax_returns_no_dx_either):
         try:
             fn()
             RESULTS.append((fn.__name__, "PASS", ""))

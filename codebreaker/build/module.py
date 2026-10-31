@@ -64,6 +64,7 @@ from codebreaker.formats import resources as resource_reader
 from codebreaker.formats.ne import NEFile
 from codebreaker.formats.pe import open_pe
 from codebreaker.jobs import pool
+from codebreaker.translate.backends import c as cback
 from codebreaker import platforms
 
 _UNDEFINED = re.compile(r"(\S+) is an undefined reference")
@@ -803,8 +804,8 @@ def _frame_pieces(b, f, seg, stems, folder, wasm, env, assemble_piece, elsewhere
                 # (past where the segment is cut after start-up: the build is done again with it
                 # as its instructions -- see _resident_limit)
                 b.resident_overflow = getattr(b, "resident_overflow", {})
-                b.resident_overflow[name] = ("its C finds no room below where segment %d is cut (%04x)"
-                                             % (seg, limit))
+                b.resident_overflow[name] = ("its C finds no room in segment %d below %04x (where it is "
+                                             "cut, or a fixed segment's end)" % (seg, limit))
     for name in size:
         if name not in b.moved_c:
             b.placed_c.add(name)
@@ -1121,8 +1122,30 @@ def _build32(b, path, m, folder):
     image = _link_resolving(b, ow["wlink"], env, folder, lines, lambda s: _from_header(header, s),
                             lambda stem, text: extra(stem, text))
     b.stand_in_addresses = {m.va[n] for n in b.rejected}
-    _write_definitions(path, folder, lambda e: functions.prototype(m.texts[at[e.address]]) if e.address in at else None)
+    # (each export declared as the back end wrote its function's heading from L2: m.declarations, as
+    # the 16-bit build does -- not read back off the text; a function with no C has none)
+    declarations = getattr(m, "declarations", None) or {}
+    _write_definitions(path, folder, lambda e: declarations.get(at[e.address]) if e.address in at else None)
+    # the module as one L2 tree, whatever each function came back as (docs/IR_UNIFICATION.md step 4)
+    b.l2 = module_document32(b.name, m)
+    with open(os.path.join(folder, "module.l2.json"), "w", newline="\n", encoding="utf-8") as fh:
+        json.dump(b.l2, fh)
     return image
+
+
+def module_document32(module, m):
+    """A 32-bit module as one L2 tree (docs/IR_UNIFICATION.md step 4), as module_document has a
+    16-bit one: its functions in address order, each rebuilt from C its L2 document (its MethodDecl:
+    m.l2, which compilable32 keeps), placed by its address (origin {module, va}); one with no L2 (the
+    decompiler could not make it) its name and place alone. (No
+    32-bit function is kept as its instructions: one the compiler rejects is a stand-in.)"""
+    docs = getattr(m, "l2", None) or {}
+    units = []
+    for va, name in sorted(m.by_va.items()):
+        origin = {"module": module, "va": va}
+        units.append(dict(docs[name], origin=origin) if name in docs else
+                     {"node": "MethodDecl", "name": name, "kind": "function", "origin": origin})
+    return {"node": "Module", "units": units}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1259,7 +1282,7 @@ def _build16(b, path, m, folder):
             continue
         body = m.texts[n].split("{", 1)[-1]
         for mm in re.finditer(r"\b(%s)\s*\(" % "|".join(re.escape(x) for x in arity) if arity else r"(?!x)x", body):
-            args, _after = c_text._arguments_at(body, mm.end() - 1)
+            args, _after = cback.arguments_at(body, mm.end() - 1)
             words = arity[mm.group(1)]
             if len(args) * 2 < words or len(args) > words:
                 if n in b.origins:
@@ -1332,7 +1355,6 @@ def _build16(b, path, m, folder):
         # was to decode ("Invalid DPMI return from 0367:C608"). The packing the frame will do is
         # done here first, and only such a one stays as its instructions; one from past the
         # point (init code) may go after the frame.
-        from codebreaker.build import msc6
         for sg, s in segs.items():
             if s["kind"] == "CODE":
                 lim = _resident_limit(bytes(nef.data[s["file_off"]:s["file_off"] + s["length"]]))
@@ -1349,6 +1371,19 @@ def _build16(b, path, m, folder):
                 if n in b.origins:
                     b.origins[n].evidence.append("it reads data beside its code through CS, in a segment cut "
                                                  "after start-up (%04x)" % b.resident_limit[sg])
+    for sg, s in segs.items():
+        # A FIXED code segment is no bigger than the original's: Windows puts a fixed segment as low
+        # in memory as it can -- below 1 MB, where every task's PSP and task database must go too.
+        # USER's segment 1 grown from BA2Eh to C6DEh with the functions rebuilt from C that found
+        # no room in their places and went after the frame, Setup could no longer start the
+        # program after its Welcome page: "There is not enough memory to run Setup". (At C63Ch it
+        # still could; C778h -- the same build with sub_1_3514's C made 300 bytes longer, nothing
+        # else -- could not.) So a function with no room in the frame stays as its instructions.
+        # (CB_FIXED_GROWS=1: let them grow, as before)
+        if s["kind"] == "CODE" and not s["flags"] & 0x0010 and os.environ.get("CB_FIXED_GROWS") != "1":
+            b.resident_limit[sg] = min(b.resident_limit.get(sg, s["length"]), s["length"])
+    if b.resident_limit:
+        from codebreaker.build import msc6
         starts_of = {}
         for (sg, o), nm in at.items():
             starts_of.setdefault(sg, []).append((o, nm))
@@ -1376,8 +1411,10 @@ def _build16(b, path, m, folder):
                     del size[nm]
                     if nm in b.origins:
                         b.origins[nm].evidence.append(
-                            "its C finds no room below where segment %d is cut (%04x) in a module that "
-                            "loads itself" % (sg, lim))
+                            ("its C finds no room below where segment %d is cut (%04x) in a module that "
+                             "loads itself" % (sg, lim)) if lim < segs[sg]["length"] else
+                            ("its C finds no room in fixed segment %d, which must stay the original's "
+                             "size (%04x bytes)" % (sg, lim)))
 
     asm_read = {}                                            # (file -> (size, mtime, text): each read once)
 
@@ -1671,7 +1708,8 @@ def _build16(b, path, m, folder):
         mine = re.search(r"(?m)^([0-9a-fA-F]{4}):([0-9a-fA-F]{4})[+*]?\s+_codebreaker_data\s*$", text)
         if not (group and mine and group.groups() == mine.groups()):
             b.data_error = "the data did not land at the start of the automatic data segment"
-    _write_definitions(path, folder, lambda e: c_text.declaration(m.texts[at[e.address]]) if e.address in at else None)
+    # (each export declared as the back end wrote its function's heading from L2: m.declarations)
+    _write_definitions(path, folder, lambda e: m.declarations.get(at[e.address]) if e.address in at else None)
     # the module as one L2 tree, whatever each function came back as (docs/IR_UNIFICATION.md step 4)
     b.l2 = module_document(b.name, m, b.assembled, stems, folder, {n: s["length"] for n, s in segs.items()})
     with open(os.path.join(folder, "module.l2.json"), "w", newline="\n", encoding="utf-8") as fh:
@@ -1804,7 +1842,7 @@ def _linker(b):
     return link
 
 
-def build(module, outdir=None, call=True, log=print, gated=None):
+def build(module, outdir=None, call=True, log=print, gated=None, _gate=False):
     """Build a module whole. -> Built
 
     A 16-bit module's functions rebuilt from C are then each run beside the original's
@@ -1843,14 +1881,17 @@ def build(module, outdir=None, call=True, log=print, gated=None):
     if getattr(b, "resident_overflow", None):
         log("%s: %d placed past where a segment is cut: rebuilt from their instructions"
             % (b.name, len(b.resident_overflow)))
-        return build(module, outdir=outdir, call=call, log=log, gated=dict(b.gated, **b.resident_overflow))
+        # (and the gate still runs on what is left as C, if this build was to run it: the overflow
+        # is found before the gate, and a build handed its gated set runs none)
+        return build(module, outdir=outdir, call=call, log=log, gated=dict(b.gated, **b.resident_overflow),
+                     _gate=_gate or gated is None or from_cache)
     if not image:
         return b
     b.image = os.path.join(folder, os.path.basename(path).lower())
     shutil.copyfile(image, b.image)
     if b.kind == "ne":
         _whole_file_image(path, b.image)
-        if (gated is None or from_cache) and not os.environ.get("CB_NO_GATE"):
+        if (gated is None or from_cache or _gate) and not os.environ.get("CB_NO_GATE"):
             # (built with the kept verdicts: only a C function not among them is run now)
             c = sorted(b.placed_c | getattr(b, "moved_c", set()))
             log("%s: running %d functions rebuilt from C beside the original's" % (b.name, len(c)))
@@ -1991,12 +2032,13 @@ def _gate16(path, folder, names, m):
         elif had[:1] == b"D":
             differ[n] = had[1:].decode("utf-8", "replace")
     _gate16.not_run = []
+    from codebreaker.verify import verdicts as V
     for n, verdict, why in isolated16.check(path, folder, run) if run else ():
-        if verdict == "not run":                             # (no verdict: not kept, and said)
+        if verdict == V.INCONCLUSIVE:                        # (no verdict: not kept, and said)
             _gate16.not_run.append((n, why))
             continue
-        cache.put("gate16", keys[n], (b"D" + (why or "").encode("utf-8", "replace")) if verdict == "differs" else b"S")
-        if verdict == "differs":
+        cache.put("gate16", keys[n], (b"D" + (why or "").encode("utf-8", "replace")) if verdict == V.DIVERGENT else b"S")
+        if verdict == V.DIVERGENT:
             differ[n] = why
     return differ
 

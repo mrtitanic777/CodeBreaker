@@ -29,6 +29,8 @@ import struct
 from codebreaker.base import settings
 from codebreaker.formats.ne import NEFile
 from codebreaker.source import assembly, image_writer, pe_writer
+from codebreaker.translate import l2
+from codebreaker.translate.backends import asm
 from codebreaker import platforms
 
 _BRANCH = re.compile(r"^(j\w+|call|loop\w*|jcxz|jecxz)$")
@@ -88,6 +90,7 @@ class Writer(object):
         cs = self.ne.h["csip"] >> 16
         if cs in self.by_idx:
             seeds.append((cs, self.ne.h["csip"] & 0xFFFF))
+        entries = list(seeds)                                # (where the module is entered: each a function)
         for s in self.segs:
             for r in s["relocs"]:
                 if r["kind"] == "INTERNAL" and r["seg"] != 0xFF and r["seg"] in self.by_idx:
@@ -118,6 +121,24 @@ class Writer(object):
                 if one.mnemonic in _STOP:
                     break
                 a += one.size
+        self.starts = self._function_starts(entries)
+
+    def _function_starts(self, entries):
+        """Where each function begins, for the fragment each is in the file's L2 tree: the entry
+        points and every place a call lands -- a near call, or a far call through a relocation to a
+        segment of the module's own -- where an instruction was found."""
+        out = set(entries)
+        for (si, a), i in self.insns.items():
+            t = self._target(i)
+            if i.mnemonic == "call" and t is not None:
+                out.add((si, t))
+        for (si, at), (k, _w, _c, _n) in self.sites.items():
+            st = self.covered.get((si, at))
+            r = self.by_idx[si]["relocs"][k]
+            if st == at - 1 and self.insns[(si, st)].mnemonic == "lcall" and r["kind"] == "INTERNAL" and \
+                    r["seg"] != 0xFF:
+                out.add((r["seg"], r["entry"]))
+        return {x for x in out if x in self.insns}
 
     @staticmethod
     def _target(i):
@@ -243,8 +264,9 @@ class Writer(object):
                     raw = set(raw) | {(si, st)}
                 self.placed.setdefault((si, st), self.label(si, st))
         self._raw = raw
-        L, lines_of = [], {}
-        L.append("; %s -- assembled with NASM: nasm -f bin -o %s this-file" % (os.path.basename(self.path), os.path.basename(self.path)))
+        name = os.path.basename(self.path)
+        L, lines_of = l2.Assembly(syntax="nasm", module=name), {}     # (the file as one L2 tree, as it is written)
+        L.append("; %s -- assembled with NASM: nasm -f bin -o %s this-file" % (name, name))
         L.append("bits 16")
         L.append("SHIFT equ %d" % self.shift)
         L.append("; where each segment lies in the file: its section's place, and its sector in the segment table")
@@ -255,6 +277,7 @@ class Writer(object):
         segtab = self.ne.ne_off + self.ne.h["seg_tab"]
         for lo, hi, s in regions + [(len(self.d), len(self.d), None)]:
             if lo > pos:
+                L.part("part%d" % n, "outside the segments")
                 L.append("")
                 L.append("section part%d %s vstart=0x%x align=1" % (n, "start=0x%x" % pos if exact or not prev else "follows=" + prev, pos))
                 prev = "part%d" % n
@@ -265,6 +288,7 @@ class Writer(object):
                 n += 1
             if s is None:
                 break
+            L.part("seg%d" % s["idx"], "segment", {"module": name, "segment": s["idx"], "offset": 0}, s["length"])
             L.append("")
             # (while the rounds look for what NASM does not give back, a section that came out longer
             # must not run into the next: each follows the one before; the last round places them)
@@ -275,7 +299,8 @@ class Writer(object):
             self._segment(L, s, lines_of)
             pos = hi
         L.append("")
-        return "\n".join(L), lines_of
+        self.l2 = L.document()
+        return asm.module(self.l2), lines_of
 
     def _data_plain(self, L, a, end, segtab):
         """Bytes of the file outside the segments; the segment table's sectors and lengths as expressions."""
@@ -297,9 +322,15 @@ class Writer(object):
     def _segment(self, L, s, lines_of):
         si, base, length = s["idx"], s["file_off"], s["length"]
         a = 0
+        mine = sorted(x for (sj, x) in self.starts if sj == si and x < length)
+        ends = dict(zip(mine, mine[1:] + [length]))          # (a function runs to the next one)
+        module = os.path.basename(self.path)
         while a < length:
             if (si, a) in self.insns:
                 i = self.insns[(si, a)]
+                if a in ends:                                # (each function a fragment of its own)
+                    L.part(self.placed.get((si, a)) or self.label(si, a), "function",
+                           {"module": module, "segment": si, "offset": a}, ends[a] - a)
                 if (si, a) in self.placed:
                     L.append("%s:" % self.placed[(si, a)])
                 for t in self.text(si, i, (si, a) in self._raw):
