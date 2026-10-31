@@ -1,7 +1,7 @@
 """lanes.py -- every lane's reconstruct-and-judge as steps of the engine, and the 32-bit module build.
 
-    CB_ENGINE=1 python -m codebreaker measure <module>     (verify/reconstruct.run goes here)
-    CB_ENGINE=1 python -m codebreaker build <module>       (a 32-bit module: module.build goes here)
+    python -m codebreaker measure <module>     (verify/reconstruct.run goes here by default; CB_ENGINE=0 for the old path)
+    python -m codebreaker build <module>       (a 32-bit module: module.build goes here by default)
 
     from codebreaker.engine import engine, lanes
     rows = lanes.judged(path)                      # -> Judged: the rows reconstruct.run records
@@ -64,7 +64,7 @@ _HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))       # code
 # the code a module's decompiling and building may run (the judge's is the lane's profile)
 _CODE = ("decompile", "translate", "symbols", "analyze", "formats", "knowledge", "source", "build", "java",
          "base", "platforms", "exact", "recompile", "xbox", "x360")
-_SKIP = ("CB_ENGINE", "CB_LOW_LOAD", "CB_FUNCTIONS_DB", "CB_STATE", "CB_KNOWLEDGE_DB", "CB_NO_FP_CACHE",
+_SKIP = ("CB_ENGINE", "CB_NATIVE_ENGINE", "CB_LOW_LOAD", "CB_FUNCTIONS_DB", "CB_STATE", "CB_KNOWLEDGE_DB", "CB_NO_FP_CACHE",
          "CB_RESULTS_DB")
 _SEEN = {}                      # (path, mtime, size) -> SHA-1 of the file, of this process
 

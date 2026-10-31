@@ -21,6 +21,11 @@ _NODES = dict((c.__name__, c) for c in vars(ir).values()
 
 
 # ---------------------------------------------------------------------------------------------- types
+# what the Python front end says of a class type (frontends/python/lower.py): a record (a value struct,
+# or shared when `ref`), held by reference or not, an exception (made and thrown as a value)
+_CLASS_FACTS = ('record', 'ref', 'exception')
+
+
 def type_json(t):
     if t is None:
         return None
@@ -29,6 +34,8 @@ def type_json(t):
         d = {'kind': k}
         if 'signed' in t.info:
             d['signed'] = t.info['signed']
+        if 'enc' in t.info:                          # a character, not a number (C#'s char beside ushort)
+            d['enc'] = t.info['enc']
         return d
     if k in ('null', 'any', 'dynamic'):
         return {'kind': k}
@@ -36,6 +43,11 @@ def type_json(t):
         d = {'kind': 'class', 'name': t.name}
         if t.args:
             d['args'] = [type_json(a) for a in t.args]
+        if t.info.get('nullable'):
+            d['nullable'] = True
+        for key in _CLASS_FACTS:                     # (the Python front end's: kept as given, False too)
+            if key in t.info:
+                d[key] = t.info[key]
         return d
     if k == 'typevar':
         return {'kind': 'typevar', 'name': t.name}
@@ -48,11 +60,15 @@ def type_json(t):
         d = {'kind': 'array', 'elem': type_json(t.elem)}
         if 'count' in t.info:
             d['count'] = t.info['count']
+        if t.info.get('rank', 1) != 1:
+            d['rank'] = t.info['rank']
         return d
     if k == 'ptr':
         d = {'kind': 'ptr', 'space': t.info.get('space', 'flat'), 'to': type_json(t.elem)}
         if 'seg' in t.info:
             d['seg'] = t.info['seg']
+        if t.info.get('ref'):
+            d['ref'] = True
         return d
     if k == 'selector':
         return dict({'kind': 'selector'}, **({'of': t.info['of']} if 'of' in t.info else {}))
@@ -85,19 +101,22 @@ def type_from(d):
         return None
     k = d['kind']
     if k in ir.PRIMS or k == 'void':
-        return ir.Type(k, **({'signed': d['signed']} if 'signed' in d else {}))
+        return ir.Type(k, **dict((key, d[key]) for key in ('signed', 'enc') if key in d))
     if k in ('null', 'any', 'dynamic'):
         return ir.Type(k)
     if k == 'class':
-        return ir.Type('class', d['name'], [type_from(a) for a in d.get('args', [])])
+        info = {'nullable': True} if d.get('nullable') else {}
+        info.update((key, d[key]) for key in _CLASS_FACTS if key in d)
+        return ir.Type('class', d['name'], [type_from(a) for a in d.get('args', [])], **info)
     if k == 'typevar':
         return ir.Type('typevar', d['name'])
     if k == 'wildcard':
         return ir.Type('wildcard', bound=(d['bound'], type_from(d['type'])) if 'bound' in d else None)
     if k == 'array':
-        return ir.Type('array', elem=type_from(d['elem']), **({'count': d['count']} if 'count' in d else {}))
+        return ir.Type('array', elem=type_from(d['elem']), **dict((key, d[key]) for key in ('count', 'rank') if key in d))
     if k == 'ptr':
-        return ir.Type('ptr', elem=type_from(d['to']), space=d['space'], **({'seg': d['seg']} if 'seg' in d else {}))
+        extra = dict((k, d[k]) for k in ('seg', 'ref') if d.get(k) is not None and d.get(k) is not False)
+        return ir.Type('ptr', elem=type_from(d['to']), space=d['space'], **extra)
     if k == 'selector':
         return ir.Type('selector', **({'of': d['of']} if 'of' in d else {}))
     if k == 'fn':
@@ -134,6 +153,10 @@ def sym_json(s):
         d['ret'] = type_json(s.ret)
     if s.varargs:
         d['varargs'] = True
+    if any(s.refs):
+        d['refs'] = list(s.refs)
+    if s.flags:
+        d['flags'] = list(s.flags)
     return d
 
 
@@ -141,7 +164,8 @@ def sym_from(d):
     if d is None:
         return None
     return ir.Sym(d['kind'], d['name'], d.get('owner'), d.get('static', False), type_from(d.get('type')),
-                  [type_from(p) for p in d.get('params', [])], type_from(d.get('ret')), d.get('varargs', False))
+                  [type_from(p) for p in d.get('params', [])], type_from(d.get('ret')), d.get('varargs', False),
+                  d.get('refs', ()), d.get('flags', ()))
 
 
 # ---------------------------------------------------------------------------------------------- nodes
@@ -175,8 +199,8 @@ def to_json(node):
     return d
 
 
-_TYPED = frozenset(('type', 'extends', 'ret', 'elem', 'test', 'of', 'qualifier'))
-_TYPE_LISTS = frozenset(('implements', 'throws', 'types', 'typeargs'))
+_TYPED = frozenset(('type', 'extends', 'ret', 'elem', 'test', 'of', 'qualifier', 'layout'))
+_TYPE_LISTS = frozenset(('implements', 'throws', 'types', 'typeargs', 'bounds'))
 
 
 def from_json(d):
