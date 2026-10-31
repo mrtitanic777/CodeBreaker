@@ -64,7 +64,8 @@ F. **Path-exploring judge** (6): concolic execution on the emulators, judging a 
 
 The database and the engine are `codebreaker/engine/`, and the 16-bit module build runs on them
 behind a switch: `python -m codebreaker build <module> --engine`, or `CB_ENGINE=1` (module.build
-then hands a 16-bit module to the engine). The old path is still the default.
+then hands a 16-bit module to the engine). (Since 2026-10-31 the engine is the default and
+`CB_ENGINE=0` is the fallback -- "Built: the engine is the default" below.)
 
 **The database** (engine/facts.py). One SQLite file per binary, state/db/<sha256>.sqlite. A fact
 is (kind, key, value): `function.object` at `1:7cd4` (a function's address in the original), or
@@ -267,6 +268,25 @@ others), so it leaves out other ones (8 the printed run could not make now have 
 functions after a crash are typed in another process. That run also looped for hours before
 decompiler._resuming took the last function written, in the description's order, as the one it
 died on. Making PrintL2 survive those functions is the next step for USER.
+
+**No function lost while writing L2 (2026-10-30).** A census of every function the decompiler
+gives no C with L2 on -- the 16-bit gate set, the 32-bit sets, the golden corpus, the Xbox 360 HUD --
+found three causes, each now fixed: (1) the core died (an
+access violation) on a supplied jump table (`J` line) whose jump the function's flow never
+reaches: USER's MSGTHKCONNECTIONDATALS and sub_28_444E, the two the process "died on" (fork
+change C21, GHIDRA_FORK.md); (2) a switch on a pointer: PrintC casts each case label, and the cast
+PrintL2 met while it spelled the label was left waiting for operands, swallowing every statement
+after the switch -- Unsupported, so declined (USER sub_3_160A, sub_4_3FBE, GDI sub_22_0B96); the
+labels are now Cast nodes, and the back end writes such a switch on the pointer's integer
+(`switch((uint2)p) { case 0x8:`), since C switches on integers only; (3) an array element's
+constant index past 9, which PrintC writes as hexadecimal text (`auStack_40c[0xb]`): Unsupported
+(COMCTL32 sub_02C195, SHELL32 sub_0252EC), now a literal. An operator left waiting across
+expressions now always gives Unsupported (the back end declines) instead of a statement silently
+emptied. `CB_CRASH_TRACE=1` makes the decompiler write a crash's stack (function, file, line,
+from a RelWithDebInfo build's .pdb). What is left without C fails in the core with L2 off too:
+flow past the instruction limit or bad instructions (data the description lists as functions --
+the THKCONNECTIONDATA tables, USER32/GDI32 flat thunks), then over the memory budget at the larger
+limit.
 
 ## Built: phase F (2026-10-29)
 
@@ -867,13 +887,16 @@ change to one function's code judges that one, one that does not compile is not 
 with the build's files gone builds again there and judges all); test_platforms (every lane
 platform's steps named); test_ui, test_mcp, test_service, test_plumbing, test_frozen, test_verification, test_whole_module, test_drivers, test_dos, test_powerpc, test_knowledge, test_symbols, test_analysis and tests/java/test_kind pass; tools/check_imports passes, tools/tidy reports nothing in these files (its findings are in c_text, describe, windows16 and translate/backends/c.py, other work).
 
-**Left.** The inner caches of the stages (state/cache: the compiler's objects in build/functions,
-masm, msc6, the period compiler's in verify/authored/match, origin16, and the 16-bit gate's and the
-decompiler's, which are other work now) are still base/cache.py: the lanes' steps are the outer
-layer, as phase A's were, and each goes as its stage becomes steps of its own (the compiler's
-objects are per text, not per binary: they need a compile step the build asks, as engine/win16.py's
-function.object). The engine path is behind its switch; the old reconstruct.run and module.build
-paths stay the default until the switch is turned on for all.
+**Left.** The inner caches of the stages (state/cache: masm, msc6, the period compiler's in
+verify/authored/match, origin16, and the 16-bit gate's and the decompiler's, which are other work
+now) are still base/cache.py: the lanes' steps are the outer layer, as phase A's were, and each
+goes as its stage becomes steps of its own. (Since 2026-10-31 the 16-bit compiler object cache has
+moved: engine/win16.py's function.object and function.never_set run the compiler directly through
+build/functions._run_compile / _run_never_set, so that fact IS the per-text object cache, keyed by
+the engine's inputs (function.source, ne.header, the tool), not base/cache.py's objects/never_set
+kinds -- those stay for the old reconstruct.run/module.build paths and for the link's un-served
+compiles. See "Built: the engine is the default".) The 32-bit build still caches whole in
+base/cache under its lane.pe.build fact.
 
 ## Built: one Module model, the writers as back ends (2026-10-30)
 
@@ -1057,6 +1080,119 @@ writers' printed "builds back THE SAME" and build/driver's same/DIFFERS checks a
 verdicts. driver.py's limit `layout-differs` is not in V.WEAK_LIMITS (so it does not make a match
 weak), as before. coverage/reach.md's "Unverified" column counts no-compile too.
 
+## Built: the engine is the default (2026-10-31)
+
+The engine path is now the default. `reconstruct.run` (so `measure` and `sweep`), `build/module.build`
+and `measure` route to it unless `CB_ENGINE=0`; `engine.enabled()` is the one reader (CB_ENGINE unset
+or not "0"), and `build`/`measure` take `--no-engine` for the fallback. The old direct paths
+(reconstruct.run's own decompile-build-judge, module.build's own build loop) stay reachable under
+`CB_ENGINE=0`, to be deleted at the next milestone (docs/NATIVE.md's four moves: full regression --
+Setup boots, the slow suites, a full sweep -- before deletion), not now.
+
+`lanes.on(path)` gates which binaries the engine's judge handles: every platform that has a lane,
+which today is all thirteen but the original Xbox (xbe: loader and CPU only, no lane -- it is judged
+through its PE image elsewhere). So ne, pe, le, dos, powerpc, java and the six console/home-computer
+machines all go through the engine.
+
+**Confirmed identical to the old path** (fresh state each, the function store's verdict rows -- addr,
+verdict, reason, limits, name -- and the linked image compared, old vs engine):
+
+    module         lane   verdict counts (old == engine)                               identical
+    lzexpand.dll   ne     equivalent 30, divergent 14, no-compile 2                     yes; image byte-identical
+    keyboard.drv   ne     equivalent 40, divergent 21, consistent 4, no-compile 5       yes
+    comm.drv       ne     equivalent 20, divergent 3, consistent 18                     yes
+    krnl386.exe    ne     equivalent 222, divergent 504, consistent 399, no-compile 41  yes (1166 rows; old 661 s, engine 355 s cold)
+    version.dll    pe     equivalent 28, divergent 4, no-compile 12                     yes
+    imm32.dll      pe     equivalent 73                                                 yes
+    lz32.dll       pe     equivalent 17, divergent 3, no-compile 19                     yes; image == but for the PE time stamps (5 bytes)
+    splitter.vxd   le     equivalent 6                                                  yes
+    srammtd.vxd    le     equivalent 1                                                  yes
+    dblbuff.sys    dos    equivalent 9                                                  yes
+
+(The powerpc, java and console lanes were gated the same way in phase D/F -- their before==after
+evidence and tests are above and in test_powerpc / test_nes / test_z80 / test_m68k; they are
+unchanged here.)
+
+**The cold vs warm re-sweep** (20 PE modules, one state folder, the engine default, low_load 3):
+
+    cold (empty state and cache)   220.2 s   239 functions, VERIFIED 174, weak 5, runtime 51, UNVERIFIED 9
+    warm (facts kept, nothing changed)  1.5 s   the same 239, nothing remade
+
+The warm re-sweep makes no function again -- every fact is current -- so a re-sweep after a change
+redoes only the functions it touched, which is the point of the engine being the default (a cold
+sweep/census under the old default re-did everything every time).
+
+**The compiler object cache moved** to being an engine step (item 3, "Left" above): engine/win16.py's
+function.object and function.never_set run the compiler through build/functions._run_compile /
+_run_never_set (a cacheless core split out of _compile / never_set, with _adjust_flags), so the
+fact store is the per-text object cache, keyed by function.source, ne.header and the tool. base/cache.py's
+objects/never_set kinds stay for the old paths and the link's un-served compiles (data, stand-ins the
+linker decides). Left as base/cache for now, each to move as its stage becomes a step: the 32-bit
+build (cached whole under lane.pe.build), masm, msc6, the period compiler's byte-match cache, origin16,
+the 16-bit gate's and the decompiler's.
+
+Tests (fresh): test_frozen (22), test_engine (13), test_verification (21), test_whole_module (15),
+test_drivers (16), test_xex (4, 1 skipped), test_service (11), test_ui (10), test_translate,
+test_plumbing (17), check_imports (524); l2c --made lzexpand/keyboard/comm/lz32 223 of 223 the same.
+(No Setup boot, no full sweep -- those are the milestone.)
+
+## Built: the engine and the store in C++ (2026-10-31)
+
+NATIVE.md step 6. The program database, the engine's core, the function store, the knowledge
+base's database and the verdict vocabulary are `native/engine` (cbengine.dll, on SQLite's C API;
+the shim is engine/native_engine.py), behind `CB_NATIVE_ENGINE` -- on by default since the gate,
+0 for the Python. The on-disk schema is unchanged: every database, store and knowledge base written
+before reads unchanged, and either side reads what the other wrote.
+
+What the engine is, part by part, now:
+
+    facts.py's Database                 C++ (open_at gives the C++ one; Row, encode/decode stay Python)
+    engine.py's Run, Context            C++: the registry, staleness, inputs, early cutoff, the pool
+    engine.step, Step.version           Python (the step is a Python function; its version a digest of its source)
+    the steps themselves                Python, called back from the C++ run (win16.py's, lanes.py's)
+    store/functions.py                  C++ (FunctionStore gives the C++ one)
+    knowledge/store.py                  C++ (values decoded in Python; the per-process tables Python's)
+    knowledge/reads.py                  recording stays Python (the accessors are Python); digests C++
+    verify/verdicts.py                  C++ (verdict, klass, match, classify; the tables are the words)
+
+Gate (NATIVE.md step 6): eight modules -- lzexpand.dll, keyboard.drv, comm.drv (16-bit), lz32.dll,
+version.dll, imm32.dll (32-bit), splitter.vxd, choice.com -- measured from an empty state with the
+switch off and on: all 30,974 stored rows identical (facts with their inputs, the store's rows, the
+index, the knowledge base); the warm re-run made the same one fact per module on both sides; one
+knowledge piece changed made the same 87 facts again on both sides (3 of lz32's verdicts judged,
+36 kept), and putting it back did the same. Two things found, the same on both sides: lane.ne.module
+pickles Python sets, so its hash follows the process's string-hash seed (an equal value; early cutoff
+stops it at the functions); splitter's lane.le.profile records a knowledge read on a warm run that
+the cold run did not record.
+
+**Left.** The steps are the engine's to move next: each is still a Python callback, and on a warm
+check the always-run profile step and the decoding of the values asked for are most of the time, so
+the C++ core alone is level with the Python there. The value encoding (JSON, pickles) is Python's
+while values are Python objects. The Python Database, Run/Context, FunctionStore and KnowledgeBase
+go at the next milestone. SQLite comes from an installed toolchain (MSYS2's UCRT64 header and DLL);
+vendoring the amalgamation would make native/engine build alone.
+
+## Built: the L2 core and the C back end in C++ (2026-10-31)
+
+NATIVE.md step 5. The L2 tree -- ir.py's node model, l2.to_json / from_json, l2.validate -- is
+`native/l2`'s `l2core` (value.hpp: a value with Python's semantics; json.hpp: Python's json; l2.hpp:
+the nodes, types, symbols and the schema), the base the translator back ends sit on (the C++17 back end,
+`l2cpp17`, already does). The decompiler's C writer, backends/c.py with every c_text pass done on the
+tree, is `l2c` on it, in cbl2.dll; backends/c.py's entry points dispatch to it by `CB_NATIVE_L2` (on by
+default since the gate, 0 for the Python; shim: translate/native_l2.py). So decompile -> L2 -> C is C++
+but for c_text's module assembly, which stays the Python glue that calls the writer.
+
+    l2.py / ir.py                       C++ core (Python's own stays for the Python front ends' trees)
+    backends/c.py                       C++ (l2c), behind CB_NATIVE_L2; the Python the fallback
+    c_text.compilable16/32/powerpc      Python glue around it
+    struct_text.plan                    Python (analyze.structures: the loaders step's)
+    asm_blocks, frame16, shape16        Python (off by default)
+
+Gate: the core round-trips 6,644 recorded L2 documents byte for byte and agrees with jsonschema on
+every one checked; the writer makes every function's C, the header and the tables identical off and on
+for 13,965 entries over the 16-bit set, the 32-bit set (structures on and off) and the PowerPC module.
+The Python writer goes at the next milestone.
+
 ## Decisions, and what is left open
 
 - C++ wherever possible (Logan, 2026-10-30; this reverses "Python stays the language of the
@@ -1064,7 +1200,10 @@ weak), as before. coverage/reach.md's "Unverified" column counts no-compile too.
   switch, gated on identical output, then made the default, then the Python deleted at the next
   milestone; Python keeps the glue (command line, terminal UI, MCP). The plan, in measured-cost
   order, is docs/NATIVE.md. Step 1 is done: the 32-bit run recorder (native/tracer, cbtrace.dll:
-  trace_function's hooks, `CB_NATIVE_TRACE`).
+  trace_function's hooks, `CB_NATIVE_TRACE`). Step 6 is gated and the default: the engine and the
+  store (native/engine, cbengine.dll, `CB_NATIVE_ENGINE`; "Built: the engine and the store in C++").
+  Step 5 is gated and the default: the L2 core and the C back end (native/l2, cbl2.dll,
+  `CB_NATIVE_L2`; "Built: the L2 core and the C back end in C++").
 - SQLite, not a server database: one file per binary is easy to delete, copy and inspect.
 - Open: how a fact made by a period compiler (DOSBox-X) is keyed (the kit's files' hashes); how the
   service and other sessions share a machine (the load setting). (Decided: verdicts from before the
