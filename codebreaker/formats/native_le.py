@@ -8,11 +8,6 @@ A temporary shim (docs/NATIVE.md, step 4).
 from codebreaker.formats import le, native
 
 
-def image_args(lf, *rest):
-    """(bytes, arguments) for a question about an image: its header's offset first."""
-    return lf.d, (lf.lfa,) + rest
-
-
 def _opened(data, pairs):
     """[(name, LEFile)] for (name, lfa) pairs found in `data`, opened in order (as the Python
     opens them: one that fails raises there)."""
@@ -44,7 +39,13 @@ class LEFile(le.LEFile):
 
     @classmethod
     def from_buffer(cls, data):
-        return cls(data, native.call("le.from_buffer", data))
+        try:
+            lfa = native.call("le.from_buffer", data)
+        except native.Fallback:
+            lfa = int.from_bytes(data[0x3c:0x40], "little")
+            if data[lfa:lfa + 2] not in (b"LE", b"LX"):
+                raise ValueError("not an LE/LX image (sig=%r)" % data[lfa:lfa + 2])
+        return cls(data, lfa)
 
 
 def _object_of(lf, answer):

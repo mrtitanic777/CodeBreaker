@@ -24,6 +24,7 @@ and are named in one file, `settings.json` at the top of the checkout:
     engine_bin      folder of cbengine.dll: the engine and the store in C++ (native/engine)
                     (default: native/tracer/build/bin)
     formats_bin     folder of the file-format readers in C++, formats.dll (default: native/formats/build/bin)
+    dosexec_bin     folder of cbdos.dll: the DOS executive and DPMI host in C++ (default: native/dosexec/build/bin)
     visual_studio   a Visual Studio install with clang-cl (VC/Tools/Llvm), which builds XenonRecomp
                     and recompiled Xbox 360 projects  (default: the newest vswhere finds)
     ppc_binutils    folder of PowerPC binutils that know VMX128 (powerpc-none-elf-as/objdump), for
@@ -79,6 +80,7 @@ DEFAULTS = {
     "tracer_bin": os.path.join("native", "tracer", "build", "bin"),
     "formats_bin": os.path.join("native", "formats", "build", "bin"),
     "engine_bin": os.path.join("native", "engine", "build", "bin"),
+    "dosexec_bin": os.path.join("native", "dosexec", "build", "bin"),
     "ppc_binutils": os.path.join("toolchains", "binutils-ppc"),
     "converted": "Converted",
     "nasm": os.path.join("native", "nasm", "build", "bin", "nasm.exe"),
@@ -89,7 +91,7 @@ DEFAULTS = {
                                        # with the functions shared among processes as the governor allows (base/parallel.py)
     "struct_recovery": "all",          # structures from field accesses: off, 32 (32-bit x86 only), all
 }
-_PATHS = ("corpus", "openwatcom", "decompiler_bin", "xex_bin", "tracer_bin", "formats_bin", "engine_bin", "state", "powerpc_tools", "powerpc_lib", "period_compiler", "dosbox_x", "msc6", "xenix_c", "masm", "nasm", "msvc152",
+_PATHS = ("corpus", "openwatcom", "decompiler_bin", "xex_bin", "tracer_bin", "formats_bin", "engine_bin", "dosexec_bin", "state", "powerpc_tools", "powerpc_lib", "period_compiler", "dosbox_x", "msc6", "xenix_c", "masm", "nasm", "msvc152",
           "java", "retromcp", "xbox360_sdk", "host_cxx", "msbuild", "java_overlays", "java_libs",
           "visual_studio", "ppc_binutils", "converted", "xbox360_keys", "xbox360_crypto_bin", "ilspycmd", "xna_overlays",
           "win95_installed_hd")
@@ -162,6 +164,27 @@ def state(*parts):
     path = os.path.join(get("state"), *parts)
     os.makedirs(os.path.dirname(path) if parts else path, exist_ok=True)
     return path
+
+
+def load_native(path):
+    """ctypes.CDLL of a native library, loaded from a copy keyed on its bytes (state/dll/<hash>/), so a
+    running process (the MCP servers, `serve`) never holds the build's own file open and a rebuild is
+    never blocked. The original's folder stays on the DLL search path for anything it depends on."""
+    import ctypes
+    import hashlib
+    import shutil
+    data = open(path, "rb").read()
+    copy = state("dll", hashlib.sha256(data).hexdigest()[:16], os.path.basename(path))
+    if not os.path.isfile(copy):
+        tmp = "%s.%d.tmp" % (copy, os.getpid())
+        shutil.copyfile(path, tmp)
+        try:
+            os.replace(tmp, copy)
+        except OSError:                                      # (another process put the same copy there)
+            os.remove(tmp)
+    if hasattr(os, "add_dll_directory"):
+        os.add_dll_directory(os.path.dirname(os.path.abspath(path)))
+    return ctypes.CDLL(copy)
 
 
 def export_for_carried_over_code():

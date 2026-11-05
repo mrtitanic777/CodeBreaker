@@ -203,11 +203,9 @@ sqlite.org, its SHA3-256 checked against the one published; public domain; downl
 go-ahead, 2026-10-31) and compiled into cbengine.dll statically: the build needs nothing outside
 the project and no SQLite DLL is shipped beside it.
 
-**The switch.** `CB_NATIVE_ENGINE` (DEFAULT in native_engine.py; 0 = the Python engine and store).
-It is read when a database, a store or a knowledge base is opened, and the object stays on the side
-it was opened on, so one process can hold both (tests/test_native_engine.py does). Without the
-built DLL the Python runs (native_engine.why_not() says why). The switch is not part of any step's
-stamp (engine/lanes.py `_SKIP`), so both sides make facts of the same versions. Build:
+**The switch** (gone: deleted with the Python at the 2026-11-04 milestone, below). It was
+`CB_NATIVE_ENGINE`, read when a database, a store or a knowledge base was opened; without the built
+DLL opening one now raises (native_engine.why_not() says why). Build:
 
     (vcvars64)  cmake -S native/engine -B native/engine/build -G Ninja -DCMAKE_BUILD_TYPE=Release
                 cmake --build native/engine/build
@@ -265,8 +263,10 @@ each check is mostly the always-run profile step and decoding the values asked f
 What the C++ engine opens is the steps' turn: with the store and the scheduler native, a step
 moved to C++ no longer crosses into Python at all.
 
-Identical everywhere tested, so the switch is on by default (`CB_NATIVE_ENGINE=0` falls back). The
-Python Database, Run/Context, FunctionStore and KnowledgeBase are deleted at the next milestone.
+Identical everywhere tested, so the switch went on by default; the Python Database, Run/Context,
+FunctionStore and KnowledgeBase were deleted at the 2026-11-04 milestone (below), and
+tests/test_native_engine.py now holds the C++ to the Python's answers as recorded before they went
+(tests/data/native_engine_golden.txt).
 
 **Tests.** `ctest --test-dir native/engine/build` (cbengine_test: the C interface alone, 43 checks:
 digests and blobs, a run with steps written in C++ -- made once then kept, early cutoff, a changed
@@ -477,6 +477,31 @@ CTest: 8 suites, 70 checks (scopes, inference, specialization, closures, generat
 regex, files). Left: the C++17 back end over this L2; `next()`/`zip()` over generators, escaping
 closures, variants beyond scalars.
 
+**Translated => compiles => agrees (2026-11-04).** The numbers above counted functions nothing had
+compiled. Now `l2cpp17` is linked into the engine: a function counts as translated only when the
+back end writes it (declines refuse that one function and its callers), `--cpp DIR` writes every
+module, and the judge (state/work/pyengine2/judge.py, oracle side) compiles all of it with MSVC,
+links one driver and runs every module-level function on generated inputs beside the Python,
+comparing results and exception names; what does not compile or agree is refused through
+`native/pyengine/hints/refuse.json` with the judge's reason. Getting there was mostly back-end and
+runtime work the judge found: no C++ had existed for the extensions' library rows (now
+`native/ported/include/py_os.hpp`: open/files, os/os.path/shutil/time, hashlib, re over pyre,
+generators, variants; `py_unicode.hpp`: Unicode's isalpha/isdigit/isnumeric), the engine's L2 had
+dropped class types' record/ref flags, `1 << 32` on a C++ int, `d.get(k)` not None when absent, NUL in
+string literals, CRT macros as names. Also new: getattr with a constant name (the attribute when it
+is always there, the default when it never is), hand-written parameter hints
+(`hints/types.json`), module names whose value calls a refused function refused with their readers.
+
+| policy | translated | compile | run | agree | old engine's, byte-identical |
+|---|---|---|---|---|---|
+| strict | 472 (2.1% of lines) | 472 | 287 | 287 | 264 / 274 (10 refused: do not compile or agree) |
+| checked | 582 (2.8%) | 581 | 332 | 332 | 339 / 356 (17) |
+
+The leaf packages (coverage, jobs, store, knowledge) are glue over sqlite3, threads, contextvars,
+process pools, csv and json: parameter hints do not move them (8 hints on knowledge's facade: 2
+functions). The engine carries computation -- format readers, decoders, text helpers; glue is
+cheaper to write by hand. CTest: 10 suites, 87 checks (+ `dynamic`, `backend`).
+
 ## Step 5 (now first): the L2 core and the C back end -- `native/l2`
 
 Logan, 2026-10-31: "All of it needs to be C++." The translator's core moves first: the L2 tree, and the
@@ -558,9 +583,9 @@ the loaders step's -- native/formats is there to build on); the passes before th
 16-bit function's instructions, asm_blocks, frame16 and shape16 (CB_ASM_BLOCKS / CB_FRAME16, off by
 default; an uncommitted capstone wrapper for them waits in the worktree).
 
-**The switch.** `CB_NATIVE_L2` (default 1; 0 = the Python). backends/c.py's entry points dispatch by it
-(native_l2.install); inside the Python writer its own calls stay Python's. Without cbl2.dll the Python
-runs (native_l2.why_not()). The shim hands values over as JSON: an L2 document once and then by number
+**The switch** (gone: the Python writer and `CB_NATIVE_L2` were deleted at the 2026-11-04 milestone,
+below). backends/c.py's entry points are native_l2's; without cbl2.dll a call raises
+(native_l2.why_not()). The shim hands values over as JSON: an L2 document once and then by number
 (the decompiler's note handed over as the text it was read from), a function document's four small
 answers in one call (`describe`), a module's large flat sets once and then by number; the deep entries
 run on a fiber with a 512 MB stack on the caller's own thread.
@@ -603,8 +628,7 @@ seconds to cbl2_profile.txt: what is left is spread over the passes (far_locals,
 caller_frame_slots, names_used, heading_facts each about a tenth), the layouts about a tenth.
 
 **Left.** The module assembly (c_text) and struct_text.plan into C++, after which nothing crosses the
-shim per function; asm_blocks / frame16 / shape16 (off by default); the Python writer deleted at the
-next milestone.
+shim per function; asm_blocks / frame16 / shape16 (off by default). (The Python writer: deleted, 2026-11-04.)
 ## Step 4 (readers moved, gated, on): formats and loaders -- `native/formats`
 
 Logan, 2026-10-31: "All of it needs to be C++." The file-format readers of codebreaker/formats/
@@ -728,6 +752,104 @@ Writing all 556 modules of codebreaker/ takes 1.9 s through the shim. CTest `cpp
 rules' choice, a Python module and a Java program to the gate's text; tests/translate (the MSVC
 semantics test, the java_modern programs beside the JVM) judge it compiled and run.
 
+## Step 7, first piece (gated, on): the DOS executive -- `native/dosexec`
+
+exact/emu/dos.py `run()` (the real-mode DOS executive: PSP, the MCB arena in guest RAM, MZ load and
+relocation, INT 20h/21h -- console, files by handle and by FCB over a MemFS or the disk, memory,
+EXEC and 4B03h overlays, the PSP calls, version and clock -- installed real-mode vectors, INT 15h)
+and exact/emu/dpmi.py (the DPMI host TNT ML runs under: the mode switch, INT 31h, raw switches,
+protected-mode dispatch, real-mode interrupt reflection) are ported by hand, line for line, into
+`cbdos.dll` (exec.cc, dpmi.cc, mcb.cc, fs.cc; C interface cbdos.h).  It calls the very unicorn.dll
+Python loaded, maps the low megabyte from its own buffer, and keeps Python's error texts (the
+block and time limits, cpu faults, "not implemented") because callers keep them (port/verify.py).
+Done by hand, not through the porting engine.
+
+The shim is codebreaker/exact/emu/native_dosexec.py: dos.run hands it a run when the switch is
+on and the run has no Python hooks of its own (`instrument`, `instrument_when`, `driver` -- the
+replay and hybrid tools), no DPMI host object made by the caller, and a plain `dos.MemFS` or none.
+A MemFS's files, hidden folders and removals go over; what the run set or removed comes back into
+the same MemFS.  Every caller (build/native_dos.py, exact/toolchain.py, link.py, linkwhole.py,
+mspascal.py, port/asm16.py, port/verify.py) is unchanged.
+
+One deliberate difference: disk files are unbuffered CRT descriptors, where Python's were buffered
+file objects; what a program writes is on the disk at once, so an EXEC child sees all its parent
+wrote (under Python a parent's last unflushed bytes were invisible to it).  No gated run differs.
+
+The switch is **`CB_NATIVE_DOSEXEC`** (default 1; 0 = the Python executive, as also without the
+DLL).  The gate (state/work/dos-native/gate*.py, Python vs C++, each in a fresh process, every
+output kept and compared whole):
+
+| set | entries | identical | Python | C++ |
+|---|---|---|---|---|
+| MASM 5.10A on 60 self-contained DOS 4.5 sources (build/masm.py's native path: .OBJ, .LST, log) | 60 | 60 | 38.1 / 36.4 s | 17.2 / 4.9 s |
+| the same, 15 in one work folder (`assemble_many`) | 1 | 1 | 5.8 / 8.3 s | 2.7 / 0.8 s |
+| TNT ML (DPMI) on 40 Win95 VxD sources, OMF and COFF (objects, console) | 80 | 80 | 70.2 / 76.6 s | 39.1 / 22.9 s |
+| dos.run not fast (exit, console, the executed-block set, steps, trace_calls counts, files left) | 6 | 6 | 13.0 / 10.4 s | 1.0 / 0.7 s |
+| dos.run on a MemFS (the files and removals it leaves) | 10 | 10 | 1.0 / 0.8 s | 0.8 / 0.7 s |
+| exact/toolchain.py: MSC 3.00, 4.00, 5.00 (CL EXECs C1/C2/C3), MASM 5.10, MASM 1.00 on 12 recovered C / asm sources each, MemFS | 60 | 60 | 35.9 s | 32.6 s |
+| the same on the disk (CB_MEMFS=0) | 60 | 60 | 26.5 s | 16.4 s |
+| MSC 5.00's LINK (response file, PSP 1000h, not fast) + EXEMOD; DOS 2.0 LINK and MASM (FCB I/O, block limit); SORT/FIND/FC with stdin | 34 | 34 | 22.9 s | 14.8 s |
+
+311 / 311 identical.  tests/test_dos.py with the switch on: 19 passed, 1 skipped (the native
+decompiler not built), including test_native_masm_matches_dosbox, test_native_tnt_ml_matches_dosbox
+and the DPMI and MCB-walker programs.  The time is now Unicorn's own (translation and execution of
+the tools); a run that called Python per block (not fast) is 12-15x faster; MASM 2.2-7.5x and TNT ML 1.8-3.3x
+(the first five rows were run twice, "first / second": the machine was shared with another session's
+builds, and the first C++ run overlapped the Python one).
+
+Left: exact/emu/isis.py (an 8080 interpreter in Python for the ISIS-II tools, PL/M-86) and
+exact/emu/xenix.py (a XENIX a.out runner on Unicorn with its own syscall trap) share nothing of
+the executive and are their own pieces.  The runs with Python hooks stay Python.
+
+## The milestone of 2026-11-04: the replaced Python deleted
+
+The regression, every native switch at its default (on), in a worktree with every native piece
+built from its own sources and a fresh state folder:
+
+- **run_all, the slow suites included:** 47 of 48 suites pass. The one failure is tools/tidy.py (19
+  unused imports and definitions, static, older than this milestone and untouched by any switch).
+- **The all-15 MINI.CAB Setup boot:** all 15 modules rebuilt from source (module.build: GDI 118
+  functions as C, USER 514, KRNL386 18 ...), booted together: PASS, Setup's License page.
+- **A sample sweep** (43 modules: about ten each of PE, NE, LE and DOS spread by size, plus the
+  10-30 milestone's flagged system.drv, mouse.drv, rasapi16.dll), against the main store's last
+  results: 38 the same or better, 5 worse (netcpl.cpl, awdevl16.dll, system.drv, mouse.drv,
+  rasapi16.dll -- all 16-bit). Each of the 5 measured again with every native switch at 0 in a
+  fresh state folder gave exactly the same counts: older regressions, none caused by the C++.
+
+So the Python behind two switches is deleted:
+
+| switch | deleted | lines removed |
+|---|---|---|
+| `CB_NATIVE_L2` | backends/c.py's Python writer (all but MOVED and the pass lists, Decline, SIZEOF, _param_name; the 21 entry points bound to native_l2's), native_l2's switch and dispatcher, tests/translate/test_native_l2.py (test_c_backend.py runs every case through the C++). The compilable16 cache key and the 16-bit lane's module stamp now carry cbl2.dll's identity. | 4,625 |
+| `CB_NATIVE_ENGINE` | facts.py's Python Database and its helpers, engine.py's Run and Context, store/functions.py's FunctionStore, knowledge/store.py's KnowledgeBase, reads.digest's fallback, the switch in native_engine.py and verdicts.py | 1,653 |
+
+After the deletions: run_all --quick passes but tools/tidy.py (17 now, the same older ones),
+tools/check_imports 563/563, and the all-15 MINI.CAB modules rebuilt with the deleted code gone
+boot together to Setup's License page again.
+
+Kept, and why:
+
+- **`CB_NATIVE_TRACE`, `CB_NATIVE_TRACE16`, `CB_NATIVE_TRACE_DRV`:** the Python hooks still run every
+  run beside a shadow (the path explorer, step 3 not done), and the 16-bit recorded-system and
+  prelude runs. The only replaced-only Python is the 32-bit fast path's hook_block and settle (~70
+  lines), which is also the oracle tests/test_native_trace.py holds the fast configurations to; it
+  goes with the rest at step 3.
+- **`CB_NATIVE_FORMATS(_<READER>)`:** the Python readers answer every call the C++ leaves to them
+  (a Fallback: an int past 64 bits, a packed program's unpacker in the emulator, an a.out object, a
+  place past memory; about 725 lines), and native.asker's catch-all makes about 1,600 more reachable
+  on any C++ exception. Only 42 lines are unreachable with the switch on (ne.py's from_buffer body
+  and _parse_header, le.py's from_buffer body), and ne.py is native/ported/ne's source. They go
+  when the catch-all becomes an error.
+- **`CB_NATIVE_NE`** never existed: native/ported/ne is the porting engine's gate, not a loader.
+- **`CB_ENGINE`** (the old direct reconstruct.run / module.build path, ~250 lines) is Python replaced
+  by Python, not by C++; the module.build half also still reports conventions disputes the engine
+  path does not.
+- **Dead by import** (nothing imports them; each a `python -m` tool or a library, none a fallback):
+  exact/fleet.py, formats/mscompress.py, verify/gate16/diverge16.py, formats/xbox/tort.py,
+  formats/xbox/crypto/forensics.py and kdnet.py (1,296 lines), and 11 tools/ scripts run by path
+  (958). Deleted with Logan's yes (2026-11-04) after the merge; git history keeps them. `score16` and `exact` are commands in
+  __main__'s table missing from its listing.
+
 ## The rest, in measured-cost order
 
 Each is measured again at its start (a profile of the slowest real job it serves) before the
@@ -740,7 +862,7 @@ order is trusted; the order below is what is known today.
 | 4 | **Formats and loaders** | formats/ (PE, NE, LE, MZ, OMF, XEX ...), formats/pe_functions.py carving | reading and carving whole images in Python, per process, every run of a tool | a loader library (one per format, the decompiler's loaders reused) giving the same facts |
 | 5 | **The L2 passes and the C back end** | the L2 tree passes and the C writer in Python, after the native decompiler | tree walks over every function, every build | into native/decompiler: L2 built and rewritten there, C written there; Python reads the result |
 | 6 | **The engine and the store** (gated: "Step 6" above) | engine/, store/ on Python's sqlite3 | per-fact Python overhead around SQLite | native/engine: SQLite's C API directly, the engine's scheduler in C++; left: the steps themselves |
-| 7 | **Build orchestration** | build/ (OpenWatcom, MASM, period compilers under DOSBox-X) | process starts and file handling around the compilers | a C++ driver: one process starts the compilers and gathers their output |
+| 7 | **Build orchestration** | build/ (OpenWatcom, MASM, period compilers under DOSBox-X) | process starts and file handling around the compilers | a C++ driver: one process starts the compilers and gathers their output; the in-process DOS executive is done ("Step 7, first piece" above) |
 | 8 | **The rest** | everything else that computes | -- | case by case; the glue (CLI, terminal UI, MCP) stays Python |
 
 Not moved: the period compilers, OpenWatcom, MASM and DOSBox-X (other people's programs, run as
