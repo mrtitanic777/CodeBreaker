@@ -165,6 +165,118 @@ on -- a self-judge of these smaller functions is dominated by the comparer and t
 machinery, not the per-instruction loop; the per-instruction win (the 18 M register and 22 M
 memory reads USER's full gate made) shows on the instruction-heavy full gate, not a capped sample.
 `cbtrace.dll` now carries the 32-bit tracer, the driver recorder and the 16-bit recorder.
+
+## Step 3 (done): the path explorer's shadow -- the same DLL; the tracers' Python hooks deleted
+
+**What moved.** `shadow.cc` (C interface `cbt_sh_*` in cbtrace.h; ctypes in
+codebreaker/emulate/native_shadow.py) is emulate/shadow.py's x86 shadow (Shadow16, Shadow32,
+ShadowLE) and the per-step half of emulate/symbolic.py (its expression constructors, with their
+folds): before each instruction the decompiler's p-code of it is evaluated concretely and
+symbolically at once, the register and memory bytes made from an input kept, and a conditional
+jump over them is a condition of the path. Every step is shadow.py's, in the same order, making
+the same expressions; Python reads them back as symbolic.py's tuples (path, trail, vars, lost) after
+the run. The recorders step it themselves -- recorder.cc / imports.cc (32-bit: each instruction,
+the zero-landing and import stand-ins' `after_call`, an out-parameter's `written`), driver_rec.cc
+(the driver's own code and the landing pads; a service's `after_call` with its carry; the answering
+register's `forget`), w16_rec.cc (each ordinary instruction, its CS base read from the GDT) -- so a
+shadowed run calls no Python per instruction. Python is asked one thing: the p-code of an
+instruction not lifted before in the process (pcode.Lifter.line, pcodecheck's line; parsed and kept
+in C++ by mode, bytes and offset). Values are at most 128 bits (an XMM register): an instruction
+with a wider one ends the shadow ("shadow: wide") where Python's integers went on -- none met.
+
+What stayed Python: symbolic.z3_of and inputs (the solver's side, once per path, not per step),
+verify/concolic.py, and verify/guided.py (it has no per-step part: it runs whole inputs). The
+PowerPC shadow (ShadowPPC) stays Python: the PowerPC interpreter that steps it is Python itself.
+The `inputs` test a shadow is made with is now a list of (low, high) ranges (the three lanes and
+test_concolic changed to say so); a 16-bit shadow's selector bases are the GDT's
+(windows16.selector_base) or real mode's (shadow.real_mode).
+
+**The 16-bit recorder's last Python-only runs.** A recorded-system context (the module's own code
+reached through a recorded far pointer, OWN_BASE: `on_own`, a callback once per such landing) and a
+prelude (`cbt_w16_reset` after the prelude's calls: the path, the count, the reads and writes start
+again, the other counters carry on as trace_function16's did) now run on the C++ hooks too.
+
+**The switch** was `CB_NATIVE_SHADOW` (off, gated, then on); with the Python hooks deleted it is
+gone, as are `CB_NATIVE_TRACE`, `CB_NATIVE_TRACE16` and `CB_NATIVE_TRACE_DRV`: without cbtrace.dll a
+run raises (native_trace / native_win16 / native_driver / native_shadow `require()`, saying why).
+
+**The gate** (state/work/shadow-native: gate.py, runall.py; a fresh CB_STATE each, CB_NO_FP_CACHE=1,
+one worker in-process, the switch off vs on): every verdict row (verdict, reason, limits, detail),
+every exploration's kept inputs and summary, and every shadowed run's (trail, path, vars, lost, cut)
+through measure's own reconstruct.run:
+
+| module | lane | verdict rows identical | explorations | shadowed runs identical | verdicts |
+|---|---|---|---|---|---|
+| ping.exe | 32-bit | 30 / 30 | 27 | 74 / 74 | equivalent 27, divergent 1, no-compile 2 |
+| lz32.dll | 32-bit | 39 / 39 | 18 | 61 / 61 | equivalent 17, divergent 3, no-compile 19 |
+| version.dll | 32-bit | 44 / 44 | 28 | 45 / 45 | equivalent 28, divergent 4, no-compile 12 |
+| tapi32.dll | 32-bit | 186 / 186 | 38 | 59 / 59 | equivalent 37, divergent 24, no-compile 125 |
+| imm32.dll | 32-bit | 73 / 73 | 73 | 73 / 73 | equivalent 73 |
+| lzexpand.dll | Win16 | 46 / 46 | 33 | 450 / 450 | equivalent 30, divergent 14, no-compile 2 |
+| comm.drv | Win16 | 41 / 41 | 38 | 323 / 323 | equivalent 20, consistent 18, divergent 3 |
+| ver.dll | Win16 | 31 / 31 | 21 | 254 / 254 | equivalent 17, divergent 12, no-compile 2 |
+| vkd.vxd | driver | 23 / 23 | 23 | 564 / 564 | equivalent 23 |
+| splitter.vxd | driver | 6 / 6 | 6 | 155 / 155 | equivalent 6 |
+| vpd.vxd | driver | 2 / 2 | 2 | 89 / 89 | equivalent 2 |
+
+Then tests/test_native_trace.py (129 cases, shadowed 32-bit, 16-bit and driver runs and prelude
+runs among them: every record identical both ways -- their agreed digests are now
+tests/data/native_trace_golden.txt, which the C++ is held to), test_concolic, test_run_record and
+test_verification all pass.
+
+**Speed** (CPU seconds of the shadowed runs alone, the same runs; the judge's total in brackets):
+
+| module | Python shadow + hooks | C++ | |
+|---|---|---|---|
+| vkd.vxd | 17.2 s | 4.4 s | x3.9 (judge 310 -> 288 s) |
+| splitter.vxd | 6.6 s | 0.8 s | x7.8 (judge 9.3 -> 3.5 s) |
+| ping.exe | 2.3 s | 0.5 s | x4.2 (judge 29.4 -> 27.3 s) |
+| lzexpand.dll | 16.6 s | 10.0 s | x1.7 (judge 47.3 -> 39.7 s) |
+| vpd.vxd | 0.45 s | 0.30 s | -- |
+
+The 16-bit runs keep Python per call (the NE import oracle, the callees' stand-in) and the branch
+log and ports hooks, so lzexpand gains less. The judge's totals are now spent in the comparer, the
+solver and the build, not the shadow.
+
+**Deleted** (with the Python hooks): emulator.trace_function's hook_code, hook_block, settle,
+hook_write, hook_intr and their state, _memory_hooks, _branch_hook, _decode_branchy, _address,
+_operand_value, _straight_run, _callee_pops, _pattern and five constants only they used;
+trace_function16's hook_code, hook_limited and hook_intr; driver.run's on_code, on_interrupt, on_in,
+on_out and on_memory; shadow.py's UnicornX86 and its Python x86 shadows; the four switches and
+their off branches (WT_DBG's Python-hook path with them). About 1,000 lines. Nothing in the other
+repositories under GitHub/ referred to any of it (Dashboard, Windows95, Win95VM and the rest searched
+for every deleted name and for any use of codebreaker.emulate).
+
+After the deletions: run_all --quick passes (all suites; again with l2, engine, tracer, formats and
+dosexec all built in the worktree), tools/check_imports 559/559, tools/tidy
+clean.
+
+**The GDI link fault of 2026-11-04 (fixed 2026-11-05).** In a fresh state folder `gdi.exe` did
+not link (`E2052: asm/frame38_00.obj: relocation at 0026:0def not in the same segment`). The
+reproduction builds the corpus's `gdi.exe` -- Windows' full GDI (WINDOWS/SYSTEM, 45 segments), not
+MINI.CAB's 36-segment GDI.EXE that the all-15 boot uses (state/mini/original), which has no 32-bit
+segment and builds from a fresh state (24 gated). The fault is the full GDI's own, not a cache's. The full GDI's segments 36 and 38 are 32-bit
+(NE flag 2000h, its flat thunks), and the frame writer (build/asm16.py) decoded them as 16-bit
+code: `66 B8 iw` took the `66 8E` of the next `mov gs, ax` for the rest of an imm32, and the
+`E8 58 73` left over became a near call to 38:7358, past the segment's 13ECh bytes. That place
+became an entry no piece defines, absent.c gave it a stand-in in XCODE, and the near call crossed
+segments. The fix: a 32-bit segment is read with the 32-bit decoder and its functions are all
+rebuilt from their instructions. A near call or jump past a segment's end is bytes, and so is a far
+place past it. The full GDI then links from a fresh state, segments 36 and 38 at their numbers and
+sizes. The all-15 MINI.CAB boot, built from a fresh state: PASS, the License page.
+
+**The linker's backlog.** A 32-bit segment is written into the 16-bit MCODE class, each
+instruction as its bytes with its 32-bit spelling beside them, not as use32 mnemonics. wlink keys a
+class on its name and its bitness (objpass1.c, FindALeader), so `order clname MCODE ...` cannot
+place a use32 segment among the 16-bit ones. Written use32, CODE36 and CODE38 went after every
+16-bit segment and renumbered them. wlink's Windows NE writer also sets no 2000h flag for a use32
+segment, so the built GDI's 36 and 38 carry 1D10h where the original has 3D10h. To write them as
+use32 source that keeps both: wlink's ORDER taking use32 segments into a 16-bit class's sequence,
+and the NE writer setting 2000h.
+
+The 16-bit recorded-system context path has no record-level case of its own in test_native_trace
+(prelude runs do), only the judge's.
+
 ## Step 6 (gated): the engine and the store -- `native/engine`
 
 **What moved.** `cbengine.dll` (native/engine; C interface cbengine.h; ctypes in
@@ -629,7 +741,7 @@ caller_frame_slots, names_used, heading_facts each about a tenth), the layouts a
 
 **Left.** The module assembly (c_text) and struct_text.plan into C++, after which nothing crosses the
 shim per function; asm_blocks / frame16 / shape16 (off by default). (The Python writer: deleted, 2026-11-04.)
-## Step 4 (readers moved, gated, on): formats and loaders -- `native/formats`
+## Step 4 (six readers moved and their Python deleted; the rest of formats/ to go): formats and loaders -- `native/formats`
 
 Logan, 2026-10-31: "All of it needs to be C++." The file-format readers of codebreaker/formats/
 are moving into one library, `formats.dll` (native/formats; setting `formats_bin`, default
@@ -705,6 +817,230 @@ disasm_whole32 can move once formats.dll loads Capstone as cbtrace.dll does), in
 detect.py, resources.py, fonts.py, mscompress/cab/lzx, media/gfx/xnb, powerpc_image.py,
 xex_imports/xex_edit, the console ROM readers (gb, genesis, sms, nes, msx, zx) and formats/xbox/
 (the container readers and the crypto tools). Each follows the same pattern.
+
+### 2026-11-04 (evening): the six readers' Python deleted
+
+**The Fallbacks closed.** Counted over the whole corpus with the gate (native/formats/gate.py
+now lists every Fallback reason it meets and fails on any), the only one ever reached was
+`dos.read: a program whose unpacker runs in the emulator` (10 files). That is now C++:
+dos/unpack.cc is emulate/unpack.py on Unicorn's C API (core/uc.h, the very unicorn.dll Python's
+`unicorn` package carries, handed over once by native.py through `cbf_unicorn`; nothing linked).
+The rest, never reached by any file, now answer instead of falling back: a PE entry past 64 bits
+is written as the 65-bit int Python made (`Out::uinteger65`); `out[base:base+HEADER_SIZE] = hdr`
+past an LE image's end appends as Python's slice does; unpacked_file's relocation outside the
+image reads with unpack_from's rules (negative counts from the end, else struct.error); an int
+past 64 bits raises OverflowError; an allocation past memory (an LE object/page copy, an NE
+alignment past 2**40, an OMF segment or repeat, a PE export table of 2**26+ slots) raises
+MemoryError; an argument that is not the expected dict, or a malformed argument stream, raises
+TypeError; and any other C++ exception is raised as RuntimeError("formats.dll: ...") instead of
+handing the call to Python. The one Fallback left is omf.read's a.out object, which omf.read
+itself hands to exact/aout.py before asking the C++.
+
+**The gate** (switch off = the Python readers, on = the C++, every fact compared), after the change:
+
+| reader | corpus | files | identical | fallbacks | Python s | C++ s |
+|---|---|---|---|---|---|---|
+| MZ/DOS | Win 1.0/3.1/95/98 | 10,042 | 10,042 | 0 (was 10) | 50.59 | 6.99 |
+| PE | Win 1.0/3.1/95/98 | 10,042 | 10,042 | 0 | 9.68 | 11.50 |
+| NE | Win 1.0/3.1/95/98 | 10,042 | 10,042 | 0 | 47.95 | 19.43 |
+| LE | Win 1.0/3.1/95/98 | 10,042 | 10,042 | 0 | 25.84 | 20.13 |
+| OMF | the kits | 810 | 810 | 0 | 6.76 | 8.34 |
+
+(DOS is 7x faster: the 10 packed programs' unpackers now run in C++.) XEX's questions did not
+change (90/90 identical at its own gate); its re-run over the Xbox 360 library was stopped at the
+library walk. A new question, `dos.read_mz` (kernel_parts' SYSINIT: the MZ program an image's
+header describes), matched dos._read_mz on 582 of 582 MZ files sampled from the corpora.
+
+**Deleted:** the Python readers of pe.py, ne.py, le.py, dos.py, omf.py and xex.py (their
+`header` listing parser too), native_pe/ne/le/dos/omf.py, native.py's switch, `asker` and
+`native_first`, and emulate/unpack.py (its one other caller, test_dos, now asks `dos.unpack_emulated`). Each module is now its API: a def with its signature and docstring under
+`@native.ask` (a method) or `@native.answered` (a function), formats.dll answering; without the
+DLL a reader raises native.required()'s OSError. `CB_NATIVE_FORMATS(_<READER>)` is gone. Kept as
+Python, and why: omf.patched and rename_symbols (a regular expression; a Python function on every
+name), dos.kernel_parts / exepack_stub / programs and le.corpus_files (assembly over
+build/exepack and corpus walks, reading no format), ne.open_boot_image (reads two files and asks
+embedded/from_buffer), xex.basefile / basic / import_libraries (the xex program). native/ported/ne's
+input, ne.py as it was, is kept at native/ported/ne/src_python/ne.py (py2cpp ports it with that
+file in codebreaker/formats/ne.py's place). tests/test_native_formats.py now holds the C++ to
+digests of the Python readers' facts recorded before the deletion (14 cases).
+
+Checks after the deletion: test_native_formats 14/14, test_dos 20/20, test_xex 5/5, test_frozen
+22/22, test_drivers 16/16, test_plumbing 17/17, test_whole_module 15/15, test_exepack and
+test_pklite pass, check_imports 553/553, tidy clean; run_all --quick 45/45 suites, again with every
+native library (l2, engine, tracer, formats, dosexec) built from this branch's own sources.
+
+### 2026-11-05: group 2 -- detect, zx, lzx, cab, media -- in C++, their Python deleted
+
+New in formats.dll: `detect/detect.cc` (signatures, lanes, the DOS header, identify), `zx/zx.cc`
+(.sna, .z80 v1/v2/128K, .tap), `lzx/lzx.cc` (LZXD and the XEX block chain, SHA-1 by native/xex's
+crypto; `lzx.h` for the C++ readers that hold LZX, xnb next), `cab/cab.cc` (headers, stored /
+MSZIP / Quantum folders across a set's cabinets, extract with the files' times, write) and
+`media/media.cc` (FAT12/16/32 with long names, the partition table and logical drives, ISO-9660
+with Joliet and raw sectors, El Torito's floppy, put()); core/codecs.cc (cp437, utf-16-be,
+utf-8 with "replace" by CPython's rule) and file helpers in core/files (sizes, folders, writes,
+times, ntpath's abspath/dirname/join). MSZIP uses zlib 1.3.1, the copy native/decompiler carries
+(its static library `cbf_zlib`, crc32 in core/zcrc32.c). native.py gained `RAISES` (a reader's
+own exception: cab.CabError) and zlib.error, FileNotFoundError, PermissionError, RecursionError.
+
+Each module is its API over formats.dll. Kept as Python, and why: detect.kind (lane, then
+dos.kind -- both C++), flat and wide_resources (one comparison on a name); cab.Cabinet (its
+folder_of), cab.main and _gather (the command); media.FatVolume / IsoVolume (their attributes
+are the C++'s dicts; files/read/_next/_chain/boot_image ask it with the volume's place, the FAT
+passed as the call's bytes), media.BundleVolume (over formats.ne), media.volumes' first step
+(xbox.volumes, group 4) and media.extract / main / _safe (a walk over every kind of volume,
+Xbox's and the bundle's included, writing files).
+
+**One difference, by design: cab.write's MSZIP bytes.** Python's zlib module is zlib-ng 1.3.1;
+formats.dll's deflate is zlib 1.3.1, so a written cabinet's compressed blocks differ (both are
+valid deflate; inflate is the same in both). The gate checks that every cabinet written either
+way reads back to the same files, that each side decodes the other's, and that a stored
+(`compress="none"`) cabinet is byte-identical (file dates masked). A block's short/stored choice
+follows the compressed size, so it can fall differently on data that barely compresses.
+
+**The gate** (state/work/formats-native2/gate2.py: the Python modules as they were, kept in
+state/work/formats-native2/orig/, against the shims; every answer compared with its type, or the
+exception's name; fallbacks counted and failing):
+
+| module | inputs | files | identical | fallbacks | Python s | C++ s |
+|---|---|---|---|---|---|---|
+| detect | the four corpora, Win95 disc folder, tests/data, state/win95 | 11,835 | 11,835 | 0 | 141.10 | 170.53 |
+| zx | test_z80's demo (.sna, .tap), .z80 v1 / v1 packed / v2 / 128K made from it, and cut copies | 36 | 36 | 0 | 0.02 | 0.04 |
+| lzx | 400 compressed XNBs (Arcadecraft), each whole, cut twice and damaged | 400 | 400 | 0 | 303.71 | 8.36 |
+| media | every disk/CD image under those roots, both name modes, attrs, files, reads; put() on copies | 136 | 136 | 0 | 5.07 | 4.50 |
+| cab | 171 cabinets (105 MSZIP, 73 Quantum, 13 stored, 10 LZX folders): read, every folder, extract (names, bytes, times); checksum; write x16 | 192 | 192 | 0 | 2,669.96 | 108.66 |
+
+detect is slower in C++ only by the ctypes calls (seven questions a file, each opening it).
+Also with the shims: test_media 12/12 (put() into FAT16 partitions and FAT32), test_z80 11/11,
+test_xbox_formats 18/18 (4 skipped), test_plumbing 17/17, test_xna 9/9 (6 skipped), test_drivers
+16/16, test_frozen 22/22, test_native_formats 14/14, test_dos 20/20, check_imports 555/555, tidy
+clean; run_all --quick all but test_native_trace's test_same_record_lz32, which fails the same
+with group 2's Python put back (state/work/formats-native2/with_orig.py): not this change.
+Outside callers checked: Windows95/tools/place_map.py (detect.format_of); Dashboard, Win95VM and
+XboxMCP use none of the five.
+
+### 2026-11-05: group 3 -- fonts, resources, inspect, pe_functions, powerpc_image, xex_edit -- in C++
+
+New in formats.dll (`native/formats/win/`): `fonts.cc` (the .FNT header, the glyph table, glyph and
+render), `resources.cc` (strings, dialog, menu, accelerators, version, icon/cursor groups and the
+.ico/.cur and .bmp makers, type libraries, the 16-bit resource table), `powerpc_image.cc` (the
+function table both ways and the layout whose entries point at code, import stubs, register
+save/restore runs, `bl` targets; the virtual methods run-time type information names),
+`pe_functions.cc` (the sweep, the starts, the extents, the whole-section listing), `inspect.cc`
+(strings, the hex listing, categorize), `xex_edit.cc` (privilege bits read and changed in place).
+Core additions: `core/build.h` (an answer built as a tree and written at the end: put() is a dict
+assignment, emit() writes it), `core/cs32.cc` (Capstone x86-32 by the capstone.dll Python's package
+carries, found by path -- `native.capstone_dll()` -- the very decoder `platforms.decoder(32)` gives).
+
+Each module is its API over formats.dll. Kept as Python, and why: `Resource` and the PE walk over
+`pe.resource_tree` and `decode()`'s choice of decoder (resources); `Font`'s attributes (the C++
+answers them as a dict; glyph/render/describe ask or format); `Image.offset/word/bytes_at` and the
+`.json` base beside a basefile (powerpc_image); PeCarve's queries that read Capstone's own
+instruction objects (`resolve_call`, `calls_in`, `disasm_func`, `data_refs`, `xrefs_to`,
+`string_refs`) and `PeSeg` (base-relocation mask); `PeCarve.insn` is now a lazy mapping: the decoded
+addresses come from the C++ and an instruction (Capstone's Python object, which `symbols/names.py`
+reads) is decoded when asked for; inspect's `describe`, `markdown`, `render`, `folder_map`,
+`resource_body` and the command (they assemble the readers' answers: the readers they call are C++);
+xex_edit's `Image`, `hook` and the command (the XEX writer and the PowerPC assembler).
+
+Differences, by design: `PeCarve(path, progress_cb)` and `disasm_whole32(..., progress_cb)` call
+`progress_cb` once, when the work is done (formats.dll sweeps whole); `inspect.categorize` is gone
+from the module (nothing used it; `strings` does it in C++, ASCII-exact -- every string it is
+given is ASCII).
+
+**The gate** (state/work/formats-native3/gate3*.py: the Python modules as they were, kept in
+state/work/formats-native3/orig/, against the shims; every answer compared with its type and its
+order; fallbacks counted and failing):
+
+| module | inputs | files | identical | fallbacks | Python s | C++ s |
+|---|---|---|---|---|---|---|
+| fonts | every .FON/.FNT/NE under the corpora (fonts_in, describe, render, 9 glyphs, damaged .FNT) | 3,928 | 3,928 | 0 | 8.74 | 6.14 |
+| resources | every PE and NE module under the corpora: read, decode of each resource, each decoder both ways on every resource and 5 damaged copies of every 7th, groups + icon_file, bitmap_file, type libraries | 3,929 | 3,929 | 0 | 24.98 | 29.35 |
+| powerpc_image | the basefiles of the Xbox 360 library (11 XEX; 3 are not XEX2 files and skipped): read, virtual_methods, regions, word | 11 | 11 | 0 | 63.46 | 25.69 |
+| xex_edit | the 15 XEX of the library: privileges, six change sets, damaged copies | 15 | 15 | 0 | 1.01 | 1.51 |
+| pe_functions | function_spans on 643 PE32 modules; PeCarve (funcs, starts, call targets, every insn address, 400 sampled instructions, calls_in, disasm_func) on 60; disasm_whole32 on 60 (two inputs each) | 643 / 60 / 60 | all | 0 | | |
+| inspect | strings (5 option sets), hexdump (5 ranges) on 301 files; 31 categorize strings (non-ASCII ones too); resource_body for 40 modules' resources | 301 / 40 | all | 0 | 59.08 | 72.51 (the harness; see below) |
+
+The resources gate found one difference at first (bitmap_file of a damaged header: `struct.pack("<I")`
+raises `struct.error` past 32 bits, where the C++ wrapped) -- fixed with a checked pack.
+
+Speed (one call, kernel32.dll / shell32.dll): `PeCarve` 3.6 s -> 0.74 s (4.9x; the sweep is native, the
+instructions are no longer 2 KB Python objects each); `function_spans` 0.55 s -> 0.41 s (Python's was
+already Capstone's C iterator); `inspect.strings` 0.09 s -> 0.035 s (2.7x). The gate's wall times are the
+harness's (it builds and compares the answers); powerpc_image's 63 s -> 26 s is `virtual_methods`' regex scan.
+Python lines: 791 removed, 117 added (codebreaker/formats/: fonts, resources, inspect, pe_functions,
+powerpc_image, xex_edit, native). Also with the shims: check_imports 555/555, tidy clean, test_powerpc,
+test_versions, test_xex_edit, test_xbox_formats, test_x360, test_vmx128, test_frozen, test_native_formats.
+Outside callers checked: Dashboard, Windows95/tools, Win95VM and XboxMCP import none of the six
+(searched their .py for the module names and their functions); in CodeBreaker: analyze/image.py
+(PeCarve.funcs/exports), emulate/emulator.py (PeCarve, PeSeg), symbols/names.py (carve.insn,
+_sec_of), symbols/runtime_library.py, verify/lanes/win32.py, compare/versions.py,
+source/pe_writer.py, verify/authored/match.py (function_spans), recompile/discover.py (Image).
+
+### 2026-11-05: group 4 (in part) -- the Xbox containers and assets, gfx, xnb -- in C++, their Python deleted
+
+`native/formats/xbox/`: `discs.cc` (byte devices kept in a table so a gigabyte image is streamed: a file, a
+Games-on-Demand folder de-interleaved, a CSO / CCI image; the XDVDFS walk / read / build_xdvdfs; GoD's part layout, header
+and NXE install transform; CSO / CCI read and write; LZ4 raw blocks), `assets.cc` (XACT sound banks, XBE, XUIZ, XDBF),
+`graphics.cc` (the 360 texture layout and DXT decode, XPR, Scaleform GFx movies, XNA content), `pyfmt.h` (Python's bytes repr,
+checked struct packing, bytearray slice assignment).  Deleted: lz4block.py (the greedy encoder is the only one now:
+python-lz4's HC was an optional upgrade, not installed), and the bodies of gdf, god, ciso, xsb, xbe, xzp, xdbf, texture,
+xpr, gfx, xnb.  The classes stay as thin shims (GDF keeps `dev`, `base`, `root_sector`, `root_size`, `_walk_dir`, which the
+Dashboard's prepare_game.unpack_disc reads; XBE, XDBF and Xnb keep their attributes); what needs Pillow, fontTools,
+ffmpeg or the file system (decode_dxt's image, font_to_ttf, xnb.convert, xzp.build, god's command line) stays Python
+around the native bytes.  omf.patched and omf.rename_symbols went too: the records are walked in C++, the caller's
+function names the symbols between two calls (`omf.symbol_names`, `omf.rename_symbols`).
+
+| gate (answers with their types, damaged copies included) | inputs | identical | Python | C++ |
+|---|---|---|---|---|
+| gdf (3 ISOs, the GoD folders, synthetic and damaged volumes) | 47 | 47 | 1.4 s | 1.7 s |
+| god (write_god over 4 volumes: every file byte-identical; install, header, SVOD reads) | 14 | 14 | 0.00 s | 0.00 s |
+| lz4 (compress, decode, damaged blocks, junk) | 820 | 820 | 0.36 s | 0.28 s |
+| ciso (write_cso / write_cci byte-identical, to_iso, damaged images) | 50 | 50 | 0.97 s | 0.17 s |
+| xsb (52 banks + damaged copies) | 885 | 885 | 2.5 s | 2.6 s |
+| xbe (the test XBE, 100 damaged / edited copies) | 107 | 107 | 2.9 s | 2.3 s |
+| xzp (2,628 packs + damaged) | 3,756 | 3,756 | 32 s | 19 s |
+| xdbf (1,519 GPD / FIT files: parse, achievements, unlock_all, build) | 4,403 | 4,403 | 14.6 s | 19 s |
+| texture (every format and size, tiled and linear, all flags) | 1,818 | 1,818 | 8.4 s | 0.39 s |
+| xpr (515 bundles + built + damaged) | 1,124 | 1,124 | 1.4 s | 2.0 s |
+| gfx (376 LCE .swf re-wrapped as GFX and CFX movies, synthetic, junk) | 3,703 | 3,703 | 1.8 s | 0.8 s |
+| xnb (690 files: parse, textures, fonts, sounds, effects, convert() records and every file it writes) | 2,225 | 2,225 | 242 s | 165 s |
+| omf.patched / rename_symbols (1,200 objects and library members of the OMF corpora and Microsoft-Assemblers-Compilers, damaged copies, 5 renamers, 4 patches each) | 33,203 | 33,203 | 125 s | 28 s |
+| formats.xex (is_xex, ids, optional_headers, header) over the library: Library, Games, content, TUs, 17559Dash, the Dashboard's .xex | 400 | 400 | 27.6 s (xex.exe's listing) | 3.1 s |
+
+0 fallbacks.  The gates are state/work/formats-native4/gate4a.py .. gate4d.py over harvest.py's list of every Xbox file
+under the repo's neighbours (the Nexia360 library, the Dashboard, the SDK ...).  Where the C++ is slower (xdbf, xzp
+reading, gdf.read of a huge file) the file bytes cross the pickle: one copy per side more than Python's one read.  An
+error's message is the Python's (xnb.convert records it in its JSON).
+
+**HANDOFF: what is left of group 4, and group 5.**  (Logan, 2026-11-05: the rest is not to be hand-ported; CodeBreaker's port is
+moving to the automatic engine, a dynamic mode in native/pyengine.  Nothing below is started; it is the list for that engine, and
+the gates, harvest.py and orig copies in state/work/formats-native4/ are its check.)
+
+- Group 4 left: **effect.py** (the D3DX effect reader: a Parameter / State / Pass / Technique object model over
+  `_typedef` / `_value` / `_state`; native/formats/xbox would return a nested dict and the classes would be built from it,
+  _copy's shared-member identity checked), **heavyiron.py** (parse -> a dict tree, the writer patching offsets, textures
+  through Pillow), **stfs.py** (530 lines; resign needs RSA modpow: native/xex/src/crypto has SHA-1 and AES, no big
+  integers), **fatx.py** (760, the reader / writer / carver), **zar.py** (1,030), **volumes.py** (the media adapters: glue
+  over the above, move it last).  Also not in the user's list but in the same folder: bink, chd, nand, pck, shader,
+  system_ui, xma, xur, xwb.
+- Group 5 (formats/xbox/crypto/, ALL of it, each C++ port keeping its upstream attribution and license, ATTRIBUTION.md
+  updated, tests/test_xbox_crypto.py in the gate) is not started: XeCrypt.py (1,277 lines of RC4 / RSA / SHA / HMAC /
+  DES on top of cryptography), MemCrypto, shadowboot (853), nand_tool, xcp_dumper, build_lib, harness, xsm3, lzx (653: the
+  vendored copy; native/formats/lzx has the core) and the small tools.  SHA-1 / AES-128 are in native/xex/src/crypto
+  (xex::crypto, linked into formats.dll).
+- The method (the same for each): harvest.py's list, a gate that runs the orig copy (mk_orig.py writes it from git HEAD,
+  pointing the other xbox imports at their orig copies) against the shim on every input and on damaged copies, ask() for
+  the exception's name; then delete.  Notes: Bytes::need(off, width) makes the struct.error of a whole format; pyfmt.h's
+  slice_assign is bytearray's slice assignment (a short slice shortens the array); Out::real writes a float; ids above
+  2**63 cannot cross as ints (the pickle reader is int64: send 8 bytes).  xnb's 7-bit ints are Python's unbounded ones (the manifest's `shared` of a damaged file): Out::bigint writes any size.  Tool pitfall: a Bash heredoc eats doubled
+  backslashes: write C++ / Python that contains them with the Write or Edit tool.
+- The XEX gate (gate4e_xex.py) runs the Python reader as it was before the C++ header (72689b950^, xex.exe's listing)
+  against formats.xex.  It found one bug of the old C++ header: six of the Dashboard's `Dashboard Versions/converted`
+  .xex have import library names padded with 0xCD, which the C++ wrote as invalid UTF-8 (the pickle failed to read
+  them); the names are now written as the listing's single-byte text (latin1), as the Python decoded them.
+
+Also open: the Python left in group 3 (inspect.describe and the rest of the presentation, PeCarve's instruction queries)
+moves when the Capstone detail (operands) is wanted in C++.
 
 ### The C++17 back end -- `l2cpp17` (2026-10-31)
 
@@ -829,17 +1165,10 @@ boot together to Setup's License page again.
 
 Kept, and why:
 
-- **`CB_NATIVE_TRACE`, `CB_NATIVE_TRACE16`, `CB_NATIVE_TRACE_DRV`:** the Python hooks still run every
-  run beside a shadow (the path explorer, step 3 not done), and the 16-bit recorded-system and
-  prelude runs. The only replaced-only Python is the 32-bit fast path's hook_block and settle (~70
-  lines), which is also the oracle tests/test_native_trace.py holds the fast configurations to; it
-  goes with the rest at step 3.
-- **`CB_NATIVE_FORMATS(_<READER>)`:** the Python readers answer every call the C++ leaves to them
-  (a Fallback: an int past 64 bits, a packed program's unpacker in the emulator, an a.out object, a
-  place past memory; about 725 lines), and native.asker's catch-all makes about 1,600 more reachable
-  on any C++ exception. Only 42 lines are unreachable with the switch on (ne.py's from_buffer body
-  and _parse_header, le.py's from_buffer body), and ne.py is native/ported/ne's source. They go
-  when the catch-all becomes an error.
+- **`CB_NATIVE_TRACE`, `CB_NATIVE_TRACE16`, `CB_NATIVE_TRACE_DRV`:** kept at this milestone for the runs
+  beside a shadow; deleted with step 3 (above).
+- **`CB_NATIVE_FORMATS(_<READER>)`:** kept at this milestone; deleted later the same day with the six
+  readers' Python, once the Fallbacks were closed (step 4, "the six readers' Python deleted").
 - **`CB_NATIVE_NE`** never existed: native/ported/ne is the porting engine's gate, not a loader.
 - **`CB_ENGINE`** (the old direct reconstruct.run / module.build path, ~250 lines) is Python replaced
   by Python, not by C++; the module.build half also still reports conventions disputes the engine
@@ -850,6 +1179,301 @@ Kept, and why:
   (958). Deleted with Logan's yes (2026-11-04) after the merge; git history keeps them. `score16` and `exact` are commands in
   __main__'s table missing from its listing.
 
+## Step 8, first pieces (on, Python deleted): symbols/ -- `native/symbols`
+
+codebreaker/symbols/ and codebreaker/analyze/ (about 9,900 lines) are being ported by hand, module
+by module, into `cbsymbols.dll` (native/symbols; C interface cbsymbols.h: one call, `cbs_ask(question,
+text as UTF-32)`, the answer as JSON in ASCII with `\u` escapes, so Python's str values come back
+exactly). The shim is codebreaker/symbols/native.py (`native.ask`); the folder is the setting
+`symbols_bin` (default native/symbols/build/bin). Build:
+
+    (vcvars64)  cmake -S native/symbols -B native/symbols/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+                cmake --build native/symbols/build
+
+Each module was gated before its Python went, so there is no fallback and no switch: without the
+DLL the questions raise (native.why_not() says why). Gate harnesses: state/work/analyze-native/.
+
+| module | what moved | gate | Python lines removed |
+|---|---|---|---|
+| symbols/demangle | the reader (`parse`, `type_name`): demangle.cc. Kept in the shim: declaration, short, plain, readable, stack_bytes, main (one-line wrappers over parse, and plain's regex) | every `?`-name and `.?A`-name found as text in the 2,562 corpus files (17,385 names) plus 4 random truncations of each and non-ASCII cases: 43,433 names, `parse` and `type_name` identical on all (4,033 readable); tests/test_symbols.py | 342 |
+| symbols/prototypes | read_header, _split, _parameter and _build (every header of every folder, the merge of parameter names): prototypes.cc. Kept: _folders, _stamp, table, of, spelling, declaration | the whole table from the 5 header folders (OpenWatcom h/nt, h/win; the Win32 SDK; the Win95 DDK INC32, INC16): 10,166 prototypes, the JSON identical byte for byte, order included (Python 2.4 s, C++ 0.5 s); 360 mutated headers (truncated anywhere, lone CR, Latin-1 bytes, odd STDAPI_ forms): 1,984 prototypes identical; tests/test_symbols.py | 97 |
+
+The knowledge-base stamp of the prototype table now carries a hash of cbsymbols.dll (the reader is
+an input of the table), so the table is read again once.
+
+Known, deliberate limits of the C++ (none met in the corpus): demangle treats only ASCII digits (and
+Latin-1's superscripts, as unreadable) as digits where Python's isdigit() took any Unicode digit;
+its nesting limit (400) stands in for Python's recursion limit; prototypes lower-cases file names
+past Latin-1 as `?`.
+
+**HANDOFF (2026-11-04).** Left, by importers across codebreaker/ (most used first): analyze/image
+(15), symbols/api_arguments (12), analyze/call_graph (10), symbols/ordinals (8), runtime_library
+(7), driver_services (7), analyze/conventions (7), symbols/names (6), analyze/dos_functions (6),
+dos_interrupts, debug_build, analyze/strings (5), sdk_structs, structures, globals (4), and the
+rest. What was learned:
+
+- analyze/image is the keystone: call_graph, conventions, classes, structures, dispatch, globals
+  and strings all take its `Image` (functions and instructions from the native decompiler, the
+  module's spans, pointers and imports). Porting any of them alone means marshalling the whole
+  image across ctypes per call; port image first (into native/symbols or a native/analyze beside
+  it, reading the decompiler's output and the formats DLL directly), then the passes over it.
+- The symbols/ modules left are mostly glue around JSON tables, the corpus and the formats readers
+  (ordinals, driver_services, runtime_library, api_arguments); their computing cores (an import
+  library's members, the VxD include-file reader, the signature matcher, api_arguments' stack
+  scan) are what moves; each needs the table files' reads kept identical, and every knowledge-base
+  or cache key that their output feeds must take the DLL's hash, as prototypes' does.
+- The method that worked: a corpus-wide harvest of real inputs plus random truncations of each,
+  compared whole (JSON dumps, order included), before the Python is deleted.
+
+## Step 8, analyze/: the image and its passes -- `native/analyze` (2026-11-05)
+
+`cbanalyze.dll` (native/analyze; C interface cbanalyze.h; shim codebreaker/analyze/native.py; folder
+setting `analyze_bin`, default native/analyze/build/bin; built by `tools\build_native.cmd analyze`).
+Like native/tracer it is compiled against the headers Python's `capstone` package carries and links
+no Capstone: at run time it calls the very capstone.dll Python loaded (5.0.x), so every
+instruction's mnemonic, operand text, operands and register sets are the ones Python's had.
+
+The image is handed over once (`native.Handle(img)`: spans, function starts and limits, the
+import addresses, the pointers in the file's order, the data segment, the roots; then the names)
+and stays in the DLL; each pass is one question on the handle and answers JSON whose order is the
+Python's. analyze/image.py keeps the loaders (they are glue over formats/ and decompile/describe,
+other lanes' code) and the cheap address helpers (span, read, owner, label, covering); the
+decoding, the jump tables, `discover` (call targets, then held code addresses, pass by pass) are
+image.cc. A Python set's iteration order reaches the output in places (Tarjan's walk over each
+function's callees, the far addresses a 16-bit instruction holds, `max(set(pops), key=count)`),
+so pyset.h is CPython's own set table (open addressing, 9 linear probes, perturb 5, resize at 3/5),
+which iterates in the very order Python's does for the same adds.
+
+| module | what moved | gate | Python lines removed |
+|---|---|---|---|
+| analyze/image | _convert, function decoding, _jump_table, discover, _held_code_addresses, _looks_like_code: image.cc. Kept: the loaders, Ins/Function/Image (made from the answer), definition, arguments, destination; new: Image.linear (n instructions straight on, which ui/mcp_server read through the removed `_md`/`_convert`) | every pe/ne/le file of the 5 corpora in settings.json, deduplicated by hash (3,680): the reference image.py (from git) and the DLL, whole images as JSON (names in order, functions, limits, discovered, every instruction, tables): 3,680 identical, 0 different; plus comctl32, shell32, user.exe, vmm32.vxd by hand | 256 (46 added: the shim's side, `linear` for ui/mcp_server's straight-on reads) |
+| analyze/call_graph | _build (calls, callers, users, refs, taken, Tarjan order and cycles, reach), _references, _relocated, _strongly_connected: call_graph.cc. Kept: Graph, READS/PURE_WRITES, analyse (the report) | the same 3,680 files: the reference module and the new one on the same image, the Graph whole and analyse() as JSON: 3,680 identical, 0 different; tests/test_analysis.py, test_mcp.py | 152 |
+| analyze/conventions | _functions and every helper it used (_frame, _argument_slots, _register_inputs, _returns, _result_use, _cleanup, _loaded_before, _pushed_inputs, _entry16, _callback): conventions.cc. Kept: stack_delta (structures uses it), duplicates, thunk_layer, analyse | the same 3,680 files: the reference module and the new one on the same image, the Graph whole and analyse() as JSON: 3,680 identical, 0 different; tests/test_analysis.py, test_mcp.py | 413 |
+| analyze/strings | _table (the referenced set unioned with the held pointers' targets, in CPython's set_merge order: PySet::merge), _uses, stack_strings with _assemble, _formats with _formatter, and image.definition/arguments for them: strings.cc. Kept: at (classes, module_writer), literal (dispatch), conversions, analyse | 368 files (every 10th of the 3,680: state/work/analyze-native3/sample.txt), on the commit's final code: the reference module and the new one on the same image: table (dict order) and uses, the table after uses (16-bit uses mark strings referenced), stack_strings, formats, analyse, and formats first on a fresh memo: 368 identical; tests/test_analysis.py, test_mcp.py | 156 (20 added) |
+| analyze/globals | _variables, _type, _operand, _dereferenced, _pointer_tables, _slot_kind: globals.cc (over strings.cc's table, kept per image in the DLL). Kept: variables (sets rebuilt from the answer's lists), pointer_tables, analyse | the same 368 files, the same way: variables (in order), pointer_tables, analyse: 368 identical; the same tests | 194 (15 added) |
+| analyze/resources | _uses (the loader and control calls, their identifiers among the pushes), _stem, _identifier: resources.cc. Kept: carried (the format readers), whether each load is present, uses, analyse | the same 368 files, on the commit's final code, strings, globals and resources together: analyse whole: 368 identical; the same tests | 68 (20 added) |
+
+No cache or knowledge-base key takes these modules' code: what they feed (describe32's ECX/EDX
+functions, the struct and global text) reaches the caches as content (the description text, the
+bodies), so a different answer is a different key by itself; and the answers are identical.
+
+Known, deliberate limits of the C++ (none met in the corpus): the callback-name patterns read `\w`
+as ASCII and fold case in ASCII only (Python's `re.I` folds Unicode); `upper()` of an import name
+is ASCII; strings' and resources' import names are lower-cased in ASCII, a name with any other
+character matching no formatter or loader (Python's lower() would map the Kelvin sign to `k`).
+
+The image blob now carries each span's name (strings skips .rsrc, .reloc, .edata and .idata), so
+CBA_VERSION is 4. A variable's readers, writers and values come back as sorted lists and are made
+sets again: nothing iterates them unsorted (len, sorted and membership only), and its notes are
+strings, whose set order Python randomises per process anyway.
+
+The whole corpus, once, on the final code (a7abdad0e, the DLL copied aside): every PE, NE and LE
+file of the 5 corpora in settings.json, deduplicated by hash (3,680), strings, globals and
+resources together, the reference modules against the new ones on the same image as JSON with
+order: 3,680 identical, 0 different, 0 failing to load (the earlier commit's own partial whole-list
+run had 2,232 of 2,232 identical before it was stopped for this one).
+
+**HANDOFF (2026-11-05, second session).** Done here: strings, globals, resources. The hand ports
+stop here: Logan moved the rest of the port to the automatic engine (a dynamic mode in
+native/pyengine). Exactly what is left as Python, with its lines:
+
+- analyze/: structures (421; needs conventions' facts, which conventions.cc already makes in the
+  DLL), dispatch (404; uses strings.literal, globals.pointer_tables, conventions, describe),
+  classes (533), dos_functions (514; its own 16-bit decoder, no Image), origin (485), observe
+  (360), ppc_calls (268), report (214, the CLI), facts (91), and the kept parts of image (524),
+  call_graph, conventions, strings (184), globals (105), resources (100).
+- symbols/: api_arguments (434), ordinals (377), runtime_library (382), driver_services (280),
+  names (545), dos_interrupts (101), debug_build (168), debug_build_estimate (196), sdk_structs
+  (265), cpp_classes (214), xdk_libraries (151), wine16 (87), and the kept parts of demangle and
+  prototypes. Their table-file reads must stay identical, and any knowledge-base or cache key their
+  output feeds must take the DLL's hash (as prototypes' does).
+
+What was learned, for whoever (or whatever) ports the rest:
+
+- Port a pass as one question on the handle: the image is already in the DLL, decoded, with its
+  call graph (Image::calls and now Image::refs, built once by call_graph.cc), its strings table
+  (Image::strings, built by strings.cc on "strings.table" and kept for the passes over it) and its
+  names (name_text, import_text, label()). Send the names again before each question
+  (`h.names(img)`): passes read `va in img.names` and labels, which can change after discover.
+- strings.cc exports what later passes need: ensure_table/in_table, fam, Arg, definition and
+  arguments (image.definition/arguments; dispatch and structures use them too).
+- The gates: state/work/analyze-native3/ (gate_pass.py: a pass's reference module, copied before
+  the edit, against the new one on the same image, with per-pass dumps for strings and globals;
+  run_gate.py PASSES LIST TAG runs two workers and prints the counts; sample.txt is every 10th of
+  files.txt; callers.py REGEX greps the other repositories and this tree). The sample takes about
+  5 minutes, the whole list about 50.
+
+## Step 8, first piece: the compiler models -- `native/invert` (2026-11-04)
+
+codebreaker/invert/ (the models that read 16-bit functions back into the source their compiler
+was given: early_c, msc6, msc6_registers, msvc2, msvc2_forward, msvc2_registers, flow16, run;
+about 9,300 lines with their helpers) is being ported by hand into `cbinvert.dll` (C interface
+cbinvert.h; text in, JSON out, a Python exception's kind and message back).  The shim is
+codebreaker/invert/native_invert.py.  Build it like the others (vcvars64 shell):
+`cmake -S native/invert -B native/invert/build -G Ninja -DCMAKE_BUILD_TYPE=Release`, then
+`cmake --build native/invert/build -j 1`; its folder is the `invert_bin` setting.
+
+**Piece 1, flow16 (done, Python deleted).** flow16.py's analysis -- the leaders and blocks, the
+edges, unreachable blocks, switches by compares and by a bounds-tested jump table (CMPSWITCH),
+dominators, post-dominators, natural loops and the whole dominator-guided structurer -- is
+flow16.cc, decision for decision.  flow16.py keeps the Python API its callers use (Block, SWITCH,
+CMPSWITCH, build_cfg, structure; callers: early_c.recover_cfg, exact/draft, tests/test_invert.py):
+the SWITCH hook is asked in Python for every indirect jmp and its answers sent with the
+instructions.  The one place the Python's answer hung on a set's order (ipdom's first candidate,
+only ambiguous for blocks that never reach an exit, whose candidate sets are dense small ints)
+is CPython's order there: ascending.
+
+The gate (state/work/invert-native/gate_flow16.py, both in one process, the switch toggled per
+call): every `push bp; mov bp,sp` chunk (to the next, at most 4 KB) of every NE code segment, DOS
+MZ load image and .COM file under the two corpora, decoded by Capstone, through build_cfg and
+structure with CMPSWITCH off and on, and with no SWITCH hook and with one reading a word table out
+of the chunk (raising for some).  Compared whole: each block's every field and its instructions'
+addresses, idx2blk, the tree's repr, or the exception.
+
+| corpus | calls | identical | Python | C++ (with the shim) |
+|---|---|---|---|---|
+| Windows95/design/corpus/files | 133,324 | 133,324 | 383 s | 239 s |
+| Microsoft-Assemblers-Compilers (every compiler, assembler and tool kit there) | 1,780,844 | 1,780,844 | 2,465 s | 1,480 s |
+
+1,914,168 / 1,914,168 identical.  tests/test_invert.py with the C++: 14 passed, 1 skipped
+(Microsoft C 2.03 is not set up in settings.json: kits.msc203), including test_against_the_real_compiler,
+test_a_module, test_dos_tools and test_16bit_assembly_source.  The speed-up is 1.6x end to end;
+the shim's text and JSON (and the Block objects over the caller's instructions) are most of what
+is left: the analysis itself is no longer the cost.
+
+**Piece 2, msc6 (done, Python deleted, 2026-11-05).**  The `invert <module>` path's models:
+msc6.invert (msc6.cc: the register walk, if/else, do-while, short-circuit and materialised
+conditions, far/near/cdecl/vtable calls, far pointers, longs, globals, locals, the parameter
+inference from the body and retf N), msc6_calls.infer_segment_sigs, segment_thunk (parse, verify,
+emit_asm), whole_function.candidates and msc6_function._mask (msc6_helpers.cc), and the three
+byte-level readers msc6_function.invert_cleanup, msc6_walk.invert and msc6_templates.invert
+(msc6_small.cc).  **Capstone:** cs.cc loads the capstone.dll of Python's `capstone` 5.0.7 package
+by path (cbinv_init, called by the shim with `<package>/lib/capstone.dll`; CMake reads the package's
+include/ through `python -c "import capstone"`), so every mnemonic and operand text is the one the
+Python saw; native/decompiler's Capstone 4.0.2 is not used.  pyutil.h makes the Python behaviours
+the text depends on exact: int(x, 0) / int(x, 16) with their ValueError (a `[bp + si]` operand made
+the Python raise, and so does the C++), "%x", chr() as UTF-8, split/partition, and small cursors
+standing for each regular expression; the exception kinds the Python raised (IndexError,
+ValueError, KeyError for a near jcc's 0x0f opcode, AssertionError) come back as the same types.
+The Python modules are shims keeping their API and their self-tests (the compiler orchestration);
+msc6_idioms.py (compiles snippets, nothing else) and grammars.py (text enumeration, no decoder)
+stay Python.  Python 1,948 -> 282 lines over the seven modules (1,666 removed; the shim +66).
+
+The gate (state/work/invert-native2/gate_msc6.py and gate_small.py, both in one process, 2
+workers): every CODE segment of the 388 NE modules of Windows95/design/corpus/files through
+infer_segment_sigs, and every chunk from a prologue (far loadds in both encodings, near loadds) to
+the next or 4 KB through segment_thunk verify and parse (+ emit_asm), whole_function.candidates,
+_mask and msc6.invert five ways (no parameters; the segment's inferred ones; void; long; a typed
+far/int/long list with imports and a near map), and the three byte readers on each chunk and on it
+cut at its first epilogue.  Compared whole: text and meta, or the reason, or the exception's type.
+
+| models | calls | identical | Python | C++ (with the shim) |
+|---|---|---|---|---|
+| msc6 + msc6_calls + segment_thunk + whole_function + _mask | 144,845 | 144,845 | 103.7 s | 27.4 s |
+| invert_cleanup + msc6_walk + msc6_templates | 55,215 | 55,215 | 0.2 s | 3.1 s |
+
+(The byte readers were already cheap in Python; through the shim they cost more, which matters to no
+caller: they are self-test tools.)  tests/test_invert.py with the C++: 14 passed, 1 skipped (kits.msc203
+not set up), including test_a_module, test_against_the_real_compiler and test_routing_thunks_and_grammars;
+check_imports and tidy clean.
+
+**Piece 3, the MSVC 2.0 models (done, Python deleted, 2026-11-05).**  msvc2_forward (emit: every
+construct -> its exact bytes, framed, frameless /Oy and __fastcall, the statement lists; to_c;
+frame_layout), msvc2 (invert: the candidates from the bytes, each accepted only when emit gives the
+bytes back under the relocation mask) and msvc2_registers (interp, the straight-line register walk)
+are msvc2.cc.  The nodes are Python values in the Python's own shapes, so pyval.h/pyval.cc carry
+them: None, bool, int, str, tuple, list and dict with Python's indexing errors, dict.get / d[k]
+(KeyError), and == (1 == True; a tuple is never a list); on the wire a tuple is a JSON array, a list
+{"L": [..]}, a dict {"D": [[k, v]..]} (native_invert._enc/_dec).  cs.cc opens a third handle,
+32-bit x86 (disasm32, as platforms.decoder(32)).  Python generator laziness kept: the candidates are
+collected until the Python's generator would have raised, tried in order, and the exception raised
+only when none matched (a KeyError out of interp's `env["eax"]` reaches invert's caller, as before).
+The self-tests (battery, the frame battery, the oracle round trips) stay Python.  Python 2,021 ->
+325 lines over the three modules (1,696 removed; the shim +61).
+
+The gate (state/work/invert-native3/gate_msvc2.py, both sides in one process, 2 workers): every
+executable section of the 635 PE modules of Windows95/design/corpus/files; every chunk from
+`push ebp; mov ebp,esp` to the next or 1 KB, that chunk cut after its first ret, and every frameless
+chunk (after a ret and its padding, to the next ret); 204,359 distinct chunks (2,137 recovered).
+Calls: invert with mask None and an empty mask, interp with nargs 0 and the chunk's own, emit + to_c
+on every candidate the Python generated and its fpo form, and the batteries.
+
+| model | calls | identical | Python | C++ (with the shim) |
+|---|---|---|---|---|
+| msvc2 + msvc2_forward + msvc2_registers | 822,993 | 822,993 | 750.1 s | 284.9 s |
+
+**Piece 4, msc6_registers (done, Python deleted, 2026-11-05).**  invert_reg and invert_loop are
+msc6_registers.cc (cbinv_msc6reg).  msc6_function's PROLOGUE and EPI went with it (their last
+user).  Python 201 -> 42 lines (159 removed, 3 more from msc6_function).  The gate
+(gate_msc6reg.py): every chunk from a prologue of every CODE segment of the 388 NE modules (the
+other two prologue encodings given the model's own), cut after its first epilogue too, and the
+model's prologue before every `mov di,[bp+N]`, `push si` and `push di` (to 512 bytes), each with no
+imports and with three; 237,247 inputs, 130 recovered.
+
+| model | calls | identical | Python | C++ (with the shim) |
+|---|---|---|---|---|
+| msc6_registers.invert_reg + invert_loop | 948,988 | 948,988 | 9.3 s | 59.4 s |
+
+(Like the byte readers, msc6_registers declines at the first instruction it does not know, so the
+Python was already cheap; no hot path calls it, only its self-test and tests/test_invert.py.)
+
+**Piece 5, early_c (done, Python deleted, 2026-11-05).**  The Microsoft C 2.03 / 3.00 model:
+class R (the register value tracker: memory names, the lazy register values and their pinning,
+the 8087 stack, longs through the carry, calls and their arguments, the linear walker and the
+structure-tree emitter), recover, recover_cfg (onto flow16.cc directly: build_cfg and structure
+called in C++, no shim text for the CFG) and the text passes (_tidy, _strip_tail_returns,
+_dead_regs, _fold_ladders, _fold_goto_or, _fold_longs, _fold_shortcircuit, _dead_store_recover,
+detect_copies, to_c) are early_c.cc + early_c_walk.inc + early_c_text.cc (cbinv_early_c).  What
+made it exact:
+- **Python's re:** every pattern is the Python's, run by native/l2's pyre (compiled into
+  cbinvert.dll from native/l2/src: pyre.cc, pystr.cc, value.cc).  Patterns built from the data
+  (re.escape of a statement's left side, `\bgoto L_x;`) are compiled uncached.
+- **str identity:** `s.ax is not old` decides retlive, so a register value is an ecu::Str (a
+  shared object): literals and one-character strings are one object (CPython's interned constants
+  and latin-1 singletons), str(int) and every other string made is new, a value copied keeps its
+  object.
+- **set order:** _kill_aliases iterates _wregs' set of register names, and the statements it
+  emits follow that order: the shim sends this process's hash() of the seven names and the C++
+  iterates CPython's small-table set in the same order.
+- **evaluation order:** Python evaluates `"%s %s" % (f(), g())` left to right; C++'s `+` does not,
+  so every pair of side-effecting reads (rsrc's hoists, memname's locals) is sequenced explicitly.
+- **LAST** (the module dict, which carries over from recover to recover_cfg) goes in and comes back
+  with every call, also when the model raises (the Python had changed it first).  The hooks SWITCH,
+  CALLINFO and CALLREGS are asked through one ctypes callback (native_invert._HOOK).
+early_c.py keeps the module API (the settings, read at each call; LAST; recover, recover_cfg, to_c,
+local_decls, detect_copies, _fold_ladders, _MD, framemodel).  early_c_frame.py stays Python (the
+frame-layout model and its self-test, used by early_c_check, early_c_round_trip and the tests with
+names of any type); to_c's copy of emit_local_decls is in C++.  Python 3,129 -> 89 lines.
+
+The gate (state/work/invert-native4/gate_early_c.py, both sides in one process, 2 workers): chunks
+from every `push bp; mov bp,sp` / `push bp; sub sp,N` (to the next or 2 KB; at most 12 per code
+image, spread over it) of every NE CODE segment, MZ load image and .COM file; per chunk
+exact/draft.model_texts on each side (the model's real path: recover, recover_cfg with compare
+switches and the table hook, the FPCASTS and UNSIGNED_CAST re-reads, _fold_ladders, to_c, with
+draft's FPINFO / LONGINFO / FRAME), then recover and recover_cfg under MARK, MARK + FARPTR + DEADREGS,
+DEADREGS + UNSIGNED_CAST, MASM_CRET and the defaults, and detect_copies + _fold_ladders + to_c on
+each recover_cfg result.  Compared whole: the result or the exception's type, and LAST.
+
+| corpus | chunks | calls | identical | Python | C++ (with the shim) |
+|---|---|---|---|---|---|
+| Windows95/design/corpus/files | 14,714 | 205,620 | 205,620 | 3,855 s | 2,386 s |
+
+(Both times include exact/draft's own Python around the model, the same on each side.)  Not run:
+the Microsoft-Assemblers-Compilers corpus (the port's plan changed to the automatic engine on
+2026-11-05 before it was swept; `gate_early_c.py W N mac` runs it).
+
+**HANDOFF: what is left.**
+
+- **run.py** stays Python: it is orchestration (win16.prepare, the compilers through build/msc6,
+  verify/authored/match, the SDK prototypes), all of it other packages' Python; there is nothing
+  in it that computes on its own.  It goes native when the pieces it calls do.
+- invert/ is now C++ but for orchestration and self-tests (run, compilers, msc6_idioms, grammars,
+  known_differences, quad_*, the early_c_* probes and checkers, early_c_frame).  The early_c gate
+  sampled 12 chunks per image; a full sweep of every chunk is ~0.4 s a chunk for both sides.
+- Pattern pitfall: pyutil's Cur::lit and std::string::compare throw std::out_of_range ("invalid
+  string position") when the start is past the end; test the cheap prefix first (msc6_registers'
+  gate caught one: it came back as RuntimeError where the Python declined).
+
 ## The rest, in measured-cost order
 
 Each is measured again at its start (a profile of the slowest real job it serves) before the
@@ -858,7 +1482,7 @@ order is trusted; the order below is what is known today.
 | # | Step | Today (Python) | What makes it cost | Native form |
 |---|---|---|---|---|
 | 2 | **The 16-bit tracer and the driver runner** | emulate/windows16.py `trace_function16` (the Win16 lane's judge), emulate/driver.py `run` (VxD and other flat ring-0 code) | the same per-instruction and per-memory callbacks as step 1; USER's gate made 18 M register reads and 22 M memory reads for 81 functions (fast_uc.py) | the same DLL: a 16-bit recorder (segments, far calls, the NE import thunks, ports) and the flat driver runner, beside step 1's |
-| 3 | **The path explorer** | emulate/shadow.py (Shadow32 / the 16-bit shadow), emulate/symbolic.py, verify/guided.py | a symbolic step per instruction, kept in Python beside the run | the shadow inside the recorder, so a shadowed run stops calling Python per step; then step 1's last Python path goes |
+| 3 | **The path explorer** (done, above) | -- | -- | the shadow inside the recorder (shadow.cc); the tracers' Python hooks deleted |
 | 4 | **Formats and loaders** | formats/ (PE, NE, LE, MZ, OMF, XEX ...), formats/pe_functions.py carving | reading and carving whole images in Python, per process, every run of a tool | a loader library (one per format, the decompiler's loaders reused) giving the same facts |
 | 5 | **The L2 passes and the C back end** | the L2 tree passes and the C writer in Python, after the native decompiler | tree walks over every function, every build | into native/decompiler: L2 built and rewritten there, C written there; Python reads the result |
 | 6 | **The engine and the store** (gated: "Step 6" above) | engine/, store/ on Python's sqlite3 | per-fact Python overhead around SQLite | native/engine: SQLite's C API directly, the engine's scheduler in C++; left: the steps themselves |
@@ -867,3 +1491,63 @@ order is trusted; the order below is what is known today.
 
 Not moved: the period compilers, OpenWatcom, MASM and DOSBox-X (other people's programs, run as
 they are), and Unicorn and Capstone themselves (already native).
+
+## The test kit -- `native/testkit` (2026-11-05)
+
+`testkit.exe` is what tests/run_all.py asks of native code, so the runner itself stays small. `testkit plan` reads
+what changed since a git revision and says which suites reach it (the import graph, plus what each suite's last good
+run loaded, plus the data files a suite reads; anything it cannot place runs everything). `testkit lookup` / `store`
+are the compile cache for g++ and javac (keyed on the compiler's bytes, the flags, the preprocessed source or the
+sources and class path; only runs that succeeded and printed nothing are kept), and `prune` keeps the cache under
+its size limit. Built by `tools\build_native.cmd testkit`; see the head of native/testkit/main.cc and the docstring
+of tests/run_all.py.
+
+## HANDOFF: module build speed (2026-11-05)
+
+Logan: rebuilding the 15 MINI.CAB modules from a fresh state took about an hour. Measured (state/
+work/build-speed/profile.md, prof15.py; workers 2, cold, master c8e0e7a74): **4,617 s** of build,
+USER 2,726, GDI 1,092, KRNL386 217. By stage, summed: the link rounds (_build16: frame writing,
+assembly, wlink -- 38 rounds, GDI 10 and USER 11, one per gate or overflow verdict) 1,908 s; the
+gate (isolated16) 1,126; decompile 766; contract16 255; C objects and the rest ~560. Process
+starts: wcc 7,656 (two per C function: the compile and the -zs flow check; one start costs
+0.14-0.28 s here even on an empty file), wasm 1,889 (for 13,832 pieces asked), decompiler 82.
+**MASM in the DOS executive: 0 sessions** -- the 16-bit Windows lane assembles with OpenWatcom's
+wasm; native/dosexec is not on this path, so its batch mode and a post-load snapshot cannot move
+these numbers. wcc refuses a second source (E1139) and wasm crashes on one (0xC0000005): neither
+batches without changing OpenWatcom.
+
+Done (worktree branch, commits 8967cf243, 2231b87a2 and the one with this note):
+- base/cache.SHARED (wasm16, objects, never_set, masm, assembled16, omf_publics) live in the build
+  cache shared by every state and worktree (setting `build_cache`, default the main checkout's
+  state/build_cache; cap `build_cache_max_gb`, 6). Keys name tools and headers by content
+  (cache.tool_bytes, files_bytes) and list every input in a comment. Missing inputs fixed: the stem
+  (wasm/wcc/MASM objects name their source file -- the old keys served USER, KRNL and others objects
+  naming another piece's or another module's file), INCLUDE headers, WCC/WASM/CL variables, the
+  original module's bytes for assembled16 (16/32-bit width, relocations), capstone's version, the
+  decoder's own mode in asm16's memo, the omf reader.
+- functions.omf_here: a kept OpenWatcom object rewritten as the tool writes it in this folder
+  (THEADR and dependency paths, dates in UTC, checksums) -- identical to a fresh wcc/wasm run
+  (state/work/build-speed/here_test.py).
+- The engine's function.object / function.never_set compile through the shared cache.
+- module.build_many: modules side by side, each in its own Python with its share of `workers`,
+  largest first; `build A B C` uses it.
+- ne.image copies the decompiled module by pickle round trip, not deepcopy (115 s on GDI).
+
+Gate, cold after vs before (fresh state, empty build cache, build_many at workers 2): all 15 images
+byte-identical, all 15 gate verdict sets (b.gated: 0..61 per module, 92 in all) and rejected sets
+identical. Objects: 8,482 identical with dates, the state's path and the source file's name masked
+(the last because the old keys gave wrong names); the 84 left are USER's, whose baseline build folder
+was half rewritten by an interrupted re-run of mine, plus each module's scratch probe.obj.
+**Cold: 4,617 s -> 3,817 s (-17%).**
+
+Not done (stopped to save tokens):
+- The warm number (filled shared cache, new state folder) and the all-15 Setup boot with the final
+  code. In a warm fresh state the objects are hits, but decompile and the gate still run: per
+  VER.DLL, 58 s cold -> 52 s warm, the gate's 8 worker Pythons most of it.
+- Share decompile and gate results across states: their kinds (decompiled, decompiled_fn,
+  compilable16, gate16_*) still name tools by path and date, compilable16 pickles a module naming
+  state paths, and the native decompiler reads CB_* switches the keys do not list -- audit first.
+- assembly.probe writes state/assembly_probes.json without a temp-and-replace: harmless (a torn read
+  is a re-probe) but should be atomic now that modules build side by side.
+- The two wcc runs per function (compile, flow check) are the largest cold cost left; one run would
+  need proof that -w2 changes no object and that W200 is the same under the compile's options.
