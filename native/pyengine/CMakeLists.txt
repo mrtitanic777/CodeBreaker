@@ -45,6 +45,9 @@ add_library(pyengine STATIC
   src/ext.cc        # the extensions: re, files, os, closures, variants, specialization
   src/ir.cc         # the L2 nodes and their JSON
   src/lower.cc      # typed functions into L2; the module units; the ledger
+  src/census.cc     # what a tree uses: libraries, builtins, methods, features (--census)
+  src/dyn.cc        # the dynamic mode: modules to C++ over py::var (native/pyrt) (--dynamic)
+  src/islands.cc    # typed islands in the dynamic build: the typed path's proven functions behind wrappers (--dyn-typed)
   src/engine.cc)    # the whole run: load, solve, translate, write L2 and the coverage ledger
 target_include_directories(pyengine PUBLIC src include)
 target_link_libraries(pyengine PUBLIC pyfront_lib l2core_lib l2cpp17_lib)
@@ -67,6 +70,6 @@ target_link_libraries(pyengine_tests PRIVATE pyengine)
 if(MSVC)
   target_link_options(pyengine_tests PRIVATE /STACK:268435456)
 endif()
-foreach(t scopes inference specialization closures generators variants regex files dynamic backend)
+foreach(t scopes inference specialization closures generators variants regex files dynamic backend stubs async match)
   add_test(NAME pyengine_${t} COMMAND pyengine_tests ${t})
 endforeach()
