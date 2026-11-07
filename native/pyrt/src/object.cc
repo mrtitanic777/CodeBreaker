@@ -17,12 +17,22 @@ TypeObj *T_object, *T_type, *T_none, *T_bool, *T_int, *T_float, *T_complex, *T_s
     *T_classmethod, *T_super, *T_notimpl, *T_ellipsis, *T_data;
 
 Obj::~Obj() {
+    if (gc & GC_TRACKED) gc_untrack(this);   // (dealloc_ has done it; an object deleted otherwise)
     if (attrs) decref(attrs);
 }
 // classes are never freed: instances do not hold a reference to their type (a class made and dropped
-// while its instances live -- a native helper's, a namedtuple's -- would leave them pointing at freed memory)
+// while its instances live -- a native helper's, a namedtuple's -- would leave them pointing at freed memory).
+// An instance of a class with a __del__ runs it first (once; it may live on). The collector stops following
+// the object before its destructor takes it apart, and its weak references die (their callbacks run).
 void dealloc_(Obj* o) {
-    if (o->type && o->type->layout == Layout::Type) { o->rc = 1; return; }
+    if (TypeObj* t = o->type) {
+        if (t->layout == Layout::Type) { o->rc = 1; return; }
+        if (!t->builtin && !(o->gc & GC_FINALIZED) && finalize_from_dealloc_(o)) return;
+    }
+    if (o->gc & (GC_TRACKED | GC_WEAKREFD)) {
+        if (o->gc & GC_TRACKED) gc_untrack(o);
+        if (o->gc & GC_WEAKREFD) clear_weakrefs_(o);
+    }
     delete o;
 }
 
@@ -311,7 +321,9 @@ var bind(const var& attr, const var& self, TypeObj* t) {
         if (p->fget.is_none() || p->fget.is_unbound()) raise(E_AttributeError, "property '" + p->name + "' of '" + t->name + "' object has no getter");
         return call1(p->fget, self);
     }
-    if (!at->builtin) {
+    // a descriptor: a class's, or a runtime type marked binds (functools' lru_cache wrapper on a method binds
+    // self, as CPython's does)
+    if (!at->builtin || at->binds) {
         if (const var* g = at->lookup("__get__"))
             return call_obj(bind(*g, attr, at), pack_args_(self.is_unbound() ? var(None) : self, tv(t)));
     }
@@ -408,7 +420,7 @@ static var getattr_impl(const var& o, const var& name, bool& found) {
     if (n == "__dict__" && t->no_dict) { found = false; return var(); }   // (__slots__: none)
     if (n == "__dict__" && o.is_ref()) {
         Obj* p = o.ref();
-        if (!p->attrs && !t->builtin) { var d = new_dict_obj(); p->attrs = d.ref(); incref(p->attrs); }
+        if (!p->attrs && !t->builtin) { var d = new_dict_obj(); p->attrs = d.ref(); incref(p->attrs); track_instance_(p); }
         if (p->attrs) return var(p->attrs);
     }
     if (n == "__doc__" && t != T_function) return None;   // (a function's own: below)
@@ -556,6 +568,9 @@ static void setattr_v(const var& o, const var& name, const var& v) {
         if (n == "__wrapped__") { f->wrapped = v; return; }
     }
     if (t == T_property && utf8_of(name) == "__doc__") { static_cast<PropertyObj*>(p)->doc = v; return; }   // (namedtuple fields' docs)
+    // a native function standing in for a Python one (contextmanager's helper, a wraps() wrapper): attributes as a
+    // function's, so __wrapped__ / __module__ / __qualname__ set by functools.wraps are kept
+    if (t == T_native && utf8_of(name) == "__name__") { static_cast<NativeObj*>(p)->name = utf8_of(v); return; }
     if (t->is_exception) {
         const std::string& n = utf8_of(name);
         auto* e = static_cast<ExcObj*>(p);
@@ -564,7 +579,7 @@ static void setattr_v(const var& o, const var& name, const var& v) {
         if (n == "args") { e->args = new_tuple(collect(v)); return; }
         if (n == "__traceback__") return;
     }
-    if (t->builtin && t != T_function && !t->is_exception && t != T_data && t->layout != Layout::NativeData)
+    if (t->builtin && t != T_function && t != T_native && !t->is_exception && t != T_data && t->layout != Layout::NativeData)
         raise(E_AttributeError, "'" + t->name + "' object has no attribute '" + utf8_of(name) + "' (it cannot be set)");
     if (t->no_dict) {
         // __slots__: only the slot names of the classes in the MRO
@@ -577,6 +592,7 @@ static void setattr_v(const var& o, const var& name, const var& v) {
         var d = new_dict_obj();
         p->attrs = d.ref();
         incref(p->attrs);
+        track_instance_(p);
     }
     static_cast<DictObj*>(p->attrs)->set(name, v);
 }
