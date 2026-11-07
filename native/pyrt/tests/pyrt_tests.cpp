@@ -4,6 +4,7 @@
 #include <string>
 
 #include "py_object.hpp"
+#include "py_emit.hpp"
 
 static int g_fail = 0, g_n = 0;
 static void check(const py::var& v, const char* want, const char* what) {
@@ -75,6 +76,34 @@ int main(int argc, char** argv) {
         var a = A(var(21));
         CHECK(a.call("double"), "42");
         CHECK(py::isinstance(a, A), "True");
+        // a module the program does not have, from its source on sys.path: a package, a relative import
+        // in it, a submodule found by `from pkg import name`, runpy.run_path of a file
+        {
+            auto put = [](const char* path, const char* text) {
+                FILE* f = std::fopen(path, "wb");
+                std::fputs(text, f);
+                std::fclose(f);
+            };
+            os.call("makedirs", "srcmods\\srcpkg"_s, py::kw("exist_ok", true));
+            put("srcmods\\srcpkg\\__init__.py", "\"\"\"the package\"\"\"\nfrom .leaf import twice\nVALUE = twice(21)\n");
+            put("srcmods\\srcpkg\\leaf.py", "def twice(x):\n    return 2 * x\n");
+            put("srcmods\\srcpkg\\other.py", "NAME = __name__\n");
+            put("srcmods\\script.py", "import srcpkg\nfrom srcpkg import other\nRESULT = (srcpkg.VALUE, other.NAME, __name__)\n");
+            py::import("sys").attr("path").call("insert", var(0), "srcmods"_s);
+            var sp = py::import("srcpkg");
+            CHECK(sp.attr("VALUE"), "42");
+            CHECK(sp.attr("__doc__"), "'the package'");
+            CHECK(sp.attr("leaf").attr("twice")(var(5)), "10");
+            var g = py::import("runpy").call("run_path", "srcmods\\script.py"_s, py::kw("run_name", "__run__"_s));
+            CHECK(g["RESULT"_s], "(42, 'srcpkg.other', '__run__')");
+            py::import("shutil").call("rmtree", "srcmods"_s);
+        }
+        // contextlib.contextmanager is @wraps(func): the function's name and __wrapped__ on the helper
+        {
+            var fn = py::def("opened", "path", {}, [](var p) { return p; }, "opened", "mymod");
+            var cm = py::import("contextlib").call("contextmanager", fn);
+            CHECK(py::tuple({cm.attr("__name__"), cm.attr("__module__"), var(py::is(cm.attr("__wrapped__"), fn))}), "('opened', 'mymod', True)");
+        }
         // exceptions
         try {
             py::list({}).call("pop");
@@ -87,6 +116,17 @@ int main(int argc, char** argv) {
         } catch (py::error& e) {
             CHECK(py::str(e.value), "\"'missing'\"");
         }
+        // rich and textual's surface (lib_rich.cc, lib_tui.cc), as CPython's rich 14 / textual 8 answer
+        var Text = py::import("rich.text").attr("Text");
+        CHECK(Text("ab"_s).call("append", "c"_s, py::kw("style", "red"_s)).attr("plain"), "'abc'");
+        CHECK(Text.call("from_markup", "[b]x[/] \\[y]"_s).attr("plain"), "'x [y]'");
+        CHECK(py::len(Text.call("assemble", py::tuple({"ab"_s, "red"_s}), "cd"_s)), "4");
+        CHECK(var(Text().truthy()), "False");
+        var Matcher = py::import("textual.fuzzy").attr("Matcher");
+        CHECK(Matcher("lz"_s).call("match", "open lzexpand.dll"_s), "9.0");
+        CHECK(Matcher("vd"_s).call("match", "open version.dll"_s), "5.0");
+        CHECK(Matcher("jobs"_s).call("match", "jobs"_s), "20.0");
+        CHECK(Matcher("xyz"_s).call("match", "open version.dll"_s), "0.0");
     } catch (py::error& e) {
         std::printf("uncaught: %s\n", e.what());
         return 1;

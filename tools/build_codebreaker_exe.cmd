@@ -18,7 +18,7 @@ for /f "delims=" %%P in ('python -c "import sysconfig;print(sysconfig.get_path('
 for /f "delims=" %%P in ('python -c "import site;print(site.getusersitepackages())"') do set PYSITE=%%P
 "%ROOT%\native\pyengine\build\bin\pyengine.exe" --dynamic --root "%ROOT%" --dyn-out "%OUT%" --dyn-main codebreaker --dyn-exe codebreaker ^
     --dyn-stdlib "%PYLIB%" --dyn-site "%PYSITE%" --dyn-tree codebreaker --dyn-files tests --dyn-files tools ^
-    --dyn-files native\nasm\test\masm 2>&1 | findstr /V /C:"refused: async"
+    --dyn-files native\nasm\test\masm --dyn-native "%ROOT%\native\cbexe" 2>&1 | findstr /V /C:"refused: async"
 if not defined VCINSTALLDIR call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat" >nul
 set B=%OUT%\build
 set EXTRA=
@@ -27,5 +27,12 @@ if "%1"=="fast" (
   set EXTRA=-DCMAKE_CXX_FLAGS_RELEASE=/Od
 )
 if not exist "%B%\build.ninja" cmake -S "%OUT%" -B "%B%" -G Ninja -DCMAKE_BUILD_TYPE=Release %EXTRA% >nul || exit /b 1
+rem A codebreaker.exe that is running (the background service, an MCP server) cannot be overwritten, but it
+rem can be renamed: moved aside, the link writes a new one and the running one goes on. Old ones are deleted
+rem once nothing runs them.
+del /q "%B%\codebreaker.old-*.exe" >nul 2>&1
+if exist "%B%\codebreaker.exe" (
+  2>nul (>>"%B%\codebreaker.exe" call ) || move /y "%B%\codebreaker.exe" "%B%\codebreaker.old-%RANDOM%%RANDOM%.exe" >nul
+)
 cmake --build "%B%" -j 2
 exit /b %ERRORLEVEL%

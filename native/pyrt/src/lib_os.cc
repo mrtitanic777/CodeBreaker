@@ -409,6 +409,12 @@ static void copyfile_(const std::string& src, const std::string& dst) {
 }
 
 static var environ_dict;
+// the environment as os.environ holds it: filled by the os module's init, which a native module (subprocess,
+// shutil) can run before -- so import os first
+static var& environ_() {
+    if (environ_dict.is_unbound()) import("os");
+    return environ_dict;
+}
 
 // ------------------------------------------------------------------------------------------ subprocess
 static std::string list2cmdline(const std::vector<std::string>& args) {
@@ -498,7 +504,7 @@ static HANDLE handle_for(const var& v, bool write, HANDLE& parent_end, bool& mad
 
 static std::wstring env_block(const var& env) {
     std::vector<std::wstring> items;
-    var e = env.is_none() || env.is_unbound() ? environ_dict : env;
+    var e = env.is_none() || env.is_unbound() ? environ_() : env;
     for (var k : each(e)) items.push_back(wide_(str_utf8(k)) + L"=" + wide_(str_utf8(e.getitem(k))));
     std::sort(items.begin(), items.end(), [](const std::wstring& a, const std::wstring& b) { return _wcsicmp(a.c_str(), b.c_str()) < 0; });
     std::wstring blk;
@@ -551,16 +557,49 @@ static var popen_new(const CallArgs& a) {
     else if (stderr_v.is_none()) { herr = GetStdHandle(STD_ERROR_HANDLE); m_err = false; }
     else herr = handle_for(stderr_v, true, p->err_r, m_err);
     (void)m_err2;
-    si.hStdInput = hin;
-    si.hStdOutput = hout;
-    si.hStdError = herr;
+    // close_fds (CPython's default): the child inherits its three standard handles and nothing else
+    // (PROC_THREAD_ATTRIBUTE_HANDLE_LIST). Inheriting every inheritable handle let a long-lived child -- the
+    // background service -- hold its parent's pipes open, so whoever read them never saw their end.
+    std::vector<HANDLE> owned, inherit;
+    for (HANDLE* h : {&hin, &hout, &herr}) {
+        if (!*h || *h == INVALID_HANDLE_VALUE) continue;
+        DWORD flags = 0;
+        if (GetHandleInformation(*h, &flags) && !(flags & HANDLE_FLAG_INHERIT)) {   // (the parent's own std handle)
+            HANDLE d;
+            if (DuplicateHandle(GetCurrentProcess(), *h, GetCurrentProcess(), &d, 0, TRUE, DUPLICATE_SAME_ACCESS)) {
+                owned.push_back(d);
+                *h = d;
+            }
+        }
+        if (std::find(inherit.begin(), inherit.end(), *h) == inherit.end()) inherit.push_back(*h);
+    }
+    STARTUPINFOEXW six{};
+    six.StartupInfo = si;
+    six.StartupInfo.cb = sizeof six;
+    six.StartupInfo.hStdInput = hin;
+    six.StartupInfo.hStdOutput = hout;
+    six.StartupInfo.hStdError = herr;
+    std::vector<char> attrs;
+    if (!inherit.empty()) {
+        SIZE_T n = 0;
+        InitializeProcThreadAttributeList(nullptr, 1, 0, &n);
+        attrs.resize(n);
+        six.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attrs.data());
+        if (!InitializeProcThreadAttributeList(six.lpAttributeList, 1, 0, &n) ||
+            !UpdateProcThreadAttribute(six.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit.data(),
+                                       inherit.size() * sizeof(HANDLE), nullptr, nullptr))
+            six.lpAttributeList = nullptr;
+    }
     std::wstring wcmd = wide_(cmd);
     std::wstring wcwd = cwd.is_none() ? L"" : wide_(fs_path(cwd));
     std::wstring blk = env_block(env);
     PROCESS_INFORMATION pi{};
-    BOOL ok = CreateProcessW(nullptr, wcmd.data(), nullptr, nullptr, TRUE, CREATE_UNICODE_ENVIRONMENT | (DWORD)cflags.as_int64(),
-                             (LPVOID)blk.data(), cwd.is_none() ? nullptr : wcwd.c_str(), &si, &pi);
+    DWORD how = CREATE_UNICODE_ENVIRONMENT | (DWORD)cflags.as_int64() | (six.lpAttributeList ? EXTENDED_STARTUPINFO_PRESENT : 0);
+    BOOL ok = CreateProcessW(nullptr, wcmd.data(), nullptr, nullptr, !inherit.empty(), how, (LPVOID)blk.data(),
+                             cwd.is_none() ? nullptr : wcwd.c_str(), &six.StartupInfo, &pi);
     DWORD err = GetLastError();
+    if (six.lpAttributeList) DeleteProcThreadAttributeList(six.lpAttributeList);
+    for (HANDLE d : owned) CloseHandle(d);
     if (m_in) CloseHandle(hin);
     if (m_out) CloseHandle(hout);
     if (m_err) CloseHandle(herr);
@@ -614,10 +653,15 @@ static var communicate(const var& self, const var& input, const var& timeout) {
         if (!input.is_none() && !input.is_unbound()) {
             std::string data = is_str(input) ? raw_of(input.call("encode", new_str(p->encoding))) : raw_of(input);
             DWORD w;
+            gil_release g;      // a child slow to read must not stop the other threads
             WriteFile(p->in_w, data.data(), (DWORD)data.size(), &w, nullptr);
         }
         CloseHandle(p->in_w);
         p->in_w = nullptr;
+        // p.stdin holds a duplicate of the pipe: closed too, or the child never reads end of file (as CPython's
+        // communicate closes self.stdin)
+        var f = self.getattr("stdin");
+        if (!f.is_none() && !f.getattr("closed").truthy()) f.call("close");
     }
     DWORD ms = timeout.is_none() || timeout.is_unbound() ? INFINITE : (DWORD)(timeout.as_double() * 1000);
     DWORD r;
@@ -888,7 +932,7 @@ static void init_path(const var& m) {
                 size_t j = p.find('%', i + 1);
                 if (j != std::string::npos) {
                     std::string n = p.substr(i + 1, j - i - 1);
-                    var* v = static_cast<DictObj*>(environ_dict.ref())->get(new_str(n));
+                    var* v = static_cast<DictObj*>(environ_().ref())->get(new_str(n));
                     if (v) { o += str_utf8(*v); i = j; continue; }
                 }
             }
@@ -1166,6 +1210,27 @@ void init_os_modules() {
         });
         mod_def(m, "stat", [](const CallArgs& a) { return do_stat(P0(a)); });
         mod_def(m, "lstat", [](const CallArgs& a) { return do_stat(P0(a)); });
+        // fstat(fd): the open file's, its times exact from its handle as stat's are
+        mod_def(m, "fstat", [](const CallArgs& a) {
+            int fd = (int)a.pos.at(0).as_int64();
+            struct _stat64 st;
+            if (_fstat64(fd, &st) != 0) raise(os_error(errno, ""));
+            var r = stat_result(st, "");
+            HANDLE h = (HANDLE)_get_osfhandle(fd);
+            BY_HANDLE_FILE_INFORMATION fi;
+            if (h != INVALID_HANDLE_VALUE && GetFileInformationByHandle(h, &fi)) {
+                auto ft = [](const FILETIME& f) {
+                    uint64_t v = ((uint64_t)f.dwHighDateTime << 32) | f.dwLowDateTime;
+                    return (double)(v - 116444736000000000ULL) / 1e7;
+                };
+                uint64_t mw = ((uint64_t)fi.ftLastWriteTime.dwHighDateTime << 32) | fi.ftLastWriteTime.dwLowDateTime;
+                r.setattr("st_mtime", var(ft(fi.ftLastWriteTime)));
+                r.setattr("st_atime", var(ft(fi.ftLastAccessTime)));
+                r.setattr("st_ctime", var(ft(fi.ftCreationTime)));
+                r.setattr("st_mtime_ns", var((int64_t)((mw - 116444736000000000ULL) * 100)));
+            }
+            return r;
+        });
         mod_def(m, "utime", [](const CallArgs& a) {
             // SetFileTime on a handle opened for its attributes (directories too: backup semantics)
             std::string p = P0(a);
@@ -1375,10 +1440,10 @@ void init_os_modules() {
             var pathv = kwarg(a, "path", None);
             std::string path;
             if (!pathv.is_none()) path = fs_path(pathv);
-            else if (var* v = static_cast<DictObj*>(environ_dict.ref())->get("PATH"_s)) path = str_utf8(*v);
+            else if (var* v = static_cast<DictObj*>(environ_().ref())->get("PATH"_s)) path = str_utf8(*v);
             std::vector<std::string> exts;
             std::string pathext = ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC";
-            if (var* v = static_cast<DictObj*>(environ_dict.ref())->get("PATHEXT"_s)) pathext = str_utf8(*v);
+            if (var* v = static_cast<DictObj*>(environ_().ref())->get("PATHEXT"_s)) pathext = str_utf8(*v);
             size_t st = 0;
             for (size_t i = 0; i <= pathext.size(); i++)
                 if (i == pathext.size() || pathext[i] == ';') { if (i > st) exts.push_back(pathext.substr(st, i - st)); st = i + 1; }
@@ -1736,6 +1801,25 @@ void init_os_modules() {
             std::tm tm;
             _gmtime64_s(&tm, &t);
             return tm_of(tm);
+        });
+        {   // the zone: tzname, timezone, altzone, daylight -- the system's, as the C runtime's _tzset gives CPython them
+            TIME_ZONE_INFORMATION tz{};
+            GetTimeZoneInformation(&tz);
+            auto utf8 = [](const wchar_t* w) {
+                int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
+                std::string s(n > 0 ? n - 1 : 0, '\0');
+                if (n > 1) WideCharToMultiByte(CP_UTF8, 0, w, -1, s.data(), n, nullptr, nullptr);
+                return s;
+            };
+            mod_set(m, "tzname", new_tuple({new_str(utf8(tz.StandardName)), new_str(utf8(tz.DaylightName))}));
+            mod_set(m, "timezone", var((int64_t)(tz.Bias + tz.StandardBias) * 60));
+            mod_set(m, "altzone", var((int64_t)(tz.Bias + tz.DaylightBias) * 60));
+            mod_set(m, "daylight", var((int64_t)(tz.DaylightDate.wMonth != 0)));
+            mod_set(m, "_STRUCT_TM_ITEMS", var((int64_t)11));   // (struct_time's 9 items and tm_zone, tm_gmtoff)
+        }
+        // strptime: CPython's own -- _strptime._strptime_time (translated from its Lib)
+        mod_def(m, "strptime", [](const CallArgs& a) -> var {
+            return call_obj(import("_strptime").getattr("_strptime_time"), a);
         });
         mod_def(m, "strftime", [](const CallArgs& a) {
             std::tm tm{};

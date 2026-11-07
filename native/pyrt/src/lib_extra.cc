@@ -2,7 +2,7 @@
 // pyengine --dynamic (native/pyrt/stdlib.txt): gettext (no catalogues: messages as given), _random
 // (CPython's Mersenne Twister, so seeded sequences are CPython's), _operator, _csv, zlib's deflate (the
 // zlib 1.3.1 copy in native/decompiler), and the small modules the tree touches (msvcrt, faulthandler,
-// signal, weakref, locale, _winapi).
+// signal, locale, _winapi; weakref is gc.cc's).
 #include <conio.h>
 #include <io.h>
 #include <sys/locking.h>
@@ -202,6 +202,8 @@ static CsvDialect dialect_of(const CallArgs& a, size_t pos) {
     return d;
 }
 struct CsvWriter : DataObj { var file; CsvDialect d; };
+// a reader: an iterator with line_num (source lines read so far, as _csv.c counts them) and dialect
+struct CsvReader : DataObj { var rows; std::shared_ptr<int64_t> line_num = std::make_shared<int64_t>(0); var dialect; };
 static std::string csv_field(const CsvDialect& d, const var& f) {
     bool is_num = is_int(f) || f.is_float();
     if (f.is_none() && d.quoting != 5) return "";
@@ -276,10 +278,20 @@ static void init_csv_c(const var& m) {
         return var(static_cast<Obj*>(w));
     });
     // reader: rows of a line iterator, quoted fields across lines, as _csv.c's state machine
+    static TypeObj* T_r = new_type("reader", {}, Layout::NativeData, true, "_csv");
+    add_method(T_r, "__iter__", [](const CallArgs& a) { return a.pos[0]; });
+    add_method(T_r, "__next__", [](const CallArgs& a) { return next(static_cast<CsvReader*>(a.pos[0].ref())->rows); });
+    add_getter(T_r, "line_num", [](const var& self) { return var(*static_cast<CsvReader*>(self.ref())->line_num); });
+    add_getter(T_r, "dialect", [](const var& self) { return static_cast<CsvReader*>(self.ref())->dialect; });
     mod_def(m, "reader", [](const CallArgs& a) {
         var lines = iter(a.pos.at(0));
         CsvDialect d = dialect_of(a, 1);
-        return new_iter([lines, d](var& out) mutable -> bool {
+        auto* r = new CsvReader();
+        r->type = T_r;
+        r->dialect = a.pos.size() > 1 ? a.pos[1] : kwarg(a, "dialect", None);
+        auto count = r->line_num;
+        var self(static_cast<Obj*>(r));
+        r->rows = new_iter([lines, d, count](var& out) mutable -> bool {
             std::vector<var> row;
             std::string field;
             bool in_q = false, any = false, was_q = false;
@@ -292,6 +304,7 @@ static void init_csv_c(const var& m) {
                     break;
                 }
                 any = true;
+                ++*count;
                 std::string s = str_utf8(ln);
                 size_t i = 0;
                 bool done = false;
@@ -325,6 +338,7 @@ static void init_csv_c(const var& m) {
             out = new_list(row);
             return true;
         });
+        return self;
     });
 }
 
@@ -610,25 +624,14 @@ static void init_signal(const var& m) {
         return s;
     });
 }
-static void init_weakref(const var& m) {
-    // references are strong here (the runtime counts references and has no cycle collector, so a weak
-    // reference could only differ by dying sooner): ref(x)() is x, the containers are their builtins
-    mod_def(m, "ref", [](const CallArgs& a) {
-        var x = a.pos.at(0);
-        return nat("weakref", [x](const CallArgs&) { return x; });
-    });
-    mod_def(m, "proxy", [](const CallArgs& a) { return a.pos.at(0); });
-    mod_set(m, "WeakValueDictionary", t::dict);
-    mod_set(m, "WeakKeyDictionary", t::dict);
-    mod_set(m, "WeakSet", t::set);
-    mod_set(m, "ReferenceType", t::function);
-    var fin = mkcls("finalize", {}, {}, "weakref");
-    mod_set(m, "finalize", fin);
-}
+void init_gc_modules();   // gc.cc: gc, weakref and _weakref
 static void init_locale(const var& m) {
     mod_set(m, "LC_ALL", var(0));
     mod_set(m, "LC_CTYPE", var(2));
     mod_set(m, "LC_NUMERIC", var(4));
+    mod_set(m, "LC_COLLATE", var(1));   // (Windows' values, as CPython's)
+    mod_set(m, "LC_MONETARY", var(3));
+    mod_set(m, "LC_TIME", var(5));
     mod_set(m, "Error", mkcls("Error", {t::Exception}, {}, "locale"));
     mod_def(m, "setlocale", [](const CallArgs&) { return "C"_s; });
     mod_def(m, "getpreferredencoding", [](const CallArgs&) { return "utf-8"_s; });
@@ -654,9 +657,58 @@ static std::string norm_encoding(std::string e) {
     if (e == "us_ascii" || e == "646") return "ascii";
     return e;
 }
+// codecs.register(search_function): the encodings a program adds (fontTools' Mac encodings), asked -- in the
+// order registered, with the name lowercased and its spaces made underscores, as _codecs.lookup does -- for
+// a name the runtime's own codecs do not know: str.encode and bytes.decode too (bytes.cc)
+static std::vector<var>* g_codec_searchers = new std::vector<var>();
+thread_local bool g_codec_builtin_only = false;   // (lookup asking whether the runtime has a codec itself)
+var registered_codec_(const std::string& name) {
+    if (g_codec_searchers->empty() || g_codec_builtin_only) return None;
+    std::string n;
+    for (char c : name) n.push_back(c == ' ' ? '_' : (char)tolower((unsigned char)c));
+    for (auto& f : *g_codec_searchers) {
+        var r = call1(f, new_str(n));
+        if (!r.is_none()) return r;
+    }
+    return None;
+}
 static void init_codecs(const var& m) {
-    var info = mkcls("CodecInfo", {t::tuple}, {}, "codecs");
+    // CodecInfo(encode, decode, streamreader=None, streamwriter=None, incrementalencoder=None,
+    // incrementaldecoder=None, name=None): a 4-tuple with those as attributes (codecs.py's)
+    var cins = new_dict();
+    cins.setitem("__new__"_s, def("__new__", "cls, encode, decode, streamreader=, streamwriter=, incrementalencoder=, incrementaldecoder=, name=, *, _is_text_encoding=",
+                                  {None, None, None, None, None, None}, [](var cls, var enc, var dec, var sr, var sw, var ie, var id, var name, var ite) -> var {
+        var self = t::tuple.getattr("__new__")({cls, new_tuple({enc, dec, sr, sw})});
+        self.setattr("name", name);
+        self.setattr("encode", enc);
+        self.setattr("decode", dec);
+        self.setattr("incrementalencoder", ie);
+        self.setattr("incrementaldecoder", id);
+        self.setattr("streamreader", sr);
+        self.setattr("streamwriter", sw);
+        if (!ite.is_none()) self.setattr("_is_text_encoding", ite);
+        return self;
+    }));
+    var info = make_class("CodecInfo", "CodecInfo", {t::tuple}, cins, {}, "codecs");
     mod_set(m, "CodecInfo", info);
+    // Codec: the base a codec class derives from (codecs.py's: encode / decode for the subclass to give)
+    var cdns = new_dict();
+    for (const char* meth : {"encode", "decode"})
+        cdns.setitem(new_str(meth), def(meth, "self, input, errors=", {"strict"_s}, [](var, var, var) -> var {
+            raise(E_NotImplementedError, "");
+        }));
+    mod_set(m, "Codec", make_class("Codec", "Codec", {}, cdns, {}, "codecs"));
+    mod_def(m, "register", [](const CallArgs& a) -> var {
+        var f = a.pos.at(0);
+        if (!callable(f).truthy()) raise(E_TypeError, "argument must be callable");
+        g_codec_searchers->push_back(f);
+        return None;
+    });
+    mod_def(m, "unregister", [](const CallArgs& a) -> var {
+        for (auto it = g_codec_searchers->begin(); it != g_codec_searchers->end(); ++it)
+            if (is(*it, a.pos.at(0))) { g_codec_searchers->erase(it); break; }
+        return None;
+    });
     mod_set(m, "BOM_UTF8", new_bytes("\xEF\xBB\xBF"));
     mod_set(m, "BOM_UTF16_LE", new_bytes(std::string("\xFF\xFE", 2)));
     mod_set(m, "BOM_UTF16_BE", new_bytes(std::string("\xFE\xFF", 2)));
@@ -674,12 +726,17 @@ static void init_codecs(const var& m) {
     mod_def(m, "lookup", [](const CallArgs& a) -> var {
         std::string e = norm_encoding(str_utf8(a.pos.at(0)));
         try {
+            g_codec_builtin_only = true;
             ""_s.call("encode", new_str(e));
+            g_codec_builtin_only = false;
         } catch (error& x) {
-            if (isinstance_(x.value, E_LookupError)) raise(E_LookupError, "unknown encoding: " + str_utf8(a.pos[0]));
-            throw;
+            g_codec_builtin_only = false;
+            if (!isinstance_(x.value, E_LookupError)) throw;
+            var found = registered_codec_(str_utf8(a.pos[0]));
+            if (!found.is_none()) return found;
+            raise(E_LookupError, "unknown encoding: " + str_utf8(a.pos[0]));
         }
-        var ci = call1(import("codecs").getattr("CodecInfo"), new_tuple({None, None, None, None}));
+        var ci = call2(import("codecs").getattr("CodecInfo"), None, None);
         ci.setattr("name", new_str(e == "utf_8" ? "utf-8" : e == "latin_1" ? "iso8859-1" : e));
         return ci;
     });
@@ -953,6 +1010,7 @@ var exec_source_(const var& src, const var& globals, const var& locals); // lib_
 var compile_source_(const CallArgs& a);                                  // lib_ast.cc
 var run_module_(const std::string& name, const std::string& run_name);  // module.cc
 const char* module_for_file_(const std::string& path);                  // module.cc
+void exec_module_source_(const var& globals, const std::string& file);   // lib_ast.cc
 
 void init_extra_modules() {
     make_memoryview();
@@ -977,8 +1035,20 @@ void init_extra_modules() {
         });
         mod_def(m, "run_path", [](const CallArgs& a) -> var {
             const char* mn = module_for_file_(fs_path(a.pos.at(0)));
-            if (!mn) raise(E_NotImplementedError, "runpy.run_path: " + fs_path(a.pos[0]) + " is not a module of this program");
             var run_name = kwarg(a, "run_name", var("<run_path>"_s));
+            if (!mn) {                            // a file the program does not have: from its source
+                var g = new_dict();
+                var init = kwarg(a, "init_globals", a.pos.size() > 1 ? a.pos[1] : var(None));
+                if (!init.is_none()) g.call("update", init);
+                g.setitem("__name__"_s, run_name);
+                g.setitem("__file__"_s, new_str(fs_path(a.pos[0])));
+                g.setitem("__doc__"_s, None);
+                g.setitem("__package__"_s, ""_s);
+                g.setitem("__loader__"_s, None);
+                g.setitem("__spec__"_s, None);
+                exec_module_source_(g, fs_path(a.pos[0]));
+                return g;
+            }
             return run_module_(mn, str_utf8(run_name));
         });
     });
@@ -993,6 +1063,35 @@ void init_extra_modules() {
     init_async_modules();                                   // (lib_async.cc: sys's asyncgen hooks; _socket, select, _overlapped, _winapi)
     register_native_module("jsonschema", init_jsonschema);
     register_native_module("codecs", init_codecs);
+    init_array_module();                                    // (lib_array.cc)
+    // encodings: the package's normalize_encoding (the codecs themselves are the runtime's: bytes.cc)
+    register_native_module("encodings", [](const var& m) {
+        mod_def(m, "normalize_encoding", [](const CallArgs& a) -> var {
+            var e = a.pos.at(0);
+            std::string s = is_bytes(e) ? bytes_raw(e) : str_utf8(e);
+            // runs of anything but letters, digits and '.' become one '_' (none at the start); non-ASCII
+            // letters are dropped
+            std::string out;
+            bool punct = false;
+            for (size_t i = 0; i < s.size(); i++) {
+                unsigned char c = (unsigned char)s[i];
+                if (c >= 0x80) {   // a non-ASCII character: a letter or digit dropped, else punctuation
+                    size_t n = (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 1;
+                    var ch = new_str(s.substr(i, n));
+                    i += n - 1;
+                    if (ch.call("isalnum").truthy()) punct = false;
+                    else punct = true;
+                    continue;
+                }
+                if (isalnum(c) || c == '.') {
+                    if (punct && !out.empty()) out.push_back('_');
+                    out.push_back((char)c);
+                    punct = false;
+                } else punct = true;
+            }
+            return new_str(out);
+        });
+    });
     register_native_module("_collections", init_collections_c);
     register_native_module("gettext", init_gettext);
     register_native_module("_random", init_random_c);
@@ -1003,8 +1102,7 @@ void init_extra_modules() {
     register_native_module("faulthandler", init_faulthandler);
     register_native_module("signal", init_signal);
     register_native_module("_signal", init_signal);
-    register_native_module("weakref", init_weakref);
-    register_native_module("_weakref", init_weakref);
+    init_gc_modules();
     register_native_module("locale", init_locale);
 }
 

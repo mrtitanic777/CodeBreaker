@@ -577,16 +577,67 @@ static var nat(const char* n, native_fn f) { return new_native(n, std::move(f));
 
 // functools.partial
 static TypeObj* T_partial;
-struct PartialObj : DataObj { var func; std::vector<var> args; std::vector<std::pair<var, var>> kw; };
+struct PartialObj : DataObj {
+    var func;
+    std::vector<var> args;
+    std::vector<std::pair<var, var>> kw;
+    PartialObj() { gc_track(this); }
+    void gc_traverse(gc_visit visit, void* arg) override {
+        Obj::gc_traverse(visit, arg);
+        gc_visit_var(func, visit, arg);
+        for (const var& a : args) gc_visit_var(a, visit, arg);
+        for (const auto& [k, v] : kw) {
+            gc_visit_var(k, visit, arg);
+            gc_visit_var(v, visit, arg);
+        }
+    }
+    void gc_clear() override {
+        var f = std::move(func);
+        std::vector<var> a;
+        a.swap(args);
+        std::vector<std::pair<var, var>> k;
+        k.swap(kw);
+        Obj::gc_clear();
+    }
+};
 
 // collections.deque
 static TypeObj* T_deque;
-struct DequeObj : DataObj { std::vector<var> v; int64_t maxlen = -1; };
+struct DequeObj : DataObj {
+    std::vector<var> v;
+    int64_t maxlen = -1;
+    DequeObj() { gc_track(this); }
+    void gc_traverse(gc_visit visit, void* arg) override {
+        Obj::gc_traverse(visit, arg);
+        for (const var& x : v) gc_visit_var(x, visit, arg);
+    }
+    void gc_clear() override {
+        std::vector<var> old;
+        old.swap(v);
+        Obj::gc_clear();
+    }
+};
 static DequeObj* DQ(const var& v) { return static_cast<DequeObj*>(v.ref()); }
 
 // lru_cache
 static TypeObj* T_lru;
-struct LruObj : DataObj { var func; var cache; int64_t maxsize = 128; int64_t hits = 0, misses = 0; bool typed = false; };
+struct LruObj : DataObj {
+    var func;
+    var cache;
+    int64_t maxsize = 128;
+    int64_t hits = 0, misses = 0;
+    bool typed = false;
+    LruObj() { gc_track(this); }
+    void gc_traverse(gc_visit visit, void* arg) override {
+        Obj::gc_traverse(visit, arg);
+        gc_visit_var(func, visit, arg);
+        gc_visit_var(cache, visit, arg);
+    }
+    void gc_clear() override {
+        var f = std::move(func), c = std::move(cache);
+        Obj::gc_clear();
+    }
+};
 
 
 
@@ -618,7 +669,7 @@ static void set_state_(const var& y, const var& state, const copy_fn_& part) {
     if (is_tuple(st) && tuple_items(st).size() == 2) { slotstate = tuple_items(st)[1]; st = tuple_items(st)[0]; }
     if (!st.is_none()) {
         Obj* o = y.ref();
-        if (!o->attrs) { var d = new_dict_obj(); o->attrs = d.ref(); incref(o->attrs); }
+        if (!o->attrs) { var d = new_dict_obj(); o->attrs = d.ref(); incref(o->attrs); track_instance_(o); }
         dict_update_(var(o->attrs), st);
     }
     if (!slotstate.is_none() && !slotstate.is_unbound())
@@ -1099,6 +1150,7 @@ void init_modules() {
         });
         // lru_cache / cache: the function memoised on its arguments
         T_lru = new_type("_lru_cache_wrapper", {}, Layout::NativeData, true, "functools");
+        T_lru->binds = true;   // (on a method it binds self: its __get__)
         add_method(T_lru, "__call__", [](const CallArgs& a) {
             auto* l = static_cast<LruObj*>(a.pos[0].ref());
             std::vector<var> key(a.pos.begin() + 1, a.pos.end());
@@ -1170,6 +1222,10 @@ void init_modules() {
             for (const char* at : {"__module__", "__name__", "__qualname__", "__doc__"}) {
                 try { w.setattr(at, wrapped.getattr(at)); } catch (error&) {}
             }
+            try {                                            // (WRAPPER_UPDATES: the wrapped's __dict__)
+                var d = wrapped.getattr("__dict__");
+                for (var k : each(d)) w.setattr(str_utf8(k).c_str(), d.getitem(k));
+            } catch (error&) {}
             try { w.setattr("__wrapped__", wrapped); } catch (error&) {}
             return w;
         });
