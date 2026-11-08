@@ -65,6 +65,7 @@ public:
     // bookkeeping
     T note(const void* node, const T& t, const Res* r = nullptr);
     T issue(AnyNode node, const std::string& cls, const std::string& detail = "");
+    std::string spread_record_why(const T& t, const std::vector<std::string>& keys);
     bool live() const { return quiet == 0; }
     void contribute_param(const std::string& fq, const std::string& name, const T& t);
     T arg_fit(AnyNode node, Fn* f, const std::string& name, const T& t);
@@ -99,6 +100,13 @@ public:
 
     // expressions
     T ev(const A::Expr* node, const State& state);
+    // (an expression only tested for its truth -- an if / while / assert test, a not's operand, a comprehension's
+    // condition, an and/or's operand inside one: there an and/or over values of no single type is a bool)
+    std::set<const A::Expr*> tested;
+    T ev_test(const A::Expr* node, const State& state) {
+        tested.insert(node);
+        return ev(node, state);
+    }
     TR ev_inner(const A::Expr* node, const State& state);
     Ref lookup(const std::string& name);
     std::string lookup_class(const A::Expr* n);
@@ -178,7 +186,10 @@ struct ReInfo {
     int groups = 0;
     std::map<std::string, int> names;
     std::vector<bool> optional;    // [1..groups]
+    bool unknown = false;          // (new) a computed pattern: its groups are not known here (every group past 0 may be None)
 };
+// (new) the pattern a type carries for a pattern computed at run time
+extern const std::string RE_COMPUTED;
 ReInfo re_analyze(const std::string& pat, bool verbose);
 
 std::string fmt_big(const std::optional<Big>& b);

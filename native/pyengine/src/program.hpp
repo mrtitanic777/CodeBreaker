@@ -19,6 +19,7 @@
 
 #include "astutil.hpp"
 #include "pytypes.hpp"
+#include "spread.hpp"
 
 namespace pyengine {
 
@@ -132,6 +133,7 @@ struct Module {
     OMap<std::vector<const A::Expr*>> assigns;   // nullptr: an unpacking
     OMap<Ref> imports;
     std::vector<const A::Stmt*> statements;
+    std::set<std::string> shadowed;      // a def's name an import after it rebinds: the name is the import's
     bool is_package = false;
     bool has_docstring = false;
 };
@@ -195,6 +197,7 @@ public:
     T ann_to_type(Module* m, const A::Expr* a);
     T param_type(Fn* f, const std::string& name);
     T demand_type(Fn* f, const std::string& name);      // (new) demand.cc
+    bool defines_operator(const std::string& op);      // (new) demand.cc: a class of the program has __op__ / __rop__
     T global_type(const std::string& mod, const std::string& name);
     Fn* find_method(const std::string& cq, const std::string& name);
     const std::set<std::string>& assigned_attrs(const std::string& cq);
@@ -254,6 +257,16 @@ public:
     // Python annotation's text; applied when the classic rules have settled, to parameters they left
     // untyped, as if the source had the annotation
     std::map<std::string, std::map<std::string, std::string>> type_hints;
+    // (new) functions a native format answers (answers.cc): qualified name -> the question; their return
+    // type is the answer's, fixed before solving and never replaced by their (empty) bodies
+    std::map<std::string, std::string> native_bound;
+    std::map<std::string, std::string> native_where;   // its place function (ask(q, _where)): called with self, spread after the bytes
+    struct NativeArgsOf {   // args_of=f inlined: the bytes and the place, f's expressions of the stub's first parameter
+        const pyfront::Expr* data = nullptr;
+        std::vector<const pyfront::Expr*> place;
+    };
+    std::map<std::string, NativeArgsOf> native_args_of;
+    std::map<std::string, std::string> native_data;   // where its call's bytes come from: "self:<attr>", "arg:<i>", "none"
     std::vector<std::unique_ptr<pyfront::Module>> hint_trees;
     int apply_type_hints();
     // (new) MonkeyType-style .pyi stubs (--stubs DIR): the recorded parameter types of a run of the
@@ -266,6 +279,17 @@ public:
     int stub_files = 0;
     int apply_stub_hints();
     void load_stub(const std::string& module, const std::string& source);
+    // (new) a method reached by getattr(self, "x_" + type(e).__name__)(e): its parameter is an instance of the class
+    // its name ends in (x_Unary: ir.Unary) -- the dispatch's key is that class's name
+    std::map<std::string, std::pair<std::string, T>> dispatch_param;
+    std::unordered_map<const void*, SpreadCheck> spread_checks;   // (new) spread.cc: a rewritten f(**record), checked by the inference
+    std::unordered_map<const void*, const A::DictComp*> dict_gens;   // (new) dict((k, v) for ...): the {k: v for ...} it is
+    struct StarCheck { const A::Name* var = nullptr; int n = 0; };
+    std::unordered_map<const void*, StarCheck> star_checks;       // (new) star.cc: a rewritten f(*tuple), checked by the inference
+    void star_calls();
+    int positional_arity(Fn* f, const A::Call* c);
+    std::map<std::pair<std::string, std::string>, std::pair<Fn*, std::string>> dispatch_alias;   // (method, param) -> its dispatcher's param
+    void dispatch_hints();
     // (new) getattr(obj, 'name'[, default]) with a constant name: 1 the attribute is always there (a
     // method, a class attribute, or set at the top of __init__ in obj's class or a base), 2 it is never
     // there (no class of the hierarchy, up or down, has or stores it), 0 it may or may not be
@@ -287,7 +311,10 @@ public:
     void index_fn(Fn* f);
     void index_nested(Fn* parent);
     std::unordered_set<int> unfrozen;     // frozen-era sites whose items had no single type: recomputed
-    bool site_frozen(int root) const { return frozen && root < frozen_sites && !unfrozen.count(root); }
+    // (new) sites fixed from the start: a native format's answers (answers.cc) -- code that would change one
+    // (add or pop a key, use it as a dict) is refused, the answer's type stays what the format gives
+    std::unordered_set<int> pinned;
+    bool site_frozen(int root) const { return pinned.count(root) || (frozen && root < frozen_sites && !unfrozen.count(root)); }
     void veto(const std::string& why) { vetoes.push_back(why); }
 
 private:
@@ -305,5 +332,13 @@ bool variant_ok(const T& t);
 std::set<std::string> assigned_names(const A::FunctionDef* fn);
 std::vector<std::string> target_names(const A::Expr* t);
 std::string deco_name(const A::Expr* d);
+
+// answers.cc: the @native.ask / @native.answered functions typed by native/formats/**/questions.cc;
+// how many were bound
+size_t bind_native_answers(Program& p, const std::string& formats_dir, FILE* log);
+// the type of one call's answer (sites of its own; the same on every round)
+T native_answer_at(Program& p, const std::string& fq, const void* call);
+// native.call("q", ...)'s type: the question's registered answer (BOTTOM if it has none)
+T native_question_type(Program& p, const std::string& question);
 
 }  // namespace pyengine

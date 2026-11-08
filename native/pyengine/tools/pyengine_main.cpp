@@ -1,13 +1,14 @@
 // pyengine -- the porting engine on a Python package: L2 per module and the coverage ledger.
 //
-//   pyengine <package dir> [--coverage] [--out DIR] [--checked] [--old] [--package NAME]
+//   pyengine <package dir> [--coverage] [--out DIR] [--strict] [--old] [--package NAME]
 //            [--module M ...] [--log]
 //
 //   --out DIR    writes DIR/l2/<module>.json (each module's L2 Unit), DIR/coverage.json (per
 //                function: translated or refused, with the reason, its lines, its L2) and
 //                DIR/coverage.md (the per-package table and the top refusal reasons)
 //   --coverage   prints the coverage table
-//   --checked    the checked int policy (ints past int64 raise OverflowError in C++)
+//   --strict     the strict int policy: an int must be proven within int64 (the default, checked: ints are
+//                int64 and an overflow raises OverflowError in C++)
 //   --old        the old engine's rules exactly (no extensions): gate 1's reference run
 //   --cpp DIR    writes each module that translated anything through the C++17 back end
 //                (native/l2's l2cpp17): DIR/<module path>.hpp / .cpp, and DIR/spans.json (per
@@ -27,6 +28,7 @@
 
 #include "census.hpp"
 #include "dyn.hpp"
+#include "native_modules.hpp"
 #include "engine.hpp"
 #include "islands.hpp"
 
@@ -37,6 +39,26 @@ int main(int argc, char** argv) {
     // pyengine --dynamic --root R --dyn-out DIR [--dyn-main M] [--dyn-closure] [--dyn-exclude P] module|name=file ...
     //   --dyn-typed DIR (the typed path's --out DIR --cpp DIR/cpp): its proven functions as typed islands (src/islands.hpp);
     //   --dyn-islands FILE: only those the judge's verdicts agreed
+    // pyengine --emit-native-module MODULE --root ROOT --typed RUN --out DIR: MODULE's typed C++ and its manifest
+    // into DIR (the module replaced by its typed C++: native_modules.hpp), or why it cannot be
+    if (argc > 1 && std::string(argv[1]) == "--emit-native-module") {
+        std::string module, root = ".", typed, out, judge;
+        for (int i = 2; i < argc; i++) {
+            std::string a = argv[i];
+            if (a == "--root" && i + 1 < argc) root = argv[++i];
+            else if (a == "--typed" && i + 1 < argc) typed = argv[++i];
+            else if (a == "--out" && i + 1 < argc) out = argv[++i];
+            else if (a == "--judge" && i + 1 < argc) judge = argv[++i];
+            else module = a;
+        }
+        std::string err;
+        if (module.empty() || typed.empty() || out.empty() || judge.empty() || !pyengine::emit_native_module(root, typed, module, out, judge, err)) {
+            fprintf(stderr, "%s\n", err.empty() ? "usage: pyengine --emit-native-module MODULE --root ROOT --typed RUN --judge JUDGE.json --out DIR" : err.c_str());
+            return 1;
+        }
+        fprintf(stderr, "%s: native (typed C++ and manifest in %s)\n", module.c_str(), out.c_str());
+        return 0;
+    }
     if (argc > 1 && std::string(argv[1]) == "--dynamic") {
         pyengine::DynOptions d;
         std::vector<std::string> tree, files;
@@ -58,6 +80,7 @@ int main(int argc, char** argv) {
             else if (a == "--dyn-typed" && i + 1 < argc) d.typed_dir = argv[++i];
             else if (a == "--dyn-islands" && i + 1 < argc) d.islands_file = argv[++i];
             else if (a == "--dyn-native" && i + 1 < argc) d.native_dir = argv[++i];
+            else if (a == "--dyn-native-typed" && i + 1 < argc) d.native_typed_dir = argv[++i];
             else d.modules.push_back(a);
         }
         // --dyn-files DIR: every .py file under DIR, each named as pytest names a test file: its path from the
@@ -178,6 +201,7 @@ int main(int argc, char** argv) {
         if (a == "--coverage") coverage = true;
         else if (a == "--out" && i + 1 < argc) o.out = argv[++i];
         else if (a == "--checked") o.policy = "checked";
+        else if (a == "--strict") o.policy = "strict";
         else if (a == "--old") o.extended = false;
         else if (a == "--package" && i + 1 < argc) o.package = argv[++i];
         else if (a == "--module" && i + 1 < argc) o.modules.push_back(argv[++i]);
@@ -194,7 +218,7 @@ int main(int argc, char** argv) {
         }
     }
     if (o.root.empty()) {
-        fprintf(stderr, "usage: pyengine <package dir> [--coverage] [--out DIR] [--checked] [--old] [--package NAME] [--module M]\n");
+        fprintf(stderr, "usage: pyengine <package dir> [--coverage] [--out DIR] [--strict] [--old] [--package NAME] [--module M]\n");
         return 2;
     }
     pyengine::EngineResult r;

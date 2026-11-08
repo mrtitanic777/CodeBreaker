@@ -1,5 +1,7 @@
 #include "pyre.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -7,6 +9,7 @@
 #include <type_traits>
 
 #include "pystr.hpp"
+#include "../../ported/include/py_unicode.hpp"
 #include "value.hpp"
 
 namespace re {
@@ -33,38 +36,39 @@ struct Node {
 };
 using NP = std::shared_ptr<Node>;
 
-static bool is_word_cp(uint32_t c) {
-    if (c < 0x80) return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
-    // (Unicode's letters and digits, roughly: Latin-1's letters, and past it all but punctuation and spaces)
-    if (c < 0x100) return (c >= 0xc0 && c != 0xd7 && c != 0xf7) || c == 0xaa || c == 0xb5 || c == 0xba ||
-                          c == 0xb2 || c == 0xb3 || c == 0xb9 || (c >= 0xbc && c <= 0xbe);
-    if (py::is_space_cp(c)) return false;
-    if (c >= 0x2000 && c <= 0x2bff) return false;      // punctuation, symbols, arrows, boxes
-    if (c >= 0x3000 && c <= 0x303f) return false;
-    if (c >= 0xfe30 && c <= 0xfe4f) return false;
-    if (c >= 0xff00 && c <= 0xff0f) return false;
-    return true;
+// (fixed) \w and \d as Python's for a str pattern: \d a Unicode decimal digit (str.isdecimal), \w str.isalnum
+// (a letter, or a decimal, digit or numeric character) or '_' -- by CPython's own tables (py_unicode.hpp);
+// under re.ASCII (flag 256) the ASCII ones alone
+static bool is_word_cp(uint32_t c, bool ascii = false) {
+    if (c < 0x80 || ascii) return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+    char32_t u = static_cast<char32_t>(c);
+    return py::unicode_::isalpha(u) || py::unicode_::isdecimal(u) || py::unicode_::isdigit(u) || py::unicode_::isnumeric(u);
 }
-static bool is_digit_cp(uint32_t c) { return c >= '0' && c <= '9'; }
+static bool is_digit_cp(uint32_t c, bool ascii = false) {
+    if (c < 0x80 || ascii) return c >= '0' && c <= '9';
+    return py::unicode_::isdecimal(static_cast<char32_t>(c));
+}
 
 static uint32_t fold(uint32_t c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
 
-static bool cat_has(char cat, uint32_t c) {
+static bool is_space_ascii(uint32_t c) { return c == ' ' || (c >= '	' && c <= ''); }
+
+static bool cat_has(char cat, uint32_t c, bool ascii) {
     switch (cat) {
-        case 'w': return is_word_cp(c);
-        case 'W': return !is_word_cp(c);
-        case 'd': return is_digit_cp(c);
-        case 'D': return !is_digit_cp(c);
-        case 's': return py::is_space_cp(c);
-        case 'S': return !py::is_space_cp(c);
+        case 'w': return is_word_cp(c, ascii);
+        case 'W': return !is_word_cp(c, ascii);
+        case 'd': return is_digit_cp(c, ascii);
+        case 'D': return !is_digit_cp(c, ascii);
+        case 's': return ascii ? is_space_ascii(c) : py::is_space_cp(c);
+        case 'S': return ascii ? !is_space_ascii(c) : !py::is_space_cp(c);
     }
     return false;
 }
 
-static bool class_has(const Node& n, uint32_t c, bool icase) {
+static bool class_has(const Node& n, uint32_t c, bool icase, bool ascii) {
     bool in = false;
     for (auto& it : n.items) {
-        if (it.cat ? cat_has(it.cat, c) : (c >= it.lo && c <= it.hi) ||
+        if (it.cat ? cat_has(it.cat, c, ascii) : (c >= it.lo && c <= it.hi) ||
                                               (icase && ((fold(c) >= it.lo && fold(c) <= it.hi) ||
                                                          (c >= 'a' && c <= 'z' && c - 32 >= it.lo && c - 32 <= it.hi)))) {
             in = true;
@@ -448,12 +452,12 @@ struct Ctx {
     bool word_before(size_t i) const {
         if (i == 0) return false;
         size_t p = py::prev_cp(s, i), q;
-        return is_word_cp(cp_at(p, q));
+        return is_word_cp(cp_at(p, q), (flags & A) != 0);
     }
     bool word_at(size_t i) const {
         if (i >= end) return false;
         size_t q;
-        return is_word_cp(cp_at(i, q));
+        return is_word_cp(cp_at(i, q), (flags & A) != 0);
     }
     // one character node at i: where it ends, or npos
     size_t one(const Node* n, size_t i) const {
@@ -465,7 +469,7 @@ struct Ctx {
                 if (c == n->ch || ((flags & I) && fold(c) == fold(n->ch))) return nx;
                 return std::string::npos;
             case NK::Any: return (c != '\n' || (flags & S)) ? nx : std::string::npos;
-            case NK::Class: return class_has(*n, c, (flags & I) != 0) ? nx : std::string::npos;
+            case NK::Class: return class_has(*n, c, (flags & I) != 0, (flags & A) != 0) ? nx : std::string::npos;
             default: return std::string::npos;
         }
     }
@@ -740,28 +744,60 @@ std::string Regex::sub(const std::string& repl, const std::string& s, int count)
             lit += c;
             continue;
         }
+        // (Python's template: parsed whole before any match, so a bad one raises even where nothing matches)
+        size_t at = i;
         char e = repl[++i];
-        if (e >= '0' && e <= '9') {
-            int g = e - '0';
-            if (i + 1 < repl.size() && repl[i + 1] >= '0' && repl[i + 1] <= '9') g = g * 10 + (repl[++i] - '0');
+        auto bad = [&](const std::string& m) { throw Error("PatternError", m + " at position " + std::to_string(at)); };
+        auto oct = [](char ch) { return ch >= '0' && ch <= '7'; };
+        auto group_ref = [&](int g) {
+            if (g > ngroups_) bad("invalid group reference " + std::to_string(g));
             pieces.push_back({lit});
             lit.clear();
             pieces.push_back({"", g});
-        } else if (e == 'g' && i + 1 < repl.size() && repl[i + 1] == '<') {
-            size_t close = repl.find('>', i);
+        };
+        if (e == '0') {   // \0, \0o, \0oo: an octal character
+            int v = 0;
+            for (int k = 0; k < 2 && i + 1 < repl.size() && oct(repl[i + 1]); k++) v = v * 8 + (repl[++i] - '0');
+            lit += (char)v;
+        } else if (e >= '1' && e <= '9') {
+            if (oct(e) && i + 2 < repl.size() && oct(repl[i + 1]) && oct(repl[i + 2])) {   // \ooo: an octal character
+                int v = (e - '0') * 64 + (repl[i + 1] - '0') * 8 + (repl[i + 2] - '0');
+                if (v > 0377) bad(std::string("octal escape value \\") + repl.substr(i, 3) + " outside of range 0-0o377");
+                i += 2;
+                lit += (char)v;
+            } else {
+                int g = e - '0';
+                if (i + 1 < repl.size() && repl[i + 1] >= '0' && repl[i + 1] <= '9') g = g * 10 + (repl[++i] - '0');
+                group_ref(g);
+            }
+        } else if (e == 'g') {
+            if (i + 1 >= repl.size() || repl[i + 1] != '<') bad("missing <");
+            size_t close = repl.find('>', i + 2);
+            if (close == std::string::npos) bad("missing >, unterminated name");
             std::string name = repl.substr(i + 2, close - i - 2);
+            if (name.empty()) bad("missing group name");
             int g = -1;
-            if (!name.empty() && name[0] >= '0' && name[0] <= '9') g = std::stoi(name);
-            for (auto& nm : names_)
-                if (nm.first == name) g = nm.second;
-            pieces.push_back({lit});
-            lit.clear();
-            pieces.push_back({"", g});
+            if (std::all_of(name.begin(), name.end(), [](char ch) { return ch >= '0' && ch <= '9'; })) {
+                g = std::stoi(name);
+            } else {
+                bool ident = !(name[0] >= '0' && name[0] <= '9');
+                for (char ch : name) ident = ident && (std::isalnum((unsigned char)ch) || ch == '_' || (unsigned char)ch >= 0x80);
+                if (!ident) bad("bad character in group name '" + name + "'");
+                for (auto& nm : names_)
+                    if (nm.first == name) g = nm.second;
+                if (g < 0) throw Error("IndexError", "unknown group name '" + name + "'");
+            }
+            group_ref(g);
             i = close;
         } else if (e == 'n') lit += '\n';
         else if (e == 't') lit += '\t';
         else if (e == 'r') lit += '\r';
+        else if (e == 'f') lit += '\f';
+        else if (e == 'v') lit += '\v';
+        else if (e == 'a') lit += '\a';
+        else if (e == 'b') lit += '\b';
         else if (e == '\\') lit += '\\';
+        else if ((e >= 'a' && e <= 'z') || (e >= 'A' && e <= 'Z')) bad(std::string("bad escape \\") + e);
         else {
             lit += '\\';
             lit += e;
