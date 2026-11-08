@@ -93,11 +93,90 @@ Program::Program() {
 Program::~Program() = default;
 
 // ------------------------------------------------------------------------------------ loading
+// (new) a function's `name = lambda args: expr` -- the name bound once, to that lambda -- is the nested
+// function `def name(args): return expr`, which the typed path lowers as a C++ lambda: the same function,
+// the same name, its body the lambda's one expression
+static void count_binds(const std::vector<A::Stmt*>& body, std::map<std::string, int>& n) {
+    for (auto* st : body) {
+        if (auto* a = as<Assign>(st))
+            for (auto* t : a->targets) {
+                if (auto* nm = as<pyfront::Name>(t)) n[nm->id]++;
+                else n["*"]++;   // (a tuple target: names this pass does not count are left alone)
+            }
+        if (st->kind == StmtKind::AugAssign || st->kind == StmtKind::AnnAssign || st->kind == StmtKind::For ||
+            st->kind == StmtKind::With || st->kind == StmtKind::Global || st->kind == StmtKind::Nonlocal || st->kind == StmtKind::Delete)
+            n["*"]++;
+        if (st->kind == StmtKind::FunctionDef || st->kind == StmtKind::AsyncFunctionDef || st->kind == StmtKind::ClassDef) continue;
+        for (auto* l : stmt_lists(st)) count_binds(*l, n);
+    }
+}
+void expand_class_factories(pyfront::Module& tree);   // factories.cc
+void hoist_local_imports(pyfront::Module& tree);     // local_imports.cc
+void callbacks_as_lambdas(pyfront::Module& tree);    // callbacks.cc
+static void lambdas_to_defs(pyfront::Module& tree, std::vector<A::Stmt*>& body, const std::map<std::string, int>& binds) {
+    for (auto*& st : body) {
+        if (auto* a = as<Assign>(st)) {
+            auto* nm = a->targets.size() == 1 ? as<pyfront::Name>(a->targets[0]) : nullptr;
+            auto* lam = as<pyfront::Lambda>(a->value);
+            auto it = nm ? binds.find(nm->id) : binds.end();
+            if (nm && lam && it != binds.end() && it->second == 1 && !binds.count("*")) {
+                auto* fd = tree.make<A::FunctionDef>();
+                fd->pos = st->pos;
+                fd->name = nm->id;
+                fd->args = lam->args;
+                auto* r = tree.make<A::Return>();
+                r->pos = lam->body->pos;
+                r->value = lam->body;
+                fd->body.push_back(r);
+                st = fd;
+                continue;
+            }
+        }
+        if (st->kind == StmtKind::FunctionDef || st->kind == StmtKind::AsyncFunctionDef) {
+            auto* f = static_cast<A::FunctionDef*>(st);
+            std::map<std::string, int> own;
+            count_binds(f->body, own);
+            lambdas_to_defs(tree, f->body, own);
+            continue;
+        }
+        if (auto* c = as<pyfront::ClassDef>(st)) {
+            lambdas_to_defs(tree, c->body, {{"*", 1}});   // (a class body's names are its attributes: left alone)
+            continue;
+        }
+        for (auto* l : stmt_lists(st)) lambdas_to_defs(tree, *const_cast<std::vector<A::Stmt*>*>(l), binds);
+    }
+}
+
 Module* Program::add_module(const std::string& name, const std::string& path, const std::string& source, std::string* err) {
     auto r = pyfront::parse(source, path);
     if (!r) {
         if (err) *err = r.error->msg;
         return nullptr;
+    }
+    if (extended) lambdas_to_defs(*r.module, r.module->body, {{"*", 1}});   // (module level: its globals are left alone)
+    if (extended) hoist_local_imports(*r.module);      // (local_imports.cc: a function's own imports as the module's)
+    if (extended) expand_class_factories(*r.module);   // (factories.cc: X = factory(...) as the class it makes)
+    if (extended) callbacks_as_lambdas(*r.module);     // (callbacks.cc: re.sub(p, f, s) as re.sub(p, lambda m: f(m), s))
+    if (extended)                                      // (new) dict((k, v) for ...) as {k: v for ...}: the same pairs, in the same order
+        for (auto* st : r.module->body)
+            for (const AnyNode& x : walk(AnyNode(st))) {
+                auto* c = as<pyfront::Call>(x.expr());
+                auto* fn = c ? as<pyfront::Name>(c->func) : nullptr;
+                if (!fn || fn->id != "dict" || c->args.size() != 1 || !c->keywords.empty()) continue;
+                auto* g = as<pyfront::GeneratorExp>(c->args[0]);
+                auto* pair = g ? as<pyfront::Tuple>(g->elt) : nullptr;
+                if (!pair || pair->elts.size() != 2 || pair->elts[0]->kind == ExprKind::Starred || pair->elts[1]->kind == ExprKind::Starred) continue;
+                auto* dc = r.module->make<A::DictComp>();
+                dc->pos = c->pos;
+                dc->key = pair->elts[0];
+                dc->value = pair->elts[1];
+                dc->generators = g->generators;
+                dict_gens[c] = dc;
+            }
+    if (extended) {                                    // (spread.cc: f(**record) as its keywords, checked by the inference)
+        std::vector<SpreadCheck> checks;
+        spread_record_keywords(*r.module, checks);
+        for (auto& c : checks) spread_checks[c.call] = c;
     }
     auto m = std::make_unique<Module>();
     m->name = name;
@@ -181,8 +260,124 @@ void Program::index() {
         for (auto& [q, f] : fns) all.push_back(f);
         for (Fn* f : all) index_nested(f);
     }
+    if (extended) star_calls();   // (star.cc: f(*tuple) as its arguments, checked by the inference)
     for (auto& [q, f] : fns) index_fn(f);
     for (auto& [q, f] : nested) index_fn(f);
+    if (extended) dispatch_hints();
+}
+
+void Program::dispatch_hints() {
+    std::map<std::string, std::vector<std::string>> by_name;   // a class's simple name -> the classes so named
+    for (auto& [q, c] : classes) by_name[c->name].push_back(q);
+    for (auto& [cq, c] : classes) {
+        std::set<std::string> prefixes;
+        // (new) per prefix: the dispatcher and, for each argument after the node that it passes to the method it
+        // found (`f = getattr(...); f(s, out, ind)`), the dispatcher's parameter it is ("" if not one); several
+        // dispatchers of one prefix: none
+        std::map<std::string, std::pair<Fn*, std::vector<std::string>>> passes;
+        std::set<std::string> ambiguous;
+        auto is_type_name = [](const A::Expr* e) {      // type(e).__name__
+            auto* nm = as<Attribute>(e);
+            auto* tc = nm ? as<pyfront::Call>(nm->value) : nullptr;
+            auto* tf = tc ? as<pyfront::Name>(tc->func) : nullptr;
+            return nm && nm->attr == "__name__" && tf && tf->id == "type" && tc->args.size() == 1;
+        };
+        for (auto& [_, m] : c->methods) {
+            if (m->params.empty()) continue;
+            // the method's names bound once, and to what (an assignment's value)
+            std::map<std::string, std::pair<int, const A::Expr*>> once;
+            for (const AnyNode& x : walk(AnyNode(m->node)))
+                if (auto* nm = as<pyfront::Name>(x.expr()); nm && nm->ctx == ExprCtx::Store) once[nm->id].first++;
+            for (const AnyNode& x : walk(AnyNode(m->node)))
+                if (auto* st = x.stmt())
+                    if (auto* a = as<A::Assign>(st); a && a->targets.size() == 1)
+                        if (auto* t = as<pyfront::Name>(a->targets[0])) once[t->id].second = a->value;
+            auto bound_to = [&](const std::string& n) -> const A::Expr* {
+                auto it = once.find(n);
+                return it != once.end() && it->second.first == 1 ? it->second.second : nullptr;
+            };
+            for (const AnyNode& x : walk(AnyNode(m->node))) {
+                auto* call = as<pyfront::Call>(x.expr());
+                auto* fname = call ? as<pyfront::Name>(call->func) : nullptr;
+                if (!fname || fname->id != "getattr" || call->args.size() < 2) continue;
+                auto* obj = as<pyfront::Name>(call->args[0]);
+                auto* add = as<BinOp>(call->args[1]);
+                if (!obj || obj->id != m->params[0] || !add || add->op != OpKind::Add) continue;
+                std::string prefix;
+                const A::Expr* right = add->right;
+                if (auto* k = as<pyfront::Name>(right))          // k = type(s).__name__; getattr(self, 's_' + k)
+                    if (const A::Expr* b = bound_to(k->id)) right = b;
+                if (!is_str_const(add->left, &prefix) || prefix.empty() || !is_type_name(right)) continue;
+                prefixes.insert(prefix);
+                // f = getattr(...) and the calls f(node, a, b): which of the dispatcher's parameters a, b are
+                std::vector<std::string> args;
+                bool have = false;
+                for (auto& [lname, info] : once) {
+                    if (info.first != 1 || info.second != call) continue;
+                    for (const AnyNode& y : walk(AnyNode(m->node))) {
+                        auto* fc = as<pyfront::Call>(y.expr());
+                        auto* fn = fc ? as<pyfront::Name>(fc->func) : nullptr;
+                        if (!fn || fn->id != lname || !fc->keywords.empty() || fc->args.empty()) continue;
+                        std::vector<std::string> mine;
+                        for (size_t i = 1; i < fc->args.size(); i++) {
+                            auto* an = as<pyfront::Name>(fc->args[i]);
+                            bool is_param = an && std::find(m->params.begin() + 1, m->params.end(), an->id) != m->params.end() &&
+                                            !once.count(an->id);
+                            mine.push_back(is_param ? an->id : "");
+                        }
+                        if (have && mine != args) mine.clear();
+                        args = mine;
+                        have = true;
+                    }
+                }
+                if (passes.count(prefix) && passes[prefix].first != m) ambiguous.insert(prefix);
+                passes[prefix] = {m, args};
+            }
+        }
+        if (prefixes.empty()) continue;
+        std::vector<Class*> todo = {c};   // the class and its subclasses: the methods the dispatch can reach
+        std::set<std::string> seen;
+        while (!todo.empty()) {
+            Class* k = todo.back();
+            todo.pop_back();
+            if (!seen.insert(k->qname).second) continue;
+            for (auto& sq : k->subclasses)
+                if (Class** sc = classes.get(sq)) todo.push_back(*sc);
+            for (auto& [mname, m] : k->methods)
+                for (auto& pre : prefixes) {
+                    if (mname.size() <= pre.size() || mname.compare(0, pre.size(), pre) != 0) continue;
+                    auto bn = by_name.find(mname.substr(pre.size()));
+                    if (bn == by_name.end()) continue;
+                    if (m->params.size() < 2 || !m->varargs.empty() || m->annotations.has(m->params[1])) continue;
+                    // (new) the method's parameters after the node: the dispatcher's own, when it passes them on
+                    auto ps = passes.find(pre);
+                    bool aliased = false;
+                    if (ps != passes.end() && !ambiguous.count(pre) && ps->second.second.size() + 2 == m->params.size()) {
+                        for (size_t i = 2; i < m->params.size(); i++)
+                            if (!ps->second.second[i - 2].empty() && !m->annotations.has(m->params[i]))
+                                dispatch_alias[{m->qname, m->params[i]}] = {ps->second.first, ps->second.second[i - 2]};
+                        aliased = true;
+                    }
+                    if (m->params.size() != 2 && !aliased) continue;
+                    // the class of that name: the only one, or the only one of a module the visitor's module imports
+                    // (ir.Unary of the L2 IR, not the Java front end's Unary)
+                    std::vector<std::string> cands = bn->second;
+                    if (cands.size() > 1) {
+                        std::vector<std::string> near;
+                        for (auto& q : cands) {
+                            Class* cc = *classes.get(q);
+                            bool imported = cc->module == m->module;
+                            for (auto& [__, r] : m->module->imports)
+                                if ((r.k == "module" && r.a == cc->module->name) || (r.k == "obj" && r.a == cc->module->name)) imported = true;
+                            if (imported) near.push_back(q);
+                        }
+                        cands = near;
+                    }
+                    if (cands.size() != 1) continue;
+                    dispatch_param[m->qname] = {m->params[1], named(TK::Inst, cands[0])};
+                }
+        }
+    }
 }
 
 void Program::index_nested(Fn* parent) {
@@ -365,6 +560,8 @@ void Program::index_stmt(Module* m, const A::Stmt* st) {
         }
         case StmtKind::Import:
             for (auto* a : cast<Import>(st)->names) {
+                std::string local = a->has_asname ? a->asname : a->name.substr(0, a->name.find('.'));
+                if (m->functions.has(local) || m->classes.has(local)) m->shadowed.insert(local);   // (rebound after its def)
                 if (a->has_asname) {
                     m->imports.set(a->asname, module_ref(a->name));
                 } else {
@@ -380,6 +577,7 @@ void Program::index_stmt(Module* m, const A::Stmt* st) {
                 if (a->name == "*") continue;
                 std::string local = a->has_asname ? a->asname : a->name;
                 std::string full = base.empty() ? a->name : base + "." + a->name;
+                if (m->functions.has(local) || m->classes.has(local)) m->shadowed.insert(local);   // (rebound after its def)
                 if (modules.has(full)) m->imports.set(local, Ref{"module", full, ""});
                 else if (modules.has(base)) m->imports.set(local, Ref{"obj", base, a->name});
                 else m->imports.set(local, Ref{"extern", full, ""});
@@ -388,8 +586,26 @@ void Program::index_stmt(Module* m, const A::Stmt* st) {
         }
         case StmtKind::Assign: {
             auto* a = cast<pyfront::Assign>(st);
-            for (auto* t : a->targets)
+            for (auto* t : a->targets) {
+                // (new) A, B = (1, 2): each name its own item (a tuple of names and a tuple of as many values, no *)
+                auto* tt = as<pyfront::Tuple>(t);
+                auto* vt = as<pyfront::Tuple>(a->value);
+                if (extended && tt && vt && tt->elts.size() == vt->elts.size()) {
+                    bool plain = true;
+                    for (size_t i = 0; i < tt->elts.size(); i++)
+                        if (!as<pyfront::Name>(tt->elts[i]) || vt->elts[i]->kind == ExprKind::Starred) plain = false;
+                    if (plain) {
+                        for (size_t i = 0; i < tt->elts.size(); i++) m->assigns[cast<pyfront::Name>(tt->elts[i])->id].push_back(vt->elts[i]);
+                        continue;
+                    }
+                }
                 for (auto& n : target_names(t)) m->assigns[n].push_back(as<pyfront::Name>(t) ? a->value : nullptr);
+            }
+            for (auto* t : a->targets)   // (TABLE[k] = v, obj.a = v: a statement the module runs)
+                if (t->kind == ExprKind::Subscript || t->kind == ExprKind::Attribute) {
+                    m->statements.push_back(st);
+                    break;
+                }
             break;
         }
         case StmtKind::AnnAssign: {
@@ -450,8 +666,9 @@ std::string Program::from_base(Module* m, const A::ImportFrom* st) {
 
 Ref Program::resolve_global(Module* m, const std::string& name) {
     static int depth = 0;
-    if (Fn** f = m->functions.get(name)) return Ref{"fn", (*f)->qname, ""};
-    if (Class** c = m->classes.get(name)) return Ref{"class", (*c)->qname, ""};
+    bool def_live = !m->shadowed.count(name);   // (a def an import after it rebinds: the name is the import's)
+    if (Fn** f = def_live ? m->functions.get(name) : nullptr) return Ref{"fn", (*f)->qname, ""};
+    if (Class** c = def_live ? m->classes.get(name) : nullptr) return Ref{"class", (*c)->qname, ""};
     if (m->assigns.has(name)) return Ref{"global", m->name, name};
     const Ref* imp = m->imports.get(name);
     if (!imp) return Ref{};
@@ -598,6 +815,17 @@ T Program::param_type(Fn* f, const std::string& name) {
         T at = annotation_type(f, name);
         if (at.kind == TK::Int) t = t.kind == TK::Int ? t : at;
         else if (at.kind != TK::Bottom) t = at;
+    }
+    if (auto dp = dispatch_param.find(f->qname); dp != dispatch_param.end() && dp->second.first == name)
+        t = join(t, dp->second.second);   // (reached by a getattr dispatch on its class's name)
+    if (auto da = dispatch_alias.find({f->qname, name}); da != dispatch_alias.end()) {
+        static thread_local int alias_depth = 0;
+        if (alias_depth < 4) {          // (the dispatcher's parameter, which this one is passed)
+            alias_depth++;
+            T dt = param_type(da->second.first, da->second.second);
+            alias_depth--;
+            if (dt.kind != TK::Bottom) t = join(t, dt);
+        }
     }
     if (f->defaults.has(name)) {
         auto it = default_types.find(f->qname + "\x1f" + name);

@@ -343,6 +343,188 @@ def bad(flag: bool):
 }
 
 // ------------------------------------------------------------------------------------ regex
+// (new) settings.get("<key>") of a str setting: py::settings::get_str; another key stays the Python's
+static void t_settings_get() {
+    Run r(Srcs{{"codebreaker.base.settings", R"PY(
+import os
+
+def get(key):
+    return os.environ.get("CB_" + key.upper()) or ""
+)PY"},
+               {"pkg.m", R"PY(
+import os
+from codebreaker.base import settings
+
+def dll() -> str:
+    return os.path.join(settings.get("formats_bin"), "formats.dll")
+
+def workers():
+    return settings.get("workers")
+)PY"}}, true, "checked");
+    CHECK(r.ok("pkg.m.dll"), "dll: %s", r.why("pkg.m.dll").c_str());
+    CHECK(has(r.l2("pkg.m.dll"), "settings.get_str"), "the call is settings.get_str: %s", r.l2("pkg.m.dll").c_str());
+    CHECK(!has(r.l2("pkg.m.workers"), "settings.get_str"), "a key that is not a str setting is not get_str");
+}
+
+// (new) f(**record): the record's keys as keywords (spread.cc), when the record is exactly those keys
+static void t_spread_record() {
+    Run r(Srcs{{"pkg.m", R"PY(
+class Node:
+    def __init__(self, *, name: str, line: int = 0, col: int = 0):
+        self.name = name
+        self.line = line
+        self.col = col
+
+class Lower:
+    def pos(self, n: dict[str, int]):
+        return dict(line=n.get('l', 0), col=n.get('c', 0))
+
+    def leaf(self, name: str, n: dict[str, int]):
+        return Node(name=name.upper(), **self.pos(n))
+
+    def kept(self, name: str, p):
+        return Node(name=name, **p)
+
+    def use(self, n: dict[str, int]):
+        return self.kept('x', self.pos(n))
+
+def odd(name: str, flag: bool):
+    p = dict(line=1, col=2)
+    if flag:
+        p['extra'] = 3
+    return Node(name=name, **p)
+)PY"}}, true, "checked");
+    CHECK(r.ok("pkg.m.Lower.leaf"), "leaf: %s", r.why("pkg.m.Lower.leaf").c_str());
+    CHECK(r.ok("pkg.m.Lower.kept"), "kept (its p from every caller): %s", r.why("pkg.m.Lower.kept").c_str());
+    CHECK(!r.ok("pkg.m.odd"), "a record with another key is refused: %s", r.why("pkg.m.odd").c_str());
+}
+
+// (new) f(*tuple): the tuple's items as arguments (star.cc), when it is a tuple of exactly that many
+static void t_star_tuple() {
+    Run r(Srcs{{"pkg.m", R"PY(
+class Entry:
+    def __init__(self, name: str, size: int, flag: bool):
+        self.name = name
+        self.size = size
+        self.flag = flag
+
+def add(a: int, b: int, c: int) -> int:
+    return a + b + c
+
+def make(name: str, n: int):
+    e = (name, n, n > 3)
+    return Entry(*e)
+
+def total(n: int) -> int:
+    t = (n, n * 2)
+    return add(1, *t)
+
+def short(n: int) -> int:
+    t = (n,)
+    return add(1, *t)
+)PY"}}, true, "checked");
+    CHECK(r.ok("pkg.m.make"), "make: %s", r.why("pkg.m.make").c_str());
+    CHECK(r.ok("pkg.m.total"), "total: %s", r.why("pkg.m.total").c_str());
+    CHECK(!r.ok("pkg.m.short"), "a tuple of another length is refused: %s", r.why("pkg.m.short").c_str());
+}
+
+// (new) a def passed as a one-argument callback (callbacks.cc): re.sub's replacement, a key=
+static void t_callbacks() {
+    Run r(Srcs{{"pkg.m", R"PY(
+import re
+
+WORD = re.compile(r"[a-z]+")
+
+def _bang(m):
+    return m.group(0) + "!"
+
+def _rank(s: str) -> int:
+    return len(s)
+
+def shout(text: str) -> str:
+    return re.sub(r"[a-z]+", _bang, text)
+
+def shout2(text: str) -> str:
+    return WORD.sub(_bang, text)
+
+def named(text: str, frame: dict[int, str]) -> str:
+    def one(m):
+        return frame.get(len(m.group(1)), m.group(0))
+    return re.sub(r"\[(\d+)\]", one, text)
+
+def order(xs: list[str]) -> list[str]:
+    return sorted(xs, key=_rank)
+
+def rebound(text: str) -> str:
+    def one(m):
+        return m.group(0)
+    if text:
+        one = _bang
+    return re.sub(r"x", one, text)
+)PY"}}, true, "checked");
+    for (const char* f : {"pkg.m.shout", "pkg.m.shout2", "pkg.m.named", "pkg.m.order"})
+        CHECK(r.ok(f), "%s: %s", f, r.why(f).c_str());
+    CHECK(!r.ok("pkg.m.rebound"), "a name bound twice is left alone: %s", r.why("pkg.m.rebound").c_str());
+}
+
+// (new) dict((k, v) for ...): the {k: v for ...} it is
+static void t_dict_gen() {
+    Run r(Srcs{{"pkg.m", R"PY(
+def table(words: list[str]) -> dict[str, int]:
+    return dict((w, len(w)) for w in words if w)
+)PY"}}, true, "checked");
+    CHECK(r.ok("pkg.m.table"), "table: %s", r.why("pkg.m.table").c_str());
+}
+
+// (new) a field of an instance that may be None: read through py::none_attr (Python's AttributeError for None)
+static void t_maybe_none_attr() {
+    Run r(Srcs{{"pkg.m", R"PY(
+class Box:
+    def __init__(self, n: int):
+        self.n = n
+
+def pick(xs: list[int], i: int):
+    return Box(xs[i]) if i < len(xs) else None
+
+def size(xs: list[int], i: int) -> int:
+    b = pick(xs, i)
+    return b.n + 1
+)PY"}}, true, "checked");
+    CHECK(r.ok("pkg.m.size"), "size: %s", r.why("pkg.m.size").c_str());
+    std::string src;
+    try {
+        py::V doc = py::json_parse(r.unit("pkg.m"));
+        doc.set("lang", std::string("python"));
+        src = cpp17::write_unit(doc, PYENGINE_API_MAPS)[1].str();
+    } catch (const std::exception& e) {
+        CHECK(false, "the back end declines: %s", e.what());
+    }
+    CHECK(has(src, "py::none_attr(b, py::str(\"n\"))"), "the read goes through none_attr: %s", src.c_str());
+}
+
+// (new) a pattern computed at run time: group 0 a str, the others optional; findall's shape refused
+static void t_regex_computed() {
+    Run r(Srcs{{"pkg.m", R"PY(
+import re
+
+def first_word(pat: str, s: str) -> str:
+    m = re.search(pat + r"(\w+)", s)
+    if m is None:
+        return ""
+    g = m.group(1)
+    return m.group(0) + (g or "")
+
+def split_on(sep: str, s: str):
+    return re.split(re.escape(sep), s)
+
+def every(pat: str, s: str):
+    return re.findall(pat, s)
+)PY"}}, true, "checked");
+    CHECK(r.ok("pkg.m.first_word"), "first_word: %s", r.why("pkg.m.first_word").c_str());
+    CHECK(r.ok("pkg.m.split_on"), "split_on: %s", r.why("pkg.m.split_on").c_str());
+    CHECK(!r.ok("pkg.m.every"), "findall of a computed pattern is refused (str or tuple items)");
+}
+
 static void t_regex() {
     ReInfo a = re_analyze(R"((\d+)-(\w+)?)", false);
     CHECK(a.ok && a.groups == 2 && !a.optional[1] && a.optional[2], "(\\d+)-(\\w+)? : group 2 may not take part");
@@ -512,6 +694,134 @@ def run():
     CHECK(has(src, "py::re::search(") && has(src, "group(1)"), "re over py::re");
     CHECK(has(src, "py::os::path::abspath(") && has(src, "py::hashlib::md5("), "os.path / hashlib rows");
     CHECK(has(src, "py::open(p, py::str(\"r\"), ") && has(src, "utf-8") && has(src, ".readline_text()"), "open with a keyword in its slot, text reads: %s", src.c_str());
+}
+
+// a lambda's parameter is its own: a local of the function with its name keeps the local's type
+// (a lambda m of a definite match once made the loop's optional m a definite one: *m.match(...) unchecked)
+static void t_lambda_scope() {
+    Run r(Srcs{{"pkg.m", R"PY(
+import re
+
+_T = re.compile(r"\s*(\w+)")
+
+def toks(s: str):
+    out, i = [], 0
+    s = re.sub(r"x", lambda m: "_" + m.group(0), s)
+    while i < len(s):
+        m = _T.match(s, i)
+        if not m:
+            break
+        out.append(m.group(1))
+        i = m.end()
+    return out
+)PY"}});
+    CHECK(r.ok("pkg.m.toks"), "toks: %s", r.why("pkg.m.toks").c_str());
+    std::string src;
+    try {
+        py::V doc = py::json_parse(r.unit("pkg.m"));
+        doc.set("lang", std::string("python"));
+        src = cpp17::write_unit(doc, PYENGINE_API_MAPS)[1].str();
+    } catch (const std::exception& e) {
+        CHECK(false, "the back end declines: %s", e.what());
+    }
+    CHECK(has(src, "std::optional<py::re::Match> m") && has(src, "!m.has_value()") && !has(src, "!true"), "the loop's m stays optional: %s", src.c_str());
+}
+
+// X = factory('X', [...]) -- type(name, (base,), {...}) -- is the class it makes, with the keyword
+// constructor its base's `__init__(self, **kw)` means for it
+static void t_factories() {
+    Run r(Srcs{{"pkg.m", R"PY(
+class Node(object):
+    __slots__ = ('line',)
+    fields = ()
+
+    def __init__(self, **kw):
+        self.line = kw.pop('line', 0)
+        for k in self.slots():
+            setattr(self, k, kw.pop(k, None))
+        if kw:
+            raise TypeError('unknown fields')
+
+    @classmethod
+    def slots(cls):
+        return []
+
+
+def _node(name, slots, fields=None, base=Node):
+    cls = type(name, (base,), {'__slots__': tuple(slots), 'fields': tuple(fields if fields is not None else slots)})
+    return cls
+
+
+class Expr(Node):
+    __slots__ = ('type',)
+
+
+def _expr(name, slots, fields=None):
+    return _node(name, slots, fields, Expr)
+
+
+Lit = _expr('Lit', ['value'], [])
+Neg = _expr('Neg', ['x'])
+Twice = _expr('Other', ['x'])
+
+
+def lit(v: int) -> Lit:
+    return Lit(value=v, type='int', line=3)
+
+
+def neg(v: int) -> int:
+    e = Neg(x=lit(v), type='int')
+    x = e.x
+    if x is None:
+        return 0
+    n = x.value
+    if n is None:
+        return 0
+    return -n + x.line
+)PY"}}, true, "checked");
+    CHECK(r.ok("pkg.m.lit"), "lit: %s", r.why("pkg.m.lit").c_str());
+    CHECK(r.ok("pkg.m.neg"), "neg: %s", r.why("pkg.m.neg").c_str());
+    CHECK(r.ok("pkg.m.Lit.__init__"), "Lit.__init__: %s", r.why("pkg.m.Lit.__init__").c_str());
+    CHECK(!r.p.fns.has("pkg.m.Other.__init__") && !r.p.fns.has("pkg.m.Twice.__init__"), "a factory call whose name is not its target's is left alone");
+}
+
+// a, self.b = v and a = b = v: the value once into a temporary, then each target left to right
+static void t_assign_forms() {
+    Run r(Srcs{{"pkg.m", R"PY(
+class P:
+    def __init__(self):
+        self.x = 0
+        self.y = 0
+
+    def set(self, a: int, b: int) -> int:
+        self.x, self.y = a, b
+        n, (self.x, m) = b, (a, 1)
+        return n + m
+
+def chain(a: int) -> int:
+    p = q = a + 1
+    return p + q
+
+def first_big(xs: list[int]) -> int:
+    return next((x * 2 for x in xs if x > 3), -1)
+
+def first_name(names: list[str]):
+    return next((n for n in names if n.startswith("a")), None)
+
+def patch(n: int) -> bytes:
+    b = bytearray(8)
+    b[2:4] = b""
+    b[:n] = bytes(n)
+    xs = [1, 2, 3]
+    xs[1:] = [9]
+    return bytes(b) + bytes(xs)
+
+def run():
+    return P().set(1, 2) + chain(3) + first_big([1, 5]) + len(first_name(["b", "ab"]) or "") + len(patch(1))
+)PY"}}, true, "checked");
+    for (auto q : {"pkg.m.P.set", "pkg.m.chain", "pkg.m.first_big", "pkg.m.first_name", "pkg.m.patch"}) CHECK(r.ok(q), "%s: %s", q, r.why(q).c_str());
+    std::string u = r.unit("pkg.m");
+    CHECK(has(u, "parts") && has(u, "value"), "the temporaries: %s", u.substr(0, 400).c_str());
 }
 
 // MonkeyType-style .pyi stubs read as parameter hints (--stubs): applied where nothing else types the
@@ -708,9 +1018,9 @@ match mode:
 int main(int argc, char** argv) {
     std::map<std::string, std::function<void()>> suites = {
         {"async", t_async},       {"match", t_match},
-        {"dynamic", t_dynamic},   {"backend", t_backend}, {"stubs", t_stubs},
+        {"dynamic", t_dynamic},   {"backend", t_backend}, {"assign_forms", t_assign_forms}, {"factories", t_factories}, {"lambda_scope", t_lambda_scope}, {"stubs", t_stubs},
         {"scopes", t_scopes},     {"inference", t_inference}, {"specialization", t_specialization}, {"closures", t_closures},
-        {"generators", t_generators}, {"variants", t_variants}, {"regex", t_regex}, {"files", t_files}};
+        {"generators", t_generators}, {"variants", t_variants}, {"regex", t_regex}, {"regex_computed", t_regex_computed}, {"maybe_none_attr", t_maybe_none_attr}, {"settings_get", t_settings_get}, {"spread_record", t_spread_record}, {"star_tuple", t_star_tuple}, {"callbacks", t_callbacks}, {"dict_gen", t_dict_gen}, {"files", t_files}};
     std::vector<std::string> run;
     for (int i = 1; i < argc; i++) run.push_back(argv[i]);
     if (run.empty())
