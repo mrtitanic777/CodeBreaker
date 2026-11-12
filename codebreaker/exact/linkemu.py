@@ -34,7 +34,8 @@ def load(raw, odd=False, real=None):
     """(pieces {segment: Piece}, defined {name: (segment, offset)}, common {name: length}, fixes, start)
     a fix: (segment, offset, how, target, addend) - how 'abs' (the address), 'rel' (from the end of the word),
     'seg' (a paragraph); target ('sym', name) or ('seg', segment) or ('grp',)"""
-    from codebreaker.exact import aout, omf
+    from codebreaker.exact import aout
+    from codebreaker.formats import omf
     o = omf.read(raw)
     even = aout.is_aout(raw)                                # (a C object's pieces each begin at an even address)
     name = lambda s: real.setdefault(s.upper(), s) if real is not None else s
@@ -66,7 +67,7 @@ def load(raw, odd=False, real=None):
 
 def link24(objects, symbols, log=None):
     say = log or (lambda *a: None)
-    from codebreaker.exact import omf
+    from codebreaker.formats import omf
     real = {}
     mods = [(n,) + load(raw, odd, real) for n, raw, odd in objects]
     order = []                                              # (the segments: a group's in the order the group lists
@@ -184,7 +185,7 @@ def link24(objects, symbols, log=None):
                       (stack.at >> 4) if stack else 0, stack.length if stack else 0, 0, far(entry or 0)[0], far(entry or 0)[1], 30, 0, 1)
     exe = bytearray(hdr) + b"".join(struct.pack("<HH", *far(r)) for r in relocs)
     exe += bytes(hdrlen - len(exe)) + image
-    struct.pack_into("<H", exe, 18, ~sum(struct.unpack("<%dH" % (len(exe) // 2), exe + bytes(len(exe) & 1))) & 0xFFFF)
+    struct.pack_into("<H", exe, 18, ~sum(struct.unpack("<%dH" % ((len(exe) + 1) // 2), exe + bytes(len(exe) & 1))) & 0xFFFF)
     link24.mods, link24.dgroup = mods, dgroup                # (where each module's pieces went: a map)
     say("  the text ends at %05x, DGROUP is at %05x; the image is %04x bytes, the program ends at %05x" % (end, dgroup, len(image), top))
     return bytes(exe)

@@ -8,6 +8,7 @@ __pycache__/
 /settings.json
 # native build output
 native/*/build/
+!native/cb/build/
 native/ported/*/build/
 *.obj
 *.o
@@ -44,3 +45,9 @@ native/*/*.log
 native/*/build.*/
 # the Java engine's Gradle state
 native/retromcp/.gradle/
+# test inputs of native/cb are data (objects, binaries), never build output
+!native/cb/**/testdata/**
+native/cb/**/testdata/**/__pycache__/
+# build and run output, not source
+codebreaker/xna/bin/
+out_sw/
