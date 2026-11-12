@@ -1,0 +1,383 @@
+# native/cb: CodeBreaker's idiomatic C++ tree (docs/CPP_DESIGN.md). One static library per area, one test
+# executable for all of them. Adding an area = one `cb_area(<dir>)` line below; its `*_test.cpp` files join
+# cb_tests automatically.
+cmake_minimum_required(VERSION 3.20)
+cmake_policy(SET CMP0091 NEW)        # MSVC_RUNTIME_LIBRARY is honoured (static CRT, as the other libraries)
+
+get_filename_component(CB_NATIVE_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+set(CB_THIRD_PARTY "${CB_NATIVE_ROOT}/third_party")
+
+# The flags of docs/CPP_DESIGN.md 3.1, applied to every cb_* target.
+function(cb_apply_flags target)
+  target_compile_features(${target} PUBLIC cxx_std_20)
+  set_target_properties(${target} PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
+    MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_include_directories(${target} PUBLIC "${CB_NATIVE_ROOT}" "${CB_THIRD_PARTY}" "${CB_THIRD_PARTY}/include")
+  target_compile_definitions(${target} PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
+  target_compile_options(${target} PRIVATE /permissive- /utf-8 /EHsc /W4 /WX /Zc:__cplusplus /Zc:char8_t- /bigobj)
+  if(CB_ASAN)
+    target_compile_options(${target} PRIVATE /fsanitize=address /Z7)   # /Z7: debug info in each object, so the shared precompiled header works
+    target_link_options(${target} PUBLIC /INCREMENTAL:NO)
+  endif()
+  cb_speed_up(${target})
+endfunction()
+
+# Build speed (2026-11-11: a cold build was the fleet's bottleneck). CB_UNITY compiles each target's sources in
+# batches of CB_UNITY_BATCH as one translation unit; a source with its own compile options or include folders is left
+# out by CMake, and one that cannot share a unit (file-local names that collide) is marked SKIP_UNITY_BUILD_INCLUSION.
+# CB_PCH parses the standard headers every file uses once (core/pch.hpp) and reuses that one header in every target.
+option(CB_UNITY "compile native/cb in unity batches" ON)
+set(CB_UNITY_BATCH 8 CACHE STRING "sources per unity batch")
+option(CB_PCH "precompile the standard headers of native/cb" ON)
+# Sources that cannot share a unity unit: they define file-local helpers with the same names as a neighbour's. A source can also say so itself with a "// cb-unity: alone" comment.
+set(CB_UNITY_ALONE
+  port/old_c_passes.cpp port/union_views.cpp source/vxd/symbols.cpp knowledge/value.cpp)
+function(cb_unity target sources)
+  if(NOT CB_UNITY)
+    return()
+  endif()
+  set_target_properties(${target} PROPERTIES UNITY_BUILD ON UNITY_BUILD_BATCH_SIZE ${CB_UNITY_BATCH})
+  foreach(src IN LISTS sources)
+    file(RELATIVE_PATH rel "${CMAKE_CURRENT_FUNCTION_LIST_DIR}" "${src}")
+    file(READ "${src}" text)
+    # windows.h defines macros (far, near, pascal, min, LoadLibrary...) that would leak into the next file of the unit
+    # (or the source says so itself: a "cb-unity: alone" comment)
+    if(rel IN_LIST CB_UNITY_ALONE OR text MATCHES "<[Ww]indows\\.h>" OR text MATCHES "cb-unity: alone")
+      set_source_files_properties("${src}" PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+    endif()
+  endforeach()
+endfunction()
+function(cb_speed_up target)
+  if(CB_PCH)
+    if(target STREQUAL "cb_core")
+      target_precompile_headers(cb_core PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/core/pch.hpp")
+    elseif(TARGET cb_core)
+      target_precompile_headers(${target} REUSE_FROM cb_core)
+    endif()
+  endif()
+endfunction()
+
+# cb_area(<dir>): static library cb_<dir> from <dir>/*.cpp (not *_test.cpp, not *_main.cpp); the area's tests
+# are collected for cb_tests.
+set_property(GLOBAL PROPERTY CB_TEST_SOURCES "")
+set_property(GLOBAL PROPERTY CB_AREAS "")
+function(cb_area dir)
+  file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/${dir}/*.cpp")
+  file(GLOB_RECURSE tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/${dir}/*_test.cpp")
+  list(FILTER sources EXCLUDE REGEX "(_test|_main)\\.cpp$")
+  list(FILTER sources EXCLUDE REGEX "/testdata/")   # test inputs, not the area's code
+  list(FILTER tests EXCLUDE REGEX "/testdata/")
+  add_library(cb_${dir} STATIC ${sources})
+  cb_apply_flags(cb_${dir})
+  cb_unity(cb_${dir} "${sources}")
+  set_property(GLOBAL APPEND PROPERTY CB_AREAS cb_${dir})
+  get_property(all_tests GLOBAL PROPERTY CB_TEST_SOURCES)
+  set_property(GLOBAL PROPERTY CB_TEST_SOURCES ${all_tests} ${tests})
+endfunction()
+
+# CodeBreaker's one XEX reader (native/xex/reader.cmake: the parser, the basefile's decryption and decompression):
+# shared with the xex program and the recompiled-game runtime, so it is compiled as it is, under its own flags (not
+# /W4 /WX). cb::formats::xex wraps its parser; the tests of cb::formats::lzx use its decoder as the independent oracle.
+include("${CB_NATIVE_ROOT}/xex/reader.cmake")
+add_library(cb_xex_reader STATIC ${XEX_READER_SOURCES})
+set_target_properties(cb_xex_reader PROPERTIES CXX_STANDARD 20 MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+target_include_directories(cb_xex_reader PUBLIC "${XEX_READER_INCLUDE_DIR}")
+target_compile_options(cb_xex_reader PRIVATE /utf-8 /EHsc /W3)
+if(CB_ASAN)
+  target_compile_options(cb_xex_reader PRIVATE /fsanitize=address /Zi)
+endif()
+
+# zlib 1.3.1 (MSZIP): the copy native/decompiler carries (as native/formats compiles it), with crc32() from
+# native/formats/core/zcrc32.c; a C library compiled as it is.
+enable_language(C)
+file(GLOB CB_ZLIB_SOURCES CONFIGURE_DEPENDS "${CB_NATIVE_ROOT}/decompiler/core/zlib/*.c")
+add_library(cb_zlib STATIC ${CB_ZLIB_SOURCES} "${CB_NATIVE_ROOT}/formats/core/zcrc32.c")
+set_target_properties(cb_zlib PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+target_include_directories(cb_zlib PUBLIC "${CB_NATIVE_ROOT}/decompiler/core/zlib")
+target_compile_options(cb_zlib PRIVATE /O2 /W0)
+target_compile_definitions(cb_zlib PRIVATE _CRT_SECURE_NO_WARNINGS)
+
+cb_area(core)
+target_link_libraries(cb_core PUBLIC bcrypt)
+# The SQLite amalgamation (third-party C, its own flags). It stays where the engine keeps it until native/engine
+# moves into this tree (docs/CPP_DESIGN.md section 8), when it moves to third_party/ with nlohmann.
+set(CB_SQLITE_DIR "${CB_NATIVE_ROOT}/engine/third_party/sqlite")
+add_library(cb_sqlite3 STATIC "${CB_SQLITE_DIR}/sqlite3.c")
+target_include_directories(cb_sqlite3 PUBLIC "${CB_SQLITE_DIR}")
+target_compile_definitions(cb_sqlite3 PRIVATE SQLITE_THREADSAFE=1 _CRT_SECURE_NO_WARNINGS)
+target_compile_options(cb_sqlite3 PRIVATE /W0 /O2)
+set_target_properties(cb_sqlite3 PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+cb_area(base)
+target_link_libraries(cb_base PUBLIC cb_core cb_formats PRIVATE cb_sqlite3)
+cb_area(build)
+target_link_libraries(cb_build PUBLIC cb_core cb_base cb_formats cb_symbols)
+target_link_libraries(cb_build PUBLIC cb_core cb_base cb_formats cb_platforms cb_source cb_symbols)
+target_link_libraries(cb_build PUBLIC cb_core cb_base cb_formats)
+cb_area(knowledge)
+target_link_libraries(cb_knowledge PUBLIC cb_core)
+# The program database (the fact store native/engine keeps, over cb::base::sqlite; cbengine.dll is untouched).
+cb_area(engine)
+target_link_libraries(cb_engine PUBLIC cb_core cb_base cb_knowledge)
+cb_area(jobs)
+target_link_libraries(cb_jobs PUBLIC cb_core cb_knowledge)
+cb_area(platforms)
+target_link_libraries(cb_platforms PUBLIC cb_core cb_formats)
+
+# The host the worker tests start: a program with a few kinds of share (jobs/worker_probe_main.cpp).
+add_executable(cb_worker_probe jobs/worker_probe_main.cpp)
+cb_apply_flags(cb_worker_probe)
+target_link_libraries(cb_worker_probe PRIVATE cb_jobs cb_core)
+
+cb_area(verify)
+
+cb_area(app)
+target_link_libraries(cb_app PUBLIC cb_core)
+
+# (zlib for the jar and PNG readers of java/console is the cb_zlib above)
+cb_area(java)
+target_link_libraries(cb_java PUBLIC cb_core PRIVATE cb_zlib)
+
+# The shims at the old header paths (native/typed/cpp/codebreaker/...) are tested too: their test files include the
+# old layer, so they build at /W3 without /WX like compat/.
+file(GLOB_RECURSE CB_SHIM_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/*shims*_test.cpp")   # every area's old-path shim tests
+set_source_files_properties(${CB_SHIM_TESTS} PROPERTIES COMPILE_OPTIONS "/W3;/WX-")
+
+cb_area(decompile)
+target_link_libraries(cb_decompile PUBLIC cb_core)
+
+cb_area(analyze)
+target_link_libraries(cb_analyze PUBLIC cb_core)
+
+cb_area(exact)
+target_link_libraries(cb_exact PUBLIC cb_core cb_formats)   # (omf_object: an OMF module as the lanes' object record)
+
+cb_area(compare)
+target_link_libraries(cb_compare PUBLIC cb_core)
+cb_area(emulate)
+target_link_libraries(cb_emulate PUBLIC cb_core)
+
+cb_area(formats)
+target_link_libraries(cb_formats PUBLIC cb_core cb_xex_reader cb_zlib)
+
+cb_area(recompile)
+target_link_libraries(cb_recompile PUBLIC cb_core cb_platforms cb_formats)
+# the shims at the old header paths are tested too: their test file includes the old layer, so it builds at /W3
+set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/recompile/shims_test.cpp" "${CMAKE_CURRENT_LIST_DIR}/recompile/builders_shims_test.cpp" PROPERTIES COMPILE_OPTIONS "/W3;/WX-")
+
+# The recompiler's own pieces (builders, disassembler, the title project) and the source writers (placement, assembly,
+# the NE assembly tools).
+cb_area(source)
+target_link_libraries(cb_source PUBLIC cb_core cb_base cb_formats)
+
+# The compiler models of native/invert that cb::invert::early_c wraps (the MC 2.03 / 3.00 register tracker and its text
+# passes, flow16's control-flow graph, Capstone by the DLL's path), compiled as they are: C++17, their own flags. They
+# use the string/regex helpers of native/l2/src (pyre, pystr, value). They move into cb with the rest of native/invert.
+set(CB_INVERT_MODEL_DIR "${CB_NATIVE_ROOT}/invert")
+add_library(cb_invert_model STATIC
+  "${CB_INVERT_MODEL_DIR}/early_c.cc" "${CB_INVERT_MODEL_DIR}/early_c_text.cc" "${CB_INVERT_MODEL_DIR}/flow16.cc"
+  "${CB_INVERT_MODEL_DIR}/cs.cc"
+  "${CB_NATIVE_ROOT}/l2/src/pyre.cc" "${CB_NATIVE_ROOT}/l2/src/pystr.cc" "${CB_NATIVE_ROOT}/l2/src/value.cc")
+set_target_properties(cb_invert_model PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
+  MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+target_include_directories(cb_invert_model PUBLIC "${CB_INVERT_MODEL_DIR}" "${CB_NATIVE_ROOT}/l2/src")
+target_include_directories(cb_invert_model PRIVATE "${CB_THIRD_PARTY}/include")
+# CB_NO_FASTALLOC: l2/src/pystr.cc would otherwise replace the program's operator new/delete with its own allocator
+# (it breaks AddressSanitizer's, and a library must not change the allocator of the exe it is linked into).
+target_compile_definitions(cb_invert_model PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS CB_NO_FASTALLOC)
+target_compile_options(cb_invert_model PRIVATE /utf-8 /EHsc /O2 /W3 /bigobj)
+if(CB_ASAN)
+  target_compile_options(cb_invert_model PRIVATE /fsanitize=address /Zi)
+endif()
+
+cb_area(invert)
+target_link_libraries(cb_invert PUBLIC cb_core cb_formats PRIVATE cb_invert_model)
+# The shims at the old header paths (invert/*.hpp under native/typed/cpp) are tested too; their test includes the old layer, so
+# it builds at /W3 without /WX like the java and compat shim tests.
+file(GLOB CB_INVERT_SHIM_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/invert/shims_test.cpp")
+set_source_files_properties(${CB_INVERT_SHIM_TESTS} PROPERTIES COMPILE_OPTIONS "/W3;/WX-")
+
+cb_area(port)
+target_link_libraries(cb_port PUBLIC cb_core cb_base cb_verify)
+
+cb_area(symbols)
+target_link_libraries(cb_symbols PUBLIC cb_core cb_knowledge cb_compare cb_platforms)
+
+cb_area(xna)
+target_link_libraries(cb_xna PUBLIC cb_core)
+
+# The translator's back ends, front ends and the whole-program judge; the terminal interface's helpers (the terminal
+# interface itself stays Python: docs/CPP_DESIGN.md section 9).
+# pyfront: the Python parser the translator's Python front end reads programs with (source -> an AST shaped like CPython's
+# `ast`). Compiled as it is from native/pyfront (its own flags, not /W4 /WX); the C ABI (capi.cpp) is not needed here.
+add_library(cb_pyfront STATIC
+  "${CB_NATIVE_ROOT}/pyfront/src/lexer.cpp" "${CB_NATIVE_ROOT}/pyfront/src/literals.cpp"
+  "${CB_NATIVE_ROOT}/pyfront/src/unicode.cpp" "${CB_NATIVE_ROOT}/pyfront/src/parser.cpp"
+  "${CB_NATIVE_ROOT}/pyfront/src/dump.cpp")
+set_target_properties(cb_pyfront PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
+  MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+target_include_directories(cb_pyfront PUBLIC "${CB_NATIVE_ROOT}/pyfront/include")
+target_compile_options(cb_pyfront PRIVATE /permissive- /utf-8 /EHsc /W3 /O2)
+if(CB_ASAN)
+  target_compile_options(cb_pyfront PRIVATE /fsanitize=address /Zi)
+endif()
+
+cb_area(translate)
+target_link_libraries(cb_translate PUBLIC cb_core cb_pyfront)
+cb_area(ui)
+target_link_libraries(cb_ui PUBLIC cb_core)
+
+target_link_libraries(cb_verify PUBLIC cb_core cb_base cb_formats cb_platforms PRIVATE cb_zlib ws2_32)
+
+# The machine setup16's tests start in place of QEMU (verify/gate16/fake_qemu_main.cpp), built beside cb_tests.
+add_executable(cb_fake_qemu verify/gate16/fake_qemu_main.cpp)
+cb_apply_flags(cb_fake_qemu)
+target_link_libraries(cb_fake_qemu PRIVATE ws2_32)
+
+target_link_libraries(cb_source PUBLIC cb_core cb_base cb_formats cb_platforms)   # (cb_platforms: the one Capstone decoder, for the VxD disassembly)
+
+# compat/py_bridge.hpp (header only, used by the shims at the old header paths): only its test is built here. The
+# test includes the old py:: layer, which is not warning-clean, so this one file builds at /W3 without /WX.
+file(GLOB CB_COMPAT_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/compat/*_test.cpp")
+set_source_files_properties(${CB_COMPAT_TESTS} PROPERTIES COMPILE_OPTIONS "/W3;/WX-"
+  INCLUDE_DIRECTORIES "${CB_NATIVE_ROOT}/ported/include;${CB_NATIVE_ROOT}/typed/cpp;${CB_NATIVE_ROOT}/l2/src")
+get_property(CB_ALL_TESTS_SO_FAR GLOBAL PROPERTY CB_TEST_SOURCES)
+set_property(GLOBAL PROPERTY CB_TEST_SOURCES ${CB_ALL_TESTS_SO_FAR} ${CB_COMPAT_TESTS})
+# The shims that have a translation unit of their own (they call old ports that cannot be linked into cb_tests) are compiled, not
+# run: this keeps them honest until their last consumer is refactored. At /W3 without /WX, like the compat tests.
+add_library(cb_shim_check OBJECT EXCLUDE_FROM_ALL
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/base/corpus.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/base/tidy_state.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/build/functions.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/exact/draft/candidates.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/exact/draft/prove.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/exact/emu/dpmi.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/exact/habits/newcomp.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/inspect.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_recompile_source.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_build.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/verify/authored/match16.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/verify/gate16/scoreboard16.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_xna.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/java/run_tools.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/port/pre_ansi_p2.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/port/pre_ansi_p4.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/port/pre_ansi.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/port/asm16.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_port.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_decompile.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/build/m68k_asm.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/emulate/m68k.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/source/genesis_writer.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/decompile/xbox_effect.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w1b3.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/verify/lanes/nes.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/verify/lanes/sms.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/verify/lanes/z80_flat.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/emulate/sm83.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/emulate/shadow.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/emulate/driver.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_exact.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/exact/link.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/exact/repair.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/exact/ledger.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/exact/project.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/exact/data.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/exact/draft/prove.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/analyze/globals.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/analyze/ppc_calls.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/emulate/windows16.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/verify/lane_common.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/verify/lanes/driver.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/verify/lanes/win16.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/verify/lanes/win32.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/verify/gate16/isolated16.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/symbols/native.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/symbols/prototypes.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/symbols/ordinals.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/symbols/runtime_library.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/symbols/api_arguments.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/symbols/cpp_classes.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/symbols/driver_services.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/symbols/sdk_structs.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/symbols/xdk_libraries.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_translate.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_verify_gate.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_decompile16.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_jobs_platforms.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/media.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/build_lib.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/harness.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/keystore.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/shadowboot.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/xcp_dumper.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/xsm3.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/kv_tool.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/export_keys.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/exp_signer.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/hypervisor.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/xekeys_signer.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/cpu_key.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/create_key.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/sd_signer.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/se_patcher.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/volumes.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_formats_w1b14.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/java/projects/minecraft/applet_ping.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/java/projects/minecraft/render_fix.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/java/projects/minecraft/sound_fix.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/java/projects/minecraft/package.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_source_w1b23.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_recompile_ppc.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w1b16.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/verify/lanes/java.cpp")
+cb_apply_flags(cb_shim_check)
+target_compile_options(cb_shim_check PRIVATE /W3 /WX-)
+target_include_directories(cb_shim_check PRIVATE "${CB_NATIVE_ROOT}/typed/cpp" "${CB_NATIVE_ROOT}/ported/include" "${CB_NATIVE_ROOT}/l2/src")
+target_link_libraries(cb_shim_check PUBLIC cb_base cb_build cb_port cb_symbols cb_xna cb_verify)
+
+# where DynLib looks last: the source tree's prebuilt DLLs, so a test run from the build folder finds them even
+# before the copy below (see native/third_party/README.md)
+set_source_files_properties(core/dynlib.cpp PROPERTIES COMPILE_DEFINITIONS CB_THIRD_PARTY_BIN="${CB_THIRD_PARTY}/bin")
+
+# The prebuilt unicorn/capstone/libz3 DLLs go next to every executable that loads them.
+set(CB_PREBUILT_DLLS "${CB_THIRD_PARTY}/bin/unicorn.dll" "${CB_THIRD_PARTY}/bin/capstone.dll" "${CB_THIRD_PARTY}/bin/libz3.dll")
+function(cb_copy_prebuilt_dlls target)
+  add_custom_command(TARGET ${target} POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CB_PREBUILT_DLLS} "$<TARGET_FILE_DIR:${target}>")
+endfunction()
+
+# ---- cbtrace.dll: the recorder's C interface (emulate/tracer/cbtrace.h), for the callers that still reach it through
+# ctypes or LoadLibrary (the old ports and the dynamic exe). The same sources as cb_emulate's tracer, exported. It is
+# handed engines made by the caller's own Unicorn and so calls that DLL (tracer/libs.hpp use_libraries). Not built
+# under ASan: the sanitizer runtime does not belong in a DLL the Python process loads.
+if(NOT CB_ASAN)
+  file(GLOB CB_TRACER_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/emulate/tracer/*.cpp")
+  add_library(cbtrace SHARED ${CB_TRACER_SOURCES})
+  cb_apply_flags(cbtrace)
+  target_link_libraries(cbtrace PRIVATE cb_core)
+endif()
+
+# ---- the test executable: every area's tests, compiled straight into it (a static library would let the
+# linker drop test objects nothing references) -------------------------------------------------------------
+get_property(CB_ALL_TESTS GLOBAL PROPERTY CB_TEST_SOURCES)
+add_executable(cb_tests core/testing_main.cpp ${CB_ALL_TESTS} cb.manifest)
+cb_apply_flags(cb_tests)
+target_compile_definitions(cb_tests PRIVATE CB_SOURCE_DIR="${CB_NATIVE_ROOT}")
+target_include_directories(cb_tests PRIVATE "${CB_NATIVE_ROOT}/typed/cpp" "${CB_NATIVE_ROOT}/ported/include" "${CB_NATIVE_ROOT}/l2/src")   # for the shims' tests
+# Every area library (cb_area records it in CB_AREAS), so a new area needs no edit here.
+get_property(CB_ALL_AREAS GLOBAL PROPERTY CB_AREAS)
+target_link_libraries(cb_tests PRIVATE ${CB_ALL_AREAS})
+# the pytypes shim converts the old layer's Big (pyengine's unbounded integer): its test needs that class
+target_sources(cb_tests PRIVATE "${CB_NATIVE_ROOT}/pyengine/src/big.cc")
+set_source_files_properties("${CB_NATIVE_ROOT}/pyengine/src/big.cc" PROPERTIES COMPILE_OPTIONS "/W3;/WX-")
+
+target_link_libraries(cb_tests PRIVATE cb_formats cb_core)
+# the compat tests include the shims at their old header paths, which include the old py:: layer by its own include root
+target_include_directories(cb_tests PRIVATE "${CB_NATIVE_ROOT}/ported/include" "${CB_NATIVE_ROOT}/typed/cpp")
+cb_copy_prebuilt_dlls(cb_tests)
+add_dependencies(cb_tests cb_worker_probe cb_fake_qemu)
+set_source_files_properties(core/testing.cpp PROPERTIES COMPILE_DEFINITIONS CB_SOURCE_DIR="${CB_NATIVE_ROOT}")
+
+enable_testing()
+add_test(NAME cb_tests COMMAND cb_tests)

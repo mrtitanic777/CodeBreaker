@@ -1,28 +1,16 @@
-// codebreaker/build/functions.hpp -- interface of codebreaker.build.functions (typed C++; implementation pending).
+// codebreaker/build/functions.hpp -- SHIM over cb/build/functions.hpp (docs/CPP_DESIGN.md 6.3): the old types in, the new
+// functions called, the old types out. Deleted with its last py:: consumer. The shim's translation unit (functions.cpp) holds
+// the one process-wide FunctionBuilder the old callers share, and wires it to the old layer: the old cache port, the old
+// OpenWatcom settings (build/watcom), and the old formats ports the 32-bit link asks (formats/omf, formats/pe, describe).
 //
-// functions.py -- compile a module's reconstructed functions and link a DLL from them.
-//
-// One builder for every kind of module:
+// functions.py -- compile a module's reconstructed functions and link a DLL from them (see cb/build/functions.hpp for
+// what the new code does):
 //
 //     auto [dll, where, dropped] = functions::build16(header, texts, order, imports, outdir, segments);
 //     auto [dll, where, dropped] = functions::build32(module_path, header, texts, order, imports, outdir, cflags);
 //     auto [dll, where, dropped] = functions::build_powerpc(header, texts, order, externs, outdir, base);
 //         where    {function name: where it is in the DLL} -- (segment, offset) for 16-bit, an address for 32-bit
 //         dropped  {function name: why the compiler rejected it}
-//
-// Each function is compiled on its own, against a header that declares every function's convention and result. A function
-// the compiler rejects cannot take others with it; it is replaced by a stand-in with the same signature, so its callers
-// still link.
-//
-// Typing notes:
-//   * `env` is the compiler's environment: {name: value} (build/watcom.hpp's _ow_env answers py::dict<py::str, py::str>).
-//   * The three build functions answer a record each (Built16, Built32, BuiltPowerPC): the DLL path or None, where, dropped.
-//   * `more` ({function: [extra switches]}) and `groups` ([(cflags, order, outdir)]) are as the Python has them.
-//   * compile_groups answers [(stems, dropped)], one Compiled per group.
-//   * The module-level dicts _HEADER and OBJECTS (build folder -> ...) are `extern` (tests read OBJECTS).
-//   * Compile outcomes a caller keeps: _compile/_run_compile answer "" or the first error; compile_kept/_run_compile answer
-//     (why, keepable).
-//   * never_set answers the variables the compiler says are read but never assigned.
 #pragma once
 
 #include <cstdint>
@@ -39,8 +27,9 @@ extern const py::list<py::str> CFLAGS16;
 // The PowerPC compiler's options
 extern const py::list<py::str> CFLAGS_POWERPC;
 
-// build folder -> the hash of the header in it (used by build/module, engine/win16)
-extern py::dict<py::str, py::str> _HEADER;
+// the key of the header a build folder is compiled against (used by build/module, engine/win16)
+std::optional<py::str> header_key(const py::str& outdir);
+void set_header_key(const py::str& outdir, const py::str& key);
 // build folder -> {function: digest of its object code}, of the last build there
 extern py::dict<py::str, py::dict<py::str, py::str>> OBJECTS;
 
@@ -73,6 +62,19 @@ py::str message_here(const py::bytes& kept, const py::str& folder);
 // What a compiler reads besides its command line and the source, by content: the program's bytes, the headers it may
 // include and the environment variable of options it reads too (OpenWatcom's WCC, WASM). A cache key.
 py::str tool_inputs(const py::str& cc, const std::optional<py::dict<py::str, py::str>>& env, const py::str& variable);
+
+// What the engine already made (engine/win16: function.object, function.never_set): while the link runs, `_compile` and `never_set` of a
+// function with the header, options and text such a fact was made from answer it, and the compiler is not started (the Python patches
+// functions._compile for the length of the link). Keys: served_key(header key, options, text).
+py::str served_key(const py::str& header_key, const py::list<py::str>& cflags, const py::str& text);
+struct Served {
+    py::str error;                  // the compiler's first error ("" when it made the object)
+    py::bytes obj;                  // the object (when there is no error)
+};
+// Offer objects / flow checks to the next compiles; `unserve` takes them back. Counted: {"served", "compiled"} as the Python's _PATCHED.
+void serve(const py::dict<py::str, Served>& objects, const py::dict<py::str, py::list<py::str>>& never_sets);
+void unserve();
+std::tuple<int64_t, int64_t> served_counts();
 
 // _run_compile, kept in the shared build cache (kind "objects"). `cflags` are already adjusted. -> (why, keepable)
 std::tuple<py::str, bool> compile_kept(const py::str& cc, const py::list<py::str>& cflags, const py::dict<py::str, py::str>& env,
@@ -164,5 +166,12 @@ std::optional<std::tuple<py::str, py::str, py::str>> powerpc_tools();
 BuiltPowerPC build_powerpc(const py::str& header, const py::dict<py::str, py::str>& texts, const py::list<py::str>& order,
                            const py::dict<py::str, int64_t>& externs, const py::str& outdir, int64_t base,
                            const std::optional<int64_t>& jobs = std::nullopt);
+
+// ---- running a program ----------------------------------------------------------------------------
+// subprocess.run(args, cwd=, env=os.environ + `env`, capture_output=True, text=True, errors="replace") -> (returncode, stdout,
+// stderr). The variables of `env` are in the program's environment while it runs (threads that run at once with the same
+// variables share them); the Python's `timeout=` is not kept (the runtime's subprocess has none).
+std::tuple<int64_t, py::str, py::str> run_process(const py::list<py::str>& args, const std::optional<py::str>& cwd,
+                                                  const py::dict<py::str, py::str>& env);
 
 }  // namespace codebreaker::build::functions
