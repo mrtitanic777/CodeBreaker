@@ -151,7 +151,9 @@ class Writer(object):
                 continue                                     # more than one relocated word: written as bytes
             target = None
             groups = set(ins.groups)
-            if (capstone.x86.X86_GRP_JUMP in groups or capstone.x86.X86_GRP_CALL in groups) and len(ins.operands) == 1 \
+            # (loop and jcxz are branches too -- capstone files them under "branch relative", not "jump" -- and go to a label like the rest)
+            if (capstone.x86.X86_GRP_JUMP in groups or capstone.x86.X86_GRP_CALL in groups
+                    or ins.mnemonic in ("loop", "loope", "loopne", "jcxz", "jecxz")) and len(ins.operands) == 1 \
                     and ins.operands[0].type == capstone.x86.X86_OP_IMM and where is None and \
                     ins.bytes[0] not in (0x9A, 0xEA):
                 delta = (ins.operands[0].imm - ((at + ins.size) & 0xFFFF)) & 0xFFFF
@@ -443,6 +445,12 @@ def _dos_and_windows(module_path, outdir, log=None):
     return result
 
 
+def _module_came_back(part):
+    """Did a driver the driver writer built come back as the original module (all five of its checks)?
+    Its `same` is the share of bytes equal outside the patched places, not a flag."""
+    return bool(part.get("checks")) and all(part["checks"].values())
+
+
 def _driver_and_vxd(module_path, outdir, log=None):
     """A real-mode driver and a VxD in one file (DRVSPACE.BIN): the driver written and built
     here, the VxD by the driver lane (source/driver_writer.py), and the file put together as the
@@ -467,7 +475,7 @@ def _driver_and_vxd(module_path, outdir, log=None):
         for k in ("instructions", "raw", "data"):
             result[k] += part.get(k, 0)
         result["rounds"] = max(result["rounds"], part["rounds"])
-        ok = part.get("same")
+        ok = _module_came_back(part) if name == "vxd" else part.get("same")
         if log:
             log("  %s: %d instructions, %d as bytes; %s" % (name, part.get("instructions", 0), part.get("raw", 0),
                 "builds back the same" if ok else "; ".join(part.get("notes") or []) or "differs"))
@@ -496,10 +504,10 @@ def _driver_and_vxd(module_path, outdir, log=None):
         f.write(body)
     result.update(image=out, file=out, same=bytes(body) == original)
     if not result["same"]:
-        first = first_difference(body, original)
+        first = first_difference(bytes(body), original)
         result["notes"].append("the file differs from the original at %#x (%d bytes, original %d)" % (
             first, len(body), len(original)))
-        result["equivalent"] = bool(r["same"] and v.get("same"))
+        result["equivalent"] = bool(r["same"] and _module_came_back(v))
         if result["equivalent"]:
             result["notes"].append("the driver is the original's byte for byte and the VxD the same module (objects, "
                                    "descriptor, services, exports); laid out by OpenWatcom's linker, its tables differ")
@@ -648,7 +656,7 @@ def _as_file(p, outdir, stem, linked, result, log=None):
         f.write(body)
     result.update(file=out, file_same=body == data)
     if not result["file_same"]:
-        first = first_difference(body, data)
+        first = first_difference(bytes(body), data)
         result.setdefault("remarks", []).append("the file differs from the original's at %#x (%d bytes, original %d)" % (
             first, len(body), len(data)))
 
@@ -767,7 +775,7 @@ def _as_pklite_file(p, data, oh, exe, h, module, outdir, stem, out, result, log=
         f.write(body)
     result.update(file=out, file_same=body == data)
     if not result["file_same"]:
-        first = first_difference(body, data)
+        first = first_difference(bytes(body), data)
         result.setdefault("remarks", []).append("the file differs from the original's at %#x (%d bytes, original %d)" % (
             first, len(body), len(data)))
 

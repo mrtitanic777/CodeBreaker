@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "cb/core/bytes.hpp"
+#include "cb/core/cli.hpp"
 #include "cb/core/random_file.hpp"
 #include "cb/formats/ne.hpp"
 
@@ -60,8 +61,12 @@ private:
     std::uint64_t file_size_ = 0;
 };
 
-enum class VolumeKind { Fat12, Fat16, Fat32, Iso9660, Bundle };
-// "fat12" | "fat16" | "fat32" | "iso9660" | "bundle"
+enum class VolumeKind {
+    Fat12, Fat16, Fat32, Iso9660, Bundle,
+    // the Xbox containers (formats/xbox/volumes.hpp)
+    Stfs, Xdvdfs, God, Fatx, Nand, HeavyIron, Zar, Xzp, Pck, Parts,
+};
+// "fat12" | "fat16" | "fat32" | "iso9660" | "bundle" | "stfs" | "xdvdfs" | "god" | "fatx" | "nand" | "heavyiron" | "zar" | "xzp" | "pck" | "parts"
 std::string_view kind_name(VolumeKind kind);
 
 // One extent of a file on an ISO 9660 disc: where it starts (a block) and how long it is.
@@ -258,5 +263,12 @@ bool wildcard_match(std::string_view pattern, std::string_view name);
 // The text `media list` prints for a volume: a summary line, with `boot_fields` the boot-sector facts, then one line per
 // file and folder (`long_names` chooses the long path or the 8.3 one).
 std::string listing_text(Volume& volume, bool long_names = true, bool boot_fields = false);
+
+// What the `media` command needs of the rest of the program: nothing, the images name everything.
+struct Environment {};
+
+// `media list <image> [--boot] [--plain]` prints each volume's `listing_text`; `media extract <image> <folder> [name ...]
+// [--plain]` writes the files out and prints how many.
+cli::Command command(const Environment& environment = {});
 
 }  // namespace cb::formats::media

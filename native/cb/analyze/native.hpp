@@ -151,6 +151,8 @@ public:
     // The start of the function whose bytes hold `va`.
     std::optional<Va> owner(Va va) const;
     bool is_import(Va va) const { return imports_.contains(va); }
+    // Every import by the address that stands for it, "MODULE!name" (looked up, or collected into a set: its order is not one).
+    const std::unordered_map<Va, std::string>& imports() const { return imports_; }
     const std::string& import_name(Va va) const;                        // "" if none
     const std::string& function_name(Va va) const;                      // "" if none
     void set_function_name(Va va, std::string name);
@@ -220,6 +222,16 @@ struct Argument {
 // What `reg` holds just before function.insns[i], looking back through straight-line code (at most `depth`
 // instructions); nothing if it cannot tell.
 std::optional<Argument> definition(const Function& fn, int i, std::string_view reg, int depth = 14);
+
+// What `definition` found, with the operand in full (a memory operand keeps its base, index and scale, which an
+// Argument does not): `kind` says what the register holds, `operand` is what it was loaded from for Register,
+// Immediate and Memory (a zeroing `xor` is an Immediate of 0), `call_target` the callee of a CallResult.
+struct Definition {
+    Argument::Kind kind = Argument::Kind::Immediate;
+    Operand operand;
+    std::optional<Va> call_target;
+};
+std::optional<Definition> definition_operand(const Function& fn, int i, std::string_view reg, int depth = 14);
 
 // The operands of the `n` pushes before function.insns[i], nearest first (a pushed register is replaced by what it
 // holds, when that can be told).
