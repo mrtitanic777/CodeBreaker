@@ -17,7 +17,7 @@ function(cb_apply_flags target)
   target_compile_options(${target} PRIVATE /permissive- /utf-8 /EHsc /W4 /WX /Zc:__cplusplus /Zc:char8_t- /bigobj)
   if(CB_ASAN)
     target_compile_options(${target} PRIVATE /fsanitize=address /Z7)   # /Z7: debug info in each object, so the shared precompiled header works
-    target_link_options(${target} PUBLIC /INCREMENTAL:NO)
+    target_link_options(${target} PUBLIC /INCREMENTAL:NO /DEBUG)   # /DEBUG: a .pdb, so the sanitizer names the functions in its stacks
   endif()
   cb_speed_up(${target})
 endfunction()
@@ -73,6 +73,7 @@ function(cb_area dir)
   set_property(GLOBAL APPEND PROPERTY CB_AREAS cb_${dir})
   get_property(all_tests GLOBAL PROPERTY CB_TEST_SOURCES)
   set_property(GLOBAL PROPERTY CB_TEST_SOURCES ${all_tests} ${tests})
+  set_property(GLOBAL APPEND PROPERTY CB_AREA_TESTS_${dir} ${tests})   # for cb_tests_<area> (end of this file)
 endfunction()
 
 # CodeBreaker's one XEX reader (native/xex/reader.cmake: the parser, the basefile's decryption and decompression):
@@ -99,6 +100,9 @@ target_compile_definitions(cb_zlib PRIVATE _CRT_SECURE_NO_WARNINGS)
 
 cb_area(core)
 target_link_libraries(cb_core PUBLIC bcrypt)
+# core16_types.hpp: the records of the core16 cycle (header only; its test sits beside it, not in an area)
+get_property(CB_TESTS_BEFORE_CORE16 GLOBAL PROPERTY CB_TEST_SOURCES)
+set_property(GLOBAL PROPERTY CB_TEST_SOURCES ${CB_TESTS_BEFORE_CORE16} "${CMAKE_CURRENT_LIST_DIR}/core16_types_test.cpp")
 # The SQLite amalgamation (third-party C, its own flags). It stays where the engine keeps it until native/engine
 # moves into this tree (docs/CPP_DESIGN.md section 8), when it moves to third_party/ with nlohmann.
 set(CB_SQLITE_DIR "${CB_NATIVE_ROOT}/engine/third_party/sqlite")
@@ -114,15 +118,20 @@ cb_area(build)
 target_link_libraries(cb_build PUBLIC cb_core cb_base cb_formats cb_symbols)
 target_link_libraries(cb_build PUBLIC cb_core cb_base cb_formats cb_platforms cb_source cb_symbols)
 target_link_libraries(cb_build PUBLIC cb_core cb_base cb_formats)
+target_link_libraries(cb_build PUBLIC cb_decompile)   # (sm83_asm: the Game Boy instruction encoder)
 cb_area(knowledge)
-target_link_libraries(cb_knowledge PUBLIC cb_core)
+target_link_libraries(cb_knowledge PUBLIC cb_core cb_base cb_symbols)   # (cb_base: the SQLite wrapper; cb_symbols: the readers Knowledge gives their memories to -- static libraries may be cyclic)
 # The program database (the fact store native/engine keeps, over cb::base::sqlite; cbengine.dll is untouched).
 cb_area(engine)
-target_link_libraries(cb_engine PUBLIC cb_core cb_base cb_knowledge)
+target_link_libraries(cb_engine PUBLIC cb_core cb_base cb_knowledge cb_verify cb_jobs cb_decompile cb_build cb_emulate cb_symbols cb_analyze cb_formats cb_platforms cb_translate cb_source cb_java)   # (the lane kit builds every lane's surroundings from these -- static libraries may be cyclic)   # (cb_verify: the verdict and class vocabulary)
 cb_area(jobs)
 target_link_libraries(cb_jobs PUBLIC cb_core cb_knowledge)
 cb_area(platforms)
 target_link_libraries(cb_platforms PUBLIC cb_core cb_formats)
+# What CodeBreaker made of every program it was given (reach); the platform registry, the media readers and the
+# function store's tally reach it through Services.
+cb_area(coverage)
+target_link_libraries(cb_coverage PUBLIC cb_core cb_formats cb_platforms cb_base cb_engine cb_verify cb_store)   # (ledger: the corpus, the function store, the verdict vocabulary; cb_store: where the store of a state folder is -- static libraries may be cyclic)
 
 # The host the worker tests start: a program with a few kinds of share (jobs/worker_probe_main.cpp).
 add_executable(cb_worker_probe jobs/worker_probe_main.cpp)
@@ -132,11 +141,11 @@ target_link_libraries(cb_worker_probe PRIVATE cb_jobs cb_core)
 cb_area(verify)
 
 cb_area(app)
-target_link_libraries(cb_app PUBLIC cb_core)
+target_link_libraries(cb_app PUBLIC cb_core cb_base cb_formats cb_build cb_symbols cb_analyze cb_source cb_store cb_coverage cb_exact cb_recompile cb_java cb_xna)
 
 # (zlib for the jar and PNG readers of java/console is the cb_zlib above)
 cb_area(java)
-target_link_libraries(cb_java PUBLIC cb_core PRIVATE cb_zlib)
+target_link_libraries(cb_java PUBLIC cb_core cb_base cb_translate cb_decompile PRIVATE cb_zlib)   # (cb_base: the configuration the tools are made from; cb_decompile: the Minecraft decompiler of `java decompile` -- static libraries may be cyclic)
 
 # The shims at the old header paths (native/typed/cpp/codebreaker/...) are tested too: their test files include the
 # old layer, so they build at /W3 without /WX like compat/.
@@ -144,24 +153,24 @@ file(GLOB_RECURSE CB_SHIM_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/*sh
 set_source_files_properties(${CB_SHIM_TESTS} PROPERTIES COMPILE_OPTIONS "/W3;/WX-")
 
 cb_area(decompile)
-target_link_libraries(cb_decompile PUBLIC cb_core)
+target_link_libraries(cb_decompile PUBLIC cb_core cb_base cb_formats cb_platforms cb_analyze cb_build cb_translate cb_symbols cb_knowledge)   # (cb_symbols, cb_knowledge, cb_base: environment.cpp reads the argument sizes, ordinal and driver tables the base keeps; cb_platforms: the Capstone decoder; cb_analyze: the DOS functions; cb_build: the relocation places of a data segment; cb_translate: the L2 library client and the module model c_text writes)
 
 cb_area(analyze)
-target_link_libraries(cb_analyze PUBLIC cb_core)
+target_link_libraries(cb_analyze PUBLIC cb_core cb_base cb_formats cb_knowledge cb_symbols cb_decompile cb_jobs cb_emulate cb_recompile)   # (cb_recompile: function discovery and the disassembler of the ppc-calls command; cb_formats: the PE reader image.hpp takes; cb_base, cb_knowledge: the fact table; cb_symbols: the convention facts)
 
 cb_area(exact)
-target_link_libraries(cb_exact PUBLIC cb_core cb_formats)   # (omf_object: an OMF module as the lanes' object record)
+target_link_libraries(cb_exact PUBLIC cb_core cb_base cb_formats cb_java cb_invert)   # (cb_invert: the early-C model the draft stage reads the code with, draft/early_c_model)   # (omf_object: an OMF module as the lanes' object record; cb_java: the zip reader of the pre-release Pascal kit, command.cpp -- static libraries may be cyclic)
 
 cb_area(compare)
-target_link_libraries(cb_compare PUBLIC cb_core)
+target_link_libraries(cb_compare PUBLIC cb_core cb_base cb_formats cb_platforms cb_analyze cb_decompile cb_jobs)   # (the readers and the corpus, the decoder, the function starts of each kind, the pool of the product comparison)
 cb_area(emulate)
-target_link_libraries(cb_emulate PUBLIC cb_core)
+target_link_libraries(cb_emulate PUBLIC cb_core cb_decompile cb_formats cb_symbols cb_knowledge)   # (the tracer's module loader reads PE files, prototypes and the win32 model)
 
 cb_area(formats)
 target_link_libraries(cb_formats PUBLIC cb_core cb_xex_reader cb_zlib)
 
 cb_area(recompile)
-target_link_libraries(cb_recompile PUBLIC cb_core cb_platforms cb_formats)
+target_link_libraries(cb_recompile PUBLIC cb_core cb_base cb_platforms cb_formats cb_decompile)   # (cb_base: the converted projects of the recompile-project command)
 # the shims at the old header paths are tested too: their test file includes the old layer, so it builds at /W3
 set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/recompile/shims_test.cpp" "${CMAKE_CURRENT_LIST_DIR}/recompile/builders_shims_test.cpp" PROPERTIES COMPILE_OPTIONS "/W3;/WX-")
 
@@ -170,41 +179,21 @@ set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/recompile/shims_test.cpp"
 cb_area(source)
 target_link_libraries(cb_source PUBLIC cb_core cb_base cb_formats)
 
-# The compiler models of native/invert that cb::invert::early_c wraps (the MC 2.03 / 3.00 register tracker and its text
-# passes, flow16's control-flow graph, Capstone by the DLL's path), compiled as they are: C++17, their own flags. They
-# use the string/regex helpers of native/l2/src (pyre, pystr, value). They move into cb with the rest of native/invert.
-set(CB_INVERT_MODEL_DIR "${CB_NATIVE_ROOT}/invert")
-add_library(cb_invert_model STATIC
-  "${CB_INVERT_MODEL_DIR}/early_c.cc" "${CB_INVERT_MODEL_DIR}/early_c_text.cc" "${CB_INVERT_MODEL_DIR}/flow16.cc"
-  "${CB_INVERT_MODEL_DIR}/cs.cc"
-  "${CB_NATIVE_ROOT}/l2/src/pyre.cc" "${CB_NATIVE_ROOT}/l2/src/pystr.cc" "${CB_NATIVE_ROOT}/l2/src/value.cc")
-set_target_properties(cb_invert_model PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON
-  MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-target_include_directories(cb_invert_model PUBLIC "${CB_INVERT_MODEL_DIR}" "${CB_NATIVE_ROOT}/l2/src")
-target_include_directories(cb_invert_model PRIVATE "${CB_THIRD_PARTY}/include")
-# CB_NO_FASTALLOC: l2/src/pystr.cc would otherwise replace the program's operator new/delete with its own allocator
-# (it breaks AddressSanitizer's, and a library must not change the allocator of the exe it is linked into).
-target_compile_definitions(cb_invert_model PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS CB_NO_FASTALLOC)
-target_compile_options(cb_invert_model PRIVATE /utf-8 /EHsc /O2 /W3 /bigobj)
-if(CB_ASAN)
-  target_compile_options(cb_invert_model PRIVATE /fsanitize=address /Zi)
-endif()
-
 cb_area(invert)
-target_link_libraries(cb_invert PUBLIC cb_core cb_formats PRIVATE cb_invert_model)
+target_link_libraries(cb_invert PUBLIC cb_core cb_formats cb_platforms)   # (cb_platforms: the 16-bit decoder the models decode with)
 # The shims at the old header paths (invert/*.hpp under native/typed/cpp) are tested too; their test includes the old layer, so
 # it builds at /W3 without /WX like the java and compat shim tests.
 file(GLOB CB_INVERT_SHIM_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/invert/shims_test.cpp")
 set_source_files_properties(${CB_INVERT_SHIM_TESTS} PROPERTIES COMPILE_OPTIONS "/W3;/WX-")
 
 cb_area(port)
-target_link_libraries(cb_port PUBLIC cb_core cb_base cb_verify)
+target_link_libraries(cb_port PUBLIC cb_core cb_base cb_verify cb_translate)
 
 cb_area(symbols)
-target_link_libraries(cb_symbols PUBLIC cb_core cb_knowledge cb_compare cb_platforms)
+target_link_libraries(cb_symbols PUBLIC cb_core cb_base cb_formats cb_knowledge cb_compare cb_platforms cb_source)   # (cb_source: the NE disassembler of debug_build)
 
 cb_area(xna)
-target_link_libraries(cb_xna PUBLIC cb_core)
+target_link_libraries(cb_xna PUBLIC cb_core cb_base cb_formats cb_java cb_decompile)   # (cb_base: the Converted project; cb_formats: PE and media images; cb_java: the PNG codec of the content converters; cb_decompile: the Xbox effect as HLSL -- static libraries may be cyclic)
 
 # The translator's back ends, front ends and the whole-program judge; the terminal interface's helpers (the terminal
 # interface itself stays Python: docs/CPP_DESIGN.md section 9).
@@ -223,18 +212,31 @@ if(CB_ASAN)
 endif()
 
 cb_area(translate)
-target_link_libraries(cb_translate PUBLIC cb_core cb_pyfront)
+target_link_libraries(cb_translate PUBLIC cb_core cb_pyfront cb_java cb_verify)   # (cb_java: the API-mapping registry java_libc and csharp_java read; cb_java links cb_translate back: static libraries may be cyclic)
 cb_area(ui)
 target_link_libraries(cb_ui PUBLIC cb_core)
 
-target_link_libraries(cb_verify PUBLIC cb_core cb_base cb_formats cb_platforms PRIVATE cb_zlib ws2_32)
+target_link_libraries(cb_verify PUBLIC cb_core cb_base cb_formats cb_platforms cb_emulate cb_jobs cb_decompile PRIVATE cb_zlib ws2_32)
+
+# The native program the decompiler's tests start in place of decompiler.exe (decompile/fake_decompiler_main.cpp), built beside cb_tests.
+add_executable(cb_fake_decompiler decompile/fake_decompiler_main.cpp)
+cb_apply_flags(cb_fake_decompiler)
 
 # The machine setup16's tests start in place of QEMU (verify/gate16/fake_qemu_main.cpp), built beside cb_tests.
 add_executable(cb_fake_qemu verify/gate16/fake_qemu_main.cpp)
 cb_apply_flags(cb_fake_qemu)
 target_link_libraries(cb_fake_qemu PRIVATE ws2_32)
 
-target_link_libraries(cb_source PUBLIC cb_core cb_base cb_formats cb_platforms)   # (cb_platforms: the one Capstone decoder, for the VxD disassembly)
+target_link_libraries(cb_source PUBLIC cb_core cb_base cb_formats cb_platforms cb_analyze cb_symbols cb_translate)   # (cb_platforms: the one Capstone decoder, for the VxD disassembly; cb_analyze, cb_symbols, cb_translate: the DOS writer reads the functions, the interrupts' names and builds an L2 assembly -- static libraries may be cyclic)
+
+# Where the function store is, opening it, and what `codebreaker versions` asks of it (the Ledger over the corpus, the store and the bodies).
+cb_area(store)
+target_link_libraries(cb_store PUBLIC cb_core cb_base cb_engine cb_verify cb_compare cb_knowledge)
+
+target_link_libraries(cb_source PUBLIC cb_core cb_base cb_formats cb_platforms cb_analyze cb_symbols cb_translate cb_build cb_decompile cb_compare cb_engine cb_verify cb_exact)   # (cb_platforms: the one Capstone decoder, for the VxD disassembly; cb_analyze, cb_symbols, cb_translate: the DOS writer reads the functions, the interrupts' names and builds an L2 assembly -- static libraries may be cyclic)
+
+target_link_libraries(cb_ui PUBLIC cb_core cb_base cb_engine cb_verify cb_coverage cb_symbols cb_analyze cb_decompile cb_compare cb_store cb_knowledge cb_app cb_platforms cb_source cb_java cb_formats ws2_32)   # (the ledger, the function store and the verdict vocabulary the service answers from; ws2_32: its client; cb_symbols: the demangler and the names of the MCP server; cb_analyze: its disassembly; cb_decompile, cb_engine: its decompiler; cb_compare, cb_store: the version comparison; cb_app: the command table; cb_platforms, cb_java: what a file is; cb_source: the source tree -- static libraries may be cyclic)
+target_link_libraries(cb_verify PUBLIC cb_core cb_base cb_formats cb_platforms cb_emulate cb_jobs cb_decompile cb_engine PRIVATE cb_zlib ws2_32)   # (cb_engine: the function store reconstruct fills -- static libraries may be cyclic)
 
 # compat/py_bridge.hpp (header only, used by the shims at the old header paths): only its test is built here. The
 # test includes the old py:: layer, which is not warning-clean, so this one file builds at /W3 without /WX.
@@ -249,49 +251,48 @@ add_library(cb_shim_check OBJECT EXCLUDE_FROM_ALL
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/base/corpus.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/base/tidy_state.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/build/functions.cpp"
-  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/exact/draft/candidates.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/exact/draft/prove.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/exact/emu/dpmi.cpp"
-  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/exact/habits/newcomp.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/inspect.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_recompile_source.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_build.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/verify/authored/match16.cpp"
-  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/verify/gate16/scoreboard16.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w3b16.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w4b4.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w5b2.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w5b3.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_xna.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/java/run_tools.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/port/pre_ansi_p2.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/port/pre_ansi_p4.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/port/pre_ansi.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/port/asmdata.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/port/sanitize.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/port/__main__.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/port/asm16.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_port.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_decompile.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_coverage.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/build/m68k_asm.cpp"
-  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/emulate/m68k.cpp"
-  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/source/genesis_writer.cpp"
-  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/decompile/xbox_effect.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/verify/lanes/genesis.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w1b3.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w2b3.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w2b3_staged.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w2b8.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/verify/lanes/nes.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/verify/lanes/sms.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/verify/lanes/z80_flat.cpp"
-  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/emulate/sm83.cpp"
-  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/emulate/shadow.cpp"
-  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/emulate/driver.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/verify/lanes/gb.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w4b1.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w4b2.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w5b1.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_exact.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/exact/link.cpp"
-  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/exact/repair.cpp"
-  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/exact/ledger.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/exact/emu/dos.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/exact/project.cpp"
-  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/exact/data.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/exact/draft/prove.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/analyze/globals.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/analyze/ppc_calls.cpp"
-  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/emulate/windows16.cpp"
-  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/verify/lane_common.cpp"
-  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/verify/lanes/driver.cpp"
-  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/verify/lanes/win16.cpp"
-  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/verify/lanes/win32.cpp"
-  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/verify/gate16/isolated16.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/symbols/native.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/symbols/prototypes.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/symbols/ordinals.cpp"
@@ -307,9 +308,6 @@ add_library(cb_shim_check OBJECT EXCLUDE_FROM_ALL
   "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_jobs_platforms.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/media.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/build_lib.cpp"
-  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/harness.cpp"
-  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/keystore.cpp"
-  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/shadowboot.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/xcp_dumper.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/xsm3.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/kv_tool.cpp"
@@ -321,16 +319,33 @@ add_library(cb_shim_check OBJECT EXCLUDE_FROM_ALL
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/create_key.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/sd_signer.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/se_patcher.cpp"
-  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/volumes.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_formats_w1b14.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/java/projects/minecraft/applet_ping.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/java/projects/minecraft/render_fix.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/java/projects/minecraft/sound_fix.cpp"
-  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/java/projects/minecraft/package.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_source_w1b23.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_recompile_ppc.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w1b16.cpp"
-  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/verify/lanes/java.cpp")
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w2b2.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w2b9.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w2b11.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w2b12.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w2b13.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w3b1.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w3b2.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w3b5.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w3b7.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w3b9.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/symbols/names.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w3b12.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w3b11.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w3b15.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_lane_kit.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w4b5.cpp"
+  "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/build/module.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w4b3.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_w5b4.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_source_pe.cpp")
 cb_apply_flags(cb_shim_check)
 target_compile_options(cb_shim_check PRIVATE /W3 /WX-)
 target_include_directories(cb_shim_check PRIVATE "${CB_NATIVE_ROOT}/typed/cpp" "${CB_NATIVE_ROOT}/ported/include" "${CB_NATIVE_ROOT}/l2/src")
@@ -376,8 +391,85 @@ target_link_libraries(cb_tests PRIVATE cb_formats cb_core)
 # the compat tests include the shims at their old header paths, which include the old py:: layer by its own include root
 target_include_directories(cb_tests PRIVATE "${CB_NATIVE_ROOT}/ported/include" "${CB_NATIVE_ROOT}/typed/cpp")
 cb_copy_prebuilt_dlls(cb_tests)
-add_dependencies(cb_tests cb_worker_probe cb_fake_qemu)
+# the kit's worker host (see above): the libraries every area links, and the DLLs next to it
+add_executable(cb_lane_worker EXCLUDE_FROM_ALL engine/lane_worker_main.cpp)
+cb_apply_flags(cb_lane_worker)
+target_link_libraries(cb_lane_worker PRIVATE cb_engine cb_core)
+cb_copy_prebuilt_dlls(cb_lane_worker)
+# observe's worker host (analyze/observe_worker_main.cpp): the program the tests of running a module's functions in worker processes start.
+add_executable(cb_observe_worker EXCLUDE_FROM_ALL analyze/observe_worker_main.cpp)
+cb_apply_flags(cb_observe_worker)
+target_link_libraries(cb_observe_worker PRIVATE cb_analyze cb_core)
+cb_copy_prebuilt_dlls(cb_observe_worker)
+# The MCP server as a program of its own over the standard services (the proof harness of the tools; `codebreaker mcp` serves the same).
+add_executable(cb_mcp_stdio EXCLUDE_FROM_ALL ui/mcp_stdio_main.cpp)
+cb_apply_flags(cb_mcp_stdio)
+target_link_libraries(cb_mcp_stdio PRIVATE cb_ui cb_core)
+cb_copy_prebuilt_dlls(cb_mcp_stdio)
+# The source writers' commands (vxd, ne-asm, driver-source, dos-source, dos-build, driver-judge) as a program of their own: the proof harness of
+# source/commands.hpp (the application registers the same commands).
+add_executable(cb_source_commands EXCLUDE_FROM_ALL source/commands_main.cpp)
+cb_apply_flags(cb_source_commands)
+target_link_libraries(cb_source_commands PRIVATE cb_source cb_core)
+cb_copy_prebuilt_dlls(cb_source_commands)
+add_dependencies(cb_tests cb_worker_probe cb_fake_qemu cb_fake_decompiler cb_lane_worker cb_observe_worker)
 set_source_files_properties(core/testing.cpp PROPERTIES COMPILE_DEFINITIONS CB_SOURCE_DIR="${CB_NATIVE_ROOT}")
+
+# cmdrun: runs the command layers of formats, build and analyze with the surroundings the application will give them, to compare each with the
+# Python on real inputs (app/cmdrun_main.cpp). Not built by default.
+add_executable(cb_cmdrun EXCLUDE_FROM_ALL app/cmdrun_main.cpp)
+cb_apply_flags(cb_cmdrun)
+target_link_libraries(cb_cmdrun PRIVATE cb_formats cb_build cb_analyze cb_source cb_core)
+cb_copy_prebuilt_dlls(cb_cmdrun)
+
+# toolrun: the `crypto` tools and the commands the switch-over moves off the old extension (xbox-disc, xex-basic, xenon-config, switch-tables,
+# corpus-executables), with the settings and the corpus the application gives them, to compare each with the Python and time it (app/toolrun_main.cpp).
+add_executable(cb_toolrun EXCLUDE_FROM_ALL app/toolrun_main.cpp)
+cb_apply_flags(cb_toolrun)
+target_link_libraries(cb_toolrun PRIVATE cb_formats cb_recompile cb_base cb_core)
+cb_copy_prebuilt_dlls(cb_toolrun)
+
+# pipeline: the reconstruction commands (decompile, module, build, measure, teeth, sweep, match, score16, repair, place) with the surroundings the application
+# will give them, to compare each with the Python on real inputs (source/pipeline_main.cpp). Not built by default.
+add_executable(cb_pipeline EXCLUDE_FROM_ALL source/pipeline_main.cpp)
+cb_apply_flags(cb_pipeline)
+target_link_libraries(cb_pipeline PRIVATE cb_source cb_engine cb_core)
+cb_copy_prebuilt_dlls(cb_pipeline)
+# cb_cmds: the proof harness of the program-reading and recompiling commands (symbols/cmds_main.cpp): classes, xdk-match, recompile,
+# recompile-project, xenon-recompile, java and xna with the Environment the command table will give them. Not built by default.
+add_executable(cb_cmds EXCLUDE_FROM_ALL symbols/cmds_main.cpp)
+cb_apply_flags(cb_cmds)
+target_link_libraries(cb_cmds PRIVATE cb_symbols cb_recompile cb_java cb_xna cb_core)
+cb_copy_prebuilt_dlls(cb_cmds)
 
 enable_testing()
 add_test(NAME cb_tests COMMAND cb_tests)
+
+# cb_tests_<area>: one area's tests alone, built on request (tools\build_cb.cmd area <name>). A change to one area needs
+# only that area's library, what it links, and its own tests -- not every area's tests (40% of a full build) nor the
+# shim tests that compile the old py:: layer (24%). The merge check still builds and runs the whole cb_tests.
+get_property(CB_AREAS_FOR_AREA_TESTS GLOBAL PROPERTY CB_AREAS)
+foreach(lib IN LISTS CB_AREAS_FOR_AREA_TESTS)
+  string(REGEX REPLACE "^cb_" "" area "${lib}")
+  get_property(area_tests GLOBAL PROPERTY CB_AREA_TESTS_${area})
+  list(FILTER area_tests EXCLUDE REGEX "shims")
+  if(NOT area_tests)
+    continue()
+  endif()
+  add_executable(cb_tests_${area} EXCLUDE_FROM_ALL core/testing_main.cpp ${area_tests} cb.manifest)
+  cb_apply_flags(cb_tests_${area})
+  target_compile_definitions(cb_tests_${area} PRIVATE CB_SOURCE_DIR="${CB_NATIVE_ROOT}")
+  target_link_libraries(cb_tests_${area} PRIVATE ${lib} cb_core)
+  cb_copy_prebuilt_dlls(cb_tests_${area})
+  if(area STREQUAL "jobs")
+    add_dependencies(cb_tests_${area} cb_worker_probe)
+  elseif(area STREQUAL "engine")
+    add_dependencies(cb_tests_${area} cb_lane_worker)
+  elseif(area STREQUAL "analyze")
+    add_dependencies(cb_tests_${area} cb_observe_worker)
+  elseif(area STREQUAL "verify")
+    add_dependencies(cb_tests_${area} cb_fake_qemu)
+  elseif(area STREQUAL "decompile")
+    add_dependencies(cb_tests_${area} cb_fake_decompiler)
+  endif()
+endforeach()

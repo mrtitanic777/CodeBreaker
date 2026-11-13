@@ -85,6 +85,8 @@ run.cmd resolves to the MSYS `test` where NoDefaultCurrentDirectoryInExePath is 
 | translate.backends.c_java | 45.2 s | 35.1 s | 1.3x | |
 | translate.backends.csharp | 37.4 s | 45.7 s | **0.82x** | 18 s of it is JSON tree loading (since sped up); back end alone faster |
 | translate.backends.cpp03 / desugar | ~25 s | 22–25 s | ~1.05x | |
+| translate.backends.cpp03 (cb/translate/backends, 2026-11-12) | 10.4 s (queries + build, all 15 programs, both dialects) | 6.5 s for alpha + beta incl. source parse and L2 load, 0.3 s retromcp | ~1.6x | answers identical on alpha/beta (22k) |
+| translate.dotnet.cs2cpp (cb/translate/dotnet, 2026-11-12) | not timed by the harness (the Python half dominated) | 10 programs (corpus, XNA, runtime) in well under 1 s incl. L2 load | not slower | refusals and skeletons identical |
 | translate.native_l2 / c / cpp17 | 61.7 s | 54.2 s | 1.14x | program() runs inside the native library on both |
 | translate.frontends.python (program/infer/methods) | 97 s | 69 s | 1.4x | |
 | translate.frontends.python.lower | — | — | — | lowering 0.09 s; rest is infer |
@@ -965,3 +967,232 @@ nodes) from the parsed dump to the typed IR, best of 7: Python 10.6 ms, native/c
 this module's but is the larger cost of the path: nlohmann's ordered_json 18.9 ms for the four, Python's json.load 28.6 ms. (The
 Roslyn run that makes the dump takes seconds and dominates a real conversion.) The old typed port (py::ref nodes over the
 imitation layer) was not timed: it cannot be linked into cb_tests, and its shim now runs the new module through the L2 document.
+## translate/backends/java and translate/rewrite (W1-B26)
+
+Old = `java.py` (the typed port runs the same loops over py:: values), new = `native/cb/translate/backends/java`, Release /O2, one thread, best of 5, the clang front end's L2 for `FaithfulArith.c` (about 400 small functions: every integer width and sign, conversions, compound assignment, comparisons) written as Java by the faithful tier, document already read into nodes.
+
+| Work | Old (Python) | New |
+|---|---|---|
+| java.program, FaithfulArith, 45 KB of Java | 112 ms | 2.2 ms |
+
+`rewrite` is a handful of tree walks (a method list, a statement-list scan, a bottom-up rebuild); no hot path, not timed.
+## cb refactor W2-B1: emulate/m68k, emulate/sm83 (2026-11-11)
+
+Old = the typed ports (`py::list`/`py::dict` registers and memory, a `std::function` handler table keyed by mnemonic strings, the condition as a string looked up per branch; built from git HEAD with the old layer and linked against the same decoders); New = `native/cb/emulate/{m68k,sm83}.cpp`, Release /O2, one thread, a 200,000-step loop run 20 times (4,000,000 instructions), the interpreter's steady state (every address decoded once).
+
+| Work | Old | New |
+|---|---|---|
+| m68k: `MOVEQ`/`ADD.L`/`SUBQ.L`/`BNE` loop, per instruction | 334 ns | 15.7 ns (21x) |
+| sm83: `ADD A,B` / `LD (HL),A` / `DEC B` / `JR NZ` loop, per instruction | 424 ns | 12.4 ns (34x) |
+
+The gain is the dispatch: a decoded instruction is prepared once (mnemonic to an enum, the condition and shift kind to enums, an SM83 pattern to a small program), registers are `std::array<uint32_t,8>` / bytes, and a step does one hash lookup, one `switch`, and no allocation. The sm83 step still re-reads the instruction's bytes through the bus on every step (a device sees each fetch, and code that changes is decoded again); the m68k step decodes an address once, as the Python did.
+## W2-B10: port/pre_ansi (part 1 and part 3) and port/asmdata
+
+Old = the Python (the old typed port cannot be built here without the whole exe); New = native/cb/port, Release, over the two MS C 3.00 trees (159 and 294 files).
+
+| What | Old | New |
+|---|---|---|
+| Port constructor, msc-3.00-p3 + msc-3.00-p0 | 3.71 s + 1.17 s (Python) | 3.6 s for the whole test (both constructors, reading the files, comparing every file to the golden) |
+| offset_views / bss_ends over every file, views built once | inside modernize: 10.9 s for p3 (Python) | 2.5 s including loading the state |
+| 7 text passes on every file | not timed separately | 2.4 s including loading |
+
+Not much faster than the Python: the time is the regex engine over about 700 KB of C. Not profiled further.
+
+## W2-B2: analyze/dos_functions, analyze/dispatch, analyze/structures, verify/lane_common
+
+Old = the Python (the old typed port cannot be built here without the whole exe); New = native/cb/analyze and native/cb/verify, Release.
+
+| What | Old | New |
+|---|---|---|
+| dos_functions `discover` over the 700 made-up real-mode programs of the old harness (code, tables, vectors, far pointers, mutations) | 0.78 s (Python, patched) | 0.029 s |
+| dos_functions `discover` over the 133 real-mode programs of the Windows 95 corpus (the Python needs the formats DLL to read them) | not timed | 1.22 s (the largest, 100 KB programs, are most of it) |
+| lane_common (argument text, the memory digest, a run's fingerprint) | per call, microseconds either way | not timed: no loop of its own, the cost is the emulator's |
+
+The gain of dos_functions is the byte arrays (`mark`, `guess`) and the instruction cache being vectors and one hash map over plain structs where the Python held a dict of objects per instruction, and the decoded operands being kept (the Python decoded every instruction a second time to read its registers). dispatch and structures are timed at the end of this section when the Python could be run over the corpus modules (see the report).
+## W2-B4: decompile/xbox_effect (with formats/xbox/effect and shader), coverage/reach, engine/function_store
+
+Old = the Python (the old typed ports cannot be built here without the whole exe); New = native/cb, Release.
+
+| What | Old | New |
+|---|---|---|
+| xbox_effect: the 484 cases of the old harness (44 effects, each cut at many lengths; 111 give text, 373 are refused) | 0.41 s (Python, interpreter start not counted) | 0.14 s for the whole test process (start, reading the 44 files, comparing every text) |
+| function store: 20,000 functions recorded in one call | (the C engine's store.cc: same SQL; not built here) | 0.17 s |
+| function store: best + tally of those 20,000 | same | 0.14 s |
+| reach: describe / gap / spread / report | not timed (a few ms a file) | not timed |
+
+## W2-B3: analyze/facts, analyze/conventions, build/resources, build/masm, build/sm83_asm
+
+Old = the Python (the old typed ports cannot be built here without the whole exe); New = native/cb, Release.
+
+| What | Old | New |
+|---|---|---|
+| conventions `analyse` over the 15 golden modules (923 functions: facts, counts, duplicates, bridge) | 157 ms (Python + cbanalyze.dll's conventions.cc) | 66 ms (the same work, decoded functions already in the image) |
+| resources `write_rc` (`.rc` and every payload file) of 21 Windows 95 modules, 413 resources | 124 ms (Python, formats DLL) | 100 ms (about 500 small files written: most of it is the file system) |
+| resources `rebuild` of 14 modules (write, wrc twice, read, compare) | not timed | 55-88 ms each (almost all of it wrc's two runs) |
+| sm83_asm `build` of the demo program into a 64 KB ROM, 200 times | 268 ms (Python, 1.3 ms each) | 21.9 ms (0.11 ms each) |
+| facts / masm | not timed: the cost of masm is the assembler's (the native executive, DOSBox) and of facts the SQLite file | |
+
+## W2-B8 (formats/xbox/crypto)
+
+| What | Old | New |
+|---|---|---|
+| build_lib, keystore, sd_signer, se_patcher | not timed: the cost is the RSA private-key operation per signed bootloader (big-number arithmetic in both) and, for the SE, the LZX library | the tests make and use about 20 2048-bit keys in under a second in all |
+
+## W3-B2 / W3-B1 (decompile/describe, compare/versions) -- HOT paths
+
+New = Release /O2, one thread, `native/cb`; measured on the Windows 95 and 98 corpus.
+
+| What | Old | New |
+|---|---|---|
+| describe16 of the 12 16-bit modules of the old harness (LZEXPAND ... USER.EXE, GDI.EXE) | the old typed port's harness case per module (describe16 plus every function-level reader, on top of the 16-bit facts it needs): 13.0 s in all (USER 5.8 s, GDI 4.3 s, MMSYSTEM 1.2 s, COMMDLG 1.0 s); the Python took ~5 minutes for USER and GDI alone | describe16 alone 2.7 s (USER 1.0 s, GDI 1.2 s); with the same function-level readers run on every segment (returns, popped_by_hand, args_read, register_arguments, register_helper, result_bytes, forwards, callers_say, callers_read_dx / ax, DxReturns.every_way, results with the caller-result rule) 6.7-7.5 s in all (USER 4.2 s, GDI 2.3 s). Every line of every description and 5,335 facts of the readers agree with the Python's |
+| compare/versions, the 50 comparisons of the old harness (18 pairs of Windows 95 / 98 modules, with and without listings) | the old typed port could not be run in isolation (its harness needs the whole old layer, `cycle.lib`): not timed | 0.52 s for all fifty; the big modules of the two products, one comparison each: USER32 0.07 s, GDI32 0.17 s, COMCTL32 0.80 s (1,102 -> 1,833 functions), SHELL32 1.03 s (1,897 -> 2,722), KERNEL32 0.43 s, USER.EXE 1.03 s, GDI.EXE 0.72 s; all 50 documents equal the Python's |
+## W3-B7, W3-B8 (java/transpile, java/runtime, java/emit/source)
+
+| What | Old | New |
+|---|---|---|
+| runtime `generate_files` (xbox360, C++11), 20 times | 521 ms (Python, 26 ms each) | 113 ms (5.7 ms each) |
+| prune `coalesce_forwarders` over a synthetic emitted tree (1,200 files, 3.4 MB) | 51 ms (Python) | 24 ms (the files read side by side) |
+| prune `prune_unreferenced`, the same tree (108 files cut) | 279 ms (Python) | 55 ms (read and scanned side by side) |
+| `convert` of 18 small classes with a stand-in translator, 9 conversions over 3 configurations | 1.9 s (Python, 210 ms each) | 2.0-2.1 s (225 ms each): the cost is the file system, about 200 runtime headers written and deleted per conversion (62 ms to write them; the same in both) |
+| source emitter, corpus passes, finalisers, init driver | not timed apart: they are microseconds on the conversions above | |
+
+## W3-B5 (build/dos_tools, engine/engine, coverage/ledger, exact/identify, exact/repair, exact/toolchain)
+
+| What | Old | New |
+|---|---|---|
+| engine: 2,000 facts of one kind made side by side (4 jobs), then asked again | the old port runs the engine in native/engine through the old layer: not timed in isolation (its harness needs the whole old layer) | 214 ms to make, 32 ms to find all 2,000 current (a SQLite fact store per binary, one statement per fact) |
+| coverage ledger over three real Windows 95 modules and their functions | not timed (needs the old store and corpus) | milliseconds: the counts of a module are kept until the store's summary of it changes |
+| toolchain compile, repair candidates, identify scoring | nothing to time without the period compilers' kits (not in the repository) | the cached compile is a lookup; repair's candidate search is a scan of the source text |
+
+## W3-B6 (exact/draft/prove, exact/emu/native_dosexec)
+
+| What | Old | New |
+|---|---|---|
+| prove: the beam search, the mendings, the ranks, the history | the old port needs the whole old draft layer and a period compiler's kit to run: not timed | the search is tested without a compiler (24 cases, a fraction of a second); a compile is the cost, as before: a batch of 16 candidates is one run of the compiler, counted as two compiles |
+| native_dosexec | glue only | environment reads and a library load |
+
+## W2-B11 leftover, W3-B11 (source writers)
+
+| What | Old | New |
+|---|---|---|
+| the console writers over real programs (Master System HelloWorld 128 KB, SMSAudio; Game Boy Color uCity 25 functions; Genesis 2048 38 functions): read, walk the flow, write the source, assemble it again with CodeBreaker's assembler and compare | Python (the live implementation; the typed port needs the whole old layer): 126 ms, 169 ms, 920 ms, 755 ms per run including the interpreter's start (about 60 ms) and imports | 10 ms, 12 ms, 38 ms, 36 ms; the source written is byte for byte the Python writer's on all of them, and on the five small programs of the tests |
+| nasm rounds, classes writer, module writer, java writer | nothing to time (they run NASM, a function store or a corpus) | not hot: the module writer is a pass over the store's rows |
+
+## W4-B1 (emulate/emulator, emulate/shadow) -- HOT paths
+
+Old = the old typed port (native/typed, built beside the new one against the same cb libraries); New = native/cb Release /O2. Real lz32.dll of the Windows 95 corpus, the judge's pattern: the first 25 recovered functions, stubbed imports, `fast`, caller memory, 4 argument dwords; 100 runs on a kept machine and 25 on fresh ones, old and new alternately on the same loaded machine.
+
+| What | Old | New |
+|---|---|---|
+| 100 runs, `reuse` | 26.8-40.6 ms/run | 20.4-33.9 ms/run |
+| 25 runs, fresh machine each | 16.0-29.5 ms/run | 14.3-24.7 ms/run |
+| what was recorded | 64,235 instructions, 72 of 100 returned | the same: 64,235 instructions, 72 of 100 |
+
+Nearly all of a run is the recorder's (unchanged, shared): the Tracer's own layout, frame and read-back is about 1.5% of a run (measured with phase timers). The new code lays a machine out with one frame write and without per-run set copies. The PowerPC shadow (emulate/shadow) is not on the x86 judge's path: it has one instruction's cost per interpreter step; not timed apart.
+
+## W4-B2 (analyze/origin)
+
+Old = the Python (the old typed port needs the whole old layer: not built in isolation); New = native/cb Release /O2, one thread, real Windows 95 NE modules.
+
+| What | Old | New |
+|---|---|---|
+| origin verdicts for every function (describe16 not counted): USER.EXE 2,316 functions | minutes (Python, per the earlier harness notes) | about 0.4 s (describe16 0.7 s beside it) |
+| GDI.EXE 1,654, KRNL386.EXE 1,166, MMSYSTEM.DLL 486, LZEXPAND.DLL 46 functions | not timed | 0.55 s, 0.2 s, 0.14 s, 0.01 s |
+
+## decompile/decompiler (W4, hub, live path)
+
+Old = the master codebreaker.exe (the typed port of decompiler.py); New = the exe built in this worktree with the new native/cb/decompile/decompiler* behind the shim. Same machine, back to back, both told the one checkout and each its own fresh state folder (cold) then the same folder again (warm), seconds for `codebreaker decompile <module> --out FILE`; the machine was shared with other builds, so differences under about 20% are noise. The C written is byte-identical for all six.
+
+| Module | Old cold | New cold | Old warm | New warm | Bytes |
+|---|---|---|---|---|---|
+| lz32.dll | 1.56 | 1.67 | 2.30 | 1.56 | 18,451 |
+| version.dll | 3.14 | 2.71 | 1.41 | 1.49 | 23,765 |
+| lzexpand.dll | 3.26 | 2.91 | 1.90 | 1.06 | 50,922 |
+| mmsystem.dll | 18.37 | 19.54 | 8.82 | 7.03 | 552,359 |
+| find.exe | 0.60 | 0.60 | 0.17 | 0.17 | 54,552 |
+| vmouse.vxd | 24.36 | 24.05 | 7.05 | 6.86 | 76,353 |
+
+A first pass gave the same bytes and times within the same noise (mmsystem cold 23.26 / 23.55, warm 9.85 / 10.22). Nearly all of a cold run is the native program and describe, unchanged and shared.
+## W4-B3 (build/module)
+
+Old = the Python (the old typed port needs the whole old layer -- decompiler, lanes, emulators, the gate -- and is not built in isolation); New = native/cb Release /O2.
+
+The module is a driver: nearly all of a build is the OpenWatcom compiler, assembler and linker, run by build/functions (compiles side by side, kept by content in the build cache) and the gate (the emulators). What the module itself does is bounded by the original's size:
+
+| What | Old | New |
+|---|---|---|
+| scans of the original's instructions (registers C cannot carry, near-pointer tables, VxD calls) | Python, per the earlier harness notes: seconds on USER.EXE | one decoder pass per segment (Capstone, shared with describe); not timed on USER.EXE |
+| the 18 unit tests of the area's `build.module` (packing, report, check, run, the gate's kept verdicts, the L2 documents) | not applicable | 0.1 s |
+
+A whole build compared with the Python's needs the module made compilable (the decompiler's services), which exist only in the old layer inside the exe; the commit message says what was and was not compared.
+
+## W5-B1 (emulate/windows16, emulate/driver) -- HOT paths: the 16-bit judge's emulator
+
+Old = the old typed port of windows16 (git master's native/typed/cpp/codebreaker/emulate/windows16.{hpp,cpp}, built beside the new one against the same cb libraries, its knowledge lookups stubbed); New = native/cb Release /O2. Real Windows 95 modules: LZEXPAND.DLL ordinals 1-12 and VER.DLL ordinals 1-8 under `probe` (zero arguments, an unmodelled stand-in for every import), 30 rounds of the 20 runs = 600 runs per pass, old and new alternately on the same loaded machine, passes 1 and 2 shown (pass 0 loads the modules).
+
+| What | Old | New |
+|---|---|---|
+| 600 probe runs | 2.13-2.24 ms/run (pass 1), 2.83-2.89 (pass 2) | 2.09-2.11 ms/run (pass 1), 2.43-2.47 (pass 2) |
+| what was recorded | 44,100 instructions | the same: 44,100 instructions |
+
+A run is about 2 ms for about 74 instructions: nearly all of it is a fresh Unicorn engine (open, twelve 64K segment windows, stack, sentinel and scratch windows, the GDT) -- shared with the old code. The new loader keeps the module fixed up in memory (one buffer per segment) instead of reading it back from a machine, and a run lays out from those buffers; the recorder is the shared C++ one. The branch log decodes each instruction once per run (a thread's Capstone engine) instead of through a process-wide memo. emulate/driver has no loop of its own worth timing (a run is the recorder's); the 22 corpus VxD runs of its test take 0.2 s together.
+## translate/backends/c_java (W5-B4)
+
+| work | Python | C++ (native/cb) |
+|---|---|---|
+| the C text of the 8 corpus programs (bank, calc, generics, sample, shapes, t03, t17, textstats), units read from L2 | 0.087 s per pass (L2 reading and writing the C) | the whole `cb_tests_translate --filter c_java.corpus` process, startup and file reads included: 0.055 s |
+
+## translate/backends/cpp17 (W5-B4)
+
+The back end is the L2 core library (native/l2, cbl2.dll); the module only hands it the documents and gives the text back, so there is nothing of its own to time. The 9 corpus programs, 3 programs of the module's own and the Python-front-end unit are written through the same library in `cb_tests_translate --filter cpp17` in 0.04 s, library load included (the Python path adds the ctypes crossing and the tagged-value conversion the typed client does not have).
+
+## verify/lanes/win32 (W5-B5)
+
+The judge of every function the Python lane built, on the same original and the same rebuilt DLL, fingerprint cache off on both sides (CB_NO_FP_CACHE; the C++ has none wired): lz32.dll (20 functions) and the Windows 95 version.dll (32). The Python column is its `win32.judge` over the functions, module prepared and built beforehand; the C++ column is the whole `cb_tests_verify --filter win32.judge_<module>` process (startup, the lifter's start and the golden's reading included).
+
+| module | Python | C++ |
+|---|---|---|
+| lz32.dll, 20 functions | 4.5 s | 2.9 s |
+| version.dll, 32 functions | 6.3 s | 3.9 s |
+
+Verdict, reason, limits (coverage, paths=N / paths-all, argc-unknown) and the one line saying what differed are the same on all 52.
+
+## source/pe_writer and source/dos_writer (agent a46293618e3407f3f, 2026-11-12)
+
+Old = the Python (`python -m codebreaker pe-source` / `dos-source`, process start included; the old typed port cannot be timed on these: its tests need the exe); New = native/cb Release /O2 in the area test process, NASM / OpenWatcom run as children in both. Real Windows 95 programs.
+
+| What | Python | C++ |
+|---|---|---|
+| pe-source lz32.dll (378 instructions) | 1.9 s | 0.33 s |
+| pe-source version.dll (612) / htmla.dll (10,033) | 0.9 s / 3 s | 0.35 s / 0.76 s |
+| dos-source choice.com | about 1 s (probes known) | 1.1 s (a fresh probe file) |
+| dos-source find.exe / xcopy.exe (EXEPACK, file composed) | about 1 s / 1 s (probes known) | 2.2 s / 0.8 s (a fresh probe file) |
+| dos-source EXTRACT.EXE (PKLITE) | 9 s (probes asked for the first time) | 1.2 s (probes known) |
+| dos-source IO.SYS (47,882 instructions, 82 rounds) | 34 s and 38 s (two runs) | 29 s and 47 s (two runs; the machine was busy in the second) |
+
+Where the C++ has no advantage the time is the assembler and linker (a process per round and per probe batch), the same in both.
+## formats/xbox deferred units: mem_crypto, ciso, volumes (2026-11-12)
+
+Release build, the same input on both sides (the Python through formats.dll where it asks the native reader, as the exe does).
+
+| work | Python | C++ |
+|---|---|---|
+| MemoryCrypto: `calc_sram` + `calc_hash_2_digest` of a 0x40000-byte hypervisor | 1.58 s | 0.005 s |
+| ciso `write_cso` of Minecraft's default.xex (20 MB) | 1.07 s (formats.dll) | 0.95 s |
+| ciso `to_iso` of that CSO | 0.038 s (formats.dll) | 0.053 s (4 MB chunks through a copy; noise-sized, the write dominates) |
+| volumes open and list the Minecraft: Story Mode LIVE package (855 MB, 58 files) | 0.181 s | 0.175 s |
+
+The Python's MemoryCrypto is pure Python over `cryptography`'s AES and big ints; the C++ computes each tweak with 64-bit words and runs the AES once per call.
+
+## source/driver_writer (2026-11-12)
+
+Old = the Python `Writer` + `reconstruct` (inside the process, import not counted; `state/` fresh for cold, a second run for warm); New = native/cb Release /O2 in the area test process (a fresh probe file for cold, a kept one for warm). wasm and wlink run as children in both; every output (the assembly, the built image, the .def, the L2 tree) is the same.
+
+| Driver (instructions) | Python cold / warm | C++ cold / warm |
+|---|---|---|
+| bios.vxd (4,943) | 0.23 s / 0.18 s | 0.16 s / 0.12 s |
+| vkd.vxd (3,103) | 0.21 s / 0.23 s | 0.16 s / 0.11 s |
+| vmouse.vxd (5,169) | 0.26 s / 0.23 s | 0.21 s / 0.12 s |
+| DSVXD behind drvspace.bin (241) | 0.08 s / 0.06 s | 0.10 s / 0.07 s |
+
+The small driver is the three tool runs (probe, assemble, link) in both; the C++ is within the noise of the process starts there and faster where there is code to decode and write.
