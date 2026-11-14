@@ -5,28 +5,52 @@
 #include <array>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
 #include "cb/analyze/dos_functions.hpp"
 #include "cb/base/config.hpp"
 #include "cb/base/settings.hpp"
 #include "cb/base/corpus.hpp"
 #include "cb/base/converted.hpp"
+#include "cb/base/cache_command.hpp"
+#include "cb/base/corpus_executables.hpp"
+#include "cb/base/tidy_state_command.hpp"
+#include "cb/verify/regress.hpp"
+#include "cb/app/state_commands.hpp"
+#include "cb/translate/judge_c_java_command.hpp"
+#include "cb/analyze/ppc_calls.hpp"
+#include "cb/build/disc_image.hpp"
+#include "cb/build/period16.hpp"
+#include "cb/build/xex_edit.hpp"
+#include "cb/core/json.hpp"
+#include "cb/formats/fonts.hpp"
+#include "cb/formats/gfx.hpp"
+#include "cb/formats/media.hpp"
+#include "cb/formats/xbox/system_ui.hpp"
+#include "cb/formats/xex_imports.hpp"
 #include "cb/build/driver.hpp"
 #include "cb/build/resources.hpp"
 #include "cb/coverage/reach_command.hpp"
 #include "cb/build/flat_thunk.hpp"
 #include "cb/build/watcom.hpp"
 #include "cb/core/error.hpp"
+#include "cb/engine/lane_kit.hpp"
 #include "cb/exact/command.hpp"
+#include "cb/jobs/workers.hpp"
 #include "cb/core/fs.hpp"
 #include "cb/core/log.hpp"
 #include "cb/formats/cab.hpp"
 #include "cb/formats/detect.hpp"
 #include "cb/formats/dos.hpp"
 #include "cb/formats/inspect.hpp"
+#include "cb/formats/xbox/crypto/tools.hpp"
+#include "cb/formats/xbox/disc_command.hpp"
 #include "cb/formats/xbox/heavyiron.hpp"
 #include "cb/formats/xex.hpp"
+#include "cb/invert/production.hpp"
 #include "cb/java/tools.hpp"
 #include "cb/recompile/command.hpp"
+#include "cb/recompile/xenon_tools.hpp"
 #include "cb/source/commands.hpp"
 #include "cb/source/dos_writer.hpp"
 #include "cb/source/pipeline.hpp"
@@ -40,6 +64,8 @@
 #include "cb/store/versions_command.hpp"
 #include "cb/symbols/identify.hpp"
 #include "cb/symbols/program_commands.hpp"
+#include "cb/ui/mcp_command.hpp"
+#include "cb/ui/serve.hpp"
 #include "cb/xna/command.hpp"
 #include "cb/symbols/prototypes.hpp"
 
@@ -47,7 +73,25 @@ namespace cb::app {
 
 namespace {
 
-constexpr std::array<std::string_view, 34> kNative{"info", "flat-thunk", "driver-build", "demangle", "dos-interrupts", "heavyiron", "dos-functions", "cab", "xex", "le-source", "pe-source", "ne-source", "resources", "identify", "settings", "versions", "reach", "vxd", "ne-asm", "driver-source", "dos-source", "dos-build", "driver-judge", "exact", "analyze", "decompile", "place", "recompile", "recompile-project", "xenon-recompile", "classes", "xdk-match", "java", "xna"};
+constexpr auto kNative = std::to_array<std::string_view>({"info", "flat-thunk", "driver-build", "demangle", "dos-interrupts", "heavyiron", "dos-functions", "cab", "xex", "le-source", "pe-source", "ne-source", "resources", "identify", "settings", "versions", "reach", "vxd", "ne-asm", "driver-source", "dos-source", "dos-build", "driver-judge", "exact", "analyze", "decompile", "place", "recompile", "recompile-project", "xenon-recompile", "classes", "xdk-match", "java", "xna", "build", "score16", "crypto", "xbox-disc", "xex-basic", "xenon-config", "switch-tables", "corpus-executables", "module", "scoreboard", "measure", "teeth", "sweep", "match", "repair", "invert", "mcp", "serve", "cache", "tidy-state", "regress", "xex-imports", "xex-edit", "ppc-calls", "system-ui", "disc", "media", "gfx", "fonts", "build16", "names", "knowledge", "coverage", "progress", "facts", "origin", "driver-services", "migrate-state", "boot-floppy", "judge-c-java"});   // (counted by the compiler)
+
+// The console's ordinal names (data/symbols/console_ordinals.json, {library: {ordinal: name}}), read the first time a name is asked for.
+formats::xex_imports::OrdinalNames console_ordinal_names(const config::Config& config) {
+    const std::filesystem::path file = config.data_root() / "symbols" / "console_ordinals.json";
+    auto table = std::make_shared<std::optional<Json>>();
+    return [file, table](std::string_view library, std::uint32_t ordinal) -> std::optional<std::string> {
+        if (!table->has_value()) {
+            std::error_code ec;
+            *table = std::filesystem::is_regular_file(file, ec) ? json::load(file) : Json::object();
+        }
+        const Json& root = **table;
+        const auto lib = root.find(std::string(library));
+        if (lib == root.end() || !lib->is_object()) return std::nullopt;
+        const auto name = lib->find(std::to_string(ordinal));
+        if (name == lib->end() || !name->is_string()) return std::nullopt;
+        return name->get<std::string>();
+    };
+}
 
 // The corpus over the configuration's products: the lane of a file from cb::formats::detect.
 std::shared_ptr<base::Corpus> corpus_of(const config::Config& config) {
@@ -198,6 +242,11 @@ void lazy_command(CommandTable& table, std::string name, std::function<cli::Comm
     });
 }
 
+// The same for a command that reads its own command line: `make` gives its runner when it runs.
+void lazy_runner(CommandTable& table, std::string name, std::function<std::function<int(std::span<const std::string>)>()> make) {
+    table.set(name, [make = std::move(make)](std::span<const std::string> args) -> int { return make()(args); });
+}
+
 }  // namespace
 
 void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus> corpus) {
@@ -264,7 +313,7 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
     });
 
     // dos-interrupts [<interrupt> [<AH> [<AL>]]]: the checkout's own dos_interrupts.json
-    const std::filesystem::path interrupts = config.checkout_root() / "codebreaker" / "symbols" / "dos_interrupts.json";
+    const std::filesystem::path interrupts = config.checkout_root() / "data" / "symbols" / "dos_interrupts.json";
     table.set("dos-interrupts", [interrupts](std::span<const std::string> args) -> int {
         return symbols::dos_interrupts::run(symbols::dos_interrupts::ServiceTable::load(interrupts), args);
     });
@@ -340,18 +389,36 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
     table.set("driver-source", [production](std::span<const std::string> args) -> int { return production->driver_source()(args); });
     table.set("dos-source", [production](std::span<const std::string> args) -> int { return production->dos_source()(args); });
     table.set(production->dos_build());
+    table.set(production->boot_floppy());
     table.set(production->driver_judge());
 
     // exact <PROJECT> <stage> ...: the exact-match stages (toolchains, library, carve, names, ledger, draft, ...)
     table.set("exact", exact::command::runner(exact::command::Environment{config}));
 
     // analyze <module> ...: the analyses of a module and the facts they file
-    table.set(store::analyze_command::command(store::analyze_command::Environment{config, corpus}));
+    {   // observe's runs go out to worker processes when this program hosts them (cbexe/host.cc)
+        std::optional<jobs::WorkerLauncher> workers;
+        if (engine::hosting_workers()) workers = jobs::WorkerLauncher::for_this_program();
+        table.set(store::analyze_command::command(store::analyze_command::Environment{config, corpus, std::move(workers)}));
+    }
 
     // decompile, build, place: the pipeline commands that are native now (module, scoreboard, measure, teeth, sweep wait for the
     // lane kit's worker processes and its other lanes; match, repair, score16 for their native compile/compare path)
     for (cli::Command& c : source::pipeline::commands(source::pipeline::Environment{config, corpus}))
-        if (c.name == "decompile" || c.name == "place") table.set(std::move(c));
+        table.set(std::move(c));
+
+    // crypto <tool> ...: the Xbox 360 crypto and flash tools (keys from the xbox360_* settings)
+    {
+        formats::xbox::crypto::Environment crypto_env;
+        if (const auto keys = config.path("xbox360_keys")) crypto_env.keys = formats::xbox::crypto::keystore::KeyStore(*keys);
+        if (const auto bin = config.path("xbox360_crypto_bin")) crypto_env.bin_dir = *bin;
+        if (const auto sdk = config.path("xbox360_sdk")) crypto_env.sdk_bin_dir = *sdk / "bin" / "win32";
+        table.set(formats::xbox::crypto::command(crypto_env));
+    }
+    // xbox-disc, xex-basic, xenon-config, switch-tables, corpus-executables (were the codebreaker_native extension's)
+    table.set(formats::xbox::disc_command::command());
+    for (cli::Command& c : recompile::xenon_tools::commands(recompile::xenon_tools::Environment{config})) table.set(std::move(c));
+    table.set(base::corpus_executables::command(base::corpus_executables::Environment{corpus}));
 
     // recompile, recompile-project, xenon-recompile: Xbox 360 PowerPC code as C/C++ and the projects around it
     table.set("recompile", recompile::command::recompile_runner(recompile::command::Environment{config}));
@@ -366,6 +433,18 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
     table.set("java", java::tools::runner(java::tools::Environment{config}));
     table.set("xna", xna::command::runner(xna::command::Environment{config}));
 
+    // mcp, serve: the MCP server and the local service the terminal UI talks to (the Python's wire protocol)
+    table.set(ui::mcp_command::command(ui::mcp_command::Environment{config, corpus, {}}));
+    table.set(ui::serve::command(ui::serve::Environment{config, corpus, {}}));
+
+    // invert ...: the inverse models (Microsoft C 6, MSVC 2, early C) and the module pass, with the period compilers
+    lazy_runner(table, "invert", [&config, corpus] { return invert::command::runner(invert::command::production(config, corpus)); });
+
+    // cache, tidy-state: the result cache (native and the Python's files) and state/'s clean-up
+    table.set(base::cache::command(base::cache::CommandEnvironment{base::cache::settings_of(config), {}}));
+    table.set(base::tidy_state::command(base::tidy_state::environment_of(config)));
+    table.set(verify::regress::command(config));
+
     // settings: the effective settings, where each comes from
     table.set(base::settings::command(base::settings::Environment{&config}));
 
@@ -377,6 +456,26 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
         flush_out();
         return formats::xex::run(xex_tools, std::vector<std::string>(args.begin(), args.end()));
     });
+
+    // xex-imports, xex-edit, ppc-calls, system-ui: Xbox 360 modules through the xex program; imports named from the console's ordinals
+    table.set(formats::xex_imports::command({xex_tools, console_ordinal_names(config)}));
+    table.set(build::xex_edit::command({xex_tools}));
+    table.set(analyze::ppc_calls::command({xex_tools, console_ordinal_names(config)}));
+    table.set(formats::xbox::system_ui::command({xex_tools}));
+
+    // disc, media, gfx, fonts: disc images, console media packages, graphics and font files
+    table.set(build::disc_image::command());
+    table.set(formats::media::command());
+    table.set(formats::gfx::command());
+    table.set(formats::fonts::command(formats::fonts::Environment{
+        [corpus](std::string_view name) -> std::optional<std::filesystem::path> { return corpus->retail(name); }}));
+
+    // build16: a Win16 module built with the period toolchain (Microsoft C 6 under DOSBox-X), compared with the original
+    table.set(build::period16::command(build::period16::Environment{config, corpus}));
+
+    // names, knowledge, coverage, progress, facts, origin, driver-services, migrate-state: over the state folder (state_commands.hpp)
+    for (cli::Command& c : state_commands(config, corpus)) table.set(std::move(c));
+    table.set(translate::judge_c_java::command(translate::judge_c_java::Environment{config}));
 
     // heavyiron <archive> ...: Heavy Iron Studios' .HO/.HIP archives
     table.set("heavyiron", [](std::span<const std::string> args) -> int {

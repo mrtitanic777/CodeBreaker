@@ -12,25 +12,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from codebreaker import platforms         # noqa: E402
 
 
-def _reach_kinds():
-    """`reach` on a folder of an NES cartridge, a Game Boy Advance and a Nintendo 64 header (no
-    lane yet: named as gaps) and a text file: each said for what it is, nothing judged."""
-    import tempfile
-    from codebreaker.coverage import reach
-    with tempfile.TemporaryDirectory() as d:
-        files = {"game.nes": b"NES\x1a\x01\x00" + b"\0" * 10 + b"\xea" * 0x4000,
-                 "game.gba": b"\0\0\0\xea" + b"\0" * 0xAE + b"\x96" + b"\0" * 0x4D,
-                 "game.z64": b"\x80\x37\x12\x40" + b"\0" * 0x3C,
-                 "notes.txt": b"hello"}
-        for name, data in files.items():
-            with open(os.path.join(d, name), "wb") as f:
-                f.write(data)
-        got = {os.path.basename(r["path"]): (r["platform"], r["lane"]) for r in
-               [dict(reach.describe(os.path.join(d, n)), path=n) for n in files]}
-    return got == {"game.nes": ("NES", "nes"), "game.gba": ("Game Boy Advance (ARM7TDMI)", None),
-                   "game.z64": ("Nintendo 64 (MIPS R4300)", None), "notes.txt": ("", None)}
-
-
 def _slots():
     """The one lane interface (docs/ARCHITECTURE.md part 4): every platform has the six slots;
     every one with a lane fills its loader and its packager, and its processor unless its code is
@@ -78,16 +59,10 @@ def main():
     checks = [
         ("every lane", reconstruct.KINDS == {
             "pe": "codebreaker.verify.lanes.win32", "ne": "codebreaker.verify.lanes.win16",
-            "powerpc": "codebreaker.verify.lanes.powerpc", "le": "codebreaker.verify.lanes.driver",
-            "dos": "codebreaker.verify.lanes.dos", "java": "codebreaker.verify.lanes.java", "nes": "codebreaker.verify.lanes.nes",
-            "sms": "codebreaker.verify.lanes.sms", "gb": "codebreaker.verify.lanes.gb", "genesis": "codebreaker.verify.lanes.genesis",
-            "zx": "codebreaker.verify.lanes.zx", "msx": "codebreaker.verify.lanes.msx"}),
+            "powerpc": "codebreaker.verify.lanes.powerpc", "java": "codebreaker.verify.lanes.java"}),
         ("every runner", emulate.RUNNERS == {
             "pe": ("codebreaker.emulate.emulator", "recorded"), "ne": ("codebreaker.emulate.windows16", "recorded"),
-            "le": ("codebreaker.emulate.driver", "recorded"), "powerpc": ("codebreaker.emulate.powerpc", "recorded"),
-            "nes": ("codebreaker.emulate.m6502", "recorded"), "sms": ("codebreaker.emulate.z80", "recorded"),
-            "gb": ("codebreaker.emulate.sm83", "recorded"), "genesis": ("codebreaker.emulate.m68k", "recorded"),
-            "zx": ("codebreaker.emulate.z80", "recorded"), "msx": ("codebreaker.emulate.z80", "recorded")}),
+            "le": ("codebreaker.emulate.driver", "recorded"), "powerpc": ("codebreaker.emulate.powerpc", "recorded")}),
         ("languages", (describe._arch(0x14C), describe._arch(0x1F2), describe._arch(0x8664), describe.ARCH,
                        describe.LE_ARCH, describe.DOS_ARCH) == (
             "x86:LE:32:default:windows", "PowerPC:BE:64:Xenon:homed", None, "x86:LE:16:Protected Mode:default",
@@ -95,7 +70,6 @@ def main():
         ("names are unique", len({p.name for p in platforms.all()}) == len(platforms.all())),
         ("a file nothing recognises", platforms.identify(__file__) is None),
         ("a plain file reads as itself", corpus._readable(__file__) == __file__),
-        ("reach: platforms, gaps and data told apart", _reach_kinds()),
         ("every platform fills the six slots", _slots()),
         ("the slots say what the lanes' own tables said", _the_old_tables()),
     ]

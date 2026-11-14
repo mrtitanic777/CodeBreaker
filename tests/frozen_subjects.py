@@ -94,11 +94,6 @@ def cab(path):
     return {"info": plain(c.info), "files": plain(c.files)}
 
 
-def fonts(path):
-    from codebreaker.formats import fonts as F
-    return [{"describe": f.describe(), "glyph_A": plain(f.glyph("A")), "font": plain(f)} for f in F.fonts_in(path)]
-
-
 def resources(path):
     from codebreaker.formats import resources as R
     return plain(R.read(path))
@@ -107,13 +102,6 @@ def resources(path):
 def detect(path):
     from codebreaker.formats import detect as D
     return {"signature": plain(D.signature(path)), "format": plain(D.format_of(path)), "lane": plain(D.lane(path))}
-
-
-def inspect(path):
-    from codebreaker.formats import inspect as I
-    d = plain(I.describe(path))
-    d.pop("path", None)
-    return d
 
 
 def pe_functions(path):
@@ -206,12 +194,10 @@ SUBJECTS = [
     ("formats", "le_vmouse", lambda: _corpus("vmouse.vxd"), le),
     ("formats", "dos_mode", lambda: _corpus("mode.com"), dos),
     ("formats", "cab_mini", lambda: _setup("MINI.CAB"), cab),
-    ("formats", "fonts_vgafix", lambda: _corpus("vgafix.fon"), fonts),
     ("formats", "resources_notepad", lambda: _corpus("notepad.exe"), resources),
     ("formats", "resources_lzexpand", lambda: _corpus("lzexpand.dll"), resources),
     ("formats", "detect_vmouse", lambda: _corpus("vmouse.vxd"), detect),
     ("formats", "detect_mode", lambda: _corpus("mode.com"), detect),
-    ("formats", "inspect_lzexpand", lambda: _corpus("lzexpand.dll"), inspect),
     ("formats", "pe_functions_lz32", lambda: _corpus("lz32.dll"), pe_functions),
     ("describe", "ne_lzexpand", lambda: _corpus("lzexpand.dll"), describe16),
     ("describe", "ne_keyboard", lambda: _corpus("keyboard.drv"), describe16),

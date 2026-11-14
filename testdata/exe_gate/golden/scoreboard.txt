@@ -1,0 +1,6 @@
+exit: 0
+--- stdout
+wrote <work>/out/SCOREBOARD.md (0 modules)
+--- files
+SCOREBOARD.md 1165 98f0ed78119eb3a708e0c066c844be477fecb25924cbb7467da6a058f075ad5e
+--- stderr (not compared)

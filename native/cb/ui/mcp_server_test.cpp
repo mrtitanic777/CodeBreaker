@@ -15,6 +15,7 @@
 #include <ws2tcpip.h>
 
 #include <format>
+#include <future>
 #include <nlohmann/json.hpp>
 #include <thread>
 
@@ -205,6 +206,16 @@ CB_TEST("ui.mcp.the_service_answers_the_tools_by_name", [] {
     const Json r = f.link.call("mcp.demangle", Json{{"decorated", Json::array({"_Bar@8"})}});
     CB_CHECK_EQ(r["_Bar@8"]["stack_bytes"].get<int>(), 8);
     CB_CHECK_THROWS_AS(UsageError, (void)f.server.call_tool("job", Json{{"job_id", "nothing"}, {"offset", 0}, {"tail", 0}}));
+});
+
+CB_TEST("ui.mcp.a_wire_client_sends_only_the_arguments_it_was_given", [] {
+    Fixture f;   // (the terminal interface's client binds what it passes, not the tool's defaults: those are filled in here)
+    const Json none = f.service.answer_call(Json{{"name", "mcp.jobs"}, {"args", Json::object()}, {"owner", "x"}});
+    CB_CHECK(none.contains("value"));
+    const Json bad = f.service.answer_call(Json{{"name", "mcp.job"}, {"args", Json{{"job_id", "nothing"}}}, {"owner", "x"}});
+    CB_CHECK_EQ(bad.at("kind").get<std::string>(), "ValueError");   // (the job is not there: not "key 'offset' not found")
+    const Json missing = f.service.answer_call(Json{{"name", "mcp.job"}, {"args", Json::object()}, {"owner", "x"}});
+    CB_CHECK(missing.contains("error"));   // (job_id has no default)
 });
 
 CB_TEST("ui.mcp.helpers_page_cut_and_measure_as_the_python_did", [] {
@@ -407,6 +418,19 @@ CB_TEST("ui.mcp.the_store_and_the_code_come_through_the_services", [] {
     CB_CHECK_EQ(one["name"].get<std::string>(), "n");
     CB_CHECK(tool("function", Json{{"module", lz}, {"addr", "999"}}).get<std::string>().find("no function '999' in lzexpand.dll (3 functions; `functions` lists them)") != std::string::npos);
     CB_CHECK_EQ(tool("function", Json{{"module", lz}, {"addr", "lzseek"}})["name"].get<std::string>(), "n");   // by name
+    // a function with no verdict under the settings in force: the stored reconstructions, each earlier verdict with what it amounts to
+    f.services.stored_candidates = [](std::string_view, std::string_view) {
+        const auto verdict = [](Json word, const char* limits) { return Json{{"profile", "p0"}, {"verdict", std::move(word)}, {"reason", "r"}, {"limits", limits}, {"carried", false}}; };
+        return Json::array({Json{{"engine", "e"}, {"rev", nullptr}, {"name", nullptr}, {"source", "int f(void){return 0;}"}, {"problem", ""},
+                                 {"verdicts", Json::array({verdict("equivalent", ""), verdict("equivalent", "truncated"), verdict("same", ""), verdict("differs", ""),
+                                                           verdict("inconclusive", ""), verdict(nullptr, ""), verdict("no-such-word", "")})}}});
+    };
+    Server with_candidates(f.service, f.link, f.services);
+    const Json made = Json::parse(with_candidates.handle(Json{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"},
+        {"params", Json{{"name", "function"}, {"arguments", Json{{"module", lz}, {"addr", "0x100"}}}}}})["result"]["content"][0]["text"].get<std::string>());
+    std::vector<std::string> classes;
+    for (const Json& v : made["candidates"][0]["older_verdicts"]) classes.push_back(v["class"].get<std::string>());
+    CB_CHECK(classes == (std::vector<std::string>{"verified", "weak", "verified", "unverified", "not-judged"}));   // (the first five)
     // ... and the pieces that are not given say so
     CB_CHECK(tool("disasm", Json{{"module", lz}, {"addr", "100"}}).get<std::string>().find("the disassembler is not available in this server") != std::string::npos);
     CB_CHECK(tool("decompile_function", Json{{"module", lz}, {"addr", "100"}}).get<std::string>().find("the decompiler is not available") != std::string::npos);
@@ -504,9 +528,22 @@ CB_TEST("ui.mcp.the_http_transport_checks_the_token_the_host_and_the_session", [
     const std::string secret = token(f.services.state);
     CB_CHECK(!secret.empty());
     CB_CHECK_EQ(token(f.services.state), secret);   // made once and kept
-    const int port = 20000 + static_cast<int>(GetTickCount() % 20000);
+    // Any free port, told to us once the socket is listening: a port guessed from the clock was the same in two test processes started
+    // together (the sharded gate), and a client that connected to the other one's server met its token and its sessions.
+    std::promise<std::uint16_t> listening;
     std::stop_source stop;
-    std::thread server([&] { f.server.serve_http(static_cast<std::uint16_t>(port), "127.0.0.1", {}, false, stop.get_token()); });
+    std::thread server([&] {
+        f.server.serve_http(0, "127.0.0.1", {}, false, stop.get_token(), [&](std::uint16_t bound) { listening.set_value(bound); });
+    });
+    std::future<std::uint16_t> ready = listening.get_future();
+    const bool started = ready.wait_for(std::chrono::seconds(30)) == std::future_status::ready;
+    const int port = started ? ready.get() : 0;
+    CB_CHECK(port != 0);
+    if (port == 0) {
+        stop.request_stop();
+        server.join();
+        return;
+    }
     const std::string host = "127.0.0.1:" + std::to_string(port);
     const std::string init = R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}})";
     {   // no token: 401

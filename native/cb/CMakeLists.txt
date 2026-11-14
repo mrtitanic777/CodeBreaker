@@ -141,7 +141,7 @@ target_link_libraries(cb_worker_probe PRIVATE cb_jobs cb_core)
 cb_area(verify)
 
 cb_area(app)
-target_link_libraries(cb_app PUBLIC cb_core cb_base cb_formats cb_build cb_symbols cb_analyze cb_source cb_store cb_coverage cb_exact cb_recompile cb_java cb_xna)
+target_link_libraries(cb_app PUBLIC cb_core cb_base cb_formats cb_build cb_symbols cb_analyze cb_source cb_store cb_coverage cb_exact cb_recompile cb_java cb_xna cb_engine cb_jobs cb_ui cb_invert cb_knowledge cb_verify cb_translate)
 
 # (zlib for the jar and PNG readers of java/console is the cb_zlib above)
 cb_area(java)
@@ -180,7 +180,7 @@ cb_area(source)
 target_link_libraries(cb_source PUBLIC cb_core cb_base cb_formats)
 
 cb_area(invert)
-target_link_libraries(cb_invert PUBLIC cb_core cb_formats cb_platforms)   # (cb_platforms: the 16-bit decoder the models decode with)
+target_link_libraries(cb_invert PUBLIC cb_core cb_base cb_formats cb_platforms cb_build cb_decompile cb_symbols cb_exact)   # (cb_platforms: the 16-bit decoder the models decode with)
 # The shims at the old header paths (invert/*.hpp under native/typed/cpp) are tested too; their test includes the old layer, so
 # it builds at /W3 without /WX like the java and compat shim tests.
 file(GLOB CB_INVERT_SHIM_TESTS CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/invert/shims_test.cpp")
@@ -190,7 +190,7 @@ cb_area(port)
 target_link_libraries(cb_port PUBLIC cb_core cb_base cb_verify cb_translate)
 
 cb_area(symbols)
-target_link_libraries(cb_symbols PUBLIC cb_core cb_base cb_formats cb_knowledge cb_compare cb_platforms cb_source)   # (cb_source: the NE disassembler of debug_build)
+target_link_libraries(cb_symbols PUBLIC cb_core cb_base cb_formats cb_knowledge cb_compare cb_platforms cb_source cb_store)   # (cb_source: the NE disassembler of debug_build)
 
 cb_area(xna)
 target_link_libraries(cb_xna PUBLIC cb_core cb_base cb_formats cb_java cb_decompile)   # (cb_base: the Converted project; cb_formats: PE and media images; cb_java: the PNG codec of the content converters; cb_decompile: the Xbox effect as HLSL -- static libraries may be cyclic)
@@ -320,6 +320,7 @@ add_library(cb_shim_check OBJECT EXCLUDE_FROM_ALL
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/sd_signer.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/formats/xbox/crypto/se_patcher.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_formats_w1b14.cpp"
+  "${CMAKE_CURRENT_LIST_DIR}/compat/shim_check_xbox_assets.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/java/projects/minecraft/applet_ping.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/java/projects/minecraft/render_fix.cpp"
   "${CB_NATIVE_ROOT}/typed/cpp/codebreaker/java/projects/minecraft/sound_fix.cpp"
@@ -406,6 +407,11 @@ add_executable(cb_mcp_stdio EXCLUDE_FROM_ALL ui/mcp_stdio_main.cpp)
 cb_apply_flags(cb_mcp_stdio)
 target_link_libraries(cb_mcp_stdio PRIVATE cb_ui cb_core)
 cb_copy_prebuilt_dlls(cb_mcp_stdio)
+# The service as a program of its own (`codebreaker serve` is the same command): the proof harness of ui/serve.
+add_executable(cb_serve EXCLUDE_FROM_ALL ui/serve_main.cpp)
+cb_apply_flags(cb_serve)
+target_link_libraries(cb_serve PRIVATE cb_ui cb_core)
+cb_copy_prebuilt_dlls(cb_serve)
 # The source writers' commands (vxd, ne-asm, driver-source, dos-source, dos-build, driver-judge) as a program of their own: the proof harness of
 # source/commands.hpp (the application registers the same commands).
 add_executable(cb_source_commands EXCLUDE_FROM_ALL source/commands_main.cpp)
@@ -422,6 +428,19 @@ cb_apply_flags(cb_cmdrun)
 target_link_libraries(cb_cmdrun PRIVATE cb_formats cb_build cb_analyze cb_source cb_core)
 cb_copy_prebuilt_dlls(cb_cmdrun)
 
+# codebreaker_cb: the plain C++ program (docs/PYTHON_RETIREMENT.md step 2): main is cb::app's command table, no Python; it hosts its own workers
+# (app/host_hook.cpp). Not built by default; codebreaker.exe (the translated Python plus native/cb) is still the shipped program.
+add_executable(cb_codebreaker EXCLUDE_FROM_ALL app/codebreaker_main.cpp app/allocator_main.cpp cb.manifest)
+cb_apply_flags(cb_codebreaker)
+target_link_libraries(cb_codebreaker PRIVATE cb_app cb_core)
+set_target_properties(cb_codebreaker PROPERTIES OUTPUT_NAME codebreaker_cb)
+cb_copy_prebuilt_dlls(cb_codebreaker)
+
+# exe_gate: runs the real codebreaker.exe on the command cases of testdata/exe_gate and compares goldens (tools\gate.cmd).
+add_executable(cb_exe_gate EXCLUDE_FROM_ALL app/exe_gate_main.cpp)
+cb_apply_flags(cb_exe_gate)
+target_link_libraries(cb_exe_gate PRIVATE cb_core)
+
 # toolrun: the `crypto` tools and the commands the switch-over moves off the old extension (xbox-disc, xex-basic, xenon-config, switch-tables,
 # corpus-executables), with the settings and the corpus the application gives them, to compare each with the Python and time it (app/toolrun_main.cpp).
 add_executable(cb_toolrun EXCLUDE_FROM_ALL app/toolrun_main.cpp)
@@ -435,12 +454,30 @@ add_executable(cb_pipeline EXCLUDE_FROM_ALL source/pipeline_main.cpp)
 cb_apply_flags(cb_pipeline)
 target_link_libraries(cb_pipeline PRIVATE cb_source cb_engine cb_core)
 cb_copy_prebuilt_dlls(cb_pipeline)
+# regress: the milestone regression (all-15 Setup boot, the Setup chain, the slow cases) as a program of its own, the proof harness of verify/regress.hpp
+# (the application registers the same command). Not built by default.
+add_executable(cb_regress EXCLUDE_FROM_ALL verify/regress_main.cpp)
+cb_apply_flags(cb_regress)
+target_link_libraries(cb_regress PRIVATE cb_verify cb_engine cb_core)
+cb_copy_prebuilt_dlls(cb_regress)
+# analyze_run: `analyze` of store/analyze_command on a command line, to compare its report with the Python's (store/analyze_main.cpp). Not built by default.
+add_executable(cb_analyze_run EXCLUDE_FROM_ALL store/analyze_main.cpp)
+cb_apply_flags(cb_analyze_run)
+target_link_libraries(cb_analyze_run PRIVATE cb_store cb_engine cb_analyze cb_core)
+cb_copy_prebuilt_dlls(cb_analyze_run)
 # cb_cmds: the proof harness of the program-reading and recompiling commands (symbols/cmds_main.cpp): classes, xdk-match, recompile,
 # recompile-project, xenon-recompile, java and xna with the Environment the command table will give them. Not built by default.
 add_executable(cb_cmds EXCLUDE_FROM_ALL symbols/cmds_main.cpp)
 cb_apply_flags(cb_cmds)
 target_link_libraries(cb_cmds PRIVATE cb_symbols cb_recompile cb_java cb_xna cb_core)
 cb_copy_prebuilt_dlls(cb_cmds)
+
+# cb_state_cmds: the proof harness of the commands that read and write the state folder (names, knowledge, coverage, progress, facts, origin,
+# driver-services, migrate-state) with the Environment the command table will give them (app/state_cmds_main.cpp). Not built by default.
+add_executable(cb_state_cmds EXCLUDE_FROM_ALL app/state_cmds_main.cpp)
+cb_apply_flags(cb_state_cmds)
+target_link_libraries(cb_state_cmds PRIVATE cb_ui cb_symbols cb_knowledge cb_engine cb_analyze cb_coverage cb_store cb_verify cb_core)
+cb_copy_prebuilt_dlls(cb_state_cmds)
 
 enable_testing()
 add_test(NAME cb_tests COMMAND cb_tests)
