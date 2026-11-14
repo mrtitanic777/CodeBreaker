@@ -1,6 +1,4 @@
-// cb/app/native_commands.hpp -- the commands codebreaker.exe runs on native/cb directly, with no Python behind them
-// (the switch-over, docs/CPP_DESIGN.md 8). Each one moves here once its whole module chain is refactored; the rest are
-// still the translated Python's.
+// cb/app/native_commands.hpp -- the commands codebreaker.exe runs on native/cb directly.
 //
 //     codebreaker info <file-or-module|folder> ...     cb::formats::inspect
 //     codebreaker flat-thunk <module> ...              cb::build::flat_thunk
@@ -8,9 +6,7 @@
 //     codebreaker demangle <name> ...                  cb::symbols::demangle
 //     codebreaker dos-interrupts [<int> [<AH> [<AL>]]]  cb::symbols::dos_interrupts
 //
-// The exe reaches this through one C entry point, cb_native_command(), called from native/cbexe/commands.cc; the
-// translated codebreaker/__main__.py hands it a command line whose command is_native() before anything else reads it
-// (so `--corpus NAME` is acted on here, by CommandTable).
+// codebreaker.exe's main hands every command line to this table (so `--corpus NAME` is acted on here, by CommandTable).
 #pragma once
 
 #include <memory>

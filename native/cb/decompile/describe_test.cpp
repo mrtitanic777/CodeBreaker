@@ -1,17 +1,17 @@
 // Tests of cb/decompile/describe.hpp on real Windows 95 modules: a 16-bit library (LZEXPAND.DLL), a 16-bit driver (KEYBOARD.DRV, with each
 // switch of the Policy turned off in turn), a virtual device driver (VMOUSE.VXD), a DOS program (FIND.EXE), a PE (LZ32.DLL) and a NES cartridge.
 //
-// The goldens in testdata/describe/ are the description files the original (Python) describer wrote for the same inputs, with the folder
+// The goldens in testdata/describe/ are the description files the original describer wrote for the same inputs, with the folder
 // the blob was written into taken out of each `bytes` line; each was compared with what this code writes and the differences read
 // through (there are none for these inputs: they agree line for line). What describing asks of the symbol tables is answered from
 // testdata/describe/knowledge.txt, the answers the original was given for these modules.
 //
-// DIVERGES from the Python module (the old harness covered 29 modules and every function-level reader):
+// Notes (an old harness covered 29 modules and every function-level reader):
 //  - the environment variables CB_CALLER_ARGS, CB_CALLER_RESULTS, CB_FASTCALL, CB_INLINE_HELPERS and CB_NO_CALL_OVERRIDES are the fields of
 //    Policy; the experiment CB_POINTER_CALLS (`O` lines for calls through a pointer in a PE; off, and found to make msjava.dll worse) is
 //    not carried over;
-//  - a code segment whose table says it has no data in the file is read as empty (the original sliced the first bytes of the file for it);
-//  - a program that sets no data segment is an UnsupportedError (the original raised a TypeError formatting it).
+//  - a code segment whose table says it has no data in the file is read as empty;
+//  - a program that sets no data segment is an UnsupportedError.
 
 #include "cb/decompile/describe.hpp"
 
@@ -242,6 +242,9 @@ CB_TEST("decompile.describe.the_small_readers", [] {
     // push bp / mov bp, sp / push ax: reads AX before it writes it
     CB_CHECK(dsc::register_arguments(code_of({0x55, 0x8B, 0xEC, 0x50, 0xC3}), 0));
     CB_CHECK(!dsc::register_arguments(code_of({0x33, 0xC0, 0xC3}), 0));   // xor ax, ax first
+    // mov cl, 5 / test ax, 0x1b1 (the skip idiom: the immediate is the next entry's mov cl, 1) / mov ax, seg / push bp / mov bp, sp / mov bx, [bp+8]:
+    // USER's GetWindowLong entries read no register -- their arguments are on the stack
+    CB_CHECK(!dsc::register_arguments(code_of({0xB1, 0x05, 0xA9, 0xB1, 0x01, 0xB8, 0x29, 0x08, 0x55, 0x8B, 0xEC, 0x8B, 0x5E, 0x08, 0xC3}), 0));
     // push bp / mov bp, sp / mov ax, [bp+6] / mov dx, [bp+8] / pop bp / ret: two words of arguments past a near frame's 4
     const dsc::Code16 frame = code_of({0x55, 0x8B, 0xEC, 0x8B, 0x46, 0x06, 0x8B, 0x56, 0x08, 0x5D, 0xC3});
     CB_CHECK_EQ(dsc::args_read(frame, 0, 11, dsc::Distance::Near).value_or(-1), 6);

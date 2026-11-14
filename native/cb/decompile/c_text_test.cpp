@@ -3,11 +3,11 @@
 // its globals, structure, imports and a function that takes its argument in ECX; a PowerPC image; and a real 16-bit module (LZEXPAND.DLL,
 // described by the real describer) made compilable with every function "decompiled" by a stand-in.
 //
-// DIVERGES from the Python module (the old harness compared the whole text of 19 modules, which needs the native decompiler):
+// Notes (an old harness compared the whole text of 19 modules, which needs the native decompiler):
 //  - the environment switches CB_SELECTOR_STRUCTS, CB_CODE_DATA and CB_PROTOTYPES are the fields of Policy;
 //  - compilable16's result is not kept in the build cache, and `generation()` is the decompiler's own (nothing here is cached);
-//  - a function whose own selector structure has overlapping fields is left without a declaration (Python raised TypeError joining None);
-//  - a flag the back end reports that the module has no place for is an InternalError (Python: AttributeError);
+//  - a function whose own selector structure has overlapping fields is left without a declaration;
+//  - a flag the back end reports that the module has no place for is an InternalError;
 //  - sizes, addresses and offsets are fixed-width integers, and an address past what the 16-bit layout holds is not carried as a bignum.
 #include "cb/decompile/c_text.hpp"
 
@@ -278,9 +278,9 @@ CB_TEST("decompile.c_text.compilable32", [] {
     CB_CHECK(has(m.preamble, "#define uRam00403000_1 (*(uint1 *)0x00403000)"));
     CB_CHECK(stand.seen.at("sub_401100").aliases.at("uRam00403000") == "uRam00403000_1");
     CB_CHECK(stand.seen.at("sub_401000").aliases.empty());
-    CB_CHECK(stand.seen.at("sub_401000").pointer_globals.contains("pcRam00403010"));
-    CB_CHECK(stand.seen.at("sub_401000").pointer_globals.contains("_uRam00403004") == false);
-    CB_CHECK(stand.seen.at("sub_401000").called_through.contains("cRam00403020"));
+    CB_CHECK(stand.seen.at("sub_401000").shared->pointer_globals.contains("pcRam00403010"));
+    CB_CHECK(stand.seen.at("sub_401000").shared->pointer_globals.contains("_uRam00403004") == false);
+    CB_CHECK(stand.seen.at("sub_401000").shared->called_through.contains("cRam00403020"));
     CB_CHECK(stand.seen.at("sub_401000").without_notes);
     // the declarations: the import (its argument bytes from the table), each function, and the ECX pragma
     CB_CHECK(has(m.preamble, "int __stdcall MessageBoxA();"));

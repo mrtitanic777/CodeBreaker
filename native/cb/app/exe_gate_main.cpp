@@ -6,9 +6,9 @@
 //                 [--jobs N] [--filter TEXT] [--update] [--keep] [--list] [--unit CB_TESTS_EXE [--shards N]]
 //
 //   --exe-root the checkout the program belongs to, when --exe is a wrapper (its paths are printed as <root>)
-//   --exe      the program (default: <repo>/state/cxx/codebreaker/build/codebreaker.exe, else the main checkout's)
+//   --exe      the program (default: <repo>/state/cxx/codebreaker/build/codebreaker.exe)
 //   --repo     where inputs and cases live (default: the folder above native/, found from the current directory)
-//   --cases    default <repo>/testdata/exe_gate/cases.txt        --golden  default <repo>/testdata/exe_gate/golden
+//   --cases    default <repo>/tests/exe_gate/cases.txt        --golden  default <repo>/tests/exe_gate/golden
 //   --corpus   the Win95 corpus files (default: the CB_CORPUS environment variable, else ../Windows95/design/corpus/files);
 //              cases that need it are skipped, and counted as skipped, when it is not there
 //   --jobs     cases run side by side (default 4, the project's cap)
@@ -165,7 +165,12 @@ struct Normaliser {
     std::vector<std::pair<std::string, std::string>> paths;   // lower-cased forward-slash path -> name
     std::vector<Regex> masks;
     static const Regex& timestamp() {
-        static const Regex re(R"(\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?)?Z?)");
+        static const Regex re(R"(\d{4}-\d\d-\d\d[T ]\d\d?:\d\d(:\d\d(\.\d+)?)?Z?( ?[AP]M)?)");
+        return re;
+    }
+    // A bare date (a generated file's header: "generated 2026-11-14 by CodeBreaker"): the day a case runs is not content.
+    static const Regex& date() {
+        static const Regex re(R"(\b\d{4}-\d\d-\d\d\b)");
         return re;
     }
 
@@ -196,6 +201,7 @@ struct Normaliser {
             if (!hit) out += s[i++];
         }
         out = timestamp().replace_all(out, "<time>");
+        out = date().replace_all(out, "<date>");
         for (const Regex& m : masks) out = m.replace_all(out, "<~>");
         // Line ends are not content: a command's output is compared with \n.
         return text::replace_all(out, "\r\n", "\n");
@@ -384,8 +390,8 @@ int main(int argc, char** argv) {
         if (env.repo.empty()) return usage("no repository found (run from inside it, or pass --repo)");
         env.repo = stdfs::absolute(env.repo).lexically_normal();
         if (!env.repo.has_filename()) env.repo = env.repo.parent_path();
-        env.cases = cases ? *cases : env.repo / "testdata" / "exe_gate" / "cases.txt";
-        env.golden = golden ? *golden : env.repo / "testdata" / "exe_gate" / "golden";
+        env.cases = cases ? *cases : env.repo / "tests" / "exe_gate" / "cases.txt";
+        env.golden = golden ? *golden : env.repo / "tests" / "exe_gate" / "golden";
         env.scratch = env.repo / "state" / "work" / "exe_gate" / ("run-" + std::to_string(_getpid()));   // one gate at a time per process
         if (exe) env.exe = *exe;
         else {
