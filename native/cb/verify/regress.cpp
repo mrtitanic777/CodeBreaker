@@ -6,6 +6,8 @@
 #include <memory>
 #include <mutex>
 #include <set>
+#include <process.h>
+#include <windows.h>
 #include <stdlib.h>
 
 #include <nlohmann/json.hpp>
@@ -13,6 +15,7 @@
 #include "cb/base/runs.hpp"
 #include "cb/build/module.hpp"
 #include "cb/core/error.hpp"
+#include "cb/core/file_lock.hpp"
 #include "cb/core/fs.hpp"
 #include "cb/core/json.hpp"
 #include "cb/core/log.hpp"
@@ -75,6 +78,15 @@ struct Expected {
     std::size_t c, gated;
 };
 constexpr Expected kStatusNumbers[] = {{"USER.EXE", 509, 61}, {"GDI.EXE", 118, 24}};
+
+// The lock a part of the run needs, when the services name a folder for locks: waits for another regress run that has it, saying so.
+file_lock::FileLock hold(const Services& s, const std::string& name, const std::string& what) {
+    if (s.lock_dir.empty()) return {};
+    std::optional<file_lock::FileLock> got = file_lock::acquire(s.lock_dir / (name + ".lock"), [&](const std::string& holder) {
+        cb::out("regress: waiting for regress run {} ({})\n", holder, what);
+    });
+    return std::move(*got);
+}
 
 }  // namespace
 
@@ -160,7 +172,8 @@ Report run_slow(const Services& s, const Options& o) {
         all = all && c.status != "FAIL";
         r.cases.push_back(std::move(c));
     }
-    r.pass = all && !r.cases.empty();
+    // every case skipped is not a pass: nothing was checked
+    r.pass = all && std::ranges::any_of(r.cases, [](const Case& c) { return c.status == "PASS"; });
     r.took = since(start);
     return r;
 }
@@ -199,14 +212,16 @@ Report run(Tier tier, const Services& s, const Options& o) {
 
     // the run's own folder (built images); removed however the run ends
     stdfs::create_directories(s.work);
-    const stdfs::path folder = s.work / std::format("{}-{}-{}", o.tag, word(tier), std::chrono::duration_cast<std::chrono::seconds>(Clock::now().time_since_epoch()).count());
+    const stdfs::path folder = s.work / std::format("{}-{}-{}-{}", o.tag, word(tier), std::chrono::duration_cast<std::chrono::seconds>(Clock::now().time_since_epoch()).count(), _getpid());
     stdfs::create_directories(folder);
     struct Cleanup {
         stdfs::path folder;
         ~Cleanup() { base::runs::remove(folder); }
     } cleanup{folder};
 
-    // build
+    // build: the working folders of a module (state/build/<name>) are one for the checkout, so one regress run builds at a time; the
+    // lock is let go before the boots (they use this run's own copies of the images)
+    file_lock::FileLock build_lock = hold(s, "build", "its build folders are in use");
     setup16::Replace replace;
     bool all_linked = true;
     const auto build_set = [&](const std::vector<std::string>& names, const stdfs::path& originals, bool all_assembly) {
@@ -237,6 +252,7 @@ Report run(Tier tier, const Services& s, const Options& o) {
         stdfs::create_directories(*o.keep_built, ec);
         for (const auto& [name, image] : replace) stdfs::copy_file(image, *o.keep_built / (name), stdfs::copy_options::overwrite_existing, ec);
     }
+    build_lock.release();
     if (!all_linked) {
         r.notes.push_back("a module did not link: nothing was booted");
         r.took = since(start);
@@ -254,6 +270,8 @@ Report run(Tier tier, const Services& s, const Options& o) {
                 b.tag = tag;
                 const Clock::time_point t0 = Clock::now();
                 try {
+                    // (a boot's disk, CD and screenshots are named by its tag: two runs with one tag take turns)
+                    const file_lock::FileLock machine = hold(s, "boot-" + tag, "its machine " + tag + " is in use");
                     if (tier == Tier::Install) {
                         const install16::Outcome out = s.install(replace, tag);
                         b.verdict = std::string(install16::word(out.verdict));
@@ -310,6 +328,7 @@ Services production_services(const config::Config& config) {
     const stdfs::path qemu = config.path("qemu").value_or(stdfs::path("C:/Program Files/qemu/qemu-system-i386.exe"));
     const std::optional<stdfs::path> iso = config.path("win95_setup_iso");
     s.work = state / "work" / "regress";
+    s.lock_dir = s.work / "locks";
     s.mini_original = state / "mini" / "original";
     s.setup_original = state / "setup" / "original";
     auto kit = std::make_shared<engine::LaneKit>(config);
@@ -418,7 +437,7 @@ cli::Command command(const config::Config& config) {
                     cli::Option{"--keep-built", "", "keep the built images in this folder", cli::Arg::Value, "DIR"},
                     cli::Option{"--tag", "", "the name the boots' screenshots are filed under (default regress)", cli::Arg::Value, "TAG"},
                     cli::Option{"--cases", "", "slow: the cases file (default tests/regress/slow.json)", cli::Arg::Value, "FILE"},
-                    cli::Option{"--exe", "", "slow: the codebreaker program the cases run", cli::Arg::Value, "FILE"}},
+                    cli::Option{"--exe", "", "slow: the codebreaker program the cases run (default: this one)", cli::Arg::Value, "FILE"}},
                    {},
                    {},
                    "Verify",
@@ -441,6 +460,11 @@ cli::Command command(const config::Config& config) {
         if (const auto v = args.value("tag")) o.tag = *v;
         o.cases = args.value("cases") ? fs::from_text(*args.value("cases")) : config.checkout_root() / "tests" / "regress" / "slow.json";
         if (const auto v = args.value("exe")) o.exe = fs::from_text(*v);
+        else {                                                                       // this program
+            std::wstring self(32768, L'\0');
+            self.resize(GetModuleFileNameW(nullptr, self.data(), static_cast<DWORD>(self.size())));
+            if (!self.empty()) o.exe = stdfs::path(self);
+        }
         const Report r = run(*tier, production_services(config), o);
         cb::out("{}", r.text());
         return r.pass ? kExitOk : kExitFailed;

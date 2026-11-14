@@ -9,10 +9,10 @@
 // function's L2 document says (placeholders, calls, arguments); a DOS program and a NES cartridge made C through the whole path, and the
 // command. The 16-bit and 32-bit lanes are proved against the product (the six modules of the report in the commit message).
 //
-// DIVERGES from the Python module: the `timeout=` of the runs is gone (the process API has one for a run that needs it; nothing here did);
-// a note of the program's that is not well formed is a FormatError (Python raised AttributeError on a structure note, IndexError on the others);
-// the asm-blocks pass is run through asm_blocks::place with its own decoder (the Python port raised NotImplementedError there); a function
-// that dies with the governor's note and no block written before it is skipped (Python raised TypeError formatting None).
+// Notes: the `timeout=` of the runs is gone (the process API has one for a run that needs it; nothing here did);
+// a note of the program's that is not well formed is a FormatError;
+// the asm-blocks pass is run through asm_blocks::place with its own decoder; a function
+// that dies with the governor's note and no block written before it is skipped.
 #include "cb/decompile/decompiler.hpp"
 
 #include <cstdlib>
@@ -305,6 +305,39 @@ CB_TEST("decompile.decompiler.facts_json", [] {
     ppc.plans.insert_or_assign("frame", "{}");
     const Json p = facts_json(ppc);
     CB_CHECK_EQ(p.dump(), R"({"lane":"powerpc","functions":{"$s":["main"]}})");   // (and no plans: the path has none)
+});
+
+CB_TEST("decompile.decompiler.facts_text", [] {
+    using cb::decompile::decompiler::internal::facts_json;
+    using cb::decompile::decompiler::internal::facts_text;
+    ct::ModuleFacts own;   // a 32-bit module's facts, each held in the function's own
+    own.path = ct::ModuleFacts::Path::Flat32;
+    own.functions = {"g", "h \"q\" caf\xC3\xA9"};
+    own.called_through = {"cRam00403020"};
+    own.pointer_globals = {"pcRam00403010"};
+    own.takes = {{"g", 2}};
+    own.struct_sizes = {{"struct_1", 12}};
+    own.aliases = {{"uRam00403000", "uRam00403000_1"}};
+    own.without_notes = true;
+    own.plans.insert_or_assign("frame", R"({"a": [1, 2]})");
+    CB_CHECK_EQ(facts_text(own), facts_json(own).dump(-1, ' ', true));
+    // the same facts with the module-wide parts shared: the same text, the second time from what the first wrote
+    auto shared = std::make_shared<ct::FlatShared>();
+    shared->functions = own.functions;
+    shared->called_through = own.called_through;
+    shared->pointer_globals = own.pointer_globals;
+    shared->takes = own.takes;
+    ct::ModuleFacts held = own;
+    held.functions.clear();
+    held.called_through.clear();
+    held.pointer_globals.clear();
+    held.takes.clear();
+    held.shared = shared;
+    CB_CHECK_EQ(facts_text(held), facts_text(own));
+    held.struct_sizes["struct_2"] = 4;
+    own.struct_sizes["struct_2"] = 4;
+    CB_CHECK_EQ(facts_text(held), facts_text(own));
+    CB_CHECK_EQ(facts_json(held).dump(), facts_json(own).dump());
 });
 
 CB_TEST("decompile.decompiler.apply_left", [] {

@@ -1,6 +1,6 @@
 // cb/verify/regress.hpp -- Logan's milestone regression, run for real: `codebreaker regress <all15|setup|slow>`.
 //
-// What the quick gate does not cover, and what is run before a milestone (docs/PYTHON_RETIREMENT.md step 6):
+// What the quick gate does not cover, and what is run before a milestone:
 //
 //   all15   the 15 modules of Setup's MINI.CAB (KRNL386, GDI, USER, the drivers and DLLs) rebuilt from source, put on
 //           Setup's CD in place of the originals, and Windows 95 Setup booted in QEMU to its Welcome dialog and pressed
@@ -137,6 +137,10 @@ struct Services {
     std::function<std::vector<std::string>(Tier tier)> missing;
     // Where the run's own folder is made (the built images; gone at the end).
     std::filesystem::path work;
+    // Where the run's locks are made (empty: no locks). Runs on one checkout share the module build folders (state/build/<name>) and a
+    // boot's tag names its disk and screenshots: a run takes the build lock while it builds, and a tag's lock while that boot runs, and
+    // waits ("waiting for regress run pid N") when another run has them. The locks are the system's: a killed run's goes with it.
+    std::filesystem::path lock_dir;
     std::filesystem::path mini_original, setup_original;
     // slow: run `argv` with `exe`; the exit code and the output.
     std::function<std::pair<int, std::string>(const std::vector<std::string>& argv, std::chrono::minutes timeout)> run_exe;

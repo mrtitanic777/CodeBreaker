@@ -213,7 +213,7 @@ wiring that keeps them alive, in `native/cb/CMakeLists.txt`:
 
 - lines 150-153, 175, 184-187: `/W3 /WX-` options for the shim tests;
 - lines 245-351: `cb_shim_check` (an OBJECT library of `compat/shim_check_*.cpp` plus ~60 `native/typed/cpp/codebreaker/**.cpp`
-  sources, with `native/ported/include`, `native/typed/cpp`, `native/l2/src` on its include path);
+  sources, with `data/translate/runtime/cpp17`, `native/typed/cpp`, `native/l2/src` on its include path);
 - lines 382-392: `cb_tests` adds the same include directories and compiles `native/pyengine/src/big.cc`
   (the pytypes shim test needs `Big`).
 
@@ -482,3 +482,31 @@ about 10 ms.
   `cli-help` and `cli-unknown` were re-recorded for the native wording (no `python -m`, the native catalog, usage on stderr).
 - The native program still loads the prebuilt `native/<lib>/build/bin` DLLs (`cbl2.dll` for decompile, the xex program,
   ...): they must exist beside the checkout until those libraries are folded in.
+
+## 9. The plain program is codebreaker.exe; pyengine is gone (branch `retire-pyengine`)
+
+Done on the branch `retire-pyengine` (to be merged when the Python batches are done; details and numbers in
+`state/work/typed-port/retire_pyengine.md`):
+
+- `tools\build_codebreaker_exe.cmd` builds target `codebreaker` of the one `native/cb` tree (`state\cxx\cb`) and installs it, with
+  unicorn/capstone/libz3, as `state\cxx\codebreaker\build\codebreaker.exe`. That is the path `.mcp.json`, `tests/run_all.py`,
+  `tools\gate.cmd` and `codebreaker/ui/client.py` already used, so none of them changed their default. `tools\build_codebreaker.cmd`
+  (the side-by-side build of section 8) is folded into it. `tools\build_cb.cmd` builds the program too (it is part of the default target).
+- Deleted: `native/pyengine`, `native/pyrt`, `native/typed` (with the `compare.image` manifest), `native/ported`, `native/cb/compat`
+  (shims and `py_bridge`), `native/cbexe`, the 15 `*shims*_test.cpp`, `tools/cb_shim`, `tools/build_rt_exe.cmd`; from
+  `native/cb/CMakeLists.txt` the `cb_shim_check` library, the shim/compat test blocks, the `big.cc` source and the include roots of
+  the old layer; `CB_WITH_PYTHON`; `tools\build_cb.cmd shims`.
+- `tools\gate.cmd` is the one gate: `cb_tests`, `cb_exe_gate` on the real exe, then the UI's Python tests under real python. It builds
+  and installs the exe when `--exe`/`CB_EXE` do not name one.
+- `tests/run_all.py` is deleted: it ran the Python suites inside the translated exe, which is gone, and with the Python reduced to the
+  terminal UI the only Python tests are `tests/test_ui.py` and `tests/test_ui_thin.py` (plus `test_verdicts.py`), which `tools\gate.cmd`
+  runs under real python. Its compile cache and `--changed` plan (`native/testkit`, `tools/check_imports.py`) served Python/Java suites that
+  are deleted; `native/testkit` can go with them.
+- Still there, on purpose: the `cbtrace` target (the Python `emulate/native_trace.py` loads it) and `native/{engine,formats,symbols,invert,analyze}`
+  (step 7e, after the Python callers go).
+- `native/ported` is gone (2026-11-14). Its seven headers (`py.hpp`, `py_json.hpp`, `py_os.hpp`, `py_settings.hpp`, `py_stdlib.hpp`,
+  `py_unicode.hpp`, `py_unicode_print.hpp`) were never CodeBreaker's own Python: they are the runtime the translator's Python front end
+  (`native/cb/translate/frontends/python`) writes C++17 against, as `jrt.hpp` is Java's, and they now live beside it in
+  `data/translate/runtime/cpp17/`.
+- A worktree gate run needs `settings.json`, `CB_CHECKOUT_ROOT`/`CB_CORPUS` and `native/{l2,dosexec,xex,decompiler}/build` beside it; with them
+  (or in the main checkout) the 155 command cases pass.

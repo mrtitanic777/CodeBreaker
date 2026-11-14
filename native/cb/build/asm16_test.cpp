@@ -1,5 +1,5 @@
 // Tests of cb/build/asm16.hpp on LZEXPAND.DLL, a real Windows 95 16-bit module (formats/testdata/lzexpand.dll). The golden
-// texts in testdata/ were made by the original asm16.py on the same functions and read over by hand: the segment's
+// texts in testdata/ were recorded on the same functions and read over by hand: the segment's
 // instructions, the places the loader fixes written as symbols, the labels where a jump goes.
 #include "cb/build/asm16.hpp"
 
@@ -71,7 +71,7 @@ Bytes object_of(ByteView code) {
 }
 
 // A one-segment NE module (name T, importing KERNEL) holding `code`, with these relocation records (source, flags, offset, module,
-// ordinal): the same bytes tests/test_verification.py builds for the original.
+// ordinal): the same bytes the original is built from.
 struct Reloc {
     std::uint8_t source, flags;
     std::uint16_t offset, module, ordinal;
@@ -281,6 +281,32 @@ CB_TEST("build.asm16.a_whole_segment_and_a_run_of_functions", [] {
     CB_CHECK(!has(half, "_f1_b6:\n") || has(half, "public _f1_b6"));
 });
 
+// NETDI's segment 54 is flagged code and holds only strings that far pointers name: read as instructions they gave 666 functions
+// that did not assemble back to their bytes. A segment of text has no instructions; every byte of it stays a byte.
+CB_TEST("build.asm16.a_code_segment_of_strings_has_no_instructions", [] {
+    using namespace std::string_literals;
+    const std::string strings = "NONET\0WINDOWS_NET\0WORKGROUP_CLIENT\0NETDI: lpRegLogConf = 0x%lx\0NETDI: Nothing selected in CB.\0"s;
+    const Bytes code(strings.begin(), strings.end());
+    const ne::Module m = ne::Module::open(tiny_ne(code, {}));
+    platforms::DecoderSet decoders;
+    asm16::Request r;
+    r.seg = 1;
+    r.start = 0;
+    r.end = 6;
+    r.publics = {{0, "_s_nonet"}, {6, "_s_windows_net"}};
+    const asm16::Function f(m, r, answer_symbols, decoders);
+    CB_CHECK(f.insns().empty());
+    // the same bytes as code (a real function's: push bp, mov bp,sp, pop bp, retf) do have instructions
+    const Bytes real{0x55, 0x8B, 0xEC, 0x5D, 0xCB};
+    const ne::Module c = ne::Module::open(tiny_ne(real, {}));
+    asm16::Request q;
+    q.seg = 1;
+    q.start = 0;
+    q.end = 5;
+    q.publics = {{0, "_f1_0"}};
+    CB_CHECK(!asm16::Function(c, q, answer_symbols, decoders).insns().empty());
+});
+
 CB_TEST("build.asm16.a_code_segment_that_is_not_there_is_refused", [] {
     // the module's data segment is no code: a request into it finds no bytes to follow
     const ne::Module& m = lzexpand();
@@ -293,10 +319,8 @@ CB_TEST("build.asm16.a_code_segment_that_is_not_there_is_refused", [] {
     CB_CHECK(f.text().has_value() || !f.why().empty());
 });
 
-// DIVERGES: the original named a far call to an import with an addend by the last word of the expression and wrote `call far ptr 4`
-// (the same bug in tests/test_verification.py's proof, fixed in asm16.py too); and a hole whose start equals its end made its `write`
-// loop for ever, one `db 0 dup` line a turn. Neither is reached by any function of the Win95 modules the old harness covers (699
-// functions, every attribute and the text in six forms equal); the order the discovery of instructions put them in is no longer
+// A far call to an import with an addend is named by the whole expression (never `call far ptr 4`), and a hole whose start equals its end
+// writes nothing. The old harness covered 699 functions of the Win95 modules (every attribute and the text in six forms equal); the order the discovery of instructions put them in is no longer
 // the order of the maps (they are ordered by offset), which only a function with two instructions ending at one place could tell.
 CB_TEST("build.asm16.a_far_call_to_an_import_with_an_addend_is_named_with_it", [] {
     // The far call's operand is a fix-up of the import KERNEL.15, additive (the place holds the addend, 4).
