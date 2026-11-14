@@ -120,48 +120,12 @@ class LEFile:
         decoded DDB or None. The name is what `Declare_Virtual_Device <name>` emits."""
 
 
-class W3File:
-    r"""W3 container (e.g. vmm32.vxd): a bundle of concatenated LE images. The header is 'W3',
-    a version word, a module count dword, then `count` 16-byte entries (8-char name + dword file
-    offset + dword size) starting at +0x10. Win95 builds vmm32.vxd by packing VMM (and, on some
-    machines, the statically-loaded VxDs) into one W3 so the loader maps them together."""
-
-    def __init__(s, data, lfa):
-        native.required()
-        s.d = data
-        s.lfa = lfa
-        s.__dict__.update(native.call("le.w3", data, lfa))
-
-    def modules(s):
-        """[(name, LEFile), ...] for each embedded LE image (offsets are the module's LE header)."""
-        return _opened(s.d, native.call("le.w3_modules", s.d, s.lfa))
-
-    @classmethod
-    def from_file(cls, path):
-        d = open(path, "rb").read()
-        return cls(d, int.from_bytes(d[0x3C:0x40], "little"))
-
-
 @native.answered("le.open_vxds", args_of=_file_args, result=_vxds_result)
 def open_vxds(path):
     """[(name, LEFile), ...] for any VxD file: one entry for a plain LE/LX, all embedded modules
     for a W3 container. The single entry point for feeding the disassembler."""
 
 
-# ================================================================================================
-# The rest of what an LE image holds: every header field, the loader's tables (page map, entry
-# table, names, every kind of fix-up record), the device descriptor block in full with its
-# service table and entry points, service calls, compressed containers -- and writing an image
-# back.
-#
-#     from codebreaker.formats import le
-#     for name, lf in le.members("vmm32.vxd"):         # any driver file; a container's members
-#         d = le.descriptor(lf)                         # every field of the descriptor block
-#         le.entry_points(lf)                           # {"control": (obj, off), "service_0": ...}
-#         le.service_calls(lf)                          # [(obj, off, device, service, is_jump)]
-#     image = le.read_image(lf); data = le.write_image(image)       # round trip
-# ================================================================================================
-HEADER_SIZE = 0xC4
 MODULE_STATIC, MODULE_DYNAMIC, MODULE_OLD = 0x28000, 0x38000, 0x8020     # module flags of a driver
 _FIELDS = (("byte_order", 0x02, "B"), ("word_order", 0x03, "B"), ("level", 0x04, "I"), ("cpu", 0x08, "H"),
            ("os", 0x0A, "H"), ("version", 0x0C, "I"), ("module_flags", 0x10, "I"), ("pages", 0x14, "I"),
