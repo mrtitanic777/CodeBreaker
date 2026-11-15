@@ -1,5 +1,5 @@
 @echo off
-rem gate.cmd [--no-build] [--exe PATH] [--no-unit] [--update] [--filter TEXT] -- THE gate (docs/PYTHON_RETIREMENT.md 5.2): cb_tests, every command
+rem gate.cmd [--no-build] [--exe PATH] [--no-unit] [--update] [--filter TEXT] -- THE gate (docs/history/PYTHON_RETIREMENT.md 5.2): cb_tests, every command
 rem case of cb_exe_gate against the real codebreaker.exe, and the terminal interface's Python tests. tests\run_all.py is not part of it.
 rem
 rem     tools\gate.cmd                 build native/cb and codebreaker.exe (incremental: ninja's object cache is the compile cache), then in ONE parallel run
@@ -46,7 +46,7 @@ if %JOBS% LSS 1 set JOBS=1
 set GJOBS=%CB_GATE_JOBS%
 if "%GJOBS%"=="" set GJOBS=4
 if not defined VCINSTALLDIR call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat" >nul
-if not exist "%B%\build.ninja" cmake -S "%ROOT%\native" -B "%B%" -G Ninja -DCMAKE_BUILD_TYPE=Release || exit /b 1
+if not exist "%B%\build.ninja" cmake -S "%ROOT%\native" -B "%B%" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl || exit /b 1
 set TARGETS=cb_exe_gate
 if "%UNIT%"=="1" set TARGETS=cb_tests cb_exe_gate
 if "%BUILD%"=="1" cmake --build "%B%" --target %TARGETS% -j %JOBS% || exit /b 1

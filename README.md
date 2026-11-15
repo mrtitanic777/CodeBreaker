@@ -171,8 +171,9 @@ tables it reads, with no tests. Unzip it, add its `bin` folder to `PATH`, and ru
 
 **Or build from source:**
 
-**Requirements:** Windows 10 or 11 (x64), Visual Studio 2026 with the C++ workload (MSVC, CMake and
-Ninja), and Git. For the terminal interface: Python 3.10+ with `pip install textual`. The individual
+**Requirements:** Windows 10 or 11 (x64), CMake and Ninja, Git, and a C++20 compiler. CodeBreaker builds with
+MSVC (Visual Studio 2022 or 2026), Clang (`clang-cl`) and GCC (MinGW-w64), and CI builds it with all three on every
+push; the build scripts use MSVC, and the engines' NASM is built with MinGW-w64 GCC. The Java lane needs JDK 21. For the terminal interface: Python 3.10+ with `pip install textual`. The individual
 lanes use their own tools (OpenWatcom, DOSBox-X, the period compilers, an Xbox 360 SDK); `codebreaker
 settings` lists every one and whether it was found.
 
@@ -185,10 +186,15 @@ cd CodeBreaker
 ```
 
 ```bash
+tools\build_native.cmd
+```
+
+```bash
 tools\build_codebreaker_exe.cmd
 ```
 
-The program is installed as `state\cxx\codebreaker\build\codebreaker.exe` (add that folder to `PATH`). Copy
+The first builds the engines the program calls (the decompiler, L2, the format and DOS libraries, XEX,
+NASM); the second builds the program. The program is installed as `state\cxx\codebreaker\build\codebreaker.exe` (add that folder to `PATH`). Copy
 `settings.example.json` to `settings.json` and point it at your corpus and tools, then:
 
 ```bash
@@ -283,7 +289,7 @@ The milestone regression adds the end-to-end proofs: `codebreaker regress all15`
 | [RECOMPILE.md](docs/RECOMPILE.md) | Xbox 360 titles recompiled to C++ |
 | [VXD.md](docs/VXD.md), [WIN16_LESSONS.md](docs/WIN16_LESSONS.md) | the Windows 9x driver and 16-bit lanes |
 | [MCP.md](docs/MCP.md) | driving CodeBreaker from an AI assistant |
-| [PYTHON_RETIREMENT.md](docs/PYTHON_RETIREMENT.md) | how the program moved from Python to native C++ |
+| [PYTHON_RETIREMENT.md](docs/history/PYTHON_RETIREMENT.md) | how the program moved from Python to native C++ |
 
 ---
 

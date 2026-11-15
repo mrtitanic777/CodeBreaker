@@ -12,12 +12,15 @@
 #pragma once
 
 #include <filesystem>
+#include <memory>
 #include <format>
 #include <functional>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <vector>
+
+#include "cb/core/sys.hpp"
 
 namespace cb::testing {
 
@@ -43,6 +46,12 @@ void count_check();
 // `testdata/` folders next to the `_test.cpp` that uses them; `data_path("formats/testdata/x.bin")`.
 std::filesystem::path data_path(std::string_view relative);
 
+// Inputs that are not in the repository (retail binaries, other checkouts): used where they exist, skipped where
+// they do not. `local_input("cab/MINI.CAB")`: <checkout>/binaries/test-inputs/cab/MINI.CAB, the git-ignored folder
+// for copyrighted test inputs. `beside_checkout("Windows95")`: a checkout next to this one (<checkout>/../Windows95).
+std::filesystem::path local_input(std::string_view relative);
+std::filesystem::path beside_checkout(std::string_view relative);
+
 // Captures what the code under test writes to stdout and stderr (through cb::out/cb::err/cb::log or the C
 // runtime's handles) for the life of the object; the originals are restored afterwards.
 class CapturedStd {
@@ -56,10 +65,7 @@ public:
 
 private:
     std::filesystem::path dir_;
-    void* saved_out_ = nullptr;
-    void* saved_err_ = nullptr;
-    void* out_ = nullptr;
-    void* err_ = nullptr;
+    std::unique_ptr<sys::StreamRedirect> out_, err_;
 };
 
 // Run the registered tests; returns the process exit code. `main` of cb_tests calls this.
