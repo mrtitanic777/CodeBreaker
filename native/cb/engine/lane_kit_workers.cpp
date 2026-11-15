@@ -15,6 +15,7 @@
 #include "cb/core/log.hpp"
 #include "cb/core/parallel.hpp"
 #include "cb/engine/lane_kit_internal.hpp"
+#include "cb/engine/lane_registry.hpp"
 #include "cb/jobs/workers.hpp"
 
 namespace cb::engine {
@@ -122,6 +123,7 @@ int host_main_hook(int argc, char** argv) {
 bool hosting_workers() { return g_hosting.load(); }
 
 void LaneKit::register_worker_kinds(jobs::WorkerKinds& kinds) {
+    register_all_lanes();   // (the platform lanes, in the table of engine/lane_registry.hpp: the host and its workers make the same registrations)
     kinds.add("lane-judge", kit_judge_share);
     kinds.add("lane-build", kit_build_share);
 }

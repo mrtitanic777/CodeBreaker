@@ -4,7 +4,10 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <memory>
+#include <mutex>
 
+#include "cb/core/error.hpp"
 #include "cb/core/fs.hpp"
 #include "cb/formats/dos.hpp"
 #include "cb/formats/read.hpp"
@@ -175,7 +178,6 @@ constexpr std::array kMagic = {
     Magic{"\xfe\xed\xfa\xcf"sv, "Mach-O (64-bit)"sv, "apple"sv, ""sv},
     Magic{"\xce\xfa\xed\xfe"sv, "Mach-O (32-bit)"sv, "apple"sv, ""sv},
     Magic{"\xcf\xfa\xed\xfe"sv, "Mach-O (64-bit)"sv, "apple"sv, ""sv},
-    Magic{"NES\x1a"sv, "NES ROM (iNES)"sv, "nes"sv, ""sv},
     Magic{"\xff\x4f"sv, "Xbox 360 NAND flash image"sv, "xbox360"sv, ""sv},
     Magic{"PK\x03\x04"sv, "ZIP archive (or .jar / .apk / .xlsx)"sv, "archive"sv, ""sv},
     Magic{"RIFF"sv, "RIFF container (WAV / AVI / XMA)"sv, "media"sv, "info"sv},
@@ -219,14 +221,27 @@ const char* coff_name(std::uint32_t m) {
     }
 }
 
+}  // namespace
+
 std::vector<Detected> one(std::string format, std::string detail, std::string_view family, std::string_view command) {
     return {Detected{std::move(format), std::move(detail), std::string(family), std::string(command)}};
 }
+
+namespace {
 
 // The Bink codec letter in a detail string: a printable ASCII letter as it is, anything else as \xNN.
 std::string codec_text(std::uint8_t ch) {
     if (ch >= 0x20 && ch < 0x7F && ch != '\'' && ch != '\\') return std::format("'{}'", static_cast<char>(ch));
     return std::format("'\\x{:02x}'", ch);
+}
+
+}  // namespace
+
+bool name_ends_with(std::string_view name, std::initializer_list<std::string_view> extensions) {
+    for (const std::string_view e : extensions) {
+        if (name.size() >= e.size() && std::equal(e.begin(), e.end(), name.end() - static_cast<std::ptrdiff_t>(e.size()), [](char a, char b) { return a == (b >= 'A' && b <= 'Z' ? b + 32 : b); })) return true;
+    }
+    return false;
 }
 
 std::uint32_t be32_or_zero(ByteView d, std::uint64_t off) {
@@ -235,7 +250,51 @@ std::uint32_t be32_or_zero(ByteView d, std::uint64_t off) {
     return ((*v & 0xFF) << 24) | ((*v & 0xFF00) << 8) | ((*v >> 8) & 0xFF00) | (*v >> 24);
 }
 
+namespace {
+
+// The detectors lanes registered, by priority; a snapshot is shared so identify never copies or holds the lock while a detector runs.
+struct DetectorEntry {
+    std::string lane;
+    int priority = 0;
+    Detector run;
+};
+// (function-local: a unit test registers lanes from a static initialiser, before this file's own globals would be made)
+struct DetectorTable {
+    std::mutex lock;
+    std::shared_ptr<const std::vector<DetectorEntry>> entries = std::make_shared<const std::vector<DetectorEntry>>();
+};
+DetectorTable& detector_table() {
+    static DetectorTable table;
+    return table;
+}
+
+std::shared_ptr<const std::vector<DetectorEntry>> detector_snapshot() {
+    DetectorTable& t = detector_table();
+    std::lock_guard hold(t.lock);
+    return t.entries;
+}
+
 }  // namespace
+
+void add_detector(std::string lane, int priority, Detector detector) {
+    DetectorTable& t = detector_table();
+    std::lock_guard hold(t.lock);
+    std::vector<DetectorEntry> next = *t.entries;
+    const auto at = std::find_if(next.begin(), next.end(), [priority](const DetectorEntry& e) { return e.priority > priority; });   // (after the equal ones)
+    next.insert(at, DetectorEntry{std::move(lane), priority, std::move(detector)});
+    t.entries = std::make_shared<const std::vector<DetectorEntry>>(std::move(next));
+}
+
+bool remove_detectors(std::string_view lane) {
+    DetectorTable& t = detector_table();
+    std::lock_guard hold(t.lock);
+    std::vector<DetectorEntry> next = *t.entries;
+    const auto end = std::remove_if(next.begin(), next.end(), [&](const DetectorEntry& e) { return e.lane == lane; });
+    if (end == next.end()) return false;
+    next.erase(end, next.end());
+    t.entries = std::make_shared<const std::vector<DetectorEntry>>(std::move(next));
+    return true;
+}
 
 std::vector<Detected> identify(ByteView file, std::string_view name) {
     const std::uint64_t size = file.size();
@@ -247,6 +306,8 @@ std::vector<Detected> identify(ByteView file, std::string_view name) {
                 const ByteView m = clamped(file, e + 4, 2);
                 const std::uint32_t machine = m.size() == 2 ? get<std::uint16_t>(m, 0, "detect") : 0;
                 const char* cpu = coff_name(machine);
+                if (machine == 0x8664 && try_get<std::uint16_t>(file, e + 24).value_or(0) == 0x20B && (try_get<std::uint16_t>(file, e + 24 + 70).value_or(0) & 0x1000) != 0)   // an x64 PE32+ built for the app sandbox: a UWP app's, the Xbox One / Series dev-mode kind
+                    return one("Xbox One / Series executable (PE32+, UWP)", std::format("x86-64, {} bytes, runs in the app container", size), "xboxone", "reach");
                 return one("PE executable", cpu ? std::string(cpu) : std::format("machine 0x{:04X}", machine),
                            machine == 0x01F2 ? "xbox360" : "windows", "info");
             }
@@ -278,11 +339,10 @@ std::vector<Detected> identify(ByteView file, std::string_view name) {
         if (0 < n && n < 30) return one("Mach-O universal binary", std::format("{} architectures", n), "apple", "");
         return one("Java class file", "", "java", "java");
     }
-    if (starts_with(head, 0, "PS-X EXE") && size >= 0x800) {   // a PlayStation executable: the header says where it starts and loads
-        return one("PlayStation executable (PS-X EXE)",
-                   std::format("entry 0x{:08X}, program at 0x{:08X}, {} bytes", get<std::uint32_t>(file, 0x10, "detect"),
-                               get<std::uint32_t>(file, 0x18, "detect"), size - 0x800),
-                   "playstation", "reach");
+    {   // the lanes' detectors (the platforms that registered one: engine/lane_registry.hpp)
+        const DetectInput input{file, head, size, name};
+        for (const DetectorEntry& entry : *detector_snapshot())
+            if (std::optional<std::vector<Detected>> found = entry.run(input)) return std::move(*found);
     }
     for (const Magic& m : kMagic) {
         if (starts_with(head, 0, m.magic)) {

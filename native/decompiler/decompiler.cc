@@ -16,6 +16,20 @@
 //                                             far pointers to such addresses)
 //   reg    <register> <hexValue>              a register's value everywhere, e.g. DS = the data
 //                                             segment of a 16-bit module
+//   P      <hexVA> <result> <args> [noreturn] the prototype of the F or X function at hexVA, for
+//                                             code that does not state it (PowerPC). Types are
+//                                             <bytes>[i|u|p|x|f][:name] (signed, unsigned,
+//                                             pointer, unknown, float), comma separated, `...`
+//                                             last for varargs, `void`, or `-` (left to the
+//                                             analysis). Stated parts are locked. noreturn: a
+//                                             call to it ends the caller's path.
+//                                             e.g. P 800716e8 void 4u:Code,4u,4u,4u,4u noreturn
+//                                             A type may also be a structure by name, `*<type>`
+//                                             (pointer), `[N]<type>` (array): `*IRP:Irp`.
+//   T      <Name> <hexSize> <hexOff>:<type>:<field> ...   a structure (each field its own column)
+//   G      <hexVA> <type> <name>              a global variable's name and type
+//   regtype <register> <type> <name>          a register's value on entry to every function, as
+//                                             a variable of that type: regtype r13 *KPCR pcr
 //
 // F may carry a fifth field, the calling-convention model by name (e.g. __stdcall16far), or
 // the word `inline`: a compiler helper that is part of every caller's prologue or epilogue
@@ -383,6 +397,29 @@ namespace {
 
 struct Fact { uint64_t va; std::string name; int pop; std::string model; int result = -1; std::vector<std::string> args; };   // result: bytes it returns in AX (DX:AX), when known
 struct Span { uint64_t va; std::vector<uint8_t> data; };
+// A function's prototype as the describer knows it (`P <hexVA> <result> <args> [noreturn]`),
+// for processors whose code does not state it (PowerPC: the arguments are in r3.., nothing in
+// the function says how many). Each type is one token, <type>[:name], where <type> is
+//   <bytes>[i|u|p|x|f]   a signed or unsigned integer, a pointer to bytes, a value of unknown
+//                        type or a float of that many bytes (`4`, `4u`, `4p`, `8x`, `8f`)
+//   <Name>               a structure a `T` line defines, by value
+//   *<type>              a pointer to one (`*IRP`, `*4u`, `**KTHREAD`)
+//   [<count>]<type>      an array (`[16]1u`) -- in a structure's fields
+// `void` as the result, `-` for "left to the analysis", `...` (last) for more arguments.
+struct ProtoType { std::string spec, name; };
+struct Proto {
+  bool resultKnown = false, resultVoid = false;
+  ProtoType result;
+  bool argsKnown = false, varargs = false;
+  std::vector<ProtoType> args;
+  bool noreturn = false;
+};
+// A structure (`T <Name> <hexSize> <hexOffset>:<type>:<field> ...`) and a global variable
+// (`G <hexVA> <type> <name>`): data-types the code does not state, named and laid out as the
+// describer knows them. A field or global's <type> is the grammar of ProtoType.
+struct FieldDef { int offset; std::string spec, name; };
+struct StructDef { std::string name; int size; std::vector<FieldDef> fields; };
+struct GlobalDef { uint64_t va; std::string spec, name; };
 // A call through a pointer (a driver's dispatch table, a callback): what it is passed, as the
 // code pushed it -- the callee is not known, so the analysis cannot tell what it takes.
 struct CallSite { uint64_t site; uint64_t func; int pop; std::string model; };
@@ -499,6 +536,202 @@ void applyX86Proto(Machine& m, Funcdata* fd, const std::string& name, int pop, b
   fp.setOutputLock(true);
 }
 
+// The <type> grammar above; `names` collects the structure names it uses (checked against the
+// `T` lines once the whole description is read).
+bool typeSpecOk(const std::string& t, std::set<std::string>* names) {
+  if (t.empty()) return false;
+  if (t[0] == '*') return typeSpecOk(t.substr(1), names);
+  if (t[0] == '[') {
+    size_t e = t.find(']');
+    if (e == std::string::npos || e == 1) return false;
+    for (size_t i = 1; i < e; ++i) if (!std::isdigit((unsigned char)t[i])) return false;
+    if (std::atoi(t.substr(1, e - 1).c_str()) <= 0) return false;
+    return typeSpecOk(t.substr(e + 1), names);
+  }
+  if (std::isdigit((unsigned char)t[0])) {
+    size_t i = 0;
+    while (i < t.size() && std::isdigit((unsigned char)t[i])) ++i;
+    int size = std::atoi(t.substr(0, i).c_str());
+    if (size <= 0 || size > 16) return false;
+    if (i == t.size()) return true;
+    return i + 1 == t.size() && std::string("iupxf").find(t[i]) != std::string::npos;
+  }
+  if (!(std::isalpha((unsigned char)t[0]) || t[0] == '_')) return false;
+  for (char c : t) if (!(std::isalnum((unsigned char)c) || c == '_')) return false;
+  if (names) names->insert(t);
+  return true;
+}
+
+// `<type>[:name]` (see ProtoType). False when the token is not one.
+bool parseProtoType(const std::string& tok, ProtoType& t, std::set<std::string>* names = nullptr) {
+  size_t c = tok.find(':');
+  t.spec = tok.substr(0, c);
+  t.name = c == std::string::npos ? std::string() : tok.substr(c + 1);
+  return typeSpecOk(t.spec, names);
+}
+
+bool parseProto(const std::vector<std::string>& f, Proto& p, std::string& why, std::set<std::string>* names) {
+  const std::string& r = f[2];
+  if (r == "void") { p.resultKnown = p.resultVoid = true; }
+  else if (r != "-") {
+    if (!parseProtoType(r, p.result, names)) { why = "result `" + r + "`"; return false; }
+    p.resultKnown = true;
+  }
+  const std::string& a = f[3];
+  if (a == "void") p.argsKnown = true;
+  else if (a != "-") {
+    p.argsKnown = true;
+    std::stringstream as(a);
+    std::string t;
+    while (std::getline(as, t, ',')) {
+      if (t == "...") { p.varargs = true; continue; }
+      if (p.varargs) { why = "`...` before the last argument"; return false; }
+      ProtoType pt;
+      if (!parseProtoType(t, pt, names)) { why = "argument `" + t + "`"; return false; }
+      p.args.push_back(pt);
+    }
+  }
+  for (size_t i = 4; i < f.size(); ++i) {
+    if (f[i] == "noreturn") p.noreturn = true;
+    else if (!f[i].empty()) { why = "flag `" + f[i] + "`"; return false; }
+  }
+  return true;
+}
+
+// A <type> as the machine's data-type (structures by the names their `T` lines gave them, made
+// in setUp before anything uses them).
+Datatype* resolveType(Machine& m, const std::string& t) {
+  if (t[0] == '*') {
+    Datatype* to = resolveType(m, t.substr(1));
+    return m.types->getTypePointer(m.types->getSizeOfPointer(), to, m.getDefaultDataSpace()->getWordSize());
+  }
+  if (t[0] == '[') {
+    size_t e = t.find(']');
+    Datatype* el = resolveType(m, t.substr(e + 1));
+    return m.types->getTypeArray(std::atoi(t.substr(1, e - 1).c_str()), el);
+  }
+  if (std::isdigit((unsigned char)t[0])) {
+    size_t i = 0;
+    while (i < t.size() && std::isdigit((unsigned char)t[i])) ++i;
+    int size = std::atoi(t.substr(0, i).c_str());
+    switch (i < t.size() ? t[i] : 'i') {
+      case 'u': return m.types->getBase(size, TYPE_UINT);
+      case 'x': return m.types->getBase(size, TYPE_UNKNOWN);
+      case 'f': return m.types->getBase(size, TYPE_FLOAT);
+      case 'p': return m.types->getTypePointer(size, m.types->getBase(1, TYPE_UNKNOWN),
+                                                m.getDefaultDataSpace()->getWordSize());
+      default:  return m.types->getBase(size, TYPE_INT);
+    }
+  }
+  return m.types->findByName(t);
+}
+Datatype* protoDatatype(Machine& m, const ProtoType& t) { return resolveType(m, t.spec); }
+
+// PowerPC, more than eight integer arguments: the homed cspec describes no stack arguments (see
+// its header: a general "the stack above sp+8 is arguments" made locals read as outgoing
+// arguments), so the model cannot place a ninth. A stated prototype says exactly how many there
+// are, so each is placed by hand: r3..r10, then the caller's 8-byte slots from sp+0x50 (the
+// Xbox 360 compilers' layout: every caller of NtCreateFile stores its ninth at sp+0x54), a value
+// smaller than its register or slot in the low-order (big-endian: last) bytes. Only integers and
+// pointers -- with a float argument the prototype is left as the model could make it.
+void placeStackArguments(Machine& m, FuncProto& fp, const Proto& p, const PrototypePieces& pieces) {
+  if (!m.translate->isBigEndian()) return;
+  const VarnodeData* r3 = nullptr;
+  try { r3 = &m.translate->getRegister("r3"); } catch (LowlevelError&) { return; }
+  auto plain = [](Datatype* t) {                   // (an integer or pointer that fits a register)
+    type_metatype mt = t->getMetatype();
+    return t->getSize() <= 8 && mt != TYPE_FLOAT && mt != TYPE_STRUCT && mt != TYPE_ARRAY && mt != TYPE_UNION;
+  };
+  for (Datatype* t : pieces.intypes)
+    if (!plain(t)) return;
+  if (pieces.outtype->getMetatype() != TYPE_VOID && !plain(pieces.outtype)) return;
+  AddrSpace* stack = m.getStackSpace();
+  if (stack == nullptr) return;
+  fp.clearInput();
+  ParameterPieces out;
+  out.type = pieces.outtype;
+  out.flags = 0;
+  if (out.type->getMetatype() == TYPE_VOID) out.addr = Address();
+  else out.addr = Address(r3->space, r3->offset + (8 - out.type->getSize()));
+  fp.setOutput(out);
+  for (size_t i = 0; i < p.args.size(); ++i) {
+    ParameterPieces in;
+    in.type = pieces.intypes[i];
+    in.flags = ParameterPieces::typelock | ParameterPieces::namelock;
+    const int sz = in.type->getSize();
+    if (i < 8) {
+      const VarnodeData& r = m.translate->getRegister("r" + std::to_string(3 + i));
+      in.addr = Address(r.space, r.offset + (8 - sz));
+    } else {
+      in.addr = Address(stack, 0x50 + 8 * (i - 8) + (8 - sz));
+    }
+    fp.setParam((int4)i, pieces.innames[i], in);
+  }
+  fp.setInputErrors(false);
+}
+
+// The `T` structures, as the machine's data-types: all named first (a field may point to one
+// defined later, or to its own structure), then laid out -- a structure held by value in another
+// laid out before it. A layout that does not fit (a field past the end, two fields overlapping)
+// is an error in the description.
+void buildStructs(Machine& m, const std::vector<StructDef>& defs) {
+  std::map<std::string, size_t> index;
+  for (size_t i = 0; i < defs.size(); ++i) {
+    index[defs[i].name] = i;
+    m.types->getTypeStruct(defs[i].name);
+  }
+  std::vector<int> state(defs.size(), 0);         // 0 not laid out, 1 being laid out, 2 done
+  std::function<void(size_t)> layOut = [&](size_t i) {
+    if (state[i] == 2) return;
+    if (state[i] == 1) throw LowlevelError("structure " + defs[i].name + " holds itself by value");
+    state[i] = 1;
+    std::vector<TypeField> fields;
+    int4 id = 0;
+    for (const auto& f : defs[i].fields) {
+      std::string base = f.spec;                   // (what it holds by value: past any [N])
+      while (!base.empty() && base[0] == '[') base = base.substr(base.find(']') + 1);
+      if (!base.empty() && base[0] != '*') {
+        auto dep = index.find(base);
+        if (dep != index.end()) layOut(dep->second);
+      }
+      Datatype* t = resolveType(m, f.spec);
+      if (t == nullptr) throw LowlevelError("structure " + defs[i].name + ": unknown type " + f.spec);
+      fields.emplace_back(id++, (int4)f.offset, f.name, t);
+    }
+    std::sort(fields.begin(), fields.end(), [](const TypeField& a, const TypeField& b) { return a.offset < b.offset; });
+    m.types->assignFixedFields((TypeStruct*)m.types->findByName(defs[i].name), fields, (int4)defs[i].size);
+    state[i] = 2;
+  };
+  for (size_t i = 0; i < defs.size(); ++i) layOut(i);
+}
+
+// The describer's prototype over whatever the model gave: the arguments and the result it
+// states are locked (each caller passes exactly those, the body reads them as those types); what
+// it leaves as `-` stays the analysis's. noreturn: a call to it ends the caller's path there --
+// without it the analysis follows `bl KeBugCheckEx` into the padding after it, or into the next
+// function.
+void applyProto(Machine& m, Funcdata* fd, const std::string& name, const Proto& p) {
+  FuncProto& fp = fd->getFuncProto();
+  if (p.argsKnown || p.resultKnown) {
+    PrototypePieces pieces;
+    pieces.model = m.getModel(fp.getModelName());
+    pieces.name = name;
+    // (an unstated result: a placeholder, unlocked -- the analysis decides it as before)
+    pieces.outtype = (!p.resultKnown || p.resultVoid) ? m.types->getTypeVoid() : protoDatatype(m, p.result);
+    pieces.firstVarArgSlot = p.varargs ? (int)p.args.size() : -1;
+    for (size_t i = 0; i < p.args.size(); ++i) {
+      pieces.intypes.push_back(protoDatatype(m, p.args[i]));
+      pieces.innames.push_back(p.args[i].name.empty() ? "a" + std::to_string(i + 1) : p.args[i].name);
+    }
+    fp.setPieces(pieces);
+    if (fp.hasInputErrors()) placeStackArguments(m, fp, p, pieces);
+    fp.setInputLock(p.argsKnown);
+    fp.setOutputLock(p.resultKnown);
+    fp.setModelLock(true);
+  }
+  if (p.noreturn) fp.setNoReturn(true);
+}
+
 bool readFile(const std::string& path, uint64_t off, uint64_t size, std::vector<uint8_t>& out) {
   std::ifstream in(path, std::ios::binary);
   if (!in) return false;
@@ -525,10 +758,18 @@ struct Description {
   std::string path, arch;
   std::vector<Fact> funcs, imports, externs;
   std::vector<std::pair<std::string, uint64_t>> regs;
+  // `regtype <register> <type> <name>`: what a register holds on entry to every function, typed and
+  // named (PowerPC kernel code: r13 is the processor's KPCR, never written)
+  struct RegType { std::string reg, spec, name; };
+  std::vector<RegType> regtypes;
   std::shared_ptr<const std::vector<Span>> spans;
   std::vector<CallSite> calls;
   std::vector<JumpOverride> jumps;
   std::vector<uint64_t> retjumps;                  // returns that are jumps (`R <address>`)
+  std::map<uint64_t, Proto> protos;                // `P` lines, by function address
+  std::vector<StructDef> structs;                  // `T` lines
+  std::vector<GlobalDef> globals;                  // `G` lines
+  std::set<std::string> typeNames;                 // structures the types above name
   std::set<uint64_t> only;
   bool x86_32 = false;
   bool flat = false;                               // (one address space: every processor but 16-bit x86)
@@ -646,9 +887,18 @@ void setUp(Analysis& a, const Description& d) {
       if (f.pop >= 0) fp.setExtraPop(f.pop + ret_addr);
     }
   };
+  buildStructs(m, d.structs);
+  for (const auto& g : d.globals) {               // (named and typed: the analysis keeps them)
+    Datatype* t = resolveType(m, g.spec);
+    if (t == nullptr) throw LowlevelError("global " + g.name + ": unknown type " + g.spec);
+    glb->addSymbol(g.name, t, Address(m.getDefaultDataSpace(), (uintb)g.va), Address());
+  }
   for (const auto& x : d.externs) {
     Address ea(code, (uintb)x.va);
-    applyModel(glb->addFunction(ea, x.name)->getFunction(), x);
+    Funcdata* fd = glb->addFunction(ea, x.name)->getFunction();
+    applyModel(fd, x);
+    auto p = d.protos.find(x.va);
+    if (p != d.protos.end()) applyProto(m, fd, x.name, p->second);
   }
   // 16-bit: the software interrupts. The compiler spec turns `INT n` into a call to F000:n*16
   // (its swi fixup); each of those is a function int<n> taking its arguments and giving its
@@ -669,7 +919,23 @@ void setUp(Analysis& a, const Description& d) {
     Address addr(code, (uintb)f.va);
     Funcdata* fd = glb->addFunction(addr, f.name)->getFunction();
     applyModel(fd, f);
+    auto p = d.protos.find(f.va);
+    if (p != d.protos.end() && f.model != "inline") applyProto(m, fd, f.name, p->second);
     if (f.model != "inline" && (d.only.empty() || d.only.count(f.va))) a.todo.push_back({fd, f});
+  }
+  // each register's value on entry, as a variable of every function's own (its local scope, over
+  // the whole function: the analysis reads `pcr->current_irql`, not `*(in_r13 + 0x18)`). The value
+  // sits in the register's low-order bytes when the type is smaller (big-endian: the last ones).
+  for (const auto& rt : d.regtypes) {
+    const VarnodeData& r = m.translate->getRegister(rt.reg);
+    Datatype* t = resolveType(m, rt.spec);
+    if (t == nullptr || t->getSize() > (int4)r.size) throw LowlevelError("regtype " + rt.reg + ": type " + rt.spec);
+    Address ra(r.space, r.offset + (m.translate->isBigEndian() ? r.size - t->getSize() : 0));
+    for (auto& td : a.todo) {
+      ScopeLocal* loc = td.first->getScopeLocal();
+      Symbol* sym = loc->addSymbol(rt.name, t, ra, Address())->getSymbol();
+      loc->setAttribute(sym, Varnode::typelock | Varnode::namelock);
+    }
   }
   for (MapIterator it = glb->begin(); it != glb->end(); ++it) a.registered.insert((*it)->getSymbol());
 }
@@ -1600,7 +1866,10 @@ ProtoSnap snapProto(Machine& m, FuncProto& fp, const std::string& name) {
 }
 
 void restoreProto(FuncProto& fp, const ProtoSnap& s) {
-  if (s.in_lock) fp.setPieces(s.pieces);
+  // (unlocked too: what the analysis committed -- its parameters, its result -- would be what the
+  // next function to call it starts from, so the C of a function would depend on which functions
+  // the same analysis wrote before it)
+  fp.setPieces(s.pieces);
   fp.setExtraPop(s.pop);
   fp.setInputLock(s.in_lock);                    // (unlocked: the analysis's parameters go with it)
   fp.setOutputLock(s.out_lock);
@@ -1999,9 +2268,16 @@ void decompileOne(Analysis& a, const Description& d, size_t i, std::ostream& out
   m.print->setOutputStream(&out);
   out << "/*@@ " << t.second.name << " " << std::hex << t.second.va << std::dec << " */" << std::endl;
   governor::begin_function();
-  ProtoSnap snap;
-  bool proto_changed = false;
-  if (g_structs) snap = snapProto(m, t.first->getFuncProto(), t.second.name);
+  // Its prototype as the description set it, put back once it is written. The analysis commits
+  // what it found to the function's own prototype -- an unlocked one's parameters and result, and
+  // even a locked one's argument of unknown type, whose size alone is locked (VdPersistDisplay's
+  // `4x` first argument read as `int4 *`) -- and every caller decompiled after it, by the same
+  // analysis, then started from that. With CB_THREADS>1 which callers come after it varies from
+  // run to run, and so did their C.
+  ProtoSnap snap = snapProto(m, t.first->getFuncProto(), t.second.name);
+  FuncProto* before = new FuncProto();
+  before->copy(t.first->getFuncProto());
+  bool proto_changed = true;
   try {
     // its calls through pointers: each passed the words the code pushed before it, removed
     // by the callee (Windows' drivers and callbacks are Pascal). Every call's override is
@@ -2135,12 +2411,20 @@ void decompileOne(Analysis& a, const Description& d, size_t i, std::ostream& out
   } catch (LowlevelError& e) {
     out << "/* decompile failed: " << e.explain << " */" << std::endl;
   }
-  if (proto_changed) restoreProto(t.first->getFuncProto(), snap);
   out << std::endl;
   governor::end_function();
   m.clearAnalysis(t.first);                      // free this function's analysis; keep its symbol
   t.first->getOverride().clear();                // ...and the call overrides it was given (they were
                                                  // kept for the whole run: every function, every call)
+  // its prototype as it was before: the parameters' types (restoreProto), then everything else
+  // the prototype holds -- flags, extra pop, effects, the result (FuncProto::copy)
+  // (a `P` line's prototype is laid again by applyProto: a ninth argument and on are placed by
+  // hand -- placeStackArguments -- which setPieces alone cannot)
+  auto pl = d.protos.find(t.second.va);
+  if (pl != d.protos.end()) applyProto(m, t.first, t.second.name, pl->second);
+  else if (proto_changed) restoreProto(t.first->getFuncProto(), snap);
+  t.first->getFuncProto().copy(*before);
+  delete before;
   forgetGlobals(a);
 }
 
@@ -2201,11 +2485,52 @@ int main(int argc, char** argv) {
         if (!j.targets.empty()) d.jumps.push_back(j);
       } else if (f.size() >= 2 && f[0] == "R") {
         d.retjumps.push_back(strtoull(f[1].c_str(), nullptr, 16));
+      } else if (f[0] == "regtype") {
+        if (f.size() < 4 || !typeSpecOk(f[2], &d.typeNames) || f[3].empty()) {
+          std::fprintf(stderr, "FAIL: bad regtype line: %s\n", line.c_str());
+          return 1;
+        }
+        d.regtypes.push_back({f[1], f[2], f[3]});
       } else if (f.size() >= 3 && f[0] == "reg") {
         d.regs.push_back({f[1], strtoull(f[2].c_str(), nullptr, 16)});
+      } else if (f[0] == "P") {
+        Proto p;
+        std::string why = "too few fields";
+        if (f.size() < 4 || !parseProto(f, p, why, &d.typeNames)) {
+          std::fprintf(stderr, "FAIL: bad P line (%s): %s\n", why.c_str(), line.c_str());
+          return 1;
+        }
+        d.protos[strtoull(f[1].c_str(), nullptr, 16)] = p;
+      } else if (f[0] == "T") {
+        StructDef sd;
+        bool ok = f.size() >= 3 && typeSpecOk(f[1], nullptr) && !std::isdigit((unsigned char)f[1][0]) &&
+                  f[1][0] != '*' && f[1][0] != '[';
+        if (ok) { sd.name = f[1]; sd.size = (int)strtol(f[2].c_str(), nullptr, 16); }
+        ok = ok && sd.size > 0;
+        for (size_t i = 3; ok && i < f.size(); ++i) {
+          if (f[i].empty()) continue;
+          size_t a = f[i].find(':'), b = a == std::string::npos ? a : f[i].find(':', a + 1);
+          if (b == std::string::npos) { ok = false; break; }
+          FieldDef fd{(int)strtol(f[i].substr(0, a).c_str(), nullptr, 16), f[i].substr(a + 1, b - a - 1), f[i].substr(b + 1)};
+          ok = typeSpecOk(fd.spec, &d.typeNames) && !fd.name.empty();
+          sd.fields.push_back(fd);
+        }
+        if (!ok) { std::fprintf(stderr, "FAIL: bad T line: %s\n", line.c_str()); return 1; }
+        d.structs.push_back(sd);
+      } else if (f[0] == "G") {
+        if (f.size() < 4 || !typeSpecOk(f[2], &d.typeNames) || f[3].empty()) {
+          std::fprintf(stderr, "FAIL: bad G line: %s\n", line.c_str());
+          return 1;
+        }
+        d.globals.push_back({strtoull(f[1].c_str(), nullptr, 16), f[2], f[3]});
       }
     }
     d.spans = spans;
+  }
+  for (const auto& n : d.typeNames) {              // every structure a type names is defined
+    bool found = false;
+    for (const auto& sd : d.structs) found = found || sd.name == n;
+    if (!found) { std::fprintf(stderr, "FAIL: no T line defines %s\n", n.c_str()); return 1; }
   }
   if (d.arch.empty() || d.spans->empty()) { std::fprintf(stderr, "FAIL: the description names no arch or no bytes\n"); return 1; }
   for (int i = 2; i < argc; ++i)
