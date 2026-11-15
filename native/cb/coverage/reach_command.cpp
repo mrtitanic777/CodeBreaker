@@ -5,24 +5,12 @@
 
 #include "cb/engine/function_store.hpp"
 #include "cb/engine/lane_kit.hpp"
+#include "cb/engine/lane_registry.hpp"
 #include "cb/formats/detect.hpp"
-#include "cb/formats/gb.hpp"
-#include "cb/formats/genesis.hpp"
-#include "cb/formats/psx.hpp"
-#include "cb/formats/msx.hpp"
-#include "cb/formats/nes.hpp"
 #include "cb/formats/pe.hpp"
-#include "cb/formats/sms.hpp"
 #include "cb/formats/xex.hpp"
-#include "cb/formats/zx.hpp"
 #include "cb/platforms/dos.hpp"
-#include "cb/platforms/gb.hpp"
-#include "cb/platforms/genesis.hpp"
-#include "cb/platforms/ps1.hpp"
 #include "cb/platforms/java.hpp"
-#include "cb/platforms/msx.hpp"
-#include "cb/platforms/nes.hpp"
-#include "cb/platforms/sms.hpp"
 #include "cb/platforms/vxd.hpp"
 #include "cb/platforms/win16.hpp"
 #include "cb/verify/lanes/java.hpp"
@@ -71,6 +59,7 @@ private:
 }  // namespace
 
 std::unique_ptr<platforms::Registry> standard_registry() {
+    engine::register_all_lanes();   // (the platform lanes: each gives its descriptor and its probe, engine/lane_registry.hpp)
     platforms::Probes probes;
     probes.executable_class = [](const std::filesystem::path& p) { return exe_kind_of(formats::detect::lane(p)); };
     probes.kind = [](const std::filesystem::path& p) { return exe_kind_of(formats::detect::kind(p)); };
@@ -83,13 +72,6 @@ std::unique_ptr<platforms::Registry> standard_registry() {
     };
     probes.holds_drivers = [](const std::filesystem::path& p) { return formats::detect::holds_drivers(p); };
     probes.is_xex = [](const std::filesystem::path& p) { return formats::xex::probe(p); };
-    probes.is_nes = [](const std::filesystem::path& p) { return formats::nes::probe(p); };
-    probes.is_sms = [](const std::filesystem::path& p) { return formats::sms::probe(p); };
-    probes.is_gb = [](const std::filesystem::path& p) { return formats::gb::probe(p); };
-    probes.is_genesis = [](const std::filesystem::path& p) { return formats::genesis::probe(p); };
-    probes.is_ps1 = [](const std::filesystem::path& p) { return formats::psx::probe(p); };
-    probes.is_msx = [](const std::filesystem::path& p) { return formats::msx::probe(p); };
-    probes.is_zx = [](const std::filesystem::path& p) { return formats::zx::probe(p); };
     probes.is_java_module = [](const std::filesystem::path& p) { return verify::lanes::JavaLane::is_module(p); };
     probes.xex_basefile = [](const std::filesystem::path& p) { return p; };
     probes.xbe_to_pe = [](const std::filesystem::path& p) { return p; };
@@ -98,16 +80,10 @@ std::unique_ptr<platforms::Registry> standard_registry() {
     registry->add(platforms::vxd());
     registry->add(platforms::win16());
     registry->add(platforms::win32());
-    registry->add(platforms::msx());
-    registry->add(platforms::zx());
-    registry->add(platforms::genesis());
-    registry->add(platforms::ps1());
-    registry->add(platforms::gb());
-    registry->add(platforms::sms());
-    registry->add(platforms::nes());
     registry->add(platforms::xbe());
     registry->add(platforms::xbox360());
     registry->add(platforms::java());
+    for (const auto& lane : engine::registered_lanes()) registry->add(engine::lane_platform(*lane));   // (the registered lanes, in the order of engine/lane_list.cpp)
     return registry;
 }
 
@@ -123,6 +99,7 @@ reach::Services services(const Environment& environment) {
     };
     s.state_dir = environment.config.state();
     s.checkout_root = environment.config.checkout_root();
+    s.program_extensions = engine::lane_program_extensions();
     return s;
 }
 

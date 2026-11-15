@@ -14,8 +14,7 @@ namespace {
 constexpr std::uint16_t kMachine386 = 0x014C;
 constexpr std::uint16_t kMachineXenon = 0x01F2;
 
-constexpr std::array<std::string_view, 14> kIdNames = {"java", "xbox360", "xbox", "nes", "sms",   "gb", "genesis", "ps1",
-                                                       "zx",   "msx",     "win32", "win16", "vxd", "dos"};
+constexpr std::array<std::string_view, 8> kIdNames = {"java", "xbox360", "xbox", "machine", "win32", "win16", "vxd", "dos"};
 static_assert(kIdNames.size() == kOrder.size());
 
 std::size_t order_index(Id id) {
@@ -84,8 +83,8 @@ std::string_view language_text(Language l) {
 // ---- the descriptors -------------------------------------------------------------------------------------------------
 Platform machine(const MachineSpec& spec) {
     Platform p;
-    p.id = spec.id;
-    p.name = std::string(id_text(spec.id));
+    p.id = Id::Machine;
+    p.name = spec.name;
     p.title = spec.title;
     p.family = spec.family;
     p.source = SourceLanguage::Asm;
@@ -169,7 +168,7 @@ Platform win32() {
 
 Platform zx() {
     MachineSpec s;
-    s.id = Id::Zx;
+    s.name = "zx";
     s.title = "ZX Spectrum";
     s.family = "z80";
     s.container = "snapshot or tape (.sna, .z80, .tap)";
@@ -183,10 +182,17 @@ Platform zx() {
 // ---- the registry --------------------------------------------------------------------------------------------------------
 void Registry::add(Platform platform) {
     for (const Platform& p : platforms_)
-        if (p.id == platform.id) throw UsageError(std::format("platform '{}' is added twice", id_text(platform.id)));
+        if (p.id == platform.id && (platform.id != Id::Machine || p.name == platform.name))   // (a machine is told by its name)
+            throw UsageError(std::format("platform '{}' is added twice", platform.id == Id::Machine ? platform.name : std::string(id_text(platform.id))));
     const std::size_t at = order_index(platform.id);
-    auto where = std::find_if(platforms_.begin(), platforms_.end(), [at](const Platform& p) { return order_index(p.id) > at; });
+    auto where = std::find_if(platforms_.begin(), platforms_.end(), [at](const Platform& p) { return order_index(p.id) > at; });   // (after the equal ones: machines keep the order added)
     platforms_.insert(where, std::move(platform));
+}
+
+bool Registry::complete() const {
+    for (const Id id : kOrder)
+        if (id != Id::Machine && std::none_of(platforms_.begin(), platforms_.end(), [id](const Platform& p) { return p.id == id; })) return false;
+    return true;
 }
 
 bool Registry::recognises(const Platform& platform, const std::filesystem::path& path) const {
@@ -206,13 +212,7 @@ bool Registry::recognises(const Platform& platform, const std::filesystem::path&
                        need(pr.pe_machine, "pe_machine")(path) == kMachineXenon;
             }
             case Id::Xbox: return starts_with_xbeh(path);
-            case Id::Nes: return need(pr.is_nes, "is_nes")(path);
-            case Id::Sms: return need(pr.is_sms, "is_sms")(path);
-            case Id::Gb: return need(pr.is_gb, "is_gb")(path);
-            case Id::Genesis: return need(pr.is_genesis, "is_genesis")(path);
-            case Id::Ps1: return need(pr.is_ps1, "is_ps1")(path);
-            case Id::Zx: return need(pr.is_zx, "is_zx")(path);
-            case Id::Msx: return need(pr.is_msx, "is_msx")(path);
+            case Id::Machine: return platform.recognise && platform.recognise(path);
             case Id::Win32: {
                 if (need(pr.executable_class, "executable_class")(path) != ExeKind::Pe) return false;
                 const std::optional<std::uint16_t> m = need(pr.pe_machine, "pe_machine")(path);
