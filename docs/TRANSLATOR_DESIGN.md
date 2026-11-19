@@ -545,7 +545,7 @@ the back end): interpolation with a format or alignment (`{x:F2}`), `yield`, `de
 ## Phase 2 as built (2026-11-15): the language features phase 1 left out
 
 Every feature below is a front end lowering into L2 and a back end writing it, never a pair of languages: what the C# front end lowers is
-what any back end gets (the Python front end does not lower `yield` or `await` yet: see "What is left" below). Each has a program in
+what any back end gets (the Python front end lowers `yield` in a generator function to `YieldReturn`; `await` is not lowered yet: see "What is left" below). Each has a program in
 `tests/translate/corpus/csharp_features/`, judged (`codebreaker judge-cs-cpp tests/translate/corpus/csharp_features`, and the unit test
 `translate.judge_cs_cpp.the_language_features_agree`): the C# runs beside its C++17 translation and the output and exit code must be equal.
 Built and run with g++ 15, clang 22 and MSVC 14.51.
@@ -612,10 +612,18 @@ Optionals, Exceptions, Logic): all lower, write, compile and agree with g++ 15, 
 and all round-trip through the C# back end. With the phase 1 corpus 23 of 23 programs agree on each of the three compilers. A parenthesised
 `(a || b) && c` was written `a || b && c` by the C++17 back end (an old bug, found by Logic.cs, fixed).
 
+**Python generators (2026-11-15).** A Python function with `yield` gets the result type `iter[item]` (the item type is what its yields join to,
+as the rounds of inference find more of it), the mod `iterator` and `YieldReturn` nodes; `yield from`, a bare `yield` and `async` are still
+refused. The L2 core's C++17 back end writes it as `return py::generate<T>([=](py::yielder<T>& py_y) mutable { ... py_y.yield_return(x); });`
+on the same stackful coroutine as C# (now `data/translate/runtime/cpp17/coro.hpp`, shared by csrt.hpp and py.hpp). The new judge,
+`codebreaker judge-py-cpp [FILE.py ...]` (default: tests/translate/corpus/python), lowers a module's zero-argument `run_*` functions,
+writes and compiles the module with a generated main, runs CPython on the same functions and compares the JSON answers (an exception
+as `{"error": class}`). tests/translate/corpus/python/Generators.py (six functions) agrees on g++, clang and MSVC;
+unit test `translate.judge_py_cpp.the_python_corpus_agrees`.
+
 **What is left.**
-- Python: its front end still refuses a generator (`dynamic:generator`) and `async`; `yield` needs inference of the generator's item
-  type and a lowering to `YieldReturn`, and the Python -> C++17 emitter (native/l2, cbl2.dll) a generator form (the coroutine of csrt.hpp
-  has a py.hpp twin to write). No Python judge exists yet either.
+- Python `async def` / `await` / asyncio: still refused (`dynamic:async`). It needs a Task type in the front end's type universe, the
+  asyncio calls (`run`, `sleep`, `gather`) mapped, and the scheduler of csrt.hpp shared with py.hpp (move it beside coro.hpp).
 - The other targets of the new nodes: the Java back end (`csharp_java`) and the C emitter decline them.
 - Corpus: real open-source C# (permissive) was not added: nothing was downloaded (a download needs the owner's yes), and the C# on this
   machine is GPL (Reko, ExtremeLauncher) or XNA-bound. Candidates to ask for are in docs/TESTED_SOFTWARE.md.
@@ -630,3 +638,34 @@ and all round-trip through the C# back end. With the phase 1 corpus 23 of 23 pro
    with name, source and size.
 2. **Corpora:** any programs, in any language, that you want converted.
 3. **Which console after the 360?**
+
+## Asking the hub what it can do (2026-11-18): the capability API
+
+A window or a command line must never hold a table of language pairs. It asks the translator: `native/cb/translate/capability.hpp`
+answers, for an input, which target languages are supported and, for each that is not, a short reason.
+
+```
+capability::targets_for_file("Bank.cs")        // a source file, by its language
+capability::targets_for_decompiled("c")        // a program whose decompiled output is C ("" : it comes back as assembly)
+capability::targets()                          // no input yet
+    -> [{id "original", name "Original", supported, reason, proof}, {"cpp17", "C++17", ...}, ...]
+```
+
+Three tables in `capability.cpp` are the only source of the answers, each kept next to the code it describes:
+
+| Table | Holds | Today |
+|---|---|---|
+| languages | every language with a front end (its extensions) or a back end (`back_end`) | C, C++03, C++17, C#, Java, Python (Python has no back end) |
+| paths | the (source, target) pairs wired end to end, the judge that proves each, the tools it needs | C# to C++17 (`judge-cs-cpp`), C# to C# (the round trip), Python to C++17 (`judge-py-cpp`) |
+| tools | what a path needs on this machine: the .NET SDK, a C++ compiler, Python, the L2 library | found the way the judges find them, once per process |
+
+A target is supported for a source when a path joins them and its tools are present. Otherwise the entry says why, in this order: no back
+end ("Python output is not supported yet"), no path ("C# to Java is not supported yet"), a missing tool ("needs the .NET SDK, which is not
+set up on this computer"). "Original" is not a translation: it is a program's own decompiled source, and for source code it is refused
+("This is source code already").
+
+`translate/translate_file.hpp` runs a path on one file with the judge's own steps (lower, write, build, run both, compare) and reports
+through an `Observer`: functions written of the total while translating, then the four steps of the check. The only success is `Agrees`;
+a translation that does not agree is never handed over (the conversion fails and leaves nothing), one the front end or back end declines is
+"cannot translate yet" with the construct named. Adding a language pair is a row in `paths()` and a runner in `translate_file.cpp`; the
+window, `codebreaker convert FILE --to LANG` and `--languages` pick it up with no change.

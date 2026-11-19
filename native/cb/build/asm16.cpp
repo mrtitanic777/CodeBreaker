@@ -1,12 +1,14 @@
 #include "cb/build/asm16.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <format>
 
 #include "cb/build/msc6.hpp"
 #include "cb/core/capstone_api.hpp"
 #include "cb/core/error.hpp"
+#include "cb/core/fs.hpp"
 #include "cb/core/text.hpp"
 
 namespace cb::build::asm16 {

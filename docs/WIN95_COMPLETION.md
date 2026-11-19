@@ -438,6 +438,63 @@ could not be tried on it without editing that file. So the gate gap for these tw
 stack-frame layout dependence of the decompiled C (item 18), and state in the data segment that callees (stubbed) would have changed between
 two messages (a window procedure is correct per call and wrong in sequence: the gate runs one call at a time).
 
+### 20. A sequence-aware gate (built, default off: `CB_SEQ=1`; it does NOT catch BEAR306 or sub_25_0429)
+
+**Design** (`judge_sequences` in verify/gate16/isolated16.cpp, run after the one-call inputs agree, for a function that removes 10 argument bytes, i.e. a window
+procedure's pwnd, message, wParam, lParam -- the last five words pushed). Three scripts, each a message run: WM_NCCREATE, WM_CREATE, NCCALCSIZE, SIZE, MOVE, SHOWWINDOW,
+ACTIVATE, SETFOCUS, ERASEBKGND, PAINT, then every message constant the function compares with (the directed inputs'), then DESTROY and NCDESTROY; the whole list twice per script.
+The scripts differ in wParam / lParam, in what an unmodelled Windows call returns, and in the data segment (as loaded, or the patterned one). `pwnd` is a fresh, zeroed 0x60-byte
+window structure in the data segment's zero tail. After every step both sides' prints are compared (calls, writes, result, SI/DI/DS) and so is the data segment each side has
+accumulated: the writes of every step are carried to the next as `DataOffset` memory (`mem_init`), each side its own. Modes of the value: `1` callees answered alike (as the one-call
+gate); `chain` the module's other functions run for real on both sides (a window word set by one callee and read by the next message's, carried too); `trace` prints how far each
+function got (stderr). The cache key carries the value (module_gate.cpp). Also new: `CB_FORCE_C=name` now overrides kept_as_asm.txt (module_build16.cpp), so a kept function can be
+tried as C without editing the file.
+
+**Result (USER of MINI.CAB, 1613 functions, private `CB_STATE`; both functions forced to C)**:
+- Both sequences runs (callees alike; and with `CB_FILL=1` as well) pass BEAR306 and sub_25_0429: sequence 1 and 3 run all the steps to the end on both sides with the same prints and
+  the same data segment; sequence 2 of BEAR306 faults at step 25 (WM_USER+3) on both sides alike. Gated set: identical to the baseline (40, `diff` of the names empty).
+  So **state kept in the data segment between messages is not what the gate misses**, at least with a window structure this simple, and filling BeginPaint's structure does not change it.
+- `chain` mode: gated 40 -> 41; the one new refusal is `sub_35_187A` ("sequence 1 step 2, WM_CREATE after NCCREATE: returns original f83c, ours 0"). It is a three-line window
+  procedure that calls sub_2_0B27 (assembly) then sub_35_085C or sub_35_08E1 (both C): the difference is most likely in one of those callees' C that the one-call gate cannot see
+  (their callees are stand-ins), not in sub_35_187A itself; not traced further. `chain` also stops BEAR306 at its WM_PAINT (both sides fault in the real callees), so it says nothing of it.
+  `chain` is therefore a lead, not a gate: a refusal blames the caller for a callee.
+- Cost: about +10 s on USER's 4 minute build (the sequences run for the functions that remove 10 bytes only).
+
+**What this leaves open for BEAR306 / sub_25_0429** (the doc's two remaining hypotheses were: data-segment state between messages -- refuted above; stack-frame layout dependence -- untried).
+BEAR306's C (MINI's, 10:1587) reads its per-window structure through `sub_2_0B27(0, a5)` (assembly, AX in) and creates it in WM_CREATE through `LocalAlloc` + `sub_2_0B54`, so the state a
+later message reads goes through callees the one-call gate stubs; `chain` would carry that but faults at WM_PAINT in the emulator. Next: make `chain` survive BeginPaint/EndPaint
+(models for the fills in a chain run, or make the callee's own structure fill run), or trace the all-15 boot with the function as C and as assembly (the isolated16 recorder / QEMU)
+and compare the calls from the first divergence. Nothing here is on by default; the proofs (`regress all15 --runs 2`, `regress install --runs 1`) were not run because nothing that
+changes what is built is on: with the switch off the build is unchanged (the only default-path edit is the kept_as_asm override that applies only when `CB_FORCE_C` is set).
+
+### 21. sub_35_187A explained; the boot-trace attempt for BEAR306 (2026-11-18)
+
+**sub_35_187A is a chain-mode artifact, not a defect.** Original: `mov ds, 1160h`, `si = sub_2_0B27(0, a5)` (assembly, near pointer in AX), then `sub_35_085C` or `sub_35_08E1`
+by bit 20h of `[si+2Ch]`; neither callee defines AX when its first tests skip the body (`test [si+2Ch], 8 / je end`: AX stays what the caller left, the near pointer), and
+sub_35_187A returns what they leave. The original therefore returns the window pointer (f83c in the run), the C returns 0: an unspecified result inherited through callees,
+the class of items 13 and 16. In `CB_SEQ=chain` mode the result is therefore no longer compared (calls and the carried data segment still are); the rerun of USER's MINI.CAB
+gives gated 40 (the baseline), no sequence refusals.
+
+**BEAR306 boot trace: not done; one approach ruled out.** Tried (default off, now removed) and found not to work: `CB_TRACE_WNDPROC=<name>` (module_build16.cpp for the C text,
+build/asm16.cpp for the kept-assembly text: write 0B3h and the message, wParam and window words to port 0E9h at the function's entry) and `CB_DEBUGCON_FILE=<path>`
+(setup16.cpp: QEMU `-debugcon`). A boot with either variant (BEAR306 as kept assembly with the probe; as C with the probe) is FAIL(dos) in 5m31s, while the same private
+state with nothing set is PASS in 1m15s: the guest cannot execute `out` there (ring 3, or no I/O permission), so the probe itself stops Setup and the debugcon file stays empty.
+A log has to go through memory, not a port: e.g. a ring buffer written in a block the probe allocates (GlobalAlloc through KERNEL) with a signature per record, and the VM's
+memory saved with the monitor's `pmemsave` after the failure and scanned for the records; or QEMU's gdb stub with a breakpoint at the function's linear address (code selector
+base from the LDT). Another way that needs no tracing: bisect by message -- keep BEAR306 as the original assembly under another name and have the C answer only a chosen
+set of messages itself, the rest delegated; each boot is 5 minutes, about 5 boots for 28 cases.
+**Correction:** there is no upper-case module-name trap. `kept_as_asm()` compares with `iequals` (unit-tested with `USER.EXE`), `Built::name` is lower-cased, and a clean rebuild
+of MINI's USER from the upper-case path applied the kept lines (BEAR306 and sub_25_0429 came out as kept assembly). The "lines did not apply" runs were my own probe edits and
+stale runs. The two probes (`CB_TRACE_WNDPROC`, `CB_DEBUGCON_FILE`) were removed.
+
+**Static reading** (original assembly against the decompiled C and against the compiled C variant): every case of BEAR306 matches in argument order, DX:AX result, SI/DI/DS
+saves and the 0x403 ES reads; the C is right as read. Two things it depends on without saying so: after `sub_2_0B27` the C copies `mov dx, ax` and answers 0x4c9 with `xor dx, ax`
+(0 only because DX equals AX there). So the failure is not in an obvious case; it is a message-level or placement effect.
+
+**Bisect by message** (`CB_BISECT=<function>:<hex>,<hex>[:<default>]`, default off; module_build16.cpp, module_build.cpp): the function's C answers only the listed messages (its
+fourth word); every other goes to `sub_1_5D4F` with the same arguments (the function's own default path); the function is left out of the gate (it is meant to differ). Used with
+`CB_FORCE_C=BEAR306`; `regress all15 --only USER.EXE --runs 1` on a private state, one boot at a time. Results below.
+
 Not converted (superseded by item 16):
 
 
@@ -451,3 +508,32 @@ Converted and proved this session: `WEP` (item 1, +11 functions in all) and the 
 `POWEREVENTPROC`: the gate was not changed, because `codebreaker teeth` was not run on a changed gate. Next, by size of
 class: register live-in in the lifter (43 + 10 + 5 here, plus the 5 small-module ones), then the fixed-segment size budget
 (73 + 2 + 10 small), then DS-leaving callees (23).
+
+## State at the end of this run (2026-11-15) and the next step
+
+Proven and on (snapshot b4547db78): the register-save rule (`WEP`), the prologue-free refit of frame-less stubs, the word-alignment-free packing for `-os`
+objects, the compiler change in the OpenWatcom fork (no BP frame for a routine that never reads its stack parameters; rel/binnt64 holds it, originals in
+backup-20261115), caller results (DX:AX), the unspecified-result rule for `in_AX`, the DS classifier (USER's callers of sub_1_5D4F), and the unspecified-DX rule
+for GDI (`CB_DX_SHARED`, `CB_DX_UNSPECIFIED`, both on, `=0` turns each off). Each passed `regress all15 --runs 2` and `regress install --runs 1`.
+Today's counts (`regress all15`): KRNL386 C 21, GDI C 132 / gated 16, USER C 574 / gated 40, SOUND 6, SYSTEM 2, VER 24; every other module as at the start.
+Since the audit's start: all15 C 753 -> about 800 functions, none lost.
+
+Built, off by default: the Windows-call structure fill (`CB_FILL=1`, item 19). It moves no verdict (identical gated sets) and does not explain the two
+failures below.
+
+**Next step: a sequence-aware gate, for `BEAR306` and `sub_25_0429`** (both in data/build/kept_as_asm.txt; their C passes the gate and breaks the all-15 boot
+once it is used: FAIL(dos) and "error box before Welcome"). What is known (items 15, 18, 19): the DS reading of their call of sub_1_5D4F is right; the gate runs
+one call at a time with callees stubbed; filling the structures Windows calls write does not change either verdict; `CB_FORCE_C` does not override kept_as_asm.txt
+(to try BEAR306 as C remove its line temporarily, or add that override). The untried hypothesis: a window procedure is right per call and wrong in
+sequence -- the data segment (and the per-window struct a window's near handle points at) left by one message is what the next one reads. So: let the gate
+run a short script of messages through the same function and data segment on both sides (WM_NCCREATE, WM_CREATE, WM_SIZE, WM_PAINT ... taken from the message
+constants the function compares with, which the "directed" inputs already hold), carrying the data between the calls, and compare after each. Prove
+it first does not move existing verdicts (as item 19 did: compare the gated name sets before/after for USER and GDI), then try the two functions; a verdict that
+changes for a third function goes back to assembly. Alternatives if that finds nothing: trace the all-15 boot with the function as C and as assembly (QEMU or the
+isolated16 recorder) and compare the calls it makes from its first divergence; or bisect inside the function by keeping one `case` of its switch as instructions.
+
+Tools and habits learned this run (for the next agent): `bash state/work/locked.sh` for shared builds; `state/work/build_tests.cmd` (cb_tests) and
+`cmake --build state\cxx\cb --target codebreaker` (the exe); run regress on a private copy of the exe (`cp state/cxx/cb/bin/codebreaker.exe *.dll` into your
+scratch folder) so another session's build cannot replace it; never run two series scripts at once (a stopped task leaves its child running); wait for a free
+decompile slot (state/slots, four for the whole machine: a regress install may queue behind other sessions' decompiles); a regress run prints each module's
+C / asm / gated; `state/build/<m>/module.l2.json` carries each function's recorded reason; `CB_ASM_ONLY` subsets move other functions and are not a reliable bisection.
