@@ -5,6 +5,7 @@
 // function the compiler rejects, or whose segment does not fit, becomes a stand-in and the module is linked again.
 
 #include <algorithm>
+#include <cstdio>
 #include <format>
 #include <map>
 #include <set>
@@ -211,7 +212,35 @@ void compile_functions(Ctx16& c) {
             if (!c.m.near.contains(*target) || (where != c.segment_of.end() && where->second == seg)) return *target;
             return std::nullopt;
         });
+        // A function's address stored as two plain words (a window class built on the stack) goes to the function where it lands. CB_FN_PTR_STORES=1 (default off
+        // until the all-15 and install proofs).
+        if (env_is_set("CB_FN_PTR_STORES")) {
+            c.texts[name] = name_function_pointer_stores(c.texts[name], [&](std::uint64_t va) -> std::optional<std::string> {
+                const std::string* target = c.by_va.find(va);
+                if (target == nullptr || c.m.near.contains(*target) || !c.segment_of.contains(*target)) return std::nullopt;
+                return *target;
+            });
+        }
         c.texts[name] = unspecified_entry_result(std::move(c.texts[name]));
+        // (CB_BISECT=<name>:<hex>,<hex>[:<default>]: a window procedure of five words answers only those messages (its fourth word) with its own C; every other
+        // goes to `<default>` (sub_1_5D4F, the DefWindowProc-like call of USER's wndprocs) with the same arguments. For finding which message's C breaks a
+        // boot: run with a set, and halve it. The function is not run beside the original by the gate (module_build.cpp), whose answer it would differ from.)
+        if (const std::optional<std::string> bisect = env_value("CB_BISECT")) {
+            const std::vector<std::string_view> parts = text::split(*bisect, ':');
+            if (parts.size() >= 2 && parts[0] == name) {
+                std::string test;
+                for (const std::string_view m : text::split(parts[1], ',')) {
+                    if (m.empty()) continue;
+                    test += std::string(test.empty() ? "" : " && ") + "a4 != 0x" + std::string(m);
+                }
+                if (test.empty()) test = "a4 != 0x7FFE";
+                const std::string fallback = parts.size() > 2 ? std::string(parts[2]) : "sub_1_5D4F";
+                std::string& t = c.texts[name];
+                const std::size_t open = t.find('{');
+                const std::size_t blank = open == std::string::npos ? std::string::npos : t.find("\n\n", open);   // (the blank line after the declarations)
+                if (blank != std::string::npos) t.insert(blank + 2, "  if (" + test + ") return " + fallback + "(a1,a2,a3,a4,a5);\n");
+            }
+        }
     }
     std::vector<functions::Group> groups;
     for (const auto& [seg, names] : c.by_segment) groups.push_back({c.flags_for(seg), names, c.folder / std::format("s{:02d}", seg)});
@@ -435,7 +464,10 @@ void decide_forced(Ctx16& c) {
         std::error_code ec;
         if (!c.services.kept_as_asm_file.empty() && stdfs::is_regular_file(c.services.kept_as_asm_file, ec)) kept_text = read_text_lossy(c.services.kept_as_asm_file);
         for (const auto& [name, why] : kept_as_asm(kept_text, b.name)) {   // (C a whole run of the module showed wrong)
-            if (c.stems.contains(name)) {
+            // (CB_FORCE_C names are C whatever this file says: an experiment's way to try a kept function without editing the file)
+            const std::string force_c_text = env_text("CB_FORCE_C");
+            const std::vector<std::string_view> force_c = text::split(force_c_text, ',');
+            if (c.stems.contains(name) && std::find(force_c.begin(), force_c.end(), std::string_view(name)) == force_c.end()) {
                 c.forced.insert(name);
                 c.evidence(name, "kept as its instructions (build/kept_as_asm.txt): " + why);
             }

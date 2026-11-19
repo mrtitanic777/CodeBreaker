@@ -1,10 +1,13 @@
 exit: 0
 --- stdout
 usage: codebreaker <command> [arguments]
-       codebreaker               with no command, in a terminal: the terminal interface (ui)
+       codebreaker               with no command: the CodeBreaker window (app)
 
-    ui [module]                     CodeBreaker in the command prompt: the corpus, a module's functions, their C,
-                                    assembly, calls and verdicts, jobs followed live
+    app [--screenshot PNG ...]      the CodeBreaker window, what `codebreaker` starts with no command; --screenshot
+                                    PNG draws it to a file
+    convert FILE [--to LANG] [--out DIR] [--languages]
+                                    one file in, a folder of source code out: the pipeline the window drives (source
+                                    code is translated with --to, proved by running both)
     module <name> [--no-verify]     reconstruct one module: decompile, build, judge, write its source
     scoreboard                      rewrite the scoreboard from stored results
     place <module> ... | --all      where each module's source goes in the source tree
@@ -91,8 +94,8 @@ usage: codebreaker <command> [arguments]
                                     lane for yet), and with --judge how far its lane gets; a few of each platform, one
                                     at a time
     mcp [--http PORT]               CodeBreaker as an MCP server for an assistant (stdio; or HTTP with a token)
-    serve [--status|--stop]         the CodeBreaker service: one process the terminal interface, the MCP servers and
-                                    `facts` all ask (started on demand; exits when idle)
+    serve [--status|--stop]         the CodeBreaker service: one process the MCP servers and `facts` all ask (started
+                                    on demand; exits when idle)
     progress [--once]               watch a running sweep
     settings                        every setting, and whether what it names is there
     cache [--stats|--prune|--clear] what the cache keeps, kind by kind; old generations dropped, the cap
@@ -117,6 +120,11 @@ usage: codebreaker <command> [arguments]
                                     by the Roslyn front end, written by the C++17 back end, compiled by the host C++
                                     compiler and run beside the C# program; a score table (lowers, writes, compiles,
                                     agrees)
+    judge-py-cpp [--cxx gcc|clang|msvc|PATH] [--keep] [--work DIR] [FILE.py ...]
+                                    Python -> C++17 judged by running both: each module's run_* functions (default:
+                                    the Python corpus) lowered by the Python front end, written by the L2 core's C++17
+                                    back end, compiled by the host C++ compiler and run beside CPython; a score table
+                                    (lowers, writes, compiles, agrees)
     java <tool> ...                 the Java transpiler: a Java program as C++03 (convert, decompile, worklist, ...;
                                     `java --help` lists them)
     score16 [options]               the 16-bit gate's scoreboard: each 16-bit module's C beside its own assembly

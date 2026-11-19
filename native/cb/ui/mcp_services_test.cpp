@@ -66,7 +66,7 @@ CB_TEST("ui.mcp.standard_services_fill_every_service", [] {
     CB_CHECK(s.ledger && s.progress && s.names && s.identified && s.ordinal_name && s.stored_candidates && s.set_name && s.modules_with_body);
     CB_CHECK(s.usage && s.command_names && s.command_help);
     CB_CHECK(s.disasm && s.xrefs && s.decompile_function && s.compare && s.diff && s.version);
-    CB_CHECK_EQ(s.version(), "1.0.0");
+    CB_CHECK_EQ(s.version(), "2.0.0");
 });
 
 CB_TEST("ui.mcp.the_code_is_read_as_recorded", [] {
@@ -146,7 +146,7 @@ CB_TEST("ui.mcp.the_command_table_is_the_catalog", [] {
     bool has_decompile = false, has_ui = false;
     for (const Json& c : commands["runnable"]) {
         has_decompile = has_decompile || c == "decompile";
-        has_ui = has_ui || c == "ui";   // (the interfaces are not run as jobs)
+        has_ui = has_ui || c == "app";   // (the interfaces are not run as jobs)
     }
     CB_CHECK(has_decompile);
     CB_CHECK(!has_ui);
