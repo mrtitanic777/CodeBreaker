@@ -107,6 +107,52 @@ CB_TEST("app.convert.counts_inside_a_stage_move_the_percentage_honestly", [] {
     CB_CHECK(f.percent_never_goes_down());
 });
 
+CB_TEST("app.convert.the_stream_carries_the_files_first_bytes_the_source_written_and_the_files_moved", [] {
+    CvFixture f;
+    Route route = cv_test_route({State::Opening, State::Disassembling});
+    const Outcome done = convert(f.request(), cv_test_planner(route), f.listener(), f.cancel);
+    CB_CHECK(done.state == State::Done);
+    std::vector<std::string> lines;
+    for (const Progress& p : f.seen) lines.insert(lines.end(), p.lines.begin(), p.lines.end());
+    CB_CHECK(!lines.empty());
+    CB_CHECK_EQ(lines.front().substr(0, 18), std::string("0000  01 02 03 04 "));   // the input's first bytes, while it is identified
+    const auto has = [&](std::string_view s) { return std::find(lines.begin(), lines.end(), s) != lines.end(); };
+    CB_CHECK(has("=== out.asm ==="));          // each source file the route wrote, by name, then its text
+    CB_CHECK(has("main:"));
+    CB_CHECK(has("int main(void) { return 0; }"));
+    CB_CHECK(has("-> out.c"));                 // and the files moved into the output folder
+    for (const Progress& p : f.seen) CB_CHECK(p.lines.size() <= 12);   // a few at a time: the stream trickles
+    CB_CHECK(f.percent_never_goes_down());
+    CB_CHECK_EQ(fs::read_text(done.output / "out.asm"), std::string("main:\n ret\n"));   // what is written is untouched
+});
+
+CB_TEST("app.convert.a_route_may_stream_lines_of_its_own", [] {
+    CvFixture f;
+    Route route = cv_test_route({State::Disassembling}, [](Reporter& r) { r.preview("mov ax, 4C00h"); });
+    const Outcome done = convert(f.request(), cv_test_planner(route), f.listener(), f.cancel);
+    CB_CHECK(done.state == State::Done);
+    bool found = false;
+    for (const Progress& p : f.seen) found = found || std::find(p.lines.begin(), p.lines.end(), "mov ax, 4C00h") != p.lines.end();
+    CB_CHECK(found);
+});
+
+CB_TEST("app.convert.a_route_may_record_the_functions_of_its_result_and_a_route_that_does_not_leaves_none", [] {
+    CvFixture f;
+    Route route = cv_test_route({State::Decompiling}, [](Reporter& r) {
+        FunctionRecord a{"LZRead", "0x11F0", FunctionVerdict::Differs, "out.c", 1};
+        FunctionRecord b{"LZInit", "0x1024", FunctionVerdict::Matches, "out.c", 9};
+        r.functions({a, b}, true);
+    });
+    const Outcome done = convert(f.request(), cv_test_planner(route), f.listener(), f.cancel);
+    CB_CHECK(done.state == State::Done);
+    CB_CHECK_EQ(done.functions.size(), 2u);
+    CB_CHECK(done.functions[0].verdict == FunctionVerdict::Differs && done.functions[1].name == "LZInit" && done.functions[1].source_line == 9);
+    CB_CHECK(done.can_recheck);
+    CvFixture g;
+    const Outcome plain = convert(g.request(), cv_test_planner(cv_test_route({State::Decompiling})), g.listener(), g.cancel);
+    CB_CHECK(plain.state == State::Done && plain.functions.empty() && !plain.can_recheck);   // (nothing is said about a function nobody judged)
+});
+
 CB_TEST("app.convert.a_cancel_in_the_middle_ends_cancelled_and_leaves_nothing", [] {
     CvFixture f;
     ProgressFn cancelling = [&f](const Progress& p) {
@@ -263,9 +309,6 @@ CB_TEST("app.convert.a_png_is_unsupported_and_says_it_is_a_png", [] {
 });
 
 CB_TEST("app.convert.a_32_bit_dll_is_disassembled_and_decompiled", [] {
-    const config::Config& config = config::current();
-    const auto nasm = config.path("nasm");
-    if (!nasm || !stdfs::is_regular_file(*nasm)) return;   // (the assembler is not set up on this machine: nothing to run)
     CvFixture f;
     f.input = testing::data_path("formats/testdata/lz32.dll");
     const Outcome done = convert(f.request(), standard_planner(), f.listener(), f.cancel);

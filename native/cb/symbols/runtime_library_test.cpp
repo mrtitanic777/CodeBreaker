@@ -271,6 +271,124 @@ CB_TEST("symbols.runtime_library.identify_pe_names_a_runtime_dlls_exports", [] {
     CB_CHECK(rl::identify_pe(table, m, decoders).empty());
 });
 
+CB_TEST("symbols.runtime_library.identify_dos", [] {
+    const libs::Function pf = first_function("debug.lib");
+    const rl::SignatureTable table = rl::SignatureTable::from_rows(std::vector<rl::SignatureRow>{row_of(pf, "Test 16-bit")});
+    Bytes image(0x200, 0x90);
+    put(image, 0x120, pf.code);
+    // a real-mode program is one flat image: the function is found wherever the linker put it
+    const auto found = rl::identify_dos(table, {image, {0x10, 0x120, 0x9000}});
+    CB_CHECK_EQ(found.size(), std::size_t{1});   // 0x10 is padding, 0x9000 is outside the image
+    CB_CHECK_EQ(found.at(0x120).name, "PrintFunc");
+    CB_CHECK_EQ(found.at(0x120).library, "Test 16-bit");
+    CB_CHECK(rl::identify_dos(table, {image, {}}).empty());
+});
+
+CB_TEST("symbols.runtime_library.identify_dos_names_the_compiler_most_of_the_library_is_from", [] {
+    // two functions of plain code (no fix-ups), long enough to have signatures
+    auto function = [](std::string name, std::uint8_t seed) {
+        libs::Function f;
+        f.name = std::move(name);
+        f.code = {0x55, 0x8B, 0xEC};
+        for (int i = 0; i < 40; ++i) f.code.push_back(static_cast<std::uint8_t>(seed + i * 7));
+        f.code.push_back(0xC3);
+        f.mask.assign(f.code.size(), 0);
+        return f;
+    };
+    const libs::Function shared = function("_shared", 0x10);   // the same code in both compilers' libraries
+    const libs::Function own = function("_own", 0x40);         // only in the newer one's
+    // the older compiler's row comes first, so a first-match lookup would name the shared function after it
+    const rl::SignatureTable table = rl::SignatureTable::from_rows(std::vector<rl::SignatureRow>{
+        row_of(shared, "Old C 1.0: C runtime (OLD.LIB)"), row_of(shared, "New C 2.0: C runtime (NEW.LIB)"), row_of(own, "New C 2.0: C runtime (NEW.LIB)")});
+    CB_CHECK_EQ(table.match_all(shared.code).size(), std::size_t{2});
+    Bytes image(0x400, 0x90);
+    put(image, 0x100, shared.code);
+    put(image, 0x280, own.code);
+    const auto found = rl::identify_dos(table, {image, {0x100, 0x280}});
+    CB_CHECK_EQ(found.size(), std::size_t{2});
+    CB_CHECK_EQ(found.at(0x100).library, "New C 2.0: C runtime (NEW.LIB)");   // the program was linked with New C's library
+    CB_CHECK_EQ(found.at(0x280).library, "New C 2.0: C runtime (NEW.LIB)");
+});
+
+CB_TEST("symbols.runtime_library.identify_dos_leaves_a_match_that_calls_the_programs_code", [] {
+    auto plain = [](std::string name, std::uint8_t seed) {   // (plain code, long enough to have a signature)
+        libs::Function f;
+        f.name = std::move(name);
+        f.code = {0x55, 0x8B, 0xEC};
+        for (int i = 0; i < 40; ++i) f.code.push_back(static_cast<std::uint8_t>(seed + i * 7));
+        f.code.push_back(0xCB);
+        f.mask.assign(f.code.size(), 0);
+        return f;
+    };
+    // fscanf's code: push the arguments, call far _input (the linker fills the call in), return
+    libs::Function wrapper;
+    wrapper.name = "fscanf";
+    wrapper.code = {0x55, 0x8B, 0xEC, 0x8D, 0x46, 0x0E, 0x16, 0x50, 0xFF, 0x76, 0x0C, 0xFF, 0x76, 0x0A,
+                    0xFF, 0x76, 0x08, 0xFF, 0x76, 0x06, 0x9A, 0, 0, 0, 0, 0x8B, 0xE5, 0x5D, 0xCB};
+    wrapper.mask.assign(wrapper.code.size(), 0);
+    for (std::size_t k = 21; k < 25; ++k) wrapper.mask[k] = 1;
+    const libs::Function a = plain("_a", 0x10), b = plain("_b", 0x40);
+    const rl::SignatureTable table = rl::SignatureTable::from_rows(
+        std::vector<rl::SignatureRow>{row_of(wrapper, "C 4.0: C runtime"), row_of(a, "C 4.0: C runtime"), row_of(b, "C 4.0: C runtime")});
+    auto call_far = [](Bytes& image, std::size_t at, std::uint32_t target, std::uint32_t base) {
+        const std::uint32_t linear = base + target;
+        image[at + 21] = static_cast<std::uint8_t>(linear & 15);
+        image[at + 22] = 0;
+        image[at + 23] = static_cast<std::uint8_t>((linear >> 4) & 0xFF);
+        image[at + 24] = static_cast<std::uint8_t>(linear >> 12);
+    };
+    Bytes image(0x3200, 0x90);
+    put(image, 0x100, a.code);
+    put(image, 0x180, wrapper.code);   // the library's fscanf: its _input (no signature) is beside the rest of the library
+    call_far(image, 0x180, 0x240, 0x10000);
+    put(image, 0x300, b.code);
+    put(image, 0x3000, wrapper.code);   // the program's own wrapper of its own formatter, among the program's code
+    call_far(image, 0x3000, 0x3100, 0x10000);
+    const auto found = rl::identify_dos(table, {image, {0x100, 0x180, 0x240, 0x300, 0x3000, 0x3100}, 0x10000});
+    CB_CHECK_EQ(found.size(), std::size_t{3});
+    CB_CHECK_EQ(found.at(0x180).name, "fscanf");
+    CB_CHECK(!found.contains(0x3000));
+    // where the program starts, the library's start-up code calls the program's main: it stays the library's
+    const auto started = rl::identify_dos(table, {image, {0x100, 0x180, 0x240, 0x300, 0x3000, 0x3100}, 0x10000, {0x3000}});
+    CB_CHECK(started.contains(0x3000));
+});
+
+CB_TEST("symbols.runtime_library.merge_keeps_what_was_learned", [] {
+    rl::Learned base, fresh;
+    base.libraries = {"A (A.LIB)"};
+    fresh.libraries = {"A (A.LIB)", "B (B.LIB)"};
+    const auto row = [](std::string name, std::string digest, std::size_t library) {
+        rl::LearnedRow r;
+        r.bits = rl::Bits::X16;
+        r.row = {"5589e5", 12, "3.2", std::move(digest), std::move(name), {}};
+        r.library = library;
+        return r;
+    };
+    base.rows = {row("kept", "aa", 0)};
+    fresh.rows = {row("kept_again", "aa", 0), row("added", "bb", 1)};   // the first is the same signature
+    rl::merge(base, fresh);
+    CB_CHECK_EQ(base.rows.size(), std::size_t{2});
+    CB_CHECK_EQ(base.rows[0].row.name, "kept");
+    CB_CHECK_EQ(base.rows[1].row.name, "added");
+    CB_CHECK_EQ(base.libraries.size(), std::size_t{2});
+    CB_CHECK_EQ(base.libraries[base.rows[1].library], "B (B.LIB)");
+    // and what is written reads back as it was
+    const rl::Learned again = rl::read_signature_file(rl::format_signature_file(base));
+    CB_CHECK(again.libraries == base.libraries);
+    CB_CHECK_EQ(again.rows.size(), std::size_t{2});
+    CB_CHECK_EQ(again.rows[1].row.digest, "bb");
+    CB_CHECK_EQ(again.rows[1].library, std::size_t{1});
+    CB_CHECK_THROWS_AS(cb::FormatError, rl::read_signature_file("not json"));
+    // the same code from another library: a row of its own, after the first (which a single match still finds first)
+    rl::Learned other;
+    other.libraries = {"C (C.LIB)"};
+    other.rows = {row("kept", "aa", 0)};
+    rl::merge(base, other);
+    CB_CHECK_EQ(base.rows.size(), std::size_t{3});
+    CB_CHECK_EQ(base.libraries[base.rows[2].library], "C (C.LIB)");
+    CB_CHECK_EQ(base.rows[2].row.digest, "aa");
+});
+
 CB_TEST("symbols.runtime_library.identify_ne", [] {
     const libs::Function pf = first_function("debug.lib");
     const rl::SignatureTable table = rl::SignatureTable::from_rows(std::vector<rl::SignatureRow>{row_of(pf, "Test 16-bit")});
@@ -485,12 +603,15 @@ CB_TEST("symbols.runtime_library.learn_leaves_out_ambiguous_signatures", [] {
     // (built as one COFF object holding the same code twice under two names is more than the test needs: use the
     // table form, which is what learn() reduces them to)
     cb::platforms::DecoderSet decoders;
-    // a library read twice under two names: the same functions, the same names: nothing is ambiguous, nothing is added
+    // a library read twice under two names: the same functions, the same names: nothing is ambiguous; the same code is in
+    // both libraries, so each has its row (the earlier first: a single match finds it)
     const std::vector<rl::LearnSource> twice = {{"First", lib_path("atof.obj")}, {"Second", lib_path("atof.obj")}};
     const rl::Learned learned = rl::learn(twice, decoders, [](const std::string&) {});
-    CB_CHECK_EQ(learned.rows.size(), std::size_t{1});      // the earlier library's
-    CB_CHECK_EQ(learned.libraries.size(), std::size_t{1});
-    CB_CHECK_EQ(learned.libraries[0], "First (ATOF.OBJ)");
+    CB_CHECK_EQ(learned.rows.size(), std::size_t{2});
+    CB_CHECK_EQ(learned.libraries.size(), std::size_t{2});
+    CB_CHECK_EQ(learned.libraries[learned.rows[0].library], "First (ATOF.OBJ)");
+    CB_CHECK_EQ(learned.libraries[learned.rows[1].library], "Second (ATOF.OBJ)");
+    CB_CHECK_EQ(learned.rows[0].row.digest, learned.rows[1].row.digest);
 });
 
 CB_TEST("symbols.runtime_library.signature_file_format", [] {

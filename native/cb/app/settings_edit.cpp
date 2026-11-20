@@ -23,7 +23,6 @@ struct StWords {
 };
 
 constexpr StWords kStWords[] = {
-    {"nasm", "NASM assembler", "The nasm program that assembles rebuilt source."},
     {"openwatcom", "OpenWatcom folder", "The compiler that builds C source back into programs."},
     {"masm", "MASM assembler", "Microsoft's assembler, for source that needs it."},
     {"msc6", "Microsoft C 6", "The period compiler for 16-bit Windows code."},
@@ -55,14 +54,7 @@ constexpr StWords kStWords[] = {
     {"build_cache", "Build cache", "Where finished build steps are remembered."},
     {"retromcp", "Retro tools folder", "The helper tools for retro consoles."},
     {"decompiler_bin", "Decompiler program", "The program that turns code into C."},
-    {"xex_bin", "Xbox 360 program tool", "Reads Xbox 360 programs."},
     {"tracer_bin", "Tracer program", "Runs code in the emulator to see what it does."},
-    {"formats_bin", "File format tool", "Reads the file formats."},
-    {"engine_bin", "Analysis engine", "The program behind the analysis."},
-    {"dosexec_bin", "DOS runner", "Runs DOS programs for checking."},
-    {"symbols_bin", "Symbols tool", "Reads symbol and debug information."},
-    {"invert_bin", "Source reader", "Reads compiled code back into source."},
-    {"analyze_bin", "Analyzer program", "Maps what a program does."},
     {"workers", "Jobs at once", "How many jobs run together (0 chooses for you)."},
     {"threads", "Threads", "How many threads each job may use."},
     {"low_load", "Keep the computer responsive", "Works more slowly so other programs stay quick."},
@@ -87,6 +79,41 @@ std::string plain_hint(const std::string& key) {
     for (const StWords& w : kStWords)
         if (key == w.key) return w.hint;
     return {};
+}
+
+bool is_everyday(const std::string& key) { return key == "converted" || key == "low_load"; }
+
+namespace {
+
+struct StNeed {
+    const char* label;     // what can be converted with the tool
+    const char* key;       // the setting that names the tool
+    const char* needs;     // the note while it is missing
+    bool folder;
+};
+
+constexpr StNeed kStNeeds[] = {
+    {".NET programs", "ilspycmd", "Needs ILSpy, which turns .NET programs back into C#", false},
+    {"Java programs", "java", "Needs a Java JDK", true},
+    {"Xbox 360 games", "xbox360_sdk", "Needs the Xbox 360 SDK", true},
+};
+
+}  // namespace
+
+std::vector<Capability> capabilities(const std::vector<Row>& rows) {
+    std::vector<Capability> out;
+    Capability ready{"Ready", "Windows and DOS programs \xC2\xB7 game consoles \xC2\xB7 translating source to another language", true, {}, true};
+    std::vector<Capability> missing;
+    for (const StNeed& need : kStNeeds) {
+        bool found = false;
+        for (const Row& r : rows)
+            if (r.key == need.key) found = r.set && r.present;
+        if (found) ready.note += std::string(" \xC2\xB7 ") + need.label;
+        else missing.push_back({need.label, need.needs, false, need.key, need.folder});
+    }
+    out.push_back(std::move(ready));
+    for (Capability& c : missing) out.push_back(std::move(c));
+    return out;
 }
 
 std::vector<Row> rows(const config::Config& config) {

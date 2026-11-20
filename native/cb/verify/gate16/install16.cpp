@@ -1,13 +1,16 @@
 #include "cb/verify/gate16/install16.hpp"
+#include "cb/verify/gate16/fix95_cache.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <set>
 #include <thread>
 
 #include "cb/core/error.hpp"
 #include "cb/core/fs.hpp"
 #include "cb/core/text.hpp"
+#include "cb/verify/gate16/page_prints.hpp"
 
 namespace cb::verify::gate16::install16 {
 
@@ -30,6 +33,27 @@ bool near_grey(const Rgb& p, unsigned lowest, unsigned highest) {
 bool is_teal(const Rgb& p) {
     const int g = p.g, b = p.b, r = p.r;
     return g >= 100 && g <= 190 && std::abs(g - b) <= 14 && g - r >= 60;
+}
+
+// The screen holds a print's text where the print says: the rectangle's pixels, light or dark as the print has them, at least 97% alike (and
+// the text itself there at all: a blank rectangle is no page).
+bool shows(const Picture& screen, const PagePrint& print) {
+    if (screen.width() != kGraphicsWidth || screen.height() < 400 || print.rows.empty()) return false;
+    std::size_t total = 0, same = 0, ink = 0, ink_wanted = 0;
+    for (std::size_t j = 0; j < print.rows.size(); ++j) {
+        for (std::size_t i = 0; i < print.rows[j].size(); ++i) {
+            const std::optional<Rgb> p = screen.at(print.x + static_cast<std::uint32_t>(i), print.y + static_cast<std::uint32_t>(j));
+            if (!p) return false;
+            const unsigned mean = p->sum() / 3;
+            const bool on = print.dark_text ? mean < 100 : mean > 200;
+            const bool want = print.rows[j][i] == '#';
+            ++total;
+            same += on == want;
+            ink += on && want;
+            ink_wanted += want;
+        }
+    }
+    return static_cast<double>(same) >= 0.97 * static_cast<double>(total) && ink * 10 >= ink_wanted * 9;
 }
 
 std::string key_for(char c) {
@@ -70,6 +94,7 @@ private:
 
     // Wait for a page: half of `at_most` as it is, then until the screen stops changing (two looks in a row alike), then no longer than `at_most`.
     void settle(seconds at_most, bool early_ok = true) {
+        if (t_.recognise) return settle_by_screen(at_most, early_ok ? seconds(5) : seconds(15));
         const milliseconds start = c_.clock();
         const milliseconds limit = std::chrono::duration_cast<milliseconds>(scaled(at_most));
         if (early_ok) {
@@ -88,6 +113,30 @@ private:
             }
         } else {
             c_.sleep(std::max(milliseconds(1), limit));
+        }
+    }
+
+    // The recognising wait (Timing::recognise): the page after a key is the screen that changed from the one before the key and has stopped
+    // changing for `quiet`, looked at every two seconds; `at_most` is the limit, as in settle.
+    void settle_by_screen(seconds at_most, seconds quiet) {
+        const milliseconds start = c_.clock();
+        const milliseconds limit = std::chrono::duration_cast<milliseconds>(scaled(at_most));
+        const milliseconds still_for = std::chrono::duration_cast<milliseconds>(scaled(quiet));
+        const std::optional<Picture> pre = last_;
+        bool changed = !pre;   // (no picture from before the key: no change to wait for)
+        std::optional<Picture> before = pre;
+        milliseconds since = c_.clock();
+        while (c_.clock() - start < limit) {
+            nap(seconds(2));
+            const std::optional<Picture>& now = look();
+            if (!now) continue;
+            if (pre && !still(*pre, *now)) changed = true;
+            if (before && still(*before, *now)) {
+                if (changed && c_.clock() - since >= still_for) return;
+            } else {
+                since = c_.clock();
+            }
+            before = now;
         }
     }
 
@@ -148,6 +197,7 @@ private:
     bool copy();
     bool put_in_fix_disk();
     bool restart_into_dos();
+    bool finish_preapplied();
     bool fix95cpu();
     void windows();
 
@@ -209,21 +259,29 @@ void Driver::wizard(const Entries& entries) {
 bool Driver::copy() {
     press("ret");   // Start copying: Next
     const milliseconds start = c_.clock();
-    c_.sleep(std::max(milliseconds(1), std::chrono::duration_cast<milliseconds>(scaled(t_.copy_at_least))));
+    if (!t_.recognise) c_.sleep(std::max(milliseconds(1), std::chrono::duration_cast<milliseconds>(scaled(t_.copy_at_least))));
     std::optional<Picture> before = look();
     milliseconds since = c_.clock();
+    int finish_looks = 0;
     while (c_.clock() - start < std::chrono::duration_cast<milliseconds>(scaled(t_.copy_at_most))) {
         if (!c_.alive()) {
             fail(Verdict::Slow, "copy", "the machine ended during the copy");
             return false;
         }
         if (out_of_time()) break;
-        nap(seconds(10));
+        nap(t_.recognise ? seconds(3) : seconds(10));
         const std::optional<Picture>& now = look();
         if (!now) continue;
+        // The Finishing Setup page, twice in a row and quiet: the copy is done (the way out for a screen that is not that page is the quiet below).
+        finish_looks = t_.recognise && is_finish_page(*now) && before && still(*before, *now) ? finish_looks + 1 : 0;
+        if (finish_looks >= 2) {
+            stage_ends("copy", std::format("the copy is done after {}s: Finish (the page recognised)", std::chrono::duration_cast<seconds>(c_.clock() - start).count()));
+            return true;
+        }
         // (no error-box test here: the copy's slides -- "Register now" -- are white where an error box is, and stay for half a minute)
         if (before && still(*before, *now)) {
-            if (c_.clock() - since >= std::chrono::duration_cast<milliseconds>(scaled(t_.copy_still))) {
+            if (c_.clock() - since >= std::chrono::duration_cast<milliseconds>(scaled(t_.copy_still)) &&
+                (!t_.recognise || c_.clock() - start >= std::chrono::duration_cast<milliseconds>(scaled(t_.copy_at_least)))) {
                 stage_ends("copy", std::format("the copy is done after {}s: Finish", std::chrono::duration_cast<seconds>(c_.clock() - start).count()));
                 return true;
             }
@@ -306,6 +364,18 @@ bool Driver::restart_into_dos() {
     return false;
 }
 
+// FIX95CPU's files are among those Setup installed: no disk goes in the drive (Setup's own floppy comes out, so no "remove the disk" box), the
+// machine boots the hard disk, and Finish restarts it into Windows.
+bool Driver::finish_preapplied() {
+    c_.command("eject floppy0");
+    nap(seconds(2));
+    c_.command("boot_set c");
+    nap(seconds(2));
+    press("ret");   // Finish
+    stage_ends("finish", "Finish pressed with no FIX95CPU disk (its files were installed by Setup); the machine boots the hard disk");
+    return true;
+}
+
 // FIX95CPU's disk boots to its batch file: a key at the logo, N to "view the README?", a key to start; then the patch runs to the green
 // SUCCESS (or the yellow ERROR); the disk comes out, the boot goes to the hard disk, a key restarts.
 bool Driver::fix95cpu() {
@@ -366,7 +436,7 @@ void Driver::windows() {
     milliseconds text_since{-1};
     int enters = 0, errors = 0, desktops = 0;
     while (c_.clock() - start < std::chrono::duration_cast<milliseconds>(scaled(t_.windows_at_most)) && !out_of_time()) {
-        nap(seconds(10));
+        nap(t_.recognise ? seconds(4) : seconds(10));
         if (!c_.alive()) {
             fail(Verdict::Slow, "windows", "the machine ended");
             return;
@@ -395,7 +465,8 @@ void Driver::windows() {
             return;
         }
         if (before && still(*before, *now)) {
-            if (c_.clock() - since >= std::chrono::duration_cast<milliseconds>(scaled(t_.windows_still)) && now->width() == kGraphicsWidth) {
+            const seconds waits_for = t_.recognise && is_known_question(*now) ? std::min(t_.windows_still, seconds(8)) : t_.windows_still;
+            if (c_.clock() - since >= std::chrono::duration_cast<milliseconds>(scaled(waits_for)) && now->width() == kGraphicsWidth) {
                 if (enters >= t_.enters_at_most) {
                     fail(Verdict::FailStuck, "windows", std::format("the screen waits and {} Enters did not move it", enters));
                     return;
@@ -426,8 +497,12 @@ Outcome Driver::run(const Entries& entries) {
     if (!welcome()) return out_;
     wizard(entries);
     if (!copy()) return out_;
-    if (!restart_into_dos()) return out_;
-    if (!fix95cpu()) return out_;
+    if (t_.fix_preapplied) {
+        if (!finish_preapplied()) return out_;
+    } else {
+        if (!restart_into_dos()) return out_;
+        if (!fix95cpu()) return out_;
+    }
     windows();
     return out_;
 }
@@ -484,6 +559,12 @@ bool is_fault_box(const Picture& screen) {
         }
     }
     return false;
+}
+
+bool is_finish_page(const Picture& screen) { return shows(screen, kFinishPrint); }
+
+bool is_known_question(const Picture& screen) {
+    return shows(screen, kTimeZonePrint) || shows(screen, kPrinterPrint) || shows(screen, kRestartPrint);
 }
 
 bool has_text_colour(const Picture& screen, TextColour colour) {
@@ -557,15 +638,56 @@ private:
 
 Outcome install(const setup16::Config& config, const setup16::Replace& replace, std::string_view tag, const stdfs::path& fix95cpu,
                 const Options& options) {
+    // With a cache folder: the cache for this FIX95CPU disk and Setup CD, if there is one, is put among the files Setup installs (no floppy
+    // stage); if there is none, the run goes through the floppy and, passing, fills it.
+    std::vector<std::string> notes;
+    setup16::Replace effective = replace;
+    Timing timing = options.timing;
+    stdfs::path entry_folder;
+    bool fill = false;
+    if (!options.fix_cache.empty()) {
+        try {
+            entry_folder = options.fix_cache / fix95::key(fix95::hash_file(fix95cpu), fix95::hash_file(config.setup_iso));
+            const std::optional<fix95::Entry> entry = fix95::load(entry_folder);
+            const fix95::Plan plan = fix95::plan(replace, entry);
+            notes.push_back(plan.note);
+            if (plan.replace) {
+                effective = *plan.replace;
+                timing.fix_preapplied = true;
+            }
+            fill = !entry;
+        } catch (const std::exception& e) {
+            notes.push_back(std::format("fix95cpu cache: not used ({})", e.what()));
+        }
+    }
+    setup16::Machine machine(config, effective, tag, options.machine);
     // FIX95CPU's disk is a copy in the run's own folder: the machine may write to a floppy, never the original
-    setup16::Machine machine(config, replace, tag, options.machine);
     const stdfs::path floppy = machine.folder() / "fix95cpu.ima";
-    std::error_code ec;
-    stdfs::copy_file(fix95cpu, floppy, stdfs::copy_options::overwrite_existing, ec);
-    if (ec) throw IoError(fix95cpu, ec.value(), "FIX95CPU's disk cannot be copied: " + ec.message());
+    if (!timing.fix_preapplied) {
+        std::error_code ec;
+        stdfs::copy_file(fix95cpu, floppy, stdfs::copy_options::overwrite_existing, ec);
+        if (ec) throw IoError(fix95cpu, ec.value(), "FIX95CPU's disk cannot be copied: " + ec.message());
+    }
     MonitorConsole console(machine, std::string(tag));
-    Outcome outcome = drive(console, floppy, options.timing, options.entries);
+    Outcome outcome = drive(console, floppy, timing, options.entries);
     outcome.screenshot = machine.screenshot();
+    if (fill && outcome.verdict == Verdict::Pass) {
+        // The machine is stopped (nothing writes to the disk) and FIX95CPU's files are read back off the installed disk.
+        try {
+            machine.stop();
+            const fix95::Capture got = fix95::capture(machine.disk(), fix95cpu);
+            std::set<std::string> names;
+            for (const fix95::Captured& c : got.files) names.insert(c.name);
+            const auto originals = setup16::cabinet_originals(config.setup_iso, names, machine.folder());
+            const fix95::Entry entry = fix95::store(entry_folder, got, originals);
+            notes.push_back(std::format("fix95cpu cache: filled with {} file(s) read off the installed disk{}", entry.files.size(),
+                                        entry.usable() ? "" : " (not usable: a file has no cabinet to be replaced in, or is ambiguous)"));
+            for (const std::string& n : got.notes) notes.push_back("fix95cpu cache: " + n);
+        } catch (const std::exception& e) {
+            notes.push_back(std::format("fix95cpu cache: not filled ({})", e.what()));
+        }
+    }
+    outcome.log.insert(outcome.log.begin(), notes.begin(), notes.end());
     return outcome;
 }
 

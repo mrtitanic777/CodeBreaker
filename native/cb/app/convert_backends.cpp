@@ -50,11 +50,8 @@ constexpr std::uint16_t kCvMachineX86 = 0x014C;
 
 struct CvTools {
     config::Config config;
-    stdfs::path nasm;
 
-    explicit CvTools(const config::Config& c) : config(c) {
-        if (const auto n = c.path("nasm"); n && stdfs::is_regular_file(*n)) nasm = *n;
-    }
+    explicit CvTools(const config::Config& c) : config(c) {}
     build::watcom::OpenWatcom open_watcom() const { return build::watcom::OpenWatcom::from_settings(config.text("openwatcom")); }
     source::dos_writer::Options dos_options() const {
         return source::dos_writer::options_for(open_watcom(), config.state() / "assembly_probes.json");
@@ -102,7 +99,8 @@ void cv_decompile(Reporter& r, const config::Config& config, const stdfs::path& 
     const decompile::decompiler::AsC c = decompiler.as_c(input);
     decompiler.set_progress(nullptr);
     r.check();
-    fs::write_text(work / (cv_lower(fs::to_text(input.stem())) + ".c"), c.text);
+    if (c.files.empty()) fs::write_text(work / (cv_lower(fs::to_text(input.stem())) + ".c"), c.text);
+    for (const auto& [name, text] : c.files) fs::write_text(work / name, text);   // (a program as the source files it was made of)
     r.count(c.decompiled, std::max(c.found, c.decompiled), std::format("{} of {} functions", c.decompiled, std::max(c.found, c.decompiled)));
 }
 
@@ -127,7 +125,6 @@ Route cv_mz_route(CvMz kind, std::string route_name) {
         switch (kind) {
             case CvMz::Pe: {
                 source::pe_writer::Options o;
-                o.nasm = tools.nasm;
                 o.find_stub = tools.stub_finder();
                 o.say = say;
                 cv_keep(source::pe_writer::reconstruct(input, scratch, o).source, work);
@@ -135,7 +132,6 @@ Route cv_mz_route(CvMz kind, std::string route_name) {
             }
             case CvMz::Ne: {
                 source::ne_writer::Options o;
-                o.nasm = tools.nasm;
                 o.find_stub = tools.stub_finder();
                 o.say = say;
                 cv_keep(source::ne_writer::reconstruct(input, scratch, o).source, work);
@@ -143,7 +139,6 @@ Route cv_mz_route(CvMz kind, std::string route_name) {
             }
             case CvMz::Le: {
                 source::le_writer::Options o;
-                o.nasm = tools.nasm;
                 o.say = say;
                 cv_keep(source::le_writer::reconstruct(input, scratch, o).source, work);
                 break;

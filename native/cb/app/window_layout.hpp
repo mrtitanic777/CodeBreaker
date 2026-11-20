@@ -7,10 +7,53 @@
 // InfoBar above it when a file cannot be converted or the run failed; the right card (Source) holds the output folder and its two buttons.
 #pragma once
 
+#include <cstddef>
+#include <deque>
 #include <string>
 #include <vector>
 
+#include "cb/app/convert.hpp"
+#include "cb/app/function_source.hpp"
+#include "cb/app/palette.hpp"
+#include "cb/app/source_preview.hpp"
+
 namespace cb::app::window {
+
+// The character stream behind a running conversion: the lines the pipeline produces (convert::Progress::lines) typed out one character at a
+// time, like an old home computer printing a listing. Pure time arithmetic, so it is tested on every system; the window advances it from a
+// timer and draws `visible()`.
+//
+// Pace: kStreamCharsPerSecond while the stream keeps up; when lines pile up it types faster in proportion to the backlog, so it never falls
+// minutes behind the work; a backlog beyond kStreamPendingLines drops its oldest lines.
+class CharStream {
+public:
+    static constexpr double kStreamCharsPerSecond = 110;
+    static constexpr std::size_t kStreamPendingLines = 300;
+    static constexpr std::size_t kStreamKeptLines = 80;
+
+    void push(const std::vector<std::string>& lines);
+    // `seconds` more of typing.
+    void advance(double seconds);
+    // Everything waiting is typed at once (Windows' "Animation effects" turned off).
+    void show_all();
+    void clear();
+    // The last `rows` lines, oldest first; the last one may be partly typed.
+    std::vector<std::string> visible(std::size_t rows) const;
+    // Characters are still waiting to be typed.
+    bool typing() const { return has_current_ || !pending_.empty(); }
+    bool empty() const { return shown_.empty() && !typing(); }
+
+private:
+    std::size_t backlog() const;
+    void start_next();
+
+    std::deque<std::string> pending_;   // lines not begun
+    std::deque<std::string> shown_;     // lines typed in full (the newest kStreamKeptLines)
+    std::string current_;               // the line being typed
+    std::size_t typed_ = 0;             // how much of it
+    bool has_current_ = false;
+    double carry_ = 0;                  // a fraction of a character from the last advance
+};
 
 struct Rect {
     float x = 0, y = 0, w = 0, h = 0;
@@ -26,8 +69,18 @@ enum class View { Idle, Working, Done, Unsupported, Failed };
 enum class Control {
     None, Plus, Browse, Cancel, TryAnother, OpenFolder, CopyPath, Language, CaptionMinimize, CaptionMaximize, CaptionClose,
     // the navigation rail, and the Tools and Settings pages (window_pages.hpp): a field, a tool or a setting is named by Model::*_index beside the Control
-    NavConvert, NavTools, NavSettings, ToolSearch, ToolRow, Field, FieldBrowse, Run, OutputPane
+    NavConvert, NavTools, NavSettings, ToolSearch, ToolRow, Field, FieldBrowse, Run, OutputPane,
+    // the Settings page: the Advanced row, Back from Advanced, and Locate... on a row of what this computer cannot convert yet (its index)
+    SettingsAdvanced, SettingsBack, Locate,
+    // the Convert page's lists: a recent conversion and its Remove (Model::hot_index is the row), a file of the preview, the code view, the output box
+    // that the folder is dragged out of
+    RecentRow, RecentRemove, PreviewFile, CodeView, OutputBox,
+    // the Source card's tabs (Files, Functions, Check) and what the Functions, Check and Compare views hold (Model::hot_index is the function / line)
+    TabFiles, TabFunctions, TabCheck, FnRow, FnFilter, FnAll, FnPicker, FnPickItem, CheckShow, CheckAgain, CmpAsmLine, CmpCLine
 };
+
+// The Source card's three tabs; Compare (one function's original beside its rebuilt source) is a view of Functions.
+enum class SourceTab { Files, Functions, Check };
 
 // The pages of the rail.
 enum class Page { Convert, Tools, Settings };
@@ -51,6 +104,16 @@ struct FieldItem {
     std::string note;                  // one line under the label (a setting's explanation); may be empty
 };
 
+// One row of the Settings page's "What this computer can convert": the first says what is ready; each after it is something that needs a tool,
+// with Locate... to say where that tool is (`key`: the setting Locate... fills in; `folder`: it names a folder, not a file).
+struct CapabilityItem {
+    std::string label;
+    std::string note;
+    bool ready = true;
+    std::string key;
+    bool folder = true;
+};
+
 // One line of the Language drop-down: a language the translator writes, whether it can for the current file, and if not why.
 struct LanguageItem {
     std::string id;                    // "original", "cpp17"
@@ -58,6 +121,33 @@ struct LanguageItem {
     bool supported = true;
     std::string reason;                // shown under the name of an item that is not supported
 };
+
+// One row of the Program card's Recent list.
+struct RecentItem {
+    std::string name;                  // "lz32.dll"
+    std::string chip;                  // "C"
+    std::string meta;                  // "12 files · 2 minutes ago", or "folder moved or deleted"
+    bool missing = false;              // the output folder is gone: the row offers Remove instead
+    bool glyph_console = false;        // a game-console image (its icon is a game controller)
+};
+
+// One row of the queue: a file waiting, running or finished.
+struct QueueRowItem {
+    std::string name;
+    std::string detail;                // the running row's stage: "Decompiling · 17 of 39 functions"
+    std::string status;                // "Done", "62%", "Waiting", "Can't convert"
+    int state = 0;                     // 0 waiting, 1 running, 2 done, 3 cannot convert, 4 failed, 5 cancelled
+    int percent = 0;
+};
+
+// One file of the Source card's preview list.
+struct PreviewFileItem {
+    std::string name;                  // the path relative to the output folder
+    bool script = false;               // a build script (its icon differs)
+};
+
+// The hint under the output box: what the box is for.
+inline constexpr const char* kDragHint = "Drag the folder anywhere: Explorer, VS Code, a USB drive.";
 
 // Everything the window draws that changes.
 struct Model {
@@ -69,10 +159,59 @@ struct Model {
     std::string stage_label;           // "Disassembling"
     std::string detail;                // "17 of 39 functions"
     int percent = 0;
+    std::vector<std::string> stream;   // Working: the character stream's lines to draw behind the progress (CharStream::visible)
+    bool stream_cursor = false;        // its block cursor is showing (it blinks)
+    // ---- Recent (Idle), the queue (Working, several files), the preview and the drag source (Done)
+    std::vector<RecentItem> recent;    // the Program card's "Recent" list (newest first)
+    std::vector<QueueRowItem> queue;   // not empty: the Program card lists the files being converted
+    std::string queue_note;            // "2 of 5 done"
+    float queue_scroll = 0;            // DIPs
+    std::vector<PreviewFileItem> preview_files;   // not empty: the Source card shows the files and one's source
+    int preview_selected = 0;
+    std::vector<std::string> preview_lines;       // the selected file's first lines
+    std::vector<std::vector<preview::Span>> preview_spans;   // their colouring
+    std::string preview_note;          // "Showing the first 128 KB of 3.4 MB."
+    float preview_scroll = 0;          // the first visible line
+    float preview_hscroll = 0;         // columns scrolled left
+    float preview_list_scroll = 0;     // DIPs
+    bool drag_out = false;             // the output folder is being dragged out (the box keeps its outline)
+    bool drag_ghost = false;           // a drag image is drawn beside the box (screenshots only: the real drag has the system's)
+    // ---- the Source card's tabs: Functions (the list, its filter), Check (the counts), Compare (one function, both sides)
+    SourceTab source_tab = SourceTab::Files;
+    std::vector<convert::FunctionRecord> functions;   // every function of the result (function_source.hpp's collect)
+    bool can_recheck = false;          // the route can judge again: "Check again" is enabled
+    int fn_filter = 0;                 // Show: 0 All, 1 Differs, 2 Not checked
+    float fn_scroll = 0;               // DIPs
+    int cmp_index = -1;                // >= 0: Compare shows functions[cmp_index]
+    std::vector<std::string> cmp_asm, cmp_c;       // its two sides
+    std::vector<std::vector<preview::Span>> cmp_asm_spans, cmp_c_spans;
+    std::vector<fnsrc::Link> cmp_links;            // the lines that correspond
+    std::string cmp_asm_note, cmp_c_note;          // why a side is empty
+    int cmp_side = -1;                 // the line clicked: 0 original, 1 rebuilt; -1 none
+    int cmp_line = -1;
+    float cmp_scroll_asm = 0, cmp_scroll_c = 0;    // the first visible line of each side
+    bool cmp_picker_open = false;      // the function drop-down is dropped down
+    int cmp_picker_hot = 0;            // its item under the pointer or the keyboard
+    int cmp_picker_top = 0;            // its first visible item
+    // ---- the command palette (Ctrl+K)
+    bool palette_open = false;
+    std::string palette_query;
+    int palette_selected = 0;          // the choosable row (palette::Result::picks)
+    std::vector<palette::Item> palette_items;
+    palette::Result palette_result;
+    // ---- the fades, moved by the window's own timer (1 = fully shown). The Convert page shows one card: Program, or Source when Done; when the
+    // card changes the old one fades out, then the new one fades in.
+    float card_alpha = 1;              // the card of `view`
+    View fade_from = View::Idle;       // the card fading out (while fade_from_alpha > 0)
+    float fade_from_alpha = 0;
+    bool welcome = false;              // the welcome screen is showing (the window has just opened)
+    float welcome_alpha = 0;           // its words
+    float chrome_alpha = 1;            // everything below the title bar: the rail, the page, the status bar (0 while the welcome shows)
     std::string info_title;            // the InfoBar's title and message (Unsupported, Failed)
     std::string info_message;
     std::string output_path;           // Done: the folder
     std::string done_note;             // Done: "12 files written."
+    std::string done_file_name;        // Done: the program that was converted (the Source card keeps it while it fades out for the next file)
     std::string status_text = "Ready";
     std::string platforms;             // the status bar's right side
     std::string drop_hint = ".exe, .dll, ROMs, disc images and more";   // the drop area's second line
@@ -107,9 +246,11 @@ struct Model {
     float output_scroll = 0;                                    // lines scrolled up from the end
     int caret = 0;                                              // the text caret in the focused field (UTF-8 bytes)
     // Settings page
-    std::vector<FieldItem> setting_fields;                      // the first is the theme (a choice), then every setting
-    std::vector<std::string> setting_keys;                      // the setting each field after the theme edits
+    std::vector<FieldItem> setting_fields;                      // the main view: Theme, the output folder, Keep responsive; Advanced: every other setting
+    std::vector<std::string> setting_keys;                      // the setting each field edits ("" for the theme), one per field
     float setting_scroll = 0;
+    bool settings_advanced = false;                             // Advanced is open: every tool location and limit, as a form
+    std::vector<CapabilityItem> capabilities;                   // the main view's "What this computer can convert"
     // a drop-down of a form field is open (the Language drop-down has its own flag above)
     int field_popup = -1;
 };
@@ -132,6 +273,14 @@ struct Layout {
     Rect file_icon, file_name, bar, bar_label, bar_percent, detail, cancel;
     // the right card's group
     Rect language_label, language_combo, output_label, field, open_folder, copy_path, hint;
+    // the Source card's preview (empty unless Extras::preview): the file list on the left, the code on the right
+    Rect preview, preview_list, preview_code;
+    // the Source card's tab strip (empty unless Extras::preview) and the Functions / Check / Compare view under it (`preview` is that view's area, with
+    // `preview_list` and `preview_code` empty, when the Files tab is not the one shown)
+    Rect tabs, tab_files, tab_functions, tab_check;
+    // the Program card's Recent list (empty unless Extras::recent_rows): its heading, a row each, and the Remove button of a row whose folder is gone
+    Rect recent_heading;
+    std::vector<Rect> recent_rows, recent_remove;
     // the status bar
     Rect status_dot, status_text, platforms;
 };
@@ -150,7 +299,18 @@ inline constexpr float kDefaultHeight = 700;
 // The layout of a window `width` x `height` (client area, DIPs) showing `view`. With a `rail` width (kRailWidth: the navigation rail of the window) the
 // cards start after it (the design's 4 DIP gap) instead of at the outer padding; the title bar and the status bar still span the window.
 inline constexpr float kRailWidth = 64;
-Layout compute_layout(View view, float width, float height, float rail = 0);
+//
+// What the Convert page holds besides the view decides some rectangles: `recent_rows` Recent rows shrink the idle drop area; `preview` gives the Source card
+// the file list and code view (the path row moves above them, the finished file's name to the left); `queue` puts "Cancel all" at the foot of the Program
+// card (the files are listed in window_convert.hpp's queue layout). extras_for takes them from a Model for the card of `view`.
+struct Extras {
+    int recent_rows = 0;
+    bool preview = false;
+    bool queue = false;
+    int tab = 0;                       // the Source card's tab (SourceTab): the Files tab has the path row, the others give its room to their view
+};
+Extras extras_for(const Model& model, View view);
+Layout compute_layout(View view, float width, float height, float rail = 0, const Extras& extras = {});
 
 // The control at a point, None over nothing. Only the controls that exist in `view` (a disabled one is still found: `enabled` says whether it acts).
 Control hit_test(const Layout& layout, View view, float x, float y);

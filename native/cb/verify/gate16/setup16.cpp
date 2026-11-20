@@ -7,6 +7,7 @@
 #include <thread>
 
 #include "cb/base/runs.hpp"
+#include "cb/core/crypto.hpp"
 #include "cb/core/error.hpp"
 #include "cb/core/fs.hpp"
 #include "cb/core/process.hpp"
@@ -296,6 +297,28 @@ void make_cd(const Config& config, const stdfs::path& out, const Replace& replac
         replace_on_cd(cd, rest, out);
 }
 
+std::map<std::string, std::string> cabinet_originals(const stdfs::path& setup_iso, const std::set<std::string>& names, const stdfs::path& base) {
+    std::map<std::string, std::string> found;
+    iso::Volume cd(setup_iso);
+    fs::ScopedTempDir work("cabs", base);
+    std::map<std::string, cab::Cabinet> cabs;
+    for (const iso::Entry& e : cd.list(kCdFolder)) {
+        const std::string name = upper(e.name);
+        if (e.directory || !name.ends_with(".CAB")) continue;
+        fs::write_file(work.path() / name, cd.read(std::format("{}/{}", kCdFolder, e.name)));   // (the neighbours of a continued file are read from beside it)
+        cabs.emplace(name, cab::read(work.path() / name));
+    }
+    for (const auto& [name, c] : cabs) {
+        std::vector<std::string> wanted;
+        for (const cab::FileEntry& e : c.files)
+            if (e.folder != cab::kFromPrev && e.folder != cab::kPrevAndNext && names.contains(upper(e.name)) && !found.contains(upper(e.name))) wanted.push_back(e.name);
+        if (wanted.empty()) continue;
+        for (const cab::Extracted& x : cab::extract(work.path() / name, work.path() / (name + ".d"), wanted))
+            found[upper(x.name)] = crypto::to_hex(crypto::sha256(fs::read_file(x.path)));
+    }
+    return found;
+}
+
 // ---- the test --------------------------------------------------------------------------------------------------------
 
 struct Machine::Impl {
@@ -322,26 +345,43 @@ Machine::Machine(const Config& config, const Replace& replace, std::string_view 
     copy_over(config.prepared_disk(), disk);
 
     process::ProcessSpec spec;
-    spec.argv = {fs::to_text(config.qemu), "-M", "pc", "-m", "64",
-                 "-drive", std::format("file={},format=raw,if=floppy,index=0,snapshot=on", option_path(config.boot_floppy)),
-                 "-drive", std::format("file={},format=raw,if=ide,index=0", option_path(disk)),
-                 "-cdrom", fs::to_text(cd), "-boot", "a", "-display", "none",
-                 "-monitor", std::format("tcp:127.0.0.1:{},server,nowait", impl_->monitor.port())};
+    // The speed settings (off by default): the accelerator, and no host-disk flushes on the throwaway copy of the hard disk.
+    stdfs::path qemu = config.qemu;
+    if (config.accel.starts_with("whpx")) {   // (the i386 build of QEMU has no WHPX: its x86_64 sibling does, and runs the same 32-bit machine)
+        stdfs::path sibling = qemu;
+        sibling.replace_filename(text::replace_all(fs::to_text(qemu.filename()), "i386", "x86_64"));
+        std::error_code exists_ec;
+        if (stdfs::is_regular_file(sibling, exists_ec)) qemu = sibling;
+    }
+    spec.argv = {fs::to_text(qemu), "-M", "pc", "-m", "64"};
+    if (!config.accel.empty()) {
+        spec.argv.push_back("-accel");
+        spec.argv.push_back(config.accel);
+    }
+    const std::vector<std::string> rest = {
+        "-drive", std::format("file={},format=raw,if=floppy,index=0,snapshot=on", option_path(config.boot_floppy)),
+        "-drive", std::format("file={},format=raw,if=ide,index=0{}", option_path(disk), config.unsafe_disk ? ",cache=unsafe" : ""),
+        "-cdrom", fs::to_text(cd), "-boot", "a", "-display", "none",
+        "-monitor", std::format("tcp:127.0.0.1:{},server,nowait", impl_->monitor.port())};
+    spec.argv.insert(spec.argv.end(), rest.begin(), rest.end());
     spec.out = process::Capture::Discard;
     spec.err = process::Capture::Discard;
     impl_->machine.emplace(process::start(spec));
 }
 
-Machine::~Machine() {
+void Machine::stop() {
     if (impl_ && impl_->machine) {
         impl_->machine->kill();
         (void)impl_->machine->wait(std::chrono::seconds(20));
     }
 }
 
+Machine::~Machine() { stop(); }
+
 const Monitor& Machine::monitor() const { return impl_->monitor; }
 bool Machine::running() const { return impl_->machine && impl_->machine->running(); }
 const stdfs::path& Machine::folder() const { return impl_->work.path(); }
+stdfs::path Machine::disk() const { return impl_->work.path() / "hd.img"; }
 const stdfs::path& Machine::screenshot() const { return impl_->png; }
 
 Outcome continue_test(const Config& config, const Replace& replace, std::string_view tag, const Options& options) {

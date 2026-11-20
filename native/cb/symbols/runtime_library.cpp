@@ -102,10 +102,29 @@ std::optional<Identified> SignatureTable::match(ByteView code) const {
         if (hit == by_lead_.end()) continue;
         for (const Entry& e : hit->second) {
             if (e.size > code.size()) continue;
-            if (sha1_prefix(compare::mask::blank(code.first(e.size), e.masked)) == e.digest) return e.what;
+            if (sha1_prefix(compare::mask::blank(code.first(e.size), e.masked)) == e.digest) {
+                Identified what = e.what;
+                what.bytes = e.size;
+                return what;
+            }
         }
     }
     return std::nullopt;
+}
+
+std::vector<Identified> SignatureTable::match_all(ByteView code) const {
+    std::vector<Identified> out;
+    for (std::size_t n = std::min(kLead, code.size()); n > 0; --n) {
+        const auto hit = by_lead_.find(lead_key(code.first(n)));
+        if (hit == by_lead_.end()) continue;
+        for (const Entry& e : hit->second) {
+            if (e.size > code.size() || sha1_prefix(compare::mask::blank(code.first(e.size), e.masked)) != e.digest) continue;
+            Identified what = e.what;
+            what.bytes = e.size;
+            if (std::find(out.begin(), out.end(), what) == out.end()) out.push_back(std::move(what));
+        }
+    }
+    return out;
 }
 
 // ---- identifying ----------------------------------------------------------------------------------------------------
@@ -245,6 +264,77 @@ std::map<SegOff, Identified> identify_ne(const SignatureTable& table, const Ne16
             if (named == module.ordinal_names.end() || named->second.empty()) continue;
             out.try_emplace(SegOff{e.segment, e.offset}, Identified{named->second, *library});
         }
+    }
+    return out;
+}
+
+std::map<std::uint32_t, Identified> identify_dos(const SignatureTable& table, const DosImage& program) {
+    // every library each function matches; the program was linked with one compiler's libraries, so where several have the same
+    // code the function is the one of the compiler most of the program's library functions are from
+    std::map<std::uint32_t, std::vector<Identified>> found;
+    for (const std::uint32_t start : program.function_starts) {
+        if (start >= program.image.size()) continue;
+        const std::size_t length = std::min<std::size_t>(kLongest, program.image.size() - start);
+        std::vector<Identified> hits = table.match_all(program.image.subspan(start, length));
+        if (!hits.empty()) found[start] = std::move(hits);
+    }
+    // A library function calls library functions. A match whose code calls the program's own code is the program's: its bytes
+    // are a library function's only where the linker fills them in, the call's target (a `fscanf` is push the arguments, call
+    // `_input`, return -- and so is any program's two-argument wrapper of its own formatter). The library's modules are linked
+    // one after another, so its code is one run: a call to code no signature named (a helper too small or too common to sign
+    // is still the library's) is the program's when it is big enough to be told by its bytes (kTold) and lies away from the run the other matches make -- except from where the
+    // program starts: the start-up code calls `main`, the program's own
+    // (more than kLongest).
+    constexpr std::size_t kTold = 32;   // (shorter code no signature tells apart: a dispatcher, a stub)
+    const auto extent = [&](std::uint32_t start) {
+        const auto next = std::upper_bound(program.function_starts.begin(), program.function_starts.end(), start);
+        const std::size_t end = next == program.function_starts.end() ? program.image.size() : *next;
+        return std::min<std::size_t>({end - start, kLongest, program.image.size() - start});
+    };
+    std::set<std::uint32_t> foreign;   // the matches that call the program's code
+    for (const auto& [start, hits] : found) {
+        if (std::find(program.entries.begin(), program.entries.end(), start) != program.entries.end()) continue;   // (start-up calls main)
+        std::uint64_t lo = UINT64_MAX, hi = 0;   // the run of the other matches
+        for (const auto& [other, other_hits] : found)
+            if (other != start) lo = std::min<std::uint64_t>(lo, other), hi = std::max<std::uint64_t>(hi, other + extent(other));
+        if (lo > hi) continue;   // (one match alone: no run to tell it by)
+        lo = lo > kLongest ? lo - kLongest : 0;   // (a helper no signature names sits at the run's edge too: what is far from it is the program's)
+        hi += kLongest;
+        const auto outside = [&](std::int64_t target) {
+            return target >= 0 && !found.contains(static_cast<std::uint32_t>(target)) &&
+                   (static_cast<std::uint64_t>(target) < lo || static_cast<std::uint64_t>(target) >= hi) &&
+                   std::binary_search(program.function_starts.begin(), program.function_starts.end(), static_cast<std::uint32_t>(target)) &&
+                   extent(static_cast<std::uint32_t>(target)) >= kTold;
+        };
+        const ByteView code = program.image.subspan(start, extent(start));
+        for (std::size_t k = 0; k + 3 <= code.size(); ++k) {
+            std::int64_t target = -1;
+            if (code[k] == 0x9A && k + 5 <= code.size()) {   // call far seg:off (a segment of the program as it was loaded)
+                const std::uint32_t linear = (code[k + 3] | (code[k + 4] << 8)) * 16u + (code[k + 1] | (code[k + 2] << 8));
+                if (linear >= program.base) target = linear - program.base;
+            } else if (code[k] == 0xE8) {   // call near: relative to the next instruction
+                target = static_cast<std::int64_t>(start) + static_cast<std::int64_t>(k) + 3 + static_cast<std::int16_t>(code[k + 1] | (code[k + 2] << 8));
+            }
+            if (outside(target)) {
+                foreign.insert(start);
+                break;
+            }
+        }
+    }
+    for (const std::uint32_t start : foreign) found.erase(start);
+    auto compiler_of = [](const Identified& i) { return i.library.substr(0, i.library.find(':')); };
+    std::map<std::string, std::size_t> votes;
+    for (const auto& [start, hits] : found) {
+        std::set<std::string> compilers;
+        for (const Identified& i : hits) compilers.insert(compiler_of(i));
+        for (const std::string& c : compilers) ++votes[c];
+    }
+    std::map<std::uint32_t, Identified> out;
+    for (const auto& [start, hits] : found) {
+        const Identified* best = &hits.front();
+        for (const Identified& i : hits)
+            if (votes[compiler_of(i)] > votes[compiler_of(*best)]) best = &i;
+        out[start] = *best;
     }
     return out;
 }
@@ -501,7 +591,9 @@ std::string file_label_name(const std::filesystem::path& file) { return rl_text:
 Learned learn(std::span<const LearnSource> sources, platforms::DecoderSet& decoders,
               const std::function<void(const std::string&)>& log) {
     Learned learned;
-    std::map<LearnKey, std::size_t> found;                       // key -> index in `all` (lookup only)
+    // (key, library) learned: the same code in another library is a row of its own -- a routine Microsoft carried from C 4.0
+    // to Visual C++ 1.5 unchanged is in both, and a program linked with either is identified as the one it was linked with
+    std::set<std::pair<LearnKey, std::string>> found;
     std::map<LearnKey, std::set<std::string>> names;             // the C names that share a signature
     std::vector<std::pair<LearnKey, LearnedRow>> all;            // in the order learned
     for (const LearnSource& source : sources) {
@@ -528,14 +620,14 @@ Learned learn(std::span<const LearnSource> sources, platforms::DecoderSet& decod
             const LearnKey key{bits, sig->size, sig->mask_text, sig->digest};
             const std::string name = c_name(f.name);
             names[key].insert(name);
-            if (found.contains(key) || substance(decoders, bits, f.code, sig->size) < need) continue;
+            if (found.contains({key, label}) || substance(decoders, bits, f.code, sig->size) < need) continue;
             auto lib_at = std::find(learned.libraries.begin(), learned.libraries.end(), label);
             if (lib_at == learned.libraries.end()) lib_at = learned.libraries.insert(learned.libraries.end(), label);
             LearnedRow row;
             row.bits = bits;
             row.library = static_cast<std::size_t>(lib_at - learned.libraries.begin());
             row.row = {crypto::to_hex(ByteView(f.code).first(lead)), sig->size, sig->mask_text, sig->digest, name, {}};
-            found[key] = all.size();
+            found.insert({key, label});
             all.emplace_back(key, std::move(row));
             ++added;
         }
@@ -552,6 +644,50 @@ Learned learn(std::span<const LearnSource> sources, platforms::DecoderSet& decod
     }
     log(std::format("{} signatures left out: shared by differently named functions", unsure));
     return learned;
+}
+
+Learned read_signature_file(std::string_view text) {
+    Learned learned;
+    try {
+        const Json doc = Json::parse(std::string(text));
+        for (const Json& l : doc.at("libraries")) learned.libraries.push_back(l.get<std::string>());
+        for (const Bits bits : {Bits::X32, Bits::X16}) {
+            const std::string key = std::to_string(static_cast<int>(bits));
+            if (!doc.contains(key)) continue;
+            for (const Json& r : doc.at(key)) {
+                LearnedRow row;
+                row.bits = bits;
+                row.row = {r.at(0).get<std::string>(), r.at(1).get<std::size_t>(), r.at(2).get<std::string>(),
+                           r.at(3).get<std::string>(), r.at(4).get<std::string>(), {}};
+                row.library = r.at(5).get<std::size_t>();
+                if (row.library >= learned.libraries.size()) throw FormatError("runtime signatures", 0, "a row names a library that is not listed");
+                learned.rows.push_back(std::move(row));
+            }
+        }
+    } catch (const Json::exception& e) {
+        throw FormatError("runtime signatures", 0, e.what());
+    }
+    return learned;
+}
+
+void merge(Learned& base, const Learned& fresh) {
+    // (a row and the library it is from: the same code in another library is added as its own row)
+    std::set<std::pair<LearnKey, std::string>> have;
+    for (const LearnedRow& r : base.rows) have.insert({{r.bits, r.row.size, r.row.mask_text, r.row.digest}, base.libraries.at(r.library)});
+    std::map<std::size_t, std::size_t> moved;   // fresh's library index -> base's (lookup only)
+    for (const LearnedRow& r : fresh.rows) {
+        if (!have.insert({{r.bits, r.row.size, r.row.mask_text, r.row.digest}, fresh.libraries.at(r.library)}).second) continue;
+        auto at = moved.find(r.library);
+        if (at == moved.end()) {
+            const std::string& label = fresh.libraries.at(r.library);
+            auto known = std::find(base.libraries.begin(), base.libraries.end(), label);
+            if (known == base.libraries.end()) known = base.libraries.insert(base.libraries.end(), label);
+            at = moved.emplace(r.library, static_cast<std::size_t>(known - base.libraries.begin())).first;
+        }
+        LearnedRow added = r;
+        added.library = at->second;
+        base.rows.push_back(std::move(added));
+    }
 }
 
 std::string format_signature_file(const Learned& learned) {

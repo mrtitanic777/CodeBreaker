@@ -12,7 +12,7 @@ setting for one run.
 |---|---|---|
 | The original binaries | `../Windows95/design/corpus/files` | `corpus`, `corpora` |
 | The SDK and DDK of the time (headers, debug symbols, MASM 6.11c, the thunk compiler) | `../Windows95/design/reference` | `reference` (default: the corpus's design folder) |
-| OpenWatcom (builds and judges reconstructions) | `experiments/premise-proof/open-watcom-v2/rel` | `openwatcom` |
+| OpenWatcom (builds and judges reconstructions) | `toolchains/open-watcom-v2/rel` | `openwatcom` |
 | DOSBox-X (runs the DOS compilers, assemblers and linkers) | `toolchains/dosbox-x/bin/x64/Release/dosbox-x.exe` | `dosbox_x` |
 | Microsoft C 6.0a | `toolchains/period/compilers/msc-6.0a` | `msc6` |
 | Visual C++ 1.52c (Microsoft C/C++ 8, LINK 5.60, RC) | `toolchains/period/compilers/msvc-1.52c` | `msvc152` |
@@ -21,7 +21,6 @@ setting for one run.
 | The Windows 3.1 DLL kit (lean MDLLCEW.LIB, LIBW.LIB, LIBENTRY.OBJ) | `toolchains/period/libs/win31-kit` | (found there) |
 | Microsoft C 2.03 (MC1, MC2) | `binaries/latticec/oracle16` | `kits`: `msc203` |
 | MASM (BIN, INC, LIB) | `toolchains/masmroot` | `masm` |
-| A MASM-compatible NASM | built from `native/nasm` (default `native/nasm/build/bin/nasm.exe`) | `nasm` |
 | The XENIX C compiler of Microsoft's 1984 tools (its files; the LINK/LIB reconstruction it is compared with: the `xenix_c` kit's folder) | | `kits`: `xenix86`; `xenix_c` |
 | PowerPC compiler, linker and runtime | | `powerpc_tools`, `powerpc_lib` |
 | A C++ compiler for judging transpiled Java (g++) | `C:/msys64/mingw64/bin/g++.exe` (or g++ on PATH) | `host_cxx` |
@@ -73,5 +72,4 @@ runs delete their disk copies; `codebreaker tidy-state` shows it part by part an
 what is stale (README: What is kept, and how big it gets). The reconstructed Windows 95
 source is written into the Windows 95 tree (`../Windows95`), where it is kept and curated.
 
-The native decompiler is built from `native/decompiler` into `native/decompiler/build/bin`
-(setting `decompiler_bin`); the build output is not tracked.
+The native decompiler is built from `native/cb/decompile/engine` by the one build into `state/cxx/cb/bin`, beside `codebreaker.exe` (the optional setting `decompiler_bin` points elsewhere); the build output is not tracked.
