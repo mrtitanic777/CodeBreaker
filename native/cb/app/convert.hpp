@@ -80,6 +80,10 @@ struct Progress {
     std::uint64_t done = 0;    // real counts inside the stage; total is 0 when the stage has none
     std::uint64_t total = 0;
     int percent = 0;           // 0..100 over the whole run; never goes down
+    // New lines of what the run is producing, since the last report: the file's first bytes as hex while it is identified, then the text of
+    // each source file as it lands in the staging folder, then the names of the files written. The window types them out behind the
+    // progress (its character stream); nothing else reads them. Only a few are attached to each report, so the stream trickles.
+    std::vector<std::string> lines;
 };
 using ProgressFn = std::function<void(const Progress&)>;
 
@@ -100,6 +104,20 @@ private:
     std::string message_;
 };
 
+// Whether a function of the result behaves like the original: Matches only when a judge ran both and they agreed, Differs when they did not, NotChecked
+// when nothing ran it (most routes today never judge a function; the window then says "Not checked" rather than guess).
+enum class FunctionVerdict { NotChecked, Matches, Differs };
+
+// One function of the result: what the Source card's Functions, Check and Compare views list.
+struct FunctionRecord {
+    std::string name;                          // "LZRead", "sub_00024"
+    std::string address;                       // "0x11F0" as the original's address; empty when unknown
+    FunctionVerdict verdict = FunctionVerdict::NotChecked;
+    std::string source_file;                   // the file of the output folder that holds its source ("lz32.c"); empty when unknown
+    int source_line = 0;                       // 1-based line of its definition there; 0 when unknown
+    friend bool operator==(const FunctionRecord&, const FunctionRecord&) = default;
+};
+
 // What a route tells the machine while it works.
 class Reporter {
 public:
@@ -112,6 +130,11 @@ public:
     virtual void check() = 0;
     // A sentence for the person about how the result was proved (it reaches Outcome::checked). Only the last one is kept.
     virtual void note(std::string_view) {}
+    // A line of what is being produced right now, for the window's character stream (Progress::lines). The machine already streams the
+    // source files a route writes into its staging folder; a route calls this only for output that never becomes a file.
+    virtual void preview(std::string_view) {}
+    // The functions of the result and what the route knows of each (it reaches Outcome::functions); `can_recheck`: the route can judge them again.
+    virtual void functions(std::vector<FunctionRecord>, bool /*can_recheck*/ = false) {}
 };
 
 // How one kind of file is converted: the stages it passes through (between Identifying and Writing) and the work itself. `run` reads `input`
@@ -150,6 +173,8 @@ struct Outcome {
     std::uint64_t files = 0;                   // Done: files written
     std::string route;                         // the route's name; empty when none was chosen
     std::string checked;                       // Done after a translation: how it was proved ("... printed the same output and exited with the same code")
+    std::vector<FunctionRecord> functions;     // Done: the functions of the result a route could name, with what it knows of each (empty: the route does not say)
+    bool can_recheck = false;                  // the route can judge the result again ("Check again" in the window)
 };
 
 // Run the conversion. `cancel` is read between steps; set it from another thread to stop. Never throws: every failure is an Outcome.
@@ -184,6 +209,8 @@ std::vector<translate::capability::Target> targets_for(const std::filesystem::pa
 // environment variable CB_APP_SETTINGS names another file). remember_target writes it; failures to write are ignored.
 std::string remembered_target();
 void remember_target(const std::string& id);
+// The per-user file above (app.json); empty when the system names no application-data folder. The recent-conversions list is kept beside it.
+std::filesystem::path settings_file();
 
 // The hint under "Drag a file here": what the window takes, from what the translator reads (".exe, .dll, ROMs, disc images, source code (.cs .py ...)").
 std::string drop_hint();

@@ -30,7 +30,7 @@ model of the machine for the judge, and source that rebuilds byte for byte.
 A title goes from disc or package to a PC build that plays, in one command, with input, audio and graphics working.
 
 1. A playability report per title: what the headless check sees (frames, unimplemented imports, the first stop).
-2. Close the gaps the report names in the Xbox 360 runtime (native/x360), title by title, starting with Minecraft.
+2. Close the gaps the report names in the Xbox 360 runtime (native/cb/recompile/x360), title by title, starting with Minecraft.
 3. Packaging: the built game as a folder that runs anywhere (its assets, its runtime), and the drop-in flow.
 
 ## 4. The universal translator, every front end to every back end
@@ -69,7 +69,7 @@ tests, the same results. About 87 source files call the Windows API directly tod
 1. A portable layer in `native/cb/core`: processes and pipes, files and paths, file locks, loading the engine
    libraries, environment, console text, time; a Windows and a POSIX implementation behind one interface.
 2. Every other area moved onto that layer (no Windows calls outside `core` and the Windows-only lanes' tools).
-3. The engines (L2, formats, DOS, XEX, decompiler, NASM) and the third-party libraries (Unicorn, Capstone, Z3)
+3. The engines (L2, formats, DOS, XEX, decompiler) and the third-party libraries (Unicorn, Capstone, Z3)
    built as Linux shared libraries; `tools/` gets shell equivalents of the build and gate scripts.
 4. CI builds and tests on Ubuntu; the gate's command cases run on Linux where their tools exist there.
 5. The lanes that drive Windows-only tools (period compilers under DOSBox-X, QEMU for the Windows 95 boot) work on

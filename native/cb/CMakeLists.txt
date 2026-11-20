@@ -5,10 +5,10 @@ cmake_minimum_required(VERSION 3.20)
 cmake_policy(SET CMP0091 NEW)        # MSVC_RUNTIME_LIBRARY is honoured (static CRT, as the other libraries)
 
 get_filename_component(CB_NATIVE_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
-set(CB_THIRD_PARTY "${CB_NATIVE_ROOT}/third_party")
+set(CB_THIRD_PARTY "${CMAKE_CURRENT_LIST_DIR}/third_party")
 
 # What differs by platform: the libraries sockets and process queries come from, the manifest a Windows executable carries,
-# and the prebuilt engine libraries that go next to every executable (native/third_party/README.md).
+# and the prebuilt engine libraries that go next to every executable (native/cb/third_party/README.md).
 if(WIN32)
   set(CB_SOCKET_LIBS ws2_32)
   set(CB_PROCESS_LIBS psapi)
@@ -82,14 +82,29 @@ function(cb_unity target sources)
   if(NOT CB_UNITY)
     return()
   endif()
-  set_target_properties(${target} PROPERTIES UNITY_BUILD ON UNITY_BUILD_BATCH_SIZE ${CB_UNITY_BATCH})
+  # Each source goes into the unit its path hashes to, not the unit its place in the list gives: adding or removing a file then recompiles only
+  # its own unit, not every unit after it (2026-11-19). The number of units is the power of two at or above count / CB_UNITY_BATCH, so it
+  # changes (and every unit of the target is made again) only when a target doubles or halves.
+  list(LENGTH sources count)
+  math(EXPR want "(${count} + ${CB_UNITY_BATCH} - 1) / ${CB_UNITY_BATCH}")
+  set(units 1)
+  while(units LESS want)
+    math(EXPR units "${units} * 2")
+  endwhile()
+  set_target_properties(${target} PROPERTIES UNITY_BUILD ON UNITY_BUILD_MODE GROUP)
   foreach(src IN LISTS sources)
     file(RELATIVE_PATH rel "${CMAKE_CURRENT_FUNCTION_LIST_DIR}" "${src}")
     file(READ "${src}" text)
     # windows.h defines macros (far, near, pascal, min, LoadLibrary...) that would leak into the next file of the unit
     # (or the source says so itself: a "cb-unity: alone" comment)
-    if(rel IN_LIST CB_UNITY_ALONE OR text MATCHES "<[Ww]indows\\.h>" OR text MATCHES "cb-unity: alone")
+    # (unicorn.h includes windows.h on Windows, so a source using the emulator's table is alone too)
+    if(rel IN_LIST CB_UNITY_ALONE OR text MATCHES "<[Ww]indows\\.h>" OR text MATCHES "unicorn_api\\.hpp|<unicorn/" OR text MATCHES "cb-unity: alone")
       set_source_files_properties("${src}" PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+    else()
+      string(MD5 hash "${rel}")
+      string(SUBSTRING "${hash}" 0 6 hash)
+      math(EXPR unit "0x${hash} % ${units}")
+      set_source_files_properties("${src}" PROPERTIES UNITY_GROUP "u${unit}")
     endif()
   endforeach()
 endfunction()
@@ -107,12 +122,22 @@ endfunction()
 # are collected for cb_tests.
 set_property(GLOBAL PROPERTY CB_TEST_SOURCES "")
 set_property(GLOBAL PROPERTY CB_AREAS "")
+# The engines that live inside an area but are built by their own rules (their own CMakeLists.txt, flags and programs:
+# the decompiler, the DOS runner, the Python parser, the XEX tools, the Xbox 360 runtime, XenonRecomp, NASM...). An
+# area's library never takes their sources; each is added below with add_subdirectory or compiled by its own rules.
+set(CB_ENGINE_DIRS
+  decompile/engine exact/emu/dosexec translate/l2 translate/frontends/python/pyfront formats/xex
+  recompile/x360 recompile/xenonrecomp recompile/rexglue java/retromcp app/memcap third_party)
 function(cb_area dir)
   file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/${dir}/*.cpp")
   file(GLOB_RECURSE tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/${dir}/*_test.cpp")
   list(FILTER sources EXCLUDE REGEX "(_test|_main)\\.cpp$")
   list(FILTER sources EXCLUDE REGEX "/testdata/")   # test inputs, not the area's code
   list(FILTER tests EXCLUDE REGEX "/testdata/")
+  foreach(engine IN LISTS CB_ENGINE_DIRS)
+    list(FILTER sources EXCLUDE REGEX "/cb/${engine}/")
+    list(FILTER tests EXCLUDE REGEX "/cb/${engine}/")
+  endforeach()
   add_library(cb_${dir} STATIC ${sources})
   cb_apply_flags(cb_${dir})
   cb_unity(cb_${dir} "${sources}")
@@ -122,28 +147,21 @@ function(cb_area dir)
   set_property(GLOBAL APPEND PROPERTY CB_AREA_TESTS_${dir} ${tests})   # for cb_tests_<area> (end of this file)
 endfunction()
 
-# CodeBreaker's one XEX reader (native/xex/reader.cmake: the parser, the basefile's decryption and decompression):
-# shared with the xex program and the recompiled-game runtime, so it is compiled as it is, under its own flags (not
-# /W4 /WX). cb::formats::xex wraps its parser; the tests of cb::formats::lzx use its decoder as the independent oracle.
-include("${CB_NATIVE_ROOT}/xex/reader.cmake")
-add_library(cb_xex_reader STATIC ${XEX_READER_SOURCES})
-set_target_properties(cb_xex_reader PROPERTIES CXX_STANDARD 20 MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-target_include_directories(cb_xex_reader PUBLIC "${XEX_READER_INCLUDE_DIR}")
-target_compile_options(cb_xex_reader PRIVATE ${CB_FLAGS_LIB})
-if(CB_ASAN)
-  target_compile_options(cb_xex_reader PRIVATE /fsanitize=address /Zi)
-endif()
+# CodeBreaker's XEX engine (formats/xex: the parser, the basefile's decryption and decompression, the conversions), the
+# library cb_xex: cb::formats::xex parses, writes basefiles and runs `codebreaker xex` with it; the tests of
+# cb::formats::lzx use its decoder as the independent oracle.
+include("${CMAKE_CURRENT_LIST_DIR}/formats/xex/CMakeLists.txt")
 
-# zlib 1.3.1 (MSZIP): the copy native/decompiler carries (as native/formats compiles it), with crc32() from
-# native/formats/core/zcrc32.c; a C library compiled as it is.
+# zlib 1.3.1 (MSZIP; third_party/zlib, with crc32() from its zcrc32.c): the program's and the decompiler engine's; a C
+# library compiled as it is.
 enable_language(C)
 if(WIN32)
   enable_language(RC)   # (codebreaker.exe's icon and version information: app/codebreaker.rc)
 endif()
-file(GLOB CB_ZLIB_SOURCES CONFIGURE_DEPENDS "${CB_NATIVE_ROOT}/decompiler/core/zlib/*.c")
-add_library(cb_zlib STATIC ${CB_ZLIB_SOURCES} "${CB_NATIVE_ROOT}/formats/core/zcrc32.c")
+file(GLOB CB_ZLIB_SOURCES CONFIGURE_DEPENDS "${CB_THIRD_PARTY}/zlib/*.c")
+add_library(cb_zlib STATIC ${CB_ZLIB_SOURCES})
 set_target_properties(cb_zlib PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-target_include_directories(cb_zlib PUBLIC "${CB_NATIVE_ROOT}/decompiler/core/zlib")
+target_include_directories(cb_zlib PUBLIC "${CB_THIRD_PARTY}/zlib")
 target_compile_options(cb_zlib PRIVATE ${CB_FLAGS_QUIET})
 target_compile_definitions(cb_zlib PRIVATE _CRT_SECURE_NO_WARNINGS)
 
@@ -162,9 +180,8 @@ endif()
 # core16_types.hpp: the records of the core16 cycle (header only; its test sits beside it, not in an area)
 get_property(CB_TESTS_BEFORE_CORE16 GLOBAL PROPERTY CB_TEST_SOURCES)
 set_property(GLOBAL PROPERTY CB_TEST_SOURCES ${CB_TESTS_BEFORE_CORE16} "${CMAKE_CURRENT_LIST_DIR}/core16_types_test.cpp")
-# The SQLite amalgamation (third-party C, its own flags). It stays where the engine keeps it until native/engine
-# moves into this tree (docs/CPP_DESIGN.md section 8), when it moves to third_party/ with nlohmann.
-set(CB_SQLITE_DIR "${CB_NATIVE_ROOT}/engine/third_party/sqlite")
+# The SQLite amalgamation (third_party/sqlite; third-party C, its own flags).
+set(CB_SQLITE_DIR "${CB_THIRD_PARTY}/sqlite")
 add_library(cb_sqlite3 STATIC "${CB_SQLITE_DIR}/sqlite3.c")
 target_include_directories(cb_sqlite3 PUBLIC "${CB_SQLITE_DIR}")
 target_compile_definitions(cb_sqlite3 PRIVATE SQLITE_THREADSAFE=1 _CRT_SECURE_NO_WARNINGS)
@@ -180,7 +197,7 @@ target_link_libraries(cb_build PUBLIC cb_core cb_base cb_formats)
 target_link_libraries(cb_build PUBLIC cb_decompile)   # (sm83_asm: the Game Boy instruction encoder)
 cb_area(knowledge)
 target_link_libraries(cb_knowledge PUBLIC cb_core cb_base cb_symbols)   # (cb_base: the SQLite wrapper; cb_symbols: the readers Knowledge gives their memories to -- static libraries may be cyclic)
-# The program database (the fact store native/engine keeps, over cb::base::sqlite; cbengine.dll is untouched).
+# The program database (the fact store, over cb::base::sqlite).
 cb_area(engine)
 target_link_libraries(cb_engine PUBLIC cb_core cb_base cb_knowledge cb_verify cb_jobs cb_decompile cb_build cb_emulate cb_symbols cb_analyze cb_formats cb_platforms cb_translate cb_source cb_java)   # (the lane kit builds every lane's surroundings from these -- static libraries may be cyclic)   # (cb_verify: the verdict and class vocabulary)
 cb_area(jobs)
@@ -191,6 +208,13 @@ target_link_libraries(cb_platforms PUBLIC cb_core cb_formats)
 # function store's tally reach it through Services.
 cb_area(coverage)
 target_link_libraries(cb_coverage PUBLIC cb_core cb_formats cb_platforms cb_base cb_engine cb_verify cb_store)   # (ledger: the corpus, the function store, the verdict vocabulary; cb_store: where the store of a state folder is -- static libraries may be cyclic)
+
+# memcap <MB> <program> [args...]: runs a program in a job object with a commit limit (app/memcap; Windows). Built on request.
+if(WIN32)
+  add_executable(memcap EXCLUDE_FROM_ALL app/memcap/memcap.cpp)
+  set_target_properties(memcap PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_compile_options(memcap PRIVATE ${CB_FLAGS_LIB})   # (a standalone Win32 program: its own flags, narrow Win32 calls)
+endif()
 
 # The host the worker tests start: a program with a few kinds of share (jobs/worker_probe_main.cpp).
 add_executable(cb_worker_probe jobs/worker_probe_main.cpp)
@@ -204,6 +228,9 @@ target_link_libraries(cb_app PUBLIC cb_core cb_base cb_formats cb_build cb_symbo
 if(WIN32)
   target_compile_definitions(cb_app PRIVATE _WIN32_WINNT=0x0A00 WINVER=0x0A00)   # (Windows 10: the per-monitor DPI functions; MinGW's headers default lower)
   target_link_libraries(cb_app PUBLIC d2d1 dwrite dwmapi windowscodecs ole32 oleaut32 shell32 uuid user32 advapi32)   # (the window: Direct2D, DirectWrite, DWM, WIC, the file dialog, drag and drop)
+  if(MSVC)   # (MSVC and clang-cl: the notification is a Windows toast, made with the Windows Runtime; MinGW's is a balloon: window_shell_win.cpp)
+    target_link_libraries(cb_app PUBLIC runtimeobject)
+  endif()
 endif()
 
 # (zlib for the jar and PNG readers of java/console is the cb_zlib above)
@@ -211,13 +238,22 @@ cb_area(java)
 target_link_libraries(cb_java PUBLIC cb_core cb_base cb_translate cb_decompile PRIVATE cb_zlib)   # (cb_base: the configuration the tools are made from; cb_decompile: the Minecraft decompiler of `java decompile` -- static libraries may be cyclic)
 
 
+# The decompiler engine (decompile/engine): cb_decompiler, and decompiler.exe and pcodecheck.exe, which cb::decompile and
+# cb::emulate::pcode start (they are built beside the program and its tests).
+include("${CMAKE_CURRENT_LIST_DIR}/decompile/engine/CMakeLists.txt")
 cb_area(decompile)
 target_link_libraries(cb_decompile PUBLIC cb_core cb_base cb_formats cb_platforms cb_analyze cb_build cb_translate cb_symbols cb_knowledge)   # (cb_symbols, cb_knowledge, cb_base: environment.cpp reads the argument sizes, ordinal and driver tables the base keeps; cb_platforms: the Capstone decoder; cb_analyze: the DOS functions; cb_build: the relocation places of a data segment; cb_translate: the L2 library client and the module model c_text writes)
 
 cb_area(analyze)
 target_link_libraries(cb_analyze PUBLIC cb_core cb_base cb_formats cb_knowledge cb_symbols cb_decompile cb_jobs cb_emulate cb_recompile)   # (cb_recompile: function discovery and the disassembler of the ppc-calls command; cb_formats: the PE reader image.hpp takes; cb_base, cb_knowledge: the fact table; cb_symbols: the convention facts)
 
+# The DOS executive (exact/emu/dosexec): cb_dosexec, on Windows, which cb::exact::emu::dos calls in-process.
+include("${CMAKE_CURRENT_LIST_DIR}/exact/emu/dosexec/CMakeLists.txt")
 cb_area(exact)
+if(TARGET cb_dosexec)
+  target_link_libraries(cb_exact PUBLIC cb_dosexec)
+  target_compile_definitions(cb_exact PRIVATE CB_DOSEXEC)
+endif()
 target_link_libraries(cb_exact PUBLIC cb_core cb_base cb_formats cb_java cb_invert)   # (cb_invert: the early-C model the draft stage reads the code with, draft/early_c_model)   # (omf_object: an OMF module as the lanes' object record; cb_java: the zip reader of the pre-release Pascal kit, command.cpp -- static libraries may be cyclic)
 
 cb_area(compare)
@@ -226,9 +262,13 @@ cb_area(emulate)
 target_link_libraries(cb_emulate PUBLIC cb_core cb_decompile cb_formats cb_symbols cb_knowledge)   # (the tracer's module loader reads PE files, prototypes and the win32 model)
 
 cb_area(formats)
-target_link_libraries(cb_formats PUBLIC cb_core cb_xex_reader cb_zlib)
+target_link_libraries(cb_formats PUBLIC cb_core cb_xex cb_zlib)
 
+# XenonRecomp and XenonAnalyse (recompile/xenonrecomp, CodeBreaker's fork) as libraries: cb::recompile::xenon_engine calls
+# their mains in-process. Their own build (its third-party libraries, its flags); the programs build on request only.
+add_subdirectory(recompile/xenonrecomp "${CMAKE_BINARY_DIR}/xenonrecomp")
 cb_area(recompile)
+target_link_libraries(cb_recompile PRIVATE LibXenonRecomp LibXenonAnalyseMain)
 target_link_libraries(cb_recompile PUBLIC cb_core cb_base cb_platforms cb_formats cb_decompile)   # (cb_base: the converted projects of the recompile-project command)
 
 # The recompiler's own pieces (builders, disassembler, the title project) and the source writers (placement, assembly,
@@ -241,6 +281,10 @@ target_link_libraries(cb_invert PUBLIC cb_core cb_base cb_formats cb_platforms c
 
 cb_area(port)
 target_link_libraries(cb_port PUBLIC cb_core cb_base cb_verify cb_translate)
+if(TARGET cb_dosexec)
+  target_link_libraries(cb_port PUBLIC cb_dosexec)   # (port/verify runs the originals on the DOS executive)
+  target_compile_definitions(cb_port PRIVATE CB_DOSEXEC)
+endif()
 
 cb_area(symbols)
 target_link_libraries(cb_symbols PUBLIC cb_core cb_base cb_formats cb_knowledge cb_compare cb_platforms cb_source cb_store)   # (cb_source: the NE disassembler of debug_build)
@@ -250,22 +294,13 @@ target_link_libraries(cb_xna PUBLIC cb_core cb_base cb_formats cb_java cb_decomp
 
 # The translator's back ends, front ends and the whole-program judge; the interface's helpers (the window is
 # app/window_*: docs/CPP_DESIGN.md section 9).
-# pyfront: the Python parser the translator's Python front end reads programs with (source -> an AST shaped like CPython's
-# `ast`). Compiled as it is from native/pyfront (its own flags, not /W4 /WX); the C ABI (capi.cpp) is not needed here.
-add_library(cb_pyfront STATIC
-  "${CB_NATIVE_ROOT}/pyfront/src/lexer.cpp" "${CB_NATIVE_ROOT}/pyfront/src/literals.cpp"
-  "${CB_NATIVE_ROOT}/pyfront/src/unicode.cpp" "${CB_NATIVE_ROOT}/pyfront/src/parser.cpp"
-  "${CB_NATIVE_ROOT}/pyfront/src/dump.cpp")
-set_target_properties(cb_pyfront PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
-  MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-target_include_directories(cb_pyfront PUBLIC "${CB_NATIVE_ROOT}/pyfront/include")
-target_compile_options(cb_pyfront PRIVATE ${CB_FLAGS_LIB})
-if(CB_ASAN)
-  target_compile_options(cb_pyfront PRIVATE /fsanitize=address /Zi)
-endif()
+# pyfront: the Python parser the translator's Python front end reads programs with (translate/frontends/python/pyfront).
+include("${CMAKE_CURRENT_LIST_DIR}/translate/frontends/python/pyfront/CMakeLists.txt")
+# l2: the L2 core library (the node model, the C and C++17 back ends) the translator and the decompiler call (translate/l2).
+include("${CMAKE_CURRENT_LIST_DIR}/translate/l2/CMakeLists.txt")
 
 cb_area(translate)
-target_link_libraries(cb_translate PUBLIC cb_core cb_pyfront cb_java cb_verify)   # (cb_java: the API-mapping registry java_libc and csharp_java read; cb_java links cb_translate back: static libraries may be cyclic)
+target_link_libraries(cb_translate PUBLIC cb_core cb_pyfront cb_l2 cb_java cb_verify)   # (cb_java: the API-mapping registry java_libc and csharp_java read; cb_java links cb_translate back: static libraries may be cyclic)
 cb_area(ui)
 target_link_libraries(cb_ui PUBLIC cb_core)
 
@@ -293,7 +328,7 @@ target_link_libraries(cb_verify PUBLIC cb_core cb_base cb_formats cb_platforms c
 
 
 # where DynLib looks last: the source tree's prebuilt DLLs, so a test run from the build folder finds them even
-# before the copy below (see native/third_party/README.md)
+# before the copy below (see native/cb/third_party/README.md)
 set_source_files_properties(core/dynlib.cpp PROPERTIES COMPILE_DEFINITIONS CB_THIRD_PARTY_BIN="${CB_THIRD_PARTY}/bin")
 
 # The prebuilt unicorn/capstone/libz3 DLLs go next to every executable that loads them.
@@ -354,7 +389,7 @@ add_executable(cb_source_commands EXCLUDE_FROM_ALL source/commands_main.cpp)
 cb_apply_flags(cb_source_commands)
 target_link_libraries(cb_source_commands PRIVATE cb_source cb_core)
 cb_copy_prebuilt_dlls(cb_source_commands)
-add_dependencies(cb_tests cb_worker_probe cb_fake_qemu cb_fake_decompiler cb_lane_worker cb_observe_worker)
+add_dependencies(cb_tests cb_worker_probe cb_fake_qemu cb_fake_decompiler cb_lane_worker cb_observe_worker decompiler pcodecheck)
 if(NOT WIN32)
   # (the tests name these helper programs with .exe, as on Windows; an ELF file takes any name)
   set_target_properties(cb_worker_probe cb_fake_qemu cb_fake_decompiler cb_lane_worker cb_observe_worker PROPERTIES SUFFIX ".exe")
@@ -378,9 +413,10 @@ endif()
 cb_apply_flags(codebreaker)
 target_link_libraries(codebreaker PRIVATE cb_app cb_core)
 cb_copy_prebuilt_dlls(codebreaker)
+add_dependencies(codebreaker decompiler pcodecheck)   # (the programs it starts, beside it)
 
 # exe_gate: runs the real codebreaker.exe on the command cases of tests/exe_gate and compares goldens (tools\gate.cmd).
-add_executable(cb_exe_gate EXCLUDE_FROM_ALL app/exe_gate_main.cpp)
+add_executable(cb_exe_gate EXCLUDE_FROM_ALL app/exe_gate_main.cpp app/gate_changed.cpp)
 cb_apply_flags(cb_exe_gate)
 target_link_libraries(cb_exe_gate PRIVATE cb_core)
 

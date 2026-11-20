@@ -14,7 +14,7 @@
 // `mov_`-style macros at the head of the source. What NASM still does not give back byte for byte (a long form where a short one fits, a multi-byte `nop`, an
 // instruction it has no spelling for) is found out in rounds against the assembler (source/flat_rounds) and written as `db` with the instruction beside it.
 //
-// NASM is the assembler (settings: nasm, or CB_NASM). Without one the source is written and not built (`linked` is false and a note says why).
+// x86asm, CodeBreaker's own assembler, builds the source, in this process.
 #pragma once
 
 #include <cstdint>
@@ -48,9 +48,6 @@ struct Image {
     std::string head;                                  // comment lines at the top of the source
     std::string first_entry_name = "start";           // what the first entry is called when it has no name of its own
 };
-
-// Where NASM is: CB_NASM, the settings, or the checkout's own build.
-std::optional<std::filesystem::path> find_nasm();
 
 image_writer::Written write(const Image& image, const std::filesystem::path& folder);
 

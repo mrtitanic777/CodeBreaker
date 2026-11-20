@@ -8,6 +8,7 @@
 #include <nlohmann/json.hpp>
 
 #include "cb/app/convert.hpp"
+#include "cb/app/verbs.hpp"
 #include "cb/app/window.hpp"
 #include "cb/analyze/dos_functions.hpp"
 #include "cb/base/config.hpp"
@@ -24,6 +25,8 @@
 #include "cb/translate/judge_py_cpp_command.hpp"
 #include "cb/analyze/ppc_calls.hpp"
 #include "cb/build/disc_image.hpp"
+#include "cb/build/x86asm/command.hpp"
+#include "cb/exact/emu/dos_run_command.hpp"
 #include "cb/build/period16.hpp"
 #include "cb/build/xex_edit.hpp"
 #include "cb/core/json.hpp"
@@ -77,7 +80,7 @@ namespace cb::app {
 
 namespace {
 
-constexpr auto kNative = std::to_array<std::string_view>({"info", "flat-thunk", "driver-build", "demangle", "dos-interrupts", "heavyiron", "dos-functions", "cab", "xex", "le-source", "pe-source", "ne-source", "resources", "identify", "settings", "versions", "reach", "vxd", "ne-asm", "driver-source", "dos-source", "dos-build", "driver-judge", "exact", "analyze", "decompile", "place", "recompile", "recompile-project", "xenon-recompile", "classes", "xdk-match", "java", "xna", "build", "score16", "crypto", "xbox-disc", "xex-basic", "xenon-config", "switch-tables", "corpus-executables", "module", "scoreboard", "measure", "teeth", "sweep", "match", "repair", "invert", "mcp", "serve", "cache", "tidy-state", "regress", "xex-imports", "xex-edit", "ppc-calls", "system-ui", "disc", "media", "gfx", "fonts", "build16", "names", "knowledge", "coverage", "progress", "facts", "origin", "driver-services", "migrate-state", "boot-floppy", "judge-c-java", "judge-cs-cpp", "judge-py-cpp", "convert", "app"});   // (counted by the compiler)
+constexpr auto kNative = std::to_array<std::string_view>({"info", "flat-thunk", "driver-build", "demangle", "dos-interrupts", "heavyiron", "dos-functions", "cab", "xex", "le-source", "pe-source", "ne-source", "resources", "identify", "settings", "versions", "reach", "vxd", "ne-asm", "driver-source", "dos-source", "dos-build", "driver-judge", "exact", "analyze", "decompile", "place", "recompile", "recompile-project", "xenon-recompile", "classes", "xdk-match", "java", "xna", "build", "score16", "crypto", "xbox-disc", "xex-basic", "xenon-config", "switch-tables", "corpus-executables", "module", "scoreboard", "measure", "teeth", "sweep", "match", "repair", "invert", "mcp", "serve", "cache", "tidy-state", "regress", "xex-imports", "xex-edit", "ppc-calls", "system-ui", "disc", "media", "gfx", "fonts", "build16", "names", "knowledge", "coverage", "progress", "facts", "origin", "driver-services", "migrate-state", "boot-floppy", "judge-c-java", "judge-cs-cpp", "judge-py-cpp", "nasm", "dos-run", "convert", "app", "inspect", "extract", "check", "compare", "corpus", "lookup", "xbox"});   // (counted by the compiler)
 
 // The console's ordinal names (data/symbols/console_ordinals.json, {library: {ordinal: name}}), read the first time a name is asked for.
 formats::xex_imports::OrdinalNames console_ordinal_names(const config::Config& config) {
@@ -345,9 +348,8 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
     // cab list|extract|create: Microsoft cabinets, with no outside tool
     table.set("cab", [](std::span<const std::string> argv) -> int { return cab_command(argv); });
 
-    // le-source <driver> [--out DIR]: a VxD as NASM source that reassembles to it (the nasm setting; out under state/le_source)
+    // le-source <driver> [--out DIR]: a VxD as NASM source that reassembles to it (built by x86asm; out under state/le_source)
     source::le_writer::Environment le_env;
-    if (const auto nasm = config.path("nasm"); nasm && std::filesystem::is_regular_file(*nasm)) le_env.nasm = *nasm;
     le_env.state = config.state();
     table.set("le-source", [le_env](std::span<const std::string> args) -> int {
         return source::le_writer::command(args, le_env, [](std::string_view line) { out("{}\n", line); });
@@ -360,11 +362,11 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
             source::dos_writer::options_for(ft_openwatcom_of(config), config.state() / "assembly_probes.json"));
     };
     table.set("pe-source", [le_env, stub_finder](std::span<const std::string> args) -> int {
-        source::pe_writer::Environment env{le_env.nasm, le_env.state, stub_finder()};
+        source::pe_writer::Environment env{le_env.state, stub_finder()};
         return source::pe_writer::command(args, env, [](std::string_view line) { out("{}\n", line); });
     });
     table.set("ne-source", [le_env, stub_finder](std::span<const std::string> args) -> int {
-        source::ne_writer::Environment env{le_env.nasm, le_env.state, stub_finder()};
+        source::ne_writer::Environment env{le_env.state, stub_finder()};
         return source::ne_writer::command(args, env, [](std::string_view line) { out("{}\n", line); });
     });
 
@@ -396,12 +398,15 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
     table.set("ne-asm", [production](std::span<const std::string> args) -> int { return production->ne_asm()(args); });
     table.set("driver-source", [production](std::span<const std::string> args) -> int { return production->driver_source()(args); });
     table.set("dos-source", [production](std::span<const std::string> args) -> int { return production->dos_source()(args); });
+    // x86asm, CodeBreaker's own assembler, as nasm.exe was (NASM 3.02 with the MASM mode): `codebreaker nasm -f bin x.asm`
+    table.set("nasm", [](std::span<const std::string> args) -> int { return build::x86asm::run_nasm_command(args); });
     table.set(production->dos_build());
     table.set(production->boot_floppy());
     table.set(production->driver_judge());
 
     // exact <PROJECT> <stage> ...: the exact-match stages (toolchains, library, carve, names, ledger, draft, ...)
     table.set("exact", exact::command::runner(exact::command::Environment{config}));
+    table.set(exact::emu::dos_run::command());   // (CodeBreaker's own DOS executive: the seed of the DOSBox-X replacement)
 
     // analyze <module> ...: the analyses of a module and the facts they file
     {   // observe's runs go out to worker processes when this program hosts them
@@ -456,20 +461,19 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
     // settings: the effective settings, where each comes from
     table.set(base::settings::command(base::settings::Environment{&config}));
 
-    // xex <command> <file.xex> [args]: the xex program, with this process's stdout and stderr
+    // xex <command> <file.xex> [args]: the xex engine's command line, in-process
     formats::xex::Tools xex_tools;
-    xex_tools.xex_program = config.path("xex_bin").value_or(std::filesystem::path{}) / "xex.exe";
     xex_tools.unpacked_dir = config.state() / "unpacked" / "xex";
-    table.set("xex", [xex_tools](std::span<const std::string> args) -> int {
+    table.set("xex", [](std::span<const std::string> args) -> int {
         flush_out();
-        return formats::xex::run(xex_tools, std::vector<std::string>(args.begin(), args.end()));
+        return formats::xex::run(std::vector<std::string>(args.begin(), args.end()));
     });
 
-    // xex-imports, xex-edit, ppc-calls, system-ui: Xbox 360 modules through the xex program; imports named from the console's ordinals
+    // xex-imports, xex-edit, ppc-calls, system-ui: Xbox 360 modules through the xex engine; imports named from the console's ordinals
     table.set(formats::xex_imports::command({xex_tools, console_ordinal_names(config)}));
     table.set(build::xex_edit::command({xex_tools}));
     table.set(analyze::ppc_calls::command({xex_tools, console_ordinal_names(config)}));
-    table.set(formats::xbox::system_ui::command({xex_tools}));
+    table.set(formats::xbox::system_ui::command({}));
 
     // disc, media, gfx, fonts: disc images, console media packages, graphics and font files
     table.set(build::disc_image::command());
@@ -491,6 +495,9 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
     table.set("heavyiron", [](std::span<const std::string> args) -> int {
         return formats::xbox::heavyiron::command(std::vector<std::string>(args.begin(), args.end()));
     });
+
+    // the verbs over everything above: convert, inspect, extract, build, check, compare, corpus, lookup, xbox (and cache taking in tidy-state, migrate-state)
+    verbs::register_verbs(table);
 }
 
 bool is_native_command(std::string_view name) {

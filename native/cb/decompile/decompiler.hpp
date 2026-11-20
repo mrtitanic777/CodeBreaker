@@ -4,7 +4,7 @@
 //     AsC c = decompiler.as_c("lz32.dll");                         // any executable the readers know, as the text of one .c file
 //     c_text::Compilable32 m = decompiler.compilable32(path);      // a 32-bit module made compilable (c_text, with this as its Services)
 //
-// One decompiler for everything. The native program (native/decompiler) knows processors, not file formats: this module
+// One decompiler for everything. The native program (decompile/engine) knows processors, not file formats: this module
 // takes the file apart with the readers in cb/formats, describes it (decompile/describe), runs the native program on the
 // description, takes what it said of each function besides its C (`/*@G ... */` notes: split_notes) and, for the lanes that
 // ask for it, has the L2 library's C back end write each function's C from its L2 document (c_from_l2).
@@ -78,6 +78,14 @@ inline constexpr int kProcessMegabytes = 1536;
 
 // ---- what it is run with ------------------------------------------------------------------------------------------------
 
+// Where the decompiler engine's programs are (decompiler.exe, pcodecheck.exe): the decompiler_bin setting, else beside
+// this program (the one build puts them there).
+std::filesystem::path engine_bin(const config::Config& config);
+// The engine's own language files: <checkout>/native/cb/decompile/engine/languages.
+std::filesystem::path own_languages(const std::filesystem::path& checkout);
+// The language files a run reads: CB_LANGUAGES_DIR (an older decompiler's, to compare), else the engine's own.
+std::filesystem::path languages(const config::Config& config);
+
 // The native program and the settings that decide what it is asked.
 struct Settings {
     std::filesystem::path checkout;   // the checkout the program belongs to (the project's own data files)
@@ -85,8 +93,7 @@ struct Settings {
     std::filesystem::path languages;  // its language files (CB_LANGUAGES_DIR names another folder: an older decompiler's)
     std::string struct_recovery = "all";   // "off", "32" (32-bit x86 only) or "all"
     std::string threads;              // functions analysed at once in one process, by hand; empty: processes share the functions
-    // `<settings decompiler_bin>/decompiler.exe`, CB_LANGUAGES_DIR else `<checkout>/native/decompiler/languages`, and the settings
-    // "struct_recovery" and "threads".
+    // `engine_bin/decompiler.exe`, `languages`, and the settings "struct_recovery" and "threads".
     static Settings from_config(const config::Config& config);
 };
 
@@ -99,6 +106,13 @@ struct Policy {
     static Policy from_environment();
     // Whether a 16-bit function's L2 tree is given the passes that read its code.
     bool tree_images() const { return asm_blocks || frame16; }
+};
+
+// A function of a program that is the compiler's own library, not the program's authors': what it is called and which library has it.
+struct LibraryFunction {
+    std::string name;      // as C: "strcpy"
+    std::string library;   // "Microsoft C 4.0: large-model C runtime (LLIBC.LIB)"
+    std::size_t bytes = 0; // how far its code is known to be the library's (the bytes its signature compared; 0: not known)
 };
 
 // What the decompiler asks of the rest of CodeBreaker that is not part of it: the symbol tables, readers and the L2 library.
@@ -120,6 +134,13 @@ public:
     virtual describe::PowerPcFacts powerpc_facts(const std::filesystem::path& module) = 0;
     // The addresses a PowerPC image states for its functions (its .pdata table), ascending.
     virtual std::vector<Va> powerpc_functions(const std::filesystem::path& module) = 0;
+    // The functions of a real-mode program that are a period compiler's library (the C runtime), by signature: {address: what}.
+    // `starts` are the function starts the analysis found, as linear addresses. Nothing identified by default.
+    virtual std::map<Va, LibraryFunction> dos_library(const formats::dos::Program& program, std::span<const Va> starts) {
+        (void)program;
+        (void)starts;
+        return {};
+    }
     // A PE module has been described (what its description says of it: the names it gave its functions, those that take their first
     // argument in ECX, the imports by number). For whatever else wants to know what the description said.
     virtual void described(const std::filesystem::path& module, const describe::PeDescription& description) {
@@ -186,6 +207,7 @@ struct Functions {
     OrderedMap<std::string, std::string> texts;
     std::vector<std::string> order;
     std::map<Va, std::string> by_va;
+    std::map<std::string, core16::StructNote> structures;   // the structures the decompiler made, by name (its notes)
 };
 
 // One virtual device driver of a file: its name, its functions, how it was described.
@@ -197,14 +219,23 @@ struct LeMember {
 
 struct DosProgramC {
     Functions functions;
+    std::vector<LibraryFunction> library;   // the functions that are the compiler's library: named, called by name, not decompiled
+    std::string header;                     // the `#include`s they come with
+    std::map<std::string, std::vector<std::string>> library_pointers;   // name -> the C type of each pointer argument
+    std::set<std::string> library_void;                                  // the names whose header says they return nothing
+    std::set<std::string> library_double;                                // the names whose header says they return a double
+    std::set<std::uint32_t> library_segments;                            // the code segments the library's functions are in
+    std::map<std::string, std::map<std::uint32_t, std::string>> structure_fields;   // structure -> offset -> its field's C type
     std::shared_ptr<describe::DosDescription> description;
 };
 
 // An executable as the text of one .c file: the functions decompiled, and the functions found.
 struct AsC {
     std::string text;
+    std::vector<std::pair<std::string, std::string>> files;   // a DOS program as its source files (c_text_dos::Result::files)
     std::size_t decompiled = 0;
     std::size_t found = 0;
+    std::size_t library = 0;   // of `found`: identified as the compiler's library and left out of the text
 };
 
 // ---- the decompiler -----------------------------------------------------------------------------------------------------

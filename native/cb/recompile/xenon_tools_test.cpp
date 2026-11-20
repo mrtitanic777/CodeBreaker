@@ -2,7 +2,7 @@
 // each test is skipped when it or the xex program is not on this machine), against the recorded output for the same program
 // (testdata/xenon_tools_goldens.txt): the size and SHA-1 of every file the three commands write.
 //
-// `switch-tables` also runs XenonAnalyse from the built XenonRecomp tree (native/xenonrecomp/build under the checkout the configuration names; the main
+// `switch-tables` also runs XenonAnalyse from the built XenonRecomp tree (native/cb/recompile/xenonrecomp/build under the checkout the configuration names; the main
 // checkout's when the tests run in a worktree); it is skipped when that is not built, so no test builds XenonRecomp.
 //
 // A missing .xex is an error.
@@ -23,14 +23,12 @@ using namespace cb;
 namespace stdfs = std::filesystem;
 namespace xt = cb::recompile::xenon_tools;
 
-// The xex program and the configuration of a test: the program found where the other tests find it (or in the main checkout's build), a state
-// folder of its own, XenonRecomp from the main checkout. ok is false when the program or the tools are not on this machine.
+// The configuration of a test: a state folder of its own, XenonRecomp from the main checkout. ok is false when the title is not on this machine.
 struct Setup {
     fs::ScopedTempDir dir{"cb-xenon-tools"};
-    std::optional<fs::ScopedEnv> xex_bin, state;
+    std::optional<fs::ScopedEnv> state;
     xt::Environment environment;
     std::optional<stdfs::path> xex;
-    bool analyse_built = false;
     bool ok = false;
 
     Setup() {
@@ -38,24 +36,8 @@ struct Setup {
         if (!xex) return;
         const stdfs::path checkout = testing::data_path("../..");
         const stdfs::path main_checkout = config::Config::load(checkout).main_checkout();
-        std::vector<stdfs::path> folders;
-        if (const auto env = fs::get_env("CB_XEX_BIN")) folders.push_back(fs::from_text(*env));
-        folders.push_back(testing::data_path("../xex/build/bin"));
-        folders.push_back(main_checkout / "native" / "xex" / "build" / "bin");
-        std::optional<stdfs::path> bin;
-        for (const stdfs::path& folder : folders) {
-            std::error_code ec;
-            if (stdfs::is_regular_file(folder / "xex.exe", ec)) {
-                bin = folder;
-                break;
-            }
-        }
-        if (!bin) return;
-        xex_bin.emplace("CB_XEX_BIN", fs::to_text(*bin));
         state.emplace("CB_STATE", fs::to_text(dir.path() / "state"));
         environment.config = config::Config::load(main_checkout);
-        std::error_code ec;
-        analyse_built = stdfs::is_regular_file(main_checkout / "native" / "xenonrecomp" / "build" / "XenonAnalyse" / "XenonAnalyse.exe", ec);
         ok = true;
     }
 };
@@ -125,7 +107,7 @@ CB_TEST("recompile.xenon_tools.xenon_config_writes_the_recorded_output", [] {
 
 CB_TEST("recompile.xenon_tools.switch_tables_write_the_finders_and_xenon_analyses_and_the_config_reads_them", [] {
     Setup s;
-    if (!s.ok || !s.analyse_built) return;
+    if (!s.ok) return;
     const std::string w = forward(fs::to_text(s.dir.path()));
     CB_CHECK_EQ(run_one(xt::xex_basic_command(s.environment), {fs::to_text(*s.xex), w + "/basic/default.xex"}), "exit=0\n");
     CB_CHECK_EQ(run_one(xt::switch_tables_command(s.environment), {w + "/basic/default.xex", w + "/basic/switch_tables.toml"}), "exit=0\n");
