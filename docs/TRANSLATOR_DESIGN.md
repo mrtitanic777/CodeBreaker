@@ -1,7 +1,7 @@
 # The translator: any language in, any language out
 
 > Note (2026-11-14): written while CodeBreaker was Python. Module and file names below that end in `.py`, and the
-> Python-side mechanisms they describe, are now native C++ under `native/cb` (same area names, `.cpp`); commands read
+> Python-side mechanisms they describe, are now native C++ under `src` (same area names, `.cpp`); commands read
 > `codebreaker <command>`. The design stands; see README.md for the current layout.
 
 The request (2026-10-19): "I want to be able to convert all kinds of code", then: "I wanna be able to
@@ -203,7 +203,7 @@ know is a node or a flag, and lowering is left to the back end or a pass.
 | Back end | Targets | Memory from a GC source | Notes |
 |---|---|---|---|
 | C++03 | Xbox 360, older consoles | ownership inference, reference counting where undecidable | today's path |
-| C++17 | PC (Windows, Linux) | Boehm GC | templates, lambdas, CMake; one back end for every front end, in C++ (below) |
+| C++17 | PC (Windows, Linux) | reference counting and its own cycle collector | templates, lambdas, CMake; one back end for every front end, in C++ (below) |
 | C (C99) | anything with a C compiler | Boehm GC | classes as structs and function tables, exceptions as `setjmp` |
 | Java | JVM | native | pointer-heavy C/C++ through the emulated memory |
 | C# | .NET | native | structs and unsafe code available for C sources |
@@ -215,7 +215,7 @@ Each target language has **one** back end, and every front end pairs with it: an
 forms: declarations, statements, expressions, its idioms) plus one rule set per source language, chosen
 by the unit's `Unit.lang` -- what the source's arithmetic, integers, strings, collection order and
 construction mean in the target, and which runtime holds the rest. The C++17 back end is the model, and
-it is C++ (native/cb/translate/l2/src/cpp17_*.cc, library `cb_l2` (cbl2.dll until 2026-11-19), since 2026-10-31; docs/NATIVE.md step 5): `Emitter`
+it is C++ (src/translate/l2/src/cpp17_*.cc, library `cb_l2` (cbl2.dll until 2026-11-19), since 2026-10-31; docs/NATIVE.md step 5): `Emitter`
 writes the block, the if/else-if chain, while, the range-for (with a structured binding), `auto`,
 lambdas and immediately invoked ones, `std::make_shared`, `std::optional` for every source; the Python
 rules (`cpp17_python.cc`, py.hpp: int64_t where the range is proved, floor division and modulo signs,
@@ -346,7 +346,7 @@ number of working pairs.
    sequences the operands into temporaries); without it every world differed from Java's for the same
    seed, on the 360 as well. Still to do: the C++17 back end proper, Boehm GC, modern Java front-end
    features.)
-   (Progress 2026-10-31: **the C++17 back end proper for Java**, two ways in (since the same day one back end with the Python front end's, in C++: native/cb/translate/l2/src/cpp17_java.cc; the transpiler's bodies are cpp03.Bodies17).
+   (Progress 2026-10-31: **the C++17 back end proper for Java**, two ways in (since the same day one back end with the Python front end's, in C++: src/translate/l2/src/cpp17_java.cc; the transpiler's bodies are cpp03.Bodies17).
    *Inside the transpiler* (`convert(..., cpp_std='C++17')`): cpp17.Bodies, cpp03's Writer with the C++17
    forms -- a for-each over a container as a range-for, a switch expression as an immediately invoked
    lambda, `auto` where the initialiser spells the type, nullptr against pointers (the runtime's value
@@ -462,10 +462,10 @@ throws, the Java lane's J2X-GAP); a program whose run reaches a gap is refused w
 **Judge** (`codebreaker/translate/judge_native_jvm.py`, `python tools/judge_c_java.py [c|cpp|roundtrip]`):
 the original built with clang `-O0` and run; the translation compiled with javac and run; stdout, stderr
 and exit code compared ("\r\n" as "\n"). Verdicts: equivalent, divergent, refused, no-compile,
-no-original. Corpus: `frontends/clang/corpus/manifest.json` -- Logan's CodingTeacher C course, the MS C
+no-original. Corpus (the manifest is retired; the C++ programs and RoundTrip.java are kept in `src/translate/frontends/clang/testdata/`) -- Logan's CodingTeacher C course, the MS C
 compiler project's K&R test programs (printf, fp, diff, diff300; bdos output as putchar), the MSC 3.00
 verify inputs, tiny-AES-c's test, zlib's `enough.c`, Reko's C subjects; for C++, Reko's
-LocalStackVariables and eight classic programs written for the corpus (`corpus/cpp/`, two of them meant to
+LocalStackVariables and eight classic programs written for the corpus (`testdata/cpp/`, two of them meant to
 be refused: iostream/vector and RAII).
 
 **Round trip:** `judge_native_jvm.roundtrip` -- the Java lane's fixture classes (Vec3D, MathHelper,
@@ -482,7 +482,7 @@ left-to-right where C leaves it open.
 ## C# -> C++17
 
 C# programs go in through the Roslyn front end (`translate/frontends/csharp`, IR with `Unit.lang = "csharp"`) and come out as one C++17
-translation unit written by `translate/backends/csharp_cpp17` against the runtime `data/translate/runtime/cpp17/csrt.hpp`. (The shared L2
+translation unit written by `translate/backends/csharp_cpp17` against the runtime `config/translate/runtime/cpp17/csrt.hpp`. (The shared L2
 core's C++17 emitter, `backends/cpp17`, still declines C# units; this back end works on the C++ IR directly and carries C#'s rules itself.)
 
 **Object model.** A class is a struct held through `cs::Ref<T>` (`std::shared_ptr`) and derives virtually from `cs::Object`, so interfaces
@@ -518,7 +518,7 @@ references is never freed; dereferencing a null reference is undefined, not `Nul
 **The judge.** `codebreaker judge-cs-cpp [--cxx gcc|clang|msvc|PATH] [--keep] [--l2] [--work DIR] [FILE.cs|DIR ...]` (default: the C# corpus,
 `tests/translate/corpus/csharp`, one program per file) lowers each program, writes it, compiles it with the host compiler, runs it beside the
 C# program (csc and the installed runtime) and compares standard output and exit code. `--keep` leaves the working folder (Roslyn dumps,
-`cpp/<Program>.cpp`, both runs' output); `--l2` writes the IR. Its tests are `translate.judge_cs_cpp.*` (`native/cb/translate/judge_cs_cpp_command_test.cpp`).
+`cpp/<Program>.cpp`, both runs' output); `--l2` writes the IR. Its tests are `translate.judge_cs_cpp.*` (`src/translate/judge_cs_cpp_command_test.cpp`).
 
 **Scoreboard** (2026-11-14; `lowers` = no Unsupported node, `writes` = the back end declined nothing, `compiles` = built with `-std=c++17`
 (g++ 15, clang 22 of Visual Studio, MSVC 14.51), `agrees` = same output and exit code as the C# on .NET 9):
@@ -550,7 +550,7 @@ what any back end gets (the Python front end lowers `yield` in a generator funct
 `translate.judge_cs_cpp.the_language_features_agree`): the C# runs beside its C++17 translation and the output and exit code must be equal.
 Built and run with g++ 15, clang 22 and MSVC 14.51.
 
-**New L2 nodes** (ir.hpp, schema in data/translate/l2.schema.json): `YieldReturn{expr}` and `YieldBreak` (statements), `Await{x}` (an
+**New L2 nodes** (ir.hpp, schema in config/translate/l2.schema.json): `YieldReturn{expr}` and `YieldBreak` (statements), `Await{x}` (an
 expression typed as the task's result). A method that holds a yield carries the mod `iterator`; an `async` method carries `async` (the
 front end copies the source's modifiers; `iterator` it adds). Nothing else changed in the IR: the other features lower to nodes L2 already
 had, so every back end reads them.
@@ -615,7 +615,7 @@ and all round-trip through the C# back end. With the phase 1 corpus 23 of 23 pro
 **Python generators (2026-11-15).** A Python function with `yield` gets the result type `iter[item]` (the item type is what its yields join to,
 as the rounds of inference find more of it), the mod `iterator` and `YieldReturn` nodes; `yield from`, a bare `yield` and `async` are still
 refused. The L2 core's C++17 back end writes it as `return py::generate<T>([=](py::yielder<T>& py_y) mutable { ... py_y.yield_return(x); });`
-on the same stackful coroutine as C# (now `data/translate/runtime/cpp17/coro.hpp`, shared by csrt.hpp and py.hpp). The new judge,
+on the same stackful coroutine as C# (now `config/translate/runtime/cpp17/coro.hpp`, shared by csrt.hpp and py.hpp). The new judge,
 `codebreaker judge-py-cpp [FILE.py ...]` (default: tests/translate/corpus/python), lowers a module's zero-argument `run_*` functions,
 writes and compiles the module with a generated main, runs CPython on the same functions and compares the JSON answers (an exception
 as `{"error": class}`). tests/translate/corpus/python/Generators.py (six functions) agrees on g++, clang and MSVC;
@@ -641,7 +641,7 @@ unit test `translate.judge_py_cpp.the_python_corpus_agrees`.
 
 ## Asking the hub what it can do (2026-11-18): the capability API
 
-A window or a command line must never hold a table of language pairs. It asks the translator: `native/cb/translate/capability.hpp`
+A window or a command line must never hold a table of language pairs. It asks the translator: `src/translate/capability.hpp`
 answers, for an input, which target languages are supported and, for each that is not, a short reason.
 
 ```
