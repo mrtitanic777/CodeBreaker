@@ -8,6 +8,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <deque>
 #include <memory>
@@ -17,6 +18,7 @@
 #include "app/board.hpp"
 #include "app/board_automation.hpp"
 #include "app/board_c_compare.hpp"
+#include "app/board_c_history.hpp"
 #include "app/board_c_leaders.hpp"
 #include "app/board_c_view.hpp"
 #include "app/board_flow.hpp"
@@ -108,7 +110,9 @@ enum class Control {
     // the function compare panel
     BoardCompareClose, BoardComparePrev, BoardCompareNext, BoardCompareBytes,
     // the whole OS's closest functions: the button, the list's close, a row (its rank)
-    BoardLeaders, BoardLeadersClose, BoardLeaderRow, BoardLeadersSearch, BoardLeadersExport
+    BoardLeaders, BoardLeadersClose, BoardLeaderRow, BoardLeadersSearch, BoardLeadersExport,
+    // what changed since the last snapshot of the scores: the button, the list's close, keeping a snapshot now
+    BoardHistory, BoardHistoryClose, BoardHistorySnapshot
 };
 
 // The Source card's three tabs; Compare (one function's original beside its rebuilt source) is a view of Functions.
@@ -192,6 +196,7 @@ struct Model {
     std::string file_name;             // the program being converted
     std::string stage_label;           // "Disassembling"
     std::string detail;                // "17 of 39 functions"
+    std::string elapsed;               // Working: how long the run has taken so far, a running clock ("12:04"); empty before it starts
     int percent = 0;
     std::vector<std::string> stream;   // Working: the character stream's lines to draw behind the progress (CharStream::visible)
     bool stream_cursor = false;        // its block cursor is showing (it blinks)
@@ -329,6 +334,9 @@ struct Model {
     std::string board_leaders_query;                            // finds any function of the OS
     std::vector<board::CLeader> board_leaders_found;            // what it found, as many as are shown
     std::uint64_t board_leaders_matches = 0;
+    std::shared_ptr<const board::CHistory> board_history;      // the scores now against the newest snapshot
+    bool board_history_open = false;
+    float board_history_scroll = 0;
     std::shared_ptr<const board::HoverLinks> board_hover;       // the card under the pointer and what it is linked to
     std::array<std::uint32_t, board::kPileCount> board_hover_linked{};   // how many cards of each column are lit
     bool board_group_copies = true;                             // identical files are one master card
@@ -375,7 +383,7 @@ struct Layout {
     // the idle group inside the drop area
     Rect plus, drop_line1, drop_line2, browse;
     // the working / done group inside the drop area
-    Rect file_icon, file_name, bar, bar_label, bar_percent, detail, cancel;
+    Rect file_icon, file_name, bar, bar_label, bar_percent, detail, elapsed, cancel;
     // the right card's group
     Rect language_label, language_combo, output_label, field, open_folder, copy_path, hint;
     // the Source card's preview (empty unless Extras::preview): the file list on the left, the code on the right
@@ -415,6 +423,12 @@ struct Extras {
     int tab = 0;                       // the Source card's tab (SourceTab): the Files tab has the path row, the others give its room to their view
 };
 Extras extras_for(const Model& model, View view);
+
+// A run's time so far as a clock that ticks each second: "0:07", "12:04", "1:02:03".
+std::string elapsed_clock(std::chrono::seconds taken);
+// A finished run's time in words: "7 s", "12 min 4 s", "1 h 2 min".
+std::string took_words(std::chrono::seconds taken);
+
 Layout compute_layout(View view, float width, float height, float rail = 0, const Extras& extras = {});
 
 // The control at a point, None over nothing. Only the controls that exist in `view` (a disabled one is still found: `enabled` says whether it acts).
