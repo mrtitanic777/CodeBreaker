@@ -13,6 +13,7 @@ namespace cb::app::window {
 
 inline constexpr float kBoardColumnMin = 136;
 inline constexpr float kBoardColumnGap = 8;
+inline constexpr float kBoardColumnWide = 300;   // the most a column grows to when a C filter leaves only a few
 inline constexpr float kBoardFoundationHeight = 58;
 inline constexpr float kBoardHeadHeight = 26;
 inline constexpr float kBoardFanPitch = 24;
@@ -34,6 +35,9 @@ struct BoardLayout {
     Rect inspect, drawer, drawer_close;   // Inspect on the selected card's strip; the X-Ray drawer and its close button
     std::array<Rect, board::kSignalTypes> signal_pills{};   // the cards: one per kind of signal
     Rect group_copies, filter_row;     // the cards: Group copies, and the active filters' row (empty when there are none)
+    Rect c_summary;                    // the cards: the whole OS's measured C result (empty with no score table)
+    Rect c_leaders;                    // on it: the whole OS's closest functions
+    std::array<Rect, board::kCViews> c_pills{};   // the cards: the filters by C result
     Rect map;                          // Map, on the selected card's strip
     std::array<Rect, 3> chips{};       // Flow and Trace: Imports, Installs, References
     std::array<Rect, 3> widths{};      // Flow and Trace: channels as wide as their Files, Links or Calls
@@ -60,6 +64,9 @@ struct BoardColumn {
     float content_height = 0;          // expanded: every card
 };
 BoardColumn compute_board_column(const BoardLayout& layout, const Model& model, std::size_t column);
+// A C filter lays out only the columns holding what it found (all of them if it found nothing).
+bool board_column_shown(const Model& model, std::size_t column);
+std::size_t board_columns_shown(const Model& model);
 // The rectangle of the card at a position of a column (the last fanned one is whole; those above it show their top strip).
 Rect board_card_rect(const BoardColumn& column, int position);
 float board_max_scroll(const BoardColumn& column);
@@ -102,6 +109,36 @@ InspectorLayout layout_inspector(const BoardLayout& layout, const Model& model);
 // Open the drawer on a card, or close it (-1). It follows the selected card while it is open.
 void board_inspect_card(Model& model, int card);
 void board_sync_inspector(Model& model);
+// One near miss of the drawer side by side (`row`: its row), and back to the drawer.
+void board_open_compare(Model& model, int row);
+void board_close_compare(Model& model);
+// To the function `delta` stops along the list it was opened from (the ends stay).
+void board_compare_step(Model& model, int delta);
+// Between the code and the bytes; only where this function's bytes were kept.
+void board_toggle_compare_bytes(Model& model);
+// The whole OS's closest functions. Toggling open says whether they need reading (never read, or the scores have moved on).
+bool board_toggle_leaders(Model& model);
+void board_close_leaders(Model& model);
+void board_open_leader(Model& model, int rank);
+// What the list shows: the search's matches, or with no search the closest functions.
+const std::vector<board::CLeader>& board_leader_rows(const Model& model);
+void board_search_leaders(Model& model);       // after the words changed, or new results came in
+// Every match of the search (or the closest functions) as a table in the board's exports folder; the file written.
+std::filesystem::path board_export_leaders(const Model& model);
+inline constexpr float kLeaderRowHeight = 26;
+struct BoardLeadersLayout {
+    Rect outline, title, close, search, export_button, head, list;
+    int first = 0;
+    std::vector<Rect> rows;            // the rows in view
+    float max_scroll = 0;
+};
+BoardLeadersLayout layout_board_leaders(const BoardLayout& layout, const Model& model);
+struct BoardCompareLayout {
+    Rect outline, title, close, prev, next, position, bytes, source_head, assembly_head, source, assembly, footer;
+};
+BoardCompareLayout layout_board_compare(const BoardLayout& layout);
+// The most a side scrolls. `side`: 0 the C, 1 the assembly.
+float board_compare_max_scroll(const BoardCompareLayout& panel, const Model& model, int side);
 // The card under the pointer lights what it is linked to; -1: nothing is lit.
 void board_hover_card(Model& model, int card);
 
@@ -112,6 +149,11 @@ void board_rebuild_stacks(Model& model);
 // Open a kind of signal's list (again: close it). Its values, the ones most files share first.
 void board_open_signals(Model& model, int type);
 void board_toggle_filter(Model& model, std::uint32_t signal);
+// Filter by C result (the same one again: off). Converted programs live on their foundations, so the columns list those until it is off, then go back as they were.
+void board_toggle_c_view(Model& model, board::CView view);
+// The score table again if it has changed (a scorer may still be adding to it). A table that cannot be read just now keeps the scores there are; nothing moves
+// under a drag or a batch waiting for its second press. True when the page has new numbers.
+bool board_refresh_scores(Model& model);
 
 inline constexpr float kSignalRowHeight = 26;
 struct SignalPanel {

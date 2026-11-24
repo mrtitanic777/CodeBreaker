@@ -4,7 +4,11 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <limits>
+#include <string_view>
+#include <unordered_map>
 
+#include "app/window_convert.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 
@@ -15,6 +19,18 @@ constexpr float kPad = 16;
 constexpr float kHeaderHeight = 40;
 constexpr float kButtonH = 32;
 }  // namespace
+
+bool board_column_shown(const Model& m, std::size_t column) {
+    if (m.board_c_view == board::CView::All) return true;
+    if (m.board_stacks[column].total() > 0) return true;
+    return std::none_of(m.board_stacks.begin(), m.board_stacks.end(), [](const board::Stack& s) { return s.total() > 0; });
+}
+
+std::size_t board_columns_shown(const Model& m) {
+    std::size_t shown = 0;
+    for (std::size_t i = 0; i < board::kPileCount; ++i) shown += board_column_shown(m, i) ? 1 : 0;
+    return shown;
+}
 
 BoardLayout compute_board_layout(const Layout& shell, const Model& model) {
     BoardLayout b;
@@ -37,7 +53,12 @@ BoardLayout compute_board_layout(const Layout& shell, const Model& model) {
         top += kButtonH + 8;
     }
     if (model.board && model.board_view == 0) {   // the row of signal kinds, and the filters in force
-        constexpr float kPillH = 26, kGroupW = 106;
+        constexpr float kPillH = 26, kGroupW = 106, kCSummaryH = 40, kCPillW = 124;
+        if (model.board_scores) {
+            b.c_summary = {b.card.x + kPad, top, b.card.w - 2 * kPad, kCSummaryH};
+            b.c_leaders = {b.c_summary.right() - 6 - 128, b.c_summary.y + 3, 128, 18};
+            top += kCSummaryH + 6;
+        }
         b.group_copies = {right - kGroupW, top, kGroupW, kPillH};
         if (model.board_signals) {
             const float room = b.group_copies.x - 8 - (b.card.x + kPad);
@@ -50,7 +71,13 @@ BoardLayout compute_board_layout(const Layout& shell, const Model& model) {
         b.export_button = {b.batch_button.x - 6 - 66, top, 66, kPillH};
         b.decks_button = {b.export_button.x - 6 - 66, top, 66, kPillH};
         b.orphans_button = {b.decks_button.x - 6 - 92, top, 92, kPillH};
-        b.filter_row = {b.card.x + kPad, top, std::max(0.0f, b.orphans_button.x - 8 - b.card.x - kPad), kPillH};
+        float filters_x = b.card.x + kPad;
+        if (model.board_scores) {
+            const float width = std::min(kCPillW, std::max(0.0f, b.orphans_button.x - 8 - filters_x + 4) / static_cast<float>(board::kCViews));
+            for (std::size_t i = 0; i < b.c_pills.size(); ++i) b.c_pills[i] = {filters_x + static_cast<float>(i) * width, top, width - 4, kPillH};
+            filters_x += static_cast<float>(b.c_pills.size()) * width + 4;
+        }
+        b.filter_row = {filters_x, top, std::max(0.0f, b.orphans_button.x - 8 - filters_x), kPillH};
         top += kPillH + 6;
     }
     float bottom = b.card.bottom() - 12;
@@ -73,8 +100,9 @@ BoardLayout compute_board_layout(const Layout& shell, const Model& model) {
         b.drawer = {b.card.right() - kPad - width, b.tableau.y, width, b.tableau.h};
         b.drawer_close = {b.drawer.right() - 32, b.drawer.y + 4, 28, 26};
     }
-    const float n = static_cast<float>(board::kPileCount);
+    const float n = static_cast<float>(board_columns_shown(model));
     b.column_width = std::max(kBoardColumnMin, (b.tableau.w - (n - 1) * kBoardColumnGap) / n);
+    if (model.board_c_view != board::CView::All) b.column_width = std::min(b.column_width, std::max(kBoardColumnMin, kBoardColumnWide));
     b.content_width = n * b.column_width + (n - 1) * kBoardColumnGap;
     if (model.board_view != 0) {
         constexpr float kChipW = 88, kChipH = 26;
@@ -101,7 +129,13 @@ float board_max_hscroll(const BoardLayout& layout) { return std::max(0.0f, layou
 
 BoardColumn compute_board_column(const BoardLayout& layout, const Model& model, std::size_t column) {
     BoardColumn c;
-    const float x = layout.tableau.x + static_cast<float>(column) * (layout.column_width + kBoardColumnGap) - model.board_hscroll;
+    if (!board_column_shown(model, column)) {
+        c.cards = &model.board_stacks[column].todo;
+        return c;
+    }
+    std::size_t slot = 0;
+    for (std::size_t i = 0; i < column; ++i) slot += board_column_shown(model, i) ? 1 : 0;
+    const float x = layout.tableau.x + static_cast<float>(slot) * (layout.column_width + kBoardColumnGap) - model.board_hscroll;
     c.foundation = {x, layout.tableau.y, layout.column_width, kBoardFoundationHeight};
     c.head = {x, c.foundation.bottom() + 4, layout.column_width, kBoardHeadHeight};
     const float area_top = c.head.bottom() + 4;
@@ -147,6 +181,25 @@ Rect board_card_rect(const BoardColumn& c, int position) {
 float board_max_scroll(const BoardColumn& c) { return std::max(0.0f, c.content_height - c.area.h); }
 
 PageHit hit_test_board(const BoardLayout& b, const Model& m, float x, float y) {
+    if (m.board_view == 0 && m.board_compare) {   // the compare panel is over the columns and the drawer
+        const BoardCompareLayout panel = layout_board_compare(b);
+        if (panel.close.contains(x, y)) return {Control::BoardCompareClose, -1};
+        if (m.board_compare_list.size() > 1) {
+            if (panel.prev.contains(x, y)) return {Control::BoardComparePrev, -1};
+            if (panel.next.contains(x, y)) return {Control::BoardCompareNext, -1};
+        }
+        if (panel.bytes.contains(x, y)) return {Control::BoardCompareBytes, -1};
+        if (panel.outline.contains(x, y)) return {};
+    }
+    if (m.board_view == 0 && m.board_leaders_open) {   // the list of closest functions is over the columns and the drawer
+        const BoardLeadersLayout list = layout_board_leaders(b, m);
+        if (list.close.contains(x, y)) return {Control::BoardLeadersClose, -1};
+        if (list.search.contains(x, y)) return {Control::BoardLeadersSearch, -1};
+        if (list.export_button.contains(x, y)) return {Control::BoardLeadersExport, -1};
+        for (std::size_t i = 0; i < list.rows.size(); ++i)
+            if (list.rows[i].contains(x, y)) return {Control::BoardLeaderRow, list.first + static_cast<int>(i)};
+        if (list.outline.contains(x, y)) return {};
+    }
     if (m.board_view == 0 && m.board_decks_open) {   // the open list of decks is over everything under it
         const DeckPanel panel = layout_deck_panel(b, m);
         if (panel.outline.contains(x, y)) {
@@ -179,7 +232,7 @@ PageHit hit_test_board(const BoardLayout& b, const Model& m, float x, float y) {
             if (!inspector.rows[i].contains(x, y)) continue;
             const auto at = static_cast<std::size_t>(inspector.first) + i;
             const board::InspectorRow& row = m.board_inspector->rows[at];
-            if (row.card >= 0 || row.signal >= 0) return {Control::BoardInspectRow, static_cast<int>(at)};
+            if (row.card >= 0 || row.signal >= 0 || row.kind == board::InspectorRow::Kind::Function) return {Control::BoardInspectRow, static_cast<int>(at)};
         }
         return {};
     }
@@ -187,6 +240,9 @@ PageHit hit_test_board(const BoardLayout& b, const Model& m, float x, float y) {
         for (std::size_t i = 0; i < b.signal_pills.size(); ++i)
             if (b.signal_pills[i].contains(x, y)) return {Control::BoardSignalType, static_cast<int>(i)};
         if (b.group_copies.contains(x, y)) return {Control::BoardGroupCopies, -1};
+        if (b.c_leaders.contains(x, y)) return {Control::BoardLeaders, -1};
+        for (std::size_t i = 0; i < b.c_pills.size(); ++i)
+            if (b.c_pills[i].contains(x, y)) return {Control::BoardCView, static_cast<int>(i) + 1};
         if (b.filter_row.contains(x, y)) {
             const auto at = static_cast<std::size_t>((x - b.filter_row.x) / (kFilterChipWidth + 6));
             if (at < m.board_filters.size() && x - b.filter_row.x - static_cast<float>(at) * (kFilterChipWidth + 6) < kFilterChipWidth)
@@ -249,8 +305,13 @@ PageHit hit_test_board(const BoardLayout& b, const Model& m, float x, float y) {
     const float pitch = b.column_width + kBoardColumnGap;
     const float along = x - b.tableau.x + m.board_hscroll;
     if (along < 0) return {};
-    const auto column = static_cast<std::size_t>(along / pitch);
-    if (column >= board::kPileCount || along - static_cast<float>(column) * pitch >= b.column_width) return {};
+    const auto slot = static_cast<std::size_t>(along / pitch);
+    if (slot >= board_columns_shown(m) || along - static_cast<float>(slot) * pitch >= b.column_width) return {};
+    std::size_t column = 0;
+    for (std::size_t seen = 0; column < board::kPileCount; ++column) {
+        if (!board_column_shown(m, column)) continue;
+        if (seen++ == slot) break;
+    }
     const BoardColumn c = compute_board_column(b, m, column);
     if (c.foundation.contains(x, y)) return {Control::BoardFoundation, static_cast<int>(column)};
     if (c.head.contains(x, y) || c.deck.contains(x, y)) return {Control::BoardExpand, static_cast<int>(column)};
@@ -278,8 +339,14 @@ std::vector<PageHit> focus_order_board(const Model& m) {
         for (int i = 0; i < 4; ++i) order.push_back({Control::BoardViewTab, i});
     if (m.board_busy) order.push_back({Control::BoardCancel, -1});
     if (m.board) {
-        for (int i = 0; i < static_cast<int>(board::kPileCount); ++i) order.push_back({Control::BoardFoundation, i});
-        for (int i = 0; i < static_cast<int>(board::kPileCount); ++i) order.push_back({Control::BoardExpand, i});
+        if (m.board_scores && m.board_view == 0) order.push_back({Control::BoardLeaders, -1});
+        if (m.board_leaders_open && m.board_view == 0) order.push_back({Control::BoardLeadersSearch, -1});
+        if (m.board_scores && m.board_view == 0)
+            for (int i = 1; i <= static_cast<int>(board::kCViews); ++i) order.push_back({Control::BoardCView, i});
+        for (int i = 0; i < static_cast<int>(board::kPileCount); ++i)
+            if (board_column_shown(m, static_cast<std::size_t>(i))) order.push_back({Control::BoardFoundation, i});
+        for (int i = 0; i < static_cast<int>(board::kPileCount); ++i)
+            if (board_column_shown(m, static_cast<std::size_t>(i))) order.push_back({Control::BoardExpand, i});
         if (m.board_selected >= 0) {
             order.push_back({Control::BoardCardOpen, m.board_selected});
             order.push_back({Control::BoardCardConvert, m.board_selected});
@@ -309,7 +376,160 @@ InspectorLayout layout_inspector(const BoardLayout& b, const Model& m) {
     return l;
 }
 
+void board_open_compare(Model& m, int row) {
+    if (!m.board || !m.board_index || !m.board_inspector || row < 0 || static_cast<std::size_t>(row) >= m.board_inspector->rows.size()) return;
+    const board::InspectorRow& r = m.board_inspector->rows[static_cast<std::size_t>(row)];
+    if (r.kind != board::InspectorRow::Kind::Function) return;
+    m.board_compare_list.clear();
+    m.board_compare_at = -1;
+    for (std::size_t i = 0; i < m.board_inspector->rows.size(); ++i) {
+        const board::InspectorRow& other = m.board_inspector->rows[i];
+        if (other.kind != board::InspectorRow::Kind::Function) continue;
+        if (static_cast<int>(i) == row) m.board_compare_at = static_cast<int>(m.board_compare_list.size());
+        m.board_compare_list.push_back({m.board_inspector->card, other.text, other.detail});
+    }
+    board_compare_step(m, 0);
+}
+
+void board_close_compare(Model& m) {
+    m.board_compare.reset();
+    m.board_compare_scroll = {};
+    m.board_compare_list.clear();
+    m.board_compare_at = -1;
+}
+
+void board_toggle_compare_bytes(Model& m) {
+    if (!m.board_compare || !m.board_compare->bytes) return;
+    m.board_compare_bytes = !m.board_compare_bytes;
+    m.board_compare_scroll = {};
+}
+
+void board_compare_step(Model& m, int delta) {
+    if (!m.board || !m.board_index || m.board_compare_list.empty()) return;
+    const int at = std::clamp(m.board_compare_at + delta, 0, static_cast<int>(m.board_compare_list.size()) - 1);
+    if (m.board_compare && at == m.board_compare_at) return;
+    m.board_compare_at = at;
+    const board::CCompareItem& item = m.board_compare_list[static_cast<std::size_t>(at)];
+    m.board_compare = std::make_shared<const board::CFunctionCompare>(board::load_c_compare(*m.board, *m.board_index, item.card, m.board_scores.get(), item.function, item.measure));
+    m.board_compare_scroll = {};
+}
+
+bool board_toggle_leaders(Model& m) {
+    if (!m.board || !m.board_scores) return false;
+    m.board_leaders_open = !m.board_leaders_open;
+    m.board_leaders_scroll = 0;
+    return m.board_leaders_open && !m.board_leaders_busy && (!m.board_leaders || m.board_leaders->scored != m.board_scores->scored);
+}
+
+void board_close_leaders(Model& m) {
+    m.board_leaders_open = false;
+    m.board_leaders_scroll = 0;
+    if (m.focus == Control::BoardLeadersSearch) m.focus = Control::None;
+}
+
+const std::vector<board::CLeader>& board_leader_rows(const Model& m) {
+    static const std::vector<board::CLeader> none;
+    if (!m.board_leaders) return none;
+    return m.board_leaders_query.find_first_not_of(' ') == std::string::npos ? m.board_leaders->top : m.board_leaders_found;
+}
+
+void board_search_leaders(Model& m) {
+    m.board_leaders_scroll = 0;
+    m.board_leaders_found.clear();
+    m.board_leaders_matches = 0;
+    if (!m.board_leaders) return;
+    board::CSearch found = board::search_c_catalog(m.board_leaders->catalog, m.board_leaders_query);
+    m.board_leaders_found = std::move(found.rows);
+    m.board_leaders_matches = found.matches;
+}
+
+std::filesystem::path board_export_leaders(const Model& m) {
+    const bool searching = m.board_leaders_query.find_first_not_of(' ') != std::string::npos;
+    const std::vector<board::CLeader> rows = searching && m.board_leaders ? board::search_c_catalog(m.board_leaders->catalog, m.board_leaders_query, std::numeric_limits<std::size_t>::max()).rows : board_leader_rows(m);
+    const std::filesystem::path folder = m.board->root / "exports";
+    fs::make_dirs(folder);
+    const std::filesystem::path file = folder / board::c_leaders_file_name(searching ? std::string_view(m.board_leaders_query) : std::string_view());
+    fs::write_file_atomic(file, as_bytes(board::c_leaders_tsv(rows)));
+    return file;
+}
+
+void board_open_leader(Model& m, int rank) {
+    const std::vector<board::CLeader>& rows = board_leader_rows(m);
+    if (!m.board || !m.board_index || !m.board_leaders || rank < 0 || static_cast<std::size_t>(rank) >= rows.size()) return;
+    std::unordered_map<std::string_view, std::uint32_t> cards;
+    cards.reserve(m.board->cards.size());
+    for (std::uint32_t i = 0; i < m.board->cards.size(); ++i) cards.emplace(m.board->cards[i].rel, i);
+    m.board_compare_list.clear();
+    m.board_compare_at = -1;
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        const board::CLeader& leader = rows[i];
+        const auto card = cards.find(leader.rel);
+        if (card == cards.end()) continue;
+        if (static_cast<int>(i) == rank) m.board_compare_at = static_cast<int>(m.board_compare_list.size());
+        m.board_compare_list.push_back({card->second, leader.function, leader.words});
+    }
+    if (m.board_compare_at < 0) {
+        m.board_compare_list.clear();
+        return;
+    }
+    m.board_compare.reset();
+    board_compare_step(m, 0);
+}
+
+BoardLeadersLayout layout_board_leaders(const BoardLayout& b, const Model& m) {
+    BoardLeadersLayout l;
+    l.outline = b.tableau;
+    l.close = {l.outline.right() - 34, l.outline.y + 4, 28, 26};
+    l.export_button = {l.close.x - 6 - 62, l.outline.y + 5, 62, 24};
+    l.search = {l.export_button.x - 6 - 230, l.outline.y + 3, 230, 28};
+    l.title = {l.outline.x + 12, l.outline.y + 4, std::max(0.0f, l.search.x - 8 - l.outline.x - 12), 26};
+    l.head = {l.outline.x + 8, l.outline.y + 32, std::max(0.0f, l.outline.w - 16), 20};
+    l.list = {l.head.x, l.head.bottom(), l.head.w, std::max(0.0f, l.outline.bottom() - 6 - l.head.bottom())};
+    if (!m.board_leaders) return l;
+    const std::size_t count = board_leader_rows(m).size();
+    l.max_scroll = std::max(0.0f, static_cast<float>(count) * kLeaderRowHeight - l.list.h);
+    const float scroll = std::clamp(m.board_leaders_scroll, 0.0f, l.max_scroll);
+    l.first = static_cast<int>(scroll / kLeaderRowHeight);
+    const float offset = l.list.y - (scroll - static_cast<float>(l.first) * kLeaderRowHeight);
+    for (std::size_t i = static_cast<std::size_t>(l.first); i < count; ++i) {
+        const float y = offset + static_cast<float>(i - static_cast<std::size_t>(l.first)) * kLeaderRowHeight;
+        if (y >= l.list.bottom()) break;
+        l.rows.push_back({l.list.x, y, l.list.w, kLeaderRowHeight - 1});
+    }
+    return l;
+}
+
+BoardCompareLayout layout_board_compare(const BoardLayout& b) {
+    constexpr float kInset = 12, kTitleH = 30, kHeadH = 22, kFooterH = 22, kGap = 8;
+    BoardCompareLayout p;
+    p.outline = b.tableau;
+    p.close = {p.outline.right() - 34, p.outline.y + 4, 28, 26};
+    p.next = {p.close.x - 4 - 28, p.outline.y + 4, 28, 26};
+    p.prev = {p.next.x - 2 - 28, p.outline.y + 4, 28, 26};
+    p.position = {p.prev.x - 6 - 84, p.outline.y + 4, 84, 26};
+    p.bytes = {p.position.x - 6 - 62, p.outline.y + 5, 62, 24};
+    p.title = {p.outline.x + kInset, p.outline.y + 4, std::max(0.0f, p.bytes.x - 6 - p.outline.x - kInset), kTitleH - 4};
+    p.footer = {p.outline.x + kInset, p.outline.bottom() - kFooterH, std::max(0.0f, p.outline.w - 2 * kInset), kFooterH - 4};
+    const float width = std::max(0.0f, (p.outline.w - 2 * kInset - kGap) / 2);
+    const float head_y = p.outline.y + kTitleH + 2, code_y = head_y + kHeadH;
+    const float code_h = std::max(0.0f, p.footer.y - 4 - code_y);
+    p.source_head = {p.outline.x + kInset, head_y, width, kHeadH};
+    p.assembly_head = {p.source_head.right() + kGap, head_y, width, kHeadH};
+    p.source = {p.source_head.x, code_y, width, code_h};
+    p.assembly = {p.assembly_head.x, code_y, width, code_h};
+    return p;
+}
+
+float board_compare_max_scroll(const BoardCompareLayout& panel, const Model& m, int side) {
+    if (!m.board_compare) return 0;
+    const bool bytes = m.board_compare_bytes && m.board_compare->bytes;
+    const std::size_t lines = bytes ? (side == 0 ? m.board_compare->bytes->built.lines.size() : m.board_compare->bytes->original.lines.size())
+                                    : (side == 0 ? m.board_compare->source.size() : m.board_compare->assembly.size());
+    return std::max(0.0f, static_cast<float>(lines) * kCodeLineHeight + 8 - (side == 0 ? panel.source.h : panel.assembly.h));
+}
+
 void board_inspect_card(Model& m, int card) {
+    board_close_compare(m);
     if (card < 0 || !m.board || !m.board_index || static_cast<std::size_t>(card) >= m.board->cards.size()) {
         m.board_inspecting = false;
         m.board_inspector.reset();
@@ -318,7 +538,12 @@ void board_inspect_card(Model& m, int card) {
     m.board_inspecting = true;
     m.board_selected = card;
     m.board_inspect_scroll = 0;
-    m.board_inspector = std::make_shared<const board::Inspector>(board::build_inspector(*m.board, *m.board_index, m.board_signals.get(), static_cast<std::uint32_t>(card), m.board_scores.get()));
+    std::optional<board::CNearMisses> near_misses;
+    if (m.board_scores) {
+        const std::string rel = board::c_scored_rel(*m.board, *m.board_index, static_cast<std::uint32_t>(card), *m.board_scores);
+        if (!rel.empty()) near_misses = board::load_c_near_misses(m.board->root, rel);
+    }
+    m.board_inspector = std::make_shared<const board::Inspector>(board::build_inspector(*m.board, *m.board_index, m.board_signals.get(), static_cast<std::uint32_t>(card), m.board_scores.get(), near_misses ? &*near_misses : nullptr));
 }
 
 void board_sync_inspector(Model& m) {
@@ -371,10 +596,92 @@ void board_rebuild_stacks(Model& m) {
     if (m.board_orphans_only && m.board_orphans) only(m.board_orphans->card);
     if (!m.board_deck_names.empty()) only(board::cards_named(*m.board, m.board_deck_names));
     m.board_stacks = board::build_stacks(*m.board, m.board_query, options);
+    m.board_c_marks.reset();
+    if (m.board_scores) {   // (each time: a card that has just been converted changes its mark)
+        const bool linked = m.board_index && m.board_index->nodes.size() == m.board->cards.size();
+        m.board_c_marks = std::make_shared<const board::CMarks>(board::build_c_marks(*m.board, linked ? m.board_index.get() : nullptr, *m.board_scores));
+        board::apply_c_view(m.board_stacks, *m.board_c_marks, m.board_c_view);
+    }
     if (m.board_measured && m.board_index && !m.board_projection && m.board_index->nodes.size() == m.board->cards.size())
         m.board_projection = std::make_shared<const board::Projection>(board::build_projection(*m.board, *m.board_index, m.board_signals.get(), m.board_measured.get()));
     m.board_batch = m.board_index ? board::batch_order(*m.board, *m.board_index, m.board_stacks, m.board_measured ? m.board_projection.get() : nullptr) : std::vector<std::uint32_t>{};
     m.board_batch_armed = 0;
+}
+
+namespace {
+
+// The filter by C result off, the columns as they were before it. The stacks are the caller's to rebuild.
+void board_clear_c_view(Model& m) {
+    if (m.board_c_view == board::CView::All) return;
+    m.board_c_view = board::CView::All;
+    m.board_show_done = m.board_c_kept_done;
+    m.board_hscroll = 0;
+}
+
+}  // namespace
+
+void board_toggle_c_view(Model& m, board::CView view) {
+    if (!m.board || !m.board_scores) return;
+    m.board_scroll = {};
+    if (view == board::CView::All || view == m.board_c_view) {
+        board_clear_c_view(m);
+        board_rebuild_stacks(m);
+        return;
+    }
+    if (m.board_c_view == board::CView::All) m.board_c_kept_done = m.board_show_done;
+    m.board_c_view = view;
+    m.board_hscroll = 0;
+    board_rebuild_stacks(m);
+    for (std::size_t i = 0; i < board::kPileCount; ++i) m.board_show_done[i] = !m.board_stacks[i].done.empty();
+}
+
+namespace {
+
+std::pair<std::uint64_t, std::int64_t> board_scores_stamp_of(const std::filesystem::path& root) {
+    std::error_code ec;
+    const std::filesystem::path table = root / "c_scores.tsv";
+    const std::uintmax_t size = std::filesystem::file_size(table, ec);
+    if (ec) return {};
+    const auto when = std::filesystem::last_write_time(table, ec);
+    if (ec) return {};
+    return {static_cast<std::uint64_t>(size), static_cast<std::int64_t>(when.time_since_epoch().count())};
+}
+
+}  // namespace
+
+bool board_refresh_scores(Model& m) {
+    if (!m.board || m.board_busy || m.board_drag >= 0 || m.board_batch_armed > 0) return false;
+    const auto stamp = board_scores_stamp_of(m.board->root);   // (taken before reading: a row added meanwhile is read next time)
+    if (stamp.first == 0 || stamp == m.board_scores_stamp) return false;
+    std::optional<board::CScores> fresh;
+    try {
+        fresh = board::load_c_scores(m.board->root);
+    } catch (const std::exception&) {
+        return false;   // (the scorer has it open: next time)
+    }
+    if (!fresh) return false;
+    const std::string before = m.board_scores ? board::c_score_words(*m.board_scores) : std::string();
+    m.board_scores = std::make_shared<const board::CScores>(std::move(*fresh));
+    m.board_scores_stamp = stamp;
+    board_rebuild_stacks(m);
+    if (m.board_c_view != board::CView::All)
+        for (std::size_t i = 0; i < board::kPileCount; ++i)   // (a column a filter has just reached; one the person turned stays turned)
+            if (!m.board_stacks[i].done.empty() && m.board_stacks[i].todo.empty()) m.board_show_done[i] = true;
+    if (!before.empty() && m.status_text.ends_with(before)) m.status_text.replace(m.status_text.size() - before.size(), before.size(), board::c_score_words(*m.board_scores));
+    if (m.board_inspecting && m.board_selected >= 0) {
+        const float scroll = m.board_inspect_scroll;
+        const auto compare = m.board_compare;                  // (new numbers do not close what is being read)
+        const auto compare_scroll = m.board_compare_scroll;
+        auto compare_list = std::move(m.board_compare_list);
+        const int compare_at = m.board_compare_at;
+        board_inspect_card(m, m.board_selected);
+        m.board_inspect_scroll = scroll;
+        m.board_compare = compare;
+        m.board_compare_scroll = compare_scroll;
+        m.board_compare_list = std::move(compare_list);
+        m.board_compare_at = compare_at;
+    }
+    return true;
 }
 
 void board_toggle_orphans(Model& m) {
@@ -390,11 +697,20 @@ void board_load_decks(Model& m) {
     m.board_decks = board::builtin_decks();
     m.board_active_deck = -1;
     m.board_deck_names.clear();
+    board_clear_c_view(m);
+    board_close_compare(m);
+    board_close_leaders(m);
+    m.board_leaders.reset();
+    m.board_leaders_query.clear();
+    m.board_leaders_found.clear();
+    m.board_leaders_matches = 0;
+    m.board_c_marks.reset();
     if (!m.board) return;
     for (board::Deck& d : board::load_decks(m.board->root)) m.board_decks.push_back(std::move(d));
     m.board_projection.reset();
     std::optional<board::Measured> kept = board::load_measured(m.board->root);
     m.board_measured = kept ? std::make_shared<const board::Measured>(std::move(*kept)) : nullptr;
+    m.board_scores_stamp = board_scores_stamp_of(m.board->root);
     std::optional<board::CScores> scores = board::load_c_scores(m.board->root);
     m.board_scores = scores ? std::make_shared<const board::CScores>(std::move(*scores)) : nullptr;
 }
@@ -402,6 +718,7 @@ void board_load_decks(Model& m) {
 void board_apply_deck(Model& m, int deck) {
     if (deck < 0 || static_cast<std::size_t>(deck) >= m.board_decks.size()) return;
     m.board_filters.clear();
+    board_clear_c_view(m);
     m.board_scroll = {};
     if (m.board_active_deck == deck) {   // the same deck again: everything
         m.board_active_deck = -1;
@@ -423,6 +740,7 @@ void board_apply_deck(Model& m, int deck) {
                 if (m.board_signals->signals[id].type == f.type && m.board_signals->signals[id].value == f.value) m.board_filters.push_back(id);
     }
     board_rebuild_stacks(m);
+    if (d.c_view != board::CView::All) board_toggle_c_view(m, d.c_view);
 }
 
 void board_save_deck(Model& m) {
@@ -431,10 +749,12 @@ void board_save_deck(Model& m) {
     d.query = m.board_query;
     d.orphans = m.board_orphans_only;
     d.names = m.board_deck_names;
+    d.c_view = m.board_c_view;
     std::string name;
     const auto part = [&](const std::string& words) { name += (name.empty() ? "" : " + ") + words; };
     if (m.board_active_deck >= 0 && static_cast<std::size_t>(m.board_active_deck) < m.board_decks.size()) part(m.board_decks[static_cast<std::size_t>(m.board_active_deck)].name);
     if (m.board_orphans_only) part("Orphans");
+    if (m.board_c_view != board::CView::All) part(std::string(board::c_view_name(m.board_c_view)));
     if (!m.board_query.empty()) part("\"" + m.board_query + "\"");
     if (m.board_signals) {
         for (const std::uint32_t id : m.board_filters) {

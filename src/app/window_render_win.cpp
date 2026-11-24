@@ -573,23 +573,49 @@ D2D1_COLOR_F rd_conv_color(const RdPalette& pal, board::Conv conv) {
 }
 
 // A card: a coloured edge, its name and a state dot; with room, its format, size and state in words.
-void rd_board_card(RdDraw& d, const Rect& r, const board::Card& c, bool selected, bool hot, bool whole, std::uint32_t copies = 1) {
+void rd_board_card(RdDraw& d, const Rect& r, const board::Card& c, bool selected, bool hot, bool whole, std::uint32_t copies = 1, const board::CMark* c_mark = nullptr) {
     const RdPalette& pal = d.pal;
     const D2D1_COLOR_F face = pal.dark ? rd_mix(rd_color(0x2B2B2B), D2D1::ColorF(1, 1, 1), hot ? 0.13f : 0.08f) : (hot ? rd_color(0xF3F6FB) : rd_color(0xFFFFFF));
     d.fill(r, 5, face);
     d.stroke(r, 5, selected ? pal.accent : rd_alpha(pal.text, pal.dark ? 0.18f : 0.16f), selected ? 2.0f : 1.0f);
     d.fill(Rect{r.x + 1, r.y + 4, 3, std::min(r.h, kBoardFanPitch) - 8}, 1.5f, rd_pile_color(static_cast<std::size_t>(c.pile)));
-    d.circle(Rect{r.right() - 14, r.y + 8, 7, 7}, rd_conv_color(pal, c.conv));
-    const float badge = copies > 1 ? 30.0f : 0.0f;
-    if (copies > 1) {   // a master card: how many places on the disc hold these bytes
-        const Rect chip{r.right() - 18 - badge, r.y + 4, badge - 2, 15};
-        d.fill(chip, 7, rd_alpha(pal.accent, 0.28f));
-        d.text(widen("\xC3\x97" + std::to_string(copies)), chip, 0, 10, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal.text, DWRITE_TEXT_ALIGNMENT_CENTER);
+    const std::string c_words = c_mark != nullptr ? board::c_mark_words(*c_mark) : std::string();
+    float badge = copies > 1 ? 30.0f : 0.0f;
+    if (!c_words.empty()) {   // the measured C result, in place of the state dot; a state with no number is an outline, never a low score
+        badge = c_mark->state == board::CState::Scored ? 44.0f : 54.0f;
+        const Rect chip{r.right() - 4 - badge, r.y + 4, badge, 15};
+        D2D1_COLOR_F ink = pal.text2;
+        if (c_mark->state == board::CState::Scored) {
+            d.fill(chip, 7, rd_alpha(pal.ok, 0.16f + 0.5f * board::c_identical_share(*c_mark)));
+            ink = pal.text;
+        } else {
+            if (c_mark->state == board::CState::OutOfTime) ink = pal.warn;
+            d.stroke(chip, 7, rd_alpha(ink, 0.7f));
+        }
+        d.text(widen(c_words), chip, 0, 10, DWRITE_FONT_WEIGHT_SEMI_BOLD, ink, DWRITE_TEXT_ALIGNMENT_CENTER);
+    } else {
+        d.circle(Rect{r.right() - 14, r.y + 8, 7, 7}, rd_conv_color(pal, c.conv));
+        if (copies > 1) {   // a master card: how many places on the disc hold these bytes
+            const Rect chip{r.right() - 18 - badge, r.y + 4, badge - 2, 15};
+            d.fill(chip, 7, rd_alpha(pal.accent, 0.28f));
+            d.text(widen("\xC3\x97" + std::to_string(copies)), chip, 0, 10, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal.text, DWRITE_TEXT_ALIGNMENT_CENTER);
+        }
     }
-    d.text(widen(c.name), Rect{r.x + 9, r.y + 2, r.w - 27 - badge, 20}, 0, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal.text);
+    d.text(widen(c.name), Rect{r.x + 9, r.y + 2, r.w - (c_words.empty() ? 27 : 17) - badge, 20}, 0, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal.text);
     if (r.h < 40) return;
     const std::string facts = (c.format.empty() ? std::string() : c.format + " \xC2\xB7 ") + board::size_words(c.size);
     d.text(widen(facts), Rect{r.x + 9, r.y + 21, r.w - 14, 16}, 0, 11, DWRITE_FONT_WEIGHT_NORMAL, pal.text2);
+    if (!c_words.empty() && (whole || r.h < kBoardCardHeight)) {   // (the second line, where this card shows it)
+        float right = r.right() - 4;
+        if (copies > 1) {   // the mark has the first line: the copies move down
+            const Rect chip{right - 30, r.y + 22, 30, 15};
+            d.fill(chip, 7, rd_alpha(pal.accent, 0.28f));
+            d.text(widen("\xC3\x97" + std::to_string(copies)), chip, 0, 10, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal.text, DWRITE_TEXT_ALIGNMENT_CENTER);
+            right -= 36;
+        }
+        if (c_mark->state == board::CState::Scored && r.w >= 200)   // a wide card has room for what the percent is of
+            d.text(widen(board::count_words(c_mark->identical) + " of " + board::count_words(c_mark->functions) + " identical"), Rect{right - 130, r.y + 21, 130, 16}, 0, 11, DWRITE_FONT_WEIGHT_NORMAL, pal.text2, DWRITE_TEXT_ALIGNMENT_TRAILING);
+    }
     if (whole) d.text(widen(std::string(board::conv_words(c.conv))), Rect{r.x + 9, r.y + 40, r.w - 14, 16}, 0, 11, DWRITE_FONT_WEIGHT_NORMAL, rd_conv_color(pal, c.conv));
 }
 
@@ -952,8 +978,8 @@ void rd_inspector(RdDraw& d, const BoardLayout& b, const Model& m) {
             continue;
         }
         if (hot) d.fill(r, 3, rd_alpha(pal.accent, 0.26f));
-        if (row.kind == board::InspectorRow::Kind::Fact) {
-            d.text(widen(row.text), Rect{r.x + 6, r.y, 136, r.h}, 0, 11, DWRITE_FONT_WEIGHT_NORMAL, pal.text2);
+        if (row.kind == board::InspectorRow::Kind::Fact || row.kind == board::InspectorRow::Kind::Function) {
+            d.text(widen(row.text), Rect{r.x + 6, r.y, 136, r.h}, 0, 11, DWRITE_FONT_WEIGHT_NORMAL, row.kind == board::InspectorRow::Kind::Function ? pal.accent : pal.text2);
             d.text(widen(row.detail), Rect{r.x + 142, r.y, r.w - 148, r.h}, 0, 12, DWRITE_FONT_WEIGHT_NORMAL, pal.text);
         } else {
             const bool signal = row.kind == board::InspectorRow::Kind::Signal;
@@ -963,6 +989,57 @@ void rd_inspector(RdDraw& d, const BoardLayout& b, const Model& m) {
     }
     d.rt->PopAxisAlignedClip();
     rd_scrollbar(d, l.list, static_cast<float>(inspector.rows.size()) * kInspectorRowHeight, m.board_inspect_scroll);
+}
+
+void rd_board_compare(RdDraw& d, const BoardLayout& b, const Model& m);   // (below, with the code drawing it shares)
+
+// The whole OS's closest functions, best first; a row opens the function side by side.
+void rd_board_leaders(RdDraw& d, const BoardLayout& b, const Model& m) {
+    const RdPalette& pal = d.pal;
+    const BoardLeadersLayout l = layout_board_leaders(b, m);
+    d.fill(l.outline, 6, pal.dark ? rd_color(0x303030) : rd_color(0xFFFFFF));
+    d.stroke(l.outline, 6, rd_alpha(pal.text, 0.25f));
+    const bool searching = m.board_leaders_query.find_first_not_of(' ') != std::string::npos;
+    const std::vector<board::CLeader>& shown = board_leader_rows(m);
+    std::string title = "Closest to identical, whole OS \xC2\xB7 measured";
+    if (m.board_leaders && searching)
+        title = board::count_words(m.board_leaders_matches) + " of " + board::count_words(m.board_leaders->catalog.entries.size()) + " functions match" + (m.board_leaders_matches > shown.size() ? " \xC2\xB7 first " + board::count_words(shown.size()) : std::string());
+    else if (m.board_leaders)
+        title += " \xC2\xB7 top " + board::count_words(m.board_leaders->top.size()) + " of " + board::count_words(m.board_leaders->candidates) + " in " + board::count_words(m.board_leaders->programs) + " programs";
+    if (m.board_leaders_busy && m.board_leaders) title += " \xC2\xB7 updating";
+    d.text(widen(title), l.title, 0, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal.text);
+    if (m.hot == Control::BoardLeadersClose) d.fill(l.close, 4, pal.subtle);
+    d.text(L"×", l.close, 0, 16, DWRITE_FONT_WEIGHT_NORMAL, pal.text, DWRITE_TEXT_ALIGNMENT_CENTER);
+    const bool search_focused = m.focus == Control::BoardLeadersSearch;
+    const int search_caret = search_focused ? static_cast<int>(widen(m.board_leaders_query.substr(0, std::min<std::size_t>(static_cast<std::size_t>(std::max(0, m.caret)), m.board_leaders_query.size()))).size()) : -1;
+    rd_text_box(d, l.search, widen(m.board_leaders_query), L"Find any function", search_focused, search_caret);
+    const bool can_export = !shown.empty();
+    if (can_export && m.hot == Control::BoardLeadersExport) d.fill(l.export_button, 12, pal.subtle);
+    d.stroke(l.export_button, 12, pal.stroke2);
+    d.text(L"Export", l.export_button, 0, 11, DWRITE_FONT_WEIGHT_NORMAL, can_export ? pal.text2 : pal.text3, DWRITE_TEXT_ALIGNMENT_CENTER);
+    if (!m.board_leaders) {
+        d.text(m.board_leaders_busy ? L"Reading every program's results…" : L"The results could not be read.", Rect{l.list.x + 6, l.list.y + 8, l.list.w - 12, 24}, 0, 13, DWRITE_FONT_WEIGHT_NORMAL, pal.text2);
+        return;
+    }
+    const float rank_w = 46, function_w = l.head.w * 0.34f, program_w = l.head.w * 0.26f;
+    const auto columns = [&](const Rect& r, const std::wstring& rank, const std::wstring& function, const std::wstring& program, const std::wstring& measure, float size, D2D1_COLOR_F function_color, D2D1_COLOR_F other) {
+        d.text(rank, Rect{r.x + 4, r.y, rank_w - 10, r.h}, 0, size, DWRITE_FONT_WEIGHT_NORMAL, other, DWRITE_TEXT_ALIGNMENT_TRAILING);
+        d.text(function, Rect{r.x + rank_w, r.y, function_w - 6, r.h}, 0, size, DWRITE_FONT_WEIGHT_NORMAL, function_color);
+        d.text(program, Rect{r.x + rank_w + function_w, r.y, program_w - 6, r.h}, 0, size, DWRITE_FONT_WEIGHT_NORMAL, other);
+        d.text(measure, Rect{r.x + rank_w + function_w + program_w, r.y, std::max(0.0f, r.w - rank_w - function_w - program_w - 8), r.h}, 0, size, DWRITE_FONT_WEIGHT_NORMAL, other);
+    };
+    columns(l.head, L"#", L"Function", L"Program", L"Measured", 11, pal.text3, pal.text3);
+    d.rt->PushAxisAlignedClip(rd_rect(l.list), D2D1_ANTIALIAS_MODE_ALIASED);
+    for (std::size_t i = 0; i < l.rows.size(); ++i) {
+        const auto at = static_cast<std::size_t>(l.first) + i;
+        const board::CLeader& leader = shown[at];
+        const Rect& r = l.rows[i];
+        if (m.hot == Control::BoardLeaderRow && m.hot_index == static_cast<int>(at)) d.fill(r, 3, rd_alpha(pal.accent, 0.26f));
+        columns(r, std::to_wstring(at + 1), widen(leader.function), widen(leader.program), widen(leader.words), 12, pal.accent, pal.text2);
+    }
+    d.rt->PopAxisAlignedClip();
+    if (shown.empty() && searching) d.text(L"No function or program has those words.", Rect{l.list.x + 6, l.list.y + 8, l.list.w - 12, 24}, 0, 13, DWRITE_FONT_WEIGHT_NORMAL, pal.text2);
+    rd_scrollbar(d, l.list, static_cast<float>(shown.size()) * kLeaderRowHeight, std::clamp(m.board_leaders_scroll, 0.0f, l.max_scroll));
 }
 
 void rd_board(RdDraw& d, const Layout& l, const Model& m) {
@@ -1034,6 +1111,7 @@ void rd_board(RdDraw& d, const Layout& l, const Model& m) {
     const D2D1_COLOR_F uses_color = pal.accent, used_by_color = rd_color(0xFF9A4D);
     d.rt->PushAxisAlignedClip(rd_rect(b.tableau), D2D1_ANTIALIAS_MODE_ALIASED);
     for (std::size_t i = 0; i < board::kPileCount; ++i) {
+        if (!board_column_shown(m, i)) continue;
         const BoardColumn c = compute_board_column(b, m, i);
         heads[i] = c.head;
         if (c.foundation.right() < b.tableau.x || c.foundation.x > b.tableau.right()) continue;   // out of view: nothing of it is drawn
@@ -1044,6 +1122,16 @@ void rd_board(RdDraw& d, const Layout& l, const Model& m) {
         d.fill(c.foundation, 6, rd_alpha(hue, over ? 0.42f : c.done_view ? 0.30f : hot_pile ? 0.24f : 0.16f));
         d.stroke(c.foundation, 6, over ? pal.accent : rd_alpha(hue, 0.7f), over ? 2.0f : 1.0f);
         d.text(widen(std::string(board::pile_name(static_cast<board::Pile>(i)))), Rect{c.foundation.x + 8, c.foundation.y + 4, c.foundation.w - 12, 20}, 0, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal.text);
+        if (m.board_c_marks) {   // this column's measured byte-identical share; with no number, an outline
+            const board::CPileScore& pile_score = m.board_c_marks->by_pile[i];
+            const std::string pile_words = board::c_pile_words(pile_score);
+            if (!pile_words.empty()) {
+                const Rect chip{c.foundation.right() - 50, c.foundation.y + 6, 44, 15};
+                if (pile_score.functions > 0) d.fill(chip, 7, rd_alpha(pal.ok, 0.28f));
+                else d.stroke(chip, 7, rd_alpha(pal.text2, 0.7f));
+                d.text(widen(pile_words), chip, 0, 10, DWRITE_FONT_WEIGHT_SEMI_BOLD, pile_score.functions > 0 ? pal.text : pal.text2, DWRITE_TEXT_ALIGNMENT_CENTER);
+            }
+        }
         d.text(widen(board::count_words(stack.done.size()) + " of " + board::count_words(stack.total()) + " done"), Rect{c.foundation.x + 8, c.foundation.y + 23, c.foundation.w - 12, 16}, 0, 11, DWRITE_FONT_WEIGHT_NORMAL, pal.text2);
         const Rect meter{c.foundation.x + 8, c.foundation.bottom() - 10, c.foundation.w - 16, 3};
         d.fill(meter, 1.5f, rd_alpha(pal.text, 0.12f));
@@ -1051,7 +1139,7 @@ void rd_board(RdDraw& d, const Layout& l, const Model& m) {
         if (m.focus == Control::BoardFoundation && m.focus_index == static_cast<int>(i)) d.stroke(c.foundation, 6, pal.text, 2.0f);
         const bool hot_head = m.hot == Control::BoardExpand && m.hot_index == static_cast<int>(i);
         if (hot_head) d.fill(c.head, 4, pal.subtle);
-        const std::string head = m.board_hover ? board::count_words(m.board_hover_linked[i]) + " linked" : board::count_words(static_cast<std::uint64_t>(c.count)) + (c.done_view ? " done" : " to do");
+        const std::string head = m.board_hover ? board::count_words(m.board_hover_linked[i]) + " linked" : board::count_words(static_cast<std::uint64_t>(c.count)) + (m.board_c_view != board::CView::All && c.count > 0 ? " · " + std::string(board::c_view_order(m.board_c_view)) : std::string(c.done_view ? " done" : " to do"));
         d.text(widen(head), Rect{c.head.x + 6, c.head.y, c.head.w - 28, c.head.h}, 0, 12, DWRITE_FONT_WEIGHT_NORMAL, pal.text2);
         d.text(c.expanded ? L"\u25B4" : L"\u25BE", Rect{c.head.right() - 22, c.head.y, 18, c.head.h}, 0, 12, DWRITE_FONT_WEIGHT_NORMAL, pal.text2, DWRITE_TEXT_ALIGNMENT_CENTER);
         if (m.focus == Control::BoardExpand && m.focus_index == static_cast<int>(i)) d.stroke(c.head, 4, pal.text, 2.0f);
@@ -1067,7 +1155,8 @@ void rd_board(RdDraw& d, const Layout& l, const Model& m) {
             const bool whole = !c.expanded && p == c.last - 1;
             Rect r = board_card_rect(c, p);
             const std::uint32_t copies = m.board_group_copies && m.board_index && index < m.board_index->nodes.size() ? m.board_index->nodes[index].copies : 1;
-            rd_board_card(d, r, m.board->cards[index], static_cast<int>(index) == m.board_selected, m.hot == Control::BoardCard && m.hot_index == static_cast<int>(index), whole, copies);
+            const board::CMark* c_mark = m.board_c_marks && index < m.board_c_marks->by_card.size() ? &m.board_c_marks->by_card[index] : nullptr;
+            rd_board_card(d, r, m.board->cards[index], static_cast<int>(index) == m.board_selected, m.hot == Control::BoardCard && m.hot_index == static_cast<int>(index), whole, copies, c_mark);
             if (m.board_hover) {   // unrelated cards dim; linked ones take the colour of how they are linked
                 const std::uint8_t role = m.board_hover->role[index];
                 const float strip = whole || c.expanded ? r.h : std::min(r.h, c.pitch);
@@ -1118,7 +1207,12 @@ void rd_board(RdDraw& d, const Layout& l, const Model& m) {
     if (b.detail.w > 0) {
         const board::Card& c = m.board->cards[static_cast<std::size_t>(m.board_selected)];
         d.fill(b.detail, 6, pal.subtle);
-        d.text(widen(c.name + "  \xC2\xB7  " + std::string(board::pile_name(c.pile)) + (c.format.empty() ? std::string() : "  \xC2\xB7  " + c.format) + "  \xC2\xB7  " + board::size_words(c.size) + "  \xC2\xB7  " + std::string(board::conv_words(c.conv))),
+        std::string c_detail;
+        if (m.board_c_marks && static_cast<std::size_t>(m.board_selected) < m.board_c_marks->by_card.size()) {
+            c_detail = board::c_detail_words(m.board_c_marks->by_card[static_cast<std::size_t>(m.board_selected)]);
+            if (!c_detail.empty()) c_detail = "  \xC2\xB7  " + c_detail;
+        }
+        d.text(widen(c.name + "  \xC2\xB7  " + std::string(board::pile_name(c.pile)) + (c.format.empty() ? std::string() : "  \xC2\xB7  " + c.format) + "  \xC2\xB7  " + board::size_words(c.size) + "  \xC2\xB7  " + std::string(board::conv_words(c.conv)) + c_detail),
                Rect{b.detail_text.x, b.detail_text.y, b.detail_text.w, 20}, 0, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal.text);
         std::string where = !c.note.empty() ? c.note : c.from.empty() ? c.rel : c.rel + "  (from " + name_of_rel(c.from) + ")";
         if (m.board_signals && c.note.empty()) {   // what this file is wired to, by kind
@@ -1148,6 +1242,45 @@ void rd_board(RdDraw& d, const Layout& l, const Model& m) {
             d.fill(r, 13, filtered ? rd_alpha(pal.accent, 0.34f) : open ? rd_alpha(pal.text, 0.12f) : hot ? pal.subtle : D2D1::ColorF(0, 0, 0, 0));
             d.stroke(r, 13, filtered || open ? pal.accent : pal.stroke2);
             d.text(kPills[i], r, 0, 11, DWRITE_FONT_WEIGHT_NORMAL, filtered || open ? pal.text : pal.text2, DWRITE_TEXT_ALIGNMENT_CENTER);
+        }
+        if (b.c_summary.w > 0 && m.board_c_marks) {   // the whole OS, as measured: one bar of every function, and what each colour is
+            const board::CSummary& s = m.board_c_marks->summary;
+            const std::array<D2D1_COLOR_F, 5> hues{pal.ok, pal.accent, rd_alpha(pal.text2, 0.55f), pal.error, rd_color(0x7A5FC0)};
+            const auto parts = board::c_summary_parts(s);
+            d.fill(b.c_summary, 6, pal.subtle);
+            d.text(widen(board::c_summary_words(s)), Rect{b.c_summary.x + 10, b.c_summary.y + 2, std::max(0.0f, b.c_leaders.x - 8 - b.c_summary.x - 10), 18}, 0, 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal.text);
+            const bool leaders_hot = m.hot == Control::BoardLeaders;
+            d.fill(b.c_leaders, 9, m.board_leaders_open ? rd_alpha(pal.accent, 0.34f) : leaders_hot ? rd_alpha(pal.text, 0.10f) : D2D1::ColorF(0, 0, 0, 0));
+            d.stroke(b.c_leaders, 9, m.board_leaders_open ? pal.accent : pal.stroke2);
+            d.text(L"Closest functions", b.c_leaders, 0, 11, DWRITE_FONT_WEIGHT_NORMAL, m.board_leaders_open ? pal.text : pal.text2, DWRITE_TEXT_ALIGNMENT_CENTER);
+            if (m.focus == Control::BoardLeaders) d.stroke(b.c_leaders, 9, pal.text, 2.0f);
+            const float line = b.c_summary.y + 21;
+            const float bar_w = std::min(220.0f, b.c_summary.w * 0.22f);
+            const Rect bar{b.c_summary.x + 10, line + 5, bar_w, 6};
+            d.fill(bar, 3, rd_alpha(pal.text, 0.12f));
+            float at = bar.x;
+            for (std::size_t i = 0; i < parts.size() && s.functions > 0; ++i) {
+                const float w = bar.w * static_cast<float>(static_cast<double>(parts[i].count) / static_cast<double>(s.functions));
+                if (w > 0) d.fill(Rect{at, bar.y, w, bar.h}, 1, hues[i]);
+                at += w;
+            }
+            const float legend_x = bar.right() + 12;
+            const float cell = std::max(0.0f, b.c_summary.right() - 8 - legend_x) / static_cast<float>(parts.size());
+            for (std::size_t i = 0; i < parts.size(); ++i) {
+                const float x = legend_x + static_cast<float>(i) * cell;
+                d.circle(Rect{x, line + 4, 8, 8}, hues[i]);
+                d.text(widen(std::string(parts[i].name) + " " + board::score_percent(parts[i].count, s.functions)), Rect{x + 12, line, cell - 14, 16}, 0, 11, DWRITE_FONT_WEIGHT_NORMAL, pal.text2);
+            }
+        }
+        for (std::size_t i = 0; i < b.c_pills.size() && m.board_c_marks; ++i) {
+            const Rect& r = b.c_pills[i];
+            if (r.w <= 0) continue;
+            const auto view = static_cast<board::CView>(i + 1);
+            const bool on = m.board_c_view == view, hot = m.hot == Control::BoardCView && m.hot_index == static_cast<int>(i) + 1;
+            d.fill(r, 13, on ? rd_alpha(pal.accent, 0.34f) : hot ? pal.subtle : D2D1::ColorF(0, 0, 0, 0));
+            d.stroke(r, 13, on ? pal.accent : pal.stroke2);
+            d.text(widen(board::c_view_words(m.board_c_marks->summary, view)), r, 0, 11, DWRITE_FONT_WEIGHT_NORMAL, on ? pal.text : pal.text2, DWRITE_TEXT_ALIGNMENT_CENTER);
+            if (m.focus == Control::BoardCView && m.focus_index == static_cast<int>(i) + 1) d.stroke(r, 13, pal.text, 2.0f);
         }
         if (b.group_copies.w > 0) {
             const bool on = m.board_group_copies, hot = m.hot == Control::BoardGroupCopies;
@@ -1213,6 +1346,8 @@ void rd_board(RdDraw& d, const Layout& l, const Model& m) {
         }
     }
     if (b.drawer.w > 0 && m.board_inspector) rd_inspector(d, b, m);
+    if (m.board_view == 0 && m.board_leaders_open) rd_board_leaders(d, b, m);
+    if (m.board_view == 0 && m.board_compare) rd_board_compare(d, b, m);
     if (m.board_drag >= 0 && static_cast<std::size_t>(m.board_drag) < m.board->cards.size()) {
         const Rect ghost{m.board_drag_x - b.column_width / 2, m.board_drag_y - 12, b.column_width, kBoardCardHeight};
         rd_board_card(d, ghost, m.board->cards[static_cast<std::size_t>(m.board_drag)], true, false, true);
@@ -1566,6 +1701,88 @@ void rd_code_line(RdDraw& d, const std::string& line, const std::vector<preview:
         if (s.kind == preview::Tok::Keyword) layout->SetFontWeight(DWRITE_FONT_WEIGHT_SEMI_BOLD, range);
     }
     d.rt->DrawTextLayout(D2D1::Point2F(x, y + 2), layout.get(), brushes[0], D2D1_DRAW_TEXT_OPTIONS_NONE);
+}
+
+// One function side by side: the C the conversion wrote and the original's assembly, each scrolling on its own.
+void rd_board_compare(RdDraw& d, const BoardLayout& b, const Model& m) {
+    const RdPalette& pal = d.pal;
+    const BoardCompareLayout p = layout_board_compare(b);
+    const board::CFunctionCompare& c = *m.board_compare;
+    d.fill(p.outline, 6, pal.dark ? rd_color(0x303030) : rd_color(0xFFFFFF));
+    d.stroke(p.outline, 6, rd_alpha(pal.text, 0.25f));
+    d.text(widen(c.function + "  \xC2\xB7  " + c.program + (c.measure.empty() ? std::string() : "  \xC2\xB7  " + c.measure)), p.title, 0, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal.text);
+    if (m.hot == Control::BoardCompareClose) d.fill(p.close, 4, pal.subtle);
+    d.text(L"×", p.close, 0, 16, DWRITE_FONT_WEIGHT_NORMAL, pal.text, DWRITE_TEXT_ALIGNMENT_CENTER);
+    if (m.board_compare_list.size() > 1) {   // along the list it was opened from
+        const int last = static_cast<int>(m.board_compare_list.size()) - 1;
+        const auto arrow = [&](Control id, const Rect& r, const wchar_t* glyph, bool enabled) {
+            if (enabled && m.hot == id) d.fill(r, 4, pal.subtle);
+            d.text(glyph, r, 0, 13, DWRITE_FONT_WEIGHT_NORMAL, enabled ? pal.text : pal.text3, DWRITE_TEXT_ALIGNMENT_CENTER);
+        };
+        arrow(Control::BoardComparePrev, p.prev, L"◂", m.board_compare_at > 0);
+        arrow(Control::BoardCompareNext, p.next, L"▸", m.board_compare_at < last);
+        d.text(widen(board::count_words(static_cast<std::uint64_t>(m.board_compare_at) + 1) + " of " + board::count_words(m.board_compare_list.size())), p.position, 0, 11, DWRITE_FONT_WEIGHT_NORMAL, pal.text2, DWRITE_TEXT_ALIGNMENT_TRAILING);
+    }
+    ID2D1SolidColorBrush* brushes[5] = {};
+    ComPtr<ID2D1SolidColorBrush> owned[5];
+    const preview::Tok kinds[5] = {preview::Tok::Plain, preview::Tok::Keyword, preview::Tok::Comment, preview::Tok::Number, preview::Tok::String};
+    for (int k = 0; k < 5; ++k) {
+        if (FAILED(d.rt->CreateSolidColorBrush(rd_token_color(pal, kinds[k]), owned[k].put()))) return;
+        brushes[static_cast<int>(kinds[k])] = owned[k].get();
+    }
+    float advance = kCodeCharWidth;   // (the font's own, for the marks behind differing bytes)
+    if (IDWriteTextFormat* f = d.painter_format(3, kCodeFontSize, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, false)) {
+        ComPtr<IDWriteTextLayout> probe;
+        if (SUCCEEDED(d.painter.dwrite()->CreateTextLayout(L"MMMMMMMMMM", 10, f, 1000.0f, 30.0f, probe.put()))) {
+            DWRITE_TEXT_METRICS tm{};
+            probe->GetMetrics(&tm);
+            if (tm.width > 0) advance = tm.width / 10.0f;
+        }
+    }
+    const auto side = [&](const Rect& head, const Rect& area, const wchar_t* title, const std::vector<std::string>& lines, const std::vector<std::vector<preview::Span>>& spans, const std::string& note, int which,
+                          const std::vector<std::vector<std::uint8_t>>* differ = nullptr) {
+        d.text(title, Rect{head.x + 2, head.y, head.w * 0.5f, head.h}, 0, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, pal.text2);
+        if (!lines.empty()) d.text(widen(board::count_words(lines.size()) + " lines"), Rect{head.x + head.w * 0.5f, head.y, head.w * 0.5f - 2, head.h}, 0, 11, DWRITE_FONT_WEIGHT_NORMAL, pal.text3, DWRITE_TEXT_ALIGNMENT_TRAILING);
+        d.fill(area, 4, pal.dark ? rd_color(0x1F1F1F) : rd_color(0xF6F6F6));
+        if (lines.empty()) {
+            d.text(widen(note), Rect{area.x + 10, area.y + 8, area.w - 20, 40}, 0, 12, DWRITE_FONT_WEIGHT_NORMAL, pal.text3);
+            return;
+        }
+        const float scroll = std::clamp(m.board_compare_scroll[static_cast<std::size_t>(which)], 0.0f, board_compare_max_scroll(p, m, which));
+        const auto first = static_cast<std::size_t>(scroll / kCodeLineHeight);
+        const float top = area.y + 4 - (scroll - static_cast<float>(first) * kCodeLineHeight);
+        d.rt->PushAxisAlignedClip(rd_rect(area), D2D1_ANTIALIAS_MODE_ALIASED);
+        static const std::vector<preview::Span> none;
+        for (std::size_t i = first, k = 0; i < lines.size() && top + static_cast<float>(k) * kCodeLineHeight < area.bottom(); ++i, ++k) {
+            const float y = top + static_cast<float>(k) * kCodeLineHeight;
+            if (differ != nullptr && i < differ->size())
+                for (const std::uint8_t column : (*differ)[i])
+                    d.fill(Rect{area.x + 8 + (6.0f + 3.0f * static_cast<float>(column)) * advance - 1, y + 2, 2 * advance + 2, kCodeLineHeight - 3}, 2, rd_alpha(pal.error, pal.dark ? 0.45f : 0.28f));
+            rd_code_line(d, lines[i], i < spans.size() ? spans[i] : none, area.x + 8, y, brushes);
+        }
+        d.rt->PopAxisAlignedClip();
+        rd_scrollbar(d, area, static_cast<float>(lines.size()) * kCodeLineHeight + 8, scroll);
+    };
+    const bool show_bytes = m.board_compare_bytes && c.bytes.has_value();
+    const bool bytes_hot = c.bytes && m.hot == Control::BoardCompareBytes;
+    d.fill(p.bytes, 12, show_bytes ? rd_alpha(pal.accent, 0.34f) : bytes_hot ? pal.subtle : D2D1::ColorF(0, 0, 0, 0));
+    d.stroke(p.bytes, 12, show_bytes ? pal.accent : pal.stroke2);
+    d.text(L"Bytes", p.bytes, 0, 11, DWRITE_FONT_WEIGHT_NORMAL, !c.bytes ? pal.text3 : show_bytes ? pal.text : pal.text2, DWRITE_TEXT_ALIGNMENT_CENTER);
+    std::string footer;
+    if (show_bytes) {
+        side(p.source_head, p.source, L"Recompiled bytes", c.bytes->built.lines, c.bytes->built.spans, {}, 0, &c.bytes->built.differ);
+        side(p.assembly_head, p.assembly, L"Original bytes", c.bytes->original.lines, c.bytes->original.spans, {}, 1, &c.bytes->original.differ);
+        footer = "Measured: " + board::count_words(c.bytes->differing) + " of " + board::count_words(c.bytes->compared) + " compared bytes differ. Marked: different. Green: filled in by the linker or loader, so not compared.";
+        if (!c.bytes->same_length) footer += " The lengths differ: the start and end are lined up.";
+    } else {
+        side(p.source_head, p.source, L"Generated C", c.source, c.source_spans, c.source_note, 0);
+        side(p.assembly_head, p.assembly, L"Original assembly", c.assembly, c.assembly_spans, c.assembly_note, 1);
+        footer = c.bytes ? "For reading side by side: lines do not pair up one to one. Bytes shows the measured difference."
+                         : "For reading side by side: lines do not pair up one to one. This function's recompiled bytes were not recorded.";
+        if (!c.source.empty() && !c.source_note.empty()) footer = "C: " + c.source_note + "  " + footer;
+        if (!c.assembly.empty() && !c.assembly_note.empty()) footer = "Assembly: " + c.assembly_note + "  " + footer;
+    }
+    d.text(widen(footer), p.footer, 0, 11, DWRITE_FONT_WEIGHT_NORMAL, pal.text3);
 }
 
 // The Source card's preview: the output folder's files on the left, the selected file's source on the right.

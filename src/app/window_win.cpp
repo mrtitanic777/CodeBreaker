@@ -102,10 +102,13 @@ constexpr UINT kWmToast = WM_APP + 3;      // a button or click on the notificat
 constexpr UINT kWmTray = WM_APP + 4;       // the balloon's callbacks (where there is no toast)
 constexpr UINT kWmBoardProgress = WM_APP + 5;   // the board's extraction has progress to show
 constexpr UINT kWmBoardDone = WM_APP + 6;       // the board's extraction or load has ended
+constexpr UINT kWmBoardLeaders = WM_APP + 7;    // the whole OS's closest functions have been read
 constexpr UINT_PTR kWwTaskbarTimer = 4;    // a failure shown on the taskbar button while the window is in front: cleared after a few seconds
 constexpr UINT kWwTaskbarErrorMs = 4000;
 constexpr UINT_PTR kWwMinuteTimer = 5;     // the Recent list's "when" words are made new
 constexpr UINT kWwMinuteMs = 30000;
+constexpr UINT_PTR kWwScoresTimer = 17;    // the Board looks for new rows in its score table
+constexpr UINT kWwScoresMs = 5000;
 constexpr UINT_PTR kWwFlowTimer = 6;       // while Flow, Trace or Library shows: the projected-call dots move
 constexpr UINT kWwFlowFrameMs = 33;
 constexpr wchar_t kWwClass[] = L"CodeBreakerWindow";
@@ -456,6 +459,8 @@ private:
     void board_convert(int index);
     void board_open_card(int index);
     void board_sync_states();
+    void start_leaders();
+    void on_leaders_done();
     void board_release(float x, float y);
     void sync_board_title();
     void sync_flow_timer();
@@ -522,6 +527,10 @@ private:
     std::optional<board::Board> board_result_;
     std::optional<board::Index> board_result_index_;
     std::optional<board::Signals> board_result_signals_;
+    std::thread leaders_worker_;       // reads every program's results, at low priority
+    std::atomic<bool> leaders_cancel_{false};
+    std::optional<board::CLeaders> leaders_result_;     // (under board_lock_)
+    stdfs::path leaders_root_;
     std::string board_failure_;
     std::unordered_map<std::string, std::uint32_t> board_paths_;
     int board_press_card_ = -1;
@@ -646,6 +655,7 @@ int WwApp::run() {
     if (!create_window()) return 2;
     refresh_recent();
     SetTimer(hwnd_, kWwMinuteTimer, kWwMinuteMs, nullptr);
+    SetTimer(hwnd_, kWwScoresTimer, kWwScoresMs, nullptr);
     if (initial_file_.empty()) start_welcome();   // (a window opened on a file goes straight to work)
     ShowWindow(hwnd_, SW_SHOWNORMAL);
     UpdateWindow(hwnd_);
@@ -657,6 +667,8 @@ int WwApp::run() {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
+    leaders_cancel_ = true;
+    if (leaders_worker_.joinable()) leaders_worker_.join();
     board_cancel_ = true;
     if (board_worker_.joinable()) board_worker_.join();   // (the scan stops between files; nothing is half-kept: a board is saved only when whole)
     if (running_) {   // closed with a conversion under way: ask it to stop, wait a little, then end the process (the staging folder is its own)
@@ -938,6 +950,7 @@ void WwApp::set_page(Page page) {
 std::string* WwApp::edit_target() {
     if (model_.focus == Control::ToolSearch) return &model_.tool_query;
     if (model_.focus == Control::BoardSearch) return &model_.board_query;
+    if (model_.focus == Control::BoardLeadersSearch) return &model_.board_leaders_query;
     if (model_.focus != Control::Field || model_.focus_index < 0) return nullptr;
     std::vector<FieldItem>& fields = model_.page == Page::Settings ? model_.setting_fields : model_.tool_fields;
     if (static_cast<std::size_t>(model_.focus_index) >= fields.size()) return nullptr;
@@ -955,6 +968,11 @@ void WwApp::set_focus(Control c, int index) {
 
 // Something the person typed or chose in a field of the selected tool, or in the search box: the page follows.
 void WwApp::edited() {
+    if (model_.page == Page::Board && model_.focus == Control::BoardLeadersSearch) {
+        board_search_leaders(model_);
+        invalidate();
+        return;
+    }
     if (model_.page == Page::Board) {
         refresh_board();
         return;
@@ -1566,6 +1584,46 @@ void WwApp::board_open_card(int index) {
 }
 
 // The cards the board sent to the queue follow it. Only what the queue really says moves a card, and a Done needs its output folder (board::record).
+// The whole OS's closest functions, read on a thread of its own: 80 MB of results must not hold up the window or the scorer.
+void WwApp::start_leaders() {
+    if (!model_.board || !model_.board_scores || model_.board_leaders_busy) return;
+    leaders_cancel_ = true;
+    if (leaders_worker_.joinable()) leaders_worker_.join();
+    leaders_cancel_ = false;
+    model_.board_leaders_busy = true;
+    leaders_worker_ = std::thread([this, window = hwnd_, scores = model_.board_scores, root = model_.board->root] {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+        std::optional<board::CLeaders> result;
+        try {
+            result = board::build_c_leaders(root, *scores, leaders_cancel_);
+        } catch (const std::exception&) {}   // (the list says it could not be read)
+        {
+            std::lock_guard hold(board_lock_);
+            leaders_result_ = std::move(result);
+            leaders_root_ = root;
+        }
+        PostMessageW(window, kWmBoardLeaders, 0, 0);
+    });
+}
+
+void WwApp::on_leaders_done() {
+    if (leaders_worker_.joinable()) leaders_worker_.join();
+    std::optional<board::CLeaders> result;
+    stdfs::path root;
+    {
+        std::lock_guard hold(board_lock_);
+        result = std::move(leaders_result_);
+        leaders_result_.reset();
+        root = leaders_root_;
+    }
+    model_.board_leaders_busy = false;
+    if (result && model_.board && model_.board->root == root) {
+        model_.board_leaders = std::make_shared<const board::CLeaders>(std::move(*result));
+        board_search_leaders(model_);
+    }
+    invalidate();
+}
+
 void WwApp::board_sync_states() {
     if (!model_.board) return;
     bool moved = false, ended = false;
@@ -1686,6 +1744,17 @@ void WwApp::activate_page(Control c, int index) {
             invalidate();
             break;
         case Control::BoardSearch: set_focus(Control::BoardSearch, -1); break;
+        case Control::BoardLeadersSearch: set_focus(Control::BoardLeadersSearch, -1); break;
+        case Control::BoardLeadersExport:
+            if (model_.board && !board_leader_rows(model_).empty()) {
+                try {
+                    model_.status_text = "Exported the function table: " + fs::to_text(board_export_leaders(model_));
+                } catch (const std::exception& e) {
+                    model_.status_text = std::string("The export failed: ") + e.what();
+                }
+                invalidate();
+            }
+            break;
         case Control::BoardFoundation:   // the pile shows what is really on it, or back to what is left to do
             if (index >= 0 && index < static_cast<int>(board::kPileCount)) {
                 model_.board_show_done[static_cast<std::size_t>(index)] = !model_.board_show_done[static_cast<std::size_t>(index)];
@@ -1770,6 +1839,11 @@ void WwApp::activate_page(Control c, int index) {
                 }
             }
             break;
+        case Control::BoardCView:
+            board_toggle_c_view(model_, static_cast<board::CView>(index));
+            relayout();
+            invalidate();
+            break;
         case Control::BoardOrphans:
             board_toggle_orphans(model_);
             relayout();
@@ -1843,10 +1917,40 @@ void WwApp::activate_page(Control c, int index) {
             relayout();
             invalidate();
             break;
-        case Control::BoardInspectRow:   // a file: the drawer goes to it; a signal: the board shows what shares it
+        case Control::BoardCompareClose:
+            board_close_compare(model_);
+            invalidate();
+            break;
+        case Control::BoardCompareBytes:
+            board_toggle_compare_bytes(model_);
+            invalidate();
+            break;
+        case Control::BoardComparePrev:
+            board_compare_step(model_, -1);
+            invalidate();
+            break;
+        case Control::BoardCompareNext:
+            board_compare_step(model_, 1);
+            invalidate();
+            break;
+        case Control::BoardLeaders:
+            if (board_toggle_leaders(model_)) start_leaders();
+            invalidate();
+            break;
+        case Control::BoardLeadersClose:
+            board_close_leaders(model_);
+            invalidate();
+            break;
+        case Control::BoardLeaderRow:
+            board_open_leader(model_, index);
+            invalidate();
+            break;
+        case Control::BoardInspectRow:   // a file: the drawer goes to it; a signal: the board shows what shares it; a near miss: side by side
             if (model_.board_inspector && index >= 0 && static_cast<std::size_t>(index) < model_.board_inspector->rows.size()) {
                 const board::InspectorRow row = model_.board_inspector->rows[static_cast<std::size_t>(index)];
-                if (row.card >= 0) {
+                if (row.kind == board::InspectorRow::Kind::Function) {
+                    board_open_compare(model_, index);
+                } else if (row.card >= 0) {
                     board_inspect_card(model_, static_cast<int>(row.card));
                 } else if (row.signal >= 0) {
                     if (model_.board_view != 0) board_crumb_back(model_, -1);
@@ -1938,6 +2042,13 @@ void WwApp::scroll_page(float x, float y, int lines) {
     } else if (model_.page == Page::Settings) {
         const SettingsLayout s = compute_settings_layout(layout_, model_);
         model_.setting_scroll = std::clamp(model_.setting_scroll - step, 0.0f, std::max(0.0f, s.form.content_height - s.fields_area.h));
+    } else if (model_.page == Page::Board && model_.board_view == 0 && model_.board_compare && layout_board_compare(compute_board_layout(layout_, model_)).outline.contains(x, y)) {   // the side under the pointer
+        const BoardCompareLayout panel = layout_board_compare(compute_board_layout(layout_, model_));
+        const int side = x >= panel.assembly.x ? 1 : 0;
+        float& scroll = model_.board_compare_scroll[static_cast<std::size_t>(side)];
+        scroll = std::clamp(scroll - step * 2, 0.0f, board_compare_max_scroll(panel, model_, side));
+    } else if (model_.page == Page::Board && model_.board_view == 0 && model_.board_leaders_open && layout_board_leaders(compute_board_layout(layout_, model_), model_).outline.contains(x, y)) {   // the closest functions
+        model_.board_leaders_scroll = std::clamp(model_.board_leaders_scroll - step * 2, 0.0f, layout_board_leaders(compute_board_layout(layout_, model_), model_).max_scroll);
     } else if (model_.page == Page::Board && model_.board_inspecting && compute_board_layout(layout_, model_).drawer.contains(x, y)) {   // the X-Ray drawer
         model_.board_inspect_scroll = std::clamp(model_.board_inspect_scroll - step * 2, 0.0f, layout_inspector(compute_board_layout(layout_, model_), model_).max_scroll);
     } else if (model_.page == Page::Board && model_.board && model_.board_view == 0 && model_.board_signal_type >= 0 &&
@@ -3240,6 +3351,13 @@ LRESULT WwApp::handle(UINT msg, WPARAM wp, LPARAM lp) {
                 if (!IsIconic(hwnd_)) invalidate();
                 return 0;
             }
+            if (wp == kWwScoresTimer) {
+                if (model_.page == Page::Board && !IsIconic(hwnd_) && board_refresh_scores(model_)) {
+                    relayout();
+                    invalidate();
+                }
+                return 0;
+            }
             if (wp == kWwMinuteTimer) {   // "2 minutes ago" moves on
                 if (model_.page == Page::Convert && model_.view == View::Idle && !model_.recent.empty()) refresh_recent();
                 return 0;
@@ -3298,7 +3416,7 @@ LRESULT WwApp::handle(UINT msg, WPARAM wp, LPARAM lp) {
             } else {
                 // a text box takes the keyboard at once (a switch or a drop-down acts when the click is released)
                 const std::vector<FieldItem>& fields = model_.page == Page::Settings ? model_.setting_fields : model_.tool_fields;
-                const bool text_field = h.control == Control::ToolSearch || h.control == Control::BoardSearch ||
+                const bool text_field = h.control == Control::ToolSearch || h.control == Control::BoardSearch || h.control == Control::BoardLeadersSearch ||
                                         (h.control == Control::Field && h.index >= 0 && static_cast<std::size_t>(h.index) < fields.size() && fields[static_cast<std::size_t>(h.index)].kind <= 2);
                 if (text_field) set_focus(h.control, h.index);
                 else set_focus(Control::None, -1);
@@ -3340,7 +3458,7 @@ LRESULT WwApp::handle(UINT msg, WPARAM wp, LPARAM lp) {
             invalidate();
             if (pressed != Control::None && pressed == h.control && pressed_index == h.index) {
                 if (pressed >= Control::NavConvert) {
-                    if (pressed != Control::ToolSearch && pressed != Control::BoardSearch) activate_page(pressed, pressed_index);
+                    if (pressed != Control::ToolSearch && pressed != Control::BoardSearch && pressed != Control::BoardLeadersSearch) activate_page(pressed, pressed_index);
                     sync_board_title();
                 } else {
                     activate(pressed);
@@ -3386,6 +3504,21 @@ LRESULT WwApp::handle(UINT msg, WPARAM wp, LPARAM lp) {
             }
             if (ctrl && wp >= '1' && wp <= '3') {   // Ctrl+1, 2, 3: Convert, Tools, Settings
                 set_page(wp == '1' ? Page::Convert : wp == '2' ? Page::Tools : Page::Settings);
+                return 0;
+            }
+            if (wp == VK_ESCAPE && model_.page == Page::Board && model_.board_compare) {   // back to where it was opened from
+                board_close_compare(model_);
+                invalidate();
+                return 0;
+            }
+            if ((wp == VK_LEFT || wp == VK_RIGHT) && model_.page == Page::Board && model_.board_compare) {
+                board_compare_step(model_, wp == VK_LEFT ? -1 : 1);
+                invalidate();
+                return 0;
+            }
+            if (wp == VK_ESCAPE && model_.page == Page::Board && model_.board_leaders_open) {
+                board_close_leaders(model_);
+                invalidate();
                 return 0;
             }
             if (model_.field_popup >= 0 && !(popup_is_search() && wp != VK_UP && wp != VK_DOWN && wp != VK_RETURN && wp != VK_ESCAPE)) {   // a form's open list takes the keys
@@ -3508,6 +3641,7 @@ LRESULT WwApp::handle(UINT msg, WPARAM wp, LPARAM lp) {
         case kWmFinished: on_finished(); return 0;
         case kWmBoardProgress: on_board_progress(); return 0;
         case kWmBoardDone: on_board_done(); return 0;
+        case kWmBoardLeaders: on_leaders_done(); return 0;
         case kWmToast: on_toast(wp); return 0;
         case kWmTray:
             if (notifier_) notifier_->on_tray(lp);
@@ -3597,6 +3731,26 @@ Model ww_model_for(const std::string& state, bool dark, const std::string& board
         board_load_decks(m);
         board_rebuild_stacks(m);
         if (state == "board-orphans") board_toggle_orphans(m);
+        if ((state == "board-leaders" || state == "board-leaders-compare" || state == "board-leaders-bytes" || state == "board-leaders-search") && m.board_scores) {   // (read here: a screenshot has no message loop)
+            const std::atomic<bool> go{false};
+            if (std::optional<board::CLeaders> read = board::build_c_leaders(m.board->root, *m.board_scores, go)) m.board_leaders = std::make_shared<const board::CLeaders>(std::move(*read));
+            m.board_leaders_open = true;
+            if (state == "board-leaders-compare") board_open_leader(m, 0);
+            if (state == "board-leaders-bytes") {
+                board_open_leader(m, 0);
+                board_toggle_compare_bytes(m);
+            }
+            if (state == "board-leaders-search") {   // --board-focus: the words
+                m.board_leaders_query = board_focus_name.empty() ? "lzread" : board_focus_name;
+                board_search_leaders(m);
+            }
+        }
+        if (state == "board-c-identical") board_toggle_c_view(m, board::CView::MostIdentical);
+        if (state == "board-c-near") board_toggle_c_view(m, board::CView::NearMisses);
+        if (state == "board-c-nocompile") board_toggle_c_view(m, board::CView::WillNotCompile);
+        if (state == "board-c-unscored") board_toggle_c_view(m, board::CView::NotScored);
+        if (state.starts_with("board-c-") && !m.board_stacks[static_cast<std::size_t>(board::Pile::Programs)].done.empty())
+            m.board_selected = static_cast<int>(m.board_stacks[static_cast<std::size_t>(board::Pile::Programs)].done[0]);   // (its result on the strip)
         if (state == "board-deck") {
             board_apply_deck(m, 0);
             m.board_decks_open = true;
@@ -3605,7 +3759,7 @@ Model ww_model_for(const std::string& state, bool dark, const std::string& board
             board_open_signals(m, static_cast<int>(board::SignalType::Mutex));
             if (!m.board_signal_rows.empty()) board_toggle_filter(m, m.board_signal_rows[0].first);
         }
-        if ((state == "board-inspect" || state == "board-hover") && m.board_index) {   // a named file (else the first program), in the drawer or under the pointer
+        if ((state == "board-inspect" || state == "board-compare" || state == "board-hover") && m.board_index) {   // a named file (else the first program), in the drawer or under the pointer
             int card = -1;
             const std::string wanted = text::lower(board_focus_name);
             for (const board::Stack& stack : m.board_stacks) {
@@ -3614,8 +3768,11 @@ Model ww_model_for(const std::string& state, bool dark, const std::string& board
             }
             for (std::size_t i = 0; card < 0 && !wanted.empty() && i < m.board->cards.size(); ++i)   // (a converted file is in no stack's to-do list)
                 if (text::lower(m.board->cards[i].name) == wanted) card = static_cast<int>(i);
-            if (state == "board-inspect") board_inspect_card(m, card);
-            else {
+            if (state == "board-inspect" || state == "board-compare") {
+                board_inspect_card(m, card);
+                if (state == "board-compare" && m.board_inspector)   // its closest function, side by side
+                    for (std::size_t i = 0; i < m.board_inspector->rows.size() && !m.board_compare; ++i) board_open_compare(m, static_cast<int>(i));
+            } else {
                 board_hover_card(m, card);
                 m.hot = Control::BoardCard;
                 m.hot_index = card;
@@ -3633,7 +3790,7 @@ Model ww_model_for(const std::string& state, bool dark, const std::string& board
             if (state == "board-library-function" && m.board_library && !m.board_library->right.empty()) board_go_to(m, m.board_focus, m.board_library->right[0].key);
         }
         m.status_text = board::count_words(m.board->cards.size()) + " files on the board";
-        if (m.board_scores) m.status_text += " Â· " + board::c_score_words(*m.board_scores);
+        if (m.board_scores) m.status_text += " · " + board::c_score_words(*m.board_scores);
         if (state == "board-expanded") {
             m.board_expanded[1] = true;
             m.board_scroll[1] = 46 * 200;
@@ -4297,7 +4454,7 @@ int run(std::span<const std::string> args, bool no_command_given) {
         } else if (!a.starts_with("--") && open_file.empty()) {
             open_file = a;
         } else {
-            err_text("usage: codebreaker app [FILE] [--screenshot OUT.png [--state welcome|idle|working|done|unsupported|failed|language|translating|tools|settings|advanced|recent|batch|preview|dragout|functions|check|compare|palette|board|board-expanded|board-flow|board-trace|board-library|board-library-hover|board-library-function|board-filter|board-inspect|board-hover|board-orphans|board-deck|board-empty|board-scanning] [--board FOLDER] [--theme light|dark] [--size WxH] [--scale N]] [--board IMAGE] [--board-scan IMAGE [--board-out FOLDER]] [--board-trace TRACE --board-trace-disk IMAGE --board-out FOLDER]\n");
+            err_text("usage: codebreaker app [FILE] [--screenshot OUT.png [--state welcome|idle|working|done|unsupported|failed|language|translating|tools|settings|advanced|recent|batch|preview|dragout|functions|check|compare|palette|board|board-expanded|board-flow|board-trace|board-library|board-library-hover|board-library-function|board-filter|board-inspect|board-hover|board-orphans|board-leaders|board-leaders-compare|board-leaders-bytes|board-leaders-search|board-compare|board-c-identical|board-c-near|board-c-nocompile|board-c-unscored|board-deck|board-empty|board-scanning] [--board FOLDER] [--theme light|dark] [--size WxH] [--scale N]] [--board IMAGE] [--board-scan IMAGE [--board-out FOLDER]] [--board-trace TRACE --board-trace-disk IMAGE --board-out FOLDER]\n");
             return 2;
         }
     }

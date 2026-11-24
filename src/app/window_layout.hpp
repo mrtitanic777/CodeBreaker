@@ -16,6 +16,9 @@
 
 #include "app/board.hpp"
 #include "app/board_automation.hpp"
+#include "app/board_c_compare.hpp"
+#include "app/board_c_leaders.hpp"
+#include "app/board_c_view.hpp"
 #include "app/board_flow.hpp"
 #include "app/board_index.hpp"
 #include "app/board_inspect.hpp"
@@ -99,7 +102,13 @@ enum class Control {
     // the X-Ray inspector: Inspect on the selected card, its close button, one of its rows (index)
     BoardInspect, BoardInspectClose, BoardInspectRow,
     // automation: Orphans, Decks and its list (a row's index; -1 Save this view) and a deck's remove, Export, the batch button
-    BoardOrphans, BoardDecks, BoardDeckRow, BoardDeckRemove, BoardExport, BoardBatch
+    BoardOrphans, BoardDecks, BoardDeckRow, BoardDeckRemove, BoardExport, BoardBatch,
+    // a filter by C result (index: board::CView)
+    BoardCView,
+    // the function compare panel
+    BoardCompareClose, BoardComparePrev, BoardCompareNext, BoardCompareBytes,
+    // the whole OS's closest functions: the button, the list's close, a row (its rank)
+    BoardLeaders, BoardLeadersClose, BoardLeaderRow, BoardLeadersSearch, BoardLeadersExport
 };
 
 // The Source card's three tabs; Compare (one function's original beside its rebuilt source) is a view of Functions.
@@ -309,6 +318,17 @@ struct Model {
     bool board_inspecting = false;                              // the X-Ray drawer is open
     std::shared_ptr<const board::Inspector> board_inspector;
     float board_inspect_scroll = 0;
+    std::shared_ptr<const board::CFunctionCompare> board_compare;   // one function side by side, over the columns
+    std::array<float, 2> board_compare_scroll{};                // its C and its assembly, DIPs
+    std::vector<board::CCompareItem> board_compare_list;        // what previous and next go through
+    int board_compare_at = -1;
+    bool board_compare_bytes = false;                           // the panel shows the two sides' bytes rather than C and assembly
+    std::shared_ptr<const board::CLeaders> board_leaders;       // the whole OS's closest functions, as last read
+    bool board_leaders_open = false, board_leaders_busy = false;
+    float board_leaders_scroll = 0;
+    std::string board_leaders_query;                            // finds any function of the OS
+    std::vector<board::CLeader> board_leaders_found;            // what it found, as many as are shown
+    std::uint64_t board_leaders_matches = 0;
     std::shared_ptr<const board::HoverLinks> board_hover;       // the card under the pointer and what it is linked to
     std::array<std::uint32_t, board::kPileCount> board_hover_linked{};   // how many cards of each column are lit
     bool board_group_copies = true;                             // identical files are one master card
@@ -321,6 +341,10 @@ struct Model {
     std::shared_ptr<const board::Projection> board_projection;  // calls per hour: measured where a trace saw them, else a model (board_projection.hpp)
     std::shared_ptr<const board::Measured> board_measured;      // the trace kept with this board
     std::shared_ptr<const board::CScores> board_scores;         // how its generated C recompiled
+    std::shared_ptr<const board::CMarks> board_c_marks;         // those scores by card, and the whole OS (with the stacks)
+    board::CView board_c_view = board::CView::All;              // the filter by C result
+    std::pair<std::uint64_t, std::int64_t> board_scores_stamp{};   // the size and time of the table those scores were read from
+    std::array<bool, board::kPileCount> board_c_kept_done{};    // which columns listed their foundation before that filter
     double board_flow_time = 2.5;                               // seconds: where the flow dots are
     std::vector<std::pair<int, std::string>> board_crumbs;      // the way here: (module, function or empty), the last is what is in view
     std::string board_function;                                 // the Library view is centred on this function of the module in focus
