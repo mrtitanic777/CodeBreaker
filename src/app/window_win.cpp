@@ -109,6 +109,8 @@ constexpr UINT_PTR kWwMinuteTimer = 5;     // the Recent list's "when" words are
 constexpr UINT kWwMinuteMs = 30000;
 constexpr UINT_PTR kWwScoresTimer = 17;    // the Board looks for new rows in its score table
 constexpr UINT kWwScoresMs = 5000;
+constexpr UINT_PTR kWwClockTimer = 18;     // while a conversion runs: its running clock ticks (once a second, animations on or off)
+constexpr UINT kWwClockMs = 1000;
 constexpr UINT_PTR kWwFlowTimer = 6;       // while Flow, Trace or Library shows: the projected-call dots move
 constexpr UINT kWwFlowFrameMs = 33;
 constexpr wchar_t kWwClass[] = L"CodeBreakerWindow";
@@ -511,6 +513,7 @@ private:
     std::vector<std::string> stream_waiting_;        // lines from the worker not yet handed to the stream (under lock_: latest_ keeps only the newest report)
     CharStream stream_;                              // the character stream (UI thread)
     std::chrono::steady_clock::time_point stream_tick_{};
+    std::chrono::steady_clock::time_point run_started_{};   // when the current run began: the running clock counts from here
     std::uint32_t stream_frames_ = 0;
     std::chrono::steady_clock::time_point fade_start_{}, welcome_start_{};   // the fades (fade_frame)
     bool card_fading_ = false;
@@ -1937,6 +1940,28 @@ void WwApp::activate_page(Control c, int index) {
             if (board_toggle_leaders(model_)) start_leaders();
             invalidate();
             break;
+        case Control::BoardHistory:
+            board_toggle_history(model_);
+            invalidate();
+            break;
+        case Control::BoardHistoryClose:
+            board_close_history(model_);
+            invalidate();
+            break;
+        case Control::BoardHistorySnapshot:   // the scores as they are now, kept to compare with later
+            if (model_.board) {
+                try {
+                    const std::chrono::zoned_time now{std::chrono::current_zone(), std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now())};
+                    const std::string name = board::c_snapshot_name(now.get_local_time());
+                    board::save_c_snapshot(model_.board->root, name, fs::read_text(model_.board->root / "c_scores.tsv"));
+                    board_history_refresh(model_);
+                    model_.status_text = "Snapshot of the scores kept: " + board::c_snapshot_words(name);
+                } catch (const std::exception& e) {
+                    model_.status_text = std::string("The snapshot could not be kept: ") + e.what();
+                }
+                invalidate();
+            }
+            break;
         case Control::BoardLeadersClose:
             board_close_leaders(model_);
             invalidate();
@@ -2047,6 +2072,8 @@ void WwApp::scroll_page(float x, float y, int lines) {
         const int side = x >= panel.assembly.x ? 1 : 0;
         float& scroll = model_.board_compare_scroll[static_cast<std::size_t>(side)];
         scroll = std::clamp(scroll - step * 2, 0.0f, board_compare_max_scroll(panel, model_, side));
+    } else if (model_.page == Page::Board && model_.board_view == 0 && model_.board_history_open && layout_board_history(compute_board_layout(layout_, model_), model_).outline.contains(x, y)) {   // what changed
+        model_.board_history_scroll = std::clamp(model_.board_history_scroll - step * 2, 0.0f, layout_board_history(compute_board_layout(layout_, model_), model_).max_scroll);
     } else if (model_.page == Page::Board && model_.board_view == 0 && model_.board_leaders_open && layout_board_leaders(compute_board_layout(layout_, model_), model_).outline.contains(x, y)) {   // the closest functions
         model_.board_leaders_scroll = std::clamp(model_.board_leaders_scroll - step * 2, 0.0f, layout_board_leaders(compute_board_layout(layout_, model_), model_).max_scroll);
     } else if (model_.page == Page::Board && model_.board_inspecting && compute_board_layout(layout_, model_).drawer.contains(x, y)) {   // the X-Ray drawer
@@ -2103,6 +2130,7 @@ void WwApp::reset_to_idle(const std::string& status) {
     model_ = std::move(m);
     stream_.clear();
     KillTimer(hwnd_, kWwStreamTimer);
+    KillTimer(hwnd_, kWwClockTimer);
     relayout();
     invalidate();
 }
@@ -2150,6 +2178,9 @@ void WwApp::begin_run() {
     model_.queue_scroll = 0;
     taskbar_.set(Taskbar::State::Indeterminate);
     KillTimer(hwnd_, kWwTaskbarTimer);
+    run_started_ = std::chrono::steady_clock::now();   // the running clock starts with the work
+    model_.elapsed = elapsed_clock(std::chrono::seconds{0});
+    SetTimer(hwnd_, kWwClockTimer, kWwClockMs, nullptr);
     if (ww_animations_on()) {
         stream_tick_ = std::chrono::steady_clock::now();
         stream_frames_ = 0;
@@ -2949,6 +2980,10 @@ void WwApp::present_item(const batch::Item& item, const std::string& stage, cons
             model_.output_path = narrow(item.output.wstring());
             model_.done_note = std::to_string(item.files) + (item.files == 1 ? " file written." : " files written.");
             if (!item.checked.empty()) model_.done_note += " Checked: " + item.checked;
+            if (std::error_code ec; stdfs::is_regular_file(item.output / "build" / item.file.filename(), ec))   // the program assembled from its source
+                model_.done_note += " Built: build\\" + narrow(item.file.filename().wstring()) + ".";
+            if (queue_.total() == 1 && run_started_ != std::chrono::steady_clock::time_point{})   // one file: how long it took, counted from when the work began
+                model_.done_note += " Took " + took_words(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - run_started_)) + ".";
             model_.status_text = "Done";
             load_preview_folder(item.output, fs::to_text(item.file.stem()));
             load_functions(item.output, item.functions, item.file, item.can_recheck);
@@ -3358,6 +3393,18 @@ LRESULT WwApp::handle(UINT msg, WPARAM wp, LPARAM lp) {
                 }
                 return 0;
             }
+            if (wp == kWwClockTimer) {   // the run's clock moves on a second
+                if (model_.view != View::Working) {
+                    KillTimer(hwnd_, kWwClockTimer);
+                    return 0;
+                }
+                std::string now = elapsed_clock(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - run_started_));
+                if (now != model_.elapsed) {
+                    model_.elapsed = std::move(now);
+                    if (!IsIconic(hwnd_)) invalidate();
+                }
+                return 0;
+            }
             if (wp == kWwMinuteTimer) {   // "2 minutes ago" moves on
                 if (model_.page == Page::Convert && model_.view == View::Idle && !model_.recent.empty()) refresh_recent();
                 return 0;
@@ -3513,6 +3560,11 @@ LRESULT WwApp::handle(UINT msg, WPARAM wp, LPARAM lp) {
             }
             if ((wp == VK_LEFT || wp == VK_RIGHT) && model_.page == Page::Board && model_.board_compare) {
                 board_compare_step(model_, wp == VK_LEFT ? -1 : 1);
+                invalidate();
+                return 0;
+            }
+            if (wp == VK_ESCAPE && model_.page == Page::Board && model_.board_history_open) {
+                board_close_history(model_);
                 invalidate();
                 return 0;
             }
@@ -3731,6 +3783,7 @@ Model ww_model_for(const std::string& state, bool dark, const std::string& board
         board_load_decks(m);
         board_rebuild_stacks(m);
         if (state == "board-orphans") board_toggle_orphans(m);
+        if (state == "board-history") board_toggle_history(m);   // (read only: a screenshot takes no snapshot)
         if ((state == "board-leaders" || state == "board-leaders-compare" || state == "board-leaders-bytes" || state == "board-leaders-search") && m.board_scores) {   // (read here: a screenshot has no message loop)
             const std::atomic<bool> go{false};
             if (std::optional<board::CLeaders> read = board::build_c_leaders(m.board->root, *m.board_scores, go)) m.board_leaders = std::make_shared<const board::CLeaders>(std::move(*read));
@@ -3858,6 +3911,7 @@ Model ww_model_for(const std::string& state, bool dark, const std::string& board
         m.file_name = "Bank.cs";
         m.stage_label = std::string(convert::state_label(convert::State::Translating));
         m.detail = "9 of 14 functions";
+        m.elapsed = "0:48";
         m.percent = 31;
         m.status_text = "Translating Bank.cs to C++17";
         // a frame of the character stream (sample text in the shape the translator writes)
@@ -3873,6 +3927,7 @@ Model ww_model_for(const std::string& state, bool dark, const std::string& board
         m.file_name = "setup.exe";
         m.stage_label = std::string(convert::state_label(convert::State::Decompiling));
         m.detail = "17 of 39 functions";
+        m.elapsed = "3:12";
         m.percent = 62;
         m.status_text = "Converting setup.exe";
         // a frame of the character stream (sample text in the shape the writers produce: the file's bytes, then its assembly source)
@@ -4454,7 +4509,7 @@ int run(std::span<const std::string> args, bool no_command_given) {
         } else if (!a.starts_with("--") && open_file.empty()) {
             open_file = a;
         } else {
-            err_text("usage: codebreaker app [FILE] [--screenshot OUT.png [--state welcome|idle|working|done|unsupported|failed|language|translating|tools|settings|advanced|recent|batch|preview|dragout|functions|check|compare|palette|board|board-expanded|board-flow|board-trace|board-library|board-library-hover|board-library-function|board-filter|board-inspect|board-hover|board-orphans|board-leaders|board-leaders-compare|board-leaders-bytes|board-leaders-search|board-compare|board-c-identical|board-c-near|board-c-nocompile|board-c-unscored|board-deck|board-empty|board-scanning] [--board FOLDER] [--theme light|dark] [--size WxH] [--scale N]] [--board IMAGE] [--board-scan IMAGE [--board-out FOLDER]] [--board-trace TRACE --board-trace-disk IMAGE --board-out FOLDER]\n");
+            err_text("usage: codebreaker app [FILE] [--screenshot OUT.png [--state welcome|idle|working|done|unsupported|failed|language|translating|tools|settings|advanced|recent|batch|preview|dragout|functions|check|compare|palette|board|board-expanded|board-flow|board-trace|board-library|board-library-hover|board-library-function|board-filter|board-inspect|board-hover|board-orphans|board-history|board-leaders|board-leaders-compare|board-leaders-bytes|board-leaders-search|board-compare|board-c-identical|board-c-near|board-c-nocompile|board-c-unscored|board-deck|board-empty|board-scanning] [--board FOLDER] [--theme light|dark] [--size WxH] [--scale N]] [--board IMAGE] [--board-scan IMAGE [--board-out FOLDER]] [--board-trace TRACE --board-trace-disk IMAGE --board-out FOLDER]\n");
             return 2;
         }
     }
