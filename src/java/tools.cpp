@@ -10,6 +10,7 @@
 
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/http.hpp"
 #include "core/log.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
@@ -19,6 +20,7 @@
 #include "java/console/assets.hpp"
 #include "java/console/platform_config.hpp"
 #include "java/console/project_layout.hpp"
+#include "java/console/retromcp.hpp"
 #include "java/console/project_scan.hpp"
 #include "java/console/sdk.hpp"
 #include "java/console/vcxproj.hpp"
@@ -30,6 +32,7 @@
 #include "java/ledger.hpp"
 #include "java/paths.hpp"
 #include "java/port.hpp"
+#include "formats/pe.hpp"
 #include "java/probe.hpp"
 #include "java/production.hpp"
 #include "java/projects/minecraft/achievements.hpp"
@@ -80,7 +83,7 @@ public:
     // The transpiler. Its front end finds the JDK and the libraries when it runs.
     assembly::Assembly& assembly() {
         if (!assembly_) {
-            assembly_ = production::make_assembly(config(), data_);
+            assembly_ = production::make_assembly(config(), data_, libraries_);
         }
         return *assembly_;
     }
@@ -107,12 +110,15 @@ public:
     }
 
     // The JDK: the java the decompiler finds, and javac beside it (else on PATH); the libraries the game is attributed against.
-    frontend::DumpTools dump_tools() { return production::dump_tools(config(), data_); }
+    frontend::DumpTools dump_tools() { return production::dump_tools(config(), data_, libraries_); }
+    // The program's own library jars (a RetroMCP workspace's), for the front end's classpath: set before the transpiler is first asked for.
+    void use_libraries(std::vector<stdfs::path> libraries) { libraries_ = std::move(libraries); }
 
 private:
     Environment env_;
     JavaData data_;
     std::unique_ptr<assembly::Assembly> assembly_;
+    std::vector<stdfs::path> libraries_;
 };
 
 using ContextP = std::shared_ptr<Context>;
@@ -751,13 +757,37 @@ int port_tool(const ContextP& ctx, const cli::Args& a) {
     }
     const std::string platform_id(port::platform_id(*platform));
     const bool xbox = *platform == port::Platform::Xbox360;
+    const bool want_build = !a.flag("no-build");
     jt_out(std::format("{} -> C++ for {}", jt_native(p.input), port::platform_title(*platform)));
     jt_out(std::format("  input: {}", port::kind_title(p.kind)));
+    if (p.kind == port::SourceKind::RetroMcpWorkspace) {
+        jt_out(std::format("  workspace: {} (Minecraft {})", jt_native(*p.workspace), p.mc_version.empty() ? "?" : p.mc_version));
+        jt_out(std::format("  source: {} ({} .java file(s))", jt_native(*p.java_src), p.java_files));
+        if (p.jar) jt_out("  jar: " + jt_native(*p.jar));
+        jt_out(std::format("  libraries: {} jar(s)", p.libraries.size()));
+        jt_out("  entry: " + (p.entry_class.empty() ? std::string("(none found)") : p.entry_class));
+        ctx->use_libraries(p.libraries);
+    }
     for (std::size_t i = 0; i < p.steps.size(); ++i) jt_out(std::format("  {}. {}", i + 1, p.steps[i]));
+    // Each step's share of the bar is what it takes, not an equal slice: the build is most of a run, then a decompile, then the conversion.
+    // A step that reports its own progress (the build's "[ 42%]") moves the bar inside its share.
+    std::vector<double> share;
+    for (const std::string& s : p.steps) share.push_back(port::step_weight(s));
+    double total = 0;
+    for (const double w : share) total += w;
     std::size_t step = 0;
+    double done_before = 0;   // the weight of the steps before the current one
+    int last_percent = 0;
+    const auto mark = [&](double inside) {   // the bar at `inside` (0..1) of the current step; never backwards, 100 is Done's
+        const double w = step > 0 && step - 1 < share.size() ? share[step - 1] : 0;
+        const int at = total > 0 ? static_cast<int>((done_before + w * std::clamp(inside, 0.0, 1.0)) * 100.0 / total) : 0;
+        last_percent = std::max(last_percent, std::min(99, at));
+        return last_percent;
+    };
     const auto begin = [&](std::string_view what) {
-        jt_out(std::format("{:>3}%  {}", step * 100 / (p.steps.size() + 1), what));
+        if (step > 0 && step - 1 < share.size()) done_before += share[step - 1];
         ++step;
+        jt_out(std::format("{:>3}%  {}", mark(0), what));
         cb::flush_out();
     };
 
@@ -777,6 +807,24 @@ int port_tool(const ContextP& ctx, const cli::Args& a) {
         } catch (const decompile::jar::DecompileError& e) {
             jt_err(std::format("ERROR (decompile): {}", e.what()));
             return kDecompile;
+        }
+    }
+
+    // 1b. RetroMCP's mapping slips: a field mapped on a class that only inherits it leaves references the source does not declare. The
+    // conversion reads a repaired copy (the workspace is left as it is).
+    if (p.kind == port::SourceKind::RetroMcpWorkspace && p.workspace) {
+        const std::vector<console::retromcp::FieldRepair> repairs =
+            console::retromcp::find_field_repairs(*p.workspace / "conf" / "mappings.tiny", java_dir,
+                                                  fs::to_text(java_dir).find("minecraft_server") != std::string::npos ? "server" : "client");
+        if (!repairs.empty()) {
+            for (const auto& r : repairs)
+                jt_out(std::format("  mapping fix: {}.{} is {}.{} (the field is declared there)", r.owner, r.named, r.holder, r.declared));
+            const stdfs::path repaired = p.root / "_source";
+            std::error_code ec;
+            stdfs::remove_all(repaired, ec);
+            const std::size_t files = console::retromcp::write_repaired_source(java_dir, repaired, repairs);
+            jt_out(std::format("  {} file(s) repaired -> {}", files, jt_native(repaired)));
+            java_dir = repaired;
         }
     }
 
@@ -812,6 +860,23 @@ int port_tool(const ContextP& ctx, const cli::Args& a) {
         as.normalize_png = xbox;
         const console::assets::RunResult res = console::assets::run(*p.jar, p.project / "Content", as);
         jt_out(std::format("  {} asset(s) -> {}", res.written.size(), jt_native(p.project / "Content")));
+        // a RetroMCP workspace's downloaded sounds and music (game/assets, by its index) as the minecraft.net/resources/ tree the game
+        // asks for: the PC network layer serves it from Content/resources (Network.cpp)
+        if (p.kind == port::SourceKind::RetroMcpWorkspace) {
+            if (const std::optional<console::retromcp::Workspace> ws = console::retromcp::find(p.input)) {
+                // what the workspace never downloaded (Indev's music: RetroMCP's launcher fetches it from the address the index names) is
+                // fetched the same way, checked against the index's hash, and kept in the workspace so it is fetched once
+                const console::retromcp::Fetch fetch = [](const std::string& url) {
+                    const Bytes body = http::get(url);
+                    return std::string(body.begin(), body.end());
+                };
+                const console::retromcp::ResourceCopy rc = console::retromcp::copy_resources(*ws, p.project / "Content" / "resources", fetch);
+                for (const std::string& f : rc.failed) jt_out("  not fetched: " + f);
+                jt_out(std::format("  {} sound and music file(s) -> {}{}{}", rc.copied, jt_native(p.project / "Content" / "resources"),
+                                   rc.fetched > 0 ? std::format("  ({} fetched into the workspace first)", rc.fetched) : std::string(),
+                                   rc.missing > 0 ? std::format("  ({} still missing: they stay silent)", rc.missing) : std::string()));
+            }
+        }
     }
 
     int code = kOk;
@@ -855,7 +920,9 @@ int port_tool(const ContextP& ctx, const cli::Args& a) {
         const stdfs::path msbuild = ctx->config().path("msbuild").value_or(stdfs::path{});
         std::error_code ec;
         const stdfs::path sln = p.root / (p.name + ".sln");
-        if (msbuild.empty() || !stdfs::is_regular_file(msbuild, ec)) {
+        if (!want_build) {
+            jt_out("  skipped: --no-build");
+        } else if (msbuild.empty() || !stdfs::is_regular_file(msbuild, ec)) {
             jt_out("  skipped: MSBuild is not set up (Settings: msbuild)");
         } else if (!stdfs::is_regular_file(sln, ec)) {
             jt_out("  skipped: no solution was written (" + jt_native(sln) + ")");
@@ -868,49 +935,24 @@ int port_tool(const ContextP& ctx, const cli::Args& a) {
         }
     } else {
         begin("Building with CMake");
-        const stdfs::path build_dir = p.project / "build";
-        bool have_cmake = true;
-        try {
-            have_cmake = process::run({.argv = {"cmake", "--version"}}).exit_code == 0;
-        } catch (const std::exception&) {
-            have_cmake = false;
-        }
-        if (!have_cmake) {
-            jt_out("  skipped: CMake is not installed (the CMakeLists.txt is written; build it with any CMake)");
+        if (!want_build) {
+            jt_out("  skipped: --no-build (the CMakeLists.txt is written; build it with any CMake)");
         } else {
             cb::flush_out();
-            process::ProcessResult r = process::run({.argv = {"cmake", "-S", jt_native(p.project), "-B", jt_native(build_dir)},
-                                                    .out = process::Capture::Inherit, .err = process::Capture::Inherit});
-            stdfs::path built_dir = build_dir;
-            process::ProcessSpec build{.argv = {"cmake", "--build", jt_native(build_dir), "--config", "Release"}, .out = process::Capture::Inherit, .err = process::Capture::Inherit};
-            // The SDL2 CMake found is MinGW's (a MinGW-w64 prefix: msys2's mingw64, ...) while the generator is another compiler's: its headers and
-            // libraries are not that compiler's (MSVC stops at MinGW's winnt.h). The build is then made with that prefix's own gcc and make.
-            if (r.exit_code == 0) {
-                if (const std::optional<stdfs::path> mingw = port_mingw_prefix(build_dir)) {
-                    const stdfs::path bin = *mingw / "bin";
-                    jt_out(std::format("  SDL2 is MinGW's ({}): building with its compiler", jt_native(*mingw)));
-                    built_dir = p.project / "build-mingw";
-                    // (a cache of another generator in it, an earlier build's: CMake refuses to switch; the folder is the port's, made again)
-                    std::error_code ec;
-                    if (stdfs::is_regular_file(built_dir / "CMakeCache.txt", ec) &&
-                        fs::read_text(built_dir / "CMakeCache.txt").find("CMAKE_GENERATOR:INTERNAL=MinGW Makefiles") == std::string::npos) {
-                        stdfs::remove(built_dir / "CMakeCache.txt", ec);
-                        stdfs::remove_all(built_dir / "CMakeFiles", ec);
-                    }
-                    const std::map<std::string, std::string> env{{"PATH", jt_native(bin) + ";" + fs::get_env("PATH").value_or("")}};
-                    cb::flush_out();
-                    r = process::run({.argv = {"cmake", "-S", jt_native(p.project), "-B", jt_native(built_dir), "-G", "MinGW Makefiles",
-                                               "-DCMAKE_C_COMPILER=" + jt_native(bin / "gcc.exe"), "-DCMAKE_CXX_COMPILER=" + jt_native(bin / "g++.exe"),
-                                               "-DCMAKE_MAKE_PROGRAM=" + jt_native(bin / "mingw32-make.exe"), "-DCMAKE_BUILD_TYPE=Release"},
-                                      .env = env,
-                                      .out = process::Capture::Inherit,
-                                      .err = process::Capture::Inherit});
-                    build = {.argv = {"cmake", "--build", jt_native(built_dir), "--parallel"}, .env = env, .out = process::Capture::Inherit, .err = process::Capture::Inherit};
+            // the build's own "[ 42%] Building CXX object ..." becomes the bar inside this step: " 71%  Building CXX object ..."
+            const PcBuild b = build_pc_project(p.project, false, [&](std::string_view line) {
+                if (const int pct = build_percent_of_line(line); pct >= 0) {
+                    const std::size_t close = line.find(']');
+                    jt_out(std::format("{:>3}%  {}", mark(pct / 100.0), text::trim(line.substr(close + 1))));
+                } else {
+                    jt_out(std::string(line));
                 }
-            }
-            if (r.exit_code == 0) r = process::run(build);
-            jt_out(r.exit_code == 0 ? std::string("  built") : std::format("  the build FAILED (exit {})", r.exit_code));
-            if (r.exit_code != 0) code = kProblem;
+                cb::flush_out();
+            });
+            if (b.status == PcBuild::Status::NoCMake) jt_out("  skipped: CMake is not installed (the CMakeLists.txt is written; build it with any CMake)");
+            else if (b.status == PcBuild::Status::Built) jt_out("  built" + (b.exe.empty() ? std::string() : ": " + jt_native(b.exe)));
+            else jt_out(std::format("  the build FAILED (exit {})", b.exit_code));
+            if (b.status == PcBuild::Status::Failed) code = kProblem;
         }
     }
     jt_out("100%  Done");
@@ -919,6 +961,165 @@ int port_tool(const ContextP& ctx, const cli::Args& a) {
 }
 
 }  // namespace
+
+namespace {
+
+// The DLLs of `bin` the program needs, followed through their own imports (SDL2.dll, libstdc++-6.dll, libvorbisfile-3.dll -> libvorbis-0.dll ...),
+// copied beside it so it starts outside the MinGW shell. A DLL Windows has in System32 is never copied (msys2 ships its own opengl32.dll, Mesa's
+// software renderer). The names copied, in order.
+std::vector<std::string> pc_copy_runtime(const stdfs::path& exe, const stdfs::path& bin) {
+    std::vector<std::string> copied;
+    std::set<std::string> seen;
+    std::vector<stdfs::path> todo = {exe};
+    std::error_code ec;
+    const stdfs::path system = fs::from_text(fs::get_env("SystemRoot").value_or("C:\\Windows")) / "System32";
+    while (!todo.empty()) {
+        const stdfs::path file = todo.back();
+        todo.pop_back();
+        std::vector<formats::pe::ImportModule> modules;
+        try {
+            modules = formats::pe::Image::open(file).import_table(false);
+        } catch (const std::exception&) {
+            continue;
+        }
+        for (const formats::pe::ImportModule& m : modules) {
+            const std::string low = text::lower(m.module);
+            if (!seen.insert(low).second) continue;
+            const stdfs::path from = bin / m.module;
+            if (!stdfs::is_regular_file(from, ec)) continue;
+            if (stdfs::is_regular_file(system / m.module, ec)) continue;   // (a system DLL msys2 also ships, Mesa's opengl32.dll: Windows' own is used)
+            stdfs::copy_file(from, exe.parent_path() / m.module, stdfs::copy_options::overwrite_existing, ec);
+            if (!ec) copied.push_back(m.module);
+            todo.push_back(from);
+        }
+    }
+    return copied;
+}
+
+}  // namespace
+
+int build_percent_of_line(std::string_view line) {
+    std::size_t i = 0;
+    if (line.empty() || line[0] != '[') return -1;
+    ++i;
+    while (i < line.size() && line[i] == ' ') ++i;
+    int value = 0, digits = 0;
+    while (i < line.size() && line[i] >= '0' && line[i] <= '9' && digits < 4) {
+        value = value * 10 + (line[i] - '0');
+        ++i;
+        ++digits;
+    }
+    if (digits == 0 || i + 1 >= line.size() || line[i] != '%' || line[i + 1] != ']' || value > 100) return -1;
+    return value;
+}
+
+PcBuild build_pc_project(const stdfs::path& project, bool quiet, const std::function<void(std::string_view)>& on_line) {
+    PcBuild out;
+    try {
+        if (process::run({.argv = {"cmake", "--version"}}).exit_code != 0) out.status = PcBuild::Status::NoCMake;
+    } catch (const std::exception&) {
+        out.status = PcBuild::Status::NoCMake;
+    }
+    if (out.status == PcBuild::Status::NoCMake) return out;
+    // Every line the tools print goes to `on_line` as it comes (the build's own "[ 42%]" is its progress); quiet: kept in <project>/build.log
+    // (its errors are the result's), else printed.
+    std::string log;
+    struct Ran {
+        std::uint32_t exit_code = 1;
+    };
+    const auto line_out = [&](std::string_view line) {
+        if (quiet) log.append(line).append("\n");
+        if (on_line) on_line(line);
+        else if (!quiet) jt_out(std::string(line));
+    };
+    const auto run = [&](process::ProcessSpec spec) {
+        spec.out = process::Capture::Collect;
+        spec.err = process::Capture::Merge;
+        Ran ran;
+        process::Process child = process::start(spec);
+        Bytes buffer(4096);
+        std::string partial;
+        for (;;) {
+            const std::size_t n = child.read(process::Process::Stream::Out, ByteSpan(buffer.data(), buffer.size()));
+            if (n == 0) break;
+            for (std::size_t i = 0; i < n; ++i) {
+                const char c = static_cast<char>(buffer[i]);
+                if (c == '\r') continue;
+                if (c != '\n') {
+                    partial += c;
+                    continue;
+                }
+                line_out(partial);
+                partial.clear();
+            }
+        }
+        if (!partial.empty()) line_out(partial);
+        if (const std::optional<std::uint32_t> code = child.wait()) ran.exit_code = *code;
+        return ran;
+    };
+    const stdfs::path build_dir = project / "build";
+    std::optional<stdfs::path> mingw_bin;
+    Ran r = run({.argv = {"cmake", "-S", jt_native(project), "-B", jt_native(build_dir)}});
+    stdfs::path built_dir = build_dir;
+    process::ProcessSpec build{.argv = {"cmake", "--build", jt_native(build_dir), "--config", "Release"}};
+    // The SDL2 CMake found is MinGW's (a MinGW-w64 prefix: msys2's mingw64, ...) while the generator is another compiler's: its headers and
+    // libraries are not that compiler's (MSVC stops at MinGW's winnt.h). The build is then made with that prefix's own gcc and make.
+    if (r.exit_code == 0) {
+        if (const std::optional<stdfs::path> mingw = port_mingw_prefix(build_dir)) {
+            const stdfs::path bin = *mingw / "bin";
+            mingw_bin = bin;
+            line_out(std::format("SDL2 is MinGW's ({}): building with its compiler", jt_native(*mingw)));
+            built_dir = project / "build-mingw";
+            // (a cache of another generator in it, an earlier build's: CMake refuses to switch; the folder is the port's, made again)
+            std::error_code ec;
+            if (stdfs::is_regular_file(built_dir / "CMakeCache.txt", ec) &&
+                fs::read_text(built_dir / "CMakeCache.txt").find("CMAKE_GENERATOR:INTERNAL=MinGW Makefiles") == std::string::npos) {
+                stdfs::remove(built_dir / "CMakeCache.txt", ec);
+                stdfs::remove_all(built_dir / "CMakeFiles", ec);
+            }
+            const std::map<std::string, std::string> env{{"PATH", jt_native(bin) + ";" + fs::get_env("PATH").value_or("")}};
+            r = run({.argv = {"cmake", "-S", jt_native(project), "-B", jt_native(built_dir), "-G", "MinGW Makefiles",
+                              "-DCMAKE_C_COMPILER=" + jt_native(bin / "gcc.exe"), "-DCMAKE_CXX_COMPILER=" + jt_native(bin / "g++.exe"),
+                              "-DCMAKE_MAKE_PROGRAM=" + jt_native(bin / "mingw32-make.exe"), "-DCMAKE_BUILD_TYPE=Release"},
+                     .env = env});
+            build = {.argv = {"cmake", "--build", jt_native(built_dir), "--parallel"}, .env = env};
+        }
+    }
+    if (r.exit_code == 0) r = run(build);
+    out.exit_code = static_cast<int>(r.exit_code);
+    out.status = r.exit_code == 0 ? PcBuild::Status::Built : PcBuild::Status::Failed;
+    if (out.status == PcBuild::Status::Built) {   // the program: the first .exe the build left in its folder (MSVC's under Release/)
+        std::error_code ec;
+        for (const stdfs::path& dir : {built_dir, built_dir / "Release"}) {
+            for (stdfs::directory_iterator it(dir, ec), end; !ec && it != end && out.exe.empty(); it.increment(ec))
+                if (it->is_regular_file(ec) && text::lower(fs::to_text(it->path().extension())) == ".exe") out.exe = it->path();
+            ec.clear();
+            if (!out.exe.empty()) break;
+        }
+        if (!out.exe.empty() && mingw_bin) {
+            const std::vector<std::string> dlls = pc_copy_runtime(out.exe, *mingw_bin);
+            const std::string line = std::format("{} runtime DLL(s) copied beside {}: {}", dlls.size(), jt_native(out.exe.filename()), text::join(dlls, ", "));
+            line_out(line);
+        }
+    }
+    if (quiet) {
+        out.log = project / "build.log";
+        fs::write_text(out.log, log);
+        // the result's lines: the compiler's first errors, else the last lines
+        const std::vector<std::string_view> lines = text::split(log, '\n');
+        std::string errors;
+        int kept = 0;
+        for (std::size_t i = 0; i < lines.size() && kept < 6; ++i)
+            if (lines[i].find("error") != std::string_view::npos) {
+                errors += std::string(text::trim(lines[i], " \t\r")) + "\n";
+                ++kept;
+            }
+        if (errors.empty())
+            for (std::size_t i = lines.size() > 8 ? lines.size() - 8 : 0; i < lines.size(); ++i) errors += std::string(text::trim(lines[i], " \t\r")) + "\n";
+        out.tail = errors;
+    }
+    return out;
+}
 
 run::Tools make_tools(const Environment& environment) {
     const ContextP ctx = std::make_shared<Context>(environment);

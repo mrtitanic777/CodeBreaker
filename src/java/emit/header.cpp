@@ -97,6 +97,7 @@ std::string render_typed_enum(const ir::JClass& cls, const types::TypeResolver& 
     out.push_back(std::format("\tstatic JArray<{}* > _j2x_values;", cls.name));   // backing table (defined in the .cpp)
     out.push_back(std::format("\tstatic JArray<{}* >& values();", cls.name));
     out.push_back("\tstatic void initStatics();");
+    out.push_back("\tstatic bool j2xInitStarted;   // initStatics() has begun: Java's class-initialisation state");
     out.push_back("};");
     out.push_back("");
     out.push_back("#endif // " + guard);
@@ -191,6 +192,12 @@ std::string render_class(const ir::JClass& cls, const types::TypeResolver& resol
     if (!cls.is_interface) {
         out.push_back("");
         out.push_back("\tstatic void initStatics();");
+        out.push_back("\tstatic bool j2xInitStarted;   // initStatics() has begun: Java's class-initialisation state");
+    }
+
+    // the ancestors' other overloads of a name this class declares stay callable on it, as in Java
+    if (!cls.unhidden_overloads.empty() && cls.parent) {
+        for (const std::string& name : cls.unhidden_overloads) out.push_back(std::format("\tusing {}::{};", base_type_spelling(*cls.parent), name));
     }
 
     // MI-diamond unification: forwarding overrides so an interface's pure-virtual that a base class already implements

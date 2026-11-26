@@ -40,10 +40,12 @@
 #define NIOBUFFERS_H
 
 #include "stdafx.h"
+#include <cstring>          // memcpy
 #include "JArray.h"          // JArray<int> for IntBuffer::put(JArray<int>, off, len)
 
 class IntBuffer;
 class FloatBuffer;
+class ShortBuffer;
 
 // --- refcounted contiguous backing store (the "direct" memory) -----------------
 struct NioBacking {
@@ -107,12 +109,20 @@ public:
 class ByteBuffer : public Buffer {
 public:
 	using Buffer::position; using Buffer::limit;   // un-hide the 0-arg getters
-	explicit ByteBuffer(NioBacking* b) : Buffer(b, 0) {}
+	explicit ByteBuffer(NioBacking* b) : Buffer(b, 0), _swap(false) {}
 	~ByteBuffer() {}
 
 	// java.nio.ByteBuffer.allocateDirect(n): fresh backing of n bytes (GLAllocation calls this).
 	static ByteBuffer* allocateDirect(int nbytes) { return new ByteBuffer(new NioBacking(nbytes)); }
-	ByteBuffer* order(int /*byteOrder*/) { return this; }      // ByteOrder.nativeOrder() -> no-op (ptr: the converter chains ->order()->asIntBuffer() and assigns to ByteBuffer*)
+	// ByteBuffer.wrap(bytes): a buffer over a copy of the array, position 0, limit its length (Indev's MD3Loader reads a model file so).
+	static ByteBuffer* wrap(const JArray<unsigned char>& a) {
+		ByteBuffer* b = new ByteBuffer(new NioBacking(a.length));
+		for (int i = 0; i < a.length; ++i) b->_b->bytes[i] = (char)a[i];
+		return b;
+	}
+	// order(ByteOrder.X): the multi-byte reads below swap when X is not the machine's own order (an MD3 model is little-endian, the Xbox
+	// 360 big). Asking for the native order (ByteOrder.nativeOrder(), every GPU scratch buffer) changes nothing.
+	ByteBuffer* order(int byteOrder) { _swap = (byteOrder == 0) != _nativeLittle(); return this; }   // (ptr: the converter chains ->order()->asIntBuffer())
 
 	ByteBuffer& clear()  { _posB = 0; _limB = _b ? _b->cap : 0; return *this; }
 	ByteBuffer& flip()   { _limB = _posB; _posB = 0; return *this; }
@@ -127,8 +137,12 @@ public:
 	int get(int idx) { return (_b && idx >= 0 && idx < _b->cap) ? (unsigned char)_b->bytes[idx] : 0; }
 	// 4-byte int put/get (relative + absolute byte index). NATIVE order to round-trip with IntBuffer
 	// over the same backing -- this is on-device scratch (GPU buffers), not serialized NBT.
-	int getInt() { if (_b && _posB + 4 <= _limB) { int v = *(int*)(_b->bytes + _posB); _posB += 4; return v; } return 0; }
-	int getInt(int idx) { return (_b && idx >= 0 && idx + 4 <= _b->cap) ? *(int*)(_b->bytes + idx) : 0; }
+	int getInt() { if (_b && _posB + 4 <= _limB) { int v = _ordered4(_b->bytes + _posB); _posB += 4; return v; } return 0; }
+	int getInt(int idx) { return (_b && idx >= 0 && idx + 4 <= _b->cap) ? _ordered4(_b->bytes + idx) : 0; }
+	short getShort() { if (_b && _posB + 2 <= _limB) { short v = _ordered2(_b->bytes + _posB); _posB += 2; return v; } return 0; }
+	short getShort(int idx) { return (_b && idx >= 0 && idx + 2 <= _b->cap) ? _ordered2(_b->bytes + idx) : (short)0; }
+	float getFloat() { int v = getInt(); float f; memcpy(&f, &v, 4); return f; }
+	float getFloat(int idx) { int v = getInt(idx); float f; memcpy(&f, &v, 4); return f; }
 	ByteBuffer& putInt(int v) { if (_b && _posB + 4 <= _b->cap) { *(int*)(_b->bytes + _posB) = v; _posB += 4; } return *this; }
 	ByteBuffer& putInt(int idx, int v) { if (_b && idx >= 0 && idx + 4 <= _b->cap) *(int*)(_b->bytes + idx) = v; return *this; }
 
@@ -138,16 +152,38 @@ public:
 		for (int i = 0; i < src.length && _b && _posB < _b->cap; ++i) _b->bytes[_posB++] = (char)src[i];
 		return *this;
 	}
-	ByteBuffer& get(JArray<unsigned char>& dst) {
-		for (int i = 0; i < dst.length && _b && _posB < _limB; ++i) dst[i] = (unsigned char)_b->bytes[_posB++];
+	ByteBuffer& get(JArray<unsigned char>& dst) { return get(dst, 0, dst.length); }
+	// ...and their (array, offset, length) forms (Beta 1.2_02's screenshot reads rows: get(pixels, row * w * 3, w * 3)).
+	ByteBuffer& get(JArray<unsigned char>& dst, int off, int len) {
+		for (int i = 0; i < len && _b && _posB < _limB; ++i) dst[off + i] = (unsigned char)_b->bytes[_posB++];
+		return *this;
+	}
+	ByteBuffer& put(const JArray<unsigned char>& src, int off, int len) {
+		for (int i = 0; i < len && _b && _posB < _b->cap; ++i) _b->bytes[_posB++] = (char)src[off + i];
 		return *this;
 	}
 
 	// VIEWS over the SAME bytes (share backing; independent position/limit) -- java.nio semantics.
 	IntBuffer*   asIntBuffer();
 	FloatBuffer* asFloatBuffer();
+	ShortBuffer* asShortBuffer();   // (Beta 1.8's Tessellator keeps one)
 
 	operator void*() { return base(); }                        // legacy interop (truthiness / raw ptr)
+private:
+	bool _swap;   // order() asked for the other byte order than the machine's (set in the constructor: C++03)
+	static bool _nativeLittle() { const unsigned int one = 1; return *(const unsigned char*)&one != 0; }
+	int _ordered4(const char* p) const {
+		int v; memcpy(&v, p, 4);
+		if (!_swap) return v;
+		const unsigned int u = (unsigned int)v;
+		return (int)((u >> 24) | ((u >> 8) & 0xFF00u) | ((u << 8) & 0xFF0000u) | (u << 24));
+	}
+	short _ordered2(const char* p) const {
+		short v; memcpy(&v, p, 2);
+		if (!_swap) return v;
+		const unsigned short u = (unsigned short)v;
+		return (short)((u >> 8) | (u << 8));
+	}
 };
 
 // --- java.nio.IntBuffer (view over a ByteBuffer's bytes) -----------------------
@@ -232,6 +268,32 @@ public:
 		int o = idx << 2;
 		return (_b && o + 4 <= _b->cap) ? *(float*)(_b->bytes + o) : 0.0F;
 	}
+	operator void*() { return base(); }
+};
+
+// --- java.nio.ShortBuffer (view over a ByteBuffer's bytes) ---------------------
+class ShortBuffer : public Buffer {
+public:
+	using Buffer::position; using Buffer::limit;   // un-hide the 0-arg getters
+	explicit ShortBuffer(NioBacking* b) : Buffer(b, 1) {}
+	~ShortBuffer() {}
+
+	ShortBuffer& clear()  { _posB = 0; _limB = _b ? _b->cap : 0; return *this; }
+	ShortBuffer& flip()   { _limB = _posB; _posB = 0; return *this; }
+	ShortBuffer& rewind() { _posB = 0; return *this; }
+	ShortBuffer& position(int p) { _posB = p << 1; return *this; }
+	ShortBuffer& limit(int l)    { _limB = l << 1; return *this; }
+	ShortBuffer& put(short v) {
+		if (_b && _posB + 2 <= _b->cap) { memcpy(_b->bytes + _posB, &v, 2); _posB += 2; }
+		return *this;
+	}
+	ShortBuffer& put(int idx, short v) { int o = idx << 1; if (_b && o >= 0 && o + 2 <= _b->cap) memcpy(_b->bytes + o, &v, 2); return *this; }
+	short get() {
+		short v = 0;
+		if (_b && _posB + 2 <= _limB) { memcpy(&v, _b->bytes + _posB, 2); _posB += 2; }
+		return v;
+	}
+	short get(int idx) { short v = 0; int o = idx << 1; if (_b && o >= 0 && o + 2 <= _b->cap) memcpy(&v, _b->bytes + o, 2); return v; }
 	operator void*() { return base(); }
 };
 

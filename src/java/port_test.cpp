@@ -2,6 +2,8 @@
 // unpacking of a source jar.
 #include "java/port.hpp"
 
+#include "java/tools.hpp"
+
 #include "core/crypto.hpp"
 #include "core/fs.hpp"
 #include "core/io.hpp"
@@ -161,6 +163,54 @@ CB_TEST("java.port.what_is_not_a_java_program_is_said", [] {
     CB_CHECK(!plan(dir.path() / "notes.txt", Platform::Pc).problem.empty());
     fs::write_text(dir.path() / "broken.jar", "not a zip");
     CB_CHECK(plan(dir.path() / "broken.jar", Platform::Pc).problem.find("cannot be read") != std::string::npos);
+});
+
+CB_TEST("java.port.a_retromcp_workspace_is_converted_whole_from_any_folder_inside_it", [] {
+    fs::ScopedTempDir dir{"cb_port_rmcp"};
+    const stdfs::path root = dir.path() / "ws";
+    fs::write_text(root / "options.cfg", "setup=in-20100213\n");
+    fs::write_text(root / "conf" / "version.json", R"({"id": "in-20100213", "mainClass": "org.mcphackers.launchwrapper.Launch"})");
+    fs::write_text(root / "libraries" / "org" / "lwjgl" / "lwjgl-2.9.4.jar", "PK");
+    const stdfs::path mc = root / "minecraft";
+    fs::write_text(mc / "src" / "net" / "minecraft" / "client" / "MinecraftApplet.java", "package net.minecraft.client;\npublic class MinecraftApplet extends Applet {}");
+    fs::write_text(mc / "src" / "util" / "MathHelper.java", "package util;\npublic class MathHelper {}");
+    fs::write_text(mc / "src_original" / "util" / "MathHelper.java", "package util;\npublic class MathHelper {}");
+    pt_write_jar(mc / "jars" / "deobfuscated.jar", {{"terrain.png", "png"}, {"util/MathHelper.class", "cafe"}});
+    for (const stdfs::path& dropped : {mc, mc / "src" / "net" / "minecraft", root, mc / "src_original"}) {
+        const Plan p = plan(dropped, Platform::Pc);
+        CB_CHECK(p.problem.empty());
+        CB_CHECK(p.kind == SourceKind::RetroMcpWorkspace);
+        CB_CHECK(p.workspace && *p.workspace == root);
+        CB_CHECK(p.java_src && *p.java_src == mc / "src");
+        CB_CHECK_EQ(p.java_files, std::size_t{2});
+        CB_CHECK(p.jar && *p.jar == mc / "jars" / "deobfuscated.jar");
+        CB_CHECK_EQ(p.libraries.size(), std::size_t{1});
+        CB_CHECK_EQ(p.mc_version, "in-20100213");
+        CB_CHECK_EQ(p.entry_class, "net.minecraft.client.MinecraftApplet");
+        CB_CHECK_EQ(p.name, "in_20100213");
+        CB_CHECK(p.root == root / "minecraft-converted" && p.project == p.root / "in_20100213");
+        CB_CHECK(pt_has(p, "for PC") && pt_has(p, "Content") && !pt_has(p, "Decompile"));
+    }
+    CB_CHECK(plan(mc / "src", Platform::Pc, dir.path() / "out").root == dir.path() / "out");
+});
+
+CB_TEST("java.port.the_bar_gives_each_step_its_real_share", [] {
+    // a RetroMCP workspace's run on PC: convert, Content, build -- the build is most of it, so the bar is not at the half when it begins
+    const std::vector<std::string> steps = {"Convert the Java to C++ for PC", "Copy the game's textures and resources into Content",
+                                            "Build it with CMake (when CMake is installed)"};
+    double total = 0;
+    for (const std::string& s : steps) total += step_weight(s);
+    const double build_starts = (step_weight(steps[0]) + step_weight(steps[1])) / total;
+    CB_CHECK(build_starts < 0.3);
+    CB_CHECK(step_weight("Decompile Minecraft a1.2.6 to Java") > step_weight("Convert the Java to C++ for PC"));
+    CB_CHECK(step_weight("Build the solution (when MSBuild is set up)") == step_weight("Build it with CMake (when CMake is installed)"));
+    // the build's own progress lines, which move the bar inside the build's share
+    CB_CHECK_EQ(tools::build_percent_of_line("[ 84%] Building CXX object CMakeFiles/game.dir/RenderSpider.cpp.obj"), 84);
+    CB_CHECK_EQ(tools::build_percent_of_line("[100%] Linking CXX executable game.exe"), 100);
+    CB_CHECK_EQ(tools::build_percent_of_line("[  0%] Building CXX object a.obj"), 0);
+    CB_CHECK_EQ(tools::build_percent_of_line("-- Configuring done (9.9s)"), -1);
+    CB_CHECK_EQ(tools::build_percent_of_line("[ 84] no percent"), -1);
+    CB_CHECK_EQ(tools::build_percent_of_line(""), -1);
 });
 
 }  // namespace

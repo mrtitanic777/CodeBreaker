@@ -66,6 +66,7 @@ void glFog(int p, FloatBuffer* v) { ::glFogfv(p, (const GLfloat*)at(v)); }
 void glLight(int light, int p, FloatBuffer* v) { ::glLightfv(light, p, (const GLfloat*)at(v)); }
 void glLightf(int light, int p, float v) { ::glLightf(light, p, v); }
 void glLightModel(int p, FloatBuffer* v) { ::glLightModelfv(p, (const GLfloat*)at(v)); }
+void glLightModelf(int p, float v) { ::glLightModelf(p, v); }
 void glTexEnvi(int t, int p, int v) { ::glTexEnvi(t, p, v); }
 
 int glGenTextures() { GLuint id = 0; ::glGenTextures(1, &id); return (int)id; }
@@ -101,6 +102,7 @@ void glColorPointer(int size, bool unsignedBytes, int stride, ByteBuffer* b) {
 	::glColorPointer(size, unsignedBytes ? GL_UNSIGNED_BYTE : GL_BYTE, stride, at(b));
 }
 void glTexCoordPointer(int size, int stride, FloatBuffer* b) { ::glTexCoordPointer(size, GL_FLOAT, stride, at(b)); }
+void glTexCoordPointer(int size, int stride, ShortBuffer* b) { ::glTexCoordPointer(size, GL_SHORT, stride, at(b)); }
 void glNormalPointer(int stride, ByteBuffer* b) { ::glNormalPointer(GL_BYTE, stride, at(b)); }
 void glNormalPointer(int stride, FloatBuffer* b) { ::glNormalPointer(GL_FLOAT, stride, at(b)); }
 void glVertexPointer(int size, int type, int stride, long long off) { ::glVertexPointer(size, type, stride, (const void*)(size_t)off); }
@@ -108,6 +110,9 @@ void glColorPointer(int size, int type, int stride, long long off) { ::glColorPo
 void glTexCoordPointer(int size, int type, int stride, long long off) { ::glTexCoordPointer(size, type, stride, (const void*)(size_t)off); }
 void glNormalPointer(int type, int stride, long long off) { ::glNormalPointer(type, stride, (const void*)(size_t)off); }
 void glDrawArrays(int mode, int first, int count) { ::glDrawArrays(mode, first, count); }
+void glCopyTexSubImage2D(int t, int l, int xo, int yo, int x, int y, int w, int h) { ::glCopyTexSubImage2D(t, l, xo, yo, x, y, w, h); }
+void glInterleavedArrays(int format, int stride, Buffer* p) { ::glInterleavedArrays(format, stride, at(p)); }
+void glDrawElements(int mode, IntBuffer* idx) { if (idx) ::glDrawElements(mode, idx->remaining(), GL_UNSIGNED_INT, at(idx)); }
 
 int glGenLists(int n) { return (int)::glGenLists(n); }
 void glNewList(int list, int mode) { ::glNewList((GLuint)list, mode); }

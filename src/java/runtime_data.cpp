@@ -35,6 +35,8 @@ const std::map<std::string, std::string, std::less<>>& external_packages() {
     static const std::map<std::string, std::string, std::less<>> table = {
         {"GL11", "org.lwjgl.opengl"},
         {"GL12", "org.lwjgl.opengl"},
+        {"GL13", "org.lwjgl.opengl"},
+        {"ARBMultitexture", "org.lwjgl.opengl"},
         {"GL15", "org.lwjgl.opengl"},
         {"NVFogDistance", "org.lwjgl.opengl"},
         {"GLU", "org.lwjgl.util.glu"},
@@ -64,6 +66,7 @@ const std::map<std::string, std::string, std::less<>>& external_packages() {
         {"FileWriter", "java.io"},
         {"PrintWriter", "java.io"},
         {"Socket", "java.net"},
+        {"InetSocketAddress", "java.net"},   // (Beta 1.8's server-list ping: socket.connect(new InetSocketAddress(host, port), 3000))
         {"URL", "java.net"},
         {"URLConnection", "java.net"},
         {"SoundSystem", "paulscode.sound"},
@@ -86,6 +89,14 @@ const std::map<std::string, std::string, std::less<>>& external_packages() {
         {"Cursor", "java.awt"},
         {"Robot", "java.awt"},
         {"FileDialog", "java.awt"},
+        {"JFileChooser", "javax.swing"},
+        {"JDialog", "javax.swing"},
+        {"Window", "java.awt"},
+        {"Cipher", "javax.crypto"}, {"CipherInputStream", "javax.crypto"}, {"SecretKey", "javax.crypto"}, {"SecretKeyFactory", "javax.crypto"},
+        {"PBEKeySpec", "javax.crypto.spec"}, {"PBEParameterSpec", "javax.crypto.spec"}, {"GeneralSecurityException", "java.security"},                         // (early Indev's level load/save dialog)
+        {"FileNameExtensionFilter", "javax.swing.filechooser"},
+        {"PixelFormat", "org.lwjgl.opengl"},                     // (Indev's Display.create(new PixelFormat(), new ContextAttribs(1, 2)))
+        {"ContextAttribs", "org.lwjgl.opengl"},
         {"Dimension", "java.awt"},
         {"Applet", "java.applet"},
         {"BorderLayout", "java.awt"},
@@ -100,6 +111,7 @@ const std::map<std::string, std::string, std::less<>>& external_packages() {
         {"FloatBuffer", "java.nio"},
         {"IntBuffer", "java.nio"},
         {"ByteBuffer", "java.nio"},
+        {"ShortBuffer", "java.nio"},
     };
     return table;
 }
@@ -359,7 +371,17 @@ void Runtime::build_stubs() {
             {"GL_QUERY_RESULT", 34918}, {"GL_QUERY_RESULT_AVAILABLE", 34919}, {"GL_QUERY_COUNTER_BITS", 34916}}});
     add_ns_stub("GL12.h", {
         .name = "GL12",
-        .constants = {{"GL_RESCALE_NORMAL", 32826}, {"GL_CLAMP_TO_EDGE", 33071}, {"GL_SMOOTH_POINT_SIZE_RANGE", 2834}}});
+        .constants = {{"GL_RESCALE_NORMAL", 32826}, {"GL_CLAMP_TO_EDGE", 33071}, {"GL_SMOOTH_POINT_SIZE_RANGE", 2834},
+            {"GL_BGR", 32992}, {"GL_BGRA", 32993}}});   // (Beta 1.2_02's screenshot: glReadPixels in BGR)
+    // multitexture (Beta 1.8's lightmap on the second unit): the PC's GL13.reference makes the calls; elsewhere no-ops
+    add_ns_stub("GL13.h", {
+        .name = "GL13",
+        .constants = {{"GL_TEXTURE0", 33984}, {"GL_TEXTURE1", 33985}, {"GL_TEXTURE2", 33986}, {"GL_TEXTURE3", 33987}},
+        .void_fns = {"glActiveTexture", "glClientActiveTexture", "glMultiTexCoord2f"}});
+    add_ns_stub("ARBMultitexture.h", {
+        .name = "ARBMultitexture",
+        .constants = {{"GL_TEXTURE0_ARB", 33984}, {"GL_TEXTURE1_ARB", 33985}, {"GL_TEXTURE2_ARB", 33986}, {"GL_TEXTURE3_ARB", 33987}},
+        .void_fns = {"glActiveTextureARB", "glClientActiveTextureARB", "glMultiTexCoord2fARB"}});
     add_ns_stub("NVFogDistance.h", {
         .name = "NVFogDistance",
         .constants = {{"GL_FOG_DISTANCE_MODE_NV", 34138}, {"GL_EYE_RADIAL_NV", 34139}, {"GL_EYE_PLANE_ABSOLUTE_NV", 34140}}});
@@ -442,7 +464,10 @@ void Runtime::build_stubs() {
     add_ns_stub("ByteOrder.h", {
         .name = "ByteOrder",
         .constants = {{"BIG_ENDIAN", 1}, {"LITTLE_ENDIAN", 0}},
-        .ret_fns = {{"nativeOrder", "int", "1"}}});
+        // the machine's own order, asked of the machine: big-endian on the Xbox 360's PowerPC, little-endian on a PC. A fixed big
+        // answer packed every vertex colour of Beta's Tessellator byte-reversed on PC (red grass, leaves and water).
+        .ret_fns = {{"nativeOrder", "int", "j2xNativeOrder()"}},
+        .prelude = {"inline int j2xNativeOrder() { const unsigned int one = 1; return *(const unsigned char*)&one ? 0 : 1; }   // LITTLE_ENDIAN 0, BIG_ENDIAN 1"}});
     put_file("RandomAccessFile.h", verbatim::kRandomAccessFileHeader);
     add_class_stub("Writer.h", {
         .name = "Writer",
@@ -467,11 +492,25 @@ void Runtime::build_stubs() {
         .name = "Logger",
         .void_methods = {"log", "info", "warning", "severe", "fine"},
         .extra = {"static Logger* getLogger(...) { return new Logger(); }"}});
+    // java.util.Calendar over the computer's clock (local time): get() answers the field, so Beta's date splashes ("Happy new year!",
+    // "Merry X-mas!", Notch's birthday) and the save dates are right. FIXED BUG calendar-zero: every field was 0.
     add_class_stub("Calendar.h", {
         .name = "Calendar",
         .void_methods = {"set", "setTime", "add"},
-        .ret_methods = {{"get", "int", "0"}, {"getTime", "void*", "0"}, {"getTimeInMillis", "long long", "0LL"}},
-        .extra = {"static Calendar* getInstance() { return new Calendar(); }", "static const int JANUARY = 0, FEBRUARY = 1, DECEMBER = 11, DATE = 5, MONTH = 2, YEAR = 1;"}});
+        .ret_methods = {{"getTime", "void*", "0"}},
+        .ctors = false,
+        .extra = {"long long _j2xms;",
+                  "Calendar() : _j2xms((long long)time(0) * 1000LL) {}",
+                  "static Calendar* getInstance() { return new Calendar(); }",
+                  "void setTimeInMillis(long long ms) { _j2xms = ms; }",
+                  "long long getTimeInMillis() { return _j2xms; }",
+                  "int get(int field) { time_t t = (time_t)(_j2xms / 1000LL); struct tm* lt = localtime(&t); if (!lt) return 0; "
+                  "switch (field) { case 1: return lt->tm_year + 1900; case 2: return lt->tm_mon; case 5: return lt->tm_mday; "
+                  "case 6: return lt->tm_yday + 1; case 7: return lt->tm_wday + 1; case 10: return lt->tm_hour % 12; case 11: return lt->tm_hour; "
+                  "case 12: return lt->tm_min; case 13: return lt->tm_sec; } return 0; }",
+                  "static const int JANUARY = 0, FEBRUARY = 1, DECEMBER = 11, YEAR = 1, MONTH = 2, DATE = 5, DAY_OF_MONTH = 5, DAY_OF_YEAR = 6, "
+                  "DAY_OF_WEEK = 7, HOUR = 10, HOUR_OF_DAY = 11, MINUTE = 12, SECOND = 13;"},
+        .prelude = {"#include <ctime>"}});
     add_class_stub("GregorianCalendar.h", {.name = "GregorianCalendar", .bases = {"Calendar"}, .includes = {"Calendar"}});
     add_class_stub("Clipboard.h", {
         .name = "Clipboard",
@@ -518,6 +557,7 @@ void Runtime::build_stubs() {
         .ret_methods = {{"getEntry", "ZipEntry*", "0"}, {"getInputStream", "InputStream*", "0"}, {"size", "int", "0"}},
         .forward_decls = {"InputStream", "ZipEntry"}});
     add_class_stub("SocketAddress.h", {.name = "SocketAddress"});
+    add_class_stub("InetSocketAddress.h", {.name = "InetSocketAddress", .bases = {"SocketAddress"}, .includes = {"SocketAddress"}});
     add_class_stub("Socket.h", {
         .name = "Socket",
         .void_methods = {"close", "setSoTimeout", "setTrafficClass", "setTcpNoDelay", "setKeepAlive", "connect"},
@@ -589,7 +629,10 @@ void Runtime::build_stubs() {
         .trailer = {"inline Graphics* j2xSharedGraphics() { static Graphics _g; return &_g; }"}});
     add_class_stub("Cursor.h", {.name = "Cursor"});
     put_file("Class.h", verbatim::kClassHeader);
-    add_class_stub("Robot.h", {.name = "Robot", .void_methods = {"mouseMove"}});
+    add_class_stub("Robot.h", {
+        .name = "Robot",
+        .extra = {"void mouseMove(int x, int y) { J2X_ROBOT_MOUSE_MOVE(x, y); }"},
+        .prelude = {"#ifndef J2X_ROBOT_MOUSE_MOVE", "#define J2X_ROBOT_MOUSE_MOVE(x, y) ((void)(x), (void)(y))", "#endif"}});
     add_class_stub("URL.h", {
         .name = "URL",
         .ret_methods = {{"openConnection", "URLConnection*", "J2X_URL_OPEN_CONNECTION(this)"},
@@ -600,7 +643,10 @@ void Runtime::build_stubs() {
             {"getPort", "int", "-1"}, {"getDefaultPort", "int", "-1"}, {"toURI", "void*", "0"}},
         .ctors = false,
         .forward_decls = {"InputStream", "URLConnection"},
-        .extra = {"std::string _j2xpath;", "explicit URL(...) {}   // explicit: a string reaches URL only through the path ctor below", "URL(const std::string& p) : _j2xpath(p) {}", "const std::string& j2xResourcePath() const { return _j2xpath; }"},
+        .extra = {"std::string _j2xpath;", "explicit URL(...) {}   // explicit: a string reaches URL only through the path ctor below", "URL(const std::string& p) : _j2xpath(p) {}",
+                  // new URL(context, spec): a spec with its own scheme stands alone, else it replaces what follows the context's last '/'
+                  "URL(URL* c, const std::string& s) : _j2xpath(s.find(\"://\") != std::string::npos || !c ? s : c->_j2xpath.substr(0, c->_j2xpath.rfind('/') + 1) + s) {}",
+                  "const std::string& j2xResourcePath() const { return _j2xpath; }"},
         .prelude = {"#ifndef J2X_URL_OPEN_CONNECTION", "#define J2X_URL_OPEN_CONNECTION(u) 0", "#define J2X_URL_OPEN_STREAM(u) 0", "#endif"}});
     add_canonical("DecimalFormat.h");
     add_class_stub("ImageObserver.h", {.name = "ImageObserver"});
@@ -614,6 +660,20 @@ void Runtime::build_stubs() {
     add_canonical("ByteArrayInputStream.h");
     add_class_stub("DataFormatException.h", {.name = "DataFormatException", .bases = {"Exception"}, .includes = {"Exception"}});
     add_class_stub("NoSuchAlgorithmException.h", {.name = "NoSuchAlgorithmException", .bases = {"Exception"}, .includes = {"Exception"}});
+    // javax.crypto, as early Alpha's multiplayer invite code uses it (a PBE cipher over the server address): no cipher -- the stream
+    // reads nothing, so the code is "not valid", which the game handles (it catches and answers false)
+    add_class_stub("GeneralSecurityException.h", {.name = "GeneralSecurityException", .bases = {"Exception"}, .includes = {"Exception"}});
+    add_class_stub("Cipher.h", {.name = "Cipher", .void_methods = {"init"}, .extra = {"static Cipher* getInstance(...) { return new Cipher(); }"}});
+    add_class_stub("SecretKey.h", {.name = "SecretKey"});
+    add_class_stub("SecretKeyFactory.h", {
+        .name = "SecretKeyFactory",
+        .ret_methods = {{"generateSecret", "SecretKey*", "0"}},
+        .forward_decls = {"SecretKey"},
+        .extra = {"static SecretKeyFactory* getInstance(...) { return new SecretKeyFactory(); }"}});
+    add_class_stub("PBEKeySpec.h", {.name = "PBEKeySpec"});
+    add_class_stub("PBEParameterSpec.h", {.name = "PBEParameterSpec"});
+    add_class_stub("CipherInputStream.h", {.name = "CipherInputStream", .bases = {"InputStream"}, .includes = {"InputStream"},
+                                            .extra = {"int read() { return -1; }"}});
     add_canonical("BigInteger.h");
     put_file("SoftReference.h", verbatim::kSoftReferenceHeader);
     put_file("InetAddress.h", verbatim::kInetAddressHeader);
@@ -638,6 +698,7 @@ void Runtime::build_stubs() {
         .includes = {"Graphics"},
         .forward_decls = {"Graphics"}});
     add_class_stub("LibraryLWJGLOpenAL.h", {.name = "LibraryLWJGLOpenAL"});
+    add_class_stub("LibraryJavaSound.h", {.name = "LibraryJavaSound"});   // (early Indev registers it with SoundSystemConfig.addLibrary)
     add_class_stub("Throwable.h", {.name = "Throwable", .void_methods = {"printStackTrace"}, .ret_methods = kExceptionMethods});
     add_class_stub("URI.h", {
         .name = "URI",
@@ -671,17 +732,42 @@ void Runtime::build_stubs() {
             {"getGraphics", "Graphics*", "0"}},
         .includes = {"Point"},
         .forward_decls = {"Graphics"},
-        .extra = {"Point* getLocationOnScreen() { static Point _p; return &_p; }"},
-        .prelude = {"#ifndef J2X_COMPONENT_WIDTH", "#define J2X_COMPONENT_WIDTH() 0", "#define J2X_COMPONENT_HEIGHT() 0", "#endif"}});
+        .extra = {"Point* getLocationOnScreen() { static Point _p; _p.x = J2X_COMPONENT_SCREEN_X(); _p.y = J2X_COMPONENT_SCREEN_Y(); return &_p; }"},
+        .prelude = {"#ifndef J2X_COMPONENT_WIDTH", "#define J2X_COMPONENT_WIDTH() 0", "#define J2X_COMPONENT_HEIGHT() 0", "#endif",
+                    "#ifndef J2X_COMPONENT_SCREEN_X", "#define J2X_COMPONENT_SCREEN_X() 0", "#define J2X_COMPONENT_SCREEN_Y() 0", "#endif"}});
     add_class_stub("FileDialog.h", {
         .name = "FileDialog",
         .void_methods = {"setVisible", "setMode", "setDirectory", "setFile", "setFilenameFilter", "setLocationRelativeTo"},
         .ret_methods = {{"getFile", "std::string", "std::string()"}, {"getDirectory", "std::string", "std::string()"}}});
+    // Swing's file chooser: no dialog -- showOpenDialog / showSaveDialog answer CANCEL_OPTION (1), so a level load or save is cancelled
+    add_class_stub("JFileChooser.h", {
+        .name = "JFileChooser",
+        .void_methods = {"setFileFilter", "setLocation", "setDialogTitle", "setCurrentDirectory", "setFileSelectionMode", "setAcceptAllFileFilterUsed"},
+        .ret_methods = {{"showOpenDialog", "int", "1"}, {"showSaveDialog", "int", "1"}, {"getSelectedFile", "File*", "0"},
+            {"createDialog", "JDialog*", "new JDialog()"}},   // (Indev 20100130's chooser overrides it and dresses the dialog)
+        .includes = {"Point", "JDialog"},
+        .forward_decls = {"File"},
+        .extra = {"Point* getLocation() { static Point _p; return &_p; }", "static const int APPROVE_OPTION = 0;", "static const int CANCEL_OPTION = 1;"}});
+    // the chooser's dialog: never shown (the chooser answers CANCEL), so its window calls do nothing
+    add_class_stub("Window.h", {.name = "Window", .void_methods = {"toFront", "setVisible", "dispose"}});
+    add_class_stub("JDialog.h", {
+        .name = "JDialog",
+        .void_methods = {"setLocationRelativeTo", "setAlwaysOnTop", "addWindowFocusListener", "setVisible", "dispose", "toFront",
+            "setTitle", "setModal", "pack"},
+        .bases = {"Window"},
+        .includes = {"Window"}});
+    add_class_stub("FileNameExtensionFilter.h", {.name = "FileNameExtensionFilter"});
+    add_class_stub("PixelFormat.h", {   // (Beta 1.8: new PixelFormat().withDepthBits(24); the SDL window chooses its own)
+        .name = "PixelFormat",
+        .ret_methods = {{"withDepthBits", "PixelFormat*", "this"}, {"withStencilBits", "PixelFormat*", "this"},
+            {"withAlphaBits", "PixelFormat*", "this"}, {"withSamples", "PixelFormat*", "this"}, {"withBitsPerPixel", "PixelFormat*", "this"}}});
+    add_class_stub("ContextAttribs.h", {.name = "ContextAttribs"});
     add_class_stub("Point.h", {.name = "Point", .extra = {"int x;", "int y;"}});
     add_class_stub("PointerInfo.h", {
         .name = "PointerInfo",
         .includes = {"Point"},
-        .extra = {"Point* getLocation() { static Point _p; return &_p; }"}});
+        .extra = {"Point* getLocation() { static Point _p; _p.x = J2X_POINTER_X(); _p.y = J2X_POINTER_Y(); return &_p; }"},
+        .prelude = {"#ifndef J2X_POINTER_X", "#define J2X_POINTER_X() 0", "#define J2X_POINTER_Y() 0", "#endif"}});
     add_ns_stub("MouseInfo.h", {
         .name = "MouseInfo",
         .ret_fns = {{"getPointerInfo", "PointerInfo", "PointerInfo()"}},

@@ -88,6 +88,19 @@ CB_TEST("java.reflection_factory.default_registrars", [] {
     expect_tree(tmp.path(), data("expected_default"));
 });
 
+// A class Java declares abstract is left out of the factory, though its header shows no pure virtual (Beta 1.9's EntityMob).
+CB_TEST("java.reflection_factory.abstract_classes_are_left_out", [] {
+    cb::fs::ScopedTempDir tmp("cbrefl");
+    copy_into(data("in_default"), tmp.path());
+    (void)run(tmp.path(), {}, {"Skeleton"});
+    std::string all;
+    for (const auto& e : std::filesystem::directory_iterator(tmp.path()))
+        if (e.path().extension() == ".cpp") all += cb::fs::read_text(e.path());
+    CB_CHECK(all.find("return new Zombie();") != std::string::npos);
+    CB_CHECK(all.find("return new Skeleton();") == std::string::npos);
+    CB_CHECK(all.find("// Skeleton: no constructor of 0 argument(s)") != std::string::npos);
+});
+
 CB_TEST("java.reflection_factory.registrars_match_lines", [] {
     CB_CHECK(Registrars{}.matches_line("\tregisterEntity(j2xClassOf(typeid(Pig)), 1);"));
     CB_CHECK(Registrars{}.matches_line("x.register (y)"));
@@ -101,6 +114,40 @@ CB_TEST("java.reflection_factory.registrars_match_lines", [] {
     CB_CHECK(!named.matches_line("xaddMapping(x)"));
     CB_CHECK(!named.matches_line("registerEntity(x)"));             // naming registrars replaces the default
     CB_CHECK(!named.matches_line("addMapping;"));
+});
+
+// A registered class with no constructor of the factory's arity is left out (Java's newInstance() throws and the registry answers
+// null): Alpha 1.0.7's Packet11PlayerPosition has only Packet11PlayerPosition(double, double, double, boolean).
+CB_TEST("java.reflection_factory.a_class_without_the_constructor_is_left_out", [] {
+    CB_CHECK(header_has_constructor("class P {\npublic:\n\tP();\n\tvirtual ~P();\n};", "P", 0));
+    CB_CHECK(!header_has_constructor("class P {\npublic:\n\tP(double var1, double var3, bool var7);\n\tvirtual ~P();\n};", "P", 0));
+    CB_CHECK(header_has_constructor("class P {\npublic:\n\tP(double var1, double var3, bool var7);\n};", "P", 3));
+    CB_CHECK(header_has_constructor("class P {\npublic:\n\tvirtual ~P();\n};", "P", 0));    // none declared: the implicit one
+    CB_CHECK(!header_has_constructor("class P {\npublic:\n\tvirtual ~P();\n};", "P", 1));
+    CB_CHECK(header_has_constructor("class E {\n\texplicit E(World* w);\n};", "E", 1));
+    CB_CHECK(header_has_constructor("class M {\n\tM(JMap<int, int> m);\n};", "M", 1));   // a comma inside a template argument
+    const std::string text = "void Packet::initStatics() {\n"
+                             "\taddIdClassMapping(10, j2xClassOf(typeid(Packet10Flying)));\n"
+                             "\taddIdClassMapping(11, j2xClassOf(typeid(Packet11PlayerPosition)));\n}\n"
+                             "Packet* Packet::getNewPacket(Class* var1) {\n\treturn (Packet*)var1->newInstance();\n}\n";
+    // the two-phase init counts, ahead of the X() every two-phase class has (Beta 1.6's EntityPig(World) -> j2xInit(World*))
+    const std::string pig = "class EntityPig : public EntityAnimal {\npublic:\n\tEntityPig();\n\tEntityPig* j2xInit(World* var1);\n};";
+    CB_CHECK(header_construction(pig, "EntityPig", 1) == Construction::TwoPhase);
+    CB_CHECK(header_construction(pig, "EntityPig", 0) == Construction::New);
+    CB_CHECK(header_construction(pig, "EntityPig", 2) == Construction::None);
+    CB_CHECK(!header_has_two_phase_init(pig, "EntityPi", 1));
+    const std::string living = "class EntityLiving : public Entity {\npublic:\n\tEntityLiving();\n\tEntityLiving* j2xInit(World* var1);\n\tvirtual int getMaxHealth() = 0;\n};";
+    CB_CHECK(header_construction(living, "EntityLiving", 1) == Construction::None);   // abstract
+    const Constructible only_flying = [](const std::string& cls, std::size_t argc) {
+        return cls == "Packet10Flying" && argc == 0 ? Construction::New : Construction::None;
+    };
+    const ProcessResult r = process(text, "Packet", Registrars{{"addIdClassMapping"}}, only_flying);
+    CB_CHECK(r.text.find("return new Packet10Flying();") != std::string::npos);
+    CB_CHECK(r.text.find("new Packet11PlayerPosition") == std::string::npos);
+    CB_CHECK(r.text.find("// Packet11PlayerPosition: no constructor of 0 argument(s)") != std::string::npos);
+    const Constructible two_phase = [](const std::string&, std::size_t) { return Construction::TwoPhase; };
+    const ProcessResult t = process(text, "Packet", Registrars{{"addIdClassMapping"}}, two_phase);
+    CB_CHECK(t.text.find("return (new Packet10Flying())->j2xInit();") != std::string::npos);
 });
 
 CB_TEST("java.reflection_factory.process_details", [] {
@@ -156,6 +203,9 @@ CB_TEST("java.reflection_factory.reuse_choices", [] {
     CB_CHECK_EQ(reuse("(B*)x->newInstance()", two).first, "(B*)B_createByReflection(x)");
     // receivers: this->field, indexing, chains
     CB_CHECK_EQ(reuse("(TileEntity*)this->a[i]->b->newInstance()", factories).first, "(TileEntity*)T_createByReflection(this->a[i]->b)");
+    // a null-checked receiver (Beta's SpawnerAnimals): the whole checked expression is the receiver
+    CB_CHECK_EQ(reuse("(EntityLiving*)j2xNN<NullPointerException>(var15)->entityClass->getConstructor((JArrayInit<Class* >(), j2xClassOf(typeid(World)))).newInstance((JArrayInit<JObject >(), var0))", factories).first,
+                "(EntityLiving*)E_createByReflection(j2xNN<NullPointerException>(var15)->entityClass, (World*)var0)");
     // an arrow inside an argument does not split it
     CB_CHECK_EQ(reuse("(Entity*)r->getConstructor((JArrayInit<Class* >(), j2xClassOf(typeid(World)))).newInstance((JArrayInit<JObject >(), a->b, c))", factories).first,
                 "(Entity*)E_createByReflection(r, (World*)a->b)");

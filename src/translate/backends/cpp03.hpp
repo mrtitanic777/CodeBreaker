@@ -84,6 +84,10 @@ bool is_pointer(std::string_view ctype);
 std::string array_element(std::string_view ctype);
 // The class a pointer type points to (`Block*` -> `Block`), if it is a plain class name.
 std::optional<std::string> pointee_class(std::string_view ctype);
+// Whether a cast between two of the program's classes crosses the hierarchy: neither is the other or extends or implements it
+// (a TileEntity to IInventory, which only its subclass implements). Such a cast is a dynamic_cast; a C-style one would
+// reinterpret the pointer. `find` gives the program's parsed class of a name (null: not the program's).
+bool is_cross_cast(std::string_view from, std::string_view to, const std::function<const jir::JClass*(std::string_view)>& find);
 
 // ---------------------------------------------------------------------------------------------- what the writers share
 // What the bodies of one conversion share: the converter's resolver and parsed classes, the runtime it will write beside them,
@@ -212,7 +216,7 @@ protected:
     Code write_name(const ir::Name& e);
     Code write_select(const ir::Node& e, const ir::Select& s);
     Code write_length(const ir::Length& e);
-    Code write_index(const ir::Index& e);
+    Code write_index(const ir::Node& node, const ir::Index& e);
     Code write_unary(const ir::Node& e, const ir::Unary& u);
     Code write_concat(const ir::Concat& e);
     Code write_assign(const ir::Assign& e);
@@ -262,6 +266,8 @@ protected:
     int temps_ = 0;
     int arg_temps_ = 0;                                     // _j2xarg_N owned temporaries hoisted
     bool owning_ = false;
+    bool lvalue_ = false;
+    std::set<std::string> nullable_boxed_;                  // boxed locals (Integer, Byte ...) the method compares with null: kept JObject                                   // the expression being written is assigned to (an Index there stays an lvalue)
     std::optional<std::set<std::string, std::less<>>> owned_scalar_;
 
 };
@@ -383,13 +389,17 @@ public:
     // order first met.
     const OrderedMap<std::string, std::size_t>& declined() const { return declined_; }
     const OrderedMap<std::string, std::size_t>& reasons() const { return reasons_; }
+    std::string last_decline() const override { return last_decline_; }
 
 private:
     // (the class, the method) of the IR member matching the converter's parsed one (method null: none)
     const ir::Node* find_class(std::string_view name) const;
     const ir::Node* find_method(const ir::Node& cls, const jir::Method& parsed) const;
     const ir::Node* find_ctor(const ir::Node& cls, const jir::Method* parsed) const;
-    void count(OrderedMap<std::string, std::size_t>& into, const std::string& key) { ++into[key]; }
+    void count(OrderedMap<std::string, std::size_t>& into, const std::string& key) {
+        ++into[key];
+        if (&into == &reasons_) last_decline_ = key;   // (the whole reason of the member just declined)
+    }
 
     Context& ctx_;
     Dialect dialect_;
@@ -399,6 +409,7 @@ private:
     std::size_t written_ctors_ = 0;
     OrderedMap<std::string, std::size_t> declined_;
     OrderedMap<std::string, std::size_t> reasons_;
+    std::string last_decline_;   // the reason of the last member declined
 };
 
 // ---------------------------------------------------------------------------------------------- the converter's translator

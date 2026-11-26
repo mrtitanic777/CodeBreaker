@@ -16,8 +16,10 @@ namespace {
 
 namespace stdfs = std::filesystem;
 
-// a receiver lvalue: var, var->field, this->field, var[i], var[i]->field, ...
-constexpr const char* kRecv = R"RX(((?:this\s*->\s*)?[A-Za-z_]\w*(?:\s*->\s*[A-Za-z_]\w*|\s*\[[^\]]*\])*))RX";
+// a receiver lvalue: var, var->field, this->field, var[i], var[i]->field, ..., and any of them null-checked first,
+// j2xNN<NullPointerException>(var15)->entityClass (Beta's SpawnerAnimals: a missed site there spawned every mob as NULL)
+constexpr const char* kRecv =
+    R"RX(((?:j2xNN<\w+>\(\s*(?:this\s*->\s*)?[A-Za-z_]\w*(?:\s*->\s*[A-Za-z_]\w*|\s*\[[^\]]*\])*\s*\)|(?:this\s*->\s*)?[A-Za-z_]\w*)(?:\s*->\s*[A-Za-z_]\w*|\s*\[[^\]]*\])*))RX";
 
 // A reflection instantiation with a ctor arg (EntityList / SpawnerAnimals / MapStorage):
 //   (Entity*)recv->getConstructor((JArrayInit<Class* >(), j2xClassOf(typeid(World)))).newInstance((JArrayInit<JObject >(), var1))
@@ -179,7 +181,56 @@ bool Registrars::matches_line(std::string_view line) const {
 
 // ---- the passes -----------------------------------------------------------------------------------------
 
-ProcessResult process(std::string_view text_in, std::string_view registry, const Registrars& registrars) {
+// The parameter count of a declaration's `(...)` that `rest` starts with (nullopt: no closed list, or C's `...`).
+static std::optional<std::size_t> param_count(std::string_view rest) {
+    if (!rest.starts_with('(')) return std::nullopt;
+    const std::size_t close = rest.find(')');
+    if (close == std::string_view::npos) return std::nullopt;
+    const std::string_view params = text::trim(rest.substr(1, close - 1));
+    if (params == "...") return std::nullopt;
+    std::size_t n = params.empty() || params == "void" ? 0 : 1;
+    int depth = 0;
+    for (const char ch : params) {
+        if (ch == '<' || ch == '(') ++depth;
+        else if (ch == '>' || ch == ')') --depth;
+        else if (ch == ',' && depth == 0) ++n;
+    }
+    return n;
+}
+
+bool header_has_constructor(std::string_view header_text, std::string_view cls, std::size_t argc) {
+    bool any = false;
+    for (std::string_view line : text::lines(header_text)) {
+        line = text::trim(line);
+        if (line.starts_with("explicit ")) line = text::trim(line.substr(9));
+        if (!line.starts_with(cls) || line.size() <= cls.size()) continue;
+        const std::string_view rest = text::trim(line.substr(cls.size()));
+        if (!rest.starts_with('(') || rest.find(')') == std::string_view::npos) continue;
+        any = true;
+        if (param_count(rest) == argc) return true;
+    }
+    return !any && argc == 0;   // (no constructor declared: the implicit no-argument one)
+}
+
+bool header_has_two_phase_init(std::string_view header_text, std::string_view cls, std::size_t argc) {
+    const std::string head = std::string(cls) + "* j2xInit";
+    for (std::string_view line : text::lines(header_text)) {
+        line = text::trim(line);
+        if (line.starts_with("virtual ")) line = text::trim(line.substr(8));
+        if (line.starts_with(head) && param_count(text::trim(line.substr(head.size()))) == argc) return true;
+    }
+    return false;
+}
+
+Construction header_construction(std::string_view header_text, std::string_view cls, std::size_t argc) {
+    // an abstract class (a pure virtual `= 0;`) is not built at all: Java's newInstance() throws InstantiationException for it
+    // (Beta 1.9's EntityLiving is registered like the mobs)
+    if (header_text.find(") = 0;") != std::string_view::npos) return Construction::None;
+    if (header_has_two_phase_init(header_text, cls, argc)) return Construction::TwoPhase;
+    return header_has_constructor(header_text, cls, argc) ? Construction::New : Construction::None;
+}
+
+ProcessResult process(std::string_view text_in, std::string_view registry, const Registrars& registrars, const Constructible& constructible) {
     const std::string text(text_in);
     const auto world = world_arg_re().search(text);
     const auto plain = plain_re().search(text);
@@ -216,7 +267,19 @@ ProcessResult process(std::string_view text_in, std::string_view registry, const
         "{",
         "\tif (!c) return NULL;",
     };
-    for (const std::string& x : concrete) lines.push_back(std::format("\tif (*c == Class(typeid({}))) return new {}({});", x, x, callargs));
+    for (const std::string& x : concrete) {
+        const Construction how = constructible ? constructible(x, arg_types.size()) : Construction::New;
+        if (how == Construction::None) {   // Java's newInstance() throws for it; the registry answers null
+            lines.push_back(std::format("\t// {}: no constructor of {} argument(s) -- newInstance() fails in Java too", x, arg_types.size()));
+            continue;
+        }
+        // FIXED BUG two-phase-factory: a class whose constructor became j2xInit (Beta's entities: EntityPig(World)) was left out,
+        // so every spawn got NULL and crashed in SpawnerAnimals.
+        if (how == Construction::TwoPhase)
+            lines.push_back(std::format("\tif (*c == Class(typeid({}))) return (new {}())->j2xInit({});", x, x, callargs));
+        else
+            lines.push_back(std::format("\tif (*c == Class(typeid({}))) return new {}({});", x, x, callargs));
+    }
     lines.insert(lines.end(), {"\treturn NULL;", "}", ""});
     const std::string factory = text::join(lines, "\n");
 
@@ -289,7 +352,7 @@ std::string header_text(const std::vector<FactoryRef>& factories) {
     return text::join(lines, "\n");
 }
 
-RunResult run(const stdfs::path& out_dir, const Registrars& registrars) {
+RunResult run(const stdfs::path& out_dir, const Registrars& registrars, const std::set<std::string>& abstract_classes) {
     std::error_code ec;
     if (!stdfs::is_directory(out_dir, ec)) throw NotFoundError(out_dir, 0, "not a folder");
     std::vector<std::string> files;
@@ -310,7 +373,12 @@ RunResult run(const stdfs::path& out_dir, const Registrars& registrars) {
     for (const std::string& f : files) {
         const auto text = read(f);
         if (!text || (!has(*text, "newInstance") && !has(*text, "_createByReflection("))) continue;
-        ProcessResult r = process(*text, f.substr(0, f.size() - 4), registrars);
+        const Constructible constructible = [&out_dir, &abstract_classes](const std::string& cls, std::size_t argc) {
+            if (abstract_classes.contains(cls)) return Construction::None;
+            const auto header = textutil::try_read_text(out_dir / fs::from_text(cls + ".h"));
+            return header ? header_construction(*header, cls, argc) : Construction::New;   // (no header: no say, keep it)
+        };
+        ProcessResult r = process(*text, f.substr(0, f.size() - 4), registrars, constructible);
         if (r.text != *text) write(f, r.text);
         if (r.sites != 0 && r.factory) {
             factories.push_back({r.factory->registry + "_createByReflection", r.factory->ret, r.factory->args});

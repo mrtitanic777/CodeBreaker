@@ -19,9 +19,11 @@
 // A line that reports a problem is written to stderr; the result of a tool, to stdout.
 #pragma once
 
+#include <filesystem>
 #include <functional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "base/config.hpp"
@@ -38,6 +40,22 @@ run::Tools make_tools(const Environment& environment);
 
 // The `java` command with every tool wired.
 cli::Command command(const Environment& environment);
+
+// The PC build of a converted project (the CMakeLists.txt `java port` writes): CMake configures it in <project>/build and builds it -- with the
+// MinGW-w64 prefix's own gcc and make in <project>/build-mingw when the SDL2 CMake found is MinGW's. `quiet`: what the tools print is kept in
+// <project>/build.log instead of shown, and its errors (else its last lines) are `tail`.
+struct PcBuild {
+    enum class Status { Built, Failed, NoCMake };
+    Status status = Status::Failed;
+    int exit_code = 0;
+    std::filesystem::path exe;   // Built: the program
+    std::filesystem::path log;   // quiet: the build's log
+    std::string tail;            // quiet: the lines that say what went wrong
+};
+// `on_line`: every line CMake and the compiler print, as it comes (else, not quiet, they are printed).
+PcBuild build_pc_project(const std::filesystem::path& project, bool quiet, const std::function<void(std::string_view)>& on_line = {});
+// The percentage a build line begins with ("[ 42%] Building CXX object ..."): -1 when it does not.
+int build_percent_of_line(std::string_view line);
 
 // `codebreaker java <tool> ...`: `args` are the words after `java`.
 int main(const std::vector<std::string>& args, const Environment& environment);

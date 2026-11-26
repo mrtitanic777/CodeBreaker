@@ -131,12 +131,13 @@ const StrList kListenerMethods = {
     "keyPressed", "keyReleased", "keyTyped", "mouseClicked", "mousePressed", "mouseReleased", "mouseEntered", "mouseExited",
     "mouseMoved", "mouseDragged", "mouseWheelMoved", "windowClosing", "windowOpened", "windowClosed", "windowActivated",
     "windowDeactivated", "windowIconified", "windowDeiconified", "componentResized", "componentMoved", "componentShown",
-    "componentHidden", "focusGained", "focusLost"};
+    "componentHidden", "focusGained", "focusLost", "windowGainedFocus", "windowLostFocus"};
 constexpr auto kListeners = std::to_array<std::string_view>({"KeyListener", "MouseListener", "MouseMotionListener", "MouseWheelListener",
-                                                              "WindowListener", "ComponentListener", "FocusListener"});
+                                                              "WindowListener", "ComponentListener", "FocusListener",
+                                                              "WindowFocusListener"});   // (Indev's level-load dialog)
 constexpr auto kEvents = std::to_array<std::string_view>({"KeyEvent", "MouseEvent", "WindowEvent", "ComponentEvent", "FocusEvent", "InputEvent"});
 constexpr auto kLayouts = std::to_array<std::string_view>({"BorderLayout", "GridLayout", "FlowLayout", "CardLayout", "GridBagLayout"});
-constexpr auto kBuffers = std::to_array<std::string_view>({"FloatBuffer", "IntBuffer", "ByteBuffer"});
+constexpr auto kBuffers = std::to_array<std::string_view>({"FloatBuffer", "IntBuffer", "ByteBuffer", "ShortBuffer"});
 
 // Exceptions are off on the console: these are type stubs so `extends Error`, `new IOException(...)` and catch/throws
 // references compile. (exception, its base)
@@ -235,7 +236,7 @@ std::string class_stub(const ClassStub& spec) {
 std::string buffer_stub(std::string_view name) {
     const std::string n(name);
     StrList lines = guarded_banner(name);
-    append(lines, {"class FloatBuffer; class IntBuffer; class ByteBuffer;", "", "class " + n + " {", "public:", "\t" + n + "() {}",
+    append(lines, {"class FloatBuffer; class IntBuffer; class ByteBuffer; class ShortBuffer;", "", "class " + n + " {", "public:", "\t" + n + "() {}",
                    "\tvirtual ~" + n + "() {}"});
     for (const char* m : {"clear", "flip", "rewind", "mark"}) lines.push_back(std::format("\t{}& {}() {{ return *this; }}", n, m));   // no argument, return self
     for (const char* m : {"put", "putInt", "putShort", "putLong", "putFloat", "putDouble", "putChar"}) {
@@ -249,7 +250,7 @@ std::string buffer_stub(std::string_view name) {
         lines.push_back(std::format("\t{}& {}(int) {{ return *this; }}", n, m));
     }
     append(lines, {"\tint remaining() { return 0; }", "\tint capacity() { return 0; }", "\tFloatBuffer* asFloatBuffer() { return 0; }",
-                   "\tIntBuffer* asIntBuffer() { return 0; }",
+                   "\tIntBuffer* asIntBuffer() { return 0; }", "\tShortBuffer* asShortBuffer() { return 0; }",
                    // ByteBuffer.order(ByteOrder) answers itself: a pointer, matching the member types and chaining into a ByteBuffer* local
                    "\t" + n + "* order(...) { return this; }",
                    "\tstatic " + n + "* allocateDirect(...) { return new " + n + "(); }",   // ByteBuffer.allocateDirect(n)
@@ -313,13 +314,17 @@ void Runtime::build_repeated_stubs() {
     for (const std::string_view name : kListeners) add_class_stub(std::string(name) + ".h", {.name = std::string(name), .void_methods = kListenerMethods});
     // java.awt event objects
     for (const std::string_view name : kEvents) {
-        add_class_stub(std::string(name) + ".h",
-                       {.name = std::string(name),
-                        .void_methods = {"consume"},
-                        .ret_methods = {{"getKeyCode", "int", "0"}, {"getKeyChar", "char", "0"}, {"getX", "int", "0"}, {"getY", "int", "0"},
-                                        {"getButton", "int", "0"}, {"getClickCount", "int", "0"}, {"getWheelRotation", "int", "0"},
-                                        {"getWindow", "void*", "0"}, {"getComponent", "void*", "0"}, {"isShiftDown", "bool", "false"},
-                                        {"isControlDown", "bool", "false"}, {"isAltDown", "bool", "false"}}});
+        ClassStub spec{.name = std::string(name),
+                       .void_methods = {"consume"},
+                       .ret_methods = {{"getKeyCode", "int", "0"}, {"getKeyChar", "char", "0"}, {"getX", "int", "0"}, {"getY", "int", "0"},
+                                       {"getButton", "int", "0"}, {"getClickCount", "int", "0"}, {"getWheelRotation", "int", "0"},
+                                       {"getWindow", "void*", "0"}, {"getComponent", "void*", "0"}, {"isShiftDown", "bool", "false"},
+                                       {"isControlDown", "bool", "false"}, {"isAltDown", "bool", "false"}}};
+        if (name == "WindowEvent") {   // the window focus went to (Indev 20100130's level chooser keeps its dialog in front): none here
+            spec.ret_methods.push_back({"getOppositeWindow", "Window*", "0"});
+            spec.includes.push_back("Window");
+        }
+        add_class_stub(std::string(name) + ".h", spec);
     }
     // layout managers (`new BorderLayout()` passed to setLayout): no-op stubs
     for (const std::string_view name : kLayouts) add_class_stub(std::string(name) + ".h", {.name = std::string(name)});
