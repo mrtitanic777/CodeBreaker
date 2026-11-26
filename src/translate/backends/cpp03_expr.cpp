@@ -67,7 +67,7 @@ Code Writer::dispatch(const ir::Node* e) {
     }
     if (const auto* x = ir::get<ir::Select>(e)) return write_select(*e, *x);
     if (const auto* x = ir::get<ir::Length>(e)) return write_length(*x);
-    if (const auto* x = ir::get<ir::Index>(e)) return write_index(*x);
+    if (const auto* x = ir::get<ir::Index>(e)) return write_index(*e, *x);
     if (const auto* x = ir::get<ir::Unary>(e)) return write_unary(*e, *x);
     if (const auto* x = ir::get<ir::Binary>(e)) return write_binary(*e, *x);
     if (const auto* x = ir::get<ir::Concat>(e)) return write_concat(*x);
@@ -105,6 +105,15 @@ std::string Writer::sequenced(const ir::Node* e) {
         if (c.ctype == "JCat") {   // a concatenation: as the String it makes
             c.code = "JavaString((" + c.code + ")._s)";
             c.ctype = "JavaString";
+        }
+        if (c.ctype.ends_with("&") && !c.ctype.starts_with("const ")) {   // a reference (an NIO buffer's chain): held by address, not copied
+            std::string base = c.ctype.substr(0, c.ctype.size() - 1);
+            while (!base.empty() && base.back() == ' ') base.pop_back();
+            const std::string nm = std::format("j2xo{}", ++temps_);
+            pending_.push_back(std::format("{}* {} = NULL;", base, nm));
+            parts.push_back(nm + " = &(" + c.code + ")");
+            subst_[n] = Code{nm, base + "*"};
+            continue;
         }
         std::string ct = detail::strip_const_ref(c.ctype);
         if (ct == "char*" || ct == "char *") ct = "JavaString";   // text: held as the String it is
@@ -254,16 +263,25 @@ Code Writer::write_length(const ir::Length& e) {
     return {expr(e.arr).code + ".length", "int"};
 }
 
-Code Writer::write_index(const ir::Index& e) {
+Code Writer::write_index(const ir::Node& node, const ir::Index& e) {
+    const bool target = lvalue_;
+    lvalue_ = false;   // (the array and the index inside are values)
     const Code a = expr(e.arr);
     const Code i = expr(e.index);
-    return {a.code + "[" + i.code + "]", array_element(a.ctype)};
+    const std::string element = array_element(a.ctype);
+    // A byte[] is an unsigned-char buffer, but an element READ is a Java byte: signed. Without the cast, `b[i] == (byte)-1` compares 255
+    // with -1 (Indev's flood fill never cleared its 255 markers: a world with block 255 in it, and a crash at spawn), and `int v = b[i]`
+    // or `b[i] < 0` differ for every byte >= 128. As an assignment's target it stays the plain element.
+    if (!target && kind_of(node) == "i8" && element == "unsigned char") return {"((signed char)" + a.code + "[" + i.code + "])", "signed char"};
+    return {a.code + "[" + i.code + "]", element};
 }
 
 Code Writer::write_unary(const ir::Node& e, const ir::Unary& u) {
-    const Code x = expr(u.x);
-    if (u.postfix) return {x.code + u.op, x.ctype};
     const bool incdec = u.op == "++" || u.op == "--";
+    lvalue_ = u.postfix || incdec;   // (++ and -- change their operand)
+    const Code x = expr(u.x);
+    lvalue_ = false;
+    if (u.postfix) return {x.code + u.op, x.ctype};
     return {u.op + x.code, incdec ? x.ctype : ctype(e.type)};
 }
 
@@ -306,7 +324,9 @@ Code Writer::write_concat(const ir::Concat& e) {
 }
 
 Code Writer::write_assign(const ir::Assign& e) {
+    lvalue_ = true;
     const Code t = expr(e.target);
+    lvalue_ = false;
     const Code v = expr(e.value);
     if (!e.op) return {t.code + " = " + unbox(coerce(v.code, t.ctype), v.ctype, t.ctype), t.ctype};
     const ir::TypeP target_type = detail::type_of(e.target);
@@ -343,6 +363,22 @@ std::string Writer::arm(const std::string& code, const std::string& ctype_of_arm
     return "(" + target + ")(" + code + ")";
 }
 
+static bool program_class_is_a(const std::function<const jir::JClass*(std::string_view)>& find, std::string_view a, std::string_view b,
+                               int depth = 0) {
+    if (a == b) return true;
+    const jir::JClass* cls = find(a);
+    if (cls == nullptr || depth > 64) return false;
+    if (cls->parent && program_class_is_a(find, *cls->parent, b, depth + 1)) return true;
+    for (const std::string& i : cls->interfaces)
+        if (program_class_is_a(find, i, b, depth + 1)) return true;
+    return false;
+}
+
+bool is_cross_cast(std::string_view from, std::string_view to, const std::function<const jir::JClass*(std::string_view)>& find) {
+    return from != to && find(from) != nullptr && find(to) != nullptr && !program_class_is_a(find, from, to) &&
+           !program_class_is_a(find, to, from);
+}
+
 Code Writer::write_cast(const ir::Node& e, const ir::Cast& c) {
     const Code x = expr(c.x);
     if (x.ctype.starts_with("JObject") && class_type(e.type) != nullptr && typemap::boxed_value_types().contains(e.type->simple()))
@@ -353,6 +389,13 @@ Code Writer::write_cast(const ir::Node& e, const ir::Cast& c) {
     if (const auto it = detail::saturating_casts().find(ct); it != detail::saturating_casts().end())   // Java's (int)/(long) of a float
         return {std::format("{}({})", it->second, x.code), ct};                                          // saturates; C++'s is undefined out of range
     if (e.type && e.type->is_prim() && !detail::is_simple_chain(x.code)) return {std::format("({})({})", ct, x.code), ct};   // grouped
+    // A cast across the hierarchy -- (IInventory)world.getBlockTileEntity(..): a TileEntity to an interface it does not
+    // implement, only its subclass does -- finds the object's IInventory part at run time. C++'s C-style cast between unrelated
+    // classes reinterprets the pointer: the TileEntity part called as the IInventory (Indev 20100128 crashed so, in
+    // TileEntityChest::readFromNBT, called for setInventorySlotContents). Up- and down-casts stay C-style (static).
+    const auto from = pointee_class(x.ctype), to = pointee_class(ct);
+    if (from && to && is_cross_cast(*from, *to, [this](std::string_view n) { return ctx_.parsed_class(n); }))
+        return {std::format("dynamic_cast<{}*>({})", *to, x.code), ct};
     return {"(" + ct + ")" + x.code, ct};   // as the text path: the reflection pass reads `(T*)recv->newInstance()`
 }
 

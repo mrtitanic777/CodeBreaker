@@ -74,15 +74,18 @@ const NameSet& boxed_value_types() {
 
 const NameSet& runtime_static_holders() {
     static const NameSet kSet = {
-        "ARBOcclusionQuery", "ARBVertexBufferObject", "BufferUtils", "ByteOrder", "Charset", "Collections",
-        "Controllers", "Display", "GL11", "GL12", "GL15", "GLContext", "GLU", "ImageIO", "Keyboard",
+        "ARBMultitexture", "ARBOcclusionQuery", "ARBVertexBufferObject", "BufferUtils", "ByteOrder", "Charset", "Collections",
+        "Controllers", "Display", "GL11", "GL12", "GL13", "GL15", "GLContext", "GLU", "ImageIO", "Keyboard",
         "Mouse", "MouseInfo", "NVFogDistance", "Pattern", "Runtime", "SoundSystemConfig", "Sys"};
     return kSet;
 }
 
 const NameSet& runtime_headers() {
     static const NameSet kSet = {
-        "ARBOcclusionQuery", "ARBVertexBufferObject", "AWTException", "AffineTransform", "Applet",
+        "ARBMultitexture", "ARBOcclusionQuery", "ARBVertexBufferObject", "AWTException", "AffineTransform", "Applet",
+        // (early Indev's level dialog and LWJGL context, early Alpha's multiplayer invite cipher)
+        "JFileChooser", "JDialog", "Window", "FileNameExtensionFilter", "PixelFormat", "ContextAttribs", "Cipher", "CipherInputStream", "SecretKey",
+        "SecretKeyFactory", "PBEKeySpec", "PBEParameterSpec", "GeneralSecurityException",
         "ArrayIndexOutOfBoundsException", "BigInteger", "BindException", "BorderLayout", "BufferStrategy",
         "BufferUtils", "BufferedImage", "BufferedInputStream", "BufferedOutputStream", "BufferedReader",
         "ByteArrayInputStream", "ByteArrayOutputStream", "ByteBuffer", "ByteOrder", "Calendar", "Canvas",
@@ -95,25 +98,25 @@ const NameSet& runtime_headers() {
         "Dialog", "Dimension", "Display", "DisplayMode", "Document", "DocumentBuilder",
         "DocumentBuilderFactory", "EOFException", "Element", "Entry", "Error", "Exception", "File",
         "FileDialog", "FileFilter", "FileInputStream", "FileNotFoundException", "FileOutputStream",
-        "FileReader", "FileWriter", "FilenameFilter", "FloatBuffer", "FlowLayout", "FocusEvent",
-        "FocusListener", "Font", "FontMetrics", "Frame", "GL11", "GL12", "GL15", "GLContext", "GLU",
+        "FileReader", "FileWriter", "FilenameFilter", "FloatBuffer", "ShortBuffer", "FlowLayout", "FocusEvent",
+        "FocusListener", "Font", "FontMetrics", "Frame", "GL11", "GL12", "GL13", "GL15", "GLContext", "GLU",
         "GZIPInputStream", "GZIPOutputStream", "Graphics", "Graphics2D", "GregorianCalendar",
         "GridBagLayout", "GridLayout", "HttpURLConnection", "IOException", "IllegalArgumentException",
         "IllegalStateException", "ImageIO", "ImageObserver", "IndexOutOfBoundsException", "InetAddress",
         "Inflater", "InflaterInputStream", "InputEvent", "InputStream", "InputStreamReader", "IntBuffer",
         "InterruptedException", "Iterator", "JOptionPane", "KeyEvent", "KeyListener", "Keyboard",
-        "LWJGLException", "LibraryLWJGLOpenAL", "Locale", "Logger", "MalformedURLException", "Matcher",
+        "LWJGLException", "LibraryJavaSound", "LibraryLWJGLOpenAL", "Locale", "Logger", "MalformedURLException", "Matcher",
         "MessageDigest", "Mouse", "MouseEvent", "MouseInfo", "MouseListener", "MouseMotionListener",
         "MouseWheelListener", "NVFogDistance", "NoSuchAlgorithmException", "NoSuchElementException",
         "NoSuchFieldError", "NoSuchMethodException", "Node", "NodeList", "NullPointerException",
         "NumberFormat", "NumberFormatException", "OutOfMemoryError", "OutputStream", "Panel", "Pattern",
         "Point", "PointerInfo", "PrintWriter", "Properties", "PushbackReader", "Random",
         "RandomAccessFile", "Raster", "Reader", "Rectangle", "Reference", "RenderingHints", "Robot",
-        "Runnable", "Runtime", "RuntimeException", "SimpleDateFormat", "Socket", "SocketAddress",
+        "Runnable", "Runtime", "RuntimeException", "SimpleDateFormat", "Socket", "SocketAddress", "InetSocketAddress",
         "SocketException", "SoftReference", "SoundSystem", "SoundSystemConfig", "Stack", "StringReader",
         "StringWriter", "Sys", "TextArea", "Thread", "Throwable", "Toolkit", "Transferable", "URI", "URL",
         "URLConnection", "UnknownHostException", "UnsupportedOperationException", "WindowAdapter",
-        "WindowEvent", "WindowListener", "WritableRaster", "Writer", "ZipEntry", "ZipFile"};
+        "WindowEvent", "WindowFocusListener", "WindowListener", "WritableRaster", "Writer", "ZipEntry", "ZipFile"};
     return kSet;
 }
 

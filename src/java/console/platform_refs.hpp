@@ -80,11 +80,16 @@ std::string generate_pc_entry_point(std::string_view main_class);
 // Default arguments to construct the Runnable game shell from the entry point: NULL for every reference parameter (no
 // AWT frame/canvas/applet on the console), the display size for the first two int parameters, false for booleans, 0
 // for other primitives. Uses the widest constructor.
-std::string runnable_ctor_args(const ir::JClass& cls);
+// `canvas`: a Canvas parameter gets `new Canvas()` (the PC entry: the canvas is the SDL window), not NULL.
+std::string runnable_ctor_args(const ir::JClass& cls, bool canvas = false);
 
 // The 360 entry point for a Runnable game shell with no static main (Indev): run ordered static init, construct the
 // shell (NULL AWT args + display size), then call its Runnable run() -- the same thing the Java applet's thread does.
 std::string generate_runnable_entry_point(const ir::JClass& cls);
+// The PC entry for such a shell: ordered static init, the shell made with NULL AWT args and the window's size (854x480
+// unless Common.h defines SCREEN_WIDTH/HEIGHT), run(), then the wait for its non-daemon threads (as generate_pc_entry_point).
+// `classes`: the program's classes (the shell's session class is looked up there for its constructor; none: no session is made).
+std::string generate_pc_runnable_entry_point(const ir::JClass& cls, std::span<const ir::JClass> classes = {});
 
 // Classify every reference so NONE can silently fail to integrate (the GLU flat-world bug: a GLU.reference.cpp existed
 // but its GLU.reference.h did NOT, so emit_references -- which keys off .h -- never emitted it and the game kept the
@@ -114,6 +119,7 @@ struct EmitOptions {
     std::optional<std::string> main_class;
     // A concrete Runnable shell with no static main (see detect_runnable_game_class); used when there is no main class.
     const ir::JClass* runnable_game = nullptr;
+    std::span<const ir::JClass> classes;   // the program's classes (the PC Runnable entry reads the session class's constructors)
     Platform platform = Platform::Xbox360;
 };
 

@@ -18,7 +18,9 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -54,9 +56,23 @@ struct ProcessResult {
     std::optional<Factory> factory;     // set when a factory was generated
 };
 
+// How a class is built from `argc` arguments: not at all (Java's newInstance() / getConstructor(...) throw), by its constructor
+// (`new X(a0)`), or in two phases (`(new X())->j2xInit(a0)`: the constructor the emitter split so virtual calls in it dispatch).
+enum class Construction { None, New, TwoPhase };
+using Constructible = std::function<Construction(const std::string& cls, std::size_t argc)>;   // unset: every class by `new`
+
 // Rewrite the reflection sites in one .cpp (`registry` is its class name) to a generated factory, inserted after
-// the include block.
-ProcessResult process(std::string_view text, std::string_view registry, const Registrars& registrars = {});
+// the include block. A registered class that `constructible` says has no such constructor is left out: the factory answers NULL
+// for it, as Java's newInstance() throws and the registry's catch answers null (Alpha 1.0.7's Packet11PlayerPosition).
+ProcessResult process(std::string_view text, std::string_view registry, const Registrars& registrars = {}, const Constructible& constructible = {});
+
+// Whether a generated header `header_text` of class `cls` declares a constructor of `argc` parameters (none declared: only the
+// implicit no-argument one).
+bool header_has_constructor(std::string_view header_text, std::string_view cls, std::size_t argc);
+// Whether it declares the two-phase `cls* j2xInit(...)` of `argc` parameters.
+bool header_has_two_phase_init(std::string_view header_text, std::string_view cls, std::size_t argc);
+// How the class of that header is built from `argc` arguments (the two-phase init first: such a class also has `X()`).
+Construction header_construction(std::string_view header_text, std::string_view cls, std::size_t argc);
 
 // Rewrite the reflection sites of a NON-registry file to use the shared factories. Returns the new text and how
 // many sites it rewrote.
@@ -84,6 +100,8 @@ struct RunResult {
 // Two passes over the .cpp files directly in out_dir: (1) generate a factory for each registry class from its
 // registration table; (2) rewrite reflection sites in OTHER files to reuse those factories via ReflectionFactory.h
 // (written when any factory exists). Files are rewritten in place. NotFoundError if out_dir is not a folder.
-RunResult run(const std::filesystem::path& out_dir, const Registrars& registrars = {});
+// `abstract_classes`: the classes Java declares abstract (newInstance() throws for them, so no factory builds one: Beta 1.9's
+// EntityMob is abstract through a method it inherits, which its header does not show).
+RunResult run(const std::filesystem::path& out_dir, const Registrars& registrars = {}, const std::set<std::string>& abstract_classes = {});
 
 }  // namespace cb::java::reflection_factory

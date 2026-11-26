@@ -170,6 +170,39 @@ CB_TEST("java.emitted.a_cast_argument_is_not_a_grouping_cast_and_a_list_result_k
     CB_CHECK(!jpo_has(cpp, "PathPoint"));                       // the mis-typed hoist is gone
 });
 
+// A byte[] is an unsigned-char buffer, but reading an element gives a Java byte: signed. Indev's flood fill compares its 255 markers
+// with `(byte)255` (-1); unsigned, they never matched, the markers stayed in the world, and the spawn search met block 255 and crashed.
+CB_TEST("java.emitted.a_byte_array_element_read_is_a_signed_byte", [] {
+    if (!jpo_ready("emitted-cpp")) return;
+    const JpoConverted done = jpo_convert({{"Fill.java", "public class Fill { public byte[] b = new byte[4];\n"
+                                                         " public boolean same(int i, int v) { byte m = (byte)v; return this.b[i] == m; }\n"
+                                                         " public int value(int i) { return this.b[i]; }\n"
+                                                         " public int masked(int i) { return this.b[i] & 255; }\n"
+                                                         " public void put(int i, int v) { this.b[i] = (byte)v; this.b[i]++; } }"}});
+    const std::string& cpp = done.cpp.at("Fill");
+    CB_CHECK(jpo_has(cpp, "((signed char)this->b[i]) == m"));      // -1 == -1, as in Java
+    CB_CHECK(jpo_has(cpp, "return ((signed char)this->b[i]);"));   // sign-extended, as in Java
+    CB_CHECK(jpo_has(cpp, "((signed char)this->b[i]) & 255"));      // the same 0..255 either way
+    CB_CHECK(jpo_has(cpp, "this->b[i] = "));                        // an assignment's target stays the element
+    CB_CHECK(jpo_has(cpp, "this->b[i]++"));
+    CB_CHECK(!jpo_has(cpp, "((signed char)this->b[i]) = "));   // (never an assignment to the cast)
+});
+
+// `buf.position(0).limit(n)` chains on the buffer (position(int) answers the buffer, not the getter's int), and a hoisted buffer result
+// is held by address; a static factory's pointer result (allocateDirect) stays a pointer.
+CB_TEST("java.emitted.a_buffer_position_chain_is_the_buffer", [] {
+    if (!jpo_ready("emitted-cpp")) return;
+    const JpoConverted done = jpo_convert({{"Buf.java", "import java.nio.*;\npublic class Buf { public IntBuffer b;\n"
+                                                        " public void f() { b.position(0).limit(b.capacity()); }\n"
+                                                        " public static ByteBuffer g(int n) { return ByteBuffer.allocateDirect(n).order(ByteOrder.nativeOrder()); } }"}});
+    const std::string& cpp = done.cpp.at("Buf");
+    CB_CHECK(jpo_has(cpp, "IntBuffer* j2xo1 = NULL;"));
+    CB_CHECK(jpo_has(cpp, "j2xo1 = &(this->b->position(0))"));
+    CB_CHECK(jpo_has(cpp, "j2xo1->limit(j2xo2)"));
+    CB_CHECK(jpo_has(cpp, "= ByteBuffer::allocateDirect(n)"));   // a pointer already: no address taken
+    CB_CHECK(!jpo_has(cpp, "&(ByteBuffer::allocateDirect"));
+});
+
 // a transitive `this((Block)var1, 1)` delegation threads the argument through the X-typed overload.
 CB_TEST("java.emitted.a_transitive_delegation_with_a_cast_argument_threads_blockid", [] {
     if (!jpo_ready("emitted-cpp")) return;
@@ -1385,13 +1418,14 @@ CB_TEST("java.cpp17.the_program_runs_as_the_jvm_runs_it", [] {
     Arena arena;
     const std::vector<translate::ir::Node*> units = java::frontend::lower_program(arena, src, jpo_front().tools);
     CB_CHECK_EQ(units.size(), std::size_t{1});
-    const std::string text = translate::backends::cpp17::program(*lib, arena, units);
+    const std::string text = translate::backends::cpp17::program(*lib, arena, units);   // (every file of the program, under its marker line)
     // the idioms the back end is for: lambdas, range-for, a switch expression as a lambda, real constructors for a record
     CB_CHECK(jpo_has(text, "jrt::fn<Function>(") && jpo_has(text, "jrt::each<int32_t>(xs)") && jpo_has(text, "[&]() -> ref<String> {") &&
              jpo_has(text, "std::make_shared<Modern_Point>("));
-    fs::write_text(work.path() / "program.cpp", text);
     std::vector<std::string> args(std::begin(translate::backends::cpp17::kFlags), std::end(translate::backends::cpp17::kFlags));
-    args.insert(args.end(), {"-I", fs::to_text(translate::backends::cpp17::runtime_dir()), "program.cpp", "-o", "program.exe"});
+    args.insert(args.end(), {"-I", fs::to_text(translate::backends::cpp17::runtime_dir()), "-I", "."});
+    for (const stdfs::path& s : translate::backends::cpp17::write_files(translate::backends::cpp17::split_files(text), work.path())) args.push_back(fs::to_text(s));
+    args.insert(args.end(), {"-o", "program.exe"});
     const std::string failed = jpo_gxx(args, work.path());
     CB_CHECK_EQ(failed, std::string());
     if (!failed.empty()) {
@@ -1482,9 +1516,10 @@ void corpus_runs_as_the_jvm(const std::string& name, const std::string& main_cla
     {
         Arena arena;
         const std::vector<translate::ir::Node*> units = java::frontend::lower_program(arena, src, jpo_front().tools);
-        fs::write_text(work.path() / "program.cpp", translate::backends::cpp17::program(*lib, arena, units));
         std::vector<std::string> args(std::begin(translate::backends::cpp17::kFlags), std::end(translate::backends::cpp17::kFlags));
-        args.insert(args.end(), {"-I", fs::to_text(translate::backends::cpp17::runtime_dir()), "program.cpp", "-o", "program.exe"});
+        args.insert(args.end(), {"-I", fs::to_text(translate::backends::cpp17::runtime_dir()), "-I", "."});
+        for (const stdfs::path& s : translate::backends::cpp17::write_files(translate::backends::cpp17::program_files(*lib, arena, units), work.path())) args.push_back(fs::to_text(s));
+        args.insert(args.end(), {"-o", "program.exe"});
         const std::string failed = jpo_gxx(args, work.path());
         CB_CHECK_EQ(failed, std::string());
         if (failed.empty()) {

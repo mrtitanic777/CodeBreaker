@@ -85,12 +85,17 @@ CB_TEST("java.platform_refs.detect_runnable_game_class", [] {
     std::vector<jir::JClass> indev = {refs_class("Level"), refs_runnable("Minecraft")};
     const jir::JClass* found = pr::detect_runnable_game_class(indev);
     CB_CHECK(found == &indev[1]);
-    // Alpha/Beta: Minecraft is abstract and MinecraftImpl has a parent
+    // Alpha 1.0 (no static main): Minecraft is abstract, and its one concrete subclass is what is made
     jir::JClass abstract_shell = refs_runnable("Minecraft");
     abstract_shell.is_abstract = true;
-    jir::JClass impl = refs_runnable("MinecraftImpl");
+    jir::JClass impl = refs_class("MinecraftAppletImpl");
     impl.parent = "Minecraft";
-    CB_CHECK(pr::detect_runnable_game_class(std::vector<jir::JClass>{abstract_shell, impl}) == nullptr);
+    const std::vector<jir::JClass> alpha = {abstract_shell, impl};
+    CB_CHECK(pr::detect_runnable_game_class(alpha) == &alpha[1]);
+    jir::JClass impl2 = refs_class("MinecraftImpl");
+    impl2.parent = "Minecraft";
+    CB_CHECK(pr::detect_runnable_game_class(std::vector<jir::JClass>{abstract_shell, impl, impl2}) == nullptr);   // two: no answer
+    CB_CHECK(pr::detect_runnable_game_class(std::vector<jir::JClass>{abstract_shell}) == nullptr);                // none
     // a UI Runnable has a superclass
     jir::JClass gui = refs_runnable("GuiLoadLevel");
     gui.parent = "GuiScreen";
@@ -145,6 +150,40 @@ CB_TEST("java.platform_refs.runnable_entry_constructs_with_default_arguments", [
     // no constructor: no arguments
     CB_CHECK_EQ(pr::runnable_ctor_args(refs_runnable("Bare")), "");
     CB_CHECK(refs_has(pr::generate_runnable_entry_point(refs_runnable("Bare")), "new Bare();"));
+    // the PC entry: SDL's main, none of the 360's (D3D device, heap watchdog)
+    const std::string pc = pr::generate_pc_runnable_entry_point(shell);
+    // (on PC the canvas is the SDL window: Indev's AWT mouse-look reads its size and place on the screen)
+    CB_CHECK(refs_has(pc, "Minecraft* _game = new Minecraft(new Canvas(), NULL, SCREEN_WIDTH, SCREEN_HEIGHT, false, 0, 0, NULL);"));
+    CB_CHECK(refs_has(pc, "#include \"Canvas.h\""));
+    CB_CHECK(!refs_has(pc, "@CANVAS@"));
+    CB_CHECK(refs_has(pc, "_game->run();") && refs_has(pc, "j2xThreadsWait();") && refs_has(pc, "SDL_SetMainReady();"));
+    CB_CHECK(refs_has(pc, "#define SCREEN_WIDTH 854"));
+    CB_CHECK(!refs_has(pc, "HeapTrack") && !refs_has(pc, "Display::create") && !refs_has(pc, "@NAME@"));
+    CB_CHECK(!refs_has(pc, "@SESSION@") && !refs_has(pc, "_game->session"));   // no session field: nothing
+    // a shell with a session (Alpha's, inherited from Minecraft) gets the launcher's player before run()
+    jir::Field session_field;
+    session_field.name = "session";
+    session_field.type = refs_type("Session", 0);
+    jir::JClass impl = shell;
+    impl.inherited_fields = {&session_field};
+    jir::JClass session2 = refs_class("Session");   // Alpha's: (username, session id)
+    jir::Method ctor2;
+    ctor2.name = "Session";
+    ctor2.is_ctor = true;
+    ctor2.params = {{"a", refs_type("String")}, {"b", refs_type("String")}};
+    session2.methods.push_back(ctor2);
+    const std::vector<jir::JClass> alpha_classes = {session2};
+    const std::string alpha = pr::generate_pc_runnable_entry_point(impl, alpha_classes);
+    CB_CHECK(refs_has(alpha, "if (_game->session == NULL) _game->session = new Session(JavaString(\"Player\"), JavaString(\"-\"));"));
+    CB_CHECK(refs_has(alpha, "#include \"Session.h\""));
+    CB_CHECK(alpha.find("_game->session = new") < alpha.find("_game->run();"));
+    jir::JClass session1 = refs_class("Session");   // early Indev's: (username)
+    jir::Method ctor1 = ctor2;
+    ctor1.params.pop_back();
+    session1.methods.push_back(ctor1);
+    const std::vector<jir::JClass> indev_classes = {session1};
+    CB_CHECK(refs_has(pr::generate_pc_runnable_entry_point(impl, indev_classes), "_game->session = new Session(JavaString(\"Player\"));"));
+    CB_CHECK(!refs_has(pr::generate_pc_runnable_entry_point(impl), "_game->session"));   // the class unknown: nothing
 });
 
 CB_TEST("java.platform_refs.platform_names", [] {
@@ -161,7 +200,7 @@ CB_TEST("java.platform_refs.tables", [] {
     CB_CHECK_EQ(repl.size(), std::size_t{4});
     CB_CHECK((repl.at("Input") == std::vector<std::string>{"Keyboard", "Mouse", "Controllers"}));
     CB_CHECK((repl.at("Audio") == std::vector<std::string>{"SoundSystem"}));
-    CB_CHECK((repl.at("NIOBuffers") == std::vector<std::string>{"ByteBuffer", "FloatBuffer", "IntBuffer"}));
+    CB_CHECK((repl.at("NIOBuffers") == std::vector<std::string>{"ByteBuffer", "FloatBuffer", "IntBuffer", "ShortBuffer"}));
 });
 
 CB_TEST("java.platform_refs.real_reference_layer_is_complete", [] {

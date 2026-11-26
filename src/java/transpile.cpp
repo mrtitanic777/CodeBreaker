@@ -153,6 +153,7 @@ void Conversion::write_platform_layer(std::span<const ir::JClass> classes, const
     // No static main? A concrete top-level Runnable game shell (Indev's Minecraft) gets a construct-and-run() entry; Alpha and Beta (an
     // abstract Minecraft plus MinecraftImpl) answer none here and keep the Beta-specific Main.reference.cpp.
     if (!emit_options.main_class) emit_options.runnable_game = platform_refs::detect_runnable_game_class(classes);
+    emit_options.classes = classes;
     emit_options.platform = platform_refs::platform_of(platform);
     const platform_refs::Emitted emitted = platform_refs::emit_references(out_dir_, reference_dir, emit_options);
     say(std::format("[platform] emitted {} platform references (agnostic layer, replacing stubs): {}", emitted.bases.size(), trn_names({emitted.bases.begin(), emitted.bases.end()})));
@@ -274,6 +275,7 @@ Summary Conversion::run() {
     say("[resolve] inheritance + MI forwards + type resolver...");
     corpus::resolve_inheritance(classes);
     corpus::compute_mi_forwards(classes);
+    corpus::compute_unhidden_overloads(classes);
     types::TypeResolver resolver =
         corpus::build_resolver(classes, {.value_types = options_.value_types, .profile = &chosen.type, .runtime = &services_.runtime, .markers = dropped.markers});
     // Classes whose constructor makes a virtual call that Java would dispatch to the override (Block's isOpaqueCube, Entity's entityInit):
@@ -337,7 +339,10 @@ Summary Conversion::run() {
     // Reflection factories: Java class-registry reflection (getConstructor/newInstance -> a NULL stub: the entity-spawn, tile-load and
     // packet-parse crash) becomes a real generated factory switch built from the registration table, and reuse sites (BlockSign,
     // SpawnerAnimals) call it through a shared header. It runs before the rules scan so the reflection-unsupported findings drop.
-    const reflection_factory::RunResult factories = reflection_factory::run(out_dir_, registrars_of(project));
+    std::set<std::string> abstract_classes;
+    for (const ir::JClass& c : classes)
+        if (c.is_abstract && !c.is_interface) abstract_classes.insert(c.name);
+    const reflection_factory::RunResult factories = reflection_factory::run(out_dir_, registrars_of(project), abstract_classes);
     if (factories.total_sites != 0) {
         say(std::format("[reflect] {} registries -> factories ({} classes), {} sites rewritten ({} reused)", factories.registries.size(), factories.total_classes,
                         factories.total_sites, factories.reused.size()));
