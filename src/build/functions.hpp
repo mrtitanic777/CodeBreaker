@@ -59,6 +59,8 @@ using Reasons = OrderedMap<std::string, std::string>;         // {function name:
 const std::vector<std::string>& cflags16();
 // The PowerPC compiler's options.
 const std::vector<std::string>& cflags_powerpc();
+// The x64 compiler's: the same, for Visual C++'s x64 cl.
+const std::vector<std::string>& cflags_x64();
 
 // ---- texts ----------------------------------------------------------------------------------------------------------
 
@@ -66,6 +68,13 @@ const std::vector<std::string>& cflags_powerpc();
 std::string prototype(std::string_view text);
 // A definition with the same signature that does nothing.
 std::string stand_in(std::string_view text);
+// A C++ method's text is named `Class::member` (build_msvc compiles it as C++, and finds it in the link map by its decorated
+// name, which starts with member_symbol_prefix: `ns::Shape::vf2` is `?vf2@Shape@ns@@`).
+bool is_member_name(std::string_view name);
+std::string member_symbol_prefix(std::string_view qualified);
+// A method's stand-in: stand_in's, with the linker's alternate name of the method kept (`#pragma comment(linker,
+// "/ALTERNATENAME:...")`), so C that calls it by its C name still links.
+std::string stand_in_member(std::string_view text);
 // The C name behind a linker symbol (`_NAME@8`, `NAME_`, `_NAME`).
 std::string plain_symbol(std::string_view symbol);
 // The options one function's text asks for on top of the module's: the Windows prologue for an export, the frame kept
@@ -178,6 +187,20 @@ struct Tools32 {
 // The Xbox 360 SDK's PowerPC compiler and linker.
 struct PowerPcTools {
     std::filesystem::path cl, link, lib;
+};
+
+// Visual C++'s x64 compiler and linker (Hostx64/x64): no library is linked, the rebuilt image reaches the original for the rest.
+struct X64Tools {
+    std::filesystem::path cl, link;
+};
+
+// A build with a Microsoft compiler and linker: the tools, the compiler's options, the linker's options of the machine, the library
+// linked last (none: empty), and the kind of object the cache keeps the compiles under.
+struct MsvcBuild {
+    std::filesystem::path cl, link, lib;
+    std::vector<std::string> cflags;
+    std::vector<std::string> link_flags;
+    std::string key;
 };
 
 struct Import16 {
@@ -323,6 +346,14 @@ public:
     BuiltPowerPc build_powerpc(const PowerPcTools& tools, std::string_view header, const Texts& texts,
                                std::span<const std::string> order, std::span<const std::string> externs,
                                const std::filesystem::path& outdir, std::uint64_t base, std::optional<int> jobs = std::nullopt);
+    // An x64 module's functions, one object each, linked into one DLL at `base` (fixed there: it is run beside the original).
+    BuiltPowerPc build_x64(const X64Tools& tools, std::string_view header, const Texts& texts, std::span<const std::string> order,
+                           const std::filesystem::path& outdir, std::uint64_t base, std::optional<int> jobs = std::nullopt);
+    // What both are: every function compiled on its own by a Microsoft compiler, the rejected ones replaced by stand-ins, `externs`
+    // each a function of its own that does nothing, and one DLL linked at `base`.
+    BuiltPowerPc build_msvc(const MsvcBuild& tools, std::string_view header, const Texts& texts, std::span<const std::string> order,
+                            std::span<const std::string> externs, const std::filesystem::path& outdir, std::uint64_t base,
+                            std::optional<int> jobs = std::nullopt);
 
     // The digest of each function's object ("stand-in:" in front of a stand-in's, "the original's" for a function left to
     // the original) in the last build of a folder; nullopt for a folder not built.

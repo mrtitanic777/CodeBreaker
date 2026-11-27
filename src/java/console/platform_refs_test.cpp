@@ -1,6 +1,7 @@
 // platform_refs: the generic entry points, the detection of the game's main class, and the emission of the real
 // hand-written platform layer from config/java/platform/{reference,companions} (the real files, read in place).
 #include <set>
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,13 @@ namespace stdfs = std::filesystem;
 stdfs::path refs_real_reference() { return testing::data_path("../config/java/platform/reference"); }
 
 bool refs_has(const std::string& text, std::string_view needle) { return text.find(needle) != std::string::npos; }
+
+// A file's text without carriage returns: an emitted copy and its source compare whatever line endings each was written with.
+std::string refs_lf(const stdfs::path& p) {
+    std::string t = fs::read_text(p);
+    t.erase(std::remove(t.begin(), t.end(), '\r'), t.end());
+    return t;
+}
 
 jir::JClass refs_class(const std::string& name) {
     jir::JClass c;
@@ -208,7 +216,7 @@ CB_TEST("java.platform_refs.real_reference_layer_is_complete", [] {
     const std::set<std::string> bases = pr::available_references(dir);
     CB_CHECK(bases.contains("GL11") && bases.contains("Audio") && bases.contains("Input") && bases.contains("ZipFile"));
     CB_CHECK(!bases.contains("Main"));   // Main.reference.cpp has no header
-    CB_CHECK_EQ(bases.size(), std::size_t{20});
+    CB_CHECK_EQ(bases.size(), std::size_t{25});
     // every reference that has a .cpp has its .h too (the GLU flat-world trap): nothing is orphaned
     const pr::Audit audit = pr::audit_references(dir);
     CB_CHECK(audit.orphans.empty());
@@ -346,6 +354,195 @@ CB_TEST("java.platform_refs.emit_entry_point_choices", [] {
     }
 });
 
+CB_TEST("java.platform_refs.layers_replace_the_base_references", [] {
+    fs::ScopedTempDir dir("cb-refs-layers");
+    const stdfs::path base = dir.path() / "platform" / "pc" / "reference";
+    const stdfs::path shared = dir.path() / "platform" / "reference";
+    const stdfs::path d3d9 = dir.path() / "platform" / "pc" / "d3d9" / "reference";
+    for (const stdfs::path& p : {base, shared, d3d9, shared.parent_path() / "companions", d3d9.parent_path() / "companions"}) stdfs::create_directories(p);
+    fs::write_text(base / "GL11.reference.h", "pc gl\n");
+    fs::write_text(base / "GL11.reference.cpp", "pc gl cpp\n");
+    fs::write_text(base / "GL13.reference.h", "pc gl13\n");
+    fs::write_text(base / "GL13.reference.cpp", "pc gl13 cpp\n");
+    fs::write_text(base / "Input.reference.h", "pc input\n");
+    fs::write_text(base / "Display.reference.h", "pc display\n");
+    fs::write_text(shared / "GL11.reference.h", "d3d9 gl\n");
+    fs::write_text(shared / "GL11.reference.cpp", "d3d9 gl cpp\n");
+    fs::write_text(shared / "GL13.reference.h", "d3d9 gl13\n");                 // header-only over the PC's .h + .cpp
+    fs::write_text(shared / "Display.reference.h", "360 display\n");            // not taken: the layer names only GL11, GL13
+    fs::write_text(shared.parent_path() / "companions" / "Textures.h", "360 textures\n");   // nor its companions
+    fs::write_text(d3d9 / "Display.reference.h", "d3d9 display\n");
+    fs::write_text(d3d9.parent_path() / "companions" / "Common.h", "pc d3d9 common\n");
+    const std::vector<pr::Layer> layers = {{shared, {"GL11", "GL13"}}, {d3d9, {}}};
+
+    const std::map<std::string, stdfs::path> sources = pr::reference_sources(base, layers);
+    CB_CHECK(sources.at("GL11") == shared && sources.at("GL13") == shared && sources.at("Display") == d3d9 && sources.at("Input") == base);
+    CB_CHECK_EQ(sources.size(), std::size_t{4});
+
+    fs::ScopedTempDir out("cb-refs-layers-out");
+    fs::write_text(out.path() / "GL13.cpp", "// ============================ PLATFORM REFERENCE ============================\nstale\n");
+    pr::EmitOptions options;
+    options.platform = pr::Platform::PcOpenGl;
+    options.layers = layers;
+    options.label = "PC (SDL2 + Direct3D 9)";
+    pr::emit_references(out.path(), base, options);
+    const std::string gl = fs::read_text(out.path() / "GL11.h");
+    CB_CHECK(refs_has(gl, "d3d9 gl") && refs_has(gl, "PC (SDL2 + Direct3D 9) platform layer"));
+    CB_CHECK(refs_has(gl, "config/java/platform/reference/GL11.reference.h"));   // the folder it came from
+    CB_CHECK(refs_has(fs::read_text(out.path() / "GL11.cpp"), "d3d9 gl cpp"));
+    CB_CHECK(refs_has(fs::read_text(out.path() / "GL13.h"), "d3d9 gl13"));
+    CB_CHECK(!stdfs::exists(out.path() / "GL13.cpp"));                           // the PC's .cpp is not left beside it
+    CB_CHECK(refs_has(fs::read_text(out.path() / "Display.h"), "d3d9 display"));
+    CB_CHECK(refs_has(fs::read_text(out.path() / "Display.h"), "config/java/platform/pc/d3d9/reference/Display.reference.h"));
+    CB_CHECK(refs_has(fs::read_text(out.path() / "Input.h"), "pc input"));
+    CB_CHECK(refs_has(fs::read_text(out.path() / "Common.h"), "pc d3d9 common"));   // a whole layer brings its companions
+    CB_CHECK(!stdfs::exists(out.path() / "Textures.h"));                         // a named-only layer does not
+});
+
+CB_TEST("java.platform_refs.the_pc_direct3d9_layer_is_the_shared_renderer", [] {
+    const stdfs::path pc = testing::data_path("../config/java/platform/pc/reference");
+    const stdfs::path d3d9 = testing::data_path("../config/java/platform/pc/d3d9/reference");
+    pr::EmitOptions options;
+    options.platform = pr::Platform::PcOpenGl;
+    options.main_class = "Minecraft";
+    options.layers = {{refs_real_reference(), {"GL11", "GLU", "GL13", "ARBMultitexture", "Gpu", "GpuShaders", "GpuD3D9"}}, {d3d9, {}}};
+    options.label = "PC (SDL2 + Direct3D 9)";
+    fs::ScopedTempDir out("cb-refs-pcd3d9");
+    pr::emit_references(out.path(), pc, options);
+    // the renderer is the Xbox 360's own file, word for word below the banner
+    const std::string gl = fs::read_text(out.path() / "GL11.cpp");
+    CB_CHECK(refs_has(refs_lf(out.path() / "GL11.cpp"), refs_lf(refs_real_reference() / "GL11.reference.cpp")));
+    CB_CHECK(refs_has(fs::read_text(out.path() / "GL11.h"), "namespace GL11 = j2xgl;"));
+    CB_CHECK(refs_has(fs::read_text(out.path() / "GLU.h"), "namespace GLU = j2xgl;"));
+    CB_CHECK(refs_has(fs::read_text(out.path() / "GL13.h"), "j2xgl::glActiveTexture"));
+    CB_CHECK(refs_has(fs::read_text(out.path() / "ARBMultitexture.h"), "j2xgl::glActiveTexture"));
+    // the backend is the Xbox 360's Direct3D 9 one, the GL core knows no API
+    CB_CHECK(refs_has(refs_lf(out.path() / "GpuD3D9.cpp"), refs_lf(refs_real_reference() / "GpuD3D9.reference.cpp")));
+    CB_CHECK(!refs_has(gl, "IDirect3D") && !refs_has(gl, "D3DRS_") && refs_has(gl, "gpu::draw("));
+    CB_CHECK(!stdfs::exists(out.path() / "GpuD3D11.cpp"));
+    CB_CHECK(!stdfs::exists(out.path() / "GL13.cpp") && stdfs::exists(out.path() / "GLU.cpp"));   // (GL13 is header-only here)
+    // the window and device are the PC's Direct3D 9 Display; Direct3D and the D3DX stand-in come with it
+    CB_CHECK(refs_has(fs::read_text(out.path() / "Display.cpp"), "Direct3DCreate9"));
+    CB_CHECK(refs_has(fs::read_text(out.path() / "Common.h"), "#include \"J2xD3DX9.h\""));
+    CB_CHECK(refs_has(fs::read_text(out.path() / "J2xD3DX9.h"), "D3DCompile"));
+    // the PC's other platform files stand; nothing of the 360's beyond the renderer comes along
+    CB_CHECK(refs_has(fs::read_text(out.path() / "Input.h"), "config/java/platform/pc/reference/Input.reference.h"));
+    CB_CHECK(!stdfs::exists(out.path() / "Textures.h") && !stdfs::exists(out.path() / "Shaders.h") && !stdfs::exists(out.path() / "XactAudio.h"));
+    // and no OpenGL anywhere in what the PC's Direct3D 9 build compiles
+    for (const char* f : {"GL11.cpp", "GLU.cpp", "Display.cpp", "GL11.h", "GL13.h"})
+        CB_CHECK(!refs_has(fs::read_text(out.path() / f), "<GL/gl.h>") && !refs_has(fs::read_text(out.path() / f), "SDL_GL_"));
+});
+
+CB_TEST("java.platform_refs.the_pc_direct3d11_layer_is_the_shared_renderer_on_its_own_backend", [] {
+    const stdfs::path pc = testing::data_path("../config/java/platform/pc/reference");
+    const stdfs::path d3d11 = testing::data_path("../config/java/platform/pc/d3d11/reference");
+    pr::EmitOptions options;
+    options.platform = pr::Platform::PcOpenGl;
+    options.main_class = "Minecraft";
+    options.layers = {{refs_real_reference(), {"GL11", "GLU", "GL13", "ARBMultitexture", "Gpu", "GpuShaders"}}, {d3d11, {}}};
+    options.label = "PC (SDL2 + Direct3D 11)";
+    fs::ScopedTempDir out("cb-refs-pcd3d11");
+    pr::emit_references(out.path(), pc, options);
+    // the GL core is the Xbox 360's file, word for word; the backend and the Display are Direct3D 11's
+    CB_CHECK(refs_has(refs_lf(out.path() / "GL11.cpp"), refs_lf(refs_real_reference() / "GL11.reference.cpp")));
+    CB_CHECK(refs_has(fs::read_text(out.path() / "GL11.h"), "PC (SDL2 + Direct3D 11) platform layer"));
+    CB_CHECK(refs_has(fs::read_text(out.path() / "GpuD3D11.cpp"), "ID3D11Device"));
+    CB_CHECK(refs_has(fs::read_text(out.path() / "GpuD3D11.cpp"), "kGlVertexStage"));   // the shared pipeline, not its own copy
+    CB_CHECK(refs_has(fs::read_text(out.path() / "Display.cpp"), "D3D11CreateDeviceAndSwapChain"));
+    CB_CHECK(refs_has(fs::read_text(out.path() / "Display.cpp"), "D3D_DRIVER_TYPE_WARP"));
+    CB_CHECK(stdfs::exists(out.path() / "Gpu.h") && stdfs::exists(out.path() / "GpuShaders.h"));
+    // nothing of Direct3D 9: no backend, no D3DX stand-in, the PC's own Common.h (with the layer's diagnostics)
+    CB_CHECK(!stdfs::exists(out.path() / "GpuD3D9.cpp") && !stdfs::exists(out.path() / "J2xD3DX9.h"));
+    CB_CHECK(refs_has(fs::read_text(out.path() / "Common.h"), "#define J2X_UNHANDLED"));
+    CB_CHECK(!refs_has(fs::read_text(out.path() / "Common.h"), "d3d9"));
+    for (const char* f : {"GL11.cpp", "GLU.cpp", "Display.cpp", "GpuD3D11.cpp", "GL11.h"})
+        CB_CHECK(!refs_has(fs::read_text(out.path() / f), "<GL/gl.h>") && !refs_has(fs::read_text(out.path() / f), "d3d9.h"));
+});
+
+// Direct3D 10 and 12: the same shared renderer, each on its own backend and Display.
+CB_TEST("java.platform_refs.the_pc_direct3d10_and_12_layers_are_the_shared_renderer_on_their_own_backends", [] {
+    const stdfs::path pc = testing::data_path("../config/java/platform/pc/reference");
+    struct Api { const char* dir; const char* backend; const char* device; const char* create; const char* label; };
+    const Api apis[] = {{"d3d10", "GpuD3D10.cpp", "ID3D10Device", "D3D10CreateDeviceAndSwapChain", "PC (SDL2 + Direct3D 10)"},
+                        {"d3d12", "GpuD3D12.cpp", "ID3D12GraphicsCommandList", "D3D12CreateDevice", "PC (SDL2 + Direct3D 12)"}};
+    for (const Api& api : apis) {
+        pr::EmitOptions options;
+        options.platform = pr::Platform::PcOpenGl;
+        options.main_class = "Minecraft";
+        options.layers = {{refs_real_reference(), {"GL11", "GLU", "GL13", "ARBMultitexture", "Gpu", "GpuShaders"}},
+                          {testing::data_path(std::string("../config/java/platform/pc/") + api.dir + "/reference"), {}}};
+        options.label = api.label;
+        fs::ScopedTempDir out(std::string("cb-refs-pc") + api.dir);
+        pr::emit_references(out.path(), pc, options);
+        CB_CHECK(refs_has(refs_lf(out.path() / "GL11.cpp"), refs_lf(refs_real_reference() / "GL11.reference.cpp")));
+        CB_CHECK(refs_has(fs::read_text(out.path() / "GL11.h"), std::string(api.label) + " platform layer"));
+        CB_CHECK(refs_has(fs::read_text(out.path() / api.backend), api.device));
+        CB_CHECK(refs_has(fs::read_text(out.path() / api.backend), "kGlVertexStage"));   // the shared pipeline, not its own copy
+        CB_CHECK(refs_has(fs::read_text(out.path() / "Display.cpp"), api.create));
+        CB_CHECK(refs_has(fs::read_text(out.path() / "Display.cpp"), "WARP"));         // a computer without the card still runs it
+        CB_CHECK(stdfs::exists(out.path() / "Gpu.h") && stdfs::exists(out.path() / "GpuShaders.h"));
+        // no other API's backend, no D3DX stand-in, the PC's own Common.h
+        for (const char* other : {"GpuD3D9.cpp", "GpuD3D10.cpp", "GpuD3D11.cpp", "GpuD3D12.cpp"})
+            CB_CHECK(std::string(other) == api.backend || !stdfs::exists(out.path() / other));
+        CB_CHECK(!stdfs::exists(out.path() / "J2xD3DX9.h"));
+        CB_CHECK(refs_has(fs::read_text(out.path() / "Common.h"), "#define J2X_UNHANDLED"));
+        for (const char* f : {"GL11.cpp", "GLU.cpp", "Display.cpp", "GL11.h"})
+            CB_CHECK(!refs_has(fs::read_text(out.path() / f), "<GL/gl.h>") && !refs_has(fs::read_text(out.path() / f), "d3d9.h"));
+    }
+    // Direct3D 10 has no B8G8R8A8 (10.1 added it): its resources are R8G8B8A8 and the shaders swap red and blue
+    const std::string d3d10 = fs::read_text(testing::data_path("../config/java/platform/pc/d3d10/reference/GpuD3D10.reference.cpp"));
+    CB_CHECK(!refs_has(d3d10, "B8G8R8A8_UNORM") && refs_has(d3d10, "vc.bgra") && refs_has(d3d10, "Sample(samp0, t0.xy / t0.w).bgra"));
+    // Direct3D 12 waits for the GPU before reusing a frame's allocator, and frees what the game lets go of only after it
+    const std::string d3d12 = fs::read_text(testing::data_path("../config/java/platform/pc/d3d12/reference/GpuD3D12.reference.cpp"));
+    CB_CHECK(refs_has(d3d12, "_wait(g_allocFence[g_frame]);") && refs_has(d3d12, "_retire(t->res, t->slot);"));
+    // display lists share pages (a committed resource per list blocked in CreateCommittedResource under memory pressure)
+    CB_CHECK(refs_has(d3d12, "_pageAlloc(size, pg, offset)") && !refs_has(d3d12, "CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_COMMON, 0, __uuidof(ID3D12Resource), (void**)&res)) || !res) return 0;"));
+    // the device is released before the process ends (exit with a live Direct3D 12 device hung in the driver), and a window or
+    // device that cannot be made ends the program rather than letting it run without a renderer
+    for (const char* api : {"d3d10", "d3d11", "d3d12"}) {
+        const std::string display = fs::read_text(testing::data_path(std::string("../config/java/platform/pc/") + api + "/reference/Display.reference.cpp"));
+        CB_CHECK(refs_has(display, "std::atexit(release_at_exit);") && refs_has(display, "std::exit(3);"));
+    }
+});
+
+// The PC's sound closes its device before the statics go: SDL's audio thread mixed from freed sources as the program ended.
+CB_TEST("java.platform_refs.the_pc_audio_device_closes_before_exit", [] {
+    const std::string audio = fs::read_text(testing::data_path("../config/java/platform/pc/reference/Audio.reference.cpp"));
+    CB_CHECK(refs_has(audio, "std::atexit(closeDevice);") && refs_has(audio, "SDL_CloseAudioDevice(g_dev);"));
+});
+
+// glTexGen: the layer generates unit 0's coordinates in the shared vertex stage (object and eye planes) and samples them
+// projectively; the PC's OpenGL layer forwards the calls.
+CB_TEST("java.platform_refs.texture_coordinate_generation_is_in_both_gl_layers", [] {
+    const std::string h = fs::read_text(refs_real_reference() / "GL11.reference.h");
+    const std::string gl = fs::read_text(refs_real_reference() / "GL11.reference.cpp");
+    const std::string shaders = fs::read_text(refs_real_reference() / "GpuShaders.reference.h");
+    CB_CHECK(refs_has(h, "void glTexGeni(int coord, int pname, int param);") && refs_has(h, "GL_OBJECT_LINEAR = 0x2401"));
+    CB_CHECK(refs_has(gl, "case GL_TEXTURE_GEN_Q:") && refs_has(gl, "!_texGenObject()"));   // (object coordinates: no eye-space batch)
+    CB_CHECK(refs_has(shaders, "dot(P, gGenO[0])") && refs_has(shaders, "dot(e, gGenE[0])") && refs_has(shaders, "out float4 ot0"));
+    const std::string pc = fs::read_text(testing::data_path("../config/java/platform/pc/reference/GL11.reference.h"));
+    CB_CHECK(refs_has(pc, "void glTexGen(int coord, int pname, FloatBuffer* params);") && refs_has(pc, "GL_TEXTURE_GEN_S = 0x0C60"));
+});
+
+// One shader pipeline for every backend: the vertex and fragment stages live in GpuShaders.h, the backends only wrap them.
+CB_TEST("java.platform_refs.the_backends_share_one_pipeline", [] {
+    const std::string shared = fs::read_text(refs_real_reference() / "GpuShaders.reference.h");
+    CB_CHECK(refs_has(shared, "void glVertex(") && refs_has(shared, "float4 glFragment("));
+    std::vector<std::string> backends = {fs::read_text(refs_real_reference() / "GpuD3D9.reference.cpp")};
+    for (const char* api : {"d3d10", "d3d11", "d3d12"})
+        backends.push_back(fs::read_text(testing::data_path(std::string("../config/java/platform/pc/") + api + "/reference/Gpu" +
+                                                            (std::string("D3D") + (api + 3)) + ".reference.cpp")));
+    for (const std::string& backend : backends) {
+        CB_CHECK(refs_has(backend, "kGlVertexStage") && refs_has(backend, "kGlFragmentStage"));
+        CB_CHECK(!refs_has(backend, "toLight(") && !refs_has(backend, "env(o,"));   // (no private copy of the maths)
+        CB_CHECK(refs_has(backend, "gGenO") && refs_has(backend, "t0.xy / t0.w"));    // (texgen's constants, the projective sample)
+    }
+    // the core names no API
+    const std::string gl = fs::read_text(refs_real_reference() / "GL11.reference.cpp");
+    for (const char* api : {"IDirect3D", "ID3D10", "ID3D11", "ID3D12", "D3DRS_", "D3DXMATRIX", "d3d9.h", "d3d10.h", "d3d11.h", "d3d12.h"})
+        CB_CHECK(!refs_has(gl, api));
+});
+
 CB_TEST("java.platform_refs.emit_removes_a_stale_skipped_reference_but_not_a_stub", [] {
     RefsLayer layer;
     // a previous run wrote ZipFile.h with the banner; a user-written ZipFile.cpp has none
@@ -370,7 +567,7 @@ CB_TEST("java.platform_refs.emit_the_real_layer", [] {
     for (const std::string& b : e.bases) {
         if (pr::available_references(refs_real_reference()).contains(b)) references.insert(b);
     }
-    CB_CHECK_EQ(references.size(), std::size_t{19});   // the 20 references less the skipped ZipFile
+    CB_CHECK_EQ(references.size(), std::size_t{24});   // the 25 references less the skipped ZipFile
     CB_CHECK(pr::verify_integrated(out.path(), references).empty());
     CB_CHECK(fs::read_text(out.path() / "SoundSystem.h").find("#include \"Audio.h\"") != std::string::npos);
     CB_CHECK(fs::read_text(out.path() / "Main.cpp").find("Minecraft::main(args);") != std::string::npos);

@@ -135,6 +135,8 @@ function starts found (the entry point, what it calls, what begins after another
 | timer-dump.exe | PlayStation | JaCzekanski/ps1-tests (timer-dump) | MIT | 76 | rebuilds identical, verified |
 | timers.exe | PlayStation | JaCzekanski/ps1-tests (timers) | MIT | 89 | rebuilds identical, verified |
 
+On a disc (2026-11-26): CPUADD.exe put on a PlayStation disc as SLUS_000.01, with a SYSTEM.CNF that boots it (`work/ps1disc/make.py`), as a cooked `.iso`, a raw mode 2 `.bin` and its `.cue`. `inspect` says "PlayStation disc, boots SLUS_000.01". `convert` of the `.cue` writes SLUS_000.01.s, the same source as CPUADD.exe's own. `check` of the `.bin` verifies 50 of 50. No PlayStation disc with published source was found, so the disc was made here around a program that has one.
+
 ## Game Boy Advance homebrew (the GBA lane)
 
 Open-source GBA ROMs with published source, downloaded 2026-11-15 as binaries from the authors' own repositories (kept outside the repository, in
@@ -274,8 +276,11 @@ taken across its groups) and vrgl117-games/sblobber64 (MIT; a libdragon game in 
 `n64brew-jam-1`). Nothing downloaded was run. Each is written as GNU as source by `source/n64_writer` and built again by CodeBreaker's
 own big-endian MIPS assembler (`reach --judge`: every function of the original verified, which for an identical rebuild is the rebuild
 itself; the unit test `engine.machine_n64.homebrew` also runs every function of the original and of the rebuilt ROM in `emulate/r4300` from
-two states, and runs the whole program from its entry point for three million instructions). The RSP and the RDP are not run: the programs
-that draw with them do so with their registers and display lists as logged writes.
+two states, and runs the whole program from its entry point for three million instructions). Since 2026-11-26 a function that starts the
+RSP has its microcode run to its BREAK in `emulate/rsp`, and every display list handed to the RDP is compared as its commands (`emulate/rdp`;
+the RDP is not run, so there are no pixels). RSP DCT FastDCTBlockDecode: its task runs to its BREAK and the ROM still rebuilds identical.
+RDP AlphaCompare: 3,696 RDP commands read (`engine.machine_n64.rsp_tasks_run_and_rdp_lists_are_read`). The microcode of the three RSP DCT
+ROMs reads back word for word through the RSP decoder (`decompile.mips.rsp.peterlemon_microcode_reads_back`).
 
 | Programs | Platform | Author / source | License | Functions | Result |
 |---|---|---|---|---|---|
@@ -410,6 +415,72 @@ Open-source homebrew with published source, binaries only (GitHub releases), kep
 | NX-Shell.nro (4.01, 8.4 MB) | Switch | https://github.com/joel16/NX-Shell | GPL-2.0 | 14,580 | rebuilds identical (36 s); 14,580 verified; 600 of 600 runs equal |
 
 Only what flow reaches (calls, branches, relocation targets, and stretches that begin with a function prologue) is code; jump tables are not followed. Most sampled runs end at a data abort, because a function is called with made-up pointers.
+
+## Windows x64 (64-bit PE32+, the pe64 writer)
+
+64-bit Windows programs from this machine's own Windows 11 (build 26300) `C:\Windows\System32`, read in place (never copied into the repository),
+written as NASM source by `source/pe64_writer` (over `source/x64_writer`) with `codebreaker pe-source` and assembled again by x86asm
+(2026-11-26). No C yet (phase 2); the functions are the ones flow reaches from the entry, the exports and `.pdata`.
+
+| Program | Functions | Result |
+|---|---|---|
+| notepad.exe | 466 | rebuilds identical (8 s) |
+| calc.exe | 31 | rebuilds identical (1 s) |
+| cmd.exe | 883 | rebuilds identical (9 s) |
+| kernel32.dll | 3,233 | rebuilds identical (26 s) |
+| user32.dll | not counted | rebuilds identical (39 s) |
+| ntdll.dll | 6,313 | rebuilds identical (2 min 13 s) |
+
+### As C, built with Visual C++ x64 and judged (the win64 lane, `codebreaker check`)
+
+The same programs as C (2026-11-26): the Microsoft runtime's functions identified by the x64 signatures (Visual C++ 14.16-14.51,
+the Universal CRT) and left to the original, every other function decompiled, compiled on its own with Visual C++ 14.51's x64 `cl`,
+linked into one DLL beside the original, and run beside the original's in Unicorn's x64 one function at a time.
+Weak: equivalent with a limit (low coverage, a stand-in callee) or only ever faulting alike. Teeth (`check --teeth`): of the
+functions deliberately broken, the share caught among those it had called verified, among the weak ones, and in all.
+
+Lane revision 7 (2026-11-26) adds guided inputs (`Win64Lane::guided_inputs`): each run of the original is traced (every
+conditional jump, setcc and cmovcc of the function with the comparison before it, and where a compared register was loaded
+from), and verify/guided turns each comparison the other way, in an argument, in what imports return, or in the memory the value
+was read from (a field behind a pointer argument, a global). Where a run faults on an address it loaded, the place that address
+came from gets a pointer of its own, until the run gets past. Every case of a switch (a bound compared before an indirect jump) is
+tried. The fixed inputs gain scratch memory of zeros (null pointers, zero counts) and imports that hand back a pointer.
+
+| Program | Functions | Runtime library | Verified | Weak | Unverified | Does not compile | No source | Teeth: verified / weak / all |
+|---|---|---|---|---|---|---|---|---|
+| notepad.exe, revision 6 | 386 | 24 (Visual C++ 14.38) | 117 | 136 | 65 | 31 | 13 | 62 of 88 (70%) / 32 of 54 (59%) / 94 of 142 (66%) |
+| notepad.exe, revision 7 | 386 | 24 | 141 | 90 | 103 | 31 | 13 | 86 of 105 (81%) / 24 of 34 (70%) / 110 of 139 (79%) |
+| cmd.exe, revision 6 | 665 | 23 | 143 | 266 | 148 | 65 | 20 | 54 of 88 (61%) / 22 of 47 (46%) / 76 of 135 (56%) |
+| cmd.exe, revision 7 | 665 | 23 | 143 | 230 | 185 | 65 | 20 | 61 of 86 (71%) / 18 of 32 (56%) / 79 of 118 (67%) |
+| calc.exe, revision 6 | 22 | 4 | 5 | 5 | 5 | 2 | 1 | |
+
+The revision 7 rows were made with a newer decompiler (the tree of 2026-11-26, 11:41 PM), which writes 16 more functions of
+notepad and one more of cmd than revision 6's did (the classes add up to 402 and 666: the decompiler's functions beyond
+the ones the module's unwind table states). The same build with the guided inputs turned off (`CB_NO_GUIDED=1`) gives
+notepad 128 verified, 134 weak, 72 unverified (teeth 78% / 47% / 67%) and cmd 145, 253, 160 (69% / 43% / 61%): the guided inputs
+turn 13 of notepad's weak functions into verified ones, and on both programs they mostly find differences no input reached before
+(31 more unverified on notepad, 25 on cmd).
+
+### As C++, its classes from the run-time type information (2026-11-26)
+
+A C++ program comes back as C++: `symbols/cpp_classes_x64` reads Visual C++'s x64 RTTI (complete object locators, type descriptors,
+hierarchy descriptors, base class arrays) and the virtual function tables after them, and `decompile/cpp_text_x64` declares each of
+the program's own classes (not the C++ library's, WRL's, WIL's, ATL's or a template instance's) with its virtual functions in table
+order, its data members where its methods read them through `this`, and writes as members the functions of its own table and its
+constructors and destructors (a function that stores the class's table into its first argument). The methods are compiled as C++
+by the x64 `cl` (/TP), the other functions stay C, and the win64 lane judges both (as in the tree of 2026-11-26, 11:45 PM).
+`decompile` writes such a program as one `.cpp` file. The functions the tables hold are decompiled too (a leaf function has no
+unwind entry): the 16 more of notepad above.
+
+| Program | Functions | Classes | Methods | Methods verified | Verified | Weak | Unverified | Does not compile | No source |
+|---|---|---|---|---|---|---|---|---|---|
+| shapes.exe (the test program, `src/symbols/testdata/x64_classes`) | 46 | 5 | 20 | 18 | 14 | 21 | 4 | 0 | 2 |
+| SecurityHealthHost.exe (130 KB) | 295 | 6 | 13 | 10 (8, 2 weak) | 131 | 75 | 60 | 24 | 7 |
+
+SecurityHealthHost's classes: CClassFactory and CSurrogate (each on WRL's RuntimeClass, which is not declared), IRefCounted and
+ILockable (interfaces of pure virtual functions), CommonUtil::CHResultException, and CError : CHResultException. Of its 13 methods
+one diverges (deps-differ) and two do not compile (one a decompiler error its C has too, one a pointer conversion C allows and C++
+does not).
 
 ## PlayStation 4, PlayStation 5 and Xbox One / Series homebrew (the ps4, ps5 and xboxone lanes)
 

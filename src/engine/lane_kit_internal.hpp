@@ -89,6 +89,7 @@ public:
                                                                                             std::span<const decompile::decompiler::Va> starts) override;
     std::map<decompile::decompiler::Va, std::string> program_names(const std::filesystem::path& module) override;
     std::set<decompile::decompiler::Va> runtime_functions(const std::filesystem::path& module) override;
+    std::map<decompile::decompiler::Va, decompile::decompiler::LibraryFunction> pe_library(const std::filesystem::path& module) override;
 
     // The link lines an object file of `module` needs for the imports its code calls (`used`: the imports its C calls).
     std::function<std::vector<std::string>(ByteView object)> import_lines(const std::filesystem::path& module,
@@ -134,7 +135,7 @@ struct LaneKit::Impl {
     std::unique_ptr<source::assembly::Prober> prober_;
     std::optional<jobs::WorkerLauncher> launcher;
     std::unique_ptr<emulate::pcode::LifterSet> lifters_;
-    std::shared_ptr<const verify::lanes::Kind> win32_, win16_, driver_, java_, powerpc_, dos_;
+    std::shared_ptr<const verify::lanes::Kind> win32_, win16_, driver_, java_, powerpc_, dos_, win64_;
     std::map<std::string, std::shared_ptr<const verify::lanes::Kind>> machines_;   // "nes", "sms", "gb", "genesis", "ps1", "gba", "zx", "msx", "coleco", "cpc"
     std::shared_ptr<const symbols::driver_services::Table> driver_tables_;   // what the driver lane's spec points at
 };
