@@ -414,6 +414,11 @@ target_link_libraries(cb_symbols PUBLIC cb_core cb_base cb_formats cb_knowledge 
 cb_area(xna)
 target_link_libraries(cb_xna PUBLIC cb_core cb_base cb_formats cb_java cb_decompile)   # (cb_base: the Converted project; cb_formats: PE and media images; cb_java: the PNG codec of the content converters; cb_decompile: the Xbox effect as HLSL -- static libraries may be cyclic)
 
+# .NET: the ECMA-335 metadata reader (dotnet/metadata) and the decompiler ported from ILSpy (dotnet/decompiler):
+# docs/DOTNET_DECOMPILER_PLAN.md.
+cb_area(dotnet)
+target_link_libraries(cb_dotnet PUBLIC cb_core cb_formats)
+
 # The translator's back ends, front ends and the whole-program judge; the interface's helpers (the window is
 # app/window_*: docs/CPP_DESIGN.md section 9).
 # pyfront: the Python parser the translator's Python front end reads programs with (translate/frontends/python/pyfront).
@@ -630,3 +635,19 @@ target_link_libraries(cb_port PUBLIC ${CB_PROCESS_LIBS})
 target_link_libraries(cb_ui PUBLIC ${CB_SOCKET_LIBS})
 
 cb_replace_running(codebreaker)
+
+# The .NET port's work in progress (dotnet/**/*.cxx, tests *_test.cxx): built only where -DCB_DOTNET_WIP=ON (work/ilspy-port's private
+# build), so a piece not yet finished never breaks another build. A finished piece is renamed .cpp and joins cb_area(dotnet) above.
+option(CB_DOTNET_WIP "build the .NET port's work in progress (dotnet/**/*.cxx)" OFF)
+if(CB_DOTNET_WIP)
+  file(GLOB_RECURSE cb_dotnet_wip CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/dotnet/*.cxx")
+  set(cb_dotnet_wip_tests ${cb_dotnet_wip})
+  list(FILTER cb_dotnet_wip EXCLUDE REGEX "_test\.cxx$")
+  list(FILTER cb_dotnet_wip_tests INCLUDE REGEX "_test\.cxx$")
+  # each its own object (not in a unity batch), so one can be compile-checked alone (work/ilspy-port/compile_obj.cmd)
+  set_source_files_properties(${cb_dotnet_wip} ${cb_dotnet_wip_tests} PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+  target_sources(cb_dotnet PRIVATE ${cb_dotnet_wip})
+  if(TARGET cb_tests_dotnet)
+    target_sources(cb_tests_dotnet PRIVATE ${cb_dotnet_wip_tests})
+  endif()
+endif()

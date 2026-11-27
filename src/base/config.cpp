@@ -1,6 +1,9 @@
 // base/config.cpp -- see config.hpp.
 #include "base/config.hpp"
 
+#include "base/host_tools.hpp"
+#include "base/tool_catalog.hpp"
+
 
 #include <algorithm>
 #include <array>
@@ -39,13 +42,13 @@ constexpr std::array kDefaults{
 
 // The settings whose value is a path (relative ones are taken against the checkout): the path keys, plus
 // "reference" (a relative one is taken against the checkout, not the working folder).
-constexpr std::array<std::string_view, 32> kPathSettings{
+constexpr std::array<std::string_view, 33> kPathSettings{
     "corpus",        "openwatcom",   "build_cache",  "decompiler_bin", "tracer_bin",
     "state",         "powerpc_tools", "powerpc_lib", "period_compiler", "msc6",
     "xenix_c",       "masm",         "msvc152",        "java",
     "xbox360_sdk",   "host_cxx",     "msbuild",      "java_overlays",  "java_libs",        "visual_studio",
     "ppc_binutils",  "converted",    "xbox360_keys", "xbox360_crypto_bin", "ilspycmd",     "xna_overlays",
-    "win95_installed_hd", "work_folder", "win95_setup_iso", "win95_boot", "design", "reference"};
+    "win95_installed_hd", "work_folder", "win95_setup_iso", "win95_boot", "design", "reference", "cmake"};
 
 std::string upper(std::string_view s) {
     std::string out(s);
@@ -150,13 +153,66 @@ Config Config::load(const stdfs::path& checkout_root) {
     std::error_code ec;
     if (stdfs::exists(file, ec)) read_settings(load_object(file), checkout_root, false, c.file_, c.file_corpora_, &c.file_objects_);
     c.load_work_folder();
+    c.load_attached();
     return c;
+}
+
+// The tools attached on this computer (config/attached_tools.json of the main checkout), by the setting each one fills.
+void Config::load_attached() {
+    const std::map<std::string, tools::Attached> attached = tools::read_attached(tools::attached_file(main_checkout()));
+    if (attached.empty()) return;   // (most loads: the catalog is read only when something is attached)
+    const std::vector<tools::Tool> catalog = tools::catalog_of(root_);
+    for (const auto& [id, a] : attached) {
+        if (a.value.empty()) continue;
+        for (const tools::Tool& t : catalog)
+            if (t.id == id && !t.setting.empty()) attached_.emplace(t.setting, a.value);
+    }
+}
+
+struct Config::Host {
+    std::once_flag once;
+    std::filesystem::path root;
+    std::map<std::string, std::string, std::less<>> found;
+    const std::map<std::string, std::string, std::less<>>& get() {
+        std::call_once(once, [this] {
+            for (host_tools::Found& f : host_tools::scan(root)) found.emplace(std::move(f.key), std::move(f.value));
+        });
+        return found;
+    }
+};
+
+void Config::look_on_host() {
+    host_ = std::make_shared<Host>();
+    host_->root = root_;
+}
+
+std::map<std::string, std::string> Config::found_on_host() const {
+    std::map<std::string, std::string> out;
+    if (!host_) return out;
+    for (const auto& [key, value] : host_->get())
+        if (source(key) == Source::Host) out.emplace(key, value);
+    return out;
+}
+
+Config::Source Config::source(std::string_view key) const {
+    if (auto env = fs::get_env("CB_" + upper(key)); env && !env->empty()) return Source::Environment;
+    if (file_.contains(key)) return Source::SettingsFile;
+    if (work_.contains(key)) return Source::WorkFolder;
+    if (attached_.contains(key)) return Source::Attached;
+    if (host_)
+        if (const auto& found = host_->get(); found.contains(key)) return Source::Host;
+    for (const Default& d : kDefaults)
+        if (d.key == key) return Source::Default;
+    return Source::None;
 }
 
 Value Config::value(std::string_view key) const {
     if (auto env = fs::get_env("CB_" + upper(key)); env && !env->empty()) return *env;
     if (auto it = file_.find(key); it != file_.end()) return it->second;
     if (auto it = work_.find(key); it != work_.end()) return it->second;
+    if (auto it = attached_.find(key); it != attached_.end()) return it->second;
+    if (host_)
+        if (const auto& found = host_->get(); found.contains(key)) return found.find(key)->second;
     for (const Default& d : kDefaults)
         if (d.key == key) return std::string(d.value);
     return std::monostate{};
@@ -325,7 +381,10 @@ stdfs::path find_checkout() {
 const Config& current() {
     static std::once_flag once;
     static Config config;
-    std::call_once(once, [] { config = Config::load(find_checkout()); });
+    std::call_once(once, [] {
+        config = Config::load(find_checkout());
+        if (!fs::get_env("CB_NO_HOST_SCAN").has_value()) config.look_on_host();
+    });
     return config;
 }
 

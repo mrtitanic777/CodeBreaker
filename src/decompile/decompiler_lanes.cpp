@@ -2,6 +2,8 @@
 // module, a virtual device driver, a DOS program, a NES cartridge; any executable as the text of one .c file; and the command.
 #include <algorithm>
 #include <cctype>
+#include <format>
+#include <set>
 
 #include <nlohmann/json.hpp>
 
@@ -23,7 +25,9 @@
 #include "formats/nes.hpp"
 #include "formats/pe.hpp"
 #include "formats/pe_functions.hpp"
+#include "decompile/cpp_text_x64.hpp"
 #include "symbols/c_library.hpp"
+#include "symbols/cpp_classes_x64.hpp"
 #include "symbols/dos_interrupts.hpp"
 #include "translate/l2.hpp"
 
@@ -37,6 +41,17 @@ namespace {
 
 constexpr std::uint16_t kMachineX86 = 0x014C;
 constexpr std::uint16_t kMachinePowerPc = 0x01F2;
+constexpr std::uint16_t kMachineX64 = 0x8664;
+
+// The functions an x64 module says it has (formats/pe: the entry, the exports, the .pdata entries), and those its virtual function
+// tables hold (a leaf function, `mov eax, 4 / ret`, has no .pdata entry), by address.
+std::vector<Va> lanes_x64_functions(const formats::pe::Image& image) {
+    std::set<Va> out;
+    const Va base = static_cast<Va>(image.header().image_base);
+    for (const std::uint32_t rva : image.x64_function_starts()) out.insert(base + rva);
+    for (const std::uint64_t va : symbols::cpp_classes_x64::find_classes(image).slot_functions) out.insert(static_cast<Va>(va));
+    return {out.begin(), out.end()};
+}
 
 // The functions the carve of an x86 module finds, by address.
 std::vector<Va> lanes_carved_functions(const std::filesystem::path& module) {
@@ -44,6 +59,14 @@ std::vector<Va> lanes_carved_functions(const std::filesystem::path& module) {
     std::vector<Va> out;
     for (const auto& kv : carve.functions()) out.push_back(kv.first);
     return out;
+}
+
+// The functions of a PE module that is not 32-bit x86: PowerPC's from its image, x64's from .pdata, anything else's from the carve.
+template <class Env>
+std::vector<Va> lanes_stated_functions(Env& environment, const std::filesystem::path& module, std::uint16_t machine) {
+    if (machine == kMachinePowerPc) return environment.powerpc_functions(module);
+    if (machine == kMachineX64) return lanes_x64_functions(formats::pe::Image::open(module));
+    return lanes_carved_functions(module);
 }
 
 // The 6502 as a function-finder reads it.
@@ -210,6 +233,41 @@ DosLibrary lanes_dos_library(Decompiler& decompiler, describe::DosDescription& d
         const bool own = library.substr(0, library.find(':')) == linked;
         out.header += (own ? "\n/* from " : "\n/* the same code as in ") + library + ", called by name: " + text::join(names, ", ") + " */";
     }
+    return out;
+}
+
+// The functions of an x64 module that are a runtime library's are named as the library names them -- so a call reads
+// `__security_check_cookie(x)`, not `sub_1400019F0(x)` -- and left out of what is decompiled: nobody wrote the start-up code for
+// this program. The description is rewritten to say so; what goes at the top of its C lists them, by library.
+std::string lanes_x64_library(describe::PeDescription& d, const std::map<Va, LibraryFunction>& identified) {
+    if (identified.empty()) return {};
+    std::set<std::string> used;
+    for (const auto& [va, name] : d.names)
+        if (!identified.contains(va)) used.insert(name);
+    const std::string described = fs::read_text(d.path);
+    std::vector<std::string> lines;
+    for (const std::string_view l : text::lines(described)) lines.emplace_back(l);
+    std::map<std::string, std::size_t> f_line;   // "F\t<va>\t" -> its line (lookup only)
+    for (std::size_t k = 0; k < lines.size(); ++k)
+        if (lines[k].starts_with("F\t")) f_line.emplace(lines[k].substr(0, lines[k].find('\t', 2) + 1), k);
+    std::map<std::string, std::vector<std::string>> by_library;
+    for (const auto& [va, what] : identified) {
+        const auto named = d.names.find(va);
+        const auto at = f_line.find("F\t" + hex(static_cast<std::int64_t>(va)) + "\t");
+        if (named == d.names.end() || at == f_line.end()) continue;   // (not a function the description has)
+        std::string name = text::sanitize_identifier(what.name);
+        if (name.empty() || used.contains(name)) name = (name.empty() ? "library" : name) + "_" + upper_hex(static_cast<std::int64_t>(va), 1);
+        used.insert(name);
+        std::string& line = lines[at->second];
+        const std::size_t name_end = line.find('\t', at->first.size());
+        line = at->first + name + (name_end == std::string::npos ? std::string() : line.substr(name_end));
+        named->second = name;
+        by_library[what.library].push_back(what.name);
+    }
+    fs::write_text(d.path, text::join(lines, "\n") + "\n");
+    std::string out;
+    for (const auto& [lib, names] : by_library)
+        out += (out.empty() ? "" : "\n") + std::string("/* from ") + lib + ", called by name, not decompiled: " + text::join(names, ", ") + " */";
     return out;
 }
 
@@ -451,9 +509,27 @@ c_text::Decompiled Decompiler::raw(const std::filesystem::path& module, std::spa
     const std::uint16_t machine = formats::pe::Image::open(module).header().machine;
     std::vector<Va> starts(functions.begin(), functions.end());
     if (starts.empty() && machine != kMachineX86)   // (a PowerPC image states its starts)
-        starts = machine == kMachinePowerPc ? context_.environment->powerpc_functions(module) : lanes_carved_functions(module);
-    ModuleRun r = run_module(module, starts, outdir, RunOptions{.l2 = true, .write = false});
+        starts = lanes_stated_functions(*context_.environment, module, machine);
     c_text::Decompiled out;
+    if (machine == kMachineX64) {   // (the runtime library's functions described and named, not decompiled)
+        const formats::pe::Image image = formats::pe::Image::open(module);
+        const std::map<Va, LibraryFunction> identified = context_.environment->pe_library(module);
+        describe::PeDescription d = describe_module(module, image, starts, outdir);
+        (void)lanes_x64_library(d, identified);
+        std::vector<Va> own;
+        for (const Va va : starts)
+            if (!identified.contains(va)) own.push_back(va);
+        Run r = run(d.path, own, RunOptions{.l2 = true, .write = false});
+        out.arena = arena_;
+        out.texts = std::move(r.texts);
+        out.order = std::move(r.order);
+        out.by_va = std::move(r.by_va);
+        out.notes = std::move(r.notes);
+        out.numbered = std::move(d.by_number);
+        out.described = d.names;
+        return out;
+    }
+    ModuleRun r = run_module(module, starts, outdir, RunOptions{.l2 = true, .write = false});
     out.arena = arena_;
     out.texts = std::move(r.run.texts);
     out.order = std::move(r.run.order);
@@ -592,6 +668,7 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
     bool dos = false;   // a real-mode program: its C made compilable as a whole (c_text_dos)
     c_text_dos::Layout dos_layout;   // and its source files, where it names them
     OrderedMap<std::uint64_t, std::string> pe_places;   // a 32-bit x86 module: each function's address (pe_split)
+    std::string cpp_file;                               // an x64 C++ program: the one .cpp file its source is
     const std::string stem = text::lower(fs::to_text(module.filename()));
     std::optional<formats::detect::Lane> kind;
     const bool nes = formats::nes::probe(module);
@@ -613,10 +690,36 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
         header = made.header();
         total = made.by_va().size();
         pe_places = made.by_va();
+    } else if (kind == Lane::Pe && formats::pe::Image::open(module).header().machine == kMachineX64) {
+        const formats::pe::Image image = formats::pe::Image::open(module);
+        const std::vector<Va> starts = lanes_x64_functions(image);
+        const std::map<Va, LibraryFunction> identified = context_.environment->pe_library(module);
+        describe::PeDescription d = describe_module(module, image, starts, scratch_for({"decompiler", stem}));
+        header = lanes_x64_library(d, identified);
+        std::vector<Va> own;
+        for (const Va va : starts)
+            if (!identified.contains(va)) own.push_back(va);
+        Run r = run(d.path, own);
+        texts = std::move(r.texts);
+        order = std::move(r.order);
+        total = starts.size();
+        library = identified.size();
+        // a C++ program: its classes declared, its methods written as their members, the whole a .cpp file
+        const symbols::cpp_classes_x64::Classes classes = symbols::cpp_classes_x64::find_classes(image);
+        if (!classes.classes.empty()) {
+            std::vector<core16::StructNote> structs;
+            for (const auto& [n, notes] : r.notes) structs.insert(structs.end(), notes.structs.begin(), notes.structs.end());
+            const cpp_text_x64::Recovered cpp = cpp_text_x64::recover({&classes, &d.names, &r.by_va, &texts, structs});
+            if (!cpp.methods.empty()) {
+                for (const auto& [n, t] : cpp.texts) texts.insert_or_assign(n, t);
+                header += (header.empty() ? "" : "\n\n") + std::format("/* {} classes from the run-time type information, {} methods */\n", cpp.classes,
+                                                                        cpp.methods.size()) + cpp.declarations;
+                cpp_file = stem.substr(0, stem.rfind('.')) + ".cpp";
+            }
+        }
     } else if (kind == Lane::Pe) {   // PowerPC: as the decompiler gives it
         const std::uint16_t machine = formats::pe::Image::open(module).header().machine;
-        const std::vector<Va> starts =
-            machine == kMachinePowerPc ? context_.environment->powerpc_functions(module) : lanes_carved_functions(module);
+        const std::vector<Va> starts = lanes_stated_functions(*context_.environment, module, machine);
         Run r = run_module(module, starts, scratch_for({"decompiler", stem})).run;
         texts = std::move(r.texts);
         order = std::move(r.order);
@@ -691,7 +794,9 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
     }
     text += "\n";
     std::vector<std::pair<std::string, std::string>> files;
-    if (dos) {
+    if (!cpp_file.empty()) {
+        files.emplace_back(cpp_file, text);
+    } else if (dos) {
         dos_layout.stem = stem.substr(0, stem.rfind('.'));
         c_text_dos::Result r = c_text_dos::compilable(text, c_text::header16(), dos_layout);
         text = std::move(r.text);
@@ -738,6 +843,7 @@ int command(Decompiler& decompiler, const base::Corpus& corpus, const base::conv
     } else {   // the binary's project folder: Converted/<name>/src/
         project = converted.project(*path);
         out = project->src() / (text::lower(fs::to_text(path->stem())) + ".c");
+        if (c.files.size() == 1 && c.files.front().first.ends_with(".cpp")) out.replace_extension(".cpp");   // (a C++ program)
     }
     fs::write_text(out, c.text);
     if (project)
