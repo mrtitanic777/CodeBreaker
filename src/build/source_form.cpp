@@ -318,6 +318,16 @@ SourceForm write(const Input& in) {
         const bool c = p.made->source.ends_with(".c");
         const std::string source = written + (c ? ".c" : ".asm");
         std::string body = rename_identifiers(p.made->text, form.renamed);
+        // its locals by what they hold (in its text alone: they are its own)
+        if (const auto fn = in.stem_function.find(p.stem); c && fn != in.stem_function.end()) {
+            if (const auto planned = in.locals.find(fn->second); planned != in.locals.end()) {
+                std::set<std::string> here = taken;
+                identifiers_of(body, here);
+                const std::map<std::string, std::string> locals = free_renames(planned->second, here);
+                body = rename_identifiers(body, locals);
+                form.named_locals += locals.size();
+            }
+        }
         // an export's parameters by the SDK's names (in its text alone: they are its own)
         if (const auto fn = in.stem_function.find(p.stem); c && fn != in.stem_function.end()) {
             if (const auto declared = in.parameters.find(fn->second); declared != in.parameters.end()) {

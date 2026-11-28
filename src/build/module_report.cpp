@@ -91,8 +91,8 @@ std::string Built::report() const {
                                   ran.size(), returned, same_end));
     }
     if (source_form) {
-        std::string line = std::format("  source      {}: {} imports, {} functions and {} parameters named", fs::to_text(*source_form),
-                                       source_renamed_imports, source_renamed_functions, source_named_parameters);
+        std::string line = std::format("  source      {}: {} imports, {} functions, {} parameters and {} locals named", fs::to_text(*source_form),
+                                       source_renamed_imports, source_renamed_functions, source_named_parameters, source_named_locals);
         if (!source_missing.empty()) line += std::format("; {} objects NOT in it (their making was not noted: {})", source_missing.size(), first_of(source_missing, 4));
         if (source_check) line += source_check->empty() ? "; wmake makes the same image" : "; wmake: " + *source_check;
         out.push_back(line);

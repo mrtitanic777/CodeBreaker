@@ -145,6 +145,7 @@ struct ModuleFacts {
     bool without_notes = false;                          // no notes above a function (the module's C)
     SelectorImports selector_values;                     // imports used for their value
     std::shared_ptr<const globals16::Table> ds_globals;  // the module's data-segment globals by name (globals16.hpp)
+    std::shared_ptr<const std::map<std::string, std::string>> import_names;   // {import symbol (KERNEL_18): its real name}, for naming locals
 
     // --- given, 32-bit and PowerPC
     std::set<std::string> functions;                     // the module's functions
@@ -166,6 +167,7 @@ struct ModuleFacts {
     std::map<std::string, std::map<std::string, std::map<std::int64_t, std::string>>> selector_shared;   // {structure: {function: {offset: type}}}
     std::map<std::string, std::string> selector_imports; // import -> "segment" | "offset"
     std::optional<NamesUsed> names;
+    std::map<std::string, std::string> local_names;      // 16-bit: {placeholder local: the name it is given in the source form} (locals16)
     std::optional<Heading> heading;
     // The documents the back end's planners answer and the module carries from one pass to the next, by key ("frame",
     // "frame_slots", "segment_values", "code_places", "selector_renames", "code_reads"): JSON text in the library's form.
@@ -290,6 +292,7 @@ struct Module16 {
     std::map<std::int64_t, Bytes> segments;                  // {segment: its bytes}, for data.c
     bool bios_data = false;                                  // reads the BIOS data through selector 0040h
     std::map<Va, SegOff> where;                              // function address -> (segment, offset)
+    std::map<std::string, std::map<std::string, std::string>> local_names;   // {function: {placeholder local: its name}} (locals16)
 };
 Module16 compilable16(Services& services, const std::filesystem::path& module, const std::optional<std::filesystem::path>& outdir,
                       const Policy& policy = {});
