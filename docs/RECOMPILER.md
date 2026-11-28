@@ -275,3 +275,34 @@ buttons.
     and the files it writes.
   - Retire XenonAnalyse and binutils' decoder.
   - Retire XenonRecomp, which waits for Logan to build and run the Dashboard on the new recompiler.
+- 2026-11-28: step 4, the cost. `recompile-project --check` now reports each build's time and CPU time, and the CPU time the
+  program took in its run. It reads the job object's accounting, so the 60-frames-a-second cap does not hide the CPU time. The
+  p-code translator now folds what the description spells out, so most instructions are one statement, as XenonRecomp writes
+  them:
+  - Single-use temporaries become expressions. A register's copy, widening or address is used at each of its reads, and a
+    temporary that nothing reads is not written.
+  - Compares are the runtime's `compare<uint32_t>` / `compare<int32_t>`, in the width the values had. `fcmpu` is
+    `compare(double, double)`.
+  - Floating values are the register's `f64` (no bit casts). A rotated word is `__builtin_rotateleft32`.
+  - Constants are int literals where they fit. A conditional return (`beqlr`) is `if (c) return;`, and a branch is
+    `if (c) goto ...;`.
+
+  Measured one title after another, with the same CodeBreaker build, on a machine other sessions were also using:
+
+  | Title | Translator | Source | Build | Build CPU | CPU a frame | Frames in 120 s |
+  |---|---|---|---|---|---|---|
+  | Minecraft | XenonRecomp | 137 MB | 123.8 s | 455.5 s | 21.16 ms | 6,600 |
+  | Minecraft | p-code | 142 MB | 114.5 s | 428.9 s | 20.74 ms | 6,600 |
+  | Up | XenonRecomp | 141 MB | 84.1 s | 314.3 s | 20.84 ms | 6,600 |
+  | Up | p-code | 148 MB | 129.1 s | 404.7 s | 22.28 ms | 6,600 |
+
+  Before this work the p-code source was 465 MB and 496 MB. On an idle machine (measured earlier the same day) XenonRecomp's
+  builds took 86.6 s and 83.2 s, and the p-code builds 91.1 s and 86.5 s. The load from other sessions moves these times by
+  30% or more, so the run-to-run noise is larger than the difference: Minecraft came out faster on p-code and Up slower. The
+  instruction tests show 0 mismatches through both translators. The unit tests for each new form are in
+  recompile.pcode_emit.common_instructions_are_one_statement.
+
+  Left for the cost: the p-code source is still 4% to 5% larger. Two things make up most of the difference: the instructions
+  with a branch inside them (`divw`, `bdnzlr`), which are not folded, and the vector operations' load/store wrappers. The build
+  and frame comparison also needs to be repeated on an idle machine, several runs each, before the never-slower rule can be
+  said to hold.

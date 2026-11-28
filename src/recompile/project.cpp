@@ -554,7 +554,8 @@ int run_command(const CommandHooks& hooks, std::span<const std::string> args, co
         say("  play:  " + native_text(info.dir / ("Play-" + info.name + ".bat")));
         if (has_flag(args, "--build") || has_flag(args, "--check")) {
             const x360project::BuildResult built = x360project::build(info.dir, info.name);
-            say(std::string("build: ") + (built.ok ? "ok" : "FAILED"));
+            say(std::string("build: ") + (built.ok ? "ok" : "FAILED") +
+                std::format(" ({:.1f} s, CPU {:.1f} s)", built.elapsed.count() / 1000.0, built.cpu.count() / 1000.0));
             if (!built.ok) {
                 for (const std::string& line : built.tail) say("  " + std::string(clip(line, 300)));
                 return 1;
@@ -568,6 +569,9 @@ int run_command(const CommandHooks& hooks, std::span<const std::string> args, co
             }
             const x360project::CheckResult r = x360project::check(info.dir, info.name, seconds);
             say(std::format("check ({} s headless): {} frames presented", seconds, r.frames));
+            if (r.cpu.count() > 0 && r.frames > 0) {
+                say(std::format("  CPU {:.1f} s in all, {:.2f} ms a frame", r.cpu.count() / 1000.0, double(r.cpu.count()) / double(r.frames)));
+            }
             std::vector<std::pair<std::string, std::size_t>> unimplemented(r.unimplemented.begin(), r.unimplemented.end());
             std::stable_sort(unimplemented.begin(), unimplemented.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
             for (const auto& [import, calls] : unimplemented) say(std::format("  unimplemented import {} ({} calls)", import, calls));

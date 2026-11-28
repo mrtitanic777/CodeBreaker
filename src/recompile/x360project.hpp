@@ -30,6 +30,7 @@
 // `Recompiler`: recompile/xenon, config and discover own that knowledge.
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -99,6 +100,8 @@ ScaffoldInfo scaffold(const Recompiler& recompiler, const std::filesystem::path&
 struct BuildResult {
     bool ok = false;
     std::vector<std::string> tail;          // the error lines (else the last lines) of the build's output, 12 at most
+    std::chrono::milliseconds elapsed{0};   // how long the build took
+    std::chrono::milliseconds cpu{0};       // the CPU time its compilers and linker took (0 where the platform does not say)
 };
 // Runs Build-<name>.bat with at most `jobs` compiles at once; the whole output goes to reports/build.log.
 BuildResult build(const std::filesystem::path& out_dir, std::string_view name, unsigned jobs = 4);
@@ -109,6 +112,7 @@ struct CheckResult {
     std::string fatal;                      // its FATAL message, else a stall report, else empty
     std::optional<std::uint32_t> exit;      // the program's exit code; empty when it had to be ended
     std::filesystem::path log;
+    std::chrono::milliseconds cpu{0};       // the CPU time the program took, all its threads (0 where the platform does not say)
 };
 
 // What a title's log says (the parts of CheckResult that come from it).

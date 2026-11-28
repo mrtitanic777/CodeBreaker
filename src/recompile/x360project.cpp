@@ -339,6 +339,8 @@ BuildResult build(const stdfs::path& out_dir, std::string_view name, unsigned jo
     const std::vector<std::string>& shown = errors.empty() ? lines : errors;
     BuildResult out;
     out.ok = r.exit_code == 0;
+    out.elapsed = r.elapsed;
+    out.cpu = r.cpu;
     out.tail.assign(shown.end() - static_cast<std::ptrdiff_t>(std::min<std::size_t>(12, shown.size())), shown.end());
     return out;
 }
@@ -394,6 +396,7 @@ CheckResult check(const stdfs::path& out_dir, std::string_view name, unsigned se
     CheckResult out = read_log(text);
     if (!r.timed_out) out.exit = r.exit_code;
     out.log = log_file;
+    out.cpu = r.cpu;
     return out;
 }
 
