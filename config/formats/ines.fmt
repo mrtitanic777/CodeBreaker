@@ -7,6 +7,7 @@ endian le
 
 struct File {
     header  : Header
+    assert (header.has_trainer ? 512 : 0) + header.prg_size <= $remaining : "the PRG is cut short"   # (a trimmed CHR is read as far as it goes)
     trainer : bytes(512) if header.has_trainer
     prg     : bytes(header.prg_size)
     chr     : bytes(min(header.chr_size, $remaining))     # a trimmed dump keeps what CHR it has
@@ -42,3 +43,6 @@ struct Header {
     let battery      = (flags6 & 0x02) != 0
     let mirroring    = (flags6 & 0x08) ? 2 : (flags6 & 1)      # 0 horizontal, 1 vertical, 2 four-screen
 }
+
+# How formats/detect tells an image: the magic (tried after every other console's rule).
+detect 10000 nes "NES ROM (iNES)" when at(0, "NES\x1a")

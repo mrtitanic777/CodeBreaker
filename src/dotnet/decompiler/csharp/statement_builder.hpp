@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "dotnet/decompiler/csharp/instruction_facts.hpp"
 #include "dotnet/decompiler/csharp/syntax/syntax.hpp"
 #include "dotnet/decompiler/csharp/translated_expression.hpp"
 #include "dotnet/decompiler/csharp/translated_statement.hpp"
@@ -37,15 +38,20 @@ namespace cb::dotnet::decompiler::typesystem {
 class DecompilerTypeSystem;
 }
 
+namespace cb::translate::ir {
+struct Node;
+}
+
 namespace cb::dotnet::decompiler::csharp {
 
 class ExpressionBuilder;
+class L2Body;
 
 class StatementBuilder final : public il::ILVisitorT<TranslatedStatement> {
 public:
     StatementBuilder(const typesystem::DecompilerTypeSystem& type_system, const typesystem::ITypeResolveContext& decompilation_context,
                      il::ILFunction* current_function, const DecompilerSettings& settings, DecompileRun& decompile_run,
-                     const util::CancellationToken& cancellation_token);
+                     const util::CancellationToken& cancellation_token, L2Body* l2 = nullptr);
     ~StatementBuilder() override;
     StatementBuilder(const StatementBuilder&) = delete;
     StatementBuilder& operator=(const StatementBuilder&) = delete;
@@ -70,7 +76,8 @@ public:
         std::int64_t i, const typesystem::IType* type, const std::vector<std::pair<std::optional<std::string>, int>>* map = nullptr);
 
     // The designation of a deconstruction's pattern: `(a, (b, _))`; the variables of a foreach's get the kind ForeachLocal.
-    static syntax::VariableDesignation* translate_deconstruction_designation(il::DeconstructInstruction* inst, bool is_foreach);
+    // (`l2`: the body as L2, told of a foreach variable's new kind)
+    static syntax::VariableDesignation* translate_deconstruction_designation(il::DeconstructInstruction* inst, bool is_foreach, L2Body* l2 = nullptr);
 
     // ---- the visitor ----
 
@@ -115,7 +122,7 @@ private:
         Deconstruction,
     };
 
-    syntax::SwitchStatement* translate_switch(il::BlockContainer* switch_container, il::SwitchInstruction* inst);
+    syntax::SwitchStatement* translate_switch(il::BlockContainer* switch_container, const SwitchFacts* inst);
     void convert_switch_section_body(syntax::SwitchSection* ast_section, il::ILInstruction* body_inst);
 
     syntax::TryCatchStatement* make_try_catch(il::ILInstruction* try_block);
@@ -148,6 +155,29 @@ private:
     syntax::LocalFunctionDeclarationStatement* translate_function(il::ILFunction* function);
 
     std::string ensure_unique_label(il::Block* block);
+    // Stage 14: the statement kinds read from the instruction's L2 node (statement_builder.cpp lists them); null for another kind, which
+    // the ILAst visitor converts.
+    Statement* convert_from_l2(const translate::ir::Node& node, il::ILInstruction& inst);
+    // Each kind's translation from its facts (instruction_facts.hpp), which its visitor reads from the instruction and convert_from_l2 from
+    // the node.
+    TranslatedStatement translate_branch(const BranchFacts& inst);
+    TranslatedStatement translate_leave(const LeaveFacts& inst);
+    TranslatedStatement translate_yield_return(const YieldReturnFacts& inst);
+    TranslatedStatement translate_try_catch(const TryCatchFacts& inst);
+    TranslatedStatement translate_try_finally(const TryHandlerFacts& inst);
+    TranslatedStatement translate_try_fault(const TryHandlerFacts& inst);
+    TranslatedStatement translate_lock(const LockFacts& inst);
+    TranslatedStatement translate_block_container(const BlockContainerFacts& facts);
+    TranslatedStatement translate_block(const BlockFacts& facts);
+    TranslatedStatement translate_using(const UsingFacts& inst);
+    TranslatedStatement translate_pinned_region(const PinnedRegionFacts& inst);
+    TranslatedStatement translate_switch_statement(const SwitchFacts& inst);
+    TranslatedStatement translate_initblk(const MemoryBlockFacts& inst);
+    TranslatedStatement translate_cpblk(const MemoryBlockFacts& inst);
+    TranslatedStatement translate_ckfinite(const MemoryBlockFacts& inst);
+    TranslatedStatement translate_is_statement(const TypedUnaryFacts& inst);
+    // An expression in a statement place (ExpressionStatement; stloc and stobj without the top-level ref, isinst as `is`).
+    TranslatedStatement translate_expression_statement(il::ILInstruction& inst, bool strip_ref);
     static bool is_final_leave(il::Leave* leave);
 
     std::unique_ptr<ExpressionBuilder> expr_builder_;

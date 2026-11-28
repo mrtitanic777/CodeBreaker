@@ -17,11 +17,11 @@
 #include "base/config.hpp"
 #include "base/settings.hpp"
 #include "base/corpus.hpp"
-#include "base/converted.hpp"
+#include "store/converted.hpp"
 #include "base/cache_command.hpp"
-#include "base/corpus_executables.hpp"
+#include "app/corpus_executables.hpp"
 #include "base/tidy_state_command.hpp"
-#include "verify/regress.hpp"
+#include "app/regress.hpp"
 #include "app/state_commands.hpp"
 #include "translate/judge_c_java_command.hpp"
 #include "translate/judge_cs_cpp_command.hpp"
@@ -40,9 +40,9 @@
 #include "formats/xex_imports.hpp"
 #include "build/driver.hpp"
 #include "build/resources.hpp"
-#include "coverage/reach_command.hpp"
+#include "app/reach_command.hpp"
 #include "build/flat_thunk.hpp"
-#include "build/watcom.hpp"
+#include "toolchain/watcom.hpp"
 #include "core/error.hpp"
 #include "engine/lane_kit.hpp"
 #include "exact/command.hpp"
@@ -61,18 +61,18 @@
 #include "java/tools.hpp"
 #include "recompile/command.hpp"
 #include "recompile/xenon_tools.hpp"
-#include "source/commands.hpp"
+#include "engine/source_commands.hpp"
 #include "source/dos_writer.hpp"
-#include "source/pipeline.hpp"
+#include "engine/pipeline.hpp"
 #include "source/le_writer.hpp"
 #include "source/ne_writer.hpp"
 #include "source/pe_writer.hpp"
 #include "symbols/demangle.hpp"
 #include "symbols/dos_interrupts.hpp"
 #include "symbols/driver_services.hpp"
-#include "store/analyze_command.hpp"
-#include "store/versions_command.hpp"
-#include "symbols/identify.hpp"
+#include "app/analyze_command.hpp"
+#include "app/versions_command.hpp"
+#include "naming/identify.hpp"
 #include "symbols/program_commands.hpp"
 #include "ui/mcp_command.hpp"
 #include "ui/report.hpp"
@@ -124,8 +124,8 @@ std::string_view command_of(std::span<const std::string> args) {
     return {};
 }
 
-build::watcom::OpenWatcom ft_openwatcom_of(const config::Config& config) {
-    return build::watcom::OpenWatcom::from_settings(config.text("openwatcom"));
+toolchain::watcom::OpenWatcom ft_openwatcom_of(const config::Config& config) {
+    return toolchain::watcom::OpenWatcom::from_settings(config.text("openwatcom"));
 }
 
 std::string lower(std::string_view s) {
@@ -295,7 +295,7 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
         }
         if (!reference.empty()) ft.locations.reference_roots.push_back(reference);
         ft.locations.period_compiler = config.path("period_compiler").value_or(std::filesystem::path{});
-        ft.locations.openwatcom = build::watcom::OpenWatcom::from_settings(config.text("openwatcom"));
+        ft.locations.openwatcom = toolchain::watcom::OpenWatcom::from_settings(config.text("openwatcom"));
         ft.retail = [corpus](std::string_view name) -> std::optional<std::filesystem::path> { return corpus->retail(name); };
         const std::filesystem::path ow_root = ft.locations.openwatcom.root();
         ft.sdk = [ow_root, reference] {
@@ -397,23 +397,23 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
         env.open_watcom = ft_openwatcom_of(config);
         env.retail = [corpus](std::string_view name) -> std::optional<std::filesystem::path> { return corpus->retail(name); };
         const std::filesystem::path converted = config.converted_root();
-        env.project = [converted](const std::filesystem::path& binary) { return base::converted::Store(converted).project(binary); };
+        env.project = [converted](const std::filesystem::path& binary) { return store::converted::Store(converted).project(binary); };
         return build::resources::command(env);
     });
 
     // identify <module> | --learn WHAT=FILE...: a module's runtime-library functions and its compiler (it opens the knowledge base and
     // the corpus's modules when it runs)
-    table.set(symbols::identify::command(symbols::Environment{corpus.get(), &config}));
+    table.set(naming::identify::command(symbols::Environment{corpus.get(), &config}));
 
     // versions <old> <new> ...: two builds compared function by function, work carried from the old build's results
-    table.set(store::versions_command::command(store::versions_command::Environment{config, corpus}));
+    table.set(app::versions_command::command(app::versions_command::Environment{config, corpus}));
 
     // reach ...: how far CodeBreaker gets with every program of the corpora
-    table.set(coverage::reach_command::command(coverage::reach_command::Environment{config, corpus}));
+    table.set(app::reach_command::command(app::reach_command::Environment{config, corpus}));
 
-    // vxd, ne-asm, driver-source, dos-source, dos-build, driver-judge: the source lanes' commands (source::commands::Production
+    // vxd, ne-asm, driver-source, dos-source, dos-build, driver-judge: the source lanes' commands (engine::source_commands::Production
     // finds its tools when a command runs)
-    const auto production = std::make_shared<source::commands::Production>(config, corpus);
+    const auto production = std::make_shared<engine::source_commands::Production>(config, corpus);
     table.set("vxd", [production](std::span<const std::string> args) -> int { return production->vxd()(args); });
     table.set("ne-asm", [production](std::span<const std::string> args) -> int { return production->ne_asm()(args); });
     table.set("driver-source", [production](std::span<const std::string> args) -> int { return production->driver_source()(args); });
@@ -432,12 +432,12 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
     {   // observe's runs go out to worker processes when this program hosts them
         std::optional<jobs::WorkerLauncher> workers;
         if (engine::hosting_workers()) workers = jobs::WorkerLauncher::for_this_program();
-        table.set(store::analyze_command::command(store::analyze_command::Environment{config, corpus, std::move(workers)}));
+        table.set(app::analyze_command::command(app::analyze_command::Environment{config, corpus, std::move(workers)}));
     }
 
     // decompile, build, place: the pipeline commands that are native now (module, scoreboard, measure, teeth, sweep wait for the
     // lane kit's worker processes and its other lanes; match, repair, score16 for their native compile/compare path)
-    for (cli::Command& c : source::pipeline::commands(source::pipeline::Environment{config, corpus}))
+    for (cli::Command& c : engine::pipeline::commands(engine::pipeline::Environment{config, corpus}))
         table.set(std::move(c));
 
     // crypto <tool> ...: the Xbox 360 crypto and flash tools (keys from the xbox360_* settings)
@@ -451,7 +451,7 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
     // xbox-disc, xex-basic, xenon-config, switch-tables, corpus-executables (were the codebreaker_native extension's)
     table.set(formats::xbox::disc_command::command());
     for (cli::Command& c : recompile::xenon_tools::commands(recompile::xenon_tools::Environment{config})) table.set(std::move(c));
-    table.set(base::corpus_executables::command(base::corpus_executables::Environment{corpus}));
+    table.set(app::corpus_executables::command(app::corpus_executables::Environment{corpus}));
 
     // recompile, recompile-project, xenon-recompile: Xbox 360 PowerPC code as C/C++ and the projects around it
     table.set("recompile", recompile::command::recompile_runner(recompile::command::Environment{config}));
@@ -478,7 +478,7 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
     // cache, tidy-state: the result cache (native and older state files) and the state folder's clean-up
     table.set(base::cache::command(base::cache::CommandEnvironment{base::cache::settings_of(config), {}}));
     table.set(base::tidy_state::command(base::tidy_state::environment_of(config)));
-    table.set(verify::regress::command(config));
+    table.set(app::regress::command(config));
 
     // settings: the effective settings, where each comes from
     table.set(base::settings::command(base::settings::Environment{&config}));

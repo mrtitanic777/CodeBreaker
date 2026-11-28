@@ -22,8 +22,8 @@
 #include "engine/lane_kit_internal.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
-#include "engine/pcode_cpu.hpp"
-#include "engine/pcode_cpu_sm83.hpp"
+#include "emulate/cpu/pcode_cpu.hpp"
+#include "emulate/cpu/pcode_cpu_sm83.hpp"
 #include "formats/gb.hpp"
 #include "formats/gba.hpp"
 #include "formats/genesis.hpp"
@@ -34,17 +34,10 @@
 #include "formats/nes.hpp"
 #include "formats/sms.hpp"
 #include "formats/zx.hpp"
+#include "source/console_writer.hpp"
 #include "source/dos_writer.hpp"
-#include "source/gb_writer.hpp"
 #include "source/gba_writer.hpp"
-#include "source/genesis_writer.hpp"
-#include "source/coleco_writer.hpp"
-#include "source/cpc_writer.hpp"
-#include "source/msx_writer.hpp"
 #include "source/ps1_writer.hpp"
-#include "source/nes_writer.hpp"
-#include "source/sms_writer.hpp"
-#include "source/zx_writer.hpp"
 #include "verify/lanes/dos.hpp"
 #include "verify/lanes/image_lane.hpp"
 #include "verify/lanes/msx.hpp"
@@ -112,7 +105,7 @@ lanes::Effects gb_effects(const stdfs::path& path, std::uint32_t entry, const la
     options.regs.e = static_cast<std::uint8_t>(at(state, "e"));
     options.regs.h = static_cast<std::uint8_t>(at(state, "h"));
     options.regs.l = static_cast<std::uint8_t>(at(state, "l"));
-    const emulate::sm83::RunResult run = pcode_cpu::call(bus, static_cast<std::uint16_t>(entry), options);
+    const emulate::sm83::RunResult run = emulate::pcode_cpu::run(bus, static_cast<std::uint16_t>(entry), options);
     Bytes ram(bus.memory().begin() + 0xC000, bus.memory().begin() + 0xE000);
     ram.insert(ram.end(), bus.memory().begin() + 0xFF80, bus.memory().begin() + 0xFFFF);
     std::vector<std::string> io;
@@ -141,7 +134,7 @@ lanes::Effects nes_effects(const stdfs::path& path, std::uint32_t entry, const l
     options.x = static_cast<std::uint8_t>(at(state, "x"));
     options.y = static_cast<std::uint8_t>(at(state, "y"));
     options.max_steps = kSteps;
-    const emulate::m6502::RunResult run = pcode_cpu::call(bus, static_cast<std::uint16_t>(entry), options);
+    const emulate::m6502::RunResult run = emulate::pcode_cpu::run(bus, static_cast<std::uint16_t>(entry), options);
     std::vector<std::string> io;
     for (const emulate::m6502::DeviceAccess& x : run.io) {
         io.push_back(io_line(x.kind == emulate::m6502::DeviceAccess::Kind::Read ? "r" : "w", x.address, x.value));
@@ -170,7 +163,7 @@ lanes::Effects sms_effects(const stdfs::path& path, std::uint32_t entry, const l
     options.regs.e = static_cast<std::uint8_t>(at(state, "e"));
     options.regs.h = static_cast<std::uint8_t>(at(state, "h"));
     options.regs.l = static_cast<std::uint8_t>(at(state, "l"));
-    const emulate::z80::RunResult run = pcode_cpu::call(bus, static_cast<std::uint16_t>(entry), options);
+    const emulate::z80::RunResult run = emulate::pcode_cpu::run(bus, static_cast<std::uint16_t>(entry), options);
     std::vector<std::string> io;
     for (const emulate::z80::BusAccess& x : run.io) {
         io.push_back(io_line(emulate::z80::to_text(x.kind), x.where, x.value));
@@ -207,7 +200,7 @@ lanes::Effects genesis_effects(const stdfs::path& path, std::uint32_t entry, con
     for (std::size_t i = 0; i < 7; ++i) a[i] = static_cast<std::uint32_t>(at(state, ("a" + std::to_string(i)).c_str()));
     options.d = d;
     options.a = a;
-    const emulate::m68k::RunResult run = pcode_cpu::call(bus, entry, options);
+    const emulate::m68k::RunResult run = emulate::pcode_cpu::call(bus, entry, options);
     Bytes dregs, aregs;
     const auto put = [](Bytes& out, std::uint32_t v) {
         for (int shift = 24; shift >= 0; shift -= 8) out.push_back(static_cast<std::uint8_t>(v >> shift));
@@ -248,7 +241,7 @@ lanes::Effects ps1_effects(const stdfs::path& path, std::uint32_t entry, const l
     options.a = {static_cast<std::uint32_t>(at(state, "a0")), static_cast<std::uint32_t>(at(state, "a1")), static_cast<std::uint32_t>(at(state, "a2")),
                  static_cast<std::uint32_t>(at(state, "a3"))};
     options.s[0] = static_cast<std::uint32_t>(at(state, "s0"));
-    const emulate::mips::RunResult run = pcode_cpu::call(bus, entry, options);
+    const emulate::mips::RunResult run = emulate::pcode_cpu::call(bus, entry, options);
     // what the run changed (the program lives in this memory: an edited byte the function does not write is the source's difference, not the function's)
     std::vector<std::string> changed;
     const ByteView after = bus.memory();
@@ -311,7 +304,7 @@ lanes::Effects gba_effects(const stdfs::path& path, std::uint32_t entry, const l
     options.a = {static_cast<std::uint32_t>(at(state, "a0")), static_cast<std::uint32_t>(at(state, "a1")), static_cast<std::uint32_t>(at(state, "a2")),
                  static_cast<std::uint32_t>(at(state, "a3"))};
     options.s[0] = static_cast<std::uint32_t>(at(state, "s0"));
-    const emulate::arm::RunResult run = pcode_cpu::call(bus, entry, options);
+    const emulate::arm::RunResult run = emulate::pcode_cpu::call(bus, entry, options);
     // what the run changed in the machine's memories (the program is in the ROM, which a run cannot write)
     std::vector<std::string> changed;
     for (std::size_t k = 0; k < regions.size(); ++k)
@@ -370,7 +363,7 @@ lanes::Effects flat_effects(const stdfs::path& path, std::uint32_t entry, const 
     options.regs.e = static_cast<std::uint8_t>(at(state, "e"));
     options.regs.h = static_cast<std::uint8_t>(at(state, "h"));
     options.regs.l = static_cast<std::uint8_t>(at(state, "l"));
-    const emulate::z80::RunResult run = pcode_cpu::call(bus, static_cast<std::uint16_t>(entry), options);
+    const emulate::z80::RunResult run = emulate::pcode_cpu::run(bus, static_cast<std::uint16_t>(entry), options);
     // what the run changed (the program lives in this memory: an edited byte the function does not write is the source's difference, not the function's)
     std::vector<std::string> changed;
     for (std::size_t i = 0; i < 0x10000; ++i)
@@ -412,7 +405,7 @@ lanes::Effects model_effects(const emulate::z80_machines::Machine& machine, cons
     options.regs.e = static_cast<std::uint8_t>(at(state, "e"));
     options.regs.h = static_cast<std::uint8_t>(at(state, "h"));
     options.regs.l = static_cast<std::uint8_t>(at(state, "l"));
-    const emulate::z80::RunResult run = pcode_cpu::call(bus, static_cast<std::uint16_t>(entry), emulate::z80_machines::run_options(machine, trace, options));
+    const emulate::z80::RunResult run = emulate::pcode_cpu::run(bus, static_cast<std::uint16_t>(entry), emulate::z80_machines::run_options(machine, trace, options));
     std::vector<std::string> changed;
     for (std::size_t i = 0; i < 0x10000; ++i)
         if (before[i] != bus.memory()[i]) changed.push_back(std::format("{:04x}={:02x}", i, bus.memory()[i]));
@@ -481,7 +474,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::dos_lane() {
         if (impl_->dos_) return impl_->dos_;
     }
     Impl& i = *impl_;
-    const build::watcom::OpenWatcom ow = i.openwatcom();
+    const toolchain::watcom::OpenWatcom ow = i.openwatcom();
     if (build::driver::tool(ow, "wasm").empty() || build::driver::tool(ow, "wlink").empty()) return nullptr;
     LaneKit* kit = this;
     source::dos_writer::Options options = source::dos_writer::options_for(ow, i.config.state() / "assembly_probes.json");
@@ -545,7 +538,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::machine_lane(std::string_vie
         spec.effects = gb_effects;
         spec.what = {"end", "A", "flags", "BC", "DE", "HL", "RAM", "I/O and bank accesses"};
         spec.start = [](const lanes::State& s) { return std::format("from A={:02X} BC={:02X}{:02X} HL={:02X}{:02X}", at(s, "a"), at(s, "b"), at(s, "c"), at(s, "h"), at(s, "l")); };
-        spec.writer = [](const stdfs::path& m, const stdfs::path& out) { return written_of(source::gb_writer::reconstruct(m, out)); };
+        spec.writer = [](const stdfs::path& m, const stdfs::path& out) { return written_of(source::console_writer::reconstruct("gb", m, out)); };
     } else if (name == "nes") {
         spec.kind = "nes";
         spec.rev = 2;
@@ -553,7 +546,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::machine_lane(std::string_vie
         spec.effects = nes_effects;
         spec.what = {"end", "A", "X", "Y", "flags", "RAM", "hardware accesses"};
         spec.start = [](const lanes::State& s) { return std::format("from A={:02X} X={:02X} Y={:02X}", at(s, "a"), at(s, "x"), at(s, "y")); };
-        spec.writer = [](const stdfs::path& m, const stdfs::path& out) { return written_of(source::nes_writer::reconstruct(m, out)); };
+        spec.writer = [](const stdfs::path& m, const stdfs::path& out) { return written_of(source::console_writer::reconstruct("nes", m, out)); };
     } else if (name == "sms") {
         spec.kind = "sms";
         spec.rev = 2;
@@ -562,7 +555,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::machine_lane(std::string_vie
         spec.effects = sms_effects;
         spec.what = {"end", "A", "flags", "BC", "DE", "HL", "IX", "IY", "RAM", "port and mapper accesses"};
         spec.start = [](const lanes::State& s) { return std::format("from A={:02X} BC={:02X}{:02X} HL={:02X}{:02X}", at(s, "a"), at(s, "b"), at(s, "c"), at(s, "h"), at(s, "l")); };
-        spec.writer = [](const stdfs::path& m, const stdfs::path& out) { return written_of(source::sms_writer::reconstruct(m, out)); };
+        spec.writer = [](const stdfs::path& m, const stdfs::path& out) { return written_of(source::console_writer::reconstruct("sms", m, out)); };
     } else if (name == "genesis") {
         spec.kind = "genesis";
         spec.rev = 1;
@@ -572,7 +565,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::machine_lane(std::string_vie
         spec.effects = genesis_effects;
         spec.what = {"end", "D registers", "A registers", "condition codes", "RAM", "hardware accesses"};
         spec.start = [](const lanes::State& s) { return std::format("from D0={:08X} A0={:06X}", at(s, "d0"), at(s, "a0")); };
-        spec.writer = [](const stdfs::path& m, const stdfs::path& out) { return written_of(source::genesis_writer::reconstruct(m, out)); };
+        spec.writer = [](const stdfs::path& m, const stdfs::path& out) { return written_of(source::console_writer::reconstruct("genesis", m, out)); };
         spec.key_digits = 6;
     } else if (name == "ps1") {
         spec.kind = "ps1";
@@ -597,7 +590,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::machine_lane(std::string_vie
     } else if (name == "zx") {
         spec = flat_spec(FlatMachine{
             std::string(lanes::zx::kKind), lanes::zx::kRev, {lanes::zx::kRomLow, lanes::zx::kRomHigh},
-            [](const stdfs::path& m, const stdfs::path& out) { return source::zx_writer::reconstruct(m, out); },
+            [](const stdfs::path& m, const stdfs::path& out) { return source::console_writer::reconstruct("zx", m, out); },
             [](const stdfs::path& m) {
                 const formats::zx::Program p = formats::zx::read(m);
                 return std::make_tuple(p.origin, p.image, p.memory);
@@ -605,7 +598,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::machine_lane(std::string_vie
     } else if (name == "msx") {
         spec = flat_spec(FlatMachine{
             std::string(lanes::msx::kKind), lanes::msx::kRev, {lanes::msx::kRomLow, lanes::msx::kRomHigh},
-            [](const stdfs::path& m, const stdfs::path& out) { return source::msx_writer::reconstruct(m, out); },
+            [](const stdfs::path& m, const stdfs::path& out) { return source::console_writer::reconstruct("msx", m, out); },
             [](const stdfs::path& m) {
                 const formats::msx::Program p = formats::msx::read(m);
                 return std::make_tuple(p.origin, p.image, Bytes());
@@ -613,7 +606,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::machine_lane(std::string_vie
     } else if (name == "coleco") {
         spec = flat_spec(FlatMachine{
             "coleco", 1, {0, 0},
-            [](const stdfs::path& m, const stdfs::path& out) { return source::coleco_writer::reconstruct(m, out); },
+            [](const stdfs::path& m, const stdfs::path& out) { return source::console_writer::reconstruct("coleco", m, out); },
             [](const stdfs::path& m) {
                 const formats::coleco::Program p = formats::coleco::read(m);
                 return std::make_tuple(formats::coleco::kOrigin, p.image, Bytes());
@@ -622,7 +615,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::machine_lane(std::string_vie
     } else if (name == "cpc") {
         spec = flat_spec(FlatMachine{
             "cpc", 1, {0, 0},
-            [](const stdfs::path& m, const stdfs::path& out) { return source::cpc_writer::reconstruct(m, out); },
+            [](const stdfs::path& m, const stdfs::path& out) { return source::console_writer::reconstruct("cpc", m, out); },
             [](const stdfs::path& m) {
                 const formats::cpc::Program p = formats::cpc::read(m);
                 return std::make_tuple(p.origin, p.image, p.memory);

@@ -104,7 +104,18 @@ std::string spaced(std::string_view s) {
         gap = false;
         out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
-    return out;
+    // (a hex number's leading zeros are no part of its value: `0x0c` and `0xc` are one text, as an assembly source writes the first and the translator prints the second)
+    std::string canonical;
+    for (std::size_t k = 0; k < out.size(); ++k) {
+        canonical += out[k];
+        if (out[k] == '0' && k + 1 < out.size() && out[k + 1] == 'x' && (k == 0 || !(std::isalnum(static_cast<unsigned char>(out[k - 1])) != 0 || out[k - 1] == '_'))) {
+            canonical += 'x';
+            k += 2;
+            while (k + 1 < out.size() && out[k] == '0' && std::isxdigit(static_cast<unsigned char>(out[k + 1])) != 0) ++k;
+            --k;
+        }
+    }
+    return canonical;
 }
 
 // ---------------------------------------------------------------- the bits of an instruction being built
@@ -720,6 +731,19 @@ struct Assembler::Impl {
                 if (kr && *kr >= 0 && *kr < 64) {
                     if ((ut & ((std::uint64_t{1} << *kr) - 1)) != 0) return;
                     return rec(l, t >> *kr);
+                }
+                if (!kr && !kl) {   // a shift by a field (AArch64's `imm16 << (hw * 16)`): each amount the right side can make, the left side solved for what is left
+                    for (int amount = 0; amount < 64; ++amount) {
+                        if (amount > 0 && (ut & ((std::uint64_t{1} << amount) - 1)) != 0) break;
+                        std::vector<Alt> ra, la;
+                        solve(r, static_cast<intb>(amount), n, curOff, env, st, ra, depth + 1);
+                        if (ra.empty()) continue;
+                        solve(l, static_cast<intb>(ut >> amount), n, curOff, env, st, la, depth + 1);
+                        if (la.empty()) continue;
+                        crossAdd(out, la, ra);
+                        if (out.size() >= kMaxAlts) break;
+                    }
+                    if (!out.empty()) return;
                 }
             } else if (nd.kind == Kind::RightShift) {
                 if (kr && *kr >= 0 && *kr < 62) return rec(l, static_cast<intb>(ut << *kr));
@@ -1397,6 +1421,7 @@ std::vector<std::vector<std::uint8_t>> Assembler::run(std::string_view line, std
     Impl& I = *impl_;
     std::lock_guard hold(I.lock);
     I.diag = {};
+    address *= I.space->getWordSize();   // (the address is in the description's units, a word machine's words: the translator below counts bytes)
     const std::string want = squash(line);
     std::vector<std::vector<std::uint8_t>> results;
     if (want.empty()) return results;

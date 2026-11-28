@@ -6,6 +6,8 @@
 #include <map>
 #include <set>
 
+#include "formats/exepack.hpp"
+#include "formats/format_builtin.hpp"
 #include "formats/read.hpp"
 
 namespace cb::formats::dos {
@@ -15,6 +17,16 @@ namespace {
 constexpr std::string_view kReader = "dos";
 
 bool is_mz_or_zm(ByteView d) { return starts_with(d, 0, "MZ") || starts_with(d, 0, "ZM"); }
+
+// The MZ header (and, with `relocations`, its relocation table) through config/formats/mz.fmt; nullopt when `data`
+// is not one.
+std::optional<engine::Tree> read_mz_tree(ByteView data, bool relocations = false) {
+    if (!is_mz_or_zm(data)) return std::nullopt;   // (most files a probe sees: no read at all)
+    engine::ReadOptions options;
+    options.keep_source = false;   // only read from
+    if (relocations) options.parts.insert("dos_relocs");
+    return engine::builtin().try_read("mz", data, options);
+}
 
 bool printable(ByteView b) {
     return std::all_of(b.begin(), b.end(), [](std::uint8_t c) { return c >= 0x20 && c < 0x7F; });
@@ -81,28 +93,27 @@ bool Program::inside(std::uint64_t linear) const {
 // ---- the MZ header, device headers, classification ------------------------------------------------------
 
 std::optional<MzHeader> mz_header(ByteView data, bool stub) {
-    if (data.size() < 0x1C || !is_mz_or_zm(data)) return std::nullopt;
-    const auto w = words(data, 2, 12);
-    const std::uint64_t last = w[0], pages = w[1], header_paragraphs = w[3];
+    // The header's layout is mz.fmt's; what makes it a DOS program (no Windows module behind it) is decided here.
+    const std::optional<engine::Tree> tree = read_mz_tree(data);
+    if (!tree) return std::nullopt;
+    const engine::Node& d = tree->root.get("header");
     MzHeader h;
-    h.relocation_count = w[2];
-    h.header_size = static_cast<std::uint32_t>(header_paragraphs * 16);
-    h.min_alloc = w[4];
-    h.max_alloc = w[5];
-    h.ss = w[6];
-    h.sp = w[7];
-    h.ip = w[9];
-    h.cs = w[10];
-    h.relocation_offset = w[11];
-    const std::int64_t size = static_cast<std::int64_t>(pages * 512) - (last ? 512 - static_cast<std::int64_t>(last) : 0);
+    h.relocation_count = static_cast<std::uint16_t>(d.u("reloc_count"));
+    h.header_size = static_cast<std::uint32_t>(d.u("header_size"));
+    h.min_alloc = static_cast<std::uint16_t>(d.u("min_alloc"));
+    h.max_alloc = static_cast<std::uint16_t>(d.u("max_alloc"));
+    h.ss = static_cast<std::uint16_t>(d.u("ss"));
+    h.sp = static_cast<std::uint16_t>(d.u("sp"));
+    h.ip = static_cast<std::uint16_t>(d.u("ip"));
+    h.cs = static_cast<std::uint16_t>(d.u("cs"));
+    h.relocation_offset = static_cast<std::uint16_t>(d.u("reloc_offset"));
+    const std::int64_t size = d.i("image_size");
     h.size = size > h.header_size ? std::min<std::uint64_t>(static_cast<std::uint64_t>(size), data.size()) : data.size();
-    if (data.size() >= 0x40) {
-        const std::uint64_t new_header = get<std::uint32_t>(data, 0x3C, kReader);
-        if (0x40 <= new_header && new_header + 1 < data.size() && !stub) {
-            if (starts_with(data, new_header, "NE") || starts_with(data, new_header, "PE") ||
-                starts_with(data, new_header, "LE") || starts_with(data, new_header, "LX"))
-                return std::nullopt;  // a Windows module
-        }
+    const std::uint64_t new_header = d.u("new_header");
+    if (0x40 <= new_header && new_header + 1 < data.size() && !stub) {
+        if (starts_with(data, new_header, "NE") || starts_with(data, new_header, "PE") ||
+            starts_with(data, new_header, "LE") || starts_with(data, new_header, "LX"))
+            return std::nullopt;  // a Windows module
     }
     return h;
 }
@@ -229,80 +240,6 @@ std::optional<Packer> packer_of(ByteView data, const MzHeader& h) {
     return std::nullopt;
 }
 
-// ---- EXEPACK, read statically ----------------------------------------------------------------------------
-
-Unpack unpack_exepack(ByteView module, std::uint32_t cs, std::uint32_t ip) {
-    const std::uint64_t at = std::uint64_t{cs} * 16;
-    const auto w = words(module, at, ip / 2);
-    if (w.empty()) throw FormatError(kReader, at, "not EXEPACK: the header is empty");
-    if (w.back() != 0x4252) throw FormatError(kReader, at, "not EXEPACK: no RB before the entry point");
-    const std::uint32_t real_ip = w[0], real_cs = w[1], own_size = w[3];
-    std::uint32_t real_sp, real_ss, out_paras, skip;
-    if (ip == 0x10) {
-        if (w.size() < 7) throw FormatError(kReader, at, "not EXEPACK: the header is too short");
-        real_sp = w[4], real_ss = w[5], out_paras = w[6], skip = 1;
-    } else {
-        if (w.size() < 5) throw FormatError(kReader, at, "not EXEPACK: the header is too short");
-        const std::size_t n = w.size();
-        // the four words before the signature: sp, ss, the unpacked size in paragraphs, the skip length
-        const std::size_t first = n - 5;
-        real_sp = w[first], real_ss = w[first + 1], out_paras = w[first + 2], skip = w[first + 3];
-    }
-    Bytes buf(module.begin(), module.begin() + static_cast<std::ptrdiff_t>(std::min<std::uint64_t>(at, module.size())));
-    buf.resize(std::max<std::uint64_t>(buf.size(), std::uint64_t{out_paras} * 16), 0);
-    auto byte_at = [&](std::int64_t i) -> std::uint8_t {
-        if (i < 0 || static_cast<std::uint64_t>(i) >= buf.size()) throw FormatError(kReader, at, "EXEPACK data runs out");
-        return buf[static_cast<std::size_t>(i)];
-    };
-    std::int64_t src = static_cast<std::int64_t>(at) - (static_cast<std::int64_t>(skip) - 1) * 16;
-    std::int64_t dst = static_cast<std::int64_t>(out_paras) * 16;
-    while (src > 0 && byte_at(src - 1) == 0xFF) --src;
-    for (;;) {
-        if (src < 3) throw FormatError(kReader, at, "EXEPACK data runs out");
-        const int command = byte_at(src - 1);
-        const std::int64_t length = byte_at(src - 3) | (byte_at(src - 2) << 8);
-        src -= 3;
-        if ((command & 0xFE) == 0xB0) {  // fill: `length` bytes of the byte before
-            src -= 1;
-            dst -= length;
-            if (dst < 0 || src < 0) throw FormatError(kReader, at, "EXEPACK data runs out");
-            const Bytes fill(static_cast<std::size_t>(length), byte_at(src));
-            assign(buf, static_cast<std::uint64_t>(dst), fill);
-        } else if ((command & 0xFE) == 0xB2) {  // copy `length` bytes
-            src -= length;
-            dst -= length;
-            if (dst < 0 || src < 0) throw FormatError(kReader, at, "EXEPACK data runs out");
-            const std::uint64_t a = std::min<std::uint64_t>(static_cast<std::uint64_t>(src), buf.size());
-            const std::uint64_t b = std::min<std::uint64_t>(static_cast<std::uint64_t>(src + length), buf.size());
-            const Bytes piece(buf.begin() + static_cast<std::ptrdiff_t>(a), buf.begin() + static_cast<std::ptrdiff_t>(b));  // a copy: the ranges may overlap
-            assign(buf, static_cast<std::uint64_t>(dst), piece);
-        } else {
-            throw FormatError(kReader, at, std::format("EXEPACK command {:#x}", command));
-        }
-        if (command & 1) break;
-    }
-    Unpack r;
-    // the relocation table follows the message the unpacker prints
-    static constexpr std::string_view kMessage = "Packed file is corrupt";
-    const ByteView stub_area = clamped(module, at, own_size);
-    auto found = find(stub_area, kMessage);
-    if (!found) throw FormatError(kReader, at, "EXEPACK relocation table not found");
-    std::uint64_t table = at + *found + kMessage.size();
-    for (std::uint64_t seg = 0; seg < 16; ++seg) {
-        const std::uint64_t count = get<std::uint16_t>(module, table, kReader);
-        table += 2;
-        for (std::uint16_t off : words(module, table, count)) r.relocations.push_back(static_cast<std::uint32_t>(seg * 0x10000 + off));
-        table += 2 * count;
-    }
-    buf.resize(std::min<std::uint64_t>(buf.size(), std::uint64_t{out_paras} * 16));
-    r.module = std::move(buf);
-    r.cs = real_cs;
-    r.ip = real_ip;
-    r.ss = real_ss;
-    r.sp = real_sp;
-    return r;
-}
-
 std::optional<std::uint32_t> data_segment(ByteView image, std::uint32_t base, std::uint32_t ip, Kind kind,
                                           const std::vector<std::uint32_t>& relocations, std::uint32_t entry) {
     if (entry < base) return std::nullopt;
@@ -353,12 +290,13 @@ Loaded load_module(ByteView data, const MzHeader& h, Program& p, std::uint32_t s
     Loaded L;
     const ByteView body = clamped(data, h.header_size, h.size > h.header_size ? h.size - h.header_size : 0);
     L.image.assign(body.begin(), body.end());
-    for (std::uint32_t i = 0; i < h.relocation_count; ++i) {
-        const std::uint64_t at = std::uint64_t{h.relocation_offset} + 4 * std::uint64_t{i};
-        if (at + 4 > data.size()) break;
-        const std::uint32_t off = get<std::uint16_t>(data, at, kReader), seg = get<std::uint16_t>(data, at + 2, kReader);
-        if (seg * 16 + off + 2 <= L.image.size()) L.relocs.push_back(seg * 16 + off);
-    }
+    if (h.relocation_count != 0)
+        if (const std::optional<engine::Tree> tree = read_mz_tree(data, true))
+            if (const engine::Node* table = tree->root.find("header.relocs"))   // (the entries the file holds)
+                for (const engine::Node& r : table->children) {
+                    const std::uint32_t at = static_cast<std::uint32_t>(r.u("segment")) * 16 + static_cast<std::uint32_t>(r.u("offset"));
+                    if (at + 2 <= L.image.size()) L.relocs.push_back(at);
+                }
     L.cs = h.cs, L.ip = h.ip, L.ss = h.ss, L.sp = h.sp;
     p.packer = packer_of(data, h);
     auto adopt = [&](Unpack& u, Unpacked how) {
@@ -369,7 +307,7 @@ Loaded load_module(ByteView data, const MzHeader& h, Program& p, std::uint32_t s
     };
     if (p.packer == Packer::ExePack) {
         try {
-            Unpack u = unpack_exepack(L.image, L.cs, L.ip);
+            Unpack u = exepack::unpack(L.image, L.cs, L.ip);
             adopt(u, Unpacked::Static);
         } catch (const FormatError& e) {  // a program EXEPACK could not undo statically is then tried in the emulator
             p.notes.push_back(std::string("EXEPACK not undone statically (") + e.what() + ")");

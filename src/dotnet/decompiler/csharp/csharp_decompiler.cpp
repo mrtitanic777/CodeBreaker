@@ -1,6 +1,7 @@
 // dotnet/decompiler/csharp/csharp_decompiler.cpp -- see csharp_decompiler.hpp.
 #include "dotnet/decompiler/csharp/csharp_decompiler.hpp"
 
+#include <chrono>
 #include <algorithm>
 #include <cassert>
 #include <deque>
@@ -19,6 +20,7 @@
 #include "dotnet/decompiler/csharp/sequence_point_builder.hpp"
 #include "dotnet/decompiler/csharp/resolver/member_lookup.hpp"
 #include "dotnet/decompiler/csharp/statement_builder.hpp"
+#include "dotnet/decompiler/csharp/l2_body.hpp"
 #include "dotnet/decompiler/csharp/syntax/syntax.hpp"
 #include "dotnet/decompiler/csharp/syntax/syntax_extensions.hpp"
 #include "dotnet/decompiler/csharp/syntax/type_system_ast_builder.hpp"
@@ -1099,10 +1101,11 @@ syntax::TypeSystemAstBuilder create_ast_builder(const DecompilerSettings& settin
 // Runs the AST transforms over the tree.
 void run_ast_transforms(std::vector<std::unique_ptr<transforms::IAstTransform>>& ast_transforms, AstNode* root_node, const typesystem::DecompilerTypeSystem& type_system,
                         DecompileRun& decompile_run, const util::CancellationToken& cancellation_token,
-                        const typesystem::ITypeResolveContext& decompilation_context) {
+                        const typesystem::ITypeResolveContext& decompilation_context, L2Lane* l2) {
     syntax::TypeSystemAstBuilder type_system_ast_builder = create_ast_builder(decompile_run.settings);
     transforms::TransformContext context(type_system, decompile_run, decompile_run.settings, cancellation_token, decompilation_context,
                                          type_system_ast_builder);
+    context.l2 = l2;
     // The tree handed to the pipeline must already be well-formed; check it once up front so a malformed builder output is caught here
     // rather than blamed on the first transform.
     root_node->check_invariant();
@@ -1178,7 +1181,7 @@ std::unique_ptr<DecompileRun> CSharpDecompiler::create_decompile_run(std::unorde
 }
 
 void CSharpDecompiler::run_transforms(AstNode* root_node, DecompileRun& decompile_run, const typesystem::ITypeResolveContext& decompilation_context) {
-    run_ast_transforms(ast_transforms_, root_node, *type_system_, decompile_run, cancellation_token, decompilation_context);
+    run_ast_transforms(ast_transforms_, root_node, *type_system_, decompile_run, cancellation_token, decompilation_context, l2_lane_.get());
     cancellation_token.throw_if_cancellation_requested();
     output_visitor::InsertParenthesesVisitor insert_parentheses;
     insert_parentheses.insert_parentheses_for_readability = true;
@@ -2155,6 +2158,8 @@ void CSharpDecompiler::decompile_body(const IMethod* method, EntityDeclaration* 
         il::transforms::ILTransformContext context(function, *type_system_, local_settings);
         context.cancellation_token = cancellation_token;
         context.decompile_run = &decompile_run;
+        if (l2_lane_ == nullptr) l2_lane_ = std::make_unique<L2Lane>();
+        const auto transforms_start = std::chrono::steady_clock::now();
         for (auto& transform : il_transforms_) {
             cancellation_token.throw_if_cancellation_requested();
             transform->run(function, context);
@@ -2164,11 +2169,18 @@ void CSharpDecompiler::decompile_body(const IMethod* method, EntityDeclaration* 
             if (!local_settings.decompile_member_bodies && dynamic_cast<il::control_flow::AsyncAwaitDecompiler*>(transform.get()) != nullptr) break;
         }
 
+        l2_lane_->transforms_time += std::chrono::steady_clock::now() - transforms_start;
         // Generate C# AST only if bodies should be displayed.
         if (local_settings.decompile_member_bodies) {
+            // Stage 14: the builders read the body as L2 (the ILAst lowered, each node linked to its instruction, l2_body.hpp), and the
+            // ILAst where they do not read a kind from L2 yet.
+            std::unique_ptr<L2Body> l2 = L2Body::make(*function, *l2_lane_);
             add_defines_for_conditional_attributes(function, decompile_run);
-            StatementBuilder statement_builder(*type_system_, decompilation_context, function, local_settings, decompile_run, cancellation_token);
+            StatementBuilder statement_builder(*type_system_, decompilation_context, function, local_settings, decompile_run, cancellation_token, l2.get());
+            const auto builders_start = std::chrono::steady_clock::now();
             body = statement_builder.convert_as_block(function->body());
+            l2_lane_->builders_time += std::chrono::steady_clock::now() - builders_start;
+            l2_lane_->keep(std::move(l2));   // (the C# transforms read it)
 
             Statement* warning_anchor = body->statements().first_or_null();
             for (const std::string& warning : function->warnings) {

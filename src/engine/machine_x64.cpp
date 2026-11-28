@@ -19,7 +19,7 @@
 #include "emulate/unicorn_uc.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
-#include "engine/pcode_cpu_x86.hpp"
+#include "emulate/cpu/pcode_cpu_x86.hpp"
 #include "formats/read.hpp"
 #include "platforms/ps4.hpp"
 #include "platforms/ps5.hpp"
@@ -87,16 +87,6 @@ std::optional<std::vector<Detected>> info_xboxone_1(const DetectInput& in) {
 // What `info` says of the lane's files (formats/detect.hpp), as it was written in formats/detect.cpp.
 namespace cb::formats::detect {
 namespace {
-std::optional<std::vector<Detected>> info_xboxone_2(const DetectInput& in) {
-    [[maybe_unused]] const ByteView file = in.file;
-    [[maybe_unused]] const ByteView head = in.head;
-    [[maybe_unused]] const ByteView h4 = clamped(head, 0, 4);
-    [[maybe_unused]] const std::uint64_t size = in.size;
-    [[maybe_unused]] const std::string_view name = in.name;
-    if (name_ends_with(name, {".xvc", ".msixvc", ".eappx", ".eappxbundle"}))   // a retail package: encrypted with the console's keys
-        return one("Xbox One / Series package (encrypted)", "not handled: CodeBreaker does not decrypt", "xboxone", "gap");
-    return std::nullopt;
-}
 }  // namespace
 }  // namespace cb::formats::detect
 
@@ -191,7 +181,6 @@ std::shared_ptr<const Loaded> load_orbis(const stdfs::path& path) {
     return loaded;
 }
 
-
 // A PE32+ at its preferred image base, as the system's loader leaves it before relocations (none are needed there): the headers and each section's bytes at
 // their RVAs, every import address-table slot to be filled with a stub's address, the dynamic-link names kept as `dll!function`.
 std::shared_ptr<const Loaded> load_xboxone(const stdfs::path& path) {
@@ -247,7 +236,7 @@ int reg(const char* name) { return *emulate::unicorn_uc::x86_register(name); }
 vl::Effects effects(const std::string& kind, const Loader& loader, const stdfs::path& path, std::uint32_t entry, const vl::State& state) {
     const std::shared_ptr<const Loaded> loaded = cached(kind, loader, path);
     namespace uu = emulate::unicorn_uc;
-    const std::unique_ptr<core16::Uc> uc = pcode_cpu::open_x86(64);   // (Unicorn, unless the one emulator is asked for: pcode_cpu_x86.hpp)
+    const std::unique_ptr<core16::Uc> uc = emulate::pcode_cpu::open_x86(64);   // (Unicorn, unless the one emulator is asked for: pcode_cpu_x86.hpp)
     uc->mem_map(loaded->low, loaded->high - loaded->low);
     for (const Loaded::Part& part : loaded->parts) uc->mem_write(part.address, part.bytes);
     uc->mem_map(kStubs, page_up(std::max<std::size_t>(loaded->imports.size(), 1) * 16));
@@ -314,7 +303,7 @@ vl::Effects effects(const std::string& kind, const Loader& loader, const stdfs::
         },
         kStubs, kStubs + stub_names.size() * 16);
 
-    const std::shared_ptr<void> syscall_hook = pcode_cpu::hook_syscall(*uc, [&](core16::Uc& u) {
+    const std::shared_ptr<void> syscall_hook = emulate::pcode_cpu::hook_syscall(*uc, [&](core16::Uc& u) {
         const std::uint64_t rax = u.reg_read(reg("RAX")), rdi = u.reg_read(reg("RDI")), rsi = u.reg_read(reg("RSI")), rdx = u.reg_read(reg("RDX"));
         if (calls.size() < kShown) {
             const std::string name = loaded->syscall_name ? loaded->syscall_name(rax) : std::string();
@@ -432,7 +421,7 @@ void register_xboxone_lane() {
         .platform = platforms::xboxone,
         .probe = [](const stdfs::path& p) { return formats::xboxone::probe(p); },
         .make_spec = xboxone_lane_spec,
-        .detectors = {{.priority = 130, .detect = formats::detect::info_xboxone_1}, {.priority = 140, .detect = formats::detect::info_xboxone_2}},
+        .detectors = {{.priority = 130, .detect = formats::detect::info_xboxone_1}},
     });
 }
 

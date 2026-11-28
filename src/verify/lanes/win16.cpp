@@ -853,8 +853,8 @@ Built Win16Lane::build(const Prepared& prepared, const stdfs::path& module_path,
 
 // ---- judging one function ----------------------------------------------------------------------------------------------------------------------------
 
-Judgement Win16Lane::judge_function(const Context& c, const Item& item) const {
-    using Said = lane_common::Judgement;
+store::Judgement Win16Lane::judge_function(const Context& c, const Item& item) const {
+    using Said = store::Judgement;
     const Said made = lane_common::judged([&]() -> Said {
         emulate::native_trace::Governor governor;
         w16::Environment env = spec_.environment ? spec_.environment(governor) : w16::Environment{};
@@ -959,14 +959,14 @@ Judgement Win16Lane::judge_function(const Context& c, const Item& item) const {
         j.verdict = outcome.verdict;
         j.reason = outcome.reason;
         j.limits = outcome.limit_codes();
-        if (outcome.verdict != Verdict::Divergent) {
+        if (outcome.verdict != store::Verdict::Divergent) {
             const std::vector<std::string> paths = lane_common::path_limits(found.get());
             j.limits.insert(j.limits.end(), paths.begin(), paths.end());
         }
         j.detail = outcome.detail;
         return j;
     });
-    return Judgement{made.verdict, made.reason, made.limits, made.detail};
+    return made;
 }
 
 }  // namespace cb::verify::lanes

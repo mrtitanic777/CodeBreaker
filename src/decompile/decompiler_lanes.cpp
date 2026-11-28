@@ -7,7 +7,7 @@
 
 #include <nlohmann/json.hpp>
 
-#include "build/watcom.hpp"
+#include "toolchain/watcom.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
@@ -27,7 +27,7 @@
 #include "formats/pe_functions.hpp"
 #include "decompile/cpp_text_x64.hpp"
 #include "symbols/c_library.hpp"
-#include "symbols/cpp_classes_x64.hpp"
+#include "symbols/cpp_classes.hpp"
 #include "symbols/dos_interrupts.hpp"
 #include "translate/l2.hpp"
 
@@ -49,7 +49,7 @@ std::vector<Va> lanes_x64_functions(const formats::pe::Image& image) {
     std::set<Va> out;
     const Va base = static_cast<Va>(image.header().image_base);
     for (const std::uint32_t rva : image.x64_function_starts()) out.insert(base + rva);
-    for (const std::uint64_t va : symbols::cpp_classes_x64::find_classes(image).slot_functions) out.insert(static_cast<Va>(va));
+    for (const std::uint64_t va : symbols::cpp_classes::x64::find_classes(image).slot_functions) out.insert(static_cast<Va>(va));
     return {out.begin(), out.end()};
 }
 
@@ -565,8 +565,8 @@ std::vector<LeMember> Decompiler::decompile_le(const std::filesystem::path& modu
         auto d = std::make_shared<describe::LeDescription>(
             describe::describe_le(image, name, outdir / text::sanitize_identifier(name), context_.environment->knowledge()));
         const auto line = [](Va va) -> std::pair<std::string, std::string> {
-            const std::int64_t object = (va - describe::kLeBase) / describe::kLeStride + 1;
-            const std::int64_t offset = (va - describe::kLeBase) % describe::kLeStride;
+            const std::int64_t object = (va - core16::kLeBase) / core16::kLeStride + 1;
+            const std::int64_t offset = (va - core16::kLeBase) % core16::kLeStride;
             const std::string n = "sub_" + std::to_string(object) + "_" + upper_hex(offset, 5);
             return {n, "F\t" + hex(va) + "\t" + n + "\t-1"};
         };
@@ -705,7 +705,7 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
         total = starts.size();
         library = identified.size();
         // a C++ program: its classes declared, its methods written as their members, the whole a .cpp file
-        const symbols::cpp_classes_x64::Classes classes = symbols::cpp_classes_x64::find_classes(image);
+        const symbols::cpp_classes::x64::Classes classes = symbols::cpp_classes::x64::find_classes(image);
         if (!classes.classes.empty()) {
             std::vector<core16::StructNote> structs;
             for (const auto& [n, notes] : r.notes) structs.insert(structs.end(), notes.structs.begin(), notes.structs.end());
@@ -821,7 +821,7 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
 
 // ---- the command ---------------------------------------------------------------------------------------------------------------
 
-int command(Decompiler& decompiler, const base::Corpus& corpus, const base::converted::Store& converted, std::span<const std::string> args) {
+int command(Decompiler& decompiler, const base::Corpus& corpus, const store::converted::Store& converted, std::span<const std::string> args) {
     if (args.empty()) {
         out_text(
             "codebreaker decompile <module> [--out FILE]\n\n"
@@ -834,7 +834,7 @@ int command(Decompiler& decompiler, const base::Corpus& corpus, const base::conv
     const std::optional<std::filesystem::path> path = corpus.retail(args[0]);
     if (!path) throw UsageError("no module '" + args[0] + "'");
     const AsC c = decompiler.as_c(*path);
-    std::optional<base::converted::Project> project;
+    std::optional<store::converted::Project> project;
     std::filesystem::path out;
     const auto flag = std::find(args.begin(), args.end(), "--out");
     if (flag != args.end()) {

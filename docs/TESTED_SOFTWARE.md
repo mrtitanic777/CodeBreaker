@@ -231,8 +231,15 @@ answer: cJSON, zlib, sds, tiny-AES-c, inih, Lua, miniz.
 
 ## XNA / C# (.NET lane)
 
+Since 2026-11-27 the .NET lane's decompiler is CodeBreaker's own port of ILSpy 11 (src/dotnet/decompiler, with ilspycmd's command
+line): no ilspycmd and no .NET are needed. Its C# is ilspycmd 11.0's, byte for byte, on what is below.
+
 | Program | Platform | Result |
 |---|---|---|
+| ILSpy's own test suite (TestCases/Pretty: 112 programs built with Roslyn 4, .NET 9) | .NET 9 (C# 1-13) | C# identical to ilspycmd 11 on all 112, byte for byte; the ILAst after each of ILSpy's 39 IL transforms identical too |
+| System.Linq, System.Text.Json, System.Private.Xml (.NET 9, ReadyToRun x64); System.Core, Microsoft.VisualBasic (.NET Framework 4) | .NET 9, .NET Framework 4 | C# identical to ilspycmd 11 (System.Private.Xml: 6.8 MB of C#) |
+| System.Private.CoreLib 9, mscorlib 2.0 and 4.0, System.Windows.Forms 4, Microsoft.Xna.Framework 3.1 | .NET 9, .NET Framework 2 and 4, XNA 3.1 | metadata, IL text, type system and ILAst identical to ILSpy's (CoreLib: 958 000 ILAst lines, 2.4 s against ILSpy's 4.5 s); XNA's C# differs from ilspycmd's in the order of two `using` lines (being fixed) |
+| ISymWrapper, CustomMarshalers (.NET Framework 4, C++/CLI mixed mode, x64); an ARM64 build | .NET Framework 4, .NET 9 | C# identical to ilspycmd 11 |
 | Arcadecraft (Firebase Industries, 2011) | Xbox 360 Indie Game (XNA 4.0) | `xna`: 6 assemblies to C# (583 files, 125 000 lines: the game, its two own libraries, SunBurn, DPSF, EasyStorage); 610 content files -- 434 textures and 6 fonts as PNG, pixel for pixel as Arcadecraft's own pipeline made them, 170 other types catalogued; all 106 XACT cues resolved to their waves (as the hand port's own map, 97 of 97). `xna port` with its overlay (the deobfuscated SunBurn, the reconstructed shaders, its port runtime: ../Arcadecraft) builds and runs to the title screen through the real SunBurn renderer. Without the overlay, the generic lane now deobfuscates SunBurn (de4dot finds Spices.Net) and the port compiles with nothing written by hand; it runs until SunBurn's own licence check ("Product not activated"), which CodeBreaker does not bypass -- the overlay is the way past it. Its shaders exist only as Xbox microcode |
 | Block World (Hazzah Games) | Xbox 360 Indie Game (XNA 4.0) | `xna`: 16 assemblies to C# (the game and its Hazzah engine); 210 textures, 3 fonts, 150 sound effects and the XACT sounds (XMA2 decoded), 6 songs, and all 20 effects recovered as HLSL from their Xbox microcode (19 .xnb and the copy of XNA's stock BasicEffect it reads as a file: one technique per ShaderIndex). 105 files of the package are empty (an earlier extraction filled them with the next file's blocks: fixed). `xna port`, nothing written by hand: builds (the compile loop's MonoGame differences, effect bytes passed through the runtime, the controller read with the keyboard too) and plays its menus: title, loading, the main menu and the world customizer, the 3D block world rendering behind them through the recovered shaders and byte-swapped models. `--check-content`: 461 of 463 .xnb load (all 41 models with plausible buffers, 19 effects, 210 textures, the cube map, 150 sound effects, 6 songs, 22 avatar animations, 8 particle effects); the 2 left are models whose textures the game never shipped. Entering a world not yet driven by a scripted run (its menu needs a person) |
 
@@ -452,7 +459,63 @@ tried. The fixed inputs gain scratch memory of zeros (null pointers, zero counts
 | notepad.exe, revision 7 | 386 | 24 | 141 | 90 | 103 | 31 | 13 | 86 of 105 (81%) / 24 of 34 (70%) / 110 of 139 (79%) |
 | cmd.exe, revision 6 | 665 | 23 | 143 | 266 | 148 | 65 | 20 | 54 of 88 (61%) / 22 of 47 (46%) / 76 of 135 (56%) |
 | cmd.exe, revision 7 | 665 | 23 | 143 | 230 | 185 | 65 | 20 | 61 of 86 (71%) / 18 of 32 (56%) / 79 of 118 (67%) |
+| notepad.exe, revision 7 + the C that compiles (2026-11-27) | 386 | 24 | 164 | 94 | 107 | 0 | 13 | |
+| cmd.exe, revision 7 + the C that compiles (2026-11-27) | 665 | 23 | 249 | 198 | 176 | 0 | 20 | |
+| kernel32.dll (Windows 11 26300), revision 7 (2026-11-27) | 2,414 | 4 | 664 | 479 | 1,229 | 16 | 22 | |
+| kernel32.dll, + the system DLLs' C classes (2026-11-27) | 2,414 | 4 | 674 | 480 | 1,234 | 0 | 22 | |
+| user32.dll (Windows 11 26300), revision 7 (2026-11-27) | 3,033 | 7 | 834 | 1,506 | 562 | 48 | 76 | |
+| user32.dll, + the system DLLs' C classes (2026-11-27) | 3,033 | 7 | 896 | 1,490 | 560 | 4 | 76 | |
+| ntdll.dll (Windows 11 26300), revision 7 (2026-11-27) | 4,355 | 23 | 0 | 0 | 0 | 4,326 | 6 | |
+| ntdll.dll, + the system DLLs' C classes (2026-11-27) | 4,355 | 23 | 637 | 3,134 | 487 | 68 | 6 | |
+| notepad.exe, revision 8 (2026-11-27) | 386 | 24 | 166 | 77 | 122 | 0 | 13 | |
+| cmd.exe, revision 8 (2026-11-27) | 665 | 23 | 249 | 174 | 200 | 0 | 20 | |
+| kernel32.dll, revision 8 (2026-11-27) | 2,414 | 4 | 750 | 383 | 1,255 | 0 | 22 | |
+| user32.dll, revision 8 (2026-11-27) | 3,033 | 7 | 1,166 | 1,186 | 598 | 0 | 76 | |
+| ntdll.dll, revision 8 (2026-11-27) | 4,355 | 23 | 1,216 | 2,344 | 751 | 15 | 6 | |
 | calc.exe, revision 6 | 22 | 4 | 5 | 5 | 5 | 2 | 1 | |
+
+The "C that compiles" rows (2026-11-27): every decompiled function's C now builds with x64 cl. The C writer (decompile/c_text_x64)
+gives an undeclared field's address as the address it is, a callee whose text starts with warnings its result, imports split over
+lines and functions passed as values their macros, odd-width partial accesses (3, 5, 6, 7 bytes) and 128-bit products their
+helpers, a whole-array assignment as a byte copy, the stack pointer after __chkstk as _AddressOfReturnAddress, a self-call with
+other arguments an unprototyped call; the functions that now compile are judged (most verify).
+
+The "system DLLs' C classes" rows (2026-11-27): stack variables the decompiler writes as one (`_xStack_30 = CONCAT44(..)`) are
+each written their part, wider globals and imported variables (`_NlsAnsiCodePage`) read as wide as what they meet, an imported
+variable compared as `(code)` read as its byte, 128-bit products of 16-byte variables and shifted or sign-extended values and
+bytes of a shifted 16-byte value the header's helpers, a 64-bit local reached as a pointer declared as one, unnamed fields read or
+written the byte there, arrays given a cast or widened value or given whole to a pointed-at place, a label written twice renamed, a
+case label at a block's end a statement, a pointer-to-array result a pointer, parts wider than 8 bytes copied, and rdtsc, rdtscp,
+rdpid, POPCOUNT, MXCSR, crc32, xrstor, monitorx and syscall what they do; a module's own wcslen or memset is not Visual C++'s
+intrinsic (`#pragma function`). ntdll's whole module failed before on its header (`xunknown1 (*) [16] strrchr(...)`). notepad and
+cmd stay at 0 not compiling with 164 and 249 verified. Still not compiling: ntdll 68 (mwaitx 9, other instructions without a C
+form, an array given whole to a non-pointer place, a 64-bit local dereferenced with no pointer type stated), user32 4 (an array's
+part written as one, two stack pieces that are not end to end, a `stack0x` name).
+
+The revision 8 rows (2026-11-27): the lane gives the code the environment a thread of a process has -- GS is the thread's
+environment block (itself at 0x30, the process's block at 0x60, the stack's extent, the ids), the process's block names the
+image, the kernel's shared data page is mapped (its byte at 0x308 says a system call is made with `syscall`) -- and the blocks'
+bytes are compared with the rest of what a run writes. A system call is answered (what the input says imports give) and recorded:
+its number, and for the function judged itself (a stub, the stack as its caller left it) every argument it passes on; made by a
+callee, its arguments where the stub's declaration says how many, else the number alone. An import the Windows SDK declares to
+return a pointer or a handle gives a pointer into the scratch memory (null stays null). The C writer gives the decompiler's GS base
+(`unaff_GS_OFFSET`) the block's address (`__readgsqword(0x30)`), and writes each of ntdll's 509 system call stubs as what it does:
+the four register arguments taken, the number put in EAX by the stub's code (`mov r10, rcx; mov eax, N; syscall; ret`, in the
+function's own .text) and the call's result given back (`return system_call(0xf, param_1, ...)`, where the decompiler wrote
+`syscall(); return 0xf;` -- the number taken for the result); all 509 verify. Newly compiling: stack variables not end to end share a
+storage as wide as the value written (`_iStack_c8 = CONCAT13(..)` with nothing named after the first two bytes), `stack0x` bytes
+read from the variables they are in, one-byte `char`/`bool` locals as stack pieces, a structure given a number (`(S)(x)`), a
+structure held by value used as the pointer it is, a function pointer moved by bytes, a number local followed as a pointer to what
+it meets, pieces of members, unnamed fields of a structure cast from an expression, bytes of 16 bytes reached through a pointer, an
+indexed array global, MXCSR written, and mwaitx, monitor, rdrand, rdseed, rdpmc, the segment limit, xsave and its kin, cpuid,
+clflush and clflushopt, the C99 float constants, the math functions and strncmp/strncpy as the module's own, and psraw, pshufb,
+pmaddubsw, pmaddwd, psadbw as what they do. Still not compiling: ntdll's SSE4.2/AVX string routines (pcmpistri, pshuflw,
+vpcmpeq*_avx2, an AVX-512 move: 10), KiUserApcDispatcher (it moves the stack pointer), two unnamed fields of an indexed cast,
+two structures compared or cast as numbers, a 16-byte value shifted as one. The memory a check needed while judging no longer grows: the program's small-block allocator
+(app/allocator_main) lost what a thread held when it ended, and while judging threads start and end several times a second; an
+ending thread now gives its lists back. Peak working set: ntdll 5,625 MB (7,228 MB with revision 8 before the fix) -> 907 MB,
+user32 3,374 -> 485 MB, kernel32 2,461 -> 353 MB, with the same verdicts (kernel32: identical counts with the allocator off,
+CB_MALLOC=1) and the judging faster (kernel32 778 s -> 317 s).
 
 The revision 7 rows were made with a newer decompiler (the tree of 2026-11-26, 11:41 PM), which writes 16 more functions of
 notepad and one more of cmd than revision 6's did (the classes add up to 402 and 666: the decompiler's functions beyond
@@ -463,7 +526,7 @@ turn 13 of notepad's weak functions into verified ones, and on both programs the
 
 ### As C++, its classes from the run-time type information (2026-11-26)
 
-A C++ program comes back as C++: `symbols/cpp_classes_x64` reads Visual C++'s x64 RTTI (complete object locators, type descriptors,
+A C++ program comes back as C++: `symbols/cpp_classes` reads Visual C++'s x64 RTTI (complete object locators, type descriptors,
 hierarchy descriptors, base class arrays) and the virtual function tables after them, and `decompile/cpp_text_x64` declares each of
 the program's own classes (not the C++ library's, WRL's, WIL's, ATL's or a template instance's) with its virtual functions in table
 order, its data members where its methods read them through `this`, and writes as members the functions of its own table and its

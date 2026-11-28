@@ -27,10 +27,10 @@ namespace ct = decompile::c_text;
 
 std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& original, const ct::Compilable32& m, const stdfs::path& folder) const {
     const Services& s = services_;
-    const watcom::OpenWatcom& ow = s.open_watcom;
-    const stdfs::path wcc = ow.cc(watcom::Target::Win32), wlink = ow.tool("wlink");
+    const toolchain::watcom::OpenWatcom& ow = s.open_watcom;
+    const stdfs::path wcc = ow.cc(toolchain::watcom::Target::Win32), wlink = ow.tool("wlink");
     if (wcc.empty()) throw UsageError("OpenWatcom's 32-bit compiler is not set up (settings.json: openwatcom)");
-    const Env env = ow.environment(watcom::Target::Win32);
+    const Env env = ow.environment(toolchain::watcom::Target::Win32);
     const functions::Compiler cc{wcc, env};
     functions::FunctionBuilder& builder = *s.builder;
     std::vector<std::string> cflags;
@@ -50,7 +50,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     std::map<std::uint64_t, std::string> at;
     for (const std::string& n : placed) at[va.at(n)] = n;
     const auto extra = [&](const std::string& stem, const std::string& text) { return builder.compile(cc, cflags, folder, stem, text); };
-    const data::FunctionAt32 at_get = [&](std::uint64_t address) -> std::optional<std::string> {
+    const decompile::data::FunctionAt32 at_get = [&](std::uint64_t address) -> std::optional<std::string> {
         const auto it = at.find(address);
         return it == at.end() ? std::nullopt : std::optional<std::string>(it->second);
     };
@@ -70,23 +70,23 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     std::vector<std::map<std::uint64_t, std::string>> attempts;
     if (!exported.empty()) attempts.push_back(exported);
     attempts.emplace_back();
-    std::shared_ptr<data::Data> d;
+    std::shared_ptr<decompile::data::Data> d;
     for (const auto& named : attempts) {
-        d = std::make_shared<data::Data>(data::data32(pe, file_name, at_get, named));
+        d = std::make_shared<decompile::data::Data>(decompile::data::data32(pe, file_name, at_get, named));
         b.data = d;
         if (!d->movable) {
             b.data_error = "the module has no relocation table, so nothing says which numbers are addresses";
             exported.clear();
             break;
         }
-        const data::Relocated relocated = data::relocate_header(m.preamble, *d);
+        const decompile::data::Relocated relocated = decompile::data::relocate_header(m.preamble, *d);
         header = relocated.text;
         b.lost_addresses = relocated.lost.size();   // globals that are in no carried section
         fs::write_text(folder / "m.h", header);
         const std::string why = extra("data", d->source);
         if (!why.empty()) {
             b.data_error = "the data does not compile: " + why;
-        } else if (data::layout_holds(fs::read_file(folder / "data.obj"), *d)) {
+        } else if (decompile::data::layout_holds(fs::read_file(folder / "data.obj"), *d)) {
             data_object = "data.obj";
             exported = named;
             break;
@@ -97,11 +97,11 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     if (data_object) {
         b.data_error.clear();
         const std::vector<std::uint64_t> starts = s.functions32 ? s.functions32(original) : std::vector<std::uint64_t>();   // every function the lane carves
-        const auto constants = data::address_constants(pe, starts);
+        const auto constants = decompile::data::address_constants(pe, starts);
         texts.clear();
         for (const std::string& n : placed) {
             const auto addresses = constants.find(va.at(n));
-            const data::Relocated relocated = data::relocate_text(m.texts.at(n), addresses != constants.end() ? addresses->second : std::set<std::uint64_t>(), *d, at_get);
+            const decompile::data::Relocated relocated = decompile::data::relocate_text(m.texts.at(n), addresses != constants.end() ? addresses->second : std::set<std::uint64_t>(), *d, at_get);
             texts[n] = relocated.text;
             b.lost_addresses += relocated.lost.size();
         }
@@ -144,7 +144,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
                                       "option quiet, map, caseexact",
                                       std::format("option modname='{}'", iface.name),
                                       std::format("option offset=0x{:X}", image_base),
-                                      "libpath " + fs::to_text(ow.lib_dir(watcom::Target::Win32))};
+                                      "libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win32))};
     if (start && !start->empty()) lines.push_back("option start=" + quote_symbol(*start));
     for (const std::string& o : objects) lines.push_back("file " + o);
     if (!resources::read_module(original).resources.empty()) {
@@ -203,7 +203,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         lines.insert(lines.end(), directives.lines.begin(), directives.lines.end());
         b.exports_missing = std::move(directives.missing);
     }
-    for (std::string_view x : text::split(watcom::kRuntimeLibrary, '\n')) {
+    for (std::string_view x : text::split(toolchain::watcom::kRuntimeLibrary, '\n')) {
         if (!text::trim(x).empty()) lines.emplace_back(text::trim(x));
     }
     const std::optional<stdfs::path> image = link_resolving(

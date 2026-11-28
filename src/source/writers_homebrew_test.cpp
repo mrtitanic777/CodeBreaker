@@ -4,20 +4,10 @@
 
 #include "core/fs.hpp"
 #include "core/testing.hpp"
-#include "emulate/lynx.hpp"
-#include "source/atari2600_writer.hpp"
-#include "source/atari5200_writer.hpp"
-#include "source/gb_writer.hpp"
-#include "source/lynx_writer.hpp"
-#include "source/pce_writer.hpp"
-#include "source/snes_writer.hpp"
-#include "source/genesis_writer.hpp"
-#include "source/coleco_writer.hpp"
+#include "source/console_writer.hpp"
 #include "source/gba_writer.hpp"
 #include "source/gekko_writer.hpp"
-#include "source/jaguar_writer.hpp"
 #include "source/n64_writer.hpp"
-#include "source/msx_writer.hpp"
 #include "source/n3ds_writer.hpp"
 #include "source/nds_writer.hpp"
 #include "source/ps1_writer.hpp"
@@ -25,10 +15,8 @@
 #include "source/psp_writer.hpp"
 #include "source/saturn_writer.hpp"
 #include "source/sega32x_writer.hpp"
-#include "source/sms_writer.hpp"
 #include "source/vb_writer.hpp"
 #include "source/vita_writer.hpp"
-#include "source/zx_writer.hpp"
 
 namespace cb::source {
 namespace {
@@ -39,6 +27,11 @@ std::optional<std::filesystem::path> sample(std::string_view relative) {
     const std::filesystem::path file = root / std::string(relative);
     if (!std::filesystem::is_regular_file(file)) return std::nullopt;
     return file;
+}
+
+// The console writer for a platform (config/platforms/<platform>.json), as a writer of a file.
+auto console(std::string_view platform) {
+    return [platform](const std::filesystem::path& f, const std::filesystem::path& d) { return console_writer::reconstruct(platform, f, d); };
 }
 
 template <class Writer>
@@ -62,59 +55,54 @@ CB_TEST("source.writers.homebrew.samples_are_here", [] {
 });
 
 CB_TEST("source.writers.homebrew.master_system", [] {
-    rebuild("sms-peterlemon/HelloWorld.sms", 3, sms_writer::reconstruct);
-    rebuild("sms-peterlemon/Sprite.sms", 3, sms_writer::reconstruct);
-    rebuild("sms-peterlemon/SMSAudio.sms", 3, sms_writer::reconstruct);
+    rebuild("sms-peterlemon/HelloWorld.sms", 3, console("sms"));
+    rebuild("sms-peterlemon/Sprite.sms", 3, console("sms"));
+    rebuild("sms-peterlemon/SMSAudio.sms", 3, console("sms"));
 });
 
 // (the SG-1000 is the Master System's lane; the MSX and the ColecoVision write a flat block)
 CB_TEST("source.writers.homebrew.z80_family", [] {
-    rebuild("sg1000-240p/suitesg.sg", 1, sms_writer::reconstruct);
-    rebuild("msx-nohzdyve/nohzdyve.rom", 1, msx_writer::reconstruct);
-    rebuild("msx-wrally/rally-demo.rom", 1, msx_writer::reconstruct);
-    rebuild("coleco-240p/suitecv.rom", 1, coleco_writer::reconstruct);
+    rebuild("sg1000-240p/suitesg.sg", 1, console("sms"));
+    rebuild("msx-nohzdyve/nohzdyve.rom", 1, console("msx"));
+    rebuild("msx-wrally/rally-demo.rom", 1, console("msx"));
+    rebuild("coleco-240p/suitecv.rom", 1, console("coleco"));
 });
 
 // (the 6502 family's, through the 6502, 65C02, HuC6280 and 65816 descriptions: the Atari 2600 and 5200, the Lynx, the PC Engine and the SNES --
 // the SNES's register widths ride on `.context` lines. The NES and the Atari 7800 have no program here: their tests write one of their own.)
 CB_TEST("source.writers.homebrew.m6502_family", [] {
-    const auto a2600 = [](const std::filesystem::path& f, const std::filesystem::path& d) { return atari2600_writer::reconstruct(f, d); };
+    const auto a2600 = console("atari2600");
     rebuild("atari2600-flappyboot/boot.bin", 1, a2600);
     rebuild("atari2600-kibalchish/kibalchish_NTSC.a26", 1, a2600);
     rebuild("atari2600-legendary-spear/LegendarySpear_NTSC.bin", 1, a2600);
     rebuild("atari2600-pipes/pipe2600.bin", 2, a2600);
-    rebuild("atari5200/culomin5200.a52", 1, [](const std::filesystem::path& f, const std::filesystem::path& d) { return atari5200_writer::reconstruct(f, d); });
-    const auto lynx = [](const std::filesystem::path& f, const std::filesystem::path& d) {
-        return lynx_writer::reconstruct(f, d, [](formats::lynx::Program& p) {
-            const emulate::lynx::Boot b = emulate::lynx::boot(p);
-            p.set_loaded(b.segments, b.entries);
-        });
-    };
-    for (const char* name : {"brk.o", "demo01.o", "boing.o", "mines2.o", "overlay.lnx"}) rebuild(std::string("lynx/") + name, 0, lynx);
-    const auto pce = [](const std::filesystem::path& f, const std::filesystem::path& d) { return pce_writer::reconstruct(f, d); };
+    rebuild("atari5200/culomin5200.a52", 1, console("atari5200"));
+    // (the Lynx's BS93 objects need no boot ROM; its cartridges, which do, are rebuilt by engine/lynx_homebrew_test on the one emulator)
+    for (const char* name : {"brk.o", "demo01.o", "boing.o", "mines2.o"}) rebuild(std::string("lynx/") + name, 0, console("lynx"));
+    const auto pce = console("pce");
     rebuild("pce/dshadoff-pce-mouse-test/pce_mouse.pce", 1, pce);
     for (const char* name : {"BALL", "SAMPLE1"}) rebuild(std::string("pce/langel-pce-dev-kit/") + name + ".PCE", 1, pce);
-    const auto snes = [](const std::filesystem::path& f, const std::filesystem::path& d) { return snes_writer::reconstruct(f, d); };
+    const auto snes = console("snes");
     for (const char* name : {"gothicvania", "hello-world-region"}) rebuild(std::string("snes/donth77-snes-homebrew/") + name + ".sfc", 1, snes);
     for (const char* name : {"simple_sprite", "controller", "breakout", "hirom_demo", "rpg"})
         rebuild(std::string("snes/opensnes-examples/extracted/opensnes-examples_v0.55.0/examples/bin/") + name + ".sfc", 1, snes);
 });
 
-CB_TEST("source.writers.homebrew.game_boy_color", [] { rebuild("gb-ucity/ucity.gbc", 25, gb_writer::reconstruct); });
+CB_TEST("source.writers.homebrew.game_boy_color", [] { rebuild("gb-ucity/ucity.gbc", 25, console("gb")); });
 
 // (the ZX Spectrum's: a tape's code block, written with the Spectrum's names)
-CB_TEST("source.writers.homebrew.zx_spectrum", [] { rebuild("zx-icarus/Icarus.tap", 50, zx_writer::reconstruct); });
+CB_TEST("source.writers.homebrew.zx_spectrum", [] { rebuild("zx-icarus/Icarus.tap", 50, console("zx")); });
 
 // (the 68000 and MIPS consoles' source is the processor's SLEIGH description's text, built again through its assembler: each program must come back byte for byte)
 CB_TEST("source.writers.homebrew.genesis", [] {
-    rebuild("genesis-2048/rom.bin", 38, genesis_writer::reconstruct);
-    rebuild("genesis-retailclerk89/RetailClerk89_2020-09-01.bin", 10, genesis_writer::reconstruct);
+    rebuild("genesis-2048/rom.bin", 38, console("genesis"));
+    rebuild("genesis-retailclerk89/RetailClerk89_2020-09-01.bin", 10, console("genesis"));
 });
 
 CB_TEST("source.writers.homebrew.jaguar", [] {
-    rebuild("jaguar/jag_ball.j64", 1, jaguar_writer::reconstruct);
-    rebuild("jaguar/jag_ball.cof", 1, jaguar_writer::reconstruct);
-    rebuild("jaguar/yarc.j64", 1, jaguar_writer::reconstruct);
+    rebuild("jaguar/jag_ball.j64", 1, console("jaguar"));
+    rebuild("jaguar/jag_ball.cof", 1, console("jaguar"));
+    rebuild("jaguar/yarc.j64", 1, console("jaguar"));
 });
 
 CB_TEST("source.writers.homebrew.nintendo_64", [] {

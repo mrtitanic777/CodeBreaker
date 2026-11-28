@@ -110,6 +110,24 @@ SLEIGH description.
 One optimizer and code generator under every language, from L2 down: x86cc is the first back end, then OpenWatcom's code generator
 for the 16- and 32-bit targets, and MSVC stays for x64 (the 2026-11-26 exception).
 
+## Items 7-16 (Logan, 2026-11-27: "Yes, queue all")
+
+These come from the Board session's survey of duplicates (`unification-survey-2026-11-27.md` in the session notes). They run after items 1-6,
+one at a time, in this order. Each is proven by identical output on its existing tests before the old code is deleted, and each
+tests only what it changes.
+
+7. One source writer for every console, plus a description of each platform (~18,000 lines of per-console writers).
+8. File detection from the `.fmt` descriptions.
+9. The remaining hand-written readers onto the format engine: 7 ELF readers, MZ, NES, XEX, XBE, CAB, ISO, OMF and the Xbox
+   containers.
+10. One inverse compiler-model engine, with compiler versions as data (~28,000 lines).
+11. Compiler-habit detectors as data.
+12. The x86 32- and 64-bit pairs merged.
+13. NID tables as data.
+14. Small duplicates: ISO, XACT, ZIP, PNG, zlib, EXEPACK.
+15. The Direct3D reference templates.
+16. The Watcom linker's own loaders onto the shared readers.
+
 ## Status
 
 - 2026-11-26: plan written; the inventory above.
@@ -123,3 +141,54 @@ for the 16- and 32-bit targets, and MSVC stays for x64 (the 2026-11-26 exception
   `cemit`, `cmodule`, `cpasses` and `cpasses2` are 5,600 lines over `py::V`, with `pyre` (Python-exact regex) and `pystr` kept as
   utilities. The C++17 core and its Java and Python rules are another 5,100. The proof is C byte for byte on the decompile corpus
   against today's `cb_l2`, then the C++17 goldens and judges.
+- 2026-11-27: item 1, step 1, the C back end done. `translate/backends/c` runs on `translate::ir` and is the default (`CB_C_TREE=0`
+  goes back to the library). A recording of 75,878 calls into `cb_l2` (15 MINI.CAB module builds and five 32-bit Win95 modules'
+  checks) replays answer for answer, with about 15% less CPU time (144 MB peak against 43 MB: each document's tree is kept for
+  later calls). Commits 8c7e2e3d3, c82c954a1, 60bd5828e. Next: the C++17 core onto the tree (part B), then `cb_l2` deleted.
+- 2026-11-27: item 1, step 1, the C++17 back end done. `translate/backends/cpp17_tree` (be45e7701) is the default; `CB_CPP17_TREE=0`
+  goes back to the library. Proof: every translate test group (40 groups, all passing) gives the same result with the switch on and
+  off, with 6% less CPU time on (121.6 s against 128.9 s); 34 converted programs (C# and Python to C++17, each checked by running
+  both) are byte-identical either way; the recordings replay answer for answer (223 of 223, and the conversions' own). Next: `cb_l2`
+  deleted once its remaining users move: the L2 core entries (roundtrip, validate, ...) and the pyre, pystr and value helpers.
+- 2026-11-27: item 1, step 1 done: `cb_l2` deleted (`src/translate/l2`, 16,600 lines with its two test programs). Its last entries
+  answer in-process from `native_l2`: `roundtrip_text` through the typed tree (`l2::from_json`, `l2::to_json`), `set_schema` and
+  `validate` by the schema check, now `src/translate/support/l2schema`. Python's value semantics the tree back ends use (`py::V`,
+  `pystr`, `pyjson`, `pyre`) moved to `src/translate/support` (the library `cb_pysupport`), unchanged. The C entry point `l2_call`,
+  `l2api.h` and the fallbacks `CB_C_TREE=0` and `CB_CPP17_TREE=0` are gone; `native_l2::Library` keeps its typed API (and a test's
+  stand-in). The library's own test programs (built on request
+  only) went with it: their C++17 goldens were stale (an older header), and what they held is in `translate.cpp17.*` and
+  `translate.native_l2.cases.*`.
+  Proof: the recordings replay answer for answer (75,878 of 75,878 C back end calls; 223 of 223 of the C++17 and core calls,
+  `roundtrip_text`, `validate` and the unknown entry among them); every translate test group passes; the decompile area passes.
+  Left of item 1's step 1: the back ends still take their arguments as JSON text in-process (`ctree::call`, `cpp17tree::call`);
+  typed calls from `native_l2` would remove that last wire.
+- 2026-11-27: items 2, 3, 13, 14 and 15 under way (one agent each): five emulator cores retired (F8, 8048, CP1610, HuC6280, 65C816),
+  SuperH and PowerPC on the one assembler, the NID tables as data, one zlib/PNG/ZIP/XACT/EXEPACK/ISO 9660 reader, the Direct3D
+  Displays as one template.
+- 2026-11-27: item 2: the Z80 core retired. The emulator runs `z80exact.sla` (z80.slaspec built with EXACT: the undocumented
+  flags, the block instructions' flags on every step, the ports' sixteen lines); `z80.sla` stays the decompiler's, unchanged
+  apart from its recorded line numbers. Instructions with a byte in a bus device range are fetched through the bus (the
+  emulator's `setFence`). Proof: 400,000 random instructions and the whole Z80 homebrew corpus (2,151 edited copies) the same
+  on both cores; the random runs' digest is kept in `engine/pcode_cpu_z80_test`.
+- 2026-11-27: item 2: the SM83 (Game Boy) core retired: `engine/pcode_cpu_sm83` gains `Sm83Cpu` for single steps, the old
+  core's 25 unit tests run on it, and its random runs are kept as digests.
+- 2026-11-27: item 2: the TLCS-900/H (Neo Geo Pocket) and V810 (Virtual Boy) cores retired, the last of the hybrids among the
+  console lanes. The adapters handed about 90 TLCS-900 operations and the V810's floating point, bit strings, system registers,
+  caxi, traps and divisions to copies of the old semantics (`engine/pcode_ops_tlcs900`, `pcode_ops_v810`, deleted); the
+  descriptions now carry them under EXACT (`tlcs900exact.sla`: the four register banks switched by incf, decf, ldf and SR, every
+  bit of SR and F', the DMA control registers, the flags as the processor sets them, the rotates, div, and daa, mirr, mula,
+  bs1f/bs1b, minc/mdec, rld/rrd in p-code; `v810exact.sla`: the floating-point flags and conversions, the ten bit strings, the
+  read-only system registers, jmp's low bit, the overflowing division). What ends a run (swi's BIOS stub, halt, trap, reti, a
+  divide by zero) is a user operation the machine answers. The decompiler's `tlcs900.sla` and `v810.sla` are unchanged apart
+  from two bugs (ldc's directions; caxi compared r30). Proof: 200,000 and 300,000 random instructions and programs per core and
+  300,000 focused V810 runs, 0 differing; the NGP and Virtual Boy homebrew judged on both cores with no cap (1,746 edited
+  copies, 0 verdicts disagreeing); the runs' digests are kept in `engine/pcode_cpu_tlcs900_test` and `pcode_cpu_v810_test`.
+- 2026-11-27: item 7 started (docs/SOURCE_WRITER.md): one console writer (source/console_writer) and one file per platform
+  (config/platforms/<name>.json). On it: ZX Spectrum, MSX, ColecoVision, Amstrad CPC (`z80-block`), Game Boy, Master System (`banked`),
+  Atari 2600, 5200 and 7800 (`cart6502`); written source byte-identical on their tests, goldens and homebrew samples. Next: the Lynx, the NES, the PC Engine and the SNES, then `vectored`, then `executable`.
+- 2026-11-28: item 7: the NES and the Atari Lynx on the `segmented` shape (ca65 segments placed by ld65); the source and the linker
+  configuration byte-identical to the old writers' on every Lynx sample and the NES test programs. Next: the PC Engine and the SNES.
+- 2026-11-28: item 7: the PC Engine and the SNES on `segmented`, the bank mapping and the register widths as the loader's flow (SegmentCode);
+  byte-identical on 72 homebrew programs. Next: the `vectored` shape (Genesis first).
+- 2026-11-28: item 7: the `vectored` shape (68000): Genesis and Jaguar, byte-identical on their 10 homebrew programs (32X and Sega CD
+  among them) and the Genesis golden. Next: the MIPS pair (PS1 and N64, near-duplicate writers), then GBA, then `executable`.

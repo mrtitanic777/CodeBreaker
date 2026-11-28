@@ -12,7 +12,7 @@
 
 #include "base/cache.hpp"
 #include "build/module_internal.hpp"
-#include "build/msc6.hpp"
+#include "toolchain/msc6.hpp"
 #include "core/fs.hpp"
 #include <nlohmann/json.hpp>
 
@@ -266,7 +266,7 @@ void compile_functions(Ctx16& c) {
 }
 
 // The module's data as C, linked first so that it starts at offset 0 of the automatic data segment.
-std::shared_ptr<const data::Data> make_data(Ctx16& c) {
+std::shared_ptr<const decompile::data::Data> make_data(Ctx16& c) {
     // every data segment besides the automatic one is carried, whether or not the C reads it: it is part of the module (and code written as
     // its own instructions refers to it)
     for (const auto& [n, sg] : c.segs) {
@@ -283,8 +283,8 @@ std::shared_ptr<const data::Data> make_data(Ctx16& c) {
     }
     std::map<std::uint32_t, std::string> in_segment;   // a code segment -> a function in it (its selector)
     for (const auto& [place, name] : c.at) in_segment.emplace(place.seg, name);
-    data::Names16 names;
-    names.function_at = [&](data::Address16 a) -> std::optional<std::string> {
+    decompile::data::Names16 names;
+    names.function_at = [&](decompile::data::Address16 a) -> std::optional<std::string> {
         const auto it = c.at.find(Place{a.segment, a.offset});
         return it == c.at.end() ? std::nullopt : std::optional<std::string>(it->second);
     };
@@ -298,8 +298,8 @@ std::shared_ptr<const data::Data> make_data(Ctx16& c) {
         carried_keys.insert(static_cast<std::uint16_t>(n));
         carried_bytes[static_cast<std::uint16_t>(n)] = bytes;
     }
-    auto d = std::make_shared<data::Data>(data::data16(c.ne, names, carried_keys));
-    const std::string far = data::far_segments(carried_bytes, &c.ne, names);
+    auto d = std::make_shared<decompile::data::Data>(decompile::data::data16(c.ne, names, carried_keys));
+    const std::string far = decompile::data::far_segments(carried_bytes, &c.ne, names);
     if (const std::string why = c.extra("data", d->source + far); !why.empty()) {   // the code still needs a data segment to exist
         c.b.data_error = "the data does not compile: " + why;
         c.extra("data", "char codebreaker_data = 1;\n" + far);
@@ -520,7 +520,7 @@ bool refit_without_prologue(Ctx16& c, std::int64_t seg, std::uint32_t at, const 
     const std::string leaf = stem.substr(slash + 1);
     const auto code_size = [&]() -> std::optional<std::uint32_t> {
         try {
-            return static_cast<std::uint32_t>(msc6::object_code(fs::read_file(c.folder / (stem + ".obj"))).code.size());
+            return static_cast<std::uint32_t>(toolchain::msc6::object_code(fs::read_file(c.folder / (stem + ".obj"))).code.size());
         } catch (const IoError&) {
             return std::nullopt;
         }
@@ -587,7 +587,7 @@ void decide_resident(Ctx16& c, bool self_loading) {
         for (const auto& [off, nm] : ord) {
             if (c.forced.contains(nm) || !c.stems.contains(nm) || c.stems.at(nm).starts_with("asm/")) continue;
             try {
-                size.insert_or_assign(nm, static_cast<std::uint32_t>(msc6::object_code(fs::read_file(c.folder / (c.stems.at(nm) + ".obj"))).code.size()));
+                size.insert_or_assign(nm, static_cast<std::uint32_t>(toolchain::msc6::object_code(fs::read_file(c.folder / (c.stems.at(nm) + ".obj"))).code.size()));
             } catch (const IoError&) {
                 // (no object for it: it has no size, and takes no part in the packing)
             }
@@ -680,11 +680,11 @@ private:
 
 std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& original, const ct::Module16& m, const stdfs::path& folder) const {
     const Services& s = services_;
-    const watcom::OpenWatcom& ow = s.open_watcom;
+    const toolchain::watcom::OpenWatcom& ow = s.open_watcom;
     const stdfs::path wcc = ow.tool("wcc"), wlink = ow.tool("wlink");   // (16-bit Windows: its compiler and packager)
     if (wcc.empty() || wlink.empty()) throw UsageError("OpenWatcom's 16-bit compiler is not set up (settings.json: openwatcom)");
     if (!m.description) throw UsageError("a 16-bit module is built with its description");
-    const Env env = ow.environment(watcom::Target::Win16);
+    const Env env = ow.environment(toolchain::watcom::Target::Win16);
     Ctx16 c{.services = s, .b = b, .path = original, .m = m, .folder = folder, .ne = formats::ne::Module::open_file(original), .cc = {wcc, env}, .wlink = wlink,
             .wasm = ow.tool("wasm"), .env = env};
     c.iface = s.interface_of(original);
@@ -715,7 +715,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     b.byte_aligned_code = true;   // (-os: the code segment of each object is byte-aligned)
 
     compile_functions(c);
-    const std::shared_ptr<const data::Data> d = make_data(c);
+    const std::shared_ptr<const decompile::data::Data> d = make_data(c);
     b.data = d;
     c.publics = publics_of(s, folder, c.stems);
     decide_forced(c);
@@ -787,7 +787,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         if (header.flags & 0x0008) lines.push_back("option protmode");
         if (!(header.flags & 0x0300)) lines.push_back("option noapptype");
     }
-    lines.push_back("libpath " + fs::to_text(ow.lib_dir(watcom::Target::Win16)));   // lib286/win: the real library, not the stub above it
+    lines.push_back("libpath " + fs::to_text(ow.lib_dir(toolchain::watcom::Target::Win16)));   // lib286/win: the real library, not the stub above it
     const std::uint32_t cs = header.cs_ip >> 16, ip = header.cs_ip & 0xFFFF;
     const auto entry = cs != 0 ? c.at.find(Place{cs, ip}) : c.at.end();
     const bool entry_rebuilt = entry != c.at.end() && c.publics.contains(entry->second);

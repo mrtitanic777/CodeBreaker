@@ -16,7 +16,7 @@
 #include "decompile/describe.hpp"
 #include "decompile/environment.hpp"
 #include "formats/powerpc_image.hpp"
-#include "symbols/names.hpp"
+#include "naming/names.hpp"
 #include "symbols/ordinals.hpp"
 #include "engine/lane_kit_internal.hpp"
 #include "formats/detect.hpp"
@@ -24,7 +24,7 @@
 #include "formats/omf.hpp"
 #include "formats/pe_functions.hpp"
 #include "platforms/decoder.hpp"
-#include "symbols/identify.hpp"
+#include "naming/identify.hpp"
 #include "symbols/runtime_library.hpp"
 
 namespace cb::engine::kit_detail {
@@ -269,7 +269,7 @@ namespace {
 // What the describer asks of the symbol tables.
 class KitKnowledge final : public decompile::describe::Knowledge {
 public:
-    KitKnowledge(KitSizes& sizes, knowledge::Knowledge& kb, base::Corpus& corpus, build::watcom::ImportMaps& imports, KitEnvironment& env)
+    KitKnowledge(KitSizes& sizes, knowledge::Knowledge& kb, base::Corpus& corpus, toolchain::watcom::ImportMaps& imports, KitEnvironment& env)
         : sizes_(sizes), kb_(kb), corpus_(corpus), imports_(imports), env_(env) {}
 
     std::optional<std::int64_t> win16_argument_bytes(std::string_view api) override { return widen(sizes_.win16_bytes(api)); }
@@ -311,7 +311,7 @@ public:
     std::optional<std::int64_t> pe_function_pop(const stdfs::path& module, std::uint32_t rva) override {
         return widen(sizes_.pe_function_pop(module, rva));
     }
-    std::map<decompile::describe::Va, std::string> class_method_names(const stdfs::path& module) override { return analyze::classes::module_method_names(module); }
+    std::map<core16::Va, std::string> class_method_names(const stdfs::path& module) override { return analyze::classes::module_method_names(module); }
 
 private:
     static std::optional<std::int64_t> widen(const std::optional<std::uint32_t>& v) { return v ? std::optional<std::int64_t>(*v) : std::nullopt; }
@@ -323,7 +323,7 @@ private:
     KitSizes& sizes_;
     knowledge::Knowledge& kb_;
     base::Corpus& corpus_;
-    build::watcom::ImportMaps& imports_;
+    toolchain::watcom::ImportMaps& imports_;
     KitEnvironment& env_;
 };
 
@@ -332,7 +332,7 @@ private:
 struct KitEnvironment::Impl {
     Impl(const config::Config& c, base::Corpus& k, knowledge::Knowledge& kn)
         : config(c), corpus(k), kb(kn), sizes(k, kn), imports([](const stdfs::path& module) {
-              std::vector<build::watcom::ImportedName> out;
+              std::vector<toolchain::watcom::ImportedName> out;
               for (const formats::pe::Import& i : formats::pe::Image::open(module).imports()) out.push_back({i.dll, i.name});
               return out;
           }) {}
@@ -341,21 +341,21 @@ struct KitEnvironment::Impl {
     base::Corpus& corpus;
     knowledge::Knowledge& kb;
     KitSizes sizes;
-    build::watcom::ImportMaps imports;
+    toolchain::watcom::ImportMaps imports;
     std::unique_ptr<KitKnowledge> describing;
     std::mutex lock;
     std::optional<translate::native_l2::Library> library;
     std::optional<symbols::runtime_library::SignatureTable> signatures;   // the runtime library's functions by their leading bytes, from the knowledge base
     std::optional<symbols::runtime_library::SignatureTable> signatures16;   // the same of a 16-bit module's
     std::optional<symbols::runtime_library::SignatureTable> signatures64;   // and of an x64 module's
-    std::map<stdfs::path, std::unordered_map<std::string, build::watcom::NumberedImport>> numbered;   // by module: what the description said
+    std::map<stdfs::path, std::unordered_map<std::string, toolchain::watcom::NumberedImport>> numbered;   // by module: what the description said
 
     // PowerPC images read (the last few: the facts, the functions and the names are asked in turn for one), and what names their functions.
     std::mutex ppc_lock;
     std::map<stdfs::path, std::shared_ptr<const formats::powerpc_image::Image>> ppc_images;
     std::shared_ptr<decompile::environment::CorpusModules> ppc_modules;
     std::unique_ptr<symbols::ordinals::Ordinals> ppc_ordinals;
-    std::unique_ptr<symbols::names::Namer> ppc_namer;
+    std::unique_ptr<naming::names::Namer> ppc_namer;
 
     std::shared_ptr<const formats::powerpc_image::Image> ppc_image(const stdfs::path& module) {
         std::lock_guard hold(ppc_lock);
@@ -370,14 +370,14 @@ struct KitEnvironment::Impl {
     }
 
     // The namer, made when first asked (naming a PowerPC image's functions needs no ordinal table, but the namer holds one).
-    symbols::names::Namer& namer() {
+    naming::names::Namer& namer() {
         std::lock_guard hold(ppc_lock);
         if (!ppc_namer) {
             ppc_modules = std::make_shared<decompile::environment::CorpusModules>(corpus);
             knowledge::Knowledge& base = kb;
             ppc_ordinals = std::make_unique<symbols::ordinals::Ordinals>(*ppc_modules, decompile::environment::shipped_tables(base),
                                                                          [&base](std::string_view name) { return base.spelling(name); });
-            symbols::names::Namer::Services services{corpus, *ppc_ordinals, nullptr};
+            naming::names::Namer::Services services{corpus, *ppc_ordinals, nullptr};
             services.powerpc = [this](const stdfs::path& module) -> std::optional<symbols::names::PowerPcNames> {
                 const std::shared_ptr<const formats::powerpc_image::Image> image = ppc_image(module);   // (ppc_lock is not held when the namer asks)
                 symbols::names::PowerPcNames out;
@@ -387,7 +387,7 @@ struct KitEnvironment::Impl {
                     out.methods.push_back({m.address, m.class_name, m.slot});
                 return out;
             };
-            ppc_namer = std::make_unique<symbols::names::Namer>(std::move(services));
+            ppc_namer = std::make_unique<naming::names::Namer>(std::move(services));
         }
         return *ppc_namer;
     }
@@ -460,9 +460,9 @@ std::vector<decompile::decompiler::Va> KitEnvironment::powerpc_functions(const s
 
 // what the builders ask of a module that was decompiled: the imports it has by number
 void KitEnvironment::described(const stdfs::path& module, const decompile::describe::PeDescription& d) {
-    std::unordered_map<std::string, build::watcom::NumberedImport> numbered;
+    std::unordered_map<std::string, toolchain::watcom::NumberedImport> numbered;
     for (const auto& [name, imp] : d.by_number) {
-        build::watcom::NumberedImport n;
+        toolchain::watcom::NumberedImport n;
         n.dll = imp.module;
         n.number = static_cast<std::uint32_t>(imp.number);
         if (imp.pop && *imp.pop >= 0) n.argument_bytes = static_cast<std::uint32_t>(*imp.pop);
@@ -505,16 +505,16 @@ std::map<decompile::decompiler::Va, std::string> KitEnvironment::program_names(c
 }
 
 std::function<std::vector<std::string>(ByteView)> KitEnvironment::import_lines(const stdfs::path& module, const std::vector<std::string>& used,
-                                                                                const build::watcom::OpenWatcom&) {
-    const std::shared_ptr<const build::watcom::ImportMap> map = impl_->imports.of(module);
-    std::unordered_map<std::string, build::watcom::NumberedImport> numbered;
+                                                                                const toolchain::watcom::OpenWatcom&) {
+    const std::shared_ptr<const toolchain::watcom::ImportMap> map = impl_->imports.of(module);
+    std::unordered_map<std::string, toolchain::watcom::NumberedImport> numbered;
     {
         std::lock_guard hold(impl_->lock);
         if (const auto it = impl_->numbered.find(module); it != impl_->numbered.end()) numbered = it->second;
     }
     return [this, map, numbered = std::move(numbered), used, module](ByteView object) {
         const std::vector<std::string> externs = formats::omf::externs(object);
-        const std::string text = build::watcom::import_lines(externs, used, *map, impl_->imports, &numbered);
+        const std::string text = toolchain::watcom::import_lines(externs, used, *map, impl_->imports, &numbered);
         std::vector<std::string> lines;
         for (const std::string_view line : text::lines(text::trim(text))) lines.emplace_back(line);
         return lines;
@@ -537,7 +537,7 @@ std::map<decompile::decompiler::Va, decompile::decompiler::LibraryFunction> KitE
         if (image.header().machine != formats::pe::kMachineX64) return out;
         std::lock_guard hold(impl_->lock);
         if (!impl_->signatures64) impl_->signatures64 = symbols::runtime_library::SignatureTable::from_rows(impl_->kb.signatures("win64"));
-        for (const auto& [va, found] : symbols::identify::identify_x64(image, aa::stem(fs::to_text(module.filename())), *impl_->signatures64))
+        for (const auto& [va, found] : naming::identify::identify_x64(image, aa::stem(fs::to_text(module.filename())), *impl_->signatures64))
             out[static_cast<decompile::decompiler::Va>(va)] = {found.name, found.library, found.bytes};
     } catch (const Error&) {   // (a module that does not read as a PE has nothing identified)
         out.clear();

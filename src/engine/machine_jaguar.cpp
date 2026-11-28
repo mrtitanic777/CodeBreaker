@@ -9,12 +9,12 @@
 #include "core/error.hpp"
 #include "emulate/m68k.hpp"
 #include "engine/lane_registry.hpp"
-#include "engine/pcode_cpu.hpp"
+#include "emulate/cpu/pcode_cpu.hpp"
 #include "engine/machine_lanes.hpp"
 #include "formats/read.hpp"
-#include "platforms/jaguar.hpp"
 #include "formats/jaguar.hpp"
-#include "source/jaguar_writer.hpp"
+#include "platforms/package.hpp"
+#include "source/console_writer.hpp"
 
 // What `info` says of the lane's files (formats/detect.hpp), as it was written in formats/detect.cpp.
 namespace cb::formats::detect {
@@ -108,7 +108,7 @@ vl::Effects jaguar_effects(const stdfs::path& path, std::uint32_t entry, const v
     for (std::size_t i = 0; i < 7; ++i) a[i] = static_cast<std::uint32_t>(at(state, "a" + std::to_string(i)));
     options.d = d;
     options.a = a;
-    const m68k::RunResult run = cb::engine::pcode_cpu::call(bus, entry, options);
+    const m68k::RunResult run = cb::emulate::pcode_cpu::call(bus, entry, options);
 
     Bytes dregs, aregs;
     for (std::size_t i = 0; i < 8; ++i) put_long(dregs, run.d[i]);
@@ -131,7 +131,7 @@ vl::Effects jaguar_effects(const stdfs::path& path, std::uint32_t entry, const v
 }
 
 vl::Written written_by(const stdfs::path& module, const stdfs::path& out) {
-    const source::image_writer::Written w = source::jaguar_writer::reconstruct(module, out);
+    const source::image_writer::Written w = source::console_writer::reconstruct("jaguar", module, out);
     vl::Written r;
     r.source = w.source;
     r.functions = w.functions;
@@ -163,7 +163,7 @@ vl::ImageLaneSpec jaguar_lane_spec() {
 void register_jaguar_lane() {
     register_lane({
         .name = "jaguar",
-        .platform = platforms::jaguar,
+        .platform = [] { return platforms::described("jaguar"); },
         .probe = [](const stdfs::path& p) { return formats::jaguar::probe(p); },
         .make_spec = jaguar_lane_spec,
         .detectors = {{.priority = 250, .detect = formats::detect::info_jaguar}},
