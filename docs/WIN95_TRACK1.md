@@ -265,3 +265,69 @@ tests 381/381 (globals16 2 new), the engine's win16 goldens 15/15, build.source_
 3. Calls in the SDK's order (Pascal): `GlobalAlloc(0x2040, 0x1080L)`, then constants by the SDK's names (GMEM_*), as the 32-bit
    readable pass does.
 4. Tables in the data segment: `*(int2 *)(i * 2 + 0x10)` as `g_0010[i]`.
+
+### Fix 2: the period's spelling (decompile/period16)
+
+The decompiler's own spellings broke the no-Ghidra-syntax rule. The 16-bit build now compiles, and writes into the source form,
+its C in the period's spelling: int2 -> int, uint2 / xunknown2 -> WORD, int4 -> LONG, uint4 / xunknown4 -> DWORD, uint1 /
+xunknown1 -> BYTE, int1 -> char (wcc -j: signed), CONCAT22(hi, lo) -> MAKELONG(lo, hi), CONCAT11 -> MAKEWORD; m.h defines the
+period's names and drops its typedefs of the decompiler's. Each is the same C type (the same expression, for MAKELONG) on the
+16-bit target, so the code is the same code. The build's own passes run before the spelling and read the decompiler's; the source
+form's parameter naming reads both.
+
+| kind | after fix 1 | after fix 2 |
+|---|---:|---:|
+| names | 1,281 | 1,281 |
+| types | 842 | 36 |
+| expressions | 682 | 677 |
+| constants | 298 | 298 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+The decompiler's type names in the paired functions: 774 -> 0; the SDK's and C's types 18 -> 642 (the curated has 200: its own
+are fewer and wider, struct LZI and the like). Proof: `build --check-source` "wmake makes the same image" for 14 modules, and
+those 14 images are byte-identical to fix 1's, which regress booted; VER's build stopped on a file another process held (its
+module.l2.json) and is rebuilt in the next fix's run. decompile.period16.* 3/3 new, build.source_* 7/7, decompile area 385/385.
+(That run, fix 3's below: VER's form "same image" too, and the 15 images of fix 1 to 3 byte-identical to fix 1's.)
+
+### Fix 3: locals named for what they hold (decompile/locals16)
+
+The decompiler plans, from each function's L2, a name for a placeholder local where its code says what it is: every value
+assigned to it comes from Windows functions of one kind (the handle GlobalAlloc returns: hMem; the pointer GlobalLock returns:
+lpMem; the file OpenFile or _lopen returns: hf; hwnd, hdc, hModule, hRsrc, cch, cb ...), or it steps by one in a loop whose
+condition reads it (i, j, k). The import's real name comes from the exporting module's own tables (KERNEL's from KRNL386.EXE:
+describe's new `export_name`, the corpus's ordinals). The registers on entry (in_AX, unaff_DS) keep their names. The 16-bit build
+compiles the decompiler's names -- its text passes read some by name (a name's first letter is its type to some of them: naming
+the locals before them changed USER's and GDI's code) -- and the source form writes the planned names, where the image wmake
+links from the form is checked to be the build's.
+
+| kind | after fix 2 | after fix 3 |
+|---|---:|---:|
+| names | 1,281 | 1,137 |
+| types | 36 | 36 |
+| expressions | 677 | 677 |
+| constants | 298 | 298 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+Placeholder locals 735 -> 591 (LZEXPAND: 24 locals named: i, j, hMem, lpMem ...; the 15 modules: 161). Proof: `build
+--check-source` "same image" for all 15; the 15 images byte-identical to fix 1's; `regress all15 --runs 1` PASS on fix 2 with
+the locals planned in L2 (7m57s) and on this build (4m53s); decompile.locals16.* 1/1, decompile.describe.* 20/20, engine win16 goldens
+15/15, build.source_* 7/7.
+
+### After fixes 1 to 3
+
+| kind | before | after |
+|---|---:|---:|
+| names | 1,280 | 1,137 |
+| types | 992 | 36 |
+| expressions | 832 | 677 |
+| constants | 448 | 298 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+Next: calls in the SDK's order (Pascal; `GlobalAlloc(0x2040, 0x1080L)`), which the parameters' names and the SDK's constants
+(GMEM_*) wait on; then far pointers and structures once per module; then the data segment's tables.

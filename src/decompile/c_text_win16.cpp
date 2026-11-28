@@ -172,6 +172,7 @@ struct Item16 {
     SelectorImports selector_values;
     OrderedMap<std::string, std::string> extra;   // what the module decided of it since ("frame_slots" ...): plans by key
     std::shared_ptr<const globals16::Table> ds_globals;   // the module's data-segment globals by name
+    std::shared_ptr<const std::map<std::string, std::string>> import_names;   // {import symbol: its real name}
 };
 
 // What writing one function came to: its text (none where the back end declines), its flags in the module, its notes as the back end
@@ -200,6 +201,7 @@ Written16 w16_write(Services& services, const SegmentImages& images, const std::
     facts.selector_values = item.selector_values;
     facts.plans = item.extra;
     facts.ds_globals = item.ds_globals;
+    facts.import_names = item.import_names;
     w.text = services.c_from_l2(std::nullopt, known, asm_images, &facts);
     if (known.from_l2) {
         w.found = facts;
@@ -330,6 +332,7 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
                 globals16::collect(translate::l2::to_json(*it->second.l2), uses);
         ds_globals = std::make_shared<const globals16::Table>(globals16::decide(uses, static_cast<std::int64_t>(data->second.size())));
     }
+    const auto import_names = std::make_shared<const std::map<std::string, std::string>>(d.import_names);
     std::vector<Item16> items;
     for (const auto& [va, name] : by_va) {
         const SegOff place = d.where_map.at(va);
@@ -346,6 +349,7 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         item.callee_pops = callee_pops.contains(va);
         item.selector_values = d.selector_imports;   // what the module says that every function is written with: its imports used for their value
         item.ds_globals = ds_globals;
+        item.import_names = import_names;
         items.push_back(std::move(item));
     }
     std::vector<Written16> written(items.size());
@@ -527,6 +531,7 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         }
         selector_structs.insert(selector_structs.end(), found.selector_decls.begin(), found.selector_decls.end());
         m.made.add(name, body, static_cast<std::uint64_t>(va));
+        if (!found.local_names.empty()) m.local_names[name] = found.local_names;
         // (an import's value used bare is the import: backends/c._selector_imports)
         for (const auto& [import, how] : found.selector_imports) m.selector_imports[import] = how;
     }

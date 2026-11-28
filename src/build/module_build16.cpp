@@ -13,6 +13,7 @@
 #include "base/cache.hpp"
 #include "build/module_internal.hpp"
 #include "build/source_form.hpp"
+#include "decompile/period16.hpp"
 #include "core/crypto.hpp"
 #include "toolchain/msc6.hpp"
 #include "core/fs.hpp"
@@ -723,6 +724,7 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
     for (const std::string& line : in.link_lines)
         if (line.starts_with("option stub=")) in.carried.emplace_back(line.substr(12));
     in.documents = {base + ".def", base + "_public.h"};
+    in.locals = c.m.local_names;
     const source_form::SourceForm form = source_form::write(in);
     // RECOVERY.md: where each function's form and each name came from (the build's own record of the module, module.l2.json)
     {
@@ -754,6 +756,7 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
     b.source_form = form.folder;
     b.source_missing = form.missing;
     b.source_named_parameters = form.named_parameters;
+    b.source_named_locals = form.named_locals;
     b.source_renamed_imports = 0;
     b.source_renamed_functions = 0;
     for (const auto& [from, to] : form.renamed) {
@@ -771,13 +774,13 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     if (wcc.empty() || wlink.empty()) throw UsageError("OpenWatcom's 16-bit compiler is not set up (settings.json: openwatcom)");
     if (!m.description) throw UsageError("a 16-bit module is built with its description");
     const Env env = ow.environment(toolchain::watcom::Target::Win16);
-    Ctx16 c{.services = s, .b = b, .path = original, .m = m, .folder = folder, .ne = formats::ne::Module::open_file(original), .cc = {wcc, env}, .wlink = wlink,
+    Ctx16 c{.services = s, .b = b, .path = original, .m = m, .folder = folder, .ne = formats::ne::Module::open_file(original), .cc = {wcc, env, true}, .wlink = wlink,
             .wasm = ow.tool("wasm"), .env = env};
     c.iface = s.interface_of(original);
     for (const formats::ne::Segment& sg : c.ne.segments()) c.segs[sg.index] = sg;
     c.by_va = m.made.by_va();
     c.mtexts = m.made.texts();
-    c.mheader = m.made.header();
+    c.mheader = decompile::period16::header(m.made.header());   // (what the functions compile against, in the period's spelling)
     for (const auto& [va, name] : c.by_va) {
         const auto place = m.where.find(static_cast<core16::Va>(va));
         if (place != m.where.end()) c.at[place->second] = name;

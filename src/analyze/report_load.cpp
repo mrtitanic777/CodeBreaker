@@ -228,3 +228,11 @@ Loaded load_module(const stdfs::path& path, const Environment& environment, std:
 }
 
 }  // namespace cb::analyze::report::detail
+
+namespace cb::analyze::report {
+
+std::shared_ptr<Image> load_image(const std::filesystem::path& path, const Environment& environment) {
+    return detail::load_module(path, environment).image;
+}
+
+}  // namespace cb::analyze::report

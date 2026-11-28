@@ -124,6 +124,10 @@ CB_TEST("build.source_form.sdk_parameter_names", [] {
     CB_CHECK_EQ(got.at("a3"), std::string("lpszResID_off"));
     CB_CHECK_EQ(got.at("a4"), std::string("lpszResID_seg"));
     CB_CHECK_EQ(got.at("a8"), std::string("lpszFileName_seg"));
+    // the same heading in the period's spelling the build writes
+    const std::string period = "LONG __stdcall16far __export GETFILERESOURCESIZE(a1,a3,a4,a5,a6,a7,a8)\nvoid __far *a1;\nint a3;\nWORD a4;\n"
+                               "int a5;\nint a6;\nint a7;\nint a8;\n{\n  return a3;\n}\n";
+    CB_CHECK_EQ(sf::sdk_parameter_names(period, "GETFILERESOURCESIZE", declared).size(), std::size_t{7});
     // words that do not add up to the header's: nothing
     CB_CHECK(sf::sdk_parameter_names(text, "GETFILERESOURCESIZE", {{"LPCSTR", "lpszFileName"}}).empty());
     // a C-convention function: its order is not Pascal's

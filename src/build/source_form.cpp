@@ -199,9 +199,14 @@ std::map<std::string, std::string> sdk_parameter_names(std::string_view c_text, 
         const std::string_view name = line.substr(sp + 1), type = line.substr(0, sp + 1);
         for (Slot& sl : slots) {
             if (sl.name != name) continue;
-            if (type.find('*') != std::string_view::npos) sl.words = type.find("__far") != std::string_view::npos ? 2 : 1;
-            else if (type.find('4') != std::string_view::npos) sl.words = 2;
-            else if (type.find('2') != std::string_view::npos || type.find('1') != std::string_view::npos) sl.words = 1;
+            // (its size: a pointer far or near; else the type's own, in the period's spelling the build writes -- DWORD, LONG are two
+            // words; WORD, int, BYTE, char one -- or the decompiler's, int4 two, int2 / uint1 one)
+            const std::string_view t = text::trim(type);
+            if (t.find('*') != std::string_view::npos) sl.words = t.find("__far") != std::string_view::npos ? 2 : 1;
+            else if (t == "DWORD" || t == "LONG" || t == "long" || t == "unsigned long" || t.find('4') != std::string_view::npos) sl.words = 2;
+            else if (t == "WORD" || t == "int" || t == "BYTE" || t == "char" || t == "unsigned" || t == "short" ||
+                     t.find('2') != std::string_view::npos || t.find('1') != std::string_view::npos)
+                sl.words = 1;
         }
     }
     int next = 1;
@@ -313,6 +318,16 @@ SourceForm write(const Input& in) {
         const bool c = p.made->source.ends_with(".c");
         const std::string source = written + (c ? ".c" : ".asm");
         std::string body = rename_identifiers(p.made->text, form.renamed);
+        // its locals by what they hold (in its text alone: they are its own)
+        if (const auto fn = in.stem_function.find(p.stem); c && fn != in.stem_function.end()) {
+            if (const auto planned = in.locals.find(fn->second); planned != in.locals.end()) {
+                std::set<std::string> here = taken;
+                identifiers_of(body, here);
+                const std::map<std::string, std::string> locals = free_renames(planned->second, here);
+                body = rename_identifiers(body, locals);
+                form.named_locals += locals.size();
+            }
+        }
         // an export's parameters by the SDK's names (in its text alone: they are its own)
         if (const auto fn = in.stem_function.find(p.stem); c && fn != in.stem_function.end()) {
             if (const auto declared = in.parameters.find(fn->second); declared != in.parameters.end()) {

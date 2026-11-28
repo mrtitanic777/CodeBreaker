@@ -231,7 +231,7 @@ build::module::Services LaneKit::module_services() {
         return env.import_lines(file, std::vector<std::string>(used.begin(), used.end()), ow)(object);
     };
     s.call_export = [&i, &corpus, &kb](const stdfs::path& file, std::string_view kind, const build::definitions::Export& e) -> build::module::CallOutcome {
-        KitSizes& sizes = i.environment().sizes();
+        ArgumentSizes& sizes = i.environment().sizes();
         if (kind == "pe") {
             emulate::emulator::Environment tracer_env;
             tracer_env.resolve = [&corpus](std::string_view name) { return corpus.resolve(name); };
@@ -293,7 +293,7 @@ build::module::Services LaneKit::module_services() {
     };
     // (no gate_contract: the call-contract check needs the describer of 16-bit modules, which is not wired here yet: the build then skips it)
     s.gate_stamp = [&i, &kb] {
-        KitSizes& sizes = i.environment().sizes();
+        ArgumentSizes& sizes = i.environment().sizes();
         emulate::pcode::LifterSet* lifters = i.lifters();
         std::string text = "gate16 checker, emulators, explorers; compiler ";
         text += base::cache::tool_id(i.openwatcom().tool("wcc"));

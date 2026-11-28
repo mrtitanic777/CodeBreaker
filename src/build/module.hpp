@@ -179,7 +179,7 @@ struct Built {
     // 16-bit: the module's source form (build/source_form.hpp): where, the names it gives the build's placeholders, objects whose
     // making was not noted, and what checking it found ("" = wmake links the same image; nullopt = not checked)
     std::optional<std::filesystem::path> source_form;
-    std::size_t source_renamed_imports = 0, source_renamed_functions = 0, source_named_parameters = 0;
+    std::size_t source_renamed_imports = 0, source_renamed_functions = 0, source_named_parameters = 0, source_named_locals = 0;
     std::vector<std::string> source_missing;
     std::optional<std::string> source_check;
 

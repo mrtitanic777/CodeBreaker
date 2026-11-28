@@ -631,7 +631,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::machine_lane(std::string_vie
 
 // The machine a file is made for, by its format (a cartridge, a snapshot, a tape), in the order the platforms are tried (the order of
 // engine/lane_list.cpp); empty when it is none.
-std::string kit_detail::machine_of_file(const stdfs::path& path) {
+std::string machine_of_file(const stdfs::path& path) {
     register_all_lanes();
     for (const std::shared_ptr<const LaneRegistration>& lane : registered_lanes()) {
         try {

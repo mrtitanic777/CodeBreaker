@@ -94,6 +94,9 @@ public:
     }
     // Bytes of arguments a function's declaration in the SDK headers gives.
     virtual std::optional<std::int64_t> declared_argument_bytes(std::string_view name) { (void)name; return std::nullopt; }
+    // The name an export of `module` has by its number in that module's own tables (the corpus's copy of it, the shipped ones),
+    // spelled as the headers spell it -- for naming what a 16-bit module's code does with it (import_names16). By default import_name.
+    virtual std::optional<std::string> export_name(std::string_view module, std::uint32_t ordinal) { return import_name(module, ordinal); }
     // The C name an export of `module` has by its number, when it has one.
     virtual std::optional<std::string> import_name(std::string_view module, std::uint32_t ordinal) {
         (void)module; (void)ordinal;
