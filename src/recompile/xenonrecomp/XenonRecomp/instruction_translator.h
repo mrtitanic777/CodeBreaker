@@ -9,6 +9,8 @@
 #include <optional>
 #include <string>
 
+#include "recompile/emit.hpp"
+
 namespace xenon_translate {
 
 // How the recompiler names each register in the function being written: a context field or a local, as its configuration says.
@@ -39,6 +41,22 @@ using Translator = std::function<std::optional<Translated>(std::uint32_t address
 // The translator asked for every instruction from now on, on this thread; an empty one switches it off.
 void set(Translator translator);
 const Translator& current();
+
+// A writer of whole functions that the recompiler asks first (CodeBreaker's function writer: src/recompile/emit), given the
+// function and the program as plain data; when it declines (no value), the recompiler writes the function itself. Set for the runs
+// of one thread, like the translator; unset, nothing changes.
+using FunctionWriter = std::function<std::optional<std::string>(const cb::recompile::emit::Function&, const cb::recompile::emit::Program&)>;
+void set_function_writer(FunctionWriter writer);
+const FunctionWriter& function_writer();
+
+// ... and of the program's files (CodeBreaker's emit::write_files: the configuration header, the context, the shared header, the
+// function table, the functions 256 to a file), which the recompiler then saves; the function at an index is the function writer's
+// or, where it declines, the recompiler's.
+using FilesWriter = std::function<std::vector<cb::recompile::emit::File>(const cb::recompile::emit::Settings&, const cb::recompile::emit::Layout&,
+                                                                         std::size_t count, const std::function<std::string(std::size_t)>& function,
+                                                                         const std::function<void(const std::string&)>& progress)>;
+void set_files_writer(FilesWriter writer);
+const FilesWriter& files_writer();
 
 // How many instructions the translator wrote and declined since the last reset.
 struct Counts {

@@ -12,6 +12,7 @@
 #include "core/log.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
+#include "recompile/emit.hpp"
 #include "recompile/pcode_emit.hpp"
 #include "recompile/xenonrecomp/XenonRecomp/instruction_translator.h"
 
@@ -149,8 +150,15 @@ xenon_engine::Tool with_pcode(xenon_engine::Tool inner, stdfs::path sla, std::sh
             ++counted->written[mnemonic];
             return xenon_translate::Translated{std::move(s->text), s->fpu, s->vmx};
         });
+        // the functions are written by CodeBreaker's function writer (recompile/emit), on XenonRecomp's analysis for now
+        xenon_translate::set_function_writer([](const emit::Function& fn, const emit::Program& program) { return emit::write_function(fn, program); });
+        xenon_translate::set_files_writer(emit::write_files);
         struct Unset {
-            ~Unset() { xenon_translate::set({}); }
+            ~Unset() {
+                xenon_translate::set({});
+                xenon_translate::set_function_writer({});
+                xenon_translate::set_files_writer({});
+            }
         } unset;
         return inner(args);
     };

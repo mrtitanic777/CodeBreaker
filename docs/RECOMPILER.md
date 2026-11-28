@@ -306,3 +306,29 @@ buttons.
   with a branch inside them (`divw`, `bdnzlr`), which are not folded, and the vector operations' load/store wrappers. The build
   and frame comparison also needs to be repeated on an idle machine, several runs each, before the never-slower rule can be
   said to hold.
+- 2026-11-28: step 4, the cost, second part: the instructions with a branch inside them are folded too (`divw`, `bdnzlr`), and
+  vector operands no longer go through `__uint128_t` twice. Generated source: Minecraft 141 MB (XenonRecomp 137 MB), Up 147 MB
+  (141 MB). Both titles present 6,600 frames; the instruction tests show 0 mismatches.
+- 2026-11-28: step 4, the driver, first part: CodeBreaker writes the functions and the files. With `--translator pcode`, the new
+  module `recompile/emit` writes each function: its labels, its instructions, the ways out (goto, tail call, call by name,
+  setjmp/longjmp, the save/restore helpers, a switch for a bctr with a table, a call through the indirect-call table to an
+  unknown address), the flush mode, the fall-through into the next function, and the locals. It also writes the program's files
+  (ppc_config.h, ppc_context.h, ppc_recomp_shared.h, ppc_func_mapping.cpp, ppc_recomp.N.cpp).
+
+  Its input is plain data: `emit::Program`, `emit::Function`, `emit::Settings` and `emit::Layout`. For now XenonRecomp's analysis
+  fills them through an adapter in the fork (`Recompiler::MakeEmitProgram`, `WriteWithFunctionWriter`, and the files writer
+  hook in `instruction_translator.h`). XenonRecomp still writes:
+  - a function the writer declines (a word the translator declines);
+  - relocatable code (the Dashboard's modules);
+  - a function with a mid-assembly hook.
+
+  Proof: both titles' generated files are byte-identical with and without the new writer, every one of them (Minecraft and Up,
+  `--translator pcode`). Both present 6,600 frames in a 120 s headless check. The unit tests are recompile.emit.* (4). The
+  default path does not set the hooks, so it is unchanged.
+
+  Left for the driver:
+  - The configuration: emit's input made from CodeBreaker's `config::Title` directly, not from XenonRecomp's reading of the TOML.
+  - The analysis: the function list (the save/restore helpers, .pdata, SEH funclets, code addresses in data, call targets, gap
+    analysis with XenonAnalyse's `Function::Analyze`) from `recompile/discover`.
+  - The switch tables from `recompile/switches` alone, so that XenonAnalyse retires.
+  - The comments' disassembly, which is still the binutils decoder's.
