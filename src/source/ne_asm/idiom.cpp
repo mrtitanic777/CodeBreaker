@@ -20,7 +20,7 @@
 #include "core/text.hpp"
 #include "formats/omf.hpp"
 #include "source/ne_asm/reachability.hpp"
-#include "symbols/debug_build.hpp"
+#include "naming/debug_build.hpp"
 
 namespace cb::source::ne_asm::idiom {
 
@@ -88,7 +88,7 @@ recon::Assemble nasm_assembler() {
     };
 }
 
-recon::Assemble ml_assembler(const build::DosRunner& runner, MlTools tools) {
+recon::Assemble ml_assembler(const toolchain::DosRunner& runner, MlTools tools) {
     return [&runner, tools = std::move(tools)](std::string_view source) {
         // the programs and the include files in a folder with no space in its path
         fs::make_dirs(tools.stage / "inc");
@@ -99,13 +99,13 @@ recon::Assemble ml_assembler(const build::DosRunner& runner, MlTools tools) {
         for (const auto& entry : stdfs::directory_iterator(tools.includes, ec))
             if (text::iequals(fs::to_text(entry.path().extension()), ".inc") && !stdfs::exists(tools.stage / "inc" / entry.path().filename(), ec))
                 stdfs::copy_file(entry.path(), tools.stage / "inc" / entry.path().filename(), ec);
-        build::DosRunSpec spec;
+        toolchain::DosRunSpec spec;
         spec.mounts = {{"c", tools.stage}};
         spec.commands = {"c:\\ml.exe /c /Ic:\\inc /Fom.obj /Flm.lst m.asm > a.txt"};
         spec.artifacts = {"m.obj", "m.lst", "a.txt"};
         spec.files["m.asm"] = std::string(source);
         spec.timeout = std::chrono::seconds(300);
-        const build::DosRunResult ran = runner.run(spec);
+        const toolchain::DosRunResult ran = runner.run(spec);
         recon::Assembled made;
         const auto text_of = [&](const char* name) {
             const auto at = ran.made.find(name);
@@ -394,7 +394,7 @@ int main(const Environment& env, std::span<const std::string> args) {
             const stdfs::path names_json = env.state / "idiomatic" / tag / "names.json";
             std::error_code ec;
             if (stdfs::is_regular_file(names_json, ec)) {
-                overrides = symbols::debug_build::parse_overrides(fs::read_text(names_json));
+                overrides = naming::debug_build::parse_overrides(fs::read_text(names_json));
                 std::size_t count = 0;
                 for (const auto& [seg, names] : overrides) count += names.size();
                 out("applying {} recovered real names from {}\n", count, fs::to_text(names_json));

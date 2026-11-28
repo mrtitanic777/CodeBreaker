@@ -1,0 +1,413 @@
+// source/console_platforms.cpp -- the console writer's loaders (console_writer.hpp): for each platform, which bytes of a file are the program,
+// where they sit, its entry points and its header's values by the names the description's templates use. The rest of a platform is its
+// description (config/platforms/<name>.json).
+
+#include "source/console_shapes.hpp"
+
+#include <format>
+#include <algorithm>
+#include <map>
+#include <memory>
+#include <set>
+
+#include "core/error.hpp"
+#include "source/isa.hpp"
+#include "formats/atari2600.hpp"
+#include "formats/atari5200.hpp"
+#include "formats/atari7800.hpp"
+#include "formats/coleco.hpp"
+#include "formats/cpc.hpp"
+#include "formats/gb.hpp"
+#include "formats/genesis.hpp"
+#include "formats/jaguar.hpp"
+#include "formats/lynx.hpp"
+#include "formats/msx.hpp"
+#include "formats/nes.hpp"
+#include "formats/sms.hpp"
+#include "formats/zx.hpp"
+
+namespace cb::source::console_writer {
+
+namespace {
+
+using Num = std::int64_t;
+
+// (each entry assigned in order: a later name for an address replaces an earlier one, as the formats list them)
+template <class Entries>
+image_writer::Names entry_names(const Entries& entries) {
+    image_writer::Names names;
+    for (const auto& e : entries) names[e.address] = std::string(e.name);
+    return names;
+}
+
+Loaded load_coleco(const std::filesystem::path& file) {
+    formats::coleco::Program p = formats::coleco::read(file);
+    const formats::coleco::Header& h = p.header;
+    Loaded l{.image = std::move(p.image), .origin = formats::coleco::kOrigin, .entries = entry_names(p.entries), .values = {}};
+    l.values = {{"title_screen", Num{h.title_screen}}, {"sprite_names", Num{h.sprite_names}}, {"sprite_order", Num{h.sprite_order}},
+                {"work_buffer", Num{h.work_buffer}},   {"controllers", Num{h.controllers}},   {"start", Num{h.start}},
+                {"title", h.title}};
+    return l;
+}
+
+Loaded load_msx(const std::filesystem::path& file) {
+    formats::msx::Program p = formats::msx::read(file);
+    const formats::msx::Header& h = p.header;
+    Loaded l{.image = std::move(p.image), .origin = p.origin, .entries = entry_names(p.entries), .values = {}};
+    l.values = {{"init", Num{h.init}}, {"statement", Num{h.statement}}, {"device", Num{h.device}}, {"text", Num{h.text}}};
+    return l;
+}
+
+Loaded load_zx(const std::filesystem::path& file) {
+    formats::zx::Program p = formats::zx::read(file);
+    Loaded l{.image = std::move(p.image), .origin = p.origin, .entries = entry_names(p.entries), .values = {}};
+    l.values = {{"kind", std::string(p.kind == formats::zx::Kind::Tape ? "tape" : "snapshot")}, {"registers", Num{p.registers.has_value()}}};
+    if (p.registers) {
+        const formats::zx::Registers& r = *p.registers;
+        for (const auto& [name, v] : {std::pair<const char*, Num>{"a", r.a}, {"b", r.b}, {"c", r.c}, {"d", r.d}, {"e", r.e}, {"f", r.f}, {"h", r.h}, {"i", r.i},
+                                      {"im", r.im}, {"ix", r.ix}, {"iy", r.iy}, {"l", r.l}, {"sp", r.sp}}) {
+            l.values.insert_or_assign(name, v);
+        }
+    }
+    return l;
+}
+
+Loaded load_cpc(const std::filesystem::path& file) {
+    formats::cpc::Program p = formats::cpc::read(file);
+    using Kind = formats::cpc::Kind;
+    Loaded l{.image = std::move(p.image), .origin = p.origin, .entries = entry_names(p.entries), .values = {}};
+    l.values = {{"kind", std::string(p.kind == Kind::Snapshot ? "snapshot" : p.kind == Kind::Disk ? "disk" : "binary")},
+                {"disk", Num{p.kind == Kind::Disk}},
+                {"name", p.name},
+                {"files", p.files},
+                {"registers", Num{p.registers.has_value()}}};
+    if (p.registers) {
+        const formats::cpc::Registers& r = *p.registers;
+        for (const auto& [name, v] : {std::pair<const char*, Num>{"a", r.a}, {"b", r.b}, {"c", r.c}, {"d", r.d}, {"e", r.e}, {"f", r.f}, {"h", r.h}, {"i", r.i},
+                                      {"im", r.im}, {"ix", r.ix}, {"iy", r.iy}, {"l", r.l}, {"sp", r.sp}, {"pc", r.pc}}) {
+            l.values.insert_or_assign(name, v);
+        }
+    }
+    return l;
+}
+
+Loaded load_gb(const std::filesystem::path& file) {
+    formats::gb::Rom rom = formats::gb::read(file);
+    Loaded l{.image = {}, .origin = 0, .entries = {}, .values = {}, .starts = rom.functions(isa::sm83_decoder()), .memory = rom.memory()};
+    using Color = formats::gb::ColorSupport;
+    l.values = {{"title", rom.title},
+                {"mbc", rom.mbc()},
+                {"color", std::string(rom.color == Color::None ? "" : rom.color == Color::Also ? "also" : "only")},
+                {"sgb", Num{rom.sgb}}};
+    l.image = std::move(rom.data);
+    return l;
+}
+
+Loaded load_sms(const std::filesystem::path& file) {
+    formats::sms::Rom rom = formats::sms::read(file);
+    Loaded l{.image = {}, .origin = 0, .entries = {}, .values = {}, .starts = rom.functions(isa::z80_decoder()), .memory = rom.memory()};
+    l.values = {{"system", std::string(formats::sms::to_string(rom.system))}, {"header", Num{rom.header.has_value()}}};
+    if (rom.header) {
+        l.values.insert_or_assign("product", rom.header->product);
+        l.values.insert_or_assign("version", Num{rom.header->version});
+        l.values.insert_or_assign("region", rom.header->region);
+    }
+    l.image = std::move(rom.data);
+    return l;
+}
+
+Loaded load_atari2600(const std::filesystem::path& file) {
+    const auto rom = std::make_shared<const formats::atari2600::Rom>(formats::atari2600::read(file));
+    Loaded l;
+    l.image = rom->data;
+    const bool banked = rom->bank_count() > 1;
+    for (std::size_t b = 0; b < rom->bank_count(); ++b) {
+        l.cart.banks.push_back({static_cast<std::uint32_t>(b * rom->bank_size), rom->bank_size, rom->window, rom->memory(b)});
+        // each bank's reset and IRQ vectors (the start bank's unprefixed)
+        const std::string prefix = banked && b != rom->start_bank() ? std::format("bank{}_", b) : "";
+        for (const auto& [vector, label] : {std::pair{rom->vectors[b].reset, "reset"}, std::pair{rom->vectors[b].irq, "irq"}}) {
+            if (const auto folded = rom->fold(vector)) {
+                const std::uint32_t at = static_cast<std::uint32_t>(b) << 16 | *folded;
+                l.starts.push_back(at);
+                l.entries.try_emplace(at, prefix + label);
+            }
+        }
+    }
+    l.cart.inside = [rom](std::size_t, std::uint32_t a) { return a >= rom->window && a < rom->window + rom->bank_size; };
+    l.cart.fits = [rom](std::size_t, std::uint32_t a, std::uint32_t size) { return a + size <= rom->window + rom->bank_size; };
+    l.cart.target = [rom](std::size_t b, std::uint32_t a) -> std::optional<std::uint32_t> {   // (a mirror folded in)
+        const auto folded = rom->fold(a);
+        if (!folded) return std::nullopt;
+        return static_cast<std::uint32_t>(b) << 16 | *folded;
+    };
+    l.cart.data_at = [rom](std::size_t b, std::uint32_t a) -> std::optional<std::uint32_t> {   // (exactly: a mirror's address is left as it is)
+        if (rom->fold(a) != std::optional<std::uint32_t>(a)) return std::nullopt;
+        return static_cast<std::uint32_t>(b) << 16 | a;
+    };
+    l.cart.offset = [rom](std::size_t b, std::uint32_t a) { return rom->offset(b, a); };
+    l.values = {{"scheme", std::string(formats::atari2600::to_string(rom->scheme))}, {"banks", Num(rom->bank_count())}, {"banked", Num{banked}}};
+    return l;
+}
+
+Loaded load_atari5200(const std::filesystem::path& file) {
+    const auto rom = std::make_shared<const formats::atari5200::Rom>(formats::atari5200::read(file));
+    Loaded l;
+    l.image = rom->data;
+    l.cart.banks.push_back({0, static_cast<std::uint32_t>(rom->data.size()), rom->base, rom->memory()});
+    l.starts = {rom->start};
+    l.entries = {{rom->start, "start"}};
+    l.cart.inside = [rom](std::size_t, std::uint32_t a) { return rom->offset(a).has_value(); };
+    l.cart.fits = [rom](std::size_t, std::uint32_t a, std::uint32_t size) { return rom->offset(a) && rom->offset(a + size - 1); };
+    l.cart.target = [rom](std::size_t, std::uint32_t a) { return rom->offset(a) ? std::optional<std::uint32_t>(a) : std::nullopt; };
+    l.cart.data_at = [](std::size_t, std::uint32_t a) { return std::optional<std::uint32_t>(a); };
+    l.cart.offset = [rom](std::size_t, std::uint32_t a) { return *rom->offset(a); };
+    l.values = {{"base", Num{rom->base}}, {"flag_a", Num{rom->flag_a}}, {"flag_b", Num{rom->flag_b}}, {"start", Num{rom->start}}};
+    return l;
+}
+
+Loaded load_atari7800(const std::filesystem::path& file) {
+    const auto rom = std::make_shared<const formats::atari7800::Rom>(formats::atari7800::read(file));
+    Loaded l;
+    l.image = rom->data;
+    l.cart.header = rom->header;
+    if (!rom->supergame) {
+        l.cart.banks.push_back({0, static_cast<std::uint32_t>(rom->data.size()), rom->base, rom->memory(0)});
+    } else {   // (16 KB banks: the last fixed at $C000, the others switched in at $8000)
+        for (std::size_t b = 0; b < rom->bank_count(); ++b) {
+            l.cart.banks.push_back({static_cast<std::uint32_t>(b * formats::atari7800::kBankSize), static_cast<std::uint32_t>(formats::atari7800::kBankSize),
+                                    b == rom->fixed_bank() ? 0xC000u : 0x8000u, rom->memory(b)});
+        }
+    }
+    const auto flow = [](std::size_t b, std::uint32_t a) { return static_cast<std::uint32_t>(b) << 16 | a; };
+    // the vectors: where each stands, and the bank its code is in
+    for (const auto& [vector, label] : {std::pair{rom->vectors.reset, "reset"}, std::pair{rom->vectors.nmi, "nmi"}, std::pair{rom->vectors.irq, "irq"}}) {
+        const std::uint32_t at = flow(rom->supergame && vector >= 0xC000 ? rom->fixed_bank() : 0, vector);
+        if (!rom->offset(at >> 16, vector)) continue;
+        l.starts.push_back(at);
+        l.entries.try_emplace(at, label);
+    }
+    l.cart.inside = [rom](std::size_t b, std::uint32_t a) { return rom->offset(b, a).has_value(); };
+    l.cart.fits = [rom](std::size_t b, std::uint32_t a, std::uint32_t size) {
+        const auto first = rom->offset(b, a);
+        const auto last = rom->offset(b, a + size - 1);
+        return first && last && *last == *first + size - 1;
+    };
+    l.cart.target = [rom, flow](std::size_t b, std::uint32_t a) -> std::optional<std::uint32_t> {
+        if (!rom->supergame) return rom->offset(0, a) ? std::optional<std::uint32_t>(a) : std::nullopt;
+        if (a >= 0xC000) return flow(rom->fixed_bank(), a);
+        if (a < 0x8000 || b == rom->fixed_bank()) return std::nullopt;   // (which bank the fixed bank's code selected is a run-time fact)
+        return flow(b, a);
+    };
+    l.cart.data_at = [rom, flow](std::size_t b, std::uint32_t a) { return std::optional<std::uint32_t>(flow(rom->supergame && a >= 0xC000 ? rom->fixed_bank() : b, a)); };
+    l.cart.offset = [rom](std::size_t b, std::uint32_t a) { return *rom->offset(b, a); };
+    l.values = {{"version", Num{rom->version}}, {"title", rom->title}, {"declared", Num{rom->declared_size}}, {"cart_type", Num{rom->cart_type}},
+                {"controller1", Num{rom->controller1}}, {"controller2", Num{rom->controller2}}, {"tv", Num{rom->tv}}, {"save", Num{rom->save}}};
+    return l;
+}
+
+// The NES: the 16-byte header, a trainer, the PRG (16 KB at $C000; up to 32 KB at $8000; with a mapper, 16 KB banks, the last fixed at $C000 and
+// the others at $8000, as at power-on) and the CHR, which goes beside the source. Anything after the CHR is not the cartridge's.
+Loaded load_nes(const std::filesystem::path& file) {
+    const auto rom = std::make_shared<const formats::nes::Rom>(formats::nes::read(file));
+    constexpr std::uint32_t kBank = 0x4000;
+    Loaded l;
+    l.image = rom->header;
+    l.image.insert(l.image.end(), rom->trainer.begin(), rom->trainer.end());
+    const std::uint32_t prg_at = static_cast<std::uint32_t>(l.image.size());
+    l.image.insert(l.image.end(), rom->prg.begin(), rom->prg.end());
+    l.image.insert(l.image.end(), rom->chr.begin(), rom->chr.end());
+    Segments& s = l.segments;
+    s.pieces.push_back({"HEADER", "HEADER", "header", 0, static_cast<std::uint32_t>(rom->header.size()), 0, false});
+    if (!rom->trainer.empty()) s.pieces.push_back({"TRAINER", "TRAINER", "trainer", static_cast<std::uint32_t>(rom->header.size()), static_cast<std::uint32_t>(rom->trainer.size()), 0x7000, false});
+    const auto bank = [&](std::size_t i, std::uint32_t base, std::uint32_t offset, std::uint32_t size) {
+        s.pieces.push_back({std::format("BANK{}", i), std::format("PRG{}", i), "", prg_at + offset, size, base, true});
+    };
+    const std::uint32_t prg_size = static_cast<std::uint32_t>(rom->prg.size());
+    if (prg_size == kBank) {
+        bank(0, 0xC000, 0, kBank);
+    } else if (rom->mapper == 0 || prg_size <= 0x8000) {
+        bank(0, 0x8000, 0, prg_size);
+    } else {
+        const std::size_t count = rom->bank_count();
+        for (std::size_t i = 0; i < count; ++i) bank(i, i == count - 1 ? 0xC000u : 0x8000u, static_cast<std::uint32_t>(i * kBank), kBank);
+    }
+    if (!rom->chr.empty()) s.pieces.push_back({"CHARS", "CHR", "chr", prg_at + prg_size, static_cast<std::uint32_t>(rom->chr.size()), 0, false});
+    s.offset_of = [rom, prg_at](std::uint32_t a) -> std::optional<std::uint32_t> {
+        const auto mapped = rom->mapped(a);
+        if (!mapped) return std::nullopt;
+        return prg_at + *mapped;
+    };
+    s.measured = rom->prg.size();
+    l.memory = rom->memory();
+    l.starts = rom->functions(isa::m6502_decoder());
+    l.entries = {{rom->vectors.reset, "reset"}};
+    l.entries.try_emplace(rom->vectors.nmi, "nmi");
+    l.entries.try_emplace(rom->vectors.irq, "irq");
+    l.values = {{"mapper", Num{rom->mapper}}, {"prg_kb", Num(rom->prg.size() / 1024)}, {"chr_kb", Num(rom->chr.size() / 1024)},
+                {"mirroring", std::string(formats::nes::to_string(rom->mirroring))}, {"battery", Num{rom->battery}}};
+    return l;
+}
+
+// The Jaguar: a cartridge (its boot signature and header ahead of the ROM) or a COFF executable, its segments written in address order and
+// put back where the file has them.
+Loaded load_jaguar(const std::filesystem::path& file) {
+    namespace jag = formats::jaguar;
+    const auto program = std::make_shared<const jag::Program>(jag::read(file));
+    const bool cartridge = program->kind == jag::Kind::Cartridge;
+    Loaded l;
+    l.image = program->file;
+    l.memory = program->memory();
+    l.starts = {program->entry};
+    l.entries = {{program->entry, "start"}};
+    std::vector<jag::Segment> order = program->segments;
+    std::sort(order.begin(), order.end(), [](const jag::Segment& a, const jag::Segment& b) { return a.address < b.address; });
+    Segments& s = l.segments;
+    for (const jag::Segment& seg : order) {
+        Piece piece{seg.name.empty() ? "segment" : seg.name, "", "", seg.offset, seg.size, seg.address, true};
+        piece.org = true;
+        s.pieces.push_back(std::move(piece));
+        s.code_ranges.push_back({seg.address, seg.address + seg.size});
+    }
+    s.measured = program->file.size();
+    s.rebuilt = [program, order](const Bytes& image) {   // (the segments' bytes follow one another in address order; a COFF is the file with each section's replaced)
+        Bytes out = program->file;
+        std::size_t at = 0;
+        for (const jag::Segment& seg : order) {
+            for (std::uint32_t i = 0; i < seg.size; ++i, ++at) out[seg.offset + i] = at < image.size() ? image[at] : 0;
+        }
+        return out;
+    };
+    l.values = {{"cartridge", Num{cartridge}}, {"ext", std::string(cartridge ? "j64" : "cof")}, {"entry", Num{program->entry}}};
+    return l;
+}
+
+Loaded load_genesis_file(const std::filesystem::path& file) { return load_genesis(formats::genesis::read(file)); }
+
+Loaded load_lynx_file(const std::filesystem::path& file) { return load_lynx(formats::lynx::read(file)); }
+
+using Loader = Loaded (*)(const std::filesystem::path&);
+
+constexpr std::pair<std::string_view, Loader> kLoaders[] = {
+    {"atari2600", load_atari2600},
+    {"atari5200", load_atari5200},
+    {"atari7800", load_atari7800},
+    {"coleco", load_coleco},
+    {"cpc", load_cpc},
+    {"gb", load_gb},
+    {"genesis", load_genesis_file},
+    {"jaguar", load_jaguar},
+    {"lynx", load_lynx_file},
+    {"msx", load_msx},
+    {"nes", load_nes},
+    {"pce", pce_code::load_pce_file},
+    {"sms", load_sms},
+    {"snes", snes_code::load_snes_file},
+    {"zx", load_zx},
+};
+
+}  // namespace
+
+// The Lynx: the file in order, each stretch a cartridge's loaders copy to RAM (or a BS93 object's one block) a code piece linked at its RAM
+// address, the rest data: the header, the encrypted first stage (written as the bytes it is), the directory, padding, unloaded blocks.
+Loaded load_lynx(const formats::lynx::Program& program) {
+    namespace lynx = formats::lynx;
+    const bool cartridge = program.kind == lynx::Kind::Cartridge;
+    Loaded l;
+    l.image = program.file;
+    Segments& s = l.segments;
+    const std::uint32_t header = static_cast<std::uint32_t>(cartridge ? lynx::kHeaderSize : lynx::kBs93Header);
+    s.pieces.push_back({"HEADER", "HEADER", cartridge ? "lnx-header" : "bs93-header", 0, header, 0, false});
+    std::uint32_t at = header;
+    int gaps = 0, codes = 0;
+    const auto gap_to = [&](std::uint32_t end, bool trailer) {
+        if (end > at) {
+            const std::string name = trailer ? std::string("TRAILER") : std::format("GAP{}", gaps++);
+            s.pieces.push_back({name, name, at == lynx::kHeaderSize && program.encrypted_blocks > 0 ? "stage1" : "", at, end - at, 0, false});
+        }
+        at = std::max(at, end);
+    };
+    for (const lynx::Segment& seg : program.segments) {
+        if (seg.offset < at || seg.offset + seg.size > program.file.size()) continue;   // (set_loaded sorts them; one that overlaps another or runs off is data)
+        gap_to(seg.offset, false);
+        const std::string name = std::format("SEG{}", codes++);
+        s.pieces.push_back({name, name, "", seg.offset, seg.size, seg.address, true});
+        at = seg.offset + seg.size;
+    }
+    gap_to(static_cast<std::uint32_t>(program.file.size()), !cartridge);
+    // the file offset each RAM address shows (an address two segments load to shows the later one)
+    const auto shown = std::make_shared<std::vector<std::int64_t>>(0x10000, -1);
+    for (const Piece& piece : s.pieces) {
+        if (!piece.code) continue;
+        for (std::uint32_t i = 0; i < piece.size && piece.address + i < lynx::kRamEnd; ++i) (*shown)[piece.address + i] = static_cast<std::int64_t>(piece.offset + i);
+    }
+    s.offset_of = [shown](std::uint32_t a) -> std::optional<std::uint32_t> {
+        if (a >= lynx::kRamEnd || (*shown)[a] < 0) return std::nullopt;
+        return static_cast<std::uint32_t>((*shown)[a]);
+    };
+    s.measured = program.file.size();
+    l.memory = program.memory();
+    l.starts = program.functions(isa::m65sc02_decoder());
+    if (!program.entries.empty() && s.offset_of(program.entries.front())) l.entries[program.entries.front()] = "start";
+    l.values = {{"cartridge", Num{cartridge}},
+                {"container", std::string(cartridge ? "lnx" : "o")},
+                {"name", program.name},
+                {"manufacturer", program.manufacturer},
+                {"encrypted_blocks", Num{program.encrypted_blocks}},
+                {"loaded", Num(program.segments.size())},
+                {"bank0_block", Num{program.bank0_block}},
+                {"bank1_block", Num{program.bank1_block}},
+                {"version", Num{program.version}},
+                {"rotation", Num{program.rotation}},
+                {"load_address", Num{program.load_address}},
+                {"block_length", Num{program.block_length}},
+                {"body", Num{program.block_length} - Num{lynx::kBs93Header}}};
+    return l;
+}
+
+// The Genesis: the 64-long vector table, then from $100 the header (its fields) and the program; code from $200 on. A handler is named for its
+// vector when one vector names it (or it is the reset, vblank or hblank handler); one many vectors share is the program's catch-all.
+Loaded load_genesis(const formats::genesis::Rom& rom) {
+    constexpr std::uint32_t kFirstCode = 0x200, kHeaderFrom = 0x100;
+    Loaded l;
+    l.image = rom.data;
+    l.memory = rom.data;
+    l.starts = rom.functions(isa::m68k_decoder());
+    const std::set<std::uint32_t> starts(l.starts.begin(), l.starts.end());
+    std::vector<std::pair<std::string, std::uint32_t>> vector_list = {{"ssp", rom.initial_ssp}, {"reset", rom.reset}};
+    for (const formats::genesis::Vector& v : rom.vectors) vector_list.emplace_back(v.name, v.address);
+    std::map<std::uint32_t, std::vector<std::string>> sharing;
+    for (const auto& [name, at] : vector_list) sharing[at].push_back(name);
+    for (const auto& [at, vecs] : sharing) {
+        if (!starts.contains(at) || (vecs.size() == 1 && vecs[0] == "ssp")) continue;
+        std::string main_name;
+        for (const std::string& v : vecs) {
+            if (v == "reset" || v == "vblank" || v == "hblank" || v == "external") {
+                main_name = v;
+                break;
+            }
+        }
+        l.entries[at] = vecs.size() > 2 ? "exception" : !main_name.empty() ? main_name : vecs[0];
+    }
+    const std::uint32_t size = static_cast<std::uint32_t>(rom.data.size());
+    Segments& s = l.segments;
+    Piece vectors{"vectors", "vectors", "vectors", 0, kHeaderFrom, 0, false};
+    vectors.org = true;
+    s.pieces.push_back(std::move(vectors));
+    s.pieces.push_back({"rom", "rom", "", kHeaderFrom, size - kHeaderFrom, kHeaderFrom, true});
+    s.code_ranges.push_back({kFirstCode, size});
+    s.measured = rom.data.size();
+    std::vector<std::string> what = {"initial stack pointer", "reset"};
+    for (unsigned i = 2; i < 64; ++i) what.push_back(formats::genesis::vector_name(i));
+    const formats::genesis::Header& h = rom.header;
+    l.values = {{"domestic", h.domestic_name}, {"overseas", h.overseas_name}, {"serial", h.serial}, {"smd", Num{rom.smd}}, {"vector_names", what}};
+    return l;
+}
+
+Loaded load(std::string_view platform, const std::filesystem::path& file) {
+    for (const auto& [name, loader] : kLoaders) {
+        if (name == platform) return loader(file);
+    }
+    throw UsageError(std::format("the console writer has no loader for {}", platform));
+}
+
+}  // namespace cb::source::console_writer

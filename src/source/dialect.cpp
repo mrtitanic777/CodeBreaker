@@ -119,7 +119,9 @@ bool match(const Template& t, std::string_view s, Captures& out) {
             }
             skip_blanks();
             if (pos + lit.size() > s.size() || !text::iequals(s.substr(pos, lit.size()), lit)) return false;
-            if (is_word(lit.back()) && lit.back() != '_' && !lit.ends_with("0x") && pos + lit.size() < s.size() && is_word(s[pos + lit.size()])) return false;   // (a literal ending in _ is a prefix:  then the name)
+            // (a register's name with its number after it -- `float fpul,dr{w}` -- is one word: a literal that ends a longer text with no blank before a placeholder attaches to it)
+            const bool attached = i + 1 < t.size() && t[i + 1].placeholder && !is_blank(p.text.back()) && !std::ranges::all_of(lit, is_word);
+            if (!attached && is_word(lit.back()) && lit.back() != '_' && !lit.ends_with("0x") && pos + lit.size() < s.size() && is_word(s[pos + lit.size()])) return false;   // (a literal ending in _ is a prefix:  then the name)
             pos += lit.size();
             skip_blanks();
             continue;
@@ -137,7 +139,7 @@ bool match(const Template& t, std::string_view s, Captures& out) {
         }
         const std::string_view value = text::trim(s.substr(pos, end - pos));
         if (value.empty()) return false;
-        if ((p.text[0] == 'w' || p.text == "m") && !std::ranges::all_of(value, [](char c) { return is_word(c) || c == '.' || c == '$'; })) return false;   // ({w}: a name, a number or a word: no operand syntax)
+        if ((p.text[0] == 'w' || p.text == "m") && !std::ranges::all_of(value.starts_with('-') && value.size() > 1 && p.text[0] == 'w' ? value.substr(1) : value, [](char c) { return is_word(c) || c == '.' || c == '$'; })) return false;   // ({w}: a name, a number or a word: no operand syntax)
         out.emplace_back(p.text, value);
         pos = end;
     }
@@ -173,6 +175,7 @@ struct Rule {
     int pad = 0;             // an instruction row: the number {w} is padded to this many hex digits (`($00200000).L`)
     unsigned long decimal_limit = 0xFFFF;   // an instruction row: only numbers up to this are written in decimal (SuperH: an unsigned immediate over 9 is hex)
     std::string neutral_head;   // the first word of the neutral template (when it starts with a literal), for a quick test
+    std::string only_prefix;    // a read row that applies only to a mnemonic that begins with this (ARM: `ldr`/`str` take [rN] as [rN,#0x0]; the NEON and coprocessor loads keep their plain [rN])
 };
 
 }  // namespace
@@ -201,6 +204,8 @@ struct Dialect::Impl {
     std::string decimals(std::string_view s, unsigned long limit = 0xFFFF) const;
     std::string with_registers(std::string_view s) const;
     std::string without_registers(std::string_view s) const;
+    char line_comment = 0;           // a line beginning with this character is a comment too (`#`: GNU as for ARM, where `@` follows an instruction)
+    bool tight_commas = false;       // an instruction read back has no blank after its commas (the rows say `a,b`)
     bool decimal_keep_zero = false;  // a zero stays 0x0 (the description writes some fields as plain 0)
     int mnemonic_pad = 0;           // the mnemonic is padded to this many columns when it has operands (GNU as for SuperH)
     bool mnemonic_upper = false;    // the dialect writes the mnemonic (the first word) in capitals; the description's is lower case
@@ -521,11 +526,20 @@ std::string Dialect::Impl::instruction_in(std::string_view written) const {
             code = collapsed;
         }
     }
+    std::string tight;   // (a blank after a comma is no part of an operand list: the rows read `a,b`)
+    if (tight_commas && code.find(", ") != std::string_view::npos) {
+        for (std::size_t k = 0; k < code.size(); ++k) {
+            tight += code[k];
+            if (code[k] == ',')
+                while (k + 1 < code.size() && is_blank(code[k + 1])) ++k;
+        }
+        code = tight;
+    }
     std::string out;
     Captures caps;
     bool matched = false, rule_decimal = false, rule_literal = false;
     for (const Rule& r : insn_rules) {
-        if (r.read && match(r.dialect, code, caps)) {
+        if (r.read && (r.only_prefix.empty() || text::istarts_with(code, r.only_prefix)) && match(r.dialect, code, caps)) {
             out = render(r.neutral, caps, false, {}, false);
             matched = true;
             rule_decimal = r.decimal;
@@ -543,7 +557,8 @@ std::string Dialect::Impl::instruction_in(std::string_view written) const {
             if (std::isdigit(static_cast<unsigned char>(s[i])) != 0 && (i == 0 || !(is_word(s[i - 1]) || s[i - 1] == '$' || s[i - 1] == '.'))) {
                 std::size_t e = i;
                 while (e < s.size() && std::isdigit(static_cast<unsigned char>(s[e])) != 0) ++e;
-                if (!(e < s.size() && (is_word(s[e]) || s[e] == '*')) && !shift_by_32(s.substr(0, i), s.substr(i, e - i), s) && !(decimal_keep_zero && e - i == 1 && s[i] == '0')) {
+                const bool fraction = e + 1 < s.size() && s[e] == '.' && std::isdigit(static_cast<unsigned char>(s[e + 1])) != 0;   // (`1.0`: a floating-point immediate is no number to convert)
+                if (!fraction && !(e < s.size() && (is_word(s[e]) || s[e] == '*')) && !shift_by_32(s.substr(0, i), s.substr(i, e - i), s) && !(decimal_keep_zero && e - i == 1 && s[i] == '0')) {
                     hex += std::format("0x{:x}", std::strtoull(std::string(s.substr(i, e - i)).c_str(), nullptr, 10));
                     i = e;
                     continue;
@@ -837,7 +852,7 @@ std::string Dialect::parse(std::string_view source, const Aux& aux) const {
         std::string_view code = raw;
         if (const std::size_t c = comment_at(raw, comment); c != std::string_view::npos) code = raw.substr(0, c);
         code = text::trim(code);
-        if (code.empty()) {
+        if (code.empty() || (d.line_comment != 0 && code.front() == d.line_comment)) {   // (and a line that begins with the dialect's other comment character: GNU as's `#` for ARM)
             out += '\n';
             continue;
         }
@@ -1084,6 +1099,7 @@ std::unique_ptr<Dialect::Impl> read(std::string_view name) {
             r.pad = row.value("pad", 0);
             r.exact = row.value("exact", false);
             r.decimal_limit = row.value("decimal_limit", 0xFFFFul);
+            r.only_prefix = row.value("only_prefix", std::string());
             d->insn_rules.push_back(std::move(r));
         }
     }
@@ -1111,6 +1127,8 @@ std::unique_ptr<Dialect::Impl> read(std::string_view name) {
         d->decimal_keep_zero = it->value("keep_zero", false);
         for (const auto& n : it->at("unless")) d->decimal_unless.insert(n.get<std::string>());
     }
+    d->tight_commas = j.value("tight_commas", false);
+    if (const std::string lc = j.value("line_comment", std::string()); !lc.empty()) d->line_comment = lc.front();
     if (const auto it = j.find("replace"); it != j.end())   // [from, to] or [from, to, true] (the parser undoes it too)
         for (const auto& row : *it) d->replace.push_back({row.at(0).get<std::string>(), row.at(1).get<std::string>(), row.size() > 2 && row.at(2).get<bool>()});
     d->list_separator = str(j, "list_separator", ",");

@@ -9,7 +9,8 @@
 #include <functional>
 #include <iostream>
 
-#include "build/arm_asm.hpp"
+#include "source/dialect.hpp"
+#include "source/risc_source.hpp"
 #include "source/processors.hpp"
 #include "build/mips_asm.hpp"
 #include "core/error.hpp"
@@ -76,7 +77,7 @@ void machine_judges_a_program(const Sample& sample, const stdfs::path& original)
     CB_CHECK(!image.order.empty());
     const verify::lanes::Built built = kind->build(*prepared, original, dir.path() / "work");
     CB_CHECK_EQ(built.items.size(), image.order.size());
-    CB_CHECK(built.judge(built.items.front()).verdict == verify::Verdict::Equivalent);
+    CB_CHECK(built.judge(built.items.front()).verdict == store::Verdict::Equivalent);
 
     // the same program run twice agrees with itself
     std::vector<std::uint32_t> entries;
@@ -100,15 +101,15 @@ void machine_judges_a_program(const Sample& sample, const stdfs::path& original)
             const auto [a, b] = lane->subjects_of(original, w);
             return lane->judge_function(false, a, b, entry);
         };
-        const verify::Judgement same = compared(original);
-        CB_CHECK(same.verdict == verify::Verdict::Equivalent);
+        const store::Judgement same = compared(original);
+        CB_CHECK(same.verdict == store::Verdict::Equivalent);
         Bytes edited = bytes;
         edited[at] = static_cast<std::uint8_t>(edited[at] ^ 0xFF);
         const stdfs::path changed = dir.path() / (std::string(sample.machine) + ".edited");
         fs::write_file(changed, edited);
-        const verify::Judgement j = compared(changed);
+        const store::Judgement j = compared(changed);
         ++judged;
-        if (j.verdict == verify::Verdict::Divergent) {
+        if (j.verdict == store::Verdict::Divergent) {
             ++diverged;
             CB_CHECK(!j.reason.empty());
         }
@@ -175,8 +176,8 @@ CB_TEST("engine.lane_kit.machines.the_genesis_demo_cartridge_is_judged", [] {
 // $8000F800.)
 CB_TEST("engine.lane_kit.machines.the_ps1_demo_executable_is_judged", [] {
     fs::ScopedTempDir dir("cb-lane-kit-ps1-demo");
-    const build::mips_asm::Assembler assembler(source::isa::mips_encoder());
-    const Bytes exe = assembler.build(fs::read_text(testing::data_path("engine/testdata/lane_kit/ps1_demo.s")));
+
+    const Bytes exe = source::risc_source::assemble("mips", source::dialect::find("gas-mips").parse(fs::read_text(testing::data_path("engine/testdata/lane_kit/ps1_demo.s"))), {});
     const stdfs::path file = dir.path() / "demo.exe";
     fs::write_file(file, exe);
     machine_judges_a_program({"ps1", "demo.exe", 0x8000F800, static_cast<std::uint32_t>(exe.size())}, file);
@@ -186,8 +187,7 @@ CB_TEST("engine.lane_kit.machines.the_ps1_demo_executable_is_judged", [] {
 // function through a literal pool, written back as source, rebuilt as the original, and judged beside an edited copy.
 CB_TEST("engine.lane_kit.machines.the_gba_demo_cartridge_is_judged", [] {
     fs::ScopedTempDir dir("cb-lane-kit-gba-demo");
-    const build::arm_asm::Assembler assembler(source::isa::arm_encoder());
-    const Bytes rom = assembler.build(fs::read_text(testing::data_path("engine/testdata/lane_kit/gba_demo.s")));
+    const Bytes rom = source::risc_source::gnu_arm(fs::read_text(testing::data_path("engine/testdata/lane_kit/gba_demo.s")));
     const stdfs::path file = dir.path() / "demo.gba";
     fs::write_file(file, rom);
     machine_judges_a_program({"gba", "demo.gba", 0x08000000, static_cast<std::uint32_t>(rom.size())}, file);

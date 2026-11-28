@@ -1,7 +1,10 @@
 // dotnet/decompiler/csharp/expression_builder.cpp -- see expression_builder.hpp.
 #include "dotnet/decompiler/csharp/expression_builder.hpp"
+#include "dotnet/decompiler/csharp/l2_body.hpp"
+#include "translate/frontends/cil/cil_names.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cassert>
 #include <functional>
 #include <stdexcept>
@@ -154,7 +157,7 @@ TranslatedExpression with_rr(ExpressionWithILInstruction expr, ResolveResult* re
 ExpressionBuilder::ExpressionBuilder(StatementBuilder* statement_builder_, const DecompilerTypeSystem& type_system,
                                      const ITypeResolveContext& decompilation_context_, ILFunction* current_function_,
                                      const DecompilerSettings& settings_, DecompileRun& decompile_run,
-                                     const util::CancellationToken& cancellation_token)
+                                     const util::CancellationToken& cancellation_token, L2Body* l2_body)
     : statement_builder(statement_builder_),
       decompilation_context(&decompilation_context_),
       current_function(current_function_),
@@ -165,7 +168,8 @@ ExpressionBuilder::ExpressionBuilder(StatementBuilder* statement_builder_, const
       type_inference(*compilation),
       settings(&settings_),
       type_system_(&type_system),
-      cancellation_token_(cancellation_token) {
+      cancellation_token_(cancellation_token),
+      l2(l2_body) {
     ast_builder.always_use_short_type_names = true;
     ast_builder.add_resolve_result_annotations = true;
     ast_builder.show_attributes = true;
@@ -216,7 +220,12 @@ TranslatedExpression ExpressionBuilder::translate(ILInstruction* inst, const ITy
     cancellation_token_.throw_if_cancellation_requested();
     TranslationContext context;
     context.type_hint = type_hint != nullptr ? type_hint : &SpecialType::unknown_type();
-    TranslatedExpression cexpr = accept_visitor<TranslationContext, TranslatedExpression>(*inst, *this, context);
+    std::optional<TranslatedExpression> from_l2;
+    if (l2 != nullptr) {
+        if (const translate::ir::Node* node = l2->node_or_lower(inst)) from_l2 = translate_from_l2(*node, *inst, context);
+        l2->count(from_l2.has_value(), *inst);
+    }
+    TranslatedExpression cexpr = from_l2 ? *std::move(from_l2) : accept_visitor<TranslationContext, TranslatedExpression>(*inst, *this, context);
 #ifndef NDEBUG
     if (inst->result_type() != StackType::Void && cexpr.type()->kind() != TypeKind::Unknown && inst->result_type() != StackType::Unknown &&
         cexpr.type()->kind() != TypeKind::None) {
@@ -276,7 +285,11 @@ ExpressionWithResolveResult ExpressionBuilder::convert_variable(ILVariable* vari
     return with_rr(expr, make<ILVariableResolveResult>(variable, variable->type()));
 }
 
-bool ExpressionBuilder::hides_variable_with_name(const std::string& name) { return hides_variable_with_name(current_function, name); }
+bool ExpressionBuilder::hides_variable_with_name(const std::string& name) {
+    // (the names of the function's and its outer functions' variables and local functions, from L2)
+    if (l2 != nullptr) return l2->hides(*current_function, name);
+    return hides_variable_with_name(current_function, name);
+}
 
 bool ExpressionBuilder::hides_variable_with_name(ILFunction* current_function, const std::string& name) {
     auto hides_variable_or_nested_function = [&](ILFunction* function) {
@@ -416,7 +429,9 @@ TranslatedExpression ExpressionBuilder::is_type(IsInst& inst) {
                    make<TypeIsResolveResult>(arg.resolve_result, inst.type(), known(KnownTypeCode::Boolean)));
 }
 
-TranslatedExpression ExpressionBuilder::visit_is_inst(IsInst& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_is_inst(IsInst& inst, TranslationContext) { return translate_is_inst(TypedUnaryFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_is_inst(const TypedUnaryFacts& inst) {
     TranslatedExpression arg = translate(inst.argument());
     if (inst.type()->is_reference_type() != std::optional<bool>(true)) {
         // isinst with a value type results in an expression of "boxed value type",
@@ -432,7 +447,7 @@ TranslatedExpression ExpressionBuilder::visit_is_inst(IsInst& inst, TranslationC
             //   expr is T ? expr : null
             // (doubling the boxing side-effect is harmless because the "expr is T" part won't observe object identity,
             //  and we need to support this because Roslyn pattern matching sometimes generates such code.)
-            Expression* is_expr = with_il_instruction(make<IsExpression>(arg.expression, convert_type(inst.type())), &inst).expression;
+            Expression* is_expr = with_il_instruction(make<IsExpression>(arg.expression, convert_type(inst.type())), inst.self).expression;
             Expression* true_expr = arg.expression->clone();
             return without_il_instruction(make<ConditionalExpression>(is_expr, true_expr, make<NullReferenceExpression>()))
                 .with_rr(make<ResolveResult>(arg.type()));
@@ -440,7 +455,7 @@ TranslatedExpression ExpressionBuilder::visit_is_inst(IsInst& inst, TranslationC
         return error_expression("isinst with value type is only supported in some contexts");
     }
     arg = unwrap_boxing_conversion(arg);
-    return with_rr(with_il_instruction(make<AsExpression>(arg.expression, convert_type(inst.type())), &inst),
+    return with_rr(with_il_instruction(make<AsExpression>(arg.expression, convert_type(inst.type())), inst.self),
                    make<ConversionResolveResult>(inst.type(), arg.resolve_result, Conversion::try_cast()));
 }
 
@@ -455,25 +470,29 @@ TranslatedExpression ExpressionBuilder::unwrap_boxing_conversion(TranslatedExpre
     return arg;
 }
 
-TranslatedExpression ExpressionBuilder::visit_new_obj(NewObj& inst, TranslationContext context) {
+TranslatedExpression ExpressionBuilder::visit_new_obj(NewObj& inst, TranslationContext context) { return translate_new_obj(CallFacts::of(inst), context); }
+
+TranslatedExpression ExpressionBuilder::translate_new_obj(const CallFacts& inst, TranslationContext context) {
     const IType* type = inst.method->declaring_type();
     if (is_known_type(type, KnownTypeCode::SpanOfT) || is_known_type(type, KnownTypeCode::ReadOnlySpanOfT)) {
-        if (inst.arguments().count() == 2) {
-            auto* b = il::as<Block>(inst.arguments()[0]);
+        if (inst.arguments.size() == 2) {
+            auto* b = il::as<Block>(inst.arguments[0]);
             if (b != nullptr && b->kind == BlockKind::StackAllocInitializer) {
                 return translate_stack_alloc_initializer(b, type->type_arguments()[0]);
             }
         }
     }
-    return CallBuilder(*this, *type_system_, *settings).build(&inst, context.type_hint);
+    return CallBuilder(*this, *type_system_, *settings).build(inst, context.type_hint);
 }
 
 TranslatedExpression ExpressionBuilder::visit_ld_virt_delegate(LdVirtDelegate& inst, TranslationContext) {
-    return CallBuilder(*this, *type_system_, *settings).build(&inst);
+    return CallBuilder(*this, *type_system_, *settings).build(LdVirtDelegateFacts::of(inst));
 }
 
-TranslatedExpression ExpressionBuilder::visit_new_arr(NewArr& inst, TranslationContext) {
-    int dimensions = inst.indices().count();
+TranslatedExpression ExpressionBuilder::visit_new_arr(NewArr& inst, TranslationContext) { return translate_new_arr(NewArrFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_new_arr(const NewArrFacts& inst) {
+    int dimensions = static_cast<int>(inst.indices().size());
     std::vector<TranslatedExpression> args;
     for (ILInstruction* arg : inst.indices()) args.push_back(translate_array_index(arg));
     auto* expr = make<ArrayCreateExpression>();
@@ -485,23 +504,27 @@ TranslatedExpression ExpressionBuilder::visit_new_arr(NewArr& inst, TranslationC
     for (const TranslatedExpression& arg : args) expr->arguments().add(arg.expression);
     std::vector<ResolveResult*> size_rrs;
     for (const TranslatedExpression& a : args) size_rrs.push_back(a.resolve_result);
-    return with_rr(with_il_instruction(expr, &inst),
+    return with_rr(with_il_instruction(expr, inst.self),
                    make<ArrayCreateResolveResult>(make_array_type(*compilation, inst.type(), dimensions), std::move(size_rrs), std::nullopt));
 }
 
-TranslatedExpression ExpressionBuilder::visit_loc_alloc(LocAlloc& inst, TranslationContext context) {
+TranslatedExpression ExpressionBuilder::visit_loc_alloc(LocAlloc& inst, TranslationContext context) { return translate_loc_alloc_expression(LocAllocFacts::of(inst), context); }
+
+TranslatedExpression ExpressionBuilder::translate_loc_alloc_expression(const LocAllocFacts& inst, TranslationContext context) {
     const IType* element_type = nullptr;
     StackAllocExpression* expr = translate_loc_alloc(inst, context.type_hint, &element_type);
-    return with_rr(with_il_instruction(expr, &inst), make<ResolveResult>(make_pointer_type(element_type)));
+    return with_rr(with_il_instruction(expr, inst.self), make<ResolveResult>(make_pointer_type(element_type)));
 }
 
-TranslatedExpression ExpressionBuilder::visit_loc_alloc_span(LocAllocSpan& inst, TranslationContext context) {
+TranslatedExpression ExpressionBuilder::visit_loc_alloc_span(LocAllocSpan& inst, TranslationContext context) { return translate_loc_alloc_span_expression(LocAllocFacts::of(inst), context); }
+
+TranslatedExpression ExpressionBuilder::translate_loc_alloc_span_expression(const LocAllocFacts& inst, TranslationContext context) {
     const IType* element_type = nullptr;
     StackAllocExpression* expr = translate_loc_alloc_span(inst, context.type_hint, &element_type);
-    return with_rr(with_il_instruction(expr, &inst), make<ResolveResult>(inst.type()));
+    return with_rr(with_il_instruction(expr, inst.self), make<ResolveResult>(inst.type()));
 }
 
-StackAllocExpression* ExpressionBuilder::translate_loc_alloc_span(LocAllocSpan& inst, const IType*, const IType** element_type) {
+StackAllocExpression* ExpressionBuilder::translate_loc_alloc_span(const LocAllocFacts& inst, const IType*, const IType** element_type) {
     *element_type = inst.type()->type_arguments()[0];
     TranslatedExpression count_expression = translate(inst.argument()).convert_to(known(KnownTypeCode::Int32), *this);
     auto* result = make<StackAllocExpression>();
@@ -510,7 +533,7 @@ StackAllocExpression* ExpressionBuilder::translate_loc_alloc_span(LocAllocSpan& 
     return result;
 }
 
-StackAllocExpression* ExpressionBuilder::translate_loc_alloc(LocAlloc& inst, const IType* type_hint, const IType** element_type) {
+StackAllocExpression* ExpressionBuilder::translate_loc_alloc(const LocAllocFacts& inst, const IType* type_hint, const IType** element_type) {
     TranslatedExpression count_expression;
     const PointerType* pointer_type = nullptr;
     ILInstruction* left = nullptr;
@@ -629,10 +652,12 @@ TranslatedExpression ExpressionBuilder::visit_size_of(SizeOf& inst, TranslationC
     return call_unsafe_intrinsic("SizeOf", {}, known(KnownTypeCode::Int32), &inst, {inst.type()});
 }
 
-TranslatedExpression ExpressionBuilder::visit_ld_type_token(LdTypeToken& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_ld_type_token(LdTypeToken& inst, TranslationContext) { return translate_ld_type_token(TypeTokenFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_ld_type_token(const TypeTokenFacts& inst) {
     Expression* typeof_expr = with_rr(make<TypeOfExpression>(convert_type(inst.type())),
                                       make<TypeOfResolveResult>(known(KnownTypeCode::Type), inst.type())).expression;
-    return with_rr(with_il_instruction(make<MemberReferenceExpression>(typeof_expr, "TypeHandle"), &inst),
+    return with_rr(with_il_instruction(make<MemberReferenceExpression>(typeof_expr, "TypeHandle"), inst.self),
                    make<TypeOfResolveResult>(typesystem::find_type(*compilation, TopLevelTypeName("System", "RuntimeTypeHandle")), inst.type()));
 }
 
@@ -691,34 +716,47 @@ TranslatedExpression ExpressionBuilder::visit_ld_loca(LdLoca& inst, TranslationC
         .with_rr(make<ByReferenceResolveResult>(expr.resolve_result, ReferenceKind::Ref));
 }
 
-TranslatedExpression ExpressionBuilder::visit_st_loc(StLoc& inst, TranslationContext) {
-    TranslatedExpression translated_value = translate(inst.value(), inst.variable()->type());
+TranslatedExpression ExpressionBuilder::visit_st_loc(StLoc& inst, TranslationContext) { return translate_st_loc(StLocFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_st_loc(const StLocFacts& inst) {
+    TranslatedExpression translated_value = translate(inst.value(), l2 != nullptr ? l2->variable(*inst.variable()).type : inst.variable()->type());
     auto is_other_value_type = [](const IType* type) {
         return type->is_reference_type() == std::optional<bool>(false) && get_stack_type(*type) == StackType::O;
     };
-    auto all_stores_use_consistent_type = [&](const std::vector<IStoreInstruction*>& store_instructions, const IType* expected_type) {
+    // (the variable's kind, stores and stack type from L2: its symbol and the stores ir::TreeIndex lists)
+    auto all_stores_use_consistent_type = [&](ILVariable* v, const IType* expected_type) {
         expected_type = expected_type->accept_visitor(NormalizeTypeVisitor::type_erasure());
-        for (IStoreInstruction* store : store_instructions) {
-            auto* stloc = dynamic_cast<StLoc*>(store);
-            if (stloc == nullptr) return false;
-            const IType* type = infer_type(stloc->value(), compilation)->accept_visitor(NormalizeTypeVisitor::type_erasure());
+        std::vector<ILInstruction*> values;
+        if (l2 != nullptr) {
+            values = l2->stored_values(*v);
+        } else {
+            for (IStoreInstruction* store : v->store_instructions()) {
+                auto* stloc = dynamic_cast<StLoc*>(store);
+                values.push_back(stloc != nullptr ? stloc->value() : nullptr);
+            }
+        }
+        for (ILInstruction* value : values) {
+            if (value == nullptr) return false;
+            const IType* type = infer_type(value, compilation)->accept_visitor(NormalizeTypeVisitor::type_erasure());
             if (!type->equals(expected_type)) return false;
         }
         return true;
     };
+    const VariableFacts facts = l2 != nullptr ? l2->variable(*inst.variable()) : L2Lane::ilast_variable(*inst.variable());
     auto can_use_type_for_stack_slot = [&](ILVariable* v, const IType* type) {
-        return v->is_single_definition() || is_other_value_type(type) || v->stack_type == StackType::Ref ||
-               all_stores_use_consistent_type(v->store_instructions(), type);
+        return facts.is_single_definition() || is_other_value_type(type) || facts.stack_type == StackType::Ref || all_stores_use_consistent_type(v, type);
     };
-    if (inst.variable()->kind() == VariableKind::StackSlot && loaded_variables_set_.find(inst.variable()) == loaded_variables_set_.end()) {
+    if (facts.kind == VariableKind::StackSlot && loaded_variables_set_.find(inst.variable()) == loaded_variables_set_.end()) {
         // Stack slots in the ILAst have inaccurate types (e.g. System.Object for StackType.O)
         // so we should replace them with more accurate types where possible:
         const IType* type = nullptr;
-        if (can_use_type_for_stack_slot(inst.variable(), translated_value.type()) &&
-            inst.variable()->stack_type == get_stack_type(*translated_value.type()) && translated_value.type()->kind() != TypeKind::Null) {
+        if (can_use_type_for_stack_slot(inst.variable(), translated_value.type()) && facts.stack_type == get_stack_type(*translated_value.type()) &&
+            translated_value.type()->kind() != TypeKind::Null) {
             inst.variable()->set_type(translated_value.type());
-        } else if (inst.value()->match_default_value(&type) && is_other_value_type(type)) {
+            if (l2 != nullptr) l2->variable_changed(inst.variable());
+        } else if ((l2 != nullptr ? l2->match_default_value(*inst.value(), &type) : inst.value()->match_default_value(&type)) && is_other_value_type(type)) {
             inst.variable()->set_type(type);
+            if (l2 != nullptr) l2->variable_changed(inst.variable());
         }
     }
     TranslatedExpression lhs = convert_variable(inst.variable()).without_il_instruction();
@@ -734,16 +772,18 @@ TranslatedExpression ExpressionBuilder::visit_st_loc(StLoc& inst, TranslationCon
                                                 std::vector<ResolveResult*>{lhs_ref_rr, translated_value.resolve_result}));
         return without_il_instruction(make<DirectionExpression>(FieldDirection::Ref, assign.expression)).with_rr(lhs_ref_rr);
     }
-    return assignment(lhs, translated_value).with_il_instruction(&inst);
+    return assignment(lhs, translated_value).with_il_instruction(inst.self);
 }
 
-TranslatedExpression ExpressionBuilder::visit_comp(Comp& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_comp(Comp& inst, TranslationContext) { return translate_comp_facts(CompFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_comp_facts(const CompFacts& inst) {
     if (inst.lifting_kind == ComparisonLiftingKind::ThreeValuedLogic) {
         if (inst.kind() == ComparisonKind::Equality && inst.right()->match_ldc_i4(0)) {
             // lifted logic.not
             const IType* target_type = nullable_type::create(*compilation, known(KnownTypeCode::Boolean));
             TranslatedExpression arg = translate(inst.left(), target_type).convert_to(target_type, *this);
-            return with_il_instruction(make<UnaryOperatorExpression>(UnaryOperatorType::Not, arg.expression), &inst)
+            return with_il_instruction(make<UnaryOperatorExpression>(UnaryOperatorType::Not, arg.expression), inst.self)
                 .with_rr(make<OperatorResolveResult>(target_type, ExpressionType::Not, std::vector<ResolveResult*>{arg.resolve_result}));
         }
         return error_expression("Nullable comparisons with three-valued-logic not supported in C#");
@@ -770,7 +810,7 @@ TranslatedExpression ExpressionBuilder::visit_comp(Comp& inst, TranslationContex
             right = right.convert_to(common_ref_type, *this);
         }
         const IType* bool_type = known(KnownTypeCode::Boolean);
-        TranslatedExpression expr = call_unsafe_intrinsic(method_name, {left.expression, right.expression}, bool_type, &inst);
+        TranslatedExpression expr = call_unsafe_intrinsic(method_name, {left.expression, right.expression}, bool_type, inst.self);
         if (negate) {
             expr = without_il_instruction(make<UnaryOperatorExpression>(UnaryOperatorType::Not, expr.expression)).with_rr(make<ResolveResult>(bool_type));
         }
@@ -779,14 +819,14 @@ TranslatedExpression ExpressionBuilder::visit_comp(Comp& inst, TranslationContex
     if (is_equality_or_inequality(inst.kind())) {
         bool negate_output = false;
         TranslatedExpression result = translate_ceq(inst, &negate_output);
-        if (negate_output) return logic_not(result).with_il_instruction(&inst);
+        if (negate_output) return logic_not(result).with_il_instruction(inst.self);
         return result;
     }
     return translate_comp(inst);
 }
 
 // Translates the equality comparison between left and right.
-TranslatedExpression ExpressionBuilder::translate_ceq(Comp& inst, bool* negate_output) {
+TranslatedExpression ExpressionBuilder::translate_ceq(const CompFacts& inst, bool* negate_output) {
     assert(is_equality_or_inequality(inst.kind()));
     // Translate '(e as T) == null' to '!(e is T)'.
     // This is necessary for correctness when T is a value type.
@@ -833,11 +873,11 @@ TranslatedExpression ExpressionBuilder::translate_ceq(Comp& inst, bool* negate_o
     if (left.type()->kind() == TypeKind::Pointer && inst.right()->match_ldc_i(std::int64_t{0})) {
         *negate_output = false;
         right = TranslatedExpression(with_il_instruction(with_rr(make<NullReferenceExpression>(), make<ConstantResolveResult>(&SpecialType::null_type(), ConstantValue())).expression, inst.right()).expression);
-        return create_builtin_binary_operator(left, to_binary_operator_type(inst.kind()), right).with_il_instruction(&inst);
+        return create_builtin_binary_operator(left, to_binary_operator_type(inst.kind()), right).with_il_instruction(inst.self);
     } else if (right.type()->kind() == TypeKind::Pointer && inst.left()->match_ldc_i(std::int64_t{0})) {
         *negate_output = false;
         left = TranslatedExpression(with_il_instruction(with_rr(make<NullReferenceExpression>(), make<ConstantResolveResult>(&SpecialType::null_type(), ConstantValue())).expression, inst.left()).expression);
-        return create_builtin_binary_operator(left, to_binary_operator_type(inst.kind()), right).with_il_instruction(&inst);
+        return create_builtin_binary_operator(left, to_binary_operator_type(inst.kind()), right).with_il_instruction(inst.self);
     }
 
     // Special case comparisons with enum and char literals
@@ -847,7 +887,7 @@ TranslatedExpression ExpressionBuilder::translate_ceq(Comp& inst, bool* negate_o
     if (is_special_cased_reference_comparison_with_null(left, right)) {
         // When comparing a string/delegate with null, the C# compiler generates a reference comparison.
         *negate_output = false;
-        return create_builtin_binary_operator(left, to_binary_operator_type(inst.kind()), right).with_il_instruction(&inst);
+        return create_builtin_binary_operator(left, to_binary_operator_type(inst.kind()), right).with_il_instruction(inst.self);
     }
 
     auto* rr = dynamic_cast<OperatorResolveResult*>(resolver->resolve_binary_operator(to_binary_operator_type(inst.kind()), left.resolve_result, right.resolve_result));
@@ -889,7 +929,7 @@ TranslatedExpression ExpressionBuilder::translate_ceq(Comp& inst, bool* negate_o
         }
     }
     *negate_output = false;
-    return with_il_instruction(make<BinaryOperatorExpression>(left.expression, to_binary_operator_type(inst.kind()), right.expression), &inst).with_rr(rr);
+    return with_il_instruction(make<BinaryOperatorExpression>(left.expression, to_binary_operator_type(inst.kind()), right.expression), inst.self).with_rr(rr);
 }
 
 TranslatedExpression ExpressionBuilder::try_unite_equality_operand_type(TranslatedExpression left, TranslatedExpression right) {
@@ -925,13 +965,13 @@ ExpressionWithResolveResult ExpressionBuilder::create_builtin_binary_operator(Tr
 }
 
 // Handle Comp instruction, operators other than equality/inequality.
-TranslatedExpression ExpressionBuilder::translate_comp(Comp& inst) {
+TranslatedExpression ExpressionBuilder::translate_comp(const CompFacts& inst) {
     BinaryOperatorType op = to_binary_operator_type(inst.kind());
     TranslatedExpression left = translate(inst.left());
     TranslatedExpression right = translate(inst.right());
 
     if (left.type()->kind() == TypeKind::Pointer && right.type()->kind() == TypeKind::Pointer) {
-        return create_builtin_binary_operator(left, op, right).with_il_instruction(&inst);
+        return create_builtin_binary_operator(left, op, right).with_il_instruction(inst.self);
     }
 
     left = prepare_arithmetic_argument(left, inst.input_type, inst.sign, inst.is_lifted());
@@ -946,7 +986,7 @@ TranslatedExpression ExpressionBuilder::translate_comp(Comp& inst) {
     if (rr != nullptr && !rr->is_error()) {
         const IType* comp_utype = nullable_type::get_underlying_type(rr->operands()[0]->type());
         if (get_sign(*comp_utype) == inst.sign && get_stack_type(*comp_utype) == inst.input_type) {
-            return with_il_instruction(make<BinaryOperatorExpression>(left.expression, op, right.expression), &inst).with_rr(rr);
+            return with_il_instruction(make<BinaryOperatorExpression>(left.expression, op, right.expression), inst.self).with_rr(rr);
         }
     }
 
@@ -970,20 +1010,20 @@ TranslatedExpression ExpressionBuilder::translate_comp(Comp& inst) {
         left = wrap_in_unsafe_as(left);
         right = wrap_in_unsafe_as(right);
     }
-    return with_il_instruction(make<BinaryOperatorExpression>(left.expression, op, right.expression), &inst)
+    return with_il_instruction(make<BinaryOperatorExpression>(left.expression, op, right.expression), inst.self)
         .with_rr(make<OperatorResolveResult>(known(KnownTypeCode::Boolean), BinaryOperatorExpression::get_linq_node_type(op, false),
                                              std::vector<ResolveResult*>{left.resolve_result, right.resolve_result}));
 }
 
 TranslatedExpression ExpressionBuilder::visit_three_valued_bool_and(ThreeValuedBoolAnd& inst, TranslationContext) {
-    return handle_three_valued_logic(inst, BinaryOperatorType::BitwiseAnd, ExpressionType::And);
+    return handle_three_valued_logic(LogicOperatorFacts::of(inst), BinaryOperatorType::BitwiseAnd, ExpressionType::And);
 }
 
 TranslatedExpression ExpressionBuilder::visit_three_valued_bool_or(ThreeValuedBoolOr& inst, TranslationContext) {
-    return handle_three_valued_logic(inst, BinaryOperatorType::BitwiseOr, ExpressionType::Or);
+    return handle_three_valued_logic(LogicOperatorFacts::of(inst), BinaryOperatorType::BitwiseOr, ExpressionType::Or);
 }
 
-TranslatedExpression ExpressionBuilder::handle_three_valued_logic(BinaryInstruction& inst, BinaryOperatorType op, ExpressionType eop) {
+TranslatedExpression ExpressionBuilder::handle_three_valued_logic(const LogicOperatorFacts& inst, BinaryOperatorType op, ExpressionType eop) {
     TranslatedExpression left = translate(inst.left());
     TranslatedExpression right = translate(inst.right());
     const IType* bool_type = known(KnownTypeCode::Boolean);
@@ -1001,14 +1041,18 @@ TranslatedExpression ExpressionBuilder::handle_three_valued_logic(BinaryInstruct
     }
     return with_rr(make<BinaryOperatorExpression>(left.expression, op, right.expression),
                    make<OperatorResolveResult>(nullable_bool_type, eop, nullptr, true, std::vector<ResolveResult*>{left.resolve_result, right.resolve_result}))
-        .with_il_instruction(&inst);
+        .with_il_instruction(inst.self);
 }
 
-TranslatedExpression ExpressionBuilder::visit_throw(Throw& inst, TranslationContext) {
-    return with_rr(with_il_instruction(make<ThrowExpression>(translate(inst.argument()).expression), &inst), make<ThrowResolveResult>());
+TranslatedExpression ExpressionBuilder::visit_throw(Throw& inst, TranslationContext) { return translate_throw(OperandFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_throw(const OperandFacts& inst) {
+    return with_rr(with_il_instruction(make<ThrowExpression>(translate(inst.argument()).expression), inst.self), make<ThrowResolveResult>());
 }
 
-TranslatedExpression ExpressionBuilder::visit_user_defined_logic_operator(UserDefinedLogicOperator& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_user_defined_logic_operator(UserDefinedLogicOperator& inst, TranslationContext) { return translate_user_defined_logic_operator(LogicOperatorFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_user_defined_logic_operator(const LogicOperatorFacts& inst) {
     const IType* left_type = inst.method()->parameters()[0]->type();
     const IType* right_type = inst.method()->parameters()[1]->type();
     TranslatedExpression left = translate(inst.left(), left_type).convert_to(left_type, *this);
@@ -1023,7 +1067,7 @@ TranslatedExpression ExpressionBuilder::visit_user_defined_logic_operator(UserDe
     }
     return with_rr(make<BinaryOperatorExpression>(left.expression, op, right.expression),
                    make<InvocationResolveResult>(nullptr, inst.method(), std::vector<ResolveResult*>{left.resolve_result, right.resolve_result}))
-        .with_il_instruction(&inst);
+        .with_il_instruction(inst.self);
 }
 
 ExpressionWithResolveResult ExpressionBuilder::assignment(TranslatedExpression left, TranslatedExpression right) {
@@ -1033,6 +1077,10 @@ ExpressionWithResolveResult ExpressionBuilder::assignment(TranslatedExpression l
 }
 
 TranslatedExpression ExpressionBuilder::visit_binary_numeric_instruction(BinaryNumericInstruction& inst, TranslationContext context) {
+    return translate_binary_numeric(BinaryNumericFacts::of(inst), context);
+}
+
+TranslatedExpression ExpressionBuilder::translate_binary_numeric(const BinaryNumericFacts& inst, TranslationContext context) {
     switch (inst.op) {
         case BinaryNumericOperator::Add: return handle_binary_numeric(inst, BinaryOperatorType::Add, context);
         case BinaryNumericOperator::Sub: return handle_binary_numeric(inst, BinaryOperatorType::Subtract, context);
@@ -1058,7 +1106,7 @@ TranslatedExpression ExpressionBuilder::visit_binary_numeric_instruction(BinaryN
 //   ptr - int
 // Returns nullopt if 'inst' is not performing pointer arithmetic.
 // 'ptr - ptr' is not handled here, but in handle_pointer_subtraction()!
-std::optional<TranslatedExpression> ExpressionBuilder::handle_pointer_arithmetic(BinaryNumericInstruction& inst, TranslatedExpression left,
+std::optional<TranslatedExpression> ExpressionBuilder::handle_pointer_arithmetic(const BinaryNumericFacts& inst, TranslatedExpression left,
                                                                                   TranslatedExpression right, TranslationContext context) {
     if (!(inst.op == BinaryNumericOperator::Add || inst.op == BinaryNumericOperator::Sub)) return std::nullopt;
     if (inst.check_for_overflow || inst.is_lifted()) return std::nullopt;
@@ -1115,7 +1163,7 @@ std::optional<TranslatedExpression> ExpressionBuilder::handle_pointer_arithmetic
         right = right.convert_to(pointer_type, *this);
     }
     BinaryOperatorType operator_type = inst.op == BinaryNumericOperator::Add ? BinaryOperatorType::Add : BinaryOperatorType::Subtract;
-    return with_il_instruction(make<BinaryOperatorExpression>(left.expression, operator_type, right.expression), &inst)
+    return with_il_instruction(make<BinaryOperatorExpression>(left.expression, operator_type, right.expression), inst.self)
         .with_rr(make<OperatorResolveResult>(pointer_type, BinaryOperatorExpression::get_linq_node_type(operator_type, inst.check_for_overflow),
                                              std::vector<ResolveResult*>{left.resolve_result, right.resolve_result}));
 }
@@ -1125,7 +1173,7 @@ std::optional<TranslatedExpression> ExpressionBuilder::handle_pointer_arithmetic
 //   int + ref
 //   ref - int
 //   ref - ref
-std::optional<TranslatedExpression> ExpressionBuilder::handle_managed_pointer_arithmetic(BinaryNumericInstruction& inst, TranslatedExpression left,
+std::optional<TranslatedExpression> ExpressionBuilder::handle_managed_pointer_arithmetic(const BinaryNumericFacts& inst, TranslatedExpression left,
                                                                                           TranslatedExpression right) {
     if (!(inst.op == BinaryNumericOperator::Add || inst.op == BinaryNumericOperator::Sub)) return std::nullopt;
     if (inst.check_for_overflow || inst.is_lifted()) return std::nullopt;
@@ -1140,7 +1188,7 @@ std::optional<TranslatedExpression> ExpressionBuilder::handle_managed_pointer_ar
         // ByteOffset() expects the parameters the wrong way around, so order using named arguments
         Expression* target_arg = make<NamedArgumentExpression>("target", left.expression);
         Expression* origin_arg = make<NamedArgumentExpression>("origin", right.expression);
-        return call_unsafe_intrinsic("ByteOffset", {target_arg, origin_arg}, known(KnownTypeCode::IntPtr), &inst);
+        return call_unsafe_intrinsic("ByteOffset", {target_arg, origin_arg}, known(KnownTypeCode::IntPtr), inst.self);
     }
     if (inst.left_input_type == StackType::Ref && is_integer_type(inst.right_input_type)) {
         // ref [+-] int
@@ -1162,19 +1210,19 @@ std::optional<TranslatedExpression> ExpressionBuilder::handle_managed_pointer_ar
                 field_access->remove_annotations<ResolveResult>();
                 ExpressionWithResolveResult field_result = with_rr(
                     field_access, make<MemberResolveResult>(mrr->target_result(), mrr->member(), make_pointer_type(element_type)));
-                TranslatedExpression result = field_result.with_il_instruction(&inst);
+                TranslatedExpression result = field_result.with_il_instruction(inst.self);
                 right = translate_array_index(offset_inst);
-                TranslatedExpression expr = with_il_instruction(make<IndexerExpression>(result.expression, std::vector<Expression*>{right.expression}), &inst)
+                TranslatedExpression expr = with_il_instruction(make<IndexerExpression>(result.expression, std::vector<Expression*>{right.expression}), inst.self)
                                                 .with_rr(make<ResolveResult>(element_type));
                 return without_il_instruction(make<DirectionExpression>(FieldDirection::Ref, expr.expression))
                     .with_rr(make<ByReferenceResolveResult>(expr.resolve_result, ReferenceKind::Ref));
             }
             right = translate(offset_inst);
             right = convert_array_index(right, inst.right_input_type, true);
-            return call_unsafe_intrinsic(name, {left.expression, right.expression}, brt, &inst);
+            return call_unsafe_intrinsic(name, {left.expression, right.expression}, brt, inst.self);
         }
         right = convert_array_index(right, inst.right_input_type, true);
-        return call_unsafe_intrinsic(name + "ByteOffset", {left.expression, right.expression}, brt, &inst);
+        return call_unsafe_intrinsic(name + "ByteOffset", {left.expression, right.expression}, brt, inst.self);
     }
 
     if (inst.left_input_type == StackType::I && inst.right_input_type == StackType::Ref && inst.op == BinaryNumericOperator::Add) {
@@ -1190,12 +1238,12 @@ std::optional<TranslatedExpression> ExpressionBuilder::handle_managed_pointer_ar
             left = convert_array_index(left, inst.left_input_type, true);
             Expression* offset_arg = make<NamedArgumentExpression>("elementOffset", left.expression);
             Expression* source_arg = make<NamedArgumentExpression>("source", right.expression);
-            return call_unsafe_intrinsic("Add", {offset_arg, source_arg}, brt, &inst);
+            return call_unsafe_intrinsic("Add", {offset_arg, source_arg}, brt, inst.self);
         }
         left = convert_array_index(left, inst.left_input_type, true);
         Expression* offset_arg = make<NamedArgumentExpression>("byteOffset", left.expression);
         Expression* source_arg = make<NamedArgumentExpression>("source", right.expression);
-        return call_unsafe_intrinsic("AddByteOffset", {offset_arg, source_arg}, brt, &inst);
+        return call_unsafe_intrinsic("AddByteOffset", {offset_arg, source_arg}, brt, inst.self);
     }
     return std::nullopt;
 }
@@ -1242,7 +1290,7 @@ std::optional<TranslatedExpression> ExpressionBuilder::get_pointer_arithmetic_of
 //   div(sub(a, b), sizeof(T))
 // when a,b are of type T*.
 // This is what the C# compiler generates for pointer subtraction.
-std::optional<TranslatedExpression> ExpressionBuilder::handle_pointer_subtraction(BinaryNumericInstruction& inst) {
+std::optional<TranslatedExpression> ExpressionBuilder::handle_pointer_subtraction(const BinaryNumericFacts& inst) {
     assert(inst.op == BinaryNumericOperator::Div);
     if (inst.check_for_overflow || inst.left_input_type != StackType::I) return std::nullopt;
     auto* sub = il::as<BinaryNumericInstruction>(inst.left());
@@ -1291,11 +1339,11 @@ std::optional<TranslatedExpression> ExpressionBuilder::handle_pointer_subtractio
     auto* rr = make<OperatorResolveResult>(known(KnownTypeCode::Int64), ExpressionType::Subtract,
                                            std::vector<ResolveResult*>{left.resolve_result, right.resolve_result});
     return with_il_instruction(make<BinaryOperatorExpression>(left.expression, BinaryOperatorType::Subtract, right.expression),
-                               std::vector<ILInstruction*>{&inst, sub})
+                               std::vector<ILInstruction*>{inst.self, sub})
         .with_rr(rr);
 }
 
-TranslatedExpression ExpressionBuilder::handle_binary_numeric(BinaryNumericInstruction& inst, BinaryOperatorType op, TranslationContext context) {
+TranslatedExpression ExpressionBuilder::handle_binary_numeric(const BinaryNumericFacts& inst, BinaryOperatorType op, TranslationContext context) {
     CSharpResolver resolver_with_overflow_check = resolver->with_check_for_overflow(inst.check_for_overflow);
     bool propagate_type_hint = is_bitwise(op) && inst.left_input_type != inst.right_input_type;
     TranslatedExpression left = translate(inst.left(), propagate_type_hint ? context.type_hint : nullptr);
@@ -1322,7 +1370,7 @@ TranslatedExpression ExpressionBuilder::handle_binary_numeric(BinaryNumericInstr
             annotate_checked(uoe, inst.check_for_overflow ? CheckedAnnotationKind::Checked : CheckedAnnotationKind::Unchecked);
             const IType* result_type = find_arithmetic_type(inst.right_input_type, Sign::Signed);
             if (inst.is_lifted()) result_type = nullable_type::create(*compilation, result_type);
-            return with_il_instruction(uoe, &inst)
+            return with_il_instruction(uoe, inst.self)
                 .with_rr(make<OperatorResolveResult>(result_type, inst.check_for_overflow ? ExpressionType::NegateChecked : ExpressionType::Negate,
                                                      std::vector<ResolveResult*>{right.resolve_result}));
         }
@@ -1362,7 +1410,7 @@ TranslatedExpression ExpressionBuilder::handle_binary_numeric(BinaryNumericInstr
         }
     }
     TranslatedExpression result_expr =
-        with_il_instruction(make<BinaryOperatorExpression>(left.expression, op, right.expression), &inst).with_rr(rr);
+        with_il_instruction(make<BinaryOperatorExpression>(left.expression, op, right.expression), inst.self).with_rr(rr);
     if (binary_operator_might_check_for_overflow(op) && !is_float_type(inst.underlying_result_type())) {
         CheckedAnnotationKind annotation;
         if (inst.check_for_overflow) {
@@ -1460,7 +1508,7 @@ bool ExpressionBuilder::constant_binary_operator_overflows(BinaryOperatorType op
     return checked_result->is_error();
 }
 
-TranslatedExpression ExpressionBuilder::handle_shift(BinaryNumericInstruction& inst, BinaryOperatorType op, TranslationContext context) {
+TranslatedExpression ExpressionBuilder::handle_shift(const BinaryNumericFacts& inst, BinaryOperatorType op, TranslationContext context) {
     TranslatedExpression left = translate(inst.left());
     TranslatedExpression right = translate(inst.right());
 
@@ -1504,11 +1552,15 @@ TranslatedExpression ExpressionBuilder::handle_shift(BinaryNumericInstruction& i
         right = right.convert_to(known(KnownTypeCode::Int32), *this);
     }
 
-    return with_il_instruction(make<BinaryOperatorExpression>(left.expression, op, right.expression), &inst)
+    return with_il_instruction(make<BinaryOperatorExpression>(left.expression, op, right.expression), inst.self)
         .with_rr(resolver->resolve_binary_operator(op, left.resolve_result, right.resolve_result));
 }
 
 TranslatedExpression ExpressionBuilder::visit_user_defined_compound_assign(UserDefinedCompoundAssign& inst, TranslationContext) {
+    return translate_user_defined_compound_assign(UserDefinedCompoundAssignFacts::of(inst));
+}
+
+TranslatedExpression ExpressionBuilder::translate_user_defined_compound_assign(const UserDefinedCompoundAssignFacts& inst) {
     const IType* load_type;
     bool is_span_based_string_concat = CallBuilder::is_span_based_string_concat(inst.method);
     if (is_span_based_string_concat) {
@@ -1545,7 +1597,7 @@ TranslatedExpression ExpressionBuilder::visit_user_defined_compound_assign(UserD
             value_expr = detach(remove_redundant_to_string_in_concat(value, inst.method, true));
             value_resolve_result = value.resolve_result;
         }
-        return with_il_instruction(make<AssignmentExpression>(target.expression, AssignmentOperatorType::Add, value_expr), &inst)
+        return with_il_instruction(make<AssignmentExpression>(target.expression, AssignmentOperatorType::Add, value_expr), inst.self)
             .with_rr(make<OperatorResolveResult>(inst.method->return_type(), ExpressionType::AddAssign, inst.method, inst.is_lifted(),
                                                  std::vector<ResolveResult*>{target.resolve_result, value_resolve_result}));
     } else if (inst.method->parameters().size() == 2) {
@@ -1553,14 +1605,14 @@ TranslatedExpression ExpressionBuilder::visit_user_defined_compound_assign(UserD
         std::optional<AssignmentOperatorType> op = get_assignment_operator_type_from_metadata_name(inst.method->name(), *settings);
         assert(op.has_value());
 
-        return with_il_instruction(make<AssignmentExpression>(target.expression, *op, value.expression), &inst)
+        return with_il_instruction(make<AssignmentExpression>(target.expression, *op, value.expression), inst.self)
             .with_rr(make<OperatorResolveResult>(inst.method->return_type(), AssignmentExpression::get_linq_node_type(*op, false), inst.method,
                                                  inst.is_lifted(), std::vector<ResolveResult*>{target.resolve_result, value.resolve_result}));
     }
     std::optional<UnaryOperatorType> op = get_unary_operator_type_from_metadata_name(inst.method->name(), inst.eval_mode == CompoundEvalMode::EvaluatesToOldValue);
     assert(op.has_value());
 
-    return with_il_instruction(make<UnaryOperatorExpression>(*op, target.expression), &inst)
+    return with_il_instruction(make<UnaryOperatorExpression>(*op, target.expression), inst.self)
         .with_rr(make<OperatorResolveResult>(inst.method->return_type(), UnaryOperatorExpression::get_linq_node_type(*op, false), inst.method,
                                              inst.is_lifted(), std::vector<ResolveResult*>{target.resolve_result}));
 }
@@ -1588,6 +1640,10 @@ std::optional<UnaryOperatorType> ExpressionBuilder::get_unary_operator_type_from
 }
 
 TranslatedExpression ExpressionBuilder::visit_numeric_compound_assign(NumericCompoundAssign& inst, TranslationContext) {
+    return translate_numeric_compound_assign(NumericCompoundAssignFacts::of(inst));
+}
+
+TranslatedExpression ExpressionBuilder::translate_numeric_compound_assign(const NumericCompoundAssignFacts& inst) {
     switch (inst.op) {
         case BinaryNumericOperator::Add: return handle_compound_assignment(inst, AssignmentOperatorType::Add);
         case BinaryNumericOperator::Sub: return handle_compound_assignment(inst, AssignmentOperatorType::Subtract);
@@ -1613,7 +1669,7 @@ TranslatedExpression ExpressionBuilder::visit_numeric_compound_assign(NumericCom
     }
 }
 
-TranslatedExpression ExpressionBuilder::handle_compound_assignment(NumericCompoundAssign& inst, AssignmentOperatorType op) {
+TranslatedExpression ExpressionBuilder::handle_compound_assignment(const NumericCompoundAssignFacts& inst, AssignmentOperatorType op) {
     ExpressionWithResolveResult target;
     if (inst.target_kind == CompoundTargetKind::Address) {
         target = ld_obj(inst.target(), inst.type());
@@ -1642,7 +1698,7 @@ TranslatedExpression ExpressionBuilder::handle_compound_assignment(NumericCompou
             unary = UnaryOperatorType::PostDecrement;
             expr_type = ExpressionType::PostDecrementAssign;
         }
-        result_expr = with_il_instruction(make<UnaryOperatorExpression>(unary, target.expression), &inst)
+        result_expr = with_il_instruction(make<UnaryOperatorExpression>(unary, target.expression), inst.self)
                           .with_rr(make<OperatorResolveResult>(target.type(), expr_type, std::vector<ResolveResult*>{target.resolve_result}));
     } else {
         TranslatedExpression value = translate(inst.value());
@@ -1687,7 +1743,7 @@ TranslatedExpression ExpressionBuilder::handle_compound_assignment(NumericCompou
             }
             default: break;
         }
-        result_expr = with_il_instruction(make<AssignmentExpression>(target.expression, op, value.expression), &inst)
+        result_expr = with_il_instruction(make<AssignmentExpression>(target.expression, op, value.expression), inst.self)
                           .with_rr(make<OperatorResolveResult>(target.type(), AssignmentExpression::get_linq_node_type(op, inst.check_for_overflow),
                                                                std::vector<ResolveResult*>{target.resolve_result, value.resolve_result}));
     }
@@ -1697,7 +1753,7 @@ TranslatedExpression ExpressionBuilder::handle_compound_assignment(NumericCompou
     return result_expr;
 }
 
-TranslatedExpression ExpressionBuilder::handle_compound_shift(NumericCompoundAssign& inst, AssignmentOperatorType op) {
+TranslatedExpression ExpressionBuilder::handle_compound_shift(const NumericCompoundAssignFacts& inst, AssignmentOperatorType op) {
     assert(inst.eval_mode == CompoundEvalMode::EvaluatesToNewValue);
     ExpressionWithResolveResult target;
     if (inst.target_kind == CompoundTargetKind::Address) {
@@ -1714,7 +1770,7 @@ TranslatedExpression ExpressionBuilder::handle_compound_shift(NumericCompoundAss
         value = value.convert_to(known(KnownTypeCode::Int32), *this);
     }
 
-    return with_il_instruction(make<AssignmentExpression>(target.expression, op, value.expression), &inst)
+    return with_il_instruction(make<AssignmentExpression>(target.expression, op, value.expression), inst.self)
         .with_rr(resolver->resolve_assignment(op, target.resolve_result, value.resolve_result));
 }
 
@@ -1729,7 +1785,9 @@ bool ExpressionBuilder::assignment_operator_might_check_for_overflow(AssignmentO
     }
 }
 
-TranslatedExpression ExpressionBuilder::visit_conv(Conv& inst, TranslationContext context) {
+TranslatedExpression ExpressionBuilder::visit_conv(Conv& inst, TranslationContext context) { return translate_conv(ConvFacts::of(inst), context); }
+
+TranslatedExpression ExpressionBuilder::translate_conv(const ConvFacts& inst, TranslationContext context) {
     Sign hint_sign = inst.input_sign;
     if (hint_sign == Sign::None) {
         hint_sign = get_sign(*context.type_hint);
@@ -1773,7 +1831,7 @@ TranslatedExpression ExpressionBuilder::visit_conv(Conv& inst, TranslationContex
         }
         // Because casts with overflow check match C# semantics (zero/sign-extension depends on source type),
         // we can just directly cast to the target type.
-        return arg.convert_to(get_type(to_known_type_code(inst.target_type)), *this, inst.check_for_overflow).with_il_instruction(&inst);
+        return arg.convert_to(get_type(to_known_type_code(inst.target_type)), *this, inst.check_for_overflow).with_il_instruction(inst.self);
     }
 
     // The `default:` branch of the switch below (reached by `goto default` upstream).
@@ -1793,7 +1851,7 @@ TranslatedExpression ExpressionBuilder::visit_conv(Conv& inst, TranslationContex
         } else {
             target_type = get_type(to_known_type_code(inst.target_type));
         }
-        return arg.convert_to(target_type, *this, inst.check_for_overflow).with_il_instruction(&inst);
+        return arg.convert_to(target_type, *this, inst.check_for_overflow).with_il_instruction(inst.self);
     };
 
     switch (inst.kind) {
@@ -1807,10 +1865,10 @@ TranslatedExpression ExpressionBuilder::visit_conv(Conv& inst, TranslationContex
                 if (PointerArithmeticOffset::is_fixed_variable(inst.argument())) {
                     // cast to corresponding pointer type:
                     const IType* pointer_type = make_pointer_type(dynamic_cast<const ByReferenceType*>(input_type)->element_type());
-                    return arg.convert_to(pointer_type, *this).with_il_instruction(&inst);
+                    return arg.convert_to(pointer_type, *this).with_il_instruction(inst.self);
                 }
                 // emit Unsafe.AsPointer() intrinsic:
-                return call_unsafe_intrinsic("AsPointer", {arg.expression}, make_pointer_type(known(KnownTypeCode::Void)), &inst);
+                return call_unsafe_intrinsic("AsPointer", {arg.expression}, make_pointer_type(known(KnownTypeCode::Void)), inst.self);
             } else if (is_integer_type(get_stack_type(*arg.type()))) {
                 // ConversionKind.StopGCTracking should only be used with managed references,
                 // but it's possible that we're supposed to stop tracking something we just started to track.
@@ -1830,16 +1888,16 @@ TranslatedExpression ExpressionBuilder::visit_conv(Conv& inst, TranslationContex
             // Then, we can just return the argument as-is: the ExpressionBuilder post-condition allows us
             // to force our parent instruction to handle the actual sign-extension conversion.
             // (our caller may have more information to pick a better fitting target type)
-            return arg.with_il_instruction(&inst);
+            return arg.with_il_instruction(inst.self);
         case ConversionKind::ZeroExtend:
             // If overflow check cannot fail, handle this just like sign extension (except for swapped signs)
             if (get_sign(*input_type) != Sign::Unsigned || get_size(*input_type) > get_size(input_stack_type)) {
                 arg = arg.convert_to(get_type(to_known_type_code(input_stack_type, Sign::Unsigned)), *this);
             }
-            return arg.with_il_instruction(&inst);
+            return arg.with_il_instruction(inst.self);
         case ConversionKind::Nop:
             // no need to generate any C# code for a nop conversion
-            return arg.with_il_instruction(&inst);
+            return arg.with_il_instruction(inst.self);
         case ConversionKind::Truncate:
             // Note: there are three sizes involved here:
             // A = input_type size
@@ -1864,7 +1922,7 @@ TranslatedExpression ExpressionBuilder::visit_conv(Conv& inst, TranslationContex
                     // There's no actual truncation involved, and the result of the Conv instruction is extended
                     // the same way as the original instruction
                     // -> we can return arg directly
-                    return arg.with_il_instruction(&inst);
+                    return arg.with_il_instruction(inst.self);
                 }
                 // We need to actually truncate; *or* we need to change the sign for the remaining extension to I4.
                 return convert_to_target_type();  // Emit simple cast to inst.target_type
@@ -1874,14 +1932,14 @@ TranslatedExpression ExpressionBuilder::visit_conv(Conv& inst, TranslationContex
             // get handled by our caller (using the ExpressionBuilder post-condition).
 
             // Case 4 (left-over extension from implicit conversion) can also be handled by our caller.
-            return arg.with_il_instruction(&inst);
+            return arg.with_il_instruction(inst.self);
         case ConversionKind::Invalid:
             if (inst.input_type == StackType::Unknown && inst.target_type == il::PrimitiveType::None && arg.type()->kind() == TypeKind::Unknown) {
                 // Unknown -> O conversion.
                 // Our post-condition allows us to also use expressions with unknown type where O is expected,
                 // so avoid introducing an `(object)` cast because we're likely to cast back to the same unknown type,
                 // just in a signature context where we know that it's a class type.
-                return arg.with_il_instruction(&inst);
+                return arg.with_il_instruction(inst.self);
             }
             return convert_to_target_type();
         default: return convert_to_target_type();
@@ -1908,12 +1966,13 @@ bool ExpressionBuilder::value_might_be_oversized(ResolveResult* rr, StackType st
     return true;
 }
 
-TranslatedExpression ExpressionBuilder::visit_call(Call& inst, TranslationContext) {
-    return wrap_in_ref(CallBuilder(*this, *type_system_, *settings).build(&inst), inst.method->return_type());
-}
+TranslatedExpression ExpressionBuilder::visit_call(Call& inst, TranslationContext context) { return translate_call(CallFacts::of(inst), context); }
 
-TranslatedExpression ExpressionBuilder::visit_call_virt(CallVirt& inst, TranslationContext) {
-    return wrap_in_ref(CallBuilder(*this, *type_system_, *settings).build(&inst), inst.method->return_type());
+TranslatedExpression ExpressionBuilder::visit_call_virt(CallVirt& inst, TranslationContext context) { return translate_call(CallFacts::of(inst), context); }
+
+TranslatedExpression ExpressionBuilder::translate_call(const CallFacts& inst, TranslationContext context) {
+    if (inst.op_code == OpCode::NewObj) return translate_new_obj(inst, context);
+    return wrap_in_ref(CallBuilder(*this, *type_system_, *settings).build(inst), inst.method->return_type());
 }
 
 TranslatedExpression ExpressionBuilder::wrap_in_ref(TranslatedExpression expr, const IType* type) {
@@ -1947,7 +2006,7 @@ ExpressionWithResolveResult ExpressionBuilder::translate_function(const IType* d
     auto* ame = make<AnonymousMethodExpression>();
     ame->set_is_async(function->is_async());
     for (ParameterDeclaration* pd : make_parameters(function->parameters, function)) ame->parameters().add(pd);
-    StatementBuilder builder(*type_system_, *decompilation_context, function, *settings, statement_builder->decompile_run, cancellation_token_);
+    StatementBuilder builder(*type_system_, *decompilation_context, function, *settings, statement_builder->decompile_run, cancellation_token_, l2);
     BlockStatement* body = builder.convert_as_block(function->body());
 
     Statement* warning_anchor = body->statements().first_or_null();
@@ -2237,7 +2296,9 @@ TranslatedExpression ExpressionBuilder::ensure_target_not_nullable(TranslatedExp
     return expr;
 }
 
-TranslatedExpression ExpressionBuilder::visit_ld_obj(LdObj& inst, TranslationContext context) {
+TranslatedExpression ExpressionBuilder::visit_ld_obj(LdObj& inst, TranslationContext context) { return translate_ld_obj(LdObjFacts::of(inst), context); }
+
+TranslatedExpression ExpressionBuilder::translate_ld_obj(const LdObjFacts& inst, TranslationContext context) {
     const IType* load_type = inst.type();
     bool load_type_used_in_generic = inst.unaligned_prefix() != 0 || inst.target()->result_type() == StackType::Ref;
     if (context.type_hint->kind() != TypeKind::Unknown && is_compatible_type_for_memory_access(*context.type_hint, *load_type) &&
@@ -2253,12 +2314,12 @@ TranslatedExpression ExpressionBuilder::visit_ld_obj(LdObj& inst, TranslationCon
         } else {
             pointer = pointer.convert_to(make_pointer_type(known(KnownTypeCode::Void)), *this, false, true);
         }
-        return call_unsafe_intrinsic("ReadUnaligned", {pointer.expression}, load_type, &inst, {load_type});
+        return call_unsafe_intrinsic("ReadUnaligned", {pointer.expression}, load_type, inst.self, {load_type});
     }
     ExpressionWithResolveResult result = ld_obj(inst.target(), load_type);
     // if (target.Type.IsSmallIntegerType() && load_type.IsSmallIntegerType() && target.Type.GetSign() != load_type.GetSign())
     //     return result.ConvertTo(load_type, this);
-    return result.with_il_instruction(&inst);
+    return result.with_il_instruction(inst.self);
 }
 
 ExpressionWithResolveResult ExpressionBuilder::ld_obj(ILInstruction* address, const IType* load_type) {
@@ -2307,7 +2368,9 @@ ExpressionWithResolveResult ExpressionBuilder::ld_obj(ILInstruction* address, co
     return with_rr(make<UnaryOperatorExpression>(UnaryOperatorType::Dereference, target.expression), make<ResolveResult>(load_type));
 }
 
-TranslatedExpression ExpressionBuilder::visit_st_obj(StObj& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_st_obj(StObj& inst, TranslationContext) { return translate_st_obj(StObjFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_st_obj(const StObjFacts& inst) {
     if (inst.unaligned_prefix() != 0 || (inst.target()->result_type() != StackType::Ref && !is_unmanaged_type(inst.type(), settings->introduce_unmanaged_constraint))) {
         return st_obj_via_helper_call(inst);
     }
@@ -2363,10 +2426,10 @@ TranslatedExpression ExpressionBuilder::visit_st_obj(StObj& inst, TranslationCon
                     make<OperatorResolveResult>(target.type(), ExpressionType::Assign, std::vector<ResolveResult*>{lhs_ref_rr, value.resolve_result}));
         return without_il_instruction(make<DirectionExpression>(FieldDirection::Ref, assign.expression)).with_rr(lhs_ref_rr);
     }
-    return assignment(target, value).with_il_instruction(&inst);
+    return assignment(target, value).with_il_instruction(inst.self);
 }
 
-TranslatedExpression ExpressionBuilder::st_obj_via_helper_call(StObj& inst) {
+TranslatedExpression ExpressionBuilder::st_obj_via_helper_call(const StObjFacts& inst) {
     // "unaligned.1; stobj" -> decompile to a call of
     //    Unsafe.WriteUnaligned<T>(void*, T)
     // or Unsafe.WriteUnaligned<T>(ref byte, T)
@@ -2383,9 +2446,9 @@ TranslatedExpression ExpressionBuilder::st_obj_via_helper_call(StObj& inst) {
         value = value.convert_to(inst.type(), *this);
     }
     if (inst.unaligned_prefix() != 0) {
-        return call_unsafe_intrinsic("WriteUnaligned", {pointer.expression, value.expression}, known(KnownTypeCode::Void), &inst);
+        return call_unsafe_intrinsic("WriteUnaligned", {pointer.expression, value.expression}, known(KnownTypeCode::Void), inst.self);
     }
-    return call_unsafe_intrinsic("Write", {pointer.expression, value.expression}, inst.type(), &inst);
+    return call_unsafe_intrinsic("Write", {pointer.expression, value.expression}, inst.type(), inst.self);
 }
 
 TranslatedExpression ExpressionBuilder::visit_ld_len(LdLen& inst, TranslationContext) {
@@ -2411,7 +2474,9 @@ TranslatedExpression ExpressionBuilder::visit_ld_len(LdLen& inst, TranslationCon
     return with_rr(with_il_instruction(make<MemberReferenceExpression>(array_expr.expression, member_name), &inst), rr);
 }
 
-TranslatedExpression ExpressionBuilder::visit_ld_flda(LdFlda& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_ld_flda(LdFlda& inst, TranslationContext) { return translate_ld_flda(LdFldaFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_ld_flda(const LdFldaFacts& inst) {
     auto* nested_ld_flda = il::as<LdFlda>(inst.target());
     const IType* element_type = nullptr;
     if (settings->fixed_buffers && inst.field()->name() == "FixedElementField" && nested_ld_flda != nullptr &&
@@ -2420,7 +2485,7 @@ TranslatedExpression ExpressionBuilder::visit_ld_flda(LdFlda& inst, TranslationC
         auto* mrr = static_cast<MemberResolveResult*>(get_resolve_result(field_access));
         field_access->remove_annotations<ResolveResult>();
         TranslatedExpression result = with_rr(field_access, make<MemberResolveResult>(mrr->target_result(), mrr->member(), make_pointer_type(element_type)))
-                                          .with_il_instruction(&inst);
+                                          .with_il_instruction(inst.self);
         if (inst.result_type() == StackType::Ref) {
             // `target.field` has pointer-type.
             auto* parent_conv = il::as<Conv>(inst.parent());
@@ -2443,7 +2508,7 @@ TranslatedExpression ExpressionBuilder::visit_ld_flda(LdFlda& inst, TranslationC
     const IType* underlying_tuple_type = nullptr;
     ILInstruction* target = nullptr;
     int position = 0;
-    if (il::transforms::TupleTransform::match_tuple_field_access(&inst, &underlying_tuple_type, &target, &position)) {
+    if (il::transforms::TupleTransform::match_tuple_field_access(static_cast<LdFlda*>(inst.self), &underlying_tuple_type, &target, &position)) {
         TranslatedExpression translated_target = translate_target(target, true, false, underlying_tuple_type);
         auto* tuple_type = dynamic_cast<const TupleType*>(translated_target.type());
         if (tuple_type != nullptr && NormalizeTypeVisitor::type_erasure().equivalent_types(tuple_type, underlying_tuple_type) &&
@@ -2452,12 +2517,12 @@ TranslatedExpression ExpressionBuilder::visit_ld_flda(LdFlda& inst, TranslationC
             std::string name = element_name.has_value() ? *element_name : "Item" + std::to_string(position);
             // tuple_type.ElementTypes are more accurate w.r.t. nullability/dynamic than inst.Field.Type
             auto* rr = make<MemberResolveResult>(translated_target.resolve_result, inst.field(), tuple_type->element_types()[static_cast<std::size_t>(position - 1)]);
-            expr = with_rr(make<MemberReferenceExpression>(translated_target.expression, name), rr).with_il_instruction(&inst);
+            expr = with_rr(make<MemberReferenceExpression>(translated_target.expression, name), rr).with_il_instruction(inst.self);
         } else {
-            expr = convert_field(inst.field(), inst.target()).with_il_instruction(&inst);
+            expr = convert_field(inst.field(), inst.target()).with_il_instruction(inst.self);
         }
     } else {
-        expr = convert_field(inst.field(), inst.target()).with_il_instruction(&inst);
+        expr = convert_field(inst.field(), inst.target()).with_il_instruction(inst.self);
     }
     if (inst.result_type() == StackType::I) {
         // ldflda producing native pointer
@@ -2469,17 +2534,21 @@ TranslatedExpression ExpressionBuilder::visit_ld_flda(LdFlda& inst, TranslationC
         .with_rr(make<ByReferenceResolveResult>(expr.resolve_result, ReferenceKind::Ref));
 }
 
-TranslatedExpression ExpressionBuilder::visit_lds_flda(LdsFlda& inst, TranslationContext) {
-    TranslatedExpression expr = convert_field(inst.field()).with_il_instruction(&inst);
+TranslatedExpression ExpressionBuilder::visit_lds_flda(LdsFlda& inst, TranslationContext) { return translate_lds_flda(LdsFldaFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_lds_flda(const LdsFldaFacts& inst) {
+    TranslatedExpression expr = convert_field(inst.field()).with_il_instruction(inst.self);
     return without_il_instruction(make<DirectionExpression>(FieldDirection::Ref, expr.expression))
         .with_rr(make<ByReferenceResolveResult>(expr.resolve_result, ReferenceKind::Ref));
 }
 
-TranslatedExpression ExpressionBuilder::visit_ld_elema(LdElema& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_ld_elema(LdElema& inst, TranslationContext) { return translate_ld_elema(LdElemaFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_ld_elema(const LdElemaFacts& inst) {
     TranslatedExpression array_expr = translate(inst.array());
     auto* array_type = dynamic_cast<const ArrayType*>(array_expr.type());
     if (array_type == nullptr || !is_compatible_type_for_memory_access(*array_type->element_type(), *inst.type())) {
-        array_type = dynamic_cast<const ArrayType*>(make_array_type(*compilation, inst.type(), inst.indices().count()));
+        array_type = dynamic_cast<const ArrayType*>(make_array_type(*compilation, inst.type(), static_cast<int>(inst.indices().size())));
         array_expr = array_expr.convert_to(array_type, *this);
     }
     std::vector<Expression*> index_expressions;
@@ -2494,18 +2563,20 @@ TranslatedExpression ExpressionBuilder::visit_ld_elema(LdElema& inst, Translatio
         }
     }
     auto* indexer_expr = make<IndexerExpression>(array_expr.expression, index_expressions);
-    TranslatedExpression expr = with_il_instruction(indexer_expr, &inst).with_rr(make<ResolveResult>(array_type->element_type()));
+    TranslatedExpression expr = with_il_instruction(indexer_expr, inst.self).with_rr(make<ResolveResult>(array_type->element_type()));
     return without_il_instruction(make<DirectionExpression>(FieldDirection::Ref, expr.expression))
         .with_rr(make<ByReferenceResolveResult>(expr.resolve_result, ReferenceKind::Ref));
 }
 
-TranslatedExpression ExpressionBuilder::visit_ld_elema_inline_array(LdElemaInlineArray& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_ld_elema_inline_array(LdElemaInlineArray& inst, TranslationContext) { return translate_ld_elema_inline_array(LdElemaInlineArrayFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_ld_elema_inline_array(const LdElemaInlineArrayFacts& inst) {
     TranslatedExpression array_expr = translate_target(inst.array(), true, false, inst.type());
     const IType* inline_array_element_type = typesystem::get_inline_array_element_type(inst.type());
     std::vector<Expression*> index_expressions;
     for (ILInstruction* i : inst.indices()) index_expressions.push_back(translate_array_index(i).expression);
     auto* indexer_expr = make<IndexerExpression>(array_expr.expression, index_expressions);
-    TranslatedExpression expr = with_il_instruction(indexer_expr, &inst).with_rr(make<ResolveResult>(inline_array_element_type));
+    TranslatedExpression expr = with_il_instruction(indexer_expr, inst.self).with_rr(make<ResolveResult>(inline_array_element_type));
     return without_il_instruction(make<DirectionExpression>(FieldDirection::Ref, expr.expression))
         .with_rr(make<ByReferenceResolveResult>(expr.resolve_result, ReferenceKind::Ref));
 }
@@ -2535,19 +2606,21 @@ TranslatedExpression ExpressionBuilder::convert_array_index(TranslatedExpression
     return input.convert_to(target_type, *this);
 }
 
-bool ExpressionBuilder::is_unbox_any_with_is_inst(UnboxAny& unbox_any, const IType* is_inst_type) {
+bool ExpressionBuilder::is_unbox_any_with_is_inst(const TypedUnaryFacts& unbox_any, const IType* is_inst_type) {
     return unbox_any.type()->equals(is_inst_type) &&
            (is_known_type(unbox_any.type(), KnownTypeCode::NullableOfT) || is_inst_type->is_reference_type() == std::optional<bool>(true));
 }
 
-TranslatedExpression ExpressionBuilder::visit_unbox_any(UnboxAny& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_unbox_any(UnboxAny& inst, TranslationContext) { return translate_unbox_any(TypedUnaryFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_unbox_any(const TypedUnaryFacts& inst) {
     TranslatedExpression arg;
     auto* is_inst = il::as<IsInst>(inst.argument());
     if (is_inst != nullptr && is_unbox_any_with_is_inst(inst, is_inst->type())) {
         // unbox.any T(isinst T(expr)) ==> expr as T
         // This is used for generic types and nullable value types
         arg = unwrap_boxing_conversion(translate(is_inst->argument()));
-        return with_rr(with_il_instruction(make<AsExpression>(arg.expression, convert_type(inst.type())), &inst),
+        return with_rr(with_il_instruction(make<AsExpression>(arg.expression, convert_type(inst.type())), inst.self),
                        make<ConversionResolveResult>(inst.type(), arg.resolve_result, Conversion::try_cast()));
     }
 
@@ -2566,19 +2639,23 @@ TranslatedExpression ExpressionBuilder::visit_unbox_any(UnboxAny& inst, Translat
         arg = arg.convert_to(known(KnownTypeCode::Object), *this);
     }
 
-    return with_rr(with_il_instruction(make<CastExpression>(convert_type(target_type), arg.expression), &inst),
+    return with_rr(with_il_instruction(make<CastExpression>(convert_type(target_type), arg.expression), inst.self),
                    make<ConversionResolveResult>(target_type, arg.resolve_result, Conversion::unboxing_conversion()));
 }
 
-TranslatedExpression ExpressionBuilder::visit_unbox(Unbox& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_unbox(Unbox& inst, TranslationContext) { return translate_unbox(TypedUnaryFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_unbox(const TypedUnaryFacts& inst) {
     TranslatedExpression arg = translate(inst.argument());
     ExpressionWithResolveResult cast_expression = with_rr(make<CastExpression>(convert_type(inst.type()), arg.expression),
                                                           make<ConversionResolveResult>(inst.type(), arg.resolve_result, Conversion::unboxing_conversion()));
-    return with_il_instruction(make<DirectionExpression>(FieldDirection::Ref, cast_expression.expression), &inst)
+    return with_il_instruction(make<DirectionExpression>(FieldDirection::Ref, cast_expression.expression), inst.self)
         .with_rr(make<ByReferenceResolveResult>(cast_expression.resolve_result, ReferenceKind::Ref));
 }
 
-TranslatedExpression ExpressionBuilder::visit_box(Box& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_box(Box& inst, TranslationContext) { return translate_box(TypedUnaryFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_box(const TypedUnaryFacts& inst) {
     const IType* target_type = inst.type();
     TranslatedExpression arg = translate(inst.argument(), target_type);
     if (settings->native_integers && !arg.type()->equals(target_type)) {
@@ -2590,15 +2667,19 @@ TranslatedExpression ExpressionBuilder::visit_box(Box& inst, TranslationContext)
     }
     arg = arg.convert_to(target_type, *this);
     const IType* obj = known(KnownTypeCode::Object);
-    return with_rr(with_il_instruction(make<CastExpression>(convert_type(obj), arg.expression), &inst),
+    return with_rr(with_il_instruction(make<CastExpression>(convert_type(obj), arg.expression), inst.self),
                    make<ConversionResolveResult>(obj, arg.resolve_result, Conversion::boxing_conversion()));
 }
 
-TranslatedExpression ExpressionBuilder::visit_cast_class(CastClass& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_cast_class(CastClass& inst, TranslationContext) { return translate_cast_class(TypedUnaryFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_cast_class(const TypedUnaryFacts& inst) {
     return translate(inst.argument()).convert_to(inst.type(), *this);
 }
 
-TranslatedExpression ExpressionBuilder::visit_expression_tree_cast(ExpressionTreeCast& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_expression_tree_cast(ExpressionTreeCast& inst, TranslationContext) { return translate_expression_tree_cast(ExpressionTreeCastFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_expression_tree_cast(const ExpressionTreeCastFacts& inst) {
     return translate(inst.argument()).convert_to(inst.type(), *this, inst.is_checked());
 }
 
@@ -2637,8 +2718,11 @@ TranslatedExpression ExpressionBuilder::visit_ref_any_value(RefAnyValue& inst, T
         .with_rr(make<ByReferenceResolveResult>(expr.resolve_result, ReferenceKind::Ref));
 }
 
-TranslatedExpression ExpressionBuilder::visit_block(Block& block, TranslationContext context) {
-    switch (block.kind) {
+TranslatedExpression ExpressionBuilder::visit_block(Block& block, TranslationContext context) { return translate_block(block, block.kind, context); }
+
+// (the initializers' translations read the block's instructions, as the builders' rewrites leave them)
+TranslatedExpression ExpressionBuilder::translate_block(Block& block, BlockKind kind, TranslationContext context) {
+    switch (kind) {
         case BlockKind::ArrayInitializer: return translate_array_initializer(&block);
         case BlockKind::StackAllocInitializer: return translate_stack_alloc_initializer(&block, context.type_hint);
         case BlockKind::CollectionInitializer:
@@ -2970,9 +3054,9 @@ TranslatedExpression ExpressionBuilder::translate_stack_alloc_initializer(Block*
         type_hint = make_pointer_type(t);
     }
     if (auto* loc_alloc = il::as<LocAlloc>(stloc->value())) {
-        stack_alloc_expression = translate_loc_alloc(*loc_alloc, type_hint, &element_type);
+        stack_alloc_expression = translate_loc_alloc(LocAllocFacts::of(*loc_alloc), type_hint, &element_type);
     } else if (auto* loc_alloc_span = il::as<LocAllocSpan>(stloc->value())) {
-        stack_alloc_expression = translate_loc_alloc_span(*loc_alloc_span, type_hint, &element_type);
+        stack_alloc_expression = translate_loc_alloc_span(LocAllocFacts::of(*loc_alloc_span), type_hint, &element_type);
     } else {
         throw std::invalid_argument("given Block is invalid!");
     }
@@ -3062,7 +3146,9 @@ ResolveResult* ExpressionBuilder::adjust_constant_to_type(ResolveResult* rr, con
     return rr;
 }
 
-TranslatedExpression ExpressionBuilder::visit_null_coalescing_instruction(NullCoalescingInstruction& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_null_coalescing_instruction(NullCoalescingInstruction& inst, TranslationContext) { return translate_null_coalescing(NullCoalescingFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_null_coalescing(const NullCoalescingFacts& inst) {
     TranslatedExpression value = translate(inst.value_inst());
     TranslatedExpression fallback = translate(inst.fallback_inst());
     fallback = adjust_constant_expression_to_type(fallback, value.type());
@@ -3089,10 +3175,12 @@ TranslatedExpression ExpressionBuilder::visit_null_coalescing_instruction(NullCo
         }
         rr = make<ResolveResult>(target_type);
     }
-    return with_il_instruction(make<BinaryOperatorExpression>(value.expression, BinaryOperatorType::NullCoalescing, fallback.expression), &inst).with_rr(rr);
+    return with_il_instruction(make<BinaryOperatorExpression>(value.expression, BinaryOperatorType::NullCoalescing, fallback.expression), inst.self).with_rr(rr);
 }
 
-TranslatedExpression ExpressionBuilder::visit_if_instruction(IfInstruction& inst, TranslationContext context) {
+TranslatedExpression ExpressionBuilder::visit_if_instruction(IfInstruction& inst, TranslationContext context) { return translate_if(IfFacts::of(inst), context); }
+
+TranslatedExpression ExpressionBuilder::translate_if(const IfFacts& inst, TranslationContext context) {
     TranslatedExpression condition = translate_condition(inst.condition());
     TranslatedExpression true_branch = translate(inst.true_inst(), context.type_hint);
     TranslatedExpression false_branch = translate(inst.false_inst(), context.type_hint);
@@ -3101,11 +3189,13 @@ TranslatedExpression ExpressionBuilder::visit_if_instruction(IfInstruction& inst
 
     ILInstruction* lhs_inst = nullptr;
     ILInstruction* rhs_inst = nullptr;
-    if (inst.match_logic_and(&lhs_inst, &rhs_inst) && !rhs_inst->match_ldc_i4(1)) {
+    if ((l2 != nullptr ? l2->match_logic_and(*inst.self, &lhs_inst, &rhs_inst) : inst.match_logic_and(&lhs_inst, &rhs_inst)) &&
+        !(l2 != nullptr ? l2->is_ldc_i4(*rhs_inst, 1) : rhs_inst->match_ldc_i4(1))) {
         op = BinaryOperatorType::ConditionalAnd;
         assert(rhs_inst == inst.true_inst());
         rhs = true_branch;
-    } else if (inst.match_logic_or(&lhs_inst, &rhs_inst) && !rhs_inst->match_ldc_i4(0)) {
+    } else if ((l2 != nullptr ? l2->match_logic_or(*inst.self, &lhs_inst, &rhs_inst) : inst.match_logic_or(&lhs_inst, &rhs_inst)) &&
+               !(l2 != nullptr ? l2->is_ldc_i4(*rhs_inst, 0) : rhs_inst->match_ldc_i4(0))) {
         op = BinaryOperatorType::ConditionalOr;
         assert(rhs_inst == inst.false_inst());
         rhs = false_branch;
@@ -3113,12 +3203,12 @@ TranslatedExpression ExpressionBuilder::visit_if_instruction(IfInstruction& inst
     // ILAst LogicAnd/LogicOr can return a different value than 0 or 1
     // if the rhs is evaluated.
     // We can only correctly translate it to C# if the rhs is of type boolean:
-    if (op != BinaryOperatorType::Any && (is_known_type(rhs.type(), KnownTypeCode::Boolean) || IfInstruction::is_in_condition_slot(&inst))) {
+    if (op != BinaryOperatorType::Any && (is_known_type(rhs.type(), KnownTypeCode::Boolean) || IfInstruction::is_in_condition_slot(inst.self))) {
         if (get_size(get_stack_type(*rhs.type())) > 4) {
             rhs = rhs.convert_to(find_type(StackType::I4, get_sign(*rhs.type())), *this);
         }
         rhs = rhs.convert_to_boolean(*this);
-        return with_il_instruction(make<BinaryOperatorExpression>(condition.expression, op, rhs.expression), &inst)
+        return with_il_instruction(make<BinaryOperatorExpression>(condition.expression, op, rhs.expression), inst.self)
             .with_rr(make<ResolveResult>(known(KnownTypeCode::Boolean)));
     }
 
@@ -3163,15 +3253,15 @@ TranslatedExpression ExpressionBuilder::visit_if_instruction(IfInstruction& inst
         // ref (arr != null ? ref trueBranch : ref falseBranch);
         auto* conditional_resolve_result = make<ResolveResult>(dynamic_cast<const ByReferenceType*>(rr->type())->element_type());
         TranslatedExpression conditional =
-            with_il_instruction(make<ConditionalExpression>(condition.expression, true_branch.expression, false_branch.expression), &inst)
+            with_il_instruction(make<ConditionalExpression>(condition.expression, true_branch.expression, false_branch.expression), inst.self)
                 .with_rr(conditional_resolve_result);
         return without_il_instruction(make<DirectionExpression>(FieldDirection::Ref, conditional.expression))
             .with_rr(make<ByReferenceResolveResult>(conditional_resolve_result, ReferenceKind::Ref));
     }
-    return with_il_instruction(make<ConditionalExpression>(condition.expression, true_branch.expression, false_branch.expression), &inst).with_rr(rr);
+    return with_il_instruction(make<ConditionalExpression>(condition.expression, true_branch.expression, false_branch.expression), inst.self).with_rr(rr);
 }
 
-ExpressionBuilder::SwitchValue ExpressionBuilder::translate_switch_value(SwitchInstruction& inst, bool is_expression_context) {
+ExpressionBuilder::SwitchValue ExpressionBuilder::translate_switch_value(const SwitchFacts& inst, bool is_expression_context) {
     TranslatedExpression value;
     const IType* governing_type;
     // prepare expression and expected type
@@ -3190,11 +3280,11 @@ ExpressionBuilder::SwitchValue ExpressionBuilder::translate_switch_value(SwitchI
         } else if (inst.value()->result_type() == StackType::I4) {
             if (get_stack_type(*governing_type) != StackType::I4) governing_type = find_type(StackType::I4, get_sign(*governing_type));
             if (is_small_integer_type(*governing_type)) {
-                il::SwitchSection* default_section = inst.get_default_section();
+                const SwitchSectionFacts* default_section = inst.get_default_section();
                 int bits = 8 * get_size(*governing_type);
                 int min_value = get_sign(*governing_type) == Sign::Unsigned ? 0 : -(1 << (bits - 1));
                 int max_value = get_sign(*governing_type) == Sign::Unsigned ? (1 << bits) - 1 : (1 << (bits - 1)) - 1;
-                for (il::SwitchSection* section : inst.sections) {
+                for (const SwitchSectionFacts* section : inst.sections()) {
                     if (section == default_section) continue;
                     util::LongInterval interval = section->labels().containing_interval();
                     if (interval.start < min_value || interval.inclusive_end() > max_value) {
@@ -3252,13 +3342,17 @@ const IType* ExpressionBuilder::get_csharp_switch_governing_type(const IType* ty
 }
 
 TranslatedExpression ExpressionBuilder::visit_switch_instruction(SwitchInstruction& inst, TranslationContext context) {
+    return translate_switch_expression(SwitchFacts::of(inst), context);
+}
+
+TranslatedExpression ExpressionBuilder::translate_switch_expression(const SwitchFacts& inst, TranslationContext context) {
     // switch-expression does not support implicit conversions
     SwitchValue switch_value = translate_switch_value(inst, true);
     TranslatedExpression value = switch_value.value;
     const IType* type = switch_value.case_type;
     StringToInt* str_to_int = switch_value.string_to_int;
 
-    il::SwitchSection* default_section = inst.get_default_section();
+    const SwitchSectionFacts* default_section = inst.get_default_section();
     auto* switch_expr = make<SwitchExpression>();
     switch_expr->set_expression(value.expression);
     const IType* result_type;
@@ -3267,12 +3361,12 @@ TranslatedExpression ExpressionBuilder::visit_switch_instruction(SwitchInstructi
     } else {
         result_type = known(to_known_type_code(inst.result_type()));
     }
-    auto translate_section_body = [&](il::SwitchSection* section) -> Expression* {
+    auto translate_section_body = [&](const SwitchSectionFacts* section) -> Expression* {
         TranslatedExpression body = translate(section->body(), result_type);
         return body.convert_to(result_type, *this, false, true).expression;
     };
 
-    for (il::SwitchSection* section : inst.sections) {
+    for (const SwitchSectionFacts* section : inst.sections()) {
         if (section == default_section) continue;
         auto* ses = make<SwitchExpressionSection>();
         if (section->has_null_label()) {
@@ -3297,15 +3391,17 @@ TranslatedExpression ExpressionBuilder::visit_switch_instruction(SwitchInstructi
         switch_expr->switch_sections().add(default_ses);
     }
 
-    return with_il_instruction(switch_expr, &inst).with_rr(make<ResolveResult>(result_type));
+    return with_il_instruction(switch_expr, inst.self).with_rr(make<ResolveResult>(result_type));
 }
 
-TranslatedExpression ExpressionBuilder::visit_address_of(AddressOf& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_address_of(AddressOf& inst, TranslationContext) { return translate_address_of(AddressOfFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_address_of(const AddressOfFacts& inst) {
     il::transforms::ExpressionClassification classification = il::transforms::ILInlining::classify_expression(inst.value());
     TranslatedExpression value = translate(inst.value(), inst.type());
     value = value.convert_to(inst.type(), *this);
     auto can_ignore_copy = [&]() {
-        ILInstruction* load_address = &inst;
+        ILInstruction* load_address = inst.self;
         while (auto* parent = il::as<LdFlda>(load_address->parent())) {
             load_address = parent;
         }
@@ -3323,11 +3419,13 @@ TranslatedExpression ExpressionBuilder::visit_address_of(AddressOf& inst, Transl
         value = without_il_instruction(make<CastExpression>(convert_type(inst.type()), value.expression))
                     .with_rr(make<ConversionResolveResult>(inst.type(), value.resolve_result, Conversion::identity_conversion()));
     }
-    return with_il_instruction(make<DirectionExpression>(FieldDirection::Ref, value.expression), &inst)
+    return with_il_instruction(make<DirectionExpression>(FieldDirection::Ref, value.expression), inst.self)
         .with_rr(make<ByReferenceResolveResult>(value.resolve_result, ReferenceKind::Ref));
 }
 
-TranslatedExpression ExpressionBuilder::visit_await(Await& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_await(Await& inst, TranslationContext) { return translate_await(AwaitFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_await(const AwaitFacts& inst) {
     const IType* expected_type = nullptr;
     if (inst.get_awaiter_method != nullptr) {
         if (inst.get_awaiter_method->is_static()) {
@@ -3345,33 +3443,39 @@ TranslatedExpression ExpressionBuilder::visit_await(Await& inst, TranslationCont
     if (expected_type != nullptr) {
         value = value.convert_to(expected_type, *this, false, true);
     }
-    return with_il_instruction(make<UnaryOperatorExpression>(UnaryOperatorType::Await, value.expression), &inst)
+    return with_il_instruction(make<UnaryOperatorExpression>(UnaryOperatorType::Await, value.expression), inst.self)
         .with_rr(make<ResolveResult>(inst.get_result_method != nullptr ? inst.get_result_method->return_type() : &SpecialType::unknown_type()));
 }
 
-TranslatedExpression ExpressionBuilder::visit_nullable_rewrap(NullableRewrap& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_nullable_rewrap(NullableRewrap& inst, TranslationContext) { return translate_nullable_rewrap(OperandFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_nullable_rewrap(const OperandFacts& inst) {
     TranslatedExpression arg = translate(inst.argument());
     const IType* type = arg.type();
     if (nullable_type::is_non_nullable_value_type(type)) {
         type = nullable_type::create(*compilation, type);
     }
-    return with_il_instruction(make<UnaryOperatorExpression>(UnaryOperatorType::NullConditionalRewrap, arg.expression), &inst)
+    return with_il_instruction(make<UnaryOperatorExpression>(UnaryOperatorType::NullConditionalRewrap, arg.expression), inst.self)
         .with_rr(make<ResolveResult>(type));
 }
 
-TranslatedExpression ExpressionBuilder::visit_nullable_unwrap(NullableUnwrap& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_nullable_unwrap(NullableUnwrap& inst, TranslationContext) { return translate_nullable_unwrap(NullableUnwrapFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_nullable_unwrap(const NullableUnwrapFacts& inst) {
     TranslatedExpression arg = translate(inst.argument());
     if (inst.ref_input && !inst.ref_output() && is<DirectionExpression>(arg.expression)) {
         arg = arg.unwrap_child(static_cast<DirectionExpression*>(arg.expression)->expression());
     }
-    return with_il_instruction(make<UnaryOperatorExpression>(UnaryOperatorType::NullConditional, arg.expression), &inst)
+    return with_il_instruction(make<UnaryOperatorExpression>(UnaryOperatorType::NullConditional, arg.expression), inst.self)
         .with_rr(make<ResolveResult>(nullable_type::get_underlying_type(arg.type())));
 }
 
-TranslatedExpression ExpressionBuilder::visit_dynamic_convert_instruction(DynamicConvertInstruction& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_dynamic_convert_instruction(DynamicConvertInstruction& inst, TranslationContext) { return translate_dynamic_convert(DynamicFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_dynamic_convert(const DynamicFacts& inst) {
     TranslatedExpression operand = translate(inst.argument()).convert_to(&SpecialType::dynamic(), *this);
     TranslatedExpression result =
-        with_il_instruction(make<CastExpression>(convert_type(inst.type()), operand.expression), &inst)
+        with_il_instruction(make<CastExpression>(convert_type(inst.type()), operand.expression), inst.self)
             .with_rr(make<ConversionResolveResult>(inst.type(), operand.resolve_result,
                                                    inst.is_explicit() ? Conversion::explicit_dynamic_conversion() : Conversion::implicit_dynamic_conversion()));
     annotate_checked(result.expression, inst.is_checked() ? CheckedAnnotationKind::Checked : CheckedAnnotationKind::Unchecked);
@@ -3400,33 +3504,41 @@ std::vector<ResolveResult*> resolve_results_of(const std::vector<TranslatedExpre
 
 }  // namespace
 
-TranslatedExpression ExpressionBuilder::visit_dynamic_get_index_instruction(DynamicGetIndexInstruction& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_dynamic_get_index_instruction(DynamicGetIndexInstruction& inst, TranslationContext) { return translate_dynamic_get_index(DynamicFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_dynamic_get_index(const DynamicFacts& inst) {
     TranslatedExpression target = translate_dynamic_target(inst.arguments()[0], inst.argument_info()[0]);
     std::vector<TranslatedExpression> arguments = translate_dynamic_arguments(skip_first(inst.arguments()), skip_first(inst.argument_info()));
-    return with_il_instruction(make<IndexerExpression>(target.expression, expressions_of(arguments)), &inst)
+    return with_il_instruction(make<IndexerExpression>(target.expression, expressions_of(arguments)), inst.self)
         .with_rr(make<DynamicInvocationResolveResult>(
             target.resolve_result, DynamicInvocationType::Indexing, resolve_results_of(arguments), std::vector<ResolveResult*>{},
             create_dynamic_indexer_symbol(dynamic_argument_type(inst.argument_info()[0]), skip_first(inst.argument_info()))));
 }
 
-TranslatedExpression ExpressionBuilder::visit_dynamic_get_member_instruction(DynamicGetMemberInstruction& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_dynamic_get_member_instruction(DynamicGetMemberInstruction& inst, TranslationContext) { return translate_dynamic_get_member(DynamicFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_dynamic_get_member(const DynamicFacts& inst) {
     TranslatedExpression target = translate_dynamic_target(inst.target(), inst.target_argument_info());
-    return with_il_instruction(make<MemberReferenceExpression>(target.expression, inst.name()), &inst)
+    return with_il_instruction(make<MemberReferenceExpression>(target.expression, inst.name()), inst.self)
         .with_rr(make<DynamicMemberResolveResult>(target.resolve_result, inst.name(), create_dynamic_member_symbol(inst.name(), inst.target_argument_info())));
 }
 
-TranslatedExpression ExpressionBuilder::visit_dynamic_invoke_constructor_instruction(DynamicInvokeConstructorInstruction& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_dynamic_invoke_constructor_instruction(DynamicInvokeConstructorInstruction& inst, TranslationContext) { return translate_dynamic_invoke_constructor(DynamicFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_dynamic_invoke_constructor(const DynamicFacts& inst) {
     const IType* constructor_type = nullptr;
     if (!(inst.argument_info()[0].has_flag(CSharpArgumentInfoFlags::IsStaticType) &&
           il::transforms::TransformExpressionTrees::match_get_type_from_handle(inst.arguments()[0], &constructor_type)))
         return error_expression("Could not detect static type for DynamicInvokeConstructorInstruction");
     std::vector<TranslatedExpression> arguments = translate_dynamic_arguments(skip_first(inst.arguments()), skip_first(inst.argument_info()));
     const IMethod* constructor = create_dynamic_constructor_symbol(constructor_type, skip_first(inst.argument_info()));
-    return with_il_instruction(make<ObjectCreateExpression>(convert_type(constructor_type), expressions_of(arguments)), &inst)
+    return with_il_instruction(make<ObjectCreateExpression>(convert_type(constructor_type), expressions_of(arguments)), inst.self)
         .with_rr(make<CSharpInvocationResolveResult>(make<ResolveResult>(constructor_type), constructor, resolve_results_of(arguments)));
 }
 
-TranslatedExpression ExpressionBuilder::visit_dynamic_invoke_member_instruction(DynamicInvokeMemberInstruction& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_dynamic_invoke_member_instruction(DynamicInvokeMemberInstruction& inst, TranslationContext) { return translate_dynamic_invoke_member(DynamicFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_dynamic_invoke_member(const DynamicFacts& inst) {
     Expression* target_expr;
     TranslatedExpression target = translate_dynamic_target(inst.arguments()[0], inst.argument_info()[0]);
     std::vector<AstType*> type_arguments;
@@ -3439,16 +3551,18 @@ TranslatedExpression ExpressionBuilder::visit_dynamic_invoke_member_instruction(
         target_expr = make<MemberReferenceExpression>(target.expression, inst.name(), type_arguments);
     }
     std::vector<TranslatedExpression> arguments = translate_dynamic_arguments(skip_first(inst.arguments()), skip_first(inst.argument_info()));
-    return with_il_instruction(make<InvocationExpression>(target_expr, expressions_of(arguments)), &inst)
+    return with_il_instruction(make<InvocationExpression>(target_expr, expressions_of(arguments)), inst.self)
         .with_rr(make<DynamicInvocationResolveResult>(
             target.resolve_result, DynamicInvocationType::Invocation, resolve_results_of(arguments), std::vector<ResolveResult*>{},
             create_dynamic_invoke_member_symbol(inst.name(), inst.argument_info()[0], skip_first(inst.argument_info()), inst.type_arguments())));
 }
 
-TranslatedExpression ExpressionBuilder::visit_dynamic_invoke_instruction(DynamicInvokeInstruction& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_dynamic_invoke_instruction(DynamicInvokeInstruction& inst, TranslationContext) { return translate_dynamic_invoke(DynamicFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_dynamic_invoke(const DynamicFacts& inst) {
     TranslatedExpression target = translate_dynamic_target(inst.arguments()[0], inst.argument_info()[0]);
     std::vector<TranslatedExpression> arguments = translate_dynamic_arguments(skip_first(inst.arguments()), skip_first(inst.argument_info()));
-    return with_il_instruction(make<InvocationExpression>(target.expression, expressions_of(arguments)), &inst)
+    return with_il_instruction(make<InvocationExpression>(target.expression, expressions_of(arguments)), inst.self)
         .with_rr(make<DynamicInvocationResolveResult>(target.resolve_result, DynamicInvocationType::Invocation, resolve_results_of(arguments)));
 }
 
@@ -3608,8 +3722,10 @@ TranslatedExpression ExpressionBuilder::change_direction_expression_to(Translate
     return TranslatedExpression(dir_expr);
 }
 
-TranslatedExpression ExpressionBuilder::visit_dynamic_set_index_instruction(DynamicSetIndexInstruction& inst, TranslationContext) {
-    assert(inst.arguments().count() >= 3);
+TranslatedExpression ExpressionBuilder::visit_dynamic_set_index_instruction(DynamicSetIndexInstruction& inst, TranslationContext) { return translate_dynamic_set_index(DynamicFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_dynamic_set_index(const DynamicFacts& inst) {
+    assert(inst.arguments().size() >= 3);
     TranslatedExpression target = translate_dynamic_target(inst.arguments()[0], inst.argument_info()[0]);
     std::vector<TranslatedExpression> arguments = translate_dynamic_arguments(skip_first(inst.arguments()), skip_first(inst.argument_info()));
     TranslatedExpression value = arguments.back();
@@ -3619,19 +3735,23 @@ TranslatedExpression ExpressionBuilder::visit_dynamic_set_index_instruction(Dyna
         without_il_instruction(make<IndexerExpression>(target.expression, expressions_of(index_arguments)))
             .with_rr(make<DynamicInvocationResolveResult>(target.resolve_result, DynamicInvocationType::Indexing, resolve_results_of(index_arguments), std::vector<ResolveResult*>{},
                                                           create_dynamic_indexer_symbol(dynamic_argument_type(inst.argument_info()[0]), index_info)));
-    return assignment(indexer, value).with_il_instruction(&inst);
+    return assignment(indexer, value).with_il_instruction(inst.self);
 }
 
-TranslatedExpression ExpressionBuilder::visit_dynamic_set_member_instruction(DynamicSetMemberInstruction& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_dynamic_set_member_instruction(DynamicSetMemberInstruction& inst, TranslationContext) { return translate_dynamic_set_member(DynamicFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_dynamic_set_member(const DynamicFacts& inst) {
     TranslatedExpression target = translate_dynamic_target(inst.target(), inst.target_argument_info());
     TranslatedExpression value = translate_dynamic_argument(inst.value(), inst.value_argument_info());
     TranslatedExpression member =
         without_il_instruction(make<MemberReferenceExpression>(target.expression, inst.name()))
             .with_rr(make<DynamicMemberResolveResult>(target.resolve_result, inst.name(), create_dynamic_member_symbol(inst.name(), inst.target_argument_info())));
-    return assignment(member, value).with_il_instruction(&inst);
+    return assignment(member, value).with_il_instruction(inst.self);
 }
 
-TranslatedExpression ExpressionBuilder::visit_dynamic_binary_operator_instruction(DynamicBinaryOperatorInstruction& inst, TranslationContext context) {
+TranslatedExpression ExpressionBuilder::visit_dynamic_binary_operator_instruction(DynamicBinaryOperatorInstruction& inst, TranslationContext context) { return translate_dynamic_binary_operator(DynamicFacts::of(inst), context); }
+
+TranslatedExpression ExpressionBuilder::translate_dynamic_binary_operator(const DynamicFacts& inst, TranslationContext context) {
     bool checked_context = (inst.binder_flags() & CSharpBinderFlags::CheckedContext) != CSharpBinderFlags::None;
     auto create_binary_operator = [&](BinaryOperatorType operator_type, std::optional<bool> is_checked = std::nullopt) {
         TranslatedExpression left = translate_dynamic_argument(inst.left(), inst.left_argument_info());
@@ -3641,7 +3761,7 @@ TranslatedExpression ExpressionBuilder::visit_dynamic_binary_operator_instructio
             annotate_checked(boe, CheckedAnnotationKind::Checked);
         else if (is_checked == false)
             annotate_checked(boe, CheckedAnnotationKind::Unchecked);
-        return with_il_instruction(boe, &inst).with_rr(make<ResolveResult>(&SpecialType::dynamic()));
+        return with_il_instruction(boe, inst.self).with_rr(make<ResolveResult>(&SpecialType::dynamic()));
     };
     switch (inst.operation()) {
         case ExpressionType::Add:
@@ -3676,11 +3796,13 @@ TranslatedExpression ExpressionBuilder::visit_dynamic_binary_operator_instructio
         case ExpressionType::LeftShiftAssign: return create_binary_operator(BinaryOperatorType::ShiftLeft);
         case ExpressionType::RightShift:
         case ExpressionType::RightShiftAssign: return create_binary_operator(BinaryOperatorType::ShiftRight);
-        default: return default_visit(inst, context);
+        default: return default_visit(*inst.self, context);
     }
 }
 
-TranslatedExpression ExpressionBuilder::visit_dynamic_logic_operator_instruction(DynamicLogicOperatorInstruction& inst, TranslationContext context) {
+TranslatedExpression ExpressionBuilder::visit_dynamic_logic_operator_instruction(DynamicLogicOperatorInstruction& inst, TranslationContext context) { return translate_dynamic_logic_operator(DynamicFacts::of(inst), context); }
+
+TranslatedExpression ExpressionBuilder::translate_dynamic_logic_operator(const DynamicFacts& inst, TranslationContext context) {
     BinaryOperatorType operator_type;
     if (inst.operation() == ExpressionType::AndAlso) {
         operator_type = BinaryOperatorType::ConditionalAnd;
@@ -3688,15 +3810,17 @@ TranslatedExpression ExpressionBuilder::visit_dynamic_logic_operator_instruction
         operator_type = BinaryOperatorType::ConditionalOr;
     } else {
         assert(false && "Unknown operation for DynamicLogicOperatorInstruction");
-        return default_visit(inst, context);
+        return default_visit(*inst.self, context);
     }
     TranslatedExpression left = translate_dynamic_argument(inst.left(), inst.left_argument_info());
     TranslatedExpression right = translate_dynamic_argument(inst.right(), inst.right_argument_info());
     auto* boe = make<BinaryOperatorExpression>(left.expression, operator_type, right.expression);
-    return with_il_instruction(boe, &inst).with_rr(make<ResolveResult>(&SpecialType::dynamic()));
+    return with_il_instruction(boe, inst.self).with_rr(make<ResolveResult>(&SpecialType::dynamic()));
 }
 
-TranslatedExpression ExpressionBuilder::visit_dynamic_unary_operator_instruction(DynamicUnaryOperatorInstruction& inst, TranslationContext context) {
+TranslatedExpression ExpressionBuilder::visit_dynamic_unary_operator_instruction(DynamicUnaryOperatorInstruction& inst, TranslationContext context) { return translate_dynamic_unary_operator(DynamicFacts::of(inst), context); }
+
+TranslatedExpression ExpressionBuilder::translate_dynamic_unary_operator(const DynamicFacts& inst, TranslationContext context) {
     bool checked_context = (inst.binder_flags() & CSharpBinderFlags::CheckedContext) != CSharpBinderFlags::None;
     auto create_unary_operator = [&](UnaryOperatorType operator_type, std::optional<bool> is_checked = std::nullopt) {
         TranslatedExpression operand = translate_dynamic_argument(inst.operand(), inst.operand_argument_info());
@@ -3705,7 +3829,7 @@ TranslatedExpression ExpressionBuilder::visit_dynamic_unary_operator_instruction
             annotate_checked(uoe, CheckedAnnotationKind::Checked);
         else if (is_checked == false)
             annotate_checked(uoe, CheckedAnnotationKind::Unchecked);
-        return with_il_instruction(uoe, &inst).with_rr(make<ResolveResult>(&SpecialType::dynamic()));
+        return with_il_instruction(uoe, inst.self).with_rr(make<ResolveResult>(&SpecialType::dynamic()));
     };
     switch (inst.operation()) {
         case ExpressionType::Not: return create_unary_operator(UnaryOperatorType::Not);
@@ -3726,20 +3850,22 @@ TranslatedExpression ExpressionBuilder::visit_dynamic_unary_operator_instruction
                 expr = make<ConditionalExpression>(operand.expression, make<PrimitiveExpression>(ConstantValue(true)),
                                                    make<PrimitiveExpression>(ConstantValue(false)));
             }
-            return with_il_instruction(expr, &inst).with_rr(make<ResolveResult>(known(KnownTypeCode::Boolean)));
+            return with_il_instruction(expr, inst.self).with_rr(make<ResolveResult>(known(KnownTypeCode::Boolean)));
         }
         case ExpressionType::IsFalse: {
             TranslatedExpression operand = translate_dynamic_argument(inst.operand(), inst.operand_argument_info());
             // Create a dummy conditional to ensure "operator false" will be invoked.
             Expression* expr = make<ConditionalExpression>(operand.expression, make<PrimitiveExpression>(ConstantValue(false)),
                                                            make<PrimitiveExpression>(ConstantValue(true)));
-            return with_il_instruction(expr, &inst).with_rr(make<ResolveResult>(known(KnownTypeCode::Boolean)));
+            return with_il_instruction(expr, inst.self).with_rr(make<ResolveResult>(known(KnownTypeCode::Boolean)));
         }
-        default: return default_visit(inst, context);
+        default: return default_visit(*inst.self, context);
     }
 }
 
-TranslatedExpression ExpressionBuilder::visit_dynamic_compound_assign(DynamicCompoundAssign& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_dynamic_compound_assign(DynamicCompoundAssign& inst, TranslationContext) { return translate_dynamic_compound_assign(DynamicFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_dynamic_compound_assign(const DynamicFacts& inst) {
     ExpressionWithResolveResult target;
     if (inst.target_kind == CompoundTargetKind::Address) {
         target = ld_obj(inst.target(), &SpecialType::dynamic());
@@ -3754,17 +3880,19 @@ TranslatedExpression ExpressionBuilder::visit_dynamic_compound_assign(DynamicCom
         annotate_checked(ae, CheckedAnnotationKind::Checked);
     else
         annotate_checked(ae, CheckedAnnotationKind::Unchecked);
-    return with_il_instruction(ae, &inst)
+    return with_il_instruction(ae, inst.self)
         .with_rr(make<OperatorResolveResult>(&SpecialType::dynamic(), inst.operation(), std::vector<ResolveResult*>{target.resolve_result, value.resolve_result}));
 }
 
-TranslatedExpression ExpressionBuilder::visit_ld_ftn(LdFtn& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_ld_ftn(LdFtn& inst, TranslationContext) { return translate_ld_ftn(MethodPointerFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_ld_ftn(const MethodPointerFacts& inst) {
     ExpressionWithResolveResult delegate_ref = CallBuilder(*this, *type_system_, *settings).build_method_reference(inst.method(), false);
     if (!inst.method()->is_static()) {
         // C# 9 function pointers don't support instance methods
         return with_rr(make<InvocationExpression>(make<IdentifierExpression>("__ldftn"), std::vector<Expression*>{delegate_ref.expression}),
                        make<ResolveResult>(make_pointer_type(known(KnownTypeCode::Void))))
-            .with_il_instruction(&inst);
+            .with_il_instruction(inst.self);
     }
     // C# 9 function pointer
     srm::SignatureCallingConvention calling_convention = srm::SignatureCallingConvention::Default;
@@ -3821,21 +3949,25 @@ TranslatedExpression ExpressionBuilder::visit_ld_ftn(LdFtn& inst, TranslationCon
         inst.method()->return_type_is_ref_read_only(), std::move(parameter_types), std::move(parameter_reference_kinds)));
     ExpressionWithResolveResult address_of = with_rr(make<UnaryOperatorExpression>(UnaryOperatorType::AddressOf, delegate_ref.expression),
                                                      make<ResolveResult>(&SpecialType::no_type()));
-    address_of.expression->add_annotation(&inst);
+    address_of.expression->add_annotation(inst.self);
     const Conversion* conversion = Conversion::method_group_conversion(inst.method(), false, false);
     return with_rr(make<CastExpression>(convert_type(ftp), address_of.expression), make<ConversionResolveResult>(ftp, address_of.resolve_result, conversion))
         .without_il_instruction();
 }
 
-TranslatedExpression ExpressionBuilder::visit_ld_virt_ftn(LdVirtFtn& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_ld_virt_ftn(LdVirtFtn& inst, TranslationContext) { return translate_ld_virt_ftn(MethodPointerFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_ld_virt_ftn(const MethodPointerFacts& inst) {
     // C# 9 function pointers don't support instance methods
     ExpressionWithResolveResult delegate_ref = CallBuilder(*this, *type_system_, *settings).build_method_reference(inst.method(), true);
     return with_rr(make<InvocationExpression>(make<IdentifierExpression>("__ldvirtftn"), std::vector<Expression*>{delegate_ref.expression}),
                    make<ResolveResult>(make_pointer_type(known(KnownTypeCode::Void))))
-        .with_il_instruction(&inst);
+        .with_il_instruction(inst.self);
 }
 
-TranslatedExpression ExpressionBuilder::visit_call_indirect(CallIndirect& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_call_indirect(CallIndirect& inst, TranslationContext) { return translate_call_indirect(CallIndirectFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_call_indirect(const CallIndirectFacts& inst) {
     if (inst.is_instance()) {
         return error_expression("calli with instance method signature not supportd");
     }
@@ -3847,9 +3979,9 @@ TranslatedExpression ExpressionBuilder::visit_call_indirect(CallIndirect& inst, 
     auto* fpt = dynamic_cast<const FunctionPointerType*>(skip_modifiers(function_pointer.type()));
     auto* invocation = make<InvocationExpression>();
     invocation->set_target(function_pointer.expression);
-    std::size_t count = std::min(static_cast<std::size_t>(inst.arguments.count()), std::min(fpt->parameter_types.size(), fpt->parameter_reference_kinds.size()));
+    std::size_t count = std::min(static_cast<std::size_t>(inst.arguments.size()), std::min(fpt->parameter_types.size(), fpt->parameter_reference_kinds.size()));
     for (std::size_t i = 0; i < count; i++) {
-        ILInstruction* arg_inst = inst.arguments[static_cast<int>(i)];
+        ILInstruction* arg_inst = inst.arguments[i];
         const IType* param_type = fpt->parameter_types[i];
         ReferenceKind param_ref_kind = fpt->parameter_reference_kinds[i];
         TranslatedExpression arg = translate(arg_inst, param_type).convert_to(param_type, *this, false, true);
@@ -3861,30 +3993,32 @@ TranslatedExpression ExpressionBuilder::visit_call_indirect(CallIndirect& inst, 
     if (auto* brt = dynamic_cast<const ByReferenceType*>(skip_modifiers(fpt->return_type))) {
         auto* rr = make<ResolveResult>(brt->element_type());
         ExpressionWithResolveResult inner = with_rr(invocation, rr);
-        return with_rr(make<DirectionExpression>(FieldDirection::Ref, inner.with_il_instruction(&inst).expression),
+        return with_rr(make<DirectionExpression>(FieldDirection::Ref, inner.with_il_instruction(inst.self).expression),
                        make<ByReferenceResolveResult>(rr, ReferenceKind::Ref))
             .without_il_instruction();
     }
-    return with_rr(invocation, make<ResolveResult>(fpt->return_type)).with_il_instruction(&inst);
+    return with_rr(invocation, make<ResolveResult>(fpt->return_type)).with_il_instruction(inst.self);
 }
 
-TranslatedExpression ExpressionBuilder::visit_deconstruct_instruction(DeconstructInstruction& inst, TranslationContext) {
-    const IType* rhs_type = inst.pattern()->variable()->type();
-    TranslatedExpression rhs = translate(inst.pattern()->tested_operand(), rhs_type);
+TranslatedExpression ExpressionBuilder::visit_deconstruct_instruction(DeconstructInstruction& inst, TranslationContext) { return translate_deconstruct(DeconstructFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_deconstruct(const DeconstructFacts& inst) {
+    const IType* rhs_type = inst.type;
+    TranslatedExpression rhs = translate(inst.tested_operand, rhs_type);
     if (auto* dir_expr = as<DirectionExpression>(rhs.expression)) {
         // Deconstructing a value type takes the address of the deconstructed value:
         // (ref x) => x
         rhs = rhs.unwrap_child(dir_expr->expression());
     }
     rhs = rhs.convert_to(rhs_type, *this);  // TODO allowImplicitConversion
-    auto& assignments = inst.assignments()->instructions;
+    auto& assignments = inst.self->assignments()->instructions;
     int assignment_pos = 0;
-    auto& inits = inst.init;
+    auto& inits = inst.self->init;
     int init_pos = 0;
 
     std::map<ILVariable*, ILVariable*> conversion_mapping;
 
-    for (ILInstruction* conv : inst.conversions()->instructions) {
+    for (ILInstruction* conv : inst.self->conversions()->instructions) {
         ILVariable* output_variable = nullptr;
         ILVariable* input_variable = nullptr;
         if (!DeconstructInstruction::is_conversion_stloc(conv, &output_variable, &input_variable)) continue;
@@ -3895,6 +4029,7 @@ TranslatedExpression ExpressionBuilder::visit_deconstruct_instruction(Deconstruc
         ILVariable* v = nullptr;
         if (target->match_ld_loc(&v) && v->kind() == VariableKind::DeconstructionInitTemporary) {
             assert(inits[init_pos]->variable() == v);
+            if (l2 != nullptr) l2->moved(target, inits[init_pos]->value());
             target->replace_with(inits[init_pos]->value());
             init_pos++;
         }
@@ -3944,11 +4079,13 @@ TranslatedExpression ExpressionBuilder::visit_deconstruct_instruction(Deconstruc
         return expr;
     };
 
-    TupleExpression* lhs = construct_tuple(inst.pattern());
-    return with_rr(with_il_instruction(make<AssignmentExpression>(lhs, rhs.expression), &inst), make<ResolveResult>(known(KnownTypeCode::Void)));
+    TupleExpression* lhs = construct_tuple(inst.self->pattern());
+    return with_rr(with_il_instruction(make<AssignmentExpression>(lhs, rhs.expression), inst.self), make<ResolveResult>(known(KnownTypeCode::Void)));
 }
 
-TranslatedExpression ExpressionBuilder::visit_match_instruction(MatchInstruction& inst, TranslationContext) {
+TranslatedExpression ExpressionBuilder::visit_match_instruction(MatchInstruction& inst, TranslationContext) { return translate_match(MatchFacts::of(inst)); }
+
+TranslatedExpression ExpressionBuilder::translate_match(const MatchFacts& inst) {
     TranslatedExpression left = translate(inst.tested_operand());
     // remove boxing conversion if possible, however, we still need a cast in
     // test case PatternMatching.GenericValueTypePatternStringRequiresCastToObject
@@ -3958,11 +4095,11 @@ TranslatedExpression ExpressionBuilder::visit_match_instruction(MatchInstruction
         (crr->input->type()->is_reference_type() != std::optional<bool>(false) || inst.variable()->type()->is_reference_type() == std::optional<bool>(false))) {
         left = left.unwrap_child(cast_expr->expression());
     }
-    ExpressionWithILInstruction right = translate_pattern(&inst, left.type());
+    ExpressionWithILInstruction right = translate_pattern(inst.self, left.type());
 
     return with_rr(make<BinaryOperatorExpression>(left.expression, BinaryOperatorType::IsPattern, right.expression),
                    make<ResolveResult>(known(KnownTypeCode::Boolean)))
-        .with_il_instruction(&inst);
+        .with_il_instruction(inst.self);
 }
 
 ExpressionWithILInstruction ExpressionBuilder::translate_pattern(ILInstruction* pattern, const IType* left_hand_type) {
@@ -4082,6 +4219,539 @@ TranslatedExpression ExpressionBuilder::error_expression(const std::string& mess
     auto* e = make<ErrorExpression>();
     e->add_trailing_trivia(make<Comment>(message, CommentType::MultiLine));
     return without_il_instruction(e).with_rr(ErrorResolveResult::unknown_error());
+}
+
+// ---- stage 14: the kinds read from L2 ----------------------------------------------------------------------------------------------
+//
+// Each is the visitor above it reads the ILAst with, reading the same facts from the instruction's L2 node (ILAST_TO_L2.md section 1):
+//   Lit      ldc.i4 ldc.i8 (an integer of stack I4, I8), ldc.r4 ldc.r8 (a double of stack F4, F8; a NaN's and a negative zero's bits in
+//            the text), ldc.decimal (the text of a System.Decimal), ldstr (a string; Utf8Literal: ldstr.utf8), ldnull (no value)
+//   Default  default.value (the node's type)
+//   SizeOf   sizeof (`of`)
+//   Length   ldlen (the array; the node's stack kind: I4 Length, else LongLength)
+//   Name     ldloc (its symbol: a stack slot is role Temp; its single definition from the tree's uses, ir::TreeIndex)
+//   Unary    ldloca (`&` of a Name that is no instruction of its own; not RValueAddr), bit.not (`~`: the operand's stack kind in left_stk,
+//            lifted unless lift is None)
+// The instruction is what the ILAst annotation names (the C# transforms read it); the node is annotated beside it.
+std::optional<TranslatedExpression> ExpressionBuilder::translate_from_l2(const translate::ir::Node& n, ILInstruction& inst, TranslationContext context) {
+    namespace ir = translate::ir;
+    namespace cil = translate::frontends::cil;
+    const auto from = [&](TranslatedExpression e, Expression* annotated = nullptr) {
+        (annotated != nullptr ? annotated : e.expression)->add_annotation(make<L2NodeAnnotation>(&n));
+        return e;
+    };
+    // An operand: the instruction its node stands for, while it is still this instruction's operand (a rewrite of the ILAst the
+    // builders make without telling the L2Body, as the deconstruction's replace_with, leaves the node naming an instruction that
+    // moved: the ILAst then translates this one).
+    const auto operand = [&](const ir::Node* child) -> ILInstruction* {
+        ILInstruction* i = l2->instruction(child);
+        return i != nullptr && i->parent() == &inst && inst.get_child(i->child_index()) == i ? i : nullptr;
+    };
+    const auto variable_of = [&](const ir::Node* name_node) -> ILVariable* {
+        const auto* name = ir::get<ir::Name>(name_node);
+        return name != nullptr && name->sym ? l2->variable(name->sym.get()) : nullptr;
+    };
+
+    if (const auto* lit = ir::get<ir::Lit>(&n)) {
+        const auto bits = [&]() -> std::optional<std::uint64_t> {
+            if (!lit->text || lit->text->size() < 3) return std::nullopt;
+            return std::stoull(lit->text->substr(2), nullptr, 16);
+        };
+        switch (n.stack) {
+            case ir::Stack::I4: {
+                const auto value = static_cast<std::int32_t>(std::get<std::int64_t>(lit->value));
+                ResolveResult* rr = get_sign(*context.type_hint) == Sign::Unsigned
+                                        ? make<ConstantResolveResult>(known(KnownTypeCode::UInt32), ConstantValue(static_cast<std::uint32_t>(value)))
+                                        : make<ConstantResolveResult>(known(KnownTypeCode::Int32), ConstantValue(value));
+                rr = adjust_constant_to_type(rr, context.type_hint);
+                return from(convert_constant_value(rr, true).with_il_instruction(&inst));
+            }
+            case ir::Stack::I8: {
+                const std::int64_t value = std::get<std::int64_t>(lit->value);
+                ResolveResult* rr = get_sign(*context.type_hint) == Sign::Unsigned
+                                        ? make<ConstantResolveResult>(known(KnownTypeCode::UInt64), ConstantValue(static_cast<std::uint64_t>(value)))
+                                        : make<ConstantResolveResult>(known(KnownTypeCode::Int64), ConstantValue(value));
+                rr = adjust_constant_to_type(rr, context.type_hint);
+                return from(convert_constant_value(rr, true).with_il_instruction(&inst));
+            }
+            case ir::Stack::F4: {
+                const auto b = bits();
+                const float value = b ? std::bit_cast<float>(static_cast<std::uint32_t>(*b)) : static_cast<float>(std::get<double>(lit->value));
+                Expression* expr = ast_builder.convert_constant_value(known(KnownTypeCode::Single), ConstantValue(value));
+                return from(TranslatedExpression(with_il_instruction(expr, &inst).expression));
+            }
+            case ir::Stack::F8: {
+                const auto b = bits();
+                const double value = b ? std::bit_cast<double>(*b) : std::get<double>(lit->value);
+                Expression* expr = ast_builder.convert_constant_value(known(KnownTypeCode::Double), ConstantValue(value));
+                return from(TranslatedExpression(with_il_instruction(expr, &inst).expression));
+            }
+            case ir::Stack::O: {
+                if (std::holds_alternative<std::monostate>(lit->value))
+                    return from(get_default_value_expression(&SpecialType::null_type()).with_il_instruction(&inst));
+                const auto* text = std::get_if<std::string>(&lit->value);
+                if (text == nullptr) return std::nullopt;
+                if (n.type && n.type == translate::ir::decimal_type()) {
+                    const std::optional<util::Decimal> d = cil::decimal_from(*text);
+                    if (!d) return std::nullopt;
+                    Expression* expr = ast_builder.convert_constant_value(known(KnownTypeCode::Decimal), ConstantValue(*d));
+                    return from(TranslatedExpression(with_il_instruction(expr, &inst).expression));
+                }
+                if (ir::has_flag(n, ir::NodeFlag::Utf8Literal)) {
+                    const IType* type = make_parameterized_type(known(KnownTypeCode::ReadOnlySpanOfT), {known(KnownTypeCode::Byte)});
+                    return from(with_rr(with_il_instruction(make<PrimitiveExpression>(ConstantValue(to_u16(*text)), LiteralFormat::Utf8Literal), &inst),
+                                        make<ConstantResolveResult>(type, ConstantValue(to_u16(*text)))));
+                }
+                return from(with_rr(with_il_instruction(make<PrimitiveExpression>(ConstantValue(to_u16(*text))), &inst),
+                                    make<ConstantResolveResult>(known(KnownTypeCode::String), ConstantValue(to_u16(*text)))));
+            }
+            default: return std::nullopt;
+        }
+    }
+    if (ir::is<ir::Default>(&n)) {
+        const IType* type = cil::clr_type(n.type);
+        if (type == nullptr) return std::nullopt;
+        return from(get_default_value_expression(type).with_il_instruction(&inst));
+    }
+    if (const auto* size_of = ir::get<ir::SizeOf>(&n)) {
+        const IType* type = cil::clr_type(size_of->of);
+        if (type == nullptr) return std::nullopt;
+        if (is_unmanaged_type(type, settings->introduce_unmanaged_constraint)) {
+            return from(with_rr(with_il_instruction(make<SizeOfExpression>(convert_type(type)), &inst),
+                                make<SizeOfResolveResult>(known(KnownTypeCode::Int32), type, std::nullopt)));
+        }
+        return from(call_unsafe_intrinsic("SizeOf", {}, known(KnownTypeCode::Int32), &inst, {type}));
+    }
+    if (const auto* length = ir::get<ir::Length>(&n)) {
+        ILInstruction* array = operand(length->arr);
+        if (array == nullptr) return std::nullopt;
+        const IType* array_type = known(KnownTypeCode::Array);
+        TranslatedExpression array_expr = translate(array, array_type);
+        if (array_expr.type()->kind() != TypeKind::Array) array_expr = array_expr.convert_to(array_type, *this);
+        array_expr = ensure_target_not_nullable(array_expr, array);
+        const bool int32 = n.stack == ir::Stack::I4;
+        const std::string member_name = int32 ? "Length" : "LongLength";
+        const KnownTypeCode code = int32 ? KnownTypeCode::Int32 : KnownTypeCode::Int64;
+        std::vector<const IProperty*> properties = array_type->get_properties([&](const IProperty* p) { return p->name() == member_name; });
+        const IProperty* member = properties.empty() ? nullptr : properties.front();
+        ResolveResult* rr = member == nullptr ? static_cast<ResolveResult*>(make<ResolveResult>(known(code)))
+                                              : static_cast<ResolveResult*>(make<MemberResolveResult>(array_expr.resolve_result, member));
+        return from(with_rr(with_il_instruction(make<MemberReferenceExpression>(array_expr.expression, member_name), &inst), rr));
+    }
+    if (const auto* name = ir::get<ir::Name>(&n)) {
+        ILVariable* v = variable_of(&n);
+        if (v == nullptr) return std::nullopt;
+        if (name->sym->role == ir::VarRole::Temp && l2->index().is_single_definition(name->sym.get())) loaded_variables_set_.insert(v);
+        return from(convert_variable(v).with_il_instruction(&inst));
+    }
+    if (const auto* unary = ir::get<ir::Unary>(&n)) {
+        if (unary->op == "&" && !ir::has_flag(n, ir::NodeFlag::RValueAddr) && ir::is<ir::Name>(unary->x)) {
+            ILVariable* v = variable_of(unary->x);
+            if (v == nullptr) return std::nullopt;
+            TranslatedExpression expr = convert_variable(v).with_il_instruction(&inst);
+            // (the instruction, and the node beside it, on the IdentifierExpression: see visit_ld_loca)
+            expr.expression->add_annotation(make<L2NodeAnnotation>(&n));
+            return without_il_instruction(make<DirectionExpression>(FieldDirection::Ref, expr.expression))
+                .with_rr(make<ByReferenceResolveResult>(expr.resolve_result, ReferenceKind::Ref));
+        }
+        if (unary->op == "~") {
+            ILInstruction* argument_inst = operand(unary->x);
+            if (argument_inst == nullptr) return std::nullopt;
+            const auto underlying_result_type = static_cast<StackType>(unary->left_stk);
+            const bool is_lifted = unary->lift != ir::Lift::None;
+            TranslatedExpression argument = translate(argument_inst);
+            const IType* arg_utype = nullable_type::get_underlying_type(argument.type());
+            if (get_size(get_stack_type(*arg_utype)) < get_size(underlying_result_type) ||
+                (arg_utype->kind() == TypeKind::Enum && is_small_integer_type(*arg_utype)) ||
+                (get_stack_type(*arg_utype) == StackType::I && !is_csharp_native_integer_type(*arg_utype)) ||
+                is_known_type(arg_utype, KnownTypeCode::Boolean) || is_known_type(arg_utype, KnownTypeCode::Char)) {
+                // see visit_bit_not: an undersized argument, a small enum, IntPtr, bool and char are extended first
+                Sign sign = get_sign(*context.type_hint);
+                if (sign == Sign::None) sign = get_sign(*arg_utype);
+                const IType* target_type = find_arithmetic_type(underlying_result_type, sign);
+                if (is_lifted) target_type = nullable_type::create(*compilation, target_type);
+                argument = argument.convert_to(target_type, *this);
+            }
+            ExpressionWithResolveResult result = with_rr(make<UnaryOperatorExpression>(UnaryOperatorType::BitNot, argument.expression),
+                                                         resolver->resolve_unary_operator(UnaryOperatorType::BitNot, argument.resolve_result));
+            return from(result.with_il_instruction(&inst));
+        }
+        if (unary->op == "*" && !ir::has_flag(n, ir::NodeFlag::IfRef)) {
+            // ldobj (lift.cpp: a dereference; its type the type loaded)
+            ILInstruction* target = operand(unary->x);
+            const IType* type = cil::clr_type(n.type);
+            if (target == nullptr || type == nullptr) return std::nullopt;
+            return from(translate_ld_obj(LdObjFacts{&inst, target, type, cil::unaligned_of(n)}, context));
+        }
+        if (unary->op == "&" && ir::has_flag(n, ir::NodeFlag::RValueAddr)) {
+            // addressof: the address of a value
+            ILInstruction* value = operand(unary->x);
+            const IType* type = cil::clr_type(n.type);
+            if (value == nullptr || type == nullptr) return std::nullopt;
+            return from(translate_address_of(AddressOfFacts{&inst, value, type}));
+        }
+        if (unary->op == "&") {
+            if (const auto* select = ir::get<ir::Select>(unary->x)) {
+                const IField* field = cil::clr_field(select->sym);
+                if (field == nullptr) return std::nullopt;
+                if (ir::is<ir::TypeName>(select->obj)) return from(translate_lds_flda(LdsFldaFacts{&inst, field}));   // ldsflda
+                ILInstruction* target = operand(select->obj);
+                if (target == nullptr) return std::nullopt;
+                return from(translate_ld_flda(LdFldaFacts{&inst, target, field, static_cast<StackType>(n.stack)}));   // ldflda
+            }
+            if (const auto* index = ir::get<ir::Index>(unary->x); index != nullptr && ir::has_flag(n, ir::NodeFlag::InlineArray)) {
+                // ldelema.inlinearray
+                ILInstruction* array = operand(index->arr);
+                const IType* type = cil::clr_type(index->elem);
+                if (array == nullptr || type == nullptr) return std::nullopt;
+                std::vector<ILInstruction*> indices;
+                for (const ir::Node* i : ir::statements(index->index)) {
+                    ILInstruction* x = operand(i);
+                    if (x == nullptr) return std::nullopt;
+                    indices.push_back(x);
+                }
+                return from(translate_ld_elema_inline_array(LdElemaInlineArrayFacts{&inst, array, std::move(indices), type}));
+            }
+            if (const auto* index = ir::get<ir::Index>(unary->x); index != nullptr && !ir::has_flag(n, ir::NodeFlag::InlineArray)) {
+                // ldelema: the element's address
+                ILInstruction* array = operand(index->arr);
+                const IType* type = cil::clr_type(index->elem);
+                if (array == nullptr || type == nullptr) return std::nullopt;
+                std::vector<ILInstruction*> indices;
+                for (const ir::Node* i : ir::statements(index->index)) {
+                    ILInstruction* x = operand(i);
+                    if (x == nullptr) return std::nullopt;
+                    indices.push_back(x);
+                }
+                return from(translate_ld_elema(LdElemaFacts{&inst, array, std::move(indices), type, ir::has_flag(n, ir::NodeFlag::FromEnd)}));
+            }
+        }
+    }
+    if (const auto* address = ir::get<ir::AddressOf>(&n)) {
+        // ldftn
+        const IMethod* method = cil::clr_method(address->sym);
+        if (method == nullptr) return std::nullopt;
+        return from(translate_ld_ftn(MethodPointerFacts{&inst, method}));
+    }
+    if (const auto* ref = ir::get<ir::MethodRef>(&n); ref != nullptr && ref->mode == "virtual_ptr") {
+        // ldvirtftn (its object is not translated)
+        const IMethod* method = cil::clr_method(ref->sym);
+        if (method == nullptr) return std::nullopt;
+        return from(translate_ld_virt_ftn(MethodPointerFacts{&inst, method}));
+    }
+    if (const auto* awaited = ir::get<ir::Await>(&n)) {
+        ILInstruction* value = operand(awaited->x);
+        if (value == nullptr) return std::nullopt;
+        return from(translate_await(AwaitFacts{&inst, value, cil::clr_method(awaited->awaiter), cil::clr_method(awaited->result)}));
+    }
+    if (const auto* unwrap = ir::get<ir::OptionalUnwrap>(&n)) {
+        // nullable.unwrap (lift.cpp: its result type the node's stack slot)
+        ILInstruction* argument = operand(unwrap->x);
+        if (argument == nullptr) return std::nullopt;
+        return from(translate_nullable_unwrap(NullableUnwrapFacts{&inst, argument, unwrap->ref_in, n.stack == ir::Stack::Ref}));
+    }
+    if (const auto* rewrap = ir::get<ir::OptionalChain>(&n)) {
+        ILInstruction* argument = operand(rewrap->x);
+        if (argument == nullptr) return std::nullopt;
+        return from(translate_nullable_rewrap(OperandFacts{&inst, argument}));
+    }
+    if (const auto* thrown = ir::get<ir::ThrowExpr>(&n); thrown != nullptr && thrown->x != nullptr) {
+        ILInstruction* argument = operand(thrown->x);
+        if (argument == nullptr) return std::nullopt;
+        return from(translate_throw(OperandFacts{&inst, argument}));
+    }
+    if (const auto* token = ir::get<ir::Intrinsic>(&n); token != nullptr && token->name == "cil.ldtoken_type" && !token->targs.empty()) {
+        const IType* type = cil::clr_type(token->targs.front());
+        if (type == nullptr) return std::nullopt;
+        return from(translate_ld_type_token(TypeTokenFacts{&inst, type}));
+    }
+    if (const auto* cond = ir::get<ir::Cond>(&n); cond != nullptr && cond->orelse != nullptr) {
+        // if as an expression
+        auto* self = il::as<IfInstruction>(&inst);
+        ILInstruction* condition = operand(cond->cond);
+        ILInstruction* then = operand(cond->then);
+        ILInstruction* orelse = operand(cond->orelse);
+        if (self == nullptr || condition == nullptr || then == nullptr || orelse == nullptr) return std::nullopt;
+        return from(translate_if(IfFacts{self, condition, then, orelse, static_cast<StackType>(n.stack)}, context));
+    }
+    if (ir::is<ir::SwitchExpr>(&n)) {
+        // switch as an expression
+        auto* self = il::as<il::SwitchInstruction>(&inst);
+        std::optional<SwitchFacts> facts = self != nullptr ? l2->switch_facts(n, *self) : std::nullopt;
+        if (!facts) return std::nullopt;
+        return from(translate_switch_expression(*facts, context));
+    }
+    if (ir::is<ir::Empty>(&n)) {
+        // a nop where a value is wanted (an argument slot the call builder fills with one): what the visitor's default gives
+        return from(error_expression("OpCode not supported: " + std::string(il::opcode_name(OpCode::Nop))));
+    }
+    if (const auto* intrinsic = ir::get<ir::Intrinsic>(&n); intrinsic != nullptr && intrinsic->name.starts_with("cs.dynamic.")) {
+        // the dynamic operations (lift.cpp: the binder flags imms[0], the operation imms[1], the context the last type argument where
+        // flagged, the name strs[0], the operands and their argument infos in order)
+        if (intrinsic->imms.empty()) return std::nullopt;
+        DynamicFacts facts{&inst, static_cast<il::CSharpBinderFlags>(intrinsic->imms[0])};
+        const bool has_context = ir::has_flag(n, ir::NodeFlag::HasContext);
+        if (has_context && intrinsic->targs.empty()) return std::nullopt;
+        facts.context = has_context ? cil::clr_type(intrinsic->targs.back()) : nullptr;
+        const std::size_t own_targs = intrinsic->targs.size() - (has_context ? 1 : 0);
+        for (const ir::Node* a : intrinsic->args) {
+            ILInstruction* x = operand(a);
+            if (x == nullptr) return std::nullopt;
+            facts.arguments_.push_back(x);
+        }
+        for (const ir::ArgMeta& m : intrinsic->argmeta) {
+            il::CSharpArgumentInfo info;
+            info.name = m.name.value_or("");
+            info.flags = static_cast<il::CSharpArgumentInfoFlags>(m.flags);
+            info.compile_time_type = cil::clr_type(m.type);
+            facts.argument_info_.push_back(std::move(info));
+        }
+        if (intrinsic->imms.size() > 1) facts.operation_ = static_cast<il::ExpressionType>(intrinsic->imms[1]);
+        if (!intrinsic->strs.empty()) facts.name_ = intrinsic->strs.front();
+        const std::string_view kind = std::string_view(intrinsic->name).substr(std::string_view("cs.dynamic.").size());
+        const auto args = [&](std::size_t operands, std::size_t infos) { return facts.arguments_.size() == operands && facts.argument_info_.size() == infos; };
+        const auto is = [&](OpCode op) { return inst.op_code == op; };
+        if (kind == "compound_assign" && is(OpCode::DynamicCompoundAssign) && args(2, 2) && intrinsic->imms.size() > 2) {
+            facts.context = nullptr;
+            facts.target_kind = static_cast<il::CompoundTargetKind>(intrinsic->imms[2]);
+            return from(translate_dynamic_compound_assign(facts));
+        }
+        if (kind == "binary" && is(OpCode::DynamicBinaryOperatorInstruction) && args(2, 2)) return from(translate_dynamic_binary_operator(facts, context));
+        if (kind == "logic" && is(OpCode::DynamicLogicOperatorInstruction) && args(2, 2)) return from(translate_dynamic_logic_operator(facts, context));
+        if (kind == "unary" && is(OpCode::DynamicUnaryOperatorInstruction) && args(1, 1)) return from(translate_dynamic_unary_operator(facts, context));
+        if (kind == "convert" && is(OpCode::DynamicConvertInstruction) && args(1, 0) && own_targs >= 1) {
+            facts.type_ = cil::clr_type(intrinsic->targs[0]);
+            return from(translate_dynamic_convert(facts));
+        }
+        if (kind == "get_member" && is(OpCode::DynamicGetMemberInstruction) && args(1, 1)) return from(translate_dynamic_get_member(facts));
+        if (kind == "set_member" && is(OpCode::DynamicSetMemberInstruction) && args(2, 2)) return from(translate_dynamic_set_member(facts));
+        if (facts.arguments_.size() != facts.argument_info_.size()) return std::nullopt;
+        if (kind == "get_index" && is(OpCode::DynamicGetIndexInstruction)) return from(translate_dynamic_get_index(facts));
+        if (kind == "set_index" && is(OpCode::DynamicSetIndexInstruction)) return from(translate_dynamic_set_index(facts));
+        if (kind == "invoke" && is(OpCode::DynamicInvokeInstruction)) return from(translate_dynamic_invoke(facts));
+        if (kind == "invoke_member" && is(OpCode::DynamicInvokeMemberInstruction)) {
+            for (std::size_t i = 0; i < own_targs; ++i) facts.type_arguments_.push_back(cil::clr_type(intrinsic->targs[i]));
+            return from(translate_dynamic_invoke_member(facts));
+        }
+        if (kind == "invoke_constructor" && is(OpCode::DynamicInvokeConstructorInstruction)) {
+            facts.type_ = cil::clr_type(n.type);
+            return from(translate_dynamic_invoke_constructor(facts));
+        }
+        return std::nullopt;
+    }
+    if (const auto* alloc = ir::get<ir::StackAlloc>(&n)) {
+        // localloc, localloc.span (lift.cpp: a span's type the element slot)
+        ILInstruction* count = operand(alloc->count);
+        if (count == nullptr) return std::nullopt;
+        if (!alloc->span) return from(translate_loc_alloc_expression(LocAllocFacts{&inst, count, nullptr}, context));
+        const IType* type = cil::clr_type(alloc->elem);
+        if (type == nullptr) return std::nullopt;
+        return from(translate_loc_alloc_span_expression(LocAllocFacts{&inst, count, type}, context));
+    }
+    if (const auto* ref = ir::get<ir::MethodRef>(&n); ref != nullptr && ref->mode == "virtual_delegate") {
+        auto* self = il::as<il::LdVirtDelegate>(&inst);
+        ILInstruction* target = operand(ref->target);
+        const IMethod* method = cil::clr_method(ref->sym);
+        if (self == nullptr || target == nullptr || method == nullptr) return std::nullopt;
+        return from(CallBuilder(*this, *type_system_, *settings).build(LdVirtDelegateFacts{self, target, cil::clr_type(ref->of), method}));
+    }
+    if (const auto* destructure = ir::get<ir::Destructure>(&n)) {
+        // deconstruct: the value and its type the pattern's (its tested operand and variable)
+        auto* self = il::as<il::DeconstructInstruction>(&inst);
+        const auto* match = ir::get<ir::PatternMatch>(destructure->pattern);
+        il::ILInstruction* pattern = self != nullptr ? l2->instruction(destructure->pattern) : nullptr;
+        ILInstruction* tested = match != nullptr && pattern != nullptr ? l2->operand(match->tested, *pattern) : nullptr;
+        const IType* type = match != nullptr && match->var ? cil::clr_type(match->var->type) : nullptr;
+        if (self == nullptr || pattern == nullptr || pattern->parent() != self || tested == nullptr || type == nullptr) return std::nullopt;
+        return from(translate_deconstruct(DeconstructFacts{self, tested, type}));
+    }
+    if (const auto* match = ir::get<ir::PatternMatch>(&n)) {
+        // match (lift.cpp: the variable the pattern's; the value tested)
+        auto* self = il::as<il::MatchInstruction>(&inst);
+        ILInstruction* tested = operand(match->tested);
+        ILVariable* v = match->var ? l2->variable(match->var.get()) : nullptr;
+        if (self == nullptr || tested == nullptr || v == nullptr) return std::nullopt;
+        return from(translate_match(MatchFacts{self, tested, v}));
+    }
+    if (const auto* block = ir::get<ir::BlockExpr>(&n); block != nullptr && block->role) {
+        // a block of another kind than control flow: an initializer, a named-argument call, an interpolated string (its role)
+        const auto kind = cil::block_kind_from(block->role);
+        auto* self = il::as<Block>(&inst);
+        if (!kind || self == nullptr) return std::nullopt;
+        return from(translate_block(*self, *kind, context));
+    }
+    if (ir::is<ir::Lambda>(&n)) {
+        // a lambda, an anonymous method or an expression tree (lift.cpp: the delegate type the node's type)
+        auto* function = il::as<ILFunction>(&inst);
+        if (function == nullptr) return std::nullopt;
+        return from(translate_function(cil::clr_type(n.type), function).with_il_instruction(&inst));
+    }
+    const auto call_facts = [&](il::OpCode op_code, const ir::SymP& sym, const ir::Node* target, const std::vector<ir::Node*>& args) -> std::optional<CallFacts> {
+        // call, callvirt, newobj (lift.cpp: the method the symbol's; the `this` argument the target; the prefixes flags and cil.constrained)
+        const IMethod* method = cil::clr_method(sym);
+        if (method == nullptr || inst.op_code != op_code) return std::nullopt;
+        CallFacts facts{static_cast<il::CallInstruction*>(&inst), op_code, method, {}, nullptr, ir::has_flag(n, ir::NodeFlag::Tail)};
+        facts.arguments.reserve(args.size() + 1);
+        if (target != nullptr) {
+            ILInstruction* t = operand(target);
+            if (t == nullptr) return std::nullopt;
+            facts.arguments.push_back(t);
+        }
+        for (const ir::Node* a : args) {
+            ILInstruction* x = operand(a);
+            if (x == nullptr) return std::nullopt;
+            facts.arguments.push_back(x);
+        }
+        if (const auto* t = n.info.get_as<ir::TypeP>("cil.constrained")) facts.constrained_to = cil::clr_type(*t);
+        return facts;
+    };
+    if (const auto* call = ir::get<ir::Call>(&n); call != nullptr && call->form == ir::CallForm::Indirect) {
+        // calli (lift.cpp: the target the function pointer; the signature's type cil.calli_sig, whether it takes `this` its FnType's)
+        const auto* sig = n.info.get_as<ir::TypeP>("cil.calli_sig");
+        const auto* ptr = sig != nullptr && *sig ? std::get_if<ir::FnPtrType>(&(*sig)->body) : nullptr;
+        const auto* fn = ptr != nullptr && ptr->fn ? std::get_if<ir::FnType>(&ptr->fn->body) : nullptr;
+        ILInstruction* pointer = operand(call->target);
+        if (fn == nullptr || pointer == nullptr) return std::nullopt;
+        CallIndirectFacts facts{&inst, pointer, dynamic_cast<const FunctionPointerType*>(cil::clr_type(*sig)), fn->has_this, {}};
+        facts.arguments.reserve(call->args.size());
+        for (const ir::Node* a : call->args) {
+            ILInstruction* x = operand(a);
+            if (x == nullptr) return std::nullopt;
+            facts.arguments.push_back(x);
+        }
+        return from(translate_call_indirect(facts));
+    }
+    if (const auto* call = ir::get<ir::Call>(&n); call != nullptr && call->form != ir::CallForm::Indirect && !ir::has_flag(n, ir::NodeFlag::PinnableRef)) {
+        const auto facts = call_facts(call->form == ir::CallForm::Virtual ? OpCode::CallVirt : OpCode::Call, call->sym, call->target, call->args);
+        if (!facts) return std::nullopt;
+        return from(translate_call(*facts, context));
+    }
+    if (const auto* new_object = ir::get<ir::New>(&n)) {
+        const auto facts = call_facts(OpCode::NewObj, new_object->sym, nullptr, new_object->args);
+        if (!facts) return std::nullopt;
+        return from(translate_new_obj(*facts, context));
+    }
+    if (const auto* new_array = ir::get<ir::NewArray>(&n); new_array != nullptr && new_array->init.empty()) {
+        // newarr: the element type, the lengths
+        const IType* type = cil::clr_type(new_array->elem);
+        if (type == nullptr) return std::nullopt;
+        std::vector<ILInstruction*> dims;
+        for (const ir::Node* d : new_array->dims) {
+            ILInstruction* x = operand(d);
+            if (x == nullptr) return std::nullopt;
+            dims.push_back(x);
+        }
+        return from(translate_new_arr(NewArrFacts{&inst, type, std::move(dims)}));
+    }
+    if (const auto* assign = ir::get<ir::Assign>(&n)) {
+        if (!assign->op && !assign->eval && !assign->sym && ir::is<ir::Name>(assign->target)) {
+            // stloc (lift.cpp: an Assign to a Name)
+            ILVariable* v = variable_of(assign->target);
+            ILInstruction* value = operand(assign->value);
+            if (v == nullptr || value == nullptr) return std::nullopt;
+            return from(translate_st_loc(StLocFacts{&inst, v, value}));
+        }
+        if (assign->eval) {
+            // a compound assignment (lift.cpp: one with an eval mode; a user-defined one names its operator)
+            ILInstruction* target = operand(assign->target);
+            ILInstruction* value = operand(assign->value);
+            if (target == nullptr || value == nullptr) return std::nullopt;
+            const auto eval = static_cast<il::CompoundEvalMode>(*assign->eval);
+            const auto via = static_cast<il::CompoundTargetKind>(assign->via.value_or(ir::Via::Address));
+            if (assign->sym) {
+                const IMethod* method = cil::clr_method(assign->sym);
+                if (method == nullptr) return std::nullopt;
+                return from(translate_user_defined_compound_assign(UserDefinedCompoundAssignFacts{&inst, method, eval, via, target, value}));
+            }
+            const auto op = assign->op ? cil::binary_op_from(*assign->op) : std::nullopt;
+            const IType* type = cil::clr_type(n.type);
+            if (!op || type == nullptr) return std::nullopt;
+            const auto left_type = static_cast<StackType>(assign->left_stk);
+            const auto right_type = static_cast<StackType>(assign->right_stk);
+            return from(translate_numeric_compound_assign(NumericCompoundAssignFacts{
+                &inst, *op, cil::sign_from(assign->is_signed), assign->overflow == ir::Overflow::Trap, left_type, right_type, assign->lift == ir::Lift::CSharp,
+                il::BinaryNumericInstruction::compute_result_type(*op, left_type, right_type), type, eval, via, target, value}));
+        }
+        const auto* deref = ir::get<ir::Unary>(assign->target);
+        if (!assign->op && !assign->eval && !assign->sym && deref != nullptr && deref->op == "*") {
+            // stobj (lift.cpp: an Assign to a dereference; the type and the prefixes the dereference's)
+            ILInstruction* target = operand(deref->x);
+            ILInstruction* value = operand(assign->value);
+            const IType* type = cil::clr_type(assign->target->type);
+            if (target == nullptr || value == nullptr || type == nullptr) return std::nullopt;
+            return from(translate_st_obj(StObjFacts{&inst, target, value, type, cil::unaligned_of(*assign->target)}));
+        }
+        return std::nullopt;
+    }
+    if (const auto* cast = ir::get<ir::Cast>(&n)) {
+        const ir::ConvKind conv = cast->conv.value_or(ir::ConvKind::Invalid);
+        const auto typed = [&](TranslatedExpression (ExpressionBuilder::*translate_kind)(const TypedUnaryFacts&)) -> std::optional<TranslatedExpression> {
+            // box, unbox, unbox.any, castclass, isinst (lift.cpp: the conversion kind; the type the node's)
+            ILInstruction* argument = operand(cast->x);
+            const IType* type = cil::clr_type(n.type);
+            if (argument == nullptr || type == nullptr) return std::nullopt;
+            return from((this->*translate_kind)(TypedUnaryFacts{&inst, argument, type}));
+        };
+        switch (conv) {
+            case ir::ConvKind::Box: return typed(&ExpressionBuilder::translate_box);
+            case ir::ConvKind::Unbox: return typed(&ExpressionBuilder::translate_unbox);
+            case ir::ConvKind::UnboxAny: return typed(&ExpressionBuilder::translate_unbox_any);
+            case ir::ConvKind::RefCast: return typed(&ExpressionBuilder::translate_cast_class);
+            case ir::ConvKind::TryCast: return typed(&ExpressionBuilder::translate_is_inst);
+            case ir::ConvKind::ExprTree: {
+                ILInstruction* argument = operand(cast->x);
+                const IType* type = cil::clr_type(n.type);
+                if (argument == nullptr || type == nullptr) return std::nullopt;
+                return from(translate_expression_tree_cast(ExpressionTreeCastFacts{&inst, argument, type, cast->overflow == ir::Overflow::Trap}));
+            }
+            default: break;
+        }
+        // conv (lift.cpp: the target from the node's type, the rest from the Cast's slots)
+        ILInstruction* argument = operand(cast->x);
+        const auto target = n.type ? cil::conv_target_from(*n.type, n.info.get_as<bool>("cil.target_r") != nullptr) : std::nullopt;
+        if (argument == nullptr || !target) return std::nullopt;
+        return from(translate_conv(ConvFacts{&inst, argument, static_cast<StackType>(cast->from_stk), cil::sign_from(cast->from_signed), *target,
+                                             static_cast<ConversionKind>(conv), cast->overflow == ir::Overflow::Trap, cast->lift == ir::Lift::CSharp},
+                                   context));
+    }
+    if (const auto* binary = ir::get<ir::Binary>(&n)) {
+        ILInstruction* left = operand(binary->left);
+        ILInstruction* right = operand(binary->right);
+        if (left == nullptr || right == nullptr) return std::nullopt;
+        if (binary->sym) {
+            // a user-defined && or || (lift.cpp: the operator method the symbol)
+            const IMethod* method = cil::clr_method(binary->sym);
+            if (method == nullptr) return std::nullopt;
+            return from(translate_user_defined_logic_operator(LogicOperatorFacts{&inst, method, left, right}));
+        }
+        if (binary->lift == ir::Lift::ThreeValued && (binary->op == "&&" || binary->op == "||")) {
+            const bool both = binary->op == "&&";
+            return from(handle_three_valued_logic(LogicOperatorFacts{&inst, nullptr, left, right}, both ? BinaryOperatorType::BitwiseAnd : BinaryOperatorType::BitwiseOr,
+                                                  both ? ExpressionType::And : ExpressionType::Or));
+        }
+        if (binary->op == "??") {
+            // a ?? b (lift.cpp: the kind of coalescing; the underlying result type the left operand's stack slot)
+            return from(translate_null_coalescing(NullCoalescingFacts{&inst, left, right,
+                                                                      static_cast<il::NullCoalescingKind>(binary->coalesce.value_or(ir::Coalesce::Ref)),
+                                                                      static_cast<StackType>(binary->left_stk)}));
+        }
+        const auto left_type = static_cast<StackType>(binary->left_stk);
+        const auto right_type = static_cast<StackType>(binary->right_stk);
+        if (const auto kind = cil::comparison_from(binary->op)) {
+            // comp (lift.cpp: the comparison operator; its input type the left operand's)
+            return from(translate_comp_facts(CompFacts{&inst, *kind, static_cast<il::ComparisonLiftingKind>(binary->lift), left_type,
+                                                       cil::sign_from(binary->is_signed), left, right}));
+        }
+        if (const auto op = cil::binary_op_from(binary->op)) {
+            // binary.<op>
+            return from(translate_binary_numeric(BinaryNumericFacts{&inst, *op, left, right, left_type, right_type, binary->overflow == ir::Overflow::Trap,
+                                                                    cil::sign_from(binary->is_signed), binary->lift == ir::Lift::CSharp,
+                                                                    il::BinaryNumericInstruction::compute_result_type(*op, left_type, right_type)},
+                                                 context));
+        }
+        return std::nullopt;
+    }
+    return std::nullopt;
 }
 
 }  // namespace cb::dotnet::decompiler::csharp

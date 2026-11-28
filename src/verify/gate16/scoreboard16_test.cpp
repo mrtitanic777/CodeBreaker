@@ -8,7 +8,7 @@
 namespace {
 namespace sb = cb::verify::gate16::scoreboard16;
 namespace m16 = cb::verify::authored::match16;
-using cb::verify::ByteMatch;
+using cb::store::ByteMatch;
 
 sb::Masked masked(std::initializer_list<std::uint8_t> code, std::initializer_list<std::uint8_t> mask = {}) {
     sb::Masked m;
@@ -183,8 +183,8 @@ CB_TEST("verify.scoreboard16.arguments", [] {
 CB_TEST("verify.scoreboard16.openwatcom_for_real", [] {
     const auto root = cb::fs::get_env("CB_OPENWATCOM");
     if (!root) return;   // (not set up: nothing to run)
-    const cb::build::watcom::OpenWatcom ow{cb::fs::from_text(*root)};
-    if (ow.cc(cb::build::watcom::Target::Win16).empty()) return;
+    const cb::toolchain::watcom::OpenWatcom ow{cb::fs::from_text(*root)};
+    if (ow.cc(cb::toolchain::watcom::Target::Win16).empty()) return;
     const std::map<std::string, std::string> texts = {
         {"add1", "int add1(int a) { return a + 1; }"},
         {"twice", "int twice(int a) { return a + a; }"},

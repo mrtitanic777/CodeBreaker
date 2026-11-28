@@ -11,7 +11,7 @@
 #include "emulate/allegrex.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
-#include "engine/pcode_cpu_allegrex.hpp"
+#include "emulate/cpu/pcode_cpu_allegrex.hpp"
 #include "formats/read.hpp"
 #include "platforms/psp.hpp"
 #include "formats/psp.hpp"
@@ -20,19 +20,6 @@
 // What `info` says of the lane's files (formats/detect.hpp), as it was written in formats/detect.cpp.
 namespace cb::formats::detect {
 namespace {
-std::optional<std::vector<Detected>> info_psp(const DetectInput& in) {
-    [[maybe_unused]] const ByteView file = in.file;
-    [[maybe_unused]] const ByteView head = in.head;
-    [[maybe_unused]] const ByteView h4 = clamped(head, 0, 4);
-    [[maybe_unused]] const std::uint64_t size = in.size;
-    [[maybe_unused]] const std::string_view name = in.name;
-    if (size >= 40 && head.size() >= 40 && starts_with(head, 0, std::string_view("\0PBP", 4))) {   // an EBOOT.PBP: its DATA.PSP is an ELF, or an encrypted ~PSP module (recorded, not handled)
-        const std::uint32_t at = get<std::uint32_t>(file, 8 + 4 * 6, "detect");
-        if (at + 4 <= size && starts_with(file, at, "~PSP")) return one("PSP EBOOT.PBP (encrypted ~PSP module)", "not handled: the module is encrypted", "psp", "gap");
-        if (at + 4 <= size && starts_with(file, at, "" "ELF")) return one("PSP EBOOT.PBP", std::format("DATA.PSP at 0x{:X}, {} bytes", at, size), "psp", "reach");
-    }
-    return std::nullopt;
-}
 }  // namespace
 }  // namespace cb::formats::detect
 
@@ -111,7 +98,7 @@ vl::Effects effects(const stdfs::path& path, std::uint32_t entry, const vl::Stat
     options.max_steps = kSteps;
     for (std::size_t i = 0; i < 4; ++i) options.a[i] = static_cast<std::uint32_t>(at(state, i == 0 ? "a0" : i == 1 ? "a1" : i == 2 ? "a2" : "a3"));
     options.s[0] = static_cast<std::uint32_t>(at(state, "s0"));
-    const emulate::allegrex::RunResult run = pcode_cpu::call(bus, entry, options);
+    const emulate::allegrex::RunResult run = emulate::pcode_cpu::call(bus, entry, options);
     std::map<std::uint32_t, std::uint8_t> was(before.begin(), before.end());
     std::vector<std::string> changed;
     for (const auto& [address, value] : bus.memory().changes(1 << 20)) {
@@ -170,7 +157,6 @@ void register_psp_lane() {
         .platform = platforms::psp,
         .probe = [](const stdfs::path& p) { return formats::psp::probe(p); },
         .make_spec = psp_lane_spec,
-        .detectors = {{.priority = 180, .detect = formats::detect::info_psp}},
     });
 }
 

@@ -1,0 +1,37 @@
+// source/console_shapes.hpp -- inside the console writer (console_writer.hpp): the shapes a description names, each in its own file.
+#pragma once
+
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "source/console_writer.hpp"
+
+namespace cb::source::console_writer {
+
+// The `banked` shape (console_banked.cpp). `head` is the head comment's lines, said already.
+image_writer::Written write_banked(const Description& d, const Loaded& program, const std::vector<std::string>& head, const Values& values,
+                                   std::string_view file_name, const std::filesystem::path& folder);
+
+// The `cart6502` shape (console_cart6502.cpp).
+image_writer::Written write_cart6502(const Description& d, const Loaded& program, const std::vector<std::string>& head, std::string_view file_name,
+                                     const std::filesystem::path& folder);
+
+// The `segmented` shape (console_segmented.cpp).
+image_writer::Written write_segmented(const Description& d, const Loaded& program, const std::vector<std::string>& head, const Values& values,
+                                      std::string_view file_name, const std::filesystem::path& folder);
+
+// The `vectored` shape (console_vectored.cpp).
+image_writer::Written write_vectored(const Description& d, const Loaded& program, const std::vector<std::string>& head, const Values& values,
+                                     std::string_view file_name, const std::filesystem::path& folder);
+
+// The loaders whose code keeps a state flow follows (console_pce.cpp, console_snes.cpp).
+namespace pce_code {
+Loaded load_pce_file(const std::filesystem::path& file);
+}
+namespace snes_code {
+Loaded load_snes_file(const std::filesystem::path& file);
+}
+
+}  // namespace cb::source::console_writer

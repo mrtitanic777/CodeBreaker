@@ -4,6 +4,8 @@
 #include "source/isa_sleigh.hpp"
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cctype>
 #include <cstdlib>
 #include <condition_variable>
@@ -185,6 +187,161 @@ std::string fold_operands(const std::string& text, std::int64_t pc) {
     return out;
 }
 
+// `text` with each hex number of 0x8000 to 0xFFFF written as the 16-bit signed number it stands for (`lis r4,0x8200` is `lis r4,-0x7e00`: the
+// description's field is signed, and an assembly source writes the half as the unsigned number it is).
+std::string signed_halves(const std::string& text) {
+    std::string out;
+    for (std::size_t k = 0; k < text.size();) {
+        if (text[k] == '0' && k + 2 < text.size() && text[k + 1] == 'x' && k > 0 && text[k - 1] == ',') {   // (an operand after a comma: the first operand of `beq 0x9000` is an address, not a signed half)
+            std::size_t e = k + 2;
+            while (e < text.size() && std::isxdigit(static_cast<unsigned char>(text[e]))) ++e;
+            const std::optional<std::uint64_t> n = text::parse_int<std::uint64_t>(std::string_view(text).substr(k + 2, e - k - 2), 16);
+            if (n && *n >= 0x8000 && *n <= 0xFFFF && !(e < text.size() && word_char(text[e]))) {
+                out += std::format("-0x{:x}", 0x10000 - *n);
+                k = e;
+                continue;
+            }
+        }
+        out += text[k++];
+    }
+    return out;
+}
+
+// `text` with the blanks around an operator of a constant expression taken out (`#IO >> 24` is `#IO>>24`: the folding below reads a run of number and operator characters).
+std::string compact_operators(const std::string& text) {
+    std::string out;
+    for (std::size_t k = 0; k < text.size(); ++k) {
+        const char c = text[k];
+        if (c == ' ' || c == '\t') {
+            std::size_t e = k;
+            while (e < text.size() && (text[e] == ' ' || text[e] == '\t')) ++e;
+            const char before = out.empty() ? '\0' : out.back();
+            const char after = e < text.size() ? text[e] : '\0';
+            const auto op = [](char x) { return x != '\0' && std::string_view("<>+*/&|^").find(x) != std::string_view::npos; };
+            const auto joins = [](char x) { return std::isalnum(static_cast<unsigned char>(x)) != 0 || x == ')' || x == '('; };
+            if (op(before) || op(after) || (after == '-' && joins(before))) {
+                k = e - 1;
+                continue;
+            }
+        }
+        out += c;
+    }
+    return out;
+}
+
+// `mfc0 s0,12` with its coprocessor register number written as the description's name for it (`mfc0 s0,Status`); the line as it was for any other.
+std::string mips_register_names(std::string_view line) {
+    static const std::array<std::string_view, 32> cop0 = {"Index", "Random", "EntryLo0", "EntryLo1", "Context", "PageMask", "Wired", "HWREna", "BadVAddr", "Count", "EntryHi", "Compare", "Status", "Cause", "EPC", "PRId",
+                                                          "Config", "LLAddr", "WatchLo", "WatchHi", "XContext", "cop0_reg21", "cop0_reg22", "Debug", "DEPC", "PerfCnt", "ErrCtl", "CacheErr", "TagLo", "TagHi", "ErrorEPC", "DESAVE"};
+    const std::string_view t = text::trim(line);
+    const std::size_t blank = t.find_first_of(" \t");
+    if (blank == std::string_view::npos) return std::string(line);
+    const std::string_view head = t.substr(0, blank);
+    const bool control = text::iequals(head, "cfc1") || text::iequals(head, "ctc1");
+    const bool cop0_move = text::iequals(head, "mfc0") || text::iequals(head, "mtc0") || text::iequals(head, "dmfc0") || text::iequals(head, "dmtc0");
+    if (!control && !cop0_move) return std::string(line);
+    const std::size_t comma = t.rfind(',');
+    if (comma == std::string_view::npos) return std::string(line);
+    std::string_view number = text::trim(t.substr(comma + 1));
+    if (!number.empty() && number.front() == '$') number.remove_prefix(1);
+    const std::optional<std::int64_t> n = build::parse_number(number);
+    if (!n || *n < 0 || *n > 31) return std::string(line);
+    std::string_view name;
+    if (cop0_move) name = cop0[static_cast<std::size_t>(*n)];
+    else if (*n == 0) name = "fir";
+    else if (*n == 25) name = "fccr";
+    else if (*n == 26) name = "fexr";
+    else if (*n == 28) name = "fenr";
+    else if (*n == 31) name = "fcsr";
+    else return std::string(line);
+    return std::string(t.substr(0, comma + 1)) + std::string(name);
+}
+
+// `fmov s0, #1.0`: the description writes the floating-point immediate as the bits of the number (`fmov s0, 0x3f800000`; a double register: 64 bits).
+std::string a64_fmov_immediate(std::string_view line) {
+    const std::string_view t = text::trim(line);
+    if (!text::istarts_with(t, "fmov ")) return std::string(line);
+    const std::size_t comma = t.find(',');
+    if (comma == std::string_view::npos) return std::string(line);
+    const std::string_view reg = text::trim(t.substr(5, comma - 5));
+    std::string_view number = text::trim(t.substr(comma + 1));
+    if (reg.size() < 2 || (reg.front() != 's' && reg.front() != 'd') || !number.starts_with('#')) return std::string(line);
+    number.remove_prefix(1);
+    if (number.find('.') == std::string_view::npos && number.find('e') == std::string_view::npos) return std::string(line);
+    char* end = nullptr;
+    const std::string text_number(number);
+    const double d = std::strtod(text_number.c_str(), &end);
+    if (end == text_number.c_str() || *end != '\0') return std::string(line);
+    if (reg.front() == 's') return std::format("fmov {}, 0x{:x}", reg, std::bit_cast<std::uint32_t>(static_cast<float>(d)));
+    return std::format("fmov {}, 0x{:x}", reg, std::bit_cast<std::uint64_t>(d));
+}
+
+// `text` with each `#0x..` immediate written in decimal (`asr x1, x1, #4`, `lsl #16`: the description writes a shift and a bit-field's numbers so), and a
+// W register's negative immediate as the 32-bit number it is (`mov w0, #-0x16ec` is `mov w0, #0xffffe914`).
+std::string decimal_immediates(const std::string& text) {
+    std::string out;
+    for (std::size_t k = 0; k < text.size(); ++k) {
+        if (text[k] == '#') {
+            std::size_t e = k + 1;
+            const bool negative = e < text.size() && text[e] == '-';
+            if (negative) ++e;
+            if (e + 2 < text.size() && text[e] == '0' && text[e + 1] == 'x') {
+                std::size_t f = e + 2;
+                while (f < text.size() && std::isxdigit(static_cast<unsigned char>(text[f])) != 0) ++f;
+                const std::optional<std::uint64_t> v = text::parse_int<std::uint64_t>(std::string_view(text).substr(e + 2, f - e - 2), 16);
+                if (v && f - e - 2 <= 16) {
+                    out += std::format("#{}{}", negative ? "-" : "", *v);
+                    k = f - 1;
+                    continue;
+                }
+            }
+        }
+        out += text[k];
+    }
+    return out;
+}
+
+// `mov w0,#-0x16ec` as the 32-bit number (the description prints a W register's complement unsigned).
+std::string a64_negative_w_immediate(std::string_view line) {
+    const std::string_view t = text::trim(line);
+    if (!text::istarts_with(t, "mov w")) return std::string(line);
+    const std::size_t at = t.find(",#-0x");
+    if (at == std::string_view::npos) {
+        const std::size_t spaced = t.find(", #-0x");
+        if (spaced == std::string_view::npos) return std::string(line);
+        const std::optional<std::uint64_t> v = text::parse_int<std::uint64_t>(t.substr(spaced + 6), 16);
+        if (!v || *v > 0x80000000ull) return std::string(line);
+        return std::format("{}, #0x{:x}", t.substr(0, spaced), static_cast<std::uint32_t>(0u - static_cast<std::uint32_t>(*v)));
+    }
+    const std::optional<std::uint64_t> v = text::parse_int<std::uint64_t>(t.substr(at + 5), 16);
+    if (!v || *v > 0x80000000ull) return std::string(line);
+    return std::format("{},#0x{:x}", t.substr(0, at), static_cast<std::uint32_t>(0u - static_cast<std::uint32_t>(*v)));
+}
+
+// AArch64's wide immediates written with their shift (`movk x1, #0xbcd4, lsl #16`) as the description writes them: the shifted number
+// (`movk x1,#0xbcd40000`; a movz is its `mov`, a movn the `mov` of the complement). The line as it was for any other.
+std::string a64_wide_immediate(std::string_view line) {
+    std::string flat;
+    for (const char c : text::trim(line))
+        if (c != ' ' && c != '\t') flat += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const bool movk = flat.starts_with("movk"), movz = flat.starts_with("movz"), movn = flat.starts_with("movn");
+    if (!movk && !movz && !movn) return std::string(line);
+    const std::size_t comma = flat.find(",#");
+    const std::size_t lsl = flat.find(",lsl#");
+    if (comma == std::string::npos || lsl == std::string::npos || lsl < comma) return std::string(line);
+    const std::string reg = flat.substr(4, comma - 4);
+    const std::optional<std::int64_t> imm = build::parse_number(std::string_view(flat).substr(comma + 2, lsl - comma - 2));
+    const std::optional<std::int64_t> shift = build::parse_number(std::string_view(flat).substr(lsl + 5));
+    if (!imm || !shift || *shift < 0 || *shift > 48 || reg.empty()) return std::string(line);
+    const bool wide = reg.front() == 'x';
+    std::uint64_t v = static_cast<std::uint64_t>(*imm) << *shift;
+    if (!wide) v &= 0xFFFFFFFFull;
+    if (movk) return std::format("movk {},#0x{:x}, lsl #{}", reg, static_cast<std::uint64_t>(*imm), *shift);   // (the description counts the shift in decimal)
+    if (movz) return std::format("mov {},#0x{:x}", reg, v);
+    const std::int64_t complement = wide ? static_cast<std::int64_t>(~v) : static_cast<std::int64_t>(static_cast<std::int32_t>(~static_cast<std::uint32_t>(v)));
+    return std::format("mov {},#{}0x{:x}", reg, complement < 0 ? "-" : "", static_cast<std::uint64_t>(complement < 0 ? -complement : complement));
+}
+
 class SleighSyntax final : public build::Encoder {
 public:
     SleighSyntax(const std::filesystem::path& sla, const std::vector<std::pair<std::string, int>>& context)
@@ -234,7 +391,118 @@ public:
     // The line with each label it names replaced by the label's value (the description knows numbers and its own names, not the
     // program's labels); the instruction's shortest encoding. A line that encodes to nothing while it names a word that is no label
     // is taken to name a label not defined yet (the first pass meets labels defined further on).
+    // ARM's unified syntax says some things the description writes otherwise by the state the code is in: `nop`, `push` and `pop`, and
+    // a Thumb instruction's `s` (every Thumb data operation of the 16-bit set sets the flags; the description's own name for it has none).
     Result<Bytes> assemble(std::string_view line, std::int64_t pc, const build::Labels& labels) const override {
+        // AArch64's page forms: `adrp x0, symbol` takes the symbol's page, `:lo12:symbol` its offset in the page
+        if (const std::string_view t = text::trim(line); text::istarts_with(t, "adrp ") || t.find(":lo12:") != std::string_view::npos) {
+            std::string text_out(t);
+            if (const std::size_t at = text_out.find(":lo12:"); at != std::string::npos) {
+                std::size_t end = at + 6;
+                while (end < text_out.size() && text_out[end] != ',' && text_out[end] != ']' && text_out[end] != ' ') ++end;
+                const Result<std::int64_t> v = value(std::string_view(text_out).substr(at + 6, end - at - 6), labels, pc);
+                if (!v.ok()) return Failure(v.error().clone());
+                text_out = text_out.substr(0, at) + std::format("#0x{:x}", static_cast<std::uint64_t>(v.value()) & 0xFFF) + text_out.substr(end);
+            } else {
+                const std::size_t comma = text_out.find(',');
+                if (comma != std::string::npos) {
+                    const Result<std::int64_t> v = value(text::trim(std::string_view(text_out).substr(comma + 1)), labels, pc);
+                    if (!v.ok()) return Failure(v.error().clone());
+                    text_out = text_out.substr(0, comma + 1) + std::format("0x{:x}", static_cast<std::uint64_t>(v.value()) & ~std::uint64_t{0xFFF});
+                }
+            }
+            return assemble_arm(text_out, pc, labels);
+        }
+        Result<Bytes> first = assemble_arm(line, pc, labels);
+        if (first.ok() || build::is_undefined(first.error())) return first;
+        // MIPS names a coprocessor register by number (`mfc0 $s0, $12`, `ctc1 $t1, $31`); the description names it (Status, fcsr)
+        if (const std::string named = mips_register_names(line); named != line) {
+            Result<Bytes> r = assemble_arm(named, pc, labels);
+            if (r.ok() || build::is_undefined(r.error())) return r;
+        }
+        if (const std::string w = a64_negative_w_immediate(line); w != line) {
+            Result<Bytes> r = assemble_arm(w, pc, labels);
+            if (r.ok() || build::is_undefined(r.error())) return r;
+        }
+        if (const std::string decimal = decimal_immediates(std::string(text::trim(line))); decimal != text::trim(line)) {
+            Result<Bytes> r = assemble_arm(decimal, pc, labels);
+            if (r.ok() || build::is_undefined(r.error())) return r;
+        }
+        if (const std::string bits = a64_fmov_immediate(line); bits != line) {
+            Result<Bytes> r = assemble_arm(bits, pc, labels);
+            if (r.ok() || build::is_undefined(r.error())) return r;
+        }
+        if (const std::string wide = a64_wide_immediate(line); wide != line) {
+            Result<Bytes> r = assemble_arm(wide, pc, labels);
+            if (r.ok() || build::is_undefined(r.error())) return r;
+        }
+        // an immediate the description writes without its `#` (AArch64's `svc #0x21` is `svc 0x21`)
+        if (const std::string_view hashed = text::trim(line); hashed.find('#') != std::string_view::npos && hashed.find("adr") != 0) {
+            std::string plain(hashed);
+            std::erase(plain, '#');
+            Result<Bytes> r = assemble_arm(plain, pc, labels);
+            if (r.ok() || build::is_undefined(r.error())) return r;
+        }
+        // MIPS's `la rt, address`: the two instructions that load an address (the description has no pseudo-instructions)
+        const std::string_view t = text::trim(line);
+        if (text::istarts_with(t, "la ") || text::istarts_with(t, "la\t")) {
+            const std::vector<std::string_view> parts = build::split_items(text::trim(t.substr(3)), true);
+            if (parts.size() == 2) {
+                const Result<std::int64_t> v = value(parts[1], labels, pc);
+                if (!v.ok()) return Failure(v.error().clone());
+                const std::uint32_t address = static_cast<std::uint32_t>(v.value());
+                const std::uint32_t high = (address + 0x8000) >> 16;
+                const std::int32_t low = static_cast<std::int16_t>(address & 0xFFFF);
+                const std::string reg(parts[0]);
+                Result<Bytes> lui = assemble_arm(std::format("lui {},0x{:x}", reg, high & 0xFFFF), pc, labels);
+                if (!lui.ok()) return first;
+                Result<Bytes> add = assemble_arm(std::format("addiu {},{},{}{:#x}", reg, reg, low < 0 ? "-" : "", static_cast<std::uint32_t>(low < 0 ? -low : low)), pc + 4, labels);
+                if (!add.ok()) return first;
+                Bytes both = lui.value();
+                both.insert(both.end(), add.value().begin(), add.value().end());
+                return both;
+            }
+        }
+        return first;
+    }
+
+    Result<Bytes> assemble_arm(std::string_view line, std::int64_t pc, const build::Labels& labels) const {
+        int thumb = -1;
+        for (const auto& [name, value] : context_)
+            if (name == "TMode") thumb = value;
+        if (thumb < 0) return assemble_core(line, pc, labels);
+        const std::string_view t = text::trim(line);
+        if (thumb == 1 && text::istarts_with(t, "swi ")) return assemble_core("svc " + std::string(text::trim(t.substr(4))), pc, labels);   // (Thumb's description calls it svc)
+        if (text::iequals(t, "nop")) return assemble_core(thumb != 0 ? "mov r8,r8" : "mov r0,r0", pc, labels);
+        if (thumb == 0) {   // (`push {r4,lr}`, `popne {pc}`: the store and load of the stack, under a condition)
+            const std::size_t blank = t.find_first_of(" \t");
+            const std::string_view head = blank == std::string_view::npos ? t : t.substr(0, blank);
+            for (const auto& [name, real] : {std::pair<std::string_view, std::string_view>{"push", "stmdb"}, {"pop", "ldmia"}})
+                if (blank != std::string_view::npos && head.size() >= name.size() && text::istarts_with(head, name) && (head.size() == name.size() || head.size() == name.size() + 2))
+                    return assemble_core(std::string(real) + std::string(head.substr(name.size())) + " sp!," + std::string(text::trim(t.substr(blank))), pc, labels);
+        }
+        Result<Bytes> r = assemble_core(line, pc, labels);
+        if (r.ok() || build::is_undefined(r.error())) return r;
+        if (thumb == 0) {   // `add r1, pc, #1`: the description's `adr` of the address the sum is (the pc of an ARM instruction reads eight ahead)
+            std::string flat(t);
+            std::erase_if(flat, [](char c) { return c == ' ' || c == '\t'; });
+            const bool add = text::istarts_with(flat, "add"), sub = text::istarts_with(flat, "sub");
+            const std::size_t comma = flat.find(',');
+            if ((add || sub) && flat.size() > 3 && comma != std::string::npos && text::istarts_with(std::string_view(flat).substr(comma + 1), "pc,#")) {
+                const std::optional<std::int64_t> imm = build::parse_number(std::string_view(flat).substr(comma + 5));
+                if (imm) return assemble_core(std::format("adr {},0x{:x}", flat.substr(3, comma - 3), static_cast<std::uint64_t>(pc + 8 + (add ? *imm : -*imm))), pc, labels);
+            }
+            return r;
+        }
+        const std::size_t end = std::min(t.find_first_of(" \t"), t.size());
+        if (end > 2 && (t[end - 1] == 's' || t[end - 1] == 'S')) {
+            Result<Bytes> plain = assemble_core(std::string(t.substr(0, end - 1)) + std::string(t.substr(end)), pc, labels);
+            if (plain.ok() || build::is_undefined(plain.error())) return plain;
+        }
+        return r;
+    }
+
+    Result<Bytes> assemble_core(std::string_view line, std::int64_t pc, const build::Labels& labels) const {
         const std::string_view text = text::trim(line);
         const std::size_t mnemonic_end = std::min(text.find_first_of(" \t"), text.size());
         std::string out(text.substr(0, mnemonic_end));
@@ -319,8 +587,12 @@ public:
         const std::vector<std::vector<std::uint8_t>> encodings = assembler_.assemble_first(out, static_cast<std::uint64_t>(pc));
         if (!encodings.empty()) return remember(encodings.front());
         // (an operand written as an expression or a function of an address: assembled as the number it is)
-        if (const std::string folded = fold_operands(out, pc); folded != out) {
+        if (const std::string folded = fold_operands(compact_operators(out), pc); folded != out) {
             const std::vector<std::vector<std::uint8_t>> enc = assembler_.assemble_first(folded, static_cast<std::uint64_t>(pc));
+            if (!enc.empty()) return remember(enc.front());
+        }
+        if (const std::string wrapped = signed_halves(out); wrapped != out) {
+            const std::vector<std::vector<std::uint8_t>> enc = assembler_.assemble_first(wrapped, static_cast<std::uint64_t>(pc));
             if (!enc.empty()) return remember(enc.front());
         }
         // Which unknown word is the label not defined yet? The one that, as a number, makes the line an instruction (in `JR NZ,ahead`

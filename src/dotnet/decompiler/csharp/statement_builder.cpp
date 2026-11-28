@@ -1,5 +1,7 @@
 // dotnet/decompiler/csharp/statement_builder.cpp -- see statement_builder.hpp.
 #include "dotnet/decompiler/csharp/statement_builder.hpp"
+#include "translate/frontends/cil/cil_names.hpp"
+#include "dotnet/decompiler/csharp/l2_body.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -124,14 +126,14 @@ ConstantValue string_key_value(const std::optional<std::string>& key) {
 
 StatementBuilder::StatementBuilder(const typesystem::DecompilerTypeSystem& type_system, const typesystem::ITypeResolveContext& decompilation_context,
                                    il::ILFunction* current_function, const DecompilerSettings& settings, DecompileRun& run,
-                                   const util::CancellationToken& cancellation_token)
+                                   const util::CancellationToken& cancellation_token, L2Body* l2)
     : decompile_run(run),
       current_function_(current_function),
       type_system_(&type_system),
       decompilation_context_(&decompilation_context),
       settings_(&settings),
       cancellation_token_(cancellation_token) {
-    expr_builder_ = std::make_unique<ExpressionBuilder>(this, type_system, decompilation_context, current_function, settings, run, cancellation_token);
+    expr_builder_ = std::make_unique<ExpressionBuilder>(this, type_system, decompilation_context, current_function, settings, run, cancellation_token, l2);
     current_return_container = cast_inst<il::BlockContainer>(current_function->body());
     current_is_iterator = current_function->is_iterator;
     current_result_type = current_function->is_async() ? current_function->async_return_type : current_function->return_type;
@@ -141,7 +143,223 @@ StatementBuilder::~StatementBuilder() = default;
 
 Statement* StatementBuilder::convert(il::ILInstruction* inst) {
     cancellation_token_.throw_if_cancellation_requested();
+    if (L2Body* l2 = expr_builder().l2) {
+        Statement* from_l2 = nullptr;
+        if (const translate::ir::Node* node = l2->node(inst)) from_l2 = convert_from_l2(*node, *inst);
+        l2->count(from_l2 != nullptr, *inst);
+        if (from_l2 != nullptr) return from_l2;
+    }
     return il::accept_visitor(*inst, *this);
+}
+
+// Each is the visitor below reading the same facts from the node (ILAST_TO_L2.md section 1.2): Empty (nop: its comment is the note), Throw
+// (throw: the operand; rethrow: none), If in a statement place (if: the condition, then the branches; an absent or empty else branch is
+// a nop), Return and Break (leave), Goto (br), YieldReturn, Sync (lock), Fixed (fixed), Try (using, try-finally, try-fault, try-catch),
+// a Block or a container's Labeled block, a Region (a container: a loop, a switch, a block), and an expression in a statement place.
+// An operand or a body is translated through its own instruction (which reads its node in turn).
+Statement* StatementBuilder::convert_from_l2(const translate::ir::Node& n, il::ILInstruction& inst) {
+    namespace ir = translate::ir;
+    L2Body& l2 = *expr_builder().l2;
+    // An operand or a body: the instruction its node was lifted to, while it is still where the node is (see translate_from_l2), below
+    // `parent` (this instruction, or a handler).
+    const auto instruction_of = [&](const ir::Node* child, const il::ILInstruction* parent = nullptr) -> il::ILInstruction* {
+        while (const auto* e = ir::get<ir::ExprStmt>(child)) child = e->expr;
+        il::ILInstruction* i = child != nullptr ? l2.instruction(child) : nullptr;
+        const il::ILInstruction* holder = parent != nullptr ? parent : &inst;
+        return i != nullptr && i->parent() == holder && holder->get_child(i->child_index()) == i ? i : nullptr;
+    };
+    const auto from = [&](Statement* s) {
+        s->add_annotation(make<L2NodeAnnotation>(&n));
+        return s;
+    };
+    const auto container_of = [&](const std::string& label) -> il::BlockContainer* {
+        // a region's label is its entry block's: the Labeled block, in the Region the container was lowered to
+        ir::Node* labeled = l2.index().block(label);
+        ir::Node* region = labeled != nullptr ? l2.index().place(labeled).parent : nullptr;
+        return region != nullptr ? il::as<il::BlockContainer>(l2.instruction(region)) : nullptr;
+    };
+    if (const auto* empty = ir::get<ir::Empty>(&n)) {
+        auto* stmt = make<syntax::EmptyStatement>();
+        if (empty->note && !empty->note->empty()) stmt->add_trailing_trivia(make<syntax::Comment>(*empty->note));
+        return from(with_il_instruction(stmt, &inst));
+    }
+    if (const auto* thrown = ir::get<ir::Throw>(&n)) {
+        if (thrown->expr == nullptr) return from(with_il_instruction(make<syntax::ThrowStatement>(), &inst));
+        il::ILInstruction* operand = instruction_of(thrown->expr);
+        if (operand == nullptr) return nullptr;
+        TranslatedExpression argument = expr_builder().translate(operand);
+        return from(with_il_instruction(make<syntax::ThrowStatement>(argument), &inst));
+    }
+    if (const auto* branch = ir::get<ir::If>(&n)) {
+        il::ILInstruction* condition_inst = instruction_of(branch->cond);
+        const auto* then_node = std::get_if<ir::Node*>(&branch->then);
+        il::ILInstruction* then_inst = then_node != nullptr ? instruction_of(*then_node) : nullptr;
+        const auto* else_node = std::get_if<ir::Node*>(&branch->orelse);
+        const bool no_else = else_node == nullptr || *else_node == nullptr || ir::is<ir::Empty>(*else_node);
+        il::ILInstruction* else_inst = no_else ? nullptr : instruction_of(*else_node);
+        if (condition_inst == nullptr || then_inst == nullptr || (!no_else && else_inst == nullptr)) return nullptr;
+        TranslatedExpression condition = expr_builder().translate_condition(condition_inst);
+        Statement* true_statement = convert(then_inst);
+        Statement* false_statement = no_else ? nullptr : convert(else_inst);
+        return from(with_il_instruction(make<syntax::IfElseStatement>(condition, true_statement, false_statement), &inst));
+    }
+    if (const auto* ret = ir::get<ir::Return>(&n)) {
+        // leave out of the function's body (lift.cpp: a Return leaves the body of the function it is in)
+        il::ILInstruction* value = ret->expr != nullptr ? instruction_of(ret->expr) : nullptr;
+        if ((ret->expr != nullptr && value == nullptr) || current_return_container == nullptr) return nullptr;
+        return from(translate_leave(LeaveFacts{&inst, current_return_container, value}));
+    }
+    if (const auto* brk = ir::get<ir::Break>(&n)) {
+        // leave out of another container: the region whose entry block the label names
+        il::BlockContainer* container = brk->label ? container_of(*brk->label) : nullptr;
+        il::ILInstruction* value = brk->value != nullptr ? instruction_of(brk->value) : nullptr;
+        if (container == nullptr || (brk->value != nullptr && value == nullptr)) return nullptr;
+        return from(translate_leave(LeaveFacts{&inst, container, value}));
+    }
+    if (const auto* jump = ir::get<ir::Goto>(&n)) {
+        // br: the block the label names
+        const ir::Node* labeled = jump->label ? l2.index().block(*jump->label) : nullptr;
+        auto* block = labeled != nullptr ? il::as<il::Block>(l2.instruction(labeled)) : nullptr;
+        if (block == nullptr) return nullptr;
+        return from(translate_branch(BranchFacts{&inst, block}));
+    }
+    if (const auto* yield = ir::get<ir::YieldReturn>(&n)) {
+        il::ILInstruction* value = instruction_of(yield->expr);
+        if (value == nullptr) return nullptr;
+        return from(translate_yield_return(YieldReturnFacts{&inst, value}));
+    }
+    if (const auto* sync = ir::get<ir::Sync>(&n)) {
+        il::ILInstruction* on = instruction_of(sync->lock);
+        il::ILInstruction* body = instruction_of(sync->body);
+        if (on == nullptr || body == nullptr) return nullptr;
+        return from(translate_lock(LockFacts{&inst, on, body}));
+    }
+    if (ir::is<ir::Switch>(&n)) {
+        // switch in a statement place, outside a container of its own
+        auto* self = il::as<il::SwitchInstruction>(&inst);
+        std::optional<SwitchFacts> facts = self != nullptr ? l2.switch_facts(n, *self) : std::nullopt;
+        if (!facts) return nullptr;
+        return from(translate_switch_statement(*facts));
+    }
+    if (const auto* fixed = ir::get<ir::Fixed>(&n)) {
+        // fixed (lift.cpp: the pinned variable a Local of the variable, its value the Local's)
+        const auto* local = ir::get<ir::Local>(fixed->var);
+        il::ILVariable* v = local != nullptr && local->sym ? l2.variable(local->sym.get()) : nullptr;
+        il::ILInstruction* init = local != nullptr ? instruction_of(local->init) : nullptr;
+        il::ILInstruction* body = instruction_of(fixed->body);
+        if (v == nullptr || init == nullptr || body == nullptr) return nullptr;
+        return from(translate_pinned_region(PinnedRegionFacts{&inst, v, init, body}));
+    }
+    if (const auto* attempt = ir::get<ir::Try>(&n)) {
+        // using, try-finally, try-fault, try-catch (lift.cpp: by the resources and handlers the Try has)
+        il::ILInstruction* body = instruction_of(attempt->body);
+        if (body == nullptr) return nullptr;
+        if (!attempt->resources.empty()) {
+            const auto* resource = attempt->resources.size() == 1 ? ir::get<ir::Local>(attempt->resources.front()) : nullptr;
+            auto* self = il::as<il::UsingInstruction>(&inst);
+            il::ILVariable* v = resource != nullptr && resource->sym ? l2.variable(resource->sym.get()) : nullptr;
+            il::ILInstruction* init = resource != nullptr ? instruction_of(resource->init) : nullptr;
+            if (self == nullptr || v == nullptr || init == nullptr) return nullptr;
+            const auto has = [&](std::string_view mod) { return std::find(resource->mods.begin(), resource->mods.end(), mod) != resource->mods.end(); };
+            return from(translate_using(UsingFacts{self, v, init, body, has("await"), has("ref_struct")}));
+        }
+        if (attempt->finally_body != nullptr || attempt->fault_body != nullptr) {
+            const bool fault = attempt->finally_body == nullptr;
+            il::ILInstruction* handler = instruction_of(fault ? attempt->fault_body : attempt->finally_body);
+            if (handler == nullptr) return nullptr;
+            const TryHandlerFacts facts{&inst, body, handler};
+            return from(fault ? translate_try_fault(facts) : translate_try_finally(facts));
+        }
+        TryCatchFacts facts{&inst, body, {}};
+        facts.handlers.reserve(attempt->catches.size());
+        for (const ir::Node* c : attempt->catches) {
+            const auto* katch = ir::get<ir::Catch>(c);
+            auto* handler = il::as<il::TryCatchHandler>(l2.instruction(c));
+            il::ILVariable* v = katch != nullptr && katch->sym ? l2.variable(katch->sym.get()) : nullptr;
+            il::ILInstruction* filter = katch != nullptr && handler != nullptr ? instruction_of(katch->filter, handler) : nullptr;
+            il::ILInstruction* handler_body = katch != nullptr && handler != nullptr ? instruction_of(katch->body, handler) : nullptr;
+            if (handler == nullptr || v == nullptr || filter == nullptr || handler_body == nullptr) return nullptr;
+            facts.handlers.push_back({handler, v, filter, handler_body});
+        }
+        return from(translate_try_catch(facts));
+    }
+    // a container's block: the Labeled, its statements the Block in it
+    const ir::Node* block_node = &n;
+    if (const auto* labeled = ir::get<ir::Labeled>(&n)) {
+        const auto* body = std::get_if<ir::Node*>(&labeled->body);
+        block_node = body != nullptr ? *body : nullptr;
+    }
+    if (ir::is<ir::Block>(block_node) || (ir::is<ir::BlockExpr>(block_node) && !ir::get<ir::BlockExpr>(block_node)->role)) {
+        // a control-flow block (lift.cpp: a Block, or a BlockExpr without a role whose result is the final instruction); a block of
+        // another kind is an expression
+        auto* block = il::as<il::Block>(&inst);
+        if (block == nullptr) return nullptr;
+        BlockFacts facts{block, nullptr};
+        if (const auto* e = ir::get<ir::BlockExpr>(block_node); e != nullptr && e->result != nullptr && !ir::is<ir::Empty>(e->result)) {
+            facts.final_instruction = l2.instruction(e->result);
+            if (facts.final_instruction == nullptr) return nullptr;
+        }
+        return from(translate_block(facts));
+    }
+    if (const auto* region = ir::get<ir::Region>(&n)) {
+        // a container (lift.cpp: a Region of Labeled blocks, the first the entry): a loop when it is one whose entry is jumped to again
+        // (the region's own entry counts one), a switch when its entry holds a switch alone, else a block of statements
+        auto* container = il::as<il::BlockContainer>(&inst);
+        const auto* entry = region->blocks.empty() ? nullptr : ir::get<ir::Labeled>(region->blocks.front());
+        if (container == nullptr || entry == nullptr || !entry->label) return nullptr;
+        BlockContainerFacts facts{container, region->kind != ir::RegionKind::Normal && l2.index().incoming(*entry->label) > 1, nullptr};
+        const ir::Node* entry_body = std::get_if<ir::Node*>(&entry->body) != nullptr ? std::get<ir::Node*>(entry->body) : nullptr;
+        const std::vector<ir::Node*>* stmts = nullptr;
+        if (const auto* b = ir::get<ir::Block>(entry_body)) stmts = &b->stmts;
+        else if (const auto* e = ir::get<ir::BlockExpr>(entry_body)) stmts = &e->stmts;
+        if (stmts == nullptr) return nullptr;
+        if (stmts->size() == 1 && ir::is<ir::Switch>(stmts->front())) {
+            facts.switch_inst = il::as<il::SwitchInstruction>(l2.instruction(stmts->front()));
+            if (facts.switch_inst == nullptr) return nullptr;
+            facts.switch_facts = l2.switch_facts(*stmts->front(), *facts.switch_inst);
+            if (!facts.switch_facts) return nullptr;
+        }
+        return from(translate_block_container(facts));
+    }
+    // An expression in a statement place (the kinds the visitor gives an ExpressionStatement: stloc and stobj without a top-level ref).
+    if (const auto* assign = ir::get<ir::Assign>(&n)) {
+        const auto* deref = ir::get<ir::Unary>(assign->target);
+        const bool plain = !assign->op && !assign->eval && !assign->sym && (ir::is<ir::Name>(assign->target) || (deref != nullptr && deref->op == "*"));
+        return from(translate_expression_statement(inst, plain));
+    }
+    // isinst is an `is`; initblk, cpblk and ckfinite have statements of their own (lift.cpp: the intrinsics' operands in order)
+    if (const auto* cast = ir::get<ir::Cast>(&n); cast != nullptr && cast->conv == ir::ConvKind::TryCast) {
+        il::ILInstruction* argument = instruction_of(cast->x);
+        const IType* type = translate::frontends::cil::clr_type(n.type);
+        if (argument == nullptr || type == nullptr) return nullptr;
+        return from(translate_is_statement(TypedUnaryFacts{&inst, argument, type}));
+    }
+    if (const auto* intrinsic = ir::get<ir::Intrinsic>(&n)) {
+        const bool copy = intrinsic->name == "mem.copy", fill = intrinsic->name == "mem.fill", finite = intrinsic->name == "cil.ckfinite";
+        if (copy || fill || finite) {
+            std::vector<il::ILInstruction*> args;
+            for (const ir::Node* a : intrinsic->args) {
+                il::ILInstruction* x = instruction_of(a);
+                if (x == nullptr) return nullptr;
+                args.push_back(x);
+            }
+            if (args.size() != (finite ? 1u : 3u)) return nullptr;
+            if (finite) return from(translate_ckfinite(MemoryBlockFacts{&inst, args[0], nullptr, nullptr, 0}));
+            const MemoryBlockFacts facts{&inst, args[0], args[1], args[2], translate::frontends::cil::unaligned_of(n)};
+            return from(copy ? translate_cpblk(facts) : translate_initblk(facts));
+        }
+    }
+    if (ir::category(n) == ir::Category::Expression || ir::is<ir::Destructure>(&n)) return from(translate_expression_statement(inst, false));
+    return nullptr;
+}
+
+TranslatedStatement StatementBuilder::translate_expression_statement(il::ILInstruction& inst, bool strip_ref) {
+    TranslatedExpression expr = expr_builder().translate(&inst);
+    // strip top-level ref on ref re-assignment
+    if (strip_ref) {
+        if (auto* dir_expr = syntax::as<syntax::DirectionExpression>(expr.expression)) expr = expr.unwrap_child(dir_expr->expression());
+    }
+    return with_il_instruction(make<syntax::ExpressionStatement>(expr), &inst);
 }
 
 syntax::BlockStatement* StatementBuilder::convert_as_block(il::ILInstruction* inst) {
@@ -154,7 +372,9 @@ TranslatedStatement StatementBuilder::default_visit(il::ILInstruction& inst) {
     return with_il_instruction(make<syntax::ExpressionStatement>(expr_builder().translate(&inst)), &inst);
 }
 
-TranslatedStatement StatementBuilder::visit_is_inst(il::IsInst& inst) {
+TranslatedStatement StatementBuilder::visit_is_inst(il::IsInst& inst) { return translate_is_statement(TypedUnaryFacts::of(inst)); }
+
+TranslatedStatement StatementBuilder::translate_is_statement(const TypedUnaryFacts& inst) {
     // isinst on top-level (unused result) can be translated in general (even for value types) by using "is" instead of "as". This can
     // happen when the result of "expr is T" is unused and the C# compiler optimizes away the null check portion of the "is" operator.
     TranslatedExpression arg = expr_builder().translate(inst.argument());
@@ -162,8 +382,8 @@ TranslatedStatement StatementBuilder::visit_is_inst(il::IsInst& inst) {
     AstType* type = expr_builder().convert_type(inst.type());
     auto* is_expr = make<syntax::IsExpression>(arg, type);
     TranslatedExpression is_translated =
-        with_rr(is_expr, make<ResolveResult>(decompilation_context_->compilation().find_type(KnownTypeCode::Boolean))).with_il_instruction(&inst);
-    return with_il_instruction(make<syntax::ExpressionStatement>(is_translated), &inst);
+        with_rr(is_expr, make<ResolveResult>(decompilation_context_->compilation().find_type(KnownTypeCode::Boolean))).with_il_instruction(inst.self);
+    return with_il_instruction(make<syntax::ExpressionStatement>(is_translated), inst.self);
 }
 
 TranslatedStatement StatementBuilder::visit_st_loc(il::StLoc& inst) {
@@ -230,10 +450,14 @@ std::vector<ConstantResolveResult*> StatementBuilder::create_typed_case_label(st
 }
 
 TranslatedStatement StatementBuilder::visit_switch_instruction(il::SwitchInstruction& inst) {
-    return with_il_instruction(translate_switch(nullptr, &inst), &inst);
+    return translate_switch_statement(SwitchFacts::of(inst));
 }
 
-syntax::SwitchStatement* StatementBuilder::translate_switch(il::BlockContainer* switch_container, il::SwitchInstruction* inst) {
+TranslatedStatement StatementBuilder::translate_switch_statement(const SwitchFacts& inst) {
+    return with_il_instruction(translate_switch(nullptr, &inst), inst.self);
+}
+
+syntax::SwitchStatement* StatementBuilder::translate_switch(il::BlockContainer* switch_container, const SwitchFacts* inst) {
     il::BlockContainer* old_break_target = break_target_;
     break_target_ = switch_container;  // 'break' within a switch would only leave the switch
     auto old_case_label_mapping = std::move(case_label_mapping_);
@@ -241,11 +465,11 @@ syntax::SwitchStatement* StatementBuilder::translate_switch(il::BlockContainer* 
 
     auto [value, type, str_to_int] = expr_builder().translate_switch_value(*inst, false);
 
-    il::SwitchSection* default_section = inst->get_default_section();
+    const SwitchSectionFacts* default_section = inst->get_default_section();
 
     auto* stmt = make<syntax::SwitchStatement>();
     stmt->set_expression(value);
-    std::vector<std::pair<il::SwitchSection*, syntax::SwitchSection*>> translation_dictionary;
+    std::vector<std::pair<const SwitchSectionFacts*, syntax::SwitchSection*>> translation_dictionary;
     // whether the branch can be translated as the case's own block: all branches to the block are in the switch container
     auto can_inline_target_block = [&](il::Branch* br) {
         if (br->target_container() != switch_container) return false;
@@ -257,7 +481,7 @@ syntax::SwitchStatement* StatementBuilder::translate_switch(il::BlockContainer* 
         return true;
     };
     // initialize C# switch sections.
-    for (il::SwitchSection* section : inst->sections) {
+    for (const SwitchSectionFacts* section : inst->sections()) {
         // This is used in the block-label mapping.
         ConstantResolveResult* first_value_resolve_result;
         auto* ast_section = make<syntax::SwitchSection>();
@@ -291,7 +515,7 @@ syntax::SwitchStatement* StatementBuilder::translate_switch(il::BlockContainer* 
         translation_dictionary.emplace_back(section, ast_section);
         stmt->switch_sections().add(ast_section);
     }
-    for (il::SwitchSection* section : inst->sections) {
+    for (const SwitchSectionFacts* section : inst->sections()) {
         syntax::SwitchSection* ast_section = nullptr;
         for (const auto& entry : translation_dictionary) {
             if (entry.first == section) ast_section = entry.second;
@@ -359,30 +583,34 @@ void StatementBuilder::convert_switch_section_body(syntax::SwitchSection* ast_se
 
 // ---- branches, leaves, jumps -----------------------------------------------------------------------------------------------------
 
-TranslatedStatement StatementBuilder::visit_branch(il::Branch& inst) {
+TranslatedStatement StatementBuilder::visit_branch(il::Branch& inst) { return translate_branch(BranchFacts::of(inst)); }
+
+TranslatedStatement StatementBuilder::translate_branch(const BranchFacts& inst) {
     if (inst.target_block() == continue_target_) {
         continue_count_++;
-        return with_il_instruction(make<syntax::ContinueStatement>(), &inst);
+        return with_il_instruction(make<syntax::ContinueStatement>(), inst.self);
     }
     if (case_label_mapping_.has_value()) {
         auto found = case_label_mapping_->find(inst.target_block());
         if (found != case_label_mapping_->end()) {
             ConstantResolveResult* label = found->second;
-            if (label == nullptr) return with_il_instruction(make<syntax::GotoDefaultStatement>(), &inst);
+            if (label == nullptr) return with_il_instruction(make<syntax::GotoDefaultStatement>(), inst.self);
             auto* goto_case = make<syntax::GotoCaseStatement>();
             goto_case->set_label_expression(expr_builder().convert_constant_value(label, true));
-            return with_il_instruction(goto_case, &inst);
+            return with_il_instruction(goto_case, inst.self);
         }
     }
-    return with_il_instruction(make<syntax::GotoStatement>(ensure_unique_label(inst.target_block())), &inst);
+    return with_il_instruction(make<syntax::GotoStatement>(ensure_unique_label(inst.target_block())), inst.self);
 }
 
-TranslatedStatement StatementBuilder::visit_leave(il::Leave& inst) {
-    if (inst.target_container() == break_target_) return with_il_instruction(make<syntax::BreakStatement>(), &inst);
+TranslatedStatement StatementBuilder::visit_leave(il::Leave& inst) { return translate_leave(LeaveFacts::of(inst)); }
+
+TranslatedStatement StatementBuilder::translate_leave(const LeaveFacts& inst) {
+    if (inst.target_container() == break_target_) return with_il_instruction(make<syntax::BreakStatement>(), inst.self);
     if (inst.target_container() == current_return_container) {
         if (current_is_iterator) {
-            return with_il_instruction(make<syntax::YieldBreakStatement>(), &inst);
-        } else if (!inst.value()->match_nop()) {
+            return with_il_instruction(make<syntax::YieldBreakStatement>(), inst.self);
+        } else if (inst.has_value()) {
             bool is_lambda_or_expr_tree =
                 current_function_->kind() == il::ILFunctionKind::ExpressionTree || current_function_->kind() == il::ILFunctionKind::Delegate;
             TranslatedExpression expr =
@@ -401,9 +629,9 @@ TranslatedStatement StatementBuilder::visit_leave(il::Leave& inst) {
                 expr = with_rr(cast, make<ConversionResolveResult>(current_result_type, expr.resolve_result, semantics::Conversion::identity_conversion()))
                            .without_il_instruction();
             }
-            return with_il_instruction(make<syntax::ReturnStatement>(expr), &inst);
+            return with_il_instruction(make<syntax::ReturnStatement>(expr), inst.self);
         } else {
-            return with_il_instruction(make<syntax::ReturnStatement>(), &inst);
+            return with_il_instruction(make<syntax::ReturnStatement>(), inst.self);
         }
     }
     std::string label;
@@ -422,7 +650,7 @@ TranslatedStatement StatementBuilder::visit_leave(il::Leave& inst) {
     } else {
         label = existing->second;
     }
-    return with_il_instruction(make<syntax::GotoStatement>(label), &inst);
+    return with_il_instruction(make<syntax::GotoStatement>(label), inst.self);
 }
 
 TranslatedStatement StatementBuilder::visit_throw(il::Throw& inst) {
@@ -432,7 +660,9 @@ TranslatedStatement StatementBuilder::visit_throw(il::Throw& inst) {
 
 TranslatedStatement StatementBuilder::visit_rethrow(il::Rethrow& inst) { return with_il_instruction(make<syntax::ThrowStatement>(), &inst); }
 
-TranslatedStatement StatementBuilder::visit_yield_return(il::YieldReturn& inst) {
+TranslatedStatement StatementBuilder::visit_yield_return(il::YieldReturn& inst) { return translate_yield_return(YieldReturnFacts::of(inst)); }
+
+TranslatedStatement StatementBuilder::translate_yield_return(const YieldReturnFacts& inst) {
     const IType* element_type = current_function_->async_return_type;
     if (element_type == nullptr) {
         std::optional<bool> is_generic;
@@ -441,7 +671,7 @@ TranslatedStatement StatementBuilder::visit_yield_return(il::YieldReturn& inst) 
     TranslatedExpression expr = expr_builder().translate(inst.value(), element_type).convert_to(element_type, expr_builder(), false, true);
     auto* stmt = make<syntax::YieldReturnStatement>();
     stmt->set_expression(expr);
-    return with_il_instruction(stmt, &inst);
+    return with_il_instruction(stmt, inst.self);
 }
 
 // ---- try, lock --------------------------------------------------------------------------------------------------------------------
@@ -456,13 +686,15 @@ syntax::TryCatchStatement* StatementBuilder::make_try_catch(il::ILInstruction* t
     return try_catch;
 }
 
-TranslatedStatement StatementBuilder::visit_try_catch(il::TryCatch& inst) {
+TranslatedStatement StatementBuilder::visit_try_catch(il::TryCatch& inst) { return translate_try_catch(TryCatchFacts::of(inst)); }
+
+TranslatedStatement StatementBuilder::translate_try_catch(const TryCatchFacts& inst) {
     auto* try_catch = make<syntax::TryCatchStatement>();
     try_catch->set_try_block(convert_as_block(inst.try_block()));
-    for (il::TryCatchHandler* handler : inst.handlers) {
+    for (const TryCatchFacts::Handler& handler : inst.handlers) {
         auto* catch_clause = make<syntax::CatchClause>();
-        catch_clause->add_annotation(handler);
-        il::ILVariable* v = handler->variable();
+        catch_clause->add_annotation(handler.self);
+        il::ILVariable* v = handler.variable();
         if (v != nullptr) {
             catch_clause->add_annotation(make<ILVariableResolveResult>(v, v->type()));
             if (v->store_count() > 1 || v->load_count() > 0 || v->address_count() > 0) {
@@ -472,20 +704,24 @@ TranslatedStatement StatementBuilder::visit_try_catch(il::TryCatch& inst) {
                 catch_clause->set_type(expr_builder().convert_type(v->type()));
             }
         }
-        if (!handler->filter()->match_ldc_i4(1)) catch_clause->set_condition(expr_builder().translate_condition(handler->filter()));
-        catch_clause->set_body(convert_as_block(handler->body()));
+        if (!handler.filter()->match_ldc_i4(1)) catch_clause->set_condition(expr_builder().translate_condition(handler.filter()));
+        catch_clause->set_body(convert_as_block(handler.body()));
         try_catch->catch_clauses().add(catch_clause);
     }
-    return with_il_instruction(try_catch, &inst);
+    return with_il_instruction(try_catch, inst.self);
 }
 
-TranslatedStatement StatementBuilder::visit_try_finally(il::TryFinally& inst) {
+TranslatedStatement StatementBuilder::visit_try_finally(il::TryFinally& inst) { return translate_try_finally(TryHandlerFacts::of(inst)); }
+
+TranslatedStatement StatementBuilder::translate_try_finally(const TryHandlerFacts& inst) {
     syntax::TryCatchStatement* try_catch = make_try_catch(inst.try_block());
     try_catch->set_finally_block(convert_as_block(inst.finally_block()));
-    return with_il_instruction(try_catch, &inst);
+    return with_il_instruction(try_catch, inst.self);
 }
 
-TranslatedStatement StatementBuilder::visit_try_fault(il::TryFault& inst) {
+TranslatedStatement StatementBuilder::visit_try_fault(il::TryFault& inst) { return translate_try_fault(TryHandlerFacts::of(inst)); }
+
+TranslatedStatement StatementBuilder::translate_try_fault(const TryHandlerFacts& inst) {
     auto* try_catch = make<syntax::TryCatchStatement>();
     try_catch->set_try_block(convert_as_block(inst.try_block()));
     syntax::BlockStatement* fault_block = convert_as_block(inst.fault_block());
@@ -495,22 +731,26 @@ TranslatedStatement StatementBuilder::visit_try_fault(il::TryFault& inst) {
     auto* catch_clause = make<syntax::CatchClause>();
     catch_clause->set_body(fault_block);
     try_catch->catch_clauses().add(catch_clause);
-    return with_il_instruction(try_catch, &inst);
+    return with_il_instruction(try_catch, inst.self);
 }
 
-TranslatedStatement StatementBuilder::visit_lock_instruction(il::LockInstruction& inst) {
+TranslatedStatement StatementBuilder::visit_lock_instruction(il::LockInstruction& inst) { return translate_lock(LockFacts::of(inst)); }
+
+TranslatedStatement StatementBuilder::translate_lock(const LockFacts& inst) {
     auto* stmt = make<syntax::LockStatement>();
     stmt->set_expression(expr_builder().translate(inst.on_expression()));
     stmt->set_embedded_statement(convert_as_block(inst.body()));
-    return with_il_instruction(stmt, &inst);
+    return with_il_instruction(stmt, inst.self);
 }
 
 // ---- using and foreach -----------------------------------------------------------------------------------------------------------
 
-TranslatedStatement StatementBuilder::visit_using_instruction(il::UsingInstruction& inst) {
+TranslatedStatement StatementBuilder::visit_using_instruction(il::UsingInstruction& inst) { return translate_using(UsingFacts::of(inst)); }
+
+TranslatedStatement StatementBuilder::translate_using(const UsingFacts& inst) {
     Expression* resource = expr_builder().translate(inst.resource_expression()).expression;
-    Statement* transformed = transform_to_foreach(&inst, resource);
-    if (transformed != nullptr) return with_il_instruction(transformed, &inst);
+    Statement* transformed = transform_to_foreach(inst.self, resource);
+    if (transformed != nullptr) return with_il_instruction(transformed, inst.self);
     AstNode* using_init = resource;
     il::ILVariable* var = inst.variable();
     KnownTypeCode known_type_code;
@@ -526,7 +766,7 @@ TranslatedStatement StatementBuilder::visit_using_instruction(il::UsingInstructi
         dispose_type = compilation.find_type(KnownTypeCode::IDisposable);
         dispose_type_method_name = "Dispose";
     }
-    auto is_valid_in_csharp = [&](il::UsingInstruction* using_inst, KnownTypeCode code) {
+    auto is_valid_in_csharp = [&](const UsingFacts* using_inst, KnownTypeCode code) {
         if (using_inst->resource_expression()->match_ld_null()) return true;
         if (using_inst->is_ref_struct()) return true;
         for (const IType* b : typesystem::get_all_base_types(typesystem::nullable_type::get_underlying_type(var->type()))) {
@@ -540,6 +780,10 @@ TranslatedStatement StatementBuilder::visit_using_instruction(il::UsingInstructi
         il::ILVariable* dispose_variable = current_function_->register_variable(
             il::VariableKind::Local, dispose_type,
             il::transforms::AssignVariableNames::generate_variable_name(current_function_, dispose_type, decompile_run.using_scope));
+        if (L2Body* l2 = expr_builder().l2) {
+            l2->variable_changed(var);
+            l2->variable_registered(current_function_, dispose_variable);
+        }
         Expression* dispose_invocation = make<syntax::InvocationExpression>(
             make<syntax::MemberReferenceExpression>(expr_builder().convert_variable(dispose_variable).expression, dispose_type_method_name));
         if (inst.is_async()) {
@@ -565,7 +809,7 @@ TranslatedStatement StatementBuilder::visit_using_instruction(il::UsingInstructi
         }
         try_catch->set_finally_block(finally_block);
         result->add(static_cast<Statement*>(try_catch));
-        return with_il_instruction(result, &inst);
+        return with_il_instruction(result, inst.self);
     } else {
         if (var->load_count() > 0 || var->address_count() > 0) {
             AstType* type = settings_->anonymous_types && contains_anonymous_type(var->type()) ? static_cast<AstType*>(make<syntax::SimpleType>("var"))
@@ -578,7 +822,7 @@ TranslatedStatement StatementBuilder::visit_using_instruction(il::UsingInstructi
         using_stmt->set_resource_acquisition(using_init);
         using_stmt->set_is_async(inst.is_async());
         using_stmt->set_embedded_statement(convert_as_block(inst.body()));
-        return with_il_instruction(using_stmt, &inst);
+        return with_il_instruction(using_stmt, inst.self);
     }
 }
 
@@ -639,10 +883,19 @@ Statement* StatementBuilder::transform_to_foreach(il::UsingInstruction* inst, Ex
 // or a sealed class that does not implement IDisposable. The pattern spans two consecutive instructions; on success, i is advanced past
 // the loop container.
 Statement* StatementBuilder::transform_to_foreach_without_dispose(il::Block* block, int* i) {
-    auto* store_inst = il::as<il::StLoc>(block->instructions[*i]);
-    if (store_inst == nullptr || !(*i + 1 < block->instructions.count())) return nullptr;
-    auto* loop_container = il::as<il::BlockContainer>(block->instructions[*i + 1]);
-    if (loop_container == nullptr || loop_container->kind() != il::ContainerKind::While) return nullptr;
+    il::StLoc* store_inst = nullptr;
+    il::BlockContainer* loop_container = nullptr;
+    if (L2Body* l2 = expr_builder().l2) {
+        const auto m = l2->match_store_then_while(*block, *i);
+        if (!m) return nullptr;
+        store_inst = m->first;
+        loop_container = m->second;
+    } else {
+        store_inst = il::as<il::StLoc>(block->instructions[*i]);
+        if (store_inst == nullptr || !(*i + 1 < block->instructions.count())) return nullptr;
+        loop_container = il::as<il::BlockContainer>(block->instructions[*i + 1]);
+        if (loop_container == nullptr || loop_container->kind() != il::ContainerKind::While) return nullptr;
+    }
     Statement* transformed = transform_to_foreach_without_dispose(store_inst, loop_container);
     if (transformed == nullptr) return nullptr;
     (*i)++;
@@ -689,7 +942,8 @@ Statement* StatementBuilder::transform_to_foreach(il::BlockContainer* container,
                                                   il::ILVariable* enumerator_var, bool is_async, const Match& m, il::ILInstruction* resource_expression) {
     namespace pm = syntax::pattern_matching;
     // Detect whether we're dealing with a while loop with multiple embedded statements.
-    if (loop_container->kind() != il::ContainerKind::While) return nullptr;
+    L2Body* const body_l2 = expr_builder().l2;
+    if ((body_l2 != nullptr ? body_l2->container_kind(*loop_container) : loop_container->kind()) != il::ContainerKind::While) return nullptr;
     il::ILInstruction* condition_inst;
     il::Block* body;
     if (!loop_container->match_condition_block(loop_container->entry_point(), &condition_inst, &body)) return nullptr;
@@ -728,15 +982,20 @@ Statement* StatementBuilder::transform_to_foreach(il::BlockContainer* container,
     }
     // Handle explicit casts: this is the case if an explicit type different from the collection-item-type was used. For example:
     // foreach (ClassA item in nonGenericEnumerable)
-    const IType* type = single_getter->method->return_type();
+    const IType* type = (body_l2 != nullptr ? body_l2->call_method(*single_getter) : single_getter->method)->return_type();
     il::ILInstruction* inst_to_replace = single_getter;
     bool use_var = false;
-    if (auto* cc = il::as<il::CastClass>(inst_to_replace->parent())) {
-        type = cc->type();
-        inst_to_replace = cc;
-    } else if (auto* ua = il::as<il::UnboxAny>(inst_to_replace->parent())) {
-        type = ua->type();
-        inst_to_replace = ua;
+    std::optional<std::pair<il::ILInstruction*, const IType*>> cast;
+    if (body_l2 != nullptr) {
+        cast = body_l2->cast_around(*single_getter);
+    } else if (auto* cc = il::as<il::CastClass>(single_getter->parent())) {
+        cast = std::make_pair(static_cast<il::ILInstruction*>(cc), cc->type());
+    } else if (auto* ua = il::as<il::UnboxAny>(single_getter->parent())) {
+        cast = std::make_pair(static_cast<il::ILInstruction*>(ua), ua->type());
+    }
+    if (cast) {
+        type = cast->second;
+        inst_to_replace = cast->first;
     } else {
         int tuple_cardinality;
         if (typesystem::TupleType::is_tuple_compatible(type, tuple_cardinality)) {
@@ -759,14 +1018,21 @@ Statement* StatementBuilder::transform_to_foreach(il::BlockContainer* container,
             foreach_variable->set_kind(il::VariableKind::ForeachLocal);
             foreach_variable->name = il::transforms::AssignVariableNames::generate_foreach_variable_name(
                 current_function_, collection_expr->annotation<il::ILInstruction>(), using_scope, foreach_variable);
+            if (L2Body* l2 = expr_builder().l2) l2->variable_changed(foreach_variable);
             break;
         case RequiredGetCurrentTransformation::IntroduceNewVariable:
             foreach_variable = current_function_->register_variable(
                 il::VariableKind::ForeachLocal, type,
                 il::transforms::AssignVariableNames::generate_foreach_variable_name(current_function_, collection_expr->annotation<il::ILInstruction>(),
                                                                                     using_scope));
-            inst_to_replace->replace_with(make<il::LdLoc>(foreach_variable));
+            if (L2Body* l2 = expr_builder().l2) l2->variable_registered(current_function_, foreach_variable);
+            {
+                auto* load = make<il::LdLoc>(foreach_variable);
+                inst_to_replace->replace_with(load);
+                if (L2Body* l2 = expr_builder().l2) l2->replaced(inst_to_replace, load);
+            }
             body->instructions.insert(0, make<il::StLoc>(foreach_variable, inst_to_replace));
+            if (L2Body* l2 = expr_builder().l2) l2->inserted(body, 0);
             break;
         case RequiredGetCurrentTransformation::IntroduceNewVariableAndLocalCopy: {
             foreach_variable = current_function_->register_variable(
@@ -776,14 +1042,26 @@ Statement* StatementBuilder::transform_to_foreach(il::BlockContainer* container,
             il::ILVariable* local_copy_variable = current_function_->register_variable(
                 il::VariableKind::Local, type,
                 il::transforms::AssignVariableNames::generate_variable_name(current_function_, type, using_scope));
-            inst_to_replace->parent()->replace_with(make<il::LdLoca>(local_copy_variable));
+            L2Body* l2 = expr_builder().l2;
+            if (l2 != nullptr) {
+                l2->variable_registered(current_function_, foreach_variable);
+                l2->variable_registered(current_function_, local_copy_variable);
+            }
+            {
+                il::ILInstruction* parent = inst_to_replace->parent();
+                auto* address = make<il::LdLoca>(local_copy_variable);
+                parent->replace_with(address);
+                if (l2 != nullptr) l2->replaced(parent, address);
+            }
             body->instructions.insert(0, make<il::StLoc>(local_copy_variable, make<il::LdLoc>(foreach_variable)));
+            if (l2 != nullptr) l2->inserted(body, 0);
             body->instructions.insert(0, make<il::StLoc>(foreach_variable, inst_to_replace));
+            if (l2 != nullptr) l2->inserted(body, 0);
             break;
         }
         case RequiredGetCurrentTransformation::Deconstruction:
             use_var = true;
-            designation = translate_deconstruction_designation(cast_inst<il::DeconstructInstruction>(body->instructions[0]), true);
+            designation = translate_deconstruction_designation(cast_inst<il::DeconstructInstruction>(body->instructions[0]), true, expr_builder().l2);
             break;
         case RequiredGetCurrentTransformation::NoForeach: break;
     }
@@ -845,7 +1123,7 @@ Statement* StatementBuilder::transform_to_foreach(il::BlockContainer* container,
     return foreach_stmt;
 }
 
-syntax::VariableDesignation* StatementBuilder::translate_deconstruction_designation(il::DeconstructInstruction* inst, bool is_foreach) {
+syntax::VariableDesignation* StatementBuilder::translate_deconstruction_designation(il::DeconstructInstruction* inst, bool is_foreach, L2Body* l2) {
     il::Block* assignments = inst->assignments();
     int assignment_pos = 0;
 
@@ -857,7 +1135,10 @@ syntax::VariableDesignation* StatementBuilder::translate_deconstruction_designat
                 auto* designation = make<syntax::SingleVariableDesignation>();
                 if (sub_pattern->has_designator()) {
                     il::ILVariable* v = cast_inst<il::StLoc>(assignments->instructions[assignment_pos])->variable();
-                    if (is_foreach) v->set_kind(il::VariableKind::ForeachLocal);
+                    if (is_foreach) {
+                        v->set_kind(il::VariableKind::ForeachLocal);
+                        if (l2 != nullptr) l2->variable_changed(v);
+                    }
                     designation->set_identifier(v->name.value_or(std::string()));
                     designation->add_annotation(make<ILVariableResolveResult>(v));
                     assignment_pos++;
@@ -1040,7 +1321,9 @@ bool StatementBuilder::parent_is_current_getter(il::ILInstruction* inst) {
 
 // ---- fixed ------------------------------------------------------------------------------------------------------------------------
 
-TranslatedStatement StatementBuilder::visit_pinned_region(il::PinnedRegion& inst) {
+TranslatedStatement StatementBuilder::visit_pinned_region(il::PinnedRegion& inst) { return translate_pinned_region(PinnedRegionFacts::of(inst)); }
+
+TranslatedStatement StatementBuilder::translate_pinned_region(const PinnedRegionFacts& inst) {
     auto* fixed_stmt = make<syntax::FixedStatement>();
     fixed_stmt->set_type(expr_builder().convert_type(inst.variable()->type()));
     Expression* init_expr;
@@ -1086,13 +1369,18 @@ TranslatedStatement StatementBuilder::visit_pinned_region(il::PinnedRegion& inst
     with_il_variable(initializer, inst.variable());
     fixed_stmt->variables().add(initializer);
     fixed_stmt->set_embedded_statement(convert(inst.body()));
-    return with_il_instruction(fixed_stmt, &inst);
+    return with_il_instruction(fixed_stmt, inst.self);
 }
 
 // ---- blocks and containers -------------------------------------------------------------------------------------------------------
 
 TranslatedStatement StatementBuilder::visit_block(il::Block& block) {
     if (block.kind != il::BlockKind::ControlFlow) return default_visit(block);
+    return translate_block(BlockFacts{&block, block.final_instruction()->op_code != il::OpCode::Nop ? block.final_instruction() : nullptr});
+}
+
+TranslatedStatement StatementBuilder::translate_block(const BlockFacts& facts) {
+    il::Block& block = *facts.self;   // (its instructions are read as the foreach pattern changes them)
     // Block without container
     auto* block_statement = make<syntax::BlockStatement>();
     for (int i = 0; i < block.instructions.count(); i++) {
@@ -1102,12 +1390,19 @@ TranslatedStatement StatementBuilder::visit_block(il::Block& block) {
         }
         block_statement->add(convert(block.instructions[i]));
     }
-    if (block.final_instruction()->op_code != il::OpCode::Nop) block_statement->add(convert(block.final_instruction()));
+    if (facts.final_instruction != nullptr) block_statement->add(convert(facts.final_instruction));
     return with_il_instruction(block_statement, &block);
 }
 
 TranslatedStatement StatementBuilder::visit_block_container(il::BlockContainer& container) {
-    if (container.kind() != il::ContainerKind::Normal && container.entry_point()->incoming_edge_count() > 1) {
+    BlockContainerFacts facts{&container, container.kind() != il::ContainerKind::Normal && container.entry_point()->incoming_edge_count() > 1, nullptr};
+    if (container.entry_point()->instructions.count() == 1) facts.switch_inst = il::as<il::SwitchInstruction>(container.entry_point()->instructions[0]);
+    return translate_block_container(facts);
+}
+
+TranslatedStatement StatementBuilder::translate_block_container(const BlockContainerFacts& facts) {
+    il::BlockContainer& container = *facts.self;
+    if (facts.is_loop) {
         il::Block* old_continue_target = continue_target_;
         int old_continue_count = continue_count_;
         il::BlockContainer* old_break_target = break_target_;
@@ -1117,9 +1412,9 @@ TranslatedStatement StatementBuilder::visit_block_container(il::BlockContainer& 
         continue_count_ = old_continue_count;
         break_target_ = old_break_target;
         return with_il_instruction(loop, &container);
-    } else if (container.entry_point()->instructions.count() == 1 && il::is<il::SwitchInstruction>(container.entry_point()->instructions[0])) {
-        auto* switch_inst = static_cast<il::SwitchInstruction*>(container.entry_point()->instructions[0]);
-        return with_il_instruction(translate_switch(&container, switch_inst), &container);
+    } else if (facts.switch_inst != nullptr) {
+        const SwitchFacts switch_facts = facts.switch_facts ? *facts.switch_facts : SwitchFacts::of(*facts.switch_inst);
+        return with_il_instruction(translate_switch(&container, &switch_facts), &container);
     } else {
         syntax::BlockStatement* block_stmt = convert_block_container(&container, false);
         return with_il_instruction(block_stmt, &container);
@@ -1296,7 +1591,7 @@ syntax::LocalFunctionDeclarationStatement* StatementBuilder::translate_function(
     }
 
     if (function->method->has_body()) {
-        StatementBuilder nested_builder(*type_system_, *decompilation_context_, function, *settings_, decompile_run, cancellation_token_);
+        StatementBuilder nested_builder(*type_system_, *decompilation_context_, function, *settings_, decompile_run, cancellation_token_, expr_builder().l2);
 
         method->set_body(nested_builder.convert_as_block(function->body()));
 
@@ -1383,29 +1678,35 @@ bool StatementBuilder::is_final_leave(il::Leave* leave) {
 
 // ---- the IL block instructions ---------------------------------------------------------------------------------------------------
 
-TranslatedStatement StatementBuilder::visit_initblk(il::Initblk& inst) {
+TranslatedStatement StatementBuilder::visit_initblk(il::Initblk& inst) { return translate_initblk(MemoryBlockFacts::of(inst)); }
+
+TranslatedStatement StatementBuilder::translate_initblk(const MemoryBlockFacts& inst) {
     TranslatedExpression address = expr_builder().translate(inst.address());
     TranslatedExpression value = expr_builder().translate(inst.value());
     TranslatedExpression size = expr_builder().translate(inst.size());
     auto* stmt = make<syntax::ExpressionStatement>(expr_builder().call_unsafe_intrinsic(
         inst.unaligned_prefix() != 0 ? "InitBlockUnaligned" : "InitBlock", {address, value, size},
-        decompilation_context_->compilation().find_type(KnownTypeCode::Void), &inst));
+        decompilation_context_->compilation().find_type(KnownTypeCode::Void), inst.self));
     stmt->add_leading_trivia(make<syntax::Comment>(" IL initblk instruction"));
-    return with_il_instruction(stmt, &inst);
+    return with_il_instruction(stmt, inst.self);
 }
 
-TranslatedStatement StatementBuilder::visit_cpblk(il::Cpblk& inst) {
+TranslatedStatement StatementBuilder::visit_cpblk(il::Cpblk& inst) { return translate_cpblk(MemoryBlockFacts::of(inst)); }
+
+TranslatedStatement StatementBuilder::translate_cpblk(const MemoryBlockFacts& inst) {
     TranslatedExpression dest = expr_builder().translate(inst.dest_address());
     TranslatedExpression source = expr_builder().translate(inst.source_address());
     TranslatedExpression size = expr_builder().translate(inst.size());
     auto* stmt = make<syntax::ExpressionStatement>(expr_builder().call_unsafe_intrinsic(
         inst.unaligned_prefix() != 0 ? "CopyBlockUnaligned" : "CopyBlock", {dest, source, size},
-        decompilation_context_->compilation().find_type(KnownTypeCode::Void), &inst));
+        decompilation_context_->compilation().find_type(KnownTypeCode::Void), inst.self));
     stmt->add_leading_trivia(make<syntax::Comment>(" IL cpblk instruction"));
-    return with_il_instruction(stmt, &inst);
+    return with_il_instruction(stmt, inst.self);
 }
 
-TranslatedStatement StatementBuilder::visit_ckfinite(il::Ckfinite& inst) {
+TranslatedStatement StatementBuilder::visit_ckfinite(il::Ckfinite& inst) { return translate_ckfinite(MemoryBlockFacts::of(inst)); }
+
+TranslatedStatement StatementBuilder::translate_ckfinite(const MemoryBlockFacts& inst) {
     auto* is_finite_target = make<syntax::MemberReferenceExpression>();
     is_finite_target->set_target(make<syntax::TypeReferenceExpression>(make<syntax::PrimitiveType>("float")));
     is_finite_target->set_member_name("IsFinite");
@@ -1418,7 +1719,7 @@ TranslatedStatement StatementBuilder::visit_ckfinite(il::Ckfinite& inst) {
     auto* if_else = make<syntax::IfElseStatement>();
     if_else->set_condition(make<syntax::UnaryOperatorExpression>(syntax::UnaryOperatorType::Not, is_finite_call));
     if_else->set_true_statement(make<syntax::ThrowStatement>(make<syntax::ObjectCreateExpression>(arithmetic_exception_syntax)));
-    return with_il_instruction(if_else, &inst);
+    return with_il_instruction(if_else, inst.self);
 }
 
 }  // namespace cb::dotnet::decompiler::csharp

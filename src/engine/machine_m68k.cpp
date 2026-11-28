@@ -9,7 +9,7 @@
 #include "core/error.hpp"
 #include "emulate/m68k.hpp"
 #include "engine/lane_registry.hpp"
-#include "engine/pcode_cpu.hpp"
+#include "emulate/cpu/pcode_cpu.hpp"
 #include "engine/machine_lanes.hpp"
 #include "formats/read.hpp"
 #include "platforms/neogeo.hpp"
@@ -22,24 +22,6 @@
 // What `info` says of the lane's files (formats/detect.hpp), as it was written in formats/detect.cpp.
 namespace cb::formats::detect {
 namespace {
-std::optional<std::vector<Detected>> info_neogeo(const DetectInput& in) {
-    [[maybe_unused]] const ByteView file = in.file;
-    [[maybe_unused]] const ByteView head = in.head;
-    [[maybe_unused]] const ByteView h4 = clamped(head, 0, 4);
-    [[maybe_unused]] const std::uint64_t size = in.size;
-    [[maybe_unused]] const std::string_view name = in.name;
-    if (head.size() >= 0x108 && (starts_with(head, 0x100, "NEO-GEO") || starts_with(head, 0x100, "EN-OEG"))) {   // a Neo Geo P-ROM: "NEO-GEO" at $100, or with its words swapped
-        const bool swapped = starts_with(head, 0x100, "EN-OEG");
-        const unsigned ngh = swapped ? head[0x109] << 8 | head[0x108] : head[0x108] << 8 | head[0x109];
-        return one("Neo Geo cartridge (P-ROM)", std::format("NGH {:04X}, {} KB{}", ngh, size / 1024, swapped ? ", words swapped" : ""), "neogeo", "reach");
-    }
-    if (starts_with(h4, 0, "NEO") && size >= 4096) {   // a .neo file: a 4 KB header, then the P, S, M, V and C ROMs
-        return one("Neo Geo .neo file", std::format("{} KB P-ROM, {} KB sound program, {} KB sprites", get<std::uint32_t>(file, 4, "detect") / 1024,
-                                                      get<std::uint32_t>(file, 12, "detect") / 1024, get<std::uint32_t>(file, 24, "detect") / 1024),
-                   "neogeo", "reach");
-    }
-    return std::nullopt;
-}
 }  // namespace
 }  // namespace cb::formats::detect
 
@@ -219,7 +201,7 @@ vl::Effects neogeo_effects(const stdfs::path& path, std::uint32_t entry, const v
     bus.map(0x300000, 0x3BFFFF, idle);
     bus.map(0x800000, 0x800FFF, idle);
 
-    const m68k::RunResult run = cb::engine::pcode_cpu::call(bus, entry, options_of(state, 0x10F300, false));
+    const m68k::RunResult run = cb::emulate::pcode_cpu::call(bus, entry, options_of(state, 0x10F300, false));
     Bytes vram;
     for (const std::uint16_t w : lspc->vram) {
         vram.push_back(static_cast<std::uint8_t>(w >> 8));
@@ -270,14 +252,13 @@ vl::Effects segacd_effects(const stdfs::path& path, std::uint32_t entry, const v
         bus.map(0xA00000, 0xA1FFFF, hardware);
         bus.map(0xC00000, 0xC0001F, hardware);
     }
-    const m68k::RunResult run = cb::engine::pcode_cpu::call(bus, entry, options_of(state, sub ? 0x1F000 : 0xFFFF00, sub));
+    const m68k::RunResult run = cb::emulate::pcode_cpu::call(bus, entry, options_of(state, sub ? 0x1F000 : 0xFFFF00, sub));
     const std::uint32_t ram = sub ? kSubFree : kMainFree;   // (the free RAM: the program's own bytes are not part of what a run did)
     const std::uint32_t word = sub ? kSubWordRam : kMainWordRam;
     return outcome(run, {bytes_of(ByteView(bus.memory().data() + ram, sub ? 0x10000 : 0x8000)), bytes_of(ByteView(bus.memory().data() + word, 0x10000))});
 }
 
 vl::Written segacd_written_by(const stdfs::path& module, const stdfs::path& out) { return written_of(source::segacd_writer::reconstruct(module, out)); }
-
 
 }  // namespace m68k_lane_detail
 
@@ -319,7 +300,6 @@ void register_m68k_lanes() {
         .platform = platforms::neogeo,
         .probe = [](const stdfs::path& p) { return formats::neogeo::probe(p); },
         .make_spec = neogeo_lane_spec,
-        .detectors = {{.priority = 350, .detect = formats::detect::info_neogeo}},
     });
     register_lane({
         .name = "segacd",

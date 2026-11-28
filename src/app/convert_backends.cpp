@@ -28,7 +28,7 @@
 #include "app/convert.hpp"
 #include "app/convert_judge.hpp"
 #include "base/config.hpp"
-#include "build/watcom.hpp"
+#include "toolchain/watcom.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
@@ -67,7 +67,7 @@ struct CvTools {
     config::Config config;
 
     explicit CvTools(const config::Config& c) : config(c) {}
-    build::watcom::OpenWatcom open_watcom() const { return build::watcom::OpenWatcom::from_settings(config.text("openwatcom")); }
+    toolchain::watcom::OpenWatcom open_watcom() const { return toolchain::watcom::OpenWatcom::from_settings(config.text("openwatcom")); }
     source::dos_writer::Options dos_options() const {
         return source::dos_writer::options_for(open_watcom(), config.state() / "assembly_probes.json");
     }
@@ -302,12 +302,6 @@ Route cv_dotnet_route() {
         tools.de4dot = setting("de4dot");
         tools.checkout_root = config.checkout_root();
         tools.state = config.state();
-        try {
-            (void)xna::run::find_ilspycmd(tools);
-        } catch (const NotFoundError&) {
-            throw NotConvertible("This is a .NET program. Turning it back into C# needs ILSpy, which is not set up on this computer: install it with "
-                                 "\"dotnet tool install -g ilspycmd\", or name it in Settings.");
-        }
         r.count(1, 1, fs::to_text(input.filename()));
 
         r.enter(State::Decompiling);
