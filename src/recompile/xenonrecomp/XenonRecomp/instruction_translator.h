@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 
+#include "recompile/function_list.hpp"
 #include "recompile/emit.hpp"
 
 namespace xenon_translate {
@@ -57,6 +58,14 @@ using FilesWriter = std::function<std::vector<cb::recompile::emit::File>(const c
                                                                          const std::function<void(const std::string&)>& progress)>;
 void set_files_writer(FilesWriter writer);
 const FilesWriter& files_writer();
+
+// ... and of the program's functions (CodeBreaker's discover::function_list: XenonRecomp's analysis, ported), asked after the
+// recompiler's own analysis with the same image and configuration. Its list is compared with the recompiler's (the log says whether
+// they agree) and is the one the recompiler then writes. Set for the runs of one thread; unset, nothing changes.
+using FunctionLister = std::function<cb::recompile::discover::FunctionList(const cb::recompile::discover::Memory&, cb::recompile::discover::Symbols,
+                                                                           const cb::recompile::discover::ListOptions&)>;
+void set_function_lister(FunctionLister lister);
+const FunctionLister& function_lister();
 
 // How many instructions the translator wrote and declined since the last reset.
 struct Counts {

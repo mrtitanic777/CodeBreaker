@@ -104,6 +104,10 @@ bool Recompiler::LoadConfig(const std::string_view& configFilePath)
 
 void Recompiler::Analyse()
 {
+    // (CodeBreaker's function lister, when it is set, is given the symbols the image starts with: the imports)
+    std::optional<SymbolTable> given;
+    if (xenon_translate::function_lister())
+        given = image.symbols;
     if (std::getenv("XENONRECOMP_PROGRESS"))
         xenon_log::println("analysis: start ({} config functions)", config.functions.size());
     for (size_t i = 14; i < 128; i++)
@@ -439,6 +443,84 @@ void Recompiler::Analyse()
         xenon_log::println("analysis: {} functions", functions.size());
     std::sort(functions.begin(), functions.end(), [](auto& lhs, auto& rhs) { return lhs.base < rhs.base; });
     FindNonVolatileInContext();
+    if (given)
+        ListWithFunctionLister(*given);
+}
+
+void Recompiler::ListWithFunctionLister(const SymbolTable& given)
+{
+    namespace dv = cb::recompile::discover;
+    dv::Memory memory;
+    memory.base = uint32_t(image.base);
+    memory.bytes.assign(image.data.get(), image.data.get() + image.size);
+    for (const auto& section : image.sections)
+        memory.sections.push_back({ section.name, uint32_t(section.base), section.size, (section.flags & SectionFlags_Code) != 0 });
+    dv::Symbols symbols;
+    for (const auto& symbol : given)
+        symbols.add(uint32_t(symbol.address), uint32_t(symbol.size), symbol.name);
+    dv::ListOptions options;
+    options.helpers = { config.restGpr14Address, config.saveGpr14Address, config.restFpr14Address, config.saveFpr14Address,
+        config.restVmx14Address, config.saveVmx14Address, config.restVmx64Address, config.saveVmx64Address };
+    options.functions.insert(config.functions.begin(), config.functions.end());
+    for (const auto& [base, table] : config.switchTables)
+        options.case_labels.insert(table.labels.begin(), table.labels.end());
+    options.invalid_words.insert(config.invalidInstructions.begin(), config.invalidInstructions.end());
+    options.symbol_suffix = config.symbolSuffix;
+    options.function_suffix = config.FunctionSuffix();
+    options.non_volatile_as_local = config.nonVolatileRegistersAsLocalVariables;
+    options.decodes = [](uint32_t word)
+        {
+            const uint32_t data = ByteSwap(word);
+            ppc_insn insn;
+            ppc::Disassemble(&data, 4, 0, insn);
+            return insn.opcode != nullptr;
+        };
+    const dv::FunctionList list = xenon_translate::function_lister()(memory, std::move(symbols), options);
+
+    // the two lists, compared
+    std::vector<dv::ListedFunction> ours = list.functions, theirs;
+    for (const auto& fn : functions)
+        theirs.push_back({ uint32_t(fn.base), uint32_t(fn.size) });
+    size_t differences = 0;
+    for (size_t i = 0; i < (std::max)(ours.size(), theirs.size()); i++)
+    {
+        if (i < ours.size() && i < theirs.size() && ours[i] == theirs[i])
+            continue;
+        if (differences++ < 20)
+            xenon_log::println("function list differs at {}: XenonRecomp {:X} size {:X}, CodeBreaker {:X} size {:X}", i,
+                i < theirs.size() ? theirs[i].base : 0, i < theirs.size() ? theirs[i].size : 0, i < ours.size() ? ours[i].base : 0,
+                i < ours.size() ? ours[i].size : 0);
+    }
+    size_t symbolDifferences = 0;
+    {
+        auto a = image.symbols.begin();
+        auto b = list.symbols.begin();
+        for (; a != image.symbols.end() || b != list.symbols.end();)
+        {
+            const bool same = a != image.symbols.end() && b != list.symbols.end() && a->address == b->first && a->size == b->second.size &&
+                a->name == b->second.name;
+            if (!same && symbolDifferences++ < 20)
+                xenon_log::println("symbols differ: XenonRecomp {} {:X}, CodeBreaker {} {:X}", a != image.symbols.end() ? a->name : "-",
+                    a != image.symbols.end() ? a->address : 0, b != list.symbols.end() ? b->second.name : "-",
+                    b != list.symbols.end() ? b->first : 0);
+            if (a != image.symbols.end()) ++a;
+            if (b != list.symbols.end()) ++b;
+        }
+    }
+    const bool sameKept = std::set<uint32_t>(nonVolatileInContext.begin(), nonVolatileInContext.end()) == list.non_volatile_in_context;
+    xenon_log::println("function list: XenonRecomp {} functions, {} symbols; CodeBreaker's {} functions, {} symbols; {} functions and {} symbols "
+        "differ{}", theirs.size(), image.symbols.size(), ours.size(), list.symbols.size(), differences, symbolDifferences,
+        sameKept ? "" : "; the functions keeping non-volatile registers in the context differ");
+
+    // CodeBreaker's is the one written
+    functions.clear();
+    for (const auto& fn : list.functions)
+        functions.emplace_back(fn.base, fn.size);
+    image.symbols.clear();
+    for (const auto& [address, symbol] : list.symbols)
+        image.symbols.emplace(symbol.name, address, symbol.size, Symbol_Function);
+    nonVolatileInContext.clear();
+    nonVolatileInContext.insert(list.non_volatile_in_context.begin(), list.non_volatile_in_context.end());
 }
 
 // MSVC's SEH funclets (exception filters, __finally blocks) are separate functions that read their parent's

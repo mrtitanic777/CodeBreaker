@@ -332,3 +332,28 @@ buttons.
     analysis with XenonAnalyse's `Function::Analyze`) from `recompile/discover`.
   - The switch tables from `recompile/switches` alone, so that XenonAnalyse retires.
   - The comments' disassembly, which is still the binutils decoder's.
+- 2026-11-28: step 4, the driver, second part: the function list is CodeBreaker's. XenonRecomp's analysis is ported onto
+  `recompile/discover` (`function_list`, the types in `function_list.hpp`): its `Recompiler::Analyse`, XenonAnalyse's
+  `Function::Analyze` (`analyze_size`) and `FindNonVolatileInContext` (`non_volatile_in_context`). It finds, in order:
+  - the save/restore helpers, one function for each register count;
+  - the configuration's functions, then the .pdata functions not yet named;
+  - the SEH filter funclets inside another function, and the code addresses in data right after a function's end (each an
+    entry running to the end of the function it is in; a switch's case label is never one);
+  - every `bl` target, then the gaps between the functions found.
+
+  With `non_volatile_as_local`, it also finds the functions that keep the non-volatile registers in the context: the SEH
+  parents, their funclets (the scope tables' and those that build the parent's frame from r12), the funclets' callers and the
+  helpers. The titles' configuration does not set it, so only the unit tests reach this rule.
+
+  For now XenonRecomp's analysis still runs under `--translator pcode`. A hook in the fork (`set_function_lister`,
+  `Recompiler::ListWithFunctionLister`) then hands the port the same image and configuration, compares the two lists, logs what
+  differs, and writes CodeBreaker's list. Proof:
+
+  | Title | Functions | Symbols | Differences | Generated files |
+  |---|---|---|---|---|
+  | Minecraft | 42,718 | 43,128 | 0 | byte-identical to the baseline (492dbbca4's) |
+  | Up | 29,402 | 29,618 | 0 | byte-identical |
+
+  Both titles present 6,600 frames in a 120 s headless check. The instruction tests show 0 mismatches through both translators,
+  and the recompile unit tests pass, with recompile.function_list.* (4) new. The default path's generated files are
+  byte-identical to the baseline.

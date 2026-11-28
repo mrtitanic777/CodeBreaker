@@ -58,6 +58,9 @@ struct Recompiler
     // non-volatile registers directly), every caller of a funclet, and the save/restore helpers they call.
     std::unordered_set<uint32_t> nonVolatileInContext;
     void FindNonVolatileInContext();
+    // CodeBreaker's function lister (xenon_translate::function_lister), asked after the analysis above with the symbols the image
+    // started with: its list is compared with this one (the log says how they differ) and replaces it.
+    void ListWithFunctionLister(const SymbolTable& given);
     bool NonVolatileAsLocal(const Function& fn) const
     {
         return config.nonVolatileRegistersAsLocalVariables && nonVolatileInContext.count(uint32_t(fn.base)) == 0;
