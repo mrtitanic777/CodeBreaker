@@ -30,6 +30,8 @@
 ****************************************************************************/
 
 
+#include <string>
+
 #include "cvars.h"
 #include "i64.h"
 #include "scan.h"
@@ -1342,4 +1344,54 @@ void InsertToken( FrontRun& front, TOKEN token, const char *str )
         front.cmac1.MTokenList = mtok;
         front.cvars.MacroPtr = const_cast<char *>(MACRO_T_NULL);
     }
+}
+
+
+/*
+ * A type named as a cast or a declaration writes it (`int4 *`, `uint1 __far *`), for a body built by calls (build/x86cc/l2body.hpp):
+ * its tokens go in front of the input, as a _Pragma's do, and TypeName reads them; the current token is as it was after. NULL
+ * when the text is not exactly a type.
+ */
+TYPEPTR L2TypeName( FrontRun& front, const char *text )
+{
+    TOKEN       token;
+    size_t      token_len;
+    source_loc  token_loc;
+    std::string buffer;
+    MACRO_TOKEN *mtok;
+    MACRO_TOKEN *mtok_save;
+    TYPEPTR     typ;
+
+    token = front.cvars.CurToken;
+    token_len = front.cvars.TokenLen;
+    token_loc = front.cvars.TokenLoc;
+    buffer.assign( front.cvars.Buffer, front.cvars.TokenLen );
+    mtok = ReTokenBuffer( front, text );
+    if( mtok == NULL ) {
+        typ = NULL;
+    } else {
+        mtok_save = front.cmac1.MTokenList;
+        front.cmac1.MTokenList = mtok;
+        while( mtok->next != NULL ) {
+            mtok = mtok->next;
+        }
+        mtok->next = BuildAToken( front, static_cast<TOKEN>(T_PRAGMA_END), "" );
+        mtok = mtok->next;
+        mtok->next = mtok_save;
+        front.cvars.MacroPtr = const_cast<char *>(MACRO_T_NULL);
+        NextToken(front);
+        typ = TypeName(front);
+        if( front.cvars.CurToken != T_PRAGMA_END ) {
+            typ = NULL;
+            while( front.cvars.CurToken != T_PRAGMA_END && front.cvars.CurToken != T_EOF ) {
+                NextToken(front);
+            }
+        }
+    }
+    front.cvars.CurToken = token;
+    front.cvars.TokenLen = token_len;
+    front.cvars.TokenLoc = token_loc;
+    memcpy( front.cvars.Buffer, buffer.data(), buffer.size() );
+    front.cvars.Buffer[buffer.size()] = '\0';
+    return( typ );
 }

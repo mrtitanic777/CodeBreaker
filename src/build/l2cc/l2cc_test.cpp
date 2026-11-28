@@ -164,10 +164,14 @@ CB_TEST("build.l2cc.what_is_not_lowered_yet_is_declined", [] {
     cb::Arena arena;
     Fn f{arena};
     f.param("a", i32);
-    ir::Node* neg = f.function("neg", i32, {f.ret(f.lit(-1, i32))});
-    CB_CHECK(!l2cc::declines(neg, x86cc::Target::i386).empty());
+    ir::Node* concat = f.function("concat", i32, {f.ret(ir::make(arena, ir::Concat{.parts = {f.name("a")}}, i32))});
+    CB_CHECK(!l2cc::declines(concat, x86cc::Target::i386).empty());
     Fn g{arena};
     g.param("a", i32);
-    ir::Node* call = g.function("c", i32, {g.ret(ir::make(arena, ir::Unary{.op = "-", .x = g.name("a")}, i32))});
-    CB_CHECK(!l2cc::declines(call, x86cc::Target::i386).empty());
+    ir::Node* lambda = g.function("c", i32, {g.ret(ir::make(arena, ir::Unary{.op = "?", .x = g.name("a")}, i32))});
+    CB_CHECK(!l2cc::declines(lambda, x86cc::Target::i386).empty());
+    Fn h{arena};
+    h.param("a", i32);
+    ir::Node* negative = h.function("n", i32, {h.ret(h.lit(-1, i32))});
+    CB_CHECK_EQ(l2cc::declines(negative, x86cc::Target::i386), std::string());   // (C's unary minus on 1)
 });

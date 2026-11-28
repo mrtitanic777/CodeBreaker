@@ -24,6 +24,9 @@ namespace cb::build::l2cc {
 struct Unit {
     std::string header;                                // the unit's declarations, as C text (an L2 Module's `header`)
     std::vector<translate::ir::Node*> functions;       // MethodDecls
+    // The text of a function's definition with its statements left out: its head, `{`, the declarations of its locals and `}`, as
+    // the text path writes them (the C back end's own spelling of every type). A function not here gets `head(...) {}`.
+    std::map<std::string, std::string, std::less<>> definitions;
 };
 
 struct Result {
@@ -33,7 +36,7 @@ struct Result {
     x86cc::Run run;                      // the compile (when nothing was declined)
 };
 
-// What of a function the lowering cannot take yet (the first construct, in words), or empty when it can take all of it.
+// What of a function's body the lowering cannot take yet (the first construct, in words), or empty when it can take all of it.
 std::string declines(const translate::ir::Node* function, x86cc::Target target);
 
 // The head of a function's definition as C (`int add(int a, int b)`), from its L2 signature; empty when a type has no C
