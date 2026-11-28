@@ -114,6 +114,47 @@ static uint4 int21_ax_cx_si_di(uint2 ax, uint2 cx, uint2 si, uint2 di) { codebre
 static uint4 int21_ax_dx_ds(uint2 ax, uint2 dx, uint2 ds) { codebreaker_int.ax = ax; codebreaker_int.dx = dx; codebreaker_int.ds = ds; codebreaker_int.set = 0x49; codebreaker_int21(); return (uint4)codebreaker_int.dx << 16 | codebreaker_int.ax; }
 #define MK_FP(s, o) ((void __far *)(((uint4)(uint2)(s) << 16) | (uint2)(o)))
 #define SEG_PTR(T, s) ((T __far *)((uint4)(uint2)(s) << 16))   /* a structure at the start of a segment */
+#define g_0030 (*(int2 *)0x30)
+#define g_0032 (*(int2 *)0x32)
+#define g_0034 (*(xunknown2 *)0x34)
+#define g_0036 (*(xunknown2 *)0x36)
+#define g_0038 (*(xunknown2 *)0x38)
+#define g_003a (*(xunknown2 *)0x3a)
+#define g_003c (*(xunknown2 *)0x3c)
+#define g_003e (*(xunknown2 *)0x3e)
+#define g_0040 (*(xunknown2 *)0x40)
+#define g_0042 (*(xunknown2 *)0x42)
+#define g_0046 (*(int2 *)0x46)
+#define g_004a (*(int2 *)0x4a)
+#define g_004e (*(xunknown2 *)0x4e)
+#define g_0052 (*(int2 *)0x52)
+#define g_0056 (*(int2 *)0x56)
+#define g_005a (*(xunknown2 *)0x5a)
+#define g_005e (*(int2 *)0x5e)
+#define g_0087 (*(char *)0x87)
+#define g_0095 (*(char *)0x95)
+#define g_00a4 (*(xunknown4 *)0xa4)
+#define g_00b2 (*(int2 *)0xb2)
+#define g_00ba (*(uint1 *)0xba)
+#define g_00bd (*(uint1 *)0xbd)
+#define g_00dd (*(xunknown2 *)0xdd)
+#define g_00e2 (*(char *)0xe2)
+#define g_00e3 (*(xunknown1 *)0xe3)
+#define g_00e4 (*(xunknown4 *)0xe4)
+#define g_00ee (*(xunknown2 *)0xee)
+#define g_00f0 (*(int2 *)0xf0)
+#define g_00fa (*(int2 *)0xfa)
+#define g_0100 (*(xunknown2 *)0x100)
+#define g_0260 (*(int2 *)0x260)
+#define g_0262 (*(int2 *)0x262)
+#define g_0272 (*(uint2 *)0x272)
+#define g_0274 (*(int2 *)0x274)
+#define g_0276 (*(int2 *)0x276)
+#define g_0278 (*(int2 *)0x278)
+#define g_0279 (*(uint1 *)0x279)
+#define g_027b (*(uint1 *)0x27b)
+#define g_027e (*(int2 *)0x27e)
+#define g_0282 (*(int2 *)0x282)
 #define iRam1050035f (*(int2 __far *)(((uint4)(uint2)((uint4)(void __far *)&___EXPORTEDSTUB >> 16) << 16) | 0x35f))
 #define uRam10500071 (*(uint2 __far *)(((uint4)(uint2)((uint4)(void __far *)&___EXPORTEDSTUB >> 16) << 16) | 0x71))
 typedef struct s_LZSEEK_iVar5 s_LZSEEK_iVar5;
@@ -216,6 +257,9 @@ int2 __cdecl16far __export ___EXPORTEDSTUB(void);
  */
 
 /* SDK constants written into lzexpand.c, with the values the SDK headers give them */
+#ifndef GMEM_FIXED
+#define GMEM_FIXED 0x0
+#endif
 #ifndef GMEM_MODIFY
 #define GMEM_MODIFY 0x80
 #endif
