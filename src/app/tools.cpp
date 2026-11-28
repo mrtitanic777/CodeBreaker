@@ -43,6 +43,7 @@ const std::vector<LeftOut> kLeftOut = {
     {"ne-asm", "its tools each take their own arguments (the command line has them)"},
     {"media", "Disc images (disc) takes an image apart through the same readers, beside the image"},
     {"versions", "it is Compare two builds (compare), under the name the command line knows it by now"},
+    {"source-score", "it scores a source form against a folder of hand-curated C, two folders a person names (the command line has it)"},
     {"corpus", "its steps are tools of their own here (Rebuild everything, Watch a rebuild, Scoreboard, Coverage ...)"},
     {"xbox", "its steps are tools of their own here (Xbox 360 program details, Recompiler configuration ...)"},
 };

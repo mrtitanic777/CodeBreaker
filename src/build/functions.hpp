@@ -105,6 +105,9 @@ std::optional<std::string> object_digest(const std::filesystem::path& object);
 struct Compiler {
     std::filesystem::path exe;
     Env env;   // added to the environment the compiler runs in (INCLUDE, WATCOM, PATH ...)
+    // 16-bit Windows: the text is compiled, and kept, in the period's spelling (decompile/period16: WORD, not uint2); the header
+    // the functions include is then the period's too (period16::header)
+    bool period16 = false;
 };
 
 // What the build remembers between runs, by content: compiled objects and flow checks. Given by whoever owns the
