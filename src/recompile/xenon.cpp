@@ -117,41 +117,68 @@ std::optional<std::string> out_directory_path(std::string_view toml_text) {
 
 Xenon::Xenon(Config config) : config_(std::move(config)) {}
 
+namespace {
+
+// The mnemonics CB_PCODE_ONLY or CB_PCODE_EXCEPT names (comma-separated).
+std::set<std::string, std::less<>> listed_mnemonics(const char* name) {
+    std::set<std::string, std::less<>> out;
+    if (const std::optional<std::string> v = fs::get_env(name)) {
+        for (const std::string_view m : text::split(*v, ',')) {
+            if (!text::trim(m).empty()) out.emplace(text::trim(m));
+        }
+    }
+    return out;
+}
+
+// The p-code translator asked for one instruction, what it did counted.
+std::function<std::optional<pcode_emit::Statements>(std::uint32_t, std::uint32_t, std::uint32_t, const pcode_emit::Names&)> counting_translator(
+    const pcode_emit::Translator& translator, std::shared_ptr<Translation> counted) {
+    return [&translator, counted = std::move(counted), only = listed_mnemonics("CB_PCODE_ONLY"), except = listed_mnemonics("CB_PCODE_EXCEPT")](
+               std::uint32_t address, std::uint32_t word, std::uint32_t next_word, const pcode_emit::Names& names) -> std::optional<pcode_emit::Statements> {
+        std::string why;
+        const std::string mnemonic = translator.mnemonic(address, word);
+        std::optional<pcode_emit::Statements> s;
+        if (!only.empty() && !only.contains(mnemonic)) why = "not in CB_PCODE_ONLY";
+        else if (except.contains(mnemonic)) why = "in CB_PCODE_EXCEPT";
+        else s = translator.instruction(address, word, next_word, names, &why);
+        if (!s) {
+            ++counted->declined;
+            ++counted->why[why];
+            ++counted->declined_by[mnemonic + ": " + why];
+            return std::nullopt;
+        }
+        ++counted->translated;
+        ++counted->written[mnemonic];
+        return s;
+    };
+}
+
+}  // namespace
+
+emit::Translator pcode_translator(const pcode_emit::Translator& translator, std::shared_ptr<Translation> counted) {
+    return [one = counting_translator(translator, std::move(counted))](std::uint32_t address, std::uint32_t word, std::uint32_t next_word,
+                                                                       const emit::Names& n) -> std::optional<emit::Translated> {
+        const pcode_emit::Names names{n.r, n.f, n.v, n.cr, n.ctr, n.xer, n.lr, n.msr, n.reserved, n.jump, n.call, n.call_indirect, n.jump_indirect};
+        std::optional<pcode_emit::Statements> s = one(address, word, next_word, names);
+        if (!s) return std::nullopt;
+        return emit::Translated{std::move(s->text), s->fpu, s->vmx};
+    };
+}
+
 xenon_engine::Tool with_pcode(xenon_engine::Tool inner, stdfs::path sla, std::shared_ptr<Translation> counted) {
     return [inner = std::move(inner), sla = std::move(sla), counted = std::move(counted)](const std::vector<std::string>& args) {
         *counted = {};
         const pcode_emit::Translator translator(sla);
-        const auto listed = [](const char* name) {
-            std::set<std::string, std::less<>> out;
-            if (const std::optional<std::string> v = fs::get_env(name)) {
-                for (const std::string_view m : text::split(*v, ',')) {
-                    if (!text::trim(m).empty()) out.emplace(text::trim(m));
-                }
-            }
-            return out;
-        };
-        const std::set<std::string, std::less<>> only = listed("CB_PCODE_ONLY"), except = listed("CB_PCODE_EXCEPT");
+        const auto one = counting_translator(translator, counted);
         xenon_translate::set([&](std::uint32_t address, std::uint32_t word, std::uint32_t next_word, const xenon_translate::Names& names)
                                  -> std::optional<xenon_translate::Translated> {
             const pcode_emit::Names ours{names.r, names.f, names.v, names.cr, names.ctr, names.xer, names.lr, names.msr, names.reserved,
                                          names.jump, names.call, names.call_indirect, names.jump_indirect};
-            std::string why;
-            const std::string mnemonic = translator.mnemonic(address, word);
-            std::optional<pcode_emit::Statements> s;
-            if (!only.empty() && !only.contains(mnemonic)) why = "not in CB_PCODE_ONLY";
-            else if (except.contains(mnemonic)) why = "in CB_PCODE_EXCEPT";
-            else s = translator.instruction(address, word, next_word, ours, &why);
-            if (!s) {
-                ++counted->declined;
-                ++counted->why[why];
-                ++counted->declined_by[mnemonic + ": " + why];
-                return std::nullopt;
-            }
-            ++counted->translated;
-            ++counted->written[mnemonic];
+            std::optional<pcode_emit::Statements> s = one(address, word, next_word, ours);
+            if (!s) return std::nullopt;
             return xenon_translate::Translated{std::move(s->text), s->fpu, s->vmx};
         });
-        // the functions are written by CodeBreaker's function writer (recompile/emit), on XenonRecomp's analysis for now
+        // the functions are written by CodeBreaker's function writer (recompile/emit), on XenonRecomp's analysis
         xenon_translate::set_function_writer([](const emit::Function& fn, const emit::Program& program) { return emit::write_function(fn, program); });
         xenon_translate::set_files_writer(emit::write_files);
         // ... and the function list by CodeBreaker's port of its analysis (recompile/discover), compared with XenonRecomp's

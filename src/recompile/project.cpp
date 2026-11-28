@@ -525,7 +525,7 @@ int run_command(const CommandHooks& hooks, std::span<const std::string> args, co
         }
         x360project::Recompiler recompiler = hooks.recompiler;
         const auto counted = std::make_shared<xenon::Translation>();
-        if (translator == "pcode") recompiler.recomp = xenon::with_pcode(recompiler.recomp, hooks.pcode_sla, counted);
+        if (translator == "pcode") recompiler.write_program = hooks.pcode_program(counted);
         const x360project::ScaffoldInfo info = x360project::scaffold(
             recompiler, xex_path, folder, scaffold_name, files ? std::optional<stdfs::path>(fs::from_text(*files)) : std::nullopt);
         if (proj) {

@@ -17,7 +17,10 @@
 #include "formats/xex.hpp"
 #include "knowledge/package.hpp"
 #include "knowledge/reads.hpp"
+#include "formats/xex_imports.hpp"
 #include "recompile/disassemble.hpp"
+#include "recompile/driver.hpp"
+#include "recompile/import_names.hpp"
 #include "recompile/title.hpp"
 #include "recompile/xenon.hpp"
 
@@ -225,6 +228,59 @@ rcfg::Title config_title(const pi::Image& image) {
     return title;
 }
 
+namespace {
+
+// The title as the one recompiler reads it (recompile/driver): config_title's, with the module's exports, its memory as loaded and its
+// import records (each thunk named as the runtime names its __imp__ function).
+rcfg::Title driver_title(const stdfs::path& basic, const pi::Image& image) {
+    rcfg::Title title = config_title(image);
+    title.seeds = exported_functions(basic, image);
+    title.base = image.base();
+    if (image.memory_layout()) {
+        const ByteView file = image.file();
+        title.memory.assign(file.begin(), file.end());
+    } else {   // (a file laid out by sections: each where it loads)
+        std::uint64_t end = image.base();
+        for (const pi::Section& s : image.sections()) end = std::max<std::uint64_t>(end, std::uint64_t{s.va} + s.size);
+        title.memory.assign(static_cast<std::size_t>(end - image.base()), 0);
+        for (const pi::Section& s : image.sections()) {
+            const ByteView bytes = image.bytes_at(s.va, s.size);
+            std::copy(bytes.begin(), bytes.end(), title.memory.begin() + static_cast<std::ptrdiff_t>(s.va - image.base()));
+        }
+    }
+    if (formats::xex::probe(basic)) {
+        for (const formats::xex_imports::Import& i : formats::xex_imports::imports(fs::read_file(basic), image, {})) {
+            if (i.slot) title.imports.push_back({*i.slot, false, {}});
+            if (i.thunk) title.imports.push_back({*i.thunk, true, import_symbol(i.library, i.ordinal)});
+        }
+    }
+    return title;
+}
+
+// The one recompiler's program writer for `recompile-project --translator pcode`: the p-code translator on `sla`, counting into `counted`.
+x360project::Recompiler::WriteProgram pcode_program(const Environment& environment, stdfs::path sla, stdfs::path context_header,
+                                                    std::shared_ptr<xenon::Translation> counted) {
+    return [&environment, sla = std::move(sla), context_header = std::move(context_header), counted = std::move(counted)](
+               const stdfs::path& basic, const stdfs::path& switch_tables, const stdfs::path& out, const std::string& suffix) {
+        const pi::Image image = read_image(basic, environment);
+        const rcfg::Title title = driver_title(basic, image);
+        disassemble::Disassembler dis(vector_decoder());
+        driver::Options options;
+        options.switches = rcfg::parse_switch_entries(fs::read_text(switch_tables), fs::to_text(switch_tables));
+        options.context_header = text::replace_all(fs::read_text(context_header), "\r\n", "\n");   // (as a text-mode read gives it)
+        options.symbol_suffix = suffix;
+        options.suffix_function_names = !suffix.empty();
+        const pcode_emit::Translator translator(sla);
+        const driver::Written written = driver::write_program(title, dis, options, xenon::pcode_translator(translator, counted), xenon::binutils_word);
+        for (const emit::File& f : written.files) fs::write_text(out / fs::from_text(f.name), f.text);
+        std::string log;
+        for (const std::string& line : written.log) log += line + "\n";
+        return log;
+    };
+}
+
+}  // namespace
+
 disassemble::VectorDecoder vector_decoder() {
     return [](std::uint32_t word) -> std::optional<std::pair<std::string, std::string>> {
         if (const auto decoded = decompile::vmx128::decode(word)) return std::make_pair(decoded->mnemonic, decoded->operands);
@@ -260,6 +316,9 @@ int recompile_project(std::span<const std::string> args, const Environment& envi
     hooks.env.rexglue = rexglue_root(config);
     hooks.recompiler = make_recompiler(environment, tool);
     hooks.pcode_sla = config.checkout_root() / "src" / "decompile" / "engine" / "languages" / "ppc_64_xenonexact_be.sla";
+    hooks.pcode_program = [&environment, sla = hooks.pcode_sla, header = tool.context_header()](std::shared_ptr<xenon::Translation> counted) {
+        return pcode_program(environment, sla, header, std::move(counted));
+    };
     hooks.locate_title = [](const stdfs::path& path) -> std::optional<project::TitleFiles> {
         std::optional<title::Title> found = title::locate(path);
         if (!found) return std::nullopt;

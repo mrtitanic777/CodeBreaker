@@ -357,3 +357,26 @@ buttons.
   Both titles present 6,600 frames in a 120 s headless check. The instruction tests show 0 mismatches through both translators,
   and the recompile unit tests pass, with recompile.function_list.* (4) new. The default path's generated files are
   byte-identical to the baseline.
+- 2026-11-28: step 4, the driver, third part: under `--translator pcode` XenonRecomp does not run. `recompile/driver` writes the
+  program's files from `config::Title` directly:
+  - the image as the program loads it (`driver::loaded_memory`): `Title::memory` and `Title::imports`, the import records left as
+    XenonRecomp's loader left them (each record's word byte-reversed, each function's thunk `nop; nop; nop; blr`);
+  - the configuration as data: `config::configure` gives the helpers, setjmp/longjmp and the functions .pdata leaves out (`make`
+    writes the same facts as TOML for the default path), `kRegisterSettings` gives the register settings, and the switch-table
+    file gives each table with its register;
+  - the function list from `discover::function_list` and the names: `_xstart` for the entry, and each thunk the name of its
+    import from Xenia's export tables (`recompile/import_names`, the tables the runtime implements its exports by);
+  - then `emit::write_function` for each function and `emit::write_files` for the program.
+
+  The pcode project has no configuration TOML any more. A word the translator declines is now an error, since nothing else writes
+  instructions. The comments still come from binutils' decoder (`xenon::binutils_word`, through the fork's XenonUtils), and the
+  switch tables still include XenonAnalyse's. The fork's hooks (the function writer, the files writer, the function lister) stay
+  for the instruction tests, which still run through XenonRecomp's test recompiler. Proof:
+
+  | Title | Generated files | Frames in 120 s |
+  |---|---|---|
+  | Minecraft | byte-identical to the baseline (171 files) | 6,600, no stop |
+  | Up | byte-identical (119 files) | 6,600, no stop |
+
+  The instruction tests show 0 mismatches through both translators, and the recompile unit tests pass, with recompile.driver.*
+  (3) and recompile.import_names.* (1) new. The default path's generated files are byte-identical to the baseline.

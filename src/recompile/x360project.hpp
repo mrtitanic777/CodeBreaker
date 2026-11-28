@@ -66,6 +66,12 @@ struct Recompiler {
         make_config;
     // The address of __savegprlr_14 in the image, 0 when it has none.
     std::function<std::uint32_t(const std::filesystem::path& basic)> savegprlr_14_address;
+    // The one recompiler (recompile/driver, `--translator pcode`): the program's files of a module in basic form written into `out`,
+    // with the switch tables of the file `switch_tables` and the symbol suffix (empty for the title). -> what it had to say. Unset: the
+    // configuration is written and XenonRecomp writes the files from it.
+    using WriteProgram = std::function<std::string(const std::filesystem::path& basic, const std::filesystem::path& switch_tables,
+                                                   const std::filesystem::path& out, const std::string& suffix)>;
+    WriteProgram write_program;
     // Whether a module in basic form is a PowerPC program (code sections, not managed code or data). Without it a title's
     // other modules are not translated.
     std::function<bool(const std::filesystem::path& basic)> has_native_code;
