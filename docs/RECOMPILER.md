@@ -380,3 +380,16 @@ buttons.
 
   The instruction tests show 0 mismatches through both translators, and the recompile unit tests pass, with recompile.driver.*
   (3) and recompile.import_names.* (1) new. The default path's generated files are byte-identical to the baseline.
+- 2026-11-28: step 4, the driver, fourth part: under `--translator pcode` the switch tables come from `recompile/switches` alone.
+  XenonAnalyse does not run for the one recompiler (`x360project::translate`), so the table file holds the finder's tables only.
+  On both titles XenonAnalyse had added no table the finder lacked: its run on Minecraft found none, and of the 82 it found in
+  Up it added none. So the generated files are byte-identical:
+
+  | Title | Switch tables (the finder's) | XenonAnalyse added before | Generated files | Frames in 120 s |
+  |---|---|---|---|---|
+  | Minecraft | 213 | 0 | byte-identical to the baseline | 6,600, no stop |
+  | Up | 461 | 0 (of its 82) | byte-identical | 6,600, no stop |
+
+  The instruction tests show 0 mismatches through both translators, and the recompile unit tests pass. The default path still
+  runs XenonAnalyse, and its files are byte-identical to the baseline. Before XenonAnalyse can be deleted, the Dashboard's 7
+  modules need the same check (`xenon-recompile` is still XenonRecomp's).

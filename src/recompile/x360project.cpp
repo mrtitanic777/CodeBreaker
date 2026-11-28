@@ -144,13 +144,17 @@ struct Translated {
 // mapping.
 Translated translate(const Recompiler& rc, const stdfs::path& basic, const stdfs::path& work, const std::string& name, const std::string& suffix,
                      const stdfs::path& log_file) {
-    // switch tables: the finder's, with XenonAnalyse's for any bctr it leaves unresolved
+    // switch tables: the finder's; for XenonRecomp, with XenonAnalyse's for any bctr the finder leaves unresolved (the one recompiler
+    // takes the finder's alone)
     const stdfs::path analysed = work / "switch_tables.analysed.toml";
-    // optional: the finder locates nearly all of them by itself
-    if (const xenon_engine::Run a = rc.analyse({fs::to_text(stdfs::absolute(basic)), fs::to_text(stdfs::absolute(analysed))}); a.code != 0) {
-        log::warn(std::format("XenonAnalyse failed (exit {}); switch tables from the finder alone", a.code));
-    }
     std::error_code ec;
+    stdfs::remove(analysed, ec);
+    if (!rc.write_program) {
+        // optional: the finder locates nearly all of them by itself
+        if (const xenon_engine::Run a = rc.analyse({fs::to_text(stdfs::absolute(basic)), fs::to_text(stdfs::absolute(analysed))}); a.code != 0) {
+            log::warn(std::format("XenonAnalyse failed (exit {}); switch tables from the finder alone", a.code));
+        }
+    }
     const std::optional<std::string> with_analysed = stdfs::is_regular_file(analysed, ec) ? std::optional<std::string>(fs::read_text(analysed)) : std::nullopt;
     const Recompiler::SwitchTables tables = rc.write_switch_tables(work / "switch_tables.toml", basic, with_analysed);
 
