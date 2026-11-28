@@ -13,6 +13,7 @@
 #include <variant>
 
 #include "core/fs.hpp"
+#include "decompile/period16.hpp"
 #include "translate/l2.hpp"
 #include "translate/native_l2.hpp"
 
@@ -648,7 +649,8 @@ BodyBuilder::Value Macros::expand(const std::string& name, const x86cc::Macro& m
 
 class Lowering {
 public:
-    Lowering(BodyBuilder& b, Target target, const translate::native_l2::Library& lib) : b_(b), target_(target), lib_(lib), macros_(b) {}
+    Lowering(BodyBuilder& b, Target target, const translate::native_l2::Library& lib, bool period16)
+        : b_(b), target_(target), lib_(lib), period16_(period16), macros_(b) {}
 
     void body(const ir::MethodDecl& m) { list(shown(m.body), Next::CloseBrace); }
     const TypeCounts& types() const { return macros_.types; }
@@ -810,10 +812,17 @@ private:
         if (const auto* c = ir::get<ir::Call>(n)) {
             const auto* callee = ir::get<ir::Name>(c->target);
             if (callee != nullptr) {
-                if (const x86cc::Macro* m = macros_.find(callee->sym->name); m != nullptr && m->params >= 0) {
+                // (the period's spelling: CONCAT22(hi, lo) is MAKELONG(lo, hi), CONCAT11 MAKEWORD -- decompile/period16)
+                std::string called = callee->sym->name;
+                std::vector<const ir::Node*> given(c->args.begin(), c->args.end());
+                if (period16_ && given.size() == 2 && (called == "CONCAT22" || called == "CONCAT11")) {
+                    called = called == "CONCAT22" ? "MAKELONG" : "MAKEWORD";
+                    std::swap(given[0], given[1]);
+                }
+                if (const x86cc::Macro* m = macros_.find(called); m != nullptr && m->params >= 0) {
                     std::vector<Thunk> args;
-                    for (const ir::Node* a : c->args) args.push_back([this, a] { return expr(a); });
-                    return macros_.expand(callee->sym->name, *m, std::move(args), target_);
+                    for (const ir::Node* a : given) args.push_back([this, a] { return expr(a); });
+                    return macros_.expand(called, *m, std::move(args), target_);
                 }
             }
             const BodyBuilder::Value fn = callee != nullptr ? b_.name(callee->sym->name, true) : expr(c->target);
@@ -845,7 +854,7 @@ private:
                 break;
             }
         }
-        const std::string text = type_text(type);
+        const std::string text = period16_ ? decompile::period16::text(type_text(type)) : type_text(type);
         std::string_view base = text;
         for (std::size_t i = 0; i < stars; ++i) {
             while (!base.empty() && base.back() == ' ') base.remove_suffix(1);
@@ -878,13 +887,15 @@ private:
     BodyBuilder& b_;
     Target target_;
     const translate::native_l2::Library& lib_;
+    bool period16_;
     Macros macros_;
 };
 
 // The unit's functions, given to the front end by name.
 class Bodies final : public x86cc::BodySource {
 public:
-    Bodies(const Unit& unit, Target target) : target_(target), lib_(translate::native_l2::Library::builtin()) {
+    Bodies(const Unit& unit, Target target)
+        : target_(target), period16_(unit.period16), lib_(translate::native_l2::Library::builtin()) {
         for (const ir::Node* f : unit.functions) by_name_.emplace(std::string(name_of(*method_of(f))), method_of(f));
     }
 
@@ -893,7 +904,7 @@ public:
     void build(std::string_view function, BodyBuilder& builder) override {
         const ir::MethodDecl& m = *by_name_.at(std::string(function));
         try {
-            Lowering lowering(builder, target_, lib_);
+            Lowering lowering(builder, target_, lib_, period16_);
             try {
                 lowering.body(m);
             } catch (...) {
@@ -915,6 +926,7 @@ public:
 
 private:
     Target target_;
+    bool period16_;
     translate::native_l2::Library lib_;
     std::map<std::string, const ir::MethodDecl*, std::less<>> by_name_;
     std::string failed_;

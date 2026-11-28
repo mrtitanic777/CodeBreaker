@@ -27,6 +27,9 @@ struct Unit {
     // The text of a function's definition with its statements left out: its head, `{`, the declarations of its locals and `}`, as
     // the text path writes them (the C back end's own spelling of every type). A function not here gets `head(...) {}`.
     std::map<std::string, std::string, std::less<>> definitions;
+    // The 16-bit build's period spelling (decompile/period16): the casts' types as WORD, LONG ..., the decompiler's CONCAT22 and
+    // CONCAT11 as MAKELONG and MAKEWORD -- what the text the build compiles says.
+    bool period16 = false;
 };
 
 struct Result {

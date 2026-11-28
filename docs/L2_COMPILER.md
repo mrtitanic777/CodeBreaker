@@ -166,3 +166,22 @@ proves the other, and the L2 path saves writing and re-scanning the bodies.
   A macro's casts are made the same way from its tokens. Corpus: lz32 87 the same with all 298 of their casts' types made from
   the tree (0 read), lzexpand 22 with all 226 made; 0 different. x86cc.replay 176 of 176; the options corpus unchanged (2,741 of
   2,967, the same 226). Speed: within the noise of the machine, the L2 way still about 5 to 10% slower than the text.
+- 2026-11-28: measured through the real build path. `CB_L2CC_MEASURE=1` asks a module build (16-bit: module_build16, 32-bit:
+  module_build32) to compile each function again through L2 beside its own compiles (build/l2cc/measure.hpp): the function's tree
+  against the very text the build compiled (the build's record of each object: its options and text), with the module's header
+  (m.h, in the period's spelling on 16-bit: the lowering spells the casts' types as WORD, LONG ... and CONCAT22/CONCAT11 as
+  MAKELONG/MAKEWORD, as period16 does the text). The statements decide: the head and the locals are the build's own text (the
+  module's passes write them otherwise: `__export`, old-style parameters, `__far` locals, `= codebreaker_ds()`), the statements
+  come from the tree. Each function is the same, different (a bug), declined, or rewritten (its statements are the module's passes'
+  text, which the tree does not hold: tried anyway, and counted the same when the passes' text compiles to the tree's code).
+  Counts with the build's own header and options: lzexpand 12 of 46 the same (7 of them with statements the passes rewrote to
+  the same code; all 12 with the build's head and locals), 0 different, 0 declined, 34 rewritten (33 by the C back end's 16-bit
+  passes, 1 by the build's text passes); lz32 37 of 39 the same, 0 different, 0 declined, 2 rewritten (by the build's text passes:
+  addresses relocated as text). The images are the same with and without measuring (lzexpand byte for byte; lz32 but for the time
+  stamps two builds of it always differ in). Speed on the real path: lzexpand's 12 in 106 ms through L2 against 57 ms from their
+  text, lz32's 37 in 266 against 165 ms (the L2 way writes and scans the definition and builds the body; not yet a saving).
+  What the 34 need is the module's passes on the tree: the C back end's 16-bit passes (translate/backends/c/passes*.cpp) do not
+  change the tree, they mark nodes and give them text (`Now::marks`, `whole`, `ren`: the `_far` cast, MK_FP, the data segment's
+  globals by name, `(int *)0x0` as `0`), so the lowering cannot see them; either the passes make tree nodes, or the back end
+  hands its marks over by node beside its tree. That, the build's own text passes (calls by address named, function pointer
+  stores, the unspecified AX result, the 32-bit relocations) on the tree, and the line numbers (-d1) remain.
