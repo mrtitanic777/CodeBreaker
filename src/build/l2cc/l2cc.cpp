@@ -1,5 +1,6 @@
 #include "build/l2cc/l2cc.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <limits>
@@ -378,7 +379,29 @@ private:
 // calls the parser makes for the text the preprocessor puts in front of it. What the list holds that is not read here (`?:`,
 // `sizeof`, strings ...) is an error: the function is declined, never built otherwise.
 
-using Thunk = std::function<BodyBuilder::Value()>;   // an argument, built each time the list names its parameter
+using Thunk = std::function<BodyBuilder::Value()>;
+
+// A cast's type made by the front end from its parts, not read from text: its base (the words `unsigned char`, `void`, a typedef
+// name) and the `*`s over it. When the front end cannot make the base without reading it (a macro, a tag ...), the whole text is
+// read as before (counted in `read`).
+struct TypeCounts {
+    std::size_t made = 0, read = 0;
+};
+
+BodyBuilder::Type made_type(BodyBuilder& b, std::string_view base, std::size_t stars, std::string_view text, TypeCounts& counts) {
+    const bool words = !base.empty() && std::all_of(base.begin(), base.end(), [](char c) {
+        return c == ' ' || c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    });
+    if (words) {
+        if (std::optional<BodyBuilder::Type> t = b.base_type(base)) {
+            for (std::size_t i = 0; i < stars; ++i) *t = b.pointer_to(*t);
+            ++counts.made;
+            return *t;
+        }
+    }
+    ++counts.read;
+    return b.type(text);
+}   // an argument, built each time the list names its parameter
 
 class Macros {
 public:
@@ -395,6 +418,7 @@ public:
     BodyBuilder::Value expand(const std::string& name, const x86cc::Macro& m, std::vector<Thunk> args, Target target);
 
     BodyBuilder& builder() { return b_; }
+    TypeCounts types;   // the casts' types made from their parts, and read from their text
 
 private:
     BodyBuilder& b_;
@@ -499,10 +523,16 @@ private:
             }
             if (t.text == "(") {
                 if (const auto close = cast_close()) {
-                    std::string type;
-                    for (std::size_t i = at_ + 1; i < *close; ++i) type += (type.empty() ? "" : " ") + t_[i].text;
+                    std::string type, base;
+                    std::size_t stars = 0;
+                    for (std::size_t i = at_ + 1; i < *close; ++i) {
+                        type += (type.empty() ? "" : " ") + t_[i].text;
+                        if (t_[i].text == "*") ++stars;
+                        else if (stars == 0) base += (base.empty() ? "" : " ") + t_[i].text;
+                        else base = "*";   // (a word after a `*`: read as text)
+                    }
                     at_ = *close + 1;
-                    const BodyBuilder::Type ty = b_.type(type);   // (the type is read first)
+                    const BodyBuilder::Type ty = made_type(b_, base, stars, type, m_.types);   // (the type is made first)
                     return b_.cast(ty, unary());
                 }
             }
@@ -621,6 +651,7 @@ public:
     Lowering(BodyBuilder& b, Target target, const translate::native_l2::Library& lib) : b_(b), target_(target), lib_(lib), macros_(b) {}
 
     void body(const ir::MethodDecl& m) { list(shown(m.body), Next::CloseBrace); }
+    const TypeCounts& types() const { return macros_.types; }
 
 private:
     void list(const std::vector<const ir::Node*>& stmts, Next after) {
@@ -773,7 +804,7 @@ private:
             return b_.assign(*assign_op(a->op), target, value);
         }
         if (const auto* c = ir::get<ir::Cast>(n)) {
-            const BodyBuilder::Type type = b_.type(type_text(n->type));   // (the type is read first)
+            const BodyBuilder::Type type = cast_type(n->type);   // (the type is made first)
             return b_.cast(type, expr(c->x));
         }
         if (const auto* c = ir::get<ir::Call>(n)) {
@@ -799,6 +830,33 @@ private:
         const auto* through = ir::get<ir::Unary>(s->obj);
         const bool arrow = through != nullptr && through->op == "*" && !through->postfix;
         return b_.member(expr(arrow ? through->x : s->obj), s->sym->name, arrow);
+    }
+
+    // A cast's type from the tree: its pointers (each `*` the C back end writes for a PtrType, one for a function pointer: `code *`)
+    // over the base the back end names; read from the text where the text is not that (an array, a function's type spelled out).
+    BodyBuilder::Type cast_type(const ir::TypeP& type) {
+        std::size_t stars = 0;
+        for (const ir::Type* t = type.get(); t != nullptr;) {
+            if (const auto* p = std::get_if<ir::PtrType>(&t->body)) {
+                ++stars;
+                t = p->to.get();
+            } else {
+                if (std::holds_alternative<ir::FnPtrType>(t->body)) ++stars;
+                break;
+            }
+        }
+        const std::string text = type_text(type);
+        std::string_view base = text;
+        for (std::size_t i = 0; i < stars; ++i) {
+            while (!base.empty() && base.back() == ' ') base.remove_suffix(1);
+            if (base.empty() || base.back() != '*') {
+                base = {};
+                break;
+            }
+            base.remove_suffix(1);
+        }
+        while (!base.empty() && base.back() == ' ') base.remove_suffix(1);
+        return made_type(b_, base, stars, text, macros_.types);
     }
 
     // A cast's type as the C back end writes it (asked once for each type: the answer goes through its JSON entry)
@@ -835,7 +893,16 @@ public:
     void build(std::string_view function, BodyBuilder& builder) override {
         const ir::MethodDecl& m = *by_name_.at(std::string(function));
         try {
-            Lowering(builder, target_, lib_).body(m);
+            Lowering lowering(builder, target_, lib_);
+            try {
+                lowering.body(m);
+            } catch (...) {
+                types_made_ += lowering.types().made;
+                types_read_ += lowering.types().read;
+                throw;
+            }
+            types_made_ += lowering.types().made;
+            types_read_ += lowering.types().read;
         } catch (const std::exception& e) {   // (the type of a cast the C back end does not write)
             if (failed_.empty()) failed_ = std::string(function) + ": " + e.what();
         }
@@ -843,12 +910,15 @@ public:
     }
 
     const std::string& failed() const { return failed_; }
+    std::size_t types_made() const { return types_made_; }
+    std::size_t types_read() const { return types_read_; }
 
 private:
     Target target_;
     translate::native_l2::Library lib_;
     std::map<std::string, const ir::MethodDecl*, std::less<>> by_name_;
     std::string failed_;
+    std::size_t types_made_ = 0, types_read_ = 0;
 };
 
 }  // namespace lower
@@ -903,6 +973,8 @@ Result compile(Target target, const Unit& unit, const std::string& file, const s
     all.push_back(file);
     result.run = x86cc::compile(target, all, folder, environment, &bodies);
     result.failed = bodies.failed();
+    result.types_made = bodies.types_made();
+    result.types_read = bodies.types_read();
     return result;
 }
 

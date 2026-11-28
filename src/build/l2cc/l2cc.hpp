@@ -34,6 +34,8 @@ struct Result {
     std::string failed;                  // "<function>: <why>": a call the front end refused
     std::string text;                    // the unit's text, as compiled
     x86cc::Run run;                      // the compile (when nothing was declined)
+    std::size_t types_made = 0;          // the casts' types the front end made from the tree's parts
+    std::size_t types_read = 0;          // ... and those it read from their text (a base it cannot take without reading it)
 };
 
 // What of a function's body the lowering cannot take yet (the first construct, in words), or empty when it can take all of it.

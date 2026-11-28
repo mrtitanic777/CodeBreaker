@@ -67,7 +67,8 @@ public:
         void* tree = nullptr;   // the front end's expression tree
     };
     struct Type {
-        void* type = nullptr;   // the front end's type
+        void* type = nullptr;     // the front end's type
+        std::uint32_t mods = 0;   // the modifiers it leaves for a `*` made of it (a typedef's)
     };
     struct Logic {              // `x &&` or `x ||`, before the right operand
         void* tree = nullptr;
@@ -87,7 +88,11 @@ public:
     virtual Value binary(BinaryOp op, Value left, Value right) = 0;
     virtual Value unary(UnaryOp op, Value x) = 0;
     virtual Value assign(AssignOp op, Value target, Value value) = 0;
-    virtual Type type(std::string_view text) = 0;   // a type as a cast writes it (`int4 *`)
+    virtual Type type(std::string_view text) = 0;   // a type as a cast writes it (`int4 *`), read from its text
+    // ... or made from the tree: its base (`unsigned char`, `void`, a typedef name), then each `*` over it. Nothing for a base the
+    // front end cannot take without reading it (a tag, a macro, a qualifier): its text is read then.
+    virtual std::optional<Type> base_type(std::string_view words) = 0;
+    virtual Type pointer_to(Type to) = 0;
     virtual Value cast(Type type, Value x) = 0;
     virtual Value member(Value object, std::string_view field, bool arrow) = 0;   // `object.field`, `object->field`
     virtual Value index(Value array, Value index) = 0;

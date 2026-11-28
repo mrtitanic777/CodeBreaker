@@ -1702,6 +1702,42 @@ public:
         return( Type{ typ } );
     }
 
+    std::optional<Type> base_type( std::string_view words ) override
+    {
+        std::string     s( words );
+        std::string     word;
+        size_t          at;
+        size_t          end;
+        type_modifiers  mods;
+        TYPEPTR         typ;
+
+        /* (a word the preprocessor would expand is read as text) */
+        for( at = s.find_first_not_of( ' ' ); at != std::string::npos; at = s.find_first_not_of( ' ', end ) ) {
+            end = s.find( ' ', at );
+            word = s.substr( at, end == std::string::npos ? std::string::npos : end - at );
+            if( MacroLookup( front_, word.c_str() ) != NULL ) {
+                return( std::nullopt );
+            }
+            if( end == std::string::npos ) {
+                break;
+            }
+        }
+        typ = L2BaseType( front_, s.c_str(), &mods );
+        if( typ == NULL ) {
+            return( std::nullopt );
+        }
+        return( Type{ typ, static_cast<std::uint32_t>( mods ) } );
+    }
+
+    Type pointer_to( Type to ) override
+    {
+        type_modifiers  mods = static_cast<type_modifiers>( to.mods );
+        TYPEPTR         typ;
+
+        typ = L2PointerTo( front_, static_cast<TYPEPTR>( to.type ), &mods );
+        return( Type{ typ, static_cast<std::uint32_t>( mods ) } );
+    }
+
     Value cast( Type type, Value x ) override
     {
         return( wrap( L2Cast( front_, static_cast<TYPEPTR>( type.type ), tree( x ) ) ) );

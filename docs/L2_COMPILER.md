@@ -156,3 +156,13 @@ proves the other, and the L2 path saves writing and re-scanning the bodies.
   path. x86cc.replay 176 of 176; the options corpus the same 2,741 of 2,967 (the same 226 differing) as the program before the
   change. Speed, best of 5: lz32's 87 233 ms through L2 against 208 ms from their text, lzexpand's 22 42 against 40 ms (the L2 way
   still 5 to 12% slower).
+- 2026-11-28: casts' types from the tree (the plan's step 3 of this round, done before the build path). A cast's type is made by
+  the front end from its parts rather than read from its text by the declarator parser: its base by `BodyBuilder::base_type`
+  (the front end's L2BaseType in declare/ctype.cpp: what DeclSpecifiers makes of the scalar keywords or of one typedef name, with
+  the modifiers the typedef carries), then one `BodyBuilder::pointer_to` for each PtrType of the tree (and the one `*` of a
+  function pointer: `code *`), each the `*` step of Pointer (L2PointerTo in declare/cdecl2.cpp: the pending modifiers become the
+  pointer's flags). The base is named as the C back end names it, and the tree's pointers are checked against the back end's
+  text; what the front end cannot make without reading (a macro, a tag, an array) is read from its text as before, and counted.
+  A macro's casts are made the same way from its tokens. Corpus: lz32 87 the same with all 298 of their casts' types made from
+  the tree (0 read), lzexpand 22 with all 226 made; 0 different. x86cc.replay 176 of 176; the options corpus unchanged (2,741 of
+  2,967, the same 226). Speed: within the noise of the machine, the L2 way still about 5 to 10% slower than the text.
