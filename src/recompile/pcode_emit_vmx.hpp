@@ -31,6 +31,10 @@ struct Written {
     bool vmx = false;           // it computes with the vector unit's floating point: the recompiler sets the VMX flush mode first
 };
 
+// What `e` is the bits of when it is one `__builtin_bit_cast(__uint128_t, x)` (a register's vector read as bits, an operation's result
+// made bits): x, so that x is taken as SIMDe's type or the register's without going through the 128-bit integer. Else nullopt.
+std::optional<std::string> bits_of(const std::string& e);
+
 // Whether the table has the operation.
 bool known(std::string_view name);
 

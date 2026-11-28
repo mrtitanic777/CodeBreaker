@@ -58,7 +58,7 @@ std::string pe_declined(std::uint32_t word) {
 
 CB_TEST("recompile.pcode_emit.integer_instructions_are_statements_on_the_context", [] {
     if (fs::get_env("CB_PCODE_EMIT_DUMP")) {
-        for (std::uint32_t w : {0x7C642A14u, 0x80640008u, 0x9421FFF0u, 0x2F030000u, 0x7C6803A6u, 0x7C6802A6u, 0x7C632215u, 0x5463103Au, 0xFC22182Au, 0x7C641838u})
+        for (std::uint32_t w : {0x7C642A14u, 0x80640008u, 0x9421FFF0u, 0x2F030000u, 0x7C6803A6u, 0x7C6802A6u, 0x7C632215u, 0x5463103Au, 0xFC22182Au, 0x7C641838u, 0x7C6B5BD6u, 0x7C6B5BD7u, 0x7C6B5B96u, 0x7D6B5910u, 0x7C6A5BD6u})
             std::printf("%08X\n%s\n", w, pe_text(w).value_or("(declined: " + pe_declined(w) + ")\n").c_str());
     }
     CB_CHECK_EQ(pe_text(0x7C642A14).value_or("?"), std::string("\tctx.r3.u64 = ctx.r4.u64 + ctx.r5.u64;\n"));   // add r3,r4,r5
@@ -95,6 +95,10 @@ CB_TEST("recompile.pcode_emit.the_ways_out_are_the_recompilers", [] {
     n.call_indirect = [](const std::string& v) { return std::format("\tPPC_CALL_INDIRECT_FUNC({});\n", v); };
     n.jump_indirect = [](const std::string& v) { return std::format("\tPPC_CALL_INDIRECT_FUNC({});\n\treturn;\n", v); };
     const auto text = [&](std::uint32_t w) { return pe_translator().instruction(0x82000000, w, 0x60000000, n).value_or(pe::Statements{"(declined)"}).text; };
+    if (fs::get_env("CB_PCODE_EMIT_DUMP")) {
+        for (std::uint32_t w : {0x4E000020u, 0x4E400020u, 0x4D820020u, 0x4200FFF8u, 0x4D9A0020u, 0x4C800020u, 0x4E800421u, 0x4D820420u})
+            std::printf("%08X\n%s\n", w, text(w).c_str());
+    }
     CB_CHECK(text(0x48000101).find("sub_82000100(ctx, base);") != std::string::npos);   // bl
     CB_CHECK(text(0x48000101).find("ctx.lr = ") != std::string::npos);
     CB_CHECK(text(0x4E800020).find("return;") != std::string::npos);                    // blr
@@ -108,6 +112,10 @@ CB_TEST("recompile.pcode_emit.the_ways_out_are_the_recompilers", [] {
     CB_CHECK(text(0x4200FFF8).find("ctx.ctr.u32") != std::string::npos);                // (the low word of CTR is tested)
     CB_CHECK_EQ(text(0x4D820020), std::string("\tif (ctx.cr0.eq) return;\n"));            // beqlr: the return when the bit is set
     CB_CHECK_EQ(text(0x4C820020), std::string("\tif (!ctx.cr0.eq) return;\n"));           // bnelr
+    CB_CHECK_EQ(text(0x4E000020), std::string("\tctx.ctr.u64 = ctx.ctr.u64 - 1;\n\tif (ctx.ctr.u32 != 0u) return;\n"));   // bdnzlr
+    CB_CHECK_EQ(text(0x4200FFF8), std::string("\tctx.ctr.u64 = ctx.ctr.u64 - 1;\n\tif (ctx.ctr.u32 != 0u) goto loc_81FFFFF8;\n"));   // bdnz
+    // divw.: the branch round the division is kept, and the record form's bits are folded into the runtime's compare as without one
+    CB_CHECK(text(0x7C6B5BD7).find("\tctx.cr0.compare<int32_t>(ctx.r3.s32, 0, ctx.xer);\n") != std::string::npos);
 });
 
 // The user operations of the Xenon's description (ppc_64_xenonexact_be): the fused multiply-adds round once (XenonRecomp's helpers, the

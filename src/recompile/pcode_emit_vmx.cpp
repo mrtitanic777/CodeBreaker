@@ -10,15 +10,34 @@
 
 namespace cb::recompile::pcode_emit::vmx {
 
+std::optional<std::string> bits_of(const std::string& e) {
+    constexpr std::string_view prefix = "__builtin_bit_cast(__uint128_t, ";
+    if (!e.starts_with(prefix) || e.back() != ')') return std::nullopt;
+    int depth = 0;
+    for (std::size_t i = prefix.size() - 1; i < e.size(); ++i) {   // (from the call's open parenthesis)
+        depth += e[i] == '(' ? 1 : e[i] == ')' ? -1 : 0;
+        if (depth == 0 && i + 1 != e.size()) return std::nullopt;   // (the call ends before the end: more follows)
+    }
+    return e.substr(prefix.size(), e.size() - prefix.size() - 1);
+}
+
 namespace {
 
 using Args = std::vector<Arg>;
 
-// the context's vector as SIMDe's types, and back
-std::string I(const std::string& v) { return "__builtin_bit_cast(simde__m128i, (__uint128_t)(" + v + "))"; }
-std::string F(const std::string& v) { return "__builtin_bit_cast(simde__m128, (__uint128_t)(" + v + "))"; }
+// the context's vector as SIMDe's types, and back (a value that is a vector's bits is taken as the vector itself)
+std::string as(const char* type, const std::string& v) {
+    if (const std::optional<std::string> x = bits_of(v)) return std::string("__builtin_bit_cast(") + type + ", " + *x + ")";
+    return std::string("__builtin_bit_cast(") + type + ", (__uint128_t)(" + v + "))";
+}
+std::string I(const std::string& v) { return as("simde__m128i", v); }
+std::string F(const std::string& v) { return as("simde__m128", v); }
 std::string R(const std::string& e) { return "__builtin_bit_cast(__uint128_t, " + e + ")"; }
-std::string P(const std::string& v) { return "__builtin_bit_cast(PPCVRegister, (__uint128_t)(" + v + "))"; }
+std::string P(const std::string& v) {
+    // (a register's vector is the register)
+    if (const std::optional<std::string> x = bits_of(v); x && x->find_first_of("(), ") == std::string::npos) return *x;
+    return as("PPCVRegister", v);
+}
 std::string ea32(const std::string& v) { return "uint32_t(" + v + ")"; }
 std::string hex(std::uint64_t v) { return "0x" + [&] { char b[32]; std::snprintf(b, sizeof b, "%llX", static_cast<unsigned long long>(v)); return std::string(b); }(); }
 

@@ -109,7 +109,34 @@ public:
                 labels.insert(static_cast<std::size_t>(to));
             }
         }
-        fold_ = labels.empty();
+        fold_ = true;
+        branched_ = !labels.empty();
+        multi_def_.clear();
+        if (branched_) {
+            // a temporary written more than once whose writes and reads are not all between the same two labels: each way through
+            // the instruction may see another of its values, so it is a variable (one whose uses all lie in one stretch is not)
+            std::vector<unsigned> stretch(ops.size() + 1, 0);
+            for (std::size_t i = 1; i <= ops.size(); ++i) stretch[i] = stretch[i - 1] + (labels.count(i) ? 1 : 0);
+            std::map<std::uint64_t, std::pair<unsigned, std::set<unsigned>>> seen;   // offset -> (writes, the stretches it is used in)
+            for (std::size_t i = 0; i < ops.size(); ++i) {
+                if (!live[i] || !ops[i].output || ops[i].output->kind != sl::Space::Unique) continue;
+                auto& [writes, in] = seen[ops[i].output->offset];
+                ++writes;
+                in.insert(stretch[i]);
+            }
+            for (std::size_t i = 0; i < ops.size(); ++i) {
+                if (!live[i]) continue;
+                for (const sl::Varnode& v : ops[i].inputs) {
+                    if (v.kind != sl::Space::Unique) continue;
+                    for (auto& [offset, s] : seen) {
+                        if (offset <= v.offset + v.size && v.offset < offset + 16) s.second.insert(stretch[i]);   // (a read of it or of a part)
+                    }
+                }
+            }
+            for (const auto& [offset, s] : seen) {
+                if (s.first > 1 && s.second.size() > 1) multi_def_.insert(offset);
+            }
+        }
         ops_count_ = ops.size();
         if (fold_) inlined_ops_ = inlinable(ops, live);
         if (fold_) inlined_dropped_ops_ = inlinable_dropped(ops, live);
@@ -117,7 +144,17 @@ public:
         live_ = &live;
         std::string body;
         for (std::size_t i = 0; i < ops.size(); ++i) {
-            if (labels.count(i)) body += std::format("\t\tpcode_{:X}_{}:;\n", address_, i);
+            if (labels.count(i)) {
+                if (const std::string rest = flush_bits(); !rest.empty()) {
+                    for (std::size_t at = 0; at < rest.size();) {
+                        const std::size_t end = std::min(rest.find('\n', at), rest.size());
+                        body += "\t\t" + rest.substr(at, end - at) + "\n";
+                        at = end + 1;
+                    }
+                }
+                cleared_.reset();
+                body += std::format("\t\tpcode_{:X}_{}:;\n", address_, i);
+            }
             if (!live[i]) continue;
             current_ = i;
             std::string s = statement(ops[i], i);
@@ -130,7 +167,7 @@ public:
                 }
                 current_ = ++i;
                 const std::string way = statement(ops[i], i);
-                const std::string n = c.starts_with("!") && simple(c.substr(1)) ? c.substr(1) : simple(c) ? "!" + c : "!(" + c + ")";
+                const std::string n = negated(c);
                 s = pre + (way.find('\n') == std::string::npos ? std::format("if ({}) {}", n, way) : std::format("if ({}) {{\n{}\n}}", n, way));
             }
             for (std::size_t at = 0; at < s.size();) {
@@ -424,7 +461,14 @@ private:
             }
             case Kind::Vector: {
                 const std::string place = names_.v(c.index);
-                if (whole) return std::format("{} = __builtin_bit_cast(PPCVRegister, (__uint128_t)({}));", place, value);
+                if (whole) {
+                    // (an operation's result made bits: the register takes the result; another register's vector: that register)
+                    if (const std::optional<std::string> x = vmx::bits_of(bare(value))) {
+                        if (x->find_first_of("(), ") == std::string::npos) return std::format("{} = {};", place, *x);
+                        return std::format("{} = __builtin_bit_cast(PPCVRegister, {});", place, *x);
+                    }
+                    return std::format("{} = __builtin_bit_cast(PPCVRegister, (__uint128_t)({}));", place, value);
+                }
                 const std::string ones = v.size >= 16 ? "~(__uint128_t)0" : std::format("(((__uint128_t)1 << {}) - 1)", 8 * v.size);
                 return std::format("{0} = __builtin_bit_cast(PPCVRegister, (__builtin_bit_cast(__uint128_t, {0}) & ~({1} << {2})) | ((__uint128_t)({3}) << {2}));",
                                    place, ones, shift, value);
@@ -654,7 +698,7 @@ private:
         if (fold_ && op.output->kind == sl::Space::Unique) {
             const sl::Varnode& o = *op.output;
             const bool declared = std::any_of(uniques_.begin(), uniques_.end(), [&](const auto& u) { return u.first < o.offset + o.size && o.offset < u.first + u.second; });
-            if (const std::optional<std::uint64_t> k = declared ? std::nullopt : fold(op)) {
+            if (const std::optional<std::uint64_t> k = declared || multi_def_.count(o.offset) ? std::nullopt : fold(op)) {
                 for (auto c = consts_.begin(); c != consts_.end();) c = c->first < o.offset + o.size && o.offset < c->first + c->second.second ? consts_.erase(c) : std::next(c);
                 consts_[o.offset] = {*k, o.size};
                 inlined_.erase(o.offset);
@@ -926,6 +970,8 @@ private:
     bool vmx_ = false;                             // it computes with the vector unit's floating point
     std::set<std::size_t> inlined_ops_;            // the operations whose temporary is the expression at its one use
     std::set<std::size_t> guarded_;                // conditional branches over the one way out that follows them
+    bool branched_ = false;                        // the instruction branches inside itself (labels between its operations)
+    std::set<std::uint64_t> multi_def_;            // temporaries written by more than one operation
     std::map<std::uint64_t, sl::Varnode> copy_of_;  // inlined temporaries that are a copy of a register
     std::set<std::size_t> inlined_dropped_ops_;    // the operations whose dropped register is the expression at its one use
 
@@ -1037,7 +1083,7 @@ private:
         for (bool changed = true; changed;) {
             changed = false;
             for (const auto& [offset, at] : defs) {
-                if (constants.count(offset)) continue;
+                if (constants.count(offset) || multi_def_.count(offset)) continue;
                 const bool all = std::all_of(at.begin(), at.end(), [&](std::size_t i) {
                     const sl::PcodeOp& d = ops[i];
                     return d.output->size <= 8 && d.op != Op::Load && d.op != Op::CallOther &&
@@ -1068,6 +1114,7 @@ private:
                     if (use.first > i && use.first <= until) mine.push_back(use);
                 }
             }
+            if (multi_def_.count(o.offset)) continue;   // (with branches, a temporary written twice across them is a variable)
             const bool cheap = (ops[i].op == Op::IntZext || ops[i].op == Op::IntSext || ops[i].op == Op::Copy || ops[i].op == Op::Subpiece ||
                                 ops[i].op == Op::IntLeft || ops[i].op == Op::IntRight || ops[i].op == Op::IntAnd || ops[i].op == Op::IntOr ||
                                 ops[i].op == Op::IntAdd || ops[i].op == Op::IntSub) &&
@@ -1346,9 +1393,20 @@ private:
     // An expression without its one pair of parentheses where it stands alone (an argument, a condition, a value assigned).
     static std::string bare(const std::string& e) { return parenthesized(e) && !comma_inside(e) ? e.substr(1, e.size() - 2) : e; }
     // A branch's condition: uint8_t(!x) is !x there.
+    // The negation of a condition: !x, x for !x, a != b for a == b.
+    static std::string negated(const std::string& c) {
+        if (c.starts_with("!") && simple(c.substr(1))) return c.substr(1);
+        if (c.starts_with("!(") && parenthesized(c.substr(1))) return condition(c.substr(1));
+        if (simple(c)) return "!" + c;
+        return "!(" + c + ")";
+    }
     static std::string condition(const std::string& e) {
         const std::string b = bare(e);
         if (b.starts_with("uint8_t(!") && parenthesized(b.substr(7))) return b.substr(8, b.size() - 9);
+        if (b.starts_with("uint8_t(") && parenthesized(b.substr(7))) {
+            const std::string x = b.substr(8, b.size() - 9);
+            if (one_compare(x)) return x;
+        }
         if (b.starts_with("uint8_t(") && parenthesized(b.substr(7))) {
             // (a condition field's or XER's bit, 0 or 1: itself)
             const std::string x = b.substr(8, b.size() - 9);
@@ -1357,6 +1415,27 @@ private:
             }
         }
         return b;
+    }
+    // Whether an expression is one compare of two operands at its top level (a == b, a < b; no && || ?: beside it): a bool.
+    static bool one_compare(const std::string& x) {
+        int depth = 0, compares = 0;
+        for (std::size_t i = 0; i < x.size(); ++i) {
+            const char c = x[i];
+            if (c == '(') ++depth;
+            else if (c == ')') --depth;
+            else if (depth == 0) {
+                const char n = i + 1 < x.size() ? x[i + 1] : '\0';
+                if (c == '?' || c == ',' || ((c == '&' || c == '|') && n == c)) return false;
+                if ((c == '=' || c == '!') && n == '=') {
+                    ++compares;
+                    ++i;
+                } else if ((c == '<' || c == '>') && n != c && (i == 0 || x[i - 1] != c)) {
+                    ++compares;
+                    if (n == '=') ++i;
+                }
+            }
+        }
+        return compares == 1;
     }
     // A name or a member (ctx.cr6.eq): no parentheses needed around it.
     static bool simple(const std::string& e) {
