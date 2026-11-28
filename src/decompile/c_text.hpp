@@ -45,6 +45,7 @@
 #include "core/ordered_map.hpp"
 #include "core16_types.hpp"
 #include "decompile/describe.hpp"
+#include "decompile/globals16.hpp"
 #include "decompile/struct_text.hpp"
 #include "translate/ir.hpp"
 #include "translate/l2.hpp"
@@ -143,6 +144,7 @@ struct ModuleFacts {
     bool callee_pops = false;
     bool without_notes = false;                          // no notes above a function (the module's C)
     SelectorImports selector_values;                     // imports used for their value
+    std::shared_ptr<const globals16::Table> ds_globals;  // the module's data-segment globals by name (globals16.hpp)
 
     // --- given, 32-bit and PowerPC
     std::set<std::string> functions;                     // the module's functions
