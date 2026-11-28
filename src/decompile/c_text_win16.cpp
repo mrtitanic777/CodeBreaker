@@ -171,6 +171,7 @@ struct Item16 {
     bool callee_pops = false;
     SelectorImports selector_values;
     OrderedMap<std::string, std::string> extra;   // what the module decided of it since ("frame_slots" ...): plans by key
+    std::shared_ptr<const globals16::Table> ds_globals;   // the module's data-segment globals by name
 };
 
 // What writing one function came to: its text (none where the back end declines), its flags in the module, its notes as the back end
@@ -198,6 +199,7 @@ Written16 w16_write(Services& services, const SegmentImages& images, const std::
     facts.without_notes = true;   // (the module's C: no notes above a function)
     facts.selector_values = item.selector_values;
     facts.plans = item.extra;
+    facts.ds_globals = item.ds_globals;
     w.text = services.c_from_l2(std::nullopt, known, asm_images, &facts);
     if (known.from_l2) {
         w.found = facts;
@@ -319,6 +321,15 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         const Va start = *(after - 1);
         if ((start >> 16) == (site >> 16)) callee_pops.insert(start);
     }
+    // the data segment's globals: each offset every function reads and writes as one type is a variable (globals16)
+    std::shared_ptr<const globals16::Table> ds_globals;
+    if (const auto data = d.images.find(d.data_segment); d.data_segment != 0 && data != d.images.end()) {
+        globals16::Uses uses;
+        for (const auto& [va, name] : by_va)
+            if (const auto it = d.notes.find(name); it != d.notes.end() && it->second.l2 != nullptr)
+                globals16::collect(translate::l2::to_json(*it->second.l2), uses);
+        ds_globals = std::make_shared<const globals16::Table>(globals16::decide(uses, static_cast<std::int64_t>(data->second.size())));
+    }
     std::vector<Item16> items;
     for (const auto& [va, name] : by_va) {
         const SegOff place = d.where_map.at(va);
@@ -334,6 +345,7 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         item.by_selector = by_selector;
         item.callee_pops = callee_pops.contains(va);
         item.selector_values = d.selector_imports;   // what the module says that every function is written with: its imports used for their value
+        item.ds_globals = ds_globals;
         items.push_back(std::move(item));
     }
     std::vector<Written16> written(items.size());
@@ -539,6 +551,10 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
     // Globals the decompiler names by address. In the data segment: an offset through DS, as in the original. In another segment (constants
     // kept beside the code, a second data segment): the module carries that segment's bytes, and the global is a place in them.
     std::vector<std::string> macros;
+    if (ds_globals)
+        for (const auto& [offset, g] : *ds_globals)
+            macros.push_back("#define " + g.name + " (*(" + globals16::c_type(json::parse(g.type)) + " *)0x" +
+                             w16_hex(offset) + ")");
     for (const std::int64_t seg : other_data) {   // (a segment's selector used as a value)
         if (std::any_of(used.begin(), used.end(), [&](const NamesUsed& u) { return u.segments.contains(seg); })) m.segments[seg] = d.images.at(seg);
     }

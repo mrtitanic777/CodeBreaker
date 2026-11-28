@@ -1,0 +1,162 @@
+// decompile/globals16.cpp -- a 16-bit module's data-segment globals by name (see globals16.hpp).
+#include "decompile/globals16.hpp"
+
+#include <format>
+#include <functional>
+#include <optional>
+
+#include <nlohmann/json.hpp>
+
+#include "core/json.hpp"
+
+namespace cb::decompile::globals16 {
+
+namespace {
+
+// `*(T near DS *)<number>`: a Unary * of a near pointer through DS that is a number (as the Lit itself, or a Cast of one). -> (offset,
+// the pointer's `to` type), or nothing.
+std::optional<std::pair<std::int64_t, const Json*>> g16_place(const Json& n) {
+    if (!n.is_object() || n.value("node", "") != "Unary" || n.value("op", "") != "*") return std::nullopt;
+    const auto x = n.find("x");
+    if (x == n.end() || !x->is_object()) return std::nullopt;
+    const Json* lit = &*x;
+    const Json* ptr = nullptr;
+    if (lit->value("node", "") == "Cast") {
+        ptr = lit->contains("type") ? &(*lit)["type"] : nullptr;
+        const auto inner = lit->find("x");
+        if (inner == lit->end()) return std::nullopt;
+        lit = &*inner;
+    }
+    if (!lit->is_object() || lit->value("node", "") != "Lit" || !lit->contains("value") || !(*lit)["value"].is_number_integer()) return std::nullopt;
+    if (ptr == nullptr) ptr = lit->contains("type") ? &(*lit)["type"] : nullptr;
+    if (ptr == nullptr || !ptr->is_object() || ptr->value("kind", "") != "ptr" || ptr->value("space", "") != "near" || ptr->value("seg", "") != "ds")
+        return std::nullopt;
+    const auto to = ptr->find("to");
+    if (to == ptr->end()) return std::nullopt;
+    return std::make_pair((*lit)["value"].get<std::int64_t>(), &*to);
+}
+
+// A type a variable may be: a number of the machine's (signed, unsigned, char, the decompiler's xunknown<n>) or a pointer.
+bool g16_variable_type(const Json& t) {
+    if (!t.is_object()) return false;
+    const std::string kind = t.value("kind", "");
+    if (kind == "i8" || kind == "i16" || kind == "i32" || kind == "u8" || kind == "u16" || kind == "u32" || kind == "char" || kind == "bool") return true;
+    if (kind == "class") {
+        const std::string name = t.value("name", "");
+        return name == "xunknown1" || name == "xunknown2" || name == "xunknown4";
+    }
+    return kind == "ptr";
+}
+
+// Bytes a type takes (0: not a variable's).
+int g16_size(const Json& t) {
+    const std::string kind = t.value("kind", "");
+    if (kind == "i8" || kind == "u8" || kind == "char" || kind == "bool") return 1;
+    if (kind == "i16" || kind == "u16") return 2;
+    if (kind == "i32" || kind == "u32") return 4;
+    if (kind == "class") {
+        const std::string name = t.value("name", "");
+        return name == "xunknown1" ? 1 : name == "xunknown2" ? 2 : name == "xunknown4" ? 4 : 0;
+    }
+    if (kind == "ptr") return t.value("space", "") == "far" ? 4 : 2;
+    return 0;
+}
+// The decompiler's "bytes, nothing more known" (xunknown<n>).
+bool g16_bytes(const Json& t) { return t.value("kind", "") == "class" && t.value("name", "").starts_with("xunknown"); }
+bool g16_unsigned(const Json& t) {
+    const std::string kind = t.value("kind", "");
+    return kind == "u8" || kind == "u16" || kind == "u32" || g16_bytes(t);
+}
+
+void g16_walk(Json& n, const std::function<bool(Json&)>& visit) {
+    if (n.is_object()) {
+        if (visit(n)) return;
+        for (auto& [k, v] : n.items()) g16_walk(v, visit);
+    } else if (n.is_array()) {
+        for (Json& v : n) g16_walk(v, visit);
+    }
+}
+
+}  // namespace
+
+void collect(const Json& doc, Uses& uses) {
+    Json copy = doc;   // (the walk takes a mutable tree; nothing is changed)
+    g16_walk(copy, [&](Json& n) {
+        if (const auto p = g16_place(n)) ++uses[p->first][json::dump(*p->second, json::Style::Compact)];
+        return false;
+    });
+}
+
+Table decide(const Uses& uses, std::int64_t data_size) {
+    Table out;
+    for (const auto& [offset, types] : uses) {
+        if (offset < 0 || offset >= data_size) continue;
+        // one type, with what is read or written of it as bytes alone (xunknown<n> of its size) beside it: that type
+        std::optional<std::string> real, bytes;
+        std::optional<int> size;
+        bool one = true;
+        for (const auto& [text, n] : types) {
+            const Json t = json::parse(text);
+            const int s = g16_size(t);
+            if (!g16_variable_type(t) || s == 0 || (size && *size != s)) one = false;
+            size = s;
+            if (g16_bytes(t)) bytes = text;
+            else if (real && *real != text) one = false;
+            else real = text;
+        }
+        if (!one) continue;
+        out[offset] = {std::format("g_{:04x}", offset), real ? *real : *bytes};
+    }
+    return out;
+}
+
+std::string c_type(const Json& t) {
+    const std::string kind = t.value("kind", "");
+    if (kind == "i8") return "int1";
+    if (kind == "u8") return "uint1";
+    if (kind == "i16") return "int2";
+    if (kind == "u16") return "uint2";
+    if (kind == "i32") return "int4";
+    if (kind == "u32") return "uint4";
+    if (kind == "char" || kind == "bool") return kind;
+    if (kind == "class") return t.value("name", "xunknown2");
+    if (kind == "ptr") {
+        const auto to = t.find("to");
+        const std::string pointee = to != t.end() && to->is_object() && to->value("kind", "") != "void" ? c_type(*to) : "void";
+        return pointee + (t.value("space", "") == "far" ? " __far *" : " *");
+    }
+    return "xunknown2";
+}
+
+int name(Json& doc, const Table& table) {
+    int named = 0;
+    // a use of the place as the global's type, or as its bytes alone where that is the same: a store (the value's bits go in alike), or
+    // a load where the global is unsigned (xunknown<n> is unsigned)
+    const auto rename = [&](Json& n, bool stored) {
+        const auto p = g16_place(n);
+        if (!p) return false;
+        const auto g = table.find(p->first);
+        if (g == table.end()) return false;
+        const std::string used = json::dump(*p->second, json::Style::Compact);
+        if (used != g->second.type) {
+            const Json global = json::parse(g->second.type);
+            if (!g16_bytes(*p->second) || !(stored || g16_unsigned(global))) return false;
+        }
+        Json origin = n.contains("origin") ? n["origin"] : Json();
+        Json type = json::parse(g->second.type);
+        n = Json::object();
+        n["node"] = "Name";
+        if (!origin.is_null()) n["origin"] = origin;
+        n["type"] = std::move(type);
+        n["sym"] = Json{{"kind", "global"}, {"name", g->second.name}};
+        ++named;
+        return true;
+    };
+    g16_walk(doc, [&](Json& n) {
+        if (n.value("node", "") == "Assign" && n.contains("target")) rename(n["target"], true);
+        return rename(n, false);
+    });
+    return named;
+}
+
+}  // namespace cb::decompile::globals16

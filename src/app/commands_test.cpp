@@ -59,6 +59,7 @@ CB_TEST("app.commands.catalog_lists_every_command", [] {
                               "driver-judge",
                               "build",
                               "resources",
+                              "source-score",
                               "cab",
                               "disc",
                               "versions",
@@ -114,7 +115,7 @@ CB_TEST("app.commands.catalog_lists_every_command", [] {
         CB_CHECK(!d.synopsis.empty());
         CB_CHECK(d.synopsis.starts_with(d.name)); // a synopsis begins with the command's name
     }
-    CB_CHECK_EQ(have.size(), std::size_t{91});
+    CB_CHECK_EQ(have.size(), std::size_t{92});
     for (const char* n : expected)
         CB_CHECK(have.count(n) == 1);
     const CommandDoc* d = find_command_doc("flat-thunk");

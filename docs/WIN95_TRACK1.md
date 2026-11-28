@@ -116,4 +116,152 @@ Windows95 commit 32c1b125: 14 of the 15 MINI.CAB modules in their source form wi
 STATUS.md removed (core/kernel/KRNL386, core/gdi, core/user, drivers/keyboard (new), vga, system, msmous31, nomouse, lmouse31,
 sound, comm, unsorted/MINIKBD, base/ver, base/math/WIN87EM). Proof: regress all15 PASS on the same build, --check-source "same
 image" for all 15, each tree folder made alone with wmake links the build's image. LZEXPAND is left as it is: its curated C is the
-readable bar the build's form does not reach yet; replacing it is Logan's call.
+readable bar the build's form does not reach yet; replacing it is Logan's call (2026-11-28: keep it; it is the standard).
+
+## 5. The curated C as the standard: the gap, measured (2026-11-28)
+
+Logan: the hand-written files are the quality standard the decompiler's output is held to. `codebreaker source-score <curated
+folder> <source form>` (build/source_score.cpp, tests build.source_score.*) pairs each function of the curated C with the source
+form's function of the same place -- by name (an export), by address (a curated function still named FUN_<seg base>_<offset>), else in
+order within the segment the curated folder's DECOMPILE_MANIFEST.json gives its file -- and counts, on both sides of every pair, what
+makes the difference. A kind's gap is the sum of its metrics' gaps (generated over curated where lower is better, curated over
+generated where higher is better, the difference where the curated count is the target). Rerun:
+
+    codebreaker source-score <Windows95>/base/lzexpand <state>/build/lzexpand.dll/source --pairs
+
+LZEXPAND is the only boot module with curated C. LZ32 (curated too) is a 32-bit module the boot set does not build, so it has no
+source form to score yet. The curated LZEXPAND is of a fuller build than MINI.CAB's (its segments 10 and 11 lay out differently):
+20 of its 31 functions pair (12 by name, 8 by order); the score lists the rest as unpaired.
+
+### Before (the source form of master 2c435b2e5)
+
+| kind | gap |
+|---|---:|
+| names | 1,280 |
+| types | 992 |
+| expressions | 832 |
+| constants | 448 |
+| comments | 168 |
+| files | 21 |
+| control | 4 |
+
+| metric | curated | generated |
+|---|---:|---:|
+| **names** | | |
+| a local named by the decompiler (iVar1, axStack_1c, unaff_SS) | 0 | 735 |
+| a global read or written by its address (`*(int2 *)0x30`) | 10 | 315 |
+| a parameter `a<N>` | 0 | 204 |
+| a function by its placeholder (`sub_8_00AA`) | 0 | 36 |
+| a global named by its address (`g_0030`) | 0 | 0 |
+| **types** | | |
+| the decompiler's type names (int2, xunknown4, uint1, code) | 0 | 774 |
+| the SDK's and C's types (WORD, HFILE, LPSTR, struct, int) | 200 | 18 |
+| a field read as a byte offset (`(uint1 *)p + 0x16`) | 0 | 27 |
+| locals packed in a codebreaker_frame | 0 | 9 |
+| **control** | | |
+| goto | 0 | 3 |
+| while / for / do | 10 | 18 |
+| return | 67 | 68 |
+| **constants** | | |
+| numbers in hex | 28 | 408 |
+| named constants (LZERROR_GLOBALLOC) | 68 | 0 |
+| **expressions** | | |
+| casts | 110 | 632 |
+| values taken apart or put together by words (MK_FP, `>> 0x10`, CONCAT22) | 4 | 90 |
+| statements | 374 | 598 |
+| **comments and files** | | |
+| comments | 168 | 0 |
+| C files | 11 | 32 |
+
+Read: control flow is already the curated shape (loops and returns match; 3 gotos). The gap is names first, then types, then
+expressions and constants, which are partly the same thing seen twice: every global written as a cast address is a cast and a hex
+number, and every far pointer kept as two words is word-splitting and casts.
+
+### Worked examples
+
+**LZClose** -- control flow the same, everything else not:
+
+    curated                                              generated (before)
+    void FAR PASCAL LZClose(HFILE hf)                    xunknown2 __stdcall16far __export LZCLOSE(a1)
+    {                                                    int2 a1;
+        struct LZI FAR *p;                               {
+        WORD handle;                                       int2 a1_00;
+        if (hf < 0 || hf >= LZ_LAST_HANDLE)                int2 __far *piVar1;
+            return;                                        if ((-1 < a1) && (a1 < 0x410)) {
+        if (hf < LZ_FIRST_HANDLE) {                          if (a1 < 0x400) {
+            _lclose(hf);                                       _lclose(a1);
+            return;                                          }
+        }                                                    else {
+        handle = g_ahlz[hf - LZ_FIRST_HANDLE];                 a1_00 = *(int2 *)(a1 * 2 + -0x7f0);
+        g_ahlz[hf - LZ_FIRST_HANDLE] = 0;                      *(xunknown2 *)(a1 * 2 + -0x7f0) = 0;
+        p = (struct LZI FAR *)GlobalLock(handle);              piVar1 = (int2 __far *)GlobalLock(a1_00);
+        if (p == (struct LZI FAR *)0) return;                  if (piVar1 != 0) {
+        _lclose(p->hf);                                          _lclose(*piVar1);
+
+Gaps: names (hf, handle, p against a1, a1_00, piVar1), constants (LZ_LAST_HANDLE against 0x410), the handle table
+`g_ahlz[hf - 0x400]` written as an address computed by hand (`a1 * 2 + -0x7f0`: the table at 0x10, indexed by the handle less
+0x400), the structure (`p->hf` against `*piVar1`).
+
+**AllocLZBuffers** (sub_1_0000) -- globals by address:
+
+    curated                                  generated (before)                     generated (after fix 1)
+    if (g_htable != 0 || g_ring != 0)        if (*(int2 *)0x46 != 0 ||              if (g_0046 != 0 ||
+        return 1;                                *(int2 *)0x44 != 0) {                  *(int2 *)0x44 != 0) {
+    g_htable = GlobalAlloc(0x2040, 0x1080L); iVar2 = GlobalAlloc(0x1080,0,0x2040);  iVar2 = GlobalAlloc(0x1080,0,0x2040);
+    g_getlen  = 0x8000;                      *(xunknown2 *)0x27c = 0x8000;          *(xunknown2 *)0x27c = 0x8000;
+    g_putspan = (WORD)-0x8000;               *(xunknown2 *)0x276 = 0x8000;          g_0276 = 0x8000;
+
+Gaps: globals (fix 1 names the ones every function reads alike; 0x44 is a far pointer whose halves are read as words and as one
+long, so it stays an address until far pointers are recovered), the call's argument order (Pascal: the generated call lists the
+words as pushed, last argument first, a DWORD as two words: `GlobalAlloc(0x1080,0,0x2040)` is `GlobalAlloc(0x2040, 0x1080L)`).
+
+**LZSeek** -- a far pointer to a structure:
+
+    curated                                  generated (before)
+    p = (struct LZI FAR *)GlobalLock(handle);psVar3 = (s_LZSEEK_iVar5 __far *)GlobalLock(iVar2);
+    if (p == (struct LZI FAR *)0)            (*(uint2 *)((char *)&psVar3 + 2)) = (xunknown2)((uint4)psVar3 >> 0x10);
+        return (LONG)LZERROR_GLOBLOCK;       if (psVar3 == 0) return -6;
+    else if (iOrigin == 1)                   else if (a1 == 1) {
+        newpos = (LONG)p->pos;                 uStack_8 = *((uint1 __far *)MK_FP((*(uint2 *)((char *)&psVar3 + 2)),
+                                                            &((s_LZSEEK_iVar5 __far *)psVar3)->f_d));
+
+Gaps: a structure the decompiler recovers per function (`s_LZSEEK_iVar5`, fields f_d) instead of once per module (struct LZI),
+the far pointer rebuilt from its halves on every use (word-splitting, casts), the parameters in Pascal order (a1 is iOrigin, a4
+is hf).
+
+### Fix 1: the data segment's globals by name
+
+`decompile/globals16` (a pass on each function's L2 before the C back end writes it): every offset of the automatic data segment
+that the module's functions read and write as one type (a store of the same width as bytes, `xunknown<n>`, counts as that type;
+so does a load as bytes of an unsigned global) is a variable `g_<offset>` of that type, declared in m.h as the place it is
+(`#define g_0030 (*(int2 *)0x30)`), so the compiled code is the same code. An offset read at two widths (a far pointer's halves)
+stays an address.
+
+| kind | before | after fix 1 |
+|---|---:|---:|
+| names | 1,280 | 1,281 |
+| types | 992 | 842 |
+| expressions | 832 | 682 |
+| constants | 448 | 298 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+Globals by address 315 -> 166; globals named by their offset 0 -> 150. The names gap does not move: the binary gives no names, so
+`g_0030` is still a placeholder (a person or the symbol store names it once, later; the score counts it as one). The casts, hex
+numbers and decompiler type names each address carried go with it (-150 each).
+
+Proof: `build --check-source` says "wmake makes the same image" for all 15; 14 of the 15 images are byte-identical to the ones
+regress booted before the fix (LZEXPAND among them); USER's differs (1,154 bytes: functions placed differently in their segments,
+the same 40 gated), so `regress all15 --runs 1` was run on this build: PASS (4m00s, Setup to the License page). decompile area
+tests 381/381 (globals16 2 new), the engine's win16 goldens 15/15, build.source_* 7/7.
+
+### Next, by size (not done)
+
+1. Locals (735) and parameters (204): name a local by what it holds or is passed as (the handle GlobalAlloc returns, the pointer
+   GlobalLock returns, a loop's counter), and a parameter by its SDK prototype; needs the 16-bit calls in the SDK's argument order.
+2. Types (774): far pointers and structures recovered once per module (struct LZI) instead of per function; the decompiler's type
+   names in the period's (WORD, BYTE, DWORD) where the build's own passes no longer read them by name.
+3. Calls in the SDK's order (Pascal): `GlobalAlloc(0x2040, 0x1080L)`, then constants by the SDK's names (GMEM_*), as the 32-bit
+   readable pass does.
+4. Tables in the data segment: `*(int2 *)(i * 2 + 0x10)` as `g_0010[i]`.
