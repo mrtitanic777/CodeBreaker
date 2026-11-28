@@ -1570,6 +1570,54 @@ public:
         return( wrap( t ) );
     }
 
+    std::optional<x86cc::Macro> macro( std::string_view id ) override
+    {
+        std::string     text( id );
+        MEPTR           mentry;
+        const char      *p;
+        TOKEN           token;
+        x86cc::Macro    out;
+
+        mentry = MacroLookup( front_, text.c_str() );
+        if( mentry == NULL || MacroIsSpecial( mentry ) || (mentry->macro_flags & (MFLAG_HIDDEN | MFLAG_HAS_VAR_ARGS)) ) {
+            return( std::nullopt );
+        }
+        out.params = ( mentry->u.parm_count == 0 ) ? -1 : GetMacroParmCount( mentry );
+        /* the replacement list as DumpMacroDefn reads it */
+        p = reinterpret_cast<const char *>( mentry ) + mentry->macro_defn;
+        while( (token = static_cast<TOKEN>( GetMtoken( p ) )) != T_NULL ) {
+            p += SIZE_MTOKEN;
+            switch( token ) {
+            case T_CONSTANT:
+            case T_PPNUMBER:
+            case T_ID:
+            case T_UNEXPANDABLE_ID:
+                out.body.push_back( { std::string( p ), -1 } );
+                p += strlen( p ) + 1;
+                break;
+            case T_WHITE_SPACE:
+                break;
+            case T_MACRO_PARM:
+                out.body.push_back( { std::string(), static_cast<int>( GetMparm( p ) ) } );
+                p += SIZE_MPARM;
+                break;
+            case T_STRING:
+            case T_LSTRING:
+            case T_BAD_TOKEN:
+            case T_BAD_CHAR:
+            case T_MACRO_VAR_PARM:
+            case T_MACRO_SHARP:
+            case T_MACRO_SHARP_SHARP:
+                return( std::nullopt );
+            default:
+                out.body.push_back( { std::string( TokenString[token] ), -1 } );
+                break;
+            }
+        }
+        mentry->macro_flags |= MFLAG_REFERENCED;    /* (as the scanner marks one it expands) */
+        return( out );
+    }
+
     Value integer( std::uint64_t bits, x86cc::IntType type ) override
     {
         DATA_TYPE   dt;
@@ -1652,6 +1700,42 @@ public:
         }
         types_.emplace( std::move( s ), typ );
         return( Type{ typ } );
+    }
+
+    std::optional<Type> base_type( std::string_view words ) override
+    {
+        std::string     s( words );
+        std::string     word;
+        size_t          at;
+        size_t          end;
+        type_modifiers  mods;
+        TYPEPTR         typ;
+
+        /* (a word the preprocessor would expand is read as text) */
+        for( at = s.find_first_not_of( ' ' ); at != std::string::npos; at = s.find_first_not_of( ' ', end ) ) {
+            end = s.find( ' ', at );
+            word = s.substr( at, end == std::string::npos ? std::string::npos : end - at );
+            if( MacroLookup( front_, word.c_str() ) != NULL ) {
+                return( std::nullopt );
+            }
+            if( end == std::string::npos ) {
+                break;
+            }
+        }
+        typ = L2BaseType( front_, s.c_str(), &mods );
+        if( typ == NULL ) {
+            return( std::nullopt );
+        }
+        return( Type{ typ, static_cast<std::uint32_t>( mods ) } );
+    }
+
+    Type pointer_to( Type to ) override
+    {
+        type_modifiers  mods = static_cast<type_modifiers>( to.mods );
+        TYPEPTR         typ;
+
+        typ = L2PointerTo( front_, static_cast<TYPEPTR>( to.type ), &mods );
+        return( Type{ typ, static_cast<std::uint32_t>( mods ) } );
     }
 
     Value cast( Type type, Value x ) override

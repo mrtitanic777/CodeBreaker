@@ -27,6 +27,9 @@ struct Unit {
     // The text of a function's definition with its statements left out: its head, `{`, the declarations of its locals and `}`, as
     // the text path writes them (the C back end's own spelling of every type). A function not here gets `head(...) {}`.
     std::map<std::string, std::string, std::less<>> definitions;
+    // The 16-bit build's period spelling (decompile/period16): the casts' types as WORD, LONG ..., the decompiler's CONCAT22 and
+    // CONCAT11 as MAKELONG and MAKEWORD -- what the text the build compiles says.
+    bool period16 = false;
 };
 
 struct Result {
@@ -34,6 +37,8 @@ struct Result {
     std::string failed;                  // "<function>: <why>": a call the front end refused
     std::string text;                    // the unit's text, as compiled
     x86cc::Run run;                      // the compile (when nothing was declined)
+    std::size_t types_made = 0;          // the casts' types the front end made from the tree's parts
+    std::size_t types_read = 0;          // ... and those it read from their text (a base it cannot take without reading it)
 };
 
 // What of a function's body the lowering cannot take yet (the first construct, in words), or empty when it can take all of it.

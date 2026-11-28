@@ -560,6 +560,8 @@ extern TREEPTR      L2Comma( FrontRun& front, TREEPTR op1, TREEPTR tree );
 extern TREEPTR      L2LogicalLeft( FrontRun& front, TREEPTR left, bool and_, bool *skipped );
 extern TREEPTR      L2Logical( FrontRun& front, TREEPTR left, bool and_, TREEPTR right, bool skipped );
 extern TYPEPTR      L2TypeName( FrontRun& front, const char *text );   /* (cmac1.cpp) */
+extern TYPEPTR      L2BaseType( FrontRun& front, const char *words, type_modifiers *mods );   /* (ctype.cpp) */
+extern TYPEPTR      L2PointerTo( FrontRun& front, TYPEPTR typ, type_modifiers *modifier );    /* (cdecl2.cpp) */
 extern TREEPTR      BasedPtrNode( FrontRun& front, TYPEPTR, TREEPTR );
 extern bool         IsLValue( TREEPTR );
 extern op_flags     OpFlags( type_modifiers  flags );

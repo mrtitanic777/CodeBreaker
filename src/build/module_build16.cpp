@@ -11,6 +11,7 @@
 #include <set>
 
 #include "base/cache.hpp"
+#include "build/l2cc/measure.hpp"
 #include "build/module_internal.hpp"
 #include "build/source_form.hpp"
 #include "decompile/period16.hpp"
@@ -25,6 +26,7 @@
 #include "core/text.hpp"
 #include "decompile/describe.hpp"
 #include "translate/l2.hpp"
+#include "translate/native_l2.hpp"
 
 namespace cb::build::module {
 
@@ -199,6 +201,40 @@ std::string unspecified_entry_result(std::string text) {
     return text;
 }
 
+// CB_L2CC_MEASURE=1: each function compiled again through L2 (build/l2cc/measure.hpp) beside what the build compiled -- its tree
+// against the build's final text, with the build's header and options; the counts in <folder>/l2cc.txt. Nothing the build makes changes.
+void measure_through_l2(const Ctx16& c) {
+    const translate::native_l2::Library lib = translate::native_l2::Library::builtin();
+    std::vector<l2cc::BuiltFunction> functions;
+    for (const auto& [name, stem] : c.stems) {
+        const std::optional<functions::MadeObject> made = c.builder().made(c.folder / (stem + ".obj"));
+        l2cc::BuiltFunction f;
+        f.name = name;
+        if (const auto it = c.m.description->notes.find(name); it != c.m.description->notes.end()) f.tree = it->second.l2;
+        if (!made || !made->text.starts_with("#include \"m.h\"\n\n")) continue;   // (not a function's own compile)
+        f.text = made->text.substr(std::string_view("#include \"m.h\"\n\n").size());
+        f.flags = made->flags;
+        if (const std::string* t = c.mtexts.find(name)) f.passed_text = decompile::period16::text(*t);
+        if (f.tree != nullptr) {
+            try {
+                f.tree_text = decompile::period16::text(lib.function(translate::l2::to_json(*f.tree)));
+            } catch (const std::exception&) {
+                f.tree = nullptr;   // (the back end does not write the tree alone)
+            }
+        }
+        functions.push_back(std::move(f));
+    }
+    const stdfs::path scratch = c.folder / "l2cc";
+    const l2cc::Measured m = l2cc::measure(x86cc::Target::i86, c.mheader, functions, scratch, c.cc.env, {.period16 = true});
+    const std::string text = l2cc::report(c.b.name, m);
+    fs::write_text(c.folder / "l2cc.txt", text);
+    std::fputs(text.c_str(), stderr);
+    if (m.differing.empty() && env_text("CB_L2CC_KEEP") != "1") {
+        std::error_code ec;
+        stdfs::remove_all(scratch, ec);
+    }
+}
+
 // Compile each function into the code segment it came from.
 void compile_functions(Ctx16& c) {
     Built& b = c.b;
@@ -266,6 +302,7 @@ void compile_functions(Ctx16& c) {
         for (const auto& [name, why] : done.dropped) b.rejected.insert_or_assign(name, why);
     }
     fs::write_text(c.folder / "m.h", c.mheader);   // for what is compiled beside the functions
+    if (env_text("CB_L2CC_MEASURE") == "1") measure_through_l2(c);
 }
 
 // The module's data as C, linked first so that it starts at offset 0 of the automatic data segment.

@@ -156,6 +156,7 @@ struct Tally {
     std::map<std::string, std::size_t> declined;   // what, how many functions
     std::vector<std::string> differing;
     double l2_ms = 0, text_ms = 0;   // the compiles of the functions that are the same, each way
+    std::size_t types_made = 0, types_read = 0;   // their casts' types: made from the tree, read from text
 };
 
 // The header a function of the corpus is compiled with (the same both ways).
@@ -243,6 +244,8 @@ void run_corpus(const std::string& id, const std::string& jsonl, x86cc::Target t
         }
         if (l2.run.exit_code == 0 && from_l2 && *from_l2 == from_text) {
             ++t.same;
+            t.types_made += l2.types_made;
+            t.types_read += l2.types_read;
             t.l2_ms += l2_ms;
             t.text_ms += text_ms;
             stdfs::remove_all(folder, ec);
@@ -260,7 +263,8 @@ void report(const std::string& id, const Tally& t) {
     for (const auto& [_, n] : t.declined) declined += n;
     std::cout << id << ": " << t.same << " the same, " << t.different << " different, " << declined << " declined, " << t.text_fails
               << " not compiled by the text path, " << t.writer_refuses << " not written by the C back end; the same ones compiled in "
-              << static_cast<long>(t.l2_ms) << " ms through L2, " << static_cast<long>(t.text_ms) << " ms from their text\n";
+              << static_cast<long>(t.l2_ms) << " ms through L2, " << static_cast<long>(t.text_ms) << " ms from their text; their casts' types "
+              << t.types_made << " made from the tree, " << t.types_read << " read from text\n";
     std::vector<std::pair<std::size_t, std::string>> by;
     for (const auto& [what, n] : t.declined) by.emplace_back(n, what);
     std::sort(by.rbegin(), by.rend());
