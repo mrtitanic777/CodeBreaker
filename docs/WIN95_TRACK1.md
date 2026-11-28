@@ -265,3 +265,27 @@ tests 381/381 (globals16 2 new), the engine's win16 goldens 15/15, build.source_
 3. Calls in the SDK's order (Pascal): `GlobalAlloc(0x2040, 0x1080L)`, then constants by the SDK's names (GMEM_*), as the 32-bit
    readable pass does.
 4. Tables in the data segment: `*(int2 *)(i * 2 + 0x10)` as `g_0010[i]`.
+
+### Fix 2: the period's spelling (decompile/period16)
+
+The decompiler's own spellings broke the no-Ghidra-syntax rule. The 16-bit build now compiles, and writes into the source form,
+its C in the period's spelling: int2 -> int, uint2 / xunknown2 -> WORD, int4 -> LONG, uint4 / xunknown4 -> DWORD, uint1 /
+xunknown1 -> BYTE, int1 -> char (wcc -j: signed), CONCAT22(hi, lo) -> MAKELONG(lo, hi), CONCAT11 -> MAKEWORD; m.h defines the
+period's names and drops its typedefs of the decompiler's. Each is the same C type (the same expression, for MAKELONG) on the
+16-bit target, so the code is the same code. The build's own passes run before the spelling and read the decompiler's; the source
+form's parameter naming reads both.
+
+| kind | after fix 1 | after fix 2 |
+|---|---:|---:|
+| names | 1,281 | 1,281 |
+| types | 842 | 36 |
+| expressions | 682 | 677 |
+| constants | 298 | 298 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+The decompiler's type names in the paired functions: 774 -> 0; the SDK's and C's types 18 -> 642 (the curated has 200: its own
+are fewer and wider, struct LZI and the like). Proof: `build --check-source` "wmake makes the same image" for 14 modules, and
+those 14 images are byte-identical to fix 1's, which regress booted; VER's build stopped on a file another process held (its
+module.l2.json) and is rebuilt in the next fix's run. decompile.period16.* 3/3 new, build.source_* 7/7, decompile area 385/385.
