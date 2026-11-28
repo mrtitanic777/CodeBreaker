@@ -1,7 +1,10 @@
 #include "build/l2cc/l2cc.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <limits>
+#include <set>
+#include <stdexcept>
 #include <mutex>
 #include <unordered_map>
 #include <optional>
@@ -84,21 +87,9 @@ std::optional<std::string> literal_text(const ir::Lit& lit) {
     return std::string(neg ? "-" : "") + std::to_string(m);   // (a tree made by hand: decimal, as its C is written)
 }
 
-std::optional<Literal> literal(const ir::Lit& lit, Target target) {
-    const auto text = literal_text(lit);
-    if (!text) return std::nullopt;
-    std::string_view t = *text;
+// A number as the scanner reads its spelling (a `-` first: C's unary minus on it).
+std::optional<Literal> number(std::string_view t, Target target) {
     Literal out;
-    if (t == "true" || t == "false") {   // (the unit's macros: 1 and 0)
-        out.value = t == "true" ? 1 : 0;
-        return out;
-    }
-    if (t.size() >= 3 && t.front() == '\'' && t.back() == '\'') {   // a character: an int of its code (ConstLeaf's TYP_CHAR)
-        const auto* code = std::get_if<std::int64_t>(&lit.value);
-        if (code == nullptr || *code < 0 || *code > 0x7F) return std::nullopt;
-        out.value = static_cast<std::uint64_t>(*code);
-        return out;
-    }
     if (!t.empty() && t.front() == '-') {
         out.negative = true;
         t.remove_prefix(1);
@@ -156,6 +147,24 @@ std::optional<Literal> literal(const ir::Lit& lit, Target target) {
     }
     if (may_signed && v <= 0x7FFFFFFFFFFFFFFF) return typed(IntType::LongLong);
     return typed(IntType::ULongLong);
+}
+
+std::optional<Literal> literal(const ir::Lit& lit, Target target) {
+    const auto text = literal_text(lit);
+    if (!text) return std::nullopt;
+    const std::string_view t = *text;
+    Literal out;
+    if (t == "true" || t == "false") {   // (the unit's macros: 1 and 0)
+        out.value = t == "true" ? 1 : 0;
+        return out;
+    }
+    if (t.size() >= 3 && t.front() == '\'' && t.back() == '\'') {   // a character: an int of its code (ConstLeaf's TYP_CHAR)
+        const auto* code = std::get_if<std::int64_t>(&lit.value);
+        if (code == nullptr || *code < 0 || *code > 0x7F) return std::nullopt;
+        out.value = static_cast<std::uint64_t>(*code);
+        return out;
+    }
+    return number(t, target);
 }
 
 // ---- operators
@@ -364,11 +373,252 @@ private:
     Target target_;
 };
 
+// ---- macros: a call of one the unit defines (the decompiler's CONCAT22, CARRY2 ..., the period's MAKELONG, a global written as
+// a macro) is its replacement list read as C, with each parameter the argument's expression built where the list names it -- the
+// calls the parser makes for the text the preprocessor puts in front of it. What the list holds that is not read here (`?:`,
+// `sizeof`, strings ...) is an error: the function is declined, never built otherwise.
+
+using Thunk = std::function<BodyBuilder::Value()>;   // an argument, built each time the list names its parameter
+
+class Macros {
+public:
+    explicit Macros(BodyBuilder& b) : b_(b) {}
+
+    // The macro of that name, or nothing (asked once of the builder for each name). While one expands, its own name is not one.
+    const x86cc::Macro* find(const std::string& name) {
+        if (expanding_.contains(name)) return nullptr;
+        auto it = known_.find(name);
+        if (it == known_.end()) it = known_.emplace(name, b_.macro(name)).first;
+        return it->second ? &*it->second : nullptr;
+    }
+
+    BodyBuilder::Value expand(const std::string& name, const x86cc::Macro& m, std::vector<Thunk> args, Target target);
+
+    BodyBuilder& builder() { return b_; }
+
+private:
+    BodyBuilder& b_;
+    std::map<std::string, std::optional<x86cc::Macro>, std::less<>> known_;
+    std::set<std::string, std::less<>> expanding_;
+};
+
+// One replacement list read as an expression (C's precedence: the operators the builder has).
+class MacroParser {
+public:
+    MacroParser(Macros& macros, const std::vector<x86cc::MacroToken>& tokens, std::size_t from, std::size_t to,
+                const std::vector<Thunk>& args, Target target)
+        : m_(macros), b_(macros.builder()), t_(tokens), at_(from), end_(to), args_(args), target_(target) {}
+
+    BodyBuilder::Value whole() {
+        BodyBuilder::Value v = comma();
+        if (at_ != end_) throw std::runtime_error("a macro's list read only in part");
+        return v;
+    }
+
+private:
+    bool word(std::size_t i, std::string_view w) const { return i < end_ && t_[i].param < 0 && t_[i].text == w; }
+    bool next_is(std::string_view w) const { return word(at_, w); }
+    void expect(std::string_view w) {
+        if (!next_is(w)) throw std::runtime_error("a macro's list without its " + std::string(w));
+        ++at_;
+    }
+
+    BodyBuilder::Value comma() {
+        BodyBuilder::Value v = binary(0);
+        while (next_is(",")) {
+            ++at_;
+            v = b_.comma(v, binary(0));
+        }
+        return v;
+    }
+
+    static int precedence(std::string_view op) {
+        static constexpr std::pair<std::string_view, int> ops[] = {
+            {"||", 1}, {"&&", 2}, {"|", 3}, {"^", 4}, {"&", 5}, {"==", 6}, {"!=", 6}, {"<", 7}, {">", 7}, {"<=", 7}, {">=", 7},
+            {"<<", 8}, {">>", 8}, {"+", 9}, {"-", 9}, {"*", 10}, {"/", 10}, {"%", 10},
+        };
+        for (const auto& [text, p] : ops)
+            if (text == op) return p;
+        return -1;
+    }
+
+    // the binary operators of at least `least`'s precedence, left to right, each reduced when one of no higher precedence follows
+    BodyBuilder::Value binary(int least) {
+        BodyBuilder::Value left = unary();
+        for (;;) {
+            if (at_ == end_ || t_[at_].param >= 0) return left;
+            const std::string op = t_[at_].text;
+            const int p = precedence(op);
+            if (p < 0 || p < least) return left;
+            ++at_;
+            if (op == "&&" || op == "||") {
+                const BodyBuilder::Logic l = b_.logical_left(op == "&&", left);
+                left = b_.logical(l, binary(p + 1));
+            } else {
+                const BodyBuilder::Value right = binary(p + 1);
+                left = b_.binary(*binary_op(op), left, right);
+            }
+        }
+    }
+
+    static bool type_word(const x86cc::MacroToken& t) {
+        if (t.param >= 0 || t.text.empty()) return false;
+        if (t.text == "*") return true;
+        const char c = t.text.front();
+        return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    }
+
+    // `(` at at_: a cast's type when what it holds is words (and `*`) and an operand follows its `)`; its `)` then, else none
+    std::optional<std::size_t> cast_close() const {
+        std::size_t i = at_ + 1;
+        while (i < end_ && type_word(t_[i])) ++i;
+        if (i == at_ + 1 || !word(i, ")") || t_[at_ + 1].text == "*") return std::nullopt;
+        const std::size_t after = i + 1;
+        if (after >= end_) return std::nullopt;
+        const x86cc::MacroToken& n = t_[after];
+        if (n.param >= 0) return i;
+        if (n.text == "(" || n.text == "-" || n.text == "~" || n.text == "!" || n.text == "*" || n.text == "&" || n.text == "+") return i;
+        const char c = n.text.front();
+        if (c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) return i;
+        return std::nullopt;
+    }
+
+    BodyBuilder::Value unary() {
+        if (at_ == end_) throw std::runtime_error("a macro's list ends in an operator");
+        const x86cc::MacroToken& t = t_[at_];
+        if (t.param < 0) {
+            static constexpr std::pair<std::string_view, UnaryOp> ops[] = {
+                {"*", UnaryOp::Deref}, {"&", UnaryOp::Address}, {"!", UnaryOp::Not}, {"-", UnaryOp::Neg},
+                {"~", UnaryOp::Complement}, {"+", UnaryOp::Plus},
+            };
+            for (const auto& [text, op] : ops) {
+                if (t.text == text) {
+                    ++at_;
+                    return b_.unary(op, unary());
+                }
+            }
+            if (t.text == "(") {
+                if (const auto close = cast_close()) {
+                    std::string type;
+                    for (std::size_t i = at_ + 1; i < *close; ++i) type += (type.empty() ? "" : " ") + t_[i].text;
+                    at_ = *close + 1;
+                    const BodyBuilder::Type ty = b_.type(type);   // (the type is read first)
+                    return b_.cast(ty, unary());
+                }
+            }
+        }
+        return postfix(primary());
+    }
+
+    BodyBuilder::Value postfix(BodyBuilder::Value v) {
+        for (;;) {
+            if (next_is("[")) {
+                ++at_;
+                v = b_.index(v, comma());
+                expect("]");
+            } else if (next_is(".") || next_is("->")) {
+                const bool arrow = t_[at_].text == "->";
+                ++at_;
+                if (at_ == end_ || t_[at_].param >= 0) throw std::runtime_error("a macro's field without a name");
+                v = b_.member(v, t_[at_++].text, arrow);
+            } else {
+                return v;
+            }
+        }
+    }
+
+    // The arguments of a call in the list, from its `(` (at_ past it) to its `)`: each a range of tokens.
+    std::vector<std::pair<std::size_t, std::size_t>> arguments() {
+        std::vector<std::pair<std::size_t, std::size_t>> out;
+        std::size_t from = at_;
+        int depth = 0;
+        for (; at_ < end_; ++at_) {
+            const x86cc::MacroToken& t = t_[at_];
+            if (t.param >= 0) continue;
+            if (t.text == "(" || t.text == "[") ++depth;
+            else if ((t.text == ")" || t.text == "]") && depth > 0) --depth;
+            else if (t.text == ")") break;
+            else if (t.text == "," && depth == 0) {
+                out.emplace_back(from, at_);
+                from = at_ + 1;
+            }
+        }
+        if (at_ == end_) throw std::runtime_error("a macro's call without its )");
+        if (at_ > from || !out.empty()) out.emplace_back(from, at_);
+        ++at_;
+        return out;
+    }
+
+    BodyBuilder::Value primary() {
+        const x86cc::MacroToken& t = t_[at_];
+        if (t.param >= 0) {
+            ++at_;
+            if (static_cast<std::size_t>(t.param) >= args_.size()) throw std::runtime_error("a macro's parameter not given");
+            return args_[static_cast<std::size_t>(t.param)]();
+        }
+        if (t.text == "(") {
+            ++at_;
+            const BodyBuilder::Value v = comma();
+            expect(")");
+            return v;
+        }
+        const char c = t.text.front();
+        if (c >= '0' && c <= '9') {
+            const auto l = number(t.text, target_);
+            if (!l) throw std::runtime_error("a macro's number " + t.text);
+            ++at_;
+            return b_.integer(l->value, l->type);
+        }
+        if (!(c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) throw std::runtime_error("a macro's token " + t.text);
+        const std::string id = t.text;
+        ++at_;
+        const bool called = next_is("(");
+        if (const x86cc::Macro* inner = m_.find(id); inner != nullptr && (inner->params < 0 || called)) {
+            std::vector<Thunk> args;
+            if (inner->params >= 0) {
+                ++at_;
+                for (const auto& [from, to] : arguments()) {
+                    args.push_back([this, from, to] { return MacroParser(m_, t_, from, to, args_, target_).whole(); });
+                }
+            }
+            return m_.expand(id, *inner, std::move(args), target_);
+        }
+        const BodyBuilder::Value fn = b_.name(id, called);
+        if (!called) return fn;
+        ++at_;
+        const auto ranges = arguments();
+        const BodyBuilder::Value call = b_.call_start(fn, !ranges.empty());
+        if (ranges.empty()) return call;
+        for (std::size_t i = 0; i + 1 < ranges.size(); ++i) b_.call_arg(MacroParser(m_, t_, ranges[i].first, ranges[i].second, args_, target_).whole());
+        return b_.call_end(MacroParser(m_, t_, ranges.back().first, ranges.back().second, args_, target_).whole());
+    }
+
+    Macros& m_;
+    BodyBuilder& b_;
+    const std::vector<x86cc::MacroToken>& t_;
+    std::size_t at_, end_;
+    const std::vector<Thunk>& args_;
+    Target target_;
+};
+
+BodyBuilder::Value Macros::expand(const std::string& name, const x86cc::Macro& m, std::vector<Thunk> args, Target target) {
+    const std::size_t want = m.params < 0 ? 0 : static_cast<std::size_t>(m.params);
+    if (args.size() != want) throw std::runtime_error(name + " called with " + std::to_string(args.size()) + " arguments");
+    if (m.body.empty()) throw std::runtime_error(name + " stands for nothing");
+    expanding_.insert(name);
+    struct Done {
+        std::set<std::string, std::less<>>& set;
+        const std::string& name;
+        ~Done() { set.erase(name); }
+    } done{expanding_, name};
+    return MacroParser(*this, m.body, 0, m.body.size(), args, target).whole();
+}
+
 // ---- the lowering: the builder's calls in the order of the text the C back end writes
 
 class Lowering {
 public:
-    Lowering(BodyBuilder& b, Target target, const translate::native_l2::Library& lib) : b_(b), target_(target), lib_(lib) {}
+    Lowering(BodyBuilder& b, Target target, const translate::native_l2::Library& lib) : b_(b), target_(target), lib_(lib), macros_(b) {}
 
     void body(const ir::MethodDecl& m) { list(shown(m.body), Next::CloseBrace); }
 
@@ -495,7 +745,11 @@ private:
     }
 
     BodyBuilder::Value expr(const ir::Node* n) {
-        if (const auto* name = ir::get<ir::Name>(n)) return b_.name(name->sym->name);
+        if (const auto* name = ir::get<ir::Name>(n)) {
+            if (const x86cc::Macro* m = macros_.find(name->sym->name); m != nullptr && m->params < 0)   // (a global written as a macro)
+                return macros_.expand(name->sym->name, *m, {}, target_);
+            return b_.name(name->sym->name);
+        }
         if (const auto* lit = ir::get<ir::Lit>(n)) {
             const Literal l = *literal(*lit, target_);
             const BodyBuilder::Value v = b_.integer(l.value, l.type);
@@ -524,6 +778,13 @@ private:
         }
         if (const auto* c = ir::get<ir::Call>(n)) {
             const auto* callee = ir::get<ir::Name>(c->target);
+            if (callee != nullptr) {
+                if (const x86cc::Macro* m = macros_.find(callee->sym->name); m != nullptr && m->params >= 0) {
+                    std::vector<Thunk> args;
+                    for (const ir::Node* a : c->args) args.push_back([this, a] { return expr(a); });
+                    return macros_.expand(callee->sym->name, *m, std::move(args), target_);
+                }
+            }
             const BodyBuilder::Value fn = callee != nullptr ? b_.name(callee->sym->name, true) : expr(c->target);
             const BodyBuilder::Value call = b_.call_start(fn, !c->args.empty());
             if (c->args.empty()) return call;
@@ -559,6 +820,7 @@ private:
     BodyBuilder& b_;
     Target target_;
     const translate::native_l2::Library& lib_;
+    Macros macros_;
 };
 
 // The unit's functions, given to the front end by name.

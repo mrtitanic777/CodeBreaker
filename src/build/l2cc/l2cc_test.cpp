@@ -175,3 +175,35 @@ CB_TEST("build.l2cc.what_is_not_lowered_yet_is_declined", [] {
     ir::Node* negative = h.function("n", i32, {h.ret(h.lit(-1, i32))});
     CB_CHECK_EQ(l2cc::declines(negative, x86cc::Target::i386), std::string());   // (C's unary minus on 1)
 });
+
+CB_TEST("build.l2cc.a_macro_called_is_the_expression_it_stands_for", [] {
+    if (!x86cc::available()) return;
+    // the decompiler's helpers as its header defines them (a parameter named twice, one macro through another with its
+    // arguments swapped, a global written as a macro): each call built as the text the preprocessor puts in its place
+    const std::string header =
+        "#define CONCAT22(a,b) ((unsigned int)(((unsigned int)(unsigned short)(a) << 16) | (unsigned short)(b)))\n"
+        "#define CARRY2(a,b) ((unsigned short)((unsigned short)(a) + (unsigned short)(b)) < (unsigned short)(a))\n"
+        "#define MAKELONG(lo,hi) CONCAT22(hi,lo)\n"
+        "#define G (*(int *)0x1000)\n";
+    cb::Arena arena;
+    Fn f{arena};
+    f.param("a", i32);
+    f.param("b", i32);
+    const auto callee = [&](const std::string& n) {
+        return ir::make(arena, ir::Name{.sym = ir::make_sym(ir::SymKind::Function, n)});
+    };
+    const auto call = [&](const std::string& n, std::vector<ir::Node*> args) {
+        return ir::make(arena, ir::Call{.target = callee(n), .args = std::move(args)}, u32);
+    };
+    ir::Node* g = ir::make(arena, ir::Name{.sym = ir::make_sym(ir::SymKind::Global, "G", std::nullopt, false, i32)}, i32);
+    ir::Node* sum = f.bin("+", call("CONCAT22", {f.name("a"), f.bin("+", f.name("b"), f.lit(1, i32), i32)}),
+                          call("CARRY2", {f.name("a"), f.name("b")}), u32);
+    sum = f.bin("+", sum, call("MAKELONG", {f.name("b"), f.name("a")}), u32);
+    sum = f.bin("+", sum, g, u32);
+    ir::Node* fn = f.function("f", i32, {f.ret(sum)});
+    const std::string c = header + "int f(int a, int b)\n{\n    return CONCAT22(a,b + 1) + CARRY2(a,b) + MAKELONG(b,a) + G;\n}\n";
+    same_object("macros", x86cc::Target::i386, c, {.header = header, .functions = {fn}}, {"-bt=nt", "-zq"});
+    same_object("macros_other", x86cc::Target::i386,
+                header + "int f(int a, int b)\n{\n    return CONCAT22(b,a + 1) + CARRY2(a,b) + MAKELONG(b,a) + G;\n}\n",
+                {.header = header, .functions = {fn}}, {"-bt=nt", "-zq"}, false);
+});

@@ -145,3 +145,14 @@ proves the other, and the L2 path saves writing and re-scanning the bodies.
   about as long either way (the text written and compiled against the stub written and the body built; within the shared
   machine's noise, the L2 way 0 to 8% slower), so the L2 way is not yet a speed-up. Next: the decompiler's helper macros as trees
   (CONCATxy, SUBxy ...), the module's passes on the tree so the text path's failures go, then the Win95 builds.
+- 2026-11-28: the helper macros. A call of a macro the unit defines (the decompiler's CONCAT22, CONCAT31, CARRY2 ..., the period's
+  MAKELONG and MAKEWORD, a global written as a macro) is lowered as the expression it stands for: the builder gives the macro as
+  the unit defines it (`BodyBuilder::macro`: its replacement list token by token, from the front end's own macro table, so the
+  16-bit and 32-bit headers' different definitions, and period16's, are each what is read), and build/l2cc reads that list as C
+  (casts, the binary and unary operators, calls, `[]`, `.`, `->`, a macro inside another), building each parameter's argument from
+  the tree where the list names it (twice where it is named twice, as the preprocessor's text has it). What a list holds that is
+  not read (`?:`, `sizeof`, `#`, strings) declines the function. Corpus: lz32 87 the same (was 83), 0 different, 0 declined (was 4),
+  6 not compiled by the text path; lzexpand 22 the same (was 19), 0 different, 0 declined (was 3), 24 not compiled by the text
+  path. x86cc.replay 176 of 176; the options corpus the same 2,741 of 2,967 (the same 226 differing) as the program before the
+  change. Speed, best of 5: lz32's 87 233 ms through L2 against 208 ms from their text, lzexpand's 22 42 against 40 ms (the L2 way
+  still 5 to 12% slower).
