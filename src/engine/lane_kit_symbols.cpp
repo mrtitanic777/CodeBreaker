@@ -290,6 +290,17 @@ public:
         const std::string spelled = kb_.spelling(*name->text());
         return is_identifier(spelled) ? std::optional<std::string>(spelled) : std::nullopt;
     }
+    std::optional<std::string> export_name(std::string_view module, std::uint32_t ordinal) override {
+        // (the corpus's copy of the exporting module first: KERNEL's names are in KRNL386.EXE, not in a shipped table)
+        std::lock_guard hold(ordinals_lock_);
+        if (!ordinals_) {
+            modules_ = std::make_shared<decompile::environment::CorpusModules>(corpus_);
+            knowledge::Knowledge& base = kb_;
+            ordinals_ = std::make_unique<symbols::ordinals::Ordinals>(*modules_, decompile::environment::shipped_tables(base),
+                                                                      [&base](std::string_view name) { return base.spelling(name); });
+        }
+        return ordinals_->identifier(module, ordinal);
+    }
     std::string driver_service_label(std::uint32_t device, std::uint32_t service) override {
         return decompile::describe::Knowledge::driver_service_label(device, service);
     }
@@ -314,6 +325,9 @@ public:
     std::map<core16::Va, std::string> class_method_names(const stdfs::path& module) override { return analyze::classes::module_method_names(module); }
 
 private:
+    std::mutex ordinals_lock_;
+    std::shared_ptr<decompile::environment::CorpusModules> modules_;
+    std::unique_ptr<symbols::ordinals::Ordinals> ordinals_;
     static std::optional<std::int64_t> widen(const std::optional<std::uint32_t>& v) { return v ? std::optional<std::int64_t>(*v) : std::nullopt; }
     static bool is_identifier(std::string_view s) {
         if (s.empty() || (s[0] >= '0' && s[0] <= '9')) return false;

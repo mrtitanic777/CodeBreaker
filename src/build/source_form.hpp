@@ -38,6 +38,8 @@ struct Input {
     std::map<std::string, std::string> names;           // build symbol (C spelling: KERNEL_18, sub_3_0488) -> the name to write
     // an exported function's parameters as the SDK declares it ({function: (type, name) in the header's order})
     std::map<std::string, std::vector<std::pair<std::string, std::string>>> parameters;
+    // a function's locals by what they hold (decompile/locals16: {function: {placeholder: name}})
+    std::map<std::string, std::map<std::string, std::string>> locals;
     // the resources: the script, its compiled form the link binds, the files the script reads (relative to the build folder)
     std::optional<std::filesystem::path> rc, res;
     std::vector<std::filesystem::path> resource_files;
@@ -52,6 +54,7 @@ struct SourceForm {
     std::map<std::string, std::string> renamed;   // build symbol -> written name
     std::size_t named_parameters = 0;             // a<N> placeholders given the SDK's parameter name
     std::map<std::string, std::map<std::string, std::string>> parameters_named;   // function -> {a<N>: name}
+    std::size_t named_locals = 0;                 // placeholder locals given the name of what they hold
     std::vector<std::string> missing;             // objects the link uses whose making the build did not note
 };
 

@@ -77,7 +77,7 @@ std::map<std::string, std::string> import_names16(const formats::ne::Module& m, 
             if (by_number && 0 < by_number->module && by_number->module <= refs.size()) {
                 const std::string& mod = refs[by_number->module - 1];
                 const std::string symbol = text::sanitize_identifier(mod + "_" + std::to_string(by_number->ordinal));
-                if (!got.contains(symbol)) got[symbol] = knowledge.import_name(mod, by_number->ordinal);
+                if (!got.contains(symbol)) got[symbol] = knowledge.export_name(mod, by_number->ordinal);
             }
         }
     }

@@ -26,6 +26,7 @@
 #include "decompile/decompiler_internal.hpp"
 #include "decompile/frame16.hpp"
 #include "decompile/globals16.hpp"
+#include "decompile/locals16.hpp"
 #include "decompile/shape16.hpp"
 #include "translate/backends/c.hpp"
 #include "translate/l2.hpp"
@@ -976,6 +977,7 @@ std::optional<std::string> Decompiler::c_from_l2(const std::optional<std::string
     try {
         Json doc = notes.l2_exact_json ? json::parse(*notes.l2_exact_json) : translate::l2::to_json(*notes.l2);   // (its far pointers: L2's types say which)
         if (module != nullptr && module->ds_globals) globals16::name(doc, *module->ds_globals);   // (the data segment's globals by name)
+        if (module != nullptr && module->import_names) module->local_names = locals16::plan(doc, *module->import_names);   // (its locals by what they hold: for the source form)
         if (module != nullptr && module->shared != nullptr && module->path == c_text::ModuleFacts::Path::Flat32) {
             // (a 32-bit module: its facts written as text, the module-wide parts once; what the back end left in them is read from its answer,
             // which holds every key it wrote -- the facts as given were never read back by apply_left, whose keys the back end writes)
