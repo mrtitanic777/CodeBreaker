@@ -48,219 +48,6 @@ std::shared_ptr<base::Corpus> corpus_of(const config::Config& config) {
     return std::make_shared<base::Corpus>(config.products(), std::move(probes));
 }
 
-namespace {
-
-std::string kit_lower(std::string_view s) {
-    std::string r(s);
-    for (char& c : r)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return r;
-}
-
-// The 32-bit modules of the corpus as the stack walk asks for them: by stem, the first of the usual extensions the corpus has.
-class KitModules final : public aa::ModuleSource {
-public:
-    explicit KitModules(base::Corpus& corpus) : corpus_(corpus) {}
-
-    std::shared_ptr<const aa::ExportingModule> find(std::string_view stem) override {
-        const std::string key(stem);
-        if (const auto it = found_.find(key); it != found_.end()) return it->second;
-        std::shared_ptr<const aa::ExportingModule> module;
-        for (const std::string_view ext : aa::module_extensions()) {
-            const std::optional<stdfs::path> path = corpus_.retail(kit_lower(stem) + std::string(ext));
-            if (!path || path->empty()) continue;
-            try {
-                module = std::make_shared<aa::ExportingModule>(formats::pe::Image::open(*path));
-                break;
-            } catch (const Error&) {
-                module = nullptr;
-            }
-        }
-        return found_[key] = module;
-    }
-
-private:
-    base::Corpus& corpus_;
-    std::map<std::string, std::shared_ptr<const aa::ExportingModule>> found_;
-};
-
-// How the exports of the corpus's 16-bit modules return: KERNEL is KRNL386.EXE, DISPLAY an display driver ...
-class KitExports16 final : public aa::Win16Exports {
-public:
-    explicit KitExports16(base::Corpus& corpus) : corpus_(corpus) {}
-
-    std::optional<Found> find(std::string_view module, std::uint32_t ordinal) override {
-        const std::shared_ptr<const formats::ne::Module> ne = module_named(module);
-        if (!ne) return std::nullopt;
-        Found found;
-        found.file = file_of_[std::string(module)];
-        const std::vector<formats::ne::Segment> segments = ne->segments();
-        std::optional<formats::ne::Entry> entry;
-        for (const formats::ne::Entry& e : ne->entries())
-            if (e.ordinal == ordinal && e.kind != formats::ne::Entry::Kind::Unused) entry = e;
-        const formats::ne::Segment* segment = nullptr;
-        if (entry && entry->segment != 0)
-            for (const formats::ne::Segment& s : segments)
-                if (s.index == entry->segment) segment = &s;
-        if (segment != nullptr && !segment->is_data() && segment->file_offset != 0) {
-            const ByteView data = ne->data();
-            const ByteView code = data.subspan(std::min<std::size_t>(segment->file_offset, data.size()),
-                                               std::min<std::size_t>(segment->length, data.size() - std::min<std::size_t>(segment->file_offset, data.size())));
-            // (a thunk that puts a word of its own under the return address and goes on: what its callers push is what the body removes less
-            // what it added -- Win95 USER.471, lstrcmpi, read as its body's `retf 0Ah` gave the C two arguments too many)
-            decompile::describe::NeDescription own;
-            for (const formats::ne::Segment& g : segments) {
-                if (g.is_data() || g.file_offset == 0) continue;
-                const std::size_t from = std::min<std::size_t>(g.file_offset, data.size());
-                const ByteView bytes = data.subspan(from, std::min<std::size_t>(g.length, data.size() - from));
-                own.segment_bytes[g.index] = Bytes(bytes.begin(), bytes.end());
-            }
-            const std::optional<std::int64_t> forwarded = decompile::describe::forwards(own, entry->segment, entry->offset, decompile::describe::Distance::Far);
-            const decompile::describe::Code16 code16{Bytes(code.begin(), code.end())};
-            const decompile::describe::Return ret = decompile::describe::returns(code16, entry->offset);
-            aa::ExportReturn r;
-            if (forwarded && *forwarded >= 0) r.forwarded = static_cast<std::uint32_t>(*forwarded);
-            r.far_return = ret.kind && *ret.kind == decompile::describe::Distance::Far;
-            r.pop = ret.pops;
-            found.what = r;
-        }
-        return found;
-    }
-
-private:
-    // (a driver exports under its interface's name, not its file's: Setup's display driver is VGA.DRV, module DISPLAY)
-    std::shared_ptr<const formats::ne::Module> module_named(std::string_view name_in) {
-        const std::string name(name_in);
-        if (const auto it = modules_.find(name); it != modules_.end()) return it->second;
-        static const std::map<std::string, std::vector<std::string>> kFiles = {
-            {"KERNEL", {"krnl386.exe", "kernel.exe"}},
-            {"USER", {"user.exe"}},
-            {"GDI", {"gdi.exe"}},
-            {"DISPLAY", {"vga.drv", "display.drv"}},
-            {"MOUSE", {"msmous31.drv", "lmouse31.drv", "mouse.drv"}},
-        };
-        std::vector<std::string> candidates;
-        if (const auto it = kFiles.find(name); it != kFiles.end()) candidates = it->second;
-        for (const char* ext : {".dll", ".exe", ".drv"}) candidates.push_back(kit_lower(name) + ext);
-        std::shared_ptr<const formats::ne::Module> found;
-        for (const std::string& candidate : candidates) {
-            const std::optional<stdfs::path> path = corpus_.retail(candidate);
-            if (!path || path->empty()) continue;
-            const std::optional<base::Lane> lane = corpus_.lane(*path);
-            if (!lane || *lane != base::Lane::Ne) continue;
-            try {
-                found = std::make_shared<formats::ne::Module>(formats::ne::Module::open_file(*path));
-                file_of_[name] = kit_lower(fs::to_text(path->filename()));
-                break;
-            } catch (const Error&) {
-                found = nullptr;
-            }
-        }
-        return modules_[name] = found;
-    }
-
-    base::Corpus& corpus_;
-    std::map<std::string, std::shared_ptr<const formats::ne::Module>> modules_;
-    std::map<std::string, std::string> file_of_;
-};
-
-}  // namespace
-
-// ---- the sizes ---------------------------------------------------------------------------------------------------------------
-
-struct KitSizes::Impl {
-    Impl(base::Corpus& c, knowledge::Knowledge& k) : corpus(c), kb(k), modules(c), scanner(modules), exports16(c) {}
-
-    base::Corpus& corpus;
-    knowledge::Knowledge& kb;
-    std::mutex lock;   // the scanner keeps decoders and the modules what was found in them: one walk at a time
-    KitModules modules;
-    aa::StackScanner scanner;
-    KitExports16 exports16;
-    std::unique_ptr<aa::Win32Memory> memory32;
-    std::unique_ptr<aa::Win16Memory> memory16;
-    std::map<stdfs::path, std::shared_ptr<const aa::ExportingModule>> by_path;
-    std::map<stdfs::path, std::vector<std::uint64_t>> stubs;
-
-    aa::Win32Memory& m32() {
-        if (!memory32) memory32 = kb.win32_memory();
-        return *memory32;
-    }
-    aa::Win16Memory& m16() {
-        if (!memory16) {
-            // One table per product, and per way of reading it: USER.171 is not the same function in every Windows.
-            const std::string scope = corpus.current() + ":" + kit_lower(fs::to_text(corpus.root()));
-            memory16 = kb.win16_memory(scope);
-        }
-        return *memory16;
-    }
-};
-
-KitSizes::KitSizes(base::Corpus& corpus, knowledge::Knowledge& knowledge) : impl_(std::make_unique<Impl>(corpus, knowledge)) {}
-KitSizes::~KitSizes() = default;
-
-std::optional<std::uint32_t> KitSizes::stack_bytes(std::string_view dll, std::string_view name) {
-    std::lock_guard hold(impl_->lock);
-    return aa::Win32Arguments(impl_->m32(), impl_->scanner).stack_bytes(dll, name);
-}
-
-std::optional<std::int64_t> KitSizes::argc(std::string_view dll, std::string_view name) {
-    std::lock_guard hold(impl_->lock);
-    const std::optional<std::uint32_t> n = aa::Win32Arguments(impl_->m32(), impl_->scanner).argc(dll, name);
-    return n ? std::optional<std::int64_t>(*n) : std::nullopt;
-}
-
-std::optional<std::uint32_t> KitSizes::header_bytes(std::string_view name) {
-    std::lock_guard hold(impl_->lock);
-    return impl_->m32().header_bytes(name);
-}
-
-std::optional<std::uint32_t> KitSizes::pe_function_pop(const stdfs::path& module, std::uint32_t rva) {
-    std::lock_guard hold(impl_->lock);
-    std::shared_ptr<const aa::ExportingModule>& m = impl_->by_path[module];
-    if (!m) m = std::make_shared<aa::ExportingModule>(formats::pe::Image::open(module));
-    try {
-        return impl_->scanner.scan(*m, rva, 4);
-    } catch (const NotFoundError&) {
-        throw;   // (no capstone is not "no pop count")
-    } catch (const Error&) {
-        return std::nullopt;
-    }
-}
-
-std::optional<std::uint32_t> KitSizes::win16_bytes(std::string_view api) {
-    std::lock_guard hold(impl_->lock);
-    return aa::Win16Arguments(impl_->m16(), impl_->exports16).of(api);
-}
-
-std::string KitSizes::win16_table_text() {
-    std::lock_guard hold(impl_->lock);
-    return aa::Win16Arguments(impl_->m16(), impl_->exports16).table_text();
-}
-
-std::vector<std::uint64_t> KitSizes::flat_thunk_stubs(const stdfs::path& module) {
-    {
-        std::lock_guard hold(impl_->lock);
-        if (const auto it = impl_->stubs.find(module); it != impl_->stubs.end()) return it->second;
-    }
-    std::vector<std::uint64_t> out;
-    try {
-        const build::flat_thunk::Classification c = build::flat_thunk::classify(module);
-        if (c.subtype == build::flat_thunk::Subtype::FlatThunk) {
-            const formats::pe_functions::PeCarve carve = formats::pe_functions::PeCarve::open(module);
-            std::vector<symbols::runtime_library::CodeRegion> regions;
-            for (const formats::pe_functions::CodeSection& s : carve.sections()) regions.push_back({static_cast<std::uint64_t>(s.va), s.data});
-            std::vector<std::uint64_t> starts;
-            for (const auto& [va, function] : carve.functions()) starts.push_back(static_cast<std::uint64_t>(va));
-            platforms::DecoderSet decoders;
-            out = symbols::runtime_library::flat_thunk_stubs(regions, starts, decoders);
-        }
-    } catch (const Error&) {   // (not readable as one: not one)
-        out.clear();
-    }
-    std::lock_guard hold(impl_->lock);
-    return impl_->stubs[module] = std::move(out);
-}
 
 // ---- what the decompiler asks ------------------------------------------------------------------------------------------------------
 
@@ -269,7 +56,7 @@ namespace {
 // What the describer asks of the symbol tables.
 class KitKnowledge final : public decompile::describe::Knowledge {
 public:
-    KitKnowledge(KitSizes& sizes, knowledge::Knowledge& kb, base::Corpus& corpus, toolchain::watcom::ImportMaps& imports, KitEnvironment& env)
+    KitKnowledge(ArgumentSizes& sizes, knowledge::Knowledge& kb, base::Corpus& corpus, toolchain::watcom::ImportMaps& imports, KitEnvironment& env)
         : sizes_(sizes), kb_(kb), corpus_(corpus), imports_(imports), env_(env) {}
 
     std::optional<std::int64_t> win16_argument_bytes(std::string_view api) override { return widen(sizes_.win16_bytes(api)); }
@@ -320,7 +107,7 @@ private:
         return std::all_of(s.begin(), s.end(), [](char c) { return c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); });
     }
 
-    KitSizes& sizes_;
+    ArgumentSizes& sizes_;
     knowledge::Knowledge& kb_;
     base::Corpus& corpus_;
     toolchain::watcom::ImportMaps& imports_;
@@ -340,7 +127,7 @@ struct KitEnvironment::Impl {
     const config::Config& config;
     base::Corpus& corpus;
     knowledge::Knowledge& kb;
-    KitSizes sizes;
+    ArgumentSizes sizes;
     toolchain::watcom::ImportMaps imports;
     std::unique_ptr<KitKnowledge> describing;
     std::mutex lock;
@@ -397,7 +184,7 @@ KitEnvironment::KitEnvironment(const config::Config& config, base::Corpus& corpu
     : impl_(std::make_unique<Impl>(config, corpus, kb)) {}
 KitEnvironment::~KitEnvironment() = default;
 
-KitSizes& KitEnvironment::sizes() { return impl_->sizes; }
+ArgumentSizes& KitEnvironment::sizes() { return impl_->sizes; }
 
 decompile::describe::Knowledge& KitEnvironment::knowledge() {
     std::lock_guard hold(impl_->lock);

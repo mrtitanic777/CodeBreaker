@@ -14,7 +14,7 @@
 //
 // and the kit then has the lane like any other: `LaneKit::machine_lane("toy")`, `lane_named("toy")` (worker processes use that),
 // `add_lanes` (so `measure` and `reach --judge` judge its files), and the reconstruction path's choice of lane for a file
-// (`kit_detail::machine_of_file`). The lane kit's own seven machines are tried first; a registered machine is asked in the order added.
+// (`machine_of_file`). The lane kit's own seven machines are tried first; a registered machine is asked in the order added.
 //
 // The table is process-wide and thread-safe. A host program registers at the top of its main (before a LaneKit is made, as
 // `LaneKit::register_worker_kinds` is), and so does its worker: the same program starts with the same registrations. Registering from a
