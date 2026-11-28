@@ -438,23 +438,11 @@ static TREEPTR CheckSym( FrontRun& front, id_hash_idx hash, const char *id,
     return( NULL );
 }
 
-static TREEPTR SymLeaf( FrontRun& front )
+/*
+ * What SymLeaf makes of a name CheckSym looked up (`tree` NULL: a symbol, found or not); `called`: a `(` follows the name
+ */
+static TREEPTR FoundSymLeaf( FrontRun& front, TREEPTR tree, SYM_ENTRY& sym, SYM_HANDLE sym_handle, id_hash_idx hash, bool called )
 {
-    SYM_HANDLE  sym_handle;
-    id_hash_idx hash;
-    TREEPTR     tree;
-    SYM_ENTRY   sym;
-
-    if( front.cvars.CurToken == T_SAVED_ID ) {
-        hash = CalcHashID( front.cvars.SavedId );
-        front.cvars.CurToken = front.cvars.LAToken;
-        tree = CheckSym( front, hash, front.cvars.SavedId, &sym, &sym_handle );
-    } else {
-        hash = CalcHashID( front.cvars.Buffer );
-        tree = CheckSym( front, hash, front.cvars.Buffer, &sym, &sym_handle );
-        NextToken(front);
-    }
-
     if( tree == NULL ) {
         /*
          * if( SizeOfCount == 0 )  causes defined but not referenced
@@ -463,7 +451,7 @@ static TREEPTR SymLeaf( FrontRun& front )
          */
         sym.flags |= SYM_REFERENCED;
         if( sym_handle == SYM_NULL ) {
-            if( front.cvars.CurToken == T_LEFT_PAREN ) {
+            if( called ) {
                 sym.attribs.stg_class = SC_FORWARD;     /* indicate forward decl */
                 /*
                  * Warn about unprototyped function
@@ -486,27 +474,45 @@ static TREEPTR SymLeaf( FrontRun& front )
     return( tree );
 }
 
-
-/*
- * A name the unit declares, as SymLeaf makes it when it finds the name (l2body.hpp: a body built by calls has no tokens);
- * NULL when nothing is declared by that name
- */
-TREEPTR NameLeaf( FrontRun& front, const char *id )
+static TREEPTR SymLeaf( FrontRun& front )
 {
     SYM_HANDLE  sym_handle;
+    id_hash_idx hash;
     TREEPTR     tree;
     SYM_ENTRY   sym;
 
-    tree = CheckSym( front, CalcHashID( id ), id, &sym, &sym_handle );
-    if( tree == NULL ) {
-        if( sym_handle == SYM_NULL )
-            return( NULL );
-        sym.flags |= SYM_REFERENCED;
-        IncSymWeight( front, &sym );
-        tree = VarLeaf( front, &sym, sym_handle );
-        SymReplace( front, &sym, sym_handle );
+    if( front.cvars.CurToken == T_SAVED_ID ) {
+        hash = CalcHashID( front.cvars.SavedId );
+        front.cvars.CurToken = front.cvars.LAToken;
+        tree = CheckSym( front, hash, front.cvars.SavedId, &sym, &sym_handle );
+    } else {
+        hash = CalcHashID( front.cvars.Buffer );
+        tree = CheckSym( front, hash, front.cvars.Buffer, &sym, &sym_handle );
+        NextToken(front);
     }
-    return( tree );
+    return( FoundSymLeaf( front, tree, sym, sym_handle, hash, front.cvars.CurToken == T_LEFT_PAREN ) );
+}
+
+
+/*
+ * A name as SymLeaf makes it (l2body.hpp: a body built by calls has no tokens); `called`: the name is called, as SymLeaf sees a
+ * `(` after it (an undeclared name is then a function returning int). NULL for an undeclared name that is not called.
+ */
+TREEPTR NameLeaf( FrontRun& front, const char *id, bool called )
+{
+    SYM_HANDLE  sym_handle;
+    id_hash_idx hash;
+    TREEPTR     tree;
+    SYM_ENTRY   sym;
+
+    hash = CalcHashID( id );
+    tree = CheckSym( front, hash, id, &sym, &sym_handle );
+    if( tree == NULL
+      && sym_handle == SYM_NULL
+      && !called ) {
+        return( NULL );
+    }
+    return( FoundSymLeaf( front, tree, sym, sym_handle, hash, called ) );
 }
 
 
@@ -1084,7 +1090,10 @@ static TYPEPTR Ptr2Struct( TYPEPTR typ )
 }
 
 
-static TREEPTR DotOp( FrontRun& front, TREEPTR tree )
+/*
+ * `tree.name`
+ */
+static TREEPTR DotOpOf( FrontRun& front, TREEPTR tree, const char *name )
 {
     TYPEPTR             typ;
     TYPEPTR             get_typ;
@@ -1093,10 +1102,6 @@ static TREEPTR DotOp( FrontRun& front, TREEPTR tree )
     op_flags            opflag;
     SYM_ENTRY           sym;
 
-    if( front.cvars.CurToken != T_ID ) {
-        CErr1( front, ERR_EXPECTING_ID );
-        return( ErrorNode( front, tree ) );
-    }
     if( tree->op.opr == OPR_ERROR )
         return( tree );
     typ = tree->u.expr_type;
@@ -1108,9 +1113,9 @@ static TREEPTR DotOp( FrontRun& front, TREEPTR tree )
     }
     get_typ = typ;
     offset = 0;
-    field = SearchFields( &get_typ, &offset, front.cvars.Buffer );
+    field = SearchFields( &get_typ, &offset, name );
     if( field == NULL ) {
-        CErr3p( front, ERR_NAME_NOT_FOUND_IN_STRUCT, front.cvars.Buffer, typ->u.tag->name );
+        CErr3p( front, ERR_NAME_NOT_FOUND_IN_STRUCT, name, typ->u.tag->name );
         return( ErrorNode( front, tree ) );
     }
     typ = field->field_type;
@@ -1138,7 +1143,20 @@ static TREEPTR DotOp( FrontRun& front, TREEPTR tree )
 }
 
 
-static TREEPTR ArrowOp( FrontRun& front, TREEPTR tree )
+static TREEPTR DotOp( FrontRun& front, TREEPTR tree )
+{
+    if( front.cvars.CurToken != T_ID ) {
+        CErr1( front, ERR_EXPECTING_ID );
+        return( ErrorNode( front, tree ) );
+    }
+    return( DotOpOf( front, tree, front.cvars.Buffer ) );
+}
+
+
+/*
+ * `tree->name`
+ */
+static TREEPTR ArrowOpOf( FrontRun& front, TREEPTR tree, const char *name )
 {
     TYPEPTR             typ;
     TYPEPTR             get_typ;
@@ -1146,10 +1164,6 @@ static TREEPTR ArrowOp( FrontRun& front, TREEPTR tree )
     target_size         offset;
     type_modifiers      flags;
 
-    if( front.cvars.CurToken != T_ID ) {
-        CErr1( front, ERR_EXPECTING_ID );
-        return( ErrorNode( front, tree ) );
-    }
     if( tree->op.opr == OPR_ERROR )
         return( tree );
     typ = tree->u.expr_type;
@@ -1166,9 +1180,9 @@ static TREEPTR ArrowOp( FrontRun& front, TREEPTR tree )
     SkipTypedefs( typ );
     get_typ = typ;
     offset = 0;
-    field = SearchFields( &get_typ, &offset, front.cvars.Buffer );
+    field = SearchFields( &get_typ, &offset, name );
     if( field == NULL ) {
-        CErr3p( front, ERR_NAME_NOT_FOUND_IN_STRUCT, front.cvars.Buffer, typ->u.tag->name );
+        CErr3p( front, ERR_NAME_NOT_FOUND_IN_STRUCT, name, typ->u.tag->name );
         return( ErrorNode( front, tree ) );
     }
     if( front.cvars.CompFlags.emit_browser_info ) {
@@ -1181,6 +1195,15 @@ static TREEPTR ArrowOp( FrontRun& front, TREEPTR tree )
     flags |= field->attrib;
     tree->op.flags |= OpFlags( flags );
     return( tree );
+}
+
+static TREEPTR ArrowOp( FrontRun& front, TREEPTR tree )
+{
+    if( front.cvars.CurToken != T_ID ) {
+        CErr1( front, ERR_EXPECTING_ID );
+        return( ErrorNode( front, tree ) );
+    }
+    return( ArrowOpOf( front, tree, front.cvars.Buffer ) );
 }
 
 static TREEPTR IncDec( FrontRun& front, TREEPTR tree, TOKEN opr )
@@ -1275,6 +1298,45 @@ TREEPTR SingleExpr( FrontRun& front )
     return( tree );
 }
 
+
+/*
+ * A call's last parameter is made (the reduction of TC_PARM_LIST before its `)`)
+ */
+static TREEPTR FinishCall( FrontRun& front, TREEPTR tree, TYPEPTR **plistptr )
+{
+    SYMPTR          sym;
+    expr_level_type n;
+    TREEPTR         functree;
+
+    /*
+     * find the corresponding function symbol
+     */
+    n = front.cvars.ExprLevel;
+    while( front.cvars.Token[n] != T_LEFT_PAREN ) {
+        --n;
+    }
+    functree = front.cvars.ValueStack[n];
+    sym = SymGetPtr( front, functree->op.u2.sym_handle );
+    if( (sym->flags & SYM_TEMP) == 0 )
+        SetDiagSymbol( front, sym, functree->op.u2.sym_handle );
+    tree = GenNextParm( front, tree, plistptr );
+    tree = GenFuncCall( front, tree );
+    if( *plistptr != NULL ) {
+        /*
+         * function has prototype
+         */
+        if( **plistptr != NULL
+          && (**plistptr)->decl_type != TYP_DOT_DOT_DOT ) {
+            ParmCountMismatch(front);
+        }
+    } else {
+        AddCallNode( front, tree );
+    }
+    if( (sym->flags & SYM_TEMP) == 0 )
+        SetDiagPop(front);
+    PopNestedParms( front, plistptr );
+    return( tree );
+}
 
 static TREEPTR GetExpr( FrontRun& front )
 {
@@ -1450,43 +1512,11 @@ static TREEPTR GetExpr( FrontRun& front )
                 front.cvars.CompFlags.meaningless_stmt = true;
                 break;
             case TC_PARM_LIST:          /* do func call */
-                {
-                    SYMPTR          sym;
-                    expr_level_type n;
-                    TREEPTR         functree;
-
-                    /*
-                     * find the corresponding function symbol
-                     */
-                    n = front.cvars.ExprLevel;
-                    while( front.cvars.Token[n] != T_LEFT_PAREN ) {
-                        --n;
-                    }
-                    functree = front.cvars.ValueStack[n];
-                    sym = SymGetPtr( front, functree->op.u2.sym_handle );
-                    if( (sym->flags & SYM_TEMP) == 0 )
-                        SetDiagSymbol( front, sym, functree->op.u2.sym_handle );
-                    tree = GenNextParm( front, tree, &plist );
-                    tree = GenFuncCall( front, tree );
-                    MustRecog( front, T_RIGHT_PAREN );
-                    if( plist != NULL ) {
-                        /*
-                         * function has prototype
-                         */
-                        if( *plist != NULL
-                          && (*plist)->decl_type != TYP_DOT_DOT_DOT ) {
-                            ParmCountMismatch(front);
-                        }
-                    } else {
-                        AddCallNode( front, tree );
-                    }
-                    if( (sym->flags & SYM_TEMP) == 0 )
-                        SetDiagPop(front);
-                    PopNestedParms( front, &plist );
-                    curclass = TokenClass[front.cvars.CurToken];
-                    front.cvars.CompFlags.meaningless_stmt = false;
-                    front.cvars.CompFlags.useful_side_effect = true;
-                }
+                tree = FinishCall( front, tree, &plist );
+                MustRecog( front, T_RIGHT_PAREN );
+                curclass = TokenClass[front.cvars.CurToken];
+                front.cvars.CompFlags.meaningless_stmt = false;
+                front.cvars.CompFlags.useful_side_effect = true;
                 break;
             }
             --front.cvars.ExprLevel;
@@ -2214,7 +2244,10 @@ static TREEPTR DummyFuncName( FrontRun& front )
     return( tree );
 }
 
-static TREEPTR StartFunc( FrontRun& front, TREEPTR tree, TYPEPTR **plistptr )
+/*
+ * A call starts: `tree` is what is called, `has_args` whether a parameter follows its `(` (StartFunc reads the tokens)
+ */
+static TREEPTR StartFuncOf( FrontRun& front, TREEPTR tree, TYPEPTR **plistptr, bool has_args )
 {
     TYPEPTR             typ;
     TYPEPTR             orig_typ;
@@ -2279,8 +2312,7 @@ static TREEPTR StartFunc( FrontRun& front, TREEPTR tree, TYPEPTR **plistptr )
         }
     }
     parm_types = typ->u.fn.parms;   /* Parameters (prototype), if any */
-    NextToken(front);                        /* skip over '(' */
-    if( front.cvars.CurToken != T_RIGHT_PAREN ) {
+    if( has_args ) {
         /*
          * push previous plist for nested calls
          */
@@ -2355,6 +2387,18 @@ static TREEPTR StartFunc( FrontRun& front, TREEPTR tree, TYPEPTR **plistptr )
 #endif
         front.cvars.CompFlags.meaningless_stmt = false;
         front.cvars.CompFlags.useful_side_effect = true;
+    }
+    return( tree );
+}
+
+static TREEPTR StartFunc( FrontRun& front, TREEPTR tree, TYPEPTR **plistptr )
+{
+    bool    has_args;
+
+    NextToken(front);                        /* skip over '(' */
+    has_args = ( front.cvars.CurToken != T_RIGHT_PAREN );
+    tree = StartFuncOf( front, tree, plistptr, has_args );
+    if( !has_args ) {
         NextToken(front);                    /* skip over ')' */
     }
     return( tree );
@@ -2654,5 +2698,169 @@ static TREEPTR SegOp( FrontRun& front, TREEPTR seg, TREEPTR offset )
         typ = GetType( front, TYP_VOID );
     tree = ExprNode( front, RValue(front, seg), OPR_FARPTR, RValue(front, offset) );
     tree->u.expr_type = PtrNode( front, typ, FLAG_FAR, SEG_NULL );
+    return( tree );
+}
+
+
+/*
+ * An expression built by calls (build/x86cc/l2body.hpp): what GetExpr and ExprOpnd do at each operand and operator, without the
+ * tokens. The caller makes the operands in the order the text has them, so each action meets the state it meets in GetExpr.
+ */
+
+/* the start of a full expression (GetExpr's first lines) */
+void L2ExprStart( FrontRun& front )
+{
+    front.cvars.CompFlags.useful_side_effect = false;
+    front.cexpr.FirstCallLnk = front.cexpr.LastCallLnk;
+}
+
+/* `fn(`: the call when it has no parameters, else NULL (the call is open: L2CallArg for each but the last, L2CallEnd) */
+TREEPTR L2CallStart( FrontRun& front, TREEPTR fn, TYPEPTR **plistptr, bool has_args )
+{
+    return( StartFuncOf( front, fn, plistptr, has_args ) );
+}
+
+/* a parameter followed by `,` */
+void L2CallArg( FrontRun& front, TREEPTR arg, TYPEPTR **plistptr )
+{
+    arg = GenNextParm( front, arg, plistptr );
+    ++front.cvars.ExprLevel;
+    front.cvars.ValueStack[front.cvars.ExprLevel] = arg;
+    front.cvars.Class[front.cvars.ExprLevel] = TC_PARM_LIST;
+    front.cvars.Token[front.cvars.ExprLevel] = T_COMMA;
+}
+
+/* the last parameter and `)` */
+TREEPTR L2CallEnd( FrontRun& front, TREEPTR last, TYPEPTR **plistptr )
+{
+    TREEPTR     tree;
+
+    tree = FinishCall( front, last, plistptr );
+    front.cvars.CompFlags.meaningless_stmt = false;
+    front.cvars.CompFlags.useful_side_effect = true;
+    --front.cvars.ExprLevel;
+    return( tree );
+}
+
+/* `obj.name`, `obj->name` */
+TREEPTR L2Member( FrontRun& front, TREEPTR obj, const char *name, bool arrow )
+{
+    front.cvars.CompFlags.meaningless_stmt = true;
+    return( arrow ? ArrowOpOf( front, RValue( front, obj ), name ) : DotOpOf( front, obj, name ) );
+}
+
+/* `arr[index]` */
+TREEPTR L2Index( FrontRun& front, TREEPTR arr, TREEPTR index )
+{
+    front.cvars.CompFlags.meaningless_stmt = true;
+    return( IndexOp( front, arr, index ) );
+}
+
+/* a prefix operator: one of `* & ! - ~ +` (its token), T_PLUS_PLUS or T_MINUS_MINUS for `++x` and `--x` */
+TREEPTR L2Prefix( FrontRun& front, TOKEN op, TREEPTR tree )
+{
+    switch( op ) {
+    case T_TIMES:       tree = PtrOp( front, RValue( front, tree ) ); break;
+    case T_AND:         tree = AddrOp( front, tree ); break;
+    case T_EXCLAMATION: tree = NotOp( front, RValue( front, tree ) ); break;
+    case T_MINUS:       tree = UMinus( front, tree ); break;
+    case T_TILDE:       tree = UComplement( front, tree ); break;
+    case T_PLUS:        tree = UnaryPlus( front, tree ); break;
+    case T_PLUS_PLUS:
+    case T_MINUS_MINUS:
+        return( IncDec( front, tree, static_cast<TOKEN>( op - 1 ) ) );
+    default:            return( tree );
+    }
+    front.cvars.CompFlags.meaningless_stmt = true;
+    return( tree );
+}
+
+/* `x++`, `x--` */
+TREEPTR L2Postfix( FrontRun& front, TOKEN op, TREEPTR tree )
+{
+    return( IncDec( front, tree, op ) );
+}
+
+/* `(type)tree` */
+TREEPTR L2Cast( FrontRun& front, TYPEPTR typ, TREEPTR tree )
+{
+    TREEPTR     cast;
+
+    cast = LeafNode( front, OPR_CAST );     /* (ExprOpnd's leaf for the type, freed when the cast is made) */
+    cast->u.expr_type = typ;
+    tree = CnvOp( front, tree, TypeOf( cast ), true );
+    FreeExprTree( front, cast );
+    return( tree );
+}
+
+/* `target op value`, op T_EQUAL, T_PLUS_EQUAL ... */
+TREEPTR L2Assign( FrontRun& front, TREEPTR target, TOKEN op, TREEPTR value )
+{
+    TREEPTR     tree;
+
+    CheckConst( front, target );
+    tree = AsgnOp( front, target, op, value );
+    front.cvars.CompFlags.meaningless_stmt = false;
+    front.cvars.CompFlags.useful_side_effect = true;
+    return( tree );
+}
+
+/* `left, right` */
+TREEPTR L2Comma( FrontRun& front, TREEPTR op1, TREEPTR tree )
+{
+    TYPEPTR     typ;
+
+    if( op1->op.opr == OPR_ERROR ) {
+        FreeExprTree( front, tree );
+        return( op1 );
+    }
+    if( tree->op.opr == OPR_ERROR ) {
+        FreeExprTree( front, op1 );
+        return( tree );
+    }
+    op1 = VoidRValue( front, op1 );
+    typ = TypeOf( tree );
+    if( IsStruct( typ ) ) {
+        if( tree->op.opr == OPR_PUSHADDR ) {
+            tree->op.opr = OPR_PUSHSYM;
+        }
+    } else {
+        tree = VoidRValue( front, tree );
+    }
+    tree = ExprNode( front, op1, OPR_COMMA, tree );
+    tree->u.expr_type = typ;
+    tree->op.u2.result_type = typ;
+    return( tree );
+}
+
+/* `left &&` or `left ||` (before the right operand is made); *skipped: the left one is a constant that decides it (the right
+ * one is not generated) */
+TREEPTR L2LogicalLeft( FrontRun& front, TREEPTR left, bool and_, bool *skipped )
+{
+    TOKEN       token;
+
+    token = front.cvars.CurToken;
+    front.cvars.CurToken = and_ ? T_AND_AND : T_OR_OR;
+    left = BoolExpr( front, left );
+    left = and_ ? AndAnd( front, left ) : OrOr( front, left );
+    *skipped = ( front.cvars.CurToken == T_NULL );
+    front.cvars.CurToken = token;
+    return( left );
+}
+
+/* the right operand made: `left && right`, `left || right` */
+TREEPTR L2Logical( FrontRun& front, TREEPTR left, bool and_, TREEPTR right, bool skipped )
+{
+    TREEPTR     tree;
+
+    if( skipped ) {
+        BoolExpr( front, right );   /* checks type of op2 */
+        --front.cvars.SizeOfCount;
+        tree = left;
+    } else {
+        tree = FlowOp( front, left, and_ ? OPR_AND_AND : OPR_OR_OR, BoolExpr( front, right ) );
+    }
+    front.cvars.CompFlags.meaningless_stmt = true;
+    front.cvars.CompFlags.pending_dead_code = false;
     return( tree );
 }

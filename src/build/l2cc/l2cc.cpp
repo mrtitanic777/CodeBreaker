@@ -2,19 +2,26 @@
 
 #include <cstdint>
 #include <limits>
+#include <mutex>
+#include <unordered_map>
 #include <optional>
 #include <string_view>
 #include <variant>
 
 #include "core/fs.hpp"
+#include "translate/l2.hpp"
+#include "translate/native_l2.hpp"
 
 namespace cb::build::l2cc {
 
 namespace ir = translate::ir;
+using x86cc::AssignOp;
 using x86cc::BinaryOp;
 using x86cc::BodyBuilder;
 using x86cc::IntType;
+using x86cc::Next;
 using x86cc::Target;
+using x86cc::UnaryOp;
 
 namespace lower {   // (named: the unity batches put other files' helpers of the same names beside these)
 
@@ -29,7 +36,8 @@ const ir::PrimType* prim_of(const ir::TypeP& type) {
     return type ? std::get_if<ir::PrimType>(&type->body) : nullptr;
 }
 
-// The C spelling of a scalar type on the target: its width decides (16-bit int and 32-bit long on wcc, 32-bit int on wcc386).
+// The C spelling of a scalar type on the target, for a head written here: its width decides (16-bit int and 32-bit long on wcc,
+// 32-bit int on wcc386).
 std::optional<std::string_view> c_type(const ir::TypeP& type, Target target) {
     if (type && std::holds_alternative<ir::VoidType>(type->body)) return "void";
     const ir::PrimType* p = prim_of(type);
@@ -48,31 +56,109 @@ std::optional<std::string_view> c_type(const ir::TypeP& type, Target target) {
     }
 }
 
-// The type C gives a literal of this L2 type written as plain digits with a suffix, and the largest value it holds.
-std::optional<std::pair<IntType, std::uint64_t>> literal_type(const ir::TypeP& type, Target target) {
-    const ir::PrimType* p = prim_of(type);
-    if (p == nullptr) return std::nullopt;
-    const bool wide_int = target == Target::i386;
-    switch (p->prim) {
-        case ir::Prim::I16: if (!wide_int) return std::pair{IntType::Int, std::uint64_t{0x7FFF}}; break;
-        case ir::Prim::U16: if (!wide_int) return std::pair{IntType::UInt, std::uint64_t{0xFFFF}}; break;
-        case ir::Prim::I32: return std::pair{wide_int ? IntType::Int : IntType::Long, std::uint64_t{0x7FFFFFFF}};
-        case ir::Prim::U32: return std::pair{wide_int ? IntType::UInt : IntType::ULong, std::uint64_t{0xFFFFFFFF}};
-        case ir::Prim::I64: return std::pair{IntType::LongLong, std::uint64_t{0x7FFFFFFFFFFFFFFF}};
-        case ir::Prim::U64: return std::pair{IntType::ULongLong, std::numeric_limits<std::uint64_t>::max()};
-        default: break;
+// ---- literals
+
+// A literal as C reads its text: the digits' value, whether a `-` comes first (C's unary minus on the literal), and the type
+// the scanner gives it (front/scan/cscan.cpp: decimal int, long, long long; hexadecimal and octal also the unsigned ones; the
+// suffixes).
+struct Literal {
+    bool negative = false;
+    std::uint64_t value = 0;
+    IntType type = IntType::Int;
+};
+
+// The text the C back end writes for a literal: its own spelling (every literal of a decompiler's document has one).
+std::optional<std::string> literal_text(const ir::Lit& lit) {
+    if (lit.text) return *lit.text;
+    if (const auto* b = std::get_if<bool>(&lit.value)) return std::string(*b ? "true" : "false");
+    std::uint64_t m = 0;
+    bool neg = false;
+    if (const auto* i = std::get_if<std::int64_t>(&lit.value)) {
+        neg = *i < 0;
+        m = neg ? static_cast<std::uint64_t>(-(*i + 1)) + 1 : static_cast<std::uint64_t>(*i);
+    } else if (const auto* u = std::get_if<std::uint64_t>(&lit.value)) {
+        m = *u;
+    } else {
+        return std::nullopt;
     }
-    return std::nullopt;
+    return std::string(neg ? "-" : "") + std::to_string(m);   // (a tree made by hand: decimal, as its C is written)
 }
 
-std::optional<std::uint64_t> literal_value(const ir::Lit& lit) {
-    if (const auto* i = std::get_if<std::int64_t>(&lit.value)) {
-        if (*i < 0) return std::nullopt;   // (a negative constant is C's unary minus on a literal: not lowered yet)
-        return static_cast<std::uint64_t>(*i);
+std::optional<Literal> literal(const ir::Lit& lit, Target target) {
+    const auto text = literal_text(lit);
+    if (!text) return std::nullopt;
+    std::string_view t = *text;
+    Literal out;
+    if (t == "true" || t == "false") {   // (the unit's macros: 1 and 0)
+        out.value = t == "true" ? 1 : 0;
+        return out;
     }
-    if (const auto* u = std::get_if<std::uint64_t>(&lit.value)) return *u;
-    return std::nullopt;
+    if (t.size() >= 3 && t.front() == '\'' && t.back() == '\'') {   // a character: an int of its code (ConstLeaf's TYP_CHAR)
+        const auto* code = std::get_if<std::int64_t>(&lit.value);
+        if (code == nullptr || *code < 0 || *code > 0x7F) return std::nullopt;
+        out.value = static_cast<std::uint64_t>(*code);
+        return out;
+    }
+    if (!t.empty() && t.front() == '-') {
+        out.negative = true;
+        t.remove_prefix(1);
+    }
+    bool unsigned_suffix = false;
+    int longs = 0;
+    while (!t.empty()) {
+        const char c = t.back();
+        if (c == 'u' || c == 'U') {
+            unsigned_suffix = true;
+        } else if (c == 'l' || c == 'L') {
+            ++longs;
+        } else {
+            break;
+        }
+        t.remove_suffix(1);
+    }
+    if (t.empty()) return std::nullopt;
+    int base = 10;
+    if (t.size() > 2 && t[0] == '0' && (t[1] == 'x' || t[1] == 'X')) {
+        base = 16;
+        t.remove_prefix(2);
+    } else if (t.size() > 1 && t[0] == '0') {
+        base = 8;
+        t.remove_prefix(1);
+    }
+    std::uint64_t v = 0;
+    for (const char c : t) {
+        int d;
+        if (c >= '0' && c <= '9') d = c - '0';
+        else if (c >= 'a' && c <= 'f') d = c - 'a' + 10;
+        else if (c >= 'A' && c <= 'F') d = c - 'A' + 10;
+        else return std::nullopt;
+        if (d >= base) return std::nullopt;
+        if (v > (std::numeric_limits<std::uint64_t>::max() - static_cast<std::uint64_t>(d)) / static_cast<std::uint64_t>(base)) return std::nullopt;
+        v = v * static_cast<std::uint64_t>(base) + static_cast<std::uint64_t>(d);
+    }
+    out.value = v;
+    const std::uint64_t int_max = target == Target::i386 ? 0x7FFFFFFF : 0x7FFF;
+    const std::uint64_t uint_max = target == Target::i386 ? 0xFFFFFFFF : 0xFFFF;
+    const bool may_signed = !unsigned_suffix;
+    const bool may_unsigned = unsigned_suffix || base != 10;
+    // (the scanner's ladder: int and unsigned only without an L, long and unsigned long without LL, then the long longs)
+    auto typed = [&](IntType type) {
+        out.type = type;
+        return out;
+    };
+    if (longs == 0) {
+        if (may_signed && v <= int_max) return typed(IntType::Int);
+        if (may_unsigned && v <= uint_max) return typed(IntType::UInt);
+    }
+    if (longs <= 1) {
+        if (may_signed && v <= 0x7FFFFFFF) return typed(IntType::Long);
+        if (may_unsigned && v <= 0xFFFFFFFF) return typed(IntType::ULong);
+    }
+    if (may_signed && v <= 0x7FFFFFFFFFFFFFFF) return typed(IntType::LongLong);
+    return typed(IntType::ULongLong);
 }
+
+// ---- operators
 
 std::optional<BinaryOp> binary_op(std::string_view op) {
     static constexpr std::pair<std::string_view, BinaryOp> ops[] = {
@@ -86,7 +172,37 @@ std::optional<BinaryOp> binary_op(std::string_view op) {
     return std::nullopt;
 }
 
-// The statements of a function's body, in order: the list, or the statements of its one Block.
+std::optional<AssignOp> assign_op(const std::optional<std::string>& op) {
+    if (!op || op->empty() || *op == "=") return AssignOp::Set;
+    std::string_view o = *op;
+    if (o.size() > 1 && o.back() == '=') o.remove_suffix(1);
+    static constexpr std::pair<std::string_view, AssignOp> ops[] = {
+        {"+", AssignOp::Add}, {"-", AssignOp::Sub}, {"*", AssignOp::Mul}, {"/", AssignOp::Div}, {"%", AssignOp::Rem},
+        {"<<", AssignOp::Shl}, {">>", AssignOp::Shr}, {"&", AssignOp::And}, {"|", AssignOp::Or}, {"^", AssignOp::Xor},
+    };
+    for (const auto& [text, value] : ops)
+        if (text == o) return value;
+    return std::nullopt;
+}
+
+std::optional<UnaryOp> unary_op(const ir::Unary& u) {
+    if (u.postfix) {
+        if (u.op == "++") return UnaryOp::PostInc;
+        if (u.op == "--") return UnaryOp::PostDec;
+        return std::nullopt;
+    }
+    static constexpr std::pair<std::string_view, UnaryOp> ops[] = {
+        {"*", UnaryOp::Deref}, {"&", UnaryOp::Address}, {"!", UnaryOp::Not}, {"-", UnaryOp::Neg}, {"~", UnaryOp::Complement},
+        {"+", UnaryOp::Plus}, {"++", UnaryOp::PreInc}, {"--", UnaryOp::PreDec},
+    };
+    for (const auto& [text, value] : ops)
+        if (text == u.op) return value;
+    return std::nullopt;
+}
+
+// ---- the statements as the C back end lays them out
+
+// The statements of a body, in order: the list, or the statements of its one Block.
 std::vector<const ir::Node*> body_statements(const ir::Suite& suite) {
     const std::vector<ir::Node*> top = ir::statements(suite);
     if (top.size() == 1) {
@@ -95,74 +211,360 @@ std::vector<const ir::Node*> body_statements(const ir::Suite& suite) {
     return {top.begin(), top.end()};
 }
 
-// What the lowering cannot take in an expression (empty: all of it).
-std::string declines_expr(const ir::Node* n, Target target) {
-    if (n == nullptr) return "an absent expression";
-    if (const auto* name = ir::get<ir::Name>(n)) return name->sym ? "" : "a name with no symbol";
-    if (const auto* lit = ir::get<ir::Lit>(n)) {
-        const auto type = literal_type(n->type, target);
-        const auto value = literal_value(*lit);
-        if (!type) return "a literal of type " + (n->type ? std::string(n->type->kind()) : std::string("none"));
-        if (!value || *value > type->second) return "a literal C writes as more than a constant";
+// What of a list the text holds: a Block's statements in its place (the writer writes a Block without braces), and nothing for
+// a Local (declared at the function's top), a Comment or an Empty.
+void flatten(const std::vector<const ir::Node*>& in, std::vector<const ir::Node*>& out) {
+    for (const ir::Node* s : in) {
+        if (s == nullptr || ir::get<ir::Local>(s) || ir::get<ir::Comment>(s) || ir::get<ir::Empty>(s)) continue;
+        if (const auto* b = ir::get<ir::Block>(s)) {
+            flatten({b->stmts.begin(), b->stmts.end()}, out);
+            continue;
+        }
+        out.push_back(s);
+    }
+}
+
+std::vector<const ir::Node*> shown(const ir::Suite& suite) {
+    std::vector<const ir::Node*> out;
+    const std::vector<ir::Node*> all = ir::statements(suite);
+    flatten({all.begin(), all.end()}, out);
+    return out;
+}
+
+bool is_jump(const ir::Node* n) { return ir::get<ir::Goto>(n) || ir::get<ir::Break>(n) || ir::get<ir::Continue>(n); }
+
+// An If whose then-branch the writer writes bare: a single jump (the writer then writes no else).
+const ir::Node* bare_then(const ir::If& s) {
+    if (const auto* one = std::get_if<ir::Node*>(&s.then); one != nullptr && *one != nullptr && is_jump(*one)) return *one;
+    return nullptr;
+}
+
+const ir::Node* stmt_expr(const ir::Node* p) {
+    const auto* e = ir::get<ir::ExprStmt>(p);
+    return e != nullptr ? e->expr : p;
+}
+
+// ---- what the lowering takes
+
+class Check {
+public:
+    explicit Check(Target target) : target_(target) {}
+
+    std::string expr(const ir::Node* n) {
+        if (n == nullptr) return "an absent expression";
+        if (const auto* name = ir::get<ir::Name>(n)) return name->sym ? "" : "a name with no symbol";
+        if (const auto* lit = ir::get<ir::Lit>(n)) return literal(*lit, target_) ? "" : "a literal that is not an integer the text spells";
+        if (const auto* p = ir::get<ir::Paren>(n)) return expr(p->x);
+        if (const auto* b = ir::get<ir::Binary>(n)) {
+            if (b->op != "&&" && b->op != "||" && b->op != "," && !binary_op(b->op)) return "the operator " + b->op;
+            if (std::string why = expr(b->left); !why.empty()) return why;
+            return expr(b->right);
+        }
+        if (const auto* u = ir::get<ir::Unary>(n)) return unary_op(*u) ? expr(u->x) : "the unary operator " + u->op;
+        if (const auto* a = ir::get<ir::Assign>(n)) {
+            if (!assign_op(a->op)) return "the assignment " + a->op.value_or("?");
+            if (std::string why = expr(a->target); !why.empty()) return why;
+            return expr(a->value);
+        }
+        if (const auto* c = ir::get<ir::Cast>(n)) return n->type ? expr(c->x) : "a cast without a type";
+        if (const auto* c = ir::get<ir::Call>(n)) {
+            if (c->target == nullptr) return "a call without a target";
+            if (std::string why = expr(c->target); !why.empty()) return why;
+            for (const ir::Node* a : c->args)
+                if (std::string why = expr(a); !why.empty()) return why;
+            return "";
+        }
+        if (const auto* i = ir::get<ir::Index>(n)) {
+            const auto idx = ir::statements(i->index);
+            if (idx.size() != 1) return "an index of several parts";
+            if (std::string why = expr(i->arr); !why.empty()) return why;
+            return expr(idx.front());
+        }
+        if (const auto* s = ir::get<ir::Select>(n)) return s->sym ? expr(s->obj) : "a field with no symbol";
+        return std::string("an expression ") + std::string(ir::kind_name(*n));
+    }
+
+    std::string stmts(const ir::Suite& suite) {
+        for (const ir::Node* s : ir::statements(suite))
+            if (std::string why = listed(s); !why.empty()) return why;
         return "";
     }
-    if (const auto* b = ir::get<ir::Binary>(n)) {
-        if (!binary_op(b->op)) return "the operator " + b->op;
-        if (std::string why = declines_expr(b->left, target); !why.empty()) return why;
-        return declines_expr(b->right, target);
+
+    // a statement as a list holds it: a Block's statements, a Local without an initial value (declared at the top), a Comment
+    std::string listed(const ir::Node* s) {
+        if (s == nullptr || ir::get<ir::Comment>(s) || ir::get<ir::Empty>(s)) return "";
+        if (const auto* l = ir::get<ir::Local>(s)) return l->init != nullptr ? "a local with an initial value" : "";
+        if (const auto* b = ir::get<ir::Block>(s)) {
+            for (const ir::Node* inner : b->stmts)
+                if (std::string why = listed(inner); !why.empty()) return why;
+            return "";
+        }
+        return stmt(s);
     }
-    return std::string("an expression ") + std::string(ir::kind_name(*n));
-}
 
-std::string declines_stmt(const ir::Node* n, Target target) {
-    if (const auto* r = ir::get<ir::Return>(n)) return r->expr ? declines_expr(r->expr, target) : "";
-    if (const auto* e = ir::get<ir::ExprStmt>(n)) return declines_expr(e->expr, target);
-    return std::string("a statement ") + (n ? std::string(ir::kind_name(*n)) : std::string("null"));
-}
+    std::string stmt(const ir::Node* n) {
+        if (const auto* r = ir::get<ir::Return>(n)) return r->expr ? expr(r->expr) : "";
+        if (const auto* e = ir::get<ir::ExprStmt>(n)) return expr(e->expr);
+        if (const auto* s = ir::get<ir::If>(n)) {
+            if (std::string why = expr(s->cond); !why.empty()) return why;
+            if (bare_then(*s)) return "";
+            if (std::string why = stmts(s->then); !why.empty()) return why;
+            return stmts(s->orelse);
+        }
+        if (const auto* s = ir::get<ir::While>(n)) {
+            if (std::string why = expr(s->cond); !why.empty()) return why;
+            return stmts(s->body);
+        }
+        if (const auto* s = ir::get<ir::DoWhile>(n)) {
+            if (std::string why = expr(s->cond); !why.empty()) return why;
+            return stmts(s->body);
+        }
+        if (const auto* s = ir::get<ir::For>(n)) {
+            if (s->init.size() > 1) return "a for with several first parts";
+            for (const ir::Node* p : s->init)
+                if (std::string why = expr(stmt_expr(p)); !why.empty()) return why;
+            if (s->cond != nullptr)
+                if (std::string why = expr(s->cond); !why.empty()) return why;
+            for (const ir::Node* p : s->update)
+                if (std::string why = expr(stmt_expr(p)); !why.empty()) return why;
+            return stmts(s->body);
+        }
+        if (const auto* s = ir::get<ir::Switch>(n)) {
+            if (std::string why = expr(s->expr); !why.empty()) return why;
+            for (const ir::Node* c : s->cases) {
+                const auto* cs = ir::get<ir::Case>(c);
+                if (cs == nullptr || !cs->ranges.empty()) return "a case of ranges";
+                for (const ir::Node* l : cs->labels)
+                    if (!case_value(l)) return "a case label that is not an integer literal";
+                if (std::string why = stmts(ir::Suite(cs->body)); !why.empty()) return why;
+            }
+            return "";
+        }
+        if (const auto* s = ir::get<ir::Labeled>(n)) return s->label ? stmts(s->body) : "a label without a name";
+        if (const auto* g = ir::get<ir::Goto>(n)) return g->label ? "" : "a goto without a label";
+        if (ir::get<ir::Break>(n) || ir::get<ir::Continue>(n)) return "";
+        return std::string("a statement ") + (n ? std::string(ir::kind_name(*n)) : std::string("null"));
+    }
 
-// One function's body, made by the builder from its tree.
-class Lowering {
-public:
-    Lowering(BodyBuilder& b, Target target) : b_(b), target_(target) {}
-
-    void body(const ir::MethodDecl& m) {
-        const auto stmts = body_statements(m.body);
-        for (std::size_t i = 0; i < stmts.size(); ++i) stmt(stmts[i], i + 1 == stmts.size());
+    std::optional<std::int64_t> case_value(const ir::Node* n) {
+        bool neg = false;
+        if (const auto* u = ir::get<ir::Unary>(n); u != nullptr && u->op == "-" && !u->postfix) {
+            neg = true;
+            n = u->x;
+        }
+        const auto* lit = ir::get<ir::Lit>(n);
+        if (lit == nullptr) return std::nullopt;
+        const auto l = literal(*lit, target_);
+        if (!l) return std::nullopt;
+        const auto v = static_cast<std::int64_t>(l->value);
+        return (neg != l->negative) ? -v : v;
     }
 
 private:
-    void stmt(const ir::Node* n, bool last) {
+    Target target_;
+};
+
+// ---- the lowering: the builder's calls in the order of the text the C back end writes
+
+class Lowering {
+public:
+    Lowering(BodyBuilder& b, Target target, const translate::native_l2::Library& lib) : b_(b), target_(target), lib_(lib) {}
+
+    void body(const ir::MethodDecl& m) { list(shown(m.body), Next::CloseBrace); }
+
+private:
+    void list(const std::vector<const ir::Node*>& stmts, Next after) {
+        for (std::size_t i = 0; i < stmts.size(); ++i) stmt(stmts[i], i + 1 == stmts.size() ? after : Next::Statement);
+    }
+
+    // `{ ... }` and what follows it
+    void braced(const ir::Suite& suite, Next after) {
+        b_.statement();
+        b_.open();
+        list(shown(suite), Next::CloseBrace);
+        b_.statement();
+        b_.close(after);
+    }
+
+    BodyBuilder::Value full(const ir::Node* e) {
+        b_.expression_start();
+        return expr(e);
+    }
+
+    void stmt(const ir::Node* n, Next next) {
+        if (const auto* s = ir::get<ir::Labeled>(n)) {
+            b_.statement();
+            b_.label(*s->label);
+            const auto inner = shown(s->body);
+            if (inner.empty()) {
+                if (next != Next::Statement) {   // (the writer's `;` after a label that ends its list)
+                    b_.statement();
+                    b_.empty(next);
+                }
+                return;
+            }
+            list(inner, next);
+            return;
+        }
+        b_.statement();
         if (const auto* r = ir::get<ir::Return>(n)) {
             if (r->expr != nullptr) {
-                b_.return_value(expr(r->expr), last);
+                b_.return_value(full(r->expr), next);
             } else {
-                b_.return_void(last);
+                b_.return_void(next);
             }
         } else if (const auto* e = ir::get<ir::ExprStmt>(n)) {
-            b_.expression(expr(e->expr));
+            b_.expression(full(e->expr), next);
+        } else if (const auto* i_ = ir::get<ir::If>(n)) {
+            if_stmt(*i_, next);
+        } else if (const auto* w_ = ir::get<ir::While>(n)) {
+            b_.while_();
+            b_.while_cond(full(w_->cond));
+            braced(w_->body, next);
+        } else if (const auto* d_ = ir::get<ir::DoWhile>(n)) {
+            b_.do_();
+            braced(d_->body, Next::While);
+            b_.do_while(full(d_->cond), next);
+        } else if (const auto* f_ = ir::get<ir::For>(n)) {
+            b_.for_();
+            for (const ir::Node* p : f_->init) b_.for_init(full(stmt_expr(p)));
+            b_.for_loop();
+            if (f_->cond != nullptr) b_.for_cond(full(f_->cond));
+            if (!f_->update.empty()) {
+                b_.expression_start();
+                BodyBuilder::Value step{};
+                for (std::size_t i = 0; i < f_->update.size(); ++i) {
+                    const BodyBuilder::Value v = expr(stmt_expr(f_->update[i]));
+                    step = i == 0 ? v : b_.comma(step, v);
+                }
+                b_.for_step(step);
+            }
+            braced(f_->body, next);
+        } else if (const auto* sw = ir::get<ir::Switch>(n)) {
+            b_.switch_(full(sw->expr));
+            b_.statement();
+            b_.open();
+            Check check(target_);
+            for (std::size_t k = 0; k < sw->cases.size(); ++k) {
+                const auto& c = *ir::get<ir::Case>(sw->cases[k]);
+                if (c.is_default) {
+                    b_.statement();
+                    b_.default_();
+                } else {
+                    for (const ir::Node* l : c.labels) {
+                        b_.statement();
+                        b_.case_(*check.case_value(l));
+                    }
+                }
+                list(shown(ir::Suite(c.body)), k + 1 == sw->cases.size() ? Next::CloseBrace : Next::Statement);
+            }
+            b_.statement();
+            b_.close(next);
+        } else if (const auto* g = ir::get<ir::Goto>(n)) {
+            b_.goto_(*g->label, next);
+        } else if (ir::get<ir::Break>(n)) {
+            b_.break_(next);
+        } else if (ir::get<ir::Continue>(n)) {
+            b_.continue_(next);
         }
+    }
+
+    // `if (c) jump;`, `if (c) { } else if ...`, `if (c) { } else { }`
+    void if_stmt(const ir::If& s, Next next) {
+        b_.if_(full(s.cond));
+        if (const ir::Node* jump = bare_then(s)) {
+            stmt(jump, next);
+            return;
+        }
+        const bool has_else = ir::present(s.orelse);
+        b_.statement();
+        b_.open();
+        list(shown(s.then), Next::CloseBrace);
+        b_.statement();
+        b_.close(has_else ? Next::Else : next);
+        if (!has_else) return;
+        const auto all = ir::statements(s.orelse);
+        if (all.size() == 1) {
+            if (const auto* inner = ir::get<ir::If>(all.front())) {   // `else if`
+                b_.statement();
+                if_stmt(*inner, next);
+                return;
+            }
+        }
+        braced(s.orelse, next);
     }
 
     BodyBuilder::Value expr(const ir::Node* n) {
         if (const auto* name = ir::get<ir::Name>(n)) return b_.name(name->sym->name);
         if (const auto* lit = ir::get<ir::Lit>(n)) {
-            return b_.integer(*literal_value(*lit), literal_type(n->type, target_)->first);
+            const Literal l = *literal(*lit, target_);
+            const BodyBuilder::Value v = b_.integer(l.value, l.type);
+            return l.negative ? b_.unary(UnaryOp::Neg, v) : v;
         }
-        const auto* bin = ir::get<ir::Binary>(n);
-        // (operands in the order the parser reduces them: the left one first)
-        const BodyBuilder::Value left = expr(bin->left);
-        const BodyBuilder::Value right = expr(bin->right);
-        return b_.binary(*binary_op(bin->op), left, right);
+        if (const auto* p = ir::get<ir::Paren>(n)) return expr(p->x);
+        if (const auto* bin = ir::get<ir::Binary>(n)) {
+            const BodyBuilder::Value left = expr(bin->left);
+            if (bin->op == "&&" || bin->op == "||") {
+                const BodyBuilder::Logic l = b_.logical_left(bin->op == "&&", left);
+                return b_.logical(l, expr(bin->right));
+            }
+            const BodyBuilder::Value right = expr(bin->right);
+            if (bin->op == ",") return b_.comma(left, right);
+            return b_.binary(*binary_op(bin->op), left, right);
+        }
+        if (const auto* u = ir::get<ir::Unary>(n)) return b_.unary(*unary_op(*u), expr(u->x));
+        if (const auto* a = ir::get<ir::Assign>(n)) {
+            const BodyBuilder::Value target = expr(a->target);
+            const BodyBuilder::Value value = expr(a->value);
+            return b_.assign(*assign_op(a->op), target, value);
+        }
+        if (const auto* c = ir::get<ir::Cast>(n)) {
+            const BodyBuilder::Type type = b_.type(type_text(n->type));   // (the type is read first)
+            return b_.cast(type, expr(c->x));
+        }
+        if (const auto* c = ir::get<ir::Call>(n)) {
+            const auto* callee = ir::get<ir::Name>(c->target);
+            const BodyBuilder::Value fn = callee != nullptr ? b_.name(callee->sym->name, true) : expr(c->target);
+            const BodyBuilder::Value call = b_.call_start(fn, !c->args.empty());
+            if (c->args.empty()) return call;
+            for (std::size_t i = 0; i + 1 < c->args.size(); ++i) b_.call_arg(expr(c->args[i]));
+            return b_.call_end(expr(c->args.back()));
+        }
+        if (const auto* i = ir::get<ir::Index>(n)) {
+            const BodyBuilder::Value arr = expr(i->arr);
+            return b_.index(arr, expr(ir::statements(i->index).front()));
+        }
+        const auto* s = ir::get<ir::Select>(n);
+        const auto* through = ir::get<ir::Unary>(s->obj);
+        const bool arrow = through != nullptr && through->op == "*" && !through->postfix;
+        return b_.member(expr(arrow ? through->x : s->obj), s->sym->name, arrow);
+    }
+
+    // A cast's type as the C back end writes it (asked once for each type: the answer goes through its JSON entry)
+    std::string type_text(const ir::TypeP& type) {
+        struct Hash {
+            std::size_t operator()(const ir::TypeP& t) const { return t ? t->hash() : 0; }
+        };
+        static std::mutex lock;
+        static std::unordered_map<ir::TypeP, std::string, Hash> known;   // (TypeP's == compares what the types say)
+        {
+            std::lock_guard hold(lock);
+            if (const auto it = known.find(type); it != known.end()) return it->second;
+        }
+        std::string text = lib_.type_text(translate::l2::type_to_json(type));
+        std::lock_guard hold(lock);
+        return known.emplace(type, std::move(text)).first->second;
     }
 
     BodyBuilder& b_;
     Target target_;
+    const translate::native_l2::Library& lib_;
 };
 
 // The unit's functions, given to the front end by name.
 class Bodies final : public x86cc::BodySource {
 public:
-    Bodies(const Unit& unit, Target target) : target_(target) {
+    Bodies(const Unit& unit, Target target) : target_(target), lib_(translate::native_l2::Library::builtin()) {
         for (const ir::Node* f : unit.functions) by_name_.emplace(std::string(name_of(*method_of(f))), method_of(f));
     }
 
@@ -170,7 +572,11 @@ public:
 
     void build(std::string_view function, BodyBuilder& builder) override {
         const ir::MethodDecl& m = *by_name_.at(std::string(function));
-        Lowering(builder, target_).body(m);
+        try {
+            Lowering(builder, target_, lib_).body(m);
+        } catch (const std::exception& e) {   // (the type of a cast the C back end does not write)
+            if (failed_.empty()) failed_ = std::string(function) + ": " + e.what();
+        }
         if (builder.failed() && failed_.empty()) failed_ = std::string(function) + ": " + builder.why();
     }
 
@@ -178,6 +584,7 @@ public:
 
 private:
     Target target_;
+    translate::native_l2::Library lib_;
     std::map<std::string, const ir::MethodDecl*, std::less<>> by_name_;
     std::string failed_;
 };
@@ -190,12 +597,7 @@ using lower::name_of;
 std::string declines(const ir::Node* function, Target target) {
     const ir::MethodDecl* m = method_of(function);
     if (m == nullptr) return "not a function";
-    if (head(function, target).empty()) return "a type in its signature";
-    if (!m->locals.empty()) return "locals";
-    for (const ir::Node* s : lower::body_statements(m->body)) {
-        if (std::string why = lower::declines_stmt(s, target); !why.empty()) return why;
-    }
-    return "";
+    return lower::Check(target).stmts(m->body);
 }
 
 std::string head(const ir::Node* function, Target target) {
@@ -220,14 +622,19 @@ Result compile(Target target, const Unit& unit, const std::string& file, const s
                const std::filesystem::path& folder, const std::map<std::string, std::string>& environment) {
     Result result;
     for (const ir::Node* f : unit.functions) {
-        if (std::string why = declines(f, target); !why.empty()) {
+        std::string why = declines(f, target);
+        if (why.empty() && !unit.definitions.contains(name_of(*method_of(f))) && head(f, target).empty()) why = "a type in its signature";
+        if (!why.empty()) {
             const ir::MethodDecl* m = method_of(f);
             result.declined.push_back((m ? std::string(name_of(*m)) : std::string("?")) + ": " + why);
         }
     }
     if (!result.declined.empty()) return result;
     result.text = unit.header;
-    for (const ir::Node* f : unit.functions) result.text += head(f, target) + " {}\n";
+    for (const ir::Node* f : unit.functions) {
+        const auto given = unit.definitions.find(name_of(*method_of(f)));
+        result.text += given != unit.definitions.end() ? given->second : head(f, target) + " {}\n";
+    }
     fs::write_text(folder / file, result.text);
     lower::Bodies bodies(unit, target);
     std::vector<std::string> all = args;

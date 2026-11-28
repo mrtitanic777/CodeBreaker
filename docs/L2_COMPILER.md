@@ -126,3 +126,22 @@ proves the other, and the L2 path saves writing and re-scanning the bodies.
   different body gives a different object (`build.l2cc.*`, 4 tests). x86cc.replay unchanged: 176 of 176 captured compiles the same.
   Not yet: locals, the other statements, calls, casts, pointers; line numbers (`-d1` and up: the stub's lines are not the
   text's); the corpus harness (step 5).
+- 2026-11-28: steps 3 to 5. The builder takes every statement and expression the C back end writes for the decompiler's
+  documents: labels, `if`/`else` (and `else if`, and a bare jump as the then-branch), `while`, `do`, `for`, `switch` with its
+  cases and default, `break`, `continue`, `goto`, `{ }`; names (an undeclared one called is a function, as the parser makes it),
+  integer and character literals typed as the scanner types their spelling, the unary operators, casts, assignments and the
+  compound ones, calls with and without parameters (prototyped or not, any convention the heading declares: `__stdcall`,
+  `__cdecl16far`, ...), `.`, `->`, `[]`, `&&`, `||` and the comma. A statement's call says what the text has after it (`Next`:
+  another statement, `else`, the block's `}`, a do's `while`), which is what decides how the parser closes the blocks it ends.
+  The front end gained the token-free halves of its actions (FoundSymLeaf, DotOpOf, ArrowOpOf, StartFuncOf, FinishCall, StartBlock,
+  NewLoopOf, ElseOf; the parser's own paths call them, unchanged in what they do) and L2TypeName, which reads a cast's type through
+  the declarator parser from its text. The definition's text the L2 way compiles is the C back end's own head and locals.
+  The corpus (`build.l2cc.corpus_lz32_and_lzexpand`): each function of lz32's and lzexpand's L2 documents compiled both ways with
+  a header made from the documents (the decompiler's prelude, the structures, globals and headings they name). Before (the first
+  slice): lz32 0 of 93 the same, lzexpand 1 of 46. Now: lz32 83 the same, 0 different, 4 declined (a macro called: CONCAT22 and
+  the like), 6 not compiled by the text path either; lzexpand 19 the same, 0 different, 3 declined (macros), 24 not compiled by the
+  text path (the C back end's text without the module's passes: MK_FP, `a2._2_2_` pieces). x86cc.replay 176 of 176; the options
+  corpus as before (2,741 of 2,967, the same 226 differing, by their scratch path). Speed: the functions that are the same take
+  about as long either way (the text written and compiled against the stub written and the body built; within the shared
+  machine's noise, the L2 way 0 to 8% slower), so the L2 way is not yet a speed-up. Next: the decompiler's helper macros as trees
+  (CONCATxy, SUBxy ...), the module's passes on the tree so the text path's failures go, then the Win95 builds.
