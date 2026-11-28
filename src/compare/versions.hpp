@@ -144,6 +144,10 @@ std::vector<Shared> shared(std::span<const std::filesystem::path> paths, Level l
 // 0..1: how alike two functions' shapes are (1 = the same sequence).
 double likeness(const Function& a, const Function& b);
 
+// The two functions' listings side by side, aligned by their shapes: one line a row, " " where the text is the same, "~" where the
+// shape matches but the text differs, "-" a row only `a` has, "+" a row only `b` has.
+std::vector<std::string> side_by_side(const Function& a, const Function& b);
+
 // How a pair was found, from the surest to the least sure.
 enum class How { Name, Bytes, Text, Shape, Calls, Likeness, Position };
 std::string_view how_name(How how);                            // "name" "bytes" "text" "shape" "calls" "likeness" "position"

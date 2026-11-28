@@ -14,7 +14,6 @@
 #include <vector>
 
 #include "compare/versions.hpp"
-#include "compare/versions_internal.hpp"
 #include "core/error.hpp"
 #include "core/text.hpp"
 #include "decompile/decompiler.hpp"
@@ -162,21 +161,7 @@ Json Worker::diff(const std::filesystem::path& pa, const std::filesystem::path& 
     out["level"] = pair->level ? std::string(cmp::level_name(*pair->level)) : std::string();
     out["score"] = pair->score;
     out["sizes"] = Json::array({pair->size_from, pair->size_to});
-    cmp::detail::Interner interner;
-    const std::vector<int> sa = interner.all(fa->shape), sb = interner.all(fb->shape);
-    cmp::detail::SeqMatcher matcher(sa, sb);
-    std::vector<std::string> lines;
-    for (const auto& op : matcher.opcodes()) {
-        if (op.tag == cmp::detail::SeqMatcher::Tag::Equal) {
-            for (int i = op.i1, j = op.j1; i < op.i2; ++i, ++j) {
-                const std::size_t x = static_cast<std::size_t>(i), y = static_cast<std::size_t>(j);
-                lines.push_back(std::format("{} {:x} {:<36} {:x} {}", fa->text[x] == fb->text[y] ? " " : "~", fa->rows[x].address, fa->rows[x].text, fb->rows[y].address, fb->rows[y].text));
-            }
-            continue;
-        }
-        for (int i = op.i1; i < op.i2; ++i) lines.push_back(std::format("- {:x} {}", fa->rows[static_cast<std::size_t>(i)].address, fa->rows[static_cast<std::size_t>(i)].text));
-        for (int j = op.j1; j < op.j2; ++j) lines.push_back(std::format("+ {:47} {:x} {}", "", fb->rows[static_cast<std::size_t>(j)].address, fb->rows[static_cast<std::size_t>(j)].text));
-    }
+    const std::vector<std::string> lines = cmp::side_by_side(*fa, *fb);
     std::string joined;
     std::int64_t differ = 0;
     for (std::size_t i = 0; i < lines.size(); ++i) {

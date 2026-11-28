@@ -57,8 +57,12 @@ docs/sdk/              the reference (generated from include/cb) and the concept
 
 1. **One concept, one owner.** Each idea (a binary, a function, an L2 node, a CPU, a verdict) has exactly one type and one area. A
    second copy is a bug (see ENGINE_UNIFICATION.md).
-2. **Areas have a public face.** Each area keeps its outward headers in one place (`src/<area>/api/` or a single `<area>.hpp`)
-   and everything else is private to it. Other areas include only the public face. A checker enforces it (phase 1).
+2. **Areas have a public face.** An area's headers are its public face unless it marks them private: a header under a `detail/`
+   or `internal/` folder, or named `*_internal`, `*_impl`, `*_private` or `*_detail`, is included only from its own area. What
+   another area needs is made public (a small header of its own: `engine/argument_sizes.hpp`, `compare::side_by_side`), never
+   reached through the private one. The `app.layers` test enforces it with no list of exceptions. (Phase 0 measured each
+   area's outward headers; nearly all are one header per component -- a format's reader, a CPU, a machine -- which is a public
+   face already, so no `api/` folder is needed: moving them would rewrite thousands of includes and gain nothing.)
 3. **Layers point one way.** core, base -> formats -> decompile, emulate -> translate, verify -> engine, lanes -> app, ui, sdk. An
    include that points up is a build error.
 4. **Data, not code, where it's data.** Tables (NIDs, opcodes, formats, compiler versions, platform descriptions) live in `config/`
@@ -226,3 +230,12 @@ The inventory is [docs/sdk/inventory.md](sdk/inventory.md) (regenerate: `python 
   function store and a profile), `cb_cancel` and progress (no sample needs them yet), `cb_binary_open` from bytes (the readers take a path),
   resources and symbols in binary.h, functions found by analysis (the list is the entry point and the exports), a Debug cbsdk, the Linux
   build of cbsdk (written, not built).
+- 2026-11-28: phase 1 done: public faces (rule 2 as now written). Measured first (work/sdk-faces/faces.py): the headers other
+  areas include are, nearly all, one header per component (a format's reader, a CPU, a machine), already a face. The leaks were the
+  five private headers reached from other areas; each now has a public piece of its own: `engine/argument_sizes.hpp`
+  (cb::engine::ArgumentSizes, the import argument sizes analyze's command builds without the lane kit's whole environment, out of
+  lane_kit_internal), `engine::machine_of_file` (lane_kit.hpp), `compare::versions::side_by_side` (the MCP server's diff_function
+  listing, which reached into compare's sequence matcher), `analyze::report::load_image` (the engine's source pipeline, which
+  reached into the report's loader). formats/xex/src is the XEX reader's library, shared with the game runtime by
+  formats/xex/reader.cmake, not a private header. The check is a second app.layers test
+  (private_headers_are_included_only_from_their_own_area), with no list: the tree has none.
