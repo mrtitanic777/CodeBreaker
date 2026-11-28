@@ -393,3 +393,36 @@ buttons.
   The instruction tests show 0 mismatches through both translators, and the recompile unit tests pass. The default path still
   runs XenonAnalyse, and its files are byte-identical to the baseline. Before XenonAnalyse can be deleted, the Dashboard's 7
   modules need the same check (`xenon-recompile` is still XenonRecomp's).
+- 2026-11-28: step 4, the driver, fifth part: the comments come from CodeBreaker's one disassembler. Under `--translator pcode`
+  every word is read by SLEIGH (`driver::sleigh_words`, on the description the translator reads, `ppc_64_xenonexact_be.sla`). That
+  reading gives each instruction's comment (its mnemonic and operands as SLEIGH prints them, `.long 0x...` for no instruction), and
+  it tells the function list and the writer whether a word is an instruction. A word ends the flow when it is `b`, `blr` or `bctr`,
+  the unconditional branch, return and branch through CTR without link (by its bits, as binutils' opcodes classed them). Binutils'
+  decoder is no longer used on this path.
+
+  The comments read differently, for example `mfspr r12,LR` for `mflr r12`, `or r29,r3,r3` for `mr r29,r3`, and `-0xc0(r1)` for
+  `-192(r1)`. The code is the same. One word needed the description: POWER's `attn` (primary opcode 0, extended opcode 256), which
+  binutils reads and the description did not. Up holds one, at 0x82880A2C, among data in its code section. Without it the function
+  there ended one word earlier, and the next word became a function of its own. `XENON_EXACT` now has `attn` as an instruction
+  that does nothing, as XenonRecomp wrote it (docs/GHIDRA_FORK.md L12). Only the recompiler's `ppc_64_xenonexact_be.sla` changes;
+  the decompiler's descriptions are unchanged (`ppc_64_xenon_be.sla` rebuilt from the new source is byte-identical). Proof, the generated files against the baseline with the instructions' comment
+  lines left out:
+
+  | Title | Files | Files whose code differs | Frames in 120 s |
+  |---|---|---|---|
+  | Minecraft | 171 | 0 | 6,600, no stop |
+  | Up | 119 | 0 | 6,600, no stop |
+
+  The instruction tests show 0 mismatches through both translators, and the recompile unit tests pass, with
+  recompile.driver.the_comments_are_codebreakers_disassembler new. The default path's files are byte-identical to the baseline.
+
+  What is left of step 4:
+  - Make `--translator pcode` the default (after the timing re-measure on a quiet machine, under the never-slower rule, and a
+    person playing each title).
+  - The Dashboard's modules: `xenon-recompile` is still XenonRecomp's. The one recompiler has no relocatable code or mid-assembly
+    hooks yet, and the Dashboard's switch tables need checking without XenonAnalyse.
+  - The instruction tests still go through XenonRecomp's test recompiler, with the p-code translator and CodeBreaker's writer
+    asked through the fork's hooks.
+  - Then XenonRecomp, XenonAnalyse and binutils' decoder retire, once Logan has built and run the Dashboard on the new recompiler.
+    Xenia's export tables (`XenonUtils/xbox/*_table.inc`, which `recompile/import_names` reads) and the runtime's `ppc_context.h`
+    move out of the fork first.

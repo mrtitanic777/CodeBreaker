@@ -10,8 +10,9 @@
 //     <folder>/
 //       CMakeLists.txt        x360_title(<name> ...) from src/recompile/x360/x360.cmake
 //       src/                  the title's XenonRecomp configuration, its switch tables (the finder's, with XenonAnalyse's),
-//                             and default.xex in basic form
-//       src/ppc/              XenonRecomp's C++ (one statement per guest instruction), regenerated: only changed files are
+//                             and default.xex in basic form; with --translator pcode no configuration, and the finder's tables
+//                             alone (the one recompiler, recompile/driver, reads the title itself)
+//       src/ppc/              the C++ (one statement per guest instruction), regenerated: only changed files are
 //                             rewritten, so a rebuild recompiles only those
 //       src/module_info.cpp   the title described to the runtime (modules.h: g_titleModule)
 //       src/modules/<key>/    each other PowerPC module the title ships (HostLoader.dll, tier0_360.dll): its configuration, switch

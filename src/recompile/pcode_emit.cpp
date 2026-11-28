@@ -1727,10 +1727,12 @@ Translator::Translator(const std::filesystem::path& sla) : reader_(sla, {}) {
     std::sort(cells_.begin(), cells_.end(), [](const Cell& a, const Cell& b) { return a.offset < b.offset; });
 }
 
-std::string Translator::mnemonic(std::uint32_t address, std::uint32_t word) const {
+std::string Translator::mnemonic(std::uint32_t address, std::uint32_t word) const { return read(address, word).mnemonic; }
+
+decompile::sleigh::Instruction Translator::read(std::uint32_t address, std::uint32_t word) const {
     const std::uint8_t bytes[4] = {static_cast<std::uint8_t>(word >> 24), static_cast<std::uint8_t>(word >> 16), static_cast<std::uint8_t>(word >> 8),
                                    static_cast<std::uint8_t>(word)};
-    return reader_.at(bytes, sizeof bytes, address, address).mnemonic;
+    return reader_.at(bytes, sizeof bytes, address, address);
 }
 
 const Translator::Cell* Translator::cell_at(std::uint64_t offset) const {

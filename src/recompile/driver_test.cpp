@@ -4,10 +4,14 @@
 // import's), the files.
 #include "recompile/driver.hpp"
 
+#include <filesystem>
 #include <format>
+#include <optional>
 #include <string>
 
+#include "base/config.hpp"
 #include "core/error.hpp"
+#include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "recompile/import_names.hpp"
 
@@ -140,4 +144,23 @@ CB_TEST("recompile.import_names.xenias_tables_name_the_thunks", [] {
     CB_CHECK_EQ(recompile::import_symbol("xam.xex", 0xFFFF), "__imp__xam_Ordinal_65535");
     CB_CHECK_EQ(recompile::import_symbol("xbdm.xex", 7), "__imp__xbdm_Ordinal_7");
     CB_CHECK_EQ(recompile::import_symbol("", 7), "__imp__unknown_Ordinal_7");
+});
+
+CB_TEST("recompile.driver.the_comments_are_codebreakers_disassembler", [] {
+    std::filesystem::path dir = config::current().checkout_root() / "src" / "decompile" / "engine" / "languages";
+    if (const std::optional<std::string> env = fs::get_env("CB_LANGUAGES_DIR"); env && !env->empty()) dir = fs::from_text(*env);
+    const recompile::pcode_emit::Translator translator(dir / "ppc_64_xenonexact_be.sla");
+    const dr::WordDecoder decode = dr::sleigh_words(translator);
+    const emt::Word blr = decode(kDriverBase, 0x4E800020);
+    CB_CHECK(blr.decoded && blr.mnemonic == "blr" && blr.ends_flow);
+    CB_CHECK(decode(kDriverBase, 0x4E800420).ends_flow);                              // bctr
+    CB_CHECK(decode(kDriverBase, 0x48000010).ends_flow);                              // b
+    CB_CHECK(!decode(kDriverBase, 0x48000011).ends_flow);                             // bl goes on after the call
+    CB_CHECK(!decode(kDriverBase, 0x4D820020).ends_flow);                             // beqlr goes on when not taken
+    const emt::Word stwu = decode(kDriverBase, 0x9421FF40);
+    CB_CHECK(stwu.decoded && stwu.mnemonic == "stwu" && stwu.operands == "r1,-0xc0(r1)");
+    const emt::Word attn = decode(kDriverBase, 0x00008200);                           // POWER's attn: an instruction, as binutils read it
+    CB_CHECK(attn.decoded && attn.mnemonic == "attn");
+    const emt::Word data = decode(kDriverBase, 0x0000009C);
+    CB_CHECK(!data.decoded && data.operands == ".long 0x0000009C");
 });

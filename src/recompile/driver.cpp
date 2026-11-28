@@ -59,6 +59,23 @@ discover::Helpers helpers_of(const config::Addresses& a) {
 
 }  // namespace
 
+WordDecoder sleigh_words(const pcode_emit::Translator& translator) {
+    return [&translator](std::uint32_t address, std::uint32_t word) {
+        const decompile::sleigh::Instruction i = translator.read(address, word);
+        emit::Word w;
+        w.word = word;
+        w.decoded = i.length != 0;
+        if (w.decoded) {
+            w.mnemonic = i.mnemonic;
+            w.operands = i.operands;
+            w.ends_flow = (word & 0xFC000003) == 0x48000000 || word == 0x4E800020 || word == 0x4E800420;
+        } else {
+            w.operands = std::format(".long 0x{:08X}", word);
+        }
+        return w;
+    };
+}
+
 discover::Memory loaded_memory(const config::Title& title) {
     discover::Memory m;
     m.base = title.base;

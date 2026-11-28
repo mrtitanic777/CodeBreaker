@@ -22,11 +22,17 @@
 #include "recompile/config.hpp"
 #include "recompile/discover.hpp"
 #include "recompile/emit.hpp"
+#include "recompile/pcode_emit.hpp"
 
 namespace cb::recompile::driver {
 
 // One word of the code, decoded for the function writer: its comment's text, whether it is an instruction, whether it ends the flow.
 using WordDecoder = std::function<emit::Word(std::uint32_t address, std::uint32_t word)>;
+
+// The words as CodeBreaker's disassembler reads them (SLEIGH, the description `translator` reads: its mnemonic and operands for the
+// comment, no instruction where it reads none), and whether one ends the flow as the writer means it: `b`, `blr` and `bctr` (the
+// unconditional branch, return and branch through CTR, without link). `translator` must outlive what this returns.
+WordDecoder sleigh_words(const pcode_emit::Translator& translator);
 
 struct Options {
     std::vector<config::SwitchEntry> switches;   // the switch tables, each with its index register; the first at a base is the one kept

@@ -271,7 +271,8 @@ x360project::Recompiler::WriteProgram pcode_program(const Environment& environme
         options.symbol_suffix = suffix;
         options.suffix_function_names = !suffix.empty();
         const pcode_emit::Translator translator(sla);
-        const driver::Written written = driver::write_program(title, dis, options, xenon::pcode_translator(translator, counted), xenon::binutils_word);
+        const driver::Written written = driver::write_program(title, dis, options, xenon::pcode_translator(translator, counted),
+                                                              driver::sleigh_words(translator));
         for (const emit::File& f : written.files) fs::write_text(out / fs::from_text(f.name), f.text);
         std::string log;
         for (const std::string& line : written.log) log += line + "\n";
