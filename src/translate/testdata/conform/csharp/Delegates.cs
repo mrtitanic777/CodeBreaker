@@ -39,7 +39,7 @@ public static class Program
         multi += () => Console.Write("b ");
         multi();
         Console.WriteLine();
-        Func<int, Func<int, int>> curried = x => y => x * 10 + y;
+        Func<int, Func<int, int>> curried = p => q => p * 10 + q;
         Console.WriteLine(curried(4)(2));
     }
 }

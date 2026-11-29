@@ -17,7 +17,9 @@
 #include "core/process.hpp"
 #include "core/text.hpp"
 #include "dotnet/decompiler/csharp/l2_syntax_builder.hpp"
+#include "java/assembly.hpp"
 #include "java/jar.hpp"
+#include "java/paths.hpp"
 #include "translate/backends/c_java.hpp"
 #include "translate/backends/cpp17.hpp"
 #include "translate/backends/csharp_cpp17.hpp"
@@ -248,6 +250,55 @@ Outcome ca_python_cpp17(Job& job) {
     return {Verdict::Agrees, {}};
 }
 
+// ---- Java as C++03: the console lane's back end, its bodies from the frozen L2 ---------------------------------------------------------------
+
+// The Java lane's converter (the Xbox 360 path) with the program's frozen L2 as its front end: the class model comes from the source beside the
+// L2, the bodies from the L2. The result is built for the host with the runtime's stdout switched on (J2X_HOST_STDOUT: the console build's
+// System.out is a stub that writes nothing; the switch changes nothing for it).
+Outcome ca_java_cpp03(Job& job) {
+    const auto cxx = judge_cs_cpp::find_cxx("");
+    if (cxx->kind == judge_cs_cpp::Compiler::Msvc) return {Verdict::Skipped, "needs g++ or clang++ (the runtime's headers are found with -iquote)"};
+    const java::JavaData data(job.config_root() / "java");
+    java::assembly::Assembly assembly(data, [&job](Arena&, const stdfs::path&) { return job.units; });
+    const stdfs::path in = job.work / "in", out = job.work / "out";
+    fs::make_dirs(in);
+    fs::write_file(in / job.program.source.filename(), fs::read_file(job.program.source));
+    java::transpile::Summary done;
+    try {
+        done = assembly.converter("C++03")(in, out);
+    } catch (const Error& e) {
+        return {Verdict::Refused, std::string("declined: ") + e.what()};
+    }
+    if (!done.declined.empty()) {
+        std::vector<std::string> why;
+        for (const auto& [reason, count] : done.declined) why.push_back(std::format("{} x{}", reason, count));
+        return {Verdict::Refused, "declined: " + ca_join(why)};
+    }
+    {   // the console runtime's System.out writes nothing: the copy this program is built with prints (runtime/cpp03/host_stdout.inc)
+        const stdfs::path header = out / "JavaRT.h";
+        std::string text = fs::read_text(header);
+        const std::size_t from = text.find("struct _PrintStream {");
+        const std::string last = "static _PrintStream err;";
+        const std::size_t to = text.find(last, from);
+        if (from == std::string::npos || to == std::string::npos) return {Verdict::Refused, "the runtime's JavaRT.h has no System.out stub to switch on"};
+        std::size_t begin = text.rfind('\n', from);
+        begin = begin == std::string::npos ? from : begin + 1;
+        text.replace(begin, to + last.size() - begin, text::replace_all(fs::read_text(job.config_root() / "translate" / "runtime" / "cpp03" / "host_stdout.inc"), "\r\n", "\n"));
+        fs::write_text(header, text);
+    }
+    fs::write_text(out / "conform_driver.cpp", "#include \"stdafx.h\"\n#include \"JavaRT.h\"\n#include \"" + job.program.main + ".h\"\nint main() {\n    " + job.program.main + "::main(JArray<JavaString>(0));\n    return 0;\n}\n");
+    std::vector<std::string> argv = {fs::to_text(cxx->exe), "-std=c++03", "-w", "-O0", "-iquote", fs::to_text(out), "-o", fs::to_text(out / "program.exe")};
+    for (const stdfs::directory_entry& e : stdfs::directory_iterator(out))
+        if (e.path().extension() == ".cpp") argv.push_back(fs::to_text(e.path()));
+    process::ProcessSpec build;
+    build.argv = std::move(argv);
+    build.err = process::Capture::Merge;
+    build.timeout = std::chrono::minutes(10);
+    const process::ProcessResult built = process::run(build);
+    if (built.exit_code != 0 || !ca_file(out / "program.exe")) return {Verdict::NoCompile, dj::first_errors(std::string(as_text(built.out)))};
+    return job.compare(run_executable(out / "program.exe", {}));
+}
+
 // ---- C as Java -------------------------------------------------------------------------------------------------------------------------
 
 Outcome ca_c_java(Job& job) {
@@ -311,6 +362,7 @@ std::vector<std::string> python_runs(const ir::Node& unit) {
 const std::vector<Adapter>& adapters() {
     static const std::vector<Adapter> table = {
         {"c", "java", {"cc"}, ca_java_c},
+        {"cpp03", "java", {"cxx"}, ca_java_cpp03},
         {"c", "csharp", {"dotnet", "cc"}, ca_csharp_as_c},
         {"java", "csharp", {"dotnet", "jdk"}, ca_csharp_as_java},
         {"cpp17", "java", {"cxx"}, ca_java_cpp17},

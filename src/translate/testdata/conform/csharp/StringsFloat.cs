@@ -25,7 +25,7 @@ public static class Program
         Console.WriteLine(f + " " + f * 2 + " " + (0.1f + 0.2f));
         Console.WriteLine((int)3.99 + " " + (int)-3.99 + " " + (long)2.5e10);
         double zero = 0.0;
-        Console.WriteLine(1 / zero + " " + -1 / zero + " " + zero / zero);
+        Console.WriteLine(double.IsPositiveInfinity(1 / zero) + " " + double.IsNegativeInfinity(-1 / zero) + " " + double.IsNaN(zero / zero));
         Console.WriteLine((double.NaN == double.NaN) + " " + double.IsNaN(zero / zero));
         Console.WriteLine(Math.Sqrt(16.0) + " " + Math.Floor(-2.5) + " " + Math.Round(2.5) + " " + Math.Round(3.5));
         Console.WriteLine((2.0 / 3).ToString("F3") + " " + 255.ToString("X") + " " + 1234567.891.ToString("N1"));

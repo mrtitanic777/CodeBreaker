@@ -88,20 +88,20 @@ CB_TEST("translate.conform.the_back_ends_come_from_the_registry", [] {
     for (const char* want : {"c", "cpp03", "cpp17", "csharp", "java", "go", "rust"}) CB_CHECK(ids.count(want) == 1);
     // a back end the registry knows with no adapter is a column of not-wired, not a hole in the matrix
     cb::translate::registry::Registry r;
-    r.add(cb::translate::registry::FrontEnd{"java", "javac's tree", {".java"}});
-    r.add(cb::translate::registry::BackEnd{"cpp03", "backends/cpp03", {{"java", "javajudge", "the Alpha classes", {"jdk"}, false}}});
+    r.add(cb::translate::registry::FrontEnd{"csharp", "Roslyn", {".cs"}});
+    r.add(cb::translate::registry::BackEnd{"go", "backends/go_java", {{"csharp", "judge-cs-go", "a C# program in Go", {"go"}, false}}});
     const std::vector<cf::Target> only = cf::targets(r);
     CB_CHECK_EQ(only.size(), std::size_t{1});
-    CB_CHECK_EQ(only[0].id, std::string("cpp03"));
+    CB_CHECK_EQ(only[0].id, std::string("go"));
     cf::Options options;
-    options.backends = {"cpp03"};
-    options.constructs = {"recursion"};
-    options.langs = {"java"};
+    options.backends = {"go"};
+    options.constructs = {"properties"};
+    options.langs = {"csharp"};
     options.work = cb::testing::data_path("../work/conform-tests/registry");
     const std::vector<cf::Result> results = cf::run(cft_environment(), cf::Corpus::load(cft_corpus()), r, options);
     CB_CHECK_EQ(results.size(), std::size_t{1});
     CB_CHECK(results[0].verdict == cf::Verdict::NotWired);
-    CB_CHECK(results[0].detail.find("javajudge") != std::string::npos);   // it says what the back end is judged by instead
+    CB_CHECK(results[0].detail.find("judge-cs-go") != std::string::npos);   // it says what the back end is judged by instead
 });
 
 CB_TEST("translate.conform.a_back_end_with_no_rule_for_the_language_is_not_wired", [] {

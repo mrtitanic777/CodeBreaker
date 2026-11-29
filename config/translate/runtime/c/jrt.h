@@ -133,6 +133,16 @@ jstring* jrt_String_new_CAII(jarray* chars, int32_t at, int32_t n);
 jstring* jrt_String_format_A(jstring* fmt, jarray* args);
 jstring* jrt_String_format(jstring* fmt, int n, ...);   /* n jobject* (boxed) */
 jstring* jrt_String_join(jstring* sep, jobject* parts);
+jstring* jrt_String_join_OOA(jobject* sep, jarray* parts);
+jarray* jrt_Arrays_copyOf_IAI(jarray* a, int32_t n);
+jarray* jrt_Arrays_copyOf_JAI(jarray* a, int32_t n);
+jarray* jrt_Arrays_copyOf_DAI(jarray* a, int32_t n);
+jarray* jrt_Arrays_copyOf_FAI(jarray* a, int32_t n);
+jarray* jrt_Arrays_copyOf_BAI(jarray* a, int32_t n);
+jarray* jrt_Arrays_copyOf_CAI(jarray* a, int32_t n);
+jarray* jrt_Arrays_copyOf_SAI(jarray* a, int32_t n);
+jarray* jrt_Arrays_copyOf_ZAI(jarray* a, int32_t n);
+jarray* jrt_Arrays_copyOf_OAI(jarray* a, int32_t n);
 int32_t jrt_string_case(jstring* s, int n, jstring* const* labels);   /* a switch on a String: the label it equals, or -1; null throws */
 #define jrt_String_compareTo_Str(s, t) jrt_String_compareTo_O((s), (jobject*)(t))
 #define jrt_String_valueOf_I jrt_str_I

@@ -101,6 +101,10 @@ std::string Writer::literal(const ir::Lit& l, const TypeP& t) {
                 return v ? "true" : "false";
             } else if constexpr (std::is_same_v<V, std::string>) {
                 const auto* cp = t ? std::get_if<ir::PrimType>(&t->body) : nullptr;
+                if (cp != nullptr && (cp->prim == ir::Prim::F32 || cp->prim == ir::Prim::F64) && (v == "nan" || v == "inf" || v == "-inf")) {   // a float that is not finite is written as its name
+                    const std::string limits = std::string("std::numeric_limits<") + (cp->prim == ir::Prim::F32 ? "float" : "double") + ">::";
+                    return v == "nan" ? limits + "quiet_NaN()" : v == "inf" ? limits + "infinity()" : "(-" + limits + "infinity())";
+                }
                 if (cp != nullptr && cp->prim == ir::Prim::U16) {   // a char the front end spelled as text
                     const std::string lit = u16_literal_text(v);
                     return "static_cast<char16_t>(" + lit + "[0])";
@@ -390,6 +394,7 @@ std::string Writer::library_call(const ir::Call& c, Node* n, const std::string& 
     if (owner == "System.Object" || owner == "System.ValueType" || owner == "System.Enum" || owner == "System.IComparable" || is_numeric(target->type) ||
         (target->type && target->type->is_prim())) {
         if (name == "ToString") return args.empty() ? "cs::str(" + bare(expr(target)) + ")" : "cs::to_string(" + bare(expr(target)) + ", " + list + ")";
+        if (owner == "System.Enum" && name == "HasFlag") return "cs::has_flag(" + bare(expr(target)) + ", " + list + ")";
         if (name == "CompareTo") return "cs::compare_to(" + bare(expr(target)) + ", " + list + ")";
         if (name == "GetType") return "cs::box(" + bare(expr(target)) + ")->GetType()";
         if (name == "Equals") return "(" + bare(expr(target)) + " == " + list + ")";
@@ -554,6 +559,8 @@ std::string Writer::assign(const ir::Assign& a, Node* n) {
         const bool checked = a.overflow && *a.overflow == ir::Overflow::Trap;
         if (op == "??") {
             value_text = "cs::coalesce(" + current + ", [&] { return " + bare(conv(a.value, t->type)) + "; })";
+        } else if (target_type.starts_with("std::function<") && op == "+") {   // `handler += other`: a multicast delegate
+            value_text = "cs::delegate_combine(" + current + ", " + bare(expr(a.value)) + ")";
         } else if (is_string(t->type) && op == "+") {
             value_text = "cs::cat(" + current + ", " + bare(expr(a.value)) + ")";
         } else {
@@ -627,9 +634,13 @@ std::string Writer::instance_of(const ir::InstanceOf& t) {
 std::string Writer::lambda(const ir::Lambda& l, Node* n) {
     const TypeP result = function_result(n->type);
     std::string params;
+    collect_captures(l.body);   // (before the parameters: one that an inner lambda captures is boxed, as a method's is)
+    std::string boxing;         // a boxed parameter comes in under another name and is boxed on entry
     for (std::size_t i = 0; i < l.params.size(); ++i) {
         const auto* p = ir::get<ir::Param>(l.params[i]);
-        params += (i ? ", " : "") + type(p->type) + " " + ident(p->sym->name);
+        const bool boxed = boxed_.contains(sym_key(*p->sym));
+        params += (i ? ", " : "") + type(p->type) + " " + ident(p->sym->name) + (boxed ? "__in" : "");
+        if (boxed) boxing += "auto " + ident(p->sym->name) + " = std::make_shared<" + type(p->type) + ">(std::move(" + ident(p->sym->name) + "__in)); ";
     }
     std::string head = "[=](" + params + ")";
     if (result) head += " -> " + type(result);
@@ -641,6 +652,7 @@ std::string Writer::lambda(const ir::Lambda& l, Node* n) {
             text = capture([&] {
                 line(head + " {");
                 ++indent_;
+                if (!boxing.empty()) line(boxing);
                 for (Node* s : blk->stmts) write_hoists(s);
                 stmts(blk->stmts);
                 --indent_;
@@ -652,7 +664,7 @@ std::string Writer::lambda(const ir::Lambda& l, Node* n) {
             collect_hoists(l.body, hoists);
             const bool void_result = !result || std::holds_alternative<ir::VoidType>(result->body);
             const std::string value = void_result ? bare(expr(l.body)) : bare(conv(l.body, result));
-            std::string decls;
+            std::string decls = boxing;
             for (Node* h : hoists) {
                 const auto* hl = ir::get<ir::Local>(h);
                 if (hoisted_.contains(sym_key(*hl->sym))) continue;

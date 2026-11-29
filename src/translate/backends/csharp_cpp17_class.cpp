@@ -165,6 +165,15 @@ void Writer::write_members_in_class(const ClassInfo& c, const std::string& self)
         std::string q = d.qname.value_or(c.cname);
         line("std::u16string cs_type_name() const override { return " + u16_literal_text(q) + "; }");
     }
+    if (c.is_struct) {   // a struct that overloads == is compared by it where C++ asks (a boxed one's Equals)
+        for (Node* m : d.members) {
+            const auto* md = ir::get<ir::MethodDecl>(m);
+            if (md != nullptr && md->name.value_or("") == "op_Equality" && md->params.size() == 2) {
+                line("friend bool operator==(const " + self + "& a, const " + self + "& b) { return " + self + "::op_Equality(a, b); }");
+                break;
+            }
+        }
+    }
     if (cc_has_field_inits(d)) line("void cs_init_fields();");
     if (!cc_has_ctor(d) && !c.is_interface && cc_has_field_inits(d)) line(c.cname + "();");
     if (c.is_record) {

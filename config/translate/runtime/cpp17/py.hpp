@@ -152,6 +152,11 @@ inline int64_t mod(int64_t a, int64_t b) {
     if (r != 0 && ((r < 0) != (b < 0))) r += b;
     return r;
 }
+// (an int literal is a C++ int: with another int or an int64_t, neither the int64_t nor the double overload is the better one without these)
+template <class A, class B, std::enable_if_t<std::is_integral_v<A> && std::is_integral_v<B> && !(std::is_same_v<A, int64_t> && std::is_same_v<B, int64_t>), int> = 0>
+inline int64_t floordiv(A a, B b) { return floordiv(static_cast<int64_t>(a), static_cast<int64_t>(b)); }
+template <class A, class B, std::enable_if_t<std::is_integral_v<A> && std::is_integral_v<B> && !(std::is_same_v<A, int64_t> && std::is_same_v<B, int64_t>), int> = 0>
+inline int64_t mod(A a, B b) { return mod(static_cast<int64_t>(a), static_cast<int64_t>(b)); }
 inline double floordiv(double a, double b) {
     if (b == 0) throw ZeroDivisionError("float floor division by zero");
     return std::floor(a / b);
@@ -256,6 +261,8 @@ inline int64_t abs(int64_t x) {
     return x < 0 ? -x : x;
 }
 inline double abs(double x) { return std::fabs(x); }
+template <class T, std::enable_if_t<std::is_integral_v<T> && !std::is_same_v<T, int64_t>, int> = 0>
+inline int64_t abs(T x) { return abs(static_cast<int64_t>(x)); }
 inline std::tuple<int64_t, int64_t> divmod(int64_t a, int64_t b) { return {floordiv(a, b), mod(a, b)}; }
 inline int64_t int_from_float(double x) {
     if (std::isnan(x)) throw ValueError("cannot convert float NaN to integer");

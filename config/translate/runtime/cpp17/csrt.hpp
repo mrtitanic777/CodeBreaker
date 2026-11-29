@@ -394,6 +394,25 @@ template <class F, class T> inline T& first_use(F ensure, T& member) {
     return member;
 }
 
+// Enum.HasFlag: every bit of `flag` is set in `value`.
+template <class E> bool has_flag(E value, E flag) { return (static_cast<int>(value) & static_cast<int>(flag)) == static_cast<int>(flag); }
+
+// A multicast delegate (`handler += other`): calling the result calls both, in order; what it returns is the last one's.
+template <class R, class... A, class G> std::function<R(A...)> delegate_combine(const std::function<R(A...)>& first, const G& second) {
+    std::function<R(A...)> next = second;
+    if (!first) return next;
+    if (!next) return first;
+    return [first, next](A... args) -> R {
+        if constexpr (std::is_void_v<R>) {
+            first(args...);
+            next(args...);
+        } else {
+            first(args...);
+            return next(args...);
+        }
+    };
+}
+
 // `checked` arithmetic and conversions.
 template <class T> T checked_add(T a, T b) {
     constexpr T lo = std::numeric_limits<T>::min(), hi = std::numeric_limits<T>::max();
@@ -1017,6 +1036,10 @@ struct Char {
 template <class T> struct Limits {
     static constexpr T MaxValue = std::numeric_limits<T>::max();
     static constexpr T MinValue = std::numeric_limits<T>::lowest();
+    static bool IsNaN(T v) { return std::isnan(static_cast<double>(v)); }
+    static bool IsInfinity(T v) { return std::isinf(static_cast<double>(v)); }
+    static bool IsPositiveInfinity(T v) { return std::isinf(static_cast<double>(v)) && v > 0; }
+    static bool IsNegativeInfinity(T v) { return std::isinf(static_cast<double>(v)) && v < 0; }
 };
 using Int32 = Limits<int>;
 using UInt32 = Limits<unsigned>;
@@ -1048,6 +1071,10 @@ struct StringStatics {
             if (x[i] != y[i]) return static_cast<int>(x[i]) - static_cast<int>(y[i]);
         }
         return static_cast<int>(x.size()) - static_cast<int>(y.size());
+    }
+    static int Compare(const String& a, const String& b) {   // the sign of the ordinal comparison (the culture's order agrees with it for text of one case)
+        const int d = CompareOrdinal(a, b);
+        return d < 0 ? -1 : (d > 0 ? 1 : 0);
     }
     template <class C> static String Join(const String& sep, const Ref<C>& items) {
         std::u16string out;

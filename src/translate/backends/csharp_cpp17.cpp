@@ -543,8 +543,30 @@ void Writer::write_enum(const ClassInfo& c) {
         line("case " + c.cname + "::" + ident(e->sym->name) + ": return cs::String(" + u16_literal_text(e->sym->name) + ");");
     }
     close();
+    const bool flags = std::ranges::find(c.decl->mods, "flags") != c.decl->mods.end();
+    if (flags) {   // [Flags]: a combination prints as the names of its bits, in order of value, as C# does ("Read, Write")
+        line("int rest = static_cast<int>(v);");
+        line("std::u16string text;");
+        for (Node* m : c.decl->members) {
+            const auto* e = ir::get<ir::EnumConst>(m);
+            if (e == nullptr || e->value.value_or(0) == 0) continue;
+            const std::string value = std::to_string(e->value.value_or(0));
+            line("if ((rest & " + value + ") == " + value + ") { text += text.empty() ? u\"\" : u\", \"; text += " + u16_literal_text(e->sym->name) + "; rest &= ~" + value + "; }");
+        }
+        line("if (rest == 0 && !text.empty()) return cs::String(text.c_str());");
+    }
     line("return cs::str(static_cast<int>(v));");
     close();
+    if (flags) {   // the operators of a flags enum: C++'s enum class has none
+        const std::string n = c.cname;
+        line("inline " + n + " operator|(" + n + " a, " + n + " b) { return static_cast<" + n + ">(static_cast<int>(a) | static_cast<int>(b)); }");
+        line("inline " + n + " operator&(" + n + " a, " + n + " b) { return static_cast<" + n + ">(static_cast<int>(a) & static_cast<int>(b)); }");
+        line("inline " + n + " operator^(" + n + " a, " + n + " b) { return static_cast<" + n + ">(static_cast<int>(a) ^ static_cast<int>(b)); }");
+        line("inline " + n + " operator~(" + n + " a) { return static_cast<" + n + ">(~static_cast<int>(a)); }");
+        line("inline " + n + "& operator|=(" + n + "& a, " + n + " b) { return a = a | b; }");
+        line("inline " + n + "& operator&=(" + n + "& a, " + n + " b) { return a = a & b; }");
+        line("inline " + n + "& operator^=(" + n + "& a, " + n + " b) { return a = a ^ b; }");
+    }
 }
 
 void Writer::write_main() {

@@ -142,13 +142,14 @@ registry lists. "Wired" is the programs whose source language the back end takes
 
 | Back end | From L2 for any source | Wired from | Programs wired | Agree / refused / wrong | No-compile |
 |---|---|---|---|---|---|
-| C | no: Java and C# | Java, C# | 33 | 19 / 12 / 0 | 2 |
-| C++03 | no: its own Java lane, not from L2 | none | 0 | not wired | |
-| C++17 | no: Java, C# and Python | Java, C#, Python | 43 | 34 / 2 / 1 | 6 |
-| C# | no: Java and C# | Java, C# | 33 | 29 / 2 / 1 | 1 |
+| C | no: Java and C# | Java, C# | 33 | 21 / 12 / 0 | 0 |
+| C++03 | no: Java (the Xbox 360 lane's converter, its bodies from the frozen L2) | Java | 20 | 6 / 0 / 3 | 11 |
+| C++17 | no: Java, C# and Python | Java, C#, Python | 43 | 41 / 2 / 0 | 0 |
+| C# | no: Java and C# | Java, C# | 33 | 31 / 2 / 0 | 0 |
 | Java | no: C and C# | C, C# | 25 | 12 / 13 / 0 | 0 |
 | Go | no: Java only | Java | 20 | 11 / 9 / 0 | 0 |
 | Rust | no: Java only | Java | 20 | 13 / 6 / 0 | 1 |
+| Pascal | no: Java, C# and C | Java, C#, C | 45 | skipped (no Free Pascal here) | |
 
 Fixed since the first run (each is a conform case that turned to agrees, and `translate.conform.the_fixed_miscompiles_agree` keeps them there):
 
@@ -157,13 +158,21 @@ Fixed since the first run (each is a conform case that turned to agrees, and `tr
 - C++17 from C# `nested_static`: the static constructor ran before `Main`. It runs when its class is first used now (a guard in the class's constructors, static methods and, from outside, static members: `cs::first_use`), and Main's class first.
 - C# front end gaps closed (src/translate/frontends/csharp/lower.cpp): a user-defined `++`/`--` (as an assignment of the operator's result; a postfix one only as a statement) and a compound assignment through a user-defined operator, `catch ... when` (the back ends write the filter), `default(T)` and `new T()` of a type parameter, and a `goto case X;` that ends a section where X is the next section. The `new T()`/`default(T)` programs are now refused by the back ends, with their reasons, instead of by the front end.
 
+Fixed in the second round (each program agrees now):
+
+- C++17 from Python `strings`: `"b" > "a"` compared two C++ string literals as pointers; a literal in a comparison is a `py::str` first. `integer_overflow`: `py::floordiv`, `mod` and `abs` of two `int` literals were ambiguous (templates over the integral types in py.hpp). `collections`: `a[:]` was `slice_from(py::none)`, it is `slice_from(0)`.
+- C++17 from C#: a struct that overloads `==` has the `operator==` C++ asks for (boxing); `closures`: a multicast delegate (`handler += other`, `cs::delegate_combine`) and a lambda parameter that an inner lambda captures (boxed on entry, as a method's is); `variants`: a `[Flags]` enum has its operators, `HasFlag`, and prints `Read, Write`; `strings`: `String.Compare`, `double.IsNaN` and friends, and a `NaN` or infinity literal is written as `numeric_limits`, not as text. (A name that two variables of one method share is one name to the capture walk: a limit of csharp_cpp17, worked round in the corpus program.)
+- C from Java `strings` and `arrays_dynamic`: the C runtime has `String.join(sep, array)` and `Arrays.copyOf` for every array type.
+- C# from Java `integer_overflow` and `integer_widths`: fixed by the session that owns the rule sets (`Integer.MIN_VALUE / -1` through `JLib.Div`, and a char takes `+=`).
+- C++03 is in the matrix: its adapter runs the Java lane's converter (the Xbox 360 path) with the program's frozen L2 as its front end (the class model comes from the source beside the L2, the bodies from the L2), builds the result for the host with g++ or clang++ `-std=c++03`, and runs it. The console runtime's `System.out` writes nothing, so the adapter switches it on in its own copy of `JavaRT.h` (config/translate/runtime/cpp03/host_stdout.inc); the runtime itself, the Java lane and the Minecraft gates are unchanged (java.* 665/665).
+
 Open, and where the fix belongs:
 
-- Fixed (2026-11-29): C# from Java `integer_overflow` and `integer_widths` (see "Java as C#, two fixes" in part 1). Was: C# from Java `integer_overflow`: `Integer.MIN_VALUE / -1` (and `% -1`) throws `OverflowException` in C#, where Java wraps. The fix is in the rule set java (src/translate/rules/java_csharp.cpp, `Pass::binary`): Java's `/` and `%` on `int` and `long` must be written through a runtime helper (`JLib.idiv(a, b)` giving `-a` for `b == -1`) unless the divisor is a constant other than `-1`; left for the session that owns the rule sets. C++17 from Python `strings`: `"b" > "a"` gives false (py.hpp's string ordering).
-- No-compile: C# from Java `integer_widths` (an `int` assigned to a `char` without a cast), C from Java `strings` and `arrays_dynamic` (the runtime lacks `String.join` and `Arrays.copyOf`), Rust `labelled_loops` (a label named like a keyword), and C++17 from C# `operator_overloading` (no `operator==` for a struct with `==` overloaded), `closures`, `variants` (`operator|` on a flags enum), `strings` (`String.Compare`), and from Python `integer_overflow` (`floordiv(int, int)` is ambiguous) and `collections` (`none_t` to `int64_t`).
-- Refused with a reason: Go and Rust decline lambdas, generics, records, anonymous and inner classes, enum constants with bodies, `Array.clone()`; C and Java decline the C# programs the rule set csharp does not carry (structs, delegates, unsigned integers ...); the Java back end declines a `goto` that does not nest; C# and C++17 decline `new T()` / `default(T)` and C++17 an array creation of a shape it lacks.
+- Wrong: C++03 `virtual_dispatch` (an `UnsupportedOperationException` where an abstract call is made), `integer_overflow` (does not finish) and `globals` (static initialisers: `10` printed as `0`, a string as `null`). They are the Java lane's own findings; not touched.
+- No-compile (C++03, 11 programs): nested and inner classes and interfaces declared in the file (`'Animal' was not declared`, `incomplete type`), `java.util.function` types, enums in a switch, records, generics, `String.join`, `Arrays.copyOf`, `Array.clone()`. Rust `labelled_loops` (a label named like a keyword): with the Go and Rust session.
+- Refused with a reason: Go and Rust decline lambdas, generics, records, anonymous and inner classes, enum constants with bodies, `Array.clone()`; C and Java decline the C# programs the rule set csharp does not carry (structs, delegates, unsigned integers, `catch ... when` ...); the Java back end declines a `goto` that does not nest; C# and C++17 decline `new T()` / `default(T)`, and C++17 an array creation of a shape it lacks.
 - Python: the front end reads a typed subset (no operator overloading on instances, `finally`, `global`, first-class lambdas, `*args`, mixed-type lists, sets in C++17), so the ten Python programs are written in it; what it refuses is not in the corpus (`--freeze` lists a refused `run_*` function).
-- Not wired: C programs reach only the Java back end, and C++03 writes Java only through its converter lane.
+- Not wired: C programs reach only the Java back end.
 
 ## Conformance suite
 
