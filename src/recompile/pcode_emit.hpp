@@ -58,6 +58,9 @@ public:
 
     // The instruction's mnemonic as the description prints it ("addi", "stwu" ...; empty for no instruction).
     std::string mnemonic(std::uint32_t address, std::uint32_t word) const;
+    // The instruction as the description reads it: its mnemonic and operands as CodeBreaker's disassembler prints them (length 0: no
+    // instruction of the processor's).
+    decompile::sleigh::Instruction read(std::uint32_t address, std::uint32_t word) const;
 
     // A place of the register space the context has (or knows to drop).
     struct Cell {

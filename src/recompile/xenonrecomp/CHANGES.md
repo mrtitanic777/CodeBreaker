@@ -87,3 +87,10 @@ CodeBreaker links XenonRecomp and XenonAnalyse into `codebreaker.exe` (MSVC, cla
 - The translator's names carry the ways out of an instruction as the recompiler writes them (`jump`, `call`, `call_indirect`,
   `jump_indirect`: the goto or tail call, the function call with its special cases, the indirect-call table, a `bctr`'s switch
   table), MSR and the reservation, and a translated instruction can ask for the VMX flush mode (`vmx`).
+- A writer of whole functions and one of the program's files can be set the same way (`set_function_writer`,
+  `set_files_writer` in `XenonRecomp/instruction_translator.h`): the recompiler hands CodeBreaker's `recompile/emit` its
+  analysis as plain data (`MakeEmitProgram`, `WriteWithFunctionWriter`) and saves the files it gets back; a function the writer
+  declines, relocatable code and a function with a mid-assembly hook are written as before. Unset, the output is what it was.
+- A function lister can be set the same way (`set_function_lister`): after its own analysis, `Recompiler::ListWithFunctionLister`
+  hands CodeBreaker's port of it (`recompile/discover`'s `function_list`) the same image and configuration, logs how the two lists
+  differ, and writes CodeBreaker's list. Unset, the output is what it was.

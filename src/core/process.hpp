@@ -78,6 +78,7 @@ struct ProcessResult {
     Bytes err;
     bool timed_out = false;
     std::chrono::milliseconds elapsed{0};
+    std::chrono::milliseconds cpu{0};                 // the CPU time of the program and what it started (Windows: its job's), 0 where unknown
     bool ok() const { return exit_code == 0 && !timed_out; }
 };
 

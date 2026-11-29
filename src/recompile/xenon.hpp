@@ -34,6 +34,8 @@
 #include <vector>
 
 #include "core/process.hpp"
+#include "recompile/emit.hpp"
+#include "recompile/pcode_emit.hpp"
 #include "recompile/xenon_engine.hpp"
 
 namespace cb::recompile::xenon {
@@ -73,6 +75,10 @@ struct Translation {
 // into `counted` (reset at each run). For finding a translation that differs, CB_PCODE_ONLY (mnemonics, comma-separated) lets it
 // write only those and CB_PCODE_EXCEPT all but those; XenonRecomp writes the rest.
 xenon_engine::Tool with_pcode(xenon_engine::Tool inner, stdfs::path sla, std::shared_ptr<Translation> counted);
+
+// The p-code translator as the function writer (recompile/emit) asks it for an instruction, what it did counted into `counted`
+// (CB_PCODE_ONLY and CB_PCODE_EXCEPT as for with_pcode). `translator` must outlive what this returns.
+emit::Translator pcode_translator(const pcode_emit::Translator& translator, std::shared_ptr<Translation> counted);
 
 // The environment vcvars64.bat sets up (the linker, the SDK's headers and libraries).
 using Environment = std::map<std::string, std::string>;

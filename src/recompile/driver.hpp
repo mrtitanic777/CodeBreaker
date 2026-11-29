@@ -1,0 +1,58 @@
+// recompile/driver.hpp -- the one recompiler: a title's program as C++ on the runtime's PPCContext, from what CodeBreaker finds in it.
+//
+//     const driver::Written w = driver::write_program(title, dis, {.switches = tables, .context_header = text}, translate, decode);
+//     for (const emit::File& f : w.files) ...     // ppc_config.h, ppc_context.h, ppc_recomp_shared.h, ppc_func_mapping.cpp, ppc_recomp.N.cpp
+//
+// What XenonRecomp did with the TOML configuration recompile/config wrote for it, the driver does with config::Title itself
+// (docs/RECOMPILER.md, step 4): the image as the program loads it (its import thunks as the runtime calls them), the configuration's
+// facts (config::configure: the save/restore helpers, setjmp/longjmp, the functions .pdata leaves out) and the register settings
+// (config::kRegisterSettings), the function list (recompile/discover's port of XenonRecomp's analysis), then each function by the
+// function writer (recompile/emit) and the instruction translator it is handed, and the program's files.
+//
+// A word the translator declines is an error (ToolError): nothing else writes instructions. Relocatable code and mid-assembly hooks
+// (the Dashboard's modules, a title's hooks file) are not this path's; they stay with XenonRecomp (`xenon-recompile`).
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "recompile/config.hpp"
+#include "recompile/discover.hpp"
+#include "recompile/emit.hpp"
+#include "recompile/pcode_emit.hpp"
+
+namespace cb::recompile::driver {
+
+// One word of the code, decoded for the function writer: its comment's text, whether it is an instruction, whether it ends the flow.
+using WordDecoder = std::function<emit::Word(std::uint32_t address, std::uint32_t word)>;
+
+// The words as CodeBreaker's disassembler reads them (SLEIGH, the description `translator` reads: its mnemonic and operands for the
+// comment, no instruction where it reads none), and whether one ends the flow as the writer means it: `b`, `blr` and `bctr` (the
+// unconditional branch, return and branch through CTR, without link). `translator` must outlive what this returns.
+WordDecoder sleigh_words(const pcode_emit::Translator& translator);
+
+struct Options {
+    std::vector<config::SwitchEntry> switches;   // the switch tables, each with its index register; the first at a base is the one kept
+    std::string context_header;                  // the runtime's ppc_context.h, copied into the program's
+    std::string symbol_suffix;                   // on the fixed symbols (_xstart, the helpers, PPCFuncMappings): one module of several
+    bool suffix_function_names = false;          // ... and on sub_<address> (modules that share a load address)
+};
+
+struct Written {
+    std::vector<emit::File> files;
+    std::size_t functions = 0;                   // the functions written (ppc_func_mapping.cpp also maps the imports)
+    std::vector<std::string> log;                // what the analysis and the writer had to say (a branch to no known function ...)
+};
+
+// The image as the program loads it: the title's memory with its import records as XenonRecomp's loader left them (each record's
+// word byte-reversed, each function's thunk `nop; nop; nop; blr`), and its sections (executable: code, or IMAGE_SCN_MEM_EXECUTE).
+discover::Memory loaded_memory(const config::Title& title);
+
+// The program's files. ToolError when the translator declines a word.
+Written write_program(const config::Title& title, disassemble::Disassembler& dis, const Options& options, const emit::Translator& translate,
+                      const WordDecoder& decode);
+
+}  // namespace cb::recompile::driver

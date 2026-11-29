@@ -1,0 +1,189 @@
+// recompile/driver.cpp -- see driver.hpp.
+#include "recompile/driver.hpp"
+
+#include <algorithm>
+#include <format>
+#include <map>
+#include <optional>
+#include <string_view>
+
+#include "core/error.hpp"
+
+namespace cb::recompile::driver {
+namespace {
+
+constexpr std::uint32_t kSectionCode = 0x00000020, kSectionExecute = 0x20000000;
+constexpr std::uint32_t kDriverNop = 0x60000000, kDriverBlr = 0x4E800020;
+
+void put_word(Bytes& bytes, std::size_t at, std::uint32_t w) {
+    bytes[at] = static_cast<std::uint8_t>(w >> 24);
+    bytes[at + 1] = static_cast<std::uint8_t>(w >> 16);
+    bytes[at + 2] = static_cast<std::uint8_t>(w >> 8);
+    bytes[at + 3] = static_cast<std::uint8_t>(w);
+}
+
+// The register settings, as config::kRegisterSettings gives them.
+emit::Settings register_settings() {
+    emit::Settings s;
+    const std::map<std::string_view, bool*> fields = {
+        {"skip_lr", &s.skip_lr},
+        {"skip_msr", &s.skip_msr},
+        {"ctr_as_local", &s.ctr_as_local},
+        {"xer_as_local", &s.xer_as_local},
+        {"reserved_as_local", &s.reserved_as_local},
+        {"cr_as_local", &s.cr_as_local},
+        {"non_argument_as_local", &s.non_argument_as_local},
+        {"non_volatile_as_local", &s.non_volatile_as_local},
+    };
+    for (const config::RegisterSetting& r : config::kRegisterSettings) *fields.at(r.key) = r.value;
+    return s;
+}
+
+std::uint32_t address_of(const config::Addresses& addresses, const std::string& key) {
+    const auto it = addresses.find(key);
+    return it == addresses.end() ? 0 : it->second;
+}
+
+discover::Helpers helpers_of(const config::Addresses& a) {
+    discover::Helpers h;
+    h.restgprlr_14 = address_of(a, "restgprlr_14_address");
+    h.savegprlr_14 = address_of(a, "savegprlr_14_address");
+    h.restfpr_14 = address_of(a, "restfpr_14_address");
+    h.savefpr_14 = address_of(a, "savefpr_14_address");
+    h.restvmx_14 = address_of(a, "restvmx_14_address");
+    h.savevmx_14 = address_of(a, "savevmx_14_address");
+    h.restvmx_64 = address_of(a, "restvmx_64_address");
+    h.savevmx_64 = address_of(a, "savevmx_64_address");
+    return h;
+}
+
+}  // namespace
+
+WordDecoder sleigh_words(const pcode_emit::Translator& translator) {
+    return [&translator](std::uint32_t address, std::uint32_t word) {
+        const decompile::sleigh::Instruction i = translator.read(address, word);
+        emit::Word w;
+        w.word = word;
+        w.decoded = i.length != 0;
+        if (w.decoded) {
+            w.mnemonic = i.mnemonic;
+            w.operands = i.operands;
+            w.ends_flow = (word & 0xFC000003) == 0x48000000 || word == 0x4E800020 || word == 0x4E800420;
+        } else {
+            w.operands = std::format(".long 0x{:08X}", word);
+        }
+        return w;
+    };
+}
+
+discover::Memory loaded_memory(const config::Title& title) {
+    discover::Memory m;
+    m.base = title.base;
+    m.bytes = title.memory;
+    for (const config::ImportRecord& r : title.imports) {
+        if (r.address < m.base || std::uint64_t{r.address} - m.base + (r.thunk ? 16 : 4) > m.bytes.size()) continue;
+        const std::size_t at = r.address - m.base;
+        std::reverse(m.bytes.begin() + static_cast<std::ptrdiff_t>(at), m.bytes.begin() + static_cast<std::ptrdiff_t>(at) + 4);
+        if (!r.thunk) continue;
+        for (std::size_t i = 0; i < 3; ++i) put_word(m.bytes, at + 4 * i, kDriverNop);
+        put_word(m.bytes, at + 12, kDriverBlr);
+    }
+    for (const discover::Image::Section& s : title.image.sections) {
+        m.sections.push_back({s.name, s.va, static_cast<std::uint32_t>(s.bytes.size()), (s.characteristics & (kSectionCode | kSectionExecute)) != 0});
+    }
+    std::stable_sort(m.sections.begin(), m.sections.end(), [](const auto& a, const auto& b) { return a.va < b.va; });
+    return m;
+}
+
+Written write_program(const config::Title& title, disassemble::Disassembler& dis, const Options& options, const emit::Translator& translate,
+                      const WordDecoder& decode) {
+    Written out;
+    const discover::Memory memory = loaded_memory(title);
+
+    // the configuration, as data
+    config::SwitchTables case_tables;   // (as the configuration reads the table file: the last at a base)
+    std::map<std::uint32_t, const config::SwitchEntry*> tables;   // (as the writer does: the first)
+    for (const config::SwitchEntry& e : options.switches) {
+        case_tables.insert_or_assign(e.base, e.labels);
+        tables.emplace(e.base, &e);
+    }
+    const config::Configuration facts = config::configure(title, dis, case_tables);
+    const emit::Settings settings = register_settings();
+
+    // the function list
+    discover::Symbols imports;
+    for (const config::ImportRecord& r : title.imports) {
+        if (r.thunk) imports.add(r.address, 16, r.name);
+    }
+    discover::ListOptions list;
+    list.helpers = helpers_of(facts.addresses);
+    for (const config::ExtraFunction& f : facts.functions) list.functions.emplace(f.address, f.size);
+    for (const auto& [base, e] : tables) list.case_labels.insert(e->labels.begin(), e->labels.end());
+    list.symbol_suffix = options.symbol_suffix;
+    list.function_suffix = options.suffix_function_names ? options.symbol_suffix : std::string();
+    list.non_volatile_as_local = settings.non_volatile_as_local;
+    list.decodes = [&decode](std::uint32_t word) { return decode(0, word).decoded; };
+    discover::FunctionList found = discover::function_list(memory, std::move(imports), list);
+    out.log = std::move(found.log);
+    if (title.image.entry != 0) {
+        if (discover::Symbols::Symbol* entry = found.symbols.find(title.image.entry)) entry->name = "_xstart" + options.symbol_suffix;
+    }
+
+    // the program as the writer sees it
+    emit::Program program;
+    for (const auto& [address, symbol] : found.symbols) program.functions.emplace(address, symbol.name);
+    for (const auto& [base, e] : tables) {
+        if (!e->reg) throw ParseError("switch tables", 0, 0, std::format("the switch at 0x{:X} has no `r`", base));
+        program.switch_tables.emplace(base, emit::SwitchTable{*e->reg, e->labels});
+    }
+    program.setjmp = address_of(facts.addresses, "setjmp_address");
+    program.longjmp = address_of(facts.addresses, "longjmp_address");
+    program.translate = translate;
+    program.warn = [&out](const std::string& line) { out.log.push_back(line); };
+
+    emit::Layout layout;
+    layout.image_base = memory.base;
+    layout.image_size = memory.bytes.size();
+    std::uint64_t code_min = ~std::uint64_t{0}, code_max = 0;
+    for (const discover::Memory::Section& s : memory.sections) {
+        if (!s.code) continue;
+        code_min = std::min<std::uint64_t>(code_min, s.va);
+        code_max = std::max<std::uint64_t>(code_max, std::uint64_t{s.va} + s.size);
+    }
+    layout.code_begin = code_min;
+    layout.code_end = code_max;
+    for (const auto& [address, symbol] : found.symbols) layout.symbols.emplace_back(address, symbol.name);
+    layout.symbol_suffix = options.symbol_suffix;
+    layout.context_header = options.context_header;
+
+    const std::vector<discover::ListedFunction>& functions = found.functions;
+    out.functions = functions.size();
+    const auto write = [&](std::size_t i) {
+        const discover::ListedFunction& listed = functions[i];
+        emit::Function fn;
+        fn.base = listed.base;
+        fn.size = listed.size;
+        const discover::Symbols::Symbol* symbol = found.symbols.find(listed.base);
+        fn.name = symbol != nullptr ? symbol->name : std::format("sub_{:X}{}", listed.base, list.function_suffix);
+        fn.words.reserve(listed.size / 4);
+        for (std::uint64_t at = listed.base; at < std::uint64_t{listed.base} + listed.size; at += 4) {
+            fn.words.push_back(decode(static_cast<std::uint32_t>(at), memory.word(at)));
+        }
+        fn.word_after = memory.word(std::uint64_t{listed.base} + listed.size);
+        fn.registers.non_argument_as_local = settings.non_argument_as_local;
+        fn.registers.non_volatile_as_local = settings.non_volatile_as_local && !found.non_volatile_in_context.contains(listed.base);
+        fn.registers.cr_as_local = settings.cr_as_local;
+        fn.registers.ctr_as_local = settings.ctr_as_local;
+        fn.registers.xer_as_local = settings.xer_as_local;
+        fn.registers.reserved_as_local = settings.reserved_as_local;
+        fn.registers.skip_lr = settings.skip_lr;
+        fn.registers.skip_msr = settings.skip_msr;
+        std::optional<std::string> text = emit::write_function(fn, program);
+        if (!text) throw ToolError("recompile", 0, "", std::format("the instruction translator declines a word of {} (0x{:X})", fn.name, fn.base));
+        return std::move(*text);
+    };
+    out.files = emit::write_files(settings, layout, functions.size(), write);
+    return out;
+}
+
+}  // namespace cb::recompile::driver

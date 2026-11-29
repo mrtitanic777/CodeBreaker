@@ -275,3 +275,154 @@ buttons.
     and the files it writes.
   - Retire XenonAnalyse and binutils' decoder.
   - Retire XenonRecomp, which waits for Logan to build and run the Dashboard on the new recompiler.
+- 2026-11-28: step 4, the cost. `recompile-project --check` now reports each build's time and CPU time, and the CPU time the
+  program took in its run. It reads the job object's accounting, so the 60-frames-a-second cap does not hide the CPU time. The
+  p-code translator now folds what the description spells out, so most instructions are one statement, as XenonRecomp writes
+  them:
+  - Single-use temporaries become expressions. A register's copy, widening or address is used at each of its reads, and a
+    temporary that nothing reads is not written.
+  - Compares are the runtime's `compare<uint32_t>` / `compare<int32_t>`, in the width the values had. `fcmpu` is
+    `compare(double, double)`.
+  - Floating values are the register's `f64` (no bit casts). A rotated word is `__builtin_rotateleft32`.
+  - Constants are int literals where they fit. A conditional return (`beqlr`) is `if (c) return;`, and a branch is
+    `if (c) goto ...;`.
+
+  Measured one title after another, with the same CodeBreaker build, on a machine other sessions were also using:
+
+  | Title | Translator | Source | Build | Build CPU | CPU a frame | Frames in 120 s |
+  |---|---|---|---|---|---|---|
+  | Minecraft | XenonRecomp | 137 MB | 123.8 s | 455.5 s | 21.16 ms | 6,600 |
+  | Minecraft | p-code | 142 MB | 114.5 s | 428.9 s | 20.74 ms | 6,600 |
+  | Up | XenonRecomp | 141 MB | 84.1 s | 314.3 s | 20.84 ms | 6,600 |
+  | Up | p-code | 148 MB | 129.1 s | 404.7 s | 22.28 ms | 6,600 |
+
+  Before this work the p-code source was 465 MB and 496 MB. On an idle machine (measured earlier the same day) XenonRecomp's
+  builds took 86.6 s and 83.2 s, and the p-code builds 91.1 s and 86.5 s. The load from other sessions moves these times by
+  30% or more, so the run-to-run noise is larger than the difference: Minecraft came out faster on p-code and Up slower. The
+  instruction tests show 0 mismatches through both translators. The unit tests for each new form are in
+  recompile.pcode_emit.common_instructions_are_one_statement.
+
+  Left for the cost: the p-code source is still 4% to 5% larger. Two things make up most of the difference: the instructions
+  with a branch inside them (`divw`, `bdnzlr`), which are not folded, and the vector operations' load/store wrappers. The build
+  and frame comparison also needs to be repeated on an idle machine, several runs each, before the never-slower rule can be
+  said to hold.
+- 2026-11-28: step 4, the cost, second part: the instructions with a branch inside them are folded too (`divw`, `bdnzlr`), and
+  vector operands no longer go through `__uint128_t` twice. Generated source: Minecraft 141 MB (XenonRecomp 137 MB), Up 147 MB
+  (141 MB). Both titles present 6,600 frames; the instruction tests show 0 mismatches.
+- 2026-11-28: step 4, the driver, first part: CodeBreaker writes the functions and the files. With `--translator pcode`, the new
+  module `recompile/emit` writes each function: its labels, its instructions, the ways out (goto, tail call, call by name,
+  setjmp/longjmp, the save/restore helpers, a switch for a bctr with a table, a call through the indirect-call table to an
+  unknown address), the flush mode, the fall-through into the next function, and the locals. It also writes the program's files
+  (ppc_config.h, ppc_context.h, ppc_recomp_shared.h, ppc_func_mapping.cpp, ppc_recomp.N.cpp).
+
+  Its input is plain data: `emit::Program`, `emit::Function`, `emit::Settings` and `emit::Layout`. For now XenonRecomp's analysis
+  fills them through an adapter in the fork (`Recompiler::MakeEmitProgram`, `WriteWithFunctionWriter`, and the files writer
+  hook in `instruction_translator.h`). XenonRecomp still writes:
+  - a function the writer declines (a word the translator declines);
+  - relocatable code (the Dashboard's modules);
+  - a function with a mid-assembly hook.
+
+  Proof: both titles' generated files are byte-identical with and without the new writer, every one of them (Minecraft and Up,
+  `--translator pcode`). Both present 6,600 frames in a 120 s headless check. The unit tests are recompile.emit.* (4). The
+  default path does not set the hooks, so it is unchanged.
+
+  Left for the driver:
+  - The configuration: emit's input made from CodeBreaker's `config::Title` directly, not from XenonRecomp's reading of the TOML.
+  - The analysis: the function list (the save/restore helpers, .pdata, SEH funclets, code addresses in data, call targets, gap
+    analysis with XenonAnalyse's `Function::Analyze`) from `recompile/discover`.
+  - The switch tables from `recompile/switches` alone, so that XenonAnalyse retires.
+  - The comments' disassembly, which is still the binutils decoder's.
+- 2026-11-28: step 4, the driver, second part: the function list is CodeBreaker's. XenonRecomp's analysis is ported onto
+  `recompile/discover` (`function_list`, the types in `function_list.hpp`): its `Recompiler::Analyse`, XenonAnalyse's
+  `Function::Analyze` (`analyze_size`) and `FindNonVolatileInContext` (`non_volatile_in_context`). It finds, in order:
+  - the save/restore helpers, one function for each register count;
+  - the configuration's functions, then the .pdata functions not yet named;
+  - the SEH filter funclets inside another function, and the code addresses in data right after a function's end (each an
+    entry running to the end of the function it is in; a switch's case label is never one);
+  - every `bl` target, then the gaps between the functions found.
+
+  With `non_volatile_as_local`, it also finds the functions that keep the non-volatile registers in the context: the SEH
+  parents, their funclets (the scope tables' and those that build the parent's frame from r12), the funclets' callers and the
+  helpers. The titles' configuration does not set it, so only the unit tests reach this rule.
+
+  For now XenonRecomp's analysis still runs under `--translator pcode`. A hook in the fork (`set_function_lister`,
+  `Recompiler::ListWithFunctionLister`) then hands the port the same image and configuration, compares the two lists, logs what
+  differs, and writes CodeBreaker's list. Proof:
+
+  | Title | Functions | Symbols | Differences | Generated files |
+  |---|---|---|---|---|
+  | Minecraft | 42,718 | 43,128 | 0 | byte-identical to the baseline (492dbbca4's) |
+  | Up | 29,402 | 29,618 | 0 | byte-identical |
+
+  Both titles present 6,600 frames in a 120 s headless check. The instruction tests show 0 mismatches through both translators,
+  and the recompile unit tests pass, with recompile.function_list.* (4) new. The default path's generated files are
+  byte-identical to the baseline.
+- 2026-11-28: step 4, the driver, third part: under `--translator pcode` XenonRecomp does not run. `recompile/driver` writes the
+  program's files from `config::Title` directly:
+  - the image as the program loads it (`driver::loaded_memory`): `Title::memory` and `Title::imports`, the import records left as
+    XenonRecomp's loader left them (each record's word byte-reversed, each function's thunk `nop; nop; nop; blr`);
+  - the configuration as data: `config::configure` gives the helpers, setjmp/longjmp and the functions .pdata leaves out (`make`
+    writes the same facts as TOML for the default path), `kRegisterSettings` gives the register settings, and the switch-table
+    file gives each table with its register;
+  - the function list from `discover::function_list` and the names: `_xstart` for the entry, and each thunk the name of its
+    import from Xenia's export tables (`recompile/import_names`, the tables the runtime implements its exports by);
+  - then `emit::write_function` for each function and `emit::write_files` for the program.
+
+  The pcode project has no configuration TOML any more. A word the translator declines is now an error, since nothing else writes
+  instructions. The comments still come from binutils' decoder (`xenon::binutils_word`, through the fork's XenonUtils), and the
+  switch tables still include XenonAnalyse's. The fork's hooks (the function writer, the files writer, the function lister) stay
+  for the instruction tests, which still run through XenonRecomp's test recompiler. Proof:
+
+  | Title | Generated files | Frames in 120 s |
+  |---|---|---|
+  | Minecraft | byte-identical to the baseline (171 files) | 6,600, no stop |
+  | Up | byte-identical (119 files) | 6,600, no stop |
+
+  The instruction tests show 0 mismatches through both translators, and the recompile unit tests pass, with recompile.driver.*
+  (3) and recompile.import_names.* (1) new. The default path's generated files are byte-identical to the baseline.
+- 2026-11-28: step 4, the driver, fourth part: under `--translator pcode` the switch tables come from `recompile/switches` alone.
+  XenonAnalyse does not run for the one recompiler (`x360project::translate`), so the table file holds the finder's tables only.
+  On both titles XenonAnalyse had added no table the finder lacked: its run on Minecraft found none, and of the 82 it found in
+  Up it added none. So the generated files are byte-identical:
+
+  | Title | Switch tables (the finder's) | XenonAnalyse added before | Generated files | Frames in 120 s |
+  |---|---|---|---|---|
+  | Minecraft | 213 | 0 | byte-identical to the baseline | 6,600, no stop |
+  | Up | 461 | 0 (of its 82) | byte-identical | 6,600, no stop |
+
+  The instruction tests show 0 mismatches through both translators, and the recompile unit tests pass. The default path still
+  runs XenonAnalyse, and its files are byte-identical to the baseline. Before XenonAnalyse can be deleted, the Dashboard's 7
+  modules need the same check (`xenon-recompile` is still XenonRecomp's).
+- 2026-11-28: step 4, the driver, fifth part: the comments come from CodeBreaker's one disassembler. Under `--translator pcode`
+  every word is read by SLEIGH (`driver::sleigh_words`, on the description the translator reads, `ppc_64_xenonexact_be.sla`). That
+  reading gives each instruction's comment (its mnemonic and operands as SLEIGH prints them, `.long 0x...` for no instruction), and
+  it tells the function list and the writer whether a word is an instruction. A word ends the flow when it is `b`, `blr` or `bctr`,
+  the unconditional branch, return and branch through CTR without link (by its bits, as binutils' opcodes classed them). Binutils'
+  decoder is no longer used on this path.
+
+  The comments read differently, for example `mfspr r12,LR` for `mflr r12`, `or r29,r3,r3` for `mr r29,r3`, and `-0xc0(r1)` for
+  `-192(r1)`. The code is the same. One word needed the description: POWER's `attn` (primary opcode 0, extended opcode 256), which
+  binutils reads and the description did not. Up holds one, at 0x82880A2C, among data in its code section. Without it the function
+  there ended one word earlier, and the next word became a function of its own. `XENON_EXACT` now has `attn` as an instruction
+  that does nothing, as XenonRecomp wrote it (docs/GHIDRA_FORK.md L12). Only the recompiler's `ppc_64_xenonexact_be.sla` changes;
+  the decompiler's descriptions are unchanged (`ppc_64_xenon_be.sla` rebuilt from the new source is byte-identical). Proof, the generated files against the baseline with the instructions' comment
+  lines left out:
+
+  | Title | Files | Files whose code differs | Frames in 120 s |
+  |---|---|---|---|
+  | Minecraft | 171 | 0 | 6,600, no stop |
+  | Up | 119 | 0 | 6,600, no stop |
+
+  The instruction tests show 0 mismatches through both translators, and the recompile unit tests pass, with
+  recompile.driver.the_comments_are_codebreakers_disassembler new. The default path's files are byte-identical to the baseline.
+
+  What is left of step 4:
+  - Make `--translator pcode` the default (after the timing re-measure on a quiet machine, under the never-slower rule, and a
+    person playing each title).
+  - The Dashboard's modules: `xenon-recompile` is still XenonRecomp's. The one recompiler has no relocatable code or mid-assembly
+    hooks yet, and the Dashboard's switch tables need checking without XenonAnalyse.
+  - The instruction tests still go through XenonRecomp's test recompiler, with the p-code translator and CodeBreaker's writer
+    asked through the fork's hooks.
+  - Then XenonRecomp, XenonAnalyse and binutils' decoder retire, once Logan has built and run the Dashboard on the new recompiler.
+    Xenia's export tables (`XenonUtils/xbox/*_table.inc`, which `recompile/import_names` reads) and the runtime's `ppc_context.h`
+    move out of the fork first.

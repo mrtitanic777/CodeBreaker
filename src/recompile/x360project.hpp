@@ -10,8 +10,9 @@
 //     <folder>/
 //       CMakeLists.txt        x360_title(<name> ...) from src/recompile/x360/x360.cmake
 //       src/                  the title's XenonRecomp configuration, its switch tables (the finder's, with XenonAnalyse's),
-//                             and default.xex in basic form
-//       src/ppc/              XenonRecomp's C++ (one statement per guest instruction), regenerated: only changed files are
+//                             and default.xex in basic form; with --translator pcode no configuration, and the finder's tables
+//                             alone (the one recompiler, recompile/driver, reads the title itself)
+//       src/ppc/              the C++ (one statement per guest instruction), regenerated: only changed files are
 //                             rewritten, so a rebuild recompiles only those
 //       src/module_info.cpp   the title described to the runtime (modules.h: g_titleModule)
 //       src/modules/<key>/    each other PowerPC module the title ships (HostLoader.dll, tier0_360.dll): its configuration, switch
@@ -30,6 +31,7 @@
 // `Recompiler`: recompile/xenon, config and discover own that knowledge.
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -65,6 +67,12 @@ struct Recompiler {
         make_config;
     // The address of __savegprlr_14 in the image, 0 when it has none.
     std::function<std::uint32_t(const std::filesystem::path& basic)> savegprlr_14_address;
+    // The one recompiler (recompile/driver, `--translator pcode`): the program's files of a module in basic form written into `out`,
+    // with the switch tables of the file `switch_tables` and the symbol suffix (empty for the title). -> what it had to say. Unset: the
+    // configuration is written and XenonRecomp writes the files from it.
+    using WriteProgram = std::function<std::string(const std::filesystem::path& basic, const std::filesystem::path& switch_tables,
+                                                   const std::filesystem::path& out, const std::string& suffix)>;
+    WriteProgram write_program;
     // Whether a module in basic form is a PowerPC program (code sections, not managed code or data). Without it a title's
     // other modules are not translated.
     std::function<bool(const std::filesystem::path& basic)> has_native_code;
@@ -99,6 +107,8 @@ ScaffoldInfo scaffold(const Recompiler& recompiler, const std::filesystem::path&
 struct BuildResult {
     bool ok = false;
     std::vector<std::string> tail;          // the error lines (else the last lines) of the build's output, 12 at most
+    std::chrono::milliseconds elapsed{0};   // how long the build took
+    std::chrono::milliseconds cpu{0};       // the CPU time its compilers and linker took (0 where the platform does not say)
 };
 // Runs Build-<name>.bat with at most `jobs` compiles at once; the whole output goes to reports/build.log.
 BuildResult build(const std::filesystem::path& out_dir, std::string_view name, unsigned jobs = 4);
@@ -109,6 +119,7 @@ struct CheckResult {
     std::string fatal;                      // its FATAL message, else a stall report, else empty
     std::optional<std::uint32_t> exit;      // the program's exit code; empty when it had to be ended
     std::filesystem::path log;
+    std::chrono::milliseconds cpu{0};       // the CPU time the program took, all its threads (0 where the platform does not say)
 };
 
 // What a title's log says (the parts of CheckResult that come from it).

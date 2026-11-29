@@ -104,6 +104,10 @@ bool Recompiler::LoadConfig(const std::string_view& configFilePath)
 
 void Recompiler::Analyse()
 {
+    // (CodeBreaker's function lister, when it is set, is given the symbols the image starts with: the imports)
+    std::optional<SymbolTable> given;
+    if (xenon_translate::function_lister())
+        given = image.symbols;
     if (std::getenv("XENONRECOMP_PROGRESS"))
         xenon_log::println("analysis: start ({} config functions)", config.functions.size());
     for (size_t i = 14; i < 128; i++)
@@ -439,6 +443,84 @@ void Recompiler::Analyse()
         xenon_log::println("analysis: {} functions", functions.size());
     std::sort(functions.begin(), functions.end(), [](auto& lhs, auto& rhs) { return lhs.base < rhs.base; });
     FindNonVolatileInContext();
+    if (given)
+        ListWithFunctionLister(*given);
+}
+
+void Recompiler::ListWithFunctionLister(const SymbolTable& given)
+{
+    namespace dv = cb::recompile::discover;
+    dv::Memory memory;
+    memory.base = uint32_t(image.base);
+    memory.bytes.assign(image.data.get(), image.data.get() + image.size);
+    for (const auto& section : image.sections)
+        memory.sections.push_back({ section.name, uint32_t(section.base), section.size, (section.flags & SectionFlags_Code) != 0 });
+    dv::Symbols symbols;
+    for (const auto& symbol : given)
+        symbols.add(uint32_t(symbol.address), uint32_t(symbol.size), symbol.name);
+    dv::ListOptions options;
+    options.helpers = { config.restGpr14Address, config.saveGpr14Address, config.restFpr14Address, config.saveFpr14Address,
+        config.restVmx14Address, config.saveVmx14Address, config.restVmx64Address, config.saveVmx64Address };
+    options.functions.insert(config.functions.begin(), config.functions.end());
+    for (const auto& [base, table] : config.switchTables)
+        options.case_labels.insert(table.labels.begin(), table.labels.end());
+    options.invalid_words.insert(config.invalidInstructions.begin(), config.invalidInstructions.end());
+    options.symbol_suffix = config.symbolSuffix;
+    options.function_suffix = config.FunctionSuffix();
+    options.non_volatile_as_local = config.nonVolatileRegistersAsLocalVariables;
+    options.decodes = [](uint32_t word)
+        {
+            const uint32_t data = ByteSwap(word);
+            ppc_insn insn;
+            ppc::Disassemble(&data, 4, 0, insn);
+            return insn.opcode != nullptr;
+        };
+    const dv::FunctionList list = xenon_translate::function_lister()(memory, std::move(symbols), options);
+
+    // the two lists, compared
+    std::vector<dv::ListedFunction> ours = list.functions, theirs;
+    for (const auto& fn : functions)
+        theirs.push_back({ uint32_t(fn.base), uint32_t(fn.size) });
+    size_t differences = 0;
+    for (size_t i = 0; i < (std::max)(ours.size(), theirs.size()); i++)
+    {
+        if (i < ours.size() && i < theirs.size() && ours[i] == theirs[i])
+            continue;
+        if (differences++ < 20)
+            xenon_log::println("function list differs at {}: XenonRecomp {:X} size {:X}, CodeBreaker {:X} size {:X}", i,
+                i < theirs.size() ? theirs[i].base : 0, i < theirs.size() ? theirs[i].size : 0, i < ours.size() ? ours[i].base : 0,
+                i < ours.size() ? ours[i].size : 0);
+    }
+    size_t symbolDifferences = 0;
+    {
+        auto a = image.symbols.begin();
+        auto b = list.symbols.begin();
+        for (; a != image.symbols.end() || b != list.symbols.end();)
+        {
+            const bool same = a != image.symbols.end() && b != list.symbols.end() && a->address == b->first && a->size == b->second.size &&
+                a->name == b->second.name;
+            if (!same && symbolDifferences++ < 20)
+                xenon_log::println("symbols differ: XenonRecomp {} {:X}, CodeBreaker {} {:X}", a != image.symbols.end() ? a->name : "-",
+                    a != image.symbols.end() ? a->address : 0, b != list.symbols.end() ? b->second.name : "-",
+                    b != list.symbols.end() ? b->first : 0);
+            if (a != image.symbols.end()) ++a;
+            if (b != list.symbols.end()) ++b;
+        }
+    }
+    const bool sameKept = std::set<uint32_t>(nonVolatileInContext.begin(), nonVolatileInContext.end()) == list.non_volatile_in_context;
+    xenon_log::println("function list: XenonRecomp {} functions, {} symbols; CodeBreaker's {} functions, {} symbols; {} functions and {} symbols "
+        "differ{}", theirs.size(), image.symbols.size(), ours.size(), list.symbols.size(), differences, symbolDifferences,
+        sameKept ? "" : "; the functions keeping non-volatile registers in the context differ");
+
+    // CodeBreaker's is the one written
+    functions.clear();
+    for (const auto& fn : list.functions)
+        functions.emplace_back(fn.base, fn.size);
+    image.symbols.clear();
+    for (const auto& [address, symbol] : list.symbols)
+        image.symbols.emplace(symbol.name, address, symbol.size, Symbol_Function);
+    nonVolatileInContext.clear();
+    nonVolatileInContext.insert(list.non_volatile_in_context.begin(), list.non_volatile_in_context.end());
 }
 
 // MSVC's SEH funclets (exception filters, __finally blocks) are separate functions that read their parent's
@@ -3212,8 +3294,83 @@ bool Recompiler::Recompile(
     return true;
 }
 
+void Recompiler::MakeEmitProgram()
+{
+    cb::recompile::emit::Program p;
+    for (const auto& symbol : image.symbols)
+        if (symbol.type == Symbol_Function)
+            p.functions.emplace(uint32_t(symbol.address), symbol.name);
+    for (const auto& [address, table] : config.switchTables)
+        p.switch_tables.emplace(address, cb::recompile::emit::SwitchTable{ table.r, table.labels });
+    p.setjmp = config.setJmpAddress;
+    p.longjmp = config.longJmpAddress;
+    p.translate = [](uint32_t address, uint32_t word, uint32_t next, const cb::recompile::emit::Names& n)
+        -> std::optional<cb::recompile::emit::Translated>
+        {
+            const xenon_translate::Translator& translate = xenon_translate::current();
+            if (!translate)
+                return std::nullopt;
+            const xenon_translate::Names names{ n.r, n.f, n.v, n.cr, n.ctr, n.xer, n.lr, n.msr, n.reserved, n.jump, n.call, n.call_indirect,
+                n.jump_indirect };
+            std::optional<xenon_translate::Translated> t = translate(address, word, next, names);
+            if (!t)
+                return std::nullopt;
+            return cb::recompile::emit::Translated{ std::move(t->text), t->fpu, t->vmx };
+        };
+    p.warn = [](const std::string& line) { xenon_log::println("{}", line); };
+    emitProgram = std::move(p);
+}
+
+std::optional<std::string> Recompiler::WriteWithFunctionWriter(const Function& fn)
+{
+    const xenon_translate::FunctionWriter& writer = xenon_translate::function_writer();
+    if (!writer || !emitProgram || config.relocatableCode)
+        return std::nullopt;
+    for (const auto& [address, hook] : config.midAsmHooks)
+        if (address >= fn.base && address < fn.base + fn.size)
+            return std::nullopt;
+
+    cb::recompile::emit::Function f;
+    f.base = uint32_t(fn.base);
+    f.size = uint32_t(fn.size);
+    auto symbol = image.symbols.find(fn.base);
+    f.name = symbol != image.symbols.end() ? symbol->name : fmt::format("sub_{}{}", fn.base, config.FunctionSuffix());
+    const uint32_t* data = (const uint32_t*)image.Find(fn.base);
+    for (size_t addr = fn.base; addr < fn.base + fn.size; addr += 4, ++data)
+    {
+        ppc_insn insn;
+        ppc::Disassemble(data, 4, addr, insn);
+        cb::recompile::emit::Word w;
+        w.word = ByteSwap(*data);
+        w.decoded = insn.opcode != nullptr;
+        if (w.decoded)
+        {
+            w.mnemonic = insn.opcode->name;
+            w.ends_flow = insn.opcode->id == PPC_INST_B || insn.opcode->id == PPC_INST_BCTR || insn.opcode->id == PPC_INST_BLR;
+        }
+        w.operands = insn.op_str;
+        f.words.push_back(std::move(w));
+    }
+    f.word_after = ByteSwap(*data);
+    f.registers.non_argument_as_local = config.nonArgumentRegistersAsLocalVariables;
+    f.registers.non_volatile_as_local = NonVolatileAsLocal(fn);
+    f.registers.cr_as_local = config.crRegistersAsLocalVariables;
+    f.registers.ctr_as_local = config.ctrAsLocalVariable;
+    f.registers.xer_as_local = config.xerAsLocalVariable;
+    f.registers.reserved_as_local = config.reservedRegisterAsLocalVariable;
+    f.registers.skip_lr = config.skipLr;
+    f.registers.skip_msr = config.skipMsr;
+    return writer(f, *emitProgram);
+}
+
 bool Recompiler::Recompile(const Function& fn)
 {
+    if (std::optional<std::string> text = WriteWithFunctionWriter(fn))
+    {
+        out += *text;
+        return true;
+    }
+
     auto base = fn.base;
     auto end = base + fn.size;
     auto* data = (uint32_t*)image.Find(base);
@@ -3468,6 +3625,60 @@ void Recompiler::Recompile(const std::filesystem::path& headerFilePath)
 {
     out.reserve(10 * 1024 * 1024);
 
+    // CodeBreaker's writer of the files, when it is set (it takes no relocatable code: the Dashboard's modules stay here)
+    if (const xenon_translate::FilesWriter& writeFiles = xenon_translate::files_writer(); writeFiles && !config.relocatableCode)
+    {
+        if (xenon_translate::function_writer())
+            MakeEmitProgram();
+        cb::recompile::emit::Settings s;
+        s.skip_lr = config.skipLr;
+        s.ctr_as_local = config.ctrAsLocalVariable;
+        s.xer_as_local = config.xerAsLocalVariable;
+        s.reserved_as_local = config.reservedRegisterAsLocalVariable;
+        s.skip_msr = config.skipMsr;
+        s.cr_as_local = config.crRegistersAsLocalVariables;
+        s.non_argument_as_local = config.nonArgumentRegistersAsLocalVariables;
+        s.non_volatile_as_local = config.nonVolatileRegistersAsLocalVariables;
+        cb::recompile::emit::Layout layout;
+        layout.image_base = image.base;
+        layout.image_size = image.size;
+        size_t codeMin = ~0;
+        size_t codeMax = 0;
+        for (auto& section : image.sections)
+        {
+            if ((section.flags & SectionFlags_Code) != 0)
+            {
+                codeMin = std::min<size_t>(codeMin, section.base);
+                codeMax = std::max<size_t>(codeMax, section.base + section.size);
+            }
+        }
+        layout.code_begin = codeMin;
+        layout.code_end = codeMax;
+        for (auto& symbol : image.symbols)
+            layout.symbols.emplace_back(uint32_t(symbol.address), symbol.name);
+        layout.symbol_suffix = config.symbolSuffix;
+        if (std::ifstream stream(headerFilePath); stream.good())
+        {
+            std::stringstream ss;
+            ss << stream.rdbuf();
+            layout.context_header = ss.str();
+        }
+        const std::vector<cb::recompile::emit::File> files = writeFiles(s, layout, functions.size(),
+            [&](size_t i)
+            {
+                out.clear();
+                Recompile(functions[i]);
+                return std::exchange(out, std::string());
+            },
+            [](const std::string& line) { xenon_log::println("{}", line); });
+        for (const auto& file : files)
+        {
+            out = file.text;
+            SaveCurrentOutData(file.name);
+        }
+        return;
+    }
+
     {
         println("#pragma once");
 
@@ -3565,6 +3776,9 @@ void Recompiler::Recompile(const std::filesystem::path& headerFilePath)
 
         SaveCurrentOutData("ppc_func_mapping.cpp");
     }
+
+    if (xenon_translate::function_writer())
+        MakeEmitProgram();
 
     for (size_t i = 0; i < functions.size(); i++)
     {

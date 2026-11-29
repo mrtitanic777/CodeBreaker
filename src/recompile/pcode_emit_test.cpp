@@ -2,6 +2,7 @@
 // recompile/pcode_emit: an Xbox 360 instruction written as C++ from its p-code, and what it declines. The statements are checked by
 // text here; that they compute what the console computes is the instruction tests' proof (recompile.x360.xenias_instruction_tests_*,
 // slow), and that titles play is step 3's.
+#include <cstdio>
 #include <cstdint>
 #include <filesystem>
 #include <format>
@@ -57,10 +58,10 @@ std::string pe_declined(std::uint32_t word) {
 
 CB_TEST("recompile.pcode_emit.integer_instructions_are_statements_on_the_context", [] {
     if (fs::get_env("CB_PCODE_EMIT_DUMP")) {
-        for (std::uint32_t w : {0x7C642A14u, 0x80640008u, 0x9421FFF0u, 0x2F030000u, 0x7C6803A6u, 0x7C6802A6u, 0x7C632215u, 0x5463103Au, 0xFC22182Au, 0x7C641838u})
+        for (std::uint32_t w : {0x7C642A14u, 0x80640008u, 0x9421FFF0u, 0x2F030000u, 0x7C6803A6u, 0x7C6802A6u, 0x7C632215u, 0x5463103Au, 0xFC22182Au, 0x7C641838u, 0x7C6B5BD6u, 0x7C6B5BD7u, 0x7C6B5B96u, 0x7D6B5910u, 0x7C6A5BD6u})
             std::printf("%08X\n%s\n", w, pe_text(w).value_or("(declined: " + pe_declined(w) + ")\n").c_str());
     }
-    CB_CHECK_EQ(pe_text(0x7C642A14).value_or("?"), std::string("\tctx.r3.u64 = uint64_t(uint64_t(ctx.r4.u64) + ctx.r5.u64);\n"));   // add r3,r4,r5
+    CB_CHECK_EQ(pe_text(0x7C642A14).value_or("?"), std::string("\tctx.r3.u64 = ctx.r4.u64 + ctx.r5.u64;\n"));   // add r3,r4,r5
     CB_CHECK_EQ(pe_text(0x7C6803A6).value_or("?"), std::string("\tctx.lr = ctx.r3.u64;\n"));                                         // mtlr r3
 });
 
@@ -94,6 +95,10 @@ CB_TEST("recompile.pcode_emit.the_ways_out_are_the_recompilers", [] {
     n.call_indirect = [](const std::string& v) { return std::format("\tPPC_CALL_INDIRECT_FUNC({});\n", v); };
     n.jump_indirect = [](const std::string& v) { return std::format("\tPPC_CALL_INDIRECT_FUNC({});\n\treturn;\n", v); };
     const auto text = [&](std::uint32_t w) { return pe_translator().instruction(0x82000000, w, 0x60000000, n).value_or(pe::Statements{"(declined)"}).text; };
+    if (fs::get_env("CB_PCODE_EMIT_DUMP")) {
+        for (std::uint32_t w : {0x4E000020u, 0x4E400020u, 0x4D820020u, 0x4200FFF8u, 0x4D9A0020u, 0x4C800020u, 0x4E800421u, 0x4D820420u})
+            std::printf("%08X\n%s\n", w, text(w).c_str());
+    }
     CB_CHECK(text(0x48000101).find("sub_82000100(ctx, base);") != std::string::npos);   // bl
     CB_CHECK(text(0x48000101).find("ctx.lr = ") != std::string::npos);
     CB_CHECK(text(0x4E800020).find("return;") != std::string::npos);                    // blr
@@ -101,8 +106,16 @@ CB_TEST("recompile.pcode_emit.the_ways_out_are_the_recompilers", [] {
     CB_CHECK(text(0x4E400020).find("PPC_CALL_INDIRECT_FUNC") == std::string::npos);
     CB_CHECK(text(0x4E800420).find("PPC_CALL_INDIRECT_FUNC(uint32_t(ctx.ctr.u64))") != std::string::npos);   // bctr
     CB_CHECK(text(0x419A0010).find("goto loc_82000010;") != std::string::npos);         // beq cr6
+    // (the condition is the field: a temporary first set to 0 and then to the bit must not stay folded to the 0)
+    CB_CHECK(text(0x419A0010).find("ctx.cr6.eq") != std::string::npos);
     CB_CHECK(text(0x4200FFF8).find("goto loc_81FFFFF8;") != std::string::npos);         // bdnz -8
-    CB_CHECK(text(0x4200FFF8).find("uint32_t") != std::string::npos);                   // (the low word of CTR is tested)
+    CB_CHECK(text(0x4200FFF8).find("ctx.ctr.u32") != std::string::npos);                // (the low word of CTR is tested)
+    CB_CHECK_EQ(text(0x4D820020), std::string("\tif (ctx.cr0.eq) return;\n"));            // beqlr: the return when the bit is set
+    CB_CHECK_EQ(text(0x4C820020), std::string("\tif (!ctx.cr0.eq) return;\n"));           // bnelr
+    CB_CHECK_EQ(text(0x4E000020), std::string("\tctx.ctr.u64 = ctx.ctr.u64 - 1;\n\tif (ctx.ctr.u32 != 0u) return;\n"));   // bdnzlr
+    CB_CHECK_EQ(text(0x4200FFF8), std::string("\tctx.ctr.u64 = ctx.ctr.u64 - 1;\n\tif (ctx.ctr.u32 != 0u) goto loc_81FFFFF8;\n"));   // bdnz
+    // divw.: the branch round the division is kept, and the record form's bits are folded into the runtime's compare as without one
+    CB_CHECK(text(0x7C6B5BD7).find("\tctx.cr0.compare<int32_t>(ctx.r3.s32, 0, ctx.xer);\n") != std::string::npos);
 });
 
 // The user operations of the Xenon's description (ppc_64_xenonexact_be): the fused multiply-adds round once (XenonRecomp's helpers, the
@@ -115,6 +128,7 @@ CB_TEST("recompile.pcode_emit.the_user_operations_are_the_runtimes", [] {
     CB_CHECK(text(0xEC22193E).find("ppc_fmadds(") != std::string::npos);                    // fnmadds f1,f2,f4,f3
     CB_CHECK(text(0xEC22193E).find(", true)") != std::string::npos);
     CB_CHECK(text(0x7C651828).find("ctx.reserved.u32 = *(uint32_t*)PPC_HOST(") != std::string::npos);   // lwarx r3,r5,r3
+    CB_CHECK(text(0x7C651828).find("ctx.r3.u64 = (ctx.reserved.u32 = ") != std::string::npos);   // (its comma expression keeps its parentheses)
     CB_CHECK(text(0x7C65192D).find("__sync_bool_compare_and_swap(") != std::string::npos);  // stwcx. r3,r5,r3
     CB_CHECK(text(0x7C0004AC).find("(declined)") == std::string::npos);                     // sync: nothing to do
     CB_CHECK_EQ(text(0x7FFFFB78), std::string("\tPPC_SPIN_HINT();\n"));                     // db16cyc
@@ -136,8 +150,27 @@ CB_TEST("recompile.pcode_emit.floating_point_says_so_and_drops_the_fpscr_bits", 
     CB_CHECK(s.has_value());
     if (!s) return;
     CB_CHECK(s->fpu);
-    CB_CHECK(s->text.find("ctx.f1.u64 = ") != std::string::npos);
+    CB_CHECK(s->text.find("ctx.f1.f64 = ") != std::string::npos);   // (the value, not its bits)
+    CB_CHECK(s->text.find("bit_cast") == std::string::npos);
     CB_CHECK(s->text.find("fp_") == std::string::npos);
+    // fcmpu cr6,f1,f2: the runtime's compare of two doubles
+    const std::optional<pe::Statements> c = pe_translator().instruction(0x82000000, 0xFF011000, 0x60000000, pe_ctx_names());
+    CB_CHECK(c.has_value() && c->text.find("ctx.cr6.compare(ctx.f1.f64, ctx.f2.f64);") != std::string::npos);
+});
+
+// The common instructions in the size XenonRecomp writes them (the cost of a clean build): the p-code's temporaries folded into one
+// statement, a compare as the runtime's compare in the width it is made, a rotation of a word as the word's.
+CB_TEST("recompile.pcode_emit.common_instructions_are_one_statement", [] {
+    CB_CHECK_EQ(pe_text(0x2B030000).value_or("?"), std::string("\tctx.cr6.compare<uint32_t>(ctx.r3.u32, 0u, ctx.xer);\n"));                   // cmplwi cr6,r3,0
+    CB_CHECK_EQ(pe_text(0x2F030000).value_or("?"), std::string("\tctx.cr6.compare<int32_t>(ctx.r3.s32, 0, ctx.xer);\n"));                     // cmpwi cr6,r3,0
+    CB_CHECK_EQ(pe_text(0x7F032040).value_or("?"), std::string("\tctx.cr6.compare<uint32_t>(ctx.r3.u32, ctx.r4.u32, ctx.xer);\n"));           // cmplw cr6,r3,r4
+    CB_CHECK_EQ(pe_text(0x5483103A).value_or("?"), std::string("\tctx.r3.u64 = __builtin_rotateleft32(ctx.r4.u32, 2) & 4294967292u;\n"));   // rlwinm
+    CB_CHECK_EQ(pe_text(0x5483063E).value_or("?"), std::string("\tctx.r3.u64 = ctx.r4.u32 & 255u;\n"));                             // clrlwi r3,r4,24
+    CB_CHECK_EQ(pe_text(0x80640004).value_or("?"), std::string("\tctx.r3.u64 = PPC_LOAD_U32(ctx.r4.u64 + 4);\n"));                            // lwz r3,4(r4)
+    CB_CHECK_EQ(pe_text(0x9421FFF0).value_or("?"), std::string("\tPPC_STORE_U32(ctx.r1.u64 - 16, ctx.r1.u32);\n\tctx.r1.u64 = ctx.r1.u64 - 16;\n"));   // stwu
+    CB_CHECK_EQ(pe_text(0xEC2200F2).value_or("?"), std::string("\tctx.f1.f64 = double(float(ctx.f2.f64 * ctx.f3.f64));\n"));                 // fmuls f1,f2,f3
+    CB_CHECK_EQ(pe_text(0x3C608200).value_or("?"), std::string("\tctx.r3.u64 = -2113929216;\n"));                                            // lis r3,0x8200
+    CB_CHECK_EQ(pe_text(0x7C642A15).value_or("?"), std::string("\tctx.r3.u64 = ctx.r4.u64 + ctx.r5.u64;\n\tctx.cr0.compare<int32_t>(ctx.r3.s32, 0, ctx.xer);\n"));   // add.
 });
 
 }  // namespace cb

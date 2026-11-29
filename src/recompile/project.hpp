@@ -31,6 +31,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <span>
@@ -43,6 +44,10 @@
 #include "recompile/disassemble.hpp"
 #include "recompile/powerpc.hpp"
 #include "recompile/x360project.hpp"
+
+namespace cb::recompile::xenon {
+struct Translation;   // recompile/xenon.hpp
+}
 
 namespace cb::recompile::project {
 
@@ -170,6 +175,9 @@ struct CommandHooks {
     std::function<std::optional<TitleFiles>(const std::filesystem::path&)> locate_title;
     store::converted::Store store;                                        // the projects' folders
     std::filesystem::path pcode_sla;                                      // the Xenon's description, for --translator pcode
+    // --translator pcode: the one recompiler's program writer (recompile/driver), counting what the p-code translator did into the
+    // Translation it is given
+    std::function<x360project::Recompiler::WriteProgram(std::shared_ptr<xenon::Translation>)> pcode_program;
 };
 
 // `codebreaker recompile-project <title> [-o <folder>] [--name N] [--title-files <dir>] [--build] [--check [seconds]]
