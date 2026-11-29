@@ -559,7 +559,7 @@ that comes back is `upx -d`'s, byte for byte.
 
 | Program | Packed as | Result |
 |---|---|---|
-| Elgato Game Capture HD's uninstall.exe (542,612 bytes; the only UPX-packed program among 70,566 executables on this machine) | win32/pe, NRV2E (method 8), filter 0x26 (cto 0x02) | identical to `upx -d`: the 36,352-byte program, then its 517,524-byte installer data as it was |
+| Elgato Game Capture HD's uninstall.exe (542,612 bytes; the only UPX-packed program among 70,566 executables on this machine) | win32/pe, NRV2E (method 8), filter 0x26 (cto 0x02) | identical to `upx -d`: the 36,352-byte program, then its 517,524-byte installer data as it was. `convert` (63 s): unpacked, its 84 functions as C (seven files and a header), and its NASM source, which rebuilds the unpacked program identical |
 
 ## PlayStation 4, PlayStation 5 and Xbox One / Series homebrew (the ps4, ps5 and xboxone lanes)
 
