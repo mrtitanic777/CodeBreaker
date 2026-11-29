@@ -162,7 +162,7 @@ knowledge-platform: knowledge win95
 tidy-dry: tidy-state --dry @mask="(?m)^Converted/.*$"
 tidy-stray: tidy-state --dry --stray @mask="(?m)^Converted/.*$"
 progress-once: progress --once @mask="\[\d\d:\d\d:\d\d\]"
-settings: settings @mask="(?m)^ +(ok|--|!!) .*$" @needs=toolchains
+settings: settings @mask="(?m)^ +(?:ok|--|!!) .*(?:\n +(?:ok|--|!!) .*)*|^ +w95_key .*$" @needs=toolchains
 serve-status: serve --status
 serve-stop: serve --stop
 serve-help: serve --help
