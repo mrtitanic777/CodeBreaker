@@ -493,3 +493,29 @@ are passed to a stack local or a data-segment string, `MK_FP(unaff_SS, (int)axSt
 order had hidden as two words -- they go with the frame's locals and the data segment's strings by name (gap 3).
 
 Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules; 11 images byte-identical to fix 7's, GDI's, USER's, VER's and LZEXPAND's differ, so `regress all15 --runs 1` on this build: PASS (4m45s; USER C 576 / gated 40, GDI 132 / 16, VER 24 / 0, LZEXPAND 32 / 0); every USER function's outcome the same as fix 7's (the first build of this fix lost sub_2_0A1D and sub_1_06BC to the two cases above); decompile.farptr16.* 2/2, decompile area 392/392, build.source_* 7/7, engine.win16.* 15/15; the default unity cb_tests builds.
+
+### Fix 9: a far pointer's words kept in locals (decompile/farptr16)
+
+The first step of item 3. LZEXPAND's functions lock their state (`lpMem = GlobalLock(h)`) and keep its two words in locals --
+`iVar5 = FP_SEG(lpMem); piVar3 = lpMem;` -- and reach every field through them: `*(WORD __far *)MK_FP(iVar5, (int)piVar3 + 5)`.
+Where the segment's local and the offset's local are each assigned once in the function, from one far pointer that is itself a
+parameter or a local assigned once (none of them stepped or its address taken), they hold nothing else: inside an MK_FP the segment
+local is that pointer's segment and `(int)` of the offset local its offset, so the MK_FP is the pointer's own words and fix 7 writes
+it as the pointer: `*(WORD __far *)((BYTE __far *)lpMem + 5)`. (The offset local used as a typed pointer, `piVar3 + 1`, scales by
+its type, and stays.)
+
+| kind | after fix 8 | after fix 9 |
+|---|---:|---:|
+| names | 1,115 | 1,005 |
+| types | 36 | 74 |
+| expressions | 613 | 555 |
+| constants | 143 | 143 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+Word-splitting 82 -> 27, placeholder locals fewer by the halves' uses. Types rise by 38: the fields are now written as what they are
+-- byte offsets into the locked block (`(BYTE __far *)lpMem + 5`, fields by offset 27 -> 65) -- which the module's structure (struct
+LZI, the next step) names.
+
+Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules; 11 images byte-identical to fix 8's, GDI's, USER's, VER's and LZEXPAND's differ, so `regress all15 --runs 1` on this build: PASS (4m58s; USER C 576 / gated 40 with every function's outcome as fix 8's, GDI C 132 -> 133 / gated 16); decompile.farptr16.* 3/3, decompile area 393/393, build.source_* 7/7, engine.win16.* 15/15; the default unity cb_tests builds.

@@ -75,4 +75,22 @@ CB_TEST("decompile.farptr16.a_far_pointer_passed_as_two_words_is_one_parameter",
     CB_CHECK_EQ(h["body"][1]["expr"]["sym"].value("name", ""), std::string("a1"));   // MK_FP(a2, a1): the pointer itself
 });
 
+CB_TEST("decompile.farptr16.a_far_pointer_s_words_kept_in_locals", [] {
+    const Json i16 = {{"kind", "i16"}}, far_int = {{"kind", "ptr"}, {"space", "far"}, {"to", {{"kind", "i16"}}}};
+    const auto local = [&](const char* n, const Json& t) { return Json{{"node", "Name"}, {"type", t}, {"sym", {{"kind", "local"}, {"name", n}}}}; };
+    const auto assign = [](Json t, Json v) { return Json{{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", std::move(t)}, {"value", std::move(v)}}}}; };
+    // p = ...; s = (int)((DWORD)p >> 16); o = p; return *MK_FP(s, (int)o + 3)  ->  (BYTE __far *)p + 3
+    Json f = {{"node", "MethodDecl"},
+              {"body", Json::array({assign(local("p", far_int), f16t_x("g")),
+                                   assign(local("s", i16), f16t_high(local("p", far_int))),
+                                   assign(local("o", far_int), local("p", far_int)),
+                                   {{"node", "Return"}, {"expr", f16t_mkfp(local("s", i16), {{"node", "Binary"}, {"type", i16}, {"op", "+"}, {"left", f16t_i16(local("o", far_int))},
+                                                                                            {"right", {{"node", "Lit"}, {"type", i16}, {"value", 3}}}})}}})}};
+    CB_CHECK(f16::join(f) >= 1);
+    const Json& r = f["body"][3]["expr"];
+    CB_CHECK_EQ(r.value("node", ""), std::string("Binary"));
+    CB_CHECK_EQ(r["left"]["x"]["sym"].value("name", ""), std::string("p"));
+    CB_CHECK_EQ(r["right"].value("value", 0), 3);
+});
+
 }  // namespace

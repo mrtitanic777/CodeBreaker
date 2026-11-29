@@ -2,6 +2,7 @@
 #include "decompile/farptr16.hpp"
 
 #include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -252,6 +253,79 @@ int merge_parameters(Json& doc, const calls16::Signatures* known, const std::set
 
 int join(Json& doc) {
     int made = 0;
+    // a far pointer's words kept in locals: S = (WORD)((DWORD)P >> 16) and O = P (or (WORD)P), each assigned once in the function, P a
+    // parameter or a local assigned once -- inside an MK_FP S is that segment and (int)O that offset, wherever they are read (they hold
+    // nothing else), so the MK_FP is P's own words and is joined below
+    {
+        std::map<std::string, int> assigned;
+        std::map<std::string, const Json*> value_of;
+        Json scan = doc;
+        fp16_walk(scan, [&](Json& n) {
+            if (n.value("node", "") == "Assign" && n.contains("target")) {
+                const Json& t = fp16_uncast(n["target"]);
+                if (t.is_object() && t.value("node", "") == "Name" && t.contains("sym") && t["sym"].is_object()) ++assigned[t["sym"].value("name", "")];
+            }
+            if (n.value("node", "") == "Unary" && n.contains("x")) {
+                const std::string op = n.value("op", "");
+                const Json& t = fp16_uncast(n["x"]);
+                if ((op == "&" || op.find("++") != std::string::npos || op.find("--") != std::string::npos) && t.is_object() && t.contains("sym") &&
+                    t["sym"].is_object())
+                    assigned[t["sym"].value("name", "")] += 2;   // (its address taken, or stepped: not one value)
+            }
+            return false;
+        });
+        std::map<std::string, Json> seg_of, off_of;   // S -> P, O -> P
+        fp16_walk(scan, [&](Json& n) {
+            if (n.value("node", "") != "Assign" || !n.contains("target") || !n.contains("value")) return false;
+            const Json& t = n["target"];
+            if (t.value("node", "") != "Name" || !t.contains("sym") || t["sym"].value("kind", "") != "local") return false;
+            const std::string name = t["sym"].value("name", "");
+            if (assigned[name] != 1) return false;
+            const auto once = [&](const Json& x) {
+                if (x.value("node", "") != "Name" || !x.contains("sym")) return false;
+                const std::string kind = x["sym"].value("kind", "");
+                const auto a = assigned.find(x["sym"].value("name", ""));
+                const int times = a == assigned.end() ? 0 : a->second;
+                return fp16_kind(x) == "ptr" && x["type"].value("space", "") == "far" && ((kind == "param" && times == 0) || (kind == "local" && times == 1));
+            };
+            const Json& v = n["value"];
+            if (const Json* x = fp16_high(v); x != nullptr && once(*x)) seg_of[name] = *x;
+            else if (const Json& u = fp16_uncast(v); once(u)) off_of[name] = u;
+            return false;
+        });
+        if (!seg_of.empty() && !off_of.empty()) {
+            const auto local_name = [](const Json& n) -> std::string {
+                return n.value("node", "") == "Name" && n.contains("sym") && n["sym"].value("kind", "") == "local" ? n["sym"].value("name", "") : std::string();
+            };
+            fp16_walk(doc, [&](Json& n) {
+                if (n.value("node", "") != "Call" || !n.contains("args") || !n["args"].is_array() || n["args"].size() != 2) return false;
+                if (n.value("target", Json::object()).value("sym", Json::object()).value("name", "") != "MK_FP") return false;
+                const auto s = seg_of.find(local_name(fp16_uncast(n["args"][0])));
+                if (s == seg_of.end()) return false;
+                // the offset's (int)O terms, O holding the same pointer
+                bool any = false;
+                fp16_walk(n["args"][1], [&](Json& t) {
+                    if (t.value("node", "") == "Cast" && fp16_word_type(t) && t.contains("x")) {
+                        const auto o = off_of.find(local_name(t["x"]));
+                        if (o != off_of.end() && fp16_same(o->second, s->second)) {
+                            t["x"] = o->second;
+                            any = true;
+                            return true;
+                        }
+                    }
+                    return false;
+                });
+                if (any) {
+                    const Json p = s->second;
+                    n["args"][0] = {{"node", "Cast"}, {"type", {{"kind", "i16"}}},
+                                    {"x", {{"node", "Binary"}, {"type", {{"kind", "u32"}}}, {"op", ">>"},
+                                           {"left", {{"node", "Cast"}, {"type", {{"kind", "u32"}}}, {"x", p}}},
+                                           {"right", {{"node", "Lit"}, {"type", {{"kind", "u32"}}}, {"value", 16}, {"text", "0x10"}}}}}};
+                }
+                return false;
+            });
+        }
+    }
     fp16_walk(doc, [&](Json& n) {
         if (std::optional<Json> j = fp16_joined(n)) {
             n = std::move(*j);
