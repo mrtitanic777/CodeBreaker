@@ -96,7 +96,9 @@ std::string Report::text() const {
         return out;
     }
     if (!built.empty()) {
-        out += "modules built\n";
+        std::string took_text;
+        for (const auto& [set, set_took] : build_took) took_text += std::format("{}{} in {}", took_text.empty() ? " (" : ", ", set, seconds_text(set_took));
+        out += std::format("modules built{}\n", took_text.empty() ? "" : took_text + ")");
         for (const Built& b : built) {
             out += std::format("  {:<13} {}  functions {} C {} asm {} stand-ins {} gated {}{}\n", b.name, b.linked ? "linked    " : "NOT LINKED",
                                b.functions, b.with_text >= b.assembled + b.rejected ? b.with_text - b.assembled - b.rejected : 0, b.assembled,
@@ -207,7 +209,7 @@ Report run(Tier tier, const Services& s, const Options& o) {
     if (!o.only.empty()) r.notes.push_back("--only: the other modules stay the originals; this is a look, not the regression");
     if (tier != Tier::Slow && !s.machine.empty()) r.notes.push_back(s.machine);
     if (runs < 2 && o.only.empty())
-        r.notes.push_back(tier == Tier::Install ? "one install: an install is half an hour or more of machine time (--runs 2 for the regression's two)"
+        r.notes.push_back(tier == Tier::Install ? "one install: an install is ten minutes or more of machine time, an hour on TCG (--runs 2 for the regression's two)"
                                                 : "fewer than two runs: the regression's rule is two");
 
     // the run's own folder (built images); removed however the run ends
@@ -224,19 +226,22 @@ Report run(Tier tier, const Services& s, const Options& o) {
     file_lock::FileLock build_lock = hold(s, "build", "its build folders are in use");
     setup16::Replace replace;
     bool all_linked = true;
-    const auto build_set = [&](const std::vector<std::string>& names, const stdfs::path& originals, bool all_assembly) {
+    const auto build_set = [&](const std::vector<std::string>& names, const stdfs::path& originals, bool all_assembly, std::string_view set) {
         std::vector<std::string> wanted;
         for (const std::string& n : names)
             if (o.only.empty() || in_list(o.only, n)) wanted.push_back(n);
         if (wanted.empty()) return;
-        for (Built& b : s.build(wanted, originals, folder, all_assembly)) {
+        const Clock::time_point built_from = Clock::now();
+        std::vector<Built> made = s.build(wanted, originals, folder, all_assembly);
+        r.build_took.emplace_back(std::format("{}'s {}", set, wanted.size()), since(built_from));
+        for (Built& b : made) {
             if (b.linked) replace[b.name] = b.image;
             else all_linked = false;
             r.built.push_back(std::move(b));
         }
     };
-    build_set(all15_names(), s.mini_original, false);
-    if (tier == Tier::Setup || tier == Tier::Install) build_set(setup_names(), s.setup_original, true);
+    build_set(all15_names(), s.mini_original, false, "MINI.CAB");
+    if (tier == Tier::Setup || tier == Tier::Install) build_set(setup_names(), s.setup_original, true, "Setup");
     if (o.only.empty()) {
         for (const Expected& e : kStatusNumbers) {
             for (const Built& b : r.built) {
@@ -450,7 +455,9 @@ Services production_services(const config::Config& config) {
     const std::optional<stdfs::path> corpus = config.path("corpus");
     const stdfs::path design = corpus ? corpus->parent_path().parent_path() : stdfs::path();
     const stdfs::path fix95cpu = stdfs::exists(design / "media" / "vm" / "FIX95CPU.IMA") ? design / "media" / "vm" / "FIX95CPU.IMA" : design / "vm" / "FIX95CPU.IMA";
-    const bool recognise = config.truthy("install_recognise_screens");
+    // The install knows Setup's pages by what is on the screen (install16::Timing::recognise) unless install_recognise_screens is 0, false, off or no
+    // (then it waits the fixed times the first full install measured).
+    const bool recognise = text::trim(config.text("install_recognise_screens")).empty() || config.truthy("install_recognise_screens");
     // FIX95CPU's patched files cached under <state>/cache/fix95cpu and installed by Setup itself (no floppy stage) when the setting
     // install_preapply_fix95cpu is true. Off by default (2026-11-19): with the cache, the first restart still failed at "While
     // initializing device IOS" -- the patched IOS.VXD Setup was given is not the one that boot loads; not yet known why.
@@ -550,7 +557,7 @@ cli::Command command(const config::Config& config) {
                    "Verify",
                    "all15 rebuilds the 15 modules of Setup's MINI.CAB from source, puts them on Setup's CD and boots Windows 95 Setup in QEMU to the License "
                    "page (PASS in every run). setup adds Setup's own seven 16-bit programs, rebuilt as assembly. install builds both sets and installs Windows 95 on them in "
-                   "QEMU to the desktop (the copy, the restart, FIX95CPU's disk, Windows finishing its setup; an hour or more a run; the last screen of each stage is "
+                   "QEMU to the desktop (the copy, the restart, FIX95CPU's disk, Windows finishing its setup; ten minutes or more a run on WHPX, an hour on TCG; the last screen of each stage is "
                    "kept under <state>/phase3/shots). slow runs the commands of the cases file. "
                    "At most 3 machines at once; only the machines this run started are stopped; the run's copies are deleted; nothing starts with under 30 GB "
                    "free. Exit 0 on PASS, 1 on FAIL or a run that could not start."};

@@ -57,6 +57,16 @@ Picture page(unsigned n) {
     paint(p, 100, 60, 100 + 8 * (n % 50), 200, Rgb{0, 0, 128});
     return p;
 }
+// A page of Setup's wizard: the grey page, the wizard's navy title bar, the picture on the left, a heading (a bar `n` long: each page its own) and,
+// `ready`, Next's black label (not ready: greyed, as while the hardware detection runs).
+Picture wizard_page(unsigned n, bool ready) {
+    Picture p = solid(640, 480, kGrey);
+    paint(p, 40, 70, 600, 78, Rgb{0, 0, 168});
+    paint(p, 53, 95, 193, 354, Rgb{0, 128, 128});
+    paint(p, 210, 95, 210 + 12 * n, 120, kBlack);
+    if (ready) paint(p, 420, 389, 460, 396, kBlack);
+    return p;
+}
 // A page with the text of `print` where the real screen has it (the heading is dark on the grey page; a title is white on the blue bar).
 Picture with_print(Picture p, const PagePrint& print) {
     if (!print.dark_text) paint(p, print.x - 2, print.y - 3, print.x + 120, print.y + 12, Rgb{0, 0, 168});
@@ -119,6 +129,7 @@ private:
     Ends ends_;
     milliseconds now_{0}, since_{0};   // the clock; when the phase began
     unsigned page_ = 0;                // the wizard's page; the FIX95CPU disk's screen
+    milliseconds detecting_until_{0};  // the hardware detection (Next greyed on the Analyzing page) runs until then
     unsigned looks_ = 0;
     bool fix_in_ = false;
     bool reset_ = false;
@@ -140,8 +151,13 @@ private:
     void press(std::string_view k) {
         switch (phase_) {
         case Phase::Wizard:
-            if (k == "ret" || k == "alt-y" || k == "alt-n") ++page_;   // (typed characters leave the page where it is)
-            if (page_ == 12) go(Phase::Copy);                           // Welcome..Start Copying: twelve pages answered
+            // Welcome 0, License 1, Setup Wizard 2, Directory 3, Options 4, Product ID 5, User 6, Analyzing 7, Components 8, Startup Disk 9,
+            // Start Copying 10. (Typed characters, and Alt-N's "No" on the Startup Disk page, leave the page where it is; a key while the
+            // detection runs goes nowhere.)
+            if (now_ < detecting_until_) break;
+            if (k == "ret" || k == "alt-y") ++page_;
+            if (page_ == 8 && k == "ret") detecting_until_ = now_ + std::chrono::seconds(120);
+            if (page_ == 11) go(Phase::Copy);
             break;
         case Phase::Finish:
             if (k == "ret") go(ends_ == Ends::FloppyBox ? Phase::Box : ends_ == Ends::PreApplied ? Phase::Windows : Phase::Restart);   // (Setup asks for the floppy disk out first)
@@ -162,7 +178,11 @@ private:
     Picture screen() {
         switch (phase_) {
         case Phase::SetupDos: return text_screen(3, std::nullopt);
-        case Phase::Wizard: return page_ == 0 && in_phase() < std::chrono::seconds(60) ? welcome() : page(page_ * 7);
+        case Phase::Wizard:
+            if (page_ == 0) return in_phase() < std::chrono::seconds(60) ? welcome() : page(0);
+            if (page_ == 1) return solid(640, 480, kGrey);   // the License page: its grey at the three points
+            if (now_ < detecting_until_) return wizard_page(7, false);
+            return wizard_page(page_, true);
         case Phase::Copy: return page(looks_);   // the bar moves with every look
         case Phase::Finish: return with_print(page(3), kFinishPrint);
         case Phase::Box: return page(9);
@@ -373,7 +393,7 @@ CB_TEST("verify.gate16.install16.recognising_screens_changes_the_time_not_the_ve
     for (const Ends ends : {Ends::Desktop, Ends::FloppyBox, Ends::SetupFloppyAgain, Ends::FixError, Ends::StaysDos, Ends::WindowsErrorBox,
                             Ends::CopyNeverEnds}) {
         Timing slow, fast;
-        fast.recognise = true;
+        slow.recognise = false;
         slow.copy_at_most = fast.copy_at_most = std::chrono::seconds(30 * 60);
         FakeSetup a(ends), b(ends);
         const Outcome oa = drive(a, "fix95cpu.ima", slow);
@@ -388,4 +408,26 @@ CB_TEST("verify.gate16.install16.recognising_screens_changes_the_time_not_the_ve
             for (std::size_t i = 0; i < a.keys.size() && i < b.keys.size(); ++i) CB_CHECK_EQ(b.keys[i], a.keys[i]);
         }
     }
+});
+
+// A wizard page takes a key when the wizard is the active window and Next is enabled; a page is another when its heading is.
+CB_TEST("verify.gate16.install16.a_wizard_page_is_ready_and_known_by_its_heading", [] {
+    CB_CHECK(is_wizard_page_ready(wizard_page(3, true)));
+    CB_CHECK(!is_wizard_page_ready(wizard_page(3, false)));        // (Next greyed: the detection runs)
+    Picture behind_a_box = wizard_page(3, true);
+    paint(behind_a_box, 40, 70, 600, 78, kWhite);                   // (the wizard's title bar white: a box is in front)
+    CB_CHECK(!is_wizard_page_ready(behind_a_box));
+    CB_CHECK(!is_wizard_page_ready(solid(640, 480, kGrey)));
+    CB_CHECK(!is_wizard_page_ready(text_screen(3, std::nullopt)));
+    CB_CHECK(same_heading(wizard_page(7, true), wizard_page(7, false)));
+    CB_CHECK(!same_heading(wizard_page(7, false), wizard_page(8, true)));
+    CB_CHECK(!same_heading(wizard_page(7, true), text_screen(3, std::nullopt)));
+});
+
+// The keys go where the fixed waits sent them, and the detection is waited out by the screen: no key is lost while Next is grey (the fake drops one).
+CB_TEST("verify.gate16.install16.the_wizard_waits_for_each_page", [] {
+    FakeSetup machine(FakeSetup::Ends::Desktop);
+    const Outcome o = drive(machine, "fix95cpu.ima");
+    CB_CHECK_EQ(std::string(word(o.verdict)), "PASS");
+    for (const std::string& line : o.log) CB_CHECK(line.find("not recognised") == std::string::npos);
 });

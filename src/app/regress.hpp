@@ -96,6 +96,7 @@ struct Report {
     bool pass = false;
     std::string refused;                   // why the run did not start (disk, tools): nothing was run
     std::vector<Built> built;
+    std::vector<std::pair<std::string, std::chrono::seconds>> build_took;   // each set built ("MINI.CAB's 15", "Setup's 7") and how long it took
     std::vector<Boot> boots;
     std::vector<Case> cases;
     std::chrono::seconds took{0};

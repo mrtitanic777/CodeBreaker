@@ -360,4 +360,5 @@ CB_TEST("app.regress.the_report_says_what_machine_the_boots_ran_on", [] {
     const Report r = run(Tier::All15, s, {});
     CB_CHECK(r.pass);
     CB_CHECK(has(r.text(), "note: machine: whpx, the throwaway disk unsynced"));
+    CB_CHECK(has(r.text(), "modules built (MINI.CAB's 15 in "));   // (how long the build took)
 });

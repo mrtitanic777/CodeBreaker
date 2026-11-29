@@ -94,7 +94,6 @@ private:
 
     // Wait for a page: half of `at_most` as it is, then until the screen stops changing (two looks in a row alike), then no longer than `at_most`.
     void settle(seconds at_most, bool early_ok = true) {
-        if (t_.recognise) return settle_by_screen(at_most, early_ok ? seconds(5) : seconds(15));
         const milliseconds start = c_.clock();
         const milliseconds limit = std::chrono::duration_cast<milliseconds>(scaled(at_most));
         if (early_ok) {
@@ -116,28 +115,30 @@ private:
         }
     }
 
-    // The recognising wait (Timing::recognise): the page after a key is the screen that changed from the one before the key and has stopped
-    // changing for `quiet`, looked at every two seconds; `at_most` is the limit, as in settle.
-    void settle_by_screen(seconds at_most, seconds quiet) {
+    // The page a key of the wizard leads to (Timing::recognise).
+    enum class Next { License, Page };
+    // Press `k` and wait for the page it leads to: the License page, or a wizard page ready for a key whose heading is not the one `k` was pressed
+    // on; the same on two looks in a row (a second apart), then a second more. `at_most` is the limit, as in settle; a page not seen by then is
+    // noted in the log and the run goes on, as the fixed waits would.
+    void step(std::string_view k, Next next, seconds at_most, std::string_view page) {
+        const std::optional<Picture> pre = last_;   // (the screen the key is pressed on)
+        press(k);
         const milliseconds start = c_.clock();
         const milliseconds limit = std::chrono::duration_cast<milliseconds>(scaled(at_most));
-        const milliseconds still_for = std::chrono::duration_cast<milliseconds>(scaled(quiet));
-        const std::optional<Picture> pre = last_;
-        bool changed = !pre;   // (no picture from before the key: no change to wait for)
-        std::optional<Picture> before = pre;
-        milliseconds since = c_.clock();
+        std::optional<Picture> before;
         while (c_.clock() - start < limit) {
-            nap(seconds(2));
+            nap(seconds(1));
             const std::optional<Picture>& now = look();
             if (!now) continue;
-            if (pre && !still(*pre, *now)) changed = true;
-            if (before && still(*before, *now)) {
-                if (changed && c_.clock() - since >= still_for) return;
-            } else {
-                since = c_.clock();
+            const bool there = next == Next::License ? setup16::is_license(*now) : is_wizard_page_ready(*now) && !(pre && same_heading(*pre, *now));
+            if (there && before && still(*before, *now)) {
+                nap(seconds(1));
+                return;
             }
-            before = now;
+            before = there ? now : std::nullopt;
         }
+        out_.log.push_back(std::format("{:>6}s  wizard: the page after {} was not recognised in {}s",
+                                       std::chrono::duration_cast<seconds>(c_.clock()).count(), page, at_most.count()));
     }
 
     void press(std::string_view k) { c_.key(k); }
@@ -194,6 +195,7 @@ private:
 
     bool welcome();
     void wizard(const Entries& entries);
+    void wizard_by_screen(const Entries& entries);
     bool copy();
     bool put_in_fix_disk();
     bool restart_into_dos();
@@ -235,6 +237,7 @@ bool Driver::welcome() {
 
 // The wizard's pages, each answered as the first full install answered it (the wait after is that run's).
 void Driver::wizard(const Entries& entries) {
+    if (t_.recognise) return wizard_by_screen(entries);
     press("ret");                                  settle(seconds(60));    // Welcome: Continue
     press("alt-y");                                settle(seconds(90));    // License: Yes
     press("ret");                                  settle(seconds(60));    // Setup Wizard: Next
@@ -252,6 +255,31 @@ void Driver::wizard(const Entries& entries) {
     press("ret");                                  settle(seconds(40));    // Windows components: Next
     press("alt-n");                                nap(seconds(2));        // Startup disk: No
     press("ret");                                  settle(seconds(30));    // Next
+    stage_ends("wizard", "to Start Copying");
+}
+
+// The same keys, each when the page it is for is on the screen (Timing::recognise); the limits are the fixed waits' (the detection's longer: it was
+// a fixed wait of 240 s, and on the TCG interpreter takes longer).
+void Driver::wizard_by_screen(const Entries& entries) {
+    step("ret", Next::License, seconds(60), "the Welcome dialog");      // Welcome: Continue
+    step("alt-y", Next::Page, seconds(90), "the License page");         // License: Yes
+    step("ret", Next::Page, seconds(60), "the Setup Wizard page");      // Setup Wizard: Next
+    step("ret", Next::Page, seconds(90), "Choose Directory");           // Directory: Next
+    step("ret", Next::Page, seconds(60), "Setup Options");              // Setup options: Next
+    for (const std::string& group : entries.product_id_groups) {         // Product identification
+        type(group);
+        nap(seconds(1));
+    }
+    nap(seconds(1));
+    step("ret", Next::Page, seconds(60), "Product Identification");     // Next
+    type(entries.name);
+    nap(seconds(1));
+    step("ret", Next::Page, seconds(60), "User Information");           // User information: Next
+    step("ret", Next::Page, seconds(600), "Analyzing Your Computer");   // Analyzing your computer: Next (the detection runs; Next is grey till it ends)
+    step("ret", Next::Page, seconds(60), "Windows Components");         // Windows components: Next
+    press("alt-n");                                                      // Startup disk: No
+    nap(seconds(2));
+    step("ret", Next::Page, seconds(60), "Startup Disk");               // Next: Start Copying
     stage_ends("wizard", "to Start Copying");
 }
 
@@ -565,6 +593,36 @@ bool is_finish_page(const Picture& screen) { return shows(screen, kFinishPrint);
 
 bool is_known_question(const Picture& screen) {
     return shows(screen, kTimeZonePrint) || shows(screen, kPrinterPrint) || shows(screen, kRestartPrint);
+}
+
+bool is_wizard_page_ready(const Picture& screen) {
+    if (screen.width() != kGraphicsWidth || screen.height() < 420) return false;
+    // the wizard's title bar ("Windows 95 Setup Wizard"), navy across while it is the active window; white behind a box
+    const auto navy = [](const std::optional<Rgb>& p) { return p && p->r < 40 && p->g < 40 && p->b >= 150 && p->b <= 190; };
+    for (const std::uint32_t x : {60u, 150u, 500u, 590u})
+        if (!navy(screen.at(x, 73))) return false;
+    // Next's label: black when the button is enabled (some 80 pixels of "Next >"), grey when it is not (none)
+    unsigned black = 0;
+    for (std::uint32_t y = 386; y < 400; ++y)
+        for (std::uint32_t x = 400; x < 485; ++x) {
+            const std::optional<Rgb> p = screen.at(x, y);
+            black += p && std::max({p->r, p->g, p->b}) < 60;
+        }
+    return black >= 30;
+}
+
+bool same_heading(const Picture& a, const Picture& b) {
+    if (a.width() != b.width() || a.height() != b.height() || a.width() != kGraphicsWidth || a.height() < 130) return false;
+    // the heading's line, right of the wizard's picture: more than 1% of its pixels different is another heading
+    unsigned changed = 0, total = 0;
+    for (std::uint32_t y = 88; y < 128; ++y)
+        for (std::uint32_t x = 205; x < 600; ++x) {
+            const std::optional<Rgb> p = a.at(x, y), q = b.at(x, y);
+            ++total;
+            if (!p || !q) continue;
+            changed += std::abs(int{p->r} - q->r) + std::abs(int{p->g} - q->g) + std::abs(int{p->b} - q->b) > 24;
+        }
+    return changed * 100 < total;
 }
 
 bool has_text_colour(const Picture& screen, TextColour colour) {
