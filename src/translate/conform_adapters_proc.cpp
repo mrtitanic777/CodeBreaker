@@ -1,4 +1,3 @@
-// cb-unity: alone
 // translate/conform_adapters_proc.cpp -- the adapters of the programs written as D (backends/d_l2), Fortran, Ada and Zig (backends/proc_l2): Java and C# as they are, C through the
 // rule set c. One program of the suite, written, built with the language's compiler (ldc2 under Visual Studio's linker; gfortran and gnatmake from toolchains/msys2; zig) and run.
 #include <format>

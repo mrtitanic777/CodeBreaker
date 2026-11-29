@@ -60,14 +60,14 @@ const ts_ns::IParameter* clr_parameter(const ir::SymP& sym) {
     return c != nullptr && c->kind() == ir::EntityKind::Parameter ? static_cast<const ts_ns::IParameter*>(c->object()) : nullptr;
 }
 
-std::string decimal_text(const dotnet::decompiler::util::Decimal& d) {
+std::string decimal_text(const cb::dotnet::decompiler::util::Decimal& d) {
     std::string text = d.to_string();
     if (d.negative && d.is_zero()) text.insert(0, 1, '-');
     return text;
 }
 
-std::optional<dotnet::decompiler::util::Decimal> decimal_from(std::string_view text) {
-    dotnet::decompiler::util::Decimal d;
+std::optional<cb::dotnet::decompiler::util::Decimal> decimal_from(std::string_view text) {
+    cb::dotnet::decompiler::util::Decimal d;
     if (!text.empty() && text.front() == '-') {
         d.negative = true;
         text.remove_prefix(1);

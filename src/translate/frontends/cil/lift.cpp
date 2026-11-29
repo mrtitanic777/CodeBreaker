@@ -17,8 +17,8 @@ namespace cb::translate::frontends::cil {
 
 namespace cil_lifting {
 
-namespace il = dotnet::decompiler::il;
-namespace ts = dotnet::decompiler::typesystem;
+namespace il = cb::dotnet::decompiler::il;
+namespace ts = cb::dotnet::decompiler::typesystem;
 using ir::Node;
 
 // A generic context's own list of type parameters (the ILAst's are arena objects of the transforms that made them).
@@ -47,8 +47,8 @@ const Node* one(const ir::Suite& suite) {
     return list.front();
 }
 
-dotnet::decompiler::util::Interval range_of(const Node& n) {
-    dotnet::decompiler::util::Interval iv;
+cb::dotnet::decompiler::util::Interval range_of(const Node& n) {
+    cb::dotnet::decompiler::util::Interval iv;
     if (n.origin) {
         if (const auto* span = std::get_if<ir::OriginSpan>(n.origin.get())) {
             iv.start = static_cast<int>(span->start);
@@ -293,10 +293,10 @@ il_ns::ILInstruction* Lifting::State::switch_(const ir::Node& n, const ir::Node*
         if (c == nullptr || c->body.size() != 1) refuse(cn, "a switch section that is not a Case of one statement");
         auto* sec = il::make<il::SwitchSection>();
         sec->set_il_range(cil_lifting::range_of(*cn));
-        std::vector<dotnet::decompiler::util::LongInterval> intervals;
+        std::vector<cb::dotnet::decompiler::util::LongInterval> intervals;
         intervals.reserve(c->ranges.size());
-        for (const auto& [low, high] : c->ranges) intervals.push_back(dotnet::decompiler::util::LongInterval::inclusive(low, high));
-        sec->set_labels(dotnet::decompiler::util::LongSet(intervals));
+        for (const auto& [low, high] : c->ranges) intervals.push_back(cb::dotnet::decompiler::util::LongInterval::inclusive(low, high));
+        sec->set_labels(cb::dotnet::decompiler::util::LongSet(intervals));
         sec->set_has_null_label(c->null_label);
         sec->set_is_compiler_generated_default_section(ir::has_flag(*cn, ir::NodeFlag::CompilerGenerated));
         sec->set_body(lift(c->body.front()));
@@ -325,7 +325,7 @@ il_ns::ILInstruction* Lifting::State::try_(const ir::Node& n, const ir::Try& k) 
         auto* h = il::make<il::TryCatchHandler>(lift(c->filter), lift(c->body), variable(c->sym));
         h->set_il_range(cil_lifting::range_of(*cn));
         if (const auto* spec = cn->info.get_as<std::vector<std::int64_t>>("cil.spec_range"); spec != nullptr && spec->size() == 2)
-            h->add_exception_specifier_il_range(dotnet::decompiler::util::Interval(static_cast<int>((*spec)[0]), static_cast<int>((*spec)[1])));
+            h->add_exception_specifier_il_range(cb::dotnet::decompiler::util::Interval(static_cast<int>((*spec)[0]), static_cast<int>((*spec)[1])));
         t->handlers.add(h);
     }
     return t;
@@ -775,7 +775,7 @@ il_ns::ILInstruction* Lifting::State::lift_core(const ir::Node& n) {
 Lifting::Lifting() : s_(std::make_unique<State>()) {}
 Lifting::~Lifting() = default;
 
-dotnet::decompiler::il::ILFunction* Lifting::function(const ir::Node* root, LiftMap* map) {
+cb::dotnet::decompiler::il::ILFunction* Lifting::function(const ir::Node* root, LiftMap* map) {
     State& s = *s_;
     s.links = map;
     s.variables.clear();
