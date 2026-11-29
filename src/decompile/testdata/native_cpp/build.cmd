@@ -10,7 +10,7 @@ if "%1"=="" (
   for %%A in (x64 x86) do cmd /c ""%VC%\vcvarsall.bat" %%A >nul && "%~f0" %%A" || exit /b 1
   exit /b 0
 )
-for %%P in (zoo errors) do for %%O in (O2 Od) do (
+for %%P in (zoo errors catches) do for %%O in (O2 Od) do (
   cl /nologo /GR /EHsc /MD /%%O /Fe:"%HERE%%%P_%1_%%O.exe" /Fo:"%TEMP%\%%P_%1_%%O.obj" "%HERE%%%P.cpp" >nul || exit /b 1
   del "%TEMP%\%%P_%1_%%O.obj"
 )

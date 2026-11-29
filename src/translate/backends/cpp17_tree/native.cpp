@@ -572,6 +572,25 @@ void Writer::stmt(Node* s) {
         line("// " + c->text.value_or(""));
     } else if (const auto* em = ir::get<ir::Empty>(s)) {
         if (em->note) line("// " + *em->note);
+    } else if (const auto* tr = ir::get<ir::Try>(s)) {
+        line("try {");
+        ++depth_;
+        if (const auto* tbody = ir::get<ir::Block>(tr->body)) block_body(tbody->stmts);
+        --depth_;
+        for (Node* cn : tr->catches) {
+            const auto* handler = ir::get<ir::Catch>(cn);
+            std::string head = "} catch (...) {";
+            if (!handler->types.empty()) {
+                const bool ref = handler->sym && std::find(handler->sym->flags.begin(), handler->sym->flags.end(), "ref") != handler->sym->flags.end();
+                const std::string name = handler->sym ? handler->sym->name : std::string("exception");
+                head = ref ? "} catch (" + type_text(handler->types[0]) + "& " + name + ") {" : "} catch (" + type_text(handler->types[0]) + " " + name + ") {";
+            }
+            line(head);
+            ++depth_;
+            if (const auto* cbody = ir::get<ir::Block>(handler->body)) block_body(cbody->stmts);
+            --depth_;
+        }
+        line("}");
     } else if (const auto* t = ir::get<ir::Throw>(s)) {
         line("throw " + (t->expr ? expr(t->expr) : std::string()) + ";");
     } else if (const auto* mf = ir::get<ir::MachineFragment>(s)) {
@@ -700,6 +719,10 @@ std::string Writer::expr_inner(Node* e, int& prec) {
     }
     if (ir::is<ir::This>(e)) return "this";
     if (const auto* es = ir::get<ir::ExprStmt>(e)) return expr(es->expr);
+    if (const auto* te = ir::get<ir::ThrowExpr>(e)) {
+        prec = kAssign;
+        return te->x != nullptr ? "throw " + expr(te->x, kAssign) : std::string("throw");
+    }
     if (const auto* p = ir::get<ir::Paren>(e)) return expr(p->x);
     if (const auto* s = ir::get<ir::Select>(e)) {
         prec = kPostfix;
@@ -765,9 +788,7 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                             const TypeP pt = ir::get<ir::Param>(params[i])->type;
                             const bool arg_ptr = at && (is_ptr(at) || std::holds_alternative<ir::ArrayType>(at->body));
                             const bool param_ptr = pt && (is_ptr(pt) || is_fnptr(pt));
-                            if (at && pt && arg_ptr != param_ptr && !std::holds_alternative<ir::ClassType>(pt->body) == false)
-                                one = "reinterpret_cast<" + type_text(pt) + ">(" + one + ")";
-                            else if (at && pt && arg_ptr != param_ptr)
+                            if (at && pt && (arg_ptr != param_ptr || (arg_ptr && param_ptr && !(*at == *pt) && !std::holds_alternative<ir::ArrayType>(at->body))))
                                 one = "reinterpret_cast<" + type_text(pt) + ">(" + one + ")";
                         }
                         adapted += (i ? ", " : "") + one;

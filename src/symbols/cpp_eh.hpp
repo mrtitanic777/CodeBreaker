@@ -22,6 +22,7 @@ namespace cb::symbols::cpp_eh {
 
 struct Handler {
     std::uint32_t adjectives = 0;      // 1 const, 2 volatile, 8 reference (by reference), 0x40 `...`
+    std::string decorated;             // the caught type's name as the type descriptor spells it (".?AVFault@@", ".H" for an int)
     std::string type;                  // the caught type as C++ writes it ("std::invalid_argument"); empty for `...`
     std::int32_t object = 0;           // where the exception object is, in the frame
     std::uint64_t handler = 0;         // the address of the handler's code (a funclet; an RVA on x64)

@@ -26,6 +26,7 @@
 #include "formats/pe.hpp"
 #include "formats/pe_functions.hpp"
 #include "decompile/cpp_l2.hpp"
+#include "symbols/cpp_eh.hpp"
 #include "decompile/cpp_text_x64.hpp"
 #include "symbols/c_library.hpp"
 #include "symbols/cpp_classes.hpp"
@@ -695,6 +696,10 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
                            for (const auto& t : cls.vtables)
                                for (const std::uint32_t slot : t.slots)
                                    if (have.insert(static_cast<Va>(slot)).second) carved.push_back(static_cast<Va>(slot));
+                       for (const auto& e : symbols::cpp_eh::x86::find(image).functions)   // (and the code of the catches: funclets of the functions with try blocks)
+                           for (const auto& t : e.tries)
+                               for (const auto& h : t.handlers)
+                                   if (have.insert(static_cast<Va>(h.handler)).second) carved.push_back(static_cast<Va>(h.handler));
                        std::sort(carved.begin(), carved.end());
                    }
                    c_text::Decompiled raw_out = raw(module, carved, scratch_for({"decompiler", stem}));

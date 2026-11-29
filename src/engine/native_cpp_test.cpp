@@ -26,7 +26,7 @@ namespace {
 const char* const kVcvars = "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\VC\\Auxiliary\\Build\\vcvarsall.bat";
 
 struct Measured {
-    std::size_t classes = 0, members = 0;
+    std::size_t classes = 0, members = 0, tries = 0, catches = 0;
     bool compiled = false, same = false;
 };
 
@@ -52,6 +52,8 @@ Measured measure(LaneKit& kit, const std::string& build, const std::string& arch
 ]*\)(?: :[^{
 ]*)? \{)");   // a definition `Class::name(...) {`
     m.members = static_cast<std::size_t>(std::distance(std::sregex_iterator(c.text.begin(), c.text.end(), member), std::sregex_iterator()));
+    for (std::size_t at = c.text.find("try {"); at != std::string::npos; at = c.text.find("try {", at + 1)) ++m.tries;
+    for (std::size_t at = c.text.find("} catch ("); at != std::string::npos; at = c.text.find("} catch (", at + 1)) ++m.catches;
     const stdfs::path re = dir.path() / "re.exe";
     const std::string command = std::string("cmd /c \"\"") + kVcvars + "\" " + arch + " >nul 2>&1 && cl /nologo /std:c++17 /EHsc /MD /w /Fe:\"" + fs::to_text(re) +
                                 "\" /Fo:\"" + fs::to_text(dir.path()) + "\\\\\" \"" + fs::to_text(cpp) + "\" > \"" + fs::to_text(dir.path() / "cl.log") + "\" 2>&1\"";
@@ -113,6 +115,26 @@ CB_TEST("engine.native_cpp.an_x86_program_comes_back_as_classes_that_compile_and
         const Measured m = measure(kit, "zoo_x86_O2", "x86");
         CB_CHECK(m.classes >= 5);
         CB_CHECK(m.members >= 16);
+        CB_CHECK(m.compiled);
+        CB_CHECK(m.same);
+    }
+});
+
+// try and catch: the tables of exception handling (the states of the code, the handlers' funclets, the frame the funclets share with their
+// function) become `try { } catch (T& e) { }`, and `_CxxThrowException` a `throw`.
+CB_TEST("engine.native_cpp.exceptions_come_back_as_try_and_catch_that_behave_the_same", [] {
+    CB_WINDOWS_ONLY("it runs Visual C++ and the programs");
+    std::optional<config::Config> config;
+    if (!ready(config)) return;
+    fs::ScopedTempDir state("cb-native-cpp-state");
+    const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
+    LaneKit kit(config::Config::load(config->checkout_root()));
+    for (const char* build : {"catches_x64_Od", "catches_x64_O2", "catches_x86_Od", "catches_x86_O2"}) {
+        const Measured m = measure(kit, build, std::string(build).find("x86") != std::string::npos ? "x86" : "x64");
+        CB_CHECK(m.classes >= 2);
+        CB_CHECK(m.members >= 6);
+        CB_CHECK(m.tries >= 1);
+        CB_CHECK(m.catches >= 3);   // Warning, Fault and int
         CB_CHECK(m.compiled);
         CB_CHECK(m.same);
     }

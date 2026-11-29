@@ -93,8 +93,9 @@ Functions find(const formats::pe::Image& image) {
                     hd.handler = *code;
                     if (*type != 0) {
                         const std::string decorated = m.text(std::uint64_t{*type} + 8);
-                        if (decorated.size() < 5 || decorated.substr(0, 3) != ".?A") ok = false;
-                        else if (const auto name = demangle::type_name(decorated)) hd.type = *name;
+                        if (decorated.size() < 2 || decorated[0] != '.') ok = false;
+                        hd.decorated = decorated;
+                        if (const auto name = demangle::type_name(decorated)) hd.type = *name;
                         else hd.type = decorated;
                     }
                     b.handlers.push_back(std::move(hd));
@@ -163,7 +164,12 @@ std::string type_name(const formats::pe::Image& image, std::uint32_t rva) {
         if (!b || b->empty() || (*b)[0] == 0) break;
         decorated.push_back(static_cast<char>((*b)[0]));
     }
-    if (decorated.size() < 5 || decorated.substr(0, 3) != ".?A") return {};
+    if (decorated.size() < 2 || decorated[0] != '.') return {};
+    return decorated;
+}
+
+std::string readable(const std::string& decorated) {
+    if (decorated.empty()) return {};
     if (const auto name = demangle::type_name(decorated)) return *name;
     return decorated;
 }
@@ -217,7 +223,10 @@ Functions find(const formats::pe::Image& image) {
                 const std::uint8_t hh = h.byte();
                 Handler hd;
                 if (hh & 1) hd.adjectives = h.number();
-                if (hh & 2) hd.type = type_name(image, h.u32());
+                if (hh & 2) {
+                    hd.decorated = type_name(image, h.u32());
+                    hd.type = readable(hd.decorated);
+                }
                 if (hh & 4) hd.object = static_cast<std::int32_t>(h.number());
                 hd.handler = h.u32();
                 // where the funclet's return goes on: none, one RVA, one number (an offset in the function) or two of them
