@@ -225,7 +225,7 @@ int2 __cdecl16far __export sub_1_0116();
 int2 __stdcall16far __export LZINIT(int2 a1);
 int2 __stdcall16far __export GETEXPANDEDNAME(uint1 __far * a1, uint1 __far * a3);
 int2 __stdcall16far __export LZOPENFILE(int2 a1, void __far * a2, uint1 __far * a4);
-int2 __stdcall16far __export LZSEEK(uint1 __far * a1, uint1 __far * a3);
+int2 __stdcall16far __export LZSEEK(int2 a1, int2 a2, int2 a3, int2 a4);
 int2 __stdcall16far __export LZREAD(int2 a1, uint1 __far * a2, int2 a4);
 xunknown2 __stdcall16far __export LZCLOSE(int2 a1);
 xunknown2 __stdcall16far __export WEP(int2 a1);

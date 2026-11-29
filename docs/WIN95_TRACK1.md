@@ -565,3 +565,39 @@ decompiler's own per-function structure (s_LZSEEK_iVar5) -- the next steps.
 | control | 4 | 4 |
 
 Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules, and the 15 images byte-identical to fix 10's and so to fix 9's, which regress booted (USER's every function's outcome as fix 10's, C 576 / gated 40; GDI 133 / 16); decompile.structs16.* 1/1, decompile area 395/395, build.source_* 7/7, engine.win16.* 15/15; the default unity cb_tests builds.
+
+### Fix 12: LZSeek read its fields as bytes; a far pointer parameter is only where the prototype has one
+
+Item 1's look at LZSeek found two bugs before any structure could be made from it.
+
+**The C back end read a field through MK_FP of its address as a byte** (translate/backends/c/passes.cpp `far_target`). The decompiler
+writes LZSeek's fields as `*MK_FP(seg, &((s_LZSEEK_iVar5 __far *)p)->f_d)`, typed a pointer to a WORD. With an offset that is an
+address (`&x`), not a cast nor a name, the back end fell back to bytes: `*((BYTE __far *)MK_FP(...))`. The build's LZSEEK read
+`movzx bx, byte ptr es:[bx]` where the original reads `mov ax, word ptr es:[di + 0xd]`, and stored the new position as two bytes:
+LZSeek past 255 bytes was wrong. Nothing caught it: the boot to the License page never seeks an LZ handle, and `--check-source` checks
+the form against the build, not against the original. Now `MK_FP(seg, &x)` points at x's type (`(WORD __far *)MK_FP(...)`); the image's
+LZSEEK reads and writes words, as the original. Only LZSEEK, of the 15 modules, had the shape.
+
+**farptr16 paired any two parameters a Windows function was passed beside each other** (fix 8). LZSeek passes its own four words to
+`_llseek(HFILE, LONG, int)`, on the stack iOrigin, lOffset's low, its high, hf, and fix 8 took a1:a2 and a3:a4 for two far pointers:
+`LZSEEK(BYTE __far *a1, BYTE __far *a3)`, hf read as `FP_SEG(a3)`, `_llseek(FP_SEG(a3), MAKELONG(FP_SEG(a1), FP_OFF(a3)), FP_OFF(a1))`.
+Now two words are paired only at a far pointer of the prototype, by its parameters' places on the stack: LZSeek keeps `a1, a2, a3, a4`
+and calls `_llseek(a4, MAKELONG(a2, a3), a1)`. The same wrong pairing had made three of USER's functions' C differ from the original
+(sub_12_092B passed GDI a far pointer cut to its low bytes, `2266,abef` as `66,ef`); the gate kept them as assembly, and they are now C.
+
+| kind | after fix 11 | after fix 12 |
+|---|---:|---:|
+| names | 1,010 | 1,014 |
+| types | 71 | 71 |
+| expressions | 533 | 528 |
+| constants | 141 | 141 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+(names +4: LZSeek's four parameters a<N>, where there were two.) Proof: `build --check-source` "wmake makes the same image" for all
+15 MINI.CAB modules; 13 images byte-identical to fix 11's, LZEXPAND's and USER's differ; USER's every function's outcome as fix 11's
+(a rebuild with fix 11's program reproduced its image, and the two recovery records compared) but sub_3_0BF7, sub_12_092B and
+sub_13_053E, gated before and C now: USER C 579 / gated 37; GDI 133 / 16 as before; `regress all15 --runs 1` PASS (7m, Setup to the License page); decompile.farptr16.* 4/4 (one new),
+decompile area 398/398, engine.pipeline 27/27 against the main checkout's settings (the lzexpand.h golden's LZSEEK prototype), build.source_* 7/7,
+engine.win16.* 15/15; the default unity cb_tests builds.
