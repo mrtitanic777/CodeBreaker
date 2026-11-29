@@ -1,3 +1,8 @@
+# Windows batch files keep CRLF in the repository itself (not converted on commit or checkout): cmd.exe cannot always find a
+# `call :label` in a file with LF line ends (it scans in 512-byte blocks), and copies written straight from git (the gate snapshot)
+# would get LF.
+*.cmd -text
+*.bat -text
 src/decompile/c_text_consts.inc text eol=lf
 src/**/testdata/** -text
 config/translate/judge_c_java/** text eol=lf
