@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <cstring>
 #include <set>
 
 #include "symbols/mask.hpp"
@@ -84,6 +85,12 @@ SignatureTable SignatureTable::from_rows(std::span<const SignatureRow> rows) {
         e.masked = mask_offsets(row.mask_text);
         e.digest = row.digest;
         e.what = {row.name, row.library};
+        if (const std::size_t arrow = row.name.find(" -> "); arrow != std::string::npos) {   // a thin wrapper: told from its look-alikes by its callee
+            const std::size_t at = row.name.rfind(" @");
+            e.what.name = row.name.substr(0, arrow);
+            e.what.callee = row.name.substr(arrow + 4, at - arrow - 4);
+            e.what.call_at = static_cast<std::uint32_t>(std::stoul(row.name.substr(at + 2), nullptr, 16));
+        }
         Bytes lead;
         try {
             lead = crypto::from_hex(row.lead_hex);
@@ -219,14 +226,15 @@ std::map<std::uint64_t, Identified> identify_pe(const SignatureTable& table, con
                                                 platforms::DecoderSet& decoders) {
     std::map<std::uint64_t, Identified> out;
     std::map<std::uint64_t, std::vector<Identified>> all;   // (module.vote: every row each function matches)
+    std::map<std::uint64_t, std::vector<Identified>> wrappers;   // the functions that match thin wrappers the callee tells apart
     for (const std::uint64_t va : module.function_starts) {
         if (const CodeRegion* r = region_of(module.code, va)) {
             const std::size_t from = static_cast<std::size_t>(va - r->va);
             const ByteView code = r->bytes.subspan(from, std::min(kLongest, r->bytes.size() - from));
-            if (!module.vote) {
-                if (auto hit = table.match(code)) out[va] = std::move(*hit);
-            } else if (std::vector<Identified> hits = table.match_all(code); !hits.empty()) {
-                all[va] = std::move(hits);
+            if (std::vector<Identified> hits = table.match_all(code); !hits.empty()) {
+                if (!hits.front().callee.empty()) wrappers[va] = std::move(hits);
+                else if (!module.vote) out[va] = hits.front();
+                else all[va] = std::move(hits);
             }
         }
     }
@@ -243,6 +251,39 @@ std::map<std::uint64_t, Identified> identify_pe(const SignatureTable& table, con
             for (const Identified& i : hits)
                 if (votes[toolset(i)] > votes[toolset(*best)]) best = &i;
             out[va] = *best;
+        }
+    }
+    // A wrapper is the one of its look-alikes that calls what it calls: the target of its relative call, once that is named. The callee
+    // may be a wrapper itself, so until nothing more is named.
+    for (bool again = true; again && !wrappers.empty();) {
+        again = false;
+        for (auto it = wrappers.begin(); it != wrappers.end();) {
+            const std::uint64_t va = it->first;
+            const CodeRegion* r = region_of(module.code, va);
+            const Identified* chosen = nullptr;
+            for (const Identified& hit : it->second) {
+                const std::uint64_t field = va + hit.call_at;
+                if (r == nullptr || hit.call_at == 0 || !r->contains(field + 3) || !r->contains(field - 1)) continue;
+                const std::size_t at = static_cast<std::size_t>(field - r->va);
+                if (r->bytes[at - 1] != 0xE8 && r->bytes[at - 1] != 0xE9) continue;
+                std::int32_t rel = 0;
+                std::memcpy(&rel, r->bytes.data() + at, 4);
+                const std::uint64_t to = field + 4 + static_cast<std::int64_t>(rel);
+                const auto target = out.find(to);
+                if (target != out.end() && target->second.name == hit.callee) { chosen = &hit; break; }
+                if (target == out.end() && r->contains(to + 5) && r->bytes[to - r->va] == 0xFF && r->bytes[to - r->va + 1] == 0x25) {   // (a stub: jump through an import slot)
+                    std::int32_t disp = 0;
+                    std::memcpy(&disp, r->bytes.data() + (to - r->va) + 2, 4);
+                    const std::uint64_t slot = module.vote ? to + 6 + static_cast<std::int64_t>(disp) : static_cast<std::uint64_t>(static_cast<std::uint32_t>(disp));
+                    if (const auto imported = module.import_slots.find(slot); imported != module.import_slots.end() && imported->second == hit.callee) { chosen = &hit; break; }
+                }
+            }
+            if (chosen == nullptr) { ++it; continue; }
+            Identified named = *chosen;
+            named.callee.clear();
+            out[va] = std::move(named);
+            it = wrappers.erase(it);
+            again = true;
         }
     }
     if (module.flat_thunk) {
@@ -616,6 +657,8 @@ Learned learn(std::span<const LearnSource> sources, platforms::DecoderSet& decod
     std::set<std::pair<LearnKey, std::string>> found;
     std::map<LearnKey, std::set<std::string>> names;             // the C names that share a signature
     std::vector<std::pair<LearnKey, LearnedRow>> all;            // in the order learned
+    std::vector<std::pair<std::string, std::uint32_t>> call_of;  // what each of those calls (the C++ library's thin wrappers): its symbol and where
+    std::map<LearnKey, std::map<std::string, std::set<std::string>>> by_callee;   // the names that share a signature, by what they call
     for (const LearnSource& source : sources) {
         libraries::Library library;
         try {
@@ -625,7 +668,9 @@ Learned learn(std::span<const LearnSource> sources, platforms::DecoderSet& decod
             continue;
         }
         const std::string label = std::format("{} ({})", source.what, file_label_name(source.file));
-        const std::size_t need = source.what.find("MFC") != std::string::npos ? 8 : 4;
+        // (a class library's thousands of small methods look like everyone's; the C++ library's instantiations, compiled for this purpose, are small
+        // on purpose and an ambiguous one is left out below)
+        const std::size_t need = source.what.find("MFC") != std::string::npos ? 8 : source.what.find("C++ library templates") != std::string::npos ? 2 : 4;
         if (library.machine == libraries::Machine::PowerPc) {
             log(std::format("{}: not x86 code", source.file.generic_string()));
             continue;
@@ -642,23 +687,41 @@ Learned learn(std::span<const LearnSource> sources, platforms::DecoderSet& decod
             const LearnKey key{bits, sig->size, sig->mask_text, sig->digest};
             const std::string name = bits == Bits::X64 ? f.name : c_name(f.name);   // (x64 decorates a C name with no underscore)
             names[key].insert(name);
-            if (found.contains({key, label}) || substance(decoders, bits, f.code, sig->size) < need) continue;
+            const bool templates = source.what.find("C++ library templates") != std::string::npos;
+            const std::string callee = templates && !f.calls.empty() ? (bits == Bits::X64 ? f.calls.front().second : c_name(f.calls.front().second)) : std::string();
+            by_callee[key][callee].insert(name);
+            if (found.contains({key, label + "\n" + callee}) || substance(decoders, bits, f.code, sig->size) < need) continue;
             auto lib_at = std::find(learned.libraries.begin(), learned.libraries.end(), label);
             if (lib_at == learned.libraries.end()) lib_at = learned.libraries.insert(learned.libraries.end(), label);
             LearnedRow row;
             row.bits = bits;
             row.library = static_cast<std::size_t>(lib_at - learned.libraries.begin());
             row.row = {crypto::to_hex(ByteView(f.code).first(lead)), sig->size, sig->mask_text, sig->digest, name, {}};
-            found.insert({key, label});
+            found.insert({key, label + "\n" + callee});
+            call_of.emplace_back(callee, f.calls.empty() ? 0 : f.calls.front().first);
             all.emplace_back(key, std::move(row));
             ++added;
         }
         log(std::format("{:<60} {:>5} functions, {:>5} new signatures", label, library.functions.size(), added));
     }
     std::size_t unsure = 0;
-    for (auto& [key, row] : all) {
-        // Two differently named functions sharing a signature that has linker bytes in it: which one a match is, is not known.
-        if (!key.mask.empty() && names[key].size() > 1) {
+    for (std::size_t n = 0; n < all.size(); ++n) {
+        auto& [key, row] = all[n];
+        // Two differently named functions sharing a signature that has linker bytes in it: which one a match is, is not known. (The C++ library's
+        // instantiations that are the same code under two names -- push_back and emplace_back of a reference -- are the one function: the first name, in order.)
+        const bool library_template = learned.libraries.at(row.library).find("C++ library templates") != std::string::npos;
+        if (library_template && !key.mask.empty() && names[key].size() > 1 && !call_of[n].first.empty()) {
+            // (a thin wrapper that looks like others': told by what it calls, when that is one function's alone -- or the first name of the ones that call it)
+            const std::set<std::string>& same = by_callee[key][call_of[n].first];
+            if (row.row.name == *same.begin()) {
+                row.row.name += std::format(" -> {} @{:x}", call_of[n].first, call_of[n].second);
+                learned.rows.push_back(std::move(row));
+            } else {
+                ++unsure;
+            }
+            continue;
+        }
+        if (!key.mask.empty() && names[key].size() > 1 && !(library_template && row.row.name == *names[key].begin())) {
             ++unsure;
             continue;
         }
@@ -695,10 +758,10 @@ Learned read_signature_file(std::string_view text) {
 void merge(Learned& base, const Learned& fresh) {
     // (a row and the library it is from: the same code in another library is added as its own row)
     std::set<std::pair<LearnKey, std::string>> have;
-    for (const LearnedRow& r : base.rows) have.insert({{r.bits, r.row.size, r.row.mask_text, r.row.digest}, base.libraries.at(r.library)});
+    for (const LearnedRow& r : base.rows) have.insert({{r.bits, r.row.size, r.row.mask_text, r.row.digest}, base.libraries.at(r.library) + ((r.row.name.find(" -> ") != std::string::npos) ? r.row.name : std::string())});   // (a thin wrapper: one row for each callee)
     std::map<std::size_t, std::size_t> moved;   // fresh's library index -> base's (lookup only)
     for (const LearnedRow& r : fresh.rows) {
-        if (!have.insert({{r.bits, r.row.size, r.row.mask_text, r.row.digest}, fresh.libraries.at(r.library)}).second) continue;
+        if (!have.insert({{r.bits, r.row.size, r.row.mask_text, r.row.digest}, fresh.libraries.at(r.library) + ((r.row.name.find(" -> ") != std::string::npos) ? r.row.name : std::string())}).second) continue;
         auto at = moved.find(r.library);
         if (at == moved.end()) {
             const std::string& label = fresh.libraries.at(r.library);

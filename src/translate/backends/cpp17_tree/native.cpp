@@ -101,6 +101,7 @@ int binary_precedence(std::string_view op) {
     if (op == "|") return 6;
     if (op == "&&") return 5;
     if (op == "||") return 4;
+    if (op == ",") return 1;
     return 12;
 }
 
@@ -800,6 +801,20 @@ std::string Writer::expr_inner(Node* e, int& prec) {
             return expr(c->target, kPostfix) + "(" + a + ")";
         }
         const std::string name = c->sym->name;
+        if (std::find(c->sym->flags.begin(), c->sym->flags.end(), "cpp-template") != c->sym->flags.end()) {   // the library's own: the text, its $n the arguments
+            std::string out;
+            for (std::size_t k = 0; k < name.size(); ++k) {
+                if (name[k] == '$' && k + 1 < name.size() && name[k + 1] >= '0' && name[k + 1] <= '9') {
+                    const std::size_t index = static_cast<std::size_t>(name[k + 1] - '0');
+                    out += index < c->args.size() ? expr(c->args[index], kUnary) : std::string("0");
+                    ++k;
+                } else {
+                    out.push_back(name[k]);
+                }
+            }
+            prec = kPrimary;
+            return out;
+        }
         if (name == "cb_vcall") {
             std::string targs = c->typeargs.empty() ? "void" : (std::holds_alternative<TypeP>(c->typeargs[0]) ? type_text(std::get<TypeP>(c->typeargs[0])) : "void");
             return "cb_vcall<" + targs + ">(" + a + ")";
@@ -840,6 +855,20 @@ Output Writer::run() {
     line("#include <cstdlib>");
     line("#include <cstring>");
     line("#include <new>");
+    bool library = false;
+    const auto is_library_call = [](const Node* x) {
+        const auto* c = ir::get<ir::Call>(x);
+        return c != nullptr && c->sym && std::find(c->sym->flags.begin(), c->sym->flags.end(), "cpp-template") != c->sym->flags.end();
+    };
+    for (Node* n : functions_)
+        for (Node* x : ir::walk(n)) library = library || is_library_call(x);
+    for (Node* n : classes_)
+        for (Node* x : ir::walk(n)) library = library || is_library_call(x);
+    if (library) {
+        line("#include <stdexcept>");
+        line("#include <string>");
+        line("#include <vector>");
+    }
     blank();
     bool vcall = false;
     for (Node* n : functions_) for (Node* x : ir::walk(n)) if (const auto* c = ir::get<ir::Call>(x)) vcall = vcall || (c->sym && c->sym->name == "cb_vcall");

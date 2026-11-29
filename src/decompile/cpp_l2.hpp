@@ -37,6 +37,7 @@ struct Input {
     const std::map<Va, std::string>* names = nullptr;                // every function the module names, by address (its own and the library's)
     const std::map<Va, std::string>* by_va = nullptr;                // the functions there is L2 for, by address
     const std::map<std::string, translate::ir::Node*>* trees = nullptr;   // their L2 (MethodDecl), by name
+    const std::map<std::string, std::string>* std_calls = nullptr;   // how a call of an identified library function is written: its decorated name -> the C++ (config/symbols/std_calls.txt)
     Arena* arena = nullptr;                                          // the nodes made are in it
     std::string module;                                              // the program's name, for the Unit's path
 };
@@ -51,6 +52,7 @@ struct Stats {
     std::size_t free_functions = 0;
     std::size_t fields = 0;
     std::size_t globals = 0;
+    std::size_t std_calls = 0;      // calls of the C++ library's functions (identified, not decompiled) written as the library's own
 };
 
 struct Recovered {

@@ -2,6 +2,7 @@
 #include "naming/identify.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <format>
 #include <optional>
 #include <set>
@@ -76,6 +77,7 @@ struct Identifier::Impl {
         for (const pef::CodeSection& section : carve->sections()) m.code.push_back({section.va, section.data});
         for (const auto& [start, function] : carve->functions()) m.function_starts.push_back(start);
         for (const formats::pe::Export& e : image.exports()) m.exports.push_back({static_cast<std::uint32_t>(e.ordinal), e.name, e.rva});
+        for (const formats::pe::Import& imported : image.imports()) m.import_slots[imported.slot_va] = imported.name;
         m.flat_thunk = is_flat_thunk(module);
         if (rl::runtime_library_of(m.stem) != nullptr) m.ordinal_names = s.ordinals.table(m.stem);
         for (auto& [address, what] : rl::identify_pe(table(rl::Bits::X32), m, decoders)) out.emplace(address, std::move(what));
@@ -126,8 +128,25 @@ Found identify_x64(const formats::pe::Image& image, std::string stem, const rl::
     for (const formats::pe::Section& section : image.sections())
         if (section.is_code()) m.code.push_back({m.image_base + section.virtual_address, image.section_data(section)});
     for (const std::uint32_t rva : image.x64_function_starts()) m.function_starts.push_back(m.image_base + rva);
+    {   // A leaf function that keeps no frame has no unwind entry, so it is no start the image lists; a call names it. Where a call lands just after the
+        // padding or the return of the code before it, a function starts: it is looked up by its signature like the others.
+        std::set<std::uint64_t> starts(m.function_starts.begin(), m.function_starts.end());
+        for (const rl::CodeRegion& region : m.code) {
+            for (std::size_t k = 0; k + 5 <= region.bytes.size(); ++k) {
+                if (region.bytes[k] != 0xE8) continue;
+                std::int32_t rel = 0;
+                std::memcpy(&rel, region.bytes.data() + k + 1, 4);
+                const std::uint64_t to = region.va + k + 5 + static_cast<std::int64_t>(rel);
+                if (!region.contains(to) || to == region.va) continue;
+                const std::uint8_t before = region.bytes[to - region.va - 1];
+                if (before == 0xCC || before == 0xC3) starts.insert(to);
+            }
+        }
+        m.function_starts.assign(starts.begin(), starts.end());
+    }
     for (const formats::pe::Export& e : image.exports()) m.exports.push_back({static_cast<std::uint32_t>(e.ordinal), e.name, e.rva});
     m.vote = true;
+    for (const formats::pe::Import& imported : image.imports()) m.import_slots[imported.slot_va] = imported.name;
     platforms::DecoderSet decoders;   // (identify_pe asks for them only of a flat-thunk module)
     return rl::identify_pe(table, m, decoders);
 }

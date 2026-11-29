@@ -70,6 +70,11 @@ struct Identified {
     std::string name;      // as the C name
     std::string library;   // "<compiler>: <library>" as it was learned
     std::size_t bytes = 0; // how many of its bytes the signature compared (0: not by signature): the code is the library's that far
+    // A thin wrapper (the C++ library's `operator+=(const char*)` is a call of `append(const char*)`, its bytes those of any other that
+    // calls something with its arguments) is told from the others by what it calls: the symbol its relative call names, at this offset.
+    // The row's name then reads "name -> callee @offset" (hex).
+    std::string callee;
+    std::uint32_t call_at = 0;
     friend bool operator==(const Identified&, const Identified&) = default;
 };
 
@@ -148,6 +153,9 @@ struct Pe32Module {
     // Where the same code is in several toolsets' libraries, credit it to the toolset most of the module's matches are in (an x64
     // module: Visual C++ carried most of its start-up code from one version to the next unchanged). Otherwise the first row wins.
     bool vote = false;
+    // The import-address-table slots (address -> the symbol the loader puts there): what a stub that jumps through one is, for telling
+    // a thin wrapper by what it calls (the C++ library's `length` calls `strlen`).
+    std::map<std::uint64_t, std::string> import_slots;
 };
 
 // {address: what it is} of the functions of a 32-bit module that belong to a runtime library: by signature, the thunk

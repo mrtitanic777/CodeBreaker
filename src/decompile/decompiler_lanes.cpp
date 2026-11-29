@@ -706,7 +706,7 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
                    std::map<std::string, translate::ir::Node*> trees;
                    for (const auto& [n, notes] : raw_out.notes)
                        if (notes.l2 != nullptr) trees[n] = notes.l2;
-                   const cpp_l2::Recovered l2 = cpp_l2::recover({nullptr, &classes, &image, &raw_out.by_va, &raw_out.by_va, &trees, arena_.get(), stem});
+                   const cpp_l2::Recovered l2 = cpp_l2::recover({nullptr, &classes, &image, &raw_out.by_va, &raw_out.by_va, &trees, nullptr, arena_.get(), stem});
                    if (l2.unit == nullptr || l2.stats.methods == 0) return false;
                    translate::ir::Node* units[] = {l2.unit};
                    native_text = translate::cpp17tree::native::write(units).text;
@@ -728,8 +728,14 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
         pe_places = made.by_va();
     } else if (kind == Lane::Pe && formats::pe::Image::open(module).header().machine == kMachineX64) {
         const formats::pe::Image image = formats::pe::Image::open(module);
-        const std::vector<Va> starts = lanes_x64_functions(image);
+        std::vector<Va> starts = lanes_x64_functions(image);
         const std::map<Va, LibraryFunction> identified = context_.environment->pe_library(module);
+        {   // (a function of the library that keeps no frame has no unwind entry: the signatures found it by the call that names it, and it is described, named)
+            std::set<Va> have(starts.begin(), starts.end());
+            for (const auto& [va, what] : identified)
+                if (have.insert(va).second) starts.push_back(va);
+            std::sort(starts.begin(), starts.end());
+        }
         describe::PeDescription d = describe_module(module, image, starts, scratch_for({"decompiler", stem}));
         header = lanes_x64_library(d, identified);
         std::vector<Va> own;
@@ -737,7 +743,11 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
             if (!identified.contains(va)) own.push_back(va);
         // a C++ program (the classes its run-time type information names): the functions' L2 is asked for, for the class model
         const symbols::cpp_classes::x64::Classes classes = symbols::cpp_classes::x64::find_classes(image);
-        const bool cpp_program = !classes.classes.empty() && fs::get_env("CB_CPP_TEXT").value_or("") != "1";
+        // (or one that uses the C++ library's string and vector: their instantiations are identified, by name, from the compiler's own code)
+        bool uses_std = false;
+        for (const auto& [va, n] : d.names)
+            if (n.starts_with("__") && n.find("_std__") != std::string::npos) uses_std = true;   // (a decorated name of the library's, as the engine spells it)
+        const bool cpp_program = (!classes.classes.empty() || uses_std) && fs::get_env("CB_CPP_TEXT").value_or("") != "1";
         Run r = cpp_program ? run(d.path, own, RunOptions{.l2 = true, .write = false}) : run(d.path, own);
         if (cpp_program) {
             // functions the code calls that no unwind table or table of the classes started (a constructor that stores one table and returns has
@@ -762,6 +772,7 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
                 all.insert(all.end(), extra.begin(), extra.end());
                 std::sort(all.begin(), all.end());
                 d = describe_module(module, image, all, scratch_for({"decompiler", stem}));
+                (void)lanes_x64_library(d, identified);   // (the library's functions are named again in the new description)
                 Run more = run(d.path, extra, RunOptions{.l2 = true, .write = false});
                 for (const std::string& n : more.order) {
                     if (const std::string* t = more.texts.find(n)) r.texts.insert_or_assign(n, *t);
@@ -776,14 +787,30 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
         total = starts.size();
         library = identified.size();
         // a C++ program: its classes declared, its methods written as their members, the whole a .cpp file
-        if (!classes.classes.empty()) {
+        if (!classes.classes.empty() || (cpp_program && uses_std)) {
             // the class model as L2, written by the C++17 back end's rule set for native C++
             if (cpp_program) {
                 std::map<std::string, translate::ir::Node*> trees;
                 for (const auto& [n, notes] : r.notes)
                     if (notes.l2 != nullptr) trees[n] = notes.l2;
-                const cpp_l2::Recovered l2 = cpp_l2::recover({&classes, nullptr, &image, &d.names, &r.by_va, &trees, arena_.get(), stem});
-                if (l2.unit != nullptr && l2.stats.methods > 0) {
+                std::map<std::string, std::string> std_calls;   // (config/symbols/std_calls.txt: a decorated name, a tab, the C++ it is written as)
+                const std::filesystem::path table = context_.settings.checkout / "config" / "symbols" / "std_calls.txt";
+                const std::string table_text = std::filesystem::exists(table) ? fs::read_text(table) : std::string();
+                for (const std::string_view line : text::lines(table_text)) {
+                    const std::size_t tab = line.find('\t');
+                    if (!line.empty() && line[0] != '#' && tab != std::string_view::npos) std_calls[std::string(line.substr(0, tab))] = std::string(text::trim(line.substr(tab + 1)));
+                }
+                // every function the description names (the identified library functions among them, by the name the engine writes for them)
+                std::map<Va, std::string> all_names = d.names;
+                const std::string described = fs::read_text(d.path);
+                for (const std::string_view line : text::lines(described)) {
+                    if (!line.starts_with("F	")) continue;
+                    const std::vector<std::string_view> p = text::split(line, '	');
+                    if (p.size() > 2)
+                        if (const auto va = text::parse_int<std::uint64_t>(p[1], 16)) all_names[static_cast<Va>(*va)] = std::string(p[2]);
+                }
+                const cpp_l2::Recovered l2 = cpp_l2::recover({&classes, nullptr, &image, &all_names, &r.by_va, &trees, &std_calls, arena_.get(), stem});
+                if (l2.unit != nullptr && (l2.stats.methods > 0 || l2.stats.std_calls > 0)) {
                     translate::ir::Node* units[] = {l2.unit};
                     native_text = translate::cpp17tree::native::write(units).text;
                     cpp_file = stem.substr(0, stem.rfind('.')) + ".cpp";

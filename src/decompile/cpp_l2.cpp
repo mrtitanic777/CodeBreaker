@@ -190,6 +190,16 @@ std::optional<std::int64_t> int_of(const Node* n) {
     return std::nullopt;
 }
 
+// Whether the node is a constant (a number, or the string at an address that the code names): through casts and parentheses.
+bool is_constant(const Node* n) {
+    while (n != nullptr) {
+        if (const auto* p = ir::get<ir::Paren>(n)) n = p->x;
+        else if (const auto* c = ir::get<ir::Cast>(n)) n = c->x;
+        else break;
+    }
+    return ir::is<ir::Lit>(n);
+}
+
 const Node* strip(const Node* n) {
     while (n != nullptr) {
         if (const auto* p = ir::get<ir::Paren>(n)) n = p->x;
@@ -257,6 +267,8 @@ private:
     std::vector<Fn> fns_;
     std::map<Va, std::size_t> fn_at_;
     std::map<std::string, Va> name_va_;
+    std::map<std::string, std::string> std_by_id_;   // how a call of an identified library function is written, by the engine's spelling of its name
+    std::map<std::string, Va> sanitized_va_;   // an identified function by its decorated name with every character that is no part of an identifier a `_`
     std::map<std::uint64_t, std::size_t> by_table_;
     std::map<std::string, ir::SymP> global_syms_;
     std::map<std::string, Node*> globals_;
@@ -576,6 +588,7 @@ std::optional<Va> Recoverer::callee(const Node* target) const {
     if (n.starts_with("func_0x")) {
         if (const auto v = text::parse_int<std::uint64_t>(std::string_view(n).substr(7), 16)) return static_cast<Va>(*v);
     }
+    if (const auto it = sanitized_va_.find(n); it != sanitized_va_.end()) return it->second;   // (a library function the module names: by the name the engine writes it)
     return std::nullopt;
 }
 
@@ -1149,6 +1162,8 @@ Node* Recoverer::recognise_call(Node* n, Ctx& c) {
     auto* call = ir::get<ir::Call>(n);
     if (call == nullptr || call->target == nullptr) return nullptr;
     const auto* nm = ir::get<ir::Name>(strip(call->target));
+    if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "6" && nm != nullptr && nm->sym && nm->sym->name.find("_std_") != std::string::npos)
+        std::fprintf(stderr, "cpp_l2: library call %s kind %d known %d\n", nm->sym->name.c_str(), static_cast<int>(nm->sym->kind), sanitized_va_.contains(nm->sym->name) ? 1 : 0);
     if (nm == nullptr || !nm->sym || nm->sym->kind != ir::SymKind::Function) return nullptr;
     std::string name = nm->sym->name;
     const auto va = callee(call->target);
@@ -1218,6 +1233,29 @@ Node* Recoverer::recognise_call(Node* n, Ctx& c) {
                 te.x = mk_.unary("*", mk_.cast(call->args[0], ir::pointer_to(t)), t);
                 return mk_.make(std::move(te));
             }
+    if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "6" && va)
+        std::fprintf(stderr, "cpp_l2: call %s va=%llx in functions %d names '%s'\n", name.c_str(), static_cast<unsigned long long>(*va), fn_at_.contains(*va) ? 1 : 0,
+                     in_.names->contains(*va) ? in_.names->at(*va).c_str() : "-");
+    if (va && in_.std_calls != nullptr && !fn_at_.contains(*va)) {   // a function of the C++ library the compiler's code identified: written as the library's own
+        if (const auto known = in_.names->find(*va); known != in_.names->end() && known->second.starts_with("_")) {
+            std::string id = known->second;
+            if (const std::size_t cut = id.rfind('_'); cut != std::string::npos && id.size() - cut > 5 && id.find_first_not_of("0123456789ABCDEF", cut + 1) == std::string::npos)
+                id.resize(cut);   // (two functions of one name: the engine adds the address)
+            auto how = std_by_id_.end();
+            for (std::size_t k = 0; k < call->args.size() && how == std_by_id_.end(); ++k)
+                if (is_constant(call->args[k])) how = std_by_id_.find(id + "|" + std::to_string(k));   // (a form for the argument that is a constant: the address of a string of the program, as against an object)
+            if (how == std_by_id_.end()) how = std_by_id_.find(id);
+            if (how != std_by_id_.end()) {
+                ir::Call lib;
+                lib.sym = ir::make_sym(ir::SymKind::Function, how->second, std::nullopt, true);
+                lib.sym->flags.push_back("cpp-template");
+                lib.args = call->args;
+                ++stats_.std_calls;
+                return mk_.make(std::move(lib), n->type);
+            }
+            if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "6") std::fprintf(stderr, "cpp_l2: no way to write %s (%zu arguments) from %s\n", known->second.c_str(), call->args.size(), c.fn != nullptr ? c.fn->name.c_str() : "?");
+        }
+    }
     if (name == "__security_check_cookie") return mk_.empty();
     if (va && name != nm->sym->name && !fn_at_.contains(*va)) {   // (a library function the module names)
         ir::SymP renamed = ir::make_sym(ir::SymKind::Function, name, std::nullopt, true);
@@ -1427,13 +1465,43 @@ void Recoverer::merge_frame_arrays(Node* tree) {
         TypeP type;
     };
     std::map<std::string, Past> past;   // the variable that is an array's end
+    // Arrays that follow one another in the frame (the second begins where the first ends) are one region of the first's: the later ones are named
+    // as a place in it, and it is declared as long as the whole run.
+    std::map<std::int64_t, std::string> array_at;
+    for (auto& [name, v] : vars)
+        if (v.type && std::holds_alternative<ir::ArrayType>(v.type->body) && std::get<ir::ArrayType>(v.type->body).count) array_at[v.at] = name;
+    const auto bytes_of = [&](const Var& v) {
+        const auto& a = std::get<ir::ArrayType>(v.type->body);
+        return static_cast<std::int64_t>(*a.count) * scalar_bytes(a.elem);
+    };
+    std::set<std::string> later;
+    std::map<std::string, std::string> next_of;
     for (auto& [name, v] : vars) {
-        const auto* a = v.type ? std::get_if<ir::ArrayType>(&v.type->body) : nullptr;
-        if (a == nullptr || !a->count) continue;
-        const std::int64_t elem = scalar_bytes(a->elem);
-        if (elem == 0) continue;
-        for (auto& [other, w] : vars)
-            if (other != name && w.type && std::holds_alternative<ir::ArrayType>(w.type->body) && w.at == v.at - static_cast<std::int64_t>(*a->count) * elem) past[other] = {ir::get<ir::Local>(v.decl)->sym, static_cast<std::int64_t>(*a->count), v.type};
+        if (!array_at.contains(v.at) || array_at.at(v.at) != name || scalar_bytes(std::get<ir::ArrayType>(v.type->body).elem) == 0) continue;
+        if (const auto it = array_at.find(v.at - bytes_of(v)); it != array_at.end() && it->second != name) {
+            next_of[name] = it->second;
+            later.insert(it->second);
+        }
+    }
+    for (auto& [name, v] : vars) {
+        if (!next_of.contains(name) || later.contains(name)) continue;   // (the first of a run)
+        const std::int64_t unit = scalar_bytes(std::get<ir::ArrayType>(v.type->body).elem);
+        std::int64_t elems = static_cast<std::int64_t>(*std::get<ir::ArrayType>(v.type->body).count);
+        std::vector<std::string> run;
+        for (std::string at = name; next_of.contains(at);) {
+            at = next_of.at(at);
+            const Var& w = vars.at(at);
+            if (scalar_bytes(std::get<ir::ArrayType>(w.type->body).elem) != unit) break;
+            run.push_back(at);
+            past[at] = Past();
+            past[at].count = elems;
+            elems += static_cast<std::int64_t>(*std::get<ir::ArrayType>(w.type->body).count);
+        }
+        if (run.empty()) continue;
+        TypeP whole = ir::array_of(std::get<ir::ArrayType>(v.type->body).elem);
+        std::get<ir::ArrayType>(const_cast<ir::Type&>(*whole).body).count = static_cast<std::uint64_t>(elems);
+        ir::get<ir::Local>(v.decl)->type = whole;
+        for (const std::string& r : run) past[r].array = ir::get<ir::Local>(v.decl)->sym, past[r].type = whole;
     }
     if (past.empty()) return;
     for (Node* n : ir::walk(tree)) {
@@ -1844,6 +1912,22 @@ Node* Recoverer::function_node(Fn& f) {
     wire_try_catch(f);
     std::vector<Node*>& body = body_list(*m);
     for (Node*& s : body) rewrite(s, ctx);
+    // A function that hands its result back through a place the caller gives (the first argument: a string, a structure too big for the registers)
+    // returns that address too, in the result's register, which the code of the function shows no sign of: its value is the first argument.
+    for (Node* n : ir::walk(f.tree)) {
+        auto* a = ir::get<ir::Assign>(n);
+        if (a == nullptr || a->op || a->value == nullptr) continue;
+        Node* v = a->value;
+        while (const auto* cs = ir::get<ir::Cast>(v)) v = cs->x;
+        auto* call = ir::get<ir::Call>(v);
+        if (call == nullptr || call->args.empty() || call->target == nullptr) continue;
+        const auto va = callee(call->target);
+        const auto it = va ? fn_at_.find(*va) : fn_at_.end();
+        if (it == fn_at_.end()) continue;
+        const auto* callee_decl = ir::get<ir::MethodDecl>(fns_[it->second].tree);
+        if (callee_decl == nullptr || !callee_decl->ret || !std::holds_alternative<ir::VoidType>(callee_decl->ret->body)) continue;
+        a->value = mk_.binary(",", v, call->args[0], call->args[0]->type);
+    }
     std::vector<Node*> kept;
     for (Node* s : body) {
         if (const auto* e = ir::get<ir::ExprStmt>(s)) {
@@ -2674,7 +2758,7 @@ Recovered Recoverer::run() {
     if (in_.image != nullptr) base_ = in_.image->header().image_base;
     if (in_.classes64 != nullptr) load(*in_.classes64);
     if (in_.classes86 != nullptr) load(*in_.classes86);
-    if (classes_.empty()) return out;
+    if (classes_.empty() && in_.std_calls == nullptr) return out;
     order_and_name();
     synthesize_bases();
     for (const auto& [va, name] : *in_.by_va) {
@@ -2712,6 +2796,18 @@ Recovered Recoverer::run() {
                     if (const auto it = fn_at_.find(static_cast<Va>(pointer_ == 8 ? base_ + h.handler : h.handler)); it != fn_at_.end()) fns_[it->second].role = Role::Thunk;   // (a catch: written in its function)
         }
     }
+    if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "6")
+        for (const auto& [va, name] : *in_.names)
+            if (name.find("basic_string") != std::string::npos) std::fprintf(stderr, "cpp_l2: named %llx %s\n", static_cast<unsigned long long>(va), name.c_str());
+    for (const auto& [va, name] : *in_.names) sanitized_va_.emplace(name, va);   // (the engine writes a decorated name with every character that is no part of an identifier as `_`)
+    if (in_.std_calls != nullptr)
+        for (const auto& [decorated, how] : *in_.std_calls) {
+            std::string id;
+            for (const char ch : decorated) id.push_back(word_char(ch) || ch == '|' ? ch : '_');
+            std_by_id_[id] = how;
+        }
+    if (false)
+        std::fprintf(stderr, "cpp_l2: %zu names, %zu decorated, %zu of them by the engine's spelling\n", in_.names->size(), static_cast<std::size_t>(std::count_if(in_.names->begin(), in_.names->end(), [](const auto& e) { return e.second.starts_with("?"); })), sanitized_va_.size());
     slots_and_decls();
     assign_roles();
     outline_inlined_constructors();
