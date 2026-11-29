@@ -385,6 +385,34 @@ CB_TEST("app.convert.a_64_bit_windows_program_becomes_its_c_with_no_whole_file_a
     CB_CHECK(fs::read_text(done.output / "demo.c").find("Sleep") != std::string::npos);
 });
 
+CB_TEST("app.convert.a_32_bit_program_with_much_code_goes_straight_to_its_c", [] {
+    // lz32.dll as it is: written whole as assembly too. Its last section made 3 MB of code: decompiled only
+    const stdfs::path lz32 = testing::data_path("formats/testdata/lz32.dll");
+    const Plan small = standard_planner()(lz32);
+    CB_CHECK(small.route.has_value());
+    CB_CHECK(std::ranges::find(small.route->stages, State::Disassembling) != small.route->stages.end());
+    CvFixture f;
+    Bytes pe = fs::read_file(lz32);
+    const std::uint32_t lfanew = pe[0x3C] | pe[0x3D] << 8 | pe[0x3E] << 16 | static_cast<std::uint32_t>(pe[0x3F]) << 24;
+    const std::uint32_t sections = pe[lfanew + 6] | pe[lfanew + 7] << 8, optional = pe[lfanew + 20] | pe[lfanew + 21] << 8;
+    const std::size_t last = lfanew + 24 + optional + 40 * (sections - 1);
+    const std::uint32_t raw = 3u << 20;
+    const auto put32 = [&](std::size_t at, std::uint32_t v) {
+        for (int k = 0; k < 4; ++k) pe[at + static_cast<std::size_t>(k)] = static_cast<std::uint8_t>(v >> (8 * k));
+    };
+    put32(last + 16, raw);                                     // raw size
+    put32(last + 20, static_cast<std::uint32_t>(pe.size()));   // raw pointer: the bytes appended
+    put32(last + 36, 0x60000020);                              // code, executable, readable
+    pe.resize(pe.size() + raw, 0x90);
+    f.input = f.dir.path() / "big.dll";
+    fs::write_file(f.input, pe);
+    const Plan big = standard_planner()(f.input);
+    CB_CHECK(big.route.has_value());
+    CB_CHECK_EQ(big.route->name, std::string("pe"));
+    CB_CHECK(std::ranges::find(big.route->stages, State::Disassembling) == big.route->stages.end());
+    CB_CHECK(std::ranges::find(big.route->stages, State::Decompiling) != big.route->stages.end());
+});
+
 CB_TEST("app.convert.a_packed_64_bit_program_is_refused_at_once_and_says_why", [] {
     namespace xt = formats::xboxone_test;
     CvFixture f;

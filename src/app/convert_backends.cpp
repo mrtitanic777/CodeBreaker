@@ -194,11 +194,30 @@ void cv_decompile(Reporter& r, const config::Config& config, const stdfs::path& 
     r.count(c.decompiled, std::max(c.found, c.decompiled), std::format("{} of {} functions", c.decompiled, std::max(c.found, c.decompiled)));
 }
 
-Route cv_mz_route(CvMz kind, std::string route_name) {
+std::optional<std::string> cv_packed(const stdfs::path& input);
+
+// The most code (bytes in executable sections, as they are in the file) a 32-bit Windows program's route still writes whole as
+// assembly source for: 2 MB, three minutes of the assembler's rounds.
+constexpr std::uint64_t kCvWholeFileCode = 2u << 20;
+std::uint64_t cv_code_bytes(const stdfs::path& input) {
+    try {
+        const formats::pe::Image image = formats::pe::Image::open(input);
+        std::uint64_t n = 0;
+        for (const formats::pe::Section& s : image.sections())
+            if (s.is_code()) n += s.raw_size;
+        return n;
+    } catch (const std::exception&) {
+        return 0;
+    }
+}
+
+// `whole_file`: the program is also written whole as assembly source that builds back into it (a 32-bit Windows program's only
+// while its code is small: the assembler takes every round over all of it, about 90 s a megabyte; `convert --asm` makes it for any).
+Route cv_mz_route(CvMz kind, std::string route_name, bool whole_file = true) {
     Route route;
     route.name = std::move(route_name);
-    route.stages = {State::Opening, State::Disassembling, State::Decompiling};
-    route.run = [kind](Reporter& r, const stdfs::path& input, const stdfs::path& work) {
+    route.stages = whole_file ? std::vector<State>{State::Opening, State::Disassembling, State::Decompiling} : std::vector<State>{State::Opening, State::Decompiling};
+    route.run = [kind, whole_file](Reporter& r, const stdfs::path& input, const stdfs::path& work) {
         const config::Config& config = config::current();
         const CvTools tools(config);
         r.enter(State::Opening);
@@ -209,8 +228,14 @@ Route cv_mz_route(CvMz kind, std::string route_name) {
                 throw NotConvertible(std::format("This is a Windows program for the {} processor. CodeBreaker converts Windows programs for 32-bit x86 and x64.",
                                                  label != nullptr ? label : std::format("{:#06x}", image.header().machine)));
             }
+            if (const std::optional<std::string> packed = cv_packed(input)) throw NotConvertible(*packed);
         }
         r.count(1, 1, fs::to_text(input.filename()));
+        if (!whole_file) {
+            r.enter(State::Decompiling);
+            cv_decompile(r, config, input, work);
+            return;
+        }
 
         r.enter(State::Disassembling);
         const stdfs::path scratch = cv_scratch(work);
@@ -595,7 +620,7 @@ Plan cv_plan(const stdfs::path& input) {
             case formats::detect::Lane::Pe: {
                 // (.NET first: its code is the CLR's, whatever processor the header names)
                 const bool dotnet = formats::pe::is_dotnet_file(input);
-                Route route = dotnet ? cv_dotnet_route() : cv_is_pe64(input) ? cv_pe64_route() : cv_mz_route(CvMz::Pe, "pe");
+                Route route = dotnet ? cv_dotnet_route() : cv_is_pe64(input) ? cv_pe64_route() : cv_mz_route(CvMz::Pe, "pe", cv_code_bytes(input) <= kCvWholeFileCode);
                 if (!dotnet && cv_upx_packed(input)) {
                     plan.what += ", packed by UPX";
                     route = cv_upx_route(std::move(route));
