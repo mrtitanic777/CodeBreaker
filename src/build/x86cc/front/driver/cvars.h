@@ -543,6 +543,25 @@ extern TREEPTR      RValue( FrontRun& front, TREEPTR );
 extern TREEPTR      LongLeaf( FrontRun& front, target_long );
 extern TREEPTR      UIntLeaf( FrontRun& front, target_uint );
 extern TREEPTR      VarLeaf( FrontRun& front, SYMPTR, SYM_HANDLE );
+extern TREEPTR      NameLeaf( FrontRun& front, const char *id, bool called );   /* a name as SymLeaf makes it; NULL: undeclared, not called */
+extern TREEPTR      IntConstLeaf( FrontRun& front, DATA_TYPE type, unsigned long long bits );   /* a constant as ConstLeaf makes it */
+/* an expression built by calls (l2body.hpp; cexpr.cpp) */
+extern void         L2ExprStart( FrontRun& front );
+extern TREEPTR      L2CallStart( FrontRun& front, TREEPTR fn, TYPEPTR **plistptr, bool has_args );
+extern void         L2CallArg( FrontRun& front, TREEPTR arg, TYPEPTR **plistptr );
+extern TREEPTR      L2CallEnd( FrontRun& front, TREEPTR last, TYPEPTR **plistptr );
+extern TREEPTR      L2Member( FrontRun& front, TREEPTR obj, const char *name, bool arrow );
+extern TREEPTR      L2Index( FrontRun& front, TREEPTR arr, TREEPTR index );
+extern TREEPTR      L2Prefix( FrontRun& front, TOKEN op, TREEPTR tree );
+extern TREEPTR      L2Postfix( FrontRun& front, TOKEN op, TREEPTR tree );
+extern TREEPTR      L2Cast( FrontRun& front, TYPEPTR typ, TREEPTR tree );
+extern TREEPTR      L2Assign( FrontRun& front, TREEPTR target, TOKEN op, TREEPTR value );
+extern TREEPTR      L2Comma( FrontRun& front, TREEPTR op1, TREEPTR tree );
+extern TREEPTR      L2LogicalLeft( FrontRun& front, TREEPTR left, bool and_, bool *skipped );
+extern TREEPTR      L2Logical( FrontRun& front, TREEPTR left, bool and_, TREEPTR right, bool skipped );
+extern TYPEPTR      L2TypeName( FrontRun& front, const char *text );   /* (cmac1.cpp) */
+extern TYPEPTR      L2BaseType( FrontRun& front, const char *words, type_modifiers *mods );   /* (ctype.cpp) */
+extern TYPEPTR      L2PointerTo( FrontRun& front, TYPEPTR typ, type_modifiers *modifier );    /* (cdecl2.cpp) */
 extern TREEPTR      BasedPtrNode( FrontRun& front, TYPEPTR, TREEPTR );
 extern bool         IsLValue( TREEPTR );
 extern op_flags     OpFlags( type_modifiers  flags );
@@ -752,6 +771,7 @@ extern void         PrintStats( FrontRun& front );
 /* cstmt */
 extern void         LookAhead( FrontRun& front );
 extern void         Statement( FrontRun& front );
+extern bool         L2Statement( FrontRun& front );   /* the body from the host, if it gives one (build/x86cc/l2body.hpp) */
 extern void         AddStmt( FrontRun& front, TREEPTR );
 extern void         GenFunctionNode( FrontRun& front, SYM_HANDLE );
 extern LABEL_INDEX  NextLabel( FrontRun& front );

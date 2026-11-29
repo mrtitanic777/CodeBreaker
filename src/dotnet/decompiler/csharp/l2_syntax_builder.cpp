@@ -26,6 +26,7 @@
 #include "dotnet/decompiler/csharp/syntax/syntax.hpp"
 #include "dotnet/decompiler/il/il_instruction.hpp"
 #include "dotnet/decompiler/util/char_info.hpp"
+#include "translate/rules/java_csharp.hpp"
 
 namespace cb::dotnet::decompiler::csharp {
 
@@ -64,6 +65,14 @@ const std::string* class_of(const TypeP& t) {
     if (!t) return nullptr;
     const auto* c = std::get_if<ir::ClassType>(&t->body);
     return c != nullptr ? &c->name : nullptr;
+}
+// A .NET class a number is itself of (or boxed in): a literal of it is the number, not an enum's value.
+bool numeric_box(std::string_view n) {
+    static const std::unordered_set<std::string_view> names = {"System.Int32", "System.Int64", "System.Int16", "System.SByte", "System.Byte", "System.UInt16",
+                                                               "System.UInt32", "System.UInt64", "System.Char", "System.Boolean", "System.Single", "System.Double",
+                                                               "System.Decimal", "System.IntPtr", "System.UIntPtr", "System.Object", "System.ValueType",
+                                                               "System.Enum", "System.Nullable", "System.String"};
+    return names.contains(n);
 }
 bool is_string(const TypeP& t) {
     const std::string* n = class_of(t);
@@ -218,8 +227,20 @@ Modifiers modifiers_of(const std::vector<std::string>& mods) {
 
 // ---- constants: where a constant expression leaves its type's range ---------------------------------------------------
 
+// `int.MaxValue` and the other limits of an integer type (what the rule set java writes Java's Integer.MAX_VALUE as): a constant.
+std::optional<std::int64_t> limit_value(Node* e) {
+    const auto* s = ir::get<ir::Select>(e);
+    if (s == nullptr || !s->sym || !ir::is<ir::TypeName>(s->obj)) return std::nullopt;
+    const auto rg = range_of(s->obj->type);
+    if (!rg || rg->bits == 64 && prim_of(s->obj->type) == ir::Prim::U64) return std::nullopt;
+    if (s->sym->name == "MaxValue") return rg->hi;
+    if (s->sym->name == "MinValue") return rg->lo;
+    return std::nullopt;
+}
+
 bool is_const(Node* e0) {
     Node* e = strip(e0);
+    if (limit_value(e)) return true;
     if (const auto* l = ir::get<ir::Lit>(e)) {
         if (is_null(l->value)) return false;
         if (const auto* s = std::get_if<std::string>(&l->value)) return code_points(*s).size() == 1;
@@ -252,6 +273,7 @@ public:
             if (const auto* b = std::get_if<bool>(&l->value)) return *b ? 1 : 0;
             return std::nullopt;
         }
+        if (const auto lc = limit_value(x)) return lc;
         std::optional<std::int64_t> r;
         bool big = false;
         if (const auto* u = ir::get<ir::Unary>(x)) {
@@ -505,6 +527,8 @@ class UnitBuilder {
 public:
     UnitBuilder(L2CSharpProgram& prog, Node* unit_node) : prog_(prog), u_(*ir::get<ir::Unit>(unit_node)) {
         lang_ = u_.lang && !u_.lang->empty() ? *u_.lang : "java";
+        java_ = lang_ == "java" && prog.java_rules();
+        csharp_ = lang_ == "csharp";
         scopes_.emplace_back();
     }
 
@@ -578,6 +602,8 @@ private:
     L2CSharpProgram& prog_;
     ir::Unit& u_;
     std::string lang_;
+    bool java_ = false;     // a Java unit the rule set restated
+    bool csharp_ = false;   // a C# unit: the source's own forms are put back (initialisers, expression bodies, `?.`)
     std::set<std::string> usings_;
     ir::ClassDecl* cls_ = nullptr;
     ir::MethodDecl* method_ = nullptr;
@@ -712,6 +738,34 @@ AstType* UnitBuilder::class_type(const ir::ClassType& c) {
     const std::string simple = short_name(c.name);
     std::vector<AstType*> targs;
     for (const TypeP& a : c.args) targs.push_back(type(a));
+    // more arguments than the class declares: a class nested in a generic one (Java's Outer<T>.Inner), whose name C# writes as
+    // Outer<int>.Inner; inside the outer class, its arguments are the outer's own and are left out
+    if (const ir::ClassDecl* d = prog_.class_named(c.name); d != nullptr && d->typeparams.size() < c.args.size()) {
+        std::vector<const ir::ClassDecl*> chain{d};   // innermost first
+        while (chain.back()->outer) {
+            const ir::ClassDecl* o = prog_.class_named(*chain.back()->outer);
+            if (o == nullptr) break;
+            chain.push_back(o);
+        }
+        const std::vector<std::string_view> parts = text::split(simple, '.');
+        if (parts.size() <= chain.size()) {
+            std::size_t total = 0;
+            for (std::size_t i = 0; i < parts.size(); ++i) total += chain[i]->typeparams.size();
+            if (total <= c.args.size()) {
+                std::size_t next = targs.size() - total;
+                AstType* out = nullptr;
+                for (std::size_t k = 0; k < parts.size(); ++k) {
+                    const ir::ClassDecl* level = chain[parts.size() - 1 - k];
+                    std::vector<AstType*> own(targs.begin() + static_cast<std::ptrdiff_t>(next),
+                                              targs.begin() + static_cast<std::ptrdiff_t>(next + level->typeparams.size()));
+                    next += level->typeparams.size();
+                    const std::string part(parts[k]);
+                    out = out == nullptr ? static_cast<AstType*>(make<SimpleType>(part, own)) : static_cast<AstType*>(make<MemberType>(out, part, own));
+                }
+                return nullable(out);
+            }
+        }
+    }
     return nullable(named(simple, targs));
 }
 
@@ -757,6 +811,11 @@ std::string UnitBuilder::short_name(const std::string& qname) {
         std::vector<std::string> relp;
         for (auto it = chain.rbegin(); it != chain.rend(); ++it) relp.push_back(clean((*it)->name.value_or("")));
         const std::string rel = text::join(relp, ".");
+        if (java_ && ns.starts_with("java.") && (rel == "Stack" || rel == "Queue") && ns != namespace_of(cls_)) {   // (.NET has one of the name in System.Collections.Generic)
+            std::vector<std::string> parts;
+            for (std::string_view part : text::split(ns, '.')) parts.push_back(clean(std::string(part)));
+            return "global::" + text::join(parts, ".") + "." + rel;
+        }
         if (!ns.empty() && ns != namespace_of(cls_)) usings_.insert(ns);
         // inside the class itself or its outer classes, the nested name alone
         for (const ir::ClassDecl* cur = cls_; cur != nullptr; cur = cur->outer ? prog_.class_named(*cur->outer) : nullptr) {
@@ -800,15 +859,16 @@ SyntaxTree* UnitBuilder::unit() {
         for (Node* c : nodes) {
             auto* cd = ir::get<ir::ClassDecl>(c);
             try {
+                if (const auto* un = ir::get<ir::Unsupported>(c)) throw Declined{un->kind.value_or(""), un->raw.value_or(un->kind.value_or(""))};
                 if (cd == nullptr) throw Declined{"member", "a unit member " + describe(c)};
-                if (lang_ != "csharp") throw Declined{"library", "no rule set for " + lang_ + " source in the plain lowering yet"};
+                if (!csharp_ && !java_) throw Declined{"library", "no rule set for " + lang_ + " source in the plain lowering yet"};
                 EntityDeclaration* d = class_decl(*cd);
                 for (Comment* p : pending) d->add_leading_trivia(p);
                 pending.clear();
                 written.push_back(d);
             } catch (const Declined& d) {
                 note(d.kind, d.why);
-                pending.push_back(line_comment("CB-GAP: " + (cd != nullptr ? cd->name.value_or("") : std::string("?")) + " was not translated: " + d.why));
+                pending.push_back(line_comment(cd != nullptr ? "CB-GAP: " + cd->name.value_or("") + " was not translated: " + d.why : "CB-GAP: " + d.why));
             }
         }
         if (!ns.empty()) {
@@ -1086,7 +1146,7 @@ EntityDeclaration* UnitBuilder::prop(ir::Property& p) {
     }
     decl->set_modifiers(modifiers_of(mods));
     // a lone getter that returns an expression: `T P => expr;`
-    if (p.accessors.size() == 1) {
+    if (csharp_ && p.accessors.size() == 1) {
         ir::MethodDecl& a0 = accessor_of(p.accessors[0]);
         if (a0.kind == "get" && ir::present(a0.body) && a0.mods.empty()) {
             const auto b = body_stmts(a0);
@@ -1116,7 +1176,7 @@ EntityDeclaration* UnitBuilder::prop(ir::Property& p) {
             acc->set_body(body_block(a.body, &a));
             const auto st = body_stmts(a);
             const auto* ret = st.size() == 1 ? ir::get<ir::Return>(st[0]) : nullptr;
-            acc->set_expression_bodied((ret != nullptr && ret->expr != nullptr) || (st.size() == 1 && ir::is<ir::ExprStmt>(st[0])));   // `get => expr;`
+            acc->set_expression_bodied(csharp_ && ((ret != nullptr && ret->expr != nullptr) || (st.size() == 1 && ir::is<ir::ExprStmt>(st[0]))));   // `get => expr;`
         }
         if (acc->accessor_kind() == AccessorKind::Getter) {
             if (property != nullptr) property->set_getter(acc);
@@ -1201,20 +1261,25 @@ EntityDeclaration* UnitBuilder::method_decl(Node* node, ir::ClassDecl& c) {
         auto* op = make<OperatorDeclaration>(std::vector<AttributeSection*>{}, type(m.ret), nullptr, declared_operators().at(mname), params(m.params));
         op->set_modifiers(modifiers_of(mods));
         op->set_body(body);
-        op->set_expression_bodied(lang_ == "csharp" && single_return(m.body));
+        op->set_expression_bodied(csharp_ && single_return(m.body));
         return op;
     }
     auto* md = make<MethodDeclaration>();
     md->set_modifiers(modifiers_of(mods));
     md->set_return_type(type(m.ret));
-    md->set_name(clean(mname));
+    if (const std::size_t dot = mname.rfind('.'); dot != std::string::npos) {   // `Iface.Name`: an explicit implementation of the interface's method
+        md->set_private_implementation_type(named(mname.substr(0, dot)));
+        md->set_name(clean(mname.substr(dot + 1)));
+    } else {
+        md->set_name(clean(mname));
+    }
     type_parameters(m.typeparams, m.tparams, md->type_parameters());
     for (ParameterDeclaration* p : params(m.params)) md->parameters().add(p);
     for (Node* tp : m.tparams) {
         if (Constraint* k = constraint(tp)) md->constraints().add(k);
     }
     md->set_body(body);
-    md->set_expression_bodied(lang_ == "csharp" && md->constraints().empty() && single_return(m.body));   // a lone `return expr;` of a C# method
+    md->set_expression_bodied(csharp_ && md->constraints().empty() && single_return(m.body));   // a lone `return expr;` of a C# method
     return md;
 }
 
@@ -1440,7 +1505,7 @@ Statement* UnitBuilder::switch_stmt(const ir::Switch& s) {
 // where `dispatch` writes the initialiser in its place.
 std::vector<Node*> UnitBuilder::initializers(const std::vector<Node*>& in) {
     std::vector<Node*> stmts = in;
-    if (lang_ != "csharp") return stmts;
+    if (!csharp_) return stmts;
     bool changed = true;
     while (changed) {
         changed = false;
@@ -1633,6 +1698,22 @@ Expression* UnitBuilder::coerce(Node* e, const TypeP& t) {
         }
         return make<CastExpression>(keyword_type("char"), expr(e));
     }
+    if (java_) {
+        // a char constant narrowed to a byte or short is its number
+        if ((tp == ir::Prim::I8 || tp == ir::Prim::I16 || tp == ir::Prim::U8) && ep == ir::Prim::U16) {
+            if (const auto* l = ir::get<ir::Lit>(strip(e))) {
+                if (const auto* sv = std::get_if<std::string>(&l->value)) {
+                    const auto cps = code_points(*sv);
+                    if (!cps.empty()) return int_lit(static_cast<std::int32_t>(cps.front()));
+                }
+                if (const auto* iv = std::get_if<std::int64_t>(&l->value)) return int_lit(static_cast<std::int32_t>(*iv));
+            }
+        }
+        // a constant arm of ?: narrowed to a byte, short or char: C# types the whole expression int unless each arm is cast
+        if (const auto* choice = ir::get<ir::Cond>(strip(e)); choice != nullptr && tp && ep && (tp == ir::Prim::I8 || tp == ir::Prim::I16 || tp == ir::Prim::U16)) {
+            return make<ConditionalExpression>(expr(choice->cond), make<CastExpression>(type(t), expr(choice->then)), make<CastExpression>(type(t), expr(choice->orelse)));
+        }
+    }
     return expr(e);
 }
 
@@ -1699,7 +1780,7 @@ Expression* UnitBuilder::expr(Node* e, bool statement) {
     Expression* r = dispatch(e);
     if (!statement) {
         Node* se = strip(e);
-        if (!ir::is<ir::Lit>(se) && !ir::is<ir::Paren>(se)) {
+        if (!ir::is<ir::Lit>(se) && !ir::is<ir::Paren>(se) && !limit_value(se)) {
             if (range_of(type_of(e)) && is_const(e) && overflows(e)) return make<UncheckedExpression>(r);
         }
     }
@@ -1714,6 +1795,7 @@ Expression* UnitBuilder::literal(const ir::Lit& l, const TypeP& t) {
         const bool single = prim == ir::Prim::F32;
         if (std::isnan(d)) return type_member(single ? "float" : "double", "NaN");
         if (std::isinf(d)) return type_member(single ? "float" : "double", d > 0 ? "PositiveInfinity" : "NegativeInfinity");
+        if (single && std::isinf(static_cast<float>(d))) throw Declined{"literal", "a float literal beyond the range of float"};   // (not the infinity C# would make of it)
         if (single) return make<PrimitiveExpression>(typesystem::ConstantValue(static_cast<float>(d)));
         return make<PrimitiveExpression>(typesystem::ConstantValue(d));
     };
@@ -1741,6 +1823,14 @@ Expression* UnitBuilder::literal(const ir::Lit& l, const TypeP& t) {
     }
     if (const auto* iv = std::get_if<std::int64_t>(&v)) {
         const std::int64_t val = *iv;
+        if (const std::string* cls = class_of(t); cls != nullptr && !cls->starts_with("java.lang.") && !numeric_box(*cls)) {
+            // a number of a class's type is an enum's value the front end knew only as its number (NumberStyles 4, DayOfWeek 1): C#
+            // converts only 0 to an enum implicitly, so the number is cast to it
+            Expression* number = val < std::numeric_limits<std::int32_t>::min() || val > std::numeric_limits<std::int32_t>::max()
+                                     ? static_cast<Expression*>(make<PrimitiveExpression>(typesystem::ConstantValue(val)))
+                                     : int_lit(static_cast<std::int32_t>(val));
+            return make<CastExpression>(type(t), number);
+        }
         if (prim == ir::Prim::U16 && std::get<ir::PrimType>(t->body).encoding) return char_lit(static_cast<char32_t>(val));
         if (prim == ir::Prim::I64) {
             if (val == std::numeric_limits<std::int64_t>::min()) return type_member("long", "MinValue");
@@ -1895,7 +1985,7 @@ Expression* UnitBuilder::dispatch(Node* e) {
         return t;
     }
     if (const auto* x = ir::get<ir::Concat>(e)) {
-        if (x->parts.size() > 2) {
+        if (csharp_ && x->parts.size() > 2) {
             const bool literals_are_text = std::all_of(x->parts.begin(), x->parts.end(), [](Node* p) {
                 const auto* l = ir::get<ir::Lit>(p);
                 return l == nullptr || is_text(l->value);
@@ -1913,6 +2003,14 @@ Expression* UnitBuilder::dispatch(Node* e) {
     if (const auto* x = ir::get<ir::Assign>(e)) {
         Expression* target = expr(x->target);
         if (!x->op) return make<AssignmentExpression>(target, coerce(x->value, type_of(x->target)));
+        if (*x->op == "??") {   // ILSpy's tree has no `??=`: `x = x ?? v`, the same where the place is a local or a field of this or a class
+            Node* place = strip(x->target);
+            const auto* sel = ir::get<ir::Select>(place);
+            if (!ir::is<ir::Name>(place) && !(sel != nullptr && sel->sym && sel->sym->kind == ir::SymKind::Field && (ir::is<ir::This>(sel->obj) || ir::is<ir::TypeName>(sel->obj))))
+                throw Declined{"operator", "the operator ??= on a place found by an expression"};
+            Expression* either = make<BinaryOperatorExpression>(expr(x->target), BinaryOperatorType::NullCoalescing, coerce(x->value, type_of(x->target)));
+            return make<AssignmentExpression>(target, either);
+        }
         const auto op = assignment_operators().find(*x->op);
         if (op == assignment_operators().end()) throw Declined{"operator", "the operator " + *x->op + "="};
         Expression* t = make<AssignmentExpression>(target, op->second, expr(x->value));
@@ -1920,7 +2018,9 @@ Expression* UnitBuilder::dispatch(Node* e) {
         return t;
     }
     if (const auto* x = ir::get<ir::Cond>(e)) {
-        if (Expression* got = null_conditional(*x)) return got;
+        if (csharp_) {
+            if (Expression* got = null_conditional(*x)) return got;
+        }
         Expression* c = expr(x->cond);
         Expression* a = e->type ? coerce(x->then, e->type) : expr(x->then);
         Expression* b = e->type ? coerce(x->orelse, e->type) : expr(x->orelse);
@@ -1939,7 +2039,9 @@ Expression* UnitBuilder::dispatch(Node* e) {
     }
     if (ir::is<ir::Cast>(e)) {
         const auto* x = ir::get<ir::Cast>(e);
-        Expression* t = make<CastExpression>(type(e->type), expr(x->x));
+        Expression* operand = expr(x->x);
+        if (ir::is<ir::Lambda>(strip(x->x))) operand = make<ParenthesizedExpression>(operand);   // `(Func<T>)(() => ...)`: C# reads a cast lambda only in parentheses
+        Expression* t = make<CastExpression>(type(e->type), operand);
         if (x->overflow == ir::Overflow::Trap) return make<CheckedExpression>(t);
         return t;
     }
@@ -1998,7 +2100,7 @@ Expression* UnitBuilder::dispatch(Node* e) {
             } else {
                 for (Node* l : c->labels) {
                     Expression* one = case_label(l, x->expr);
-                    pattern = pattern == nullptr ? one : make<BinaryOperatorExpression>(pattern, BinaryOperatorType::ConditionalOr, one);
+                    pattern = pattern == nullptr ? one : make<BinaryOperatorExpression>(pattern, BinaryOperatorType::PatternOr, one);
                 }
             }
             sw->switch_sections().add(make<SwitchExpressionSection>(pattern, val));
@@ -2075,11 +2177,17 @@ std::string tree_text(SyntaxTree* tree) {
 
 // ---- L2CSharpProgram ----------------------------------------------------------------------------------------------------------------
 
-L2CSharpProgram::L2CSharpProgram(std::span<ir::Node* const> units) : units_(units.begin(), units.end()) {
+L2CSharpProgram::L2CSharpProgram(std::span<ir::Node* const> units, L2CSharpOptions options) : options_(std::move(options)), units_(units.begin(), units.end()) {
     for (ir::Node* n : units_) {
-        auto* u = ir::get<ir::Unit>(n);
-        if (u == nullptr) throw UsageError("the C# back end writes Unit nodes");
-        for (ir::Node* c : u->types) index(c);
+        if (ir::get<ir::Unit>(n) == nullptr) throw UsageError("the C# back end writes Unit nodes");
+    }
+    if (options_.java_registry != nullptr) {   // Java's library and semantics, restated as .NET's
+        translate::rules::java_csharp::Result restated = translate::rules::java_csharp::lower(arena_, units_, *options_.java_registry);
+        units_ = std::move(restated.units);
+        runtime_ = std::move(restated.runtime);
+    }
+    for (ir::Node* n : units_) {
+        for (ir::Node* c : ir::get<ir::Unit>(n)->types) index(c);
     }
 }
 
@@ -2118,6 +2226,13 @@ const std::vector<L2File>& L2CSharpProgram::files() {
         for (int k = 2; taken.contains(name); ++k) name = stem + "_" + std::to_string(k);   // (two units of one stem would be one file)
         taken.insert(name);
         out.push_back({name + ".cs", l2_plain::tree_text(tree)});
+    }
+    for (const std::string& r : runtime_) {   // (a set: by name)
+        std::string runtime_text = fs::read_text(options_.runtime_dir / (r + ".cs"));
+        if (r == "JavaCharTypes") {   // (the one table of Java's Unicode categories, which the C and C++ translations carry too)
+            runtime_text = cb::text::replace_all(runtime_text, "/*JAVA_CHAR_TYPES*/", fs::read_text(options_.runtime_dir.parent_path().parent_path() / "runtime" / "java_char_types.inc"));
+        }
+        out.push_back({r + ".cs", cb::text::replace_all(runtime_text, "\r\n", "\n")});
     }
     files_ = std::move(out);
     return *files_;

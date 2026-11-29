@@ -621,4 +621,22 @@ cli::Command command(base::Corpus& corpus, Ledger& ledger) {
     return c;
 }
 
+std::vector<std::string> side_by_side(const Function& fa, const Function& fb) {
+    Interner interner;
+    const std::vector<int> sa = interner.all(fa.shape), sb = interner.all(fb.shape);
+    std::vector<std::string> lines;
+    for (const auto& op : SeqMatcher(sa, sb).opcodes()) {
+        if (op.tag == SeqMatcher::Tag::Equal) {
+            for (int i = op.i1, j = op.j1; i < op.i2; ++i, ++j) {
+                const std::size_t x = static_cast<std::size_t>(i), y = static_cast<std::size_t>(j);
+                lines.push_back(std::format("{} {:x} {:<36} {:x} {}", fa.text[x] == fb.text[y] ? " " : "~", fa.rows[x].address, fa.rows[x].text, fb.rows[y].address, fb.rows[y].text));
+            }
+            continue;
+        }
+        for (int i = op.i1; i < op.i2; ++i) lines.push_back(std::format("- {:x} {}", fa.rows[static_cast<std::size_t>(i)].address, fa.rows[static_cast<std::size_t>(i)].text));
+        for (int j = op.j1; j < op.j2; ++j) lines.push_back(std::format("+ {:47} {:x} {}", "", fb.rows[static_cast<std::size_t>(j)].address, fb.rows[static_cast<std::size_t>(j)].text));
+    }
+    return lines;
+}
+
 }  // namespace cb::compare::versions

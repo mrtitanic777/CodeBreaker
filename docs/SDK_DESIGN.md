@@ -57,8 +57,12 @@ docs/sdk/              the reference (generated from include/cb) and the concept
 
 1. **One concept, one owner.** Each idea (a binary, a function, an L2 node, a CPU, a verdict) has exactly one type and one area. A
    second copy is a bug (see ENGINE_UNIFICATION.md).
-2. **Areas have a public face.** Each area keeps its outward headers in one place (`src/<area>/api/` or a single `<area>.hpp`)
-   and everything else is private to it. Other areas include only the public face. A checker enforces it (phase 1).
+2. **Areas have a public face.** An area's headers are its public face unless it marks them private: a header under a `detail/`
+   or `internal/` folder, or named `*_internal`, `*_impl`, `*_private` or `*_detail`, is included only from its own area. What
+   another area needs is made public (a small header of its own: `engine/argument_sizes.hpp`, `compare::side_by_side`), never
+   reached through the private one. The `app.layers` test enforces it with no list of exceptions. (Phase 0 measured each
+   area's outward headers; nearly all are one header per component -- a format's reader, a CPU, a machine -- which is a public
+   face already, so no `api/` folder is needed: moving them would rewrite thousands of includes and gain nothing.)
 3. **Layers point one way.** core, base -> formats -> decompile, emulate -> translate, verify -> engine, lanes -> app, ui, sdk. An
    include that points up is a build error.
 4. **Data, not code, where it's data.** Tables (NIDs, opcodes, formats, compiler versions, platform descriptions) live in `config/`
@@ -206,3 +210,32 @@ The inventory is [docs/sdk/inventory.md](sdk/inventory.md) (regenerate: `python 
   (ee3aa0c5a), regress a command in app (bbfe805c5), and the one emulator's CPU adapters (engine/pcode_*, 110 files) are
   emulate/cpu (cb::emulate::pcode_*). Every include of product code now points down; app.layers keeps it so. Next: phase 1's
   public faces (one public header set per area).
+- 2026-11-28: phase 2, the first cut. `include/cb`: `cb.h` (version, `cb_init`/`cb_shutdown`, `cb_status`, `cb_last_error`, `cb_string`, the
+  handles), `binary.h` (open any file: format, processor, sections, imports, exports, the functions it names), `disasm.h` (the one
+  disassembler: every processor of source/processors through its SLEIGH description, with length, flow and target), `decompile.h` (a
+  function or a module as C), `version.h`, and `cb.hpp` (RAII, `std::string_view`, `std::span`, exceptions). 35 functions, all `cb_<noun>_<verb>`.
+  `src/sdk` implements them over formats/inspect, source/processors (its pooled SLEIGH readers, now `read_instructions`), decompile/decompiler
+  and engine/lane_kit, and includes nothing else of the engines (test sdk.includes.only_public_faces). Two pieces moved to their one owner on
+  the way: the pooled instruction read (source/processors, which read_described now lists from) and cutting one function out of a module's C
+  (decompile::decompiler::function_in, which the MCP server's decompile_function now calls too). `cbsdk.dll` + `cbsdk.lib` export only the
+  `cb_*` names the headers declare (the export list is read from the headers at configure time; ELF: a version script) and carry the version
+  (resource, `cb_version`). `cmake --install build --component sdk --prefix P`: `bin/` (cbsdk.dll, decompiler.exe, the engine DLLs),
+  `include/cb`, `lib/`, `lib/cmake/CodeBreaker` (`find_package(CodeBreaker 0.1)`, target `CodeBreaker::cbsdk`), `share/codebreaker` (the data
+  root cb_init finds beside bin/: config/ and the processors' compiled descriptions), `share/doc/codebreaker/reference`. Samples 1-3
+  (HelloBinary in C, HelloDecompile in C++, DisasmAnyCpu in C) on `samples/framework`, built against the installed SDK and run against
+  `tests/sdk/golden` in the gate (`tools\sdk\samples.cmd`, the gate's SDK step). The reference (`docs/sdk/reference`: an index, a page per
+  header and per function, with the samples and tests that call it) is made from the headers' comments by `tools\sdk\reference.cmd`; the
+  tests keep it current, keep every function called by a sample or a test, and keep every name of `tools/sdk/abi_baseline.txt` declared.
+  Speed: `cb_sdk_bench` times each call against the one it wraps. Left for later: `cb_function_verdict` (with judge.h, phase 3: it needs the
+  function store and a profile), `cb_cancel` and progress (no sample needs them yet), `cb_binary_open` from bytes (the readers take a path),
+  resources and symbols in binary.h, functions found by analysis (the list is the entry point and the exports), a Debug cbsdk, the Linux
+  build of cbsdk (written, not built).
+- 2026-11-28: phase 1 done: public faces (rule 2 as now written). Measured first (work/sdk-faces/faces.py): the headers other
+  areas include are, nearly all, one header per component (a format's reader, a CPU, a machine), already a face. The leaks were the
+  five private headers reached from other areas; each now has a public piece of its own: `engine/argument_sizes.hpp`
+  (cb::engine::ArgumentSizes, the import argument sizes analyze's command builds without the lane kit's whole environment, out of
+  lane_kit_internal), `engine::machine_of_file` (lane_kit.hpp), `compare::versions::side_by_side` (the MCP server's diff_function
+  listing, which reached into compare's sequence matcher), `analyze::report::load_image` (the engine's source pipeline, which
+  reached into the report's loader). formats/xex/src is the XEX reader's library, shared with the game runtime by
+  formats/xex/reader.cmake, not a private header. The check is a second app.layers test
+  (private_headers_are_included_only_from_their_own_area), with no list: the tree has none.

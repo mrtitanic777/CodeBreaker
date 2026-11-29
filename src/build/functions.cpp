@@ -15,6 +15,7 @@
 #include "core/process.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "decompile/period16.hpp"
 
 namespace cb::build::functions {
 
@@ -454,6 +455,9 @@ struct FunctionBuilder::Impl {
     std::mutex links_mutex;
     std::map<stdfs::path, std::string> link_logs;   // what the linker said last, by folder
 
+    mutable std::mutex made_mutex;
+    std::map<stdfs::path, MadeObject> made;   // how each object was made last, by its path
+
     int jobs_for(std::optional<int> jobs) const { return jobs && *jobs > 0 ? *jobs : parallel::workers(options.workers); }
 
     // Link: <outdir>/m.dll from the lines of m.lnk. Returns the DLL's path, or nullopt and the reason.
@@ -641,18 +645,40 @@ std::string FunctionBuilder::compile(const Compiler& cc, std::span<const std::st
         if (impl_->serve_depth > 0) {
             if (header) {
                 const auto it = impl_->served_objects.find(served_key(*header, cflags, text));
-                if (it != impl_->served_objects.end()) {
+                if (it != impl_->served_objects.end() && !cc.period16) {
                     ++impl_->counts.served;
                     if (!it->second.error.empty()) return it->second.error;
                     write_source(outdir / (std::string(stem) + ".c"), std::string(kHeaderInclude) + std::string(text) + "\n");
                     fs::write_file(outdir / (std::string(stem) + ".obj"), it->second.object);
+                    note_compiled(cc, adjust_flags(cflags, text), outdir, stem, text);
                     return "";
                 }
             }
             ++impl_->counts.compiled;
         }
     }
-    return compile_kept(cc, adjust_flags(cflags, text), outdir, stem, text, header).why;
+    const std::string spelled = cc.period16 ? decompile::period16::text(text) : std::string(text);
+    const std::vector<std::string> flags = adjust_flags(cflags, spelled);
+    std::string why = compile_kept(cc, flags, outdir, stem, spelled, header).why;
+    if (why.empty()) note_compiled(cc, flags, outdir, stem, spelled);
+    return why;
+}
+
+void FunctionBuilder::note_compiled(const Compiler& cc, std::span<const std::string> flags, const stdfs::path& outdir, std::string_view stem,
+                                    std::string_view text) {
+    note_made(outdir / (std::string(stem) + ".obj"), {fs::to_text(cc.exe.stem()), std::vector<std::string>(flags.begin(), flags.end()),
+                                                     std::string(stem) + ".c", std::string(kHeaderInclude) + std::string(text) + "\n", outdir});
+}
+
+void FunctionBuilder::note_made(const stdfs::path& object, MadeObject made) {
+    std::lock_guard lock(impl_->made_mutex);
+    impl_->made.insert_or_assign(object.lexically_normal(), std::move(made));
+}
+
+std::optional<MadeObject> FunctionBuilder::made(const stdfs::path& object) const {
+    std::lock_guard lock(impl_->made_mutex);
+    const auto it = impl_->made.find(object.lexically_normal());
+    return it == impl_->made.end() ? std::nullopt : std::optional<MadeObject>(it->second);
 }
 
 std::vector<std::string> FunctionBuilder::never_set_kept(const Compiler& cc, std::span<const std::string> cflags,
@@ -681,7 +707,9 @@ std::vector<std::string> FunctionBuilder::never_set_kept(const Compiler& cc, std
 }
 
 std::vector<std::string> FunctionBuilder::never_set(const Compiler& cc, std::span<const std::string> cflags, const stdfs::path& outdir,
-                                                    std::string_view stem, std::string_view text) {
+                                                    std::string_view stem, std::string_view engine_text) {
+    const std::string spelled = cc.period16 ? decompile::period16::text(engine_text) : std::string();
+    const std::string_view text = cc.period16 ? std::string_view(spelled) : engine_text;
     const std::optional<std::string> header = header_key(outdir);
     if (header) {
         std::lock_guard lock(impl_->served_mutex);
@@ -837,7 +865,11 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
         }
     }
     // a C name compiled as __stdcall with an open argument list is the symbol `_name`
-    for (const auto& [name, import] : in.imports) lines.push_back(std::format("import _{} {}.{}", name, import.module, import.ordinal));
+    // (one declared __pascal, called in the SDK's order, is NAME: decompile/calls16)
+    for (const auto& [name, import] : in.imports) {
+        const bool sdk_order = in.pascal_imports.contains(name);
+        lines.push_back(std::format("import {}{} {}.{}", sdk_order ? "" : "_", sdk_order ? text::upper(name) : name, import.module, import.ordinal));
+    }
     auto [dll, why] = impl_->link(tools.wlink, wcc.env, outdir, lines);
     // A segment holds 64K. Where the rebuilt functions of one of the original's segments come to more (other compiler; or
     // the decompiler took a table for code and wrote pages of it), the largest are replaced by stand-ins until the rest

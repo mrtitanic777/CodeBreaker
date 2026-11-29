@@ -30,7 +30,12 @@
 ****************************************************************************/
 
 
+#include <unordered_map>
+
+#include "../../l2body.hpp"
+
 #include "cvars.h"
+#include "cmacadd.h"
 #include "i64.h"
 #include "cfeinfo.h"
 #include "toggles.h"
@@ -473,12 +478,13 @@ static void DeadMsg( FrontRun& front )
 }
 
 
-static void StartNewBlock( FrontRun& front )
+/* a block of this type (the token that opens it) */
+static void StartBlock( FrontRun& front, TOKEN type )
 {
     BLOCKPTR    block;
 
     block = static_cast<BLOCKPTR>(CMemAlloc( front, sizeof( BLOCKDEFN ) ));
-    block->block_type = front.cvars.CurToken;
+    block->block_type = type;
     block->top_label = 0;
     block->continue_label = 0;
     block->break_label = 0;
@@ -486,6 +492,11 @@ static void StartNewBlock( FrontRun& front )
     block->prev_loop = front.cstmt.LoopStack;
     block->gen_endblock = false;
     front.cstmt.BlockStack = block;
+}
+
+static void StartNewBlock( FrontRun& front )
+{
+    StartBlock( front, front.cvars.CurToken );
 }
 
 
@@ -631,12 +642,11 @@ static void DefaultStmt( FrontRun& front )
 }
 
 
-static void ElseStmt( FrontRun& front )
+/* `else`, its token taken */
+static void ElseOf( FrontRun& front )
 {
     LABEL_INDEX if_label;
 
-    front.cvars.SrcLoc = front.cvars.TokenLoc;
-    NextToken(front);
     front.cstmt.BlockStack->block_type = T_ELSE;
     if_label = front.cstmt.BlockStack->break_label;
     if( front.cvars.DeadCode == 0 ) {
@@ -646,6 +656,13 @@ static void ElseStmt( FrontRun& front )
         front.cstmt.BlockStack->break_label = 0;
     }
     DropLabel( front, if_label );
+}
+
+static void ElseStmt( FrontRun& front )
+{
+    front.cvars.SrcLoc = front.cvars.TokenLoc;
+    NextToken(front);
+    ElseOf( front );
 }
 
 
@@ -674,13 +691,19 @@ static void PushBlock( FrontRun& front )
 }
 
 
-static void NewLoop( FrontRun& front )
+/* a loop's block, of this type */
+static void NewLoopOf( FrontRun& front, TOKEN type )
 {
-    StartNewBlock(front);
+    StartBlock( front, type );
     front.cstmt.LoopStack = front.cstmt.BlockStack;
     front.cstmt.LoopStack->top_label = NextLabel(front);
     DropLabel( front, front.cstmt.LoopStack->top_label );
     ++front.cvars.LoopDepth;
+}
+
+static void NewLoop( FrontRun& front )
+{
+    NewLoopOf( front, front.cvars.CurToken );
 }
 
 
@@ -1150,25 +1173,29 @@ static void FixupC99MainReturn( FrontRun& front, SYM_HANDLE func_result_handle, 
 }
 
 
-void Statement( FrontRun& front )
-{
-    LABEL_INDEX         end_of_func_label;
-    SYM_HANDLE          func_result_handle;
-    TREEPTR             tree;
-    bool                return_at_outer_level;
-    bool                skip_to_next_token;
-    bool                declaration_allowed;
+/*
+ * What a function's body keeps from its `{` to its `}`: Statement reads the statements from the text between them,
+ * L2Statement takes them from its caller's builder (l2body.hpp); both begin and end a body as these two do.
+ */
+struct FuncBody {
+    LABEL_INDEX         end_of_func_label = 0;
+    SYM_HANDLE          func_result_handle = SYM_NULL;
+    TREEPTR             tree = NULL;            /* the OPR_LABELCOUNT node */
+    bool                return_at_outer_level = false;
     struct return_info  return_info;
+};
+
+static void BeginFuncBody( FrontRun& front, FuncBody& body )
+{
     SYM_ENTRY           sym;
 
     ++front.cvars.FuncCount;
-    return_info.with = RETURN_WITH_NONE; /* indicate no return statements */
-    return_info.with_expr = false;
+    body.return_info.with = RETURN_WITH_NONE; /* indicate no return statements */
+    body.return_info.with_expr = false;
     front.cvars.CompFlags.label_dropped = false;
     front.cvars.CompFlags.addr_of_auto_taken = false;
-    end_of_func_label = 0;
-    return_at_outer_level = false;
-    declaration_allowed = false;
+    body.end_of_func_label = 0;
+    body.return_at_outer_level = false;
     front.cvars.DeadCode = 0;
     front.cvars.LoopDepth = 0;
     front.cvars.LabelIndex = 0;
@@ -1182,14 +1209,26 @@ void Statement( FrontRun& front )
     StartNewBlock(front);
     NextToken(front);                        // skip over {
     ++front.cvars.SymLevel;
-    tree = LeafNode( front, OPR_LABELCOUNT );
-    AddStmt( front, tree );
+    body.tree = LeafNode( front, OPR_LABELCOUNT );
+    AddStmt( front, body.tree );
     if( GrabLabels(front) == 0 ) {
         GetLocalVarDecls(front);
     }
-    func_result_handle = MakeNewDotSym( front, &sym, 'R', front.cvars.CurFunc->sym_type->object, SC_AUTO );
+    body.func_result_handle = MakeNewDotSym( front, &sym, 'R', front.cvars.CurFunc->sym_type->object, SC_AUTO );
     sym.flags |= SYM_FUNC_RETURN_VAR;
-    SymReplace( front, &sym, func_result_handle );
+    SymReplace( front, &sym, body.func_result_handle );
+}
+
+static void EndFuncBody( FrontRun& front, FuncBody& body, bool skip_to_next_token );
+
+void Statement( FrontRun& front )
+{
+    FuncBody            body;
+    bool                skip_to_next_token;
+    bool                declaration_allowed;
+
+    declaration_allowed = false;
+    BeginFuncBody( front, body );
     for( ;; ) {
         front.cvars.CompFlags.pending_dead_code = false;
         if( GrabLabels(front) == 0
@@ -1289,18 +1328,18 @@ void Statement( FrontRun& front )
             continue;
 #endif
         case T_RETURN:
-            ReturnStmt( front, func_result_handle, &return_info );
+            ReturnStmt( front, body.func_result_handle, &body.return_info );
             if( front.cstmt.BlockStack->prev_block == NULL ) {
-                return_at_outer_level = true;
+                body.return_at_outer_level = true;
             }
             MustRecog( front, T_SEMI_COLON );
             if( front.cvars.SymLevel != 1
               || front.cvars.CurToken != T_RIGHT_BRACE
               || front.cstmt.BlockStack->block_type != T_LEFT_BRACE ) {
-                if( end_of_func_label == 0 ) {
-                    end_of_func_label = NextLabel(front);
+                if( body.end_of_func_label == 0 ) {
+                    body.end_of_func_label = NextLabel(front);
                 }
-                Jump( front, end_of_func_label );
+                Jump( front, body.end_of_func_label );
             }
             if( front.cstmt.BlockStack->block_type != T_LEFT_BRACE )
                 break;
@@ -1379,36 +1418,43 @@ void Statement( FrontRun& front )
             NextToken(front);
         }
     }
+    EndFuncBody( front, body, skip_to_next_token );
+}
+
+static void EndFuncBody( FrontRun& front, FuncBody& body, bool skip_to_next_token )
+{
+    TREEPTR             tree;
+
     /* C99 has special semantics for return value of main() */
     if( ( front.cvars.CompVars.cstd > STD_C89 )
       && strcmp( front.cvars.CurFunc->name, "main" ) == 0 ) {
-        if( !return_at_outer_level ) {
-            FixupC99MainReturn( front, func_result_handle, &return_info );
-            return_at_outer_level = true;
+        if( !body.return_at_outer_level ) {
+            FixupC99MainReturn( front, body.func_result_handle, &body.return_info );
+            body.return_at_outer_level = true;
         }
     }
-    if( !return_info.with_expr ) {   /* no return values present */
+    if( !body.return_info.with_expr ) {   /* no return values present */
         if( front.cvars.DeadCode == 0
           && !front.cvars.CurFunc->attribs.naked ) {
             CheckRetValue(front);
         }
-    } else if( !return_at_outer_level ) {
+    } else if( !body.return_at_outer_level ) {
         if( front.cvars.DeadCode == 0
           && !front.cvars.CurFunc->attribs.naked ) {
             CWarn2p( front, ERR_MISSING_RETURN_VALUE, front.cvars.CurFunc->name );
         }
     }
-    if( end_of_func_label != 0 ) {
-        DropLabel( front, end_of_func_label );
+    if( body.end_of_func_label != 0 ) {
+        DropLabel( front, body.end_of_func_label );
     }
     front.cvars.DeadCode = 0;
-    tree->op.u2.label_count = front.cvars.LabelIndex;
+    body.tree->op.u2.label_count = front.cvars.LabelIndex;
     tree = LeafNode( front, OPR_FUNCEND );
-    if( !return_info.with_expr ) {
+    if( !body.return_info.with_expr ) {
         tree->u.expr_type = NULL;
         tree->op.u2.sym_handle = SYM_NULL;
     } else {
-        tree->op.u2.sym_handle = func_result_handle;
+        tree->op.u2.sym_handle = body.func_result_handle;
         SetFuncReturnNode( front, tree );
     }
     AddStmt( front, tree );
@@ -1441,4 +1487,813 @@ void Statement( FrontRun& front )
     if( front.cvars.CompFlags.addr_of_auto_taken ) {
         front.cvars.CurFunc->flags &= ~ SYM_OK_TO_RECURSE;
     }
+}
+
+
+/*
+ * A function body given by the host (build/x86cc/l2body.hpp) rather than read from the text: the text's body holds no statements
+ * (its `{`, the declarations of its locals, `}`), and the statements are the builder's calls. Each call does what Statement and
+ * GetExpr do at the same point of the same C, without the tokens: the token the parser would look at is the call itself or the
+ * `Next` it is given, so the trees, the labels and the blocks are the ones the text gives.
+ */
+namespace {
+
+namespace x86cc = cb::build::x86cc;
+
+TOKEN TokenOf( x86cc::BinaryOp op )
+{
+    switch( op ) {
+    case x86cc::BinaryOp::Add: return( T_PLUS );
+    case x86cc::BinaryOp::Sub: return( T_MINUS );
+    case x86cc::BinaryOp::Mul: return( T_TIMES );
+    case x86cc::BinaryOp::Div: return( T_DIV );
+    case x86cc::BinaryOp::Rem: return( T_PERCENT );
+    case x86cc::BinaryOp::Shl: return( T_LSHIFT );
+    case x86cc::BinaryOp::Shr: return( T_RSHIFT );
+    case x86cc::BinaryOp::And: return( T_AND );
+    case x86cc::BinaryOp::Or:  return( T_OR );
+    case x86cc::BinaryOp::Xor: return( T_XOR );
+    case x86cc::BinaryOp::Eq:  return( T_EQ );
+    case x86cc::BinaryOp::Ne:  return( T_NE );
+    case x86cc::BinaryOp::Lt:  return( T_LT );
+    case x86cc::BinaryOp::Le:  return( T_LE );
+    case x86cc::BinaryOp::Gt:  return( T_GT );
+    case x86cc::BinaryOp::Ge:  return( T_GE );
+    }
+    return( T_NULL );
+}
+
+TOKEN TokenOf( x86cc::AssignOp op )
+{
+    switch( op ) {
+    case x86cc::AssignOp::Set: return( T_EQUAL );
+    case x86cc::AssignOp::Add: return( T_PLUS_EQUAL );
+    case x86cc::AssignOp::Sub: return( T_MINUS_EQUAL );
+    case x86cc::AssignOp::Mul: return( T_TIMES_EQUAL );
+    case x86cc::AssignOp::Div: return( T_DIV_EQUAL );
+    case x86cc::AssignOp::Rem: return( T_PERCENT_EQUAL );
+    case x86cc::AssignOp::Shl: return( T_LSHIFT_EQUAL );
+    case x86cc::AssignOp::Shr: return( T_RSHIFT_EQUAL );
+    case x86cc::AssignOp::And: return( T_AND_EQUAL );
+    case x86cc::AssignOp::Or:  return( T_OR_EQUAL );
+    case x86cc::AssignOp::Xor: return( T_XOR_EQUAL );
+    }
+    return( T_NULL );
+}
+
+class FrontBodyBuilder final : public x86cc::BodyBuilder {
+public:
+    FrontBodyBuilder( FrontRun& front, FuncBody& body ) : front_( front ), body_( body ) {}
+
+    /* -- expressions */
+
+    void expression_start() override
+    {
+        L2ExprStart( front_ );
+        plist_ = NULL;      /* (GetExpr's own) */
+    }
+
+    Value name( std::string_view id, bool called ) override
+    {
+        std::string text( id );
+        TREEPTR     t;
+
+        if( MacroLookup( front_, text.c_str() ) != NULL ) {
+            fail( text + " is a macro" );
+            return( wrap( IntLeaf( front_, 0 ) ) );
+        }
+        t = NameLeaf( front_, text.c_str(), called );
+        if( t == NULL ) {
+            fail( "no symbol named " + text );
+            t = IntLeaf( front_, 0 );
+        }
+        return( wrap( t ) );
+    }
+
+    std::optional<x86cc::Macro> macro( std::string_view id ) override
+    {
+        std::string     text( id );
+        MEPTR           mentry;
+        const char      *p;
+        TOKEN           token;
+        x86cc::Macro    out;
+
+        mentry = MacroLookup( front_, text.c_str() );
+        if( mentry == NULL || MacroIsSpecial( mentry ) || (mentry->macro_flags & (MFLAG_HIDDEN | MFLAG_HAS_VAR_ARGS)) ) {
+            return( std::nullopt );
+        }
+        out.params = ( mentry->u.parm_count == 0 ) ? -1 : GetMacroParmCount( mentry );
+        /* the replacement list as DumpMacroDefn reads it */
+        p = reinterpret_cast<const char *>( mentry ) + mentry->macro_defn;
+        while( (token = static_cast<TOKEN>( GetMtoken( p ) )) != T_NULL ) {
+            p += SIZE_MTOKEN;
+            switch( token ) {
+            case T_CONSTANT:
+            case T_PPNUMBER:
+            case T_ID:
+            case T_UNEXPANDABLE_ID:
+                out.body.push_back( { std::string( p ), -1 } );
+                p += strlen( p ) + 1;
+                break;
+            case T_WHITE_SPACE:
+                break;
+            case T_MACRO_PARM:
+                out.body.push_back( { std::string(), static_cast<int>( GetMparm( p ) ) } );
+                p += SIZE_MPARM;
+                break;
+            case T_STRING:
+            case T_LSTRING:
+            case T_BAD_TOKEN:
+            case T_BAD_CHAR:
+            case T_MACRO_VAR_PARM:
+            case T_MACRO_SHARP:
+            case T_MACRO_SHARP_SHARP:
+                return( std::nullopt );
+            default:
+                out.body.push_back( { std::string( TokenString[token] ), -1 } );
+                break;
+            }
+        }
+        mentry->macro_flags |= MFLAG_REFERENCED;    /* (as the scanner marks one it expands) */
+        return( out );
+    }
+
+    Value integer( std::uint64_t bits, x86cc::IntType type ) override
+    {
+        DATA_TYPE   dt;
+
+        switch( type ) {
+        case x86cc::IntType::UInt:      dt = TYP_UINT; break;
+        case x86cc::IntType::Long:      dt = TYP_LONG; break;
+        case x86cc::IntType::ULong:     dt = TYP_ULONG; break;
+        case x86cc::IntType::LongLong:  dt = TYP_LONG64; break;
+        case x86cc::IntType::ULongLong: dt = TYP_ULONG64; break;
+        default:                        dt = TYP_INT; break;
+        }
+        return( wrap( IntConstLeaf( front_, dt, bits ) ) );
+    }
+
+    Value binary( x86cc::BinaryOp op, Value left, Value right ) override
+    {
+        TREEPTR     l = tree( left );
+        TREEPTR     r = tree( right );
+        TOKEN       token = TokenOf( op );
+
+        /* as GetExpr reduces each class of operator */
+        switch( op ) {
+        case x86cc::BinaryOp::Add:
+        case x86cc::BinaryOp::Sub:
+            return( wrap( AddOp( front_, l, token, r ) ) );
+        case x86cc::BinaryOp::Mul:
+        case x86cc::BinaryOp::Div:
+        case x86cc::BinaryOp::Rem:
+            return( wrap( BinOp( front_, RValue( front_, l ), token, r ) ) );
+        case x86cc::BinaryOp::Shl:
+        case x86cc::BinaryOp::Shr:
+            return( wrap( ShiftOp( front_, l, token, r ) ) );
+        case x86cc::BinaryOp::And:
+        case x86cc::BinaryOp::Or:
+        case x86cc::BinaryOp::Xor:
+            return( wrap( IntOp( front_, l, token, r ) ) );
+        default:
+            return( wrap( RelOp( front_, l, token, r ) ) );
+        }
+    }
+
+    Value unary( x86cc::UnaryOp op, Value x ) override
+    {
+        TREEPTR     t = tree( x );
+
+        switch( op ) {
+        case x86cc::UnaryOp::Deref:      return( wrap( L2Prefix( front_, T_TIMES, t ) ) );
+        case x86cc::UnaryOp::Address:    return( wrap( L2Prefix( front_, T_AND, t ) ) );
+        case x86cc::UnaryOp::Not:        return( wrap( L2Prefix( front_, T_EXCLAMATION, t ) ) );
+        case x86cc::UnaryOp::Neg:        return( wrap( L2Prefix( front_, T_MINUS, t ) ) );
+        case x86cc::UnaryOp::Complement: return( wrap( L2Prefix( front_, T_TILDE, t ) ) );
+        case x86cc::UnaryOp::Plus:       return( wrap( L2Prefix( front_, T_PLUS, t ) ) );
+        case x86cc::UnaryOp::PreInc:     return( wrap( L2Prefix( front_, T_PLUS_PLUS, t ) ) );
+        case x86cc::UnaryOp::PreDec:     return( wrap( L2Prefix( front_, T_MINUS_MINUS, t ) ) );
+        case x86cc::UnaryOp::PostInc:    return( wrap( L2Postfix( front_, T_PLUS_PLUS, t ) ) );
+        case x86cc::UnaryOp::PostDec:    return( wrap( L2Postfix( front_, T_MINUS_MINUS, t ) ) );
+        }
+        return( x );
+    }
+
+    Value assign( x86cc::AssignOp op, Value target, Value value ) override
+    {
+        return( wrap( L2Assign( front_, tree( target ), TokenOf( op ), tree( value ) ) ) );
+    }
+
+    Type type( std::string_view text ) override
+    {
+        std::string s( text );
+        TYPEPTR     typ;
+
+        /* (read once: the front end keeps one type for each, a pointer type too, so a second reading gives the first's) */
+        if( const auto known = types_.find( s ); known != types_.end() ) {
+            return( Type{ known->second } );
+        }
+        typ = L2TypeName( front_, s.c_str() );
+        if( typ == NULL ) {
+            fail( "not a type: " + s );
+            return( Type{ GetType( front_, TYP_INT ) } );
+        }
+        types_.emplace( std::move( s ), typ );
+        return( Type{ typ } );
+    }
+
+    std::optional<Type> base_type( std::string_view words ) override
+    {
+        std::string     s( words );
+        std::string     word;
+        size_t          at;
+        size_t          end;
+        type_modifiers  mods;
+        TYPEPTR         typ;
+
+        /* (a word the preprocessor would expand is read as text) */
+        for( at = s.find_first_not_of( ' ' ); at != std::string::npos; at = s.find_first_not_of( ' ', end ) ) {
+            end = s.find( ' ', at );
+            word = s.substr( at, end == std::string::npos ? std::string::npos : end - at );
+            if( MacroLookup( front_, word.c_str() ) != NULL ) {
+                return( std::nullopt );
+            }
+            if( end == std::string::npos ) {
+                break;
+            }
+        }
+        typ = L2BaseType( front_, s.c_str(), &mods );
+        if( typ == NULL ) {
+            return( std::nullopt );
+        }
+        return( Type{ typ, static_cast<std::uint32_t>( mods ) } );
+    }
+
+    Type pointer_to( Type to ) override
+    {
+        type_modifiers  mods = static_cast<type_modifiers>( to.mods );
+        TYPEPTR         typ;
+
+        typ = L2PointerTo( front_, static_cast<TYPEPTR>( to.type ), &mods );
+        return( Type{ typ, static_cast<std::uint32_t>( mods ) } );
+    }
+
+    Value cast( Type type, Value x ) override
+    {
+        return( wrap( L2Cast( front_, static_cast<TYPEPTR>( type.type ), tree( x ) ) ) );
+    }
+
+    Value member( Value object, std::string_view field, bool arrow ) override
+    {
+        std::string s( field );
+
+        return( wrap( L2Member( front_, tree( object ), s.c_str(), arrow ) ) );
+    }
+
+    Value index( Value array, Value i ) override
+    {
+        return( wrap( L2Index( front_, tree( array ), tree( i ) ) ) );
+    }
+
+    Value comma( Value left, Value right ) override
+    {
+        return( wrap( L2Comma( front_, tree( left ), tree( right ) ) ) );
+    }
+
+    Logic logical_left( bool and_, Value left ) override
+    {
+        Logic   logic;
+
+        logic.and_ = and_;
+        logic.tree = L2LogicalLeft( front_, tree( left ), and_, &logic.skipped );
+        return( logic );
+    }
+
+    Value logical( Logic left, Value right ) override
+    {
+        return( wrap( L2Logical( front_, static_cast<TREEPTR>( left.tree ), left.and_, tree( right ), left.skipped ) ) );
+    }
+
+    Value call_start( Value function, bool has_args ) override
+    {
+        return( wrap( L2CallStart( front_, tree( function ), &plist_, has_args ) ) );
+    }
+
+    void call_arg( Value arg ) override
+    {
+        L2CallArg( front_, tree( arg ), &plist_ );
+    }
+
+    Value call_end( Value last ) override
+    {
+        return( wrap( L2CallEnd( front_, tree( last ), &plist_ ) ) );
+    }
+
+    /* -- statements */
+
+    void statement() override
+    {
+        /* the top of Statement's loop */
+        front_.cvars.CompFlags.pending_dead_code = false;
+    }
+
+    void label( std::string_view name ) override
+    {
+        std::string s( name );
+        LABELPTR    label;
+
+        /* as GrabLabels takes one */
+        label = LkLabel( front_, s.c_str() );
+        if( label->defined ) {
+            CErr2p( front_, ERR_LABEL_ALREADY_DEFINED, label->name );
+        } else {
+            DropLabel( front_, label->ref_list );
+            label->defined = true;
+        }
+    }
+
+    void expression( Value value, x86cc::Next next ) override
+    {
+        /* as StmtExpr, with the expression made */
+        if( front_.cvars.DeadCode == 1 ) {
+            DeadMsg( front_ );
+        }
+        if( front_.cvars.CompFlags.meaningless_stmt ) {
+            CheckUseful( front_ );
+        }
+        AddStmt( front_, tree( value ) );
+        if( front_.cvars.CompFlags.pending_dead_code ) {
+            front_.cvars.DeadCode = 1;
+        }
+        after( next );
+    }
+
+    void empty( x86cc::Next next ) override
+    {
+        after( next );
+    }
+
+    void return_value( Value value, x86cc::Next next ) override
+    {
+        TYPEPTR     func_type;
+        TREEPTR     t;
+
+        /* as ReturnStmt */
+        func_type = front_.cvars.CurFunc->sym_type->object;
+        SkipTypedefs( func_type );
+        t = RValue( front_, tree( value ) );
+        CheckRetType( front_, t );
+        t = FixupAss( front_, t, func_type );
+        t = ExprNode( front_, NULL, OPR_RETURN, t );
+        t->u.expr_type = func_type;
+        t->op.u2.sym_handle = body_.func_result_handle;
+        AddStmt( front_, t );
+        body_.return_info.with_expr = true;
+        returned( RETURN_WITH_EXPR, next );
+    }
+
+    void return_void( x86cc::Next next ) override
+    {
+        returned( RETURN_WITH_NO_EXPR, next );
+    }
+
+    void break_( x86cc::Next next ) override
+    {
+        BLOCKPTR    block;
+        tryindex_t  try_scope;
+
+        /* as BreakStmt */
+        try_scope = TRYSCOPE_UNDEF;
+        block = front_.cstmt.BlockStack;
+        if( block != NULL ) {
+            while( block != front_.cstmt.LoopStack ) {
+                if( block->block_type == T_SWITCH )
+                    break;
+                if( (block->block_type == T__TRY)
+                  || (block->block_type == T___TRY) ) {
+                    try_scope = block->parent_index;
+                }
+                block = block->prev_block;
+            }
+        }
+        if( block != NULL ) {
+            if( try_scope != TRYSCOPE_UNDEF ) {
+                UnWindTry( front_, try_scope );
+            }
+            JumpBreak( front_, block );
+        } else {
+            CErr1( front_, ERR_MISPLACED_BREAK );
+        }
+        front_.cvars.DeadCode = 1;
+        after( next );
+    }
+
+    void continue_( x86cc::Next next ) override
+    {
+        BLOCKPTR    block;
+        tryindex_t  try_scope;
+
+        /* as ContinueStmt */
+        if( front_.cstmt.LoopStack != NULL ) {
+            if( front_.cvars.DeadCode == 0 ) {
+                try_scope = TRYSCOPE_UNDEF;
+                block = front_.cstmt.BlockStack;
+                while( block != front_.cstmt.LoopStack ) {
+                    if( ( block->block_type == T__TRY )
+                      || ( block->block_type == T___TRY ) ) {
+                        try_scope = block->parent_index;
+                    }
+                    block = block->prev_block;
+                }
+                if( try_scope != TRYSCOPE_UNDEF ) {
+                    UnWindTry( front_, try_scope );
+                }
+                if( front_.cstmt.LoopStack->continue_label == 0 ) {
+                    front_.cstmt.LoopStack->continue_label = NextLabel( front_ );
+                }
+                Jump( front_, front_.cstmt.LoopStack->continue_label );
+            }
+        } else {
+            CErr1( front_, ERR_MISPLACED_CONTINUE );
+        }
+        front_.cvars.DeadCode = 1;
+        after( next );
+    }
+
+    void goto_( std::string_view name, x86cc::Next next ) override
+    {
+        std::string s( name );
+        LABELPTR    label;
+
+        /* as GotoStmt */
+        label = LkLabel( front_, s.c_str() );
+        label->referenced = true;
+        Jump( front_, label->ref_list );
+        after( next );
+    }
+
+    void open() override
+    {
+        TREEPTR     t;
+
+        /* as LeftBrace (the locals of an inner block are declared at the function's top in the text this stands for) */
+        StartBlock( front_, T_LEFT_BRACE );
+        ++front_.cvars.SymLevel;
+        t = LeafNode( front_, OPR_NEWBLOCK );
+        AddStmt( front_, t );
+        front_.cstmt.BlockStack->sym_list = SYM_NULL;
+        front_.cstmt.BlockStack->gen_endblock = true;
+        front_.cvars.ParmList = NULL;   /* (DeclList, finding no declaration) */
+        t->op.u2.sym_handle = front_.cstmt.BlockStack->sym_list;
+    }
+
+    void close( x86cc::Next next ) override
+    {
+        /* Statement's T_RIGHT_BRACE of an inner block */
+        if( front_.cstmt.BlockStack->block_type != T_LEFT_BRACE ) {
+            CErr1( front_, ERR_MISPLACED_RIGHT_BRACE );
+        }
+        end_of_stmt( next );
+    }
+
+    void if_( Value cond ) override
+    {
+        TREEPTR     t = tree( cond );
+
+        /* Statement's T_IF, with BracketExpr's folding */
+        StartBlock( front_, T_IF );
+        front_.cstmt.BlockStack->break_label = NextLabel( front_ );
+        FoldExprTree( front_, t );
+        JumpFalse( front_, t, front_.cstmt.BlockStack->break_label );
+    }
+
+    void while_() override
+    {
+        NewLoopOf( front_, T_WHILE );
+    }
+
+    void while_cond( Value cond ) override
+    {
+        TREEPTR     t = tree( cond );
+
+        front_.cstmt.BlockStack->break_label = NextLabel( front_ );
+        FoldExprTree( front_, t );
+        if( !JumpFalse( front_, t, front_.cstmt.BlockStack->break_label ) ) {
+            front_.cstmt.BlockStack->break_label = 0;
+        }
+    }
+
+    void do_() override
+    {
+        NewLoopOf( front_, T_DO );
+    }
+
+    void do_while( Value cond, x86cc::Next next ) override
+    {
+        TREEPTR     t = tree( cond );
+
+        /* the rest of EndOfStmt's T_DO, then of its loop */
+        if( !do_pending_ ) {
+            fail( "a do's while without its do" );
+            return;
+        }
+        do_pending_ = false;
+        FoldExprTree( front_, t );
+        JumpTrue( front_, t, front_.cstmt.BlockStack->top_label );
+        --front_.cvars.LoopDepth;
+        DropBreakLabel( front_ );
+        PopBlock( front_ );
+        if( front_.cstmt.BlockStack != NULL
+          && front_.cstmt.BlockStack->block_type != T_LEFT_BRACE ) {
+            end_of_stmt( next );
+        }
+    }
+
+    void for_() override
+    {
+        /* ForStmt up to its first part */
+        if( front_.cvars.CompVars.cstd > STD_C89 ) {
+            StartBlock( front_, T_SEMI_COLON );   /* PushBlock: 'for' opens new scope */
+            ++front_.cvars.SymLevel;
+            front_.cstmt.BlockStack->sym_list = SYM_NULL;
+        }
+    }
+
+    void for_init( Value init ) override
+    {
+        if( front_.cvars.CompVars.cstd > STD_C89 ) {
+            TREEPTR     t;
+
+            t = LeafNode( front_, OPR_NEWBLOCK );
+            AddStmt( front_, t );
+            front_.cstmt.BlockStack->gen_endblock = true;
+            front_.cvars.ParmList = NULL;   /* (LoopDecl, finding no declaration) */
+            front_.cstmt.BlockStack->sym_list = SYM_NULL;
+            statement_expression( tree( init ) );
+            t->op.u2.sym_handle = front_.cstmt.BlockStack->sym_list;
+        } else {
+            statement_expression( tree( init ) );
+        }
+    }
+
+    void for_loop() override
+    {
+        NewLoopOf( front_, T_FOR );
+        front_.cstmt.BlockStack->inc_var = NULL;
+    }
+
+    void for_cond( Value cond ) override
+    {
+        front_.cstmt.BlockStack->break_label = NextLabel( front_ );
+        if( !JumpFalse( front_, tree( cond ), front_.cstmt.BlockStack->break_label ) ) {
+            front_.cstmt.BlockStack->break_label = 0;
+        }
+    }
+
+    void for_step( Value step ) override
+    {
+        front_.cstmt.BlockStack->inc_var = tree( step );
+        if( front_.cvars.CompFlags.meaningless_stmt ) {
+            CheckUseful( front_ );
+        }
+    }
+
+    void switch_( Value value ) override
+    {
+        SWITCHPTR   sw;
+        TREEPTR     t;
+        TYPEPTR     typ;
+
+        /* as SwitchStmt */
+        StartBlock( front_, T_SWITCH );
+        sw = static_cast<SWITCHPTR>(CMemAlloc( front_, sizeof( SWITCHDEFN ) ));
+        sw->prev_switch = front_.cstmt.SwitchStack;
+        Set64Val1m( sw->low_value );
+        Set64ValZero( sw->high_value );
+        front_.cstmt.SwitchStack = sw;
+        t = tree( value );
+        FoldExprTree( front_, t );
+        t = RValue( front_, t );
+        typ = TypeOf( t );
+        SkipEnum( typ );
+        switch( typ->decl_type ) {
+        case TYP_BOOL:
+        case TYP_USHORT:
+        case TYP_UINT:
+        case TYP_CHAR:
+        case TYP_UCHAR:
+        case TYP_SHORT:
+        case TYP_INT:
+        case TYP_FIELD:
+        case TYP_UFIELD:
+        case TYP_ULONG:
+        case TYP_LONG:
+        case TYP_ULONG64:
+        case TYP_LONG64:
+            break;
+        default:
+            CErr1( front_, ERR_INVALID_TYPE_FOR_SWITCH );
+        }
+        t = ExprNode( front_, NULL, OPR_SWITCH, t );
+        t->op.u2.switch_info = sw;
+        AddStmt( front_, t );
+        front_.cvars.DeadCode = 1;
+    }
+
+    void case_( std::int64_t value ) override
+    {
+        signed_64   v;
+
+        front_.cvars.DeadCode = 0;
+        if( front_.cstmt.SwitchStack ) {
+            v.u._64[0] = static_cast<unsigned long long>( value );
+            AddCaseLabel( front_, v );
+        } else {
+            CErr1( front_, ERR_MISPLACED_CASE );
+        }
+    }
+
+    void default_() override
+    {
+        /* as DefaultStmt */
+        if( front_.cstmt.SwitchStack ) {
+            if( front_.cstmt.SwitchStack->default_label == 0 ) {
+                front_.cstmt.SwitchStack->default_label = NextLabel( front_ );
+                DropLabel( front_, front_.cstmt.SwitchStack->default_label );
+            } else {
+                CErr1( front_, ERR_ONLY_1_DEFAULT );
+            }
+        } else {
+            CErr1( front_, ERR_MISPLACED_DEFAULT );
+        }
+    }
+
+    bool failed() const override { return( !why_.empty() ); }
+    const std::string& why() const override { return( why_ ); }
+
+    bool waiting_for_while() const { return( do_pending_ ); }
+
+private:
+    static Value wrap( TREEPTR t ) { return( Value{ t } ); }
+    static TREEPTR tree( Value value ) { return( static_cast<TREEPTR>( value.tree ) ); }
+
+    void fail( std::string why )
+    {
+        if( why_.empty() ) {
+            why_ = std::move( why );
+        }
+    }
+
+    /* CheckStmtExpr, with the expression made */
+    void statement_expression( TREEPTR t )
+    {
+        if( front_.cvars.CompFlags.meaningless_stmt ) {
+            CheckUseful( front_ );
+        }
+        AddStmt( front_, t );
+        if( front_.cvars.CompFlags.pending_dead_code ) {
+            front_.cvars.DeadCode = 1;
+        }
+    }
+
+    /* after a simple statement: Statement's `if( BlockStack->block_type != T_LEFT_BRACE ) break;` and EndOfStmt */
+    void after( x86cc::Next next )
+    {
+        if( front_.cstmt.BlockStack->block_type != T_LEFT_BRACE ) {
+            end_of_stmt( next );
+        }
+    }
+
+    /* EndOfStmt, `next` the token it looks at; it stops at a do, whose while do_while takes */
+    void end_of_stmt( x86cc::Next next )
+    {
+        do {
+            switch( front_.cstmt.BlockStack->block_type ) {
+            case T_LEFT_BRACE:
+                EndBlock( front_ );
+                break;
+            case T_IF:
+                if( next == x86cc::Next::Else ) {
+                    ElseOf( front_ );
+                    return;
+                }
+                DropBreakLabel( front_ );
+                break;
+            case T_ELSE:
+                DropBreakLabel( front_ );
+                break;
+            case T_WHILE:
+                DropContinueLabel( front_ );
+                Jump( front_, front_.cstmt.BlockStack->top_label );
+                --front_.cvars.LoopDepth;
+                DropBreakLabel( front_ );
+                break;
+            case T_FOR:
+                EndForStmt( front_ );
+                --front_.cvars.LoopDepth;
+                DropBreakLabel( front_ );
+                if( front_.cvars.CompVars.cstd > STD_C89 ) {
+                    EndBlock( front_ );     /* Terminate the scope introduced by 'for' */
+                    PopBlock( front_ );
+                }
+                break;
+            case T_DO:
+                if( next != x86cc::Next::While ) {
+                    fail( "a do not ended by its while" );
+                    return;
+                }
+                DropContinueLabel( front_ );
+                do_pending_ = true;
+                return;
+            case T_SWITCH:
+                EndSwitch( front_ );
+                DropBreakLabel( front_ );
+                break;
+            }
+            PopBlock( front_ );
+            if( front_.cstmt.BlockStack == NULL ) {
+                break;
+            }
+        } while( front_.cstmt.BlockStack->block_type != T_LEFT_BRACE );
+    }
+
+    /* the rest of ReturnStmt and what Statement does after it */
+    void returned( enum return_with with, x86cc::Next next )
+    {
+        BLOCKPTR    block;
+
+        if( body_.return_info.with == RETURN_WITH_NONE ) {
+            body_.return_info.with = with;
+        }
+        if( body_.return_info.with != with ) {
+            CErr1( front_, ERR_INCONSISTENT_USE_OF_RETURN );
+        }
+        for( block = front_.cstmt.BlockStack; block != NULL; block = block->prev_block ) {
+            if( (block->block_type == T__TRY)
+              || (block->block_type == T___TRY) ) {
+                UnWindTry( front_, TRYSCOPE_NONE );
+                break;
+            }
+        }
+        if( front_.cstmt.BlockStack->prev_block == NULL ) {
+            body_.return_at_outer_level = true;
+        }
+        if( front_.cvars.SymLevel != 1
+          || next != x86cc::Next::CloseBrace
+          || front_.cstmt.BlockStack->block_type != T_LEFT_BRACE ) {
+            if( body_.end_of_func_label == 0 ) {
+                body_.end_of_func_label = NextLabel( front_ );
+            }
+            Jump( front_, body_.end_of_func_label );
+        }
+        after( next );
+    }
+
+    FrontRun&   front_;
+    FuncBody&   body_;
+    TYPEPTR     *plist_ = NULL;
+    bool        do_pending_ = false;
+    std::unordered_map<std::string, TYPEPTR> types_;    /* the types read, by their text */
+    std::string why_;
+};
+
+x86cc::BodySource *HostBodies = NULL;   /* the host's, for the compile running now (compiles run one at a time: x86cc.cpp) */
+
+}  // namespace
+
+/* the host's bodies for the next compiles (null: none), each target's entry named for it as its IDE entries are */
+#if _CPU == 386
+extern "C" void wcc386_L2SetBodies( x86cc::BodySource *bodies )
+#else
+extern "C" void wcci86_L2SetBodies( x86cc::BodySource *bodies )
+#endif
+{
+    HostBodies = bodies;
+}
+
+bool L2Statement( FrontRun& front )
+{
+    if( HostBodies == NULL
+      || !HostBodies->gives( front.cvars.CurFunc->name ) ) {
+        return( false );
+    }
+    FuncBody body;
+    BeginFuncBody( front, body );
+    {
+        FrontBodyBuilder builder( front, body );
+        HostBodies->build( front.cvars.CurFunc->name, builder );
+    }
+    /* the text's `}`, as Statement's loop takes it */
+    front.cvars.CompFlags.pending_dead_code = false;
+    GrabLabels(front);
+    if( front.cvars.CurToken != T_RIGHT_BRACE ) {
+        CErr1( front, ERR_MISSING_RIGHT_BRACE );
+    }
+    while( front.cstmt.BlockStack != NULL
+      && front.cstmt.BlockStack->prev_block != NULL ) {    /* (a builder that left blocks open: closed, so the run ends cleanly) */
+        PopBlock(front);
+    }
+    EndOfStmt(front);
+    EndFuncBody( front, body, true );
+    return( true );
 }

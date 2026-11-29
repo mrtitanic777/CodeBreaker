@@ -5,11 +5,9 @@
 #include <optional>
 
 #include "core/error.hpp"
-#include "formats/format_builtin.hpp"
+#include "formats/gen/elf.hpp"
 
 namespace cb::formats::mips_elf {
-
-namespace eng = cb::formats::engine;
 
 namespace {
 
@@ -18,6 +16,12 @@ constexpr std::string_view kReader = "mips_elf";
 std::uint16_t le16(ByteView b, std::size_t at) { return static_cast<std::uint16_t>(b[at] | b[at + 1] << 8); }
 std::uint32_t le32(ByteView b, std::size_t at) {
     return static_cast<std::uint32_t>(b[at]) | static_cast<std::uint32_t>(b[at + 1]) << 8 | static_cast<std::uint32_t>(b[at + 2]) << 16 | static_cast<std::uint32_t>(b[at + 3]) << 24;
+}
+
+// A name of elf.fmt's (a cstr, its terminator included), up to its terminator (empty when there is none).
+std::string text_of(const std::optional<std::string_view>& t) {
+    if (!t) return {};
+    return std::string(t->substr(0, t->find('\0')));
 }
 
 constexpr std::uint32_t kPtLoad = 1;
@@ -37,83 +41,66 @@ std::uint32_t machine_of(std::uint32_t flags) {
 
 Elf parse(ByteView data) { return parse(data, kMachineMips); }
 
-namespace {
-
-// The file's structures through elf.fmt (the symbol tables when `symbols`).
-eng::Tree read_tree(ByteView data, bool symbols = false) {
-    eng::ReadOptions options;
-    options.keep_source = false;   // only read from
-    if (symbols) options.parts.insert("symbols");
-    return eng::builtin().read("elf", data, options);
-}
-
-std::uint32_t u32_of(const eng::Node& n, std::string_view field) { return static_cast<std::uint32_t>(n.u(field)); }
-
-// A name the tree holds, up to its terminator (empty when it has none).
-std::string text_of(const eng::Node* n) {
-    if (!n) return {};
-    return n->text.substr(0, n->text.find('\0'));
-}
-
-}  // namespace
-
+// The layout is elf.fmt's (its generated reader, formats/gen/elf); that the tables lie in the file with entries of this
+// format's size is this reader's rule.
 Elf parse(ByteView data, std::uint16_t machine) {
     if (!probe_header(data, machine)) throw FormatError(kReader, 0, machine == kMachineMips ? "not a 32-bit little-endian MIPS ELF file" : "not a 32-bit little-endian ELF file of the machine asked for");
-    // The layout is elf.fmt's; that the tables lie in the file with entries of this format's size is this reader's rule.
-    const eng::Tree tree = read_tree(data);
-    const eng::Node& e = tree.root.get("elf");
-    const eng::Node& h = e.get("header");
+    const gen::elf::Elf e = gen::elf::read(data).elf;
+    const gen::elf::Header& h = e.header;
     Elf elf;
     elf.data.assign(data.begin(), data.end());
-    elf.type = static_cast<std::uint16_t>(h.u("type"));
-    elf.machine = static_cast<std::uint16_t>(h.u("machine"));
-    elf.version = u32_of(h, "version");
-    elf.entry = u32_of(h, "entry");
-    elf.phoff = u32_of(h, "phoff");
-    elf.shoff = u32_of(h, "shoff");
-    elf.flags = u32_of(h, "flags");
-    elf.ehsize = static_cast<std::uint16_t>(h.u("ehsize"));
-    elf.phentsize = static_cast<std::uint16_t>(h.u("phentsize"));
-    elf.phnum = static_cast<std::uint16_t>(h.u("phnum"));
-    elf.shentsize = static_cast<std::uint16_t>(h.u("shentsize"));
-    elf.shnum = static_cast<std::uint16_t>(h.u("shnum"));
-    elf.shstrndx = static_cast<std::uint16_t>(h.u("shstrndx"));
+    elf.type = h.type;
+    elf.machine = h.machine;
+    elf.version = h.version;
+    elf.entry = static_cast<std::uint32_t>(h.entry);
+    elf.phoff = static_cast<std::uint32_t>(h.phoff);
+    elf.shoff = static_cast<std::uint32_t>(h.shoff);
+    elf.flags = h.flags;
+    elf.ehsize = h.ehsize;
+    elf.phentsize = h.phentsize;
+    elf.phnum = h.phnum;
+    elf.shentsize = h.shentsize;
+    elf.shnum = h.shnum;
+    elf.shstrndx = h.shstrndx;
     if (elf.phnum != 0 && (elf.phentsize != kProgramHeaderSize || static_cast<std::uint64_t>(elf.phoff) + static_cast<std::uint64_t>(elf.phnum) * kProgramHeaderSize > data.size()))
         throw FormatError(kReader, elf.phoff, "the program header table is not inside the file");
-    if (const eng::Node* segments = e.find("segments"))
-        for (const eng::Node& p : segments->children)
-            elf.program_headers.push_back({u32_of(p, "type"), u32_of(p, "offset"), u32_of(p, "vaddr"), u32_of(p, "paddr"), u32_of(p, "filesz"), u32_of(p, "memsz"),
-                                           u32_of(p, "flags"), u32_of(p, "align")});
+    if (e.segments) {
+        elf.program_headers.reserve(e.segments->size());
+        for (const gen::elf::Segment& p : *e.segments)
+            elf.program_headers.push_back({p.type, static_cast<std::uint32_t>(p.offset), static_cast<std::uint32_t>(p.vaddr), static_cast<std::uint32_t>(p.paddr),
+                                           static_cast<std::uint32_t>(p.filesz), static_cast<std::uint32_t>(p.memsz), p.flags, static_cast<std::uint32_t>(p.align)});
+    }
     if (elf.shnum != 0 && (elf.shentsize != kSectionHeaderSize || static_cast<std::uint64_t>(elf.shoff) + static_cast<std::uint64_t>(elf.shnum) * kSectionHeaderSize > data.size()))
         throw FormatError(kReader, elf.shoff, "the section header table is not inside the file");
-    const eng::Node* names = e.find("names");
-    if (const eng::Node* sections = e.find("sections"))
-        for (std::size_t i = 0; i < sections->children.size(); ++i) {
-            const eng::Node& n = sections->children[i];
-            SectionHeader s{u32_of(n, "name_offset"), u32_of(n, "type"), u32_of(n, "flags"), u32_of(n, "address"), u32_of(n, "offset"), u32_of(n, "size"),
-                            u32_of(n, "link"), u32_of(n, "info"), u32_of(n, "align"), u32_of(n, "entsize"), {}};
-            if (names) s.name = text_of(names->children[i].child("text"));
+    if (e.sections) {
+        elf.sections.reserve(e.sections->size());
+        for (std::size_t i = 0; i < e.sections->size(); ++i) {
+            const gen::elf::Section& n = (*e.sections)[i];
+            SectionHeader s{n.name_offset, n.type, static_cast<std::uint32_t>(n.flags), static_cast<std::uint32_t>(n.address), static_cast<std::uint32_t>(n.offset),
+                            static_cast<std::uint32_t>(n.size), n.link, n.info, static_cast<std::uint32_t>(n.align), static_cast<std::uint32_t>(n.entsize), {}};
+            if (e.names) s.name = text_of((*e.names)[i].text);
             elf.sections.push_back(std::move(s));
         }
+    }
     return elf;
 }
 
 std::vector<Symbol> Elf::symbols() const {
     std::vector<Symbol> out;
-    const eng::Tree tree = read_tree(data, true);
-    const eng::Node* tables = tree.root.get("elf").find("symbols");
-    if (!tables) return out;
-    for (const eng::Node& table : tables->children) {
-        const eng::Node* entries = table.child("entries");
-        if (!entries) continue;
-        for (const eng::Node& e : entries->children) {
+    gen::elf::Options options;
+    options.parts.symbols = true;
+    const gen::elf::Elf e = gen::elf::read(data, options).elf;
+    if (!e.symbols) return out;
+    for (const gen::elf::SymbolTable& table : *e.symbols) {
+        if (!table.entries) continue;
+        for (const gen::elf::Symbol& n : *table.entries) {
             Symbol sym;
-            sym.name = text_of(e.child("name"));
-            sym.value = u32_of(e, "value");
-            sym.size = u32_of(e, "size");
-            sym.type = static_cast<std::uint8_t>(e.u("type"));
-            sym.bind = static_cast<std::uint8_t>(e.u("bind"));
-            sym.section = static_cast<std::uint16_t>(e.u("section"));
+            sym.name = text_of(n.name);
+            sym.value = static_cast<std::uint32_t>(n.value);
+            sym.size = static_cast<std::uint32_t>(n.size);
+            sym.type = static_cast<std::uint8_t>(n.type);
+            sym.bind = static_cast<std::uint8_t>(n.bind);
+            sym.section = n.section;
             out.push_back(std::move(sym));
         }
     }

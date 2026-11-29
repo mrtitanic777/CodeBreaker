@@ -105,6 +105,9 @@ std::optional<std::string> object_digest(const std::filesystem::path& object);
 struct Compiler {
     std::filesystem::path exe;
     Env env;   // added to the environment the compiler runs in (INCLUDE, WATCOM, PATH ...)
+    // 16-bit Windows: the text is compiled, and kept, in the period's spelling (decompile/period16: WORD, not uint2); the header
+    // the functions include is then the period's too (period16::header)
+    bool period16 = false;
 };
 
 // What the build remembers between runs, by content: compiled objects and flow checks. Given by whoever owns the
@@ -114,6 +117,17 @@ public:
     virtual ~BuildCache() = default;
     virtual std::optional<Bytes> get(std::string_view kind, std::string_view key) = 0;
     virtual void put(std::string_view kind, std::string_view key, ByteView value) = 0;
+};
+
+// How one object of a build was made: the tool ("wcc", "wasm" -- the program's file stem), the options it was given, the
+// source file (relative to the folder the tool ran in) and that file's text as it was when the object was made, and the folder
+// the tool ran in.
+struct MadeObject {
+    std::string tool;
+    std::vector<std::string> flags;
+    std::string source;
+    std::string text;
+    std::filesystem::path cwd;
 };
 
 // What compiling one function came to.
@@ -219,6 +233,7 @@ struct Build16Input {
     const Texts& texts;
     std::vector<std::string> order;
     std::map<std::string, Import16> imports;          // {symbol: (module, ordinal)}, imported by name sorted
+    std::set<std::string> pascal_imports;                     // imports the header declares __pascal: the symbol is NAME, not _name
     std::filesystem::path outdir;
     std::map<int, Bytes> segments;                    // {segment: bytes}: other segments the code reads from
     std::optional<int> jobs;
@@ -359,7 +374,15 @@ public:
     // the original) in the last build of a folder; nullopt for a folder not built.
     std::optional<std::map<std::string, std::string>> object_digests(const std::filesystem::path& outdir) const;
 
+    // ---- how each object was made (for the recipe of a module's source form) ----
+    // The last time an object was made, it was made by `made` (compile() notes its own; the assembler and the build note the
+    // rest). Kept by the object's path for as long as the builder lives.
+    void note_made(const std::filesystem::path& object, MadeObject made);
+    std::optional<MadeObject> made(const std::filesystem::path& object) const;
+
 private:
+    void note_compiled(const Compiler& cc, std::span<const std::string> flags, const std::filesystem::path& outdir, std::string_view stem,
+                       std::string_view text);
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

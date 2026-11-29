@@ -88,6 +88,7 @@ constexpr Mode kModes[] = {
     {"check", "--score16",       "score16",           std::nullopt},
     // compare A B: two builds, function by function
     {"compare", "",              "versions",          std::nullopt},
+    {"compare", "--source-score", "source-score",     std::nullopt},   // compare CURATED FORM --source-score: a source form against hand-curated C
     // corpus WORD: the whole collection
     {"corpus", "run",            "sweep",             std::nullopt},
     {"corpus", "progress",       "progress",          std::nullopt},
@@ -419,7 +420,17 @@ std::optional<Route> route(std::string_view verb, std::span<const std::string> a
     if (verb == "extract") return route_extract(args, probe);
     if (verb == "build") return route_build(args, probe);
     if (verb == "check") return route_check(args, probe);
-    if (verb == "compare") return args.empty() ? std::nullopt : std::optional<Route>(one("versions", std::vector<std::string>(args.begin(), args.end())));
+    if (verb == "compare") {
+        if (args.empty()) return std::nullopt;
+        // (--source-score: a source form against hand-curated C, the flag anywhere among the two folders)
+        std::vector<std::string> rest;
+        bool score = false;
+        for (const std::string& a : args) {
+            if (a == "--source-score") score = true;
+            else rest.push_back(a);
+        }
+        return one(score ? "source-score" : "versions", score ? rest : std::vector<std::string>(args.begin(), args.end()));
+    }
     if (verb == "corpus") return route_word("corpus", args, "coverage");
     if (verb == "lookup") return route_lookup(args, probe);
     if (verb == "xbox") return route_word("xbox", args, {});

@@ -7,9 +7,11 @@
 //                       last one repeats)
 //     FAKE_QEMU_LOG     a file the arguments and each command are appended to
 //     FAKE_QEMU_EXIT    1: the program ends at once with exit code 3 (a machine that never started)
+//     FAKE_QEMU_ACCELS  the accelerators `-accel help` lists, comma-separated (default: tcg)
 //
 // It runs until it is killed (the test's process object kills its job).
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
@@ -41,6 +43,16 @@ std::string slurp(const std::string& path) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 3 && std::string(argv[1]) == "-accel" && std::string(argv[2]) == "help") {   // (what QEMU says it was built with)
+        std::string accels = env("FAKE_QEMU_ACCELS");
+        if (accels.empty())
+            accels = "tcg";
+        std::string said = "Accelerators supported in QEMU binary:\n";
+        for (const char ch : accels)
+            said += ch == ',' ? '\n' : ch;
+        std::fputs((said + "\n").c_str(), stdout);
+        return 0;
+    }
     int port = 0;
     std::string args;
     for (int i = 1; i < argc; ++i) {
@@ -49,7 +61,7 @@ int main(int argc, char** argv) {
             const std::string m = argv[i + 1];
             port = std::atoi(m.c_str() + m.rfind(':') + 1);
         }
-        if ((a == "-M" || a == "-m" || a == "-boot" || a == "-display" || a == "-cdrom" || a == "-drive") && i + 1 < argc)
+        if ((a == "-M" || a == "-m" || a == "-accel" || a == "-boot" || a == "-display" || a == "-cdrom" || a == "-drive") && i + 1 < argc)
             args += " " + a + " " + argv[i + 1];
     }
     log("args:" + args);

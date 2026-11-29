@@ -10,7 +10,7 @@
 #include "decompile/environment.hpp"
 #include "store/function_store.hpp"
 #include "engine/lane_kit.hpp"
-#include "engine/lane_kit_internal.hpp"
+#include "engine/argument_sizes.hpp"
 #include "symbols/driver_services.hpp"
 
 namespace cb::app::analyze_command {
@@ -75,7 +75,7 @@ private:
     engine::LaneKit kit_;
     decompile::environment::CorpusModules modules_;
     store::FunctionStore store_;
-    engine::kit_detail::KitSizes sizes_;
+    engine::ArgumentSizes sizes_;
     std::unique_ptr<DriverNames> names_;
 };
 

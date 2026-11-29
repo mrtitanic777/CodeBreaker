@@ -34,6 +34,7 @@
 
 #include "core/bytes.hpp"
 #include "recompile/disassemble.hpp"
+#include "recompile/function_list.hpp"   // the recompiler's function list (XenonRecomp's analysis, ported)
 
 namespace cb::recompile::discover {
 
@@ -86,6 +87,7 @@ std::vector<std::uint32_t> from_pointers(const Image& image, Disassembler& dis, 
 std::vector<std::uint32_t> from_constants(const Image& image, Disassembler& dis, const Functions& known);
 
 Discovery discover(const Image& image, Disassembler& dis, const Options& options = {});
+
 
 // `codebreaker discover <image or .xex> [--list]`: how many functions, from where, and with --list each one. Returns the
 // exit code.

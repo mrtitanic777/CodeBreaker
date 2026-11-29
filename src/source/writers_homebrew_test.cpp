@@ -5,18 +5,6 @@
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "source/console_writer.hpp"
-#include "source/gba_writer.hpp"
-#include "source/gekko_writer.hpp"
-#include "source/n64_writer.hpp"
-#include "source/n3ds_writer.hpp"
-#include "source/nds_writer.hpp"
-#include "source/ps1_writer.hpp"
-#include "source/ps2_writer.hpp"
-#include "source/psp_writer.hpp"
-#include "source/saturn_writer.hpp"
-#include "source/sega32x_writer.hpp"
-#include "source/vb_writer.hpp"
-#include "source/vita_writer.hpp"
 
 namespace cb::source {
 namespace {
@@ -106,70 +94,70 @@ CB_TEST("source.writers.homebrew.jaguar", [] {
 });
 
 CB_TEST("source.writers.homebrew.nintendo_64", [] {
-    rebuild("n64/sblobber64/sblobber64.z64", 5, n64_writer::reconstruct);
-    rebuild("n64/peterlemon/CPUTest_CPU_DADD_CPUDADD.N64", 1, n64_writer::reconstruct);
-    rebuild("n64/peterlemon/HelloWorld_32BPP_HelloWorldRDP320x240_HelloWorldRDP32BPP320X240.N64", 1, n64_writer::reconstruct);
-    rebuild("n64/peterlemon/CP1_Fractal_32BPP_320X240_Julia_Double_Julia32BPP320X240.N64", 1, n64_writer::reconstruct);
+    rebuild("n64/sblobber64/sblobber64.z64", 5, console("n64"));
+    rebuild("n64/peterlemon/CPUTest_CPU_DADD_CPUDADD.N64", 1, console("n64"));
+    rebuild("n64/peterlemon/HelloWorld_32BPP_HelloWorldRDP320x240_HelloWorldRDP32BPP320X240.N64", 1, console("n64"));
+    rebuild("n64/peterlemon/CP1_Fractal_32BPP_320X240_Julia_Double_Julia32BPP320X240.N64", 1, console("n64"));
 });
 
 // (the PlayStation's: PS-X EXEs built with GCC and PSn00bSDK, and hand-written assembly with its data, each rebuilt from its source)
 CB_TEST("source.writers.homebrew.playstation", [] {
-    rebuild("ps1/ps1-tests/cdrom/getloc/getloc.exe", 50, ps1_writer::reconstruct);
-    rebuild("ps1/ps1-tests/gpu/triangle/triangle.exe", 30, ps1_writer::reconstruct);
-    rebuild("ps1/ps1-tests/gte/test-all/test-all.exe", 30, ps1_writer::reconstruct);
-    rebuild("ps1/ps1-tests/spu/toolbox/toolbox.exe", 50, ps1_writer::reconstruct);
-    rebuild("ps1/peterlemon/PRINTGPU.exe", 8, ps1_writer::reconstruct);
-    rebuild("ps1/peterlemon/VBLANK.exe", 4, ps1_writer::reconstruct);
-    rebuild("ps1/peterlemon/Cube.exe", 1, ps1_writer::reconstruct);
+    rebuild("ps1/ps1-tests/cdrom/getloc/getloc.exe", 50, console("ps1"));
+    rebuild("ps1/ps1-tests/gpu/triangle/triangle.exe", 30, console("ps1"));
+    rebuild("ps1/ps1-tests/gte/test-all/test-all.exe", 30, console("ps1"));
+    rebuild("ps1/ps1-tests/spu/toolbox/toolbox.exe", 50, console("ps1"));
+    rebuild("ps1/peterlemon/PRINTGPU.exe", 8, console("ps1"));
+    rebuild("ps1/peterlemon/VBLANK.exe", 4, console("ps1"));
+    rebuild("ps1/peterlemon/Cube.exe", 1, console("ps1"));
 });
 
 // (the Game Boy Advance's: hand-written ARM and Thumb tests, and devkitARM's C, each rebuilt from its source)
 CB_TEST("source.writers.homebrew.game_boy_advance", [] {
-    rebuild("gba/jsmolka-gba-tests/arm-arm.gba", 3, gba_writer::reconstruct);
-    rebuild("gba/jsmolka-gba-tests/thumb-thumb.gba", 3, gba_writer::reconstruct);
-    rebuild("gba/jsmolka-gba-tests/memory-memory.gba", 3, gba_writer::reconstruct);
-    rebuild("gba/zerodayarcade-pong/Pong-Homebrew-GBA.gba", 5, gba_writer::reconstruct);
-    rebuild("gba/nba-hw-test/timer-reload-reload.gba", 5, gba_writer::reconstruct);
+    rebuild("gba/jsmolka-gba-tests/arm-arm.gba", 3, console("gba"));
+    rebuild("gba/jsmolka-gba-tests/thumb-thumb.gba", 3, console("gba"));
+    rebuild("gba/jsmolka-gba-tests/memory-memory.gba", 3, console("gba"));
+    rebuild("gba/zerodayarcade-pong/Pong-Homebrew-GBA.gba", 5, console("gba"));
+    rebuild("gba/nba-hw-test/timer-reload-reload.gba", 5, console("gba"));
 });
 
 // (the SuperH consoles': the 32X's two SH-2s and the Saturn's disc, each from its source)
 CB_TEST("source.writers.homebrew.superh_consoles", [] {
-    rebuild("sega32x/roq32X.32x", 60, sega32x_writer::reconstruct);
-    rebuild("sega32x/240pSuite_32X_1.0.32x", 80, sega32x_writer::reconstruct);
-    rebuild("saturn/save-game-copier-3.6.18/game.iso", 1000, saturn_writer::reconstruct);
+    rebuild("sega32x/roq32X.32x", 60, console("sega32x"));
+    rebuild("sega32x/240pSuite_32X_1.0.32x", 80, console("sega32x"));
+    rebuild("saturn/save-game-copier-3.6.18/game.iso", 1000, console("saturn"));
 });
 
 // (the GameCube's and the Wii's: devkitPPC's DOLs and ELF, and the Wii U's decompressed RPX and WPS, each rebuilt from its source)
 CB_TEST("source.writers.homebrew.gamecube_wii_and_wii_u", [] {
-    rebuild("gamecube/beanz_gc_monitor.dol", 300, gekko_writer::reconstruct);
-    rebuild("gamecube/beanz_gc_monitor.elf", 300, gekko_writer::reconstruct);
-    rebuild("gamecube/Wii-donut.c-gc.dol", 300, gekko_writer::reconstruct);
-    rebuild("wii/doodle-wii.dol", 800, gekko_writer::reconstruct);
-    rebuild("wii/wii-donut/apps/Wii-donut/boot.dol", 700, gekko_writer::reconstruct);
-    rebuild("wiiu/gamepadtopro.wps", 400, gekko_writer::reconstruct);
+    rebuild("gamecube/beanz_gc_monitor.dol", 300, console("gamecube"));
+    rebuild("gamecube/beanz_gc_monitor.elf", 300, console("gamecube"));
+    rebuild("gamecube/Wii-donut.c-gc.dol", 300, console("gamecube"));
+    rebuild("wii/doodle-wii.dol", 800, console("wii"));
+    rebuild("wii/wii-donut/apps/Wii-donut/boot.dol", 700, console("wii"));
+    rebuild("wiiu/gamepadtopro.wps", 400, console("wiiu"));
 });
 
 // (the DS's: two processors in one ROM, ARM and Thumb)
 CB_TEST("source.writers.homebrew.nintendo_ds", [] {
-    rebuild("nds/dldi_benchmark_dkA.nds", 500, nds_writer::reconstruct);
-    rebuild("nds/dldi_benchmark_blocksds.nds", 600, nds_writer::reconstruct);
+    rebuild("nds/dldi_benchmark_dkA.nds", 500, console("nds"));
+    rebuild("nds/dldi_benchmark_blocksds.nds", 600, console("nds"));
 });
 
 // (the PlayStation 2's R5900 and the PSP's Allegrex: what the MIPS description lacks stays as its bits with the decoder's text)
 CB_TEST("source.writers.homebrew.playstation_2_and_portable", [] {
-    rebuild("ps2/neutrino/ee_core.elf", 100, ps2_writer::reconstruct);
-    rebuild("psp/psplink/usbgdb.prx", 70, psp_writer::reconstruct);
-    rebuild("psp/psplink/siokprintf.prx", 10, psp_writer::reconstruct);
+    rebuild("ps2/neutrino/ee_core.elf", 100, console("ps2"));
+    rebuild("psp/psplink/usbgdb.prx", 70, console("psp"));
+    rebuild("psp/psplink/siokprintf.prx", 10, console("psp"));
 });
 
 // (the Vita's Thumb-2)
-CB_TEST("source.writers.homebrew.playstation_vita", [] { rebuild("vita/eboot_safe.bin", 80, vita_writer::reconstruct); });
+CB_TEST("source.writers.homebrew.playstation_vita", [] { rebuild("vita/eboot_safe.bin", 80, console("vita")); });
 
 // (the Virtual Boy's V810: hi(name) / lo(name) for the halves of an address)
-CB_TEST("source.writers.homebrew.virtual_boy", [] { rebuild("vb/multi-color/Multi Color Demo.vb", 1, vb_writer::reconstruct); });
+CB_TEST("source.writers.homebrew.virtual_boy", [] { rebuild("vb/multi-color/Multi Color Demo.vb", 1, console("vb")); });
 
 // (the 3DS's ARM11: a 3DSX is large, so the one test is the smallest)
-CB_TEST("source.writers.homebrew.nintendo_3ds", [] { rebuild("3ds/FBI.3dsx", 1000, n3ds_writer::reconstruct); });
+CB_TEST("source.writers.homebrew.nintendo_3ds", [] { rebuild("3ds/FBI.3dsx", 1000, console("n3ds")); });
 
 }  // namespace
 }  // namespace cb::source

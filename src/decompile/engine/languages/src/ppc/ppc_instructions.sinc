@@ -33,14 +33,22 @@
 #addc r1,r2,r3  0x7c 22 18 14
 :addc D,A,B		is OP=31 & D & A & B & OE=0 & XOP_1_9=10 & Rc=0
 {	
+@ifdef XENON_EXACT
+	addCarry(A,B);
+@else
 	xer_ca = carry(A,B);
+@endif
 	D = A + B;
 }
 
 #addc. r1,r2,r3  0x7c 22 18 15
 :addc. D,A,B	is OP=31 & D & A & B & OE=0 & XOP_1_9=10 & Rc=1	
 { 	
+@ifdef XENON_EXACT
+	addCarry(A,B);
+@else
 	xer_ca = carry(A,B);
+@endif
 	D = A + B;
 	cr0flags(D);
 }
@@ -48,7 +56,11 @@
 #addco r1,r2,r3  0x7c 22 1c 14
 :addco D,A,B	is OP=31 & D & A & B & OE=1 & XOP_1_9=10 & Rc=0
 { 
-	xer_ca = carry(A,B); 	
+@ifdef XENON_EXACT
+	addCarry(A,B);
+@else
+	xer_ca = carry(A,B);
+@endif
 	addOverflow( A, B );
 	D = A + B;
 }
@@ -56,7 +68,11 @@
 #addco. r1,r2,r3  0x7c 22 1c 15
 :addco. D,A,B	is OP=31 & D & A & B & OE=1 & XOP_1_9=10 & Rc=1
 { 	
+@ifdef XENON_EXACT
+	addCarry(A,B);
+@else
 	xer_ca = carry(A,B);
+@endif
 	addOverflow( A, B );
 	D = A + B;	 
 	cr0flags(D);
@@ -126,21 +142,33 @@
 #addic r0,r0,2 0x30 00 00 02
 :addic D,A,SIMM		is $(NOTVLE) & OP=12 & D & A & SIMM_SIGN=0 & SIMM
 {
+@ifdef XENON_EXACT
+	addCarry(A,SIMM);
+@else
 	xer_ca=carry(A,SIMM);
+@endif
 	D = A + SIMM;
 }
 
 #subic r0,r0,2 0x30 00 FF FE	# addi simplified mnemonic
 :subic D,A,tmp		is $(NOTVLE) & OP=12 & D & A & SIMM_SIGN=1 & SIMM [ tmp = -SIMM; ]
 {
+@ifdef XENON_EXACT
+	addCarry(A,SIMM);
+@else
 	xer_ca=carry(A,SIMM);
+@endif
 	D = A + SIMM;
 }
 
 #addic. r0,r0,5 0x34 00 00 05
 :addic. D,A,SIMM	is $(NOTVLE) & OP=13 & D & A & SIMM_SIGN=0 & SIMM
 {
+@ifdef XENON_EXACT
+	addCarry(A,SIMM);
+@else
 	xer_ca = carry(A,SIMM);
+@endif
 	D = A + SIMM;
 	cr0flags( D );
 }
@@ -148,7 +176,11 @@
 #subic. r0,r0,1 0x34 00 FF FF	# addic. simplified mnemonic
 :subic. D,A,tmp		is $(NOTVLE) & OP=13 & D & A & SIMM_SIGN=1 & SIMM [ tmp = -SIMM; ]
 {
+@ifdef XENON_EXACT
+	addCarry(A,SIMM);
+@else
 	xer_ca=carry(A,SIMM);
+@endif
 	D = A + SIMM;
 	cr0flags( D );
 }
@@ -221,7 +253,11 @@
 :addze D,A		is OP=31 & D & A & BITS_11_15=0 & OE=0 & XOP_1_9=202 & Rc=0
 {
 	zextedCarry:$(REGISTER_SIZE) = zext( xer_ca );
+@ifdef XENON_EXACT
+	addCarry(A,zextedCarry);
+@else
 	xer_ca = carry(A,zextedCarry);
+@endif
 	D = A + zextedCarry;
 } 
 
@@ -229,7 +265,11 @@
 :addze. D,A		is OP=31 & D & A & BITS_11_15=0 & OE=0 & XOP_1_9=202 & Rc=1
 {
 	zextedCarry:$(REGISTER_SIZE) = zext( xer_ca );
+@ifdef XENON_EXACT
+	addCarry(A,zextedCarry);
+@else
 	xer_ca=carry(A,zextedCarry);
+@endif
 	D = A + zextedCarry;
 	cr0flags( D );
 }
@@ -238,7 +278,11 @@
 :addzeo D,A		is OP=31 & D & A & BITS_11_15=0 & OE=1 & XOP_1_9=202 & Rc=0
 {
 	zextedCarry:$(REGISTER_SIZE) = zext( xer_ca );
+@ifdef XENON_EXACT
+	addCarry(A,zextedCarry);
+@else
 	xer_ca=carry(A,zextedCarry);
+@endif
 	addOverflow(A,zextedCarry);
 	D = A + zextedCarry;
 } 
@@ -247,7 +291,11 @@
 :addzeo. D,A	is OP=31 & D & A & BITS_11_15=0 & OE=1 & XOP_1_9=202 & Rc=1
 {
 	zextedCarry:$(REGISTER_SIZE) = zext( xer_ca );
+@ifdef XENON_EXACT
+	addCarry(A,zextedCarry);
+@else
 	xer_ca=carry(A,zextedCarry);
+@endif
 	addOverflow(A,zextedCarry);
 	D = A + zextedCarry;
 	cr0flags( D );
@@ -922,7 +970,11 @@
 :divd. D,A,B		is OP=31 & D & A & B & OE=0 & XOP_1_9=489 & Rc=1
 {
 	D = A s/ B;
+@ifdef XENON_EXACT
+	cr0flags64(D);
+@else
 	cr0flags(D);
+@endif
 }
 
 #divdo r0,r0,r0		0x7c 00 07 d2
@@ -951,7 +1003,11 @@
 :divdu. D,A,B		is OP=31 & D & A & B & OE=0 & XOP_1_9=457 & Rc=1
 {
 	D = A / B;
+@ifdef XENON_EXACT
+	cr0flags64(D);
+@else
 	cr0flags(D);
+@endif
 }
 
 #divduo r0,r0,r0		0x7c 00 07 92
@@ -974,7 +1030,14 @@
 #divw r0,r0,r0		0x7c 00 03 d6
 :divw D,A,B			is OP=31 & D & A & B & OE=0 & XOP_1_9=491 & Rc=0
 {
-@ifdef BIT_64
+@ifdef XENON_EXACT
+	# (the quotient zero-extended; a zero divisor or the most negative word over -1 gives 0)
+	local quotient:4 = 0;
+	if ((B:4 == 0) || ((B:4 == -1) && (A:4 == 0x80000000))) goto <done>;
+	quotient = A:4 s/ B:4;
+	<done>
+	D = zext(quotient);
+@elif defined(BIT_64)
 	D = sext(A:4 s/ B:4);
 @else
 	D = A s/ B;
@@ -986,7 +1049,15 @@
 {
 @ifdef BIT_64
 	divOverflow(A:4,B:4);
+@ifdef XENON_EXACT
+	local quotient:4 = 0;
+	if ((B:4 == 0) || ((B:4 == -1) && (A:4 == 0x80000000))) goto <done>;
+	quotient = A:4 s/ B:4;
+	<done>
+	D = zext(quotient);
+@else
 	D = sext(A:4 s/ B:4);
+@endif
 	cr0flags(D:4);
 @else
 	divOverflow(A,B);
@@ -1398,8 +1469,12 @@
 	local tmpfA = fA;
 	local tmpfB = fB;
 	local tmpfC = fC;
+@ifdef XENON_EXACT
+	fD = fusedMultiplyAdd(fA, fC, fB);
+@else
 	tmp:8 = fA f* fC;
 	fD = tmp f+ fB;
+@endif
 	setFPRF(fD);
 #	fp_fr = floatMaddRoundedUp(tmpfA, tmpfC, tmpfB);
 #	fp_fi = floatMaddInexact(tmpfA,tmpfC,tmpfB);
@@ -1418,8 +1493,12 @@
 	local tmpfA = fA;
 	local tmpfB = fB;
 	local tmpfC = fC;
+@ifdef XENON_EXACT
+	fD = fusedMultiplyAdd(fA, fC, fB);
+@else
 	tmp:8 = fA f* fC;
 	fD = tmp f+ fB;
+@endif
 	setFPRF(fD);
 #	fp_fr = floatMaddRoundedUp(tmpfA, tmpfC, tmpfB);
 #	fp_fi = floatMaddInexact(tmpfA,tmpfC,tmpfB);
@@ -1439,9 +1518,13 @@
 	local tmpfA = fA;
 	local tmpfB = fB;
 	local tmpfC = fC;
+@ifdef XENON_EXACT
+	fD = fusedMultiplyAddSingle(fA, fC, fB);
+@else
 	tmp:8 = fA f* fC;
 	tmp2:4 = float2float(tmp f+ fB);
 	fD = float2float(tmp2);
+@endif
 	setFPRF(fD);
 #	fp_fr = floatMaddRoundedUp(tmpfA, tmpfC, tmpfB);
 #	fp_fi = floatMaddInexact(tmpfA,tmpfC,tmpfB);
@@ -1460,9 +1543,13 @@
 	local tmpfA = fA;
 	local tmpfB = fB;
 	local tmpfC = fC;
+@ifdef XENON_EXACT
+	fD = fusedMultiplyAddSingle(fA, fC, fB);
+@else
 	tmp:8 = fA f* fC;
 	tmp2:4 = float2float(tmp f+ fB);
 	fD = float2float(tmp2);
+@endif
 	setFPRF(fD);
 #	fp_fr = floatMaddRoundedUp(tmpfA, tmpfC, tmpfB);
 #	fp_fi = floatMaddInexact(tmpfA,tmpfC,tmpfB);
@@ -1493,8 +1580,12 @@
 	local tmpfA = fA;
 	local tmpfB = fB;
 	local tmpfC = fC;
+@ifdef XENON_EXACT
+	fD = fusedMultiplySubtract(fA, fC, fB);
+@else
 	tmp:8 = fA f* fC;
 	fD = tmp f- fB;
+@endif
 	setFPRF(fD);
 #	fp_fr = floatMsubRoundedUp(tmpfA, tmpfC, tmpfB);
 #	fp_fi = floatMsubInexact(tmpfA,tmpfC,tmpfB);
@@ -1513,9 +1604,13 @@
 	local tmpfA = fA;
 	local tmpfB = fB;
 	local tmpfC = fC;
+@ifdef XENON_EXACT
+	fD = fusedMultiplySubtract(fA, fC, fB);
+@else
 	tmp:8 = fA f* fC;
 	tmp2:4 = float2float(tmp f- fB);
 	fD = float2float(tmp2);
+@endif
 	setFPRF(fD);
 #	fp_fr = floatMsubRoundedUp(tmpfA, tmpfC, tmpfB);
 #	fp_fi = floatMsubInexact(tmpfA,tmpfC,tmpfB);
@@ -1535,9 +1630,13 @@
 	local tmpfA = fA;
 	local tmpfB = fB;
 	local tmpfC = fC;
+@ifdef XENON_EXACT
+	fD = fusedMultiplySubtractSingle(fA, fC, fB);
+@else
 	tmp:8 = fA f* fC;
 	tmp2:4 = float2float(tmp f- fB);
 	fD = float2float(tmp2);
+@endif
 	setFPRF(fD);
 #	fp_fr = floatMsubRoundedUp(tmpfA, tmpfC, tmpfB);
 #	fp_fi = floatMsubInexact(tmpfA,tmpfC,tmpfB);
@@ -1556,9 +1655,13 @@
 	local tmpfA = fA;
 	local tmpfB = fB;
 	local tmpfC = fC;
+@ifdef XENON_EXACT
+	fD = fusedMultiplySubtractSingle(fA, fC, fB);
+@else
 	tmp:8 = fA f* fC;
 	tmp2:4 = float2float(tmp f- fB);
 	fD = float2float(tmp2);
+@endif
 	setFPRF(fD);
 #	fp_fr = floatMsubRoundedUp(tmpfA, tmpfC, tmpfB);
 #	fp_fi = floatMsubInexact(tmpfA,tmpfC,tmpfB);
@@ -1643,8 +1746,12 @@
 	local tmpfA = fA;
 	local tmpfB = fB;
 	local tmpfC = fC;
+@ifdef XENON_EXACT
+	fD = fusedNegativeMultiplyAdd(fA, fC, fB);
+@else
 	tmp:8 = fA f* fC;
 	fD = f- (tmp f+ fB);
+@endif
 	setFPRF(fD);
 #	fp_fr = floatMaddRoundedUp(tmpfA, tmpfC, tmpfB);
 #	fp_fi = floatMaddInexact(tmpfA,tmpfC,tmpfB);
@@ -1663,8 +1770,12 @@
 	local tmpfA = fA;
 	local tmpfB = fB;
 	local tmpfC = fC;
+@ifdef XENON_EXACT
+	fD = fusedNegativeMultiplyAdd(fA, fC, fB);
+@else
 	tmp:8 = fA f* fC;
 	fD = f- (tmp f+ fB);
+@endif
 	setFPRF(fD);
 #	fp_fr = floatMaddRoundedUp(tmpfA, tmpfC, tmpfB);
 #	fp_fi = floatMaddInexact(tmpfA,tmpfC,tmpfB);
@@ -1684,9 +1795,13 @@
 	local tmpfA = fA;
 	local tmpfB = fB;
 	local tmpfC = fC;
+@ifdef XENON_EXACT
+	fD = fusedNegativeMultiplyAddSingle(fA, fC, fB);
+@else
 	tmp:8 = fA f* fC;
 	tmp2:4 = float2float(tmp f+ fB);
 	fD = f- float2float(tmp2);
+@endif
 	setFPRF(fD);
 #	fp_fr = floatMaddRoundedUp(tmpfA, tmpfC, tmpfB);
 #	fp_fi = floatMaddInexact(tmpfA,tmpfC,tmpfB);
@@ -1705,9 +1820,13 @@
 	local tmpfA = fA;
 	local tmpfB = fB;
 	local tmpfC = fC;
+@ifdef XENON_EXACT
+	fD = fusedNegativeMultiplyAddSingle(fA, fC, fB);
+@else
 	tmp:8 = fA f* fC;
 	tmp2:4 = float2float(tmp f+ fB);
 	fD = f- float2float(tmp2);
+@endif
 	setFPRF(fD);
 #	fp_fr = floatMaddRoundedUp(tmpfA, tmpfC, tmpfB);
 #	fp_fi = floatMaddInexact(tmpfA,tmpfC,tmpfB);
@@ -1727,8 +1846,12 @@
 	local tmpfA = fA;
 	local tmpfB = fB;
 	local tmpfC = fC;
+@ifdef XENON_EXACT
+	fD = fusedNegativeMultiplySubtract(fA, fC, fB);
+@else
 	tmp:8 = fA f* fC;
 	fD = f- (tmp f- fB);
+@endif
 	setFPRF(fD);
 #	fp_fr = floatMsubRoundedUp(tmpfA, tmpfC, tmpfB);
 #	fp_fi = floatMsubInexact(tmpfA,tmpfC,tmpfB);
@@ -1747,9 +1870,13 @@
 	local tmpfA = fA;
 	local tmpfB = fB;
 	local tmpfC = fC;
+@ifdef XENON_EXACT
+	fD = fusedNegativeMultiplySubtract(fA, fC, fB);
+@else
 	tmp:8 = fA f* fC;
 	tmp2:4 = float2float(tmp f- fB);
 	fD = f- float2float(tmp2);
+@endif
 	setFPRF(fD);
 #	fp_fr = floatMsubRoundedUp(tmpfA, tmpfC, tmpfB);
 #	fp_fi = floatMsubInexact(tmpfA,tmpfC,tmpfB);
@@ -1769,9 +1896,13 @@
 	local tmpfA = fA;
 	local tmpfB = fB;
 	local tmpfC = fC;
+@ifdef XENON_EXACT
+	fD = fusedNegativeMultiplySubtractSingle(fA, fC, fB);
+@else
 	tmp:8 = fA f* fC;
 	tmp2:4 = float2float(tmp f- fB);
 	fD = f- float2float(tmp2);
+@endif
 	setFPRF(fD);
 #	fp_fr = floatMsubRoundedUp(tmpfA, tmpfC, tmpfB);
 #	fp_fi = floatMsubInexact(tmpfA,tmpfC,tmpfB);
@@ -1790,9 +1921,13 @@
 	local tmpfA = fA;
 	local tmpfB = fB;
 	local tmpfC = fC;
+@ifdef XENON_EXACT
+	fD = fusedNegativeMultiplySubtractSingle(fA, fC, fB);
+@else
 	tmp:8 = fA f* fC;
 	tmp2:4 = float2float(tmp f- fB);
 	fD = f- float2float(tmp2);
+@endif
 	setFPRF(fD);
 #	fp_fr = floatMsubRoundedUp(tmpfA, tmpfC, tmpfB);
 #	fp_fi = floatMsubInexact(tmpfA,tmpfC,tmpfB);
@@ -2120,12 +2255,17 @@
 #ldarx r0,r2,r0	 0x7c 02 00 2a
 :ldarx D,RA_OR_ZERO,B	is OP=31 & D & RA_OR_ZERO & B & XOP_1_10=21 & BIT_0=0
 {
+@ifdef XENON_EXACT
+	ea:$(REGISTER_SIZE) = RA_OR_ZERO+B;
+	D = loadDoublewordAndReserve(ea);
+@else
 	ea:$(REGISTER_SIZE) = RA_OR_ZERO+B;
 	# CodeBreaker: the reservation is taken, as lwarx (stdcx. stores only while it is set)
 	RESERVE = 1;
 	RESERVE_ADDRESS = ea;
 	RESERVE_LENGTH = 8;
 	D = *:8(ea);
+@endif
 }
 @endif
 @endif
@@ -2268,6 +2408,11 @@ define pcodeop lswxOp;
 #lwarx r0,r0,r0	 0x7c 00 00 28
 :lwarx D,RA_OR_ZERO,B	is OP=31 & D & RA_OR_ZERO & B & XOP_1_10=20 & BIT_0=0
 {
+@ifdef XENON_EXACT
+	ea:$(REGISTER_SIZE) = RA_OR_ZERO+B;
+	local word:4 = loadWordAndReserve(ea);
+	D = zext(word);
+@else
 	ea:$(REGISTER_SIZE) = RA_OR_ZERO+B;
 	# CodeBreaker: the reservation is taken (upstream left it commented out). stwcx. (L6) stores
 	# only while RESERVE is set and clears it: without this, after a function's first
@@ -2280,6 +2425,7 @@ define pcodeop lswxOp;
 	D = zext(*:4(ea));
 @else
 	D = *:4(ea);
+@endif
 @endif
 }
 
@@ -2410,9 +2556,13 @@ define pcodeop lswxOp;
 #mffs fD	0xfc 00 04 8e
 :mffs fD		is $(NOTVLE) & OP=63 & fD & BITS_11_20=0 & XOP_1_10=583 & Rc=0
 {
+@ifdef XENON_EXACT
+	fD = moveFromFPSCR();
+@else
 	tmp:8 = 0;
 	packFPSCR(tmp);
 	fD = tmp;
+@endif
 }
 
 #mffs. fD	0xfc 00 04 8f
@@ -2498,6 +2648,9 @@ define pcodeop lswxOp;
 #mtfsf 10,fr0		0xfc 00 05 8e
 :mtfsf FM,fB	is $(NOTVLE) & OP=63 & BIT_25=0 & FM & FM0 & FM1 & FM2 & FM3 & FM4 & FM5 & FM6 & FM7 & BIT_16=0 & fB &  XOP_1_10=711 & Rc=0
 {
+@ifdef XENON_EXACT
+	moveToFPSCR(fB);
+@else
 	tmp:8 = 0;
 	packFPSCR(tmp);
 	
@@ -2515,6 +2668,7 @@ define pcodeop lswxOp;
 	tmp1:8 = fB;
 	tmp2:8 = (tmp & ~mask) | (tmp1 & mask);
 	unpackFPSCR(tmp2);
+@endif
 }
 
 :mtfsf FM,fB,1	is $(NOTVLE) & OP=63 & BIT_25=0 & FM & FM0 & FM1 & FM2 & FM3 & FM4 & FM5 & FM6 & FM7 & BIT_16=1 & fB &  XOP_1_10=711 & Rc=0
@@ -2746,7 +2900,11 @@ CRM_val: crmval is CRM [crmval = CRM+0;] {export *[const]:1 crmval;}
 @ifdef BIT_64
 	tmp:8 = sext(A:4) * sext(B:4);
 	tmp2:4 = tmp(4);
+@ifdef XENON_EXACT
+	D = sext(tmp2);
+@else
 	D = zext(tmp2);
+@endif
 @else
 	tmp:8 = sext(A) * sext(B);
 	D = tmp(4);
@@ -2759,7 +2917,11 @@ CRM_val: crmval is CRM [crmval = CRM+0;] {export *[const]:1 crmval;}
 @ifdef BIT_64
 	tmp:8 = sext(A:4) * sext(B:4);
 	tmp2:4 = tmp(4);
+@ifdef XENON_EXACT
+	D = sext(tmp2);
+@else
 	D = zext(tmp2);
+@endif
 @else
 	tmp:8 = sext(A) * sext(B);
 	D = tmp(4);
@@ -3043,7 +3205,11 @@ CRM_val: crmval is CRM [crmval = CRM+0;] {export *[const]:1 crmval;}
 	shift:4 = SH;
 	tmp:$(REGISTER_SIZE)=(S<<shift)|(S>>(64-shift));
 	A = tmp & (0xffffffffffffffff >> MB);
+@ifdef XENON_EXACT
+	cr0flags64(A);
+@else
 	cr0flags(A);
+@endif
 }
 #rldicr r0,r0,r0,0	0x78 00 00 04
 :rldicr A,S,SH,MB	is $(NOTVLE) & OP=30 & S & A & B & SH & MB & XOP_2_4=1 & Rc=0
@@ -3437,6 +3603,11 @@ CRM_val: crmval is CRM [crmval = CRM+0;] {export *[const]:1 crmval;}
 # reservation is gone either way
 :stdcx. S,RA_OR_ZERO,B 	is OP=31 & S & RA_OR_ZERO & B & XOP_1_10=214 & BIT_0=1
 {
+@ifdef XENON_EXACT
+	EA:$(REGISTER_SIZE) = RA_OR_ZERO + B;
+	local stored:1 = storeDoublewordConditional(EA, S);
+	cr0 = (stored << 1) | (xer_so & 1);
+@else
 	EA:$(REGISTER_SIZE) = RA_OR_ZERO + B;
 	cr0 = xer_so & 1;
 	if (RESERVE == 0) goto <lost>;
@@ -3445,6 +3616,7 @@ CRM_val: crmval is CRM [crmval = CRM+0;] {export *[const]:1 crmval;}
 	cr0flags(0:$(REGISTER_SIZE));
 <lost>
 	RESERVE = 0;
+@endif
 }
 
 #stdu r0,8(0)	0xf8 00 00 01	
@@ -3633,6 +3805,11 @@ define pcodeop stswxOp;
 # reservation is gone either way
 :stwcx. S,RA_OR_ZERO,B 	is OP=31 & S & RA_OR_ZERO & B & XOP_1_10=150 & BIT_0=1
 {
+@ifdef XENON_EXACT
+	EA:$(REGISTER_SIZE) = RA_OR_ZERO + B;
+	local stored:1 = storeWordConditional(EA, S:4);
+	cr0 = (stored << 1) | (xer_so & 1);
+@else
 	EA:$(REGISTER_SIZE) = RA_OR_ZERO + B;
 	cr0 = xer_so & 1;
 	if (RESERVE == 0) goto <lost>;
@@ -3645,6 +3822,7 @@ define pcodeop stswxOp;
 	cr0flags(0:$(REGISTER_SIZE));
 <lost>
 	RESERVE = 0;
+@endif
 }
 
 #stwu r0,r0			0x94 00 00 00
@@ -3713,14 +3891,22 @@ define pcodeop stswxOp;
 #subfc r0,r0,r0  0x7c 00 00 10
 :subfc D,A,B		is OP=31 & D & A & B & OE=0 & XOP_1_9=8 & Rc=0
 {	
+@ifdef XENON_EXACT
+	subCarry(A,B);
+@else
 	xer_ca = (A <= B);
+@endif
 	D = B - A;
 }
 
 #subfc. r0,r0,r0  0x7c 00 00 11
 :subfc. D,A,B		is OP=31 & D & A & B & OE=0 & XOP_1_9=8 & Rc=1	
 { 	
+@ifdef XENON_EXACT
+	subCarry(A,B);
+@else
 	xer_ca = (A <= B);
+@endif
 	D = B - A;
 	cr0flags(D);
 }
@@ -3728,7 +3914,11 @@ define pcodeop stswxOp;
 #subfco r0,r0,r0  0x7c 00 04 10
 :subfco D,A,B		is OP=31 & D & A & B & OE=1 & XOP_1_9=8 & Rc=0
 { 
+@ifdef XENON_EXACT
+	subCarry(A,B);
+@else
 	xer_ca = (A <= B);
+@endif
 	subOverflow(B,A);
 	D = B - A;
 }
@@ -3736,7 +3926,11 @@ define pcodeop stswxOp;
 #subfco. r0,r0,r0  0x7c 00 04 11
 :subfco. D,A,B		is OP=31 & D & A & B & OE=1 & XOP_1_9=8 & Rc=1
 { 	
+@ifdef XENON_EXACT
+	subCarry(A,B);
+@else
 	xer_ca = (A <= B);
+@endif
 	subOverflow( B, A );
 	D = B - A;
 	cr0flags(D);
@@ -3781,7 +3975,11 @@ define pcodeop stswxOp;
 #subfic r0,r0,2 0x20 00 00 02
 :subfic D,A,SIMM		is $(NOTVLE) & OP=8 & D & A & SIMM
 {
+@ifdef XENON_EXACT
+	subCarry(A,SIMM);
+@else
 	xer_ca = !(SIMM<A);
+@endif
 	D = SIMM - A;
 }
 
@@ -4008,3 +4206,11 @@ define pcodeop TLBSynchronize; # Outputs/affect TBD
 # 2) Add simplified mnemonics for all instructions
 # 3) Break out load/store into '80-billion' instructions instead of a switch statement
 # 4)
+
+@ifdef XENON_EXACT
+# CodeBreaker: POWER's attn (primary opcode 0, extended opcode 256), which the Xenon's processor has: it hands the processor to the
+# service processor. A title's code sections hold the word only where data sits among the code. For the recompiler (docs/RECOMPILER.md)
+# it is an instruction that does nothing, as XenonRecomp wrote it; binutils' decoder reads it too, so a function's bounds run past it
+# as they did.
+:attn	is $(NOTVLE) & OP=0 & XOP_1_10=256 & BIT_0=0 { }
+@endif

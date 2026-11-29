@@ -1113,6 +1113,21 @@ static TYPEPTR Pointer( FrontRun& front, TYPEPTR typ, struct mod_info *info )
 }
 
 
+/*
+ * A `*` of an abstract declarator as Pointer takes it, without tokens (l2body.hpp: a cast's type from its caller's tree): the
+ * modifiers pending (the base's, then what one `*` leaves for the next) made the pointer's flags.
+ */
+TYPEPTR L2PointerTo( FrontRun& front, TYPEPTR typ, type_modifiers *modifier )
+{
+    type_modifiers  flags;
+
+    flags = static_cast<type_modifiers>( *modifier & ~FLAG_EXPORT );
+    typ = BPtrNode( front, typ, flags, SEG_NULL, SYM_NULL, BASED_NONE );
+    *modifier = static_cast<type_modifiers>( flags & (FLAG_INLINE | FLAG_ABORTS | FLAG_NORETURN) );
+    return( typ );
+}
+
+
 static void ParseDeclPart2( FrontRun& front, TYPEPTR *typep, TYPEPTR typ, type_modifiers mod )
 {
     TYPEPTR         decl1;

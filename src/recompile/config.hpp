@@ -61,11 +61,24 @@ inline constexpr std::array<RegisterSetting, 8> kRegisterSettings = {{
 // The save/restore runs of an image by their entry address: "__savegprlr_14", "__restfpr_14" ...
 using RunNames = std::map<std::uint32_t, std::string>;
 
+// One record of the image's import table: a slot the loader fills with a variable's address, or a function's thunk, which the
+// recompiled program calls as the runtime's `__imp__` function of that name (recompile/import_names).
+struct ImportRecord {
+    std::uint32_t address = 0;
+    bool thunk = false;
+    std::string name;            // a thunk's
+};
+
 // What the configuration reads of a title.
 struct Title {
     discover::Image image;       // the code, the .pdata functions, the imported ones
     RunNames run_names;
     std::vector<std::uint32_t> seeds;   // functions other modules call through the export table: found even where nothing in the image calls them
+    // The image as the program loads it, for the one recompiler (recompile/driver): its load address, its bytes from there
+    // (SizeOfImage of them), and its import records.
+    std::uint32_t base = 0;
+    Bytes memory;
+    std::vector<ImportRecord> imports;
 };
 
 // {table base (the bctr): [case labels]}, in the order the file gives them; that order is how the function holding a switch
@@ -150,6 +163,14 @@ std::vector<ExtraFunction> extra_functions(const Title& title, const discover::F
                                            const SwitchTables& tables = {});
 
 // ---- the configuration ------------------------------------------------------------------------------------------------
+
+// What the configuration says of a title besides its register settings (kRegisterSettings) and switch tables: make() writes it as
+// XenonRecomp's TOML, and the one recompiler (recompile/driver) takes it as it is.
+struct Configuration {
+    Addresses addresses;                       // helpers(), with setjmp and longjmp
+    std::vector<ExtraFunction> functions;      // extra_functions(), on recompile/discover's functions
+};
+Configuration configure(const Title& title, disassemble::Disassembler& dis, const SwitchTables& tables);
 
 struct MakeOptions {
     std::string out_dir = "ppc";

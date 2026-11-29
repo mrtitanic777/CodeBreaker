@@ -10,11 +10,9 @@
 #include "core/io.hpp"
 #include "core/log.hpp"
 #include "core/text.hpp"
-#include "formats/format_builtin.hpp"
+#include "formats/gen/xbe.hpp"
 
 namespace cb::formats::xbox::xbe {
-
-namespace eng = cb::formats::engine;
 
 namespace {
 
@@ -25,7 +23,6 @@ constexpr std::array<std::uint32_t, 3> kXbeEntryKeys = {0xA8FC57AB, 0x94859D4B, 
 constexpr std::array<std::uint32_t, 3> kXbeThunkKeys = {0x5B6D40B6, 0xEFB1F152, 0x2290059D};
 constexpr KeySet kXbeKeySets[3] = {KeySet::Retail, KeySet::Debug, KeySet::Chihiro};
 
-constexpr std::size_t kXbeSectionHeaderSize = 0x38;
 constexpr std::uint64_t kXbeSlack = 0x100000;        // how far past the image an unscrambled address may land
 constexpr std::uint64_t kXbeMaxImage = 1ull << 30;   // a PE image larger than this is a damaged header, not a program
 
@@ -75,46 +72,31 @@ std::string_view key_set_name(KeySet keys) {
     return "unknown";
 }
 
-namespace {
-
-eng::Tree xbe_tree(ByteView file, bool sections) {
-    eng::ReadOptions options;
-    options.keep_source = false;   // only read from
-    if (sections) options.parts.insert("sections");
-    return eng::builtin().read("xbe", file, options);
-}
-
-std::uint32_t xbe_u32(const eng::Node& n, std::string_view field) { return static_cast<std::uint32_t>(n.u(field)); }
-
-}  // namespace
-
+// The layout is xbe.fmt's (its generated reader, formats/gen/xbe).
 Xbe Xbe::parse(ByteView file) {
-    // The layout is xbe.fmt's.
     if (file.size() >= 4 && as_text(file.first(4)) != kMagic) throw FormatError(kXbeReader, 0, "not an XBE (bad magic)");   // (shorter: the read says it is cut short)
-    const eng::Tree tree = xbe_tree(file, false);
-    const eng::Node& h = tree.root;
+    const gen::xbe::File h = gen::xbe::read(file);
     Xbe x;
     x.file_.assign(file.begin(), file.end());
-    x.base = xbe_u32(h, "base");
-    x.size_of_headers = xbe_u32(h, "size_of_headers");
-    x.size_of_image = xbe_u32(h, "size_of_image");
-    x.cert_addr = xbe_u32(h, "cert_addr");
-    x.section_count = xbe_u32(h, "section_count");
-    x.section_header_addr = xbe_u32(h, "section_header_addr");
-    x.init_flags = xbe_u32(h, "init_flags");
-    x.entry_raw = xbe_u32(h, "entry_raw");
-    x.thunk_raw = xbe_u32(h, "thunk_raw");
-    const eng::Node& c = h.get("certificate");
-    x.cert_size = xbe_u32(c, "size");
-    x.title_id = xbe_u32(c, "title_id");
-    const eng::Node& title = c.get("title_name");
-    x.title_name = text::from_utf16le(file.subspan(title.offset, title.size));
+    x.base = h.base;
+    x.size_of_headers = h.size_of_headers;
+    x.size_of_image = h.size_of_image;
+    x.cert_addr = h.cert_addr;
+    x.section_count = h.section_count;
+    x.section_header_addr = h.section_header_addr;
+    x.init_flags = h.init_flags;
+    x.entry_raw = h.entry_raw;
+    x.thunk_raw = h.thunk_raw;   // the kernel image thunk address (0x148 is the PE time stamp: 2369d3631)
+    const gen::xbe::Certificate& c = h.certificate;
+    x.cert_size = c.size;
+    x.title_id = c.title_id;
+    x.title_name = text::from_utf16le(c.title_name);   // 40 units, ended by the first zero
     x.title_name.resize(std::min(x.title_name.find(std::string_view("", 1)), x.title_name.size()));
-    x.allowed_media = xbe_u32(c, "allowed_media");
-    x.region = xbe_u32(c, "region");
-    x.ratings = xbe_u32(c, "ratings");
-    x.disk_number = xbe_u32(c, "disk_number");
-    x.version = xbe_u32(c, "version");
+    x.allowed_media = c.allowed_media;
+    x.region = c.region;
+    x.ratings = c.ratings;
+    x.disk_number = c.disk_number;
+    x.version = c.version;
     return x;
 }
 
@@ -124,16 +106,20 @@ Unscrambled Xbe::kernel_thunk() const { return xbe_unscramble(thunk_raw, *this, 
 std::vector<Section> Xbe::sections() const {
     std::vector<Section> out;
     (void)xbe_file_offset(section_header_addr, base, "the section table");
-    const eng::Tree tree = xbe_tree(file_, true);
-    for (const eng::Node& n : tree.root.get("sections").children) {
+    gen::xbe::Options options;
+    options.parts.sections = true;
+    const gen::xbe::File h = gen::xbe::read(file_, options);
+    if (!h.sections) return out;
+    out.reserve(h.sections->size());
+    for (const gen::xbe::Section& n : *h.sections) {
         Section s;
-        s.flags = xbe_u32(n, "flags");
-        s.vaddr = xbe_u32(n, "vaddr");
-        s.vsize = xbe_u32(n, "vsize");
-        s.raw_addr = xbe_u32(n, "raw_addr");
-        s.raw_size = xbe_u32(n, "raw_size");
-        if (const eng::Node* name = n.child("name")) {   // a name the file cuts off ends with the file
-            const std::string_view raw = std::string_view(name->text).substr(0, name->text.find(std::string_view("", 1)));
+        s.flags = n.flags;
+        s.vaddr = n.vaddr;
+        s.vsize = n.vsize;
+        s.raw_addr = n.raw_addr;
+        s.raw_size = n.raw_size;
+        if (n.name) {   // a name the file cuts off ends with the file
+            const std::string_view raw = n.name->substr(0, n.name->find(std::string_view("", 1)));
             s.name = text::from_latin1(as_bytes(raw));
         }
         out.push_back(std::move(s));

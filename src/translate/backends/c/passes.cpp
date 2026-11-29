@@ -1161,9 +1161,14 @@ void p_far_addresses(Nodes& nodes, const std::set<std::string>&) {
             const X& call = parent_of(parent, up);
             if (!call.is_none() && call.get("node") == "Call" && same(call.get("target"), up)) target = "code";
         }
-        rewrite(e, [seg, offset, target, off](const X&) {
+        // (a far pointer to nothing in particular passed as an argument -- the two words of a Windows function's parameter, decompile/calls16:
+        // the function's prototype takes it as it is, without a cast to bytes)
+        const bool bare = target == "uint1" && !up.is_none() && up.get("node") == "Call" && !same(up.get("target"), e) &&
+                          type_text(e.get("type")) == "void *" && !pointer_cast(off) && !pointer_cast(leftmost(off));
+        rewrite(e, [seg, offset, target, off, bare](const X&) {
             std::string s = expr(seg);                     // (left to right, as the Python's % tuple)
             std::string o = written(offset, same(offset, off) ? nullptr : &off);
+            if (bare) return "MK_FP(" + s + ", " + o + ")";
             return "((" + pops(target + " __far *") + ")MK_FP(" + s + ", " + o + "))";
         }, true);
     }

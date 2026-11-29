@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <deque>
 #include <format>
+#include <map>
+#include <mutex>
 #include <set>
 #include <thread>
 
@@ -319,6 +321,35 @@ std::map<std::string, std::string> cabinet_originals(const stdfs::path& setup_is
     return found;
 }
 
+stdfs::path qemu_for(const stdfs::path& qemu, std::string_view accel) {
+    if (!accel.starts_with("whpx")) return qemu;
+    stdfs::path sibling = qemu;   // (the i386 build of QEMU has no WHPX: its x86_64 sibling does, and runs the same 32-bit machine)
+    sibling.replace_filename(text::replace_all(fs::to_text(qemu.filename()), "i386", "x86_64"));
+    std::error_code ec;
+    return stdfs::is_regular_file(sibling, ec) ? sibling : qemu;
+}
+
+std::string available_accel(const stdfs::path& qemu) {
+    static std::mutex lock;
+    static std::map<stdfs::path, std::string> asked;
+    const std::lock_guard<std::mutex> hold(lock);
+    if (const auto it = asked.find(qemu); it != asked.end()) return it->second;
+    std::string accel;
+    std::error_code ec;
+    if (const stdfs::path runs = qemu_for(qemu, "whpx"); stdfs::is_regular_file(runs, ec)) {
+        try {
+            const process::ProcessResult r =
+                process::run({.argv = {fs::to_text(runs), "-accel", "help"}, .err = process::Capture::Merge, .timeout = std::chrono::milliseconds(20000)});
+            const std::string said = text::lower(std::string(r.out.begin(), r.out.end()));
+            if (!r.timed_out && r.exit_code == 0 && said.find("\nwhpx") != std::string::npos) accel = "whpx";
+        } catch (const std::exception&) {
+            // (a QEMU that cannot be asked runs on TCG)
+        }
+    }
+    asked.emplace(qemu, accel);
+    return accel;
+}
+
 // ---- the test --------------------------------------------------------------------------------------------------------
 
 struct Machine::Impl {
@@ -345,18 +376,15 @@ Machine::Machine(const Config& config, const Replace& replace, std::string_view 
     copy_over(config.prepared_disk(), disk);
 
     process::ProcessSpec spec;
-    // The speed settings (off by default): the accelerator, and no host-disk flushes on the throwaway copy of the hard disk.
-    stdfs::path qemu = config.qemu;
-    if (config.accel.starts_with("whpx")) {   // (the i386 build of QEMU has no WHPX: its x86_64 sibling does, and runs the same 32-bit machine)
-        stdfs::path sibling = qemu;
-        sibling.replace_filename(text::replace_all(fs::to_text(qemu.filename()), "i386", "x86_64"));
-        std::error_code exists_ec;
-        if (stdfs::is_regular_file(sibling, exists_ec)) qemu = sibling;
-    }
-    spec.argv = {fs::to_text(qemu), "-M", "pc", "-m", "64"};
+    // The speed settings: the accelerator, and no host-disk flushes on the throwaway copy of the hard disk.
+    spec.argv = {fs::to_text(qemu_for(config.qemu, config.accel)), "-M", "pc", "-m", "64"};
     if (!config.accel.empty()) {
         spec.argv.push_back("-accel");
         spec.argv.push_back(config.accel);
+        if (config.accel.starts_with("whpx")) {   // (QEMU tries its accelerators in order: TCG when the host's hypervisor platform is off)
+            spec.argv.push_back("-accel");
+            spec.argv.push_back("tcg");
+        }
     }
     const std::vector<std::string> rest = {
         "-drive", std::format("file={},format=raw,if=floppy,index=0,snapshot=on", option_path(config.boot_floppy)),

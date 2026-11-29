@@ -39,7 +39,6 @@
 #include "formats/detect.hpp"
 #include "decompile/decompiler.hpp"
 #include "engine/lane_kit.hpp"
-#include "engine/lane_kit_internal.hpp"
 #include "engine/lane_registry.hpp"
 #include "formats/code_scan.hpp"
 #include "knowledge/package.hpp"
@@ -108,7 +107,7 @@ std::string lane_of(const stdfs::path& file) {
     engine::register_all_lanes();
     std::string name;
     try {
-        name = engine::kit_detail::machine_of_file(file);
+        name = engine::machine_of_file(file);
         if (name.empty()) name = engine::machine_lanes().name_of_file(file);
     } catch (const std::exception&) {
     }

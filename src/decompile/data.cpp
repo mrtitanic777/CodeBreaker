@@ -703,11 +703,12 @@ SegmentFixups relocated(const ne::Module& module, const ne::Segment& s, Bytes& b
 }
 
 // `extern uint4 __far __stdcall NAME();` for each import symbol a pointer names, once, in name order.
-std::vector<std::string> extern_declarations(const std::vector<std::string>& externs) {
+// (not those the header declares: Names16::declared)
+std::vector<std::string> extern_declarations(const std::vector<std::string>& externs, const std::set<std::string>& declared) {
     const std::set<std::string> unique(externs.begin(), externs.end());
     std::vector<std::string> out;
     for (const std::string& x : unique)
-        out.push_back("extern uint4 __far __stdcall " + x + "();");
+        if (!declared.contains(x)) out.push_back("extern uint4 __far __stdcall " + x + "();");
     return out;
 }
 
@@ -760,7 +761,7 @@ Data data16(const ne::Module& module, const Names16& names, const std::set<std::
         std::format("/* The automatic data segment of {}: 0x{:x} bytes (0x{:x} of them in the file).",
                     module.module_name(), size, blob.size()),
         " * It must be the first thing linked into the data segment: the code addresses it by offset. */"};
-    for (std::string& x : extern_declarations(fixups.externs))
+    for (std::string& x : extern_declarations(fixups.externs, names.declared))
         head.push_back(std::move(x));
     head.emplace_back(kSelectorOf);
 
@@ -861,7 +862,7 @@ std::string far_segments(const std::map<std::uint16_t, Bytes>& segments, const n
         out.push_back(object(std::format("codebreaker_segment_{}_t", n), std::format("codebreaker_segment_{}", n),
                              cut_pieces(blob, size, pointers), false, std::format("CODEBREAKER_SEGMENT_{}", n)));
     }
-    std::vector<std::string> all = extern_declarations(externs);
+    std::vector<std::string> all = extern_declarations(externs, names.declared);
     all.insert(all.end(), out.begin(), out.end());
     return join_lines(all) + (out.empty() ? "" : "\n");
 }

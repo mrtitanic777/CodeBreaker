@@ -3,6 +3,7 @@
 
 #include "recompile/xenonrecomp/XenonRecomp/pch.h"
 #include "recompile/xenonrecomp/XenonRecomp/recompiler_config.h"
+#include "recompile/emit.hpp"
 
 struct RecompilerLocalVariables
 {
@@ -57,6 +58,9 @@ struct Recompiler
     // non-volatile registers directly), every caller of a funclet, and the save/restore helpers they call.
     std::unordered_set<uint32_t> nonVolatileInContext;
     void FindNonVolatileInContext();
+    // CodeBreaker's function lister (xenon_translate::function_lister), asked after the analysis above with the symbols the image
+    // started with: its list is compared with this one (the log says how they differ) and replaces it.
+    void ListWithFunctionLister(const SymbolTable& given);
     bool NonVolatileAsLocal(const Function& fn) const
     {
         return config.nonVolatileRegistersAsLocalVariables && nonVolatileInContext.count(uint32_t(fn.base)) == 0;
@@ -73,6 +77,13 @@ struct Recompiler
         CSRState& csrState);
 
     bool Recompile(const Function& fn);
+
+    // CodeBreaker's function writer (xenon_translate::function_writer): the program as it sees it, made once before the functions
+    // are written, and one function as it sees it. A function it cannot take (relocatable code, a mid-assembly hook in it) or
+    // declines is written here.
+    std::optional<cb::recompile::emit::Program> emitProgram;
+    void MakeEmitProgram();
+    std::optional<std::string> WriteWithFunctionWriter(const Function& fn);
 
     // relocatable_code: the current function's relocation values, in the order the code reads them.
     std::vector<uint32_t> relocValues;

@@ -30,6 +30,8 @@
 ****************************************************************************/
 
 
+#include <string>
+
 #include "cvars.h"
 #include "i64.h"
 #include "frontrun.hpp"
@@ -686,6 +688,71 @@ got_specifier:
     }
     info->typ = typ;
     info->mod = flags;
+}
+
+/*
+ * A cast's type from its caller's tree (l2body.hpp): what DeclSpecifiers makes of the words of a type's base, without tokens -- the
+ * scalar keywords (`unsigned char`, `long long`, `void`), or one typedef name, with the modifiers its typedef carries. NULL for
+ * anything else (a tag, a qualifier, a name that is not a typedef, a based typedef).
+ */
+TYPEPTR L2BaseType( FrontRun& front, const char *words, type_modifiers *mods )
+{
+    static const struct { const char *word; type_mask bit; } keywords[] = {
+        { "char", M_CHAR }, { "int", M_INT }, { "short", M_SHORT }, { "long", M_LONG }, { "signed", M_SIGNED },
+        { "unsigned", M_UNSIGNED }, { "float", M_FLOAT }, { "double", M_DOUBLE }, { "void", M_VOID }, { "_Bool", M_BOOL },
+    };
+    std::string     all( words );
+    std::string     word;
+    type_mask       bmask;
+    type_mask       bit;
+    bool            plain_int;
+    size_t          at;
+    size_t          end;
+    SYM_HANDLE      sym_handle;
+    SYM_ENTRY       sym;
+    TYPEPTR         typ;
+    unsigned        k;
+
+    *mods = FLAG_NONE;
+    bmask = M_NONE;
+    for( at = all.find_first_not_of( ' ' ); at != std::string::npos; at = all.find_first_not_of( ' ', end ) ) {
+        end = all.find( ' ', at );
+        word = all.substr( at, end == std::string::npos ? std::string::npos : end - at );
+        bit = M_NONE;
+        for( k = 0; k < sizeof( keywords ) / sizeof( keywords[0] ); ++k ) {
+            if( word == keywords[k].word ) {
+                bit = keywords[k].bit;
+            }
+        }
+        if( bit == M_NONE ) {
+            /* a typedef name: alone, as the T_ID case takes it */
+            if( bmask != M_NONE || end != std::string::npos || at != all.find_first_not_of( ' ' ) )
+                return( NULL );
+            sym_handle = SymLookTypedef( front, CalcHashID( word.c_str() ), word.c_str(), &sym );
+            if( sym_handle == SYM_NULL || sym.attribs.stg_class != SC_TYPEDEF )
+                return( NULL );
+            ++front.cvars.SymTypedef;
+            typ = sym.sym_type;
+            SymGet( front, &sym, sym_handle );
+            if( sym.mods & FLAG_BASED )
+                return( NULL );
+            *mods = sym.mods;
+            return( typ );
+        }
+        if( bmask & bit ) {
+            if( bit != M_LONG )
+                return( NULL );
+            bmask = static_cast<type_mask>( bmask & ~M_LONG );
+            bit = M_LONG_LONG;
+        }
+        bmask = static_cast<type_mask>( bmask | bit );
+        if( end == std::string::npos ) {
+            break;
+        }
+    }
+    if( bmask == M_NONE )
+        return( NULL );
+    return( GetScalarType( front, &plain_int, bmask, FLAG_NONE ) );
 }
 
 void TypeSpecifier( FrontRun& front, decl_info *info )
