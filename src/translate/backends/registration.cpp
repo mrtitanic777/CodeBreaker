@@ -87,12 +87,14 @@ void register_rust_back_end(Registry& r) {
                     {"jdk", "rustc"}, true}}});
 }
 
-// Java as Go on the Go runtime (backends/go_java).
+// Go: one emitter (backends/go_emit), a rule set per source language: Java on the runtime jrt (backends/go_java), C on crt (backends/go_c).
 void register_go_back_end(Registry& r) {
     r.add(BackEnd{"go",
-                  "backends/go_java",
+                  "backends/go",
                   {{"java", "translate_file", "writes the program as Go, runs it beside the Java program (javac and the JVM, go build), and compares what they print and their exit code",
-                    {"jdk", "go"}, true}}});
+                    {"jdk", "go"}, true},
+                   {"c", "translate_file", "writes the C program as Go, builds it with go, runs it beside the program built by clang, and compares what they print and their exit code",
+                    {"clang", "go"}, true}}});
 }
 
 // Java, C# and C as Object Pascal (Free Pascal, Delphi mode): the emitter for class-shaped L2 (backends/pascal_l2), whose rule sets are the library and type mappings of

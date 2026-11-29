@@ -235,8 +235,8 @@ CB_TEST("translate.capability.a_decompiled_program_keeps_its_original_and_nothin
     const std::vector<cap::Target> c = cap::targets_for_decompiled("c");
     CB_CHECK(capt_find(c, "original")->supported);
     CB_CHECK_EQ(capt_find(c, "cpp17")->reason, "C to C++17 is not supported yet");
-    const std::string c_names = cap::supported_names(c);   // (C to Java and to C# are wired, for programs with a source file to run)
-    CB_CHECK(c_names.empty() || c_names == "Java, C#" || c_names == "C#, Java");
+    const std::string c_names = cap::supported_names(c);   // (C to Java, C# and Go are wired, for programs with a source file to run)
+    CB_CHECK(c_names.empty() || c_names == "Java, C#" || c_names == "C#, Java" || c_names.find("Go") != std::string::npos);
     const std::vector<cap::Target> assembly = cap::targets_for_decompiled("");   // a console program comes back as assembly
     CB_CHECK(capt_find(assembly, "original")->supported);
     CB_CHECK(!capt_find(assembly, "cpp17")->supported);

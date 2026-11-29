@@ -2,6 +2,7 @@
 
 #include "translate/backends/go.hpp"
 
+#include "translate/backends/go_c.hpp"
 #include "translate/backends/go_java.hpp"
 
 namespace cb::translate::backends::go {
@@ -25,13 +26,14 @@ std::string source_language(std::span<ir::Node* const> units) {
 }
 
 std::span<const std::string_view> rule_sets() {
-    static constexpr std::string_view list[] = {"java"};
+    static constexpr std::string_view list[] = {"java", "c"};
     return list;
 }
 
 go_emit::Package package(Arena& arena, std::span<ir::Node* const> units, const BuildOptions& options) {
     const std::string lang = source_language(units);
     if (lang == "java") return go_java::package(arena, units, options.main, options.runtime_dir);
+    if (lang == "c") return go_c::package(arena, units, options.main, options.runtime_dir);
     throw Decline("no Go rules for " + lang + " yet");
 }
 

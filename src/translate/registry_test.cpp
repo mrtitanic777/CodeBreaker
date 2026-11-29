@@ -74,7 +74,9 @@ CB_TEST("translate.registry.the_standard_registry_holds_every_front_end_and_back
 
 CB_TEST("translate.registry.the_published_paths_are_the_table_written_by_hand_before", [] {
     const std::vector<cap::Path>& paths = cap::paths();
-    CB_CHECK_EQ(paths.size(), std::size_t{14});   // (with Python to Java and to C through the rule set python, C to Java through the Java back end for C, with java to go and java to rust, C# to C and to Java through the rule set csharp, and C to C# through the rule set c)
+    CB_CHECK_EQ(paths.size(), std::size_t{15});   // (with Python to Java and to C through the rule set python, C to Java through the Java back end for C, with java to go and java to rust, C# to C and to Java through the rule set csharp, and C to C# through the rule set c)
+    const cap::Path* c_go = cap::find_path("c", "go");
+    CB_CHECK(c_go != nullptr && c_go->judge == "translate_file" && (c_go->needs == std::vector<std::string>{"clang", "go"}));
     const auto path_of = [&](const char* from, const char* to) { return cap::find_path(from, to); };
     const cap::Path* cs_cpp17 = path_of("csharp", "cpp17");
     CB_CHECK(cs_cpp17 != nullptr && cs_cpp17->judge == "judge-cs-cpp");

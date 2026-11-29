@@ -17,11 +17,13 @@
 #include "java/frontend.hpp"
 #include "dotnet/decompiler/csharp/l2_syntax_builder.hpp"
 #include "translate/backends/c_java.hpp"
+#include "translate/backends/go.hpp"
 #include "translate/backends/go_java.hpp"
 #include "translate/backends/rust_java.hpp"
 #include "translate/backends/cpp17.hpp"
 #include "translate/dotnet/judge.hpp"
 #include "translate/dotnet/pairs.hpp"
+#include "translate/frontends/clang/lower.hpp"
 #include "translate/frontends/csharp/frontend.hpp"
 #include "translate/judge_py_cpp_command.hpp"
 #include "translate/translate_file_managed.hpp"
@@ -332,6 +334,73 @@ dj::Run tf_java_run(process::ProcessSpec spec) {
     return {.ok = true, .exit = ran.exit_code, .out = text::sanitize_utf8(as_text(ran.out)), .err = text::sanitize_utf8(as_text(ran.err))};
 }
 
+// ---- C -> Go ---------------------------------------------------------------------------------------------------------------------------
+
+// The C program is built with clang and run; clang's AST of it is lowered to L2, written as Go by the Go back end's C rule set, built with go and run; only a
+// translation that prints what the C program prints and exits as it does is handed over.
+Result tf_c_go(const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const judge_cs_cpp::Environment&) {
+    stdfs::path clang = backends::c_java::kClang;
+    std::error_code ec;
+    if (const auto env = fs::get_env("CB_CLANG"); env && stdfs::is_regular_file(fs::from_text(*env), ec)) clang = fs::from_text(*env);
+    else if (!stdfs::is_regular_file(clang, ec)) clang = "clang";
+    const std::string name = fs::to_text(input.stem());
+    const stdfs::path judged = work / "judge";
+    fs::make_dirs(judged);
+    Result result;
+    const auto run_text = [](process::ProcessSpec spec) {
+        spec.timeout = std::chrono::seconds(120);
+        return process::run(spec);
+    };
+    process::ProcessSpec build_c;
+    build_c.argv = {fs::to_text(clang), "-std=c11", "-fwrapv", "-O1", "-w", fs::to_text(input), "-o", fs::to_text(judged / "original.exe")};
+    build_c.err = process::Capture::Merge;
+    const process::ProcessResult built_c = run_text(build_c);
+    if (built_c.exit_code != 0) {
+        result.verdict = Verdict::BadInput;
+        result.detail = "front end: clang: " + text::sanitize_utf8(as_text(built_c.out)).substr(0, 400);
+        return result;
+    }
+    process::ProcessSpec dump;
+    dump.argv = {fs::to_text(clang), "-std=c11", "-Wno-everything", "-Xclang", "-ast-dump=json", "-fsyntax-only", fs::to_text(input)};
+    const process::ProcessResult tree = run_text(dump);
+    Arena arena;
+    frontends::clang::Options options;
+    options.main_path = fs::to_text(input);
+    std::vector<ir::Node*> units = {frontends::clang::lower_text(arena, std::string(tree.out.begin(), tree.out.end()), options).unit};
+    const backends::go::Built built = backends::go::build(arena, units, judged / "go");
+    if (!built.exe) {
+        result.verdict = built.why.starts_with("Decline:") ? Verdict::Refused : Verdict::CompileFailed;
+        result.detail = built.why;
+        return result;
+    }
+    const auto run_one = [&](const stdfs::path& exe) {
+        process::ProcessSpec spec;
+        spec.argv = {fs::to_text(exe)};
+        const process::ProcessResult ran = run_text(spec);
+        std::string text = text::sanitize_utf8(as_text(ran.out));
+        for (std::size_t at; (at = text.find("\r\n")) != std::string::npos;) text.erase(at, 1);   // (a C program's text mode)
+        return std::pair<std::uint32_t, std::string>{ran.exit_code, std::move(text)};
+    };
+    const auto original = run_one(judged / "original.exe");
+    const auto translation = run_one(*built.exe);
+    if (original != translation) {
+        result.verdict = Verdict::Differs;
+        result.detail = original.first != translation.first ? std::format("the program exited with {} and its translation with {}", original.first, translation.first)
+                                                            : "the program and its translation print different text";
+        return result;
+    }
+    result.verdict = Verdict::Agrees;
+    tf_copy(judged / "go" / "program.go", out / (name + ".go"), result.files, out);
+    tf_copy(judged / "go" / "go.mod", out / "go.mod", result.files, out);
+    for (const stdfs::directory_entry& e : stdfs::directory_iterator(judged / "go" / "crt"))
+        if (e.path().extension() == ".go") tf_copy(e.path(), out / "crt" / e.path().filename(), result.files, out);
+    const stdfs::path note = out / "BUILD.txt";
+    fs::write_text(note, "The Go translation of " + name + ".c.\n\nIt builds with Go 1.21 or later and nothing else; the runtime it imports is in crt/.\n\n  go build -o " + name + " " + name + ".go\n");
+    result.files.push_back(stdfs::relative(note, out));
+    result.checked = "The C program and its Go translation printed the same output and exited with the same code.";
+    return result;
+}
+
 // Java as C, C++17 or C#: the program and its translation are both run, and only a translation that does what the program does is handed over.
 Result tf_java(const std::string& to, const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const judge_cs_cpp::Environment& environment) {
     const auto java = java::jar::find_java({});
@@ -527,7 +596,7 @@ Result tf_java(const std::string& to, const stdfs::path& input, const stdfs::pat
 }  // namespace
 
 bool can_run(const capability::Path& path) {
-    return can_run_managed(path) || (path.from == "csharp" && (path.to == "cpp17" || path.to == "csharp")) || (path.from == "python" && path.to == "cpp17") ||
+    return can_run_managed(path) || (path.from == "c" && path.to == "go") || (path.from == "csharp" && (path.to == "cpp17" || path.to == "csharp")) || (path.from == "python" && path.to == "cpp17") ||
            (path.from == "java" && (path.to == "c" || path.to == "cpp17" || path.to == "csharp" || path.to == "rust" || path.to == "go"));
 }
 
@@ -542,6 +611,7 @@ Result run(const capability::Path& path, const stdfs::path& input, const stdfs::
     else if (path.from == "csharp" && path.to == "csharp") result = tf_csharp_csharp(absolute_input, out, absolute_work, environment);
     else if (path.from == "python" && path.to == "cpp17") result = tf_python_cpp17(absolute_input, out, absolute_work, environment);
     else if (path.from == "java" && (path.to == "c" || path.to == "cpp17" || path.to == "csharp" || path.to == "rust" || path.to == "go")) result = tf_java(path.to, absolute_input, out, absolute_work, environment);
+    else if (path.from == "c" && path.to == "go") result = tf_c_go(absolute_input, out, absolute_work, environment);
     else throw Error("no way to translate " + path.from + " to " + path.to + " is wired");
     if (result.verdict != Verdict::Agrees) result.files.clear();
     return result;
