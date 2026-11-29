@@ -1,0 +1,145 @@
+==== app.zig
+// written by CodeBreaker's Zig back end
+const std = @import("std");
+
+var counter: i32 = 0;
+var total: i64 = 0;
+
+fn gcd(in_a: i32, in_b: i32) i32 {
+    var a: i32 = in_a;
+    _ = &a;
+    var b: i32 = in_b;
+    _ = &b;
+    while (b != 0) {
+        var t: i32 = @rem(a, b);
+        _ = &t;
+        a = b;
+        b = t;
+    }
+    return a;
+}
+
+fn fib(n: i32) i32 {
+    return (if (n < 2) n else fib(n -% 1) +% fib(n -% 2));
+}
+
+fn fact(n: i32) i64 {
+    return (if (n <= 1) @as(i64, 1) else @as(i64, n) *% fact(n -% 1));
+}
+
+fn collatz(in_n: i32) i32 {
+    var n: i32 = in_n;
+    _ = &n;
+    var steps: i32 = 0;
+    _ = &steps;
+    while (n != 1) {
+        if (@rem(n, 2) == 0) {
+            n = @divTrunc(n, 2);
+        } else {
+            n = (3 *% n) +% 1;
+        }
+        steps = steps +% 1;
+    }
+    return steps;
+}
+
+fn classify(n: i32) i32 {
+    switch (n) {
+    0 => {
+        return 10;
+    },
+    1, 2 => {
+        return 20;
+    },
+    3 => {
+        return 30;
+    },
+    else => {
+        return 40;
+    },
+    }
+}
+
+fn is_prime(n: i32) i32 {
+    if (n < 2) {
+        return 0;
+    }
+    {
+        var i: i32 = 2;
+        _ = &i;
+        while ((i *% i) <= n) : (i = i +% 1) {
+            if (@rem(n, i) == 0) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+fn digits_(in_n: i32) i32 {
+    var n: i32 = in_n;
+    _ = &n;
+    var count: i32 = 0;
+    _ = &count;
+    while (true) {
+        count = count +% 1;
+        n = @divTrunc(n, 10);
+        if (!(n > 0)) break;
+    }
+    return count;
+}
+
+fn bump(by: i32) void {
+    counter = counter +% by;
+    total = total +% @as(i64, counter);
+}
+
+fn cb_main() i32 {
+    counter = 5;
+    total = @as(i64, 0);
+    std.debug.print("gcd={d} fib={d} fact={d}\n", .{gcd(84, 36), fib(15), fact(20)});
+    std.debug.print("collatz(27)={d}\n", .{collatz(27)});
+    {
+        var i: i32 = 0;
+        _ = &i;
+        while (i < 5) : (i = i +% 1) {
+            std.debug.print("{d} ", .{classify(i)});
+        }
+    }
+    std.debug.print("\n", .{});
+    var primes: i32 = 0;
+    _ = &primes;
+    {
+        var n: i32 = 1;
+        _ = &n;
+        while (n <= 50) : (n = n +% 1) {
+            if (is_prime(n) != 0) {
+                primes = primes +% 1;
+            }
+        }
+    }
+    std.debug.print("primes={d} digits={d} {d}\n", .{primes, digits_(0), digits_(98765)});
+    {
+        var i_2: i32 = 1;
+        _ = &i_2;
+        while (i_2 <= 4) : (i_2 = i_2 +% 1) {
+            bump(i_2);
+        }
+    }
+    std.debug.print("counter={d} total={d}\n", .{counter, total});
+    var k: i32 = 0;
+    _ = &k;
+    while (1 != 0) {
+        k = k +% 7;
+        if (((k > 40) and (@rem(k, 2) == 0)) or (k > 100)) {
+            break;
+        }
+    }
+    std.debug.print("k={d}\n", .{k});
+    return 0;
+}
+
+pub fn main() void {
+    const code = cb_main();
+    std.process.exit(@as(u8, @truncate(@as(u32, @bitCast(code)))));
+}

@@ -383,5 +383,19 @@
   "lang": "python",
   "name": "prog_globals",
   "main": ""
+ },
+ {
+  "construct": "procedural",
+  "title": "Procedural code: static functions and variables, recursion, while/for/do loops with break, a switch without fall-through, 32 and 64-bit integers, && and ||.",
+  "lang": "c",
+  "name": "procedural",
+  "main": ""
+ },
+ {
+  "construct": "procedural",
+  "title": "Procedural code in a class of static members: recursion, loops with break, a switch without fall-through, int and long, && and ||.",
+  "lang": "java",
+  "name": "Procedural",
+  "main": "Procedural"
  }
 ]

@@ -110,5 +110,9 @@ void register_vbnet_back_end(Registry&);      // backends/vbnet_l2: Java, C# and
 void register_vb6_back_end(Registry&);        // backends/vb6_l2: C and C# (the procedural subset) as Visual Basic 6
 void register_objc_back_end(Registry&);       // backends/objc_l2: Java, C# and C as Objective-C
 void register_swift_back_end(Registry&);      // backends/swift_l2: Java, C# and C as Swift
+void register_d_back_end(Registry&);          // backends/d_l2: Java, C# and C as D
+void register_fortran_back_end(Registry&);    // backends/proc_l2: the static, pointer-free part of C, Java and C# as Fortran
+void register_ada_back_end(Registry&);        // backends/proc_l2: as Ada
+void register_zig_back_end(Registry&);        // backends/proc_l2: as Zig
 
 }  // namespace cb::translate::registry

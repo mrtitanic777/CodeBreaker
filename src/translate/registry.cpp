@@ -7,7 +7,7 @@
 namespace cb::translate::registry {
 
 Registry::Registry()
-    : names_{{"c", "C"}, {"cpp03", "C++03"}, {"cpp17", "C++17"}, {"csharp", "C#"}, {"go", "Go"}, {"java", "Java"}, {"pascal", "Pascal"}, {"python", "Python"}, {"rust", "Rust"}, {"vbnet", "VB.NET"}, {"vb6", "Visual Basic 6"}, {"objc", "Objective-C"}, {"swift", "Swift"}} {}
+    : names_{{"c", "C"}, {"cpp03", "C++03"}, {"cpp17", "C++17"}, {"csharp", "C#"}, {"go", "Go"}, {"java", "Java"}, {"pascal", "Pascal"}, {"python", "Python"}, {"rust", "Rust"}, {"vbnet", "VB.NET"}, {"vb6", "Visual Basic 6"}, {"objc", "Objective-C"}, {"swift", "Swift"}, {"d", "D"}, {"fortran", "Fortran"}, {"ada", "Ada"}, {"zig", "Zig"}} {}
 
 void Registry::add(FrontEnd front_end) { front_ends_.push_back(std::move(front_end)); }
 void Registry::add(BackEnd back_end) { back_ends_.push_back(std::move(back_end)); }
@@ -70,6 +70,10 @@ const Registry& standard() {
         register_vb6_back_end(r);
         register_objc_back_end(r);
         register_swift_back_end(r);
+        register_d_back_end(r);
+        register_fortran_back_end(r);
+        register_ada_back_end(r);
+        register_zig_back_end(r);
         return r;
     }();
     return registry;

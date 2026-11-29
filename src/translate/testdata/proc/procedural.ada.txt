@@ -1,0 +1,159 @@
+==== app.adb
+--  written by CodeBreaker's Ada back end
+with Ada.Text_IO;
+with Ada.Command_Line;
+
+procedure App is
+    counter : Integer := 0;
+    total : Long_Long_Integer := 0;
+    function Img (X : Long_Long_Integer) return String is
+        S : constant String := Long_Long_Integer'Image (X);
+    begin
+        if S (S'First) = ' ' then
+            return S (S'First + 1 .. S'Last);
+        end if;
+        return S;
+    end Img;
+    function gcd (in_a : Integer; in_b : Integer) return Integer;
+    function fib (n : Integer) return Integer;
+    function fact (n : Integer) return Long_Long_Integer;
+    function collatz (in_n : Integer) return Integer;
+    function classify (n : Integer) return Integer;
+    function is_prime (n : Integer) return Integer;
+    function u_digits (in_n : Integer) return Integer;
+    procedure bump (by : Integer);
+    function cb_main return Integer;
+    function gcd (in_a : Integer; in_b : Integer) return Integer is
+        a : Integer := in_a;
+        b : Integer := in_b;
+        t : Integer;
+    begin
+        while b /= 0 loop
+            t := a rem b;
+            a := b;
+            b := t;
+        end loop;
+        return a;
+    end gcd;
+
+    function fib (n : Integer) return Integer is
+    begin
+        return (if n < 2 then n else fib(n - 1) + fib(n - 2));
+    end fib;
+
+    function fact (n : Integer) return Long_Long_Integer is
+    begin
+        return (if n <= 1 then Long_Long_Integer (1) else Long_Long_Integer (n) * fact(n - 1));
+    end fact;
+
+    function collatz (in_n : Integer) return Integer is
+        n : Integer := in_n;
+        steps : Integer;
+    begin
+        steps := 0;
+        while n /= 1 loop
+            if (n rem 2) = 0 then
+                n := n / 2;
+            else
+                n := (3 * n) + 1;
+            end if;
+            steps := steps + 1;
+        end loop;
+        return steps;
+    end collatz;
+
+    function classify (n : Integer) return Integer is
+    begin
+        case n is
+        when 0 =>
+            return 10;
+        when 1 | 2 =>
+            return 20;
+        when 3 =>
+            return 30;
+        when others =>
+            return 40;
+        end case;
+    end classify;
+
+    function is_prime (n : Integer) return Integer is
+        i : Integer;
+    begin
+        if n < 2 then
+            return 0;
+        end if;
+        i := 2;
+        while (i * i) <= n loop
+            if (n rem i) = 0 then
+                return 0;
+            end if;
+            i := i + 1;
+        end loop;
+        return 1;
+    end is_prime;
+
+    function u_digits (in_n : Integer) return Integer is
+        n : Integer := in_n;
+        count : Integer;
+    begin
+        count := 0;
+        loop
+            count := count + 1;
+            n := n / 10;
+            exit when not (n > 0);
+        end loop;
+        return count;
+    end u_digits;
+
+    procedure bump (by : Integer) is
+    begin
+        counter := counter + by;
+        total := total + Long_Long_Integer (counter);
+    end bump;
+
+    function cb_main return Integer is
+        i : Integer;
+        primes : Integer;
+        n : Integer;
+        i_2 : Integer;
+        k : Integer;
+    begin
+        counter := 5;
+        total := Long_Long_Integer (0);
+        Ada.Text_IO.Put ("gcd=" & Img (Long_Long_Integer (gcd(84, 36))) & " fib=" & Img (Long_Long_Integer (fib(15))) & " fact=" & Img (Long_Long_Integer (fact(20))) & Character'Val (10));
+        Ada.Text_IO.Put ("collatz(27)=" & Img (Long_Long_Integer (collatz(27))) & Character'Val (10));
+        i := 0;
+        while i < 5 loop
+            Ada.Text_IO.Put ("" & Img (Long_Long_Integer (classify(i))) & " ");
+            i := i + 1;
+        end loop;
+        Ada.Text_IO.Put (Character'Val (10));
+        primes := 0;
+        n := 1;
+        while n <= 50 loop
+            if is_prime(n) /= 0 then
+                primes := primes + 1;
+            end if;
+            n := n + 1;
+        end loop;
+        Ada.Text_IO.Put ("primes=" & Img (Long_Long_Integer (primes)) & " digits=" & Img (Long_Long_Integer (u_digits(0))) & " " & Img (Long_Long_Integer (u_digits(98765))) & Character'Val (10));
+        i_2 := 1;
+        while i_2 <= 4 loop
+            bump(i_2);
+            i_2 := i_2 + 1;
+        end loop;
+        Ada.Text_IO.Put ("counter=" & Img (Long_Long_Integer (counter)) & " total=" & Img (Long_Long_Integer (total)) & Character'Val (10));
+        k := 0;
+        while 1 /= 0 loop
+            k := k + 7;
+            if ((k > 40) and then ((k rem 2) = 0)) or else (k > 100) then
+                exit;
+            end if;
+        end loop;
+        Ada.Text_IO.Put ("k=" & Img (Long_Long_Integer (k)) & Character'Val (10));
+        return 0;
+    end cb_main;
+
+begin
+    Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Exit_Status (Cb_Main));
+end App;

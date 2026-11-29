@@ -197,6 +197,23 @@ Both decline, each with its reason: exceptions, arrays, characters, floating poi
 a method that hides its base's (C#'s `new`), a `for` that continues, a switch that falls through, an assignment or increment whose value is used; Objective-C strings other than literals.
 A Swift or Objective-C program the detector finds names the `swift`/`objc` back end (still "not wired yet" for binaries).
 
+## 4.7 D, Fortran, Ada and Zig (2026-11-29)
+
+**D** (`translate/backends/d_l2`). D is the closest of the four to Java and C#: classes with single inheritance, interfaces, `override`, `this(...)` with `super(...)`, structs, `try`/`catch`/`finally`, `switch` with `case a, b:`, `~` for
+concatenation, `writeln`/`write`, `cast(T)`, arrays as `T[]` (`new T[](n)`, `[a, b]`, `.length`). A C# method is `final` unless it says `virtual`, `abstract` or `override` (D's methods are virtual by default). Text is built with `to!string`; a boolean in text is
+`True`/`False` (C#) or `true`/`false` (Java). Rule sets: csharp, java, c.
+**Fortran, Ada and Zig** (`translate/backends/proc_l2`, one emitter with a dialect each) write the static, class-free part: a module of functions and variables, the integer types (Zig also the unsigned ones), booleans, `if`/`while`/`for`/`do`,
+`switch`, calls, recursion, text through print. Fortran 2008: `recursive function ... result(r_)`, `value` arguments, `do while`/`exit`/`cycle`, `select case`, `iand`/`ior`/`ieor`, `mod`; a conditional return is an `if` (`merge` evaluates both branches); `&&`/`||`
+with an operand that can trap or call is declined (no short-circuit). Ada 2012: nested subprograms with forward declarations, `Integer`/`Long_Long_Integer` with the conversions Ada wants spelled out, `rem`, `and then`/`or else`, `case ... when others`,
+an `Img` helper for `Put_Line`; `in` parameters the body assigns are copied. Zig: `+% -% *%` for wrapping, `@divTrunc`/`@rem`, `while (c) : (update)` (so `continue` runs the update), `switch ... else`, `@as`/`@truncate`/`@bitCast`, locals `var x = ...; _ = &x;`, and text
+through `std.debug.print` with a format string built from the parts (Zig 0.17 writes it to the error stream; the adapter reads it from there).
+All decline, each with its reason: classes, structs, arrays and strings held in variables (proc_l2), characters, floating point, enumerations, generics, lambdas, shifts, `goto`, unsigned integers (Fortran, Ada), a narrowing conversion (Fortran, Ada), a `continue` the dialect cannot say
+(Ada has none; Fortran and Ada skip a `for`'s update), library members outside a small table.
+**Proved by running** (the toolchains are the project's own, no admin, nothing outside `toolchains/`): LDC 1.4x (toolchains/ldc, linked with Visual Studio's linker), gfortran 15 and GNAT 15 (MSYS2 packages unpacked into toolchains/msys2 with pacman `--root`), Zig 0.17 (toolchains/zig). Agreeing with
+the reference: D on `inheritance.java`, `integer_overflow.c`, and the new `procedural` programs (`procedural.c`, `Procedural.java`: static functions and variables, recursion, loops with `break`, a `switch`, int and long); Fortran, Ada and Zig on both `procedural` programs.
+The corpus's other programs use arrays, strings, structs, floating point or pointers; the matrix says which (refused, with the reason).
+Frozen with `CB_PROC_FREEZE=procedural cb_tests_translate --filter translate.proc_l2.freeze`; goldens: `testdata/proc/procedural.<dialect>.txt`, `testdata/d/Sample.d.txt`.
+
 ## Rules
 
 - No back end reads source text; no front end knows a target (TRANSLATOR_DESIGN.md "The rules every change follows").

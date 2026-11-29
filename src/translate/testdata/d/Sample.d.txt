@@ -1,0 +1,47 @@
+==== app.d
+// written by CodeBreaker's D back end
+import std.stdio;
+import std.conv;
+
+struct Pt {
+    int f_X;
+    int f_Y;
+}
+
+class Program {
+    static int f_Total;
+    static int Sum(int n) {
+        int s = 0;
+        {
+            int i = 1;
+            for (; i <= n; i++) {
+                s += i;
+            }
+        }
+        return s;
+    }
+    static int Scale(Pt p, int k) {
+        return (p.f_X + p.f_Y) * k;
+    }
+    static void Main() {
+        Pt p = Pt.init;
+        p.f_X = 3;
+        p.f_Y = 4;
+        Program.f_Total = Program.Sum(10);
+        writeln("sum=" ~ to!string(Program.f_Total));
+        switch (Program.f_Total % 3) {
+        case 0:
+            writeln("zero");
+            break;
+        case 1, 2:
+            writeln("other");
+            break;
+        default: break;
+        }
+        writeln(to!string(Program.Scale(p, 2)));
+    }
+}
+
+void main() {
+    Program.Main();
+}

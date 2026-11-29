@@ -84,6 +84,20 @@ Outcome ca_java_swift(Job& job);
 Outcome ca_csharp_swift(Job& job);
 Outcome ca_c_swift(Job& job);
 
+// Java, C# and C programs written as D, Fortran, Ada and Zig (conform_adapters_proc.cpp).
+Outcome ca_java_d(Job& job);
+Outcome ca_csharp_d(Job& job);
+Outcome ca_c_d(Job& job);
+Outcome ca_java_fortran(Job& job);
+Outcome ca_csharp_fortran(Job& job);
+Outcome ca_c_fortran(Job& job);
+Outcome ca_java_ada(Job& job);
+Outcome ca_csharp_ada(Job& job);
+Outcome ca_c_ada(Job& job);
+Outcome ca_java_zig(Job& job);
+Outcome ca_csharp_zig(Job& job);
+Outcome ca_c_zig(Job& job);
+
 // A Refused outcome for a back end's `why` of the form "Decline: ...", a NoCompile outcome for any other.
 Outcome built_or_declined(const std::string& why);
 

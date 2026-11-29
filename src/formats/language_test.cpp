@@ -74,7 +74,8 @@ CB_TEST("formats.language.the_table_has_its_rules", [] {
     CB_CHECK_EQ(t.back_end("cpp", "msvc"), "cpp17");
     CB_CHECK_EQ(t.back_end("pascal", "delphi"), "pascal");
     CB_CHECK_EQ(t.back_end("vb6", "vb"), "vb6");
-    CB_CHECK_EQ(t.back_end("fortran", "gfortran"), "");
+    CB_CHECK_EQ(t.back_end("fortran", "gfortran"), "fortran");
+    CB_CHECK_EQ(t.back_end("nim", "nim"), "");
     CB_CHECK_EQ(t.back_end("objc", "clang"), "objc");
     CB_CHECK_EQ(t.back_end("swift", "swiftc"), "swift");
 });
@@ -203,7 +204,7 @@ CB_TEST("formats.language.the_back_end_is_said_plainly", [] {
     CB_CHECK(b.target.empty());
     CB_CHECK_EQ(b.language, "Pascal (Delphi / Free Pascal)");
     CB_CHECK(b.note.find("pascal back end for native programs is not wired yet") != std::string::npos);   // (Pascal is written from Java, C# and C: no path reads a native program yet)
-    CB_CHECK(lang::back_end(lang::detect(made_pe({"libgfortran-5.dll"}, "_gfortran_st_write")), t, all).note.find("no back end for that language yet") != std::string::npos);
+    CB_CHECK(lang::back_end(lang::detect(made_pe({"msvcrt.dll"}, "NimMain")), t, all).note.find("no back end for that language yet") != std::string::npos);
     if (std::filesystem::exists(data("dotnet_vb.dll"))) {   // a VB.NET assembly names the vbnet back end
         b = lang::back_end(of("dotnet_vb.dll"), t, none);
         CB_CHECK_EQ(b.language, "VB.NET");

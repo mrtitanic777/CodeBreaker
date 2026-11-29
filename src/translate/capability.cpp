@@ -13,6 +13,8 @@
 #include "translate/backends/vb6_l2.hpp"
 #include "translate/backends/objc_l2.hpp"
 #include "translate/backends/swift_l2.hpp"
+#include "translate/backends/d_l2.hpp"
+#include "translate/backends/proc_l2.hpp"
 #include "translate/backends/c_java.hpp"
 #include "translate/backends/go_java.hpp"
 #include "translate/backends/rust_java.hpp"
@@ -115,6 +117,10 @@ std::string cap_check_tool(const std::string& tool) {
     if (tool == "vb6") return backends::vb6_l2::find_vb6() ? std::string() : "Visual Basic 6 (VB6.EXE)";
     if (tool == "clang") return backends::objc_l2::find_clang() ? std::string() : "clang";
     if (tool == "swiftc") return backends::swift_l2::find_swiftc() ? std::string() : "Swift (swiftc)";
+    if (tool == "ldc2") return backends::d_l2::find_ldc() ? std::string() : "LDC (ldc2)";
+    if (tool == "gfortran") return backends::proc_l2::find_gfortran() ? std::string() : "gfortran";
+    if (tool == "gnatmake") return backends::proc_l2::find_gnatmake() ? std::string() : "GNAT (gnatmake)";
+    if (tool == "zig") return backends::proc_l2::find_zig() ? std::string() : "Zig";
     if (tool == "dotnet") {
         const auto sdk = dotnet::Sdk::find();
         return sdk && sdk->available() ? std::string() : "the .NET SDK";

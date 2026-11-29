@@ -29,6 +29,8 @@
 #include "translate/backends/vb6_l2.hpp"
 #include "translate/backends/objc_l2.hpp"
 #include "translate/backends/swift_l2.hpp"
+#include "translate/backends/d_l2.hpp"
+#include "translate/backends/proc_l2.hpp"
 #include "translate/backends/go.hpp"
 #include "translate/backends/rust.hpp"
 #include "translate/backends/rust_java.hpp"
@@ -82,6 +84,10 @@ std::string ca_check(const std::string& tool) {
     if (tool == "vb6") return backends::vb6_l2::find_vb6() ? "" : "Visual Basic 6 (VB6.EXE)";
     if (tool == "clang") return backends::objc_l2::find_clang() ? "" : "clang";
     if (tool == "swiftc") return backends::swift_l2::find_swiftc() ? "" : "Swift (swiftc.exe)";
+    if (tool == "ldc2") return backends::d_l2::find_ldc() ? "" : "LDC (ldc2.exe)";
+    if (tool == "gfortran") return backends::proc_l2::find_gfortran() ? "" : "gfortran";
+    if (tool == "gnatmake") return backends::proc_l2::find_gnatmake() ? "" : "GNAT (gnatmake)";
+    if (tool == "zig") return backends::proc_l2::find_zig() ? "" : "Zig (zig.exe)";
     return "the tool " + tool;
 }
 
@@ -399,6 +405,18 @@ const std::vector<Adapter>& adapters() {
         {"swift", "java", {"swiftc"}, ca_java_swift},
         {"swift", "csharp", {"swiftc"}, ca_csharp_swift},
         {"swift", "c", {"swiftc"}, ca_c_swift},
+        {"d", "java", {"ldc2"}, ca_java_d},
+        {"d", "csharp", {"ldc2"}, ca_csharp_d},
+        {"d", "c", {"ldc2"}, ca_c_d},
+        {"fortran", "java", {"gfortran"}, ca_java_fortran},
+        {"fortran", "csharp", {"gfortran"}, ca_csharp_fortran},
+        {"fortran", "c", {"gfortran"}, ca_c_fortran},
+        {"ada", "java", {"gnatmake"}, ca_java_ada},
+        {"ada", "csharp", {"gnatmake"}, ca_csharp_ada},
+        {"ada", "c", {"gnatmake"}, ca_c_ada},
+        {"zig", "java", {"zig"}, ca_java_zig},
+        {"zig", "csharp", {"zig"}, ca_csharp_zig},
+        {"zig", "c", {"zig"}, ca_c_zig},
     };
     return table;
 }

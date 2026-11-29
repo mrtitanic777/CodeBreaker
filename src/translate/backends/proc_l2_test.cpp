@@ -1,0 +1,127 @@
+// cb-unity: alone
+// Tests of the procedural back ends (proc_l2: Fortran, Ada, Zig): the frozen L2 of the conformance corpus's programs written in each. What they write is held to golden text
+// (testdata/proc) and what they decline to the reason; `translate conform --backends fortran,ada,zig` builds and runs the same output with gfortran, GNAT and Zig
+// (toolchains/msys2, toolchains/zig) and says skipped where a compiler is absent.
+//
+// CB_PROC_DUMP=<folder> writes what each corpus program becomes in each dialect (or "declined: <reason>") to <folder>/<dialect>_<case>.txt, and checks nothing: how the goldens are made.
+// CB_PROC_CONFORM=1 runs the whole corpus through the adapters and prints each verdict.
+#include "translate/backends/proc_l2.hpp"
+
+#include <iostream>
+
+#include "base/config.hpp"
+#include "core/arena.hpp"
+#include "core/fs.hpp"
+#include "core/json.hpp"
+#include "core/testing.hpp"
+#include "core/text.hpp"
+#include "translate/conform.hpp"
+#include "translate/l2.hpp"
+#include "translate/registry.hpp"
+#include "translate/rules/c_csharp.hpp"
+
+namespace {
+
+namespace pl = cb::translate::backends::proc_l2;
+namespace l2ir = cb::translate::ir;
+namespace cf = cb::translate::conform;
+namespace stdfs = std::filesystem;
+using cb::Json;
+
+const char* dialect_name(pl::Dialect d) { return d == pl::Dialect::Fortran ? "fortran" : d == pl::Dialect::Ada ? "ada" : "zig"; }
+stdfs::path conform_file(const std::string& lang, const std::string& name) { return cb::testing::data_path("translate/testdata/conform/" + lang + "/" + name + ".l2.json"); }
+
+struct Written {
+    bool ok = false;
+    std::string why, text;
+};
+
+Written write(pl::Dialect d, const std::string& lang, const std::string& name) {
+    cb::Arena arena;
+    std::vector<l2ir::Node*> units;
+    for (const Json& doc : cb::json::load(conform_file(lang, name))) units.push_back(cb::translate::l2::from_json(arena, doc));
+    Written w;
+    if (lang == "c") {
+        const auto r = cb::translate::rules::c_csharp::lower(arena, units);
+        if (!r.declined.empty()) {
+            w.why = "rule set c: " + cb::text::join(r.declined, "; ");
+            return w;
+        }
+        units = r.units;
+    }
+    try {
+        for (const pl::File& f : pl::files(units, d)) w.text += "==== " + f.path + "\n" + f.text;
+        w.ok = true;
+    } catch (const pl::Decline& e) {
+        w.why = e.what();
+    }
+    return w;
+}
+
+cf::Environment environment() { return {cb::config::Config::load(cb::testing::data_path(".."))}; }
+
+std::vector<cf::Result> conform(const std::string& backend) {
+    cf::Options options;
+    options.backends = {backend};
+    options.work = cb::testing::data_path("../work/conform-tests/" + backend);
+    options.refresh = true;
+    const cf::Corpus corpus = cf::Corpus::load(cf::Corpus::default_root(environment().config));
+    return cf::run(environment(), corpus, cb::translate::registry::standard(), options);
+}
+
+}  // namespace
+
+CB_TEST("translate.proc_l2.dump_the_corpus", [] {
+    const auto dir = cb::fs::get_env("CB_PROC_DUMP");
+    if (!dir) return;
+    cb::fs::make_dirs(cb::fs::from_text(*dir));
+    for (const pl::Dialect d : {pl::Dialect::Fortran, pl::Dialect::Ada, pl::Dialect::Zig})
+        for (const Json& c : cb::json::load(cb::testing::data_path("translate/testdata/conform/index.json"))) {
+            const std::string lang = c["lang"], name = c["name"];
+            const Written w = write(d, lang, name);
+            cb::fs::write_text(cb::fs::from_text(*dir) / (std::string(dialect_name(d)) + "_" + lang + "_" + name + ".txt"), w.ok ? w.text : "declined: " + w.why + "\n");
+        }
+});
+
+CB_TEST("translate.proc_l2.conform_the_whole_corpus", [] {
+    if (!cb::fs::get_env("CB_PROC_CONFORM")) return;
+    for (const char* backend : {"fortran", "ada", "zig"})
+        for (const cf::Result& r : conform(backend)) std::cout << backend << " " << r.case_id << ": " << cf::word(r.verdict) << " " << r.detail.substr(0, 300) << "\n";
+});
+
+CB_TEST("translate.proc_l2.what_has_no_faithful_form_is_declined_with_its_reason", [] {
+    struct Case {
+        pl::Dialect dialect;
+        const char* lang;
+        const char* name;
+        const char* reason;
+    };
+    const Case cases[] = {{pl::Dialect::Fortran, "csharp", "Properties", "property"},   {pl::Dialect::Ada, "java", "Generics", "generic"},      {pl::Dialect::Zig, "java", "Interfaces", "interface"},
+                          {pl::Dialect::Fortran, "java", "Exceptions", "inheritance"},      {pl::Dialect::Ada, "c", "pointers", "pointer"},      {pl::Dialect::Zig, "c", "structs", "struct"}};
+    for (const Case& c : cases) {
+        const Written w = write(c.dialect, c.lang, c.name);
+        if (w.ok || w.why.find(c.reason) == std::string::npos)
+            cb::testing::record_failure(__FILE__, __LINE__, std::string(c.name) + ": expected a refusal mentioning '" + c.reason + "', got " + (w.ok ? "a program" : "'" + w.why + "'"));
+    }
+});
+
+// CB_PROC_FREEZE=<construct> makes that program's L2 and reference again from its source (what `translate conform --freeze` does).
+CB_TEST("translate.proc_l2.freeze_a_program", [] {
+    const auto construct = cb::fs::get_env("CB_PROC_FREEZE");
+    if (!construct) return;
+    const cf::Corpus corpus = cf::Corpus::load(cf::Corpus::default_root(environment().config));
+    for (const cf::Case& c : corpus.cases)
+        if (c.construct == *construct) std::cout << c.id << ": " << cf::freeze(environment(), corpus, c) << "\n";
+});
+
+// The procedural C program of the corpus (static functions and variables, recursion, loops with break, a switch, int and long) written in each dialect, held to golden text.
+CB_TEST("translate.proc_l2.a_procedural_program_is_written_and_held_to_golden_text", [] {
+    for (const pl::Dialect d : {pl::Dialect::Fortran, pl::Dialect::Ada, pl::Dialect::Zig}) {
+        const Written w = write(d, "c", "procedural");
+        if (!w.ok) {
+            cb::testing::record_failure(__FILE__, __LINE__, std::string(dialect_name(d)) + ": declined: " + w.why);
+            continue;
+        }
+        CB_CHECK_EQ(w.text, cb::fs::read_text(cb::testing::data_path(std::string("translate/testdata/proc/procedural.") + dialect_name(d) + ".txt")));
+    }
+});

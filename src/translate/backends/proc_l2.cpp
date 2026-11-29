@@ -1,0 +1,956 @@
+// cb-unity: alone
+// translate/backends/proc_l2.cpp -- see proc_l2.hpp.
+#include "translate/backends/proc_l2.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <map>
+#include <set>
+
+#include "core/fs.hpp"
+#include "core/text.hpp"
+#include "translate/backends/toolfind.hpp"
+
+namespace cb::translate::backends::proc_l2 {
+
+namespace {
+
+struct Ex {
+    std::string code;
+    bool atom = true;
+    std::string at() const { return atom ? code : "(" + code + ")"; }
+};
+
+[[noreturn]] void decline(const std::string& why) { throw Decline(why); }
+const ir::ClassType* class_type_of(const ir::TypeP& t) { return t ? std::get_if<ir::ClassType>(&t->body) : nullptr; }
+const ir::PrimType* prim_of(const ir::TypeP& t) { return t ? std::get_if<ir::PrimType>(&t->body) : nullptr; }
+bool is_string(const ir::TypeP& t) {
+    const auto* c = class_type_of(t);
+    return c != nullptr && (c->name == "System.String" || c->name == "java.lang.String");
+}
+bool is_void(const ir::TypeP& t) { return !t || std::holds_alternative<ir::VoidType>(t->body); }
+bool has_mod(const std::vector<std::string>& mods, const char* m) { return std::find(mods.begin(), mods.end(), m) != mods.end(); }
+int bits_of(ir::Prim p) {
+    switch (p) {
+        case ir::Prim::I8: case ir::Prim::U8: return 8;
+        case ir::Prim::I16: case ir::Prim::U16: return 16;
+        case ir::Prim::I32: case ir::Prim::U32: return 32;
+        case ir::Prim::I64: case ir::Prim::U64: return 64;
+        default: return 0;
+    }
+}
+bool is_unsigned(ir::Prim p) { return p == ir::Prim::U8 || p == ir::Prim::U16 || p == ir::Prim::U32 || p == ir::Prim::U64; }
+
+class Emitter {
+public:
+    Emitter(std::span<ir::Node* const> units, Dialect d) : units_(units), d_(d) {}
+
+    std::vector<File> run() {
+        collect();
+        std::string code;
+        for (const ir::MethodDecl* m : methods_) code += procedure(*m, false);
+        std::string specs;
+        if (d_ == Dialect::Ada)
+            for (const ir::MethodDecl* m : methods_) specs += "    " + signature(*m) + ";\n";
+        std::string globals;
+        for (const ir::FieldDecl* f : fields_) globals += global_decl(*f);
+        const bool coded = main_ != nullptr && !is_void(main_->ret);
+        switch (d_) {
+            case Dialect::Fortran: {
+                std::string t = "! written by CodeBreaker's Fortran back end\nprogram app\n    implicit none\n" + globals + "contains\n" + code +
+                                "    function cb_i(n) result(s)\n        integer(8), value :: n\n        character(len=:), allocatable :: s\n        character(len=24) :: b\n"
+                                "        write(b, '(I0)') n\n        s = trim(b)\n    end function cb_i\nend program app\n";
+                // the program's executable part sits before `contains`
+                const std::string call = coded ? "    call exit(cb_main())\n" : "    call cb_main()\n";
+                t.replace(t.find("contains\n"), 9, call + "contains\n");
+                return {{"app.f90", t}};
+            }
+            case Dialect::Ada: {
+                std::string t = "--  written by CodeBreaker's Ada back end\nwith Ada.Text_IO;\nwith Ada.Command_Line;\n\nprocedure App is\n" + globals +
+                                "    function Img (X : Long_Long_Integer) return String is\n        S : constant String := Long_Long_Integer'Image (X);\n    begin\n"
+                                "        if S (S'First) = ' ' then\n            return S (S'First + 1 .. S'Last);\n        end if;\n        return S;\n    end Img;\n" +
+                                specs + code + "begin\n" +
+                                (coded ? "    Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Exit_Status (Cb_Main));\n" : "    Cb_Main;\n") + "end App;\n";
+                return {{"app.adb", t}};
+            }
+            case Dialect::Zig: {
+                std::string t = "// written by CodeBreaker's Zig back end\nconst std = @import(\"std\");\n\n" + globals + (globals.empty() ? "" : "\n") + code +
+                                "pub fn main() void {\n" +
+                                (coded ? "    const code = cb_main();\n    std.process.exit(@as(u8, @truncate(@as(u32, @bitCast(code)))));\n" : "    cb_main();\n") + "}\n";
+                return {{"app.zig", t}};
+            }
+        }
+        return {};
+    }
+
+private:
+    std::span<ir::Node* const> units_;
+    Dialect d_;
+    std::string lang_ = "c";
+    std::vector<const ir::MethodDecl*> methods_;
+    std::vector<const ir::FieldDecl*> fields_;
+    const ir::MethodDecl* main_ = nullptr;
+    std::set<std::string> taken_;           // lower case names of the program's functions and variables
+    std::string where_;
+    // the function being written
+    std::string out_;
+    int depth_ = 1;
+    std::map<std::string, std::string> names_;
+    std::set<std::string> used_;
+    std::vector<std::string> decls_;
+    std::set<std::string> mutated_;
+    std::set<std::string> ignored_;
+    std::vector<std::pair<bool, bool>> loops_;   // (is a switch, a continue is allowed)
+    std::string result_;
+    ir::TypeP ret_;
+    bool dummy_ = false;
+    std::vector<std::string> specs_;       // Ada: each subprogram's specification, as its body has it
+
+    bool fortran() const { return d_ == Dialect::Fortran; }
+    bool ada() const { return d_ == Dialect::Ada; }
+    bool zig() const { return d_ == Dialect::Zig; }
+
+    void line(const std::string& s) {
+        out_.append(static_cast<std::size_t>(depth_) * 4, ' ');
+        out_ += s;
+        out_ += '\n';
+    }
+
+    // ---- names
+    bool reserved(const std::string& n) const {
+        static const std::set<std::string> words = {
+            // Fortran
+            "program", "end", "function", "subroutine", "result", "value", "integer", "logical", "real", "character", "do", "while", "if", "then", "else", "select", "case", "default",
+            "exit", "cycle", "return", "call", "contains", "module", "use", "implicit", "none", "intent", "mod", "iand", "ior", "ieor", "not", "merge", "write", "print", "int", "kind",
+            "recursive", "stop", "goto", "continue", "true", "false", "and", "or", "eqv", "neqv", "len", "trim", "app", "cb_i", "cb_main", "parameter", "save", "data", "common",
+            // Ada
+            "abort", "abs", "abstract", "accept", "access", "aliased", "all", "array", "at", "begin", "body", "constant", "declare", "delay", "delta", "digits", "entry", "exception",
+            "for", "generic", "in", "interface", "is", "limited", "loop", "new", "null", "of", "others", "out", "overriding", "package", "pragma", "private", "procedure", "protected",
+            "raise", "range", "record", "rem", "renames", "requeue", "reverse", "separate", "some", "subtype", "synchronized", "tagged", "task", "terminate", "type", "until", "when",
+            "with", "xor", "img", "text_io", "put_line", "put", "boolean", "string", "character", "long_long_integer", "short_integer", "short_short_integer", "ada", "command_line",
+            // Zig
+            "addrspace", "align", "allowzero", "anyframe", "anytype", "asm", "async", "await", "break", "callconv", "catch", "comptime", "defer", "enum", "errdefer", "error", "export",
+            "extern", "fn", "inline", "linksection", "noalias", "nosuspend", "opaque", "orelse", "packed", "pub", "resume", "struct", "suspend", "switch", "test", "threadlocal", "try",
+            "union", "unreachable", "usingnamespace", "var", "volatile", "std", "bool", "void", "main", "undefined", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "isize"};
+        return words.contains(text::lower(n));
+    }
+    std::string mangle(const std::string& n) const {
+        std::string s = n;
+        if (!s.empty() && s[0] == '_') s = "u" + s;
+        const bool clash = reserved(s);
+        if (!clash) return s;
+        return ada() ? "u_" + s : s + "_";
+    }
+    std::string fn_name(const std::string& raw) const { return (raw == "main" || raw == "Main") && main_ != nullptr ? "cb_main" : mangle(raw); }
+    std::string local(const std::string& n) {
+        const auto it = names_.find(n);
+        if (it != names_.end()) return it->second;
+        std::string name = mangle(n);
+        if (taken_.contains(text::lower(name))) name = ada() ? "u_" + name : name + "_";
+        const std::string base = name;
+        for (int i = 1; used_.contains(text::lower(name)); ++i) name = base + (ada() ? "_" : "_") + std::to_string(i);
+        used_.insert(text::lower(name));
+        names_[n] = name;
+        return name;
+    }
+
+    // ---- the program's shape
+    void gather(const ir::ClassDecl& c, bool& holder) {
+        const std::string kind = c.kind.value_or("class");
+        const std::string q = c.qname.value_or(c.name.value_or("X"));
+        if (kind != "class") decline("the " + kind + " " + q + " has no form here (structs, interfaces and enumerations are not written)");
+        if (!c.typeparams.empty() || !c.tparams.empty()) decline("the generic class " + q);
+        const auto* e = class_type_of(c.extends);
+        if (e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object") decline("inheritance (" + q + ")");
+        if (!c.implements.empty()) decline("the class " + q + " implements an interface");
+        for (const ir::Node* m : c.members) {
+            if (const auto* inner = ir::get<ir::ClassDecl>(m)) {
+                gather(*inner, holder);
+            } else if (const auto* md = ir::get<ir::MethodDecl>(m)) {
+                const std::string k = md->kind.value_or("method");
+                if (k == "ctor") {
+                    if (!md->params.empty()) decline("a constructor with arguments (" + q + ")");
+                    continue;
+                }
+                if (k != "method") decline("a " + k + " (" + q + "): not written");
+                if (!md->sym || !md->sym->is_static) decline("the instance method " + q + "." + md->name.value_or("?") + ": the class is not written, only its static members");
+                if (!md->tparams.empty() || !md->typeparams.empty() || md->sym->varargs) decline("a generic or variable-argument method (" + md->name.value_or("?") + ")");
+                if (holder_name_.empty()) holder_name_ = q;
+                if (holder_name_ != q) decline("static members in more than one class (" + q + ")");
+                methods_.push_back(md);
+            } else if (const auto* f = ir::get<ir::FieldDecl>(m)) {
+                if (!f->sym->is_static) decline("the instance field " + q + "." + f->sym->name);
+                if (holder_name_.empty()) holder_name_ = q;
+                if (holder_name_ != q) decline("static members in more than one class (" + q + ")");
+                fields_.push_back(f);
+            } else if (ir::is<ir::Property>(m) || ir::is<ir::EnumConst>(m)) {
+                decline("a property or enumeration constant (" + q + ")");
+            }
+        }
+        holder = holder || !methods_.empty();
+    }
+    std::string holder_name_;
+
+    void collect() {
+        bool holder = false;
+        for (ir::Node* node : units_)
+            if (const auto* u = ir::get<ir::Unit>(node)) {
+                lang_ = u->lang.value_or("c");
+                for (ir::Node* t : u->types)
+                    if (const auto* c = ir::get<ir::ClassDecl>(t)) gather(*c, holder);
+            }
+        if (!holder) decline("no static members to write as a module of functions");
+        for (const ir::MethodDecl* m : methods_) {
+            const std::string n = m->name.value_or("");
+            if ((n == "main" || n == "Main") && m->params.size() <= 1) main_ = m;
+        }
+        if (main_ == nullptr) decline("no main function to start the program");
+        for (const ir::MethodDecl* m : methods_) taken_.insert(text::lower(fn_name(m->name.value_or(""))));
+        for (const ir::FieldDecl* f : fields_) taken_.insert(text::lower(mangle(f->sym->name)));
+        std::set<std::string> seen;
+        for (const std::string& t : taken_) (void)seen.insert(t);
+    }
+
+    // ---- types
+    std::string ty(const ir::TypeP& t) const {
+        if (!t) decline("a value of no type");
+        if (const auto* p = prim_of(t)) {
+            if (p->prim == ir::Prim::U16 && (p->encoding || lang_ == "java")) decline("a character (" + where_ + ")");
+            if (p->prim == ir::Prim::F32 || p->prim == ir::Prim::F64) decline("a floating-point number (" + where_ + ")");
+            if (p->prim == ir::Prim::Bool) return fortran() ? "logical" : ada() ? "Boolean" : "bool";
+            const int bits = bits_of(p->prim);
+            if (bits == 0) decline("the type " + ir::to_text(*t) + " has no form here");
+            if (is_unsigned(p->prim) && !zig()) decline("an unsigned integer (" + where_ + "): " + std::string(fortran() ? "Fortran" : "Ada") + " has none in this form");
+            if (fortran()) return "integer(" + std::to_string(bits / 8) + ")";
+            if (ada()) return bits == 8 ? "Short_Short_Integer" : bits == 16 ? "Short_Integer" : bits == 32 ? "Integer" : "Long_Long_Integer";
+            return std::string(is_unsigned(p->prim) ? "u" : "i") + std::to_string(bits);
+        }
+        if (is_string(t)) decline("a string held in a variable or passed (" + where_ + "): text is written only by print");
+        if (std::holds_alternative<ir::ArrayType>(t->body)) decline("an array (" + where_ + "): not written");
+        if (class_type_of(t) != nullptr) decline("the type " + class_type_of(t)->name + " (" + where_ + ")");
+        decline("the type " + ir::to_text(*t) + " has no form here");
+    }
+    std::string zero() const { return fortran() ? "0" : "0"; }
+
+    // ---- expressions
+    static bool pure(ir::Node* n) {
+        if (n == nullptr) return true;
+        if (ir::is<ir::Lit>(n) || ir::is<ir::Name>(n) || ir::is<ir::TypeName>(n)) return true;
+        if (const auto* s = ir::get<ir::Select>(n)) return pure(s->obj);
+        if (const auto* b = ir::get<ir::Binary>(n)) {
+            if (b->op == "/" || b->op == "%") {   // (by a literal that is not zero: it cannot trap)
+                const auto* d = ir::get<ir::Lit>(b->right);
+                const auto* v = d != nullptr ? std::get_if<std::int64_t>(&d->value) : nullptr;
+                if (v == nullptr || *v == 0 || *v == -1) return false;
+            }
+            return pure(b->left) && pure(b->right);
+        }
+        if (const auto* u = ir::get<ir::Unary>(n)) return u->op != "++" && u->op != "--" && pure(u->x);
+        if (const auto* p = ir::get<ir::Paren>(n)) return pure(p->x);
+        if (const auto* c = ir::get<ir::Cast>(n)) return pure(c->x);
+        return false;
+    }
+
+    Ex expr(ir::Node* n) {
+        if (n == nullptr) decline("a missing expression");
+        return ir::visit(*n, [&](const auto& k) -> Ex { return expr_of(n, k); });
+    }
+    template <class K> Ex expr_of(ir::Node* n, const K&) { decline(std::string(ir::kind_name(*n)) + " has no form here (" + where_ + ")"); }
+
+    Ex expr_of(ir::Node* n, const ir::Lit& l) {
+        if (const auto* b = std::get_if<bool>(&l.value)) return {fortran() ? (*b ? ".true." : ".false.") : ada() ? (*b ? "True" : "False") : (*b ? "true" : "false"), true};
+        if (const auto* i = std::get_if<std::int64_t>(&l.value)) {
+            const auto* p = prim_of(n->type);
+            if (p != nullptr && (p->prim == ir::Prim::F32 || p->prim == ir::Prim::F64)) decline("a floating-point number (" + where_ + ")");
+            if (p != nullptr && p->prim == ir::Prim::U16 && (p->encoding || lang_ == "java")) decline("a character literal (" + where_ + ")");
+            if (*i < -2147483647 && !(p != nullptr && p->prim == ir::Prim::I64)) decline("the smallest 32-bit integer written as a literal (" + where_ + ")");
+            if (*i == std::numeric_limits<std::int64_t>::min()) decline("the smallest 64-bit integer written as a literal (" + where_ + ")");
+            std::string s = std::to_string(*i);
+            if (fortran() && p != nullptr) s += "_" + std::to_string(std::max(1, bits_of(p->prim) / 8));
+            return {*i < 0 ? (zig() ? s : "(" + s + ")") : s, !(*i < 0 && zig())};
+        }
+        if (const auto* u = std::get_if<std::uint64_t>(&l.value)) {
+            if (!zig()) decline("an unsigned integer (" + where_ + ")");
+            return {std::to_string(*u), true};
+        }
+        if (std::holds_alternative<double>(l.value)) decline("a floating-point number (" + where_ + ")");
+        if (std::holds_alternative<std::string>(l.value)) decline("text outside a print (" + where_ + ")");
+        decline("a literal of a kind with no form here (" + where_ + ")");
+    }
+    Ex expr_of(ir::Node*, const ir::Paren& p) { return expr(p.x); }
+    Ex expr_of(ir::Node*, const ir::Name& n) {
+        if (n.sym->kind == ir::SymKind::Local || n.sym->kind == ir::SymKind::Param) {
+            if (ignored_.contains(n.sym->name)) decline("the program's command-line arguments (" + where_ + ")");
+            return {local(n.sym->name), true};
+        }
+        if (n.sym->kind == ir::SymKind::Field || n.sym->kind == ir::SymKind::Global) return {mangle(n.sym->name), true};
+        decline("the name " + n.sym->name + " has no form here (" + where_ + ")");
+    }
+    Ex expr_of(ir::Node*, const ir::Select& s) {
+        if (ir::is<ir::TypeName>(s.obj) && s.sym->is_static) return {mangle(s.sym->name), true};
+        decline("the member " + s.sym->name + " has no form here (" + where_ + ")");
+    }
+    Ex expr_of(ir::Node*, const ir::Unary& u) {
+        if (u.op == "++" || u.op == "--") decline("an increment whose value is used (" + where_ + ")");
+        const Ex x = expr(u.x);
+        const auto* p = prim_of(u.x->type);
+        const bool boolean = p != nullptr && p->prim == ir::Prim::Bool;
+        if (u.op == "+") return x;
+        if (u.op == "!" || (u.op == "~" && boolean)) return {fortran() ? ".not. " + x.at() : ada() ? "not " + x.at() : "!" + x.at(), false};
+        if (u.op == "-") return {zig() ? "-%" + x.at() : "-" + x.at(), false};
+        if (u.op == "~") {
+            if (ada()) decline("a bitwise complement (" + where_ + "): Ada has it on modular types only");
+            return {fortran() ? "not(" + x.code + ")" : "~" + x.at(), fortran()};
+        }
+        decline("the unary operator " + u.op + " (" + where_ + ")");
+    }
+    // `l op r` for the operands' type `boolean` or integer
+    Ex arith(const std::string& op, const Ex& l, const Ex& r, bool boolean) {
+        if (op == "&&" || op == "||") return {l.at() + (fortran() ? (op == "&&" ? " .and. " : " .or. ") : ada() ? (op == "&&" ? " and then " : " or else ") : (op == "&&" ? " and " : " or ")) + r.at(), false};
+        if (op == "==" || op == "!=") {
+            if (fortran() && boolean) return {l.at() + (op == "==" ? " .eqv. " : " .neqv. ") + r.at(), false};
+            const std::string o = fortran() ? (op == "==" ? "==" : "/=") : ada() ? (op == "==" ? "=" : "/=") : op;
+            return {l.at() + " " + o + " " + r.at(), false};
+        }
+        if (op == "<" || op == "<=" || op == ">" || op == ">=") return {l.at() + " " + op + " " + r.at(), false};
+        if (op == "+" || op == "-" || op == "*") return {l.at() + " " + (zig() ? op + "%" : op) + " " + r.at(), false};
+        if (op == "/") return zig() ? Ex{"@divTrunc(" + l.code + ", " + r.code + ")", true} : Ex{l.at() + " / " + r.at(), false};
+        if (op == "%") return zig() ? Ex{"@rem(" + l.code + ", " + r.code + ")", true} : ada() ? Ex{l.at() + " rem " + r.at(), false} : Ex{"mod(" + l.code + ", " + r.code + ")", true};
+        if (op == "&" || op == "|" || op == "^") {
+            if (boolean) {
+                if (zig()) decline("a bitwise operator on booleans (" + where_ + ")");
+                const bool a = op == "&", o = op == "|";
+                return {l.at() + (fortran() ? (a ? " .and. " : o ? " .or. " : " .neqv. ") : (a ? " and " : o ? " or " : " xor ")) + r.at(), false};
+            }
+            if (ada()) decline("a bitwise operator on integers (" + where_ + "): Ada has them on modular types only");
+            if (fortran()) return {std::string(op == "&" ? "iand(" : op == "|" ? "ior(" : "ieor(") + l.code + ", " + r.code + ")", true};
+            return {l.at() + " " + op + " " + r.at(), false};
+        }
+        decline("the operator " + op + " (" + where_ + ")");
+    }
+    // `x` (of type `from`) as the integer type `to`, where `to` is the wider: Ada and Zig do not widen by themselves
+    Ex coerce(const Ex& x, const ir::TypeP& from, const ir::TypeP& to) {
+        const auto* fp = prim_of(from);
+        const auto* tp = prim_of(to);
+        if (fp == nullptr || tp == nullptr || fortran()) return x;
+        const int fb = bits_of(fp->prim), tb = bits_of(tp->prim);
+        if (fb == 0 || tb == 0 || fb >= tb || is_unsigned(fp->prim) != is_unsigned(tp->prim)) return x;
+        return ada() ? Ex{ty(to) + " (" + x.code + ")", true} : Ex{"@as(" + ty(to) + ", " + x.code + ")", true};
+    }
+    ir::TypeP wider(const ir::TypeP& a, const ir::TypeP& b) const {
+        const auto* ap = prim_of(a);
+        const auto* bp = prim_of(b);
+        if (ap == nullptr || bp == nullptr) return a;
+        return bits_of(bp->prim) > bits_of(ap->prim) ? b : a;
+    }
+    Ex expr_of(ir::Node*, const ir::Binary& b) {
+        if (b.sym) decline("an operator the program defines (" + where_ + ")");
+        if (b.overflow && *b.overflow == ir::Overflow::Trap) decline("checked arithmetic (" + where_ + ")");
+        if (b.lift != ir::Lift::None || b.coalesce) decline("a null-propagating operator (" + where_ + ")");
+        if (b.op == "<<" || b.op == ">>" || b.op == ">>>") decline("a shift (" + where_ + ")");
+        if (is_string(b.left->type) || is_string(b.right->type)) decline("a string operation outside a print (" + where_ + ")");
+        if ((b.op == "&&" || b.op == "||") && fortran() && !pure(b.right)) decline("a " + b.op + " whose right side has effects (" + where_ + "): Fortran does not short-circuit");
+        const auto* lp = prim_of(b.left->type);
+        const bool boolean = lp != nullptr && lp->prim == ir::Prim::Bool;
+        if (class_type_of(b.left->type) != nullptr) decline("a comparison of objects (" + where_ + ")");
+        const bool compare = b.op == "==" || b.op == "!=" || b.op == "<" || b.op == "<=" || b.op == ">" || b.op == ">=" || b.op == "+" || b.op == "-" || b.op == "*" || b.op == "/" || b.op == "%" || b.op == "&" || b.op == "|" || b.op == "^";
+        if (compare && !boolean) {
+            const ir::TypeP w = wider(b.left->type, b.right->type);
+            return arith(b.op, coerce(expr(b.left), b.left->type, w), coerce(expr(b.right), b.right->type, w), boolean);
+        }
+        return arith(b.op, expr(b.left), expr(b.right), boolean);
+    }
+    Ex expr_of(ir::Node*, const ir::Cond& c) {
+        if (fortran()) {
+            if (!pure(c.then) || !pure(c.orelse)) decline("a conditional expression with effects in its branches (" + where_ + "): merge() evaluates both");
+            return {"merge(" + expr(c.then).code + ", " + expr(c.orelse).code + ", " + expr(c.cond).code + ")", true};
+        }
+        if (ada()) return {"(if " + expr(c.cond).code + " then " + expr(c.then).code + " else " + expr(c.orelse).code + ")", true};
+        return {"(if (" + expr(c.cond).code + ") " + expr(c.then).code + " else " + expr(c.orelse).code + ")", true};
+    }
+    Ex expr_of(ir::Node* n, const ir::Cast& c) {
+        const auto* tp = prim_of(n->type);
+        const auto* fp = prim_of(c.x->type);
+        if (tp == nullptr || fp == nullptr) decline("a conversion with no form here (" + where_ + ")");
+        if (tp->prim == fp->prim) return expr(c.x);
+        const int tb = bits_of(tp->prim), fb = bits_of(fp->prim);
+        if (tb == 0 || fb == 0) decline("a conversion between booleans and integers (" + where_ + ")");
+        const Ex x = expr(c.x);
+        const std::string to = ty(n->type);
+        const bool widening = tb > fb && (is_unsigned(tp->prim) == is_unsigned(fp->prim) || (!is_unsigned(tp->prim) && is_unsigned(fp->prim)));
+        if (widening) return fortran() ? Ex{"int(" + x.code + ", " + std::to_string(tb / 8) + ")", true} : ada() ? Ex{to + " (" + x.code + ")", true} : Ex{"@as(" + to + ", " + x.code + ")", true};
+        if (!zig()) decline("a narrowing or sign-changing conversion (" + where_ + "): " + std::string(fortran() ? "Fortran" : "Ada") + " does not wrap it");
+        if (tb == fb) return {"@as(" + to + ", @bitCast(" + x.code + "))", true};
+        if (is_unsigned(tp->prim) == is_unsigned(fp->prim)) return {"@as(" + to + ", @truncate(" + x.code + "))", true};
+        decline("a conversion that narrows and changes the sign (" + where_ + ")");
+    }
+    Ex expr_of(ir::Node*, const ir::Call& c) {
+        if (!c.sym) decline("a call with no symbol");
+        const std::string owner = c.sym->owner.value_or(""), name = c.sym->name;
+        if (owner == "java.io.PrintStream" || owner == "System.Console") decline("a write used as a value (" + where_ + ")");
+        if (owner.starts_with("System.") || owner.starts_with("java.")) decline("the library member " + owner + "." + name + " has no form here (" + where_ + ")");
+        if (c.target != nullptr && !ir::is<ir::TypeName>(c.target)) decline("a call on an object (" + where_ + ")");
+        std::string args;
+        for (std::size_t i = 0; i < c.args.size(); ++i) args += (i ? ", " : "") + expr(c.args[i]).code;
+        if (ada() && c.args.empty()) return {fn_name(name), true};
+        return {fn_name(name) + "(" + args + ")", true};
+    }
+
+    // ---- text
+    struct Piece {
+        bool lit = false;
+        std::string text;
+        Ex ex;
+        bool boolean = false;
+        bool wide = false;
+    };
+    void pieces(ir::Node* n, std::vector<Piece>& out) {
+        if (const auto* p = ir::get<ir::Paren>(n)) return pieces(p->x, out);
+        if (const auto* c = ir::get<ir::Concat>(n)) {
+            for (ir::Node* x : c->parts) pieces(x, out);
+            return;
+        }
+        if (const auto* b = ir::get<ir::Binary>(n); b != nullptr && b->op == "+" && is_string(n->type)) {
+            pieces(b->left, out);
+            pieces(b->right, out);
+            return;
+        }
+        if (const auto* l = ir::get<ir::Lit>(n); l != nullptr && std::holds_alternative<std::string>(l->value)) {
+            Piece p;
+            p.lit = true;
+            p.text = std::get<std::string>(l->value);
+            for (const unsigned char ch : p.text)
+                if (ch >= 0x80) decline("text that is not ASCII (" + where_ + ")");
+            out.push_back(p);
+            return;
+        }
+        const auto* pr = prim_of(n->type);
+        if (pr == nullptr || is_string(n->type)) decline("a value of that type in text (" + where_ + ")");
+        if (pr->prim == ir::Prim::F32 || pr->prim == ir::Prim::F64) decline("a floating-point number in text (" + where_ + ")");
+        if (pr->prim == ir::Prim::U16 && (pr->encoding || lang_ == "java")) decline("a character in text (" + where_ + ")");
+        if (is_unsigned(pr->prim) && !zig()) decline("an unsigned integer (" + where_ + ")");
+        Piece p;
+        p.ex = expr(n);
+        p.boolean = pr->prim == ir::Prim::Bool;
+        p.wide = bits_of(pr->prim) == 64;
+        p.text = ty(n->type);
+        out.push_back(p);
+    }
+    std::string quoted(const std::string& s, char q) const {   // a literal as one or more quoted runs joined with the dialect's control-character form
+        std::string out, run;
+        const std::string cat = fortran() ? " // " : " & ";
+        const auto flush = [&] {
+            if (!run.empty()) out += (out.empty() ? "" : cat) + std::string(1, q) + run + std::string(1, q);
+            run.clear();
+        };
+        for (const unsigned char c : s) {
+            if (c == static_cast<unsigned char>(q)) run += std::string(2, q);
+            else if (c >= 0x20 && c != 0x7f) run += static_cast<char>(c);
+            else {
+                flush();
+                out += (out.empty() ? "" : cat) + (fortran() ? "achar(" + std::to_string(c) + ")" : "Character'Val (" + std::to_string(c) + ")");
+            }
+        }
+        flush();
+        return out.empty() ? std::string(2, q) : out;
+    }
+    std::string print_text(const std::vector<Piece>& ps, bool newline) {
+        if (fortran()) {
+            std::string t;
+            for (const Piece& p : ps) {
+                std::string item;
+                if (p.lit) item = quoted(p.text, '\'');
+                else if (p.boolean) item = lang_ == "csharp" ? "trim(merge('True ', 'False', " + p.ex.code + "))" : "trim(merge('true ', 'false', " + p.ex.code + "))";
+                else item = "cb_i(int(" + p.ex.code + ", 8))";
+                t += (t.empty() ? "" : " // ") + item;
+            }
+            if (t.empty()) t = "''";
+            return std::string("write(*, '(A)'") + (newline ? "" : ", advance='no'") + ") " + t;
+        }
+        if (ada()) {
+            std::string t;
+            for (const Piece& p : ps) {
+                std::string item;
+                if (p.lit) item = quoted(p.text, '"');
+                else if (p.boolean) item = std::string("(if ") + p.ex.code + (lang_ == "csharp" ? " then \"True\" else \"False\")" : " then \"true\" else \"false\")");
+                else item = "Img (Long_Long_Integer (" + p.ex.code + "))";
+                t += (t.empty() ? "" : " & ") + item;
+            }
+            if (t.empty()) t = "\"\"";
+            return std::string("Ada.Text_IO.") + (newline ? "Put_Line" : "Put") + " (" + t + ")";
+        }
+        std::string fmt, args;
+        for (const Piece& p : ps) {
+            if (p.lit) {
+                for (const unsigned char c : p.text) {
+                    if (c == '{') fmt += "{{";
+                    else if (c == '}') fmt += "}}";
+                    else if (c == '"') fmt += "\\\"";
+                    else if (c == '\\') fmt += "\\\\";
+                    else if (c == '\n') fmt += "\\n";
+                    else if (c == '\r') fmt += "\\r";
+                    else if (c == '\t') fmt += "\\t";
+                    else if (c >= 0x20 && c != 0x7f) fmt += static_cast<char>(c);
+                    else fmt += std::format("\\x{:02x}", c);
+                }
+            } else if (p.boolean) {
+                fmt += "{s}";
+                args += (args.empty() ? "" : ", ") + std::string("if (") + p.ex.code + (lang_ == "csharp" ? ") \"True\" else \"False\"" : ") \"true\" else \"false\"");
+            } else {
+                fmt += "{d}";
+                args += (args.empty() ? "" : ", ") + p.ex.code;
+            }
+        }
+        if (newline) fmt += "\\n";
+        return "std.debug.print(\"" + fmt + "\", .{" + args + "});";
+    }
+    bool print_call(ir::Node* x) {
+        const auto* c = ir::get<ir::Call>(x);
+        if (c == nullptr || !c->sym) return false;
+        const std::string owner = c->sym->owner.value_or(""), name = c->sym->name;
+        const bool j = owner == "java.io.PrintStream" && (name == "println" || name == "print");
+        const bool s = owner == "System.Console" && (name == "WriteLine" || name == "Write");
+        if (!j && !s) return false;
+        if (c->args.size() > 1) decline("a formatted write (" + where_ + ")");
+        std::vector<Piece> ps;
+        if (!c->args.empty()) pieces(c->args[0], ps);
+        const std::string t = print_text(ps, name == "println" || name == "WriteLine");
+        line(zig() ? t : t + (ada() ? ";" : ""));
+        return true;
+    }
+
+    // ---- statements
+    std::string assign_text(const ir::Assign& a) {
+        if (a.sym) decline("an operator the program defines (" + where_ + ")");
+        if (a.overflow && *a.overflow == ir::Overflow::Trap) decline("checked arithmetic (" + where_ + ")");
+        if (!ir::is<ir::Name>(a.target) && !ir::is<ir::Select>(a.target)) decline("an assignment to something that is not a variable (" + where_ + ")");
+        if (ir::is<ir::NewArray>(a.value) || is_string(a.target->type)) decline("an array or string assigned (" + where_ + ")");
+        const Ex target = expr(a.target);
+        Ex value = expr(a.value);
+        if (a.op) {
+            const std::string op = *a.op;
+            if (op == "<<" || op == ">>" || op == ">>>") decline("a shift (" + where_ + ")");
+            const auto* tp = prim_of(a.target->type);
+            const bool bl = tp != nullptr && tp->prim == ir::Prim::Bool;
+            value = bl ? arith(op, target, value, true) : arith(op, target, coerce(value, a.value->type, a.target->type), false);
+        } else {
+            value = coerce(value, a.value->type, a.target->type);
+        }
+        return target.code + (zig() ? " = " : fortran() ? " = " : " := ") + value.code + ";";
+    }
+    std::string stmt_end(const std::string& s) const { return fortran() ? (s.empty() || s.back() != ';' ? s : s.substr(0, s.size() - 1)) : s; }
+    void emit(const std::string& s) { line(stmt_end(s)); }
+
+    void stmt(ir::Node* s) {
+        if (s == nullptr) return;
+        ir::visit(*s, [&](const auto& k) { stmt_of(s, k); });
+    }
+    template <class K> void stmt_of(ir::Node* n, const K&) { decline(std::string(ir::kind_name(*n)) + " has no form here (" + where_ + ")"); }
+    void suite(const ir::Suite& su) {
+        if (const auto* one = std::get_if<ir::Node*>(&su)) {
+            if (*one != nullptr) stmt(*one);
+        } else {
+            for (ir::Node* x : std::get<std::vector<ir::Node*>>(su)) stmt(x);
+        }
+    }
+    void body(const ir::Suite& su) {
+        ++depth_;
+        const std::size_t before = out_.size();
+        suite(su);
+        if (ada() && out_.size() == before) line("null;");
+        --depth_;
+    }
+    void stmt_of(ir::Node*, const ir::Block& b) {
+        for (ir::Node* x : b.stmts) stmt(x);
+    }
+    void stmt_of(ir::Node*, const ir::Empty&) {}
+    void stmt_of(ir::Node*, const ir::Comment&) {}
+    void stmt_of(ir::Node*, const ir::Local& l) {
+        const std::string n = local(l.sym->name);
+        const ir::TypeP type = l.type ? l.type : l.sym->type;
+        const std::string t = ty(type);
+        const std::string init = l.init != nullptr ? coerce(expr(l.init), l.init->type, type).code : "";
+        if (zig()) {
+            line("var " + n + ": " + t + " = " + (l.init != nullptr ? init : prim_of(type)->prim == ir::Prim::Bool ? "false" : "0") + ";");
+            line("_ = &" + n + ";");
+            return;
+        }
+        const std::string decl = fortran() ? t + " :: " + n : n + " : " + t;
+        if (std::find(decls_.begin(), decls_.end(), decl) == decls_.end()) decls_.push_back(decl);
+        if (l.init != nullptr) line(n + (fortran() ? " = " : " := ") + init + (fortran() ? "" : ";"));
+    }
+    void stmt_of(ir::Node*, const ir::ExprStmt& e) {
+        ir::Node* x = e.expr;
+        if (const auto* a = ir::get<ir::Assign>(x)) {
+            emit(assign_text(*a));
+            return;
+        }
+        if (const auto* u = ir::get<ir::Unary>(x); u != nullptr && (u->op == "++" || u->op == "--")) {
+            const Ex t = expr(u->x);
+            const std::string v = arith(u->op == "++" ? "+" : "-", t, Ex{"1", true}, false).code;
+            emit(t.code + (fortran() ? " = " : zig() ? " = " : " := ") + v + (fortran() ? "" : ";"));
+            return;
+        }
+        if (print_call(x)) return;
+        if (ir::is<ir::Call>(x)) {
+            const std::string c = expr(x).code;
+            if (is_void(x->type)) {
+                emit(fortran() ? "call " + c : c + ";");
+            } else if (zig()) {
+                line("_ = " + c + ";");
+            } else {
+                dummy_ = true;
+                decls_.push_back(fortran() ? ty(x->type) + " :: cb_unused" : "Cb_Unused : " + ty(x->type));
+                line(std::string("cb_unused ") + (fortran() ? "= " : ":= ") + c + (fortran() ? "" : ";"));
+            }
+            return;
+        }
+        decline(std::string(ir::kind_name(*x)) + " as a statement has no form here (" + where_ + ")");
+    }
+    void stmt_of(ir::Node*, const ir::If& i) {
+        const std::string c = expr(i.cond).code;
+        line(fortran() ? "if (" + c + ") then" : ada() ? "if " + c + " then" : "if (" + c + ") {");
+        body(i.then);
+        const bool has_else = std::holds_alternative<ir::Node*>(i.orelse) ? std::get<ir::Node*>(i.orelse) != nullptr : !std::get<std::vector<ir::Node*>>(i.orelse).empty();
+        if (has_else) {
+            line(zig() ? "} else {" : "else");
+            body(i.orelse);
+        }
+        line(fortran() ? "end if" : ada() ? "end if;" : "}");
+    }
+    static bool has_continue(const ir::Suite& su) {
+        std::vector<ir::Node*> roots;
+        if (const auto* one = std::get_if<ir::Node*>(&su)) roots.push_back(*one);
+        else roots = std::get<std::vector<ir::Node*>>(su);
+        for (ir::Node* r : roots)
+            if (r != nullptr)
+                for (ir::Node* n : ir::walk(r))
+                    if (ir::is<ir::Continue>(n)) return true;
+        return false;
+    }
+    void loop_open(const std::string& cond, const std::string& update_zig) {
+        if (fortran()) line("do while (" + cond + ")");
+        else if (ada()) line("while " + cond + " loop");
+        else line("while (" + cond + ")" + (update_zig.empty() ? "" : " : (" + update_zig + ")") + " {");
+    }
+    void loop_close() { line(fortran() ? "end do" : ada() ? "end loop;" : "}"); }
+    void stmt_of(ir::Node*, const ir::While& w) {
+        loop_open(expr(w.cond).code, "");
+        loops_.push_back({false, !ada()});
+        body(w.body);
+        loops_.pop_back();
+        loop_close();
+    }
+    void stmt_of(ir::Node*, const ir::DoWhile& w) {
+        line(fortran() ? "do" : ada() ? "loop" : "while (true) {");
+        loops_.push_back({false, false});
+        body(w.body);
+        loops_.pop_back();
+        ++depth_;
+        const std::string c = expr(w.cond).code;
+        line(fortran() ? "if (.not. (" + c + ")) exit" : ada() ? "exit when not (" + c + ");" : "if (!(" + c + ")) break;");
+        --depth_;
+        loop_close();
+    }
+    void stmt_of(ir::Node*, const ir::For& f) {
+        if (zig()) {
+            line("{");
+            ++depth_;
+        }
+        for (ir::Node* i : f.init) {
+            if (ir::is<ir::Local>(i)) stmt(i);
+            else {
+                ir::ExprStmt es{i};
+                stmt_of(nullptr, es);
+            }
+        }
+        const std::string cond = f.cond ? expr(f.cond).code : (fortran() ? ".true." : ada() ? "True" : "true");
+        std::string update_zig;
+        const std::size_t before_updates = out_.size();
+        if (zig()) {
+            if (f.update.size() > 1) decline("a for loop with several updates (" + where_ + ")");
+            if (f.update.size() == 1) {
+                if (const auto* a = ir::get<ir::Assign>(f.update[0])) {
+                    update_zig = assign_text(*a);
+                    update_zig.pop_back();
+                } else if (const auto* u = ir::get<ir::Unary>(f.update[0]); u != nullptr && (u->op == "++" || u->op == "--")) {
+                    const Ex t = expr(u->x);
+                    update_zig = t.code + " = " + arith(u->op == "++" ? "+" : "-", t, Ex{"1", true}, false).code;
+                } else {
+                    decline("a for loop update of that kind (" + where_ + ")");
+                }
+            }
+        }
+        (void)before_updates;
+        loop_open(cond, update_zig);
+        const bool cont = has_continue(f.body);
+        if (cont && !zig()) decline("a loop that continues (" + where_ + "): the update would be skipped");
+        loops_.push_back({false, true});
+        body(f.body);
+        if (!zig()) {
+            ++depth_;
+            for (ir::Node* u : f.update) {
+                ir::ExprStmt es{u};
+                stmt_of(nullptr, es);
+            }
+            --depth_;
+        }
+        loops_.pop_back();
+        loop_close();
+        if (zig()) {
+            --depth_;
+            line("}");
+        }
+    }
+    void stmt_of(ir::Node*, const ir::Break& b) {
+        if (b.label || b.value != nullptr) decline("a labelled break (" + where_ + ")");
+        if (loops_.empty() || loops_.back().first) decline("a break that leaves a switch early (" + where_ + ")");
+        line(fortran() ? "exit" : ada() ? "exit;" : "break;");
+    }
+    void stmt_of(ir::Node*, const ir::Continue& c) {
+        if (c.label) decline("a labelled continue (" + where_ + ")");
+        for (auto it = loops_.rbegin(); it != loops_.rend(); ++it) {
+            if (it->first) continue;
+            if (!it->second) decline("a continue (" + where_ + "): the loop cannot say it here");
+            line(fortran() ? "cycle" : "continue;");
+            return;
+        }
+        decline("a continue outside a loop (" + where_ + ")");
+    }
+    void stmt_of(ir::Node*, const ir::Return& r) {
+        if (r.expr == nullptr) {
+            line(fortran() ? "return" : "return;");
+            return;
+        }
+        if (fortran()) {
+            if (const auto* c = ir::get<ir::Cond>(r.expr)) {   // merge() evaluates both branches: a conditional return is an if
+                line("if (" + expr(c->cond).code + ") then");
+                line("    r_ = " + expr(c->then).code);
+                line("    return");
+                line("end if");
+                line("r_ = " + expr(c->orelse).code);
+                line("return");
+                return;
+            }
+        }
+        const std::string v = coerce(expr(r.expr), r.expr->type, ret_).code;
+        if (fortran()) {
+            line("r_ = " + v);
+            line("return");
+        } else {
+            line("return " + v + ";");
+        }
+    }
+    void stmt_of(ir::Node*, const ir::Goto&) { decline("a goto (" + where_ + "): the labels are not written"); }
+    void stmt_of(ir::Node*, const ir::Labeled&) { decline("a label (" + where_ + ")"); }
+    static bool ends(const ir::Node* s) {
+        if (s == nullptr) return false;
+        if (ir::is<ir::Return>(s) || ir::is<ir::Goto>(s) || ir::is<ir::Continue>(s)) return true;
+        if (const auto* b = ir::get<ir::Block>(s)) return !b->stmts.empty() && ends(b->stmts.back());
+        return false;
+    }
+    void stmt_of(ir::Node*, const ir::Switch& sw) {
+        const auto* sp = prim_of(sw.expr->type);
+        if (sp == nullptr || bits_of(sp->prim) == 0) decline("a switch on something that is not an integer (" + where_ + ")");
+        if (sw.lifted) decline("a switch over a nullable (" + where_ + ")");
+        const std::string e = expr(sw.expr).code;
+        line(fortran() ? "select case (" + e + ")" : ada() ? "case " + e + " is" : "switch (" + e + ") {");
+        loops_.push_back({true, false});
+        std::vector<std::string> labels;
+        bool pending_default = false, has_default = false;
+        for (std::size_t ci = 0; ci < sw.cases.size(); ++ci) {
+            const auto* c = ir::get<ir::Case>(sw.cases[ci]);
+            for (ir::Node* l : c->labels) labels.push_back(expr(l).code);
+            for (const auto& [lo, hi] : c->ranges)
+                labels.push_back(fortran() ? std::to_string(lo) + ":" + std::to_string(hi) : ada() ? std::to_string(lo) + " .. " + std::to_string(hi) : std::to_string(lo) + "..." + std::to_string(hi));
+            if (c->is_default) pending_default = true;
+            std::vector<ir::Node*> stmts = c->body;
+            if (stmts.empty()) continue;
+            bool dropped = false;
+            if (const auto* b = ir::get<ir::Break>(stmts.back()); b != nullptr && !b->label) {
+                stmts.pop_back();
+                dropped = true;
+            }
+            if (!dropped && !ends(stmts.empty() ? nullptr : stmts.back()) && ci + 1 != sw.cases.size()) decline("a switch whose case falls through (" + where_ + ")");
+            if (pending_default) {
+                if (!labels.empty()) decline("a default shared with other cases (" + where_ + ")");
+                line(fortran() ? "case default" : ada() ? "when others =>" : "else => {");
+                has_default = true;
+            } else {
+                const std::string j = text::join(labels, ada() ? " | " : ", ");
+                line(fortran() ? "case (" + j + ")" : ada() ? "when " + j + " =>" : j + " => {");
+            }
+            ++depth_;
+            const std::size_t before = out_.size();
+            for (ir::Node* x : stmts) stmt(x);
+            if (ada() && out_.size() == before) line("null;");
+            --depth_;
+            if (zig()) line("},");
+            labels.clear();
+            pending_default = false;
+        }
+        loops_.pop_back();
+        if (!has_default) {
+            if (ada()) line("when others => null;");
+            if (zig()) line("else => {},");
+        }
+        line(fortran() ? "end select" : ada() ? "end case;" : "}");
+    }
+
+    // ---- declarations
+    std::string param_name(const ir::Param& p, bool copy) { return (copy ? "in_" : "") + local(p.sym->name); }
+    std::string signature(const ir::MethodDecl& md) {
+        where_ = md.name.value_or("");
+        std::string params;
+        std::set<std::string> saved_mut = mutated_;
+        mutate_scan(md);
+        const bool fn = !is_void(md.ret);
+        for (std::size_t i = 0; i < md.params.size(); ++i) {
+            const auto* p = ir::get<ir::Param>(md.params[i]);
+            if (&md == main_) continue;
+            const ir::TypeP type = p->type ? p->type : p->sym->type;
+            const bool by_ref = md.sym && i < md.sym->refs.size() && md.sym->refs[i] != ir::PassMode::ByValue;
+            if (by_ref) decline("a parameter passed by reference (" + where_ + ")");
+            const bool copy = mutated_.contains(p->sym->name) && !fortran();
+            const std::string n = fortran() ? local(p->sym->name) : param_name(*p, copy);
+            params += (i ? (ada() ? "; " : ", ") : "") + (ada() ? n + " : " + ty(type) : zig() ? n + ": " + ty(type) : n);
+        }
+        mutated_ = saved_mut;
+        const std::string name = fn_name(md.name.value_or(""));
+        if (ada()) return std::string(fn ? "function " : "procedure ") + name + (md.params.empty() || &md == main_ ? "" : " (" + params + ")") + (fn ? " return " + ty(md.ret) : "");
+        return name + "(" + params + ")";
+    }
+    void mutate_scan(const ir::MethodDecl& md) {
+        std::vector<ir::Node*> roots;
+        if (const auto* one = std::get_if<ir::Node*>(&md.body)) roots.push_back(*one);
+        else roots = std::get<std::vector<ir::Node*>>(md.body);
+        for (ir::Node* r : roots)
+            if (r != nullptr)
+                for (ir::Node* n : ir::walk(r)) {
+                    ir::Node* target = nullptr;
+                    if (const auto* a = ir::get<ir::Assign>(n)) target = a->target;
+                    else if (const auto* u = ir::get<ir::Unary>(n); u != nullptr && (u->op == "++" || u->op == "--")) target = u->x;
+                    if (const auto* nm = target ? ir::get<ir::Name>(target) : nullptr)
+                        if (nm->sym->kind == ir::SymKind::Param) mutated_.insert(nm->sym->name);
+                }
+    }
+    std::string global_decl(const ir::FieldDecl& f) {
+        where_ = f.sym->name;
+        const std::string n = mangle(f.sym->name);
+        const ir::TypeP type = f.type ? f.type : f.sym->type;
+        const std::string t = ty(type);
+        const bool boolean = prim_of(type)->prim == ir::Prim::Bool;
+        if (fortran()) return "    " + t + " :: " + n + " = " + (boolean ? ".false." : "0") + "\n";
+        if (ada()) return "    " + n + " : " + t + " := " + (boolean ? "False" : "0") + ";\n";
+        return "var " + n + ": " + t + " = " + (boolean ? "false" : "0") + ";\n";
+    }
+
+    std::string procedure(const ir::MethodDecl& md, bool) {
+        where_ = md.name.value_or("");
+        names_.clear();
+        used_.clear();
+        decls_.clear();
+        mutated_.clear();
+        ignored_.clear();
+        loops_.clear();
+        out_.clear();
+        depth_ = zig() ? 1 : 2;
+        const bool fn = !is_void(md.ret);
+        ret_ = md.ret;
+        const bool is_main = &md == main_;
+        mutate_scan(md);
+        if (is_main)
+            for (const ir::Node* p : md.params) ignored_.insert(ir::get<ir::Param>(p)->sym->name);
+        std::set<std::string> used;
+        {
+            std::vector<ir::Node*> roots;
+            if (const auto* one = std::get_if<ir::Node*>(&md.body)) roots.push_back(*one);
+            else roots = std::get<std::vector<ir::Node*>>(md.body);
+            for (ir::Node* r : roots)
+                if (r != nullptr)
+                    for (ir::Node* n : ir::walk(r))
+                        if (const auto* nm = ir::get<ir::Name>(n)) used.insert(nm->sym->name);
+        }
+        const std::string sig = signature(md);
+        if (ada()) specs_.push_back(sig);
+        // parameters are named by signature(); declare their types and copies
+        std::vector<std::string> pdecl, copies;
+        for (std::size_t i = 0; i < md.params.size() && !is_main; ++i) {
+            const auto* p = ir::get<ir::Param>(md.params[i]);
+            const ir::TypeP type = p->type ? p->type : p->sym->type;
+            const bool copy = mutated_.contains(p->sym->name) && !fortran();
+            const std::string n = local(p->sym->name);
+            if (fortran()) pdecl.push_back(ty(type) + ", value :: " + n);
+            if (copy) copies.push_back(n);
+            if (copy && ada()) decls_.push_back(n + " : " + ty(type) + " := in_" + n);
+            if (copy && zig()) {
+                line("var " + n + ": " + ty(type) + " = in_" + n + ";");
+                line("_ = &" + n + ";");
+            }
+            if (!copy && zig() && !used.contains(p->sym->name)) line("_ = " + n + ";");
+        }
+        if (is_main) {
+            for (const ir::FieldDecl* f : fields_) {
+                if (f->init == nullptr) continue;
+                where_ = f->sym->name;
+                line(mangle(f->sym->name) + (fortran() || zig() ? " = " : " := ") + expr(f->init).code + (fortran() ? "" : ";"));
+            }
+        }
+        std::vector<ir::Node*> stmts;
+        if (const auto* one = std::get_if<ir::Node*>(&md.body)) {
+            if (*one != nullptr) {
+                if (const auto* b = ir::get<ir::Block>(*one)) stmts = b->stmts;
+                else stmts = {*one};
+            }
+        } else {
+            stmts = std::get<std::vector<ir::Node*>>(md.body);
+        }
+        where_ = md.name.value_or("");
+        for (ir::Node* s : stmts) stmt(s);
+        std::string text;
+        const std::string pad = zig() ? "" : "    ";
+        if (fortran()) {
+            const std::string name = fn_name(md.name.value_or(""));
+            text += pad + "recursive " + (fn ? "function " : "subroutine ") + sig + (fn ? " result(r_)" : "") + "\n";
+            for (const std::string& d : pdecl) text += pad + "    " + d + "\n";
+            if (fn) text += pad + "    " + ty(md.ret) + " :: r_\n";
+            for (const std::string& d : decls_) text += pad + "    " + d + "\n";
+            text += out_ + pad + "end " + (fn ? "function " : "subroutine ") + name + "\n\n";
+        } else if (ada()) {
+            text += pad + sig + " is\n";
+            for (const std::string& d : decls_) text += pad + "    " + d + ";\n";
+            text += pad + "begin\n" + out_ + pad + "end " + fn_name(md.name.value_or("")) + ";\n\n";
+        } else {
+            text += "fn " + sig + " " + (fn ? ty(md.ret) : "void") + " {\n" + out_ + "}\n\n";
+        }
+        return text;
+    }
+};
+
+std::optional<std::filesystem::path> find_tool(const char* env, const char* relative, const char* exe) {
+    namespace stdfs = std::filesystem;
+    const auto is_file = [](const stdfs::path& p) {
+        std::error_code ec;
+        return stdfs::is_regular_file(p, ec);
+    };
+    if (const auto e = fs::get_env(env); e && is_file(fs::from_text(*e))) return fs::from_text(*e);
+    if (const auto own = toolfind::in_toolchains(relative)) return *own;
+    if (const auto path = fs::get_env("PATH"))
+        for (const std::string_view dir : text::split(*path, ';'))
+            if (!dir.empty() && is_file(fs::from_text(dir) / exe)) return fs::from_text(dir) / exe;
+    return std::nullopt;
+}
+
+}  // namespace
+
+std::vector<File> files(std::span<ir::Node* const> units, Dialect dialect) {
+    Emitter emitter(units, dialect);
+    return emitter.run();
+}
+
+std::optional<std::filesystem::path> find_gfortran() { return find_tool("CB_GFORTRAN", "msys2/mingw64/bin/gfortran.exe", "gfortran.exe"); }
+std::optional<std::filesystem::path> find_gnatmake() { return find_tool("CB_GNATMAKE", "msys2/mingw64/bin/gnatmake.exe", "gnatmake.exe"); }
+std::optional<std::filesystem::path> find_zig() { return find_tool("CB_ZIG", "zig/zig.exe", "zig.exe"); }
+
+}  // namespace cb::translate::backends::proc_l2

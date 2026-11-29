@@ -1,0 +1,172 @@
+==== app.f90
+! written by CodeBreaker's Fortran back end
+program app
+    implicit none
+    integer(4) :: counter = 0
+    integer(8) :: total = 0
+    call exit(cb_main())
+contains
+    recursive function gcd(a, b) result(r_)
+        integer(4), value :: a
+        integer(4), value :: b
+        integer(4) :: r_
+        integer(4) :: t
+        do while (b /= 0_4)
+            t = mod(a, b)
+            a = b
+            b = t
+        end do
+        r_ = a
+        return
+    end function gcd
+
+    recursive function fib(n) result(r_)
+        integer(4), value :: n
+        integer(4) :: r_
+        if (n < 2_4) then
+            r_ = n
+            return
+        end if
+        r_ = fib(n - 1_4) + fib(n - 2_4)
+        return
+    end function fib
+
+    recursive function fact(n) result(r_)
+        integer(4), value :: n
+        integer(8) :: r_
+        if (n <= 1_4) then
+            r_ = int(1_4, 8)
+            return
+        end if
+        r_ = int(n, 8) * fact(n - 1_4)
+        return
+    end function fact
+
+    recursive function collatz(n) result(r_)
+        integer(4), value :: n
+        integer(4) :: r_
+        integer(4) :: steps
+        steps = 0_4
+        do while (n /= 1_4)
+            if (mod(n, 2_4) == 0_4) then
+                n = n / 2_4
+            else
+                n = (3_4 * n) + 1_4
+            end if
+            steps = steps + 1
+        end do
+        r_ = steps
+        return
+    end function collatz
+
+    recursive function classify(n) result(r_)
+        integer(4), value :: n
+        integer(4) :: r_
+        select case (n)
+        case (0_4)
+            r_ = 10_4
+            return
+        case (1_4, 2_4)
+            r_ = 20_4
+            return
+        case (3_4)
+            r_ = 30_4
+            return
+        case default
+            r_ = 40_4
+            return
+        end select
+    end function classify
+
+    recursive function is_prime(n) result(r_)
+        integer(4), value :: n
+        integer(4) :: r_
+        integer(4) :: i
+        if (n < 2_4) then
+            r_ = 0_4
+            return
+        end if
+        i = 2_4
+        do while ((i * i) <= n)
+            if (mod(n, i) == 0_4) then
+                r_ = 0_4
+                return
+            end if
+            i = i + 1
+        end do
+        r_ = 1_4
+        return
+    end function is_prime
+
+    recursive function digits_(n) result(r_)
+        integer(4), value :: n
+        integer(4) :: r_
+        integer(4) :: count
+        count = 0_4
+        do
+            count = count + 1
+            n = n / 10_4
+            if (.not. (n > 0_4)) exit
+        end do
+        r_ = count
+        return
+    end function digits_
+
+    recursive subroutine bump(by)
+        integer(4), value :: by
+        counter = counter + by
+        total = total + int(counter, 8)
+    end subroutine bump
+
+    recursive function cb_main() result(r_)
+        integer(4) :: r_
+        integer(4) :: i
+        integer(4) :: primes
+        integer(4) :: n
+        integer(4) :: i_2
+        integer(4) :: k
+        counter = 5_4
+        total = int(0_4, 8)
+        write(*, '(A)', advance='no') 'gcd=' // cb_i(int(gcd(84_4, 36_4), 8)) // ' fib=' // cb_i(int(fib(15_4), 8)) // ' fact=' // cb_i(int(fact(20_4), 8)) // achar(10)
+        write(*, '(A)', advance='no') 'collatz(27)=' // cb_i(int(collatz(27_4), 8)) // achar(10)
+        i = 0_4
+        do while (i < 5_4)
+            write(*, '(A)', advance='no') '' // cb_i(int(classify(i), 8)) // ' '
+            i = i + 1
+        end do
+        write(*, '(A)', advance='no') achar(10)
+        primes = 0_4
+        n = 1_4
+        do while (n <= 50_4)
+            if (is_prime(n) /= 0_4) then
+                primes = primes + 1
+            end if
+            n = n + 1
+        end do
+        write(*, '(A)', advance='no') 'primes=' // cb_i(int(primes, 8)) // ' digits=' // cb_i(int(digits_(0_4), 8)) // ' ' // cb_i(int(digits_(98765_4), 8)) // achar(10)
+        i_2 = 1_4
+        do while (i_2 <= 4_4)
+            call bump(i_2)
+            i_2 = i_2 + 1
+        end do
+        write(*, '(A)', advance='no') 'counter=' // cb_i(int(counter, 8)) // ' total=' // cb_i(int(total, 8)) // achar(10)
+        k = 0_4
+        do while (1_4 /= 0_4)
+            k = k + 7_4
+            if (((k > 40_4) .and. (mod(k, 2_4) == 0_4)) .or. (k > 100_4)) then
+                exit
+            end if
+        end do
+        write(*, '(A)', advance='no') 'k=' // cb_i(int(k, 8)) // achar(10)
+        r_ = 0_4
+        return
+    end function cb_main
+
+    function cb_i(n) result(s)
+        integer(8), value :: n
+        character(len=:), allocatable :: s
+        character(len=24) :: b
+        write(b, '(I0)') n
+        s = trim(b)
+    end function cb_i
+end program app

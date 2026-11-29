@@ -152,4 +152,39 @@ void register_swift_back_end(Registry& r) {
                    {"c", "translate conform", "writes the pointer-free C program as Swift (through the rule set c), builds it with swiftc and compares what it prints with the reference", {"swiftc"}, false}}});
 }
 
+// D (backends/d_l2: classes, interfaces, structs) and Fortran, Ada and Zig (backends/proc_l2: the static, pointer-free part) from Java, C# and C (docs/EMIT_ALL_LANGUAGES.md
+// part 4.7). Each is built with its compiler from the project's toolchains folder and run; the proof is `translate conform`.
+
+void register_d_back_end(Registry& r) {
+    r.add(BackEnd{"d",
+                  "backends/d_l2",
+                  {{"csharp", "translate conform", "writes the program as D, builds it with LDC (ldc2) and compares what it prints with the reference", {"ldc2"}, false},
+                   {"java", "translate conform", "writes the program as D, builds it with LDC (ldc2) and compares what it prints with the reference", {"ldc2"}, false},
+                   {"c", "translate conform", "writes the pointer-free C program as D (through the rule set c), builds it with LDC (ldc2) and compares what it prints with the reference", {"ldc2"}, false}}});
+}
+
+void register_fortran_back_end(Registry& r) {
+    r.add(BackEnd{"fortran",
+                  "backends/proc_l2",
+                  {{"csharp", "translate conform", "writes the program as Fortran, builds it with gfortran and compares what it prints with the reference", {"gfortran"}, false},
+                   {"java", "translate conform", "writes the program as Fortran, builds it with gfortran and compares what it prints with the reference", {"gfortran"}, false},
+                   {"c", "translate conform", "writes the pointer-free C program as Fortran (through the rule set c), builds it with gfortran and compares what it prints with the reference", {"gfortran"}, false}}});
+}
+
+void register_ada_back_end(Registry& r) {
+    r.add(BackEnd{"ada",
+                  "backends/proc_l2",
+                  {{"csharp", "translate conform", "writes the program as Ada, builds it with GNAT (gnatmake) and compares what it prints with the reference", {"gnatmake"}, false},
+                   {"java", "translate conform", "writes the program as Ada, builds it with GNAT (gnatmake) and compares what it prints with the reference", {"gnatmake"}, false},
+                   {"c", "translate conform", "writes the pointer-free C program as Ada (through the rule set c), builds it with GNAT (gnatmake) and compares what it prints with the reference", {"gnatmake"}, false}}});
+}
+
+void register_zig_back_end(Registry& r) {
+    r.add(BackEnd{"zig",
+                  "backends/proc_l2",
+                  {{"csharp", "translate conform", "writes the program as Zig, builds it with Zig and compares what it prints with the reference", {"zig"}, false},
+                   {"java", "translate conform", "writes the program as Zig, builds it with Zig and compares what it prints with the reference", {"zig"}, false},
+                   {"c", "translate conform", "writes the pointer-free C program as Zig (through the rule set c), builds it with Zig and compares what it prints with the reference", {"zig"}, false}}});
+}
+
 }  // namespace cb::translate::registry

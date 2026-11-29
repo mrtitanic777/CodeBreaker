@@ -117,6 +117,10 @@ backend | vbnet | * | vbnet
 backend | vb6 | * | vb6
 backend | objc | * | objc
 backend | swift | * | swift
+backend | d | * | d
+backend | fortran | * | fortran
+backend | ada | * | ada
+backend | zig | * | zig
 backend | java | * | java
 backend | go | * | go
 backend | rust | * | rust
