@@ -151,7 +151,7 @@ CB_TEST("engine.native_cpp.std_string_and_vector_come_back_as_library_calls_that
     fs::ScopedTempDir state("cb-native-cpp-state");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
     LaneKit kit(config::Config::load(config->checkout_root()));
-    for (const char* build : {"strings_x64_Od"}) {
+    for (const char* build : {"strings_x64_Od", "strings_x86_Od"}) {
         const Measured m = measure(kit, build, std::string(build).find("x86") != std::string::npos ? "x86" : "x64");
         CB_CHECK(m.library >= 10);   // greet, total and main use a string or a vector at a dozen places
         CB_CHECK(m.compiled);

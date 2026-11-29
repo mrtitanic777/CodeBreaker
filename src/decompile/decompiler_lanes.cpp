@@ -239,6 +239,18 @@ DosLibrary lanes_dos_library(Decompiler& decompiler, describe::DosDescription& d
     return out;
 }
 
+// How a call of an identified function of the C++ library is written: config/symbols/std_calls.txt (a decorated name, a tab, the C++).
+std::map<std::string, std::string> lanes_std_calls(const std::filesystem::path& checkout) {
+    std::map<std::string, std::string> out;
+    const std::filesystem::path table = checkout / "config" / "symbols" / "std_calls.txt";
+    const std::string table_text = std::filesystem::exists(table) ? fs::read_text(table) : std::string();
+    for (const std::string_view line : text::lines(table_text)) {
+        const std::size_t tab = line.find('\t');
+        if (!line.empty() && line[0] != '#' && tab != std::string_view::npos) out[std::string(line.substr(0, tab))] = std::string(text::trim(line.substr(tab + 1)));
+    }
+    return out;
+}
+
 // The functions of an x64 module that are a runtime library's are named as the library names them -- so a call reads
 // `__security_check_cookie(x)`, not `sub_1400019F0(x)` -- and left out of what is decompiled: nobody wrote the start-up code for
 // this program. The description is rewritten to say so; what goes at the top of its C lists them, by library.
@@ -688,7 +700,13 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
                    if (fs::get_env("CB_CPP_TEXT").value_or("") == "1") return false;
                    const formats::pe::Image image = formats::pe::Image::open(module);
                    const symbols::cpp_classes::x86::Classes classes = symbols::cpp_classes::x86::find_classes(image);
-                   if (classes.classes.empty()) return false;
+                   // (a program that uses the C++ library's string and vector: their members are identified by signature, from the compiler's own code)
+                   const std::map<Va, LibraryFunction> identified = context_.environment->pe_library(module);
+                   bool uses_std = false;
+                   for (const auto& [va, what] : identified)
+                       if (what.name.starts_with("?") && what.name.find("@std@@") != std::string::npos && (what.name.find("basic_string") != std::string::npos || what.name.find("?$vector") != std::string::npos)) uses_std = true;
+                   if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "6") std::fprintf(stderr, "lanes: x86 %zu identified, uses_std %d, %zu classes\n", identified.size(), uses_std ? 1 : 0, classes.classes.size());
+                   if (classes.classes.empty() && !uses_std) return false;
                    std::vector<Va> carved = lanes_carved_functions(module);
                    {   // (the functions the classes' tables hold are in the program whether or not the carve reaches them)
                        std::set<Va> have(carved.begin(), carved.end());
@@ -706,8 +724,28 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
                    std::map<std::string, translate::ir::Node*> trees;
                    for (const auto& [n, notes] : raw_out.notes)
                        if (notes.l2 != nullptr) trees[n] = notes.l2;
-                   const cpp_l2::Recovered l2 = cpp_l2::recover({nullptr, &classes, &image, &raw_out.by_va, &raw_out.by_va, &trees, nullptr, arena_.get(), stem});
-                   if (l2.unit == nullptr || l2.stats.methods == 0) return false;
+                   const std::map<std::string, std::string> std_calls = lanes_std_calls(context_.settings.checkout);
+                   // The identified functions a call of which std_calls.txt says how to write are called by name, not written. If the program's own code reaches a
+                   // function of the library that is not among them, the library's code stays in the program as it was decompiled.
+                   const auto attempt = [&](bool by_name) {
+                       std::map<std::string, translate::ir::Node*> kept = trees;
+                       std::map<Va, std::string> names = raw_out.by_va;
+                       if (by_name)
+                           for (const auto& [va, what] : identified)
+                               if (what.name.find("@std@@") != std::string::npos) {
+                                   if (const auto at = raw_out.by_va.find(va); at != raw_out.by_va.end()) kept.erase(at->second);
+                                   names[va] = text::sanitize_identifier(what.name);
+                               }
+                       return cpp_l2::recover({nullptr, &classes, &image, &names, &raw_out.by_va, &kept, by_name ? &std_calls : nullptr, arena_.get(), stem});
+                   };
+                   cpp_l2::Recovered l2 = attempt(uses_std);
+                   if (uses_std && l2.stats.std_unwritten > 0) {
+                       uses_std = false;
+                       if (classes.classes.empty()) return false;
+                       l2 = attempt(false);
+                   }
+                   if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "6") std::fprintf(stderr, "lanes: x86 unit %d methods %zu std_calls %zu unwritten %zu\n", l2.unit != nullptr ? 1 : 0, static_cast<std::size_t>(l2.stats.methods), static_cast<std::size_t>(l2.stats.std_calls), static_cast<std::size_t>(l2.stats.std_unwritten));
+                   if (l2.unit == nullptr || (l2.stats.methods == 0 && l2.stats.std_calls == 0)) return false;
                    translate::ir::Node* units[] = {l2.unit};
                    native_text = translate::cpp17tree::native::write(units).text;
                    cpp_file = stem.substr(0, stem.rfind('.')) + ".cpp";
@@ -793,13 +831,7 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
                 std::map<std::string, translate::ir::Node*> trees;
                 for (const auto& [n, notes] : r.notes)
                     if (notes.l2 != nullptr) trees[n] = notes.l2;
-                std::map<std::string, std::string> std_calls;   // (config/symbols/std_calls.txt: a decorated name, a tab, the C++ it is written as)
-                const std::filesystem::path table = context_.settings.checkout / "config" / "symbols" / "std_calls.txt";
-                const std::string table_text = std::filesystem::exists(table) ? fs::read_text(table) : std::string();
-                for (const std::string_view line : text::lines(table_text)) {
-                    const std::size_t tab = line.find('\t');
-                    if (!line.empty() && line[0] != '#' && tab != std::string_view::npos) std_calls[std::string(line.substr(0, tab))] = std::string(text::trim(line.substr(tab + 1)));
-                }
+                const std::map<std::string, std::string> std_calls = lanes_std_calls(context_.settings.checkout);
                 // every function the description names (the identified library functions among them, by the name the engine writes for them)
                 std::map<Va, std::string> all_names = d.names;
                 const std::string described = fs::read_text(d.path);
