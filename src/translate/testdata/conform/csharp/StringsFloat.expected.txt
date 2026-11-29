@@ -1,0 +1,15 @@
+12 o 7 -1
+World|Hello|HELLO, WORLD
+a12 3abc
+-1 True 1
+0,1,2,3,4
+4 True x-y--z
+n=7 sq=49 half=3.5
+0.5 0.25 100 0.3333333333333333 0.10.2
+1.5 3 0.3
+3 -3 25000000000
+� -� NaN
+False True
+4 -3 2 4
+0.667 FF 1,234,567.9
+tab	here "quoted" back\slash

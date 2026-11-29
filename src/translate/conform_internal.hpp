@@ -1,0 +1,61 @@
+// translate/conform_internal.hpp -- what the suite's parts share: the job an adapter is given and what a whole run keeps once for all of its jobs.
+#pragma once
+
+#include <chrono>
+#include <filesystem>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "core/arena.hpp"
+#include "java/apimap.hpp"
+#include "translate/conform.hpp"
+#include "translate/dotnet/judge.hpp"
+#include "translate/ir.hpp"
+#include "translate/judge_c_java_command.hpp"
+
+namespace cb::translate::conform {
+
+// Kept once for a run: the things that are costly to make and only read afterwards.
+struct Shared {
+    explicit Shared(Environment e) : environment(std::move(e)) {}
+    Environment environment;
+
+    // Java's library mapping, loaded on first use.
+    const java::apimap::Registry& java_registry();
+    // The C-to-Java judge's host (the library mapping the Java back end writes C's library calls with), made on first use.
+    const judge_c_java::ProductionHost& c_java_host();
+
+private:
+    std::once_flag registry_once_, host_once_;
+    std::unique_ptr<java::apimap::Registry> registry_;
+    std::unique_ptr<judge_c_java::ProductionHost> host_;
+};
+
+// One program through one back end: what an adapter reads and writes.
+struct Job {
+    Shared& shared;
+    const Case& program;
+    std::string expected;              // the reference output
+    std::filesystem::path work;        // the job's own folder (made empty; the runner removes it)
+    Arena arena;                       // the units are made in it
+    std::vector<ir::Node*> units;      // the program's L2 (Unit nodes, `lang` set)
+
+    Job(Shared& s, const Case& c, std::string reference, std::filesystem::path folder)
+        : shared(s), program(c), expected(std::move(reference)), work(std::move(folder)) {}
+
+    // The checkout's config folder and what is in it that the back ends use.
+    std::filesystem::path config_root() const;
+
+    // The verdict of a translation that ran: `run` against the reference. `built` is false when the target's compiler rejected it.
+    Outcome compare(const translate::dotnet::judge::Run& run) const;
+};
+
+// Runs a built program (the Java-source back ends' runtimes take the main class from JRT_MAIN) and returns what it printed.
+translate::dotnet::judge::Run run_executable(const std::filesystem::path& exe, const std::string& main_class, std::chrono::seconds timeout = std::chrono::seconds(60));
+
+// A Refused outcome for a back end's `why` of the form "Decline: ...", a NoCompile outcome for any other.
+Outcome built_or_declined(const std::string& why);
+
+}  // namespace cb::translate::conform

@@ -1,0 +1,317 @@
+[
+ {
+  "construct": "inheritance",
+  "title": "Classes and inheritance: constructor chaining, field initialisation order, protected state, super calls.",
+  "lang": "java",
+  "name": "Inheritance",
+  "main": "Inheritance"
+ },
+ {
+  "construct": "virtual_dispatch",
+  "title": "Virtual dispatch: overriding, calls through a base reference, an overridden method reached from the base's template method, super calls.",
+  "lang": "java",
+  "name": "VirtualDispatch",
+  "main": "VirtualDispatch"
+ },
+ {
+  "construct": "interfaces",
+  "title": "Interfaces: several implementations, a default method, a static method, an interface that extends another, calls through the interface type.",
+  "lang": "java",
+  "name": "Interfaces",
+  "main": "Interfaces"
+ },
+ {
+  "construct": "generics",
+  "title": "Generics: a generic class, a generic method, a bounded type parameter, a generic interface with an anonymous implementation.",
+  "lang": "java",
+  "name": "Generics",
+  "main": "Generics"
+ },
+ {
+  "construct": "exceptions",
+  "title": "Exceptions: throw and catch, a custom exception, finally on every path, nested try, catch order, exceptions raised by the language.",
+  "lang": "java",
+  "name": "Exceptions",
+  "main": "Exceptions"
+ },
+ {
+  "construct": "closures",
+  "title": "Closures and lambdas: capture of locals, a counter made by a factory, functions returning functions, a method reference.",
+  "lang": "java",
+  "name": "Lambdas",
+  "main": "Lambdas"
+ },
+ {
+  "construct": "enums",
+  "title": "Enums: constants with fields and methods, ordinal and name, values(), a switch over the constants, constant-specific methods.",
+  "lang": "java",
+  "name": "Enums",
+  "main": "Enums"
+ },
+ {
+  "construct": "records",
+  "title": "Records, data compared by value: accessors, equals and hashCode, toString, a nested record, a compact constructor that validates.",
+  "lang": "java",
+  "name": "Records",
+  "main": "Records"
+ },
+ {
+  "construct": "integer_widths",
+  "title": "Integer widths and signedness: narrowing casts, sign extension, char as an unsigned 16-bit value, byte arithmetic promoted to int.",
+  "lang": "java",
+  "name": "IntegerWidths",
+  "main": "IntegerWidths"
+ },
+ {
+  "construct": "integer_overflow",
+  "title": "Overflow and division: wraparound, truncating division and remainder with negatives, the one overflowing division, shifts and unsigned shift.",
+  "lang": "java",
+  "name": "OverflowDivision",
+  "main": "OverflowDivision"
+ },
+ {
+  "construct": "floating_point",
+  "title": "Floating point: printing doubles and floats, integer-valued doubles, casts to int (truncation, saturation), division by zero, NaN, comparisons.",
+  "lang": "java",
+  "name": "FloatingPoint",
+  "main": "FloatingPoint"
+ },
+ {
+  "construct": "strings",
+  "title": "Strings and chars: concatenation with numbers and chars, indexing, substring, search, comparison, StringBuilder, case, split and join, escapes.",
+  "lang": "java",
+  "name": "StringsChars",
+  "main": "StringsChars"
+ },
+ {
+  "construct": "arrays_dynamic",
+  "title": "Arrays, fixed and dynamic: default values, length, copy, aliasing, a growing list, removal, iteration, sorting.",
+  "lang": "java",
+  "name": "ArraysDynamic",
+  "main": "ArraysDynamic"
+ },
+ {
+  "construct": "arrays_multidim",
+  "title": "Multidimensional arrays: rectangular and jagged, default fill, row aliasing, a transpose, a clone that is shallow, three dimensions.",
+  "lang": "java",
+  "name": "ArraysMulti",
+  "main": "ArraysMulti"
+ },
+ {
+  "construct": "switch_fallthrough",
+  "title": "Switch: fallthrough between cases, a default in the middle, a switch on a string, a switch on a char, several labels for one body.",
+  "lang": "java",
+  "name": "SwitchFallthrough",
+  "main": "SwitchFallthrough"
+ },
+ {
+  "construct": "labelled_loops",
+  "title": "Labelled break and continue: leaving an outer loop, continuing an outer loop, a labelled block, loops of every kind.",
+  "lang": "java",
+  "name": "LabelledLoops",
+  "main": "LabelledLoops"
+ },
+ {
+  "construct": "varargs",
+  "title": "Varargs: no arguments, several, an array passed as the varargs, a fixed parameter before the varargs, overload preference.",
+  "lang": "java",
+  "name": "Varargs",
+  "main": "Varargs"
+ },
+ {
+  "construct": "nested_static",
+  "title": "Nested and static members: a static counter, a static initialiser, an inner class using the outer instance, a static nested class, a local class.",
+  "lang": "java",
+  "name": "StaticNested",
+  "main": "StaticNested"
+ },
+ {
+  "construct": "globals",
+  "title": "Global (static) state: initial values, initialisation order between fields, updates from several methods, a static final constant.",
+  "lang": "java",
+  "name": "Globals",
+  "main": "Globals"
+ },
+ {
+  "construct": "recursion",
+  "title": "Recursion: factorial, Fibonacci, mutual recursion, Towers of Hanoi counting moves, recursion over an array, a few thousand frames deep.",
+  "lang": "java",
+  "name": "Recursion",
+  "main": "Recursion"
+ },
+ {
+  "construct": "properties",
+  "title": "Properties: auto-properties, a computed property, a property with a private setter and a validating setter, an init-only property, an indexer.",
+  "lang": "csharp",
+  "name": "Properties",
+  "main": "Program"
+ },
+ {
+  "construct": "operator_overloading",
+  "title": "Operator overloading: arithmetic, comparison, unary minus, an implicit conversion, an explicit conversion, increment, equality.",
+  "lang": "csharp",
+  "name": "OperatorOverloading",
+  "main": "Program"
+ },
+ {
+  "construct": "structs_by_value",
+  "title": "Structs by value: copy on assignment, copy on call, mutation through a ref parameter, a struct in an array, a struct inside a class, a nested struct.",
+  "lang": "csharp",
+  "name": "StructsByValue",
+  "main": "Program"
+ },
+ {
+  "construct": "generics",
+  "title": "Generics with constraints: a generic class with a where clause, a generic method, an interface constraint, new(), default(T), a generic struct.",
+  "lang": "csharp",
+  "name": "GenericsConstraints",
+  "main": "Program"
+ },
+ {
+  "construct": "closures",
+  "title": "Delegates, lambdas and closures: a named delegate, Func and Action, capture of a loop variable and a local, a multicast delegate, a returned closure.",
+  "lang": "csharp",
+  "name": "Delegates",
+  "main": "Program"
+ },
+ {
+  "construct": "exceptions",
+  "title": "Exceptions in C#: catch with a filter, finally on every path, rethrow, an exception that crosses a call, a custom exception, using and Dispose order.",
+  "lang": "csharp",
+  "name": "ExceptionsFinally",
+  "main": "Program"
+ },
+ {
+  "construct": "integer_overflow",
+  "title": "Integer widths, signedness and overflow in C#: unsigned types, unchecked wrap, checked overflow throwing, casts between widths, division and remainder, shifts.",
+  "lang": "csharp",
+  "name": "CheckedUnsigned",
+  "main": "Program"
+ },
+ {
+  "construct": "variants",
+  "title": "Variants (a closed set of cases): an abstract record hierarchy matched by type patterns, a nullable, an enum with flags, is-patterns with binding.",
+  "lang": "csharp",
+  "name": "Variants",
+  "main": "Program"
+ },
+ {
+  "construct": "goto",
+  "title": "Goto and switch in C#: goto to a label, goto case, switch on a string, case guards, a switch expression, a loop built from goto.",
+  "lang": "csharp",
+  "name": "GotoSwitch",
+  "main": "Program"
+ },
+ {
+  "construct": "varargs",
+  "title": "params arguments and arrays in C#: params with zero, some, and an array; rectangular multidimensional arrays; jagged arrays; array covariance default values.",
+  "lang": "csharp",
+  "name": "ParamsArrays",
+  "main": "Program"
+ },
+ {
+  "construct": "nested_static",
+  "title": "Nested and static members in C#: a static field and constructor, a nested class, a static nested use, a static class of helpers, constants, readonly.",
+  "lang": "csharp",
+  "name": "NestedStatic",
+  "main": "Program"
+ },
+ {
+  "construct": "virtual_dispatch",
+  "title": "Classes, inheritance and virtual dispatch in C#: virtual and override, abstract, base calls, method hiding with new, is and as, interface implementation.",
+  "lang": "csharp",
+  "name": "VirtualNew",
+  "main": "Program"
+ },
+ {
+  "construct": "strings",
+  "title": "Strings, chars and floating point in C#: concatenation, indexing, Substring, StringBuilder, interpolation, double and float printing, formatting, NaN.",
+  "lang": "csharp",
+  "name": "StringsFloat",
+  "main": "Program"
+ },
+ {
+  "construct": "pointers",
+  "title": "Raw pointers and pointer arithmetic: walking an array, pointer difference, a pointer to a pointer, writing through a pointer, swapping, a pointer into a struct.",
+  "lang": "c",
+  "name": "pointers",
+  "main": ""
+ },
+ {
+  "construct": "unions",
+  "title": "Unions: members sharing storage, type punning an int and its bytes, a tagged union, a union inside a struct.",
+  "lang": "c",
+  "name": "unions",
+  "main": ""
+ },
+ {
+  "construct": "goto",
+  "title": "goto: a loop made of gotos, leaving nested loops, cleanup labels in reverse order, a forward jump over code.",
+  "lang": "c",
+  "name": "gotos",
+  "main": ""
+ },
+ {
+  "construct": "integer_overflow",
+  "title": "Integer widths, signedness, overflow and division in C: fixed-width types, unsigned wraparound, conversions, truncating division, shifts, promotions.",
+  "lang": "c",
+  "name": "integers",
+  "main": ""
+ },
+ {
+  "construct": "switch_fallthrough",
+  "title": "switch in C: fallthrough, a default in the middle, grouped labels, a switch over a char, a switch inside a loop with break and continue.",
+  "lang": "c",
+  "name": "switches",
+  "main": ""
+ },
+ {
+  "construct": "varargs",
+  "title": "Variadic functions: stdarg with a count, with a sentinel, with a format string, forwarding a va_list.",
+  "lang": "c",
+  "name": "varargs",
+  "main": ""
+ },
+ {
+  "construct": "structs_by_value",
+  "title": "Structs by value: copy on assignment, copy on call, return by value, nested structs, arrays inside structs, initialisers, function pointers in a struct.",
+  "lang": "c",
+  "name": "structs",
+  "main": ""
+ },
+ {
+  "construct": "globals",
+  "title": "Globals and statics: initial values, initialisation order, a function-local static, updates from several functions, a const table, an extern-style array.",
+  "lang": "c",
+  "name": "globals",
+  "main": ""
+ },
+ {
+  "construct": "recursion",
+  "title": "Recursion: factorial, Fibonacci, mutual recursion, Towers of Hanoi counting moves, recursion over an array and a linked list, a few thousand frames deep.",
+  "lang": "c",
+  "name": "recursion",
+  "main": ""
+ },
+ {
+  "construct": "strings",
+  "title": "Strings and chars in C: char arrays, strlen, copying, comparing, searching, character arithmetic, case change, building a string by hand.",
+  "lang": "c",
+  "name": "strings",
+  "main": ""
+ },
+ {
+  "construct": "arrays_fixed",
+  "title": "Arrays in C: fixed arrays, initialisers, two and three dimensions, decay to pointers, sizeof, passing rows, a transpose, malloc'd arrays.",
+  "lang": "c",
+  "name": "arrays",
+  "main": ""
+ },
+ {
+  "construct": "enums",
+  "title": "Enums and floating point in C: constants with explicit values, enum arithmetic, printing doubles and floats, casts to int, division by zero, NaN.",
+  "lang": "c",
+  "name": "enums_floats",
+  "main": ""
+ }
+]

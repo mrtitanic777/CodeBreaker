@@ -1,0 +1,7 @@
+(2 + 3 * -4) = -10
+True
+True
+False -1
+True 6
+Read, Write 3 True False
+Write

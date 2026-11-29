@@ -1,0 +1,258 @@
+// translate/conform_adapters.cpp -- how each back end is run on a frozen program: write it, build it with the target's own toolchain, run it.
+//
+// An adapter is the one place that knows a back end's entry point for L2 units of one source language and how its output is built. A new back
+// end that registers itself (registry.hpp) shows in the matrix at once; adding its Adapter here gives it results. The rest of the suite (the
+// corpus, the comparison, the cache, the report) does not change.
+#include <algorithm>
+#include <filesystem>
+#include <format>
+#include <map>
+#include <mutex>
+
+#include "core/error.hpp"
+#include "core/fs.hpp"
+#include "core/process.hpp"
+#include "core/text.hpp"
+#include "dotnet/decompiler/csharp/l2_syntax_builder.hpp"
+#include "java/jar.hpp"
+#include "translate/backends/c_java.hpp"
+#include "translate/backends/cpp17.hpp"
+#include "translate/backends/csharp_cpp17.hpp"
+#include "translate/backends/go_java.hpp"
+#include "translate/backends/java.hpp"
+#include "translate/backends/rust_java.hpp"
+#include "translate/conform_internal.hpp"
+#include "translate/dotnet/package.hpp"
+#include "translate/judge_cs_cpp_command.hpp"
+#include "translate/judge_native_jvm.hpp"
+
+namespace cb::translate::conform {
+
+namespace stdfs = std::filesystem;
+namespace dj = cb::translate::dotnet::judge;
+namespace cs = cb::dotnet::decompiler::csharp;
+
+// ---- the machine's tools ----------------------------------------------------------------------------------------------------------------
+
+namespace {
+
+bool ca_file(const stdfs::path& p) {
+    std::error_code ec;
+    return stdfs::is_regular_file(p, ec);
+}
+
+bool ca_on_path(std::string_view exe) {
+    const auto path_var = fs::get_env("PATH");
+    if (!path_var) return false;
+    for (const std::string_view dir : text::split(*path_var, ';'))
+        if (!dir.empty() && ca_file(fs::from_text(dir) / std::string(exe))) return true;
+    return false;
+}
+
+std::optional<stdfs::path> ca_javac() {
+    const auto java = java::jar::find_java({});
+    if (!java) return std::nullopt;
+    const stdfs::path javac = java->parent_path() / (java->extension() == ".exe" ? "javac.exe" : "javac");
+    return ca_file(javac) ? std::optional<stdfs::path>(javac) : std::nullopt;
+}
+
+std::string ca_check(const std::string& tool) {
+    if (tool == "jdk") return ca_javac() ? "" : "a JDK (java and javac)";
+    if (tool == "dotnet") {
+        const auto sdk = dotnet::Sdk::find();
+        return sdk && sdk->available() ? "" : "the .NET SDK (dotnet.exe with Roslyn and the targeting pack)";
+    }
+    if (tool == "cxx") return judge_cs_cpp::find_cxx("") ? "" : "a C++17 compiler (g++, clang++ or Visual Studio's cl)";
+    if (tool == "cc") return ca_file(fs::from_text(backends::c_java::kClang)) || ca_on_path("clang.exe") || ca_on_path("gcc.exe") ? "" : "a C compiler (clang or gcc)";
+    if (tool == "go") return backends::go_java::find_go() ? "" : "Go (go.exe)";
+    if (tool == "rustc") return backends::rust_java::find_rustc() ? "" : "Rust (rustc.exe)";
+    return "the tool " + tool;
+}
+
+}  // namespace
+
+std::string missing_tool(const std::string& tool) {
+    static std::mutex lock;
+    static std::map<std::string, std::string> found;   // tool -> "" or the phrase naming it; looked for once per process
+    std::lock_guard hold(lock);
+    auto it = found.find(tool);
+    if (it == found.end()) it = found.emplace(tool, ca_check(tool)).first;
+    return it->second;
+}
+
+// ---- running what was built -------------------------------------------------------------------------------------------------------------
+
+dj::Run run_executable(const stdfs::path& exe, const std::string& main_class, std::chrono::seconds timeout) {
+    process::ProcessSpec spec;
+    spec.argv = {fs::to_text(exe)};
+    if (!main_class.empty()) spec.env["JRT_MAIN"] = main_class;   // (the runtimes of the Java-source back ends take the class whose main runs from here)
+    spec.timeout = std::chrono::duration_cast<std::chrono::milliseconds>(timeout);
+    const process::ProcessResult r = process::run(spec);
+    dj::Run run;
+    run.ok = true;
+    run.exit = r.timed_out ? std::nullopt : std::optional<std::uint32_t>(r.exit_code);
+    run.out = std::string(as_text(r.out));
+    run.err = std::string(as_text(r.err));
+    return run;
+}
+
+Outcome built_or_declined(const std::string& why) {
+    const std::string clipped = why.size() > 1500 ? why.substr(0, 1500) : why;
+    return {why.starts_with("Decline:") ? Verdict::Refused : Verdict::NoCompile, clipped};
+}
+
+namespace {
+
+std::string ca_join(const std::vector<std::string>& parts) { return text::join(parts, "; "); }
+
+// What the C# back end declined, as the reasons it gave.
+std::vector<std::string> ca_ledger(cs::L2CSharpProgram& program) {
+    std::vector<std::string> why;
+    for (const cs::L2Gap& g : program.ledger()) why.push_back(std::format("{} {}: {}", g.where, g.kind, g.why));
+    return why;
+}
+
+// ---- Java as C, Rust, Go, C++17: the back ends of the Java runtime family ---------------------------------------------------------------------
+
+Outcome ca_java_c(Job& job) {
+    const backends::c_java::Built built = backends::c_java::build(job.arena, job.units, job.work / "c");
+    if (!built.exe) return built_or_declined(built.why);
+    return job.compare(run_executable(*built.exe, job.program.main));
+}
+
+Outcome ca_java_rust(Job& job) {
+    backends::rust_java::BuildOptions options;
+    options.main = job.program.main;
+    const backends::rust_java::Built built = backends::rust_java::build(job.arena, job.units, job.work / "rust", options);
+    if (!built.exe) return built_or_declined(built.why);
+    return job.compare(run_executable(*built.exe, job.program.main));
+}
+
+Outcome ca_java_go(Job& job) {
+    backends::go_java::BuildOptions options;
+    options.main = job.program.main;
+    const backends::go_java::Built built = backends::go_java::build(job.arena, job.units, job.work / "go", options);
+    if (!built.exe) return built_or_declined(built.why);
+    return job.compare(run_executable(*built.exe, job.program.main));
+}
+
+Outcome ca_java_cpp17(Job& job) {
+    const auto cxx = judge_cs_cpp::find_cxx("");
+    std::vector<backends::cpp17::File> files;
+    try {
+        const native_l2::Library library = native_l2::Library::builtin();
+        files = backends::cpp17::program_files(library, job.arena, job.units);
+    } catch (const backends::cpp17::Decline& declined) {
+        return {Verdict::Refused, std::string("Decline: ") + declined.what()};
+    }
+    const stdfs::path folder = job.work / "cpp";
+    const std::vector<stdfs::path> sources = backends::cpp17::write_files(files, folder);
+    const stdfs::path exe = folder / (job.program.name + ".exe");
+    std::string log;
+    if (!judge_cs_cpp::build_sources(*cxx, backends::cpp17::runtime_dir(), folder, sources, exe, log, 2)) return {Verdict::NoCompile, dj::first_errors(log)};
+    return job.compare(run_executable(exe, job.program.main));
+}
+
+// ---- C# as C# and C++17 --------------------------------------------------------------------------------------------------------------
+
+// The files the C# back end wrote, built and run with the installed .NET.
+Outcome ca_csharp_run(Job& job, cs::L2CSharpProgram& program, const std::optional<std::string>& main) {
+    const std::vector<stdfs::path> files = program.write(job.work / "cs");
+    if (const std::vector<std::string> why = ca_ledger(program); !why.empty()) return {Verdict::Refused, "declined: " + ca_join(why)};
+    const auto sdk = dotnet::Sdk::find();
+    dj::CSharpOptions options;
+    options.main = main;
+    return job.compare(dj::csharp(dj::CSharpToolchain::of(*sdk), files, job.work / "run", options));
+}
+
+Outcome ca_csharp_csharp(Job& job) {
+    cs::L2CSharpProgram program(job.units);
+    return ca_csharp_run(job, program, std::nullopt);
+}
+
+Outcome ca_java_csharp(Job& job) {
+    cs::L2CSharpOptions options;   // Java's library through the rule set java (translate/rules/java_csharp)
+    options.java_registry = &job.shared.java_registry();
+    options.runtime_dir = job.config_root() / "translate" / "dotnet" / "runtime";
+    cs::L2CSharpProgram program(job.units, options);
+    return ca_csharp_run(job, program, job.program.main);
+}
+
+Outcome ca_csharp_cpp17(Job& job) {
+    const auto cxx = judge_cs_cpp::find_cxx("");
+    const backends::csharp_cpp17::Output out = backends::csharp_cpp17::write(job.units);
+    if (!out.declined.empty()) {
+        std::vector<std::string> why;
+        for (const auto& g : out.declined) why.push_back(g.text());
+        return {Verdict::Refused, "declined: " + ca_join(why)};
+    }
+    const stdfs::path folder = job.work / "cpp";
+    fs::make_dirs(folder);
+    const stdfs::path source = folder / (job.program.name + ".cpp");
+    const stdfs::path exe = folder / (job.program.name + ".exe");
+    fs::write_text(source, out.source);
+    std::string log;
+    if (!judge_cs_cpp::build_program(*cxx, job.config_root() / "translate" / "runtime" / "cpp17", source, exe, log)) return {Verdict::NoCompile, dj::first_errors(log)};
+    return job.compare(run_executable(exe, {}));
+}
+
+// ---- C as Java -------------------------------------------------------------------------------------------------------------------------
+
+Outcome ca_c_java(Job& job) {
+    namespace jnj = judge_native_jvm;
+    const judge_c_java::ProductionHost& made = job.shared.c_java_host();
+    const jnj::Host& host = made.host;
+    const std::string name = jnj::class_name(job.program.name);
+    backends::java::Program program;
+    try {
+        program = host.write_java ? host.write_java(job.units, name) : backends::java::program(job.units, name, host.java_options);
+    } catch (const backends::java::Refused& e) {
+        return {Verdict::Refused, e.what()};
+    }
+    const stdfs::path folder = job.work / "java";
+    const stdfs::path classes = folder / "classes";
+    fs::make_dirs(classes);
+    const stdfs::path source = folder / (name + ".java");
+    fs::write_file(source, as_bytes(program.source));
+    const stdfs::path crt = jnj::runtime_classes(host);
+    process::ProcessSpec javac;
+    javac.argv = {fs::to_text(host.jdk.javac), "-nowarn", "-encoding", "UTF-8", "--release", "17", "-cp", fs::to_text(crt), "-d", fs::to_text(classes), fs::to_text(source)};
+    javac.err = process::Capture::Merge;
+    javac.timeout = std::chrono::seconds(300);
+    const process::ProcessResult compiled = process::run(javac);
+    if (compiled.exit_code != 0) return {Verdict::NoCompile, "javac: " + jnj::first_error(std::string(as_text(compiled.out)))};
+    process::ProcessSpec jvm;
+    jvm.argv = {fs::to_text(host.jdk.java), "-Xss64m", "-Dc.argv0=" + name, "-cp", fs::to_text(classes) + ";" + fs::to_text(crt), name};
+    jvm.timeout = std::chrono::seconds(60);
+    const process::ProcessResult ran = process::run(jvm);
+    dj::Run run;
+    run.ok = true;
+    run.exit = ran.timed_out ? std::nullopt : std::optional<std::uint32_t>(ran.exit_code);
+    run.out = std::string(as_text(ran.out));
+    run.err = std::string(as_text(ran.err));
+    const std::string::size_type gap = run.err.find("CodeBreaker gap: ");
+    const Outcome o = job.compare(run);
+    if (o.verdict == Verdict::Wrong && gap != std::string::npos) {   // the run reached a part the translator declined: a refusal, with that part's reason
+        const std::string rest = run.err.substr(gap + 17);
+        return {Verdict::Refused, "gap reached: " + rest.substr(0, rest.find('\n'))};
+    }
+    return o;
+}
+
+}  // namespace
+
+const std::vector<Adapter>& adapters() {
+    static const std::vector<Adapter> table = {
+        {"c", "java", {"cc"}, ca_java_c},
+        {"cpp17", "java", {"cxx"}, ca_java_cpp17},
+        {"cpp17", "csharp", {"dotnet", "cxx"}, ca_csharp_cpp17},
+        {"csharp", "java", {"dotnet"}, ca_java_csharp},
+        {"csharp", "csharp", {"dotnet"}, ca_csharp_csharp},
+        {"go", "java", {"go"}, ca_java_go},
+        {"java", "c", {"jdk", "cc"}, ca_c_java},
+        {"rust", "java", {"rustc"}, ca_java_rust},
+    };
+    return table;
+}
+
+}  // namespace cb::translate::conform

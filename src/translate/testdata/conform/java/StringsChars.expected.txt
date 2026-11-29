@@ -1,0 +1,11 @@
+12 o 7 -1
+World|Hello
+HELLO, WORLD hello, world
+a12 3abc
+true -1 1
+4,3,2,1,0
+4 true x-y--z
+trim me|bonono
+true false 88
+tab	here "quoted" back\slash
+1

@@ -68,14 +68,53 @@ Test programs with known source: `src/decompile/testdata/native_cpp/` (`zoo.cpp`
 
 ## Scoreboard
 
-| Back end | From L2 for any source | Conformance (agree / refused / wrong) |
-|---|---|---|
-| C | | |
-| C++03 | | |
-| C++17 | | |
-| C# | | |
-| Java | | |
-| Go | | |
-| Rust | | |
+Measured 2026-11-29 by `codebreaker translate conform` on the 45 programs of the corpus (20 Java, 13 C#, 12 C), each through each back end the
+registry lists. "Wired" is the programs whose source language the back end takes as L2 today; a program a back end is not wired for is not a failure.
 
-(Filled in as the suite lands.)
+| Back end | From L2 for any source | Wired from | Programs wired | Agree / refused / wrong | No-compile |
+|---|---|---|---|---|---|
+| C | no: Java only | Java | 20 | 18 / 0 / 0 | 2 |
+| C++03 | no: its own Java lane, not from L2 | none | 0 | not wired | |
+| C++17 | no: Java and C# | Java, C# | 33 | 23 / 5 / 2 | 3 |
+| C# | no: Java and C# | Java, C# | 33 | 24 / 5 / 2 | 2 |
+| Java | no: C only | C | 12 | 11 / 1 / 0 | 0 |
+| Go | no: Java only | Java | 20 | 11 / 9 / 0 | 0 |
+| Rust | no: Java only | Java | 20 | 13 / 6 / 0 | 1 |
+
+What the first run found (the work list for part 1):
+
+- Wrong (miscompiles): C# from Java `integer_overflow` (`-Integer.MIN_VALUE` / `MIN_VALUE / -1` throws `OverflowException`), C# from C# `variants` (a `[Flags]` enum prints `3` for `Read, Write`), C++17 from C# `integer_overflow` (`checked` does not throw) and `nested_static` (the static constructor runs before `Main`).
+- No-compile: C# from Java `integer_widths` (an `int` to `char` assignment), C from Java `strings` and `arrays_dynamic` (runtime lacks `Arrays.copyOf` and a string call), Rust `labelled_loops` (a label named like a keyword), C# `CheckedUnsigned` written back as C# (a bare expression statement), and C++17 from C# `closures`, `variants` (`operator|` on an enum) and `strings` (`String.Compare`).
+- Refused with a reason: Go and Rust decline lambdas, generics, records, anonymous and inner classes, enum constants with bodies, `Array.clone()`; C#/C++17 decline the C# the front end does not read (user-defined `++`, `new T()`, `catch ... when`, `goto case`); the Java back end declines a `goto` that does not nest.
+- Not wired: C programs reach only the Java back end (the C back end, C++17, C# and the rest take no C-sourced L2 yet), no Python programs are in the corpus, and C++03 writes Java only through its converter lane.
+
+## Conformance suite
+
+`src/translate/conform*.{hpp,cpp}` and the corpus in `src/translate/testdata/conform`.
+
+**Run it.**
+
+    codebreaker translate conform                        # every program through every back end: a matrix and totals
+    codebreaker translate conform --backend go --construct generics --details
+    codebreaker translate conform --report conform.md    # the matrix, totals and every reason, as markdown
+    codebreaker translate conform --list                 # the programs
+    codebreaker translate conform --verbose --refresh    # each result as it comes in; ignore the cache
+
+A program and a back end get one verdict: `agrees` (it printed the reference), `refused` (the back end declined and said why), `wrong` (it ran and
+printed something else), `no-compile`, `not-wired` (no rule set or no adapter for that source language), `skipped` (a toolchain is missing; go,
+rustc, dotnet, a C or C++ compiler and the JDK are each looked for once). The exit code is 1 when anything is wrong or did not compile. Eight programs
+run at once at most. Results are cached under `<state>/translate/conform`, keyed on the L2, the reference, the program's own build, the runtime
+folders and the back end; the second run of the suite takes a fraction of a second.
+
+**How it works.** Each corpus program is frozen L2 (`<lang>/<Name>.l2.json`, a list of Unit documents whose `lang` is the source language) next to its
+source and the output the original printed (`<Name>.expected.txt`). The runner reads the L2, asks the registry which back ends write a language, finds
+the adapter for the pair in `conform_adapters.cpp` (write, build with the target's own toolchain, run), and compares the output with the reference
+and the exit code with 0. A program the front end could not read whole (an unsupported node) is refused for every back end with that said.
+
+**Add a construct.** Write the program in a language whose front end exists (Java, C# or C: one file, a `main` that prints), put it in
+`testdata/conform/<lang>/`, add a line to `index.json` (`construct`, `title`, `lang`, `name`, `main`; the id `construct.lang` is unique), and run
+`codebreaker translate conform --freeze --construct NAME` to make its L2 and reference from the source (the original must run clean). Check the
+frozen L2 and output in, and run the suite.
+
+**Add a back end.** Register it in the registry as usual; it appears in the matrix as `not-wired` at once. Add its `Adapter` (target id, the source
+language, the tools it needs, a function writing, building and running a `Job`) to the table in `conform_adapters.cpp`, and its results appear.

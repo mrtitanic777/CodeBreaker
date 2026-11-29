@@ -1,0 +1,6 @@
+Point[x=1, y=2]
+true false false
+4 6 10
+Line[from=Point[x=1, y=2], to=Point[x=4, y=6]]
+true
+rejected x
