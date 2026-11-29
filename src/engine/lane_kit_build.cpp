@@ -317,7 +317,10 @@ build::module::Services LaneKit::module_services() {
                     out.sources[text::lower(f.key)] = f.source;
                 }
                 if (f.source != "export") continue;
-                if (const symbols::prototypes::Prototype* p = kb.prototype("win16", f.name)) {
+                // (by the headers' spelling: a 16-bit export's name is in capitals, LZSEEK for LZSeek)
+                const symbols::prototypes::Prototype* p = kb.prototype("win16", f.name);
+                if (p == nullptr) p = kb.prototype("win16", kb.spelling(f.name));
+                if (p != nullptr) {
                     std::vector<std::pair<std::string, std::string>> params;
                     for (const symbols::prototypes::Parameter& a : p->parameters) params.emplace_back(a.type, a.name);
                     out.parameters[f.name] = std::move(params);

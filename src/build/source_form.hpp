@@ -40,6 +40,8 @@ struct Input {
     std::map<std::string, std::vector<std::pair<std::string, std::string>>> parameters;
     // a function's locals by what they hold (decompile/locals16: {function: {placeholder: name}})
     std::map<std::string, std::map<std::string, std::string>> locals;
+    // the imports declared __pascal (decompile/calls16): their link symbol is the written name in capitals
+    std::set<std::string> pascal_imports;
     // the resources: the script, its compiled form the link binds, the files the script reads (relative to the build folder)
     std::optional<std::filesystem::path> rc, res;
     std::vector<std::filesystem::path> resource_files;

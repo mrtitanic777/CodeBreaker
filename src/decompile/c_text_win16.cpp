@@ -173,6 +173,9 @@ struct Item16 {
     OrderedMap<std::string, std::string> extra;   // what the module decided of it since ("frame_slots" ...): plans by key
     std::shared_ptr<const globals16::Table> ds_globals;   // the module's data-segment globals by name
     std::shared_ptr<const std::map<std::string, std::string>> import_names;   // {import symbol: its real name}
+    std::shared_ptr<const calls16::Signatures> pascal_calls;                  // the imports called in the SDK's order
+    std::shared_ptr<const calls16::ConstantName> constant_names;              // the SDK's names for the numbers they are called with
+    std::shared_ptr<const std::function<std::optional<std::string>(std::string_view, std::int64_t)>> result_names;   // ... and returns
 };
 
 // What writing one function came to: its text (none where the back end declines), its flags in the module, its notes as the back end
@@ -202,6 +205,9 @@ Written16 w16_write(Services& services, const SegmentImages& images, const std::
     facts.plans = item.extra;
     facts.ds_globals = item.ds_globals;
     facts.import_names = item.import_names;
+    facts.pascal_calls = item.pascal_calls;
+    facts.constant_names = item.constant_names;
+    facts.result_names = item.result_names;
     w.text = services.c_from_l2(std::nullopt, known, asm_images, &facts);
     if (known.from_l2) {
         w.found = facts;
@@ -333,6 +339,26 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         ds_globals = std::make_shared<const globals16::Table>(globals16::decide(uses, static_cast<std::int64_t>(data->second.size())));
     }
     const auto import_names = std::make_shared<const std::map<std::string, std::string>>(d.import_names);
+    // the imports the SDK declares as Pascal functions, called the SDK's way where every call of the module fits the prototype (calls16)
+    std::shared_ptr<const calls16::Signatures> pascal_calls;
+    {
+        std::set<std::string> by_value;
+        for (const auto& [va, import] : d.selector_imports) by_value.insert(import.symbol);
+        calls16::Signatures known;
+        for (const auto& [symbol, declared] : d.import_declared)
+            if (!declared.varargs && !by_value.contains(symbol))
+                if (std::optional<calls16::Signature> sig = calls16::signature(declared.parameters)) known.emplace(symbol, std::move(*sig));
+        calls16::Uses uses;
+        if (!known.empty())
+            for (const auto& [va, name] : by_va)
+                if (const auto it = d.notes.find(name); it != d.notes.end() && it->second.l2 != nullptr)
+                    calls16::collect(translate::l2::to_json(*it->second.l2), known, uses);
+        pascal_calls = std::make_shared<const calls16::Signatures>(calls16::decide(known, uses));
+    }
+    const std::shared_ptr<const calls16::ConstantName> constant_names =
+        d.constant_of ? std::make_shared<const calls16::ConstantName>(d.constant_of) : nullptr;
+    const auto result_names =
+        d.result_of ? std::make_shared<const std::function<std::optional<std::string>(std::string_view, std::int64_t)>>(d.result_of) : nullptr;
     std::vector<Item16> items;
     for (const auto& [va, name] : by_va) {
         const SegOff place = d.where_map.at(va);
@@ -350,10 +376,25 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         item.selector_values = d.selector_imports;   // what the module says that every function is written with: its imports used for their value
         item.ds_globals = ds_globals;
         item.import_names = import_names;
+        item.pascal_calls = pascal_calls;
+        item.constant_names = constant_names;
+        item.result_names = result_names;
         items.push_back(std::move(item));
     }
     std::vector<Written16> written(items.size());
     parallel::parallel_for(items.size(), [&](std::size_t i) { written[i] = w16_write(services, images, asm_images, items[i]); });
+    {
+        // (an import a call did not fit, as the function's tree came to be written, is called as before by every function: written again)
+        std::set<std::string> misfits;
+        for (const Written16& w : written) misfits.insert(w.found.pascal_misfits.begin(), w.found.pascal_misfits.end());
+        if (!misfits.empty()) {
+            calls16::Signatures fewer = *pascal_calls;
+            for (const std::string& s : misfits) fewer.erase(s);
+            pascal_calls = std::make_shared<const calls16::Signatures>(std::move(fewer));
+            for (Item16& item : items) item.pascal_calls = pascal_calls;
+            parallel::parallel_for(items.size(), [&](std::size_t i) { written[i] = w16_write(services, images, asm_images, items[i]); });
+        }
+    }
 
     // A function the decompiler could not make stays a function of the module: a body that says so, which the build replaces by the
     // function's own instructions where it was written in assembly, and otherwise reports as not rebuilt (failed). So is one whose C
@@ -532,6 +573,8 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         selector_structs.insert(selector_structs.end(), found.selector_decls.begin(), found.selector_decls.end());
         m.made.add(name, body, static_cast<std::uint64_t>(va));
         if (!found.local_names.empty()) m.local_names[name] = found.local_names;
+        for (const std::string& c : found.constants_named)
+            if (const auto v = d.constant_value ? d.constant_value(c) : std::nullopt) m.constants[c] = *v;
         // (an import's value used bare is the import: backends/c._selector_imports)
         for (const auto& [import, how] : found.selector_imports) m.selector_imports[import] = how;
     }
@@ -631,8 +674,18 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         for (const auto& [n, how] : m.selector_imports)
             if (const auto split = internal::split_import_symbol(n)) m.imports[n] = *split;
     }
-    for (const auto& [nm, import] : m.imports)
-        if (!m.selector_imports.contains(nm)) decls.push_back("extern uint4 __far __stdcall " + nm + "();");
+    for (const auto& [name, value] : m.constants)   // (the SDK's constants the calls are written with: calls16)
+        decls.push_back(value >= 0x80000000u ? std::format("#ifndef {0}\n#define {0} (-{1})\n#endif", name, 0x100000000ULL - value)
+                                             : std::format("#ifndef {0}\n#define {0} 0x{1:x}\n#endif", name, value));
+    for (const auto& [nm, import] : m.imports) {
+        if (m.selector_imports.contains(nm)) continue;
+        if (const auto sig = pascal_calls->find(nm); sig != pascal_calls->end()) {   // (called the SDK's way: calls16)
+            decls.push_back(calls16::declaration(nm, sig->second));
+            m.pascal_imports.insert(nm);
+        } else {
+            decls.push_back("extern uint4 __far __stdcall " + nm + "();");
+        }
+    }
     // each function declared: with its parameters where every call agrees with its definition (backends/c.prototypes, from each one's
     // heading and calls as the back end wrote them)
     const std::vector<std::string> order_now = m.made.order();

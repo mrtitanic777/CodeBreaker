@@ -44,6 +44,7 @@
 #include "core/bytes.hpp"
 #include "core/ordered_map.hpp"
 #include "core16_types.hpp"
+#include "decompile/calls16.hpp"
 #include "decompile/describe.hpp"
 #include "decompile/globals16.hpp"
 #include "decompile/struct_text.hpp"
@@ -146,6 +147,10 @@ struct ModuleFacts {
     SelectorImports selector_values;                     // imports used for their value
     std::shared_ptr<const globals16::Table> ds_globals;  // the module's data-segment globals by name (globals16.hpp)
     std::shared_ptr<const std::map<std::string, std::string>> import_names;   // {import symbol (KERNEL_18): its real name}, for naming locals
+    std::shared_ptr<const calls16::Signatures> pascal_calls;  // the imports the module calls in the SDK's argument order (calls16.hpp)
+    std::shared_ptr<const calls16::ConstantName> constant_names;   // the SDK's names for the numbers they are called with
+    // the SDK's name for a number the function (by its name) returns (describe::Knowledge::result_constant16)
+    std::shared_ptr<const std::function<std::optional<std::string>(std::string_view function, std::int64_t value)>> result_names;
 
     // --- given, 32-bit and PowerPC
     std::set<std::string> functions;                     // the module's functions
@@ -168,6 +173,8 @@ struct ModuleFacts {
     std::map<std::string, std::string> selector_imports; // import -> "segment" | "offset"
     std::optional<NamesUsed> names;
     std::map<std::string, std::string> local_names;      // 16-bit: {placeholder local: the name it is given in the source form} (locals16)
+    std::set<std::string> pascal_misfits;                // 16-bit: imports of pascal_calls a call of this function did not fit (calls16)
+    std::set<std::string> constants_named;               // 16-bit: the SDK's constants its calls are written with (m.h defines them)
     std::optional<Heading> heading;
     // The documents the back end's planners answer and the module carries from one pass to the next, by key ("frame",
     // "frame_slots", "segment_values", "code_places", "selector_renames", "code_reads"): JSON text in the library's form.
@@ -293,6 +300,8 @@ struct Module16 {
     bool bios_data = false;                                  // reads the BIOS data through selector 0040h
     std::map<Va, SegOff> where;                              // function address -> (segment, offset)
     std::map<std::string, std::map<std::string, std::string>> local_names;   // {function: {placeholder local: its name}} (locals16)
+    std::set<std::string> pascal_imports;                    // imports declared __pascal and called in the SDK's order (calls16): the symbol is NAME
+    std::map<std::string, std::uint32_t> constants;         // the SDK's constants the calls are written with, and their values (m.h defines them)
 };
 Module16 compilable16(Services& services, const std::filesystem::path& module, const std::optional<std::filesystem::path>& outdir,
                       const Policy& policy = {});

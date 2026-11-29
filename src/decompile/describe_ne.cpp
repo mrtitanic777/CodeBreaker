@@ -246,6 +246,18 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
     }
     d.imports = order;
     d.import_names = import_names16(m, knowledge);   // symbol -> the import's real name
+    for (const auto& [symbol, name] : d.import_names)  // ... and how the SDK declares it
+        if (std::optional<Declared> declared = knowledge.declared16(name)) d.import_declared.emplace(symbol, std::move(*declared));
+    {
+        Knowledge* k = &knowledge;   // (it outlives the description: the lane's)
+        auto names = std::make_shared<const std::map<std::string, std::string>>(d.import_names);
+        d.constant_of = [k, names](const std::string& symbol, std::size_t index, std::size_t count, std::int64_t value) -> std::optional<std::string> {
+            const auto name = names->find(symbol);
+            return name == names->end() ? std::nullopt : k->constant16(name->second, index, count, value);
+        };
+        d.constant_value = [k](std::string_view name) { return k->constant_value(name); };
+        d.result_of = [k](std::string_view function, std::int64_t value) { return k->result_constant16(function, value); };
+    }
     for (const auto& [name, sel] : selectors) {      // made-up value -> (import symbol, its selector or its offset)
         const auto use = used_as.find(name);
         d.selector_imports[sel] = {name, use == used_as.end() ? SelectorUse::Segment : use->second};

@@ -331,3 +331,59 @@ the locals planned in L2 (7m57s) and on this build (4m53s); decompile.locals16.*
 
 Next: calls in the SDK's order (Pascal; `GlobalAlloc(0x2040, 0x1080L)`), which the parameters' names and the SDK's constants
 (GMEM_*) wait on; then far pointers and structures once per module; then the data segment's tables.
+
+### Fix 4: calls in the SDK's order, and its constants by name (decompile/calls16)
+
+Windows' functions are Pascal: the caller pushes the arguments first to last. The decompiler lists a call's arguments as they lie on
+the stack (the last first, a DWORD or a far pointer as two words, low first), and the build declared each import `__stdcall` with an
+open argument list, which pushes them again in that order. Now each import the 16-bit SDK headers declare as a Pascal (WINAPI)
+function (describe's `import_declared`, the knowledge base's win16 prototypes) is, where every call of the module fits its prototype
+(as many words, no parameter's words split), declared `__pascal` with the prototype's sizes (`extern DWORD __far __pascal
+GlobalAlloc(WORD, DWORD);`) and called in the header's order: its two words made one (a number of both, `(DWORD)x + c` for a word and
+its carry, the word alone where the high one is 0 -- the prototype widens it -- `MAKELONG(lo, hi)`, `MK_FP(seg, off)` for a far
+pointer). A far pointer's two numbers stay two words (`MK_FP(0, 0x6283)`), but for the null pointer, and so do a DWORD's whose high
+word is not 0 or FFFF: a number written as a pointer is a near one, which Watcom makes far with DS (MAKEINTRESOURCE's 0:6283 became
+DS:6283, and a selector the back end writes as the data segment was lost in the number -- the gate caught four of USER's functions
+calling FindResource, GetProfileString and an atom function so, in the first build). Two shapes keep a call as it was (the import
+then stays `__stdcall` in that module): a far pointer whose segment is the number 0 and its offset not (MAKEINTRESOURCE(n): Watcom
+folds `MK_FP(0, n)` to n, a near pointer, which it makes far with DS -- the gate's second find), and one that is two of the caller's
+own parameters (pushed on as they came; made one it is built in registers first, longer code that no longer fit USER's fixed segment
+1 for REGISTERWINDOWMESSAGE) -- those wait for far-pointer parameters (gap 2). The same words are pushed in the same order. A call the tree no longer fits when it is written (a misfit) makes the module
+write that import as before, every function again. Watcom's `__pascal` symbol is the name in capitals (KERNEL_15, the form's
+GLOBALALLOC): the link imports it so (module_build16, the function builder, the source form), `_name` too where assembly calls it;
+data.c leaves out its own declaration of one m.h declares so.
+
+Then the numbers: an argument where the SDK names the parameter's values (the readable pass's families, by the Win32 prototype's
+parameter at the same place: GMEM_, OF_, MB_ ...) is written by its name (`GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 0x18a5)`),
+and a number an export returns where its header names its results (lzexpand.h's LZERROR_: `return LZERROR_GLOBLOCK;`); m.h defines
+each name it uses as its value, so the code is the same code. (0x2040 stays a number: GMEM_SHARE and GMEM_DDESHARE are both 0x2000,
+and which was meant is not in the number.) The C back end writes such a far pointer, as an argument to nothing in particular, without
+its cast to bytes (`lstrcmp(MK_FP(seg, off), ...)`). In LZEXPAND 13 of its 21 imports are called so; OpenFile, _lopen, _lread,
+lstrcpy and the others it calls with its own parameters' words stay as they were.
+
+    before                                         after
+    hMem = GlobalAlloc(0x1080,0,0x2040);           hMem = GlobalAlloc(0x2040,0x1080);
+    GlobalAlloc(*(WORD *)0x27c + 1,                GlobalAlloc(0x2040,(DWORD)*(WORD *)0x27c + 1);
+      (WORD)(0xfffe < *(WORD *)0x27c),0x2040);
+    lPos = _llseek(2,0,0,*param_4);                lPos = _llseek(*param_4,0,2);
+    iVar2 = GlobalAlloc(0x18a5,0,0x42);            iVar2 = GlobalAlloc(GMEM_ZEROINIT | GMEM_MOVEABLE,0x18a5);
+    return -6;                                     return LZERROR_GLOBLOCK;
+
+| kind | after fix 3 | after fix 4 |
+|---|---:|---:|
+| names | 1,137 | 1,136 |
+| types | 36 | 36 |
+| expressions | 677 | 679 |
+| constants | 298 | 279 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+Named constants 0 -> 16, hex numbers 258 -> 255. Expressions rise by 2: a far pointer passed to Windows as two words of anything but
+the caller's parameters is now one pointer put together (MK_FP 85 -> 87); the casts stay 482. The parameters' a<N> do not move:
+lzexpand.h declares its functions without parameter names (the source form's export naming now looks the export up by the headers'
+spelling, LZSEEK as LZSeek, which names VER's, whose header names them).
+
+Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules; 11 images byte-identical to fix 3's, GDI's,
+USER's, VER's and LZEXPAND's differ (the calls), so `regress all15 --runs 1` on this build: PASS (5m36s; USER C 576 / gated 40, GDI 132 / 16, as fix 3); decompile.calls16.* 4/4, decompile area
+389/389, build.source_* 7/7, engine.win16.* 15/15; the default unity cb_tests builds.

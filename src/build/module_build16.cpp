@@ -13,6 +13,7 @@
 #include "base/cache.hpp"
 #include "build/module_internal.hpp"
 #include "build/source_form.hpp"
+#include "decompile/calls16.hpp"
 #include "decompile/period16.hpp"
 #include "core/crypto.hpp"
 #include "toolchain/msc6.hpp"
@@ -295,6 +296,7 @@ std::shared_ptr<const decompile::data::Data> make_data(Ctx16& c) {
         const auto it = in_segment.find(s);
         return it == in_segment.end() ? std::nullopt : std::optional<std::string>(it->second);
     };
+    names.declared = c.m.pascal_imports;   // (m.h declares them with their prototype)
     std::set<std::uint16_t> carried_keys;
     std::map<std::uint16_t, Bytes> carried_bytes;
     for (const auto& [n, bytes] : c.carried) {
@@ -725,6 +727,7 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
         if (line.starts_with("option stub=")) in.carried.emplace_back(line.substr(12));
     in.documents = {base + ".def", base + "_public.h"};
     in.locals = c.m.local_names;
+    in.pascal_imports = c.m.pascal_imports;
     const source_form::SourceForm form = source_form::write(in);
     // RECOVERY.md: where each function's form and each name came from (the build's own record of the module, module.l2.json)
     {
@@ -1022,11 +1025,14 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     for (const auto& [symbol, imported] : m.imports) imports[symbol] = {imported.first, static_cast<std::uint16_t>(imported.second)};
     for (const auto& [symbol, imported] : d->imports) imports.try_emplace(symbol, asm16::Import{imported.module, imported.by});
     for (const auto& [symbol, imported] : asm_imports) imports.try_emplace(symbol, imported);
-    // a C name compiled as __stdcall with an open argument list is the symbol `_name`
+    // a C name compiled as __stdcall with an open argument list is the symbol `_name`; one declared __pascal (called in the SDK's order,
+    // decompile/calls16) is NAME, and `_name` too where the module's assembly calls it
     for (const auto& [symbol, imported] : imports) {
         const std::string what = std::holds_alternative<std::uint16_t>(imported.which) ? std::to_string(std::get<std::uint16_t>(imported.which))
                                                                                          : quote_symbol(std::get<std::string>(imported.which));
-        lines.push_back(std::format("import _{} {}.{}", symbol, imported.module, what));
+        const bool sdk_order = m.pascal_imports.contains(symbol);
+        if (!sdk_order || asm_imports.contains(symbol)) lines.push_back(std::format("import _{} {}.{}", symbol, imported.module, what));
+        if (sdk_order) lines.push_back(std::format("import {} {}.{}", decompile::calls16::pascal_symbol(symbol), imported.module, what));
     }
 
     // The module's constants -- entries of segment 0xFE, KERNEL's __AHINCR, __0040H and the like: values, not places. Each is a public EQU in

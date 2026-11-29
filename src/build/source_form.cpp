@@ -8,6 +8,7 @@
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
+#include "decompile/calls16.hpp"
 
 namespace cb::build::source_form {
 
@@ -140,29 +141,7 @@ std::map<std::string, std::string> free_renames(const std::map<std::string, std:
 
 // ---- parameters ------------------------------------------------------------------------------------------------------------------
 
-std::optional<int> sdk_words(std::string_view type) {
-    std::string t;
-    for (std::string_view w : text::split(type, ' ')) {
-        if (w.empty() || w == "const" || w == "CONST" || w == "FAR" || w == "far" || w == "_far" || w == "__far" || w == "volatile") continue;
-        if (!t.empty()) t += ' ';
-        t += w;
-    }
-    if (t.find("NEAR") != std::string::npos || t.find("near") != std::string::npos) return 1;   // (a near pointer: one word)
-    if (t.find('*') != std::string::npos) return 2;   // (the 16-bit headers' pointers are far unless they say near)
-    static const std::set<std::string, std::less<>> one = {"WORD", "UINT", "int", "INT", "BOOL", "short", "SHORT", "unsigned", "unsigned int",
-                                                          "unsigned short", "ATOM", "WPARAM", "BYTE", "char", "CHAR", "HFILE", "HANDLE", "HWND",
-                                                          "HDC", "HINSTANCE", "HMODULE", "HGLOBAL", "HLOCAL", "HMENU", "HICON", "HCURSOR", "HBRUSH",
-                                                          "HPEN", "HFONT", "HBITMAP", "HRGN", "HPALETTE", "HRSRC", "HTASK", "HGDIOBJ", "HMETAFILE",
-                                                          "HACCEL", "HHOOK", "HDWP", "HDRVR", "HKEY", "COLORREF16", "WCHAR", "UCHAR", "LANGID"};
-    static const std::set<std::string, std::less<>> two = {"DWORD", "LONG", "LPARAM", "LRESULT", "COLORREF", "ULONG", "long", "unsigned long",
-                                                          "FARPROC", "HOOKPROC", "WNDPROC", "DLGPROC", "TIMERPROC", "HPSTR", "HPCSTR", "SEGPTR",
-                                                          "LPCATCHBUF", "HKL"};
-    if (one.contains(t)) return 1;
-    if (two.contains(t)) return 2;
-    if (t.size() > 2 && t.starts_with("LP") && t.find(' ') == std::string::npos) return 2;   // LPSTR, LPRECT, LPOFSTRUCT ...
-    if (t.size() > 2 && t.starts_with("NP") && t.find(' ') == std::string::npos) return 1;   // NPSTR ...
-    return std::nullopt;
-}
+std::optional<int> sdk_words(std::string_view type) { return decompile::calls16::sdk_words(type); }
 
 std::map<std::string, std::string> sdk_parameter_names(std::string_view c_text, std::string_view function,
                                                        const std::vector<std::pair<std::string, std::string>>& declared) {
@@ -371,7 +350,15 @@ SourceForm write(const Input& in) {
     for (const stdfs::path& f : in.documents)
         if (stdfs::is_regular_file(in.build_folder / f)) fs::write_text(form.folder / f, rename_identifiers(fs::read_text(in.build_folder / f), form.renamed));
 
-    // the link: as the build's, its objects by their written names, the library folder given by the makefile
+    // the link: as the build's, its objects by their written names, the library folder given by the makefile; an import declared __pascal
+    // (decompile/calls16) by the symbol Watcom gives its written name (GLOBALALLOC), the assembly's `_name` by its own
+    std::map<std::string, std::string> link_names = form.renamed;
+    for (const std::string& symbol : in.pascal_imports) {
+        const auto renamed = form.renamed.find(symbol);
+        const std::string written = renamed != form.renamed.end() ? renamed->second : symbol;
+        link_names[symbol] = decompile::calls16::pascal_symbol(written);
+        link_names["_" + symbol] = "_" + written;
+    }
     std::vector<std::string> lnk;
     for (const std::string& line : in.link_lines) {
         if (text::trim(line).starts_with("libpath ")) continue;
@@ -380,7 +367,7 @@ SourceForm write(const Input& in) {
             lnk.push_back("file " + (it != stems.end() ? it->second : *stem) + ".obj");
             continue;
         }
-        lnk.push_back(rename_identifiers(line, form.renamed));
+        lnk.push_back(rename_identifiers(line, link_names));
     }
     fs::write_text(form.folder / "m.lnk", text::join(lnk, "\n") + "\n");
     fs::write_text(form.folder / "makefile", makefile(in.module, rules, in.libpath));

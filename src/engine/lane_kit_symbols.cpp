@@ -25,6 +25,8 @@
 #include "formats/pe_functions.hpp"
 #include "platforms/decoder.hpp"
 #include "naming/identify.hpp"
+#include "source/readable.hpp"
+#include "toolchain/watcom.hpp"
 #include "symbols/runtime_library.hpp"
 
 namespace cb::engine::kit_detail {
@@ -269,8 +271,9 @@ namespace {
 // What the describer asks of the symbol tables.
 class KitKnowledge final : public decompile::describe::Knowledge {
 public:
-    KitKnowledge(KitSizes& sizes, knowledge::Knowledge& kb, base::Corpus& corpus, toolchain::watcom::ImportMaps& imports, KitEnvironment& env)
-        : sizes_(sizes), kb_(kb), corpus_(corpus), imports_(imports), env_(env) {}
+    KitKnowledge(KitSizes& sizes, knowledge::Knowledge& kb, base::Corpus& corpus, toolchain::watcom::ImportMaps& imports, KitEnvironment& env,
+                 symbols::prototypes::HeaderFolders folders)
+        : sizes_(sizes), kb_(kb), corpus_(corpus), imports_(imports), env_(env), folders_(std::move(folders)) {}
 
     std::optional<std::int64_t> win16_argument_bytes(std::string_view api) override { return widen(sizes_.win16_bytes(api)); }
     std::optional<std::int64_t> win32_argument_bytes(std::string_view module_stem, std::string_view api) override {
@@ -278,6 +281,32 @@ public:
     }
     std::optional<std::int64_t> declared_argument_bytes(std::string_view name) override { return widen(sizes_.header_bytes(name)); }
     std::optional<decompile::describe::Declared> declared(std::string_view name) override { return decompile::describe::declared_of(kb_.prototype("win64", name)); }
+    std::optional<std::string> constant16(std::string_view function, std::size_t index, std::size_t count, std::int64_t value) override {
+        // (the families of the readable pass are by the Win32 prototype's parameter names: the one at the same place, where it has as many)
+        const source::readable::Sdk& s = sdk();
+        const symbols::prototypes::Prototype* p = s.prototype(function);
+        if (p == nullptr || p->parameters.size() != count || index >= count) return std::nullopt;
+        return s.constant(function, p->parameters[index].name, value);
+    }
+    std::optional<std::uint32_t> constant_value(std::string_view name) override { return sdk().value(name); }
+    std::optional<std::string> result_constant16(std::string_view function, std::int64_t value) override {
+        // the headers that name their functions' results: lzexpand.h's errors (negative)
+        static const std::map<std::string, std::string, std::less<>> kResults = {{"lzexpand.h", "LZERROR_"}};
+        if (value >= 0) return std::nullopt;
+        const symbols::prototypes::Prototype* p = kb_.prototype("win16", function);
+        if (p == nullptr) p = kb_.prototype("win16", kb_.spelling(function));
+        if (p == nullptr) return std::nullopt;
+        const auto prefix = kResults.find(text::lower(p->header));
+        if (prefix == kResults.end()) return std::nullopt;
+        const auto wanted = static_cast<std::uint32_t>(static_cast<std::int32_t>(value));
+        for (const source::readable::Define& d : sdk().defines())
+            if (d.name.starts_with(prefix->second) && d.value == wanted) return d.name;
+        return std::nullopt;
+    }
+    std::optional<decompile::describe::Declared> declared16(std::string_view name) override {
+        const symbols::prototypes::Prototype* p = kb_.prototype("win16", name);
+        return p != nullptr && p->convention == "stdcall" ? decompile::describe::declared_of(p) : std::nullopt;
+    }
     std::optional<std::string> import_name(std::string_view module, std::uint32_t ordinal) override {
         // the export's name as the module's own tables give it (ordinal_names.json: {module: {from, names: {ordinal: name}}})
         const std::string stem = aa::stem(module);
@@ -325,6 +354,14 @@ public:
     std::map<core16::Va, std::string> class_method_names(const stdfs::path& module) override { return analyze::classes::module_method_names(module); }
 
 private:
+    const source::readable::Sdk& sdk() {
+        std::lock_guard hold(sdk_lock_);
+        if (!sdk_) sdk_ = std::make_unique<source::readable::Sdk>(source::readable::Sdk::read(folders_, kb_.prototypes()));
+        return *sdk_;
+    }
+    symbols::prototypes::HeaderFolders folders_;
+    std::mutex sdk_lock_;
+    std::unique_ptr<source::readable::Sdk> sdk_;
     std::mutex ordinals_lock_;
     std::shared_ptr<decompile::environment::CorpusModules> modules_;
     std::unique_ptr<symbols::ordinals::Ordinals> ordinals_;
@@ -416,7 +453,10 @@ KitSizes& KitEnvironment::sizes() { return impl_->sizes; }
 decompile::describe::Knowledge& KitEnvironment::knowledge() {
     std::lock_guard hold(impl_->lock);
     if (!impl_->describing)
-        impl_->describing = std::make_unique<KitKnowledge>(impl_->sizes, impl_->kb, impl_->corpus, impl_->imports, *this);
+        impl_->describing = std::make_unique<KitKnowledge>(
+            impl_->sizes, impl_->kb, impl_->corpus, impl_->imports, *this,
+            symbols::prototypes::HeaderFolders::standard(toolchain::watcom::OpenWatcom::from_settings(impl_->config.text("openwatcom")).root(),
+                                                         impl_->corpus.reference()));
     return *impl_->describing;
 }
 

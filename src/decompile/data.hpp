@@ -67,6 +67,9 @@ struct Names16 {
     std::function<std::optional<std::string>(Address16)> function_at;
     // The C symbol of a code segment (the selector of a symbol in that segment is the segment's selector).
     std::function<std::optional<std::string>(std::uint16_t segment)> segment_symbol;
+    // Imports the module's header (m.h, which data.c includes) declares with their prototype (decompile/calls16's __pascal ones): data.c
+    // does not declare them again its own way.
+    std::set<std::string> declared;
 };
 
 // ---- an object of the data file ----------------------------------------------------------------------------------

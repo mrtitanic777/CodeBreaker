@@ -865,7 +865,11 @@ Built16 FunctionBuilder::build16(const Tools16& tools, const Build16Input& in) {
         }
     }
     // a C name compiled as __stdcall with an open argument list is the symbol `_name`
-    for (const auto& [name, import] : in.imports) lines.push_back(std::format("import _{} {}.{}", name, import.module, import.ordinal));
+    // (one declared __pascal, called in the SDK's order, is NAME: decompile/calls16)
+    for (const auto& [name, import] : in.imports) {
+        const bool sdk_order = in.pascal_imports.contains(name);
+        lines.push_back(std::format("import {}{} {}.{}", sdk_order ? "" : "_", sdk_order ? text::upper(name) : name, import.module, import.ordinal));
+    }
     auto [dll, why] = impl_->link(tools.wlink, wcc.env, outdir, lines);
     // A segment holds 64K. Where the rebuilt functions of one of the original's segments come to more (other compiler; or
     // the decompiler took a table for code and wrote pages of it), the largest are replaced by stand-ins until the rest
