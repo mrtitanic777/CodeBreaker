@@ -44,6 +44,7 @@ echo.
 echo SDK samples: built against %PREFIX%
 call :case HelloBinary-pe HelloBinary\HelloBinary.exe "%FMT%\lz32.dll"
 call :case HelloBinary-ne HelloBinary\HelloBinary.exe "%FMT%\lzexpand.dll"
+call :case HelloBinary-analyze HelloBinary\HelloBinary.exe "%FMT%\lzexpand.dll" --analyze --memory
 call :case HelloDecompile-pe HelloDecompile\HelloDecompile.exe "%FMT%\lz32.dll" LZCopy
 call :case HelloDecompile-ne HelloDecompile\HelloDecompile.exe "%FMT%\lzexpand.dll" LZCOPY
 call :case HelloDecompile-address HelloDecompile\HelloDecompile.exe "%FMT%\lzexpand.dll" 10:0124

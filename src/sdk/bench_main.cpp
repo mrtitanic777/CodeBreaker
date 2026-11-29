@@ -16,6 +16,8 @@
 #include "decompile/decompiler.hpp"
 #include "engine/lane_kit.hpp"
 #include "formats/inspect.hpp"
+#include "formats/pe.hpp"
+#include "formats/pe_functions.hpp"
 #include "sdk/runtime.hpp"
 #include "source/processors.hpp"
 
@@ -73,6 +75,27 @@ int main(int argc, char** argv) {
                 cb_binary_close(b);
             }, [&] { (void)cb::formats::inspect::describe(file); });
             bench_row((std::string("cb_binary_open + close: ") + name + " / describe").c_str(), sdk, internal);
+        }
+
+        // from memory, and the functions found by analysis (each round a fresh binary: a binary is analyzed once)
+        {
+            const cb::Bytes lz_bytes = cb::fs::read_file(testdata / "lz32.dll");
+            const auto [sdk_mem, int_mem] = bench_pair(7, 200, [&] {
+                cb_binary* b = nullptr;
+                bench_ok(cb_binary_open_memory(lz_bytes.data(), lz_bytes.size(), "lz32.dll", &b), "cb_binary_open_memory");
+                cb_binary_close(b);
+            }, [&] { (void)cb::formats::inspect::describe(cb::Bytes(lz_bytes), "lz32.dll"); });
+            bench_row("cb_binary_open_memory + close: lz32 / describe", sdk_mem, int_mem);
+            const auto [sdk_an, int_an] = bench_pair(7, 20, [&] {
+                cb_binary* b = nullptr;
+                bench_ok(cb_binary_open_memory(lz_bytes.data(), lz_bytes.size(), "lz32.dll", &b), "cb_binary_open_memory");
+                bench_ok(cb_binary_analyze(b, nullptr, nullptr), "cb_binary_analyze");
+                cb_binary_close(b);
+            }, [&] {
+                (void)cb::formats::inspect::describe(cb::Bytes(lz_bytes), "lz32.dll");
+                (void)cb::formats::pe_functions::function_spans(cb::formats::pe::Image::parse(cb::Bytes(lz_bytes), "lz32.dll"));
+            });
+            bench_row("open_memory + cb_binary_analyze: lz32 / describe + function_spans", sdk_an, int_an);
         }
 
         // 4 KB of lz32.dll's code, as x86-32

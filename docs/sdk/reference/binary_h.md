@@ -3,7 +3,7 @@
 [The reference](README.md)
 
 ```
-cb/binary.h -- open any file CodeBreaker reads: its format, processor, sections, imports, exports and functions.
+cb/binary.h -- open any file CodeBreaker reads: its format, processor, sections, imports, exports, resources, symbols and functions.
 
     cb_binary* b;
     cb_binary_open("lz32.dll", &b);
@@ -17,8 +17,12 @@ Executables of the MZ family (PE, NE, LE/LX and their W3 bundles, DOS programs) 
 (console ROMs and discs, Xbox containers, archives, images ...) is identified: its format is named, and the parts it does not have as
 an executable are empty. A part of a file that is damaged is left empty; the rest is still read.
 
-Records (cb_section, cb_import, cb_export) and strings point into the binary: they are valid until cb_binary_close, and are never
-freed by the caller. A binary may be read from several threads at once; cb_binary_function_at and the decompile calls change it,
+A file in memory opens the same way (cb_binary_open_memory). The functions a binary lists are the ones it names (its entry point and
+the exports that are code) until cb_binary_analyze adds those found by reading its code.
+
+Records (cb_section, cb_import, cb_export, cb_resource, cb_symbol) and strings point into the binary: they are valid until cb_binary_close, and are never
+freed by the caller. A binary may be read from several threads at once; cb_binary_function_at, cb_binary_analyze and the decompile
+calls change it,
 so call those from one thread at a time per binary.
 ```
 
@@ -111,6 +115,35 @@ cb_status cb_binary_open(const char* path, cb_binary** out);
 **Tests.** [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
 
 [The page of cb_binary_open](functions/cb_binary_open.md)
+
+## cb_binary_open_memory
+
+`binary.h` · function · since 0.2
+
+Open a file that is in memory (a download, a member of an archive) and read what it is, as cb_binary_open does.
+
+```c
+cb_status cb_binary_open_memory(const void* data, size_t size, const char* name, cb_binary** out);
+```
+
+| Parameter | |
+|---|---|
+| `data` | the file's bytes. They are copied: the buffer may be freed when the call returns. |
+| `size` | how many bytes; 0 makes an empty binary (its format is ""). |
+| `name` | the file's name, UTF-8 ("lz32.dll"): a few formats are known by it, and cb_binary_path gives it back. NULL is "memory". |
+| `out` | receives the binary; close it with cb_binary_close. Left NULL when the call fails. |
+
+**Returns.** CB_OK, also for bytes CodeBreaker does not recognise; CB_ERROR_INVALID_ARGUMENT for a NULL out, or NULL data with a size; CB_ERROR_NOT_INITIALIZED before cb_init.
+
+**Ownership.** The caller owns the binary. The calls that run programs on a file (decompile, judge, l2) write the bytes once to the state folder (cb_init), under their digest, when they first need one.
+
+**Thread safety.** Any thread.
+
+**Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c)
+
+**Tests.** [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
+
+[The page of cb_binary_open_memory](functions/cb_binary_open_memory.md)
 
 ## cb_binary_close
 
@@ -405,17 +438,161 @@ const cb_export* cb_binary_exports(const cb_binary* binary, size_t* count);
 
 [The page of cb_binary_exports](functions/cb_binary_exports.md)
 
+## cb_resource
+
+`binary.h` · type · since 0.2
+
+One resource of a PE or an NE (a dialog, an icon, the version information ...).
+
+```c
+typedef struct cb_resource {
+    const char* type;
+    int32_t type_id;
+    const char* name;
+    uint32_t id;
+    uint32_t has_id;
+    uint32_t language;
+    uint64_t file_offset;
+    uint64_t size;
+    uint32_t has_offset;
+} cb_resource;
+```
+
+| Field | |
+|---|---|
+| `type` | its type's name: "DIALOG", "VERSION" for a predefined one, "#255" for a number that has none, else the name it goes by. |
+| `type_id` | the RT_ number of its type (5 for DIALOG); -1 for a type that goes by a name. |
+| `name` | its name; NULL for one that goes by a number (an NE item's number is its name: "#12"). |
+| `id` | its number, when has_id is 1 (a PE's). |
+| `has_id` | 1 when it goes by a number. |
+| `language` | its language (a PE's LANGID); 0 when the file says none. |
+| `file_offset` | where its bytes are in the file, when has_offset is 1. |
+| `size` | how many bytes it has. |
+| `has_offset` | 1 when file_offset is known. |
+
+## cb_binary_resources
+
+`binary.h` · function · since 0.2
+
+Every resource of the binary, type by type, in the order of its resource table (an LE's are not read yet).
+
+```c
+const cb_resource* cb_binary_resources(const cb_binary* binary, size_t* count);
+```
+
+| Parameter | |
+|---|---|
+| `binary` | the binary. |
+| `count` | receives how many there are. |
+
+**Returns.** the first of count records the binary owns; NULL when there are none.
+
+**Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c)
+
+**Tests.** [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
+
+[The page of cb_binary_resources](functions/cb_binary_resources.md)
+
+## cb_symbol_kind
+
+`binary.h` · enum · since 0.2
+
+What a cb_symbol names.
+
+```c
+typedef enum cb_symbol_kind {
+    CB_SYMBOL_EXPORT = 1, /* something the binary exports (address: where it is) */
+    CB_SYMBOL_IMPORT = 2, /* something it imports (address: the PE import address table slot the loader fills; none for an NE) */
+    CB_SYMBOL_ENTRY = 3   /* where the program starts */
+} cb_symbol_kind;
+```
+
+## cb_symbol
+
+`binary.h` · type · since 0.2
+
+A name the file gives a place: what a disassembly or a debugger shows for an address.
+
+```c
+typedef struct cb_symbol {
+    const char* name;
+    const char* module;
+    cb_address address;
+    uint32_t kind;
+} cb_symbol;
+```
+
+| Field | |
+|---|---|
+| `name` | the name ("LZCopy", "GetProcAddress", "entry"); an import or export by ordinal only is "#<ordinal>". |
+| `module` | the module an import comes from ("KERNEL32.dll"); NULL for the others. |
+| `address` | the place; style CB_ADDRESS_NONE when it has none. |
+| `kind` | a cb_symbol_kind. |
+
+## cb_binary_symbols
+
+`binary.h` · function · since 0.2
+
+The names the file gives places: its exports, its imports, its entry point, in that order.
+
+```c
+const cb_symbol* cb_binary_symbols(const cb_binary* binary, size_t* count);
+```
+
+| Parameter | |
+|---|---|
+| `binary` | the binary. |
+| `count` | receives how many there are. |
+
+**Returns.** the first of count records the binary owns; NULL when there are none.
+
+**Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c)
+
+**Tests.** [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
+
+[The page of cb_binary_symbols](functions/cb_binary_symbols.md)
+
+## cb_binary_analyze
+
+`binary.h` · function · since 0.2
+
+Find the binary's functions by reading its code, and add them to the list cb_binary_function gives.
+
+```c
+cb_status cb_binary_analyze(cb_binary* binary, const cb_work* work, size_t* found);
+```
+
+A 32-bit PE (x86) is swept: every call target and standard prologue in its code sections starts a function. A 16-bit NE's code is
+followed from its entry points and exports. A function found is named as the decompiler names it (sub_10001000, sub_3_01a4) unless
+the file names it. Calling it again does nothing.
+
+| Parameter | |
+|---|---|
+| `binary` | the binary. |
+| `work` | NULL, or the progress and the cancel token (step "analyze"). |
+| `found` | NULL, or receives how many functions the analysis added. |
+
+**Returns.** CB_OK; CB_ERROR_UNSUPPORTED for a kind of file this version does not analyze (the list stays what the file names); CB_ERROR_NOT_FOUND when a PE needs capstone and it is not beside cbsdk.dll; CB_ERROR_CANCELLED; CB_ERROR_INVALID_ARGUMENT for a NULL binary or a cb_work of another size; CB_ERROR_NOT_INITIALIZED before cb_init.
+
+**Thread safety.** One thread at a time per binary. Every cb_function given before stays valid; indexes move (the list stays in address order).
+
+**Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c)
+
+**Tests.** [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
+
+[The page of cb_binary_analyze](functions/cb_binary_analyze.md)
+
 ## cb_binary_function_count
 
 `binary.h` · function · since 0.1
 
-How many functions the binary names: its entry point and the exports that are code, by address.
+How many functions the binary lists: its entry point and the exports that are code, and after
 
 ```c
 size_t cb_binary_function_count(const cb_binary* binary);
 ```
 
-(Functions found by analysis join this list in a later version.)
+cb_binary_analyze the functions it found.
 
 **Returns.** the count; 0 for a NULL binary.
 
@@ -474,13 +651,13 @@ cb_status cb_binary_function_find(const cb_binary* binary, const char* name, con
 
 `binary.h` · function · since 0.1
 
-The function that starts at an address: one the binary names, else a new one named sub_<address>, added to
+The function that starts at an address: one the binary lists, else a new one named sub_<address>, added to
 
 ```c
 cb_status cb_binary_function_at(cb_binary* binary, cb_address address, const cb_function** out);
 ```
 
-the binary (it is not counted by cb_binary_function_count).
+the binary (it is not counted by cb_binary_function_count until cb_binary_analyze finds it).
 
 | Parameter | |
 |---|---|

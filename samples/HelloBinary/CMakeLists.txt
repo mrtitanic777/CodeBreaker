@@ -2,7 +2,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(HelloBinary LANGUAGES C)
 if(NOT TARGET CodeBreaker::cbsdk)
-  find_package(CodeBreaker 0.1 REQUIRED)
+  find_package(CodeBreaker 0.2 REQUIRED)
 endif()
 if(NOT TARGET cb_samples_framework)
   add_subdirectory(../framework "${CMAKE_CURRENT_BINARY_DIR}/framework")

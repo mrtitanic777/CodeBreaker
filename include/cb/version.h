@@ -13,7 +13,7 @@
 /** CB_SDK_VERSION_MINOR: the minor version of the headers.
  * @since 0.1
  */
-#define CB_SDK_VERSION_MINOR 1
+#define CB_SDK_VERSION_MINOR 2
 /** CB_SDK_VERSION_PATCH: the patch version of the headers.
  * @since 0.1
  */
@@ -21,7 +21,7 @@
 /** CB_SDK_VERSION_STRING: the version of the headers as text, "major.minor.patch".
  * @since 0.1
  */
-#define CB_SDK_VERSION_STRING "0.1.0"
+#define CB_SDK_VERSION_STRING "0.2.0"
 /** CB_SDK_MAKE_VERSION: a version as one number, (major << 16) | (minor << 8) | patch, which compares as versions do.
  * @since 0.1
  */

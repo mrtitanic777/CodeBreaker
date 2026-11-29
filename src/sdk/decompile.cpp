@@ -1,4 +1,5 @@
 // sdk/decompile.cpp -- decompile.h over the one decompiler (decompile/decompiler), wired by the engine's lane kit.
+#include <cstddef>
 #include <format>
 #include <mutex>
 #include <string>
@@ -17,17 +18,38 @@ namespace {
 
 namespace dc = decompile::decompiler;
 
-// The options a call was given: NULL, or a cb_decompile_options of this version asking for C.
+// The options of 0.1 ended before `work`.
+constexpr std::size_t kOptions01 = offsetof(cb_decompile_options, work);
+
+// The options a call was given: NULL, or a cb_decompile_options of this version (or 0.1's) asking for C.
 cb_status decompile_options_check(std::string_view call, const cb_decompile_options* options) {
     if (options == nullptr) return CB_OK;
-    if (options->struct_size != sizeof(cb_decompile_options))
+    if (options->struct_size != sizeof(cb_decompile_options) && options->struct_size != kOptions01)
         return fail(CB_ERROR_INVALID_ARGUMENT, call,
                     std::format("options.struct_size is {}, this library takes {}: make the options with CB_DECOMPILE_OPTIONS_INIT", options->struct_size,
                                 sizeof(cb_decompile_options)));
     if (options->language != nullptr && text::lower(options->language) != "c")
         return fail(CB_ERROR_UNSUPPORTED, call, std::format("the language \"{}\" is not written by this version: ask for \"c\" (or NULL)", options->language));
-    return CB_OK;
+    return Work::check(call, options->struct_size == sizeof(cb_decompile_options) ? options->work : nullptr);
 }
+
+const cb_work* work_of(const cb_decompile_options* options) {
+    return options != nullptr && options->struct_size == sizeof(cb_decompile_options) ? options->work : nullptr;
+}
+
+// The decompiler tells the call's progress while it runs, and forgets it when the call ends.
+class Telling {
+public:
+    Telling(dc::Decompiler& d, Work& work) : d_(d) {
+        d_.set_progress([&work](std::size_t done, std::size_t total) { work.tell("decompile", done, total); });
+    }
+    ~Telling() { d_.set_progress(nullptr); }
+    Telling(const Telling&) = delete;
+    Telling& operator=(const Telling&) = delete;
+
+private:
+    dc::Decompiler& d_;
+};
 
 // The decompiler, when it can run.
 cb_status decompiler_ready(std::string_view call, dc::Decompiler*& out) {
@@ -46,7 +68,7 @@ cb_status module_c(std::string_view call, cb_binary& b, dc::Decompiler& d, const
     if (!b.module_c) {
         dc::AsC c;
         try {
-            c = d.as_c(b.file);
+            c = d.as_c(on_disk(b));
         } catch (const UsageError& e) {
             return fail(CB_ERROR_UNSUPPORTED, call, std::format("{} is not an executable this version decompiles ({})", b.path, e.what()));
         }
@@ -86,8 +108,14 @@ cb_status cb_module_decompile(cb_binary* binary, const cb_decompile_options* opt
         std::lock_guard hold(decompile_lock());
         cb::decompile::decompiler::Decompiler* d = nullptr;
         if (const cb_status s = decompiler_ready("cb_module_decompile", d); s != CB_OK) return s;
+        Work work(work_of(options));
+        if (work.stopped()) return work.cancelled("cb_module_decompile", "nothing was started");
         const std::string* text = nullptr;
-        if (const cb_status s = module_c("cb_module_decompile", *binary, *d, text); s != CB_OK) return s;
+        {
+            const Telling telling(*d, work);
+            if (const cb_status s = module_c("cb_module_decompile", *binary, *d, text); s != CB_OK) return s;
+        }
+        if (work.stopped()) return work.cancelled("cb_module_decompile", "the module's C is made and kept with the binary: asking again gives it at once");
         *out = make_string(*text);
         if (info != nullptr) *info = binary->module_info;
         return CB_OK;
@@ -105,10 +133,14 @@ cb_status cb_function_decompile(const cb_function* function, const cb_decompile_
         std::lock_guard hold(decompile_lock());
         cb::decompile::decompiler::Decompiler* d = nullptr;
         if (const cb_status s = decompiler_ready("cb_function_decompile", d); s != CB_OK) return s;
+        Work work(work_of(options));
+        if (work.stopped()) return work.cancelled("cb_function_decompile", "nothing was started");
+        const Telling telling(*d, work);
         if (x86_pe(b) && at.style == CB_ADDRESS_LINEAR) {
             // a 32-bit x86 function by itself: the module made compilable for that one address
             const std::vector<cb::decompile::decompiler::Va> starts{static_cast<cb::decompile::decompiler::Va>(at.offset)};
-            const cb::decompile::c_text::Compilable32 made = d->compilable32(b.file, starts);
+            const cb::decompile::c_text::Compilable32 made = d->compilable32(on_disk(b), starts);
+            if (work.stopped()) return work.cancelled("cb_function_decompile", "what the decompiler made is kept in the state folder");
             const auto name = made.by_va.find(starts.front());
             if (name == made.by_va.end() || !made.texts.contains(name->second))
                 return fail(CB_ERROR_NOT_FOUND, "cb_function_decompile",
@@ -123,6 +155,7 @@ cb_status cb_function_decompile(const cb_function* function, const cb_decompile_
         const std::string place = at.style == CB_ADDRESS_LINEAR ? std::format("{:x}", at.offset) : std::format("{}:{:x}", at.segment, at.offset);
         const std::string* text = nullptr;
         if (const cb_status s = module_c("cb_function_decompile", b, *d, text); s != CB_OK) return s;
+        if (work.stopped()) return work.cancelled("cb_function_decompile", "the module's C is made and kept with the binary");
         std::optional<std::string> cut = cb::decompile::decompiler::function_in(*text, place);
         if (!cut && !function->name.starts_with("sub_")) cut = cb::decompile::decompiler::function_in(*text, function->name);
         if (!cut)

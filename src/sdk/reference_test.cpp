@@ -113,7 +113,8 @@ CB_TEST("sdk.abi.no_name_of_a_release_is_gone", [] {
 
 CB_TEST("sdk.includes.only_public_faces", [] {
     // src/sdk is a thin layer: what it may include of the engines (docs/SDK_DESIGN.md, phase 2)
-    const std::set<std::string> faces = {"base/config.hpp", "formats/inspect.hpp", "source/processors.hpp", "decompile/decompiler.hpp",
+    const std::set<std::string> faces = {"base/config.hpp",          "formats/inspect.hpp", "formats/pe.hpp",         "formats/ne.hpp",
+                                         "formats/pe_functions.hpp", "source/processors.hpp", "decompile/decompiler.hpp", "decompile/describe.hpp",
                                          "engine/lane_kit.hpp"};
     const stdfs::path sdk = stdfs::path(CB_SOURCE_DIR) / "sdk";
     for (const auto& entry : stdfs::directory_iterator(sdk)) {
