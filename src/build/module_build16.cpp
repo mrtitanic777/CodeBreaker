@@ -211,7 +211,13 @@ void measure_through_l2(const Ctx16& c) {
         const std::optional<functions::MadeObject> made = c.builder().made(c.folder / (stem + ".obj"));
         l2cc::BuiltFunction f;
         f.name = name;
-        if (const auto it = c.m.description->notes.find(name); it != c.m.description->notes.end()) f.tree = it->second.l2;
+        if (const auto it = c.m.description->notes.find(name); it != c.m.description->notes.end()) {
+            f.tree = it->second.l2;
+            if (const auto& w = it->second.written; w != nullptr && w->tree != nullptr) {   // (the tree as written from, and its marks)
+                f.tree = w->tree;
+                f.handed = &w->handed;
+            }
+        }
         if (!made || !made->text.starts_with("#include \"m.h\"\n\n")) continue;   // (not a function's own compile)
         f.text = made->text.substr(std::string_view("#include \"m.h\"\n\n").size());
         f.flags = made->flags;

@@ -185,3 +185,26 @@ proves the other, and the L2 path saves writing and re-scanning the bodies.
   globals by name, `(int *)0x0` as `0`), so the lowering cannot see them; either the passes make tree nodes, or the back end
   hands its marks over by node beside its tree. That, the build's own text passes (calls by address named, function pointer
   stores, the unspecified AX result, the 32-bit relocations) on the tree, and the line numbers (-d1) remain.
+- 2026-11-29: the C back end's marks handed to the lowering, and the tree the build wrote from. Two things kept the real build's
+  lzexpand functions from compiling through L2. (1) The tree measured was the decompiler's document before the module's 16-bit
+  passes on it (globals16, farptr16, calls16, structs16, the results' names: Track 1's fixes, which change the document); now, with
+  CB_L2CC_MEASURE=1, the decompiler keeps the tree it wrote from (`FunctionNotes::written`, translate/native_l2.hpp `Written`).
+  (2) The C back end's passes mark nodes and give them text rather than change the tree; now the writer hands those over when asked
+  (`Library::function(..., handed)`, ctree `Handover`): by the node's place in its walk of the body as given (`handed_order`), an
+  expression written as other text (the passes' whole rewrites, the frame's, aliases', `_ss` names), a cast's type written otherwise
+  (`_far`, `_near`, `_ds`, callee-pops), a statement left out, lines written before or after one. The lowering (build/l2cc `Hand`)
+  builds those nodes from that text, read as C by the macro reader (now with assignments, `++`/`--`, characters), and a literal the
+  decompiler spelled by a header's name (LZERROR_BADINHANDLE) likewise; a statement mark it does not place fails the function. The
+  report names the functions declined or rewritten; CB_L2CC_KEEP=1 also keeps each rewritten one's folder (l2.obj, l2.run.txt,
+  handed.txt). Real build path, before -> after: lzexpand 9 -> 43 the same of 46 (34 of them with 426 nodes built from the passes'
+  text), 0 different, 0 declined, 37 -> 3 rewritten (sub_11_034E by the build's text passes; sub_11_00D8 and sub_7_01E0 by the
+  module's passes); lz32 unchanged, 37 of 39 the same, 2 rewritten by the build's text passes. Images: lzexpand the same byte for
+  byte measured before the change, measured after, and not measured. Proof: build.l2cc 7/7; x86cc_replay 176 of 176 (the front end is
+  not touched, so the options corpus was not rerun). Speed: lzexpand's 43 in 411 ms through L2 against 363 ms from their text (still
+  about 10 to 40% slower on the shared machine: the L2 way writes and scans the definition, and now also reads the handed texts).
+  Hand-over (the worktree was removed): left is sub_7_01E0 (the front end refuses `codebreaker_frame.axStack_1a` built through
+  the handed text: "Expression for '.' must be a 'structure' or 'union'", and lvalue errors -- the `_Packed struct` frame local, or
+  the period16 spelling of the handed text (`uint1`/`int2` are spelled before period16 in handed.txt), to be found), sub_11_00D8
+  (the build's cut of its text fails: `int_CX` ... dropped and renamed by the passes), the build's own text passes on the tree
+  (calls by address named, function-pointer stores, the unspecified-AX result, 32-bit relocations: sub_11_034E, lz32's two), then
+  making the commonest handed texts real tree nodes (the frame's fields as Select, `_far` casts as far PtrTypes, MK_FP as a call).

@@ -8,6 +8,7 @@
 namespace cb::translate::ctree {
 
 thread_local Now* now = nullptr;
+thread_local Handover* handover = nullptr;
 
 size_t cp_len(const std::string& s) {
     size_t n = 0;

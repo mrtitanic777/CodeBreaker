@@ -25,6 +25,9 @@
 namespace cb::translate::ir {
 struct Node;   // a node of the typed L2 model (cb/translate/ir.hpp)
 }
+namespace cb::translate::native_l2 {
+struct Written;   // a function's tree as the C back end wrote it (cb/translate/native_l2.hpp)
+}
 
 namespace cb::core16 {
 
@@ -111,6 +114,9 @@ struct FunctionNotes {
     std::optional<std::string> l2_exact_json;
     bool placed = false;                              // the frame, shape and asm-block passes were applied to `l2`
     bool from_l2 = false;                             // the text handed on is the C back end's, written from `l2`
+    // The tree the C back end wrote the text from (`l2` after the module's passes on the document) and what it wrote otherwise than
+    // the tree spells it: kept only when asked (CB_L2CC_MEASURE=1), for compiling the tree itself (docs/L2_COMPILER.md).
+    std::shared_ptr<const translate::native_l2::Written> written;
 };
 
 // ==== emulate: the Unicorn engine as the emulators, the shadows and the lanes use it ================================
