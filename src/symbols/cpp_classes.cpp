@@ -664,6 +664,23 @@ Classes find_classes(const formats::pe::Image& image) {
     return out;
 }
 
+bool written_in_cpp(const formats::pe::Image& image, const Classes& classes) {
+    if (!classes.classes.empty()) return true;
+    const auto decorated = [](std::string_view name) { return name.size() > 1 && name[0] == '?' && name.find('@') != std::string_view::npos; };
+    for (const bool delay : {false, true})
+        for (const formats::pe::ImportModule& m : image.import_table(delay)) {
+            if (text::lower(m.module).starts_with("msvcp")) return true;
+            for (const formats::pe::ImportSymbol& s : m.symbols) {
+                if (!s.name) continue;
+                const std::string_view n = *s.name;
+                if (n.starts_with("__CxxFrameHandler") || n == "_CxxThrowException" || decorated(n)) return true;
+            }
+        }
+    for (const formats::pe::ExportSymbol& s : image.export_table().symbols)
+        if (s.name && decorated(*s.name)) return true;
+    return false;
+}
+
 }  // namespace x64
 
 // ---- an x86 (32-bit) Windows program -------------------------------------------------------------------------------------

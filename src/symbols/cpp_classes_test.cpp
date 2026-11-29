@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 
 #include "core/testing.hpp"
+#include "formats/xboxone_test_image.hpp"
 
 namespace cc = cb::symbols::cpp_classes;
 namespace cx = cb::symbols::cpp_classes::x64;
@@ -400,4 +401,21 @@ CB_TEST("symbols.cpp_classes_x86.the_classes_and_their_tables_come_from_the_type
 CB_TEST("symbols.cpp_classes_x86.a_program_that_is_not_x86_has_none", [] {
     const auto c = c86::find_classes(cb::formats::pe::Image::open(cb::testing::data_path("symbols/testdata/x64_classes/shapes.exe")));
     CB_CHECK(c.classes.empty());
+});
+
+// ---- written_in_cpp: what Visual C++ leaves only in C++ ---------------------------------------------------------------------
+
+CB_TEST("symbols.cpp_classes.x64.a_program_is_cpp_when_it_imports_the_cpp_library_or_a_decorated_name", [] {
+    namespace xt = cb::formats::xboxone_test;
+    const auto cpp = [](const Bytes& pe) { const auto image = cb::formats::pe::Image::parse(pe); return cx::written_in_cpp(image, cx::find_classes(image)); };
+    CB_CHECK(!cpp(xt::pe(false)));   // KERNEL32.dll!Sleep and no run-time type information: C
+    Bytes library = xt::pe(false);
+    xt::put_text(library, 0x460, "MSVCP140.dll");   // (the same length as KERNEL32.dll)
+    CB_CHECK(cpp(library));
+    Bytes handler = xt::pe(false);
+    xt::put_text(handler, 0x472, "__CxxFrameHandler4");
+    CB_CHECK(cpp(handler));
+    Bytes decorated = xt::pe(false);
+    xt::put_text(decorated, 0x472, "?Run@Game@@QEAAXXZ");
+    CB_CHECK(cpp(decorated));
 });
