@@ -96,16 +96,19 @@ CB_TEST("translate.managed.c_to_java.numbers", [] { mt_c_agrees("numbers.c", "ja
 CB_TEST("translate.managed.c_to_java.pointers_and_floats_through_the_emulated_memory", [] { mt_c_agrees("refused.c", "java"); });   // (what C# declines, Java's emulated memory carries)
 CB_TEST("translate.managed.c_to_csharp.numbers", [] { mt_c_agrees("numbers.c"); });
 
-CB_TEST("translate.managed.c_to_csharp.a_pointer_and_a_float_in_printf_are_refused_with_their_reasons", [] {
+CB_TEST("translate.managed.c_to_csharp.pointers_through_unsafe_code", [] { mt_c_agrees("pointers.c"); });
+CB_TEST("translate.managed.c_to_java.pointers_through_the_emulated_memory", [] { mt_c_agrees("pointers.c", "java"); });
+
+CB_TEST("translate.managed.c_to_csharp.a_function_pointer_a_float_and_a_goto_are_refused_with_their_reasons", [] {
     const cap::Path* path = cap::find_path("c", "csharp");
     if (path == nullptr || !cap::missing_tool(*path).empty()) return;
     const stdfs::path work = mt_work("managed-c-refused");
     cb::translate::judge_cs_cpp::Environment environment{cb::config::Config::load(cb::testing::data_path("..")), {}};
-    const tf::Result r = tf::run(*path, mt_corpus("c_csharp/refused.c"), work / "out", work / "scratch", environment);
+    const tf::Result r = tf::run(*path, mt_corpus("c_csharp/unsupported.c"), work / "out", work / "scratch", environment);
+    if (r.verdict == tf::Verdict::Refused) std::cerr << r.detail << std::endl;
     CB_CHECK(r.verdict == tf::Verdict::Refused);
     CB_CHECK(r.files.empty());
-    CB_CHECK(r.detail.find("pointer") != std::string::npos);
-    CB_CHECK(r.detail.find("floating-point") != std::string::npos);
+    for (const char* what : {"function pointer", "floating-point", "goto"}) CB_CHECK(r.detail.find(what) != std::string::npos);
     std::error_code ec;
     stdfs::remove_all(work, ec);
 });

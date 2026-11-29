@@ -707,7 +707,10 @@ AstType* UnitBuilder::type(const TypeP& t) {
         }
         AstType* operator()(const ir::ClassType& c) const { return w.class_type(c); }
         AstType* operator()(const ir::AnyType&) const { return other(); }
-        AstType* operator()(const ir::PtrType&) const { return other(); }
+        AstType* operator()(const ir::PtrType& p) const {   // a flat pointer: `T*` (unsafe code); a reference or another address space has no C# form
+            if (p.space != ir::AddressSpace::Flat || p.ref || p.managed || !p.to) other();
+            return w.type(p.to)->make_pointer_type();
+        }
         AstType* operator()(const ir::SelectorType&) const { return other(); }
         AstType* operator()(const ir::FnType&) const { return other(); }
         AstType* operator()(const ir::FnPtrType&) const { return other(); }
@@ -1969,6 +1972,10 @@ Expression* UnitBuilder::dispatch(Node* e) {
         for (Node* i : ir::statements(x->index)) is.push_back(expr(i));
         return make<IndexerExpression>(arr, is);
     }
+    if (const auto* x = ir::get<ir::StackAlloc>(e)) {   // `stackalloc T[n]`, which is a `T*`
+        if (x->span || x->count == nullptr || !x->elem) throw Declined{"stackalloc", "a stackalloc that is a span or has no count"};
+        return make<StackAllocExpression>(type(x->elem), expr(x->count), nullptr);
+    }
     if (const auto* x = ir::get<ir::Unary>(e)) {
         const std::string& op = x->op;
         UnaryOperatorType kind;
@@ -1978,6 +1985,8 @@ Expression* UnitBuilder::dispatch(Node* e) {
         else if (op == "+") kind = UnaryOperatorType::Plus;
         else if (op == "!") kind = UnaryOperatorType::Not;
         else if (op == "~") kind = UnaryOperatorType::BitNot;
+        else if (op == "*") kind = UnaryOperatorType::Dereference;   // (pointers, in unsafe code)
+        else if (op == "&") kind = UnaryOperatorType::AddressOf;
         else throw Declined{"operator", "the operator " + op};
         Expression* t = make<UnaryOperatorExpression>(kind, expr(x->x));
         if (x->overflow == ir::Overflow::Trap) return make<CheckedExpression>(t);

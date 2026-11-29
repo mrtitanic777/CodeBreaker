@@ -85,6 +85,8 @@ private:
     std::map<std::string, SymP> globals_;        // a global's name -> the static field's symbol
     std::map<std::string, SymP> methods_;        // a function's name -> the static method's symbol
     std::set<std::string> structs_;
+    std::map<std::string, std::uint64_t> struct_sizes_;   // a struct's size in bytes, as the C layout has it
+    bool pointers_ = false;                               // the program uses pointers: unsafe code, and arrays are pointers (stackalloc, NativeMemory)
 
     void note(const std::string& why) { declined_.push_back(where_ + ": " + why); }
 
@@ -96,6 +98,45 @@ private:
     Node* str_lit(Node* like, const std::string& s) { return mk(like, ir::class_type("System.String"), ir::Lit{.value = s}); }
     Node* type_name(Node* like, const std::string& q) { return mk(like, ir::class_type(q), ir::TypeName{}); }
     static TypeP char_type() { return ir::prim_type(ir::Prim::U16, std::nullopt, ir::CharEncoding::Utf16); }
+
+    // ---- pointers
+    static bool has_pointer(const TypeP& t) {
+        if (!t) return false;
+        if (std::holds_alternative<ir::PtrType>(t->body)) return true;
+        if (const auto* a = std::get_if<ir::ArrayType>(&t->body)) return has_pointer(a->elem);
+        return false;
+    }
+
+    // Whether the unit holds a pointer anywhere: in a type, a declared variable or a computed value.
+    static bool uses_pointers(const ir::Unit& u) {
+        for (Node* t : u.types)
+            for (Node* n : ir::walk(t)) {
+                if (has_pointer(n->type)) return true;
+                if (const auto* l = ir::get<ir::Local>(n); l != nullptr && has_pointer(l->type)) return true;
+                if (const auto* p = ir::get<ir::Param>(n); p != nullptr && has_pointer(p->type)) return true;
+                if (const auto* f = ir::get<ir::FieldDecl>(n); f != nullptr && has_pointer(f->type)) return true;
+                if (const auto* m = ir::get<ir::MethodDecl>(n); m != nullptr && has_pointer(m->ret)) return true;
+            }
+        return false;
+    }
+
+    // The size of a type in bytes, for the allocations of arrays and malloc.
+    std::uint64_t size_of(const TypeP& t) {
+        if (const auto* p = t ? std::get_if<ir::PrimType>(&t->body) : nullptr) {
+            switch (p->prim) {
+                case ir::Prim::Bool: case ir::Prim::I8: case ir::Prim::U8: case ir::Prim::Char: return 1;
+                case ir::Prim::I16: case ir::Prim::U16: return 2;
+                case ir::Prim::I32: case ir::Prim::U32: case ir::Prim::F32: return 4;
+                default: return 8;
+            }
+        }
+        if (std::holds_alternative<ir::PtrType>(t->body)) return 8;
+        if (const auto* c = std::get_if<ir::ClassType>(&t->body)) {
+            const auto it = struct_sizes_.find(c->name);
+            if (it != struct_sizes_.end()) return it->second;
+        }
+        decline("the size of the type " + ir::to_text(*t));
+    }
 
     // ---- types
     TypeP mt(const TypeP& t) {
@@ -111,7 +152,14 @@ private:
         if (std::holds_alternative<ir::VoidType>(body)) return t;
         if (const auto* a = std::get_if<ir::ArrayType>(&body)) {
             if (a->rank != 1) decline("a multi-dimensional array type");
+            if (pointers_) return ir::pointer_to(mt(a->elem));   // (an array that can be passed as a pointer is one)
             return ir::array_of(mt(a->elem));
+        }
+        if (const auto* ptr = std::get_if<ir::PtrType>(&body)) {
+            if (!pointers_ || ptr->space != ir::AddressSpace::Flat || ptr->ref) decline("a pointer of this kind");
+            if (!ptr->to || std::holds_alternative<ir::VoidType>(ptr->to->body)) return ir::pointer_to(ir::void_type());
+            if (std::holds_alternative<ir::FnType>(ptr->to->body) || std::holds_alternative<ir::FnPtrType>(ptr->to->body)) decline("a function pointer");
+            return ir::pointer_to(mt(ptr->to));
         }
         if (const auto* c = std::get_if<ir::ClassType>(&body)) {
             if (structs_.count(c->name) != 0) return t;
@@ -122,12 +170,16 @@ private:
             if (c->name == "xunknown8") return ir::prim_type(ir::Prim::U64);
             decline("the type " + c->name + " (only the program's own structs are carried)");
         }
-        if (std::holds_alternative<ir::PtrType>(body)) decline("a pointer (C# needs unsafe code for it, which the plain lowering does not write yet)");
+        if (std::holds_alternative<ir::FnPtrType>(body) || std::holds_alternative<ir::FnType>(body)) decline("a function pointer");
         decline("the type " + ir::to_text(*t));
     }
 
     // ---- the unit
     Node* lower_unit(const ir::Unit& u) {
+        pointers_ = uses_pointers(u);
+        for (Node* t : u.types)
+            if (const auto* c = ir::get<ir::ClassDecl>(t); c != nullptr && c->layout)
+                if (const auto* r = std::get_if<ir::RecordType>(&c->layout->body)) struct_sizes_[c->qname.value_or(c->name.value_or(""))] = r->size;
         // the program's own structs and functions first, so a call or a type finds its name whatever the order
         for (Node* t : u.types) {
             if (const auto* c = ir::get<ir::ClassDecl>(t); c != nullptr && c->kind.value_or("") == "struct") structs_.insert(c->qname.value_or(c->name.value_or("")));
@@ -182,6 +234,7 @@ private:
         program.qname = kClass;
         program.kind = "class";
         program.mods = {"public", "static"};
+        if (pointers_) program.mods.push_back("unsafe");
         program.members = std::move(members);
         types.push_back(mk(nullptr, TypeP(), std::move(program)));
         ir::Unit out;
@@ -230,11 +283,16 @@ private:
     static bool has(const std::vector<std::string>& v, std::string_view x) { return std::find(v.begin(), v.end(), x) != v.end(); }
 
     // The value a declaration of an array without an initialiser is: C# needs the array made.
-    Node* array_default(Node* like, const TypeP& declared) {
+    Node* array_default(Node* like, const TypeP& declared, bool local = false) {
         const auto* a = declared ? std::get_if<ir::ArrayType>(&declared->body) : nullptr;
         if (a == nullptr) return nullptr;
         if (!a->count) decline("an array of no size");
         const TypeP type = mt(declared);
+        if (pointers_) {
+            const TypeP elem = mt(a->elem);
+            if (local) return mk(like, type, ir::StackAlloc{.elem = elem, .count = int_lit(like, static_cast<std::int64_t>(*a->count))});
+            return cast_to(like, type, native_call(like, "AllocZeroed", {size_t_of(like, static_cast<std::int64_t>(*a->count)), size_t_of(like, static_cast<std::int64_t>(size_of(elem)))}, ir::pointer_to(ir::void_type())));
+        }
         return mk(like, type, ir::NewArray{.elem = std::get<ir::ArrayType>(type->body).elem, .dims = {int_lit(like, static_cast<std::int64_t>(*a->count))}});
     }
 
@@ -294,7 +352,7 @@ private:
             SymP sym = std::make_shared<ir::Sym>(*l->sym);
             sym->type = mt(l->type);
             locals_[l->sym->name] = sym;
-            Node* init = l->init != nullptr ? value(l->init, sym->type) : std::holds_alternative<ir::ArrayType>(l->type->body) ? array_default(s, l->type) : default_of(s, sym->type);
+            Node* init = l->init != nullptr ? value(l->init, sym->type) : std::holds_alternative<ir::ArrayType>(l->type->body) ? array_default(s, l->type, true) : default_of(s, sym->type);
             return mk(s, TypeP(), ir::Local{.sym = sym, .type = sym->type, .init = init});
         }
         if (const auto* e = ir::get<ir::ExprStmt>(s)) {
@@ -391,6 +449,8 @@ private:
     Node* truth(Node* like, Node* e) {   // an expression as a condition
         if (is_bool(e->type)) return e;
         const TypeP zero_type = e->type;
+        if (zero_type && std::holds_alternative<ir::PtrType>(zero_type->body))   // a pointer is true when it is not null
+            return mk(like, ir::bool_type(), ir::Binary{.op = "!=", .left = e, .right = mk(like, zero_type, ir::Lit{})});
         Node* zero = is_float(zero_type) ? mk(like, zero_type, ir::Lit{.value = 0.0}) : mk(like, zero_type, ir::Lit{.value = std::int64_t{0}});
         return mk(like, ir::bool_type(), ir::Binary{.op = "!=", .left = e, .right = zero});
     }
@@ -407,13 +467,23 @@ private:
             return r;
         };
         if (const auto* l = ir::get<ir::Lit>(x)) {
-            if (std::holds_alternative<std::string>(l->value)) decline("a string (only printf's format and %s arguments are carried)");
+            if (std::holds_alternative<std::string>(l->value)) {
+                if (!pointers_) decline("a string (only printf's format and %s arguments are carried)");
+                return done(c_string(x, std::get<std::string>(l->value)));
+            }
             return done(mk(x, mt(x->type), *l));
         }
         if (const auto* nm = ir::get<ir::Name>(x)) return done(name(x, *nm));
         if (const auto* c = ir::get<ir::Cast>(x)) {
             if (x->type && std::holds_alternative<ir::VoidType>(x->type->body)) decline("a value cast to void");
             const TypeP to = mt(x->type);
+            if (to && std::holds_alternative<ir::PtrType>(to->body)) {
+                if (const auto* zero = ir::get<ir::Lit>(strip(c->x)); zero != nullptr && std::holds_alternative<std::int64_t>(zero->value) && std::get<std::int64_t>(zero->value) == 0)
+                    return done(mk(x, to, ir::Lit{}));   // (a null pointer constant)
+                Node* inner = rx(c->x, false);
+                if (inner->type && *inner->type == *to) return done(inner);
+                return done(mk(x, to, ir::Cast{.x = inner}));
+            }
             if (is_bool(to)) return truth(x, rx(c->x, false));   // `if (n)`: n != 0
             Node* inner = rx(c->x, false);
             if (!inner->type || *inner->type == *to) return done(inner);
@@ -444,7 +514,20 @@ private:
                 out.x = rx(u->x, false);
                 return done(mk(x, mt(x->type), std::move(out)));
             }
-            decline("the operator " + u->op + " (pointers: address-of and dereference)");
+            if (u->op == "*" && pointers_) return done(mk(x, mt(x->type), ir::Unary{.op = "*", .x = rx(u->x, false)}));
+            if (u->op == "&" && pointers_) {
+                Node* target = strip(u->x);
+                if (const auto* element = ir::get<ir::Index>(target)) {   // &a[i] is a + i
+                    const std::vector<Node*> idx = ir::statements(element->index);
+                    Node* base = rx(element->arr, false);
+                    return done(mk(x, mt(x->type), ir::Binary{.op = "+", .left = base, .right = rx(idx.front(), false)}));
+                }
+                if (!ir::is<ir::Name>(target) && !ir::is<ir::Select>(target)) decline("the address of an expression");
+                Node* place = rx(target, false);
+                if (const auto* g = ir::get<ir::Select>(place); g != nullptr && g->obj != nullptr && ir::is<ir::TypeName>(g->obj)) decline("the address of a global (a static field must be fixed)");
+                return done(mk(x, mt(x->type), ir::Unary{.op = "&", .x = place}));
+            }
+            decline("the operator " + u->op + " (pointers)");
         }
         if (const auto* a = ir::get<ir::Assign>(x)) {
             Node* target = rx(a->target, false);
@@ -465,7 +548,7 @@ private:
             Node* decayed = strip(ix->arr);
             for (const auto* dc = ir::get<ir::Cast>(decayed); dc != nullptr && dc->implicit; dc = ir::get<ir::Cast>(decayed)) decayed = strip(dc->x);   // the array decaying to a pointer
             Node* arr = rx(decayed, false);
-            if (!arr->type || !std::holds_alternative<ir::ArrayType>(arr->type->body)) decline("an index of a pointer");
+            if (!arr->type || !(std::holds_alternative<ir::ArrayType>(arr->type->body) || (pointers_ && std::holds_alternative<ir::PtrType>(arr->type->body)))) decline("an index of a pointer");
             return done(mk(x, mt(x->type), ir::Index{.arr = arr, .index = rx(idx[0], false)}));
         }
         if (const auto* s = ir::get<ir::Select>(x)) {
@@ -483,6 +566,7 @@ private:
     }
 
     Node* new_array(Node* x, const ir::NewArray& na) {
+        if (pointers_) decline("an array initialiser in a program with pointers (its arrays are allocated, not built)");
         const TypeP type = mt(x->type);
         const auto* a = std::get_if<ir::ArrayType>(&type->body);
         if (a == nullptr) decline("an array initialiser of a non-array");
@@ -511,6 +595,41 @@ private:
         if (const auto it = globals_.find(s->name); s->kind == ir::SymKind::Global && it != globals_.end())
             return mk(x, it->second->type, ir::Select{.obj = type_name(x, kClass), .sym = it->second});
         decline("the name " + s->name + " (a global defined elsewhere)");
+    }
+
+    // ---- native memory and text
+    Node* cast_to(Node* like, const TypeP& type, Node* x) { return mk(like, type, ir::Cast{.x = x}); }
+    Node* size_t_of(Node* like, std::int64_t n) { return mk(like, ir::class_type("nuint"), ir::Cast{.x = int_lit(like, n)}); }
+    Node* native_call(Node* like, const std::string& name, std::vector<Node*> args, const TypeP& ret) {
+        SymP sym = ir::make_sym(ir::SymKind::Method, name, "System.Runtime.InteropServices.NativeMemory", true);
+        for (const Node* a : args) sym->params.push_back(a->type);
+        sym->ret = ret;
+        ir::Call out;
+        out.target = type_name(like, "System.Runtime.InteropServices.NativeMemory");
+        out.sym = sym;
+        out.args = std::move(args);
+        return mk(like, ret, std::move(out));
+    }
+    Node* marshal_call(Node* like, const std::string& name, Node* arg, const TypeP& ret) {
+        SymP sym = ir::make_sym(ir::SymKind::Method, name, "System.Runtime.InteropServices.Marshal", true);
+        sym->params = {arg->type};
+        sym->ret = ret;
+        ir::Call out;
+        out.target = type_name(like, "System.Runtime.InteropServices.Marshal");
+        out.sym = sym;
+        out.args = {arg};
+        return mk(like, ret, std::move(out));
+    }
+    // A C string literal as the `sbyte*` it is in C: copied to unmanaged memory once, where the program mentions it.
+    Node* c_string(Node* like, const std::string& text) {
+        const TypeP bytes = ir::pointer_to(ir::prim_type(ir::Prim::I8));
+        Node* made = marshal_call(like, "StringToHGlobalAnsi", str_lit(like, text), ir::class_type("System.IntPtr"));
+        return cast_to(like, bytes, cast_to(like, ir::pointer_to(ir::void_type()), made));
+    }
+    // The text a `char*` points to, as a C# string.
+    Node* text_at(Node* like, Node* pointer) {
+        Node* raw = cast_to(like, ir::class_type("System.IntPtr"), cast_to(like, ir::pointer_to(ir::void_type()), pointer));
+        return marshal_call(like, "PtrToStringAnsi", raw, ir::class_type("System.String"));
     }
 
     // ---- calls
@@ -555,6 +674,19 @@ private:
             const auto* l = string_literal(c.args[0]);
             if (l == nullptr) decline("puts of something other than a string literal");
             return console_write(x, str_lit(x, std::get<std::string>(l->value) + "\n"));
+        }
+        if (pointers_) {
+            const TypeP any = ir::pointer_to(ir::void_type());
+            const auto arg = [&](std::size_t i) { return rx(c.args[i], false); };
+            const auto word = [&](Node* n) { return cast_to(x, ir::class_type("nuint"), n); };
+            if (fn == "malloc" && c.args.size() == 1) return native_call(x, "Alloc", {word(arg(0))}, any);
+            if (fn == "calloc" && c.args.size() == 2) return native_call(x, "AllocZeroed", {word(arg(0)), word(arg(1))}, any);
+            if (fn == "free" && c.args.size() == 1) return native_call(x, "Free", {cast_to(x, any, arg(0))}, ir::void_type());
+            if (fn == "memset" && c.args.size() == 3) {
+                Node* fill = native_call(x, "Fill", {cast_to(x, any, arg(0)), word(arg(2)), cast_to(x, ir::prim_type(ir::Prim::U8), arg(1))}, ir::void_type());
+                return fill;   // (memset's own result, the destination, is not carried: a statement only)
+            }
+            if (fn == "memcpy" && c.args.size() == 3) return native_call(x, "Copy", {cast_to(x, any, arg(1)), cast_to(x, any, arg(0)), word(arg(2))}, ir::void_type());
         }
         decline("the library function " + fn);
     }
@@ -606,8 +738,12 @@ private:
             flush();
             if (conv == 's') {
                 const auto* l = string_literal(arg);
-                if (l == nullptr) decline("printf %s of something other than a string literal");
-                pending += std::get<std::string>(l->value);
+                if (l != nullptr) {
+                    pending += std::get<std::string>(l->value);
+                    continue;
+                }
+                if (!pointers_) decline("printf %s of something other than a string literal");
+                parts.push_back(text_at(x, rx(arg, false)));
                 continue;
             }
             Node* v = rx(arg, false);

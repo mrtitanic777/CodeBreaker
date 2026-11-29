@@ -151,7 +151,7 @@ Run csharp(const CSharpToolchain& tools, const std::vector<stdfs::path>& files, 
     fresh_folder(work);
     const stdfs::path dll = work / (options.name + ".dll");
     const stdfs::path tmp = work / "tmp";
-    const Compiled compiled = tools.compile({.sources = files, .out_dll = dll, .tmp = tmp, .main = options.main});
+    const Compiled compiled = tools.compile({.sources = files, .out_dll = dll, .allow_unsafe = options.allow_unsafe, .tmp = tmp, .main = options.main});
     if (!compiled.ok) return {.log = first_errors(compiled.log)};
     const RunResult ran = tools.run(dll, {.args = options.args, .timeout = options.timeout, .tmp = tmp});
     if (!ran.exit_code) return {.ok = true, .exit = std::nullopt, .out = "", .err = "timeout", .log = compiled.log};

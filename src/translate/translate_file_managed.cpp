@@ -283,7 +283,7 @@ Result c_to_csharp(const stdfs::path& input, const stdfs::path& out, const stdfs
     }
     translating(1, 1, {});
     checking(0, 2, "Running the C# translation");
-    const dj::Run translation = dj::csharp(dj::CSharpToolchain::of(*sdk), files, judged / "run-trans");
+    const dj::Run translation = dj::csharp(dj::CSharpToolchain::of(*sdk), files, judged / "run-trans", {.allow_unsafe = true});
     checking(1, 2, "Comparing what both print");
     result = verdict_of(dj::compare(original, translation));
     checking(2, 2, {});
