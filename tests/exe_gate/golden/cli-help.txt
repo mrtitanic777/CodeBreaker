@@ -32,6 +32,10 @@ Also:
     compile SOURCE.c                CodeBreaker's compiler: C to an object, in this program (OpenWatcom's wcc /
                                     wcc386)
     link <linker arguments>         CodeBreaker's linker: objects to a program, in this program (OpenWatcom's wlink)
+    translate conform               the translator's conformance suite: each program of the corpus (one per language
+                                    construct, frozen as L2 with its reference output) through each back end of the
+                                    registry, built with the target's own toolchain, run and compared; a matrix of
+                                    agrees / refused / wrong / no-compile / not-wired
 
 `--corpus NAME` before or after any command selects another product's files (settings.json: corpora).
 --- files
