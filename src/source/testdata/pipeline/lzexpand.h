@@ -113,6 +113,8 @@ static uint4 int21_ax_cx_dx_ds(uint2 ax, uint2 cx, uint2 dx, uint2 ds) { codebre
 static uint4 int21_ax_cx_si_di(uint2 ax, uint2 cx, uint2 si, uint2 di) { codebreaker_int.ax = ax; codebreaker_int.cx = cx; codebreaker_int.si = si; codebreaker_int.di = di; codebreaker_int.set = 0x35; codebreaker_int21(); return (uint4)codebreaker_int.dx << 16 | codebreaker_int.ax; }
 static uint4 int21_ax_dx_ds(uint2 ax, uint2 dx, uint2 ds) { codebreaker_int.ax = ax; codebreaker_int.dx = dx; codebreaker_int.ds = ds; codebreaker_int.set = 0x49; codebreaker_int21(); return (uint4)codebreaker_int.dx << 16 | codebreaker_int.ax; }
 #define MK_FP(s, o) ((void __far *)(((uint4)(uint2)(s) << 16) | (uint2)(o)))
+#define FP_SEG(p) ((uint2)((uint4)(void __far *)(p) >> 16))
+#define FP_OFF(p) ((uint2)(uint4)(void __far *)(p))
 #define SEG_PTR(T, s) ((T __far *)((uint4)(uint2)(s) << 16))   /* a structure at the start of a segment */
 #define g_0030 (*(int2 *)0x30)
 #define g_0032 (*(int2 *)0x32)
@@ -124,12 +126,19 @@ static uint4 int21_ax_dx_ds(uint2 ax, uint2 dx, uint2 ds) { codebreaker_int.ax =
 #define g_003e (*(xunknown2 *)0x3e)
 #define g_0040 (*(xunknown2 *)0x40)
 #define g_0042 (*(xunknown2 *)0x42)
+#define g_0044 (*(xunknown4 *)0x44)
 #define g_0046 (*(int2 *)0x46)
+#define g_0048 (*(xunknown4 *)0x48)
 #define g_004a (*(int2 *)0x4a)
+#define g_004c (*(xunknown4 *)0x4c)
 #define g_004e (*(xunknown2 *)0x4e)
+#define g_0050 (*(xunknown4 *)0x50)
 #define g_0052 (*(int2 *)0x52)
+#define g_0054 (*(int2 *)0x54)
 #define g_0056 (*(int2 *)0x56)
+#define g_0058 (*(int2 *)0x58)
 #define g_005a (*(xunknown2 *)0x5a)
+#define g_005c (*(xunknown4 *)0x5c)
 #define g_005e (*(int2 *)0x5e)
 #define g_0087 (*(char *)0x87)
 #define g_0095 (*(char *)0x95)
@@ -147,48 +156,75 @@ static uint4 int21_ax_dx_ds(uint2 ax, uint2 dx, uint2 ds) { codebreaker_int.ax =
 #define g_0100 (*(xunknown2 *)0x100)
 #define g_0260 (*(int2 *)0x260)
 #define g_0262 (*(int2 *)0x262)
+#define g_0270 (*(int2 *)0x270)
 #define g_0272 (*(uint2 *)0x272)
 #define g_0274 (*(int2 *)0x274)
 #define g_0276 (*(int2 *)0x276)
 #define g_0278 (*(int2 *)0x278)
 #define g_0279 (*(uint1 *)0x279)
 #define g_027b (*(uint1 *)0x27b)
+#define g_027c (*(int2 *)0x27c)
 #define g_027e (*(int2 *)0x27e)
+#define g_0280 (*(uint2 *)0x280)
 #define g_0282 (*(int2 *)0x282)
 #define iRam1050035f (*(int2 __far *)(((uint4)(uint2)((uint4)(void __far *)&___EXPORTEDSTUB >> 16) << 16) | 0x35f))
 #define uRam10500071 (*(uint2 __far *)(((uint4)(uint2)((uint4)(void __far *)&___EXPORTEDSTUB >> 16) << 16) | 0x71))
 typedef struct s_LZSEEK_iVar5 s_LZSEEK_iVar5;
 _Packed struct s_LZSEEK_iVar5 { uint1 _pad_0[5]; uint2 f_5; int2 f_7; uint1 _pad_9[4]; uint2 f_d; int2 f_f; };
 typedef _Packed struct seg_sub_11_00D8_unaff_DS { uint1 _pad_0[164]; xunknown2 f_a4; xunknown2 f_a6; } seg_sub_11_00D8_unaff_DS;
-extern uint4 __far __stdcall FatalExit();
+#ifndef GMEM_MOVEABLE
+#define GMEM_MOVEABLE 0x2
+#endif
+#ifndef GMEM_ZEROINIT
+#define GMEM_ZEROINIT 0x40
+#endif
+#ifndef LZERROR_BADINHANDLE
+#define LZERROR_BADINHANDLE (-1)
+#endif
+#ifndef LZERROR_BADVALUE
+#define LZERROR_BADVALUE (-7)
+#endif
+#ifndef LZERROR_GLOBALLOC
+#define LZERROR_GLOBALLOC (-5)
+#endif
+#ifndef LZERROR_GLOBLOCK
+#define LZERROR_GLOBLOCK (-6)
+#endif
+#ifndef LZERROR_READ
+#define LZERROR_READ (-3)
+#endif
+#ifndef LZERROR_UNKNOWNALG
+#define LZERROR_UNKNOWNALG (-8)
+#endif
+extern uint4 __far __pascal FatalExit(int2);
 extern uint4 __far __stdcall DOS3CALL();
-extern uint4 __far __stdcall OutputDebugString();
-extern uint4 __far __stdcall FatalAppExit();
-extern uint4 __far __stdcall GlobalAlloc();
-extern uint4 __far __stdcall GlobalFree();
-extern uint4 __far __stdcall GlobalLock();
-extern uint4 __far __stdcall GlobalUnlock();
-extern uint4 __far __stdcall OpenFile();
-extern uint4 __far __stdcall _lclose();
-extern uint4 __far __stdcall _lread();
+extern uint4 __far __pascal OutputDebugString(void __far *);
+extern uint4 __far __pascal FatalAppExit(uint2, void __far *);
+extern uint4 __far __pascal GlobalAlloc(uint2, uint4);
+extern uint4 __far __pascal GlobalFree(uint2);
+extern uint4 __far __pascal GlobalLock(uint2);
+extern uint4 __far __pascal GlobalUnlock(uint2);
+extern uint4 __far __pascal OpenFile(void __far *, void __far *, uint2);
+extern uint4 __far __pascal _lclose(int2);
+extern uint4 __far __pascal _lread(int2, void __far *, uint2);
 extern uint4 __far __stdcall _lcreat();
-extern uint4 __far __stdcall _llseek();
+extern uint4 __far __pascal _llseek(int2, int4, int2);
 extern uint4 __far __stdcall _lopen();
-extern uint4 __far __stdcall _lwrite();
-extern uint4 __far __stdcall lstrcpy();
-extern uint4 __far __stdcall lstrcat();
-extern uint4 __far __stdcall lstrlen();
-extern uint4 __far __stdcall lstrcmp();
-extern uint4 __far __stdcall IsCharUpper();
-extern uint4 __far __stdcall IsCharLower();
+extern uint4 __far __pascal _lwrite(int2, void __far *, uint2);
+extern uint4 __far __pascal lstrcpy(void __far *, void __far *);
+extern uint4 __far __pascal lstrcat(void __far *, void __far *);
+extern uint4 __far __pascal lstrlen(void __far *);
+extern uint4 __far __pascal lstrcmp(void __far *, void __far *);
+extern uint4 __far __pascal IsCharUpper(int2);
+extern uint4 __far __pascal IsCharLower(int2);
 int2 __cdecl16far __export sub_1_0000(void);
 int2 __cdecl16far __export sub_1_00B2(void);
 int2 __cdecl16far __export sub_1_0116();
 int2 __stdcall16far __export LZINIT(int2 a1);
-int2 __stdcall16far __export GETEXPANDEDNAME(int2 a1, int2 a2, int2 a3, int2 a4);
-int2 __stdcall16far __export LZOPENFILE(int2 a1, void __far * a2, int2 a4, int2 a5);
-int2 __stdcall16far __export LZSEEK(int2 a1, int2 a2, int2 a3, int2 a4);
-int2 __stdcall16far __export LZREAD(int2 a1, int2 a2, int2 a3, int2 a4);
+int2 __stdcall16far __export GETEXPANDEDNAME(uint1 __far * a1, uint1 __far * a3);
+int2 __stdcall16far __export LZOPENFILE(int2 a1, void __far * a2, uint1 __far * a4);
+int2 __stdcall16far __export LZSEEK(uint1 __far * a1, uint1 __far * a3);
+int2 __stdcall16far __export LZREAD(int2 a1, uint1 __far * a2, int2 a4);
 xunknown2 __stdcall16far __export LZCLOSE(int2 a1);
 xunknown2 __stdcall16far __export WEP(int2 a1);
 int2 __cdecl16far __export LZSTART(void);
@@ -202,14 +238,14 @@ int2 __cdecl16far __export sub_6_0000();
 int2 __cdecl16far __export sub_6_00A4();
 int2 __cdecl16far __export sub_7_0000(int2 param_1, int2 param_2);
 int2 __cdecl16far __export sub_7_00F4();
-int2 __cdecl16far __export sub_7_01E0(code * param_1, xunknown2 param_2, int2 param_3, int2 param_4, int2 param_5, int2 param_6, int2 param_7);
+int2 __cdecl16far __export sub_7_01E0(code * param_1, xunknown2 param_2, int2 param_3, int2 param_4, uint1 __far * param_5, int2 param_7);
 int2 __cdecl16far __export sub_8_00AA();
 int2 __cdecl16far __export sub_8_01A2(int2 param_1, xunknown2 param_2);
 int2 __cdecl16far __export sub_8_01EC(void __far * param_1, xunknown1 param_3, xunknown1 param_4);
 int2 __cdecl16far __export sub_9_0000();
 int2 __cdecl16far __export sub_10_0000();
 int4 __cdecl16far __export sub_10_004E();
-int2 __cdecl16far __export sub_10_00A2(int2 param_1, int2 param_2, int2 param_3, int2 param_4);
+int2 __cdecl16far __export sub_10_00A2(uint1 __far * param_1, int2 param_3, int2 param_4);
 int2 __cdecl16far __export sub_10_0124(int2 param_1, int2 param_2);
 int4 __cdecl16far __export sub_10_01B6();
 int2 __cdecl16far __export sub_10_02A8(int2 param_1, int2 param_2);
@@ -255,14 +291,3 @@ int2 __cdecl16far __export ___EXPORTEDSTUB(void);
  *   lstrcpy                      KERNEL.88
  *   lstrlen                      KERNEL.90
  */
-
-/* SDK constants written into lzexpand.c, with the values the SDK headers give them */
-#ifndef GMEM_FIXED
-#define GMEM_FIXED 0x0
-#endif
-#ifndef GMEM_MODIFY
-#define GMEM_MODIFY 0x80
-#endif
-#ifndef GMEM_NOT_BANKED
-#define GMEM_NOT_BANKED 0x1000
-#endif
