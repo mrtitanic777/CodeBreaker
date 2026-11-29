@@ -38,4 +38,23 @@ std::string c_type(const Json& type);
 // The function's reads and writes of the table's globals as their names; how many.
 int name(Json& doc, const Table& table);
 
+// ---- tables: `*(T *)(i * sizeof(T) + 0x10)` is g_0010[i] ----------------------------------------------------------------------
+//
+// An array of the data segment the code indexes: a place `*(T near DS *)(E * n + B)` with n the size of T. Each base B inside the
+// segment read as one type of that size is an array g_<B> of it, declared in the header as the place it is (`#define g_0010
+// ((int2 *)0x10)`: the same address, the same code), its uses g_0010[E]. A base outside the segment is the same array indexed from a
+// bias -- the code indexes it by a handle that starts past 0 (LZEXPAND's g_0010[hf - 0x400], the decompiler's `hf * 2 + -0x7f0`) --
+// where exactly one array of that element size lies at a whole number of elements from it: g_0010[E - 0x400].
+using TableUses = std::map<std::pair<int, std::int64_t>, std::map<std::string, std::int64_t>>;   // (element size, base) -> {type: uses}
+struct Array {
+    std::string name;
+    std::string elem;   // L2 JSON text
+    int size = 2;
+};
+using Arrays = std::map<std::int64_t, Array>;   // base -> array
+void collect_tables(const Json& doc, TableUses& uses);
+// The bases in the segment indexed as one type, not a global of `scalars` by that name.
+Arrays decide_tables(const TableUses& uses, std::int64_t data_size, const Table& scalars);
+int name_tables(Json& doc, const Arrays& arrays, std::int64_t data_size);
+
 }  // namespace cb::decompile::globals16
