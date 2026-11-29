@@ -646,7 +646,13 @@ CB_TEST("app.convert.a_program_says_the_language_it_was_written_in_and_what_come
     const cb::app::convert::Plan cpp = cb::app::convert::standard_planner()(cb::testing::data_path("formats/testdata/language/msvc_cpp_md.exe"));
     CB_CHECK(cpp.route.has_value());
     CB_CHECK(cpp.language.find("Written in C++ (MSVC)") == 0);
-    CB_CHECK(cpp.language.find("not wired yet, so it comes back as C") != std::string::npos);   // said plainly: the C back end is the only one for native programs
+    CB_CHECK(cpp.language.find("it comes back as cpp17.") != std::string::npos);   // (it has a class of its own: Shape: the C++ route writes it)
+    // a C++ program with classes of its own (it has run-time type information to read them from) comes back as C++, on x64 and on x86
+    for (const char* zoo : {"zoo_x64_Od.exe", "zoo_x86_Od.exe"}) {
+        const cb::app::convert::Plan classes = cb::app::convert::standard_planner()(cb::testing::data_path(std::string("decompile/testdata/native_cpp/") + zoo));
+        CB_CHECK(classes.language.find("Written in C++ (MSVC)") == 0);
+        CB_CHECK(classes.language.find("it comes back as cpp17.") != std::string::npos);
+    }
     const cb::app::convert::Plan c = cb::app::convert::standard_planner()(cb::testing::data_path("formats/testdata/language/msvc_c_md.exe"));
     CB_CHECK(c.language.find("Written in C (MSVC)") == 0);
     CB_CHECK(c.language.find("it comes back as c.") != std::string::npos);

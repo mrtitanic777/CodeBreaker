@@ -45,6 +45,7 @@
 #include "formats/detect.hpp"
 #include "formats/media.hpp"
 #include "formats/pe.hpp"
+#include "symbols/cpp_classes.hpp"
 #include "formats/upx.hpp"
 #include "java/port.hpp"
 #include "java/tools.hpp"
@@ -532,13 +533,41 @@ Route cv_container_route() {
 
 // ---- which route a file takes ----------------------------------------------------------------------------------------------------
 
+// Whether a 32- or 64-bit Windows program has classes of its own that its run-time type information names: the decompiler then writes it as
+// C++ (decompile/cpp_l2, the C++17 back end's rules for native programs); without them it comes back as C.
+bool cv_has_native_classes(const stdfs::path& input) {
+    try {
+        const formats::pe::Image image = formats::pe::Image::open(input);
+        const auto own = [](const auto& classes) {
+            for (const auto& [key, c] : classes.classes) {
+                const std::string_view name = c.name;
+                if (c.primary() == nullptr || name == c.decorated || name.find('<') != std::string_view::npos || name.find('`') != std::string_view::npos) continue;
+                if (name.starts_with("std::") || name.starts_with("type_info") || name.starts_with("__") || name.starts_with("Concurrency::")) continue;
+                return true;
+            }
+            return false;
+        };
+        if (image.header().machine == formats::pe::kMachineX64) return own(symbols::cpp_classes::x64::find_classes(image));
+        if (image.header().machine == 0x14c) return own(symbols::cpp_classes::x86::find_classes(image));
+    } catch (const std::exception&) {
+    }
+    return false;
+}
+
 // What a program was written in, and the back end that follows from it (formats/language.hpp). The C back end is the one that writes native
-// programs today; another language's is said plainly not to be wired yet. Empty when detection says nothing.
+// programs; the C++17 back end writes a C++ program that has classes of its own (cv_has_native_classes); another language's is said plainly
+// not to be wired yet. Empty when detection says nothing.
 std::string cv_language_note(const stdfs::path& input) {
     try {
         const formats::language::Verdict verdict = formats::language::detect(input);
         if (verdict.primary() == nullptr) return {};
-        return formats::language::back_end(verdict, formats::language::Table::standard(), [](std::string_view id) { return id == "c"; }).note;
+        const bool classes = cv_has_native_classes(input);
+        std::string note = formats::language::back_end(verdict, formats::language::Table::standard(),
+                                                       [&](std::string_view id) { return id == "c" || (id == "cpp17" && classes); }).note;
+        const std::string unwired = "back end for native programs is not wired yet, so it comes back as C.";
+        if (note.find(unwired) != std::string::npos && verdict.primary()->language == "cpp")
+            note = note.substr(0, note.find(": the ")) + ": it has no class of its own (no run-time type information to read one from), so it comes back as C.";
+        return note;
     } catch (const std::exception&) {
         return {};
     }

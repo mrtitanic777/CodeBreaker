@@ -154,6 +154,10 @@ private:
     void body(const ir::Suite& suite);
     void block_body(const std::vector<Node*>& stmts);
     std::string expr(Node* e, int min_prec = 0);
+    std::string coerced(Node* value, const TypeP& want, int min_prec);   // the value, converted when it is a pointer and a number is wanted (or the other way round)
+    TypeP type_of(Node* n);
+    TypeP element_of(const ir::Index& ix);
+    TypeP ret_type_;
     std::string expr_inner(Node* e, int& prec);
     std::string args_text(const std::vector<Node*>& args);
     std::string lit_text(Node* e);
@@ -424,6 +428,7 @@ void Writer::write_method_body(const ir::ClassDecl& c, Node* node) {
     }
     current_class_ = &c;
     local_types_.clear();
+    ret_type_ = m.ret;
     for (Node* n : ir::walk(node))
         if (const auto* l = ir::get<ir::Local>(n)) local_types_[l->sym->name] = l->type;
     line(method_head(c, m, false) + init + " {");
@@ -453,6 +458,7 @@ void Writer::write_function(Node* node) {
     for (const std::string& c : m.comments) comment += "// " + c + "\n";
     if (!comment.empty()) out_ += comment;
     local_types_.clear();
+    ret_type_ = m.ret;
     for (Node* n : ir::walk(node))
         if (const auto* l = ir::get<ir::Local>(n)) local_types_[l->sym->name] = l->type;
     line(decl(m.ret ? m.ret : ir::void_type(), m.name.value_or("f") + "(" + params_text(m.params, true) + ")") + " {");
@@ -498,10 +504,10 @@ void Writer::stmt(Node* s) {
     } else if (const auto* l = ir::get<ir::Local>(s)) {
         local_types_[l->sym->name] = l->type;
         std::string text = decl(l->type, l->sym->name);
-        if (l->init != nullptr) text += " = " + expr(l->init, kAssign + 1);
+        if (l->init != nullptr) text += " = " + coerced(l->init, l->type, kAssign + 1);
         line(text + ";");
     } else if (const auto* e = ir::get<ir::ExprStmt>(s)) {
-        line(expr(e->expr) + ";");
+        if (!ir::is<ir::Empty>(e->expr)) line(expr(e->expr) + ";");
     } else if (const auto* i = ir::get<ir::If>(s)) {
         line("if (" + expr(i->cond) + ") {");
         body(i->then);
@@ -552,7 +558,7 @@ void Writer::stmt(Node* s) {
         }
         line("}");
     } else if (const auto* r = ir::get<ir::Return>(s)) {
-        line(r->expr != nullptr ? "return " + expr(r->expr) + ";" : std::string("return;"));
+        line(r->expr != nullptr ? "return " + coerced(r->expr, ret_type_, 0) + ";" : std::string("return;"));
     } else if (ir::is<ir::Break>(s)) {
         line("break;");
     } else if (ir::is<ir::Continue>(s)) {
@@ -618,16 +624,7 @@ std::string Writer::cast_text(Node* e) {
     const auto& c = *ir::get<ir::Cast>(e);
     const TypeP& to = e->type;
     TypeP from = c.x ? c.x->type : TypeP();
-    if (const auto* ix = ir::get<ir::Index>(c.x)) {   // (an element: what the pointer or array holds)
-        from = ix->elem;
-        TypeP at = ix->arr ? ix->arr->type : TypeP();
-        if (!at)
-            if (const auto* an = ir::get<ir::Name>(ix->arr); an != nullptr && an->sym) at = an->sym->type ? an->sym->type : local_types_[an->sym->name];
-        if (!from && at) {
-            if (const auto* p = std::get_if<ir::PtrType>(&at->body)) from = p->to;
-            else if (const auto* a = std::get_if<ir::ArrayType>(&at->body)) from = a->elem;
-        }
-    }
+    if (const auto* ix = ir::get<ir::Index>(c.x)) from = element_of(*ix);   // (an element: what the pointer or array holds)
     if (!from)
         if (const auto* nm = ir::get<ir::Name>(c.x)) {
             from = nm->sym ? nm->sym->type : TypeP();
@@ -652,6 +649,38 @@ std::string Writer::cast_text(Node* e) {
     }
     if (to && (is_prim(to) || is_scalar_class(to)) && (!from || is_prim(from) || is_scalar_class(from))) return "static_cast<" + t + ">(" + expr(c.x) + ")";
     return "(" + t + ")" + expr(c.x, kUnary);
+}
+
+TypeP Writer::element_of(const ir::Index& ix) {
+    TypeP at = ix.arr ? ix.arr->type : TypeP();
+    if (!at) at = type_of(ix.arr);
+    if (at) {
+        if (const auto* p = std::get_if<ir::PtrType>(&at->body)) return p->to;
+        if (const auto* a = std::get_if<ir::ArrayType>(&at->body)) return a->elem;
+    }
+    return ix.elem;
+}
+
+TypeP Writer::type_of(Node* n) {
+    if (n == nullptr) return TypeP();
+    if (const auto* ix = ir::get<ir::Index>(n)) return element_of(*ix);   // (an Index's own type is the pointer's)
+    if (n->type) return n->type;
+    if (const auto* nm = ir::get<ir::Name>(n); nm != nullptr && nm->sym) {
+        if (nm->sym->type) return nm->sym->type;
+        if (const auto it = local_types_.find(nm->sym->name); it != local_types_.end()) return it->second;
+    }
+    return TypeP();
+}
+
+std::string Writer::coerced(Node* value, const TypeP& want, int min_prec) {
+    const TypeP have = type_of(value);
+    std::string text = expr(value, min_prec);
+    if (!have || !want) return text;
+    const auto addressy = [](const TypeP& t) { return is_ptr(t) || is_fnptr(t) || std::holds_alternative<ir::ArrayType>(t->body); };
+    const bool a = addressy(have), b = addressy(want);
+    if (a == b || std::holds_alternative<ir::VoidType>(want->body)) return text;
+    if (is_zero_lit(value)) return b ? "nullptr" : text;
+    return "reinterpret_cast<" + type_text(want) + ">(" + expr(value) + ")";
 }
 
 std::string Writer::expr(Node* e, int min_prec) {
@@ -706,7 +735,7 @@ std::string Writer::expr_inner(Node* e, int& prec) {
     }
     if (const auto* a = ir::get<ir::Assign>(e)) {
         prec = kAssign;
-        return expr(a->target, kUnary) + " " + a->op.value_or("") + "= " + expr(a->value, kAssign);
+        return expr(a->target, kUnary) + " " + a->op.value_or("") + "= " + (a->op ? expr(a->value, kAssign) : coerced(a->value, type_of(a->target), kAssign));
     }
     if (const auto* c = ir::get<ir::Cond>(e)) {
         prec = kCond;

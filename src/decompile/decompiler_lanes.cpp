@@ -688,7 +688,15 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
                    const formats::pe::Image image = formats::pe::Image::open(module);
                    const symbols::cpp_classes::x86::Classes classes = symbols::cpp_classes::x86::find_classes(image);
                    if (classes.classes.empty()) return false;
-                   const std::vector<Va> carved = lanes_carved_functions(module);
+                   std::vector<Va> carved = lanes_carved_functions(module);
+                   {   // (the functions the classes' tables hold are in the program whether or not the carve reaches them)
+                       std::set<Va> have(carved.begin(), carved.end());
+                       for (const auto& [key, cls] : classes.classes)
+                           for (const auto& t : cls.vtables)
+                               for (const std::uint32_t slot : t.slots)
+                                   if (have.insert(static_cast<Va>(slot)).second) carved.push_back(static_cast<Va>(slot));
+                       std::sort(carved.begin(), carved.end());
+                   }
                    c_text::Decompiled raw_out = raw(module, carved, scratch_for({"decompiler", stem}));
                    std::map<std::string, translate::ir::Node*> trees;
                    for (const auto& [n, notes] : raw_out.notes)

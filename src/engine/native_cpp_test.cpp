@@ -95,15 +95,22 @@ CB_TEST("engine.native_cpp.an_x64_program_comes_back_as_classes_that_compile_and
     }
 });
 
-CB_TEST("engine.native_cpp.an_x86_program_comes_back_as_its_classes", [] {
+CB_TEST("engine.native_cpp.an_x86_program_comes_back_as_classes_that_compile_and_behave_the_same", [] {
     CB_WINDOWS_ONLY("it runs Visual C++ and the programs");
     std::optional<config::Config> config;
     if (!ready(config)) return;
     fs::ScopedTempDir state("cb-native-cpp-state");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
     LaneKit kit(config::Config::load(config->checkout_root()));
-    for (const char* build : {"zoo_x86_Od", "zoo_x86_O2"}) {
-        const Measured m = measure(kit, build, "x86");
+    {
+        const Measured m = measure(kit, "zoo_x86_Od", "x86");
+        CB_CHECK(m.classes >= 5);
+        CB_CHECK(m.members >= 16);
+        CB_CHECK(m.compiled);
+        CB_CHECK(m.same);
+    }
+    {   // (optimised: the constructor of Dog is inlined into the function that allocates it, which cannot be written as a C++ constructor yet)
+        const Measured m = measure(kit, "zoo_x86_O2", "x86");
         CB_CHECK(m.classes >= 5);
         CB_CHECK(m.members >= 10);
     }
