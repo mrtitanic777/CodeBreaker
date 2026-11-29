@@ -414,3 +414,27 @@ Globals by address 165 -> 96, globals named by offset 150 -> 219 (still placehol
 Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules; 14 images byte-identical to fix 4's, USER's
 differs, so `regress all15 --runs 1` on this build: PASS (5m13s; USER C 576 / gated 40, GDI 132 / 16, as fix 4); decompile.globals16.* 2/2, decompile area 389/389, build.source_* 7/7,
 engine.win16.* 15/15; the default unity cb_tests builds.
+
+### Fix 6: a long and its low word are one global (decompile/globals16)
+
+Item 1 of gap 2 begins where the code does not change. What fix 5 left by address is mostly far pointers kept as numbers: LZEXPAND's
+0x44, 0x48, 0x50 and 0x5c are read as four bytes (`*(DWORD *)0x44`, the decompiler's xunknown4) and as their low word (the offset,
+`*(int *)0x44`), the segment beside them a global of its own (g_0046). An offset read and written only as numbers of two and four
+bytes is now the long (its real type, else its bytes: DWORD), its low word read by a cast to the word (`(int)g_0044`: the same load);
+a store of the word alone keeps the place, as does anything else of the word. The next steps -- the long as the far pointer it is
+(`BYTE __far *`), its two half-stores one store, `MK_FP(seg, off + n)` pointer arithmetic -- change the code and come with the boot.
+
+| kind | after fix 5 | after fix 6 |
+|---|---:|---:|
+| names | 1,136 | 1,136 |
+| types | 36 | 36 |
+| expressions | 644 | 626 |
+| constants | 210 | 150 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+Globals by address 96 -> 36 (the curated C has 10), hex numbers 186 -> 126, casts 447 -> 429.
+
+Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules, and the 15 images byte-identical to fix 5's
+(which regress booted); decompile.globals16.* 3/3, decompile area 390/390; the default unity cb_tests builds.

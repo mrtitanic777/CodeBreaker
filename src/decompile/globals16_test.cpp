@@ -65,4 +65,34 @@ CB_TEST("decompile.globals16.bytes_stored_or_read_unsigned", [] {
     CB_CHECK_EQ(g16::c_type(json::parse(t.at(0x40).type)), std::string("uint2"));
 });
 
+CB_TEST("decompile.globals16.a_long_and_its_low_word", [] {
+    const Json i16 = {{"kind", "i16"}}, u32 = {{"kind", "u32"}};
+    // 0x44: read as a DWORD and as its low word (int); 0x48: the same, but its low word is also stored alone
+    Json f = {{"node", "MethodDecl"},
+              {"body", Json::array({{{"node", "Return"}, {"expr", g16_place(0x44, u32)}},
+                                   {{"node", "Return"}, {"expr", g16_place(0x44, i16)}},
+                                   {{"node", "Return"}, {"expr", g16_place(0x48, u32)}},
+                                   {{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", g16_place(0x48, i16)}, {"value", g16_place(0x48, i16)}}}}})}};
+    g16::Uses uses;
+    g16::collect(f, uses);
+    const g16::Table t = g16::decide(uses, 0x100);
+    CB_CHECK_EQ(g16::c_type(json::parse(t.at(0x44).type)), std::string("uint4"));
+    CB_CHECK_EQ(g16::name(f, t), 4);   // 0x44 twice, 0x48 as the long and its word read; the word stored alone keeps the place
+    CB_CHECK_EQ(f["body"][1]["expr"].value("node", ""), std::string("Cast"));
+    CB_CHECK_EQ(f["body"][1]["expr"]["x"]["sym"].value("name", ""), std::string("g_0044"));
+    CB_CHECK_EQ(f["body"][3]["expr"]["target"].value("node", ""), std::string("Unary"));
+    CB_CHECK_EQ(f["body"][3]["expr"]["value"].value("node", ""), std::string("Cast"));
+    // as bytes alone (xunknown4, xunknown2: the decompiler's): the long's bytes, its word read by a cast, stored alone a place
+    const Json x2 = {{"kind", "class"}, {"name", "xunknown2"}}, x4 = {{"kind", "class"}, {"name", "xunknown4"}};
+    Json b = {{"node", "MethodDecl"},
+              {"body", Json::array({{{"node", "Return"}, {"expr", g16_place(0x50, x4)}},
+                                   {{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", g16_place(0x50, x2)}, {"value", g16_place(0x50, x2)}}}}})}};
+    g16::Uses bu;
+    g16::collect(b, bu);
+    const g16::Table bt = g16::decide(bu, 0x100);
+    CB_CHECK_EQ(g16::name(b, bt), 2);
+    CB_CHECK_EQ(b["body"][1]["expr"]["target"].value("node", ""), std::string("Unary"));
+    CB_CHECK_EQ(b["body"][1]["expr"]["value"].value("node", ""), std::string("Cast"));
+});
+
 }  // namespace

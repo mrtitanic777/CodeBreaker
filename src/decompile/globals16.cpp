@@ -114,8 +114,29 @@ Table decide(const Uses& uses, std::int64_t data_size) {
             else if (real && *real != text) one = false;
             else real = text;
         }
-        if (one) out[offset] = {std::format("g_{:04x}", offset), real ? *real : *bytes};
-        else if (numbers && size && most_n >= 0) out[offset] = {std::format("g_{:04x}", offset), most};
+        if (one) {
+            out[offset] = {std::format("g_{:04x}", offset), real ? *real : *bytes};
+            continue;
+        }
+        if (numbers && size && most_n >= 0) {
+            out[offset] = {std::format("g_{:04x}", offset), most};
+            continue;
+        }
+        // numbers of two sizes, a long and its low word (a file position, or a far pointer's offset beside its segment): the long, its
+        // low word read by a cast to the word (the same load); a store of the word alone keeps the place
+        std::string wide;
+        std::int64_t wide_n = -1;
+        bool longs = true;
+        for (const auto& [text, n] : types) {
+            const Json t = json::parse(text);
+            const int s = g16_size(t);
+            longs = longs && g16_number(t) && (s == 2 || s == 4);
+            if (s == 4 && (g16_bytes(t) ? wide_n < 0 : n > wide_n || g16_bytes(json::parse(wide)))) {   // (a real type over its bytes)
+                wide = text;
+                wide_n = n;
+            }
+        }
+        if (longs && wide_n >= 0 && offset + 4 <= data_size) out[offset] = {std::format("g_{:04x}", offset), wide};
     }
     return out;
 }
@@ -154,9 +175,11 @@ int name(Json& doc, const Table& table) {
         const Json global = json::parse(g->second.type);
         bool cast = false;
         if (used != g->second.type) {
-            if (g16_bytes(*p->second) && (stored || g16_unsigned(global))) {
+            if (g16_bytes(*p->second) && g16_size(*p->second) == g16_size(global) && (stored || g16_unsigned(global))) {
             } else if (g16_number(*p->second) && g16_number(global) && g16_size(*p->second) == g16_size(global) && !lvalue) {
                 cast = !stored;
+            } else if (g16_number(*p->second) && g16_number(global) && g16_size(*p->second) == 2 && g16_size(global) == 4 && !lvalue && !stored) {
+                cast = true;   // (a long's low word, read)
             } else {
                 return false;
             }
