@@ -438,3 +438,30 @@ Globals by address 96 -> 36 (the curated C has 10), hex numbers 186 -> 126, cast
 
 Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules, and the 15 images byte-identical to fix 5's
 (which regress booted); decompile.globals16.* 3/3, decompile area 390/390; the default unity cb_tests builds.
+
+### Fix 7: a far pointer put together from its own words is the pointer (decompile/farptr16), and is written far
+
+The decompiler reads a far pointer kept in four bytes as its two words and builds the address again from them:
+`MK_FP((int)((DWORD)g_0044 >> 0x10), (int)g_0044 + i)`. That is the pointer plus i bytes, and farptr16 (a pass on L2 after
+globals16 and calls16) writes it so: `(BYTE __far *)g_0044 + i` (Watcom's far pointer arithmetic changes the offset alone, as MK_FP's
+does), the pointer itself where the offset is the low word alone, of the type the MK_FP was read as.
+
+Writing it found a bug of the C back end: a cast L2 types as a far pointer of a four-byte number was written without `__far`
+(`*(BYTE *)g_0050`, before fix 5 `*(BYTE *)*(DWORD *)0x50`) -- in the medium model a near pointer, the long's offset alone through
+DS, where the original reads through the long's segment (LZEXPAND's decoder sub_9_0000, its byte readers sub_6_0000 and sub_6_00A4:
+C the build kept, which the zero-argument runs do not reach). Such a cast, and a cast of far pointer arithmetic, is now written far
+(passes2 far_concat_casts): `*(BYTE __far *)g_0050`.
+
+| kind | after fix 6 | after fix 7 |
+|---|---:|---:|
+| names | 1,136 | 1,132 |
+| types | 36 | 36 |
+| expressions | 626 | 607 |
+| constants | 150 | 146 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+Word-splitting 87 -> 79 (MK_FP and `>> 0x10`), casts 429 -> 418, names 1,136 -> 1,132.
+
+Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules; 12 images byte-identical to fix 6's, GDI's, USER's and LZEXPAND's differ, so `regress all15 --runs 1` on this build: PASS (5m00s; USER C 576 / gated 40, GDI 132 / 16, LZEXPAND 32 / 0); decompile.farptr16.* 1/1, decompile area 391/391, build.source_* 7/7, engine.win16.* 15/15; the default unity cb_tests builds.
