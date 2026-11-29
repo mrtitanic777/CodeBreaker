@@ -52,9 +52,42 @@ call :case HelloDecompile-module HelloDecompile\HelloDecompile.exe "%FMT%\lz32.d
 call :case DisasmAnyCpu-tour DisasmAnyCpu\DisasmAnyCpu.exe
 call :case DisasmAnyCpu-bytes DisasmAnyCpu\DisasmAnyCpu.exe z80 3E12CD3412C9 0x100
 call :case DisasmAnyCpu-binary DisasmAnyCpu\DisasmAnyCpu.exe --binary "%FMT%\lz32.dll" 12
+call :case Emulate-tour Emulate\Emulate.exe
+call :case Emulate-trace Emulate\Emulate.exe --trace
+call :case Emulate-bytes Emulate\Emulate.exe z80 3E053D20FD76 0 0x5
+call :case WalkL2-function WalkL2\WalkL2.exe "%FMT%\lz32.dll" LZCopy
+call :case WalkL2-read WalkL2\WalkL2.exe --read "%ROOT%\src\translate\testdata\csharp_sieve.l2.json"
+call :case Translate-list Translate\Translate.exe --list
+call :case Translate-python Translate\Translate.exe "%ROOT%\samples\Translate\primes.py" cpp17 "%RUN%\out\primes-cpp17"
+rem the win32 judge builds with OpenWatcom, which an installed SDK finds only through CB_OPENWATCOM (the checkout's toolchains folder here)
+set "CB_OPENWATCOM=%ROOT%\toolchains\openwatcom\rel"
+if not exist "%CB_OPENWATCOM%\binnt64" (
+  echo   JudgeTwoBuilds: FAIL, OpenWatcom is not at %CB_OPENWATCOM%
+  set FAILED=1
+) else (
+  call :case JudgeTwoBuilds-module JudgeTwoBuilds\JudgeTwoBuilds.exe "%FMT%\lz32.dll"
+  call :case JudgeTwoBuilds-function JudgeTwoBuilds\JudgeTwoBuilds.exe "%FMT%\lz32.dll" LZCopy
+)
+set CB_OPENWATCOM=
+rem sample 10 is Python (ctypes) on the installed DLL: run, not built
+call :pycase FromPython "%FMT%\lz32.dll"
 if %FAILED% EQU 0 (echo SDK samples: PASS ^(started %T0%, ended %TIME%^)) else echo SDK samples: FAIL
 if %FAILED% EQU 0 rmdir /s /q "%RUN%\out"
 exit /b %FAILED%
+
+rem :pycase NAME ARGS... -- runs samples\NAME\main.py with Python on the installed SDK, and compares its output as :case does
+:pycase
+set NAME=%1
+shift
+set ARGS=
+:pycase_args
+if "%~1"=="" goto pycase_run
+set ARGS=%ARGS% %1
+shift
+goto pycase_args
+:pycase_run
+python -I "%ROOT%\samples\%NAME%\main.py" --sdk "%PREFIX%" --state "%RUN%\state"%ARGS% > "%RUN%\out\%NAME%.txt" 2> "%RUN%\out\%NAME%.err"
+goto case_check
 
 rem :case NAME EXE ARGS... -- runs build\samples\EXE with ARGS (state in build\sdk-run\state) and compares its stdout with the golden
 :case
@@ -70,6 +103,7 @@ shift
 goto case_args
 :case_run
 "%SB%\%EXE%" --state "%RUN%\state"%ARGS% > "%RUN%\out\%NAME%.txt" 2> "%RUN%\out\%NAME%.err"
+:case_check
 if errorlevel 1 (
   echo   %NAME%: FAIL, exit code %ERRORLEVEL%
   type "%RUN%\out\%NAME%.err"

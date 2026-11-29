@@ -1,0 +1,72 @@
+Z80: the sum of 1 to 10
+  z80, 11 bytes at 0000
+    0000  LD     HL,0x8000
+  step 1: pc=0003 (ran)
+    0003  LD     B,0xa
+  step 2: pc=0005 (ran)
+    0005  XOR    A
+  step 3: pc=0006 (ran)
+    0006  ADD    A, B
+    0007  DJNZ   0x6
+    0006  ADD    A, B
+    0007  DJNZ   0x6
+    0006  ADD    A, B
+    0007  DJNZ   0x6
+    0006  ADD    A, B
+    0007  DJNZ   0x6
+    0006  ADD    A, B
+    0007  DJNZ   0x6
+    0006  ADD    A, B
+    0007  DJNZ   0x6
+    0006  ADD    A, B
+    0007  DJNZ   0x6
+    0006  ADD    A, B
+    0007  DJNZ   0x6
+    0006  ADD    A, B
+    0007  DJNZ   0x6
+    0006  ADD    A, B
+    0007  DJNZ   0x6
+    write ram:8000 = 37
+    0009  LD     (HL),A
+  run: 21 more steps, at the stop address, pc=000a, 24 in all
+  AF=3720 BC=0000 DE=0000 HL=8000 I=00 R=00 AF_=0000 BC_=0000
+  DE_=0000 HL_=0000 PC=000a SP=0000 IX=0000 IY=0000 rCBAR=00 rCBR=00
+  rBBR=00 DECOMPILE_MODE=00 MEMPTR=0000
+  A = 55, (8000) = 55
+
+6502: a count down into memory
+  6502, 10 bytes at 8000
+    8000  LDX    #0x5
+  step 1: pc=8002 (ran)
+    8002  TXA    
+  step 2: pc=8003 (ran)
+    write RAM:0205 = 05
+    8003  STA    0x200,X
+  step 3: pc=8006 (ran)
+    8006  DEX    
+    8007  BNE    0x8002
+    8002  TXA    
+    write RAM:0204 = 04
+    8003  STA    0x200,X
+    8006  DEX    
+    8007  BNE    0x8002
+    8002  TXA    
+    write RAM:0203 = 03
+    8003  STA    0x200,X
+    8006  DEX    
+    8007  BNE    0x8002
+    8002  TXA    
+    write RAM:0202 = 02
+    8003  STA    0x200,X
+    8006  DEX    
+    8007  BNE    0x8002
+    8002  TXA    
+    write RAM:0201 = 01
+    8003  STA    0x200,X
+    8006  DEX    
+    8007  BNE    0x8002
+  run: 18 more steps, at the stop address, pc=8009, 21 in all
+  A=01 X=00 Y=00 P=00 PC=8009 SP=0000 N=00 V=00
+  B=00 D=00 I=00 Z=01 C=00 BCD=00
+  $0200..$0205 = 00 01 02 03 04 05
+  X set to 42

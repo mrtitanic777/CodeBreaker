@@ -1,0 +1,38 @@
+lz32.dll LZCopy at 0xbfea11aa
+MethodDecl (decl) LZCopy
+  Param (decl) a1
+  Param (decl) a2
+  Local (stmt) iVar1
+  Local (stmt) iVar2
+  Local (stmt) iVar3
+  ExprStmt (stmt)
+    Assign (expr)
+      Name (expr) iVar1 : i16
+      Call (expr) : i16
+        Name (expr) func_0xbfea1430
+        Name (expr) a1 : i32
+  If (stmt)
+    Binary (expr) : bool
+      Name (expr) iVar1 : i16
+      Lit (expr) : i16
+    ExprStmt (stmt)
+      Assign (expr)
+        Name (expr) iVar2 : i16
+        Call (expr) : i16
+          Name (expr) func_0xbfea1430
+          Name (expr) a1 : i32
+    If (stmt)
+      Binary (expr) : bool
+        Name (expr) iVar2 : i16
+        Lit (expr) : i16
+      ExprStmt (stmt)
+        Assign (expr)
+          Name (expr) iVar3 : i32
+          Call (expr) : i32
+      Return (stmt)
+        Name (expr) iVar3 : i32
+  Return (stmt)
+    Lit (expr) : i32
+
+37 nodes: Assign 3 Binary 2 Call 3 ExprStmt 3 If 2 Lit 3 Local 3 MethodDecl 1 Name 13 Param 2 Return 2
+written as 7506 bytes of L2 JSON and read back: the same tree

@@ -1,0 +1,69 @@
+csharp_sieve.l2.json
+Module (decl)
+  Unit (decl)
+    ClassDecl (decl) Program  line 8
+      FieldDecl (decl) Limit  line 10
+        Lit (expr) : i32  line 10
+      FieldDecl (decl) memo  line 11
+      FieldDecl (decl) calls  line 12
+      MethodDecl (decl) <clinit>  line 14
+        Block (stmt)  line 14
+          ExprStmt (stmt)  line 16
+      ClassDecl (decl) Counter  line 19
+        FieldDecl (decl) Hits  line 21
+        MethodDecl (decl) Hit  line 22
+          Block (stmt)  line 22
+        MethodDecl (decl) .ctor  line 19
+          Block (stmt)  line 19
+      MethodDecl (decl) Fib  line 25
+        Param (decl) n  line 25
+        Block (stmt)  line 26
+          ExprStmt (stmt)  line 27
+          If (stmt)  line 28
+          If (stmt)  line 30
+          Return (stmt)  line 32
+      MethodDecl (decl) MergeSort  line 35
+        Param (decl) a  line 35
+        Param (decl) tmp  line 35
+        Param (decl) lo  line 35
+        Param (decl) hi  line 35
+        Block (stmt)  line 36
+          If (stmt)  line 37
+          Local (stmt) mid  line 39
+          ExprStmt (stmt)  line 40
+          ExprStmt (stmt)  line 41
+          Local (stmt) i  line 42
+          Local (stmt) j  line 42
+          Local (stmt) k  line 42
+          While (stmt)  line 43
+          While (stmt)  line 45
+          While (stmt)  line 47
+          For (stmt)  line 49
+      MethodDecl (decl) Main  line 53
+        Block (stmt)  line 54
+          Local (stmt) composite  line 55
+          Local (stmt) count  line 56
+          For (stmt)  line 57
+          ExprStmt (stmt)  line 65
+          ExprStmt (stmt)  line 67
+          Local (stmt) data  line 69
+          ExprStmt (stmt)  line 70
+          ExprStmt (stmt)  line 71
+          Local (stmt) pascal  line 73
+          For (stmt)  line 74
+          ExprStmt (stmt)  line 81
+          Local (stmt) m  line 83
+          For (stmt)  line 84
+          Local (stmt) sq  line 87
+          For (stmt)  line 88
+          ExprStmt (stmt)  line 96
+          Local (stmt) counter  line 98
+          Local (stmt) n  line 99
+          DoWhile (stmt)  line 100
+          ExprStmt (stmt)  line 107
+          Labeled (stmt)  line 108
+          For (stmt)  line 110
+          ExprStmt (stmt)  line 118
+
+537 nodes: Assign 18 Binary 45 Block 12 Break 1 Call 16 ClassDecl 2 Concat 7 Cond 2 Continue 1 CtorCall 1 DoWhile 1 ExprStmt 29 FieldDecl 4 For 11 Goto 1 If 6 Index 35 Labeled 1 Length 3 Lit 83 Local 24 MethodDecl 6 Module 1 Name 143 New 1 NewArray 8 Param 5 Paren 1 Return 4 Select 14 This 1 TypeName 25 Unary 21 Unit 1 While 3
+written as 269051 bytes of L2 JSON and read back: the same tree

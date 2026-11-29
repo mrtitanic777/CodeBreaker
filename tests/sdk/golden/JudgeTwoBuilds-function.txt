@@ -1,0 +1,7 @@
+lz32.dll: the pe lane judged 39 functions
+  verified           6
+  weak               6
+  identified         19
+  unverified         8
+
+  LZCopy                   0xbfea11aa   unverified (exit-differs)
