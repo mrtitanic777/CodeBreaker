@@ -205,8 +205,9 @@ Report run(Tier tier, const Services& s, const Options& o) {
         }
     }
     if (!o.only.empty()) r.notes.push_back("--only: the other modules stay the originals; this is a look, not the regression");
+    if (tier != Tier::Slow && !s.machine.empty()) r.notes.push_back(s.machine);
     if (runs < 2 && o.only.empty())
-        r.notes.push_back(tier == Tier::Install ? "one install: an install is an hour or more of machine time (--runs 2 for the regression's two)"
+        r.notes.push_back(tier == Tier::Install ? "one install: an install is half an hour or more of machine time (--runs 2 for the regression's two)"
                                                 : "fewer than two runs: the regression's rule is two");
 
     // the run's own folder (built images); removed however the run ends
@@ -421,9 +422,19 @@ Services production_services(const config::Config& config) {
         return out;
     };
 
-    // The machine's speed settings (both off unless set): qemu_accel (e.g. "whpx"), qemu_unsafe_disk (cache=unsafe on the throwaway disk copy).
-    const std::string accel = config.text("qemu_accel");
-    const bool unsafe_disk = config.truthy("qemu_unsafe_disk");
+    // The machine's speed settings, both on unless the settings say otherwise:
+    //   qemu_accel        unset or "auto": WHPX when QEMU has it (setup16::available_accel), else TCG; "off", "none", "0", "false", "no": TCG;
+    //                     anything else is QEMU's `-accel` as it stands ("tcg", "whpx").
+    //   qemu_unsafe_disk  unset: on (cache=unsafe on the run's throwaway copy of the hard disk); "0", "false", "off", "no": off.
+    const std::string accel = [&]() -> std::string {
+        const std::string asked = text::lower(text::trim(config.text("qemu_accel")));
+        if (asked.empty() || asked == "auto") return setup16::available_accel(qemu);
+        if (asked == "off" || asked == "none" || asked == "0" || asked == "false" || asked == "no") return "";
+        return asked;
+    }();
+    const bool unsafe_disk = text::trim(config.text("qemu_unsafe_disk")).empty() || config.truthy("qemu_unsafe_disk");
+    s.machine = std::format("machine: {}, {} (settings qemu_accel, qemu_unsafe_disk)", accel.empty() ? "TCG" : accel,
+                            unsafe_disk ? "the throwaway disk unsynced" : "the disk synced");
     const auto machine_config = [=]() {
         setup16::Config machine = setup16::Config::in_state(boot, qemu, iso.value_or(stdfs::path()));
         machine.accel = accel;

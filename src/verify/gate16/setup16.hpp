@@ -109,9 +109,11 @@ struct Config {
     std::filesystem::path setup_iso;    // Windows 95's Setup CD
     std::filesystem::path mini_dir;     // <state>/mini: original/ (MINI.CAB's files), MINI.CAB, prepared_hd.img
     std::filesystem::path boot_floppy;  // <state>/bootfloppy/boot95_is.img: starts `SETUP /IS`
-    // Speed settings, both off by default (the machine is the TCG interpreter on a hard disk image synced like a real one):
+    // Speed settings, both off in a Config made here (the machine is the TCG interpreter on a hard disk image synced like a real one); the
+    // regression turns both on unless its settings say otherwise (app/regress: qemu_accel, qemu_unsafe_disk):
     //   accel        QEMU's `-accel` ("whpx" runs the guest on the Windows Hypervisor Platform; that needs the x86_64 build of QEMU, which this
-    //                uses in place of qemu-system-i386 when it sits beside it). Empty: QEMU's default.
+    //                uses in place of qemu-system-i386 when it sits beside it, with TCG after it for a host whose hypervisor is off). Empty:
+    //                QEMU's default. available_accel says whether this QEMU has WHPX at all.
     //   unsafe_disk  `cache=unsafe` on the run's own copy of the hard disk (no flushes to the host disk: the copy is thrown away at the end).
     std::string accel;
     bool unsafe_disk = false;
@@ -122,6 +124,12 @@ struct Config {
     std::filesystem::path cabinet() const { return mini_dir / "MINI.CAB"; }
     std::filesystem::path prepared_disk() const { return mini_dir / "prepared_hd.img"; }
 };
+
+// The QEMU that runs `accel`: for "whpx", the x86_64 build beside `qemu` (qemu-system-i386 has no WHPX) when it is there; else `qemu`.
+std::filesystem::path qemu_for(const std::filesystem::path& qemu, std::string_view accel);
+// "whpx" when the QEMU that would run it (qemu_for) lists WHPX in `qemu -accel help`, else empty (QEMU's TCG). Asked once a program for each
+// path. (The list is what the build has, not whether the host's hypervisor is on: the machine keeps TCG after WHPX for that.)
+std::string available_accel(const std::filesystem::path& qemu);
 
 // The files to put in place of Setup's own, by name (case does not matter): MINI.CAB's modules, or SUWIN, SETUPX and
 // the others of PRECOPY2.CAB, or SETUP.EXE beside the cabinets.

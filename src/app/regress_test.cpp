@@ -351,3 +351,13 @@ CB_TEST("app.regress.reuse_skips_the_boots_of_identical_inputs_and_only_after_a_
     CB_CHECK(run(Tier::All15, s, {}).pass);
     CB_CHECK_EQ(f.boots.load(), 11);
 });
+
+// The report says what machine the boots ran on (the speed settings), and a slow run, which boots nothing, does not.
+CB_TEST("app.regress.the_report_says_what_machine_the_boots_ran_on", [] {
+    RegressFake f;
+    Services s = f.services();
+    s.machine = "machine: whpx, the throwaway disk unsynced (settings qemu_accel, qemu_unsafe_disk)";
+    const Report r = run(Tier::All15, s, {});
+    CB_CHECK(r.pass);
+    CB_CHECK(has(r.text(), "note: machine: whpx, the throwaway disk unsynced"));
+});

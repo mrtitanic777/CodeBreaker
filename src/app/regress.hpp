@@ -134,6 +134,8 @@ struct Services {
     std::function<setup16::Outcome(const setup16::Replace& replace, const std::string& tag)> boot;
     // install: boot Setup with these files in place of its own, and drive it to the desktop (FIX95CPU's disk and all).
     std::function<install16::Outcome(const setup16::Replace& replace, const std::string& tag)> install;
+    // The machine the boots run on, as the report's note says it ("machine: whpx, the throwaway disk unsynced"); empty: no note.
+    std::string machine;
     // Free space of the drive the state folder is on, in GB.
     std::function<double()> free_gb;
     // What a tier needs and this machine lacks (the emulator, the Setup CD, the prepared disk, the originals): one line each,
