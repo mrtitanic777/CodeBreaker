@@ -1066,7 +1066,10 @@ std::optional<std::string> Decompiler::c_from_l2(const std::optional<std::string
     std::string body;
     try {
         Json doc = notes.l2_exact_json ? json::parse(*notes.l2_exact_json) : translate::l2::to_json(*notes.l2);   // (its far pointers: L2's types say which)
-        if (module != nullptr && module->ds_globals) globals16::name(doc, *module->ds_globals);   // (the data segment's globals by name)
+        if (module != nullptr && module->ds_globals) {   // (the data segment's globals by name, a far pointer held to one first its place)
+            globals16::fold_pointers(doc);
+            globals16::name(doc, *module->ds_globals);
+        }
         if (module != nullptr && module->ds_arrays) globals16::name_tables(doc, *module->ds_arrays, module->ds_size);   // (... and its arrays)
         if (module != nullptr && module->path == c_text::ModuleFacts::Path::Win16)   // (far pointers passed as two words: one parameter)
             farptr16::merge_parameters(doc, module->sdk_declared.get(), module->called_inside.get());

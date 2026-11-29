@@ -31,6 +31,12 @@ struct Global {
 };
 using Table = std::map<std::int64_t, Global>;
 
+// A far pointer local the function sets only to one address of the data segment (`piVar1 = (int2 near DS *)0x27c`: the decompiler's
+// far conversion of it, which C writes with DS), and uses only through `*`, is that place: each `*piVar1` is `*(int2 near DS *)0x27c`
+// (the global g_027c, once named), the assignments and the local go -- the curated `g_getlen -= 0x400` for `*piVar1 = *piVar1 - 0x400`.
+// Not where the function assigns DS (the far address is DS as it was then) or the local has a frame slot. How many uses. (collect folds
+// a copy first, so the module's globals are decided from the function as it will be written.)
+int fold_pointers(Json& doc);
 void collect(const Json& doc, Uses& uses);
 // The offsets below `data_size` read and written as one scalar or pointer type.
 Table decide(const Uses& uses, std::int64_t data_size);

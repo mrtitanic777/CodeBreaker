@@ -764,3 +764,19 @@ Next, largest first:
 Round 3 (2026-11-29, stopped before proof): work/win95-track1-wip/round3.patch holds globals16::fold_pointers (a far pointer local set only to one
 DS address and used only through `*` is that global: `g_027c -= 0x400` for sub_1_0000's piVar1; decompile area 404/404 with its new case) and m.h
 dropping records nothing names (s_LZSEEK_iVar5). Not yet run: --check-source of the 15, regress, the lzexpand.h golden; state copy in work/win95-track1-state.
+
+### Fix 17: a far pointer held to one global is that global; the records nothing names are not in m.h (decompile/globals16, c_text_win16)
+
+Round 3 of the hand-over, proved. `globals16::fold_pointers`: a far pointer local set only to one DS address and used only through `*` is
+that global (`g_027c -= 0x400` for sub_1_0000's piVar1). m.h declares only the decompiler's records that something written still names
+(LZSeek's s_LZSEEK_iVar5, left by structs16 folding its pointer into the module's structure, is gone).
+
+| kind | after fix 16 | after fix 17 |
+|---|---:|---:|
+| names | 1,013 | 1,000 |
+| types | 36 | 36 |
+| expressions | 401 | 364 |
+| constants | 123 | 115 |
+| comments / files / control | 168 / 21 / 4 | same |
+
+Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules; GDI's and KRNL386's images byte-identical to fix 16's, USER gated 37 and GDI gated 16 as before; decompile.* 404/404 (globals16 7/7, one new case), build.source_* 7/7, engine.win16.* 15/15, engine.pipeline 27/27 (lzexpand.h golden: the s_LZSEEK_iVar5 record is gone). `regress` not run (the images that regress booted are unchanged where compared; the others differ only in text the source form carries).

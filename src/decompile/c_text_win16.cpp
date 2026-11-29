@@ -403,7 +403,10 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         for (const auto& [va, name] : by_va)
             if (const auto it = d.notes.find(name); it != d.notes.end() && it->second.l2 != nullptr) {
                 Json doc = translate::l2::to_json(*it->second.l2);
-                if (ds_globals) globals16::name(doc, *ds_globals);
+                if (ds_globals) {
+                    globals16::fold_pointers(doc);
+                    globals16::name(doc, *ds_globals);
+                }
                 globals16::name_tables(doc, *ds_arrays, ds_size);
                 farptr16::merge_parameters(doc, sdk_declared.get(), called_inside.get());
                 calls16::order(doc, *pascal_calls);   // (as the function will be written: the calls in the SDK's order)
@@ -805,7 +808,46 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
     if (!selector_structs.empty()) intrinsics.push_back(std::string(seg_ptr()));
     std::vector<std::string> all = intrinsics;
     all.insert(all.end(), macros.begin(), macros.end());
-    for (const std::string& x : internal::struct_decls(struct_notes, header16(), true)) all.push_back(x);
+    {
+        // the decompiler's records that something written still names (a function's record its fields were folded out of -- LZSeek's
+        // s_LZSEEK_iVar5 once structs16 made its pointer the module's structure -- is named by nothing)
+        std::set<std::string> named;
+        const auto names_in = [&](std::string_view text) {
+            for (std::size_t i = 0; i < text.size();) {
+                const auto word = [&](char c) { return c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+                if (!word(text[i])) {
+                    ++i;
+                    continue;
+                }
+                std::size_t j = i;
+                while (j < text.size() && word(text[j])) ++j;
+                named.emplace(text.substr(i, j - i));
+                i = j;
+            }
+        };
+        for (const auto& [n, body] : m.made.texts()) names_in(body);
+        for (const std::vector<std::string>* part : {&intrinsics, &macros, &selector_structs, &cd.decls, &decls})
+            for (const std::string& x : *part) names_in(x);
+        std::vector<StructNote> kept;
+        for (const StructNote& s : struct_notes)
+            if (named.contains(s.name)) kept.push_back(s);
+        // (and a record another kept one is declared with: its fields' types)
+        for (bool more = true; more;) {
+            more = false;
+            for (const StructNote& s : kept)
+                for (const core16::StructField& f : s.fields) names_in(f.type);
+            for (const StructNote& s : struct_notes)
+                if (named.contains(s.name) && std::none_of(kept.begin(), kept.end(), [&](const StructNote& k) { return k.name == s.name; })) {
+                    kept.push_back(s);
+                    more = true;
+                }
+        }
+        // (in the order the decompiler found them)
+        std::vector<StructNote> ordered;
+        for (const StructNote& s : struct_notes)
+            if (named.contains(s.name)) ordered.push_back(s);
+        for (const std::string& x : internal::struct_decls(ordered, header16(), true)) all.push_back(x);
+    }
     all.insert(all.end(), selector_structs.begin(), selector_structs.end());
     all.insert(all.end(), cd.decls.begin(), cd.decls.end());
     all.insert(all.end(), decls.begin(), decls.end());

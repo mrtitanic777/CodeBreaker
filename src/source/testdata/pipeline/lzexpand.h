@@ -175,8 +175,6 @@ typedef _Packed struct s_0010 { int2 hf; uint1 _pad_2[1]; uint1 f_3; uint1 _pad_
 #define g_01e0 ((uint1 __far *)MK_FP(codebreaker_ds(), 0x1e0))
 #define iRam1050035f (*(int2 __far *)(((uint4)(uint2)((uint4)(void __far *)&___EXPORTEDSTUB >> 16) << 16) | 0x35f))
 #define uRam10500071 (*(uint2 __far *)(((uint4)(uint2)((uint4)(void __far *)&___EXPORTEDSTUB >> 16) << 16) | 0x71))
-typedef struct s_LZSEEK_iVar5 s_LZSEEK_iVar5;
-_Packed struct s_LZSEEK_iVar5 { uint1 _pad_0[5]; uint2 f_5; int2 f_7; uint1 _pad_9[4]; uint2 f_d; int2 f_f; };
 typedef _Packed struct seg_sub_11_00D8_unaff_DS { uint1 _pad_0[164]; xunknown2 f_a4; xunknown2 f_a6; } seg_sub_11_00D8_unaff_DS;
 #ifndef GMEM_MOVEABLE
 #define GMEM_MOVEABLE 0x2
