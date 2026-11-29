@@ -62,6 +62,12 @@ Functions find(const formats::pe::Image& image) {
             Function f;
             f.info = va;
             f.states = static_cast<std::int32_t>(*states);
+            if (const auto n = m.u32(va + 20), at = m.u32(va + 24); n && at && *n <= 65536)
+                for (std::uint32_t i = 0; i < *n; ++i) {
+                    const auto ip = m.u32(std::uint64_t{*at} + 8ull * i), st = m.u32(std::uint64_t{*at} + 8ull * i + 4);
+                    if (!ip || !st) break;
+                    f.ip_states.emplace_back(*ip, static_cast<std::int32_t>(*st));
+                }
             bool ok = true;
             for (std::uint32_t t = 0; t < *tries && ok; ++t) {
                 const std::uint64_t at = std::uint64_t{*table} + 20ull * t;
@@ -102,3 +108,144 @@ Functions find(const formats::pe::Image& image) {
 }
 
 }  // namespace cb::symbols::cpp_eh::x86
+
+namespace cb::symbols::cpp_eh::x64 {
+
+namespace {
+
+constexpr std::uint16_t kMachineX64 = 0x8664;
+
+// A reader of the compressed stream: a number is 1 to 5 bytes, the count of the bytes in the low bits of the first (xxxxxxx0, xxxxxx01,
+// xxxxx011, xxxx0111, xxxx1111 and four more bytes).
+struct Stream {
+    const formats::pe::Image& image;
+    std::uint64_t at;
+    bool ok = true;
+    std::uint8_t byte() {
+        const auto b = image.read_rva(at, 1);
+        if (!b || b->empty()) {
+            ok = false;
+            return 0;
+        }
+        ++at;
+        return (*b)[0];
+    }
+    std::uint32_t u32() {
+        const auto b = image.read_rva(at, 4);
+        if (!b || b->size() < 4) {
+            ok = false;
+            return 0;
+        }
+        at += 4;
+        return static_cast<std::uint32_t>((*b)[0] | ((*b)[1] << 8) | ((*b)[2] << 16)) | (static_cast<std::uint32_t>((*b)[3]) << 24);
+    }
+    std::uint32_t number() {
+        const std::uint8_t first = byte();
+        if ((first & 1) == 0) return first >> 1;
+        if ((first & 3) == 1) return (first | (std::uint32_t{byte()} << 8)) >> 2;
+        if ((first & 7) == 3) {
+            const std::uint32_t b1 = byte(), b2 = byte();
+            return (first | (b1 << 8) | (b2 << 16)) >> 3;
+        }
+        if ((first & 15) == 7) {
+            const std::uint32_t b1 = byte(), b2 = byte(), b3 = byte();
+            return (first | (b1 << 8) | (b2 << 16) | (b3 << 24)) >> 4;
+        }
+        return u32();
+    }
+};
+
+std::string type_name(const formats::pe::Image& image, std::uint32_t rva) {
+    if (rva == 0) return {};
+    std::string decorated;
+    for (std::uint64_t at = std::uint64_t{rva} + 16; decorated.size() < 512; ++at) {
+        const auto b = image.read_rva(at, 1);
+        if (!b || b->empty() || (*b)[0] == 0) break;
+        decorated.push_back(static_cast<char>((*b)[0]));
+    }
+    if (decorated.size() < 5 || decorated.substr(0, 3) != ".?A") return {};
+    if (const auto name = demangle::type_name(decorated)) return *name;
+    return decorated;
+}
+
+}  // namespace
+
+Functions find(const formats::pe::Image& image) {
+    Functions out;
+    if (image.header().machine != kMachineX64) return out;
+    for (const formats::pe::RuntimeFunction& rf : image.runtime_functions()) {
+        if (rf.chained) continue;
+        Stream s{image, rf.unwind};
+        const std::uint8_t flags = static_cast<std::uint8_t>(s.byte() >> 3);
+        s.byte();
+        const std::uint8_t codes = s.byte();
+        if ((flags & 1) == 0 || !s.ok) continue;
+        s.at = std::uint64_t{rf.unwind} + 4 + ((codes + 1u) & ~1u) * 2u;
+        s.u32();   // (the handler: __CxxFrameHandler4's stub)
+        const std::uint32_t info = s.u32();
+        if (!s.ok || info == 0) continue;
+        Stream f{image, info};
+        const std::uint8_t header = f.byte();
+        if (!f.ok || header == 0x22 || header == 0x20 || (header & 0x80) != 0) continue;   // (a FuncInfo of the older form starts with its magic number)
+        if (header & 0x4) f.number();                    // BBT flags
+        if (header & 0x8) f.u32();                       // the unwind map
+        std::uint32_t try_map = 0;
+        if (header & 0x10) try_map = f.u32();
+        const std::uint32_t ip_map = f.u32();
+        if (!f.ok || try_map == 0) continue;
+        Function fn;
+        fn.begin = rf.begin;
+        fn.end = rf.end;
+        fn.info = info;
+        Stream t{image, try_map};
+        const std::uint32_t tries = t.number();
+        bool ok = t.ok && tries > 0 && tries < 256;
+        for (std::uint32_t i = 0; i < tries && ok; ++i) {
+            TryBlock b;
+            const std::uint32_t low = t.number(), high_delta = t.number(), catch_delta = t.number();
+            const std::uint32_t array = t.u32();
+            b.low = static_cast<std::int32_t>(low);
+            b.high = static_cast<std::int32_t>(low + high_delta);
+            b.catch_high = static_cast<std::int32_t>(low + high_delta + catch_delta);
+            Stream h{image, array};
+            const std::uint32_t n = h.number();
+            if (!t.ok || !h.ok || n == 0 || n > 64) {
+                ok = false;
+                break;
+            }
+            for (std::uint32_t k = 0; k < n && ok; ++k) {
+                const std::uint8_t hh = h.byte();
+                Handler hd;
+                if (hh & 1) hd.adjectives = h.number();
+                if (hh & 2) hd.type = type_name(image, h.u32());
+                if (hh & 4) hd.object = static_cast<std::int32_t>(h.number());
+                hd.handler = h.u32();
+                // where the funclet's return goes on: none, one RVA, one number (an offset in the function) or two of them
+                switch ((hh >> 3) & 3) {
+                    case 1: hd.continuation = h.u32(); break;
+                    case 2: hd.continuation = rf.begin + h.number(); break;
+                    case 3:
+                        hd.continuation = rf.begin + h.number();
+                        h.number();
+                        break;
+                    default: break;
+                }
+                if (!h.ok) ok = false;
+                b.handlers.push_back(std::move(hd));
+            }
+            fn.tries.push_back(std::move(b));
+        }
+        if (!ok) continue;
+        Stream p{image, ip_map};
+        const std::uint32_t entries = p.number();
+        std::uint64_t ip = rf.begin;
+        for (std::uint32_t i = 0; i < entries && p.ok; ++i) {
+            ip += p.number();
+            fn.ip_states.emplace_back(ip, static_cast<std::int32_t>(p.number()) - 1);
+        }
+        out.functions.push_back(std::move(fn));
+    }
+    return out;
+}
+
+}  // namespace cb::symbols::cpp_eh::x64

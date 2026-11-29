@@ -9,7 +9,7 @@
 // where they are; a try block is { first state, last state, last state of its handlers, number of handlers, the handlers }; a handler is
 // { adjectives (1 const, 2 volatile, 8 reference, 0x40 catch(...)), the type descriptor, where the exception object is kept in the frame,
 // the address of the code that is the handler }. A handler's code is a funclet: a piece of the function that is entered and returns the
-// address to go on at. The x64 form (__CxxFrameHandler4: compressed, relative) is not read yet.
+// address to go on at. The x64 form (__CxxFrameHandler4) is x64::find.
 #pragma once
 
 #include <cstdint>
@@ -24,7 +24,8 @@ struct Handler {
     std::uint32_t adjectives = 0;      // 1 const, 2 volatile, 8 reference (by reference), 0x40 `...`
     std::string type;                  // the caught type as C++ writes it ("std::invalid_argument"); empty for `...`
     std::int32_t object = 0;           // where the exception object is, in the frame
-    std::uint64_t handler = 0;         // the address of the handler's code (a funclet)
+    std::uint64_t handler = 0;         // the address of the handler's code (a funclet; an RVA on x64)
+    std::uint64_t continuation = 0;    // where the function goes on after the handler (x64; 0: not said)
     bool catch_all() const { return (adjectives & 0x40) != 0 || type.empty(); }
 };
 
@@ -35,6 +36,8 @@ struct TryBlock {
 };
 
 struct Function {
+    std::uint64_t begin = 0, end = 0;  // the function's code (x64: RVAs; x86: not known here)
+    std::vector<std::pair<std::uint64_t, std::int32_t>> ip_states;   // from this address (RVA on x64, address on x86) the unwinding state is that (-1: none)
     std::uint64_t info = 0;            // the address of its FuncInfo
     std::int32_t states = 0;           // the unwinding states it has
     std::vector<TryBlock> tries;
@@ -59,5 +62,13 @@ namespace x86 {
 // The FuncInfos of a 32-bit image that have try blocks. Empty for an image that is not 32-bit x86 or has none.
 Functions find(const formats::pe::Image& image);
 }  // namespace x86
+
+namespace x64 {
+// The functions of an x64 image whose unwind information names a FuncInfo of __CxxFrameHandler4 (the compressed form: a one-byte header, then
+// the offsets of the maps, each number 1 to 5 bytes with their count in its low bits) and that have try blocks. A function is the code its
+// .pdata entry covers (`begin`..`end`, RVAs); a handler's `handler` is the RVA of its funclet, which has a .pdata entry of its own. Empty for
+// an image that is not x64 or has none.
+Functions find(const formats::pe::Image& image);
+}  // namespace x64
 
 }  // namespace cb::symbols::cpp_eh
