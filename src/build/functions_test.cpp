@@ -882,7 +882,58 @@ CB_TEST("build.functions.build_x64_compiles_links_at_a_base_and_reads_16_digit_a
     CB_CHECK(links.find("/FIXED /MACHINE:X64 /OPT:NOREF") != std::string::npos);
     CB_CHECK(links.find("/BASE:0x150040000 /OUT:m.dll @m.rsp") != std::string::npos);
     CB_CHECK(links.find("XEX") == std::string::npos);
-    CB_CHECK(fs::read_text(dir / "calls.txt").find("/nologo /c /TC /O2 /GS- /Zl /Gy /W0 /we4013 /FIm.h /Fof0000.obj f0000.c") != std::string::npos);
+    CB_CHECK(fs::read_text(dir / "calls.txt").find("/nologo /c /TC /O2 /GS- /Zl /Gy /W0 /we4013 /FIm.h f0000.c") != std::string::npos);   // (a batch of one)
+});
+
+// Visual C++ as build_msvc runs it: every source file named on the line compiled in one run, an error said as
+// `file(line) : error Cnnnn: ...`. FAIL_WITH_LINE is an error in the file's own text; BREAKS_THE_HEADER an error the
+// compiler blames on the header (no object, no error naming the file); a stand-in leaves STANDIN, any other REAL.
+const char* const kFakeCl =
+    "@echo off\r\n"
+    "echo %*>> calls.txt\r\n"
+    "set RC=0\r\n"
+    "for %%a in (%*) do call :one %%a\r\n"
+    "exit /b %RC%\r\n"
+    ":one\r\n"
+    "if /I not \"%~x1\"==\".c\" if /I not \"%~x1\"==\".cpp\" goto :eof\r\n"
+    "findstr /C:\"FAIL_WITH_LINE\" %1 >nul\r\n"
+    "if not errorlevel 1 (echo %~1^(3^) : error C2065: 'nope': undeclared identifier& set RC=2& goto :eof)\r\n"
+    "findstr /C:\"BREAKS_THE_HEADER\" %1 >nul\r\n"
+    "if not errorlevel 1 (echo m.h^(1^) : fatal error C1004: unexpected end-of-file found& set RC=2& goto :eof)\r\n"
+    "findstr /C:\"return 0;\" %1 >nul\r\n"
+    "if not errorlevel 1 (echo STANDIN> %~n1.obj& goto :eof)\r\n"
+    "echo REAL> %~n1.obj\r\n"
+    "goto :eof\r\n";
+
+// Many functions to one cl.exe: each error is the function's whose file it names; a function the batch left with no object
+// and no error of its own is compiled alone; the stand-ins for the rejected ones are a batch of their own.
+CB_TEST("build.functions.build_x64_compiles_many_functions_in_one_compiler_run", [] {
+    CB_WINDOWS_ONLY("its stand-in tools are .cmd/.bat files or Windows programs");
+    Kit k;
+    const stdfs::path cl = k.dir.path() / "fakecl.cmd";
+    fs::write_text(cl, kFakeCl);
+    k.flag("map.txt");
+    fs::write_text(k.dir.path() / "map.txt", " 0001:00000000       alpha                      0000000150041000 f   f0000.obj\r\n");
+    FunctionBuilder builder({});
+    const stdfs::path dir = k.work("out");
+    Texts texts = {{"alpha", fn("alpha")}, {"beta", fn("beta")}, {"ugly", fn("ugly", "FAIL_WITH_LINE")}, {"odd", fn("odd", "BREAKS_THE_HEADER")}};
+    const X64Tools tools{cl, k.wlink};
+    const BuiltPowerPc b = builder.build_x64(tools, "x64 header", texts, std::vector<std::string>{"alpha", "beta", "ugly", "odd"}, dir, 0x150040000, 1);
+    CB_CHECK(b.dll.has_value());
+    CB_CHECK_EQ(b.dropped.size(), 2u);
+    CB_CHECK_EQ(b.dropped.at("ugly"), "C2065: 'nope': undeclared identifier");
+    CB_CHECK_EQ(b.dropped.at("odd"), "C1004: unexpected end-of-file found");   // (from its run alone)
+    const std::string calls_text = fs::read_text(dir / "calls.txt");
+    const auto calls = text::lines(calls_text);
+    CB_CHECK_EQ(calls.size(), 3u);   // the four together, odd alone, the two stand-ins together
+    if (calls.size() == 3) {
+        CB_CHECK(calls[0].ends_with("/FIm.h f0000.c f0001.c f0002.c f0003.c"));
+        CB_CHECK(calls[1].ends_with("/FIm.h /Fof0003.obj f0003.c"));
+        CB_CHECK(calls[2].ends_with("/FIm.h f0002.c f0003.c"));
+    }
+    CB_CHECK_EQ(text::trim(fs::read_text(dir / "f0001.obj")), "REAL");
+    CB_CHECK_EQ(text::trim(fs::read_text(dir / "f0002.obj")), "STANDIN");
+    CB_CHECK_EQ(fs::read_text(dir / "m.rsp"), "f0000.obj\nf0001.obj\nf0002.obj\nf0003.obj\n");
 });
 
 CB_TEST("build.functions.a_cache_is_not_needed_to_build", [] {

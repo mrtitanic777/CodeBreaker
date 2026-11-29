@@ -25,6 +25,7 @@ using std::chrono::milliseconds;
 namespace {
 
 constexpr std::size_t kMaxReason = 100;           // how much of a compiler's message is kept
+constexpr std::size_t kClBatch = 32;              // texts to one cl.exe at most (build_msvc)
 constexpr std::size_t kMaxSourceLine = 200;       // and of the source line it is about
 constexpr std::size_t kMaxLinkReason = 200;
 constexpr std::size_t kMaxLinkLogTail = 160;
@@ -1200,25 +1201,129 @@ BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_vie
         return why;
     };
 
+    // Many texts to one cl.exe: starting the compiler and reading the header cost more than compiling one function (Sea of
+    // Thieves' launcher, 5,577 functions: 26 cl.exe started a second on 12 workers). A batch is up to kClBatch texts of one
+    // language (/TC or /TP is for every file of a run); an error is the function's whose file it names. A text the batch
+    // left with no object and no error of its own (a fatal error elsewhere, an error in the header, a run stopped) is
+    // compiled alone, as every text was before.
+    struct Unit {
+        std::string stem, text;
+        bool cpp = false;
+        std::optional<std::string> key;
+        std::string why;
+        bool done = false;
+    };
+    const auto compile_units = [&](std::vector<Unit>& units) {
+        std::vector<std::size_t> todo[2];
+        for (std::size_t i = 0; i < units.size(); ++i) {
+            Unit& u = units[i];
+            const std::vector<std::string>& cflags = u.cpp ? cppflags : tools.cflags;
+            if (cache) {
+                if (const auto h = header_key(outdir))
+                    u.key = KeyBuilder().add(tools.key).add(tool_inputs(ppc, "CL")).add(folder_key).add(cflags).add(*h).add(u.stem).add(u.text).finish();
+            }
+            if (u.key) {
+                if (const auto had = cache->get("objects", *u.key); had && had->size() >= 2) {
+                    if ((*had)[0] == 'E' && (*had)[1] == 'R') u.why = message_here(ByteView(had->data() + 2, had->size() - 2), outdir);
+                    else fs::write_file(outdir / (u.stem + ".obj"), Bytes(had->begin() + 2, had->end()));
+                    u.done = true;
+                    continue;
+                }
+            }
+            write_source(outdir / (u.stem + (u.cpp ? ".cpp" : ".c")), u.text + "\n");
+            remove_quietly(outdir / (u.stem + ".obj"));
+            todo[u.cpp ? 1 : 0].push_back(i);
+        }
+        const std::size_t workers = static_cast<std::size_t>(std::max(1, impl_->jobs_for(jobs)));
+        std::vector<std::pair<bool, std::vector<std::size_t>>> batches;
+        for (int lang = 0; lang < 2; ++lang) {
+            const std::vector<std::size_t>& list = todo[lang];
+            if (list.empty()) continue;
+            const std::size_t size = std::clamp<std::size_t>((list.size() + workers - 1) / workers, 1, kClBatch);
+            for (std::size_t at = 0; at < list.size(); at += size)
+                batches.emplace_back(lang == 1, std::vector<std::size_t>(list.begin() + static_cast<std::ptrdiff_t>(at),
+                                                                         list.begin() + static_cast<std::ptrdiff_t>(std::min(list.size(), at + size))));
+        }
+        static const Regex file_error(R"(^([^\r\n(]+)\((\d+)\)\s*:\s*(?:fatal )?error (C\d+: [^\r\n]*))", RegexFlags::Multiline);
+        parallel::ThreadPool pool(std::min(workers, std::max<std::size_t>(1, batches.size())));
+        parallel::parallel_for(pool, batches.size(), [&](std::size_t b) {
+            const auto& [cpp, members] = batches[b];
+            std::vector<std::string> args = cpp ? cppflags : tools.cflags;
+            for (std::size_t i : members) args.push_back(units[i].stem + (cpp ? ".cpp" : ".c"));
+            const process::ProcessResult r = run_tool(tools.cl, args, outdir, {}, std::chrono::minutes(10));
+            if (r.timed_out) return;   // (each alone, below)
+            std::map<std::string, std::string> first_error;   // file name, lowercase -> its first error
+            const std::string log = log_of(r);
+            file_error.for_each_match(log, [&](const RegexMatch& m) {
+                std::string file = text::lower(fs::to_text(stdfs::path(std::string(text::trim(m.group(1)))).filename()));
+                first_error.try_emplace(std::move(file), std::string(m.group(3)));
+                return true;
+            });
+            std::error_code ec;
+            for (std::size_t i : members) {
+                Unit& u = units[i];
+                const std::string source = u.stem + (cpp ? ".cpp" : ".c");
+                const auto e = first_error.find(text::lower(source));
+                const bool made = stdfs::is_regular_file(outdir / (u.stem + ".obj"), ec);
+                if (e != first_error.end()) {
+                    remove_quietly(outdir / (u.stem + ".obj"));
+                    u.why = head_of(e->second, kMaxReason);
+                    if (u.key) {
+                        Bytes value = {'E', 'R'};
+                        const Bytes message = message_kept(u.why, outdir);
+                        value.insert(value.end(), message.begin(), message.end());
+                        cache->put("objects", *u.key, value);
+                    }
+                    u.done = true;
+                } else if (made) {
+                    if (u.key) {
+                        Bytes value = {'O', 'K'};
+                        const Bytes obj = fs::read_file(outdir / (u.stem + ".obj"));
+                        value.insert(value.end(), obj.begin(), obj.end());
+                        cache->put("objects", *u.key, value);
+                    }
+                    u.done = true;
+                }
+            }
+        });
+        std::vector<std::size_t> alone;
+        for (std::size_t i = 0; i < units.size(); ++i)
+            if (!units[i].done) alone.push_back(i);
+        parallel::ThreadPool single(std::min(workers, std::max<std::size_t>(1, alone.size())));
+        parallel::parallel_for(single, alone.size(), [&](std::size_t k) {
+            Unit& u = units[alone[k]];
+            u.why = compile_ppc(u.stem, u.text, u.cpp);
+        });
+    };
+
     fs::make_dirs(outdir);
     write_header(outdir, header);
     std::map<std::string, std::string> stems;
     for (std::size_t i = 0; i < order.size(); ++i) stems[order[i]] = stem_name(i);
-    std::vector<std::string> errors(order.size());
-    {
-        parallel::ThreadPool pool(static_cast<std::size_t>(impl_->jobs_for(jobs)));
-        parallel::parallel_for(pool, order.size(), [&](std::size_t i) {
-            errors[i] = compile_ppc(stems.at(order[i]), texts.at(order[i]), is_member_name(order[i]));
-        });
+    std::vector<Unit> units(order.size());
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        units[i].stem = stems.at(order[i]);
+        units[i].text = texts.at(order[i]);
+        units[i].cpp = is_member_name(order[i]);
     }
+    compile_units(units);
     Reasons dropped;
     for (std::size_t i = 0; i < order.size(); ++i)
-        if (!errors[i].empty()) dropped.insert_or_assign(order[i], errors[i]);
+        if (!units[i].why.empty()) dropped.insert_or_assign(order[i], units[i].why);
+    std::vector<Unit> stand_ins;
+    std::vector<std::string> stand_in_names;
     for (const auto& [name, why] : dropped) {
         (void)why;
-        const bool cpp = is_member_name(name);
-        if (!compile_ppc(stems.at(name), cpp ? stand_in_member(texts.at(name)) : stand_in(texts.at(name)), cpp).empty()) stems.erase(name);
+        Unit u;
+        u.stem = stems.at(name);
+        u.cpp = is_member_name(name);
+        u.text = u.cpp ? stand_in_member(texts.at(name)) : stand_in(texts.at(name));
+        stand_ins.push_back(std::move(u));
+        stand_in_names.push_back(name);
     }
+    compile_units(stand_ins);
+    for (std::size_t i = 0; i < stand_ins.size(); ++i)
+        if (!stand_ins[i].why.empty()) stems.erase(stand_in_names[i]);
     // every extern is a function of its own that does nothing; running stops at its address
     const std::set<std::string> extern_names(externs.begin(), externs.end());
     {
