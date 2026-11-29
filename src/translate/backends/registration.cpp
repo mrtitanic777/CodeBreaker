@@ -79,12 +79,14 @@ void register_java_back_end(Registry& r) {
                     {"python", "jdk"}, true}}});
 }
 
-// Java as Rust on the Rust runtime (backends/rust_java).
+// Rust: one emitter (backends/rust_emit), a rule set per source language: Java on the runtime jrt.rs (backends/rust_java), C on crt.rs (backends/rust_c).
 void register_rust_back_end(Registry& r) {
     r.add(BackEnd{"rust",
-                  "backends/rust_java",
+                  "backends/rust",
                   {{"java", "translate_file", "writes the program as Rust, runs it beside the Java program (javac and the JVM, rustc), and compares what they print and their exit code",
-                    {"jdk", "rustc"}, true}}});
+                    {"jdk", "rustc"}, true},
+                   {"c", "translate_file", "writes the C program as Rust (unsafe, over raw pointers), builds it with rustc without a warning, runs it beside the program built by clang, and compares what they print and their exit code",
+                    {"clang", "rustc"}, true}}});
 }
 
 // Go: one emitter (backends/go_emit), a rule set per source language: Java on the runtime jrt (backends/go_java), C on crt (backends/go_c).

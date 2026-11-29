@@ -2,6 +2,7 @@
 
 #include "translate/backends/rust.hpp"
 
+#include "translate/backends/rust_c.hpp"
 #include "translate/backends/rust_java.hpp"
 
 namespace cb::translate::backends::rust {
@@ -25,13 +26,14 @@ std::string source_language(std::span<ir::Node* const> units) {
 }
 
 std::span<const std::string_view> rule_sets() {
-    static constexpr std::string_view list[] = {"java"};
+    static constexpr std::string_view list[] = {"java", "c"};
     return list;
 }
 
 rust_emit::Package package(Arena& arena, std::span<ir::Node* const> units, const BuildOptions& options) {
     const std::string lang = source_language(units);
     if (lang == "java") return rust_java::package(arena, units, options.main, options.runtime_dir);
+    if (lang == "c") return rust_c::package(arena, units, options.main, options.runtime_dir);
     throw Decline("no Rust rules for " + lang + " yet");
 }
 
@@ -48,7 +50,7 @@ Built build(Arena& arena, std::span<ir::Node* const> units, const stdfs::path& o
     } catch (const Decline& declined) {   // a program the back end does not write is an answer, not a failure
         return {std::nullopt, std::string("Decline: ") + declined.what()};
     }
-    return rust_emit::build(pkg, out, {options.compiler, false, true, options.timeout});
+    return rust_emit::build(pkg, out, {options.compiler, options.deny_warnings || source_language(units) == "c", true, options.timeout});
 }
 
 }  // namespace cb::translate::backends::rust

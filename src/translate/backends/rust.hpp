@@ -6,7 +6,9 @@
 //
 //   java    rust_java.hpp: classes as traits over data structs, references as `Option<&'static T>` on the runtime jrt.rs, wrapping arithmetic, exceptions as unwinds;
 //           a unit that says no language is Java's, as in the C++17 back end
-//   (c, csharp, python, cpp: a place, and a Decline naming it until their rules are written)
+//   c       rust_c.hpp: C in `unsafe` over raw pointers on the runtime crt.rs: unions, pointer casts and gotos included; warning-free but for the lints
+//           a translation of C trips by nature (allowed at the top)
+//   (csharp, python, cpp: a place, and a Decline naming it until their rules are written)
 //
 //     Arena arena;  std::vector<ir::Node*> units = ...;               // Unit nodes of one program, from any front end
 //     std::string rs = rust::program(arena, units, "Main");           // the program's Rust text (units are lowered in place)
@@ -43,6 +45,7 @@ struct BuildOptions {
     std::filesystem::path runtime_dir;               // empty: the rule set's own folder under config/translate/runtime
     std::optional<std::filesystem::path> compiler;   // empty: find_rustc()
     std::string main;                                // the main class (Java) or function; empty: the only one
+    bool deny_warnings = false;                      // build with `-D warnings`: set for the rule sets that promise warning-free text (c)
     std::chrono::seconds timeout{600};
 };
 
