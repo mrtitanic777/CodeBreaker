@@ -519,3 +519,49 @@ Word-splitting 82 -> 27, placeholder locals fewer by the halves' uses. Types ris
 LZI, the next step) names.
 
 Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules; 11 images byte-identical to fix 8's, GDI's, USER's, VER's and LZEXPAND's differ, so `regress all15 --runs 1` on this build: PASS (4m58s; USER C 576 / gated 40 with every function's outcome as fix 8's, GDI C 132 -> 133 / gated 16); decompile.farptr16.* 3/3, decompile area 393/393, build.source_* 7/7, engine.win16.* 15/15; the default unity cb_tests builds.
+
+### Fix 10: the data segment's tables as arrays (decompile/globals16)
+
+Gap 3. A place `*(T near DS *)(E * n + B)`, n the size of T, is an array of the data segment the code indexes. Each base B inside the
+segment indexed as one type is an array g_<B> (`#define g_0010 ((int *)0x10)`: the place it starts, so the address is the same
+address), its uses g_0010[E]. A base outside the segment is the same array indexed from a bias -- LZEXPAND indexes its handle table
+by the handle, which starts at 0x400, and the decompiler wrote `*(int *)(hf * 2 + -0x7f0)` -- where exactly one array of that element
+size lies a whole number of elements from it: `g_0010[hf - 0x400]`, the curated C's `g_ahlz[hf - LZ_FIRST_HANDLE]`.
+
+| kind | after fix 9 | after fix 10 |
+|---|---:|---:|
+| names | 1,005 | 1,010 |
+| types | 74 | 74 |
+| expressions | 555 | 549 |
+| constants | 143 | 141 |
+
+(names +5: g_0010 is a placeholder global, as every g_<offset>.) Proof: `build --check-source` "wmake makes the same image" for all 15
+MINI.CAB modules, and the 15 images byte-identical to fix 9's (which regress booted); decompile.globals16.* 4/4.
+
+### Fix 11: the structure behind a table of handles, once for the module (decompile/structs16)
+
+Item 3 of gap 2, as approved: pointers from GlobalLock of handles read from (or stored into) the same table of the data segment are one
+structure. A far pointer local is the table's structure where it is assigned once, from GlobalLock of a handle that comes from the
+table (`h = g_0010[i]`, by its one assignment or, a local the decompiler reuses, by the statement just before the lock that assigns
+it, nothing between writing it) or that the function stores into it (`g_0010[i] = h`), and every use of it is a field (`*(T __far *)
+((BYTE __far *)p + k)`, `*p`), a comparison, a call's argument or a copy by a cast (`piVar3 = (int __far *)lpMem`). Its fields are what
+the module's functions read and write at each offset: one size each, none overlapping, or the table has no structure (two blocks that
+disagree are not made one). The structure is s_<table offset>, packed, its gaps bytes, declared once in m.h, and each access its field
+(`lpMem->f_5`); a field is the same place as the offset was.
+
+LZEXPAND: s_0010 { int f_0; BYTE _pad_2[1]; WORD f_3; WORD f_5; ... WORD f_f; }, from LZInit's and LZClose's locked pointers. LZRead's
+and LZSeek's keep their offsets for now: LZRead's pointer is also used for an array inside the block (`(BYTE __far *)lpMem + i +
+0x1493`, the ring) and a field's address it keeps (`puVar1 = (WORD __far *)((BYTE __far *)lpMem + 0xd)`), and LZSeek's is the
+decompiler's own per-function structure (s_LZSEEK_iVar5) -- the next steps.
+
+| kind | after fix 10 | after fix 11 |
+|---|---:|---:|
+| names | 1,010 | 1,010 |
+| types | 74 | 71 |
+| expressions | 549 | 533 |
+| constants | 141 | 141 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules, and the 15 images byte-identical to fix 10's and so to fix 9's, which regress booted (USER's every function's outcome as fix 10's, C 576 / gated 40; GDI 133 / 16); decompile.structs16.* 1/1, decompile area 395/395, build.source_* 7/7, engine.win16.* 15/15; the default unity cb_tests builds.

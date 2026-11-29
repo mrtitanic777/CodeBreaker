@@ -48,6 +48,7 @@
 #include "decompile/describe.hpp"
 #include "decompile/globals16.hpp"
 #include "decompile/struct_text.hpp"
+#include "decompile/structs16.hpp"
 #include "translate/ir.hpp"
 #include "translate/l2.hpp"
 #include "translate/native_l2.hpp"
@@ -146,6 +147,9 @@ struct ModuleFacts {
     bool without_notes = false;                          // no notes above a function (the module's C)
     SelectorImports selector_values;                     // imports used for their value
     std::shared_ptr<const globals16::Table> ds_globals;  // the module's data-segment globals by name (globals16.hpp)
+    std::shared_ptr<const globals16::Arrays> ds_arrays;  // ... and its arrays (g_0010[i])
+    std::shared_ptr<const structs16::Structs> structs;   // the structures behind its tables of handles (structs16.hpp)
+    std::int64_t ds_size = 0;                            // the data segment's size
     std::shared_ptr<const std::map<std::string, std::string>> import_names;   // {import symbol (KERNEL_18): its real name}, for naming locals
     std::shared_ptr<const calls16::Signatures> pascal_calls;  // the imports the module calls in the SDK's argument order (calls16.hpp)
     std::shared_ptr<const calls16::Signatures> sdk_declared;  // every import the SDK declares a Pascal function (farptr16's evidence)

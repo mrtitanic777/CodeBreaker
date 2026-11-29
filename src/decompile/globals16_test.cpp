@@ -95,4 +95,27 @@ CB_TEST("decompile.globals16.a_long_and_its_low_word", [] {
     CB_CHECK_EQ(b["body"][1]["expr"]["value"].value("node", ""), std::string("Cast"));
 });
 
+CB_TEST("decompile.globals16.a_table_indexed_and_one_indexed_from_a_bias", [] {
+    const Json i16 = {{"kind", "i16"}};
+    const Json ptr = {{"kind", "ptr"}, {"space", "near"}, {"to", i16}, {"seg", "ds"}};
+    const auto name = [&](const char* n) { return Json{{"node", "Name"}, {"type", i16}, {"sym", {{"kind", "local"}, {"name", n}}}}; };
+    const auto place = [&](Json e, long long base) {
+        Json scaled = {{"node", "Binary"}, {"type", i16}, {"op", "*"}, {"left", std::move(e)}, {"right", {{"node", "Lit"}, {"type", i16}, {"value", 2}}}};
+        return Json{{"node", "Unary"}, {"type", i16}, {"op", "*"},
+                    {"x", {{"node", "Cast"}, {"type", ptr}, {"x", {{"node", "Binary"}, {"type", i16}, {"op", "+"}, {"left", std::move(scaled)}, {"right", {{"node", "Lit"}, {"type", i16}, {"value", base}}}}}}}};
+    };
+    // *(int *)(i * 2 + 0x10) and *(int *)(hf * 2 + -0x7f0): g_0010[i], g_0010[hf - 0x400]
+    Json f = {{"node", "MethodDecl"}, {"body", Json::array({{{"node", "Return"}, {"expr", place(name("i"), 0x10)}}, {{"node", "Return"}, {"expr", place(name("hf"), -0x7f0)}}})}};
+    g16::TableUses uses;
+    g16::collect_tables(f, uses);
+    const g16::Arrays a = g16::decide_tables(uses, 0x284, {});
+    CB_CHECK_EQ(a.size(), std::size_t{1});
+    CB_CHECK_EQ(a.at(0x10).name, std::string("g_0010"));
+    CB_CHECK_EQ(g16::name_tables(f, a, 0x284), 2);
+    CB_CHECK_EQ(f["body"][0]["expr"].value("node", ""), std::string("Index"));
+    const Json& biased = f["body"][1]["expr"]["index"];
+    CB_CHECK_EQ(biased.value("op", ""), std::string("-"));
+    CB_CHECK_EQ(biased["right"].value("value", 0), 0x400);
+});
+
 }  // namespace

@@ -173,6 +173,9 @@ struct Item16 {
     SelectorImports selector_values;
     OrderedMap<std::string, std::string> extra;   // what the module decided of it since ("frame_slots" ...): plans by key
     std::shared_ptr<const globals16::Table> ds_globals;   // the module's data-segment globals by name
+    std::shared_ptr<const globals16::Arrays> ds_arrays;   // ... and its arrays
+    std::shared_ptr<const structs16::Structs> structs;    // ... and the structures behind its tables
+    std::int64_t ds_size = 0;
     std::shared_ptr<const std::map<std::string, std::string>> import_names;   // {import symbol: its real name}
     std::shared_ptr<const calls16::Signatures> pascal_calls;                  // the imports called in the SDK's order
     std::shared_ptr<const calls16::ConstantName> constant_names;              // the SDK's names for the numbers they are called with
@@ -207,6 +210,9 @@ Written16 w16_write(Services& services, const SegmentImages& images, const std::
     facts.selector_values = item.selector_values;
     facts.plans = item.extra;
     facts.ds_globals = item.ds_globals;
+    facts.ds_arrays = item.ds_arrays;
+    facts.structs = item.structs;
+    facts.ds_size = item.ds_size;
     facts.import_names = item.import_names;
     facts.pascal_calls = item.pascal_calls;
     facts.constant_names = item.constant_names;
@@ -336,12 +342,21 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
     }
     // the data segment's globals: each offset every function reads and writes as one type is a variable (globals16)
     std::shared_ptr<const globals16::Table> ds_globals;
+    std::shared_ptr<const globals16::Arrays> ds_arrays;
+    std::int64_t ds_size = 0;
     if (const auto data = d.images.find(d.data_segment); d.data_segment != 0 && data != d.images.end()) {
         globals16::Uses uses;
         for (const auto& [va, name] : by_va)
             if (const auto it = d.notes.find(name); it != d.notes.end() && it->second.l2 != nullptr)
                 globals16::collect(translate::l2::to_json(*it->second.l2), uses);
         ds_globals = std::make_shared<const globals16::Table>(globals16::decide(uses, static_cast<std::int64_t>(data->second.size())));
+        // ... and its arrays: g_0010[i]
+        globals16::TableUses tables;
+        for (const auto& [va, name] : by_va)
+            if (const auto it = d.notes.find(name); it != d.notes.end() && it->second.l2 != nullptr)
+                globals16::collect_tables(translate::l2::to_json(*it->second.l2), tables);
+        ds_size = static_cast<std::int64_t>(data->second.size());
+        ds_arrays = std::make_shared<const globals16::Arrays>(globals16::decide_tables(tables, ds_size, *ds_globals));
     }
     const auto import_names = std::make_shared<const std::map<std::string, std::string>>(d.import_names);
     // the imports the SDK declares as Pascal functions, called the SDK's way where every call of the module fits the prototype (calls16)
@@ -373,6 +388,21 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         sdk_declared = std::make_shared<const calls16::Signatures>(known);
         pascal_calls = std::make_shared<const calls16::Signatures>(calls16::decide(known, uses));
     }
+    // the structures behind the data segment's tables of handles, from each function as it will be written up to them (structs16)
+    std::shared_ptr<const structs16::Structs> structs;
+    if (ds_arrays && !ds_arrays->empty()) {
+        structs16::Uses fields;
+        for (const auto& [va, name] : by_va)
+            if (const auto it = d.notes.find(name); it != d.notes.end() && it->second.l2 != nullptr) {
+                Json doc = translate::l2::to_json(*it->second.l2);
+                if (ds_globals) globals16::name(doc, *ds_globals);
+                globals16::name_tables(doc, *ds_arrays, ds_size);
+                farptr16::merge_parameters(doc, sdk_declared.get(), called_inside.get());
+                farptr16::join(doc);
+                structs16::collect(doc, d.import_names, fields);
+            }
+        structs = std::make_shared<const structs16::Structs>(structs16::decide(fields));
+    }
     const std::shared_ptr<const calls16::ConstantName> constant_names =
         d.constant_of ? std::make_shared<const calls16::ConstantName>(d.constant_of) : nullptr;
     const auto result_names =
@@ -393,6 +423,9 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         item.callee_pops = callee_pops.contains(va);
         item.selector_values = d.selector_imports;   // what the module says that every function is written with: its imports used for their value
         item.ds_globals = ds_globals;
+        item.ds_arrays = ds_arrays;
+        item.structs = structs;
+        item.ds_size = ds_size;
         item.import_names = import_names;
         item.pascal_calls = pascal_calls;
         item.constant_names = constant_names;
@@ -623,6 +656,11 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         for (const auto& [offset, g] : *ds_globals)
             macros.push_back("#define " + g.name + " (*(" + globals16::c_type(json::parse(g.type)) + " *)0x" +
                              w16_hex(offset) + ")");
+    if (structs)
+        for (const auto& [table, st] : *structs) macros.push_back(structs16::declaration(st));
+    if (ds_arrays)
+        for (const auto& [offset, a] : *ds_arrays)   // (an array: the place it starts, indexed)
+            macros.push_back("#define " + a.name + " ((" + globals16::c_type(json::parse(a.elem)) + " *)0x" + w16_hex(offset) + ")");
     for (const std::int64_t seg : other_data) {   // (a segment's selector used as a value)
         if (std::any_of(used.begin(), used.end(), [&](const NamesUsed& u) { return u.segments.contains(seg); })) m.segments[seg] = d.images.at(seg);
     }

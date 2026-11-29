@@ -223,4 +223,102 @@ int name(Json& doc, const Table& table) {
     return named;
 }
 
+namespace {
+
+struct G16Index {
+    std::int64_t base = 0;
+    int size = 0;
+    const Json* elem = nullptr;
+    const Json* index = nullptr;
+};
+
+std::optional<std::int64_t> g16_lit_value(const Json& n) {
+    if (!n.is_object() || n.value("node", "") != "Lit" || !n.contains("value") || !n["value"].is_number_integer()) return std::nullopt;
+    std::int64_t v = n["value"].get<std::int64_t>();
+    if (v >= 0x8000 && v <= 0xFFFF) v -= 0x10000;   // (an offset as a signed word)
+    return v;
+}
+
+// `*(T near DS *)(E * n + B)` (either order of the sum) -> its base, n, T, E
+std::optional<G16Index> g16_index(const Json& n) {
+    if (!n.is_object() || n.value("node", "") != "Unary" || n.value("op", "") != "*" || !n.contains("x")) return std::nullopt;
+    const Json& c = n["x"];
+    if (c.value("node", "") != "Cast" || !c.contains("type") || !c.contains("x")) return std::nullopt;
+    const Json& ptr = c["type"];
+    if (!ptr.is_object() || ptr.value("kind", "") != "ptr" || ptr.value("space", "") != "near" || ptr.value("seg", "") != "ds" || !ptr.contains("to")) return std::nullopt;
+    const Json& sum = c["x"];
+    if (sum.value("node", "") != "Binary" || sum.value("op", "") != "+" || !sum.contains("left") || !sum.contains("right")) return std::nullopt;
+    for (const auto& [scaled, lit] : {std::pair{&sum["left"], &sum["right"]}, std::pair{&sum["right"], &sum["left"]}}) {
+        const auto base = g16_lit_value(*lit);
+        if (!base || scaled->value("node", "") != "Binary" || scaled->value("op", "") != "*" || !scaled->contains("left") || !scaled->contains("right")) continue;
+        const auto k = g16_lit_value((*scaled)["right"]);
+        const int size = g16_size(ptr["to"]);
+        if (!k || size < 2 || *k != size || !g16_variable_type(ptr["to"])) continue;
+        return G16Index{*base, size, &ptr["to"], &(*scaled)["left"]};
+    }
+    return std::nullopt;
+}
+
+}  // namespace
+
+void collect_tables(const Json& doc, TableUses& uses) {
+    Json copy = doc;
+    g16_walk(copy, [&](Json& n) {
+        if (const auto i = g16_index(n)) ++uses[{i->size, i->base}][json::dump(*i->elem, json::Style::Compact)];
+        return false;
+    });
+}
+
+Arrays decide_tables(const TableUses& uses, std::int64_t data_size, const Table& scalars) {
+    Arrays out;
+    for (const auto& [where, types] : uses) {
+        const auto& [size, base] = where;
+        if (base < 0 || base >= data_size || types.size() != 1) continue;
+        const std::string name = std::format("g_{:04x}", base);
+        bool taken = false;
+        for (const auto& [off, g] : scalars) taken = taken || g.name == name;
+        if (taken) continue;
+        out[base] = {name, types.begin()->first, size};
+    }
+    return out;
+}
+
+int name_tables(Json& doc, const Arrays& arrays, std::int64_t data_size) {
+    int named = 0;
+    g16_walk(doc, [&](Json& n) {
+        const auto i = g16_index(n);
+        if (!i) return false;
+        // the array, or the one a whole number of elements away from a base outside the segment
+        const Array* array = nullptr;
+        std::int64_t base = 0;
+        if (const auto a = arrays.find(i->base); a != arrays.end()) {
+            array = &a->second;
+            base = a->first;
+        } else if (i->base < 0 || i->base >= data_size) {
+            for (const auto& [b, a2] : arrays) {
+                if (a2.size != i->size || (b - i->base) % i->size != 0) continue;
+                if (array != nullptr) return false;   // (two: which is not known)
+                array = &a2;
+                base = b;
+            }
+        }
+        if (array == nullptr || json::dump(*i->elem, json::Style::Compact) != array->elem) return false;
+        const Json elem = json::parse(array->elem);
+        Json index = *i->index;
+        const std::int64_t bias = (base - i->base) / i->size;   // E * n + B = base + (E - bias) * n
+        if (bias != 0) {
+            const Json t = index.contains("type") ? index["type"] : Json{{"kind", "i16"}};
+            index = {{"node", "Binary"}, {"type", t}, {"op", bias > 0 ? "-" : "+"}, {"left", std::move(index)},
+                     {"right", {{"node", "Lit"}, {"type", t}, {"value", bias > 0 ? bias : -bias}, {"text", std::format("0x{:x}", bias > 0 ? bias : -bias)}}}};
+        }
+        Json origin = n.contains("origin") ? n["origin"] : Json();
+        Json arr = {{"node", "Name"}, {"type", {{"kind", "ptr"}, {"space", "near"}, {"to", elem}, {"seg", "ds"}}}, {"sym", {{"kind", "global"}, {"name", array->name}}}};
+        n = {{"node", "Index"}, {"type", elem}, {"arr", std::move(arr)}, {"index", std::move(index)}};
+        if (!origin.is_null()) n["origin"] = origin;
+        ++named;
+        return true;
+    });
+    return named;
+}
+
 }  // namespace cb::decompile::globals16
