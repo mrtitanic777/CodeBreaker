@@ -180,8 +180,14 @@ reports C# to Java and C# to C when .NET, a JDK and a C compiler are installed).
 **Conformance rows.** The suite has adapters for both paths (`conform_adapters_managed.cpp`): of the 13 C# programs, 1 agrees as Java and as C and 12 are refused with a reason each
 (`translate.managed.the_conformance_suite_has_rows_for_csharp_as_java_and_as_c`: none wrong, none that fails to compile). The refusals are the list above plus what the C# front end declines first.
 
-**What is left of part 1.** C to C# (the plain lowering declines pointers: needs `unsafe`, the address-of and dereference operators and `fixed`; a pointer-free subset needs the
-rule set `c` of the C# back end, printf formats lowered at translation time, C's truth values as bool); Python to C and Java (the Python front end's `py.*` library and its
+**C to C#, the pointer-free subset** (`rules/c_csharp`, 2026-11-29). The clang front end's units become one static class (functions and globals as static members, `main` as `Main`
+returning the exit code, structs as C# structs, enum constants as constants), written by the C# back end's plain lowering. C's integer types are C#'s, so wrapping and unsigned
+arithmetic carry over; a comparison is a bool where a condition wants one and `x ? 1 : 0` where the program uses it as a number; printf with a literal format (%d %i %u %ld %lld %x %X %c
+%s of a literal, %%), putchar and puts become `Console.Write` of text built at translation time. `translate.managed.c_to_csharp.*`: control.c and numbers.c print the same as C (clang) and
+as C# (csc, .NET); refused.c is refused for its pointer and its `%f`. Refused with the reason: pointers (they need `unsafe`, which the plain lowering does not write yet), strings
+other than printf's, floating-point and width/precision conversions, unions, goto, function pointers, static locals, a main with arguments, library functions the table lacks.
+
+**What is left of part 1.** C to C# with pointers (the plain lowering declines them: it needs `unsafe`, address-of and dereference, `fixed`, NativeMemory for malloc); Python to C and Java (the Python front end's `py.*` library and its
 inferred `i64` are not Java-shaped; the judge for Python compares `run_*` answers, so a Java harness is also needed); the decompiler's L2 to Java and C# (its pointers
 are segmented and its types `xunknown2`: the Java back end's emulated memory has no segments, so it is refused today); the C# programs of the conformance suite as rows
 for these two paths (adapters in `conform_adapters.cpp`).

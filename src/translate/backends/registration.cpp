@@ -48,6 +48,8 @@ void register_csharp_back_end(Registry& r) {
                   "dotnet/decompiler/csharp/l2_syntax_builder",
                   {{"csharp", "judge-cs-cpp", "writes the program as C# again, runs both (csc and the installed .NET), and compares what they print and their exit code",
                     {"dotnet"}, true},
+                   {"c", "translate_file", "writes the C program as C# (rule set c: the pointer-free subset), runs both (clang, csc and the installed .NET), and compares what they print and their exit code",
+                    {"dotnet", "cc"}, true},
                    {"java", "translate_file", "writes the program as C#, runs it beside the Java program (javac and the JVM), and compares what they print and their exit code",
                     {"jdk", "dotnet"}, true}}});
 }

@@ -10,11 +10,15 @@
 #include "core/process.hpp"
 #include "core/text.hpp"
 #include "java/jar.hpp"
+#include "dotnet/decompiler/csharp/l2_syntax_builder.hpp"
 #include "translate/backends/c_java.hpp"
 #include "translate/backends/java_l2.hpp"
 #include "translate/dotnet/judge.hpp"
 #include "translate/dotnet/pairs.hpp"
 #include "translate/frontends/csharp/frontend.hpp"
+#include "translate/judge_c_java_command.hpp"
+#include "translate/judge_native_jvm.hpp"
+#include "translate/rules/c_csharp.hpp"
 #include "translate/rules/csharp_java.hpp"
 
 namespace cb::translate::translate_file {
@@ -183,9 +187,113 @@ Result csharp_to(const std::string& to, const stdfs::path& input, const stdfs::p
     return result;
 }
 
+// ---- C as C# ---------------------------------------------------------------------------------------------------------------------------
+
+namespace jnj = cb::translate::judge_native_jvm;
+namespace cs = cb::dotnet::decompiler::csharp;
+
+// The text of what a native program printed, as the judge compares it.
+dj::Run as_run(const jnj::Run& run) {
+    dj::Run out;
+    out.ok = true;
+    if (run.exit_code) out.exit = static_cast<std::uint32_t>(*run.exit_code);
+    out.out = text::sanitize_utf8(as_text(run.out));
+    out.err = text::sanitize_utf8(as_text(run.err));
+    return out;
+}
+
+Result verdict_of(const dj::Judgement& j) {
+    Result result;
+    switch (j.verdict) {
+        case dj::Verdict::Equivalent: result.verdict = Verdict::Agrees; break;
+        case dj::Verdict::Divergent: result.verdict = Verdict::Differs; break;
+        case dj::Verdict::Refused: result.verdict = Verdict::Refused; break;
+        case dj::Verdict::NoCompile: result.verdict = Verdict::CompileFailed; break;
+        case dj::Verdict::NoOriginal: result.verdict = Verdict::BadInput; break;
+    }
+    if (result.verdict != Verdict::Agrees) result.detail = std::string(dj::word(j.verdict)) + ": " + j.detail;
+    return result;
+}
+
+Result c_to_csharp(const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const judge_cs_cpp::Environment& environment) {
+    const auto sdk = dotnet::Sdk::find();
+    if (!sdk || !sdk->available()) throw Error("translating C to C# needs the .NET SDK (dotnet.exe with Roslyn and the targeting pack)");
+    const judge_cs_cpp::Observer& watch = environment.observer;
+    const auto translating = [&watch](std::uint64_t done, std::uint64_t total, std::string_view what) {
+        if (watch.translating) watch.translating(done, total, what);
+    };
+    const auto checking = [&watch](std::uint64_t done, std::uint64_t total, std::string_view what) {
+        if (watch.checking) watch.checking(done, total, what);
+    };
+    const judge_c_java::ProductionHost made = judge_c_java::make_host({environment.config});
+    const jnj::Host& host = made.host;
+    const std::string name = fs::to_text(input.stem());
+    const stdfs::path judged = work / "judge";
+    fs::make_dirs(judged);
+    Result result;
+    if (host.language_of(input) != "c") {
+        result.verdict = Verdict::Refused;
+        result.detail = "this is C++, and only C is carried to C# (classes, templates and the library are not)";
+        return result;
+    }
+    translating(0, 0, fs::to_text(input.filename()));
+    // the original first: a program clang refuses has nothing to be compared with
+    const stdfs::path exe = judged / (name + ".exe");
+    const stdfs::path sources[] = {input};
+    const jnj::Compiled built = jnj::build_native(host, sources, exe, "c", std::nullopt, {}, {});
+    if (!built.ok) {
+        result.verdict = Verdict::BadInput;
+        result.detail = "front end: clang: " + jnj::first_error(built.message);
+        return result;
+    }
+    const dj::Run original = as_run(jnj::run_program({fs::to_text(exe)}, {}, judged));
+
+    Arena arena;
+    ir::Node* unit = nullptr;
+    try {
+        jnj::LoweringRequest request;
+        request.path = input;
+        request.language = "c";
+        unit = host.lower(arena, request);
+    } catch (const ToolError& e) {
+        result.verdict = Verdict::Refused;
+        result.detail = std::string("front end: ") + e.what();
+        return result;
+    }
+    translating(0, 1, {});
+    ir::Node* units[] = {unit};
+    const rules::c_csharp::Result lowered = rules::c_csharp::lower(arena, units);
+    if (!lowered.declined.empty()) {
+        result.verdict = Verdict::Refused;
+        result.detail = "declined: " + text::join(lowered.declined, "; ");
+        return result;
+    }
+    cs::L2CSharpProgram written(lowered.units);
+    const std::vector<stdfs::path> files = written.write(judged / "cs");
+    if (!written.ledger().empty()) {
+        std::vector<std::string> why;
+        for (const cs::L2Gap& g : written.ledger()) why.push_back(std::format("{} {}: {}", g.where, g.kind, g.why));
+        result.verdict = Verdict::Refused;
+        result.detail = "declined: " + text::join(why, "; ");
+        return result;
+    }
+    translating(1, 1, {});
+    checking(0, 2, "Running the C# translation");
+    const dj::Run translation = dj::csharp(dj::CSharpToolchain::of(*sdk), files, judged / "run-trans");
+    checking(1, 2, "Comparing what both print");
+    result = verdict_of(dj::compare(original, translation));
+    checking(2, 2, {});
+    if (result.verdict != Verdict::Agrees) return result;
+    for (const stdfs::path& p : files) copy_out(p, out / p.filename(), result, out);
+    result.checked = "The C program and its C# translation printed the same output and exited with the same code.";
+    return result;
+}
+
 }  // namespace
 
-bool can_run_managed(const capability::Path& path) { return path.from == "csharp" && (path.to == "java" || path.to == "c"); }
+bool can_run_managed(const capability::Path& path) {
+    return (path.from == "csharp" && (path.to == "java" || path.to == "c")) || (path.from == "c" && path.to == "csharp");
+}
 
 Result run_managed(const capability::Path& path, const stdfs::path& input, const stdfs::path& out, const stdfs::path& work,
                    const judge_cs_cpp::Environment& environment) {
@@ -193,7 +301,7 @@ Result run_managed(const capability::Path& path, const stdfs::path& input, const
     const stdfs::path absolute_work = stdfs::absolute(work);
     fs::make_dirs(absolute_work);
     fs::make_dirs(out);
-    Result result = csharp_to(path.to, absolute_input, out, absolute_work, environment);
+    Result result = path.from == "c" ? c_to_csharp(absolute_input, out, absolute_work, environment) : csharp_to(path.to, absolute_input, out, absolute_work, environment);
     if (result.verdict != Verdict::Agrees) result.files.clear();
     return result;
 }

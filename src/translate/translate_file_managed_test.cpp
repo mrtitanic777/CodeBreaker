@@ -74,6 +74,39 @@ CB_TEST("translate.managed.csharp_to_c.errors", [] { mt_agrees("c", "csharp_java
 CB_TEST("translate.managed.csharp_to_c.collections", [] { mt_agrees("c", "csharp_java/Collections.cs"); });
 CB_TEST("translate.managed.csharp_to_c.shapes", [] { mt_agrees("c", "csharp/Shapes.cs"); });
 
+// C as C#: the pointer-free subset, each program run as C (clang) and as C# (csc and .NET).
+namespace {
+void mt_c_agrees(const std::string& file) {
+    const cap::Path* path = cap::find_path("c", "csharp");
+    CB_CHECK(path != nullptr);
+    if (path == nullptr || !cap::missing_tool(*path).empty()) return;
+    const stdfs::path work = mt_work("managed-c-" + file);
+    cb::translate::judge_cs_cpp::Environment environment{cb::config::Config::load(cb::testing::data_path("..")), {}};
+    const tf::Result r = tf::run(*path, mt_corpus("c_csharp/" + file), work / "out", work / "scratch", environment);
+    if (r.verdict != tf::Verdict::Agrees) std::cerr << file << " -> csharp: " << r.detail.substr(0, 1500) << std::endl;
+    CB_CHECK(r.verdict == tf::Verdict::Agrees);
+    std::error_code ec;
+    stdfs::remove_all(work, ec);
+}
+}  // namespace
+
+CB_TEST("translate.managed.c_to_csharp.control", [] { mt_c_agrees("control.c"); });
+CB_TEST("translate.managed.c_to_csharp.numbers", [] { mt_c_agrees("numbers.c"); });
+
+CB_TEST("translate.managed.c_to_csharp.a_pointer_and_a_float_in_printf_are_refused_with_their_reasons", [] {
+    const cap::Path* path = cap::find_path("c", "csharp");
+    if (path == nullptr || !cap::missing_tool(*path).empty()) return;
+    const stdfs::path work = mt_work("managed-c-refused");
+    cb::translate::judge_cs_cpp::Environment environment{cb::config::Config::load(cb::testing::data_path("..")), {}};
+    const tf::Result r = tf::run(*path, mt_corpus("c_csharp/refused.c"), work / "out", work / "scratch", environment);
+    CB_CHECK(r.verdict == tf::Verdict::Refused);
+    CB_CHECK(r.files.empty());
+    CB_CHECK(r.detail.find("pointer") != std::string::npos);
+    CB_CHECK(r.detail.find("floating-point") != std::string::npos);
+    std::error_code ec;
+    stdfs::remove_all(work, ec);
+});
+
 // What Java cannot carry is refused, and the reasons name it; nothing is handed over.
 CB_TEST("translate.managed.what_java_cannot_carry_is_refused_with_its_reasons", [] {
     for (const char* to : {"java", "c"}) {
