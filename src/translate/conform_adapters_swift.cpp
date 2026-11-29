@@ -25,18 +25,32 @@ Outcome cs_run(Job& job, std::span<ir::Node* const> units) {
     } catch (const backends::swift_l2::Decline& d) {
         return {Verdict::Refused, std::string("declined: ") + d.what()};
     }
-    const auto swiftc = backends::swift_l2::find_swiftc();
-    if (!swiftc) return {Verdict::Skipped, "needs Swift (swiftc.exe), which is not on this computer"};
+    const auto env = backends::swift_l2::find_environment();
+    if (!env) return {Verdict::Skipped, "needs Swift for Windows (toolchains/swift, or CB_SWIFTC), which is not on this computer"};
     const stdfs::path folder = job.work / "swift";
     fs::make_dirs(folder);
     for (const backends::swift_l2::File& f : files) fs::write_text(folder / fs::from_text(f.path), f.text);
+    // swiftc links with the MSVC linker: it is run where Visual Studio's environment is set
+    fs::write_text(folder / "build.cmd", "@echo off\r\ncall \"" + fs::to_text(env->vcvars) + "\" >nul 2>&1\r\n\"" + fs::to_text(env->swiftc) + "\" -sdk \"" + fs::to_text(env->sdk) + "\" -Onone main.swift -o Program.exe\r\n");
     process::ProcessSpec spec;
-    spec.argv = {fs::to_text(*swiftc), "-O", fs::to_text(folder / "main.swift"), "-o", fs::to_text(folder / "Program.exe")};
+    spec.argv = {"cmd.exe", "/c", fs::to_text(folder / "build.cmd")};
+    spec.cwd = folder;
+    spec.env["PATH"] = env->path + ";" + fs::get_env("PATH").value_or("");
     spec.err = process::Capture::Merge;
-    spec.timeout = std::chrono::seconds(300);
+    spec.timeout = std::chrono::seconds(600);
     const process::ProcessResult built = process::run(spec);
-    if (built.exit_code != 0) return {Verdict::NoCompile, dj::first_errors(std::string(as_text(built.out)))};
-    return job.compare(run_executable(folder / "Program.exe", {}));
+    if (!stdfs::exists(folder / "Program.exe")) return {Verdict::NoCompile, dj::first_errors(std::string(as_text(built.out)))};
+    process::ProcessSpec go;
+    go.argv = {fs::to_text(folder / "Program.exe")};
+    go.env["PATH"] = env->path + ";" + fs::get_env("PATH").value_or("");
+    go.timeout = std::chrono::seconds(60);
+    const process::ProcessResult ran = process::run(go);
+    dj::Run result;
+    result.ok = true;
+    result.exit = ran.timed_out ? std::nullopt : std::optional<std::uint32_t>(ran.exit_code);
+    result.out = std::string(as_text(ran.out));
+    result.err = std::string(as_text(ran.err));
+    return job.compare(result);
 }
 
 }  // namespace

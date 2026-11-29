@@ -1,7 +1,6 @@
 // cb-unity: alone
-// Tests of the Swift back end (swift_l2): the frozen L2 of the conformance corpus's C and C# programs written as Swift. No Swift compiler is on this computer (or is needed
-// to run these): what it writes is held to golden text (testdata/vb6) and what it declines to the reason; `translate conform --backends vb6` builds and runs the same output where
-// Swift.EXE is installed, and says skipped otherwise.
+// Tests of the Swift back end (swift_l2): the frozen L2 of the conformance corpus's C and C# programs written as Swift. What it writes is held to golden text (testdata/swift) and
+// what it declines to the reason; `translate conform --backends swift` builds and runs the same output with swiftc (toolchains/swift, CB_SWIFTC) and says skipped where Swift is absent.
 //
 // CB_SWIFT_DUMP=<folder> writes what each corpus program becomes (or "declined: <reason>") to <folder>/<case>.txt, and checks nothing: how the goldens are made.
 // CB_SWIFT_CONFORM=1 runs the whole corpus through the adapters and prints each verdict.

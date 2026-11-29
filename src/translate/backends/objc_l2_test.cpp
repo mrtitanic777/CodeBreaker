@@ -1,7 +1,6 @@
 // cb-unity: alone
-// Tests of the Objective-C back end (objc_l2): the frozen L2 of the conformance corpus's C and C# programs written as Objective-C. No Objective-C compiler is on this computer (or is needed
-// to run these): what it writes is held to golden text (testdata/vb6) and what it declines to the reason; `translate conform --backends vb6` builds and runs the same output where
-// Objective-C.EXE is installed, and says skipped otherwise.
+// Tests of the Objective-C back end (objc_l2): the frozen L2 of the conformance corpus's C and C# programs written as Objective-C. What it writes is held to golden text (testdata/objc)
+// and what it declines to the reason; `translate conform --backends objc` builds and runs the same output with clang and libobjc2 (toolchains/msys2) where they are installed.
 //
 // CB_OBJC_DUMP=<folder> writes what each corpus program becomes (or "declined: <reason>") to <folder>/<case>.txt, and checks nothing: how the goldens are made.
 // CB_OBJC_CONFORM=1 runs the whole corpus through the adapters and prints each verdict.
@@ -127,10 +126,11 @@ CB_TEST("translate.objc_l2.a_procedural_program_is_written_and_held_to_golden_te
     CB_CHECK_EQ(text, cb::fs::read_text(cb::testing::data_path("translate/testdata/objc/Sample.objc.txt")));
 });
 
-// The sample program's Objective-C type-checks: clang has the front end, and a stand-in for Foundation stands for the runtime's header (no libobjc is installed to link and run it).
+// The sample program's Objective-C is built and run on libobjc2 where the project's toolchains/msys2 has it (a stand-in for Foundation's header gives the root class), and type-checked with clang otherwise.
 CB_TEST("translate.objc_l2.the_sample_type_checks_with_clang", [] {
     const auto clang = vl::find_clang();
-    if (!clang) return;
+    const auto runtime = vl::find_runtime();
+    if (!clang || !runtime) return;   // (the stub header imports the runtime's own: libobjc2 under toolchains/msys2)
     cb::Arena arena;
     std::vector<l2ir::Node*> units;
     for (const Json& doc : cb::json::load(cb::testing::data_path("translate/testdata/vb6/Sample.l2.json"))) units.push_back(cb::translate::l2::from_json(arena, doc));
@@ -140,7 +140,7 @@ CB_TEST("translate.objc_l2.the_sample_type_checks_with_clang", [] {
     cb::fs::write_text(dir / "Foundation" / "Foundation.h", vl::stub_foundation_header());
     for (const vl::File& f : vl::files(units)) cb::fs::write_text(dir / cb::fs::from_text(f.path), f.text);
     cb::process::ProcessSpec spec;
-    spec.argv = {cb::fs::to_text(*clang), "-x", "objective-c", "-fobjc-runtime=gnustep-2.0", "-fsyntax-only", "-fwrapv", "-I" + cb::fs::to_text(dir), cb::fs::to_text(dir / "Program.m")};
+    spec.argv = {cb::fs::to_text(*clang), "-x", "objective-c", "-fobjc-runtime=gnustep-2.0", "-fsyntax-only", "-fwrapv", "-I" + cb::fs::to_text(dir), "-I" + cb::fs::to_text(*runtime / "include"), cb::fs::to_text(dir / "Program.m")};
     spec.err = cb::process::Capture::Merge;
     const cb::process::ProcessResult r = cb::process::run(spec);
     if (r.exit_code != 0) cb::testing::record_failure(__FILE__, __LINE__, std::string("clang: ") + std::string(cb::as_text(r.out)));

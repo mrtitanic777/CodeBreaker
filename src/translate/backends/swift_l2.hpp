@@ -16,8 +16,8 @@
 // (Swift writes them its own way), interfaces, generics, lambdas, delegates, properties, a method that hides one of its base class (C#'s `new`), a `for` that continues, labelled
 // jumps, goto, a switch that falls through, an increment or assignment whose value is used, an unsigned shift to the right of a signed value, library members outside the table.
 //
-// Proof: no Swift toolchain is on this computer, so the suite reports `skipped` and the golden text and the refusals' reasons (`translate.swift_l2`) are the proof here;
-// where swiftc is installed (CB_SWIFTC, or Swift for Windows on the PATH) the adapters build the files and run them.
+// Proof: the project keeps Swift 6.4.3 for Windows under toolchains/swift; the adapters build the file with it (under the MSVC environment) and run it; the golden text and the refusals'
+// reasons are held by `translate.swift_l2`. Without the toolchain the suite reports `skipped`.
 #pragma once
 
 #include <filesystem>
@@ -47,7 +47,14 @@ struct File {
 // The files of the program `units`: `main.swift`. Throws Decline.
 std::vector<File> files(std::span<ir::Node* const> units);
 
-// swiftc: CB_SWIFTC, else the PATH, else Swift for Windows's usual folder. Nothing when it is not there.
+// swiftc: CB_SWIFTC, the project's toolchains/swift (Swift for Windows unpacked from its installer without admin), the PATH. Nothing when it is not there.
 std::optional<std::filesystem::path> find_swiftc();
+
+// What a build and a run need besides the compiler: the SDK, the PATH holding the runtime's DLLs, the MSVC environment's script (vcvars64.bat: swiftc links with the MSVC linker).
+struct Environment {
+    std::filesystem::path swiftc, sdk, vcvars;
+    std::string path;
+};
+std::optional<Environment> find_environment();
 
 }  // namespace cb::translate::backends::swift_l2

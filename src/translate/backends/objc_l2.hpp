@@ -16,9 +16,9 @@
 // length and NSArray needs Foundation), exceptions, interfaces, generics, lambdas, delegates, properties, enumerations with data, inner classes, labelled jumps, an unsigned
 // shift to the right of a signed value, library members outside the table.
 //
-// Proof: no Objective-C runtime is on this computer (clang has the front end but no libobjc), so the adapters type-check the output with `clang -fsyntax-only` against a
-// stub of the Foundation header and report `skipped` with that said; the golden text and the refusals' reasons are held by `translate.objc_l2`. A GNUstep install (libobjc2 and its
-// clang runtime, `-fobjc-runtime=gnustep-2.0`) would run it.
+// Proof: the project keeps libobjc2 and clang under toolchains/msys2 (MSYS2's packages, unpacked without admin); the adapters build the program with `-fobjc-runtime=gnustep-2.0 -fuse-ld=lld -lobjc`
+// against a root class standing for NSObject (the stub Foundation header: libobjc2 has no root class of its own) and run it. Where that runtime is absent they type-check with `clang -fsyntax-only`
+// and report `skipped`.
 #pragma once
 
 #include <filesystem>
@@ -51,7 +51,10 @@ std::vector<File> files(std::span<ir::Node* const> units);
 // The stand-in for <Foundation/Foundation.h> the type check uses where no runtime is installed (NSObject and the printf family).
 std::string stub_foundation_header();
 
-// clang from the PATH or Visual Studio's LLVM, else nothing.
+// clang: CB_CLANG, the project's toolchains/msys2/mingw64, the PATH, Visual Studio's LLVM; else nothing.
 std::optional<std::filesystem::path> find_clang();
+
+// The folder (mingw64) of the Objective-C runtime the project keeps (libobjc2 from MSYS2, under toolchains/msys2), where there is one to link against and run.
+std::optional<std::filesystem::path> find_runtime();
 
 }  // namespace cb::translate::backends::objc_l2

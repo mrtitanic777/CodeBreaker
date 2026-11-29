@@ -12,6 +12,7 @@
 
 #include "core/fs.hpp"
 #include "core/text.hpp"
+#include "translate/backends/toolfind.hpp"
 
 namespace cb::translate::backends::swift_l2 {
 
@@ -282,7 +283,11 @@ private:
         if (u.op == "++" || u.op == "--") decline("an increment whose value is used (" + where_ + ")");
         const Ex x = expr(u.x);
         if (u.op == "!") return {"!" + x.at(kUnary), kUnary};
-        if (u.op == "~") return {"~" + x.at(kUnary), kUnary};
+        if (u.op == "~") {
+            // a literal has no type of its own in Swift: ~0 would be an Int (-1) where the source's is an unsigned 32-bit value
+            if (is_literal(u.x) && prim_of(n->type) != nullptr && prim_of(n->type)->prim != ir::Prim::I32) return {"~" + ty(n->type) + "(" + x.code + ")", kUnary};
+            return {"~" + x.at(kUnary), kUnary};
+        }
         if (u.op == "+") return x;
         if (u.op == "-") {
             const auto* p = prim_of(n->type);
@@ -721,12 +726,42 @@ std::optional<std::filesystem::path> find_swiftc() {
         return stdfs::is_regular_file(p, ec);
     };
     if (const auto env = fs::get_env("CB_SWIFTC"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
+    if (const auto root = toolfind::in_toolchains("swift/LocalApp/Programs/Swift/Toolchains")) {
+        std::error_code ec;
+        for (stdfs::directory_iterator v(*root, ec), end; !ec && v != end; v.increment(ec))
+            if (is_file(v->path() / "usr" / "bin" / "swiftc.exe")) return v->path() / "usr" / "bin" / "swiftc.exe";
+    }
     if (const auto path = fs::get_env("PATH"))
         for (const std::string_view dir : text::split(*path, ';'))
             if (!dir.empty() && is_file(fs::from_text(dir) / "swiftc.exe")) return fs::from_text(dir) / "swiftc.exe";
-    for (const char* p : {"C:/Library/Developer/Toolchains/unknown-Asserts-development.xctoolchain/usr/bin/swiftc.exe", "C:/Program Files/Swift/bin/swiftc.exe"})
-        if (is_file(p)) return stdfs::path(p);
     return std::nullopt;
+}
+
+std::optional<Environment> find_environment() {
+    namespace stdfs = std::filesystem;
+    const auto swiftc = find_swiftc();
+    if (!swiftc) return std::nullopt;
+    Environment e;
+    e.swiftc = *swiftc;
+    const stdfs::path bin = swiftc->parent_path();                      // <Swift>/Toolchains/<v>/usr/bin
+    const stdfs::path swift_root = bin.parent_path().parent_path().parent_path().parent_path();   // <Swift>
+    std::error_code ec;
+    for (stdfs::directory_iterator v(swift_root / "Platforms", ec), end; !ec && v != end; v.increment(ec)) {
+        const stdfs::path sdk = v->path() / "Windows.platform" / "Developer" / "SDKs" / "Windows.sdk";
+        if (stdfs::exists(sdk, ec)) e.sdk = sdk;
+    }
+    // the runtime's DLLs: those the runtime package unpacked beside the toolchain's own (a folder per library under usr/bin)
+    e.path = fs::to_text(bin);
+    for (stdfs::directory_iterator d(bin, ec), end; !ec && d != end; d.increment(ec))
+        if (d->is_directory(ec)) e.path += ";" + fs::to_text(d->path());
+    for (stdfs::path up = swift_root; !up.empty() && up != up.parent_path(); up = up.parent_path())
+        if (up.filename() == "swift" && stdfs::exists(up / "swiftCore.dll", ec)) {
+            e.path += ";" + fs::to_text(up);
+            break;
+        }
+    if (const auto vc = fs::get_env("CB_VCVARS"); vc) e.vcvars = fs::from_text(*vc);
+    else e.vcvars = "C:/Program Files/Microsoft Visual Studio/18/Community/VC/Auxiliary/Build/vcvars64.bat";
+    return e.sdk.empty() ? std::nullopt : std::optional<Environment>(e);
 }
 
 }  // namespace cb::translate::backends::swift_l2

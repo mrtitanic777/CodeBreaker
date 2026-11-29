@@ -31,23 +31,33 @@ Outcome co_run(Job& job, std::span<ir::Node* const> units) {
     const stdfs::path folder = job.work / "objc";
     fs::make_dirs(folder / "Foundation");
     for (const backends::objc_l2::File& f : files) fs::write_text(folder / fs::from_text(f.path), f.text);
-    const auto flags = fs::get_env("CB_OBJC_FLAGS");
+    const auto runtime = backends::objc_l2::find_runtime();
+    fs::write_text(folder / "Foundation" / "Foundation.h", backends::objc_l2::stub_foundation_header());
+    const std::string path_with_runtime = runtime ? fs::to_text(*runtime / "bin") + ";" + fs::get_env("PATH").value_or("") : std::string();
     process::ProcessSpec spec;
-    spec.argv = {fs::to_text(*clang), "-x", "objective-c", "-fwrapv", "-w"};
-    if (flags) {
-        for (const std::string_view f : text::split(*flags, ' '))
-            if (!f.empty()) spec.argv.emplace_back(f);
-        spec.argv.insert(spec.argv.end(), {fs::to_text(folder / "Program.m"), "-o", fs::to_text(folder / "Program.exe")});
+    spec.argv = {fs::to_text(*clang), "-x", "objective-c", "-fwrapv", "-w", "-fobjc-runtime=gnustep-2.0", "-I" + fs::to_text(folder)};
+    if (runtime) {
+        spec.argv.insert(spec.argv.end(), {"-fuse-ld=lld", "-I" + fs::to_text(*runtime / "include"), fs::to_text(folder / "Program.m"), "-o", fs::to_text(folder / "Program.exe"), "-L" + fs::to_text(*runtime / "lib"), "-lobjc"});
+        spec.env["PATH"] = path_with_runtime;
     } else {
-        fs::write_text(folder / "Foundation" / "Foundation.h", backends::objc_l2::stub_foundation_header());
-        spec.argv.insert(spec.argv.end(), {"-fobjc-runtime=gnustep-2.0", "-fsyntax-only", "-I" + fs::to_text(folder), fs::to_text(folder / "Program.m")});
+        spec.argv.insert(spec.argv.end(), {"-fsyntax-only", fs::to_text(folder / "Program.m")});
     }
     spec.err = process::Capture::Merge;
     spec.timeout = std::chrono::seconds(120);
     const process::ProcessResult built = process::run(spec);
     if (built.exit_code != 0) return {Verdict::NoCompile, dj::first_errors(std::string(as_text(built.out)))};
-    if (!flags) return {Verdict::Skipped, "type-checks with clang (-fsyntax-only, against a stand-in for Foundation); needs an Objective-C runtime (GNUstep: CB_OBJC_FLAGS) to run"};
-    return job.compare(run_executable(folder / "Program.exe", {}));
+    if (!runtime) return {Verdict::Skipped, "type-checks with clang (-fsyntax-only); needs the Objective-C runtime (libobjc2 under toolchains/msys2) to run"};
+    process::ProcessSpec go;
+    go.argv = {fs::to_text(folder / "Program.exe")};
+    go.env["PATH"] = path_with_runtime;
+    go.timeout = std::chrono::seconds(60);
+    const process::ProcessResult ran = process::run(go);
+    dj::Run result;
+    result.ok = true;
+    result.exit = ran.timed_out ? std::nullopt : std::optional<std::uint32_t>(ran.exit_code);
+    result.out = std::string(as_text(ran.out));
+    result.err = std::string(as_text(ran.err));
+    return job.compare(result);
 }
 
 }  // namespace

@@ -12,6 +12,7 @@
 
 #include "core/fs.hpp"
 #include "core/text.hpp"
+#include "translate/backends/toolfind.hpp"
 
 namespace cb::translate::backends::objc_l2 {
 
@@ -667,8 +668,11 @@ std::vector<File> files(std::span<ir::Node* const> units) {
 }
 
 std::string stub_foundation_header() {
-    return "#pragma once\n#include <stdio.h>\n#include <stdlib.h>\n#include <stdbool.h>\n"
-           "typedef signed char BOOL;\n@interface NSObject { @public Class isa; }\n+ (instancetype)alloc;\n- (instancetype)init;\n- (BOOL)isKindOfClass:(Class)c;\n+ (Class)class;\n@end\n";
+    // a root class on the runtime alone (libobjc2 has none: NSObject is GNUstep's base library's): what the generated programs need of NSObject
+    return "#pragma once\n#include <stdio.h>\n#include <stdlib.h>\n#include <stdbool.h>\n#import <objc/runtime.h>\n"
+           "__attribute__((objc_root_class)) @interface NSObject { @public Class isa; }\n+ (instancetype)alloc;\n- (instancetype)init;\n- (BOOL)isKindOfClass:(Class)c;\n+ (Class)class;\n@end\n"
+           "@implementation NSObject\n+ (instancetype)alloc { return class_createInstance(self, 0); }\n- (instancetype)init { return self; }\n+ (Class)class { return self; }\n"
+           "- (BOOL)isKindOfClass:(Class)c { for (Class k = object_getClass(self); k; k = class_getSuperclass(k)) if (k == c) return YES; return NO; }\n@end\n";
 }
 
 std::optional<std::filesystem::path> find_clang() {
@@ -678,11 +682,17 @@ std::optional<std::filesystem::path> find_clang() {
         return stdfs::is_regular_file(p, ec);
     };
     if (const auto env = fs::get_env("CB_CLANG"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
+    if (const auto own = toolfind::in_toolchains("msys2/mingw64/bin/clang.exe")) return *own;
     if (const auto path = fs::get_env("PATH"))
         for (const std::string_view dir : text::split(*path, ';'))
             if (!dir.empty() && is_file(fs::from_text(dir) / "clang.exe")) return fs::from_text(dir) / "clang.exe";
     const stdfs::path vs = "C:/Program Files/Microsoft Visual Studio/18/Community/VC/Tools/Llvm/x64/bin/clang.exe";
     if (is_file(vs)) return vs;
+    return std::nullopt;
+}
+
+std::optional<std::filesystem::path> find_runtime() {
+    if (const auto own = toolfind::in_toolchains("msys2/mingw64/lib/libobjc.dll.a")) return own->parent_path().parent_path();   // <root>
     return std::nullopt;
 }
 
