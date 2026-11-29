@@ -979,6 +979,8 @@ std::optional<std::string> Decompiler::c_from_l2(const std::optional<std::string
     try {
         Json doc = notes.l2_exact_json ? json::parse(*notes.l2_exact_json) : translate::l2::to_json(*notes.l2);   // (its far pointers: L2's types say which)
         if (module != nullptr && module->ds_globals) globals16::name(doc, *module->ds_globals);   // (the data segment's globals by name)
+        if (module != nullptr && module->path == c_text::ModuleFacts::Path::Win16)   // (far pointers passed as two words: one parameter)
+            farptr16::merge_parameters(doc, module->sdk_declared.get(), module->called_inside.get());
         if (module != nullptr && module->pascal_calls) calls16::order(doc, *module->pascal_calls, &module->pascal_misfits, module->constant_names.get(), &module->constants_named);   // (Windows' functions called in the SDK's order)
         if (module != nullptr && module->path == c_text::ModuleFacts::Path::Win16) farptr16::join(doc);   // (far pointers put together again, as the pointers)
         if (module != nullptr && module->result_names && doc.contains("sym") && doc["sym"].is_object()) {   // (its results by the header's names)

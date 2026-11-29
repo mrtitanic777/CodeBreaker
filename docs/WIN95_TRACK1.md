@@ -465,3 +465,31 @@ C the build kept, which the zero-argument runs do not reach). Such a cast, and a
 Word-splitting 87 -> 79 (MK_FP and `>> 0x10`), casts 429 -> 418, names 1,136 -> 1,132.
 
 Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules; 12 images byte-identical to fix 6's, GDI's, USER's and LZEXPAND's differ, so `regress all15 --runs 1` on this build: PASS (5m00s; USER C 576 / gated 40, GDI 132 / 16, LZEXPAND 32 / 0); decompile.farptr16.* 1/1, decompile area 391/391, build.source_* 7/7, engine.win16.* 15/15; the default unity cb_tests builds.
+
+### Fix 8: a far pointer passed as two words is one parameter (decompile/farptr16), and the calls it held back
+
+Item 2 of gap 2. A function's parameters aN (the offset) and aN+1 (the segment), a word each beside each other on the stack, that it
+uses together as a far pointer -- `MK_FP(aN+1, aN + n)`, or as the two words of a pointer it passes on to a Windows function the SDK
+declares -- and never stores into or takes the address of, are one far pointer parameter aN of four bytes in their place
+(`BYTE __far *a4;`: the same stack, the same callers). A use of one word alone reads it from the pointer, and is written by the
+period's names: `FP_SEG(a4)`, `FP_OFF(a4)` (m.h defines them as the very expressions); both words compared with 0, the pointer
+(`a4 == 0`). The decision of which imports are called the SDK's way (fix 4) sees the functions as they are then written, so the calls
+fix 4 held back -- a far pointer that was two of the caller's own parameters -- are now the pointer: of LZEXPAND's 21 imports all but
+DOS3CALL (registers) are called the SDK's way (`OpenFile(MK_FP(unaff_DS, 0x1e0), a2, a1)`, `lstrcpy(MK_FP(unaff_DS, 0x1e0), a4)`).
+(A far cast of far pointer arithmetic is written far, fix 7; not a far cast of any operand L2 types far -- it types some near addresses so, and writing those far lengthened USER's sub_1_06BC past its fixed segment.) A function the module's own code calls keeps its two words: its callers pass them as two (USER's sub_2_0A1D calls itself so).
+
+| kind | after fix 7 | after fix 8 |
+|---|---:|---:|
+| names | 1,132 | 1,115 |
+| types | 36 | 36 |
+| expressions | 607 | 613 |
+| constants | 146 | 143 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+Parameters a<N> fewer by the merged ones' words. Expressions rise by 6: the calls now in the SDK's order show the far pointers they
+are passed to a stack local or a data-segment string, `MK_FP(unaff_SS, (int)axStack_a0)`, `MK_FP(unaff_DS, 0x1e0)`, which the stack
+order had hidden as two words -- they go with the frame's locals and the data segment's strings by name (gap 3).
+
+Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules; 11 images byte-identical to fix 7's, GDI's, USER's, VER's and LZEXPAND's differ, so `regress all15 --runs 1` on this build: PASS (4m45s; USER C 576 / gated 40, GDI 132 / 16, VER 24 / 0, LZEXPAND 32 / 0); every USER function's outcome the same as fix 7's (the first build of this fix lost sub_2_0A1D and sub_1_06BC to the two cases above); decompile.farptr16.* 2/2, decompile area 392/392, build.source_* 7/7, engine.win16.* 15/15; the default unity cb_tests builds.

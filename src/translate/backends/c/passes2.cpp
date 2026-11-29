@@ -561,7 +561,8 @@ void p_far_concat_casts(Nodes& nodes, const std::set<std::string>&) {
             R.fullmatch(type_text(e.get("type"))))
             now->marks[id(e)] = "_far";
         // ... and a far pointer L2 says a four-byte number is (a far pointer kept as a long: `(BYTE __far *)g_0050`), or far pointer
-        // arithmetic is (decompile/farptr16) -- written without __far it was a near pointer, its offset alone through DS
+        // arithmetic is (decompile/farptr16; not any far-typed operand: L2 types some near addresses far) -- written without __far it
+        // was a near pointer, its offset alone through DS
         const X ct = e.get("type"), vt = v.get("type");
         if (py::truthy(ct) && ct.get("kind") == "ptr" && ct.get("space") == "far" && py::truthy(vt) && !in_whole(v) &&
             (vt.get("kind") == "u32" || vt.get("kind") == "i32" || (vt.get("kind") == "class" && vt.get("name") == "xunknown4") ||

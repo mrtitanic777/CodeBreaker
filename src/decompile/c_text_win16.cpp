@@ -12,6 +12,7 @@
 #include "core/text.hpp"
 #include "decompile/c_text_internal.hpp"
 #include "decompile/conventions.hpp"
+#include "decompile/farptr16.hpp"
 
 namespace cb::decompile::c_text {
 
@@ -175,6 +176,8 @@ struct Item16 {
     std::shared_ptr<const std::map<std::string, std::string>> import_names;   // {import symbol: its real name}
     std::shared_ptr<const calls16::Signatures> pascal_calls;                  // the imports called in the SDK's order
     std::shared_ptr<const calls16::ConstantName> constant_names;              // the SDK's names for the numbers they are called with
+    std::shared_ptr<const calls16::Signatures> sdk_declared;                  // every import the SDK declares a Pascal function
+    std::shared_ptr<const std::set<std::string>> called_inside;               // the functions the module's own code calls
     std::shared_ptr<const std::function<std::optional<std::string>(std::string_view, std::int64_t)>> result_names;   // ... and returns
 };
 
@@ -207,6 +210,8 @@ Written16 w16_write(Services& services, const SegmentImages& images, const std::
     facts.import_names = item.import_names;
     facts.pascal_calls = item.pascal_calls;
     facts.constant_names = item.constant_names;
+    facts.sdk_declared = item.sdk_declared;
+    facts.called_inside = item.called_inside;
     facts.result_names = item.result_names;
     w.text = services.c_from_l2(std::nullopt, known, asm_images, &facts);
     if (known.from_l2) {
@@ -341,6 +346,15 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
     const auto import_names = std::make_shared<const std::map<std::string, std::string>>(d.import_names);
     // the imports the SDK declares as Pascal functions, called the SDK's way where every call of the module fits the prototype (calls16)
     std::shared_ptr<const calls16::Signatures> pascal_calls;
+    std::shared_ptr<const calls16::Signatures> sdk_declared;
+    std::shared_ptr<const std::set<std::string>> called_inside;
+    {
+        std::set<std::string> called_by_name;
+        for (const auto& [va, name] : by_va)
+            if (const auto it = d.notes.find(name); it != d.notes.end() && it->second.l2 != nullptr)
+                farptr16::callees(translate::l2::to_json(*it->second.l2), called_by_name);
+        called_inside = std::make_shared<const std::set<std::string>>(std::move(called_by_name));
+    }
     {
         std::set<std::string> by_value;
         for (const auto& [va, import] : d.selector_imports) by_value.insert(import.symbol);
@@ -351,8 +365,12 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         calls16::Uses uses;
         if (!known.empty())
             for (const auto& [va, name] : by_va)
-                if (const auto it = d.notes.find(name); it != d.notes.end() && it->second.l2 != nullptr)
-                    calls16::collect(translate::l2::to_json(*it->second.l2), known, uses);
+                if (const auto it = d.notes.find(name); it != d.notes.end() && it->second.l2 != nullptr) {
+                    Json doc = translate::l2::to_json(*it->second.l2);
+                    farptr16::merge_parameters(doc, &known, called_inside.get());   // (as the function will be written: its far pointer parameters one)
+                    calls16::collect(doc, known, uses);
+                }
+        sdk_declared = std::make_shared<const calls16::Signatures>(known);
         pascal_calls = std::make_shared<const calls16::Signatures>(calls16::decide(known, uses));
     }
     const std::shared_ptr<const calls16::ConstantName> constant_names =
@@ -378,6 +396,8 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         item.import_names = import_names;
         item.pascal_calls = pascal_calls;
         item.constant_names = constant_names;
+        item.sdk_declared = sdk_declared;
+        item.called_inside = called_inside;
         item.result_names = result_names;
         items.push_back(std::move(item));
     }
@@ -725,6 +745,10 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
     const bool any_mk_fp = std::any_of(used.begin(), used.end(), [](const NamesUsed& u) { return u.mk_fp; });
     if ((any_mk_fp || m.bios_data) && m.selector_imports.empty())
         intrinsics.push_back("#define MK_FP(s, o) ((void __far *)(((uint4)(uint2)(s) << 16) | (uint2)(o)))");
+    if (m.selector_imports.empty() && (called.contains("FP_SEG") || called.contains("FP_OFF"))) {   // (a far pointer's words: farptr16)
+        intrinsics.push_back("#define FP_SEG(p) ((uint2)((uint4)(void __far *)(p) >> 16))");
+        intrinsics.push_back("#define FP_OFF(p) ((uint2)(uint4)(void __far *)(p))");
+    }
     selector_structs.insert(selector_structs.end(), shared.declarations.begin(), shared.declarations.end());
     if (!selector_structs.empty()) intrinsics.push_back(std::string(seg_ptr()));
     std::vector<std::string> all = intrinsics;

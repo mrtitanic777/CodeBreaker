@@ -39,4 +39,40 @@ CB_TEST("decompile.farptr16.a_far_pointer_of_its_own_words_is_the_pointer", [] {
     CB_CHECK_EQ(f["body"][2]["expr"].value("node", ""), std::string("Call"));   // two pointers' words: stays
 });
 
+CB_TEST("decompile.farptr16.a_far_pointer_passed_as_two_words_is_one_parameter", [] {
+    const Json i16 = {{"kind", "i16"}};
+    const auto param = [&](const char* n) { return Json{{"node", "Name"}, {"type", i16}, {"sym", {{"kind", "param"}, {"name", n}}}}; };
+    const auto typed = [&](const char* n, int at) { return Json{{"name", n}, {"type", i16}, {"at", {{"stack", at}}}}; };
+    const auto node = [&](const char* n) { return Json{{"node", "Param"}, {"sym", {{"kind", "param"}, {"name", n}}}, {"type", i16}}; };
+    // f(a1, a2, a3): a1 a number, a2:a3 a far pointer it reads a byte through (MK_FP(a3, a2 + 1)); g's a1:a2, one of them stored into
+    Json f = {{"node", "MethodDecl"},
+              {"sym", {{"kind", "function"}, {"name", "f"}, {"type", {{"kind", "fn"}, {"params", Json::array({typed("a1", 6), typed("a2", 8), typed("a3", 10)})}}}}},
+              {"params", Json::array({node("a1"), node("a2"), node("a3")})},
+              {"body", Json::array({{{"node", "Return"}, {"expr", f16t_mkfp(param("a3"), {{"node", "Binary"}, {"type", i16}, {"op", "+"}, {"left", param("a2")}, {"right", param("a1")}})}}})}};
+    CB_CHECK_EQ(f16::merge_parameters(f), 1);
+    CB_CHECK_EQ(f["params"].size(), std::size_t{2});
+    CB_CHECK_EQ(f["sym"]["type"]["params"][1]["type"].value("space", ""), std::string("far"));
+    CB_CHECK_EQ(f16::join(f), 1);   // MK_FP((WORD)((DWORD)a2 >> 16), (int)a2 + a1) -> (BYTE __far *)a2 + a1
+    CB_CHECK_EQ(f["body"][0]["expr"].value("node", ""), std::string("Binary"));
+    CB_CHECK_EQ(f["body"][0]["expr"]["left"]["x"]["sym"].value("name", ""), std::string("a2"));
+    Json g = {{"node", "MethodDecl"},
+              {"sym", {{"kind", "function"}, {"name", "g"}, {"type", {{"kind", "fn"}, {"params", Json::array({typed("a1", 6), typed("a2", 8)})}}}}},
+              {"params", Json::array({node("a1"), node("a2")})},
+              {"body", Json::array({{{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", param("a1")}, {"value", f16t_i16(f16t_x("h"))}}}},
+                                   {{"node", "Return"}, {"expr", f16t_mkfp(param("a2"), param("a1"))}}})}};
+    CB_CHECK_EQ(f16::merge_parameters(g), 0);
+    // h(a1, a2) tests the pointer against null by its words: FP_SEG(a1) == 0 && FP_OFF(a1) == 0 -> a1 == 0
+    const auto eq0 = [&](Json x) { return Json{{"node", "Binary"}, {"type", {{"kind", "bool"}}}, {"op", "=="}, {"left", std::move(x)}, {"right", {{"node", "Lit"}, {"type", i16}, {"value", 0}}}}; };
+    Json h = {{"node", "MethodDecl"},
+              {"sym", {{"kind", "function"}, {"name", "h"}, {"type", {{"kind", "fn"}, {"params", Json::array({typed("a1", 6), typed("a2", 8)})}}}}},
+              {"params", Json::array({node("a1"), node("a2")})},
+              {"body", Json::array({{{"node", "Return"}, {"expr", {{"node", "Binary"}, {"type", {{"kind", "bool"}}}, {"op", "&&"}, {"left", eq0(param("a2"))}, {"right", eq0(param("a1"))}}}},
+                                   {{"node", "Return"}, {"expr", f16t_mkfp(param("a2"), param("a1"))}}})}};
+    CB_CHECK_EQ(f16::merge_parameters(h), 1);
+    f16::join(h);
+    CB_CHECK_EQ(h["body"][0]["expr"].value("op", ""), std::string("=="));
+    CB_CHECK_EQ(h["body"][0]["expr"]["left"]["sym"].value("name", ""), std::string("a1"));
+    CB_CHECK_EQ(h["body"][1]["expr"]["sym"].value("name", ""), std::string("a1"));   // MK_FP(a2, a1): the pointer itself
+});
+
 }  // namespace

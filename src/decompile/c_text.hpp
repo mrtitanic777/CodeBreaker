@@ -148,6 +148,8 @@ struct ModuleFacts {
     std::shared_ptr<const globals16::Table> ds_globals;  // the module's data-segment globals by name (globals16.hpp)
     std::shared_ptr<const std::map<std::string, std::string>> import_names;   // {import symbol (KERNEL_18): its real name}, for naming locals
     std::shared_ptr<const calls16::Signatures> pascal_calls;  // the imports the module calls in the SDK's argument order (calls16.hpp)
+    std::shared_ptr<const calls16::Signatures> sdk_declared;  // every import the SDK declares a Pascal function (farptr16's evidence)
+    std::shared_ptr<const std::set<std::string>> called_inside;   // the functions the module's own code calls (farptr16 keeps their words)
     std::shared_ptr<const calls16::ConstantName> constant_names;   // the SDK's names for the numbers they are called with
     // the SDK's name for a number the function (by its name) returns (describe::Knowledge::result_constant16)
     std::shared_ptr<const std::function<std::optional<std::string>(std::string_view function, std::int64_t value)>> result_names;
