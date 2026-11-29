@@ -1320,8 +1320,13 @@ private:
         }
         if (is_static) out += " static;";
         else if (k.kind == "class" && !has_mod(m.mods, "private")) {
-            const bool ov = overrides(k, m.name.value_or(""), m.params.size()) || (name == "ToString" && m.params.empty());
-            out += ov ? " override;" : " virtual;";
+            // Java's methods are virtual unless private; C# says so: virtual, abstract, override (a `new` hides, and is not a virtual method of its own)
+            const bool cs = k.lang == "csharp";
+            const bool ov = cs ? has_mod(m.mods, "override") : overrides(k, m.name.value_or(""), m.params.size()) || (name == "ToString" && m.params.empty());
+            const bool virt = !cs || has_mod(m.mods, "virtual") || has_mod(m.mods, "abstract");
+            if (ov) out += " override;";
+            else if (virt) out += " virtual;";
+            else if (cs && has_mod(m.mods, "new")) out += " reintroduce;";
             if (has_mod(m.mods, "abstract") && !ov) out += " abstract;";
         }
         if (over) out += " overload;";
@@ -1382,6 +1387,10 @@ private:
             const std::string name = pmethod_name(md->name.value_or(md->sym ? md->sym->name : ""));
             begin_routine(k, k.qname + "." + name, false);
             if (kind == "static_init") {
+                // the source runs it at the first use of the class: here it would run at the start, which shows when it does more than assign
+                for (ir::Node* st : body_stmts(*md))
+                    for (ir::Node* x : ir::walk(st))
+                        if (ir::is<ir::Call>(x)) decline("a static initialiser with effects (" + k.qname + "): the source runs it at the first use of the class, Pascal's unit at the start");
                 for (ir::Node* s : body_stmts(*md)) stmt(s);
                 out += routine_text("class procedure " + k.pname + ".StaticInit_;");
                 init_.push_back(k.pname + ".StaticInit_;");

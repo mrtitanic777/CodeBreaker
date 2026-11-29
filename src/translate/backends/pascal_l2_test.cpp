@@ -6,12 +6,16 @@
 // CB_PASCAL_DUMP=<folder> writes what each corpus program becomes (or "declined: <reason>") to <folder>/<case>.txt, and checks nothing: how the goldens are made.
 #include "translate/backends/pascal_l2.hpp"
 
+#include <iostream>
 #include <set>
 
 #include "core/arena.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
+#include "base/config.hpp"
 #include "core/testing.hpp"
+#include "translate/conform.hpp"
+#include "translate/registry.hpp"
 #include "core/text.hpp"
 #include "translate/l2.hpp"
 #include "translate/rules/c_csharp.hpp"
@@ -73,7 +77,7 @@ CB_TEST("translate.pascal_l2.dump_the_corpus", [] {
 });
 
 CB_TEST("translate.pascal_l2.the_programs_it_writes_are_the_goldens", [] {
-    const std::pair<const char*, const char*> cases[] = {{"java", "Inheritance"}, {"java", "Recursion"}, {"csharp", "NestedStatic"}, {"csharp", "StructsByValue"}, {"csharp", "VirtualNew"}};
+    const std::pair<const char*, const char*> cases[] = {{"java", "Inheritance"}, {"java", "Recursion"}, {"csharp", "StructsByValue"}, {"csharp", "VirtualNew"}};
     for (const auto& [lang, name] : cases) {
         const Written w = write(lang, name);
         const std::string path = std::string(lang) + "_" + name + ".pas.txt";
@@ -109,7 +113,8 @@ CB_TEST("translate.pascal_l2.what_has_no_faithful_form_is_declined_with_its_reas
                           {"csharp", "OperatorOverloading", "pattern variable"},
                           {"csharp", "Delegates", "delegate"},
                           {"csharp", "Properties", "indexer"},
-                          {"c", "pointers", "pointer"}};
+                          {"c", "pointers", "pointer"},
+                          {"csharp", "NestedStatic", "static initialiser with effects"}};
     for (const Case& c : cases) {
         const Written w = write(c.lang, c.name);
         if (w.ok || w.why.find(c.reason) == std::string::npos)
@@ -131,4 +136,40 @@ CB_TEST("translate.pascal_l2.the_unit_has_the_shape_of_pascal", [] {
     CB_CHECK(has("inherited Create(name);"));
     CB_CHECK(has("==== Main.lpr"));
     CB_CHECK(has("TInheritance.main(nil);"));
+});
+
+namespace {
+
+namespace cf = cb::translate::conform;
+
+std::vector<cf::Result> pascal_conform(const std::vector<std::string>& constructs, const std::vector<std::string>& langs) {
+    cf::Environment environment{cb::config::Config::load(cb::testing::data_path(".."))};
+    cf::Options options;
+    options.backends = {"pascal"};
+    options.constructs = constructs;
+    options.langs = langs;
+    options.work = cb::testing::data_path("../work/conform-tests/pascal-run");
+    options.refresh = true;
+    const cf::Corpus corpus = cf::Corpus::load(cf::Corpus::default_root(environment.config));
+    return cf::run(environment, corpus, cb::translate::registry::standard(), options);
+}
+
+}  // namespace
+
+// CB_PASCAL_CONFORM=1: the whole corpus through the adapters (needs Free Pascal), each verdict printed.
+CB_TEST("translate.pascal_l2.conform_the_whole_corpus", [] {
+    if (!cb::fs::get_env("CB_PASCAL_CONFORM")) return;
+    for (const cf::Result& r : pascal_conform({}, {})) std::cout << r.case_id << ": " << cf::word(r.verdict) << " " << r.detail.substr(0, 400) << "\n";
+});
+
+// The programs it writes, built with Free Pascal and run, print what the reference prints (skipped while fpc is not installed).
+CB_TEST("translate.pascal_l2.programs_it_writes_build_with_fpc_and_print_what_the_reference_prints", [] {
+    if (!cf::missing_tool("fpc").empty()) return;
+    const std::pair<const char*, const char*> cases[] = {{"inheritance", "java"}, {"recursion", "java"}, {"structs_by_value", "csharp"}, {"virtual_dispatch", "csharp"}};
+    for (const auto& [construct, lang] : cases) {
+        const std::vector<cf::Result> r = pascal_conform({construct}, {lang});
+        CB_CHECK_EQ(r.size(), std::size_t{1});
+        if (r.size() == 1 && r[0].verdict != cf::Verdict::Agrees)
+            cb::testing::record_failure(__FILE__, __LINE__, std::string(construct) + "." + lang + ": " + std::string(cf::word(r[0].verdict)) + " " + r[0].detail);
+    }
 });

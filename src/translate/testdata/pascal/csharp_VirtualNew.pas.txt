@@ -24,8 +24,8 @@ type
     f__n: string;
     constructor Create(n: string); overload;
     function Sound: string; virtual;
-    function Name: string; virtual;
-    function Hide: string; virtual;
+    function Name: string;
+    function Hide: string;
     function Kind: string; virtual; abstract;
   end;
 
@@ -33,7 +33,7 @@ type
     constructor Create; overload;
     function Sound: string; override;
     function Kind: string; override;
-    function Hide: string; override;
+    function Hide: string; reintroduce;
   end;
 
   TPuppy = class(TDog)
