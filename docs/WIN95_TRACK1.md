@@ -387,3 +387,30 @@ spelling, LZSEEK as LZSeek, which names VER's, whose header names them).
 Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules; 11 images byte-identical to fix 3's, GDI's,
 USER's, VER's and LZEXPAND's differ (the calls), so `regress all15 --runs 1` on this build: PASS (5m36s; USER C 576 / gated 40, GDI 132 / 16, as fix 3); decompile.calls16.* 4/4, decompile area
 389/389, build.source_* 7/7, engine.win16.* 15/15; the default unity cb_tests builds.
+
+### Fix 5: a global read as a number of either sign is one global (decompile/globals16)
+
+The first piece of gap 2. Fix 1 named an offset of the data segment only where every function read and wrote it as one type; most of
+the 166 left by address were words one function reads as int and another as WORD (0x27c: WORD 8 times, int 6). Now an offset read
+and written only as numbers of one size, of either sign or as bytes, is one global of the type most of its uses have; a use of the
+other sign reads it by a cast to the type it was read as (`(int)g_027c`: the same bits, the same expression), a plain store stores
+into it (C converts the value), and anything that would change with the sign -- its address, ++ or --, a compound assignment -- keeps
+the place. What is left by address is mostly far pointers (0x44 read as a WORD, as an int and as a DWORD: an offset and its segment
+beside it at 0x46), which wait for the far pointers themselves.
+
+| kind | after fix 4 | after fix 5 |
+|---|---:|---:|
+| names | 1,136 | 1,136 |
+| types | 36 | 36 |
+| expressions | 679 | 644 |
+| constants | 279 | 210 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+Globals by address 165 -> 96, globals named by offset 150 -> 219 (still placeholders: the names gap does not move), hex numbers
+255 -> 186, casts 482 -> 447.
+
+Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules; 14 images byte-identical to fix 4's, USER's
+differs, so `regress all15 --runs 1` on this build: PASS (5m13s; USER C 576 / gated 40, GDI 132 / 16, as fix 4); decompile.globals16.* 2/2, decompile area 389/389, build.source_* 7/7,
+engine.win16.* 15/15; the default unity cb_tests builds.
