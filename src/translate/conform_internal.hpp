@@ -67,6 +67,15 @@ Outcome ca_java_pascal(Job& job);
 Outcome ca_csharp_pascal(Job& job);
 Outcome ca_c_pascal(Job& job);
 
+// Java, C# and C programs written as VB.NET and built with the SDK's vbc (conform_adapters_vbnet.cpp).
+Outcome ca_java_vbnet(Job& job);
+Outcome ca_csharp_vbnet(Job& job);
+Outcome ca_c_vbnet(Job& job);
+
+// C# and C programs written as Visual Basic 6 and built with VB6.EXE (conform_adapters_vb6.cpp).
+Outcome ca_csharp_vb6(Job& job);
+Outcome ca_c_vb6(Job& job);
+
 // A Refused outcome for a back end's `why` of the form "Decline: ...", a NoCompile outcome for any other.
 Outcome built_or_declined(const std::string& why);
 

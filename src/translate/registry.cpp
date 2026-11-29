@@ -7,7 +7,7 @@
 namespace cb::translate::registry {
 
 Registry::Registry()
-    : names_{{"c", "C"}, {"cpp03", "C++03"}, {"cpp17", "C++17"}, {"csharp", "C#"}, {"go", "Go"}, {"java", "Java"}, {"pascal", "Pascal"}, {"python", "Python"}, {"rust", "Rust"}} {}
+    : names_{{"c", "C"}, {"cpp03", "C++03"}, {"cpp17", "C++17"}, {"csharp", "C#"}, {"go", "Go"}, {"java", "Java"}, {"pascal", "Pascal"}, {"python", "Python"}, {"rust", "Rust"}, {"vbnet", "VB.NET"}, {"vb6", "Visual Basic 6"}} {}
 
 void Registry::add(FrontEnd front_end) { front_ends_.push_back(std::move(front_end)); }
 void Registry::add(BackEnd back_end) { back_ends_.push_back(std::move(back_end)); }
@@ -66,6 +66,8 @@ const Registry& standard() {
         register_rust_back_end(r);
         register_go_back_end(r);
         register_pascal_back_end(r);
+        register_vbnet_back_end(r);
+        register_vb6_back_end(r);
         return r;
     }();
     return registry;

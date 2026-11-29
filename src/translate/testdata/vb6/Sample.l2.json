@@ -1,0 +1,1016 @@
+[
+ {
+  "node": "Unit",
+  "path": "Sample",
+  "package": "",
+  "lang": "csharp",
+  "types": [
+   {
+    "node": "ClassDecl",
+    "name": "Pt",
+    "qname": "Pt",
+    "kind": "struct",
+    "mods": [
+     "public"
+    ],
+    "members": [
+     {
+      "node": "FieldDecl",
+      "sym": {
+       "kind": "field",
+       "name": "X",
+       "owner": "Pt",
+       "type": {
+        "kind": "i32"
+       }
+      },
+      "type": {
+       "kind": "i32"
+      },
+      "mods": [
+       "public"
+      ]
+     },
+     {
+      "node": "FieldDecl",
+      "sym": {
+       "kind": "field",
+       "name": "Y",
+       "owner": "Pt",
+       "type": {
+        "kind": "i32"
+       }
+      },
+      "type": {
+       "kind": "i32"
+      },
+      "mods": [
+       "public"
+      ]
+     }
+    ]
+   },
+   {
+    "node": "ClassDecl",
+    "name": "Program",
+    "qname": "Program",
+    "kind": "class",
+    "mods": [
+     "public"
+    ],
+    "members": [
+     {
+      "node": "FieldDecl",
+      "sym": {
+       "kind": "field",
+       "name": "Total",
+       "owner": "Program",
+       "type": {
+        "kind": "i32"
+       },
+       "static": true
+      },
+      "type": {
+       "kind": "i32"
+      },
+      "mods": [
+       "public",
+       "static"
+      ]
+     },
+     {
+      "node": "MethodDecl",
+      "sym": {
+       "kind": "method",
+       "name": "Sum",
+       "owner": "Program",
+       "static": true,
+       "params": [
+        {
+         "kind": "i32"
+        }
+       ],
+       "ret": {
+        "kind": "i32"
+       }
+      },
+      "name": "Sum",
+      "kind": "method",
+      "params": [
+       {
+        "node": "Param",
+        "sym": {
+         "kind": "param",
+         "name": "n",
+         "owner": "Program.Sum",
+         "type": {
+          "kind": "i32"
+         }
+        },
+        "type": {
+         "kind": "i32"
+        }
+       }
+      ],
+      "ret": {
+       "kind": "i32"
+      },
+      "mods": [
+       "public",
+       "static"
+      ],
+      "body": {
+       "node": "Block",
+       "stmts": [
+        {
+         "node": "Local",
+         "sym": {
+          "kind": "local",
+          "name": "s",
+          "owner": "Program.Sum",
+          "type": {
+           "kind": "i32"
+          }
+         },
+         "type": {
+          "kind": "i32"
+         },
+         "init": {
+          "node": "Lit",
+          "type": {
+           "kind": "i32"
+          },
+          "value": 0
+         }
+        },
+        {
+         "node": "For",
+         "init": [
+          {
+           "node": "Local",
+           "sym": {
+            "kind": "local",
+            "name": "i",
+            "owner": "Program.Sum",
+            "type": {
+             "kind": "i32"
+            }
+           },
+           "type": {
+            "kind": "i32"
+           },
+           "init": {
+            "node": "Lit",
+            "type": {
+             "kind": "i32"
+            },
+            "value": 1
+           }
+          }
+         ],
+         "cond": {
+          "node": "Binary",
+          "type": {
+           "kind": "bool"
+          },
+          "op": "<=",
+          "left": {
+           "node": "Name",
+           "type": {
+            "kind": "i32"
+           },
+           "sym": {
+            "kind": "local",
+            "name": "i",
+            "owner": "Program.Sum",
+            "type": {
+             "kind": "i32"
+            }
+           }
+          },
+          "right": {
+           "node": "Name",
+           "type": {
+            "kind": "i32"
+           },
+           "sym": {
+            "kind": "param",
+            "name": "n",
+            "owner": "Program.Sum",
+            "type": {
+             "kind": "i32"
+            }
+           }
+          }
+         },
+         "update": [
+          {
+           "node": "Unary",
+           "type": {
+            "kind": "i32"
+           },
+           "op": "++",
+           "postfix": true,
+           "x": {
+            "node": "Name",
+            "type": {
+             "kind": "i32"
+            },
+            "sym": {
+             "kind": "local",
+             "name": "i",
+             "owner": "Program.Sum",
+             "type": {
+              "kind": "i32"
+             }
+            }
+           }
+          }
+         ],
+         "body": {
+          "node": "Block",
+          "stmts": [
+           {
+            "node": "ExprStmt",
+            "expr": {
+             "node": "Assign",
+             "type": {
+              "kind": "i32"
+             },
+             "target": {
+              "node": "Name",
+              "type": {
+               "kind": "i32"
+              },
+              "sym": {
+               "kind": "local",
+               "name": "s",
+               "owner": "Program.Sum",
+               "type": {
+                "kind": "i32"
+               }
+              }
+             },
+             "value": {
+              "node": "Name",
+              "type": {
+               "kind": "i32"
+              },
+              "sym": {
+               "kind": "local",
+               "name": "i",
+               "owner": "Program.Sum",
+               "type": {
+                "kind": "i32"
+               }
+              }
+             },
+             "op": "+"
+            }
+           }
+          ]
+         }
+        },
+        {
+         "node": "Return",
+         "expr": {
+          "node": "Name",
+          "type": {
+           "kind": "i32"
+          },
+          "sym": {
+           "kind": "local",
+           "name": "s",
+           "owner": "Program.Sum",
+           "type": {
+            "kind": "i32"
+           }
+          }
+         }
+        }
+       ]
+      }
+     },
+     {
+      "node": "MethodDecl",
+      "sym": {
+       "kind": "method",
+       "name": "Scale",
+       "owner": "Program",
+       "static": true,
+       "params": [
+        {
+         "kind": "class",
+         "name": "Pt"
+        },
+        {
+         "kind": "i32"
+        }
+       ],
+       "ret": {
+        "kind": "i32"
+       }
+      },
+      "name": "Scale",
+      "kind": "method",
+      "params": [
+       {
+        "node": "Param",
+        "sym": {
+         "kind": "param",
+         "name": "p",
+         "owner": "Program.Scale",
+         "type": {
+          "kind": "class",
+          "name": "Pt"
+         }
+        },
+        "type": {
+         "kind": "class",
+         "name": "Pt"
+        }
+       },
+       {
+        "node": "Param",
+        "sym": {
+         "kind": "param",
+         "name": "k",
+         "owner": "Program.Scale",
+         "type": {
+          "kind": "i32"
+         }
+        },
+        "type": {
+         "kind": "i32"
+        }
+       }
+      ],
+      "ret": {
+       "kind": "i32"
+      },
+      "mods": [
+       "public",
+       "static"
+      ],
+      "body": {
+       "node": "Block",
+       "stmts": [
+        {
+         "node": "Return",
+         "expr": {
+          "node": "Binary",
+          "type": {
+           "kind": "i32"
+          },
+          "op": "*",
+          "left": {
+           "node": "Paren",
+           "type": {
+            "kind": "i32"
+           },
+           "x": {
+            "node": "Binary",
+            "type": {
+             "kind": "i32"
+            },
+            "op": "+",
+            "left": {
+             "node": "Select",
+             "type": {
+              "kind": "i32"
+             },
+             "obj": {
+              "node": "Name",
+              "type": {
+               "kind": "class",
+               "name": "Pt"
+              },
+              "sym": {
+               "kind": "param",
+               "name": "p",
+               "owner": "Program.Scale",
+               "type": {
+                "kind": "class",
+                "name": "Pt"
+               }
+              }
+             },
+             "sym": {
+              "kind": "field",
+              "name": "X",
+              "owner": "Pt",
+              "type": {
+               "kind": "i32"
+              }
+             }
+            },
+            "right": {
+             "node": "Select",
+             "type": {
+              "kind": "i32"
+             },
+             "obj": {
+              "node": "Name",
+              "type": {
+               "kind": "class",
+               "name": "Pt"
+              },
+              "sym": {
+               "kind": "param",
+               "name": "p",
+               "owner": "Program.Scale",
+               "type": {
+                "kind": "class",
+                "name": "Pt"
+               }
+              }
+             },
+             "sym": {
+              "kind": "field",
+              "name": "Y",
+              "owner": "Pt",
+              "type": {
+               "kind": "i32"
+              }
+             }
+            }
+           }
+          },
+          "right": {
+           "node": "Name",
+           "type": {
+            "kind": "i32"
+           },
+           "sym": {
+            "kind": "param",
+            "name": "k",
+            "owner": "Program.Scale",
+            "type": {
+             "kind": "i32"
+            }
+           }
+          }
+         }
+        }
+       ]
+      }
+     },
+     {
+      "node": "MethodDecl",
+      "sym": {
+       "kind": "method",
+       "name": "Main",
+       "owner": "Program",
+       "static": true,
+       "params": [],
+       "ret": {
+        "kind": "void"
+       }
+      },
+      "name": "Main",
+      "kind": "method",
+      "params": [],
+      "ret": {
+       "kind": "void"
+      },
+      "mods": [
+       "public",
+       "static"
+      ],
+      "body": {
+       "node": "Block",
+       "stmts": [
+        {
+         "node": "Local",
+         "sym": {
+          "kind": "local",
+          "name": "p",
+          "owner": "Program.Main",
+          "type": {
+           "kind": "class",
+           "name": "Pt"
+          }
+         },
+         "type": {
+          "kind": "class",
+          "name": "Pt"
+         },
+         "init": {
+          "node": "New",
+          "type": {
+           "kind": "class",
+           "name": "Pt"
+          },
+          "sym": {
+           "kind": "ctor",
+           "name": ".ctor",
+           "owner": "Pt",
+           "params": [],
+           "ret": {
+            "kind": "void"
+           }
+          },
+          "args": []
+         }
+        },
+        {
+         "node": "ExprStmt",
+         "expr": {
+          "node": "Assign",
+          "type": {
+           "kind": "i32"
+          },
+          "target": {
+           "node": "Select",
+           "type": {
+            "kind": "i32"
+           },
+           "obj": {
+            "node": "Name",
+            "type": {
+             "kind": "class",
+             "name": "Pt"
+            },
+            "sym": {
+             "kind": "local",
+             "name": "p",
+             "owner": "Program.Main",
+             "type": {
+              "kind": "class",
+              "name": "Pt"
+             }
+            }
+           },
+           "sym": {
+            "kind": "field",
+            "name": "X",
+            "owner": "Pt",
+            "type": {
+             "kind": "i32"
+            }
+           }
+          },
+          "value": {
+           "node": "Lit",
+           "type": {
+            "kind": "i32"
+           },
+           "value": 3
+          }
+         }
+        },
+        {
+         "node": "ExprStmt",
+         "expr": {
+          "node": "Assign",
+          "type": {
+           "kind": "i32"
+          },
+          "target": {
+           "node": "Select",
+           "type": {
+            "kind": "i32"
+           },
+           "obj": {
+            "node": "Name",
+            "type": {
+             "kind": "class",
+             "name": "Pt"
+            },
+            "sym": {
+             "kind": "local",
+             "name": "p",
+             "owner": "Program.Main",
+             "type": {
+              "kind": "class",
+              "name": "Pt"
+             }
+            }
+           },
+           "sym": {
+            "kind": "field",
+            "name": "Y",
+            "owner": "Pt",
+            "type": {
+             "kind": "i32"
+            }
+           }
+          },
+          "value": {
+           "node": "Lit",
+           "type": {
+            "kind": "i32"
+           },
+           "value": 4
+          }
+         }
+        },
+        {
+         "node": "ExprStmt",
+         "expr": {
+          "node": "Assign",
+          "type": {
+           "kind": "i32"
+          },
+          "target": {
+           "node": "Select",
+           "type": {
+            "kind": "i32"
+           },
+           "obj": {
+            "node": "TypeName",
+            "type": {
+             "kind": "class",
+             "name": "Program"
+            }
+           },
+           "sym": {
+            "kind": "field",
+            "name": "Total",
+            "owner": "Program",
+            "type": {
+             "kind": "i32"
+            },
+            "static": true
+           }
+          },
+          "value": {
+           "node": "Call",
+           "type": {
+            "kind": "i32"
+           },
+           "target": {
+            "node": "TypeName",
+            "type": {
+             "kind": "class",
+             "name": "Program"
+            }
+           },
+           "sym": {
+            "kind": "method",
+            "name": "Sum",
+            "owner": "Program",
+            "static": true,
+            "params": [
+             {
+              "kind": "i32"
+             }
+            ],
+            "ret": {
+             "kind": "i32"
+            }
+           },
+           "args": [
+            {
+             "node": "Lit",
+             "type": {
+              "kind": "i32"
+             },
+             "value": 10
+            }
+           ]
+          }
+         }
+        },
+        {
+         "node": "ExprStmt",
+         "expr": {
+          "node": "Call",
+          "type": {
+           "kind": "void"
+          },
+          "target": {
+           "node": "TypeName",
+           "type": {
+            "kind": "class",
+            "name": "System.Console"
+           }
+          },
+          "sym": {
+           "kind": "method",
+           "name": "WriteLine",
+           "owner": "System.Console",
+           "static": true,
+           "params": [
+            {
+             "kind": "class",
+             "name": "System.String"
+            }
+           ],
+           "ret": {
+            "kind": "void"
+           }
+          },
+          "args": [
+           {
+            "node": "Concat",
+            "type": {
+             "kind": "class",
+             "name": "System.String"
+            },
+            "parts": [
+             {
+              "node": "Lit",
+              "type": {
+               "kind": "class",
+               "name": "System.String"
+              },
+              "value": "sum="
+             },
+             {
+              "node": "Select",
+              "type": {
+               "kind": "i32"
+              },
+              "obj": {
+               "node": "TypeName",
+               "type": {
+                "kind": "class",
+                "name": "Program"
+               }
+              },
+              "sym": {
+               "kind": "field",
+               "name": "Total",
+               "owner": "Program",
+               "type": {
+                "kind": "i32"
+               },
+               "static": true
+              }
+             }
+            ]
+           }
+          ]
+         }
+        },
+        {
+         "node": "Switch",
+         "expr": {
+          "node": "Binary",
+          "type": {
+           "kind": "i32"
+          },
+          "op": "%",
+          "left": {
+           "node": "Select",
+           "type": {
+            "kind": "i32"
+           },
+           "obj": {
+            "node": "TypeName",
+            "type": {
+             "kind": "class",
+             "name": "Program"
+            }
+           },
+           "sym": {
+            "kind": "field",
+            "name": "Total",
+            "owner": "Program",
+            "type": {
+             "kind": "i32"
+            },
+            "static": true
+           }
+          },
+          "right": {
+           "node": "Lit",
+           "type": {
+            "kind": "i32"
+           },
+           "value": 3
+          }
+         },
+         "cases": [
+          {
+           "node": "Case",
+           "labels": [
+            {
+             "node": "Lit",
+             "type": {
+              "kind": "i32"
+             },
+             "value": 0
+            }
+           ],
+           "body": [
+            {
+             "node": "ExprStmt",
+             "expr": {
+              "node": "Call",
+              "type": {
+               "kind": "void"
+              },
+              "target": {
+               "node": "TypeName",
+               "type": {
+                "kind": "class",
+                "name": "System.Console"
+               }
+              },
+              "sym": {
+               "kind": "method",
+               "name": "WriteLine",
+               "owner": "System.Console",
+               "static": true,
+               "params": [
+                {
+                 "kind": "class",
+                 "name": "System.String"
+                }
+               ],
+               "ret": {
+                "kind": "void"
+               }
+              },
+              "args": [
+               {
+                "node": "Lit",
+                "type": {
+                 "kind": "class",
+                 "name": "System.String"
+                },
+                "value": "zero"
+               }
+              ]
+             }
+            },
+            {
+             "node": "Break"
+            }
+           ]
+          },
+          {
+           "node": "Case",
+           "labels": [
+            {
+             "node": "Lit",
+             "type": {
+              "kind": "i32"
+             },
+             "value": 1
+            },
+            {
+             "node": "Lit",
+             "type": {
+              "kind": "i32"
+             },
+             "value": 2
+            }
+           ],
+           "body": [
+            {
+             "node": "ExprStmt",
+             "expr": {
+              "node": "Call",
+              "type": {
+               "kind": "void"
+              },
+              "target": {
+               "node": "TypeName",
+               "type": {
+                "kind": "class",
+                "name": "System.Console"
+               }
+              },
+              "sym": {
+               "kind": "method",
+               "name": "WriteLine",
+               "owner": "System.Console",
+               "static": true,
+               "params": [
+                {
+                 "kind": "class",
+                 "name": "System.String"
+                }
+               ],
+               "ret": {
+                "kind": "void"
+               }
+              },
+              "args": [
+               {
+                "node": "Lit",
+                "type": {
+                 "kind": "class",
+                 "name": "System.String"
+                },
+                "value": "other"
+               }
+              ]
+             }
+            },
+            {
+             "node": "Break"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "node": "ExprStmt",
+         "expr": {
+          "node": "Call",
+          "type": {
+           "kind": "void"
+          },
+          "target": {
+           "node": "TypeName",
+           "type": {
+            "kind": "class",
+            "name": "System.Console"
+           }
+          },
+          "sym": {
+           "kind": "method",
+           "name": "WriteLine",
+           "owner": "System.Console",
+           "static": true,
+           "params": [
+            {
+             "kind": "class",
+             "name": "System.String"
+            }
+           ],
+           "ret": {
+            "kind": "void"
+           }
+          },
+          "args": [
+           {
+            "node": "Concat",
+            "type": {
+             "kind": "class",
+             "name": "System.String"
+            },
+            "parts": [
+             {
+              "node": "Call",
+              "type": {
+               "kind": "i32"
+              },
+              "target": {
+               "node": "TypeName",
+               "type": {
+                "kind": "class",
+                "name": "Program"
+               }
+              },
+              "sym": {
+               "kind": "method",
+               "name": "Scale",
+               "owner": "Program",
+               "static": true,
+               "params": [
+                {
+                 "kind": "class",
+                 "name": "Pt"
+                },
+                {
+                 "kind": "i32"
+                }
+               ],
+               "ret": {
+                "kind": "i32"
+               }
+              },
+              "args": [
+               {
+                "node": "Name",
+                "type": {
+                 "kind": "class",
+                 "name": "Pt"
+                },
+                "sym": {
+                 "kind": "local",
+                 "name": "p",
+                 "owner": "Program.Main",
+                 "type": {
+                  "kind": "class",
+                  "name": "Pt"
+                 }
+                }
+               },
+               {
+                "node": "Lit",
+                "type": {
+                 "kind": "i32"
+                },
+                "value": 2
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        }
+       ]
+      }
+     }
+    ]
+   }
+  ]
+ }
+]

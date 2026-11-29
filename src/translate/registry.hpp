@@ -106,5 +106,7 @@ void register_java_back_end(Registry&);       // backends/java: C and C++ as Jav
 void register_rust_back_end(Registry&);       // backends/rust_java: Java as Rust
 void register_go_back_end(Registry&);         // backends/go_java: Java as Go
 void register_pascal_back_end(Registry&);     // backends/pascal_l2: Java, C# and C as Object Pascal
+void register_vbnet_back_end(Registry&);      // backends/vbnet_l2: Java, C# and C as VB.NET
+void register_vb6_back_end(Registry&);        // backends/vb6_l2: C and C# (the procedural subset) as Visual Basic 6
 
 }  // namespace cb::translate::registry

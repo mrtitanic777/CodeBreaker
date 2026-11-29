@@ -108,4 +108,24 @@ void register_pascal_back_end(Registry& r) {
                     {"fpc"}, false}}});
 }
 
+// Java, C# and C as VB.NET (backends/vbnet_l2): the same .NET, so a C# program's library is written as it is; the rule sets are the Java library's mapping and, for C, rules/c_csharp.
+// Built with the SDK's vbc (the way the C# programs are with csc) and run on the installed runtime; the proof is `translate conform`.
+void register_vbnet_back_end(Registry& r) {
+    r.add(BackEnd{"vbnet",
+                  "backends/vbnet_l2",
+                  {{"csharp", "translate conform", "writes the program as VB.NET, builds it with the SDK's vbc and compares what it prints with the reference", {"dotnet"}, false},
+                   {"java", "translate conform", "writes the program as VB.NET, builds it with the SDK's vbc and compares what it prints with the reference", {"dotnet"}, false},
+                   {"c", "translate conform", "writes the pointer-free C program as VB.NET (through the rule set c), builds it with the SDK's vbc and compares what it prints with the reference",
+                    {"dotnet"}, false}}});
+}
+
+// C (through rules/c_csharp) and C# as Visual Basic 6 (backends/vb6_l2): the procedural subset VB6 has a form for. Built with VB6.EXE where it is installed; the proof is `translate
+// conform --backends vb6` there, and golden text and the refusals' reasons elsewhere.
+void register_vb6_back_end(Registry& r) {
+    r.add(BackEnd{"vb6",
+                  "backends/vb6_l2",
+                  {{"csharp", "translate conform", "writes the program as VB6, builds it with VB6.EXE and compares what it prints with the reference", {"vb6"}, false},
+                   {"c", "translate conform", "writes the pointer-free C program as VB6 (through the rule set c), builds it with VB6.EXE and compares what it prints with the reference", {"vb6"}, false}}});
+}
+
 }  // namespace cb::translate::registry

@@ -1,0 +1,72 @@
+==== Program.vb
+Option Explicit On
+Option Strict On
+Option Infer On
+Option Compare Binary
+
+Public Interface IName
+    Function Name() As String
+End Interface
+
+Public MustInherit Class Animal
+    Implements IName
+    Public f_Legs As Integer = 4
+    Protected Sub New(ByVal n As String)
+        Me.f__n = n
+        Call System.Console.WriteLine("Animal(" & n & ")")
+    End Sub
+    Private ReadOnly f__n As String
+    Public Overridable Function Sound() As String
+        Return "..."
+    End Function
+    Public Function Name() As String Implements IName.Name
+        Return Me.f__n
+    End Function
+    Public Function Hide() As String
+        Return "animal-hide"
+    End Function
+    Public MustOverride Function Kind() As String
+End Class
+
+Public Class Dog
+    Inherits Animal
+    Public Sub New()
+        MyBase.New("dog")
+        Call System.Console.WriteLine("Dog()")
+    End Sub
+    Public Overrides Function Sound() As String
+        Return "woof"
+    End Function
+    Public Overrides Function Kind() As String
+        Return "mammal"
+    End Function
+    Public Shadows Function Hide() As String
+        Return "dog-hide"
+    End Function
+End Class
+
+Public Class Puppy
+    Inherits Dog
+    Public Overrides Function Sound() As String
+        Return MyBase.Sound() & "!"
+    End Function
+    Public Sub New()
+        MyBase.New()
+    End Sub
+End Class
+
+Public Class Program
+    Public Shared Sub Main()
+        Dim a As Animal = New Puppy()
+        Call System.Console.WriteLine(a.Sound() & " " & a.Kind() & " " & a.Name() & " " & CStr(a.f_Legs))
+        Call System.Console.WriteLine(a.Hide() & " " & (CType(a, Dog)).Hide())
+        Call System.Console.WriteLine(CStr(TypeOf a Is Dog) & " " & CStr(TypeOf a Is Puppy) & " " & CStr((If(TypeOf a Is Puppy, CType(a, Puppy), Nothing)) IsNot Nothing))
+        Dim n As IName = a
+        Call System.Console.WriteLine(n.Name())
+        Dim zoo As Animal() = New Animal() {New Dog(), New Puppy()}
+        For Each z As Animal In zoo
+            Call System.Console.WriteLine(z.Sound())
+        Next
+    End Sub
+End Class
+
