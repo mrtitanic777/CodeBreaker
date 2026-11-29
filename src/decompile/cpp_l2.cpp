@@ -275,6 +275,7 @@ private:
     std::vector<Node*> global_order_;
     Stats stats_;
     std::set<std::string> used_helpers_;
+    std::map<std::string, std::set<std::string>> cookie_values_;   // by function: the variables that hold what the stack cookie's check returned (the register the engine took for the result)
     std::set<std::string> unwritten_from_;   // the functions that call a function of the C++ library that no template says how to write
 
     // model
@@ -1952,6 +1953,11 @@ Node* Recoverer::function_node(Fn& f) {
     note_tables(f.tree, ctx);
     wire_try_catch(f);
     std::vector<Node*>& body = body_list(*m);
+    for (Node* x : ir::walk(f.tree))
+        if (const auto* a = ir::get<ir::Assign>(x); a != nullptr && !a->op)
+            if (const auto* t = ir::get<ir::Name>(strip(a->target)); t != nullptr && t->sym)
+                if (const auto* call = ir::get<ir::Call>(strip(a->value)))
+                    if (const auto* tn = ir::get<ir::Name>(strip(call->target)); tn != nullptr && tn->sym && tn->sym->name.find("security_check_cookie") != std::string::npos) cookie_values_[f.name].insert(t->sym->name);
     {
         std::map<std::string, int> assigned;
         std::set<std::string> constant;
@@ -2769,9 +2775,34 @@ Recovered Recoverer::layout_and_unit() {
         auto* m = ir::get<ir::MethodDecl>(main_fn->tree);
         m->name = "main";
         m->ret = ir::i32_type();
+        const auto cookie = cookie_values_.find(main_fn->name);
         for (Node* n : ir::walk(main_fn->tree))
-            if (auto* r = ir::get<ir::Return>(n); r != nullptr && r->expr == nullptr) r->expr = mk_.lit(0, ir::i32_type());
+            if (auto* r = ir::get<ir::Return>(n); r != nullptr) {
+                const auto* v = r->expr != nullptr ? ir::get<ir::Name>(strip(r->expr)) : nullptr;
+                // (`return 0` after the check: the engine took the check's result for the value of the register)
+                if (r->expr == nullptr || (v != nullptr && v->sym && cookie != cookie_values_.end() && cookie->second.contains(v->sym->name))) r->expr = mk_.lit(0, ir::i32_type());
+            }
         auto& body = body_list(*m);
+        {   // (a `return v` of a variable a call before other calls set: the calls have clobbered the register the engine took v for; main returned what the source says, and the line that follows is it)
+            for (std::size_t i = body.size(); i-- > 0;) {
+                const auto* r = ir::get<ir::Return>(body[i]);
+                if (r == nullptr || r->expr == nullptr) continue;
+                const auto* v = ir::get<ir::Name>(strip(r->expr));
+                if (v == nullptr || !v->sym) break;
+                bool later_call = false;
+                for (std::size_t j = i; j-- > 0;) {
+                    const auto* e = ir::get<ir::ExprStmt>(body[j]);
+                    const auto* a = e != nullptr ? ir::get<ir::Assign>(e->expr) : nullptr;
+                    const auto* t = a != nullptr ? ir::get<ir::Name>(strip(a->target)) : nullptr;
+                    if (t != nullptr && t->sym && t->sym->name == v->sym->name) break;
+                    if (e != nullptr)
+                        for (const Node* k : ir::walk(const_cast<Node*>(e->expr)))
+                            if (ir::is<ir::Call>(k)) later_call = true;
+                }
+                if (later_call) const_cast<ir::Return*>(r)->expr = mk_.lit(0, ir::i32_type());
+                break;
+            }
+        }
         body.push_back(mk_.make(ir::Return{mk_.lit(0, ir::i32_type())}));
         while (m->params.size() < 2) {
             ir::Param p;
