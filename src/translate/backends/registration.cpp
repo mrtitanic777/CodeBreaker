@@ -11,6 +11,10 @@ void register_c_back_end(Registry& r) {
                   "backends/c_java",
                   {{"java", "translate_file", "builds the C translation, runs it beside the Java program (javac and the JVM), and compares what they print and their exit code",
                     {"jdk", "cc"}, true}}});
+    r.add(BackEnd{"c",
+                  "backends/c_java with rules/csharp_java",
+                  {{"csharp", "translate_file", "builds the C translation of the C# program, runs it beside the original (csc and the installed .NET), and compares what they print and their exit code",
+                    {"dotnet", "cc"}, true}}});
 }
 
 // The C++03 back end writes a Java conversion's bodies; C# reaches it through the Java declaration skeleton (dotnet/cs2cpp).
@@ -57,11 +61,16 @@ void register_csharp_cpp17_back_end(Registry& r) {
                     {"dotnet", "cxx"}, true}}});
 }
 
-// C (and C++, through the same clang front end) as Java 17.
+// C (and C++, through the same clang front end) as Java 17; and the Java emitter for class-shaped L2 (backends/java_l2), whose rule sets restate another
+// managed language as Java's (translate/rules/csharp_java).
 void register_java_back_end(Registry& r) {
     r.add(BackEnd{"java",
                   "backends/java",
                   {{"c", "judge-c-java", "each corpus program run as C and as Java: 184 of 187 C programs equivalent; the C++ programs 7 of 9, two refused", {"cxx", "jdk"}, false}}});
+    r.add(BackEnd{"java",
+                  "backends/java_l2 with rules/csharp_java",
+                  {{"csharp", "translate_file", "writes the program as Java, runs it beside the C# program (csc and the installed .NET, javac and the JVM), and compares what they print and their exit code",
+                    {"dotnet", "jdk"}, true}}});
 }
 
 // Java as Rust on the Rust runtime (backends/rust_java).

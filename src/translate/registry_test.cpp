@@ -66,22 +66,34 @@ CB_TEST("translate.registry.the_standard_registry_holds_every_front_end_and_back
     CB_CHECK(has("java", "c", "backends/c_java"));
     CB_CHECK(has("java", "csharp", "dotnet/decompiler/csharp/l2_syntax_builder"));
     CB_CHECK(has("c", "java", "backends/java"));
+    CB_CHECK(has("csharp", "java", "backends/java_l2 with rules/csharp_java"));
+    CB_CHECK(has("csharp", "c", "backends/c_java with rules/csharp_java"));
     CB_CHECK(has("python", "cpp17", "l2 core cpp17"));
 });
 
 CB_TEST("translate.registry.the_published_paths_are_the_table_written_by_hand_before", [] {
     const std::vector<cap::Path>& paths = cap::paths();
-    CB_CHECK_EQ(paths.size(), std::size_t{8});   // (with java to go and java to rust, which sort after java to csharp)
-    CB_CHECK(paths[0].from == "csharp" && paths[0].to == "cpp17" && paths[0].judge == "judge-cs-cpp");
-    CB_CHECK_EQ(paths[0].proof,
+    CB_CHECK_EQ(paths.size(), std::size_t{10});   // (with java to go and java to rust, and C# to C and to Java through the rule set csharp)
+    const auto path_of = [&](const char* from, const char* to) { return cap::find_path(from, to); };
+    const cap::Path* cs_cpp17 = path_of("csharp", "cpp17");
+    CB_CHECK(cs_cpp17 != nullptr && cs_cpp17->judge == "judge-cs-cpp");
+    CB_CHECK_EQ(cs_cpp17->proof,
                 "builds the C++17 translation, runs it beside the C# program (csc and the installed .NET), and compares what they print and their exit code");
-    CB_CHECK((paths[0].needs == std::vector<std::string>{"dotnet", "cxx"}));
-    CB_CHECK(paths[1].from == "csharp" && paths[1].to == "csharp" && paths[1].judge == "judge-cs-cpp");
-    CB_CHECK_EQ(paths[1].proof, "writes the program as C# again, runs both (csc and the installed .NET), and compares what they print and their exit code");
-    CB_CHECK((paths[1].needs == std::vector<std::string>{"dotnet"}));
-    CB_CHECK(paths[2].from == "java" && paths[2].to == "c" && paths[2].judge == "translate_file");
-    CB_CHECK_EQ(paths[2].proof, "builds the C translation, runs it beside the Java program (javac and the JVM), and compares what they print and their exit code");
-    CB_CHECK((paths[2].needs == std::vector<std::string>{"jdk", "cc"}));
+    CB_CHECK((cs_cpp17->needs == std::vector<std::string>{"dotnet", "cxx"}));
+    const cap::Path* cs_cs = path_of("csharp", "csharp");
+    CB_CHECK(cs_cs != nullptr && cs_cs->judge == "judge-cs-cpp");
+    CB_CHECK_EQ(cs_cs->proof, "writes the program as C# again, runs both (csc and the installed .NET), and compares what they print and their exit code");
+    CB_CHECK((cs_cs->needs == std::vector<std::string>{"dotnet"}));
+    const cap::Path* java_c = path_of("java", "c");
+    CB_CHECK(java_c != nullptr && java_c->judge == "translate_file");
+    CB_CHECK_EQ(java_c->proof, "builds the C translation, runs it beside the Java program (javac and the JVM), and compares what they print and their exit code");
+    CB_CHECK((java_c->needs == std::vector<std::string>{"jdk", "cc"}));
+    const cap::Path* cs_java = path_of("csharp", "java");
+    CB_CHECK(cs_java != nullptr && cs_java->judge == "translate_file");
+    CB_CHECK((cs_java->needs == std::vector<std::string>{"dotnet", "jdk"}));
+    const cap::Path* cs_c = path_of("csharp", "c");
+    CB_CHECK(cs_c != nullptr && cs_c->judge == "translate_file");
+    CB_CHECK((cs_c->needs == std::vector<std::string>{"dotnet", "cc"}));
     CB_CHECK(cap::find_path("java", "cpp17") != nullptr && cap::find_path("java", "cpp17")->judge == "translate_file");
     CB_CHECK(cap::find_path("java", "csharp") != nullptr && cap::find_path("java", "csharp")->judge == "translate_file");
     const cap::Path* python = cap::find_path("python", "cpp17");

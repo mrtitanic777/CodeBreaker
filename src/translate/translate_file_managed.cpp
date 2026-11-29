@@ -1,0 +1,201 @@
+// translate/translate_file_managed.cpp -- see translate_file_managed.hpp.
+#include "translate/translate_file_managed.hpp"
+
+#include <format>
+#include <functional>
+
+#include "core/arena.hpp"
+#include "core/error.hpp"
+#include "core/fs.hpp"
+#include "core/process.hpp"
+#include "core/text.hpp"
+#include "java/jar.hpp"
+#include "translate/backends/c_java.hpp"
+#include "translate/backends/java_l2.hpp"
+#include "translate/dotnet/judge.hpp"
+#include "translate/dotnet/pairs.hpp"
+#include "translate/frontends/csharp/frontend.hpp"
+#include "translate/rules/csharp_java.hpp"
+
+namespace cb::translate::translate_file {
+
+namespace stdfs = std::filesystem;
+namespace dj = cb::translate::dotnet::judge;
+namespace ir = cb::translate::ir;
+
+namespace {
+
+// The class whose static main(String[]) the translated program starts in: its simple name and its qualified one.
+struct MainClass {
+    std::string simple, binary;
+};
+
+MainClass find_main(std::span<ir::Node* const> units) {
+    for (ir::Node* node : units) {
+        const auto* unit = ir::get<ir::Unit>(node);
+        if (unit == nullptr) continue;
+        for (ir::Node* type : unit->types) {
+            const auto* cls = ir::get<ir::ClassDecl>(type);
+            if (cls == nullptr || !cls->name) continue;
+            for (ir::Node* member : cls->members) {
+                const auto* m = ir::get<ir::MethodDecl>(member);
+                if (m != nullptr && m->name == "main" && m->sym && m->sym->is_static && m->params.size() == 1)
+                    return {*cls->name, unit->package && !unit->package->empty() ? *unit->package + "." + *cls->name : *cls->name};
+            }
+        }
+    }
+    return {};
+}
+
+dj::Run run_native(process::ProcessSpec spec) {
+    spec.timeout = dj::kTimeout;
+    const process::ProcessResult ran = process::run(spec);
+    if (ran.timed_out) return {.ok = true, .log = "it did not finish in two minutes"};
+    return {.ok = true, .exit = ran.exit_code, .out = text::sanitize_utf8(as_text(ran.out)), .err = text::sanitize_utf8(as_text(ran.err))};
+}
+
+void copy_out(const stdfs::path& from, const stdfs::path& to, Result& result, const stdfs::path& out) {
+    fs::make_dirs(to.parent_path());
+    fs::write_file(to, fs::read_file(from));
+    result.files.push_back(stdfs::relative(to, out));
+}
+
+Result csharp_to(const std::string& to, const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const judge_cs_cpp::Environment& environment) {
+    const auto sdk = dotnet::Sdk::find();
+    if (!sdk || !sdk->available()) throw Error("translating C# needs the .NET SDK (dotnet.exe with Roslyn and the targeting pack)");
+    const auto java = java::jar::find_java({});
+    if (to == "java" && !java) throw Error("translating C# to Java needs a JDK (java and javac): none found");
+    const judge_cs_cpp::Observer& watch = environment.observer;
+    const auto translating = [&watch](std::uint64_t done, std::uint64_t total, std::string_view what) {
+        if (watch.translating) watch.translating(done, total, what);
+    };
+    const auto checking = [&watch](std::uint64_t done, std::uint64_t total, std::string_view what) {
+        if (watch.checking) watch.checking(done, total, what);
+    };
+    const std::string name = fs::to_text(input.stem());
+    const stdfs::path checkout = environment.config.checkout_root();
+    const stdfs::path judged = work / "judge";
+    const frontends::csharp::Frontend frontend(*sdk, checkout / "config" / "translate" / "frontends" / "csharp" / "CsTreeDump.cs", environment.config.state());
+    Arena arena;
+    dotnet::pairs::Pairs pairs{.sdk = *sdk, .csharp = frontend, .arena = arena};
+    Result result;
+
+    translating(0, 0, fs::to_text(input.filename()));
+    frontends::csharp::Program program;
+    try {
+        program = pairs.units({input}, judged);
+    } catch (const Error& e) {
+        result.verdict = Verdict::BadInput;
+        result.detail = std::string("front end: ") + e.what();
+        return result;
+    }
+    if (!program.refused.empty()) {
+        std::vector<std::string> why;
+        for (const auto& r : program.refused) why.push_back(std::format("{} {}: {}", r.where, r.kind, r.why));
+        result.verdict = Verdict::Refused;
+        result.detail = "refused by the front end: " + text::join(why, "; ");
+        return result;
+    }
+    std::uint64_t functions = 0;
+    for (ir::Node* u : program.units)
+        for (ir::Node* n : ir::walk(u))
+            if (ir::get<ir::MethodDecl>(n) != nullptr) ++functions;
+    translating(0, functions, {});
+
+    // the rule set csharp: C# restated as Java-shaped L2
+    rules::csharp_java::Result lowered = rules::csharp_java::lower(arena, program.units);
+    if (!lowered.declined.empty()) {
+        result.verdict = Verdict::Refused;
+        result.detail = "declined: " + text::join(lowered.declined, "; ");
+        return result;
+    }
+    const MainClass main_class = find_main(lowered.units);
+    if (main_class.simple.empty()) {
+        result.verdict = Verdict::BadInput;
+        result.detail = "this file has no Main method. CodeBreaker proves a translation by running the program and its translation, and comparing what they "
+                        "print; with no Main there is nothing to run";
+        return result;
+    }
+
+    std::function<dj::Run()> run_it;
+    std::vector<backends::java_l2::File> java_files;
+    backends::c_java::Built c_built;
+    if (to == "java") {
+        try {
+            java_files = backends::java_l2::files(lowered.units);
+        } catch (const backends::java_l2::Decline& d) {
+            result.verdict = Verdict::Refused;
+            result.detail = std::string("declined: ") + d.what();
+            return result;
+        }
+        const stdfs::path src = judged / "java" / "src";
+        fs::make_dirs(src);
+        for (const backends::java_l2::File& f : java_files) fs::write_text(src / fs::from_text(f.path), f.text);
+        const stdfs::path javac = java->parent_path() / (java->extension() == ".exe" ? "javac.exe" : "javac");
+        const dj::Jdk jdk{javac, *java};
+        const std::string main = main_class.binary;
+        run_it = [jdk, src, main, judged] { return dj::java(jdk, src, main, judged / "java" / "run"); };
+    } else {
+        c_built = backends::c_java::build(arena, lowered.units, judged / "c");
+        if (!c_built.exe) {
+            result.verdict = c_built.why.starts_with("Decline:") ? Verdict::Refused : Verdict::CompileFailed;
+            result.detail = c_built.why;
+            return result;
+        }
+        run_it = [exe = *c_built.exe, simple = main_class.simple] {
+            process::ProcessSpec native;
+            native.argv = {fs::to_text(exe)};
+            native.env["JRT_MAIN"] = simple;
+            return run_native(std::move(native));
+        };
+    }
+    translating(functions, functions, {});
+
+    checking(0, 3, "Running the C# program");
+    const dj::CSharpToolchain tools = dj::CSharpToolchain::of(*sdk);
+    const dj::Run original = dj::csharp(tools, {input}, judged / "run-orig");
+    checking(1, 3, "Running the translation");
+    const dj::Run translation = run_it();
+    checking(2, 3, "Comparing what both print");
+    const dj::Judgement j = dj::compare(original, translation);
+    checking(3, 3, {});
+    switch (j.verdict) {
+        case dj::Verdict::Equivalent: result.verdict = Verdict::Agrees; break;
+        case dj::Verdict::Divergent: result.verdict = Verdict::Differs; break;
+        case dj::Verdict::Refused: result.verdict = Verdict::Refused; break;
+        case dj::Verdict::NoCompile: result.verdict = Verdict::CompileFailed; break;
+        case dj::Verdict::NoOriginal: result.verdict = Verdict::BadInput; break;
+    }
+    if (result.verdict != Verdict::Agrees) {
+        result.detail = std::string(dj::word(j.verdict)) + ": " + j.detail;
+        return result;
+    }
+    if (to == "java") {
+        for (const backends::java_l2::File& f : java_files) copy_out(judged / "java" / "src" / fs::from_text(f.path), out / fs::from_text(f.path), result, out);
+        const stdfs::path note = out / "BUILD.txt";
+        fs::write_text(note, "The Java translation of " + name + ".cs.\n\nIt builds with a JDK (Java 17 or later); the files are in the folders of their packages.\n\n"
+                             "  javac -d classes $(find . -name '*.java')\n  java -cp classes " + main_class.binary + "\n");
+        result.files.push_back(stdfs::relative(note, out));
+    } else {
+        for (const stdfs::path& file : backends::c_java::install(c_built, name, out)) result.files.push_back(file);
+    }
+    result.checked = std::format("The C# program and its {} translation printed the same output and exited with the same code.", to == "java" ? "Java" : "C");
+    return result;
+}
+
+}  // namespace
+
+bool can_run_managed(const capability::Path& path) { return path.from == "csharp" && (path.to == "java" || path.to == "c"); }
+
+Result run_managed(const capability::Path& path, const stdfs::path& input, const stdfs::path& out, const stdfs::path& work,
+                   const judge_cs_cpp::Environment& environment) {
+    const stdfs::path absolute_input = stdfs::absolute(input);
+    const stdfs::path absolute_work = stdfs::absolute(work);
+    fs::make_dirs(absolute_work);
+    fs::make_dirs(out);
+    Result result = csharp_to(path.to, absolute_input, out, absolute_work, environment);
+    if (result.verdict != Verdict::Agrees) result.files.clear();
+    return result;
+}
+
+}  // namespace cb::translate::translate_file

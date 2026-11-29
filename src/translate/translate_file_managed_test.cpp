@@ -1,0 +1,85 @@
+// cb-unity: alone (test helpers named for this module)
+// Tests of the C# paths whose target is written from Java-shaped L2 (translate_file_managed.hpp): C# to Java and C# to C. Each program of the corpus
+// (tests/translate/corpus/csharp_java, and the C# corpus's Shapes and Accounts) runs as C# and as its translation, and the two must print the same; the
+// programs the rule set cannot carry are refused with the reason named.
+#include "translate/translate_file_managed.hpp"
+
+#include <algorithm>
+#include <iostream>
+
+#include "core/fs.hpp"
+#include "core/testing.hpp"
+#include "translate/capability.hpp"
+
+namespace {
+
+namespace cap = cb::translate::capability;
+namespace tf = cb::translate::translate_file;
+namespace stdfs = std::filesystem;
+
+stdfs::path mt_work(const std::string& name) {
+    const stdfs::path p = cb::testing::data_path("../work/translate-file-tests") / name;
+    std::error_code ec;
+    stdfs::remove_all(p, ec);
+    cb::fs::make_dirs(p);
+    return p;
+}
+
+tf::Result mt_run(const std::string& to, const stdfs::path& input, const std::string& tag) {
+    const stdfs::path work = mt_work("managed-" + to + "-" + tag);
+    cb::translate::judge_cs_cpp::Environment environment{cb::config::Config::load(cb::testing::data_path("..")), {}};
+    const tf::Result r = tf::run(*cap::find_path("csharp", to), input, work / "out", work / "scratch", environment);
+    if (r.verdict != tf::Verdict::Agrees) std::cerr << tag << " -> " << to << ": " << r.detail.substr(0, 1500) << std::endl;
+    std::error_code ec;
+    stdfs::remove_all(work, ec);
+    return r;
+}
+
+stdfs::path mt_corpus(const std::string& file) { return cb::testing::data_path("../tests/translate/corpus/" + file); }
+
+void mt_agrees(const std::string& to, const std::string& file) {
+    const cap::Path* path = cap::find_path("csharp", to);
+    CB_CHECK(path != nullptr);
+    if (path == nullptr || !cap::missing_tool(*path).empty()) return;   // (no .NET SDK, JDK or C compiler here)
+    const tf::Result r = mt_run(to, mt_corpus(file), stdfs::path(file).stem().string());
+    CB_CHECK(r.verdict == tf::Verdict::Agrees);
+}
+
+}  // namespace
+
+CB_TEST("translate.managed.paths_are_registered_and_have_a_runner", [] {
+    for (const char* to : {"java", "c"}) {
+        const cap::Path* path = cap::find_path("csharp", to);
+        CB_CHECK(path != nullptr);
+        if (path != nullptr) {
+            CB_CHECK(tf::can_run(*path));
+            CB_CHECK_EQ(path->judge, "translate_file");
+        }
+    }
+});
+
+CB_TEST("translate.managed.csharp_to_java.control", [] { mt_agrees("java", "csharp_java/Control.cs"); });
+CB_TEST("translate.managed.csharp_to_java.numbers", [] { mt_agrees("java", "csharp_java/Numbers.cs"); });
+CB_TEST("translate.managed.csharp_to_java.text", [] { mt_agrees("java", "csharp_java/Text.cs"); });
+CB_TEST("translate.managed.csharp_to_java.errors", [] { mt_agrees("java", "csharp_java/Errors.cs"); });
+CB_TEST("translate.managed.csharp_to_java.collections", [] { mt_agrees("java", "csharp_java/Collections.cs"); });
+CB_TEST("translate.managed.csharp_to_java.shapes", [] { mt_agrees("java", "csharp/Shapes.cs"); });
+
+CB_TEST("translate.managed.csharp_to_c.control", [] { mt_agrees("c", "csharp_java/Control.cs"); });
+CB_TEST("translate.managed.csharp_to_c.numbers", [] { mt_agrees("c", "csharp_java/Numbers.cs"); });
+CB_TEST("translate.managed.csharp_to_c.text", [] { mt_agrees("c", "csharp_java/Text.cs"); });
+CB_TEST("translate.managed.csharp_to_c.errors", [] { mt_agrees("c", "csharp_java/Errors.cs"); });
+CB_TEST("translate.managed.csharp_to_c.collections", [] { mt_agrees("c", "csharp_java/Collections.cs"); });
+CB_TEST("translate.managed.csharp_to_c.shapes", [] { mt_agrees("c", "csharp/Shapes.cs"); });
+
+// What Java cannot carry is refused, and the reasons name it; nothing is handed over.
+CB_TEST("translate.managed.what_java_cannot_carry_is_refused_with_its_reasons", [] {
+    for (const char* to : {"java", "c"}) {
+        const cap::Path* path = cap::find_path("csharp", to);
+        if (path == nullptr || !cap::missing_tool(*path).empty()) continue;
+        const tf::Result r = mt_run(to, mt_corpus("csharp_java/Refused.cs"), "Refused");
+        CB_CHECK(r.verdict == tf::Verdict::Refused);
+        CB_CHECK(r.files.empty());
+        for (const char* what : {"struct", "Dictionary", "unsigned", "floating-point"}) CB_CHECK(r.detail.find(what) != std::string::npos);
+    }
+});

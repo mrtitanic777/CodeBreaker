@@ -24,6 +24,7 @@
 #include "translate/dotnet/pairs.hpp"
 #include "translate/frontends/csharp/frontend.hpp"
 #include "translate/judge_py_cpp_command.hpp"
+#include "translate/translate_file_managed.hpp"
 
 namespace cb::translate::translate_file {
 
@@ -526,7 +527,7 @@ Result tf_java(const std::string& to, const stdfs::path& input, const stdfs::pat
 }  // namespace
 
 bool can_run(const capability::Path& path) {
-    return (path.from == "csharp" && (path.to == "cpp17" || path.to == "csharp")) || (path.from == "python" && path.to == "cpp17") ||
+    return can_run_managed(path) || (path.from == "csharp" && (path.to == "cpp17" || path.to == "csharp")) || (path.from == "python" && path.to == "cpp17") ||
            (path.from == "java" && (path.to == "c" || path.to == "cpp17" || path.to == "csharp" || path.to == "rust" || path.to == "go"));
 }
 
@@ -536,6 +537,7 @@ Result run(const capability::Path& path, const stdfs::path& input, const stdfs::
     fs::make_dirs(absolute_work);
     fs::make_dirs(out);
     Result result;
+    if (can_run_managed(path)) return run_managed(path, absolute_input, out, absolute_work, environment);
     if (path.from == "csharp" && path.to == "cpp17") result = tf_csharp_cpp17(absolute_input, out, absolute_work, environment);
     else if (path.from == "csharp" && path.to == "csharp") result = tf_csharp_csharp(absolute_input, out, absolute_work, environment);
     else if (path.from == "python" && path.to == "cpp17") result = tf_python_cpp17(absolute_input, out, absolute_work, environment);

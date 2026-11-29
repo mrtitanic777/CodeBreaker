@@ -118,3 +118,36 @@ frozen L2 and output in, and run the suite.
 
 **Add a back end.** Register it in the registry as usual; it appears in the matrix as `not-wired` at once. Add its `Adapter` (target id, the source
 language, the tools it needs, a function writing, building and running a `Job`) to the table in `conform_adapters.cpp`, and its results appear.
+
+## Part 1: the C, Java and C# back ends take managed code from any source (2026-11-29)
+
+**What was one-source.** The C back end (`backends/c_java`) wrote Java programs only, the Java back end (`backends/java`) wrote C and C++ only, and the C# back end took
+Java through `rules/java_csharp`. The pattern the plan names is the C++17 back end's: an emitter, and a rule set per source language. Two pieces were missing for the
+managed languages (a Java emitter for class-shaped L2, and a way to restate C# as what the Java-shaped back ends read), so they were added:
+
+| Piece | File | What it is |
+|---|---|---|
+| Java emitter | `backends/java_l2` | writes Java from class-shaped L2: classes, interfaces, enums, records, generics, lambdas, method references, anonymous, local and inner classes (`Outer.this`), try-with-resources, labelled jumps, switch (statement and expression), instanceof patterns. It reads no text and knows no source language. Refuses with the reason: unsigned and C types, pointers, goto and regions, `yield`, a catch filter, a fault block |
+| rule set csharp | `rules/csharp_java` | restates C# units as Java-shaped L2: properties to getters and setters (over a field when automatic), access words, `Main` to `main(String[])`, string/StringBuilder/`List<T>`/Math/Char members to Java's, bool in a string as `True`/`False`, `==` on strings as `Objects.equals`, every exception unchecked, a generic class's members matched to their declarations |
+| the paths | `translate_file_managed` | C# to Java and C# to C: lower, restate, write, build, run beside the C# program (csc and .NET), compare output and exit code |
+
+The same restated L2 feeds both targets, so C# to C is the C back end (`c_java`) reading what the rule set wrote: no second emitter.
+
+**What is refused (each with its reason in the judge's detail).** Unsigned integers (`uint`, `byte`, `ushort`: Java has none), structs and enums (value types), `Dictionary`/`HashSet`
+(iteration order is not Java's), a double or float in a string (.NET and Java write them differently), `checked` arithmetic, delegates and lambdas, anonymous classes, indexers
+and operators a program defines, `using`, `as`, a rethrow, `Equals`/`GetHashCode`/`CompareTo` overrides, the `Message` of a library exception (the runtime's own text), a
+library member the table lacks.
+
+**Known departures** (behaviour not reproduced, none met by the corpus): a null string in a concatenation is empty in C# and `null` in Java; a method that hides a base method
+without `override` overrides it in Java; static initialisation runs on first use in Java.
+
+**Proof.** `translate.java_l2.*` 6/6: the L2 of Java programs (bank, calc, mix, names, zoo) written as Java, compiled with javac and run, print what the JVM printed.
+`translate.managed.*` 14/14: Control, Numbers, Text, Errors, Collections (written for this) and the C# corpus's Shapes, as C# and as Java, and as C# and as C, print the same
+(csc and .NET against javac and the JVM, against clang), and Refused.cs is refused with a reason for each member. The paths are in `capability::paths()` (`translate --list`
+reports C# to Java and C# to C when .NET, a JDK and a C compiler are installed).
+
+**What is left of part 1.** C to C# (the plain lowering declines pointers: needs `unsafe`, the address-of and dereference operators and `fixed`; a pointer-free subset needs the
+rule set `c` of the C# back end, printf formats lowered at translation time, C's truth values as bool); Python to C and Java (the Python front end's `py.*` library and its
+inferred `i64` are not Java-shaped; the judge for Python compares `run_*` answers, so a Java harness is also needed); the decompiler's L2 to Java and C# (its pointers
+are segmented and its types `xunknown2`: the Java back end's emulated memory has no segments, so it is refused today); the C# programs of the conformance suite as rows
+for these two paths (adapters in `conform_adapters.cpp`).
