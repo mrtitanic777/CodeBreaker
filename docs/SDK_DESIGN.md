@@ -239,3 +239,32 @@ The inventory is [docs/sdk/inventory.md](sdk/inventory.md) (regenerate: `python 
   reached into the report's loader). formats/xex/src is the XEX reader's library, shared with the game runtime by
   formats/xex/reader.cmake, not a private header. The check is a second app.layers test
   (private_headers_are_included_only_from_their_own_area), with no list: the tree has none.
+- 2026-11-29: phase 2's leftovers, SDK 0.2.0. `cb.h`: `cb_cancel` (`cb_cancel_create`/`_request`/`_requested`/`_free`), `cb_progress_fn`,
+  `cb_work` (progress + token, `CB_WORK_INIT`), `CB_ERROR_CANCELLED`. `binary.h`: `cb_binary_open_memory` (over the new
+  `formats::inspect::describe(Bytes, name)`, the same description as from the file; the decompile calls write the bytes once to
+  `<state>/memory/<sha256>/<name>` when they need a file), `cb_binary_resources` (`cb_resource`), `cb_binary_symbols` (`cb_symbol`: exports,
+  imports at their PE import-table slot, the entry point), `cb_binary_analyze` (functions found by reading the code: formats::pe_functions
+  for a 32-bit x86 PE, decompile::describe::find_functions for an NE; they join the address-ordered list, handles given before stay valid).
+  `decompile.h`: `cb_decompile_options.work` (0.1's smaller struct still accepted); progress is the decompiler's own count. A found or made
+  function is named as the decompiler names it (`sub_10_0124`: the segment in decimal; it was hex). The reference parser knows callback
+  typedefs. HelloBinary prints resources and symbols, `--memory` and `--analyze` (golden HelloBinary-analyze). Bench rows for open_memory and
+  analyze (within the machine's noise). Not done: a stop during a native decompile run is seen only when that run ends (the decompiler has
+  no stop hook: its progress loop would need one that ends the child process); analysis of LE, DOS and x64 PE.
+- 2026-11-29: hand-over (worktree being retired; work continues in the main checkout). Phase 3 is designed, not written (no patch):
+  - judge.h: `cb_module_judge(binary, options, info)` and `cb_function_verdict(fn, options, cb_verdict*)` over
+    `engine::pipeline::judge` (what `check` runs: lane kit, function store, profile; incremental). Steps -> `cb_work` ("prepare", "build",
+    "judge"); `stop` -> `reconstruct::Stopped` -> CB_ERROR_CANCELLED. A function's key in the store is its address in lower-case hex
+    ("bfea1000"). The win32 lane builds with OpenWatcom: an installed SDK finds it only through CB_OPENWATCOM (samples.cmd must set it
+    for the JudgeTwoBuilds case). `check lz32.dll` cold: 40 s (17 verified, 19 identified, 3 unverified), warm: incremental.
+  - l2.h: `cb_l2_open_function` (Decompiler::raw for one x86 PE function: `notes[name].l2`, the arena kept with the document),
+    `cb_l2_read`/`cb_l2_write` (translate::l2::from_json/to_json + core/json), `cb_l2_root`, `cb_l2_node_kind`/`_category`/`_child_count`/
+    `_child`/`_name` (a `sym` or `name` field, by a requires-expression in ir::visit)/`_type` (ir::to_text)/`_line`; node records made
+    lazily per document.
+  - translate.h: `cb_language_list` (capability::languages), `cb_translate_path_list` (capability::paths), `cb_file_translate` over
+    translate_file::run (Observer -> cb_work; a cancel thrown from the observer), an opaque `cb_translation` with verdict, detail, checked,
+    files.
+  - emulate.h: `cb_cpu_create(arch)` over decompile/engine/pcode_emulator.hh (the processor's .sla from source/processors, preferring
+    `<stem>exact.sla`: expose processors::languages()), `_load`, `_read`, `_reg_get`/`_reg_set`, `_registers`, `_pc`/`_set_pc`, `_step`,
+    `_run(until, max_steps)`, `_trace` (onTrace) and `_watch_writes` (onWrite); sample 4 runs built-in z80/6502 programs.
+  - Then: samples 4-7 and goldens, cb.hpp wrappers, sdk.includes faces (engine/pipeline.hpp, translate/*, the emulator), the 0.2.0 names
+    in abi_baseline at release, sample 10 (Python ctypes).

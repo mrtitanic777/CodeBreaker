@@ -100,6 +100,28 @@ private:
     cb_string s_{nullptr, 0};
 };
 
+// A cancel token: cb_cancel_create on construction, cb_cancel_free on destruction. work() is a cb_work that carries it.
+class Cancel {
+public:
+    Cancel() { check(cb_cancel_create(&c_)); }
+    ~Cancel() { cb_cancel_free(c_); }
+    Cancel(const Cancel&) = delete;
+    Cancel& operator=(const Cancel&) = delete;
+    void request() noexcept { cb_cancel_request(c_); }
+    bool requested() const noexcept { return cb_cancel_requested(c_) != 0; }
+    cb_cancel* get() const noexcept { return c_; }
+    cb_work work(cb_progress_fn progress = nullptr, void* user = nullptr) const noexcept {
+        cb_work w = CB_WORK_INIT;
+        w.progress = progress;
+        w.user = user;
+        w.cancel = c_;
+        return w;
+    }
+
+private:
+    cb_cancel* c_ = nullptr;
+};
+
 // An address as text: "0x10001000", "3:01a4" ...
 inline std::string address_text(const cb_address& address) {
     char buffer[32];
@@ -135,6 +157,12 @@ public:
     static Binary open(const std::string& path) {
         cb_binary* b = nullptr;
         check(cb_binary_open(path.c_str(), &b));
+        return Binary(b);
+    }
+    // A file that is in memory (the bytes are copied); `name` is its file name.
+    static Binary open_memory(std::span<const std::uint8_t> bytes, const std::string& name) {
+        cb_binary* b = nullptr;
+        check(cb_binary_open_memory(bytes.data(), bytes.size(), name.c_str(), &b));
         return Binary(b);
     }
     Binary() = default;
@@ -173,6 +201,22 @@ public:
         std::size_t n = 0;
         const cb_export* p = cb_binary_exports(b_, &n);
         return {p, n};
+    }
+    std::span<const cb_resource> resources() const noexcept {
+        std::size_t n = 0;
+        const cb_resource* p = cb_binary_resources(b_, &n);
+        return {p, n};
+    }
+    std::span<const cb_symbol> symbols() const noexcept {
+        std::size_t n = 0;
+        const cb_symbol* p = cb_binary_symbols(b_, &n);
+        return {p, n};
+    }
+    // Finds the functions by reading the code; returns how many it added.
+    std::size_t analyze(const cb_work* work = nullptr) {
+        std::size_t found = 0;
+        check(cb_binary_analyze(b_, work, &found));
+        return found;
     }
 
     // The functions the binary names, as a range of Function.
