@@ -145,3 +145,33 @@ CB_TEST("translate.managed.the_conformance_suite_has_rows_for_csharp_as_java_and
     std::cerr << "csharp as java: " << agrees[0] << " agree, as c: " << agrees[1] << " agree, of " << results.size() / 2 << std::endl;
     CB_CHECK(agrees[0] > 0 && agrees[1] > 0);
 });
+
+// Python as Java and as C: a module's run_* functions answered by CPython and by the translation.
+namespace {
+tf::Result mt_python(const std::string& to, const std::string& file, const std::string& tag) {
+    const cap::Path* path = cap::find_path("python", to);
+    if (path == nullptr || !cap::missing_tool(*path).empty()) {
+        tf::Result skipped;
+        skipped.verdict = tf::Verdict::Agrees;
+        return skipped;
+    }
+    const stdfs::path work = mt_work("managed-py-" + to + "-" + tag);
+    cb::translate::judge_cs_cpp::Environment environment{cb::config::Config::load(cb::testing::data_path("..")), {}};
+    const tf::Result r = tf::run(*path, mt_corpus("python_java/" + file), work / "out", work / "scratch", environment);
+    if (r.verdict != tf::Verdict::Agrees) std::cerr << file << " -> " << to << ": " << r.detail.substr(0, 1500) << std::endl;
+    std::error_code ec;
+    stdfs::remove_all(work, ec);
+    return r;
+}
+}  // namespace
+
+CB_TEST("translate.managed.python_to_java.basics", [] { CB_CHECK(mt_python("java", "Basics.py", "basics").verdict == tf::Verdict::Agrees); });
+CB_TEST("translate.managed.python_to_c.basics", [] { CB_CHECK(mt_python("c", "Basics.py", "basics").verdict == tf::Verdict::Agrees); });
+CB_TEST("translate.managed.python_to_java_refuses_a_float_and_a_dict_with_reasons", [] {
+    const cap::Path* path = cap::find_path("python", "java");
+    if (path == nullptr || !cap::missing_tool(*path).empty()) return;
+    const tf::Result r = mt_python("java", "Refused.py", "refused");
+    CB_CHECK(r.verdict == tf::Verdict::Refused);
+    CB_CHECK(r.files.empty());
+    CB_CHECK(!r.detail.empty());
+});

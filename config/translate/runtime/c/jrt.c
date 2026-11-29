@@ -1078,6 +1078,8 @@ double jrt_Math_min_DD(double a, double b) { if (a != a) return a; if (a == 0 &&
 float jrt_Math_min_FF(float a, float b) { if (a != a) return a; if (a == 0 && b == 0) return signbit(a) ? a : b; return a < b ? a : b; }
 int32_t jrt_Math_floorMod_II(int32_t a, int32_t b) { int32_t m = jrt_rem_I(a, b); if (m != 0 && ((m < 0) != (b < 0))) m += b; return m; }
 int32_t jrt_Math_floorDiv_II(int32_t a, int32_t b) { int32_t q = jrt_div_I(a, b); if ((a % b != 0) && ((a < 0) != (b < 0))) --q; return q; }
+int64_t jrt_Math_floorMod_JJ(int64_t a, int64_t b) { int64_t m = jrt_rem_J(a, b); if (m != 0 && ((m < 0) != (b < 0))) m += b; return m; }
+int64_t jrt_Math_floorDiv_JJ(int64_t a, int64_t b) { int64_t q = jrt_div_J(a, b); if ((a % b != 0) && ((a < 0) != (b < 0))) --q; return q; }
 int64_t jrt_Math_round_D(double v) { if (v != v) return 0; return jrt_d2l(floor(v + 0.5)); }
 int32_t jrt_Math_round_F(float v) { if (v != v) return 0; return jrt_d2i(floor((double)v + 0.5)); }
 double jrt_Math_signum_D(double v) { return v > 0 ? 1.0 : (v < 0 ? -1.0 : v); }

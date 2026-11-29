@@ -205,6 +205,14 @@ pointer, the rest goto or a global the module does not define. The Java back end
 far pointers with the same reasons. What would carry more: function-level output for libraries (a static class of the carried functions), pointers through `unsafe`/the emulated memory,
 and the imports as a table (GlobalAlloc, lstrcpyA ... to their .NET and Java counterparts).
 
+**Python to Java and to C** (`rules/python_java`). A module's zero-argument `run_*` functions are what is proved, as `judge-py-cpp` does: CPython's answers (one line of JSON each) against the
+translation's. The module becomes a class of static methods (the front end's proved `i64` is Java's long, `py.str` java.lang.String, `py.list` java.util.List), `//` and `%` are
+`Math.floorDiv` and `floorMod` (Python's signs; `jrt_Math_floorMod_JJ` and `floorDiv_JJ` joined the C runtime), `len`, `str` of an int, `abs`, `min`, `max`, `upper`, `lower`, `append`,
+indexing and for over a list or a range; `PyRun`, written as L2 too, prints each answer as JSON and an exception as `{"error": ZeroDivisionError or IndexError}`. The front end's own range proof
+stays in force: a function it cannot prove to stay in 64 bits (an unbounded loop such as Collatz) is refused by it, not translated. `translate.managed.python_to_java` and `python_to_c`: Basics.py
+(9 answers: floor division and modulo of negatives, gcd, text, lists of ints and text, a boolean, min/max/abs, a ZeroDivisionError) agrees with CPython as Java and as C; Refused.py is refused
+(a float, a dict). Refused with the reason: floats, dict, set, tuple, generators, classes, closures, `str` of a bool, str methods the table lacks, negative list indices.
+
 **What is left of part 1.** C to C# with pointers (the plain lowering declines them: it needs `unsafe`, address-of and dereference, `fixed`, NativeMemory for malloc); Python to C and Java (the Python front end's `py.*` library and its
 inferred `i64` are not Java-shaped; the judge for Python compares `run_*` answers, so a Java harness is also needed); the decompiler's L2 to Java and C# (its pointers
 are segmented and its types `xunknown2`: the Java back end's emulated memory has no segments, so it is refused today); the C# programs of the conformance suite as rows

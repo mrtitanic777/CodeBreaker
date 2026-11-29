@@ -14,7 +14,9 @@ void register_c_back_end(Registry& r) {
     r.add(BackEnd{"c",
                   "backends/c_java with rules/csharp_java",
                   {{"csharp", "translate_file", "builds the C translation of the C# program, runs it beside the original (csc and the installed .NET), and compares what they print and their exit code",
-                    {"dotnet", "cc"}, true}}});
+                    {"dotnet", "cc"}, true},
+                   {"python", "translate_file", "builds the C translation of the Python module (rule set python), runs it beside CPython, and compares the answer of every run_* function",
+                    {"python", "cc"}, true}}});
 }
 
 // The C++03 back end writes a Java conversion's bodies; C# reaches it through the Java declaration skeleton (dotnet/cs2cpp).
@@ -72,7 +74,9 @@ void register_java_back_end(Registry& r) {
     r.add(BackEnd{"java",
                   "backends/java_l2 with rules/csharp_java",
                   {{"csharp", "translate_file", "writes the program as Java, runs it beside the C# program (csc and the installed .NET, javac and the JVM), and compares what they print and their exit code",
-                    {"dotnet", "jdk"}, true}}});
+                    {"dotnet", "jdk"}, true},
+                   {"python", "translate_file", "writes the Python module as Java (rule set python), runs it beside CPython, and compares the answer of every run_* function",
+                    {"python", "jdk"}, true}}});
 }
 
 // Java as Rust on the Rust runtime (backends/rust_java).

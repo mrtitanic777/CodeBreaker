@@ -6,6 +6,7 @@
 
 #include "core/arena.hpp"
 #include "core/error.hpp"
+#include "core/json.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
@@ -18,7 +19,10 @@
 #include "translate/frontends/csharp/frontend.hpp"
 #include "translate/judge_c_java_command.hpp"
 #include "translate/judge_native_jvm.hpp"
+#include "translate/frontends/python/methods.hpp"
+#include "translate/frontends/python/package.hpp"
 #include "translate/rules/c_csharp.hpp"
+#include "translate/rules/python_java.hpp"
 #include "translate/rules/csharp_java.hpp"
 
 namespace cb::translate::translate_file {
@@ -338,10 +342,153 @@ Result c_to_java(const stdfs::path& input, const stdfs::path& out, const stdfs::
     return result;
 }
 
+// ---- Python as Java and as C ------------------------------------------------------------------------------------------------------------
+
+namespace pk = cb::translate::frontends::python::package;
+namespace pin = cb::translate::frontends::python::infer;
+namespace pme = cb::translate::frontends::python::methods;
+
+// A module's zero-argument run_* functions are what is proved, as judge-py-cpp does: CPython's answers (one line of JSON each) against the translation's.
+Result python_to(const std::string& to, const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const judge_cs_cpp::Environment& environment) {
+    const auto java = java::jar::find_java({});
+    if (to == "java" && !java) throw Error("translating Python to Java needs a JDK (java and javac): none found");
+    const judge_cs_cpp::Observer& watch = environment.observer;
+    if (watch.translating) watch.translating(0, 0, fs::to_text(input.filename()));
+    const std::string name = fs::to_text(input.stem());
+    const stdfs::path judged = work / "judge";
+    fs::make_dirs(judged);
+    Result result;
+
+    // the front end: every run_* function must lower
+    const std::string source_text = fs::read_text(input);
+    auto program = pk::program_of_sources({{name, source_text}});
+    pin::Inference inference(pme::library());
+    program->solve(inference);
+    pk::Options options;
+    options.modules = std::set<std::string>{name};
+    pk::Translation done = pk::translate(*program, options);
+    const auto* module = done.find(name);
+    if (module == nullptr) {
+        result.verdict = Verdict::BadInput;
+        result.detail = "front end: the module was not translated";
+        return result;
+    }
+    std::vector<std::string> why;
+    for (const auto& [qname, refusal] : module->refused)
+        if (qname.starts_with(name + ".run_")) why.push_back(qname + ": " + refusal.reason());
+    if (!why.empty()) {
+        result.verdict = Verdict::Refused;
+        result.detail = "refused by the front end: " + text::join(why, "; ");
+        return result;
+    }
+
+    // the rule set python
+    Arena arena;
+    ir::Node* units[] = {module->unit};
+    const rules::python_java::Result lowered = rules::python_java::lower(arena, units);
+    if (!lowered.declined.empty()) {
+        result.verdict = Verdict::Refused;
+        result.detail = "declined: " + text::join(lowered.declined, "; ");
+        return result;
+    }
+    if (lowered.runs.empty()) {
+        result.verdict = Verdict::BadInput;
+        result.detail = "this module has no run_* function. CodeBreaker proves a Python translation by running the module's zero-argument run_* functions in CPython and in the "
+                        "translation, and comparing their answers; with none there is nothing to compare";
+        return result;
+    }
+
+    // the translation, built and run
+    dj::Run translation;
+    std::vector<backends::java_l2::File> java_files;
+    backends::c_java::Built c_built;
+    if (to == "java") {
+        try {
+            java_files = backends::java_l2::files(lowered.units);
+        } catch (const backends::java_l2::Decline& d) {
+            result.verdict = Verdict::Refused;
+            result.detail = std::string("declined: ") + d.what();
+            return result;
+        }
+        const stdfs::path src = judged / "java" / "src";
+        fs::make_dirs(src);
+        for (const backends::java_l2::File& f : java_files) fs::write_text(src / fs::from_text(f.path), f.text);
+        const stdfs::path javac = java->parent_path() / (java->extension() == ".exe" ? "javac.exe" : "javac");
+        translation = dj::java(dj::Jdk{javac, *java}, src, "PyRun", judged / "java" / "run");
+    } else {
+        c_built = backends::c_java::build(arena, lowered.units, judged / "c");
+        if (!c_built.exe) {
+            result.verdict = c_built.why.starts_with("Decline:") ? Verdict::Refused : Verdict::CompileFailed;
+            result.detail = c_built.why;
+            return result;
+        }
+        process::ProcessSpec native;
+        native.argv = {fs::to_text(*c_built.exe)};
+        native.env["JRT_MAIN"] = "PyRun";
+        translation = run_native(std::move(native));
+    }
+    if (!translation.ok) {
+        result.verdict = Verdict::CompileFailed;
+        result.detail = dj::first_errors(translation.log);
+        return result;
+    }
+
+    // the original: CPython runs the same functions
+    if (watch.checking) watch.checking(0, 2, "Running the Python module");
+    const stdfs::path module_dir = judged / "py";
+    fs::make_dirs(module_dir);
+    fs::write_text(module_dir / (name + ".py"), source_text);
+    std::string driver = "import json, sys\nsys.path.insert(0, sys.argv[1])\nimport " + name + " as m\n"
+                         "def attempt(f):\n    try:\n        return f()\n    except Exception as e:\n        return {'error': type(e).__name__}\n";
+    for (const std::string& r : lowered.runs) driver += "print(json.dumps(attempt(m." + r + ")))\n";
+    fs::write_text(module_dir / "driver.py", driver);
+    process::ProcessSpec py;
+    const auto python = fs::get_env("CB_PYTHON");
+    py.argv = {python ? *python : std::string("python"), "-I", "-X", "utf8", fs::to_text(module_dir / "driver.py"), fs::to_text(module_dir)};
+    py.timeout = std::chrono::minutes(2);
+    const process::ProcessResult original = process::run(py);
+    if (original.exit_code != 0) {
+        result.verdict = Verdict::BadInput;
+        result.detail = "original: python failed: " + std::string(as_text(original.err)).substr(0, 400);
+        return result;
+    }
+    if (watch.checking) watch.checking(1, 2, "Comparing the answers");
+    const auto lines = [](const std::string& text_in) {
+        std::vector<std::string> v;
+        for (const std::string_view l : text::lines(text_in))
+            if (!text::trim(l).empty()) v.emplace_back(text::trim(l));
+        return v;
+    };
+    const std::vector<std::string> want = lines(std::string(as_text(original.out))), got = lines(translation.out);
+    if (want.size() != lowered.runs.size() || got.size() != lowered.runs.size()) {
+        result.verdict = Verdict::Differs;
+        result.detail = std::format("{} answers expected, python gave {}, the translation gave {} (exit {})", lowered.runs.size(), want.size(), got.size(),
+                                    translation.exit ? std::to_string(*translation.exit) : std::string("none"));
+        return result;
+    }
+    for (std::size_t i = 0; i < want.size(); ++i) {
+        Json a, b;
+        if (!json::try_parse(want[i], a) || !json::try_parse(got[i], b) || a != b) {
+            result.verdict = Verdict::Differs;
+            result.detail = lowered.runs[i] + ": CPython gave " + want[i].substr(0, 120) + ", the translation gave " + got[i].substr(0, 120);
+            return result;
+        }
+    }
+    result.verdict = Verdict::Agrees;
+    if (to == "java") {
+        for (const backends::java_l2::File& f : java_files) copy_out(judged / "java" / "src" / fs::from_text(f.path), out / fs::from_text(f.path), result, out);
+    } else {
+        for (const stdfs::path& file : backends::c_java::install(c_built, name, out)) result.files.push_back(file);
+    }
+    result.checked = std::format("CPython and the {} translation gave the same answer for every run_* function of the module.", to == "java" ? "Java" : "C");
+    return result;
+}
+
 }  // namespace
 
 bool can_run_managed(const capability::Path& path) {
-    return (path.from == "csharp" && (path.to == "java" || path.to == "c")) || (path.from == "c" && (path.to == "csharp" || path.to == "java"));
+    return (path.from == "csharp" && (path.to == "java" || path.to == "c")) || (path.from == "c" && (path.to == "csharp" || path.to == "java")) ||
+           (path.from == "python" && (path.to == "java" || path.to == "c"));
 }
 
 Result run_managed(const capability::Path& path, const stdfs::path& input, const stdfs::path& out, const stdfs::path& work,
@@ -350,7 +497,7 @@ Result run_managed(const capability::Path& path, const stdfs::path& input, const
     const stdfs::path absolute_work = stdfs::absolute(work);
     fs::make_dirs(absolute_work);
     fs::make_dirs(out);
-    Result result = path.from == "c" ? (path.to == "java" ? c_to_java(absolute_input, out, absolute_work, environment) : c_to_csharp(absolute_input, out, absolute_work, environment)) : csharp_to(path.to, absolute_input, out, absolute_work, environment);
+    Result result = path.from == "python" ? python_to(path.to, absolute_input, out, absolute_work, environment) : path.from == "c" ? (path.to == "java" ? c_to_java(absolute_input, out, absolute_work, environment) : c_to_csharp(absolute_input, out, absolute_work, environment)) : csharp_to(path.to, absolute_input, out, absolute_work, environment);
     if (result.verdict != Verdict::Agrees) result.files.clear();
     return result;
 }
