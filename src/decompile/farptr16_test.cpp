@@ -75,6 +75,37 @@ CB_TEST("decompile.farptr16.a_far_pointer_passed_as_two_words_is_one_parameter",
     CB_CHECK_EQ(h["body"][1]["expr"]["sym"].value("name", ""), std::string("a1"));   // MK_FP(a2, a1): the pointer itself
 });
 
+CB_TEST("decompile.farptr16.only_a_far_pointer_s_words_passed_on_are_one_parameter", [] {
+    const Json i16 = {{"kind", "i16"}};
+    const auto param = [&](const char* n) { return Json{{"node", "Name"}, {"type", i16}, {"sym", {{"kind", "param"}, {"name", n}}}}; };
+    const auto typed = [&](const char* n, int at) { return Json{{"name", n}, {"type", i16}, {"at", {{"stack", at}}}}; };
+    const auto node = [&](const char* n) { return Json{{"node", "Param"}, {"sym", {{"kind", "param"}, {"name", n}}}, {"type", i16}}; };
+    const auto fn = [&](Json call) {
+        return Json{{"node", "MethodDecl"},
+                    {"sym", {{"kind", "function"}, {"name", "f"}, {"type", {{"kind", "fn"}, {"params", Json::array({typed("a1", 6), typed("a2", 8), typed("a3", 10), typed("a4", 12)})}}}}},
+                    {"params", Json::array({node("a1"), node("a2"), node("a3"), node("a4")})},
+                    {"body", Json::array({{{"node", "Return"}, {"expr", std::move(call)}}})}};
+    };
+    const auto call = [&](const char* callee) {
+        return Json{{"node", "Call"}, {"target", {{"node", "Name"}, {"sym", {{"kind", "function"}, {"name", callee}}}}},
+                    {"args", Json::array({param("a1"), param("a2"), param("a3"), param("a4")})}};
+    };
+    namespace c16 = cb::decompile::calls16;
+    // _llseek(HFILE, LONG, int), its words on the stack iOrigin, lOffset's low, its high, hf: no far pointer among them (LZSeek's own
+    // parameters passed on as they came)
+    const c16::Signatures known = {{"KERNEL_84", {c16::Param{1, false, true}, c16::Param{2, false, true}, c16::Param{1, false, true}}},
+                                   {"KERNEL_88", {c16::Param{1, false, true}, c16::Param{2, true, false}, c16::Param{1, false, true}}}};
+    Json f = fn(call("KERNEL_84"));
+    CB_CHECK_EQ(f16::merge_parameters(f, &known), 0);
+    CB_CHECK_EQ(f["params"].size(), std::size_t{4});
+    // the same words passed where the prototype has a far pointer between the two numbers: a2:a3 the pointer
+    Json g = fn(call("KERNEL_88"));
+    CB_CHECK_EQ(f16::merge_parameters(g, &known), 1);
+    CB_CHECK_EQ(g["params"].size(), std::size_t{3});
+    CB_CHECK_EQ(g["params"][1]["sym"].value("name", ""), std::string("a2"));
+    CB_CHECK_EQ(g["sym"]["type"]["params"][1]["type"].value("space", ""), std::string("far"));
+});
+
 CB_TEST("decompile.farptr16.a_far_pointer_s_words_kept_in_locals", [] {
     const Json i16 = {{"kind", "i16"}}, far_int = {{"kind", "ptr"}, {"space", "far"}, {"to", {{"kind", "i16"}}}};
     const auto local = [&](const char* n, const Json& t) { return Json{{"node", "Name"}, {"type", t}, {"sym", {{"kind", "local"}, {"name", n}}}}; };

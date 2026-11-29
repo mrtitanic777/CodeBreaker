@@ -565,3 +565,198 @@ decompiler's own per-function structure (s_LZSEEK_iVar5) -- the next steps.
 | control | 4 | 4 |
 
 Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules, and the 15 images byte-identical to fix 10's and so to fix 9's, which regress booted (USER's every function's outcome as fix 10's, C 576 / gated 40; GDI 133 / 16); decompile.structs16.* 1/1, decompile area 395/395, build.source_* 7/7, engine.win16.* 15/15; the default unity cb_tests builds.
+
+### Fix 12: LZSeek read its fields as bytes; a far pointer parameter is only where the prototype has one
+
+Item 1's look at LZSeek found two bugs before any structure could be made from it.
+
+**The C back end read a field through MK_FP of its address as a byte** (translate/backends/c/passes.cpp `far_target`). The decompiler
+writes LZSeek's fields as `*MK_FP(seg, &((s_LZSEEK_iVar5 __far *)p)->f_d)`, typed a pointer to a WORD. With an offset that is an
+address (`&x`), not a cast nor a name, the back end fell back to bytes: `*((BYTE __far *)MK_FP(...))`. The build's LZSEEK read
+`movzx bx, byte ptr es:[bx]` where the original reads `mov ax, word ptr es:[di + 0xd]`, and stored the new position as two bytes:
+LZSeek past 255 bytes was wrong. Nothing caught it: the boot to the License page never seeks an LZ handle, and `--check-source` checks
+the form against the build, not against the original. Now `MK_FP(seg, &x)` points at x's type (`(WORD __far *)MK_FP(...)`); the image's
+LZSEEK reads and writes words, as the original. Only LZSEEK, of the 15 modules, had the shape.
+
+**farptr16 paired any two parameters a Windows function was passed beside each other** (fix 8). LZSeek passes its own four words to
+`_llseek(HFILE, LONG, int)`, on the stack iOrigin, lOffset's low, its high, hf, and fix 8 took a1:a2 and a3:a4 for two far pointers:
+`LZSEEK(BYTE __far *a1, BYTE __far *a3)`, hf read as `FP_SEG(a3)`, `_llseek(FP_SEG(a3), MAKELONG(FP_SEG(a1), FP_OFF(a3)), FP_OFF(a1))`.
+Now two words are paired only at a far pointer of the prototype, by its parameters' places on the stack: LZSeek keeps `a1, a2, a3, a4`
+and calls `_llseek(a4, MAKELONG(a2, a3), a1)`. The same wrong pairing had made three of USER's functions' C differ from the original
+(sub_12_092B passed GDI a far pointer cut to its low bytes, `2266,abef` as `66,ef`); the gate kept them as assembly, and they are now C.
+
+| kind | after fix 11 | after fix 12 |
+|---|---:|---:|
+| names | 1,010 | 1,014 |
+| types | 71 | 71 |
+| expressions | 533 | 528 |
+| constants | 141 | 141 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+(names +4: LZSeek's four parameters a<N>, where there were two.) Proof: `build --check-source` "wmake makes the same image" for all
+15 MINI.CAB modules; 13 images byte-identical to fix 11's, LZEXPAND's and USER's differ; USER's every function's outcome as fix 11's
+(a rebuild with fix 11's program reproduced its image, and the two recovery records compared) but sub_3_0BF7, sub_12_092B and
+sub_13_053E, gated before and C now: USER C 579 / gated 37; GDI 133 / 16 as before; `regress all15 --runs 1` PASS (7m, Setup to the License page); decompile.farptr16.* 4/4 (one new),
+decompile area 398/398, engine.pipeline 27/27 against the main checkout's settings (the lzexpand.h golden's LZSEEK prototype), build.source_* 7/7,
+engine.win16.* 15/15; the default unity cb_tests builds.
+
+### Fix 13: LZSeek's pointer is the module's structure; a pointer that disagrees costs only itself (decompile/structs16)
+
+Item 1, by option (c). **The decompiler's own structure folded in.** LZSeek's locked pointer had the decompiler's per-function
+structure s_LZSEEK_iVar5, its fields read as `*MK_FP(p._2_2_, &((s_LZSEEK_iVar5 __far *)p)->f_d)` and its words stored into
+themselves (`p._2_2_ = FP_SEG(p); p._0_2_ = p`, as the C `*(WORD *)((char *)&lpMem + 2) = ...`). For a pointer that is a table's
+structure, structs16 now reads that as what it is: the two stores are nothing (dropped), `p._2_2_` is FP_SEG(p), and the field is the
+bytes at its offset in the decompiler's record, `*(WORD __far *)((BYTE __far *)p + 0xd)` (a store's `*`, which L2 leaves untyped, by
+the type the MK_FP points to) -- from there the module's structure is made as for any other pointer.
+
+**What else a structure's pointer may be used for**, so that LZRead's can be one: a word of it read as a number (FP_SEG(p), FP_OFF(p):
+the value, not the block), a field's address kept (`puVar1 = (WORD __far *)((BYTE __far *)p + 0xd)` is `&p->f_d`), and an element of a
+byte array inside the block (`*(BYTE __far *)((BYTE __far *)p + i + 0x1493)` is `p->f_1493[i]`, the array running from its offset to
+the next field's).
+
+**A pointer whose fields disagree with the table's is left out, not the table.** LZRead reads the byte at 3 (`flags & 1`) where LZInit
+stores a word (the curated `*(WORD FAR *)&p->flags = 0`): two sizes at one offset. Fix 11's rule dropped the table's whole structure for
+that, and with LZRead accepted the module lost s_0010 altogether (the first build of this fix). Each pointer's fields are now added to
+its table's only where they agree with those already there; one that does not keeps its own type and the rest stands. Nothing unrelated
+is fused, and a block whose fields disagree gets no structure from that pointer. So LZRead keeps its byte offsets for now (the
+narrower field with a wider store at it, as the curated writes it, would need Logan's word: it is a size conflict by option (c)).
+
+    LZSeek before                                                   after
+    uStack_8 = *((WORD __far *)MK_FP((*(WORD *)((char *)&lpMem     uStack_8 = lpMem->f_d;
+               + 2)), &((s_LZSEEK_iVar5 __far *)lpMem)->f_d));     iStack_6 = lpMem->f_f;
+    ...                                                             lpMem->f_d = uStack_8 + a2;
+
+s_0010 { int f_0; BYTE _pad_2[1]; WORD f_3; WORD f_5; int f_7; WORD f_9; WORD f_b; WORD f_d; int f_f; } (f_7 and f_f int by LZSeek's
+reads of them). The decompiler's s_LZSEEK_iVar5 is still declared in m.h (the module's header lists the records of the decompiled
+functions before the passes), now used by nothing.
+
+| kind | after fix 12 | after fix 13 |
+|---|---:|---:|
+| names | 1,014 | 1,014 |
+| types | 71 | 71 |
+| expressions | 528 | 497 |
+| constants | 141 | 141 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules; 14 images byte-identical to fix 12's (USER's
+among them: its every function's outcome as fix 12's), LZEXPAND's differs; `regress all15 --runs 1` PASS (5m25s; USER C 579 / gated 37, GDI 133 / 16, LZEXPAND 32 / 0); decompile.structs16.* 2/2 (one new: arrays,
+field addresses, the decompiler's structure with its stores, a pointer left out), decompile area 399/399, engine.pipeline 27/27 against
+the main checkout's settings (lzexpand.h golden: s_0010's field types), build.source_* 7/7, engine.win16.* 15/15; the default unity
+cb_tests builds.
+
+### Fix 14: LZRead folded in -- a wider store at a field is through its address (decompile/structs16, Logan's answer)
+
+Logan (2026-11-28): a byte read and a wider store at the same offset are the narrower field, the store written through a cast of its
+address, only where the store overlaps no other field. structs16 now tells a field's stores from its reads; at an offset read at one
+size and also stored at a wider one, the field is the read's size, and each wider store is `*(WORD __far *)&p->f_3 = 0` -- where the
+store reaches no other field (else the pointer that makes it is left out, fix 13). LZInit's word store of the flags and LZRead's byte
+reads of them (`flags & 1`) now agree, so LZRead's pointer is the table's structure: its window `p->f_1493[i]`, the kept address
+`puVar1 = &lpMem->f_d`, and the fields at 0x189f, 0x18a1 and 0x18a3 (the curated wWinFill and base).
+
+    s_0010 { int f_0; BYTE _pad_2[1]; BYTE f_3; BYTE _pad_4[1]; WORD f_5; int f_7; WORD f_9; WORD f_b; WORD f_d; int f_f;
+             BYTE _pad_11[5250]; BYTE f_1493[0x40c]; WORD f_189f; WORD f_18a1; int f_18a3; }
+    (curated: hf; alg; flags; _r04; cbOrig; cbFile; pos; inbuf[0x402]; ring[0x1080]; win[0x400]; s_flags ... s_putp; wWinFill; base)
+
+The window runs to the next field the module reads (0x189f): the save area the curated knows between them (0x1893..0x189e) is reached
+only by the state functions, which take the pointer as two words (sub_5_*), so it is padding here. The DWORDs (cbOrig, pos, base) are
+still two words each.
+
+The first build wrote LZInit's store `*(WORD *)&lpMem->f_3 = 0`: a near cast, which in the medium model stores through DS -- the C back
+end writes a cast far only for a four-byte number or far pointer arithmetic (fix 8). The address of a field reached through a far pointer
+is now written far too (passes2 far_concat_casts): `*(WORD __far *)&lpMem->f_3 = 0`, `mov word ptr es:[si + 3], 0` as the original.
+
+| kind | after fix 13 | after fix 14 |
+|---|---:|---:|
+| names | 1,014 | 1,014 |
+| types | 71 | 36 |
+| expressions | 497 | 406 |
+| constants | 141 | 126 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+Fields by byte offset 62 -> 0 in the paired functions (types), the hex offsets with them (constants), their casts (expressions).
+
+Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules; 13 images byte-identical to fix 11's (and so to
+fixes 12 and 13's), USER's of fix 12's size with every function's outcome as fix 12's, LZEXPAND's differs; `regress all15 --runs 1` PASS (5m46s; USER C 579 / gated 37, GDI 133 / 16, LZEXPAND 32 / 0);
+decompile.structs16.* 3/3 (one new), decompile area 400/400, translate.native_l2.* 64/64, engine.pipeline 27/27 against the main
+checkout's settings (lzexpand.h golden: s_0010), build.source_* 7/7, engine.win16.* 15/15; the default unity cb_tests builds.
+
+### Fix 15: a far address of the data segment or of the stack, passed to Windows, by name (decompile/globals16)
+
+Item 2. The calls fix 4 and 8 put in the SDK's order pass far pointers the decompiler put together from a segment register and an
+offset: `lstrcpy(MK_FP(unaff_DS, 0x1e0), a4)`, `lstrcmp(MK_FP(unaff_SS, (int)axStack_e), MK_FP(unaff_DS, 0x60))`. Where such an MK_FP
+is an argument of an import called by its prototype, whose parameter is far, it is now what it points at:
+
+- **DS** (the register on entry, never assigned in the function: the module's data segment) and an offset inside the segment that no
+  global or array of the module has: its bytes by name, `lstrcpy(g_01e0, a4)` (the curated g_achPath), `lstrcmp(..., g_0060)` (the
+  SZDD signature), declared in m.h as the far address they are, `#define g_01e0 ((uint1 __far *)MK_FP(codebreaker_ds(), 0x1e0))` --
+  the same code. The first build declared them near (`((BYTE *)0x1e0)`, as an array is) and the prototype made them far: the gate
+  caught `OutputDebugString(g_0110)` passing segment 0 (Watcom folds the far conversion of a constant near pointer as a number, 0:k),
+  and the same through `&g_0280` in three of USER's functions. So an offset that is a global or an array keeps its MK_FP for now.
+- **SS** (likewise never assigned) and the address of a local, an array or `&x`: the local, `lstrcmp(axStack_e, g_0060)`,
+  `OpenFile(a3, codebreaker_frame.axStack_a0, 0)`, `GetSystemDirectory(codebreaker_frame.acStack_32a, 0x104)` (VER). Watcom makes a
+  stack local's address far with SS: GETEXPANDEDNAME's call is `lea dx, [bp - 0xa6]; push ss; push dx`, as the original's.
+
+| kind | after fix 14 | after fix 15 |
+|---|---:|---:|
+| names | 1,014 | 1,013 |
+| types | 36 | 36 |
+| expressions | 406 | 401 |
+| constants | 126 | 123 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+(Names: the bytes' g_<offset> are placeholders, as every g_; the SS register's uses go. The far addresses of globals -- `(int __far
+*)((BYTE __far *)MK_FP(codebreaker_ds(), 0x27c))`, the C back end's -- are the next step: `&g_027c` written far.)
+
+Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules; 12 images byte-identical to fix 11's (and fix
+14's), LZEXPAND's, VER's and USER's differ; USER's every function's outcome as fix 12's (C 579 / gated 37), VER C 24 / 0, GDI 133 / 16;
+`regress all15 --runs 1` PASS (5m02s); decompile.globals16.* 6/6 (two new), decompile area 402/402, engine.pipeline 27/27 against the main checkout's settings
+(lzexpand.h golden: the four byte addresses), build.source_* 7/7, engine.win16.* 15/15; the default unity cb_tests builds.
+
+### Fix 16: a structure's field by the SDK type it is passed as; a field's name does not take a local's (decompile/structs16, locals16, build/source_form)
+
+Item 3, its first piece. The 16-bit prototypes name no parameters (`_lclose(HFILE)`), so a field is named by the type the SDK's
+prototype passes it as, in the SDK's own spelling of that type's values (HFILE hf, HWND hwnd, HGLOBAL hMem ...: locals16's convention):
+where every pass of the field to a Windows function called by its prototype is at one such type, and no other field would get the name.
+The module-wide collect now puts the calls in the SDK's order first (calls16), as the functions are written. LZEXPAND: s_0010's f_0
+is `hf` (`_lclose(lpMem->hf)`, `lpMem->hf = a1`), the curated name.
+
+A field's name kept a local from it: locals16 counted the function's field names as taken, and the source form every identifier of every
+text, members too. A structure's members are a name space of their own in C: both now leave them out (after `.` or `->`, between a
+struct's braces), so the locals planned before stay named (LZEXPAND 23 -> 24, USER 101 -> 105 locals named, against fix 15's form).
+
+| kind | after fix 15 | after fix 16 |
+|---|---:|---:|
+| names | 1,013 | 1,013 |
+| types / expressions / constants | 36 / 401 / 123 | same |
+
+(The score does not count a field by its offset, f_0, as a placeholder, so the name does not move it.) Proof: `build --check-source`
+"wmake makes the same image" for all 15 MINI.CAB modules, and the 15 images byte-identical to fix 15's, which regress booted;
+decompile.structs16.* 4/4 and decompile.locals16.* (one case each new), build.source_form (identifiers_of's members), decompile area
+403/403, build.source_* 7/7, engine.win16.* 15/15, engine.pipeline 27/27 against the main checkout's settings (lzexpand.h golden: hf);
+the default unity cb_tests builds.
+
+### Hand-over (2026-11-29): the worktree retired
+
+Done on `win95` (not pushed): fixes 12-16 above. LZEXPAND against its curated C, after fix 11 -> after fix 16: names 1,010 -> 1,013,
+types 71 -> 36, expressions 533 -> 401, constants 141 -> 123 (comments 168, files 21, control 4 unchanged). Two behaviour bugs the
+boot gate could not see were found and fixed on the way (fix 12: LZSeek's fields read as bytes; fix 14: a store's far cast written near),
+and three of USER's functions gated before are C now (fix 12). Scripts (run_check.ps1, cb.cmd, build.cmd) are kept in the main checkout's
+work/win95-track1-wip/.
+
+Next, largest first:
+1. The far addresses of globals: `(int __far *)((BYTE __far *)MK_FP(codebreaker_ds(), 0x27c))` (the C back end's, 9 in LZEXPAND) and
+   `MK_FP(unaff_DS, k)` where k is a global or an array, as `&g_027c` written far -- not the near place's address, whose far conversion
+   Watcom folds to 0:k (fix 15). A far macro per such global, or the back end writing `(T __far *)&g` with DS, gated.
+2. The DWORDs of s_0010 still two words (f_5/f_7 cbOrig, f_d/f_f pos, f_18a1/f_18a3 base): a field pair always read and written as the
+   two halves of one long, as fix 6 did for globals.
+3. Names: globals by role (g_0280 the curated g_current ...), functions by their callers and exports (sub_5_0000 setup_lzstate), where
+   the evidence states them; the dead s_LZSEEK_iVar5 declaration in m.h.
+4. Pieces the scorer cannot pair (LZEXPAND's MINI.CAB build lays segments 10 and 11 out differently from the curated one).

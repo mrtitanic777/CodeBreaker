@@ -3,6 +3,7 @@
 #include "build/source_form.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <format>
 
 #include "core/fs.hpp"
@@ -110,6 +111,8 @@ std::string rename_identifiers(std::string_view text, const std::map<std::string
     return out;
 }
 
+// The identifiers a text uses, but a structure's members (after `.` or `->`, or between a struct's braces): those are a name space of
+// their own, and a local may have a member's name (lpMem->hf beside a local hf).
 void identifiers_of(std::string_view text, std::set<std::string>& out) {
     std::size_t i = 0;
     while (i < text.size()) {
@@ -119,7 +122,30 @@ void identifiers_of(std::string_view text, std::set<std::string>& out) {
         }
         std::size_t e = i + 1;
         while (e < text.size() && sf_ident_char(text[e])) ++e;
-        out.emplace(text.substr(i, e - i));
+        const std::string_view word = text.substr(i, e - i);
+        std::size_t b = i;
+        while (b > 0 && (text[b - 1] == ' ' || text[b - 1] == '	')) --b;
+        const bool member = (b > 0 && text[b - 1] == '.') || (b > 1 && text[b - 1] == '>' && text[b - 2] == '-');
+        if (!member) out.emplace(word);
+        if (word == "struct") {   // struct [name] { members }: the name, not its members
+            std::size_t k = e;
+            while (k < text.size() && std::isspace(static_cast<unsigned char>(text[k]))) ++k;
+            if (k < text.size() && sf_ident_start(text[k])) {
+                std::size_t ke = k + 1;
+                while (ke < text.size() && sf_ident_char(text[ke])) ++ke;
+                out.emplace(text.substr(k, ke - k));
+                k = ke;
+                while (k < text.size() && std::isspace(static_cast<unsigned char>(text[k]))) ++k;
+            }
+            if (k < text.size() && text[k] == '{') {
+                int depth = 0;
+                for (; k < text.size(); ++k) {
+                    if (text[k] == '{') ++depth;
+                    else if (text[k] == '}' && --depth == 0) break;
+                }
+                e = k < text.size() ? k + 1 : k;
+            }
+        }
         i = e;
     }
 }

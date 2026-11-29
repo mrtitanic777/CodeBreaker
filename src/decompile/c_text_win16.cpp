@@ -392,14 +392,23 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
     std::shared_ptr<const structs16::Structs> structs;
     if (ds_arrays && !ds_arrays->empty()) {
         structs16::Uses fields;
+        // (the prototypes' parameter types of the imports called the SDK's way, which the calls are then in the order of)
+        structs16::ParamTypes params;
+        for (const auto& [symbol, sig] : *pascal_calls)
+            if (const auto declared_at = d.import_declared.find(symbol); declared_at != d.import_declared.end()) {
+                std::vector<std::string> types;
+                for (const auto& [type, pname] : declared_at->second.parameters) types.push_back(type);
+                params.emplace(symbol, std::move(types));
+            }
         for (const auto& [va, name] : by_va)
             if (const auto it = d.notes.find(name); it != d.notes.end() && it->second.l2 != nullptr) {
                 Json doc = translate::l2::to_json(*it->second.l2);
                 if (ds_globals) globals16::name(doc, *ds_globals);
                 globals16::name_tables(doc, *ds_arrays, ds_size);
                 farptr16::merge_parameters(doc, sdk_declared.get(), called_inside.get());
+                calls16::order(doc, *pascal_calls);   // (as the function will be written: the calls in the SDK's order)
                 farptr16::join(doc);
-                structs16::collect(doc, d.import_names, fields);
+                structs16::collect(doc, d.import_names, fields, &params);
             }
         structs = std::make_shared<const structs16::Structs>(structs16::decide(fields));
     }
@@ -602,6 +611,7 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         for (const auto& [va, name] : by_va) v.push_back(va);
         return v;
     }();
+    std::set<std::int64_t> data_bytes;   // (the data segment's bytes a far address was written as: g_01e0)
     for (const Va va : final_vas) {
         const std::string& name = by_va.at(va);
         const std::string body(text::trim(texts.at(name)));
@@ -626,6 +636,7 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         selector_structs.insert(selector_structs.end(), found.selector_decls.begin(), found.selector_decls.end());
         m.made.add(name, body, static_cast<std::uint64_t>(va));
         if (!found.local_names.empty()) m.local_names[name] = found.local_names;
+        data_bytes.insert(found.data_bytes_named.begin(), found.data_bytes_named.end());
         for (const std::string& c : found.constants_named)
             if (const auto v = d.constant_value ? d.constant_value(c) : std::nullopt) m.constants[c] = *v;
         // (an import's value used bare is the import: backends/c._selector_imports)
@@ -661,6 +672,9 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
     if (ds_arrays)
         for (const auto& [offset, a] : *ds_arrays)   // (an array: the place it starts, indexed)
             macros.push_back("#define " + a.name + " ((" + globals16::c_type(json::parse(a.elem)) + " *)0x" + w16_hex(offset) + ")");
+    for (const std::int64_t offset : data_bytes)   // (bytes of it a far address points at: the place they start)
+        if (!(ds_globals && ds_globals->contains(offset)) && !(ds_arrays && ds_arrays->contains(offset)))
+            macros.push_back(std::format("#define g_{:04x} ((uint1 __far *)MK_FP(codebreaker_ds(), 0x{}))", offset, w16_hex(offset)));
     for (const std::int64_t seg : other_data) {   // (a segment's selector used as a value)
         if (std::any_of(used.begin(), used.end(), [&](const NamesUsed& u) { return u.segments.contains(seg); })) m.segments[seg] = d.images.at(seg);
     }
