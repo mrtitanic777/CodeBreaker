@@ -570,13 +570,8 @@ void Writer::write_main() {
     package_ = entry->package;
     open("int main()");
     open("try");
-    for (const std::string& q : order_) {
-        const ClassInfo& c = classes_.at(q);
-        for (Node* m : c.decl->members) {
-            const auto* md = ir::get<ir::MethodDecl>(m);
-            if (md != nullptr && md->kind.value_or("") == "static_init") line("::" + (c.package.empty() ? "" : text::replace_all(c.package, ".", "::") + "::") + c.cname + "::cs_static_init();");
-        }
-    }
+    // a static constructor runs when its class is first used (a guard at the class's constructors, static methods and static members); Main's class is used first
+    if (cc_has_static_ctor(*entry->decl)) line("::" + (entry->package.empty() ? "" : text::replace_all(entry->package, ".", "::") + "::") + entry->cname + "::cs_ensure_static();");
     const std::string qualified = "::" + (entry->package.empty() ? "" : text::replace_all(entry->package, ".", "::") + "::") + entry->cname;
     const std::string args = main_method->params.empty() ? "" : "cs::make_array<cs::String>(0)";
     const bool returns_int = main_method->ret && main_method->ret->is_prim();

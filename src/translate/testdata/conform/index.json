@@ -313,5 +313,75 @@
   "lang": "c",
   "name": "enums_floats",
   "main": ""
+ },
+ {
+  "construct": "inheritance",
+  "title": "Classes and inheritance: constructor chaining through the base class, inherited fields and methods, an overriding method that calls the base's.",
+  "lang": "python",
+  "name": "prog_inheritance",
+  "main": ""
+ },
+ {
+  "construct": "virtual_dispatch",
+  "title": "Virtual dispatch: a base class method calling a method the subclasses override, a list of mixed shapes, a call to the base's version.",
+  "lang": "python",
+  "name": "prog_virtual_dispatch",
+  "main": ""
+ },
+ {
+  "construct": "exceptions",
+  "title": "Exceptions: raise and except, the language's own errors, a handler that returns, an exception left to an outer handler.",
+  "lang": "python",
+  "name": "prog_exceptions",
+  "main": ""
+ },
+ {
+  "construct": "closures",
+  "title": "Lambdas: a lambda as a sort key, a lambda that negates the key.",
+  "lang": "python",
+  "name": "prog_closures",
+  "main": ""
+ },
+ {
+  "construct": "integer_overflow",
+  "title": "Integer semantics: floor division and modulo with negatives, shifts, bit operations, powers, values past 32 bits.",
+  "lang": "python",
+  "name": "prog_integer_overflow",
+  "main": ""
+ },
+ {
+  "construct": "strings",
+  "title": "Strings: length, indexing, slicing, searching, case, splitting and joining, replace, comparison, characters.",
+  "lang": "python",
+  "name": "prog_strings",
+  "main": ""
+ },
+ {
+  "construct": "collections",
+  "title": "Lists and dicts: append and pop, slicing, aliasing, comprehensions, dictionary updates.",
+  "lang": "python",
+  "name": "prog_collections",
+  "main": ""
+ },
+ {
+  "construct": "varargs",
+  "title": "Default arguments and keyword calls: a default value, a positional override, keyword arguments in and out of order.",
+  "lang": "python",
+  "name": "prog_varargs",
+  "main": ""
+ },
+ {
+  "construct": "recursion",
+  "title": "Recursion: factorial, Fibonacci, mutual recursion, Towers of Hanoi counting moves.",
+  "lang": "python",
+  "name": "prog_recursion",
+  "main": ""
+ },
+ {
+  "construct": "globals",
+  "title": "Module-level state: initial values, order of initialisation, a constant table read by functions.",
+  "lang": "python",
+  "name": "prog_globals",
+  "main": ""
  }
 ]

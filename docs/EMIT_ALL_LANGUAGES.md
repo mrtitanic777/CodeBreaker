@@ -98,25 +98,33 @@ code reads, not from the allocation sizes).
 
 ## Scoreboard
 
-Measured 2026-11-29 by `codebreaker translate conform` on the 45 programs of the corpus (20 Java, 13 C#, 12 C), each through each back end the
+Measured 2026-11-29 by `codebreaker translate conform` on the 55 programs of the corpus (20 Java, 13 C#, 12 C, 10 Python), each through each back end the
 registry lists. "Wired" is the programs whose source language the back end takes as L2 today; a program a back end is not wired for is not a failure.
 
 | Back end | From L2 for any source | Wired from | Programs wired | Agree / refused / wrong | No-compile |
 |---|---|---|---|---|---|
-| C | no: Java only | Java | 20 | 18 / 0 / 0 | 2 |
+| C | no: Java and C# | Java, C# | 33 | 19 / 12 / 0 | 2 |
 | C++03 | no: its own Java lane, not from L2 | none | 0 | not wired | |
-| C++17 | no: Java and C# | Java, C# | 33 | 23 / 5 / 2 | 3 |
-| C# | no: Java and C# | Java, C# | 33 | 24 / 5 / 2 | 2 |
-| Java | no: C only | C | 12 | 11 / 1 / 0 | 0 |
+| C++17 | no: Java, C# and Python | Java, C#, Python | 43 | 34 / 2 / 1 | 6 |
+| C# | no: Java and C# | Java, C# | 33 | 29 / 2 / 1 | 1 |
+| Java | no: C and C# | C, C# | 25 | 12 / 13 / 0 | 0 |
 | Go | no: Java only | Java | 20 | 11 / 9 / 0 | 0 |
 | Rust | no: Java only | Java | 20 | 13 / 6 / 0 | 1 |
 
-What the first run found (the work list for part 1):
+Fixed since the first run (each is a conform case that turned to agrees, and `translate.conform.the_fixed_miscompiles_agree` keeps them there):
 
-- Wrong (miscompiles): C# from Java `integer_overflow` (`-Integer.MIN_VALUE` / `MIN_VALUE / -1` throws `OverflowException`), C# from C# `variants` (a `[Flags]` enum prints `3` for `Read, Write`), C++17 from C# `integer_overflow` (`checked` does not throw) and `nested_static` (the static constructor runs before `Main`).
-- No-compile: C# from Java `integer_widths` (an `int` to `char` assignment), C from Java `strings` and `arrays_dynamic` (runtime lacks `Arrays.copyOf` and a string call), Rust `labelled_loops` (a label named like a keyword), C# `CheckedUnsigned` written back as C# (a bare expression statement), and C++17 from C# `closures`, `variants` (`operator|` on an enum) and `strings` (`String.Compare`).
-- Refused with a reason: Go and Rust decline lambdas, generics, records, anonymous and inner classes, enum constants with bodies, `Array.clone()`; C#/C++17 decline the C# the front end does not read (user-defined `++`, `new T()`, `catch ... when`, `goto case`); the Java back end declines a `goto` that does not nest.
-- Not wired: C programs reach only the Java back end (the C back end, C++17, C# and the rest take no C-sourced L2 yet), no Python programs are in the corpus, and C++03 writes Java only through its converter lane.
+- C# from C# `variants`: a `[Flags]` enum printed `3` for `Read, Write`. The front end now carries `[Flags]` on an enum (CsTreeDump.cs, the mod `flags`) and the C# back end writes the attribute.
+- C++17 from C# `integer_overflow`: `checked { j++; }` did not throw. The back end writes a checked `++`/`--` through `cs::checked_add` / `checked_sub`; the C# back end writes it as a `checked { }` statement.
+- C++17 from C# `nested_static`: the static constructor ran before `Main`. It runs when its class is first used now (a guard in the class's constructors, static methods and, from outside, static members: `cs::first_use`), and Main's class first.
+- C# front end gaps closed (src/translate/frontends/csharp/lower.cpp): a user-defined `++`/`--` (as an assignment of the operator's result; a postfix one only as a statement) and a compound assignment through a user-defined operator, `catch ... when` (the back ends write the filter), `default(T)` and `new T()` of a type parameter, and a `goto case X;` that ends a section where X is the next section. The `new T()`/`default(T)` programs are now refused by the back ends, with their reasons, instead of by the front end.
+
+Open, and where the fix belongs:
+
+- Wrong: C# from Java `integer_overflow`: `Integer.MIN_VALUE / -1` (and `% -1`) throws `OverflowException` in C#, where Java wraps. The fix is in the rule set java (src/translate/rules/java_csharp.cpp, `Pass::binary`): Java's `/` and `%` on `int` and `long` must be written through a runtime helper (`JLib.idiv(a, b)` giving `-a` for `b == -1`) unless the divisor is a constant other than `-1`; left for the session that owns the rule sets. C++17 from Python `strings`: `"b" > "a"` gives false (py.hpp's string ordering).
+- No-compile: C# from Java `integer_widths` (an `int` assigned to a `char` without a cast), C from Java `strings` and `arrays_dynamic` (the runtime lacks `String.join` and `Arrays.copyOf`), Rust `labelled_loops` (a label named like a keyword), and C++17 from C# `operator_overloading` (no `operator==` for a struct with `==` overloaded), `closures`, `variants` (`operator|` on a flags enum), `strings` (`String.Compare`), and from Python `integer_overflow` (`floordiv(int, int)` is ambiguous) and `collections` (`none_t` to `int64_t`).
+- Refused with a reason: Go and Rust decline lambdas, generics, records, anonymous and inner classes, enum constants with bodies, `Array.clone()`; C and Java decline the C# programs the rule set csharp does not carry (structs, delegates, unsigned integers ...); the Java back end declines a `goto` that does not nest; C# and C++17 decline `new T()` / `default(T)` and C++17 an array creation of a shape it lacks.
+- Python: the front end reads a typed subset (no operator overloading on instances, `finally`, `global`, first-class lambdas, `*args`, mixed-type lists, sets in C++17), so the ten Python programs are written in it; what it refuses is not in the corpus (`--freeze` lists a refused `run_*` function).
+- Not wired: C programs reach only the Java back end, and C++03 writes Java only through its converter lane.
 
 ## Conformance suite
 
@@ -141,7 +149,7 @@ source and the output the original printed (`<Name>.expected.txt`). The runner r
 the adapter for the pair in `conform_adapters.cpp` (write, build with the target's own toolchain, run), and compares the output with the reference
 and the exit code with 0. A program the front end could not read whole (an unsupported node) is refused for every back end with that said.
 
-**Add a construct.** Write the program in a language whose front end exists (Java, C# or C: one file, a `main` that prints), put it in
+**Add a construct.** Write the program in a language whose front end exists (Java, C#, C or Python: one file; a `main` that prints, or for Python the zero-argument `run_*` functions that return one JSON value each), put it in
 `testdata/conform/<lang>/`, add a line to `index.json` (`construct`, `title`, `lang`, `name`, `main`; the id `construct.lang` is unique), and run
 `codebreaker translate conform --freeze --construct NAME` to make its L2 and reference from the source (the original must run clean). Check the
 frozen L2 and output in, and run the suite.

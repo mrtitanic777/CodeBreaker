@@ -15,6 +15,8 @@
 #include "translate/conform_internal.hpp"
 #include "translate/dotnet/package.hpp"
 #include "translate/frontends/csharp/frontend.hpp"
+#include "translate/frontends/python/methods.hpp"
+#include "translate/frontends/python/package.hpp"
 #include "translate/judge_native_jvm.hpp"
 #include "translate/l2.hpp"
 
@@ -22,6 +24,9 @@ namespace cb::translate::conform {
 
 namespace stdfs = std::filesystem;
 namespace dj = cb::translate::dotnet::judge;
+namespace pk = cb::translate::frontends::python::package;
+namespace in = cb::translate::frontends::python::infer;
+namespace me = cb::translate::frontends::python::methods;
 
 namespace {
 
@@ -29,6 +34,7 @@ struct Frozen {
     std::vector<ir::Node*> units;
     dj::Run original;
     std::string note;   // what the front end left unread, when it did
+    std::vector<Json> docs;   // the L2 already made (a front end whose units do not outlive it)
 };
 
 stdfs::path cfz_javac(const stdfs::path& java) { return java.parent_path() / (java.extension() == ".exe" ? "javac.exe" : "javac"); }
@@ -92,6 +98,43 @@ Frozen cfz_c(Shared& shared, Arena& arena, const Case& c, const stdfs::path& wor
     return f;
 }
 
+// A Python module: its run_* functions are what is judged, each answering one JSON value; CPython's answers are the reference.
+Frozen cfz_python(Shared&, Arena&, const Case& c, const stdfs::path& work) {
+    const std::string source_text = fs::read_text(c.source);
+    auto program = pk::program_of_sources({{c.name, source_text}});
+    in::Inference inference(me::library());
+    program->solve(inference);
+    pk::Options options;
+    options.modules = std::set<std::string>{c.name};
+    pk::Translation done = pk::translate(*program, options);
+    const auto* module = done.find(c.name);
+    if (module == nullptr) throw Error(c.id + ": the Python front end did not translate the module");
+    Frozen f;
+    f.docs.push_back(l2::to_json(*module->unit));
+    std::vector<std::string> left;
+    for (const auto& [qname, refusal] : module->refused)
+        if (qname.starts_with(c.name + ".run_")) left.push_back(qname + ": " + refusal.reason());
+    if (!left.empty()) f.note = "the front end refused: " + text::join(left, "; ");
+    const std::vector<std::string> runs = python_runs(*module->unit);
+    if (runs.empty()) throw Error(c.id + ": no run_* function was translated");
+    fs::make_dirs(work / "py");
+    fs::write_text(work / "py" / (c.name + ".py"), source_text);
+    std::string driver = "import json, sys\nsys.path.insert(0, sys.argv[1])\nimport " + c.name + " as m\n"
+                         "def attempt(f):\n    try:\n        return f()\n    except Exception as e:\n        return {'error': type(e).__name__}\n";
+    for (const std::string& r : runs) driver += "print(json.dumps(attempt(m." + r + ")))\n";
+    fs::write_text(work / "py" / "driver.py", driver);
+    process::ProcessSpec py;
+    const auto python = fs::get_env("CB_PYTHON");
+    py.argv = {python ? *python : std::string("python"), "-I", "-X", "utf8", fs::to_text(work / "py" / "driver.py"), fs::to_text(work / "py")};
+    py.timeout = std::chrono::minutes(2);
+    const process::ProcessResult r = process::run(py);
+    f.original.ok = true;
+    f.original.exit = r.timed_out ? std::nullopt : std::optional<std::uint32_t>(r.exit_code);
+    f.original.out = std::string(as_text(r.out));
+    f.original.err = std::string(as_text(r.err));
+    return f;
+}
+
 }  // namespace
 
 std::string freeze(const Environment& environment, const Corpus&, const Case& c) {
@@ -104,6 +147,7 @@ std::string freeze(const Environment& environment, const Corpus&, const Case& c)
     if (c.lang == "java") f = cfz_java(shared, arena, c, work);
     else if (c.lang == "csharp") f = cfz_csharp(shared, arena, c, work);
     else if (c.lang == "c") f = cfz_c(shared, arena, c, work);
+    else if (c.lang == "python") f = cfz_python(shared, arena, c, work);
     else throw Error("no front end is wired to freeze " + c.lang + " programs (" + c.id + ")");
 
     if (!f.original.ok || !f.original.exit || *f.original.exit != 0) {
@@ -112,6 +156,10 @@ std::string freeze(const Environment& environment, const Corpus&, const Case& c)
                                 why.substr(0, 800)));
     }
     Json docs = Json::array();
+    for (Json d : f.docs) {
+        d["lang"] = c.lang;
+        docs.push_back(std::move(d));
+    }
     for (ir::Node* unit : f.units) {
         if (auto* u = ir::get<ir::Unit>(unit)) u->lang = c.lang;
         docs.push_back(l2::to_json(*unit));
@@ -121,7 +169,7 @@ std::string freeze(const Environment& environment, const Corpus&, const Case& c)
     fs::write_text(c.expected, reference);
     fs::remove_tree(work);
     const std::size_t lines = static_cast<std::size_t>(std::count(reference.begin(), reference.end(), '\n'));
-    return std::format("{} units, {} lines of output{}", f.units.size(), lines, f.note.empty() ? std::string() : "; " + f.note);
+    return std::format("{} units, {} lines of output{}", f.units.size() + f.docs.size(), lines, f.note.empty() ? std::string() : "; " + f.note);
 }
 
 }  // namespace cb::translate::conform

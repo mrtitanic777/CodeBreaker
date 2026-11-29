@@ -163,6 +163,11 @@ public static class CsTreeDump
         sb.Append(",\"name\":").Append(Str(s?.Name ?? ""));
         sb.Append(",\"sym\":").Append(s == null ? "null" : Sym(s));
         Mods(sb, m.Modifiers);
+        if (s != null && m is EnumDeclarationSyntax)
+        {
+            foreach (var a in s.GetAttributes())
+                if (a.AttributeClass?.ToDisplayString() == "System.FlagsAttribute") sb.Append(",\"flags\":true");
+        }
         if (s != null)
         {
             sb.Append(",\"typeparams\":[");

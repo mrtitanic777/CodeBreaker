@@ -190,7 +190,8 @@ const std::unordered_map<std::string_view, std::string_view>& operator_methods()
 const std::unordered_map<std::string_view, UnaryOperatorType>& unary_methods() {
     static const std::unordered_map<std::string_view, UnaryOperatorType> m = {
         {"op_UnaryNegation", UnaryOperatorType::Minus}, {"op_UnaryPlus", UnaryOperatorType::Plus},
-        {"op_LogicalNot", UnaryOperatorType::Not}, {"op_OnesComplement", UnaryOperatorType::BitNot}};
+        {"op_LogicalNot", UnaryOperatorType::Not}, {"op_OnesComplement", UnaryOperatorType::BitNot},
+        {"op_Increment", UnaryOperatorType::Increment}, {"op_Decrement", UnaryOperatorType::Decrement}};
     return m;
 }
 
@@ -982,7 +983,9 @@ EntityDeclaration* UnitBuilder::class_decl_body(ir::ClassDecl& c) {
                                                                 {"record", ClassType::RecordClass}, {"record struct", ClassType::RecordStruct}};
     const auto kind = kinds.find(ckind);
     if (kind == kinds.end()) throw Declined{"class-kind", "a " + c.kind.value_or("")};
-    auto* decl = make<TypeDeclaration>(kind->second, std::vector<AttributeSection*>{}, Identifier::create(clean(c.name.value_or(""))));
+    std::vector<AttributeSection*> attributes;
+    if (ckind == "enum" && has(c.mods, "flags")) attributes.push_back(make<AttributeSection>(make<Attribute>(make<SimpleType>("Flags"))));   // [Flags]: what an enum's text prints by
+    auto* decl = make<TypeDeclaration>(kind->second, attributes, Identifier::create(clean(c.name.value_or(""))));
     decl->set_modifiers(modifiers_of(cmods));
     type_parameters(c.typeparams, c.tparams, decl->type_parameters());
     ir::MethodDecl* primary = nullptr;
@@ -1419,9 +1422,10 @@ CatchClause* UnitBuilder::catch_clause(const ir::Catch& c, const TypeP& t) {
     if (c.sym) {
         Scope scope(*this);
         const std::string d = declare(c.sym->name, true);
-        return make<CatchClause>(tn, d, nullptr, block_of(c.body));
+        Expression* when = c.filter != nullptr ? expr(c.filter) : nullptr;   // `catch (T e) when (cond)`
+        return make<CatchClause>(tn, d, when, block_of(c.body));
     }
-    return make<CatchClause>(tn, "", nullptr, block_of(c.body));
+    return make<CatchClause>(tn, "", c.filter != nullptr ? expr(c.filter) : nullptr, block_of(c.body));
 }
 
 Statement* UnitBuilder::using_stmt(std::span<Node* const> res, Node* body) {
@@ -1553,6 +1557,14 @@ void UnitBuilder::stmt(Node* s, std::vector<Statement*>& out) {
     if (const auto* x = ir::get<ir::ExprStmt>(s)) {
         Node* e = strip(x->expr);
         if (const auto* un = ir::get<ir::Unsupported>(e)) throw declined_for(*un);
+        if (auto* step = ir::get<ir::Unary>(e); step != nullptr && (step->op == "++" || step->op == "--") && step->overflow == ir::Overflow::Trap) {
+            // a checked ++ as a statement: C# has `checked { x++; }`, where `checked(x++);` is not a statement
+            step->overflow.reset();
+            Statement* stepped = make<ExpressionStatement>(expr(e, true));
+            step->overflow = ir::Overflow::Trap;
+            out.push_back(make<CheckedStatement>(make<BlockStatement>(std::vector<Statement*>{stepped})));
+            return;
+        }
         out.push_back(make<ExpressionStatement>(expr(e, true)));
         return;
     }

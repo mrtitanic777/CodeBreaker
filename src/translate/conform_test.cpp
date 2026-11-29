@@ -55,7 +55,7 @@ CB_TEST("translate.conform.the_corpus_is_whole_and_frozen", [] {
         CB_CHECK(stdfs::is_regular_file(c.l2));
         CB_CHECK(stdfs::is_regular_file(c.expected));
         CB_CHECK(!cb::fs::read_text(c.expected).empty());       // every program prints something
-        if (c.lang != "c") CB_CHECK(!c.main.empty());
+        if (c.lang != "c" && c.lang != "python") CB_CHECK(!c.main.empty());
         constructs.insert(c.construct);
     }
     // the constructs the plan names (docs/EMIT_ALL_LANGUAGES.md, part 2)
@@ -162,4 +162,27 @@ CB_TEST("translate.conform.a_program_goes_through_a_back_end_and_the_result_is_c
     CB_CHECK(second[0].cached);
     CB_CHECK(second[0].verdict == first[0].verdict);
     CB_CHECK(!stdfs::exists(options.work / "recursion.java"));   // the per-run copies are removed
+});
+
+// The miscompiles the suite found and that were fixed at their root: they stay agreeing.
+CB_TEST("translate.conform.the_fixed_miscompiles_agree", [] {
+    if (!cf::missing_tool("dotnet").empty() || !cf::missing_tool("cxx").empty()) return;
+    const cf::Corpus corpus = cf::Corpus::load(cft_corpus());
+    struct Want {
+        const char* construct;
+        const char* backend;
+    };
+    for (const Want& w : {Want{"variants", "csharp"}, Want{"integer_overflow", "cpp17"}, Want{"nested_static", "cpp17"}, Want{"exceptions", "cpp17"},
+                          Want{"exceptions", "csharp"}, Want{"goto", "csharp"}, Want{"goto", "cpp17"}, Want{"integer_overflow", "csharp"}}) {
+        if (std::string(w.backend).empty()) continue;
+        cf::Options options;
+        options.backends = {w.backend};
+        options.constructs = {w.construct};
+        options.langs = {"csharp"};
+        options.work = cb::testing::data_path("../work/conform-tests/fixed");
+        const std::vector<cf::Result> results = cf::run(cft_environment(), corpus, cb::translate::registry::standard(), options);
+        CB_CHECK_EQ(results.size(), std::size_t{1});
+        CB_CHECK_EQ(std::string(w.construct) + " -> " + w.backend + ": " + std::string(cf::word(results[0].verdict)) + " " + results[0].detail,
+                    std::string(w.construct) + " -> " + w.backend + ": agrees ");
+    }
 });

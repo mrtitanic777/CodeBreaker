@@ -9,7 +9,10 @@
 #include <map>
 #include <mutex>
 
+#include <nlohmann/json.hpp>
+
 #include "core/error.hpp"
+#include "core/json.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
@@ -25,6 +28,7 @@
 #include "translate/dotnet/package.hpp"
 #include "translate/judge_cs_cpp_command.hpp"
 #include "translate/judge_native_jvm.hpp"
+#include "translate/native_l2.hpp"
 
 namespace cb::translate::conform {
 
@@ -196,6 +200,52 @@ Outcome ca_csharp_cpp17(Job& job) {
     return job.compare(run_executable(exe, {}));
 }
 
+// ---- Python as C++17 ---------------------------------------------------------------------------------------------------------------------
+
+Outcome ca_python_cpp17(Job& job) {
+    const auto cxx = judge_cs_cpp::find_cxx("");
+    if (job.units.size() != 1 || !ir::is<ir::Unit>(job.units[0])) return {Verdict::Refused, "a Python program is one module"};
+    const ir::Unit& unit = *ir::get<ir::Unit>(job.units[0]);
+    const std::string name = unit.package.value_or(job.program.name);
+    backends::cpp17::UnitText text;
+    try {
+        text = backends::cpp17::write_unit(native_l2::Library::builtin(), *job.units[0]);
+    } catch (const Error& e) {
+        return {Verdict::Refused, std::string("declined: ") + e.what()};
+    }
+    const stdfs::path folder = job.work / "cpp";
+    fs::make_dirs(folder);
+    fs::write_text(folder / (name + ".hpp"), text.header);
+    // a main that prints each answer as one JSON line (an exception as {"error": class}), as judge-py-cpp's does
+    std::string main_text = text.source + "\n#include \"py_json.hpp\"\n#include <cstdio>\nusing namespace " + name + ";\nint main() {\n";
+    for (const std::string& r : python_runs(*job.units[0]))
+        main_text += "    std::printf(\"%s\\n\", py::json::attempt([&](std::string& v) { py::json::put(v, " + r + "()); }).c_str());\n";
+    main_text += "    return 0;\n}\n";
+    const stdfs::path source = folder / (name + ".cpp");
+    const stdfs::path exe = folder / (name + ".exe");
+    fs::write_text(source, main_text);
+    std::string log;
+    if (!judge_cs_cpp::build_program(*cxx, job.config_root() / "translate" / "runtime" / "cpp17", source, exe, log)) return {Verdict::NoCompile, dj::first_errors(log)};
+    const dj::Run run = run_executable(exe, {});
+    if (!run.exit || *run.exit != 0) return {Verdict::Wrong, run.exit ? "exit code " + std::to_string(*run.exit) : std::string("timed out")};
+    // the answers are compared as JSON (the same number may be written 1.0 or 1)
+    const auto lines = [](const std::string& out) {
+        std::vector<std::string> v;
+        for (const std::string_view l : text::lines(out))
+            if (!text::trim(l).empty()) v.emplace_back(text::trim(l));
+        return v;
+    };
+    const std::vector<std::string> want = lines(job.expected), got = lines(run.out);
+    if (want.size() != got.size()) return {Verdict::Wrong, std::format("{} answers expected, the C++ gave {}", want.size(), got.size())};
+    const std::vector<std::string> runs = python_runs(*job.units[0]);
+    for (std::size_t i = 0; i < want.size(); ++i) {
+        Json a, b;
+        if (!json::try_parse(want[i], a) || !json::try_parse(got[i], b) || a != b)
+            return {Verdict::Wrong, std::format("{}: CPython gave {}, the C++ gave {}", i < runs.size() ? runs[i] : std::string("?"), want[i].substr(0, 120), got[i].substr(0, 120))};
+    }
+    return {Verdict::Agrees, {}};
+}
+
 // ---- C as Java -------------------------------------------------------------------------------------------------------------------------
 
 Outcome ca_c_java(Job& job) {
@@ -241,6 +291,21 @@ Outcome ca_c_java(Job& job) {
 
 }  // namespace
 
+std::vector<std::string> python_runs(const ir::Node& unit) {
+    std::vector<std::string> out;
+    const auto* u = ir::get<ir::Unit>(const_cast<ir::Node*>(&unit));
+    if (u == nullptr) return out;
+    for (ir::Node* t : u->types) {   // (the module's functions are the members of its class of kind "module")
+        const auto* c = ir::get<ir::ClassDecl>(t);
+        if (c == nullptr || c->kind.value_or("") != "module") continue;
+        for (ir::Node* member : c->members) {
+            const auto* m = ir::get<ir::MethodDecl>(member);
+            if (m != nullptr && m->name && m->name->starts_with("run_")) out.push_back(*m->name);
+        }
+    }
+    return out;
+}
+
 const std::vector<Adapter>& adapters() {
     static const std::vector<Adapter> table = {
         {"c", "java", {"cc"}, ca_java_c},
@@ -252,6 +317,7 @@ const std::vector<Adapter>& adapters() {
         {"csharp", "csharp", {"dotnet"}, ca_csharp_csharp},
         {"go", "java", {"go"}, ca_java_go},
         {"java", "c", {"jdk", "cc"}, ca_c_java},
+        {"cpp17", "python", {"cxx"}, ca_python_cpp17},
         {"rust", "java", {"rustc"}, ca_java_rust},
     };
     return table;

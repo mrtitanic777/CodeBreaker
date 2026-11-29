@@ -255,8 +255,15 @@ std::string Writer::select(const ir::Select& s, Node* n) {
         if (system) return "cs::sys::" + ce_simple(owner) + "::" + sym->name;
         const auto* ct = class_of(s.obj->type);
         const std::string cls = ct != nullptr ? class_text(*ct) : cxx_class(owner);
-        if (sym->kind == ir::SymKind::Property) return cls + "::get_" + (sym->name == "this[]" ? "Item" : sym->name) + "()";
-        return cls + "::" + ident(sym->name);
+        // a class with a static constructor runs it when a static member is first reached
+        const auto owner_class = classes_.find(owner);
+        const bool first_use = owner_class != classes_.end() && owner_class->second.decl != nullptr && cc_has_static_ctor(*owner_class->second.decl);
+        if (sym->kind == ir::SymKind::Property) {
+            const std::string getter = cls + "::get_" + (sym->name == "this[]" ? "Item" : sym->name) + "()";
+            return first_use ? "[&] { " + cls + "::cs_ensure_static(); return " + getter + "; }()" : getter;
+        }
+        const std::string field = cls + "::" + ident(sym->name);
+        return first_use ? "cs::first_use(" + cls + "::cs_ensure_static, " + field + ")" : field;
     }
     const std::string recv = receiver(s.obj);
     if (sym->kind == ir::SymKind::Property) {
@@ -481,6 +488,11 @@ std::string Writer::unary(const ir::Unary& u, Node* n) {
             if (const auto* i = ir::get<ir::Index>(t); i != nullptr && i->sym) return true;
             return false;
         }();
+        if (!special && u.overflow && *u.overflow == ir::Overflow::Trap && is_integral(t->type)) {   // checked: the step traps with OverflowException
+            const std::string target = bare(expr(t));
+            const std::string stepped = target + " = cs::checked_" + (u.op == "++" ? "add" : "sub") + "<" + type(t->type) + ">(" + target + ", 1)";
+            return u.postfix ? "[&] { auto cs_old = " + target + "; " + stepped + "; return cs_old; }()" : "(" + stepped + ")";
+        }
         if (!special) return u.postfix ? "(" + expr(t) + u.op + ")" : "(" + u.op + expr(t) + ")";
         // a property or indexer: read, add, write back (the value is the old one for a postfix form)
         ir::Assign as;

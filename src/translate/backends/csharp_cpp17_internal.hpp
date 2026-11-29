@@ -41,6 +41,15 @@ struct PropInfo {
     TypeP type;
 };
 
+// An explicit static constructor: C# runs it when the class is first used (an instance made, a static member reached), not before Main.
+inline bool cc_has_static_ctor(const ir::ClassDecl& d) {
+    for (Node* m : d.members) {
+        const auto* md = ir::get<ir::MethodDecl>(m);
+        if (md != nullptr && md->kind.value_or("") == "static_init") return true;
+    }
+    return false;
+}
+
 struct ClassInfo {
     Node* node = nullptr;
     const ir::ClassDecl* decl = nullptr;

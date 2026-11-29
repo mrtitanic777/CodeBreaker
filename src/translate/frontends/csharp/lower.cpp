@@ -536,6 +536,7 @@ private:
     std::vector<Node*>* pending_ = nullptr;           // statements hoisted before the statement being lowered; null: nowhere to hoist
     int guard_ = 0;                                   // > 0: inside a branch that might not run, a loop condition
     int effects_ = 0;                                 // effects lowered so far in this statement
+    bool result_unused_ = false;                      // the expression being lowered is a whole statement: its value is not read
     int temps_ = 0;
     std::map<std::string, std::string> rename_;       // a local's name -> the name it is given (bindings joined in one expression)
     const Node* receiver_now_ = nullptr;              // the object an initialiser's members are set on
@@ -753,6 +754,7 @@ Node* Lowering::decl(const Json& n, const std::optional<std::string>& outer) {
     c.qname = qname;
     c.kind = kind;
     c.mods = texts(n, "mods");
+    if (const Json* flags = opt(n, "flags"); flags != nullptr && flags->is_boolean() && flags->get<bool>()) c.mods.push_back("flags");   // [Flags] on an enum
     for (const Json& tp : list(n, "typeparams")) c.typeparams.push_back(text_of(tp, "name"));
     c.extends = extends;
     const bool is_record = kind == "record" || kind == "record struct";
@@ -1073,7 +1075,10 @@ std::vector<Node*> Lowering::stmt_inner(const Json& op) {
         if (ek == "SimpleAssignment" && text_of(req(e, "target"), "k") == "Discard") {
             return {mk(ir::ExprStmt{.expr = expr(req(e, "value"))}, p)};
         }
-        return {mk(ir::ExprStmt{.expr = expr(e)}, p)};
+        result_unused_ = ek == "Increment" || ek == "Decrement";
+        Node* statement_expr = expr(e);
+        result_unused_ = false;
+        return {mk(ir::ExprStmt{.expr = statement_expr}, p)};
     }
     if (k == "Throw") return {mk(ir::Throw{.expr = opt(op, "exception") != nullptr ? expr(req(op, "exception")) : nullptr}, p)};
     if (k == "Rethrow") return {mk(ir::Throw{}, p)};
@@ -1182,6 +1187,27 @@ Node* Lowering::loop(const Json& op, Pos p) {
 }
 
 // Whether a switch statement has a section only an if-chain can say: a type, relational or property pattern, or a `when` guard.
+// Whether `statement` is `goto case X;` or `goto default;` to the section `next` that follows (a section ends by it where C# has no fall-through).
+static bool goes_to_next_section(const Json& statement, const Json& next) {
+    if (text_of(statement, "k") != "Branch" || text_or_empty(statement, "branchKind") != "GoTo") return false;
+    const Json* target = opt(statement, "target");
+    if (target == nullptr) return false;
+    std::string name(text_or_empty(*target, "name"));
+    if (!name.empty() && name.back() == ':') name.pop_back();   // (the label is "case 2:" or "default:")
+    for (const Json& cl : list(next, "clauses")) {
+        std::string_view ck = text_or_empty(cl, "caseKind");
+        if (ck.empty()) ck = text_of(cl, "k");
+        if (name.starts_with("default")) {
+            if (ck == "Default" || ck == "DefaultCaseClause") return true;
+            continue;
+        }
+        const Json* value = opt(cl, "value");
+        const Json* constant = value != nullptr ? opt(*value, "$const") : nullptr;
+        if (constant != nullptr && name == "case " + std::string(text_or_empty(*constant, "v"))) return true;
+    }
+    return false;
+}
+
 static bool switch_needs_chain(const Json& op) {
     for (const Json& c : list(op, "cases")) {
         for (const Json& cl : list(c, "clauses")) {
@@ -1304,7 +1330,9 @@ Node* Lowering::switch_chain(const Json& op, Pos p) {
 Node* Lowering::switch_stmt(const Json& op, Pos p) {
     if (switch_needs_chain(op)) return switch_chain(op, p);
     std::vector<Node*> cases;
-    for (const Json& c : list(op, "cases")) {
+    const Json::array_t& sections = list(op, "cases");
+    for (std::size_t section = 0; section < sections.size(); ++section) {
+        const Json& c = sections[section];
         std::vector<Node*> labels;
         bool is_default = false;
         for (const Json& cl : list(c, "clauses")) {
@@ -1323,8 +1351,11 @@ Node* Lowering::switch_stmt(const Json& op, Pos p) {
             }
         }
         std::vector<Node*> body;
-        for (const Json& b : list(c, "body")) {
-            for (Node* s : stmt(b)) body.push_back(s);
+        const Json::array_t& statements = list(c, "body");
+        for (std::size_t i = 0; i < statements.size(); ++i) {
+            // `goto case X;` ending a section whose next section is X is that section falling into the next, which L2's Case does
+            if (i + 1 == statements.size() && section + 1 < sections.size() && goes_to_next_section(statements[i], sections[section + 1])) continue;
+            for (Node* s : stmt(statements[i])) body.push_back(s);
         }
         cases.push_back(mk(ir::Case{.labels = std::move(labels), .is_default = is_default, .body = std::move(body)}, pos_of(c)));
     }
@@ -1336,13 +1367,13 @@ Node* Lowering::switch_stmt(const Json& op, Pos p) {
 Node* Lowering::try_stmt(const Json& op, Pos p) {
     std::vector<Node*> catches;
     for (const Json& c : list(op, "catches")) {
-        if (opt(c, "filter") != nullptr) throw Refuse("catch-filter", "an exception filter (`catch ... when`)");
         const Json* d = opt(c, "exceptionDeclarationOrExpression");
         SymP s;
         if (d != nullptr && text_of(*d, "k") == "VariableDeclarator") s = optional_sym(opt(*d, "symbol"));
         ir::Catch catch_clause;
         catch_clause.sym = s;
         catch_clause.types = {lower_type(opt(c, "exceptionType"))};
+        if (const Json* filter = opt(c, "filter")) catch_clause.filter = expr(*filter);   // `catch ... when (cond)`
         catch_clause.body = block(req(c, "handler"));
         catches.push_back(mk(std::move(catch_clause), pos_of(c)));
     }
@@ -1431,7 +1462,7 @@ Node* Lowering::expr_inner(const Json& n) {
     if (k == "EventReference") throw Refuse("event", "an event");
     if (k == "Invocation") return call(n, t, p);
     if (k == "ObjectCreation") return object_creation(n, t, p);
-    if (k == "TypeParameterObjectCreation") throw Refuse("new-T", "`new T()` of a type parameter");
+    if (k == "TypeParameterObjectCreation") return mk(ir::New{.memory = ir::MemoryModel::Gc}, p, t);   // `new T()`: a New of the type parameter, no constructor named
     if (k == "CollectionExpression") {   // `[a, b]` where the compiler chose an array or a span (a params argument): an array
         const auto* named = t ? std::get_if<ir::ClassType>(&t->body) : nullptr;
         const auto* array = t ? std::get_if<ir::ArrayType>(&t->body) : nullptr;
@@ -1493,7 +1524,16 @@ Node* Lowering::expr_inner(const Json& n) {
         return mk(std::move(u), p, t);
     }
     if (k == "Increment" || k == "Decrement") {
-        if (opt(n, "operatorMethod") != nullptr || flag(n, "isLifted")) throw Refuse("increment", "a user-defined or lifted ++/--");
+        const bool unused = std::exchange(result_unused_, false);
+        if (flag(n, "isLifted")) throw Refuse("increment", "a lifted ++/--");
+        if (opt(n, "operatorMethod") != nullptr) {   // a user-defined ++/--: the target is set to what the operator gives (a postfix one only as a statement: its value would be the old one)
+            SymP s = required_sym(req(n, "operatorMethod"));
+            Node* target = expr(req(n, "target"));
+            if (!can_read_twice(target)) throw Refuse("increment", "a user-defined ++/-- on an expression with effects");
+            if (flag(n, "isPostfix") && !unused) throw Refuse("increment", "a user-defined postfix ++/-- whose value is read");
+            ++effects_;
+            return mk(ir::Assign{.target = target, .value = op_call(s, {copy(target)}, t, p)}, p, t);
+        }
         ++effects_;
         ir::Unary u{.op = k == "Increment" ? "++" : "--", .x = expr(req(n, "target")), .postfix = flag(n, "isPostfix")};
         if (flag(n, "isChecked")) u.overflow = ir::Overflow::Trap;
@@ -1510,7 +1550,14 @@ Node* Lowering::expr_inner(const Json& n) {
     }
     if (k == "DeconstructionAssignment") throw Refuse("deconstruction", "a deconstruction");
     if (k == "CompoundAssignment") {
-        if (opt(n, "operatorMethod") != nullptr && !is_string(t)) throw Refuse("compound", "a compound assignment through a user-defined operator");
+        if (opt(n, "operatorMethod") != nullptr && !is_string(t)) {   // x op= y through a user-defined operator is x = x op y
+            SymP s = required_sym(req(n, "operatorMethod"));
+            Node* target = expr(req(n, "target"));
+            if (!can_read_twice(target)) throw Refuse("compound", "a compound assignment through a user-defined operator on an expression with effects");
+            Node* value = expr(req(n, "value"));
+            ++effects_;
+            return mk(ir::Assign{.target = target, .value = op_call(s, {copy(target), value}, t, p)}, p, t);
+        }
         const std::string_view op = binary_op(text_or_empty(n, "operatorKind"));
         if (op.empty()) throw Refuse("compound", std::format("the compound operator {}", text_or_empty(n, "operatorKind")));
         Node* target = expr(req(n, "target"));
@@ -1908,6 +1955,7 @@ Node* Lowering::default_value(const Json& n, const TypeP& t, Pos p) {
     }
     const Json* c = opt(n, "$const");
     if (c != nullptr && text_or_empty(*c, "t") == "null") return mk(ir::Lit{}, p, t);
+    if (t && std::holds_alternative<ir::TypeVarType>(t->body)) return mk(ir::Default{}, p, t);   // default(T)
     throw Refuse("default", std::format("`default` of {}", t ? ir::to_text(*t) : std::string("?")));
 }
 

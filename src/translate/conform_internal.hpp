@@ -55,6 +55,9 @@ struct Job {
 // Runs a built program (the Java-source back ends' runtimes take the main class from JRT_MAIN) and returns what it printed.
 translate::dotnet::judge::Run run_executable(const std::filesystem::path& exe, const std::string& main_class, std::chrono::seconds timeout = std::chrono::seconds(60));
 
+// The zero-argument functions a frozen Python module is judged by: its run_* functions, in the unit's order. Each prints one JSON answer.
+std::vector<std::string> python_runs(const ir::Node& unit);
+
 // The C# programs of the suite written by the Java-shaped back ends, after the rule set csharp (conform_adapters_managed.cpp).
 Outcome ca_csharp_as_java(Job& job);
 Outcome ca_csharp_as_c(Job& job);

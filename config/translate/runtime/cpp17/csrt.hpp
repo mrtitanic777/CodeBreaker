@@ -388,6 +388,12 @@ template <class T, class F> T to_int(F f) {
     return static_cast<T>(f);
 }
 
+// A static member of a class with a static constructor, reached from outside: the constructor runs first, then the member itself (an lvalue).
+template <class F, class T> inline T& first_use(F ensure, T& member) {
+    ensure();
+    return member;
+}
+
 // `checked` arithmetic and conversions.
 template <class T> T checked_add(T a, T b) {
     constexpr T lo = std::numeric_limits<T>::min(), hi = std::numeric_limits<T>::max();
