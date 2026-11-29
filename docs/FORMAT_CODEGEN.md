@@ -116,22 +116,26 @@ end, which table is which), the layout is the description's.
 
 Order: xpr, xur, xzp, xdbf, mz; then iso, pck, cab, xbe, the ELF family, nro, ps3, vita, orbis; then OMF.
 
-## Hand-over (2026-11-29, paused)
+## Hand-over (2026-11-29, after orbis)
 
-Not committed, saved as `work/unify-fmt/wip.patch` (against 2e7e0adab; it applies with `git apply`):
+Streaming (63d62418d) and orbis (67ee79f86) are on master. What is left of the order above, measured:
 
-* format_gen streams arrays: `struct Each` in `Options`, a `std::function<void(const T&)>` per array no expression
-  names (`Directory_slots`, `Tables_symbols`, `Module_records` ...); a streamed array hands each element over as it is
-  read and keeps none; what the function throws comes out of the read even from under a `try`
-  (`rt::Handed`/`rt::hand` in format_gen_runtime.hpp). Test formats.format_gen.streamed_elements_are_the_kept_ones.
-* iso9660, nro and orbis ported (from work/unify-fmt/ported/) onto streams: the directory slots, the dynamic table,
-  the symbol and relocation tables are no longer built as vectors; nro reads each symbol table's section header again
-  with the part `symbols` and streams it.
-* omf: records() and read() on gen::omf (bf0e25c10's engine port turned into typed members, Module_records streamed).
+* orbis, bench in thread cycles (`QueryThreadCycleTime`: the wall clock moves with every other session's build on this
+  machine, the cycles stay within about 3%), hand against generated, 8 and 12 rounds alternating: min 103%, median 100-104%
+  (110 Mcycles a pass over the PS4/PS5 samples; the controls mz and xur 100-102%). The generated part is a few cycles an
+  element (a `std::function` call and the element's `_offset`/`_size`); make_symbol is nearly all of the rest. Tried
+  without a gain that holds: a user-provided default constructor on the generated structs (no zero-fill), and
+  `rt::load` as one `memcpy` (+ a byte swap) for 2, 4 and 8 bytes: ps3, xbe, mz 4% faster, vita and ppc_elf 3% slower,
+  inside the 3% a rebuilt binary moves by on its own, so not committed.
+* OMF stays hand-written (`read()` and `records()`): `gen::omf` read() and records() as in work/unify-fmt/wip2.patch give
+  the same `--readers` digest over the main corpus (27,784), the OMF objects and libraries (275,573), but cost 114-117%
+  of the hand reader (60 MB of objects and libraries, 783,000 records: hand 600 Mcycles, generated 670-700) and a bare
+  record split 138%. Measured with work/unify-fmt/exp/drv.cpp (the generated read_Module over the modules, a handler
+  that does nothing): with the bodies not read the loop costs 53 Mcycles (a hand walk: 18); the bodies add 105, of which
+  50 are the vectors a record's arrays build (streaming every array of `Body` takes them off: 165 -> 108), the rest is
+  `Body` (720 bytes, a member for every kind of record) built and destroyed for each of the records. To get under the
+  hand reader the generator would have to read a record's body without a struct of every branch (one `std::variant`-like
+  member per branch) and the streamed arrays would have to know their encloser (PUBDEF's segment, LIDATA's offset).
+* iso and nro: the generated ones were slower; they stay hand.
 
-State: it builds (format_check, cb_tests_formats). Not yet proven: the "after" `format_check --readers` digests (the
-"before" ones are in work/unify-fmt/proof/before_{main,x360,iso}.txt from fc_before.exe; before_omf was cut off), the
-bench (work/unify-fmt/proof/bench.sh, hand fc_before.exe against fc_after.exe; table with btab.py), the default unity
-cb_tests. cb_tests_formats alone fails 13 formats.detect.* tests and segfaults after formats.media_command.* when run as
-a whole; each passes or fails the same run alone, so check against the default unity cb_tests (838/838 at HEAD) before
-blaming the patch. A reader moves only if it is no slower.
+A reader moves only if it is no slower.
