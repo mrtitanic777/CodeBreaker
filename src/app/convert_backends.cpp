@@ -3,9 +3,8 @@
 //
 //   Windows 32-bit (PE, x86), Windows 16-bit (NE), drivers (LE/LX), DOS     Opening, Disassembling (the NASM / MASM-style source that builds back
 //                                                                           into the original: source/pe_writer ...), Decompiling (C)
-//   Windows 64-bit (PE32+, x64)                                             Opening, Disassembling (NASM source that builds back into the
-//                                                                           original: source/pe64_writer), Decompiling (C, as the decompiler gives it),
-//                                                                           Checking (the C built with Visual C++ x64 and each function run beside
+//   Windows 64-bit (PE32+, x64)                                             Opening, Decompiling (C, or C++ for a program written in C++),
+//                                                                           Checking (the source built with Visual C++ x64 and each function run beside
 //                                                                           the original, as `check` does: convert_judge.hpp, for any route whose lane judges)
 //   a .NET program (a PE with a CLR header, 32- or 64-bit)                  Opening, Decompiling (its C#: ILSpy, after de4dot when it was
 //                                                                           obfuscated; xna/run)
@@ -20,8 +19,11 @@
 //
 // Anything else is Unsupported, with what identification says it is.
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <cmath>
 #include <format>
+#include <optional>
 #include <set>
 #include <stdexcept>
 
@@ -45,7 +47,6 @@
 #include "source/dos_writer.hpp"
 #include "source/le_writer.hpp"
 #include "source/ne_writer.hpp"
-#include "source/pe64_writer.hpp"
 #include "source/pe_writer.hpp"
 #include "translate/translate_file.hpp"
 #include "verify/lanes/image_lane.hpp"
@@ -254,28 +255,46 @@ Route cv_mz_route(CvMz kind, std::string route_name) {
     return route;
 }
 
-// A 64-bit Windows program: its NASM source (source/pe64_writer), the program assembled from it to check it, and its C, judged (the win64 lane).
+// Why a program's code is not on disk to read, when it is packed: the entry point is outside its largest code section, and that
+// section's bytes are compressed or encrypted (near 8 bits of entropy a byte; machine code is near 6). Its code exists only in
+// memory, after the loader at the entry point has unpacked it.
+std::optional<std::string> cv_packed(const stdfs::path& input) {
+    const formats::pe::Image image = formats::pe::Image::open(input);
+    const formats::pe::Section* code = nullptr;
+    for (const formats::pe::Section& s : image.sections())
+        if (s.is_code() && (code == nullptr || s.virtual_size > code->virtual_size)) code = &s;
+    if (code == nullptr || code->raw_size < 0x10000) return std::nullopt;
+    const std::uint32_t entry = image.optional_header().entry_point;
+    if (entry >= code->virtual_address && entry < code->virtual_address + std::max(code->virtual_size, code->raw_size)) return std::nullopt;
+    const Bytes bytes = fs::read_file(input);
+    if (static_cast<std::uint64_t>(code->raw_ptr) + code->raw_size > bytes.size()) return std::nullopt;
+    std::array<std::uint64_t, 256> counts{};
+    const std::size_t n = std::min<std::size_t>(code->raw_size, 8u << 20);
+    for (std::size_t k = 0; k < n; ++k) ++counts[bytes[code->raw_ptr + k]];
+    double entropy = 0;
+    for (const std::uint64_t c : counts)
+        if (c != 0) entropy -= static_cast<double>(c) / static_cast<double>(n) * std::log2(static_cast<double>(c) / static_cast<double>(n));
+    if (entropy < 7.5) return std::nullopt;
+    std::string loader = "a section of its own";
+    for (const formats::pe::Section& s : image.sections())
+        if (entry >= s.virtual_address && entry < s.virtual_address + std::max(s.virtual_size, s.raw_size))
+            loader = s.name.empty() ? std::format("the section at RVA {:#x}", s.virtual_address) : "its " + s.name + " section";
+    return std::format("This program's code is packed: it starts in a loader ({}), and its code section ({} MB in memory, {} MB on disk) holds "
+                       "compressed or encrypted bytes ({:.2f} bits of entropy a byte), not instructions. The code exists only in memory, once the "
+                       "loader has run; CodeBreaker reads programs as they are on disk.",
+                       loader, code->virtual_size >> 20, code->raw_size >> 20, entropy);
+}
+
+// A 64-bit Windows program: its C or C++ (as it was written), judged (the win64 lane). Its whole-file NASM source is `convert --asm`'s:
+// the decompiler reads the program itself, and for a large one the source is hundreds of megabytes assembled whole, round after round.
 Route cv_pe64_route() {
     Route route;
     route.name = "pe64";
-    route.stages = {State::Opening, State::Disassembling, State::Decompiling};
+    route.stages = {State::Opening, State::Decompiling};
     route.run = [](Reporter& r, const stdfs::path& input, const stdfs::path& work) {
         r.enter(State::Opening);
-        const Bytes bytes = fs::read_file(input);
+        if (const std::optional<std::string> packed = cv_packed(input)) throw NotConvertible(*packed);
         r.count(1, 1, fs::to_text(input.filename()));
-
-        r.enter(State::Disassembling);
-        const stdfs::path scratch = cv_scratch(work);
-        source::pe64_writer::Options o;
-        o.name = cv_lower(fs::to_text(input.filename()));
-        const source::image_writer::Written done = source::pe64_writer::write(bytes, fs::to_text(input.filename()), scratch, o);
-        r.check();
-        if (done.source.empty()) throw NotConvertible("No source could be written for this 64-bit program: " + (done.notes.empty() ? std::string("the writer gave no reason") : done.notes.front()));
-        cv_keep(done.source, work);
-        cv_keep_built(done.built, done.same, input, work);
-        r.count(done.functions.size(), done.functions.size(), std::format("{} functions", done.functions.size()));
-        std::error_code ec;
-        stdfs::remove_all(scratch, ec);
 
         r.enter(State::Decompiling);
         cv_decompile(r, config::current(), input, work);

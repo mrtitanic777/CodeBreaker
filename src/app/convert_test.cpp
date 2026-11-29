@@ -363,7 +363,7 @@ CB_TEST("app.convert.a_32_bit_dll_is_disassembled_and_decompiled", [] {
     CB_CHECK(counted);
 });
 
-CB_TEST("app.convert.a_64_bit_windows_program_becomes_assembly_that_builds_it_again_and_c", [] {
+CB_TEST("app.convert.a_64_bit_windows_program_becomes_its_c_with_no_whole_file_assembly", [] {
     CvFixture f;
     f.input = f.dir.path() / "demo.exe";
     fs::write_file(f.input, formats::xboxone_test::pe(false));   // (an x64 PE32+ without the app-sandbox flag: an ordinary Windows program)
@@ -374,17 +374,44 @@ CB_TEST("app.convert.a_64_bit_windows_program_becomes_assembly_that_builds_it_ag
         return;
     }
     CB_CHECK(done.state == State::Done);
-    const std::vector<State> expected = {State::Identifying, State::Opening, State::Disassembling, State::Decompiling, State::Checking, State::Writing, State::Done};
+    const std::vector<State> expected = {State::Identifying, State::Opening, State::Decompiling, State::Checking, State::Writing, State::Done};
     CB_CHECK(done.stages == expected);
     CB_CHECK(f.percent_never_goes_down());
     // judged as `check` does (the win64 lane), or not judged and why (Visual C++'s x64 compiler is not installed)
     CB_CHECK(done.checked.find("judged in the win64 lane") != std::string::npos || done.checked.starts_with("Not judged."));
-    CB_CHECK(stdfs::exists(done.output / "demo.exe.asm"));
-    CB_CHECK(fs::read_text(done.output / "demo.exe.asm").find("bits 64") != std::string::npos);
-    CB_CHECK(fs::read_file(done.output / "build" / "demo.exe") == fs::read_file(f.input));
-    CB_CHECK(fs::read_text(done.output / "build" / "BUILD.txt").find("It is the original program byte for byte") != std::string::npos);
-    CB_CHECK(stdfs::exists(done.output / "demo.c"));   // its C, as the decompiler gives it
+    CB_CHECK(!stdfs::exists(done.output / "demo.exe.asm"));   // (the whole-file NASM source is `convert --asm`'s)
+    CB_CHECK(!stdfs::exists(done.output / "build" / "demo.exe"));
+    CB_CHECK(stdfs::exists(done.output / "demo.c"));   // its C, as the decompiler gives it (nothing in it says C++)
     CB_CHECK(fs::read_text(done.output / "demo.c").find("Sleep") != std::string::npos);
+});
+
+CB_TEST("app.convert.a_packed_64_bit_program_is_refused_at_once_and_says_why", [] {
+    namespace xt = formats::xboxone_test;
+    CvFixture f;
+    Bytes pe = xt::pe(false);
+    // a third section, executable: 128 KB of noise (what a packed program's code is on disk); the entry point stays in .text
+    const std::uint32_t raw = 0x20000;
+    xt::put16(pe, 0x86, 3);
+    xt::put32(pe, 0x98 + 56, 0x14000 + raw);   // size of image
+    const std::size_t s = 0x188 + 2 * 40;
+    xt::put_text(pe, s, ".big");
+    xt::put32(pe, s + 8, raw * 4);
+    xt::put32(pe, s + 12, 0x4000);
+    xt::put32(pe, s + 16, raw);
+    xt::put32(pe, s + 20, static_cast<std::uint32_t>(pe.size()));
+    xt::put32(pe, s + 36, 0x60000020);
+    std::uint32_t x = 12345;
+    for (std::uint32_t k = 0; k < raw; ++k) {
+        x = x * 1103515245u + 12345u;
+        pe.push_back(static_cast<std::uint8_t>(x >> 24));
+    }
+    f.input = f.dir.path() / "packed.exe";
+    fs::write_file(f.input, pe);
+    const Outcome done = convert(f.request(), standard_planner(), f.listener(), f.cancel);
+    CB_CHECK_EQ(done.route, "pe64");
+    CB_CHECK(done.state != State::Done);
+    CB_CHECK(done.message.find("packed") != std::string::npos);
+    CB_CHECK(std::ranges::find(done.stages, State::Decompiling) == done.stages.end());   // (refused while opening it)
 });
 
 CB_TEST("app.convert.a_windows_program_for_arm64_is_refused_and_names_the_processor", [] {

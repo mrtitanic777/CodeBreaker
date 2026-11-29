@@ -1432,7 +1432,8 @@ ModuleX64 compilable_x64(Services& services, const std::filesystem::path& module
         }
     }
     // A C++ program (run-time type information names its classes): the functions the evidence makes methods are written as the
-    // classes' members, compiled as C++; the rest stay C.
+    // classes' members, compiled as C++; the rest stay C (the decompiler's text is C -- it leans on C's implicit integer/pointer
+    // conversions, which C++ rejects, so a whole body cannot simply be compiled as C++).
     const symbols::cpp_classes::x64::Classes classes = symbols::cpp_classes::x64::find_classes(image);
     cpp_text_x64::Recovered cpp;
     if (!classes.classes.empty()) cpp = cpp_text_x64::recover({&classes, &got.described, &got.by_va, &out, structs});
