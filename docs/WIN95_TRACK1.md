@@ -760,3 +760,7 @@ Next, largest first:
 3. Names: globals by role (g_0280 the curated g_current ...), functions by their callers and exports (sub_5_0000 setup_lzstate), where
    the evidence states them; the dead s_LZSEEK_iVar5 declaration in m.h.
 4. Pieces the scorer cannot pair (LZEXPAND's MINI.CAB build lays segments 10 and 11 out differently from the curated one).
+
+Round 3 (2026-11-29, stopped before proof): work/win95-track1-wip/round3.patch holds globals16::fold_pointers (a far pointer local set only to one
+DS address and used only through `*` is that global: `g_027c -= 0x400` for sub_1_0000's piVar1; decompile area 404/404 with its new case) and m.h
+dropping records nothing names (s_LZSEEK_iVar5). Not yet run: --check-source of the 15, regress, the lzexpand.h golden; state copy in work/win95-track1-state.
