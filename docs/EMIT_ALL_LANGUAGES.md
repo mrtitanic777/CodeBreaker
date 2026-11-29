@@ -79,12 +79,12 @@ Measured by `engine.native_cpp.*` (each program decompiled by `convert`, compile
 | x64 /Od | 5 | 19 | yes | yes |
 | x64 /O2 | 5 | 19 | yes | yes |
 | x86 /Od | 5 | 19 | yes | yes |
-| x86 /O2 | 5 | 17 | no | no |
+| x86 /O2 | 5 | 19 | yes | yes |
 
 errors.cpp (all four builds): no class of its own has a virtual function, so there is no type information for it to be read from: 0 classes,
 the program comes back as C, as before.
 
-What is left: x86 /O2 (the constructor of Dog is inlined into the function that allocates it, which is not a C++ constructor yet); classes with no virtual function have no run-time type
+What is left: classes with no virtual function have no run-time type
 information, so errors.cpp (Ledger, Guard) comes back as free functions; exceptions (the EH tables are not read: try/catch/throw),
 std::string and std::vector (inlined template code reads as plain code), templates, the sizes of the classes (taken from the layout the
 code reads, not from the allocation sizes).

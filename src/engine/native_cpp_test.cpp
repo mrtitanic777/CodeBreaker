@@ -109,9 +109,11 @@ CB_TEST("engine.native_cpp.an_x86_program_comes_back_as_classes_that_compile_and
         CB_CHECK(m.compiled);
         CB_CHECK(m.same);
     }
-    {   // (optimised: the constructor of Dog is inlined into the function that allocates it, which cannot be written as a C++ constructor yet)
+    {   // (optimised: the constructors are inlined into the function that allocates the objects: each comes out as the constructor it was)
         const Measured m = measure(kit, "zoo_x86_O2", "x86");
         CB_CHECK(m.classes >= 5);
-        CB_CHECK(m.members >= 10);
+        CB_CHECK(m.members >= 16);
+        CB_CHECK(m.compiled);
+        CB_CHECK(m.same);
     }
 });
