@@ -108,5 +108,7 @@ void register_go_back_end(Registry&);         // backends/go_java: Java as Go
 void register_pascal_back_end(Registry&);     // backends/pascal_l2: Java, C# and C as Object Pascal
 void register_vbnet_back_end(Registry&);      // backends/vbnet_l2: Java, C# and C as VB.NET
 void register_vb6_back_end(Registry&);        // backends/vb6_l2: C and C# (the procedural subset) as Visual Basic 6
+void register_objc_back_end(Registry&);       // backends/objc_l2: Java, C# and C as Objective-C
+void register_swift_back_end(Registry&);      // backends/swift_l2: Java, C# and C as Swift
 
 }  // namespace cb::translate::registry

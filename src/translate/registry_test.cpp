@@ -109,12 +109,12 @@ CB_TEST("translate.registry.the_published_paths_are_the_table_written_by_hand_be
 
 CB_TEST("translate.registry.the_published_languages_are_the_table_written_by_hand_before", [] {
     const std::vector<cap::Language>& langs = cap::languages();
-    CB_CHECK_EQ(langs.size(), std::size_t{11});
-    const char* ids[] = {"c", "cpp03", "cpp17", "csharp", "go", "java", "pascal", "python", "rust", "vbnet", "vb6"};
-    const char* names[] = {"C", "C++03", "C++17", "C#", "Go", "Java", "Pascal", "Python", "Rust", "VB.NET", "Visual Basic 6"};
-    const bool back[] = {true, true, true, true, true, true, true, false, true, true, true};
-    const std::vector<std::string> ext[] = {{".c", ".h"}, {}, {}, {".cs"}, {}, {".java"}, {}, {".py"}, {}, {}, {}};
-    for (std::size_t i = 0; i < 11; ++i) {
+    CB_CHECK_EQ(langs.size(), std::size_t{13});
+    const char* ids[] = {"c", "cpp03", "cpp17", "csharp", "go", "java", "pascal", "python", "rust", "vbnet", "vb6", "objc", "swift"};
+    const char* names[] = {"C", "C++03", "C++17", "C#", "Go", "Java", "Pascal", "Python", "Rust", "VB.NET", "Visual Basic 6", "Objective-C", "Swift"};
+    const bool back[] = {true, true, true, true, true, true, true, false, true, true, true, true, true};
+    const std::vector<std::string> ext[] = {{".c", ".h"}, {}, {}, {".cs"}, {}, {".java"}, {}, {".py"}, {}, {}, {}, {}, {}};
+    for (std::size_t i = 0; i < 13; ++i) {
         CB_CHECK_EQ(langs[i].id, ids[i]);
         CB_CHECK_EQ(langs[i].name, names[i]);
         CB_CHECK_EQ(langs[i].back_end, back[i]);

@@ -75,6 +75,8 @@ CB_TEST("formats.language.the_table_has_its_rules", [] {
     CB_CHECK_EQ(t.back_end("pascal", "delphi"), "pascal");
     CB_CHECK_EQ(t.back_end("vb6", "vb"), "vb6");
     CB_CHECK_EQ(t.back_end("fortran", "gfortran"), "");
+    CB_CHECK_EQ(t.back_end("objc", "clang"), "objc");
+    CB_CHECK_EQ(t.back_end("swift", "swiftc"), "swift");
 });
 
 CB_TEST("formats.language.a_malformed_rule_names_its_line", [] {

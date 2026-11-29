@@ -115,6 +115,8 @@ backend | csharp | * | csharp
 backend | pascal | * | pascal
 backend | vbnet | * | vbnet
 backend | vb6 | * | vb6
+backend | objc | * | objc
+backend | swift | * | swift
 backend | java | * | java
 backend | go | * | go
 backend | rust | * | rust

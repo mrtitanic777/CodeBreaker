@@ -1,0 +1,732 @@
+// cb-unity: alone
+// translate/backends/swift_l2.cpp -- see swift_l2.hpp.
+#include "translate/backends/swift_l2.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <functional>
+#include <limits>
+#include <map>
+#include <set>
+
+#include "core/fs.hpp"
+#include "core/text.hpp"
+
+namespace cb::translate::backends::swift_l2 {
+
+namespace {
+
+constexpr int kAssign = 1, kCond = 2, kOr = 3, kAnd = 4, kBitOr = 5, kXor = 6, kBitAnd = 7, kEq = 8, kRel = 9, kShift = 10, kAdd = 11, kMul = 12, kUnary = 13, kPost = 14, kAtom = 15;
+
+struct Ex {
+    std::string code;
+    int prec = kAtom;
+    std::string at(int min) const { return prec >= min ? code : "(" + code + ")"; }
+};
+
+[[noreturn]] void decline(const std::string& why) { throw Decline(why); }
+bool has_mod(const std::vector<std::string>& mods, const char* m) { return std::find(mods.begin(), mods.end(), m) != mods.end(); }
+const ir::ClassType* class_type_of(const ir::TypeP& t) { return t ? std::get_if<ir::ClassType>(&t->body) : nullptr; }
+const ir::PrimType* prim_of(const ir::TypeP& t) { return t ? std::get_if<ir::PrimType>(&t->body) : nullptr; }
+bool is_string(const ir::TypeP& t) {
+    const auto* c = class_type_of(t);
+    return c != nullptr && (c->name == "System.String" || c->name == "java.lang.String");
+}
+bool is_void(const ir::TypeP& t) { return !t || std::holds_alternative<ir::VoidType>(t->body); }
+bool integral(ir::Prim p) { return p != ir::Prim::Bool && p != ir::Prim::F32 && p != ir::Prim::F64 && p != ir::Prim::F80; }
+int rank(ir::Prim p) {
+    switch (p) {
+        case ir::Prim::I8: case ir::Prim::U8: return 1;
+        case ir::Prim::I16: case ir::Prim::U16: return 2;
+        case ir::Prim::I32: case ir::Prim::U32: return 3;
+        case ir::Prim::I64: case ir::Prim::U64: return 4;
+        case ir::Prim::F32: return 5;
+        default: return 6;
+    }
+}
+std::string sanitized(const std::string& q) {
+    std::string out;
+    for (const char c : q) out += (std::isalnum(static_cast<unsigned char>(c)) || c == '_') ? c : '_';
+    return out;
+}
+bool is_literal(const ir::Node* n) {
+    if (ir::is<ir::Lit>(n)) return true;
+    if (const auto* u = ir::get<ir::Unary>(n); u != nullptr && u->op == "-") return is_literal(u->x);
+    if (const auto* p = ir::get<ir::Paren>(n)) return is_literal(p->x);
+    return false;
+}
+
+struct Cls {
+    const ir::ClassDecl* decl = nullptr;
+    std::string qname, sname, lang, kind, base_q;
+};
+
+class Emitter {
+public:
+    explicit Emitter(std::span<ir::Node* const> units) : units_(units) {}
+
+    std::vector<File> run() {
+        collect();
+        std::string out = "// written by CodeBreaker's Swift back end\nimport Foundation\n\n";
+        std::set<std::string> done;
+        std::vector<std::string> order;
+        const std::function<void(const std::string&)> visit = [&](const std::string& q) {
+            if (done.contains(q)) return;
+            done.insert(q);
+            if (!classes_.at(q).base_q.empty()) visit(classes_.at(q).base_q);
+            order.push_back(q);
+        };
+        for (const std::string& q : class_order_) visit(q);
+        out_.clear();
+        for (const std::string& q : order) {
+            const Cls& k = classes_.at(q);
+            lang_ = k.lang;
+            owner_ = &k;
+            class_decl(k);
+            out_ += "\n";
+        }
+        out += out_;
+        for (const std::string& q : order) {
+            const Cls& k = classes_.at(q);
+            if (k.kind != "class") continue;
+            for (const ir::Node* m : k.decl->members) {
+                const auto* md = ir::get<ir::MethodDecl>(m);
+                if (md == nullptr || !md->sym || !md->sym->is_static || md->params.size() > 1) continue;
+                const std::string n = md->name.value_or("");
+                if (n != "main" && n != "Main") continue;
+                const bool code = md->ret && prim_of(md->ret) != nullptr && prim_of(md->ret)->prim == ir::Prim::I32;
+                const std::string call = k.sname + "." + n + (md->params.empty() ? "()" : "([])");
+                out += code ? "exit(" + call + ")\n" : call + "\n";
+                return {{"main.swift", out}};
+            }
+        }
+        return {{"main.swift", out}};
+    }
+
+private:
+    std::span<ir::Node* const> units_;
+    std::map<std::string, Cls> classes_;
+    std::vector<std::string> class_order_;
+    std::string lang_ = "java";
+    const Cls* owner_ = nullptr;
+    std::string where_;
+    std::string out_;
+    int depth_ = 0;
+
+    void line(const std::string& s) {
+        out_.append(static_cast<std::size_t>(depth_) * 4, ' ');
+        out_ += s;
+        out_ += '\n';
+    }
+    static std::string ident(const std::string& n) {
+        static const std::set<std::string> words = {"associatedtype", "class", "deinit", "enum", "extension", "fileprivate", "func", "import", "init", "inout", "internal", "let", "open", "operator", "private",
+                                                    "protocol", "public", "rethrows", "static", "struct", "subscript", "typealias", "var", "break", "case", "continue", "default", "defer", "do", "else",
+                                                    "fallthrough", "for", "guard", "if", "in", "repeat", "return", "switch", "where", "while", "as", "catch", "false", "is", "nil", "super", "self",
+                                                    "Self", "throw", "throws", "true", "try", "Any", "print", "exit", "abs"};
+        return words.contains(n) ? "`" + n + "`" : n;
+    }
+    static std::string field_name(const std::string& n) { return "f_" + n; }
+
+    void gather(const ir::ClassDecl& c, const std::string& lang) {
+        Cls k;
+        k.decl = &c;
+        k.qname = c.qname.value_or(c.name.value_or("X"));
+        k.sname = sanitized(k.qname);
+        k.lang = lang;
+        k.kind = c.kind.value_or("class");
+        if (k.kind != "class" && k.kind != "struct") decline("the " + k.kind + " " + k.qname + " has no Swift form here (protocols and enumerations are not written yet)");
+        if (!c.typeparams.empty() || !c.tparams.empty()) decline("the generic class " + k.qname);
+        classes_[k.qname] = k;
+        class_order_.push_back(k.qname);
+        for (const ir::Node* m : c.members)
+            if (const auto* inner = ir::get<ir::ClassDecl>(m)) gather(*inner, lang);
+    }
+    void collect() {
+        for (ir::Node* node : units_)
+            if (const auto* u = ir::get<ir::Unit>(node))
+                for (ir::Node* t : u->types)
+                    if (const auto* c = ir::get<ir::ClassDecl>(t)) gather(*c, u->lang.value_or("java"));
+        for (auto& [q, k] : classes_) {
+            const auto* e = class_type_of(k.decl->extends);
+            if (e != nullptr && classes_.contains(e->name)) k.base_q = e->name;
+            else if (e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object" && e->name != "System.ValueType" && e->name != "java.lang.Record")
+                decline("the class " + q + " extends the library class " + e->name + " (exceptions are not written)");
+            if (!k.decl->implements.empty()) decline("the class " + q + " implements an interface (protocols are not written yet)");
+        }
+    }
+    const Cls* find_class(const std::string& q) const {
+        const auto it = classes_.find(q);
+        return it == classes_.end() ? nullptr : &it->second;
+    }
+
+    // ---- types
+    std::string ty(const ir::TypeP& t) {
+        if (!t) decline("a value of no type");
+        if (const auto* p = prim_of(t)) {
+            if (p->prim == ir::Prim::U16 && (p->encoding || lang_ == "java")) decline("a character (" + where_ + "): Swift's Character is not an integer");
+            switch (p->prim) {
+                case ir::Prim::Bool: return "Bool";
+                case ir::Prim::I8: return "Int8";
+                case ir::Prim::I16: return "Int16";
+                case ir::Prim::I32: return "Int32";
+                case ir::Prim::I64: return "Int64";
+                case ir::Prim::U8: return "UInt8";
+                case ir::Prim::U16: return "UInt16";
+                case ir::Prim::U32: return "UInt32";
+                case ir::Prim::U64: return "UInt64";
+                case ir::Prim::F32: return "Float";
+                case ir::Prim::F64: return "Double";
+                default: decline("the type " + ir::to_text(*t) + " has no Swift form");
+            }
+        }
+        if (std::holds_alternative<ir::VoidType>(t->body)) return "Void";
+        if (is_string(t)) return "String";
+        if (const auto* c = class_type_of(t)) {
+            if (!c->args.empty()) decline("the generic type " + c->name);
+            if (const Cls* k = find_class(c->name)) return k->kind == "struct" ? k->sname : k->sname + "!";
+            decline("the library type " + c->name + " has no Swift form here (" + where_ + ")");
+        }
+        if (const auto* arr = std::get_if<ir::ArrayType>(&t->body); arr != nullptr && arr->rank == 1 && is_string(arr->elem)) return "[String]";   // (main's arguments: never indexed here)
+        if (std::holds_alternative<ir::ArrayType>(t->body)) decline("an array (" + where_ + "): not written yet");
+        decline("the type " + ir::to_text(*t) + " has no Swift form");
+    }
+    std::string default_value(const ir::TypeP& t) {
+        if (const auto* p = prim_of(t)) return p->prim == ir::Prim::Bool ? "false" : (p->prim == ir::Prim::F32 || p->prim == ir::Prim::F64) ? "0.0" : "0";
+        if (is_string(t)) return "\"\"";
+        if (const auto* c = class_type_of(t)) {
+            const Cls* k = find_class(c->name);
+            if (k != nullptr && k->kind == "struct") return k->sname + "()";
+        }
+        return "nil";
+    }
+
+    // ---- expressions
+    std::string string_literal(const std::string& s) const {
+        std::string out = "\"";
+        for (const unsigned char c : s) {
+            if (c >= 0x80) decline("text that is not ASCII (" + where_ + ")");
+            switch (c) {
+                case '"': out += "\\\""; break;
+                case '\\': out += "\\\\"; break;
+                case '\n': out += "\\n"; break;
+                case '\r': out += "\\r"; break;
+                case '\t': out += "\\t"; break;
+                default:
+                    if (c >= 0x20 && c != 0x7f) out += static_cast<char>(c);
+                    else out += std::format("\\u{{{:x}}}", c);
+            }
+        }
+        return out + "\"";
+    }
+
+    Ex expr(ir::Node* n) {
+        if (n == nullptr) decline("a missing expression");
+        return ir::visit(*n, [&](const auto& k) -> Ex { return expr_of(n, k); });
+    }
+    template <class K> Ex expr_of(ir::Node* n, const K&) { decline(std::string(ir::kind_name(*n)) + " has no Swift form yet (" + where_ + ")"); }
+
+    // the value of `n` as a `to`, where the source converted by itself (Swift never does between numeric types)
+    Ex coerce(ir::Node* n, const ir::TypeP& to) {
+        const Ex e = expr(n);
+        const auto* tp = prim_of(to);
+        const auto* fp = prim_of(n->type);
+        if (tp == nullptr || fp == nullptr || tp->prim == fp->prim || is_literal(n) || tp->prim == ir::Prim::Bool || fp->prim == ir::Prim::Bool) return e;
+        return {ty(to) + "(" + e.code + ")", kAtom};
+    }
+
+    Ex expr_of(ir::Node* n, const ir::Lit& l) {
+        if (std::holds_alternative<std::monostate>(l.value)) return {"nil", kAtom};
+        if (const auto* b = std::get_if<bool>(&l.value)) return {*b ? "true" : "false", kAtom};
+        const auto* p = prim_of(n->type);
+        if (const auto* i = std::get_if<std::int64_t>(&l.value)) {
+            if (p != nullptr && p->prim == ir::Prim::U16) decline("a character literal (" + where_ + ")");
+            if (p != nullptr && (p->prim == ir::Prim::F32 || p->prim == ir::Prim::F64)) return {std::to_string(*i) + ".0", *i < 0 ? kUnary : kAtom};
+            if (p != nullptr && *i == std::numeric_limits<std::int64_t>::min()) return {"Int64.min", kAtom};
+            return {std::to_string(*i), *i < 0 ? kUnary : kAtom};
+        }
+        if (const auto* u = std::get_if<std::uint64_t>(&l.value)) return {std::to_string(*u), kAtom};
+        if (const auto* d = std::get_if<double>(&l.value)) {
+            if (std::isnan(*d) || std::isinf(*d)) decline("a floating-point NaN or infinity (" + where_ + ")");
+            std::string s = std::format("{}", *d);
+            if (s.find_first_of(".eE") == std::string::npos) s += ".0";
+            return {s, *d < 0 ? kUnary : kAtom};
+        }
+        if (const auto* s = std::get_if<std::string>(&l.value)) {
+            if (p != nullptr && p->prim == ir::Prim::U16) decline("a character literal (" + where_ + ")");
+            return {string_literal(*s), kAtom};
+        }
+        decline("a literal of a kind with no Swift form");
+    }
+    Ex expr_of(ir::Node*, const ir::Paren& p) { return {"(" + expr(p.x).code + ")", kAtom}; }
+    Ex expr_of(ir::Node*, const ir::This&) { return {"self", kAtom}; }
+    Ex expr_of(ir::Node*, const ir::Super&) { return {"super", kAtom}; }
+    Ex expr_of(ir::Node*, const ir::Name& n) {
+        if (n.sym->kind == ir::SymKind::Local || n.sym->kind == ir::SymKind::Param) return {ident(n.sym->name), kAtom};
+        if (n.sym->kind == ir::SymKind::Field) return {"self." + field_name(n.sym->name), kPost};
+        decline("the name " + n.sym->name + " has no Swift form (" + where_ + ")");
+    }
+    Ex expr_of(ir::Node*, const ir::Select& s) {
+        const std::string owner = s.sym->owner.value_or("");
+        if (owner == "System.String" && s.sym->name == "Length") return {expr(s.obj).at(kPost) + ".count", kPost};
+        if (s.sym->is_static || ir::is<ir::TypeName>(s.obj)) {
+            const Cls* k = find_class(owner);
+            if (k == nullptr) decline("the library member " + owner + "." + s.sym->name + " has no Swift form here (" + where_ + ")");
+            return {k->sname + "." + field_name(s.sym->name), kPost};
+        }
+        return {expr(s.obj).at(kPost) + "." + field_name(s.sym->name), kPost};
+    }
+    Ex expr_of(ir::Node*, const ir::Length&) { decline("an array length (" + where_ + "): arrays are not written"); }
+    Ex expr_of(ir::Node*, const ir::Index&) { decline("an array index (" + where_ + "): arrays are not written"); }
+    Ex expr_of(ir::Node* n, const ir::Unary& u) {
+        if (u.op == "++" || u.op == "--") decline("an increment whose value is used (" + where_ + ")");
+        const Ex x = expr(u.x);
+        if (u.op == "!") return {"!" + x.at(kUnary), kUnary};
+        if (u.op == "~") return {"~" + x.at(kUnary), kUnary};
+        if (u.op == "+") return x;
+        if (u.op == "-") {
+            const auto* p = prim_of(n->type);
+            if (p != nullptr && integral(p->prim) && !is_literal(u.x)) return {"0 &- " + x.at(kAdd + 1), kAdd};
+            return {"-" + x.at(kUnary), kUnary};
+        }
+        decline("the unary operator " + u.op + " (" + where_ + ")");
+    }
+
+    Ex binary(const std::string& op, ir::Node* l, ir::Node* r, const ir::TypeP& result) {
+        if (op == ">>>") decline("an unsigned shift to the right (" + where_ + ")");
+        if (op == "&&" || op == "||") return {expr(l).at(op == "&&" ? kAnd : kOr) + " " + op + " " + expr(r).at(op == "&&" ? kAnd + 1 : kOr + 1), op == "&&" ? kAnd : kOr};
+        const auto* rp = prim_of(result);
+        if (op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=") {
+            if (is_string(l->type) && is_string(r->type) && (op == "==" || op == "!=")) return {expr(l).at(kRel + 1) + " " + op + " " + expr(r).at(kRel + 1), kEq};
+            // both sides as the wider of the two
+            const auto* lp = prim_of(l->type);
+            const auto* rr = prim_of(r->type);
+            ir::TypeP common = l->type;
+            if (lp != nullptr && rr != nullptr && rank(rr->prim) > rank(lp->prim)) common = r->type;
+            const int level = op == "==" || op == "!=" ? kEq : kRel;
+            return {coerce(l, common).at(level + 1) + " " + op + " " + coerce(r, common).at(level + 1), level};
+        }
+        if (is_string(result) && op == "+") return {expr(l).at(kAdd) + " + " + expr(r).at(kAdd + 1), kAdd};
+        if (op == "<<" || op == ">>") return {coerce(l, result).at(kShift) + " " + op + " " + expr(r).at(kShift + 1), kShift};
+        const bool bit = op == "&" || op == "|" || op == "^";
+        const Ex a = coerce(l, result), b = coerce(r, result);
+        const bool wrap = rp != nullptr && integral(rp->prim) && !bit;
+        if (op == "+") return {a.at(kAdd) + (wrap ? " &+ " : " + ") + b.at(kAdd + 1), kAdd};
+        if (op == "-") return {a.at(kAdd) + (wrap ? " &- " : " - ") + b.at(kAdd + 1), kAdd};
+        if (op == "*") return {a.at(kMul) + (wrap ? " &* " : " * ") + b.at(kMul + 1), kMul};
+        if (op == "/" || op == "%") return {a.at(kMul) + " " + op + " " + b.at(kMul + 1), kMul};
+        if (op == "&") return {a.at(kBitAnd) + " & " + b.at(kBitAnd + 1), kBitAnd};
+        if (op == "|") return {a.at(kBitOr) + " | " + b.at(kBitOr + 1), kBitOr};
+        if (op == "^") return {a.at(kXor) + " ^ " + b.at(kXor + 1), kXor};
+        decline("the operator " + op + " (" + where_ + ")");
+    }
+    Ex expr_of(ir::Node* n, const ir::Binary& b) {
+        if (b.sym) decline("an operator the program defines (" + where_ + ")");
+        if (b.overflow && *b.overflow == ir::Overflow::Trap) decline("checked arithmetic (" + where_ + ")");
+        if (b.lift != ir::Lift::None || b.coalesce) decline("a null-propagating operator (" + where_ + ")");
+        return binary(b.op, b.left, b.right, n->type);
+    }
+    Ex expr_of(ir::Node* n, const ir::Cond& c) { return {expr(c.cond).at(kOr) + " ? " + coerce(c.then, n->type).at(kCond) + " : " + coerce(c.orelse, n->type).at(kCond), kCond}; }
+    Ex expr_of(ir::Node* n, const ir::Cast& c) {
+        if (c.implicit || (n->type && c.x->type && *n->type == *c.x->type)) return expr(c.x);
+        const auto* tp = prim_of(n->type);
+        const auto* fp = prim_of(c.x->type);
+        const Ex x = expr(c.x);
+        if (tp != nullptr && fp != nullptr) {
+            if (c.overflow && *c.overflow == ir::Overflow::Trap) decline("a checked conversion (" + where_ + ")");
+            if (integral(tp->prim) && integral(fp->prim)) return {ty(n->type) + "(truncatingIfNeeded: " + x.code + ")", kAtom};
+            return {ty(n->type) + "(" + x.code + ")", kAtom};
+        }
+        if (const auto* tc = class_type_of(n->type); tc != nullptr && find_class(tc->name) != nullptr) {
+            if (c.conv && *c.conv == ir::ConvKind::TryCast) return {x.at(kPost) + " as? " + find_class(tc->name)->sname, kRel};
+            return {"(" + x.at(kPost) + " as! " + find_class(tc->name)->sname + ")", kAtom};
+        }
+        decline("a conversion Swift has no form for (" + where_ + ")");
+    }
+    Ex expr_of(ir::Node*, const ir::InstanceOf& i) {
+        if (i.binding != nullptr) decline("a type test with a pattern variable (" + where_ + ")");
+        const auto* c = class_type_of(i.test);
+        const Cls* k = c ? find_class(c->name) : nullptr;
+        if (k == nullptr) decline("a type test against a library type (" + where_ + ")");
+        return {expr(i.x).at(kPost) + " is " + k->sname, kRel};
+    }
+    Ex expr_of(ir::Node* n, const ir::New& nw) {
+        if (nw.body != nullptr) decline("an anonymous class (" + where_ + ")");
+        const auto* c = class_type_of(n->type);
+        const Cls* k = c ? find_class(c->name) : nullptr;
+        if (k == nullptr) decline("new of a library class (" + where_ + ")");
+        if (k->kind == "struct") {
+            if (!nw.args.empty()) decline("a struct made with arguments (" + where_ + ")");
+            return {k->sname + "()", kAtom};
+        }
+        return {k->sname + args_text(nw.args, nullptr), kAtom};
+    }
+    Ex expr_of(ir::Node*, const ir::Assign&) { decline("an assignment whose value is used (" + where_ + ")"); }
+
+    std::string args_text(const std::vector<ir::Node*>& args, const ir::SymP& msym) {
+        std::string out;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            const bool by_ref = msym && i < msym->refs.size() && msym->refs[i] != ir::PassMode::ByValue;
+            const ir::TypeP pt = msym && i < msym->params.size() ? msym->params[i] : ir::TypeP();
+            out += (i ? ", " : "") + std::string(by_ref ? "&" : "") + (pt && !by_ref ? coerce(args[i], pt).code : expr(args[i]).code);
+        }
+        return "(" + out + ")";
+    }
+
+    // text: a print's argument as a Swift string interpolation
+    void flatten(ir::Node* n, std::vector<ir::Node*>& out) {
+        if (const auto* p = ir::get<ir::Paren>(n)) return flatten(p->x, out);
+        if (const auto* c = ir::get<ir::Concat>(n)) {
+            for (ir::Node* x : c->parts) flatten(x, out);
+            return;
+        }
+        if (const auto* b = ir::get<ir::Binary>(n); b != nullptr && b->op == "+" && is_string(n->type)) {
+            flatten(b->left, out);
+            flatten(b->right, out);
+            return;
+        }
+        out.push_back(n);
+    }
+    std::string text_of(ir::Node* arg) {
+        std::vector<ir::Node*> parts;
+        flatten(arg, parts);
+        std::string body;
+        for (ir::Node* p : parts) {
+            const auto* lit = ir::get<ir::Lit>(p);
+            if (lit != nullptr && is_string(p->type) && std::holds_alternative<std::string>(lit->value)) {
+                const std::string q = string_literal(std::get<std::string>(lit->value));
+                body += q.substr(1, q.size() - 2);
+                continue;
+            }
+            const auto* pp = prim_of(p->type);
+            if (pp != nullptr && (pp->prim == ir::Prim::F32 || pp->prim == ir::Prim::F64)) decline("a floating-point number in text (" + where_ + "): Swift writes it its own way");
+            if (pp != nullptr && pp->prim == ir::Prim::U16 && (pp->encoding || lang_ == "java")) decline("a character in text (" + where_ + ")");
+            if (pp != nullptr && pp->prim == ir::Prim::Bool && lang_ == "csharp") {
+                body += "\\(" + expr(p).at(kOr) + " ? \"True\" : \"False\")";
+                continue;
+            }
+            if (pp == nullptr && !is_string(p->type)) decline("a value of that type in text (" + where_ + ")");
+            body += "\\(" + expr(p).code + ")";
+        }
+        return "\"" + body + "\"";
+    }
+
+    Ex expr_of(ir::Node*, const ir::Call& c) {
+        if (!c.sym) decline("a call with no symbol");
+        const std::string owner = c.sym->owner.value_or(""), name = c.sym->name;
+        if ((owner == "java.io.PrintStream" && (name == "println" || name == "print")) || (owner == "System.Console" && (name == "WriteLine" || name == "Write"))) {
+            if (c.args.size() > 1) decline("a formatted write (" + where_ + ")");
+            const bool nl = name == "println" || name == "WriteLine";
+            const std::string text = c.args.empty() ? "\"\"" : text_of(c.args[0]);
+            return {"print(" + text + (nl ? "" : ", terminator: \"\"") + ")", kAtom};
+        }
+        if (owner == "java.lang.String" && name == "length") return {expr(c.target).at(kPost) + ".count", kPost};
+        if ((owner == "java.lang.Math" || owner == "System.Math") && (name == "abs" || name == "Abs") && prim_of(c.args.at(0)->type) != nullptr && integral(prim_of(c.args[0]->type)->prim))
+            return {"abs(" + expr(c.args[0]).code + ")", kAtom};
+        const Cls* ok = find_class(owner);
+        if (ok == nullptr) decline("the library member " + owner + "." + name + " has no Swift form here (" + where_ + ")");
+        if (c.sym->varargs) decline("a method with a variable number of arguments (" + where_ + ")");
+        const std::string args = args_text(c.args, c.sym);
+        if (ir::is<ir::Super>(c.target)) return {"super." + ident(name) + args, kPost};
+        if (c.target == nullptr) return {(c.sym->is_static ? ok->sname + "." : std::string("self.")) + ident(name) + args, kPost};
+        if (ir::is<ir::TypeName>(c.target)) return {ok->sname + "." + ident(name) + args, kPost};
+        return {expr(c.target).at(kPost) + "." + ident(name) + args, kPost};
+    }
+
+    // ---- statements
+    void stmt(ir::Node* s) {
+        if (s == nullptr) return;
+        ir::visit(*s, [&](const auto& k) { stmt_of(s, k); });
+    }
+    template <class K> void stmt_of(ir::Node* n, const K&) { decline(std::string(ir::kind_name(*n)) + " has no Swift form yet (" + where_ + ")"); }
+    void suite(const ir::Suite& su) {
+        if (const auto* one = std::get_if<ir::Node*>(&su)) {
+            if (*one != nullptr) stmt(*one);
+        } else {
+            for (ir::Node* x : std::get<std::vector<ir::Node*>>(su)) stmt(x);
+        }
+    }
+    void braced(const ir::Suite& su) {
+        ++depth_;
+        suite(su);
+        --depth_;
+    }
+    void stmt_of(ir::Node*, const ir::Block& b) {
+        for (ir::Node* x : b.stmts) stmt(x);
+    }
+    void stmt_of(ir::Node*, const ir::Empty&) {}
+    void stmt_of(ir::Node*, const ir::Comment& c) {
+        if (c.text && c.text->find('\n') == std::string::npos) line("// " + *c.text);
+    }
+    void stmt_of(ir::Node*, const ir::Local& l) {
+        const ir::TypeP type = l.type ? l.type : l.sym->type;
+        line("var " + ident(l.sym->name) + ": " + ty(type) + " = " + (l.init != nullptr ? coerce(l.init, type).code : default_value(type)));
+    }
+    std::string assign_text(const ir::Assign& a) {
+        if (a.sym) decline("an operator the program defines (" + where_ + ")");
+        if (a.overflow && *a.overflow == ir::Overflow::Trap) decline("checked arithmetic (" + where_ + ")");
+        const Ex target = expr(a.target);
+        if (!a.op) return target.code + " = " + coerce(a.value, a.target->type).code;
+        const auto* tp = prim_of(a.target->type);
+        const std::string op = *a.op;
+        if (op == ">>>") decline("an unsigned shift to the right (" + where_ + ")");
+        if (is_string(a.target->type) && op == "+") return target.code + " += " + expr(a.value).code;
+        const bool wrap = tp != nullptr && integral(tp->prim) && (op == "+" || op == "-" || op == "*");
+        const bool shift = op == "<<" || op == ">>";
+        return target.code + " " + (wrap ? "&" : "") + op + "= " + (shift ? expr(a.value).code : coerce(a.value, a.target->type).code);
+    }
+    void stmt_of(ir::Node*, const ir::ExprStmt& e) {
+        ir::Node* x = e.expr;
+        if (const auto* a = ir::get<ir::Assign>(x)) {
+            line(assign_text(*a));
+            return;
+        }
+        if (const auto* u = ir::get<ir::Unary>(x); u != nullptr && (u->op == "++" || u->op == "--")) {
+            const auto* tp = prim_of(u->x->type);
+            if (tp == nullptr || !integral(tp->prim)) decline("an increment of a value that is not an integer (" + where_ + ")");
+            line(expr(u->x).code + (u->op == "++" ? " &+= 1" : " &-= 1"));
+            return;
+        }
+        const Ex v = expr(x);
+        line(ir::is<ir::New>(x) ? "_ = " + v.code : v.code);
+    }
+    void stmt_of(ir::Node*, const ir::If& i) {
+        line("if " + expr(i.cond).code + " {");
+        braced(i.then);
+        const bool has_else = std::holds_alternative<ir::Node*>(i.orelse) ? std::get<ir::Node*>(i.orelse) != nullptr : !std::get<std::vector<ir::Node*>>(i.orelse).empty();
+        if (has_else) {
+            line("} else {");
+            braced(i.orelse);
+        }
+        line("}");
+    }
+    void stmt_of(ir::Node*, const ir::While& w) {
+        line("while " + expr(w.cond).code + " {");
+        braced(w.body);
+        line("}");
+    }
+    void stmt_of(ir::Node*, const ir::DoWhile& w) {
+        line("repeat {");
+        braced(w.body);
+        line("} while " + expr(w.cond).code);
+    }
+    static bool has_continue(const ir::Node* s) {
+        if (s == nullptr) return false;
+        if (ir::is<ir::Continue>(s)) return true;
+        if (const auto* b = ir::get<ir::Block>(s)) return std::any_of(b->stmts.begin(), b->stmts.end(), [](const ir::Node* x) { return has_continue(x); });
+        const auto has = [](const ir::Suite& su) {
+            if (const auto* one = std::get_if<ir::Node*>(&su)) return has_continue(*one);
+            const auto& v = std::get<std::vector<ir::Node*>>(su);
+            return std::any_of(v.begin(), v.end(), [](const ir::Node* x) { return has_continue(x); });
+        };
+        if (const auto* i = ir::get<ir::If>(s)) return has(i->then) || has(i->orelse);
+        if (const auto* sw = ir::get<ir::Switch>(s))
+            for (const ir::Node* c : sw->cases)
+                for (const ir::Node* x : ir::get<ir::Case>(c)->body)
+                    if (has_continue(x)) return true;
+        return false;
+    }
+    void stmt_of(ir::Node*, const ir::For& f) {
+        const bool cont = [&] {
+            if (const auto* one = std::get_if<ir::Node*>(&f.body)) return has_continue(*one);
+            const auto& v = std::get<std::vector<ir::Node*>>(f.body);
+            return std::any_of(v.begin(), v.end(), [](const ir::Node* x) { return has_continue(x); });
+        }();
+        if (cont) decline("a for loop whose body continues (" + where_ + "): the update would be skipped in the while loop Swift needs");
+        line("do {");
+        ++depth_;
+        for (ir::Node* i : f.init) {
+            if (ir::is<ir::Local>(i)) stmt(i);
+            else {
+                ir::ExprStmt es{i};
+                stmt_of(nullptr, es);
+            }
+        }
+        line("while " + (f.cond ? expr(f.cond).code : std::string("true")) + " {");
+        ++depth_;
+        suite(f.body);
+        for (ir::Node* u : f.update) {
+            ir::ExprStmt es{u};
+            stmt_of(nullptr, es);
+        }
+        --depth_;
+        line("}");
+        --depth_;
+        line("}");
+    }
+    void stmt_of(ir::Node*, const ir::Break& b) {
+        if (b.label || b.value != nullptr) decline("a labelled break (" + where_ + ")");
+        line("break");
+    }
+    void stmt_of(ir::Node*, const ir::Continue& c) {
+        if (c.label) decline("a labelled continue (" + where_ + ")");
+        line("continue");
+    }
+    void stmt_of(ir::Node*, const ir::Return& r) {
+        const ir::TypeP ret = cur_ret_;
+        line(r.expr ? "return " + (ret && !is_void(ret) ? coerce(r.expr, ret).code : expr(r.expr).code) : "return");
+    }
+    static bool terminates(const ir::Node* s) {
+        if (s == nullptr) return false;
+        if (ir::is<ir::Return>(s) || ir::is<ir::Continue>(s) || ir::is<ir::Break>(s)) return true;
+        if (const auto* b = ir::get<ir::Block>(s)) return !b->stmts.empty() && terminates(b->stmts.back());
+        return false;
+    }
+    void stmt_of(ir::Node*, const ir::Switch& sw) {
+        if (sw.lifted || is_string(sw.expr->type)) decline("a switch on strings or a nullable (" + where_ + ")");
+        line("switch " + expr(sw.expr).code + " {");
+        bool has_default = false;
+        std::vector<std::string> labels;
+        bool pending_default = false;
+        for (std::size_t ci = 0; ci < sw.cases.size(); ++ci) {
+            const auto* c = ir::get<ir::Case>(sw.cases[ci]);
+            for (ir::Node* l : c->labels) labels.push_back(expr(l).code);
+            for (const auto& [lo, hi] : c->ranges) labels.push_back(std::to_string(lo) + "..." + std::to_string(hi));
+            if (c->is_default) pending_default = true;
+            if (c->body.empty()) continue;
+            if (!terminates(c->body.back()) && ci + 1 != sw.cases.size()) decline("a switch whose case falls through (" + where_ + ")");
+            if (pending_default) {
+                if (!labels.empty()) decline("a default shared with other cases (" + where_ + ")");
+                line("default:");
+                has_default = true;
+            } else {
+                line("case " + text::join(labels, ", ") + ":");
+            }
+            ++depth_;
+            for (ir::Node* x : c->body) stmt(x);
+            --depth_;
+            labels.clear();
+            pending_default = false;
+        }
+        if (!has_default) {
+            line("default:");
+            line("    break");
+        }
+        line("}");
+    }
+
+    // ---- declarations
+    ir::TypeP cur_ret_;
+
+    bool overrides(const Cls& k, const std::string& name, std::size_t arity) const {
+        for (std::string b = k.base_q; !b.empty();) {
+            const Cls& base = classes_.at(b);
+            for (const ir::Node* m : base.decl->members) {
+                const auto* md = ir::get<ir::MethodDecl>(m);
+                if (md != nullptr && md->kind != "ctor" && md->name.value_or("") == name && md->params.size() == arity) return true;
+            }
+            b = base.base_q;
+        }
+        return false;
+    }
+    std::string params_text(const ir::MethodDecl& md) {
+        std::string out;
+        for (std::size_t i = 0; i < md.params.size(); ++i) {
+            const auto* p = ir::get<ir::Param>(md.params[i]);
+            const bool by_ref = md.sym && i < md.sym->refs.size() && md.sym->refs[i] != ir::PassMode::ByValue;
+            out += (i ? ", " : "") + std::string("_ ") + ident(p->sym->name) + ": " + (by_ref ? "inout " : "") + ty(p->type ? p->type : p->sym->type);
+        }
+        return "(" + out + ")";
+    }
+    std::vector<ir::Node*> body_stmts(const ir::MethodDecl& md) {
+        if (const auto* one = std::get_if<ir::Node*>(&md.body)) {
+            if (*one == nullptr) return {};
+            if (const auto* b = ir::get<ir::Block>(*one)) return b->stmts;
+            return {*one};
+        }
+        return std::get<std::vector<ir::Node*>>(md.body);
+    }
+
+    void class_decl(const Cls& k) {
+        const ir::ClassDecl& c = *k.decl;
+        const bool is_struct = k.kind == "struct";
+        std::string head = is_struct ? "struct " + k.sname : "class " + k.sname + (k.base_q.empty() ? "" : ": " + classes_.at(k.base_q).sname);
+        line(head + " {");
+        ++depth_;
+        for (const ir::Node* m : c.members) {
+            if (const auto* f = ir::get<ir::FieldDecl>(m)) {
+                where_ = k.qname + "." + f->sym->name;
+                const ir::TypeP type = f->type ? f->type : f->sym->type;
+                std::string init = f->init != nullptr ? coerce(f->init, type).code : default_value(type);
+                line(std::string(f->sym->is_static ? "static " : "") + "var " + field_name(f->sym->name) + ": " + ty(type) + " = " + init);
+            } else if (ir::is<ir::Property>(m) || ir::is<ir::EnumConst>(m)) {
+                decline("a property or enumeration constant (" + k.qname + ")");
+            }
+        }
+        for (const ir::Node* m : c.members) {
+            const auto* md = ir::get<ir::MethodDecl>(m);
+            if (md == nullptr) continue;
+            const std::string kind = md->kind.value_or("method");
+            const std::string name = md->name.value_or("");
+            where_ = k.qname + "." + name;
+            if (kind == "static_init") decline("a static initialiser (" + k.qname + ")");
+            if (kind == "init" || kind == "get" || kind == "set") continue;
+            if (!md->tparams.empty() || !md->typeparams.empty() || (md->sym && md->sym->varargs)) decline("a generic or variable-argument method (" + where_ + ")");
+            if (has_mod(md->mods, "operator") || has_mod(md->mods, "iterator") || has_mod(md->mods, "async")) decline("an operator, iterator or async method (" + where_ + ")");
+            std::vector<ir::Node*> stmts = body_stmts(*md);
+            cur_ret_ = md->ret;
+            if (kind == "ctor") {
+                if (is_struct && md->params.empty()) continue;
+                if (is_struct) decline("a constructor of the struct " + k.qname + " (the memberwise one is Swift's)");
+                bool convenience = false;
+                std::string first;
+                std::size_t from = 0;
+                if (!stmts.empty())
+                    if (const auto* cc = ir::get<ir::CtorCall>(stmts[0])) {
+                        from = 1;
+                        convenience = cc->kind.value_or("").starts_with("this");
+                        const std::string args = args_text(cc->args, cc->sym);
+                        if (convenience) first = "self.init" + args;
+                        else if (!k.base_q.empty()) first = "super.init" + args;
+                    }
+                line(std::string(convenience ? "convenience " : "") + (k.base_q.empty() || convenience ? "" : "") + "init" + params_text(*md) + " {");
+                ++depth_;
+                if (!first.empty()) line(first);
+                for (std::size_t i = from; i < stmts.size(); ++i) stmt(stmts[i]);
+                --depth_;
+                line("}");
+                continue;
+            }
+            const bool fn = !is_void(md->ret);
+            const bool is_static = md->sym && md->sym->is_static;
+            std::string mhead = std::string(is_static ? "static " : "");
+            if (!is_static && !k.base_q.empty()) {
+                const bool ov = k.lang == "csharp" ? has_mod(md->mods, "override") : overrides(k, name, md->params.size());
+                if (!ov && overrides(k, name, md->params.size())) decline("the method " + k.qname + "." + name + " hides one of its base class (Swift can only override)");
+                if (ov) mhead += "override ";
+            }
+            line(mhead + "func " + ident(name) + params_text(*md) + (fn ? " -> " + ty(md->ret) : "") + " {");
+            ++depth_;
+            if (has_mod(md->mods, "abstract") && stmts.empty()) line("fatalError(\"abstract\")");
+            for (ir::Node* s : stmts) stmt(s);
+            --depth_;
+            line("}");
+        }
+        --depth_;
+        line("}");
+    }
+};
+
+}  // namespace
+
+std::vector<File> files(std::span<ir::Node* const> units) {
+    Emitter emitter(units);
+    return emitter.run();
+}
+
+std::optional<std::filesystem::path> find_swiftc() {
+    namespace stdfs = std::filesystem;
+    const auto is_file = [](const stdfs::path& p) {
+        std::error_code ec;
+        return stdfs::is_regular_file(p, ec);
+    };
+    if (const auto env = fs::get_env("CB_SWIFTC"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
+    if (const auto path = fs::get_env("PATH"))
+        for (const std::string_view dir : text::split(*path, ';'))
+            if (!dir.empty() && is_file(fs::from_text(dir) / "swiftc.exe")) return fs::from_text(dir) / "swiftc.exe";
+    for (const char* p : {"C:/Library/Developer/Toolchains/unknown-Asserts-development.xctoolchain/usr/bin/swiftc.exe", "C:/Program Files/Swift/bin/swiftc.exe"})
+        if (is_file(p)) return stdfs::path(p);
+    return std::nullopt;
+}
+
+}  // namespace cb::translate::backends::swift_l2

@@ -27,6 +27,8 @@
 #include "translate/backends/java.hpp"
 #include "translate/backends/pascal_l2.hpp"
 #include "translate/backends/vb6_l2.hpp"
+#include "translate/backends/objc_l2.hpp"
+#include "translate/backends/swift_l2.hpp"
 #include "translate/backends/rust_java.hpp"
 #include "translate/conform_internal.hpp"
 #include "translate/dotnet/package.hpp"
@@ -76,6 +78,8 @@ std::string ca_check(const std::string& tool) {
     if (tool == "rustc") return backends::rust_java::find_rustc() ? "" : "Rust (rustc.exe)";
     if (tool == "fpc") return backends::pascal_l2::find_fpc() ? "" : "Free Pascal (fpc.exe)";
     if (tool == "vb6") return backends::vb6_l2::find_vb6() ? "" : "Visual Basic 6 (VB6.EXE)";
+    if (tool == "clang") return backends::objc_l2::find_clang() ? "" : "clang";
+    if (tool == "swiftc") return backends::swift_l2::find_swiftc() ? "" : "Swift (swiftc.exe)";
     return "the tool " + tool;
 }
 
@@ -383,6 +387,12 @@ const std::vector<Adapter>& adapters() {
         {"vbnet", "c", {"dotnet"}, ca_c_vbnet},
         {"vb6", "csharp", {"vb6"}, ca_csharp_vb6},
         {"vb6", "c", {"vb6"}, ca_c_vb6},
+        {"objc", "java", {"clang"}, ca_java_objc},
+        {"objc", "csharp", {"clang"}, ca_csharp_objc},
+        {"objc", "c", {"clang"}, ca_c_objc},
+        {"swift", "java", {"swiftc"}, ca_java_swift},
+        {"swift", "csharp", {"swiftc"}, ca_csharp_swift},
+        {"swift", "c", {"swiftc"}, ca_c_swift},
     };
     return table;
 }

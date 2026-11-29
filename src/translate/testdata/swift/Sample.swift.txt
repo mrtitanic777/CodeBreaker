@@ -1,0 +1,46 @@
+==== main.swift
+// written by CodeBreaker's Swift back end
+import Foundation
+
+struct Pt {
+    var f_X: Int32 = 0
+    var f_Y: Int32 = 0
+}
+
+class Program {
+    static var f_Total: Int32 = 0
+    static func Sum(_ n: Int32) -> Int32 {
+        var s: Int32 = 0
+        do {
+            var i: Int32 = 1
+            while i <= n {
+                s &+= i
+                i &+= 1
+            }
+        }
+        return s
+    }
+    static func Scale(_ p: Pt, _ k: Int32) -> Int32 {
+        return (p.f_X &+ p.f_Y) &* k
+    }
+    static func Main() {
+        var p: Pt = Pt()
+        p.f_X = 3
+        p.f_Y = 4
+        Program.f_Total = Program.Sum(10)
+        print("sum=\(Program.f_Total)")
+        switch Program.f_Total % 3 {
+        case 0:
+            print("zero")
+            break
+        case 1, 2:
+            print("other")
+            break
+        default:
+            break
+        }
+        print("\(Program.Scale(p, 2))")
+    }
+}
+
+Program.Main()

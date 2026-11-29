@@ -1,0 +1,67 @@
+==== Program.m
+// written by CodeBreaker's Objective-C back end; build with -fwrapv
+#import <Foundation/Foundation.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+@class Program;
+
+typedef struct {
+    int f_X;
+    int f_Y;
+} Pt;
+
+static int Program_f_Total;
+
+@interface Program : NSObject {
+@public
+}
++ (int)Sum:(int)n;
++ (int)Scale:(Pt)p arg1:(int)k;
++ (void)Main;
+@end
+
+@implementation Program
++ (int)Sum:(int)n {
+    int s = 0;
+    {
+        int i = 1;
+        for (; i <= n; i++) {
+            s += i;
+        }
+    }
+    return s;
+}
++ (int)Scale:(Pt)p arg1:(int)k {
+    return (p.f_X + p.f_Y) * k;
+}
++ (void)Main {
+    Pt p = (Pt){0};
+    p.f_X = 3;
+    p.f_Y = 4;
+    Program_f_Total = [Program Sum:10];
+    printf("sum=%d\n", Program_f_Total);
+    switch (Program_f_Total % 3) {
+    case 0:
+        printf("zero\n");
+        break;
+    case 1:
+    case 2:
+        printf("other\n");
+        break;
+    }
+    printf("%d\n", [Program Scale:p arg1:2]);
+}
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+    }
+    return self;
+}
+@end
+
+int main(int argc, const char *argv[]) {
+    [Program Main];
+    return 0;
+}

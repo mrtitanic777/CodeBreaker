@@ -152,6 +152,24 @@ branches have none (`IIf` evaluates both). Registered as `vb6`; conformance adap
 None of the conformance corpus's programs is procedural enough for it (the C ones stop at pointers in `rules/c_csharp`, the C# ones use classes); the golden is a hand-frozen procedural sample (`testdata/vb6/Sample.l2.json`).
 The project file's overflow switch (`OverflowCheck=-1`) is written from memory of the .vbp format and is the first thing to check against a real VB6.
 
+## 4.4 Objective-C and Swift (2026-11-29)
+
+**Objective-C** (`translate/backends/objc_l2`). Objective-C is C with classes, so the emitter keeps C's own statements and operators (`for` that continues, `switch` that falls through, `goto`, `++` in an expression, `&&`, `?:`) and writes
+what Objective-C adds: `@interface`/`@implementation` with public instance variables, `-` and `+` methods whose selectors are the name and `arg1:`, `arg2:` ..., `[recv sel:a arg1:b]`, `[[Foo alloc] initWithArg0:a arg1:b]` for `new`,
+`[super ...]`, C structs for structs (value semantics), file-level statics for static fields, `main` calling the entry. Text is printf (a string is a `const char *`: literals and values formatted into the print); there is no String class to map.
+Signed overflow wraps as the source's does under `-fwrapv`. Rule sets: csharp, java, c (through `rules/c_csharp`).
+**Proved** as far as this machine allows: clang has the Objective-C front end but there is no Objective-C runtime (no `objc/objc.h`, no libobjc; MinGW's gcc has no `cc1obj`), so the adapters type-check the output with `clang -fsyntax-only
+-fobjc-runtime=gnustep-2.0` against a stand-in for `<Foundation/Foundation.h>` and report `skipped` ("type-checks; needs a runtime"), or `no-compile` when clang rejects it. `CB_OBJC_FLAGS` (compiler flags naming a GNUstep
+runtime) makes them build and run. What would run it: GNUstep with libobjc2 for Windows (the clang/MSYS2 `mingw-w64-clang-x86_64-gnustep-base` and `-libobjc2` packages, or the GNUstep Windows installer from gnustep.org; tens of MB).
+
+**Swift** (`translate/backends/swift_l2`). Swift is stricter than its sources, so the emitter writes out what they leave implicit: wrapping operators (`&+ &- &*`), `Int64(x)` where the source widens by itself, `T(truncatingIfNeeded:)`
+for a narrowing cast, a default value for every stored property, `override`, `inout`/`&` for ByRef, unlabelled parameters, `Foo!` for references so `nil` has a place, `default: break` on a switch, `print` with interpolation. Rule sets: csharp, java, c.
+**Not proved by running**: no Swift toolchain is installed; the adapters report `skipped` (CB_SWIFTC or `swiftc` on the PATH makes them build and run). What would prove it: Swift for Windows (swift.org/install/windows, the
+official installer `swift-<version>-RELEASE-windows10.exe` / winget `Swift.Toolchain`, about 400-600 MB with the SDK and runtime).
+Both decline, each with its reason: exceptions, arrays, characters, floating point in text, interfaces/protocols, generics, lambdas, delegates, properties, enumerations, labelled jumps, library members outside the table; Swift also
+a method that hides its base's (C#'s `new`), a `for` that continues, a switch that falls through, an assignment or increment whose value is used; Objective-C strings other than literals.
+A Swift or Objective-C program the detector finds names the `swift`/`objc` back end (still "not wired yet" for binaries).
+
 ## Rules
 
 - No back end reads source text; no front end knows a target (TRANSLATOR_DESIGN.md "The rules every change follows").

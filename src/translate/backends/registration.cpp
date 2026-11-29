@@ -130,4 +130,22 @@ void register_vb6_back_end(Registry& r) {
                    {"c", "translate conform", "writes the pointer-free C program as VB6 (through the rule set c), builds it with VB6.EXE and compares what it prints with the reference", {"vb6"}, false}}});
 }
 
+// Java, C# and C as Objective-C (backends/objc_l2) and as Swift (backends/swift_l2). Objective-C is type-checked with clang against a stand-in for Foundation (no runtime is installed to
+// run it: GNUstep's libobjc2 would); Swift is built with swiftc where it is installed. The proof is `translate conform`.
+void register_objc_back_end(Registry& r) {
+    r.add(BackEnd{"objc",
+                  "backends/objc_l2",
+                  {{"csharp", "translate conform", "writes the program as Objective-C and type-checks it with clang (runs it where a GNUstep runtime is configured)", {"clang"}, false},
+                   {"java", "translate conform", "writes the program as Objective-C and type-checks it with clang (runs it where a GNUstep runtime is configured)", {"clang"}, false},
+                   {"c", "translate conform", "writes the pointer-free C program as Objective-C (through the rule set c) and type-checks it with clang", {"clang"}, false}}});
+}
+
+void register_swift_back_end(Registry& r) {
+    r.add(BackEnd{"swift",
+                  "backends/swift_l2",
+                  {{"csharp", "translate conform", "writes the program as Swift, builds it with swiftc and compares what it prints with the reference", {"swiftc"}, false},
+                   {"java", "translate conform", "writes the program as Swift, builds it with swiftc and compares what it prints with the reference", {"swiftc"}, false},
+                   {"c", "translate conform", "writes the pointer-free C program as Swift (through the rule set c), builds it with swiftc and compares what it prints with the reference", {"swiftc"}, false}}});
+}
+
 }  // namespace cb::translate::registry

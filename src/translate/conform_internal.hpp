@@ -76,6 +76,14 @@ Outcome ca_c_vbnet(Job& job);
 Outcome ca_csharp_vb6(Job& job);
 Outcome ca_c_vb6(Job& job);
 
+// Java, C# and C programs written as Objective-C (type-checked with clang) and as Swift (built with swiftc): conform_adapters_objc.cpp, conform_adapters_swift.cpp.
+Outcome ca_java_objc(Job& job);
+Outcome ca_csharp_objc(Job& job);
+Outcome ca_c_objc(Job& job);
+Outcome ca_java_swift(Job& job);
+Outcome ca_csharp_swift(Job& job);
+Outcome ca_c_swift(Job& job);
+
 // A Refused outcome for a back end's `why` of the form "Decline: ...", a NoCompile outcome for any other.
 Outcome built_or_declined(const std::string& why);
 
