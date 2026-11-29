@@ -106,13 +106,18 @@ Measured by `engine.native_cpp.*` (each program decompiled by `convert`, compile
 | x86 /Od | 5 | 19 | yes | yes |
 | x86 /O2 | 5 | 19 | yes | yes |
 
-errors.cpp (all four builds): no class of its own has a virtual function, so there is no type information for it to be read from: 0 classes,
-the program comes back as C, as before.
+Exceptions: catches.cpp (virtual classes thrown and caught by reference and by value) comes back as `try { } catch (T& e) { }` and `throw` in all four builds, compiled and run the same (`engine.native_cpp.exceptions_...`): the unwinding tables (x86 FH3, x64 FH4) say which statements are in a try block, the handlers' funclets become the catch blocks.
 
-What is left: classes with no virtual function have no run-time type
-information, so errors.cpp (Ledger, Guard) comes back as free functions; exceptions (the EH tables are not read: try/catch/throw),
-std::string and std::vector (inlined template code reads as plain code), templates, the sizes of the classes (taken from the layout the
-code reads, not from the allocation sizes).
+std::string and std::vector: identified by signature, not decompiled. `config/symbols/runtime_signatures.json` holds the rows of a probe program compiled by the same Visual C++ toolset ("Visual C++ 14.51 x64/x86 /Od: C++ library templates"); a thin wrapper that looks like others' is told by what it calls (a row's name reads `name -> callee @offset`). `config/symbols/std_calls.txt` says how each identified function is written (decorated name, a tab, the C++ with `$n` the arguments). strings.cpp (greet, total, main) at /Od, x64 and x86: compiles and prints what the original prints (`engine.native_cpp.std_string_and_vector_...`).
+
+| build | zoo | catches | strings |
+|---|---|---|---|
+| x64 /Od | yes | yes | yes |
+| x64 /O2 | yes | yes | not yet |
+| x86 /Od | yes | yes | yes |
+| x86 /O2 | yes | yes | not yet |
+
+What is left: /O2 inlines the string and vector members (small-string and growth sequences read as plain code; they need an idiom matcher in L2), so strings and errors.cpp are not done there; classes with no virtual function have no run-time type information (errors.cpp's Ledger and Guard come back as free functions); templates; the sizes of the classes (taken from the layout the code reads). Known: the x86 main of a program with a stack cookie returns the cookie check's value as its exit code.
 
 ## 4.2 Pascal / Delphi (2026-11-29)
 
