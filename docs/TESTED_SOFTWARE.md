@@ -545,6 +545,22 @@ ILockable (interfaces of pure virtual functions), CommonUtil::CHResultException,
 one diverges (deps-differ) and two do not compile (one a decompiler error its C has too, one a pointer conversion C allows and C++
 does not).
 
+### A retail game: Sea of Thieves (2026-11-29, `convert`)
+
+| Program | Result |
+|---|---|
+| SeaOfThieves.exe (the launcher, 3,975,920 bytes, Visual C++ x64) | 6,009 functions judged in the win64 lane: 981 verified, 2,268 weak, 2,243 unverified, 84 do not compile, 1 no source, 449 runtime library. 273 s (693 s while `convert` still built the whole-file NASM source first; that is `convert --asm` now). Written as C: its RTTI names 23 classes but no member was recovered. Compiling every function as C++ took it to 0 verified (the decompiler's C converts integers and pointers implicitly), so that was reverted (docs/CPP_OUTPUT.md) |
+| SoTGame.exe (the game, 62,503,240 bytes) | refused in 0 s: its code is packed. It starts in an 11 MB `.boot` loader (an aPLib-style depacker), and its 116 MB code section holds 35 MB of 7.98-bit-entropy bytes on disk. `convert --asm` rebuilds the file identical (362 s), but flow finds only the loader's 448 functions (11,839 bytes of code) |
+
+## Packed Windows programs (UPX, formats/upx)
+
+Unpacked by `codebreaker unpack` / `extract FILE`, which `convert` does first (2026-11-29). The bar is UPX's own unpacker: the program
+that comes back is `upx -d`'s, byte for byte.
+
+| Program | Packed as | Result |
+|---|---|---|
+| Elgato Game Capture HD's uninstall.exe (542,612 bytes; the only UPX-packed program among 70,566 executables on this machine) | win32/pe, NRV2E (method 8), filter 0x26 (cto 0x02) | identical to `upx -d`: the 36,352-byte program, then its 517,524-byte installer data as it was |
+
 ## PlayStation 4, PlayStation 5 and Xbox One / Series homebrew (the ps4, ps5 and xboxone lanes)
 
 Open-source homebrew with published source and a stated licence, binaries only (GitHub releases), kept in `GitHub/homebrew-samples/{ps4,ps5,xboxone}/` (never run on this machine,

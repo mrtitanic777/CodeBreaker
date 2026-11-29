@@ -55,6 +55,7 @@
 #include "formats/detect.hpp"
 #include "formats/dos.hpp"
 #include "formats/inspect.hpp"
+#include "formats/upx.hpp"
 #include "formats/xbox/crypto/tools.hpp"
 #include "formats/xbox/disc_command.hpp"
 #include "formats/xbox/heavyiron.hpp"
@@ -88,7 +89,7 @@ namespace cb::app {
 
 namespace {
 
-constexpr auto kNative = std::to_array<std::string_view>({"info", "flat-thunk", "driver-build", "demangle", "dos-interrupts", "heavyiron", "dos-functions", "cab", "xex", "le-source", "pe-source", "ne-source", "resources", "source-score", "identify", "settings", "versions", "reach", "vxd", "ne-asm", "driver-source", "dos-source", "dos-build", "driver-judge", "exact", "analyze", "decompile", "place", "recompile", "recompile-project", "xenon-recompile", "classes", "xdk-match", "java", "xna", "build", "score16", "crypto", "xbox-disc", "xex-basic", "xenon-config", "switch-tables", "corpus-executables", "module", "scoreboard", "measure", "teeth", "sweep", "match", "repair", "invert", "mcp", "serve", "report", "cache", "tidy-state", "regress", "xex-imports", "xex-edit", "ppc-calls", "system-ui", "disc", "media", "gfx", "fonts", "build16", "names", "knowledge", "coverage", "progress", "facts", "origin", "driver-services", "boot-floppy", "judge-c-java", "judge-cs-cpp", "judge-py-cpp", "translate", "nasm", "dos-run", "convert", "app", "inspect", "extract", "check", "compare", "corpus", "lookup", "xbox", "disassemble", "assemble", "compile", "link"});   // (counted by the compiler)
+constexpr auto kNative = std::to_array<std::string_view>({"info", "flat-thunk", "driver-build", "demangle", "dos-interrupts", "heavyiron", "dos-functions", "cab", "unpack", "xex", "le-source", "pe-source", "ne-source", "resources", "source-score", "identify", "settings", "versions", "reach", "vxd", "ne-asm", "driver-source", "dos-source", "dos-build", "driver-judge", "exact", "analyze", "decompile", "place", "recompile", "recompile-project", "xenon-recompile", "classes", "xdk-match", "java", "xna", "build", "score16", "crypto", "xbox-disc", "xex-basic", "xenon-config", "switch-tables", "corpus-executables", "module", "scoreboard", "measure", "teeth", "sweep", "match", "repair", "invert", "mcp", "serve", "report", "cache", "tidy-state", "regress", "xex-imports", "xex-edit", "ppc-calls", "system-ui", "disc", "media", "gfx", "fonts", "build16", "names", "knowledge", "coverage", "progress", "facts", "origin", "driver-services", "boot-floppy", "judge-c-java", "judge-cs-cpp", "judge-py-cpp", "translate", "nasm", "dos-run", "convert", "app", "inspect", "extract", "check", "compare", "corpus", "lookup", "xbox", "disassemble", "assemble", "compile", "link"});   // (counted by the compiler)
 
 // The console's ordinal names: the knowledge base's xbox360 ordinals (config/knowledge/xbox360/ordinals.json).
 formats::xex_imports::OrdinalNames console_ordinal_names(const config::Config&) {
@@ -171,6 +172,36 @@ constexpr std::string_view kCabUsage =
     "       codebreaker cab extract <file.cab> <outdir> [names...]\n"
     "       codebreaker cab create <out.cab> <file-or-folder>... [--store]\n"
     "       codebreaker cab <file.cab | folder>      (a cabinet is extracted beside it; a folder becomes <folder>.cab beside it)\n";
+
+// unpack list FILE | unpack [extract] FILE [OUT]: a program packed by UPX; extract writes it, unpacked, into OUT (FILE.d by
+// default) under its own name.
+int unpack_command(std::span<const std::string> argv) {
+    namespace upx = formats::upx;
+    std::vector<std::string> args(argv.begin(), argv.end());
+    const bool list = !args.empty() && args[0] == "list";
+    if (!args.empty() && (args[0] == "list" || args[0] == "extract")) args.erase(args.begin());
+    if (args.empty() || args.size() > 2) throw UsageError("usage: unpack list FILE | unpack [extract] FILE [OUT]");
+    const std::filesystem::path input = fs::from_text(args[0]);
+    const Bytes file = fs::read_file(input);
+    if (list) {
+        const std::optional<upx::PackHeader> h = upx::find_pack_header(file);
+        if (!h) throw FormatError("upx", 0, fs::to_text(input.filename()) + " is not packed by UPX: no pack header");
+        out("{}: packed by UPX (header version {}, format {}), method {}, level {}, filter {:#04x} (cto {:#04x})\n", fs::to_text(input.filename()),
+            h->version, h->format, h->method, h->level, h->filter, h->filter_cto);
+        out("  {} bytes packed, {} unpacked; the original file was {} bytes\n", h->c_len, h->u_len, h->u_file_size);
+        return 0;
+    }
+    const upx::Unpacked u = upx::unpack(file);
+    const std::filesystem::path folder = args.size() == 2 ? fs::from_text(args[1]) : std::filesystem::path(input).concat(".d");
+    std::filesystem::create_directories(folder);
+    const std::filesystem::path written = folder / input.filename();
+    fs::write_file(written, u.file);
+    const std::size_t program = std::min<std::size_t>(u.header.u_file_size, u.file.size());
+    out("{}: unpacked, {} bytes{}: {}\n", fs::to_text(input.filename()), u.file.size(),
+        u.file.size() > program ? std::format(" (the program {}, then the {} bytes of data after it, as they were)", program, u.file.size() - program) : "",
+        fs::to_text(written));
+    return 0;
+}
 
 int cab_command(std::span<const std::string> argv) {
     namespace cab = formats::cab;
@@ -369,6 +400,7 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
 
     // cab list|extract|create: Microsoft cabinets, with no outside tool
     table.set("cab", [](std::span<const std::string> argv) -> int { return cab_command(argv); });
+    table.set("unpack", [](std::span<const std::string> argv) -> int { return unpack_command(argv); });
 
     // le-source <driver> [--out DIR]: a VxD as NASM source that reassembles to it (built by x86asm; out under <state>/le_source)
     source::le_writer::Environment le_env;

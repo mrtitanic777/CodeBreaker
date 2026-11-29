@@ -139,6 +139,94 @@ CB_TEST("formats.upx.nrv2b_gives_back_the_program_its_data_byte_for_byte", [] {
     CB_CHECK(moved >= 8);   // (words[] alone is eight)
 });
 
+// upx_tiny_upxd.exe is what UPX's own unpacker gives back (`upx -d`): unpack() gives back the same file, byte for byte.
+// It is the original but for what UPX does not keep: the debug directory, the IAT directory and the import hints.
+CB_TEST("formats.upx.unpack_gives_back_what_upx_d_does_byte_for_byte", [] {
+    const upx::Unpacked u = upx::unpack(packed());
+    const Bytes want = cb::fs::read_file(cb::testing::data_path("formats/testdata/upx_tiny_upxd.exe"));
+    CB_CHECK_EQ(u.file.size(), want.size());
+    std::size_t differ = 0, first = want.size();
+    for (std::size_t k = 0; k < std::min(u.file.size(), want.size()); ++k)
+        if (u.file[k] != want[k]) {
+            ++differ;
+            first = std::min(first, k);
+        }
+    CB_CHECK_EQ(differ, std::size_t{0});
+    CB_CHECK_EQ(first, want.size());
+    CB_CHECK_EQ(u.file.size(), static_cast<std::size_t>(u.header.u_file_size));
+});
+
+CB_TEST("formats.upx.ctok_unfilter_turns_back_calls_jumps_and_conditional_jumps", [] {
+    // at 0: call to 0x20 (E8, operand 1); at 5: jz to 0x30 (0F 84, operand 7): stored big-endian as the target less one's own
+    // place, and the operand's first byte the marker; an E8 whose operand does not start with the marker is left alone
+    Bytes code = {0xE8, 0x00, 0x00, 0x00, 0x20, 0x0F, 0x84, 0x00, 0x00, 0x00, 0x30, 0xE8, 0x55, 0x01, 0x02, 0x03, 0x90, 0x90, 0x90, 0x90, 0x90};
+    upx::unfilter(code, 0x49, 0x00, 0);
+    CB_CHECK_EQ(le(code, 1, 4), std::uint64_t{0x20 - 1});   // target less (place of operand) = 0x20 - 1
+    CB_CHECK_EQ(le(code, 7, 4), std::uint64_t{0x30 - 7});
+    CB_CHECK_EQ(code[12], std::uint8_t{0x55});
+    Bytes no_jcc = {0x0F, 0x84, 0x00, 0x00, 0x00, 0x30, 0x90, 0x90, 0x90, 0x90, 0x90};
+    upx::unfilter(no_jcc, 0x46, 0x00, 0);   // 0x46: calls and jumps only
+    CB_CHECK_EQ(be(no_jcc, 2, 4), std::uint64_t{0x30});
+    CB_CHECK_THROWS_AS(cb::FormatError, upx::unfilter(code, 0x36, 0x00, 0));   // (ctoj: not one a Windows file carries)
+});
+
+// The same program built 32-bit (Visual C++ x86 /O1 /MD) and packed with every filter UPX's win32/pe packer tries
+// (`upx --nrv2b -9 --filter=0xNN`: upx_tiny32_fNN.exe): each unpacks to what `upx -d` gives back, which is one file for all
+// of them (upx_tiny32_upxd.exe).
+CB_TEST("formats.upx.a_32_bit_program_unpacks_byte_for_byte_whatever_its_filter", [] {
+    const Bytes want = cb::fs::read_file(cb::testing::data_path("formats/testdata/upx_tiny32_upxd.exe"));
+    for (const char* id : {"11", "12", "13", "14", "15", "16", "24", "25", "26", "46", "49"}) {
+        const Bytes file = cb::fs::read_file(cb::testing::data_path(std::string("formats/testdata/upx_tiny32_f") + id + ".exe"));
+        const auto h = upx::find_pack_header(file);
+        CB_CHECK(h.has_value());
+        CB_CHECK_EQ(static_cast<int>(h->filter), std::stoi(id, nullptr, 16));
+        const upx::Unpacked u = upx::unpack(file);
+        if (u.file != want) std::fprintf(stderr, "  (filter 0x%s: %zu bytes, %s)\n", id, u.file.size(), u.file.size() == want.size() ? "bytes differ" : "size differs");
+        CB_CHECK(u.file == want);
+    }
+});
+
+// A program with resources (upx_tiny_res.rc: an icon of two images, a string table, raw data, version information, and the
+// manifest the linker embeds), and a DLL with two exports and a forwarder (upx_tiny_dll.c, /EXPORT:Snooze=KERNEL32.Sleep),
+// 64- and 32-bit: UPX moves the resources it keeps uncompressed and the DLL's exports; each unpacks to what `upx -d` gives.
+CB_TEST("formats.upx.resources_and_exports_come_back_where_they_were", [] {
+    for (const char* name : {"upx_tiny_res", "upx_tiny_dll64", "upx_tiny_dll32"}) {
+        const std::string ext = std::string(name) == "upx_tiny_res" ? ".exe" : ".dll";
+        const Bytes file = cb::fs::read_file(cb::testing::data_path(std::string("formats/testdata/") + name + "_packed" + ext));
+        const Bytes want = cb::fs::read_file(cb::testing::data_path(std::string("formats/testdata/") + name + "_upxd" + ext));
+        const upx::Unpacked u = upx::unpack(file);
+        if (u.file != want) {
+            std::size_t first = 0;
+            while (first < std::min(u.file.size(), want.size()) && u.file[first] == want[first]) ++first;
+            std::fprintf(stderr, "  (%s: %zu bytes, want %zu; first difference at %#zx)\n", name, u.file.size(), want.size(), first);
+        }
+        CB_CHECK(u.file == want);
+    }
+});
+
+// The same programs packed with UCL's other methods (`upx --nrv2d -9`, `--nrv2e -9`: what UPX picks at its highest levels):
+// the program that comes back does not depend on the method.
+CB_TEST("formats.upx.nrv2d_nrv2e_and_lzma_unpack_to_the_same_program", [] {
+    const struct {
+        const char* packed;
+        const char* want;
+        std::uint8_t method;
+    } cases[] = {{"upx_tiny_nrv2d.exe", "upx_tiny_upxd.exe", upx::kNrv2dLe32},
+                 {"upx_tiny_nrv2e.exe", "upx_tiny_upxd.exe", upx::kNrv2eLe32},
+                 {"upx_tiny32_nrv2d.exe", "upx_tiny32_upxd.exe", upx::kNrv2dLe32},
+                 {"upx_tiny32_nrv2e.exe", "upx_tiny32_upxd.exe", upx::kNrv2eLe32},
+                 // (`upx --lzma -9` of upx_tiny.c with a 32 KB table, table[k] = ((k * k) >> 3) & 0xFF, printed at
+                 // table[argc * 977 % 32768] before the words: LZMA's loader is too large for the tiny program to shrink)
+                 {"upx_tiny_big_lzma.exe", "upx_tiny_big_upxd.exe", upx::kLzma}};
+    for (const auto& c : cases) {
+        const Bytes file = cb::fs::read_file(cb::testing::data_path(std::string("formats/testdata/") + c.packed));
+        const auto h = upx::find_pack_header(file);
+        CB_CHECK(h.has_value() && h->method == c.method);
+        CB_CHECK(upx::unpack(file).file == cb::fs::read_file(cb::testing::data_path(std::string("formats/testdata/") + c.want)));
+    }
+    CB_CHECK_THROWS_AS(cb::FormatError, (void)upx::nrv_decompress(ByteView{}, 0, upx::kLzma));
+});
+
 CB_TEST("formats.upx.a_damaged_stream_is_refused", [] {
     Bytes file = packed();
     const auto h = upx::find_pack_header(file);

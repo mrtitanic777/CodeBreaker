@@ -64,6 +64,7 @@ constexpr Mode kModes[] = {
     {"extract", "--fonts",       "fonts",             std::nullopt},
     {"extract", "--system-ui",   "system-ui",         std::nullopt},
     {"extract", "--basic",       "xex-basic",         std::nullopt},
+    {"extract", "--unpack",      "unpack",            std::nullopt},
     // build FOLDER: make it again from its source folder
     {"build", "",                "build",             std::nullopt},
     {"build", "--module",        "build",             std::nullopt},
@@ -175,7 +176,7 @@ struct Extractor {
 constexpr Extractor kExtractors[] = {
     {"cab", "list", "extract"},      {"media", "list", "extract"},  {"xbox-disc", "files", "unpack"}, {"heavyiron", "list", "extract"},
     {"gfx", "scan", "images"},       {"xex", "list", "extract"},    {"fonts", "", ""},                {"system-ui", "", ""},
-    {"xex-basic", "", ""},
+    {"xex-basic", "", ""},           {"unpack", "list", "extract"},
 };
 
 Route extract_with(std::string_view command, std::vector<std::string> args) {
@@ -206,9 +207,10 @@ std::optional<Route> route_extract(std::span<const std::string> args, const Prob
         case Kind::Gfx: return extract_with("gfx", rest);
         case Kind::Font: return extract_with("fonts", rest);
         case Kind::Xex: return extract_with("xex", rest);
+        case Kind::Pe: return extract_with("unpack", rest);   // (a Windows program holds the one its packer packed)
         default: break;
     }
-    throw UsageError(std::format("extract: cannot tell what to take out of '{}' (a cabinet, disc image, package, archive or font); name the kind: --cab, --media, --xbox-disc, --heavyiron, --gfx, --fonts, --system-ui or --basic",
+    throw UsageError(std::format("extract: cannot tell what to take out of '{}' (a cabinet, disc image, package, archive, font or packed program); name the kind: --cab, --media, --xbox-disc, --heavyiron, --gfx, --fonts, --system-ui, --basic or --unpack",
                                  inputs_of(args).front()));
 }
 
@@ -461,7 +463,7 @@ constexpr Picks kPicks[] = {
      "asks for one thing in particular, as its option below."},
     {"extract",
      "Looks at FILE and takes the files out: a cabinet, a floppy, hard-disk or CD image, an Xbox 360 package or disc, a game archive, a menu, a\n"
-     "font, an Xbox 360 program. `extract FILE OUT` writes them to OUT; `extract FILE --list` only lists them."},
+     "font, an Xbox 360 program, the program a packer (UPX) packed. `extract FILE OUT` writes them to OUT; `extract FILE --list` only lists them."},
     {"build",
      "FOLDER is a source folder; build looks at what is in it: a driver's assembly, a DOS program's assembly, or a 16-bit DLL's C. A .toml file is a\n"
      "recompiler configuration. A module name or a file is the whole-module build, as before. Name the kind to be sure."},

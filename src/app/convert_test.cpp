@@ -414,6 +414,24 @@ CB_TEST("app.convert.a_packed_64_bit_program_is_refused_at_once_and_says_why", [
     CB_CHECK(std::ranges::find(done.stages, State::Decompiling) == done.stages.end());   // (refused while opening it)
 });
 
+CB_TEST("app.convert.a_program_packed_by_upx_is_unpacked_then_converted", [] {
+    CvFixture f;
+    f.input = f.dir.path() / "upx_tiny_nrv2b.exe";
+    stdfs::copy_file(testing::data_path("formats/testdata/upx_tiny_nrv2b.exe"), f.input);
+    const Outcome done = convert(f.request(), standard_planner(), f.listener(), f.cancel);
+    CB_CHECK_EQ(done.route, "upx+pe64");
+    CB_CHECK(!done.stages.empty() && done.stages.size() > 1 && done.stages[1] == State::Unpacking);
+    // the program it held, as `upx -d` gives it back, kept beside the source
+    CB_CHECK(stdfs::exists(done.output / "unpacked" / "upx_tiny_nrv2b.exe"));
+    CB_CHECK(fs::read_file(done.output / "unpacked" / "upx_tiny_nrv2b.exe") == fs::read_file(testing::data_path("formats/testdata/upx_tiny_upxd.exe")));
+    if (done.state == State::Failed) {   // (the decompiler program is not set up)
+        CB_CHECK(done.message.find("decompiler") != std::string::npos);
+        return;
+    }
+    CB_CHECK(done.state == State::Done);
+    CB_CHECK(stdfs::exists(done.output / "upx_tiny_nrv2b.c") || stdfs::exists(done.output / "upx_tiny_nrv2b.cpp"));
+});
+
 CB_TEST("app.convert.a_windows_program_for_arm64_is_refused_and_names_the_processor", [] {
     CvFixture f;
     Bytes pe = formats::xboxone_test::pe(false);

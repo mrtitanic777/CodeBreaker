@@ -6,6 +6,8 @@
 //   Windows 64-bit (PE32+, x64)                                             Opening, Decompiling (C, or C++ for a program written in C++),
 //                                                                           Checking (the source built with Visual C++ x64 and each function run beside
 //                                                                           the original, as `check` does: convert_judge.hpp, for any route whose lane judges)
+//   a Windows program packed by UPX (32- or 64-bit)                         Unpacking (formats/upx: the program as `upx -d` gives it back,
+//                                                                           kept as unpacked/<name>), then the route of the program it held
 //   a .NET program (a PE with a CLR header, 32- or 64-bit)                  Opening, Decompiling (its C#: ILSpy, after de4dot when it was
 //                                                                           obfuscated; xna/run)
 //   a console cartridge, disc executable or snapshot of a registered lane   Opening, Disassembling (its machine's assembly source)
@@ -42,6 +44,7 @@
 #include "formats/detect.hpp"
 #include "formats/media.hpp"
 #include "formats/pe.hpp"
+#include "formats/upx.hpp"
 #include "java/port.hpp"
 #include "java/tools.hpp"
 #include "source/dos_writer.hpp"
@@ -302,6 +305,33 @@ Route cv_pe64_route() {
     return judged(std::move(route));   // (the win64 lane judges it: convert_judge.hpp)
 }
 
+// A Windows program packed by UPX: unpacked first (formats/upx, as `upx -d` gives it back) into <work>/unpacked/<its name>,
+// then converted by the route of the program it held.
+bool cv_upx_packed(const stdfs::path& input) {
+    try {
+        return formats::upx::find_pack_header(fs::read_file(input)).has_value();
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
+Route cv_upx_route(Route inner) {
+    Route route = std::move(inner);
+    route.name = "upx+" + route.name;
+    route.stages.insert(route.stages.begin(), State::Unpacking);
+    route.run = [run = std::move(route.run)](Reporter& r, const stdfs::path& input, const stdfs::path& work) {
+        r.enter(State::Unpacking);
+        const formats::upx::Unpacked u = formats::upx::unpack(fs::read_file(input));
+        const stdfs::path program = work / "unpacked" / input.filename();
+        stdfs::create_directories(program.parent_path());
+        fs::write_file(program, u.file);
+        r.count(1, 1, std::format("unpacked from UPX: {} bytes", u.file.size()));
+        r.check();
+        run(r, program, work);
+    };
+    return route;
+}
+
 // A .NET program: its C#, as ILSpy writes it (a project: .csproj and a .cs file per class), after de4dot when an obfuscator was over it.
 Route cv_dotnet_route() {
     Route route;
@@ -519,10 +549,17 @@ Plan cv_plan(const stdfs::path& input) {
     if (lane) {
         if (plan.what.empty()) plan.what = std::string("Windows or DOS program (") + formats::detect::lane_name(*lane) + ")";
         switch (*lane) {
-            case formats::detect::Lane::Pe:
+            case formats::detect::Lane::Pe: {
                 // (.NET first: its code is the CLR's, whatever processor the header names)
-                plan.route = formats::pe::is_dotnet_file(input) ? cv_dotnet_route() : cv_is_pe64(input) ? cv_pe64_route() : cv_mz_route(CvMz::Pe, "pe");
+                const bool dotnet = formats::pe::is_dotnet_file(input);
+                Route route = dotnet ? cv_dotnet_route() : cv_is_pe64(input) ? cv_pe64_route() : cv_mz_route(CvMz::Pe, "pe");
+                if (!dotnet && cv_upx_packed(input)) {
+                    plan.what += ", packed by UPX";
+                    route = cv_upx_route(std::move(route));
+                }
+                plan.route = std::move(route);
                 break;
+            }
             case formats::detect::Lane::Ne: plan.route = cv_mz_route(CvMz::Ne, "ne"); break;
             case formats::detect::Lane::Le: plan.route = cv_mz_route(CvMz::Le, "le"); break;
             case formats::detect::Lane::Dos: plan.route = cv_mz_route(CvMz::Dos, "dos"); break;
