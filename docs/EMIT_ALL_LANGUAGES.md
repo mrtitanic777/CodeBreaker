@@ -128,6 +128,25 @@ multi-dimensional arrays, varargs, operators and indexers a program defines, enu
 Status of the corpus (golden text only; nothing was compiled, since Free Pascal is not installed here): see the `translate.pascal_l2` tests. To prove it by running: Free Pascal 3.2.2 for Windows
 (freepascal.org/download.html, or its SourceForge project "freepascal"; the `i386-win32` installer is about 70 MB and carries the x86_64 compiler; Lazarus is not needed), with `fpc.exe` on the PATH or in `CB_FPC`.
 
+## 4.3 VB.NET and VB6 (2026-11-29)
+
+**VB.NET** (`translate/backends/vbnet_l2`). VB.NET runs on the .NET a C# program does, so the emitter writes a C# program's library as it is (`System.Console.WriteLine`, `List(Of T)`, `String.Join`) and writes out what the languages do
+differently: `\` for integer division, `Mod`, `AndAlso`/`OrElse`, `Is`/`IsNot`, `If(c, a, b)`, `Select Case`, `For Each`, `Implements I.m` on each interface member, `Shadows`, `Overrides`/`Overridable`/`MustOverride`,
+`ParamArray`, `ByRef`, properties, structures, enumerations, delegates, lambdas, generics with constraints, `Try/Catch When/Finally`, `GoTo`; the conversions C# makes between the narrow integers (VB's arithmetic on a Byte stays a Byte: the operands are widened to the
+result's type), a float cast truncates (`CInt` rounds), constants are folded here (VB rejects the overflow of one), arithmetic is unchecked (`-removeintchecks+`). Rule sets by `Unit.lang`: `csharp` as it is; `java` (System.out, String, Math,
+exceptions as .NET's; a boolean in text is true/false; a double in text is declined: Java and .NET write it differently); `c` through `rules/c_csharp`. It is registered (`vbnet`), has conformance adapters, and is **proved by running**: the adapters
+compile with the SDK's own Roslyn (`vbc.dll`, with a response file, no project and no restore, as the C# programs are with `csc.dll`) and run on the installed runtime.
+Declined, each with its reason: operators and indexers a program defines, `init` accessors, records, events, iterators, async, checked arithmetic, pattern variables, switches that fall through, labelled jumps, a `for` that continues, Java's library
+outside the table, interface default and static methods, method references. A VB.NET assembly the detector finds names the `vbnet` back end (`backend | vbnet | * | vbnet`); the .NET decompiler's output still goes through the C# back end only.
+
+**VB6** (`translate/backends/vb6_l2`). VB6 has no inheritance, constructors with arguments, generics, lambdas, try/catch, operator overloading, unsigned or 64-bit integers, shifts or `continue`; what survives is the procedural core and plain value types:
+the static members of one class as a module (`Module1.bas`), structs as `Type` (a Type cannot be passed `ByVal`: it is passed `ByRef` and copied on entry), `Long`/`Integer`/`Byte`/`Boolean`/`Single`/`Double`/`String`, arrays, If/Select/Do loops,
+`Exit`, `GoTo`, a console writer over the Win32 API (`CbRt.bas`), a project file (`Program.vbp`, with the integer overflow checks removed so arithmetic wraps). `&&` and `||` are written only where the right side has no effect (VB6 has no short circuit), `?:` only where both
+branches have none (`IIf` evaluates both). Registered as `vb6`; conformance adapters run it where `VB6.EXE` is installed (`CB_VB6`, or `C:/Program Files (x86)/Microsoft Visual Studio/VB98`) and say `skipped` otherwise.
+**Not proved by running**: there is no VB6 compiler here. What proves it: Visual Basic 6.0 (Visual Studio 6.0 Professional or Enterprise, Service Pack 6; commercial, no longer sold: a licensed copy is needed) with `VB6.EXE /make`; the golden text and the reasons are held by `translate.vb6_l2`.
+None of the conformance corpus's programs is procedural enough for it (the C ones stop at pointers in `rules/c_csharp`, the C# ones use classes); the golden is a hand-frozen procedural sample (`testdata/vb6/Sample.l2.json`).
+The project file's overflow switch (`OverflowCheck=-1`) is written from memory of the .vbp format and is the first thing to check against a real VB6.
+
 ## Rules
 
 - No back end reads source text; no front end knows a target (TRANSLATOR_DESIGN.md "The rules every change follows").
