@@ -15,15 +15,15 @@
 namespace {
 
 namespace jl = cb::translate::backends::java_l2;
-namespace ir = cb::translate::ir;
+namespace l2ir = cb::translate::ir;   // (not "ir": in the unity build another test of this chunk names cb::java::ir so)
 using cb::Json;
 namespace stdfs = std::filesystem;
 
 stdfs::path data(const std::string& relative) { return cb::testing::data_path("translate/testdata/" + relative); }
 
 // the units of a corpus program (units/0.json ...)
-std::vector<ir::Node*> corpus_units(cb::Arena& arena, const std::string& name) {
-    std::vector<ir::Node*> units;
+std::vector<l2ir::Node*> corpus_units(cb::Arena& arena, const std::string& name) {
+    std::vector<l2ir::Node*> units;
     const stdfs::path dir = data("cpp03/" + name + "/units");
     for (std::size_t i = 0;; ++i) {
         const stdfs::path file = dir / (std::to_string(i) + ".json");
@@ -34,22 +34,22 @@ std::vector<ir::Node*> corpus_units(cb::Arena& arena, const std::string& name) {
     return units;
 }
 
-std::vector<ir::Node*> own_units(cb::Arena& arena, const std::string& name) {
-    std::vector<ir::Node*> units;
+std::vector<l2ir::Node*> own_units(cb::Arena& arena, const std::string& name) {
+    std::vector<l2ir::Node*> units;
     const Json docs = cb::json::load(data("c_java/" + name + "/units.l2.json"));
     for (const Json& doc : docs) units.push_back(cb::translate::l2::from_json(arena, doc));
     return units;
 }
 
 // The class whose static main(String[]) runs: the first.
-std::string main_class(const std::vector<ir::Node*>& units) {
-    for (ir::Node* node : units) {
-        const auto* unit = ir::get<ir::Unit>(node);
-        for (ir::Node* type : unit->types) {
-            const auto* cls = ir::get<ir::ClassDecl>(type);
+std::string main_class(const std::vector<l2ir::Node*>& units) {
+    for (l2ir::Node* node : units) {
+        const auto* unit = l2ir::get<l2ir::Unit>(node);
+        for (l2ir::Node* type : unit->types) {
+            const auto* cls = l2ir::get<l2ir::ClassDecl>(type);
             if (cls == nullptr || !cls->name) continue;
-            for (ir::Node* member : cls->members) {
-                const auto* m = ir::get<ir::MethodDecl>(member);
+            for (l2ir::Node* member : cls->members) {
+                const auto* m = l2ir::get<l2ir::MethodDecl>(member);
                 if (m != nullptr && m->name == "main" && m->sym && m->sym->is_static && m->params.size() == 1)
                     return unit->package && !unit->package->empty() ? *unit->package + "." + *cls->name : *cls->name;
             }
@@ -86,7 +86,7 @@ std::string run_written(const std::vector<jl::File>& files, const std::string& m
     return cb::text::replace_all(std::string(cb::text::sanitize_utf8(cb::as_text(ran.out))), "\r\n", "\n");
 }
 
-void check_runs(std::vector<ir::Node*> units, const std::string& expected_file) {
+void check_runs(std::vector<l2ir::Node*> units, const std::string& expected_file) {
     std::vector<jl::File> files;
     try {
         files = jl::files(units);
@@ -123,12 +123,12 @@ CB_TEST("translate.java_l2.runs.calc", [] {
     check_runs(corpus_units(arena, "calc"), "cpp17/calc.jvm.txt");
 });
 CB_TEST("translate.java_l2.types", [] {
-    CB_CHECK_EQ(jl::type_text(ir::i32_type()), "int");
-    CB_CHECK_EQ(jl::type_text(ir::class_type("java.lang.String")), "String");
-    CB_CHECK_EQ(jl::type_text(ir::array_of(ir::class_type("java.util.List", {ir::class_type("java.lang.Integer")}))), "java.util.List<Integer>[]");
+    CB_CHECK_EQ(jl::type_text(l2ir::i32_type()), "int");
+    CB_CHECK_EQ(jl::type_text(l2ir::class_type("java.lang.String")), "String");
+    CB_CHECK_EQ(jl::type_text(l2ir::array_of(l2ir::class_type("java.util.List", {l2ir::class_type("java.lang.Integer")}))), "java.util.List<Integer>[]");
     bool declined = false;
     try {
-        (void)jl::type_text(ir::prim_type(ir::Prim::U32));
+        (void)jl::type_text(l2ir::prim_type(l2ir::Prim::U32));
     } catch (const jl::Decline&) {
         declined = true;
     }
