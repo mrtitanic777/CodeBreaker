@@ -107,3 +107,23 @@ Then the hand parsing is deleted: the reader keeps what the format means (a text
 end, which table is which), the layout is the description's.
 
 Order: xpr, xur, xzp, xdbf, mz; then iso, pck, cab, xbe, the ELF family, nro, ps3, vita, orbis; then OMF.
+
+## Hand-over (2026-11-29, paused)
+
+Not committed, saved as `work/unify-fmt/wip.patch` (against 2e7e0adab; it applies with `git apply`):
+
+* format_gen streams arrays: `struct Each` in `Options`, a `std::function<void(const T&)>` per array no expression
+  names (`Directory_slots`, `Tables_symbols`, `Module_records` ...); a streamed array hands each element over as it is
+  read and keeps none; what the function throws comes out of the read even from under a `try`
+  (`rt::Handed`/`rt::hand` in format_gen_runtime.hpp). Test formats.format_gen.streamed_elements_are_the_kept_ones.
+* iso9660, nro and orbis ported (from work/unify-fmt/ported/) onto streams: the directory slots, the dynamic table,
+  the symbol and relocation tables are no longer built as vectors; nro reads each symbol table's section header again
+  with the part `symbols` and streams it.
+* omf: records() and read() on gen::omf (bf0e25c10's engine port turned into typed members, Module_records streamed).
+
+State: it builds (format_check, cb_tests_formats). Not yet proven: the "after" `format_check --readers` digests (the
+"before" ones are in work/unify-fmt/proof/before_{main,x360,iso}.txt from fc_before.exe; before_omf was cut off), the
+bench (work/unify-fmt/proof/bench.sh, hand fc_before.exe against fc_after.exe; table with btab.py), the default unity
+cb_tests. cb_tests_formats alone fails 13 formats.detect.* tests and segfaults after formats.media_command.* when run as
+a whole; each passes or fails the same run alone, so check against the default unity cb_tests (838/838 at HEAD) before
+blaming the patch. A reader moves only if it is no slower.
