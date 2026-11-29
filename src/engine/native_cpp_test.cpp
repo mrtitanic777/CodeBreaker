@@ -150,6 +150,7 @@ CB_TEST("engine.native_cpp.std_string_and_vector_come_back_as_library_calls_that
     if (!ready(config)) return;
     fs::ScopedTempDir state("cb-native-cpp-state");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
+    const fs::ScopedEnv std_route("CB_CPP_STD", "1");   // (a program without a class of its own comes back as C++ only when asked)
     LaneKit kit(config::Config::load(config->checkout_root()));
     for (const char* build : {"strings_x64_Od", "strings_x86_Od"}) {
         const Measured m = measure(kit, build, std::string(build).find("x86") != std::string::npos ? "x86" : "x64");
@@ -157,4 +158,21 @@ CB_TEST("engine.native_cpp.std_string_and_vector_come_back_as_library_calls_that
         CB_CHECK(m.compiled);
         CB_CHECK(m.same);
     }
+});
+
+// A program the class model does not hold whole comes back as C, every function of it: a program with no class of its own (strings.cpp) is written as C++ only when asked.
+CB_TEST("engine.native_cpp.a_program_without_classes_of_its_own_comes_back_whole_as_c_unless_asked", [] {
+    CB_WINDOWS_ONLY("it reads a Windows program");
+    std::optional<config::Config> config;
+    if (!ready(config)) return;
+    fs::ScopedTempDir state("cb-native-cpp-state");
+    const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
+    LaneKit kit(config::Config::load(config->checkout_root()));
+    fs::ScopedTempDir dir("cb-native-cpp");
+    const stdfs::path exe = dir.path() / "strings_x64_Od.exe";
+    stdfs::copy_file(testing::data_path("decompile/testdata/native_cpp/strings_x64_Od.exe"), exe);
+    const decompile::decompiler::AsC c = kit.decompiler().as_c(exe);
+    CB_CHECK(c.text.find("A C++ program recovered") == std::string::npos);   // (C: the plain functions are all there)
+    CB_CHECK(c.text.find("sub_001000") != std::string::npos);
+    CB_CHECK(c.text.find("sub_0010E0") != std::string::npos);
 });

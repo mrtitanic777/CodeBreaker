@@ -37,3 +37,7 @@
 ?_Unchecked_begin@?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QBEPBDXZ	reinterpret_cast<std::uint64_t>(reinterpret_cast<const std::string*>($0)->c_str())
 ?length@?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@QBEIXZ	reinterpret_cast<const std::string*>($0)->size()
 ?size@?$vector@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@V?$allocator@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@2@@std@@QBEIXZ	reinterpret_cast<std::vector<std::string>*>($0)->size()
+?_Xlength_error@std@@YAXPEBD@Z	std::_Xlength_error(reinterpret_cast<const char*>($0))
+?_Xlength_error@std@@YAXPBD@Z	std::_Xlength_error(reinterpret_cast<const char*>($0))
+?_Xlen_string@std@@YAXXZ	std::_Xlen_string()
+?_Throw_bad_array_new_length@std@@YAXXZ	std::_Throw_bad_array_new_length()

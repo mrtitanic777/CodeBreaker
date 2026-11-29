@@ -239,6 +239,15 @@ DosLibrary lanes_dos_library(Decompiler& decompiler, describe::DosDescription& d
     return out;
 }
 
+// A program that has no class of its own but uses the C++ library's string and vector is written as C++ only when asked (CB_CPP_STD=1): the unit
+// holds the class model and the functions the program's entry reaches, not yet every function of a big program (the whole of it comes back as C).
+bool lanes_std_route() { return fs::get_env("CB_CPP_STD").value_or("") == "1"; }
+
+// The unit the class model makes holds the classes' members and the functions the program's entry reaches; a program whose other functions it leaves out (a big one: its
+// plain functions are the bulk of it) is not written from it -- the whole of it comes back as C, as before, and the Language line says so. The few functions a small program
+// leaves out are the runtime's own (its start-up code that no call of the program reaches).
+bool lanes_unit_holds_program(const cpp_l2::Stats& stats) { return stats.dropped_free <= 100; }
+
 // How a call of an identified function of the C++ library is written: config/symbols/std_calls.txt (a decorated name, a tab, the C++).
 std::map<std::string, std::string> lanes_std_calls(const std::filesystem::path& checkout) {
     std::map<std::string, std::string> out;
@@ -745,7 +754,7 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
                        l2 = attempt(false);
                    }
                    if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "6") std::fprintf(stderr, "lanes: x86 unit %d methods %zu std_calls %zu unwritten %zu\n", l2.unit != nullptr ? 1 : 0, static_cast<std::size_t>(l2.stats.methods), static_cast<std::size_t>(l2.stats.std_calls), static_cast<std::size_t>(l2.stats.std_unwritten));
-                   if (l2.unit == nullptr || (l2.stats.methods == 0 && l2.stats.std_calls == 0)) return false;
+                   if (l2.unit == nullptr || !lanes_unit_holds_program(l2.stats) || (l2.stats.methods == 0 && !(l2.stats.std_calls > 0 && lanes_std_route()))) return false;
                    translate::ir::Node* units[] = {l2.unit};
                    native_text = translate::cpp17tree::native::write(units).text;
                    cpp_file = stem.substr(0, stem.rfind('.')) + ".cpp";
@@ -842,7 +851,7 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
                         if (const auto va = text::parse_int<std::uint64_t>(p[1], 16)) all_names[static_cast<Va>(*va)] = std::string(p[2]);
                 }
                 const cpp_l2::Recovered l2 = cpp_l2::recover({&classes, nullptr, &image, &all_names, &r.by_va, &trees, &std_calls, arena_.get(), stem});
-                if (l2.unit != nullptr && (l2.stats.methods > 0 || l2.stats.std_calls > 0)) {
+                if (l2.unit != nullptr && lanes_unit_holds_program(l2.stats) && (l2.stats.methods > 0 || (l2.stats.std_calls > 0 && lanes_std_route()))) {
                     translate::ir::Node* units[] = {l2.unit};
                     native_text = translate::cpp17tree::native::write(units).text;
                     cpp_file = stem.substr(0, stem.rfind('.')) + ".cpp";

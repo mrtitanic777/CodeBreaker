@@ -1201,6 +1201,7 @@ Node* Recoverer::recognise_call(Node* n, Ctx& c) {
         std::fprintf(stderr, "cpp_l2: unresolved %s named '%s'\n", nm->sym->name.c_str(), in_.names->contains(*va) ? in_.names->at(*va).c_str() : "-");
     auto sized = [&](Node* arg) { return mk_.cast(arg, ir::class_type("uint8")); };
     if (name.starts_with("??2@") || name.starts_with("__2_") || name == "operator new") {
+        if (call->args.empty()) call->args.push_back(mk_.lit(0, ir::class_type("uint8")));   // (the size was in a register the engine lost track of: no size is known)
         if (!call->args.empty()) call->args[0] = sized(call->args[0]);
         if (call->args.size() > 1) call->args.resize(1);   // (the 32-bit one takes a second word: the caller's)
         const TypeP kept = n->type;
@@ -1240,6 +1241,21 @@ Node* Recoverer::recognise_call(Node* n, Ctx& c) {
     if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "6" && va)
         std::fprintf(stderr, "cpp_l2: call %s va=%llx in functions %d names '%s'\n", name.c_str(), static_cast<unsigned long long>(*va), fn_at_.contains(*va) ? 1 : 0,
                      in_.names->contains(*va) ? in_.names->at(*va).c_str() : "-");
+    if (in_.std_calls != nullptr && name.starts_with("_"))   // (a call the engine itself names as the library's: by that name)
+        if (const auto how = [&] {
+                auto found = std_by_id_.end();   // (a form for a constant argument first: the address of a string of the program, as against an object)
+                for (std::size_t k = 0; k < call->args.size() && found == std_by_id_.end(); ++k)
+                    if (is_constant(call->args[k]) || (ir::get<ir::Name>(strip(call->args[k])) != nullptr && ir::get<ir::Name>(strip(call->args[k]))->sym && c.once_constant.contains(ir::get<ir::Name>(strip(call->args[k]))->sym->name)))
+                        found = std_by_id_.find(name + "|" + std::to_string(k));
+                return found != std_by_id_.end() ? found : std_by_id_.find(name);
+            }(); how != std_by_id_.end()) {
+            ir::Call lib;
+            lib.sym = ir::make_sym(ir::SymKind::Function, how->second, std::nullopt, true);
+            lib.sym->flags.push_back("cpp-template");
+            lib.args = call->args;
+            ++stats_.std_calls;
+            return mk_.make(std::move(lib), n->type);
+        }
     if (va && in_.std_calls != nullptr && !fn_at_.contains(*va)) {   // a function of the C++ library the compiler's code identified: written as the library's own
         if (const auto known = in_.names->find(*va); known != in_.names->end() && known->second.starts_with("_")) {
             std::string id = known->second;
@@ -1954,15 +1970,15 @@ Node* Recoverer::function_node(Fn& f) {
     wire_try_catch(f);
     std::vector<Node*>& body = body_list(*m);
     for (Node* x : ir::walk(f.tree))
-        if (const auto* a = ir::get<ir::Assign>(x); a != nullptr && !a->op)
+        if (const auto* a = ir::get<ir::Assign>(x); a != nullptr && !a->op && a->target != nullptr && a->value != nullptr)
             if (const auto* t = ir::get<ir::Name>(strip(a->target)); t != nullptr && t->sym)
-                if (const auto* call = ir::get<ir::Call>(strip(a->value)))
+                if (const auto* call = ir::get<ir::Call>(strip(a->value)); call != nullptr && call->target != nullptr)
                     if (const auto* tn = ir::get<ir::Name>(strip(call->target)); tn != nullptr && tn->sym && tn->sym->name.find("security_check_cookie") != std::string::npos) cookie_values_[f.name].insert(t->sym->name);
     {
         std::map<std::string, int> assigned;
         std::set<std::string> constant;
         for (Node* x : ir::walk(f.tree))
-            if (const auto* a = ir::get<ir::Assign>(x))
+            if (const auto* a = ir::get<ir::Assign>(x); a != nullptr && a->target != nullptr && a->value != nullptr)
                 if (const auto* t = ir::get<ir::Name>(strip(a->target)); t != nullptr && t->sym) {
                     ++assigned[t->sym->name];
                     if (!a->op && is_constant(a->value)) constant.insert(t->sym->name);
@@ -2821,6 +2837,9 @@ Recovered Recoverer::layout_and_unit() {
         if (f.role != Role::Free && f.role != Role::Wrapper) reach(f.va);
     for (const Fn& f : fns_)
         if (keep.contains(f.va) && unwritten_from_.contains(f.name)) ++stats_.std_unwritten;
+    for (const Fn& f : fns_)
+        if (f.role == Role::Free && !keep.contains(f.va) && !library_function(f) && !startup(f)) ++stats_.dropped_free;
+    if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "8") std::fprintf(stderr, "cpp_l2: dropped %zu free functions of %zu\n", stats_.dropped_free, fns_.size());
     for (Fn& f : fns_) {
         if (f.role != Role::Free || !keep.contains(f.va) || library_function(f)) continue;
         types.push_back(f.tree);

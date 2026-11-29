@@ -572,7 +572,9 @@ bool cv_has_native_classes(const stdfs::path& input) {
             }
             return false;
         };
-        if (image.header().machine == formats::pe::kMachineX64) return own(symbols::cpp_classes::x64::find_classes(image));
+        // (a big program is not written from the class model: the unit holds the classes' members and what the entry reaches, not its plain functions -- it comes back as C;
+        // the decompiler's own test is `lanes_unit_holds_program` (decompile/decompiler_lanes), which needs the functions decompiled: the number of functions says the same here)
+        if (image.header().machine == formats::pe::kMachineX64) return image.x64_function_starts().size() <= 400 && own(symbols::cpp_classes::x64::find_classes(image));
         if (image.header().machine == 0x14c) return own(symbols::cpp_classes::x86::find_classes(image));
     } catch (const std::exception&) {
     }

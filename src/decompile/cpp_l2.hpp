@@ -52,6 +52,7 @@ struct Stats {
     std::size_t free_functions = 0;
     std::size_t fields = 0;
     std::size_t globals = 0;
+    std::size_t dropped_free = 0;   // free functions of the program the class model's reach left out (not the library's nor the start-up code's): the unit does not hold the whole program
     std::size_t std_unwritten = 0;  // functions the program's own code reaches that call a function of the C++ library that no template says how to write
     std::size_t std_calls = 0;      // calls of the C++ library's functions (identified, not decompiled) written as the library's own
 };
