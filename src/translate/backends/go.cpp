@@ -4,6 +4,7 @@
 
 #include "translate/backends/go_c.hpp"
 #include "translate/backends/go_java.hpp"
+#include "translate/rules/csharp_java.hpp"
 
 namespace cb::translate::backends::go {
 
@@ -26,7 +27,7 @@ std::string source_language(std::span<ir::Node* const> units) {
 }
 
 std::span<const std::string_view> rule_sets() {
-    static constexpr std::string_view list[] = {"java", "c"};
+    static constexpr std::string_view list[] = {"java", "c", "csharp"};
     return list;
 }
 
@@ -34,6 +35,16 @@ go_emit::Package package(Arena& arena, std::span<ir::Node* const> units, const B
     const std::string lang = source_language(units);
     if (lang == "java") return go_java::package(arena, units, options.main, options.runtime_dir);
     if (lang == "c") return go_c::package(arena, units, options.main, options.runtime_dir);
+    if (lang == "csharp") {   // the rule set csharp restates the program as Java-shaped L2, which the Java rule set writes
+        rules::csharp_java::Result lowered = rules::csharp_java::lower(arena, units);
+        if (!lowered.declined.empty()) {
+            std::string why;
+            for (const std::string& d : lowered.declined) why += (why.empty() ? "" : "; ") + d;
+            throw Decline("declined: " + why);
+        }
+        return go_java::package(arena, lowered.units, options.main, options.runtime_dir);
+    }
+    if (lang == "python") throw Decline("a Python module is judged through the run_* harness, which this back end has not got");
     throw Decline("no Go rules for " + lang + " yet");
 }
 

@@ -62,3 +62,4 @@ CB_TEST("translate.rust_c.floating_point_and_the_math_library", [] { rct_agrees(
 CB_TEST("translate.rust_c.statics_enums_function_pointers_and_recursion", [] { rct_agrees("funcs"); });
 CB_TEST("translate.rust_c.a_union_is_written", [] { rct_agrees("union_refused"); });
 CB_TEST("translate.rust_c.a_pointer_cast_is_written", [] { rct_agrees("castptr_refused"); });
+CB_TEST("translate.rust_c.gotos_forward_and_backward_cleanup_labels", [] { rct_agrees("gotos"); });

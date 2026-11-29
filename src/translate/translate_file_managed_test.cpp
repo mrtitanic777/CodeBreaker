@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <tuple>
 
 #include "core/fs.hpp"
 #include "core/testing.hpp"
@@ -50,7 +51,7 @@ void mt_agrees(const std::string& to, const std::string& file) {
 }  // namespace
 
 CB_TEST("translate.managed.paths_are_registered_and_have_a_runner", [] {
-    for (const char* to : {"java", "c"}) {
+    for (const char* to : {"java", "c", "go", "rust"}) {
         const cap::Path* path = cap::find_path("csharp", to);
         CB_CHECK(path != nullptr);
         if (path != nullptr) {
@@ -66,6 +67,28 @@ CB_TEST("translate.managed.csharp_to_java.text", [] { mt_agrees("java", "csharp_
 CB_TEST("translate.managed.csharp_to_java.errors", [] { mt_agrees("java", "csharp_java/Errors.cs"); });
 CB_TEST("translate.managed.csharp_to_java.collections", [] { mt_agrees("java", "csharp_java/Collections.cs"); });
 CB_TEST("translate.managed.csharp_to_java.shapes", [] { mt_agrees("java", "csharp/Shapes.cs"); });
+
+CB_TEST("translate.managed.csharp_to_go.numbers", [] { mt_agrees("go", "csharp_java/Numbers.cs"); });
+CB_TEST("translate.managed.csharp_to_go.text", [] { mt_agrees("go", "csharp_java/Text.cs"); });
+CB_TEST("translate.managed.csharp_to_go.errors", [] { mt_agrees("go", "csharp_java/Errors.cs"); });
+CB_TEST("translate.managed.csharp_to_go.shapes", [] { mt_agrees("go", "csharp/Shapes.cs"); });
+CB_TEST("translate.managed.csharp_to_rust.control", [] { mt_agrees("rust", "csharp_java/Control.cs"); });
+CB_TEST("translate.managed.csharp_to_rust.numbers", [] { mt_agrees("rust", "csharp_java/Numbers.cs"); });
+CB_TEST("translate.managed.csharp_to_rust.text", [] { mt_agrees("rust", "csharp_java/Text.cs"); });
+CB_TEST("translate.managed.csharp_to_rust.errors", [] { mt_agrees("rust", "csharp_java/Errors.cs"); });
+CB_TEST("translate.managed.csharp_to_rust.shapes", [] { mt_agrees("rust", "csharp/Shapes.cs"); });
+// What the Go and Rust back ends for Java do not write is refused with the reason (a labelled block in Go, a generic class in Rust). Go does build the
+// Collections program's text wrongly (a generic list's element is an interface{} where the C# said Item): a gap of the rule set csharp's typing, not yet a refusal.
+CB_TEST("translate.managed.csharp_to_go_and_rust.what_the_java_rule_sets_do_not_write_is_refused", [] {
+    for (const auto& [to, file, reason] : {std::tuple<const char*, const char*, const char*>{"go", "csharp_java/Control.cs", "labeled block"}, {"rust", "csharp_java/Collections.cs", "generic class"}}) {
+        const cap::Path* path = cap::find_path("csharp", to);
+        CB_CHECK(path != nullptr);
+        if (path == nullptr || !cap::missing_tool(*path).empty()) continue;
+        const tf::Result r = mt_run(to, mt_corpus(file), stdfs::path(file).stem().string());
+        CB_CHECK(r.verdict == tf::Verdict::Refused);
+        CB_CHECK(r.detail.find(reason) != std::string::npos);
+    }
+});
 
 CB_TEST("translate.managed.csharp_to_c.control", [] { mt_agrees("c", "csharp_java/Control.cs"); });
 CB_TEST("translate.managed.csharp_to_c.numbers", [] { mt_agrees("c", "csharp_java/Numbers.cs"); });

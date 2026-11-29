@@ -382,7 +382,7 @@ A class's static initialiser that prints is refused by Go (it ran at the start o
 **Proof.** `translate.go_c.*` 11/11 and `translate.rust_c.*` 11/11: eight C programs (hello, integer widths, arrays and strings, structs and malloc, control flow with switch fall-through,
 do-while, goto and comma, floating point and math, statics, enums, function pointers, the conformance suite's goto program) built as C by clang and as Go / Rust, same output and exit code; a
 union and a pointer cast are refused by Go and written by Rust. `translate.managed.csharp_to_go.*` (numbers, text, errors, shapes) and `csharp_to_rust.*` (those and control) agree with the
-C# program run by .NET. `translate.go_java.*` 10/10 and `translate.rust_java.*` 16/16 as before the split (no Java program changed its verdict). `translate.*` 600/600.
+C# program run by .NET. `translate.go_java.*` 10/10 and `translate.rust_java.*` 16/16 as before the split (no Java program changed its verdict). `translate.*` 613/613.
 
 **Conformance rows** (the suite, 55 programs; Go and Rust are wired for Java, C and C#): Go 18 agree / 27 refused / 0 wrong; Rust 23 / 22 / 0; none fails to compile. By source: Java
 (Go 11, Rust 14 of 20: both refuse lambdas, generics, closures, anonymous classes, `Array.clone()`; Go also records, enums with bodies, labelled blocks), C (Go 7, Rust 9 of 12; Go refuses

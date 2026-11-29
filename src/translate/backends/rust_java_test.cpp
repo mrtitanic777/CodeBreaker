@@ -93,7 +93,7 @@ CB_TEST("translate.rust_java.java_to_rust_is_a_path_with_rustc_as_its_tool", [] 
     const std::vector<cap::Target> list = cap::targets_for_file("Calc.java");
     const cap::Target* rust = cap::find_target(list, "rs");   // (`--to rs` is `--to rust`)
     CB_CHECK(rust != nullptr && rust->id == "rust");
-    CB_CHECK(cap::find_path("csharp", "rust") == nullptr);
+    CB_CHECK(cap::find_path("csharp", "rust") != nullptr);   // (through the rule set csharp)
 });
 
 CB_TEST("translate.rust_java.hello_and_static_methods", [] { rj_translates("Hello"); });

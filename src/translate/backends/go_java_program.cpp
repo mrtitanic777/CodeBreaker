@@ -742,6 +742,12 @@ void Program::static_init_text(const ClassInfo& cls, Lines& out) {
             Writer w(*this, &cls, init);
             w.make_static();
             const std::vector<ir::Node*> body = body_of(*init);
+            if (&cls != main_cls_) {   // (Go runs the package's variables' set-up at the start: a class's own static initialiser that prints would print too early)
+                for (const ir::Node* s : body)
+                    for (const ir::Node* x : ir::walk(const_cast<ir::Node*>(s)))
+                        if (const auto* c = ir::get<ir::Call>(x); c != nullptr && c->sym && c->sym->owner && *c->sym->owner == "java.io.PrintStream")
+                            throw Decline("a static initialiser that prints (" + cls.qname + "): Go runs it at the start of the program, the source on the first use of the class");
+            }
             w.find_reads(body);
             out.push_back("\t{");
             for (const std::string& l : w.body(body, ir::void_type(), 2)) out.push_back(l);

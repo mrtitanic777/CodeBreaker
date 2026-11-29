@@ -60,7 +60,18 @@ Code Writer::library(Lib lib, const ir::Call& c, const ir::Node& n) {
         case Lib::Strlen: return Code{"crt.Strlen(" + span(0) + ")", n.type};
         case Lib::Strcmp: return Code{"crt.Strcmp(" + span(0) + ", " + span(1) + ")", ir::i32_type()};
         case Lib::Strcpy: return Code{"crt.Strcpy(" + span(0) + ", " + span(1) + ")", n.type};
-        case Lib::Memset: return Code{"crt.Memset(" + span(0) + ", " + typed(value(arg(1))).text + ", " + num(2, ir::prim_type(ir::Prim::U64)) + ")", n.type};
+        case Lib::Memset: {
+            // memset(&x, 0, sizeof x) of one object: the object set to its zero value
+            const ir::Node* target = strip(arg(0));
+            const auto* amp = ir::get<ir::Unary>(target);
+            const auto* zero = ir::get<ir::Lit>(strip(arg(1)));
+            const auto* zv = zero != nullptr ? std::get_if<std::int64_t>(&zero->value) : nullptr;
+            if (amp != nullptr && amp->op == "&" && !ir::is<ir::Index>(strip_paren(amp->x)) && !is_array(amp->x->type)) {
+                if (zv == nullptr || *zv != 0) throw Decline("memset of one object to a value but zero");
+                return Code{lvalue(amp->x) + " = " + p_.gtype(amp->x->type) + "{}", n.type};
+            }
+            return Code{"crt.Memset(" + span(0) + ", " + typed(value(arg(1))).text + ", " + num(2, ir::prim_type(ir::Prim::U64)) + ")", n.type};
+        }
         case Lib::Memcpy: return Code{"crt.Memcpy(" + span(0) + ", " + span(1) + ", " + num(2, ir::prim_type(ir::Prim::U64)) + ")", n.type};
         case Lib::Abs: return Code{"crt.Abs(" + typed(value(arg(0))).text + ")", n.type};
         case Lib::Math1: p_.need_math(); return Code{"math." + gcc_math_name(name) + "(" + typed(value(arg(0))).text + ")", n.type};

@@ -29,6 +29,8 @@
 #include "translate/backends/vb6_l2.hpp"
 #include "translate/backends/objc_l2.hpp"
 #include "translate/backends/swift_l2.hpp"
+#include "translate/backends/go.hpp"
+#include "translate/backends/rust.hpp"
 #include "translate/backends/rust_java.hpp"
 #include "translate/conform_internal.hpp"
 #include "translate/dotnet/package.hpp"
@@ -135,17 +137,17 @@ Outcome ca_java_c(Job& job) {
 }
 
 Outcome ca_java_rust(Job& job) {
-    backends::rust_java::BuildOptions options;
+    backends::rust::BuildOptions options;   // (backends/rust.hpp and go.hpp pick the rule set by the units' language)
     options.main = job.program.main;
-    const backends::rust_java::Built built = backends::rust_java::build(job.arena, job.units, job.work / "rust", options);
+    const backends::rust::Built built = backends::rust::build(job.arena, job.units, job.work / "rust", options);
     if (!built.exe) return built_or_declined(built.why);
     return job.compare(run_executable(*built.exe, job.program.main));
 }
 
 Outcome ca_java_go(Job& job) {
-    backends::go_java::BuildOptions options;
+    backends::go::BuildOptions options;
     options.main = job.program.main;
-    const backends::go_java::Built built = backends::go_java::build(job.arena, job.units, job.work / "go", options);
+    const backends::go::Built built = backends::go::build(job.arena, job.units, job.work / "go", options);
     if (!built.exe) return built_or_declined(built.why);
     return job.compare(run_executable(*built.exe, job.program.main));
 }
@@ -376,6 +378,10 @@ const std::vector<Adapter>& adapters() {
         {"csharp", "java", {"dotnet"}, ca_java_csharp},
         {"csharp", "csharp", {"dotnet"}, ca_csharp_csharp},
         {"go", "java", {"go"}, ca_java_go},
+        {"go", "c", {"go"}, ca_java_go},
+        {"go", "csharp", {"go"}, ca_java_go},
+        {"rust", "c", {"rustc"}, ca_java_rust},
+        {"rust", "csharp", {"rustc"}, ca_java_rust},
         {"java", "c", {"jdk", "cc"}, ca_c_java},
         {"cpp17", "python", {"cxx"}, ca_python_cpp17},
         {"rust", "java", {"rustc"}, ca_java_rust},

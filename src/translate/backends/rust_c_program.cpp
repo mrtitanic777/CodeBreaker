@@ -256,7 +256,7 @@ std::string Program::write() {
     for (const std::string& h : hoisted_) body.push_back(h);
 
     Lines out;
-    out.push_back("#![allow(dead_code, non_camel_case_types, non_snake_case, non_upper_case_globals, unused_assignments, unused_mut, unused_variables, unused_parens)]");
+    out.push_back("#![allow(dead_code, non_camel_case_types, non_snake_case, non_upper_case_globals, unused_assignments, unused_mut, unused_variables, unused_parens, unused_comparisons, unreachable_code)]");
     out.push_back("");
     out.push_back("#[path = \"runtime/crt.rs\"]");
     out.push_back("mod crt;");

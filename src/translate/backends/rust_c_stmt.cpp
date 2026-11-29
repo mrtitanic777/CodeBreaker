@@ -47,6 +47,10 @@ bool rcs_breaks_here(const ir::Node* node, bool top) {
 
 }  // namespace
 
+namespace {
+bool rcs_terminates(const ir::Node* s);
+}  // namespace
+
 bool Writer::continues_here(const ir::Node* node) const {
     if (node == nullptr) return false;
     if (ir::is<ir::Continue>(node)) return true;
@@ -154,23 +158,34 @@ bool Writer::declares_used_after(const std::vector<ir::Node*>& list, std::size_t
 // after it start the loop again), the statements it covers inside.
 void Writer::list_range(const std::vector<ir::Node*>& list, std::size_t from, std::size_t to, Lines& out, std::size_t depth) {
     const std::string in = rcs_in(depth);
-    // the first label a goto names (the statements before it have none)
-    std::size_t at = to;
-    std::string label;
-    for (std::size_t i = from; i < to && at == to; ++i) {
+    const auto wanted = [&](std::size_t i) {
         const std::string l = rcs_label_of(list[i]);
-        if (l.empty() || fn_ == nullptr || gotos_.contains(l)) continue;
+        if (l.empty() || fn_ == nullptr || gotos_.contains(l)) return false;
         for (const ir::Node* s : ir::statements(fn_->body))
-            if (has_goto_to(s, l)) {
-                at = i;
-                label = l;
-                break;
-            }
+            if (has_goto_to(s, l)) return true;
+        return false;
+    };
+    // the last label a goto names: the blocks of the labels before it nest inside its own
+    // (a label jumped back to comes first: its loop runs to the end of the list, so what follows stays in its scope)
+    std::size_t at = to;
+    for (std::size_t i = from; i < to && at == to; ++i) {
+        if (!wanted(i)) continue;
+        const std::string l = rcs_label_of(list[i]);
+        bool before = false, after = false;
+        for (std::size_t j = from; j < i; ++j) before = before || has_goto_to(list[j], l);
+        for (std::size_t k = i; k < to; ++k) after = after || has_goto_to(list[k], l);
+        if (after && !before) at = i;
     }
+    for (std::size_t i = to; i-- > from && at == to;)
+        if (wanted(i)) {
+            at = i;
+            break;
+        }
     if (at == to) {
         for (std::size_t i = from; i < to; ++i) stmt(list[i], out, depth);
         return;
     }
+    const std::string label = rcs_label_of(list[at]);
     std::size_t jmin = at;
     for (std::size_t j = from; j < at; ++j)
         if (has_goto_to(list[j], label)) {
@@ -182,9 +197,23 @@ void Writer::list_range(const std::vector<ir::Node*>& list, std::size_t from, st
     const bool forward = jmin < at;
     if (forward && backward) throw Decline("a label that is jumped to from before and from after it");
     const std::string name = "'g_" + rust_emit::label(label).substr(2);
-    for (std::size_t i = from; i < jmin; ++i) stmt(list[i], out, depth);
     if (forward) {
+        // a label inside the block whose gotos come from before the block starts pulls the start back, so the blocks nest
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (std::size_t a2 = jmin + 1; a2 < at && !changed; ++a2) {
+                const std::string l2 = rcs_label_of(list[a2]);
+                if (l2.empty() || l2 == label || gotos_.contains(l2)) continue;
+                for (std::size_t j = from; j < jmin; ++j)
+                    if (has_goto_to(list[j], l2)) {
+                        jmin = j;
+                        changed = true;
+                        break;
+                    }
+            }
+        }
         if (declares_used_after(list, jmin, at)) throw Decline("a goto whose label would hide a declaration used after it");
+        list_range(list, from, jmin, out, depth);
         gotos_[label] = GotoLabel{true, true};
         out.push_back(in + name + ": {");
         list_range(list, jmin, at, out, depth + 1);
@@ -194,11 +223,12 @@ void Writer::list_range(const std::vector<ir::Node*>& list, std::size_t from, st
         list_range(list, at + 1, to, out, depth);
         return;
     }
+    list_range(list, from, at, out, depth);
     gotos_[label] = GotoLabel{false, true};
     out.push_back(in + name + ": loop {");
     stmt(list[at], out, depth + 1);
     list_range(list, at + 1, to, out, depth + 1);
-    out.push_back(in + "    break;");
+    if (to == 0 || !rcs_terminates(list[to - 1])) out.push_back(in + "    break;");   // (a loop that always ends in a return needs no way out: it diverges)
     out.push_back(in + "}");
     gotos_.erase(label);
 }

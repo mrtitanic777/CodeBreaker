@@ -13,6 +13,8 @@
 #include "java/jar.hpp"
 #include "dotnet/decompiler/csharp/l2_syntax_builder.hpp"
 #include "translate/backends/c_java.hpp"
+#include "translate/backends/go.hpp"
+#include "translate/backends/rust.hpp"
 #include "translate/backends/java_l2.hpp"
 #include "translate/dotnet/judge.hpp"
 #include "translate/dotnet/pairs.hpp"
@@ -143,6 +145,33 @@ Result csharp_to(const std::string& to, const stdfs::path& input, const stdfs::p
         const dj::Jdk jdk{javac, *java};
         const std::string main = main_class.binary;
         run_it = [jdk, src, main, judged] { return dj::java(jdk, src, main, judged / "java" / "run"); };
+    } else if (to == "go" || to == "rust") {
+        std::optional<stdfs::path> exe;
+        std::string why;
+        const std::string main_name = text::replace_all(main_class.binary, "$", ".");
+        if (to == "go") {
+            backends::go::BuildOptions options;
+            options.main = main_name;
+            const backends::go::Built built = backends::go::build(arena, lowered.units, judged / "go", options);
+            exe = built.exe;
+            why = built.why;
+        } else {
+            backends::rust::BuildOptions options;
+            options.main = main_name;
+            const backends::rust::Built built = backends::rust::build(arena, lowered.units, judged / "rust", options);
+            exe = built.exe;
+            why = built.why;
+        }
+        if (!exe) {
+            result.verdict = why.starts_with("Decline:") ? Verdict::Refused : Verdict::CompileFailed;
+            result.detail = why;
+            return result;
+        }
+        run_it = [exe = *exe] {
+            process::ProcessSpec native;
+            native.argv = {fs::to_text(exe)};
+            return run_native(std::move(native));
+        };
     } else {
         c_built = backends::c_java::build(arena, lowered.units, judged / "c");
         if (!c_built.exe) {
@@ -184,10 +213,18 @@ Result csharp_to(const std::string& to, const stdfs::path& input, const stdfs::p
         fs::write_text(note, "The Java translation of " + name + ".cs.\n\nIt builds with a JDK (Java 17 or later); the files are in the folders of their packages.\n\n"
                              "  javac -d classes $(find . -name '*.java')\n  java -cp classes " + main_class.binary + "\n");
         result.files.push_back(stdfs::relative(note, out));
+    } else if (to == "go") {
+        copy_out(judged / "go" / "program.go", out / (name + ".go"), result, out);
+        copy_out(judged / "go" / "go.mod", out / "go.mod", result, out);
+        for (const stdfs::directory_entry& e : stdfs::directory_iterator(judged / "go" / "jrt"))
+            if (e.path().extension() == ".go") copy_out(e.path(), out / "jrt" / e.path().filename(), result, out);
+    } else if (to == "rust") {
+        copy_out(judged / "rust" / "program.rs", out / (name + ".rs"), result, out);
+        copy_out(judged / "rust" / "runtime" / "jrt.rs", out / "runtime" / "jrt.rs", result, out);
     } else {
         for (const stdfs::path& file : backends::c_java::install(c_built, name, out)) result.files.push_back(file);
     }
-    result.checked = std::format("The C# program and its {} translation printed the same output and exited with the same code.", to == "java" ? "Java" : "C");
+    result.checked = std::format("The C# program and its {} translation printed the same output and exited with the same code.", to == "java" ? "Java" : to == "go" ? "Go" : to == "rust" ? "Rust" : "C");
     return result;
 }
 
@@ -487,7 +524,7 @@ Result python_to(const std::string& to, const stdfs::path& input, const stdfs::p
 }  // namespace
 
 bool can_run_managed(const capability::Path& path) {
-    return (path.from == "csharp" && (path.to == "java" || path.to == "c")) || (path.from == "c" && (path.to == "csharp" || path.to == "java")) ||
+    return (path.from == "csharp" && (path.to == "java" || path.to == "c" || path.to == "go" || path.to == "rust")) || (path.from == "c" && (path.to == "csharp" || path.to == "java")) ||
            (path.from == "python" && (path.to == "java" || path.to == "c"));
 }
 

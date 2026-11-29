@@ -75,3 +75,4 @@ CB_TEST("translate.go_c.floating_point_and_the_math_library", [] { gct_agrees("f
 CB_TEST("translate.go_c.statics_enums_function_pointers_and_recursion", [] { gct_agrees("funcs"); });
 CB_TEST("translate.go_c.a_union_is_refused", [] { gct_refuses("union_refused", "union"); });
 CB_TEST("translate.go_c.a_pointer_cast_is_refused", [] { gct_refuses("castptr_refused", "pointer cast"); });
+CB_TEST("translate.go_c.gotos_forward_and_backward_cleanup_labels", [] { gct_agrees("gotos"); });
