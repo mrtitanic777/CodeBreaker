@@ -62,6 +62,11 @@ std::vector<std::string> python_runs(const ir::Node& unit);
 Outcome ca_csharp_as_java(Job& job);
 Outcome ca_csharp_as_c(Job& job);
 
+// Java, C# and C programs written as Object Pascal and built with Free Pascal (conform_adapters_pascal.cpp).
+Outcome ca_java_pascal(Job& job);
+Outcome ca_csharp_pascal(Job& job);
+Outcome ca_c_pascal(Job& job);
+
 // A Refused outcome for a back end's `why` of the form "Decline: ...", a NoCompile outcome for any other.
 Outcome built_or_declined(const std::string& why);
 

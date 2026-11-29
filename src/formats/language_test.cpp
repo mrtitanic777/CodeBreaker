@@ -72,7 +72,8 @@ CB_TEST("formats.language.the_table_has_its_rules", [] {
     CB_CHECK_EQ(t.display("cpp"), "C++");
     CB_CHECK_EQ(t.display("nothing-like-it"), "nothing-like-it");
     CB_CHECK_EQ(t.back_end("cpp", "msvc"), "cpp17");
-    CB_CHECK_EQ(t.back_end("pascal", "delphi"), "");
+    CB_CHECK_EQ(t.back_end("pascal", "delphi"), "pascal");
+    CB_CHECK_EQ(t.back_end("vb6", "vb"), "");
 });
 
 CB_TEST("formats.language.a_malformed_rule_names_its_line", [] {
@@ -194,8 +195,12 @@ CB_TEST("formats.language.the_back_end_is_said_plainly", [] {
     CB_CHECK_EQ(b.target, "cpp17");
     const lang::Verdict delphi = lang::detect(made_pe({"kernel32.dll"}, "\x07TObject SOFTWARE\\Borland\\Delphi\\RTL", "CODE"));
     b = lang::back_end(delphi, t, all);
+    CB_CHECK_EQ(b.target, "pascal");   // (once a path writes a native program as Pascal, a Delphi program reports it)
+    b = lang::back_end(delphi, t, none);
     CB_CHECK(b.target.empty());
-    CB_CHECK(b.note.find("no back end for that language yet") != std::string::npos);
+    CB_CHECK_EQ(b.language, "Pascal (Delphi / Free Pascal)");
+    CB_CHECK(b.note.find("pascal back end for native programs is not wired yet") != std::string::npos);   // (Pascal is written from Java, C# and C: no path reads a native program yet)
+    CB_CHECK(lang::back_end(lang::detect(made_pe({"MSVBVM60.DLL"}, "VB5! ThunRTMain")), t, all).note.find("no back end for that language yet") != std::string::npos);
     CB_CHECK(lang::back_end(lang::Verdict{}, t, all).note.find("not established") != std::string::npos);
 });
 

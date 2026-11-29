@@ -9,6 +9,7 @@
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "java/jar.hpp"
+#include "translate/backends/pascal_l2.hpp"
 #include "translate/backends/c_java.hpp"
 #include "translate/backends/go_java.hpp"
 #include "translate/backends/rust_java.hpp"
@@ -106,6 +107,7 @@ std::string cap_check_tool(const std::string& tool) {
     if (tool == "cc") return cap_is_file(fs::from_text(std::string(backends::c_java::kClang))) || cap_on_path("gcc") ? std::string() : "a C compiler (clang or gcc)";
     if (tool == "go") return backends::go_java::find_go() ? std::string() : "the Go toolchain (go)";
     if (tool == "rustc") return backends::rust_java::find_rustc() ? std::string() : "the Rust compiler (rustc)";
+    if (tool == "fpc") return backends::pascal_l2::find_fpc() ? std::string() : "Free Pascal (fpc)";
     if (tool == "dotnet") {
         const auto sdk = dotnet::Sdk::find();
         return sdk && sdk->available() ? std::string() : "the .NET SDK";

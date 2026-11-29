@@ -1,0 +1,158 @@
+==== Prog.pas
+{$mode delphi}{$modeswitch advancedrecords}{$H+}{$SCOPEDENUMS ON}{$INTERFACES CORBA}
+unit Prog;
+
+interface
+
+uses SysUtils;
+
+type
+  IIName = interface;
+  TAnimal = class;
+  TDog = class;
+  TPuppy = class;
+  TProgram = class;
+
+  TArr1_TAnimal = array of TAnimal;
+  IIName = interface
+    ['{2B0EB22D-C4CA-B53D-78A0-09A9FC2FAF68}']
+    function Name: string;
+  end;
+
+  TAnimal = class abstract(TObject, IIName)
+    f_Legs: Integer;
+    f__n: string;
+    constructor Create(n: string); overload;
+    function Sound: string; virtual;
+    function Name: string; virtual;
+    function Hide: string; virtual;
+    function Kind: string; virtual; abstract;
+  end;
+
+  TDog = class(TAnimal)
+    constructor Create; overload;
+    function Sound: string; override;
+    function Kind: string; override;
+    function Hide: string; override;
+  end;
+
+  TPuppy = class(TDog)
+    function Sound: string; override;
+    constructor Create; overload;
+  end;
+
+  TProgram = class(TObject)
+    class procedure Main; static;
+  end;
+
+
+implementation
+
+function jbool_java(b: Boolean): string;
+begin
+  if b then Result := 'true' else Result := 'false';
+end;
+
+function jbool_cs(b: Boolean): string;
+begin
+  if b then Result := 'True' else Result := 'False';
+end;
+
+constructor TAnimal.Create(n: string);
+begin
+  inherited Create;
+  f_Legs := 4;
+  Self.f__n := n;
+  WriteLn('Animal(' + n + ')');
+end;
+
+function TAnimal.Sound: string;
+begin
+  Result := '...';
+  Exit;
+end;
+
+function TAnimal.Name: string;
+begin
+  Result := Self.f__n;
+  Exit;
+end;
+
+function TAnimal.Hide: string;
+begin
+  Result := 'animal-hide';
+  Exit;
+end;
+
+constructor TDog.Create;
+begin
+  inherited Create('dog');
+  WriteLn('Dog()');
+end;
+
+function TDog.Sound: string;
+begin
+  Result := 'woof';
+  Exit;
+end;
+
+function TDog.Kind: string;
+begin
+  Result := 'mammal';
+  Exit;
+end;
+
+function TDog.Hide: string;
+begin
+  Result := 'dog-hide';
+  Exit;
+end;
+
+function TPuppy.Sound: string;
+begin
+  Result := inherited Sound + '!';
+  Exit;
+end;
+
+constructor TPuppy.Create;
+begin
+  inherited Create;
+end;
+
+class procedure TProgram.Main;
+var
+  a: TAnimal;
+  tmp_1: TPuppy;
+  n: IIName;
+  zoo: TArr1_TAnimal;
+  tmp_2: TArr1_TAnimal;
+  z: TAnimal;
+begin
+  a := TPuppy.Create;
+  WriteLn(a.Sound + ' ' + a.Kind + ' ' + a.Name + ' ' + IntToStr(a.f_Legs));
+  WriteLn(a.Hide + ' ' + ((a as TDog)).Hide);
+  if a is TPuppy then begin tmp_1 := (a as TPuppy); end else begin tmp_1 := nil; end;
+  WriteLn(jbool_cs(a is TDog) + ' ' + jbool_cs(a is TPuppy) + ' ' + jbool_cs((tmp_1) <> nil));
+  n := a;
+  WriteLn(n.Name);
+  SetLength(tmp_2, 2);
+  tmp_2[0] := TDog.Create;
+  tmp_2[1] := TPuppy.Create;
+  zoo := tmp_2;
+  for z in zoo do
+  begin
+    WriteLn(z.Sound);
+  end;
+end;
+
+end.
+==== Main.lpr
+{$mode delphi}{$H+}
+program Main;
+{$APPTYPE CONSOLE}
+
+uses Prog;
+
+begin
+  TProgram.Main;
+end.

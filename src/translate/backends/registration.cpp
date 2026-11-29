@@ -95,4 +95,15 @@ void register_go_back_end(Registry& r) {
                     {"jdk", "go"}, true}}});
 }
 
+// Java, C# and C as Object Pascal (Free Pascal, Delphi mode): the emitter for class-shaped L2 (backends/pascal_l2), whose rule sets are the library and type mappings of
+// the source language (C through rules/c_csharp). The proof is `translate conform`: written, built with fpc and run beside the reference; not a file-level path yet.
+void register_pascal_back_end(Registry& r) {
+    r.add(BackEnd{"pascal",
+                  "backends/pascal_l2",
+                  {{"java", "translate conform", "writes the program as Pascal, builds it with Free Pascal (fpc -Mdelphi) and compares what it prints with the reference", {"fpc"}, false},
+                   {"csharp", "translate conform", "writes the program as Pascal, builds it with Free Pascal (fpc -Mdelphi) and compares what it prints with the reference", {"fpc"}, false},
+                   {"c", "translate conform", "writes the pointer-free C program as Pascal (through the rule set c), builds it with Free Pascal and compares what it prints with the reference",
+                    {"fpc"}, false}}});
+}
+
 }  // namespace cb::translate::registry

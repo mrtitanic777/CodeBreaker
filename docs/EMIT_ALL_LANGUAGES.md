@@ -28,6 +28,31 @@ This is the plan and its scoreboard. Each part's details live in its own section
    6. F#
    7. Fortran, Ada, D, Zig
 
+## 3 Detecting the original language of a native program (2026-11-29)
+
+`formats/language` (`language::detect(file)`) says what a binary was written in, from the marks the compiler and its runtime leave: a confidence per
+language, the marks each rests on, and where the file names its functions, the functions by language (`parts`). The marks are text, in
+`config/knowledge/language/signatures.txt` (built into `cb_formats`); a language is added with lines, not code. It runs on every file `describe` meets: one container read (PE, NE,
+ELF, Mach-O, class file, XEX, XBE, COFF, archives) and one multi-pattern scan, about 7 ms a megabyte; a file beyond 48 MB is scanned at its head and its tail.
+
+What tells which:
+
+- MSVC C against C++: the PE Rich header counts the objects each front end made (`0x104` C, `0x105` C++, in the linker's own build), so a C++ program with C files shows both
+  and a C++ one shows only itself; beyond it the C++ runtime DLL, `__CxxFrameHandler`, RTTI type names (counted: the static C runtime carries three), `@@` mangling.
+  clang-cl and MinGW leave no Rich header: libstdc++/libc++, `__cxa_*`, Itanium names, the `GCC:` note. C++ marks subsume the C runtime's (a mark flagged `!` is the language's own and is kept beside).
+- Borland and Delphi (the `CODE`/`DATA` sections, the TObject RTTI as Pascal strings, the Delphi RTL registry key), Free Pascal (`FPC_`, `.fpc`), Visual Basic 5/6 (`msvbvm*`), Watcom, Go (the build-info
+  header and the function-table header in its 16 forms), Rust (`/rustc/` paths, panic texts, legacy and v0 names), Swift and Objective-C sections, D, Fortran runtimes, Ada, Nim, Zig,
+  bundled Python, the .NET languages by what their assemblies carry (`FSharp.Core`, `Microsoft.VisualBasic`, `<CrtImplementationDetails>`), the JVM's by the class file (version; Kotlin, Scala, Groovy, Clojure by their annotations),
+  Xbox and Xbox 360 titles (C++ by the XDK).
+
+Where it is shown: `describe` (`language`), `triage` (the candidates with evidence, the functions by language), `convert` (`Language: Written in C++ (MSVC): ...`). The sentence follows the back end: a language with a back end
+the translator has for native programs says it comes back as that; any other says plainly that the back end is not wired yet and the program comes back as C (today the only one for native programs). A program detected as
+Delphi will report the Pascal back end the day a native-to-Pascal path exists (`backend | pascal | * | pascal` is already in the table).
+
+Measured on binaries built here (MSVC 2017 and 2026, clang-cl, MinGW, rustc, javac, the .NET compilers) and on installed software: every C, C++, Go, Rust, Delphi, C++Builder and .NET program read as what it is; C++ with C files showed
+both (`msvc_mixed.exe`: C++ 99%, also C 70%; RustDesk's `librustdesk.dll`: C++, Rust and C, 47 C++ and 922 C objects). Honest gaps: a stripped, unmarked file is "not established" (clang-built PuTTY, small Win95 DLLs);
+no VB6, Watcom, Borland C++, Swift, Objective-C, D, Fortran, Kotlin or Scala binary was at hand, so those rules are proved on made-up files only; a jar is not opened; newer Rich product ids are not mapped.
+
 ## 4.1 Native C++ with classes: where it stands and the route
 
 ### The path today (2026-11-29)
@@ -88,6 +113,20 @@ What is left: classes with no virtual function have no run-time type
 information, so errors.cpp (Ledger, Guard) comes back as free functions; exceptions (the EH tables are not read: try/catch/throw),
 std::string and std::vector (inlined template code reads as plain code), templates, the sizes of the classes (taken from the layout the
 code reads, not from the allocation sizes).
+
+## 4.2 Pascal / Delphi (2026-11-29)
+
+`translate/backends/pascal_l2` writes class-shaped L2 as Delphi-mode Object Pascal: one unit (`Prog.pas`: forward declarations, enumerations, records, interfaces, classes, then the bodies, the static
+initialisers in `initialization`) and a program (`Main.lpr`). Rule sets, by `Unit.lang`: `java` (System.out, String, Math.abs, exceptions), `csharp` (Console, string, properties, unsigned integers, structs as records),
+`c` (through `rules/c_csharp` first). It is registered (`pascal` in the registry and `capability` languages), has a conformance adapter (`translate conform --backends pascal`), and its cases are `skipped` until Free Pascal is installed.
+
+Written: classes with virtual/override/abstract, interfaces (`{$INTERFACES CORBA}`: plain objects, no reference counting), constructors (overloaded, chained, field initialisers after the inherited call), static members, simple
+enumerations (scoped), records (C# and C structs, copied on assignment), properties, dynamic and fixed arrays, strings, try/except/finally (nested), `case` for integers, characters and enumerations, loops, integer arithmetic that wraps as the source's does.
+Refused, each with its reason: generics, lambdas and delegates, library types and members the table lacks, floating point in text, signed `>>`, a `for` whose body continues, labelled jumps, goto, a switch on strings or that falls through,
+multi-dimensional arrays, varargs, operators and indexers a program defines, enums with data, a Java record, pattern variables, interface default and static methods, text that is not ASCII.
+
+Status of the corpus (golden text only; nothing was compiled, since Free Pascal is not installed here): see the `translate.pascal_l2` tests. To prove it by running: Free Pascal 3.2.2 for Windows
+(freepascal.org/download.html, or its SourceForge project "freepascal"; the `i386-win32` installer is about 70 MB and carries the x86_64 compiler; Lazarus is not needed), with `fpc.exe` on the PATH or in `CB_FPC`.
 
 ## Rules
 

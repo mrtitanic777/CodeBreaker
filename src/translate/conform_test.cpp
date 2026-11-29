@@ -186,3 +186,21 @@ CB_TEST("translate.conform.the_fixed_miscompiles_agree", [] {
                     std::string(w.construct) + " -> " + w.backend + ": agrees ");
     }
 });
+
+CB_TEST("translate.conform.pascal_is_a_back_end_with_adapters_and_waits_for_free_pascal", [] {
+    cf::Options options;
+    options.backends = {"pascal"};
+    options.constructs = {"inheritance"};
+    options.langs = {"java"};
+    options.work = cb::testing::data_path("../work/conform-tests/pascal");
+    options.refresh = true;
+    const cf::Corpus corpus = cf::Corpus::load(cft_corpus());
+    const std::vector<cf::Result> r = cf::run(cft_environment(), corpus, cb::translate::registry::standard(), options);
+    CB_CHECK_EQ(r.size(), std::size_t{1});
+    if (r.size() != 1) return;
+    CB_CHECK(r[0].verdict != cf::Verdict::NotWired);   // an adapter takes it
+    if (!cf::missing_tool("fpc").empty()) {
+        CB_CHECK(r[0].verdict == cf::Verdict::Skipped);
+        CB_CHECK(r[0].detail.find("Free Pascal") != std::string::npos);
+    }
+});

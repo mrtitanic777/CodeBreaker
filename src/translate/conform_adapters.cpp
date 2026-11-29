@@ -23,6 +23,7 @@
 #include "translate/backends/csharp_cpp17.hpp"
 #include "translate/backends/go_java.hpp"
 #include "translate/backends/java.hpp"
+#include "translate/backends/pascal_l2.hpp"
 #include "translate/backends/rust_java.hpp"
 #include "translate/conform_internal.hpp"
 #include "translate/dotnet/package.hpp"
@@ -70,6 +71,7 @@ std::string ca_check(const std::string& tool) {
     if (tool == "cc") return ca_file(fs::from_text(backends::c_java::kClang)) || ca_on_path("clang.exe") || ca_on_path("gcc.exe") ? "" : "a C compiler (clang or gcc)";
     if (tool == "go") return backends::go_java::find_go() ? "" : "Go (go.exe)";
     if (tool == "rustc") return backends::rust_java::find_rustc() ? "" : "Rust (rustc.exe)";
+    if (tool == "fpc") return backends::pascal_l2::find_fpc() ? "" : "Free Pascal (fpc.exe)";
     return "the tool " + tool;
 }
 
@@ -319,6 +321,9 @@ const std::vector<Adapter>& adapters() {
         {"java", "c", {"jdk", "cc"}, ca_c_java},
         {"cpp17", "python", {"cxx"}, ca_python_cpp17},
         {"rust", "java", {"rustc"}, ca_java_rust},
+        {"pascal", "java", {"fpc"}, ca_java_pascal},
+        {"pascal", "csharp", {"fpc"}, ca_csharp_pascal},
+        {"pascal", "c", {"fpc"}, ca_c_pascal},
     };
     return table;
 }

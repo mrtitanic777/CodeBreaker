@@ -1,0 +1,141 @@
+==== Prog.pas
+{$mode delphi}{$modeswitch advancedrecords}{$H+}{$SCOPEDENUMS ON}{$INTERFACES CORBA}
+unit Prog;
+
+interface
+
+uses SysUtils;
+
+type
+  THolder = class;
+  TProgram = class;
+
+  TPt = record
+    f_X: Integer;
+    f_Y: Integer;
+    constructor Create(x: Integer; y: Integer); overload;
+    procedure Move(dx: Integer);
+  end;
+
+  TSeg = record
+    f_A: TPt;
+    f_B: TPt;
+    function Len: Integer;
+  end;
+
+  TArr1_TPt = array of TPt;
+  THolder = class(TObject)
+    f_P: TPt;
+    constructor Create; overload;
+  end;
+
+  TProgram = class(TObject)
+    class procedure Bump(p: TPt); static;
+    class procedure BumpRef(var p: TPt); static;
+    class function Make(x: Integer): TPt; static;
+    class procedure Main; static;
+  end;
+
+
+implementation
+
+function jbool_java(b: Boolean): string;
+begin
+  if b then Result := 'true' else Result := 'false';
+end;
+
+function jbool_cs(b: Boolean): string;
+begin
+  if b then Result := 'True' else Result := 'False';
+end;
+
+constructor TPt.Create(x: Integer; y: Integer);
+begin
+  Self.f_X := x;
+  Self.f_Y := y;
+end;
+
+procedure TPt.Move(dx: Integer);
+begin
+  Self.f_X := Integer(Self.f_X + dx);
+end;
+
+function TSeg.Len: Integer;
+begin
+  Result := Integer(Self.f_B.f_X - Self.f_A.f_X);
+  Exit;
+end;
+
+constructor THolder.Create;
+begin
+  inherited Create;
+end;
+
+class procedure TProgram.Bump(p: TPt);
+begin
+  p.f_X := Integer(p.f_X + 100);
+end;
+
+class procedure TProgram.BumpRef(var p: TPt);
+begin
+  p.f_X := Integer(p.f_X + 100);
+end;
+
+class function TProgram.Make(x: Integer): TPt;
+begin
+  Result := TPt.Create(x, x);
+  Exit;
+end;
+
+class procedure TProgram.Main;
+var
+  a: TPt;
+  b: TPt;
+  arr: TArr1_TPt;
+  tmp_1: TArr1_TPt;
+  c: TPt;
+  h: THolder;
+  copy_: TPt;
+  s: TSeg;
+  t: TSeg;
+begin
+  a := TPt.Create(1, 2);
+  b := a;
+  b.f_X := 10;
+  WriteLn(IntToStr(a.f_X) + ' ' + IntToStr(b.f_X));
+  TProgram.Bump(a);
+  WriteLn(IntToStr(a.f_X));
+  TProgram.BumpRef(a);
+  WriteLn(IntToStr(a.f_X));
+  SetLength(tmp_1, 3);
+  arr := tmp_1;
+  arr[1].f_X := 7;
+  c := arr[1];
+  c.f_X := 8;
+  WriteLn(IntToStr(arr[0].f_X) + ' ' + IntToStr(arr[1].f_X) + ' ' + IntToStr(c.f_X));
+  h := THolder.Create;
+  h.f_P.f_X := 5;
+  copy_ := h.f_P;
+  copy_.f_X := 6;
+  WriteLn(IntToStr(h.f_P.f_X) + ' ' + IntToStr(copy_.f_X));
+  s := Default(TSeg);
+  s.f_A := TPt.Create(1, 1);
+  s.f_B := TProgram.Make(9);
+  t := s;
+  t.f_B.f_X := 20;
+  WriteLn(IntToStr(s.Len) + ' ' + IntToStr(t.Len));
+  a.Move(1);
+  WriteLn(IntToStr(a.f_X));
+end;
+
+end.
+==== Main.lpr
+{$mode delphi}{$H+}
+program Main;
+{$APPTYPE CONSOLE}
+
+uses Prog;
+
+begin
+  TProgram.Main;
+end.

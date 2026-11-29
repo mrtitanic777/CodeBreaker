@@ -105,5 +105,6 @@ void register_csharp_cpp17_back_end(Registry&);
 void register_java_back_end(Registry&);       // backends/java: C and C++ as Java
 void register_rust_back_end(Registry&);       // backends/rust_java: Java as Rust
 void register_go_back_end(Registry&);         // backends/go_java: Java as Go
+void register_pascal_back_end(Registry&);     // backends/pascal_l2: Java, C# and C as Object Pascal
 
 }  // namespace cb::translate::registry

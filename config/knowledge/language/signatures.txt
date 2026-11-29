@@ -112,6 +112,7 @@ subsumes | python | cpp | 30
 backend | c | * | c
 backend | cpp | * | cpp17
 backend | csharp | * | csharp
+backend | pascal | * | pascal
 backend | java | * | java
 backend | go | * | go
 backend | rust | * | rust

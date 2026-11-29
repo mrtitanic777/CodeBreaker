@@ -1,0 +1,119 @@
+==== Prog.pas
+{$mode delphi}{$modeswitch advancedrecords}{$H+}{$SCOPEDENUMS ON}{$INTERFACES CORBA}
+unit Prog;
+
+interface
+
+uses SysUtils;
+
+type
+  TInheritance = class;
+  TInheritance_Animal = class;
+  TInheritance_Bird = class;
+  TInheritance_Penguin = class;
+
+  TArr1_string = array of string;
+  TInheritance = class(TObject)
+    constructor Create; overload;
+    class procedure main(args: TArr1_string); static;
+  end;
+
+  TInheritance_Animal = class(TObject)
+    f_name: string;
+    f_legs: Integer;
+    constructor Create(name: string); overload;
+    function describe: string; virtual;
+  end;
+
+  TInheritance_Bird = class(TInheritance_Animal)
+    f_flies: Boolean;
+    constructor Create(name: string; flies: Boolean); overload;
+    function describe: string; override;
+  end;
+
+  TInheritance_Penguin = class(TInheritance_Bird)
+    constructor Create; overload;
+  end;
+
+
+implementation
+
+function jbool_java(b: Boolean): string;
+begin
+  if b then Result := 'true' else Result := 'false';
+end;
+
+function jbool_cs(b: Boolean): string;
+begin
+  if b then Result := 'True' else Result := 'False';
+end;
+
+constructor TInheritance.Create;
+begin
+  inherited Create;
+end;
+
+class procedure TInheritance.main(args: TArr1_string);
+var
+  a: TInheritance_Animal;
+  b: TInheritance_Bird;
+  p: TInheritance_Animal;
+begin
+  a := TInheritance_Animal.Create('dog');
+  WriteLn(a.describe);
+  b := TInheritance_Bird.Create('sparrow', True);
+  WriteLn(b.describe);
+  p := TInheritance_Penguin.Create;
+  WriteLn(p.describe);
+  WriteLn(jbool_java(p is TInheritance_Bird));
+  WriteLn(jbool_java(a is TInheritance_Bird));
+end;
+
+constructor TInheritance_Animal.Create(name: string);
+begin
+  inherited Create;
+  f_legs := 4;
+  Self.f_name := name;
+  WriteLn('Animal(' + name + ')');
+end;
+
+function TInheritance_Animal.describe: string;
+begin
+  Result := Self.f_name + ' has ' + IntToStr(Self.f_legs) + ' legs';
+  Exit;
+end;
+
+constructor TInheritance_Bird.Create(name: string; flies: Boolean);
+begin
+  inherited Create(name);
+  Self.f_legs := 2;
+  Self.f_flies := flies;
+  WriteLn('Bird(' + name + ')');
+end;
+
+function TInheritance_Bird.describe: string;
+var
+  tmp_1: string;
+begin
+  if Self.f_flies then begin tmp_1 := ' and flies'; end else begin tmp_1 := ' and walks'; end;
+  Result := inherited describe + tmp_1;
+  Exit;
+end;
+
+constructor TInheritance_Penguin.Create;
+begin
+  inherited Create('penguin', False);
+  WriteLn('Penguin()');
+end;
+
+end.
+==== Main.lpr
+{$mode delphi}{$H+}
+program Main;
+{$APPTYPE CONSOLE}
+
+uses Prog;
+
+begin
+  TInheritance.main(nil);
+end.

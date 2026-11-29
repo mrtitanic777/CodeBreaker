@@ -319,3 +319,14 @@ CB_TEST("translate.translate_file.a_csharp_file_that_does_not_compile_is_bad_inp
     CB_CHECK(r.files.empty());
     CB_CHECK(!stdfs::exists(work / "out" / "Broken.cpp"));
 });
+
+CB_TEST("translate.capability.pascal_is_a_language_the_hub_writes_and_says_why_it_is_not_offered_yet", [] {
+    const cap::Language* pascal = cap::find_language("pascal");
+    CB_CHECK(pascal != nullptr);
+    CB_CHECK(pascal != nullptr && pascal->back_end);
+    const std::vector<cap::Target> list = cap::targets_for_source("java");
+    const cap::Target* t = cap::find_target(list, "pascal");
+    CB_CHECK(t != nullptr);
+    CB_CHECK(t != nullptr && !t->supported);   // (no file-level path: the proof is `translate conform`)
+    CB_CHECK(t != nullptr && t->reason == "Java to Pascal is not supported yet");
+});
