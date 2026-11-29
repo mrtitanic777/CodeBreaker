@@ -64,4 +64,69 @@ CB_TEST("decompile.structs16.one_structure_behind_a_table_of_handles", [] {
     CB_CHECK_EQ(s16::name(h, imports, s), 0);
 });
 
+CB_TEST("decompile.structs16.arrays_field_addresses_and_the_decompiler_s_own_structure", [] {
+    const s16::ImportNames imports = {{"KERNEL_18", "GlobalLock"}};
+    const Json u8 = {{"kind", "u8"}}, u16 = {{"kind", "u16"}};
+    const auto lit = [](long long v) { return Json{{"node", "Lit"}, {"type", kS16I16}, {"value", v}}; };
+    const auto lock_from_table = [&](const char* p) {
+        return Json::array({s16t_assign(s16t_local("h", kS16I16), s16t_table(s16t_local("i", kS16I16))), s16t_assign(s16t_local(p, kS16Far), s16t_lock(s16t_local("h", kS16I16)))});
+    };
+    const auto byte_sum = [&](const char* p, Json rest) {
+        return Json{{"node", "Binary"}, {"type", kS16Byte}, {"op", "+"}, {"left", {{"node", "Cast"}, {"type", kS16Byte}, {"x", s16t_local(p, kS16Far)}}}, {"right", std::move(rest)}};
+    };
+    // f: a byte of the array at 0x20 (p + j + 0x20), the word at 0x40's address kept (q = (WORD __far *)(p + 0x40)), FP_SEG(p) read;
+    // the word at 0x40 read
+    Json f = {{"node", "MethodDecl"}, {"body", lock_from_table("p")}};
+    const Json elem = {{"node", "Unary"}, {"type", u8}, {"op", "*"},
+                       {"x", byte_sum("p", {{"node", "Binary"}, {"type", kS16I16}, {"op", "+"}, {"left", s16t_local("j", kS16I16)}, {"right", lit(0x20)}})}};
+    const Json far_u16 = {{"kind", "ptr"}, {"space", "far"}, {"to", u16}};
+    f["body"].push_back(s16t_assign(s16t_local("b", u8), elem));
+    f["body"].push_back(s16t_assign(s16t_local("q", far_u16), {{"node", "Cast"}, {"type", far_u16}, {"x", byte_sum("p", lit(0x40))}}));
+    f["body"].push_back(s16t_assign(s16t_local("s", u16),
+                                    {{"node", "Cast"}, {"type", u16},
+                                     {"x", {{"node", "Binary"}, {"type", {{"kind", "u32"}}}, {"op", ">>"}, {"left", {{"node", "Cast"}, {"type", {{"kind", "u32"}}}, {"x", s16t_local("p", kS16Far)}}}, {"right", lit(16)}}}}));
+    f["body"].push_back({{"node", "Return"}, {"expr", s16t_field("p", 0x40, u16)}});
+    // g: the decompiler's own structure R { f_2 at 2 } for its pointer r, read as *MK_FP(r._2_2_, &((R *)r)->f_2); r's words stored
+    // into themselves
+    const Json rec = {{"kind", "record"}, {"name", "s_g_r"}, {"size", 4}, {"fields", Json::array({{{"name", "f_2"}, {"offset", 2}, {"type", u16}}})}};
+    const Json rec_far = {{"kind", "ptr"}, {"space", "far"}, {"to", rec}};
+    const Json x2 = {{"kind", "class"}, {"name", "xunknown2"}};
+    const Json half = {{"node", "Select"}, {"type", x2}, {"obj", s16t_local("r", x2)}, {"sym", {{"kind", "field"}, {"name", "_2_2_"}}}};
+    const Json near_u16 = {{"kind", "ptr"}, {"space", "near"}, {"to", u16}, {"seg", "ds"}};
+    const Json mk = {{"node", "Call"}, {"type", near_u16}, {"target", {{"node", "Name"}, {"sym", {{"kind", "function"}, {"name", "MK_FP"}}}}},
+                     {"args", Json::array({half, {{"node", "Unary"}, {"type", near_u16}, {"op", "&"},
+                                                  {"x", {{"node", "Select"}, {"type", near_u16}, {"obj", {{"node", "Unary"}, {"op", "*"}, {"x", {{"node", "Cast"}, {"type", rec_far}, {"x", s16t_local("r", rec_far)}}}}},
+                                                         {"sym", {{"kind", "field"}, {"name", "f_2"}}}}}}})}};
+    Json g = {{"node", "MethodDecl"}, {"body", Json::array({s16t_assign(s16t_local("h", kS16I16), s16t_table(s16t_local("i", kS16I16))),
+                                                            s16t_assign(s16t_local("r", rec_far), {{"node", "Cast"}, {"type", rec_far}, {"x", s16t_lock(s16t_local("h", kS16I16))["x"]}}),
+                                                            // (r's segment as farptr16 writes it: FP_SEG(r))
+                                                            s16t_assign(half, {{"node", "Cast"}, {"type", x2}, {"x", {{"node", "Call"}, {"type", u16}, {"target", {{"node", "Name"}, {"sym", {{"kind", "function"}, {"name", "FP_SEG"}}}}},
+                                                                                                                      {"args", Json::array({s16t_local("r", rec_far)})}}}}),
+                                                            s16t_assign({{"node", "Unary"}, {"op", "*"}, {"x", mk}}, lit(1)),   // (a store: its * untyped)
+                                                            {{"node", "Return"}, {"expr", {{"node", "Unary"}, {"type", u16}, {"op", "*"}, {"x", mk}}}}})}};
+    // k reads a byte where g reads a word (offset 2): its pointer is left out, the structure stands
+    Json k = {{"node", "MethodDecl"}, {"body", lock_from_table("t")}};
+    k["body"].push_back({{"node", "Return"}, {"expr", s16t_field("t", 2, u8)}});
+    s16::Uses uses;
+    s16::collect(f, imports, uses);
+    s16::collect(g, imports, uses);
+    s16::collect(k, imports, uses);
+    const s16::Structs s = s16::decide(uses);
+    CB_CHECK_EQ(s.size(), std::size_t{1});
+    CB_CHECK_EQ(s16::declaration(s.at("g_0010")), std::string("typedef _Packed struct s_0010 { uint1 _pad_0[2]; uint2 f_2; uint1 _pad_4[28]; uint1 f_20[0x20]; uint2 f_40; } s_0010;"));
+    CB_CHECK_EQ(s16::name(k, imports, s), 0);
+    CB_CHECK_EQ(k["body"][1]["expr"]["target"]["type"].value("space", ""), std::string("far"));   // (its own type kept)
+    CB_CHECK(!k["body"][1]["expr"]["target"]["type"]["to"].contains("name"));
+    CB_CHECK_EQ(s16::name(f, imports, s), 3);
+    CB_CHECK_EQ(f["body"][2]["expr"]["value"].value("node", ""), std::string("Index"));   // p->f_20[j]
+    CB_CHECK_EQ(f["body"][2]["expr"]["value"]["arr"]["sym"].value("name", ""), std::string("f_20"));
+    CB_CHECK_EQ(f["body"][3]["expr"]["value"].value("op", ""), std::string("&"));         // &p->f_40
+    CB_CHECK_EQ(f["body"][5]["expr"]["sym"].value("name", ""), std::string("f_40"));
+    CB_CHECK_EQ(s16::name(g, imports, s), 2);
+    CB_CHECK_EQ(g["body"].size(), std::size_t{4});   // (r's segment stored into itself: nothing)
+    CB_CHECK_EQ(g["body"][2]["expr"]["target"]["sym"].value("name", ""), std::string("f_2"));
+    CB_CHECK_EQ(g["body"][3]["expr"]["sym"].value("name", ""), std::string("f_2"));
+    CB_CHECK_EQ(g["body"][1]["expr"]["target"]["type"]["to"].value("name", ""), std::string("s_0010"));
+});
+
 }  // namespace

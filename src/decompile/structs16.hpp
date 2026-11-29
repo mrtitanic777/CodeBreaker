@@ -30,6 +30,8 @@ using ImportNames = std::map<std::string, std::string>;   // {import symbol: its
 // {table: {offset: {(size, type as L2 JSON text): uses}}}; a table whose fields cannot be told is kept as "conflict"
 struct Uses {
     std::map<std::string, std::map<std::int64_t, std::map<std::pair<int, std::string>, std::int64_t>>> fields;
+    // {table: {offset: {element type as L2 JSON text: uses}}}: a byte array inside the block, indexed (p + i + k)
+    std::map<std::string, std::map<std::int64_t, std::map<std::string, std::int64_t>>> arrays;
     std::map<std::string, bool> conflict;
 };
 void collect(const Json& doc, const ImportNames& imports, Uses& uses);

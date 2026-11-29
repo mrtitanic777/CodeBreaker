@@ -601,3 +601,49 @@ and calls `_llseek(a4, MAKELONG(a2, a3), a1)`. The same wrong pairing had made t
 sub_13_053E, gated before and C now: USER C 579 / gated 37; GDI 133 / 16 as before; `regress all15 --runs 1` PASS (7m, Setup to the License page); decompile.farptr16.* 4/4 (one new),
 decompile area 398/398, engine.pipeline 27/27 against the main checkout's settings (the lzexpand.h golden's LZSEEK prototype), build.source_* 7/7,
 engine.win16.* 15/15; the default unity cb_tests builds.
+
+### Fix 13: LZSeek's pointer is the module's structure; a pointer that disagrees costs only itself (decompile/structs16)
+
+Item 1, by option (c). **The decompiler's own structure folded in.** LZSeek's locked pointer had the decompiler's per-function
+structure s_LZSEEK_iVar5, its fields read as `*MK_FP(p._2_2_, &((s_LZSEEK_iVar5 __far *)p)->f_d)` and its words stored into
+themselves (`p._2_2_ = FP_SEG(p); p._0_2_ = p`, as the C `*(WORD *)((char *)&lpMem + 2) = ...`). For a pointer that is a table's
+structure, structs16 now reads that as what it is: the two stores are nothing (dropped), `p._2_2_` is FP_SEG(p), and the field is the
+bytes at its offset in the decompiler's record, `*(WORD __far *)((BYTE __far *)p + 0xd)` (a store's `*`, which L2 leaves untyped, by
+the type the MK_FP points to) -- from there the module's structure is made as for any other pointer.
+
+**What else a structure's pointer may be used for**, so that LZRead's can be one: a word of it read as a number (FP_SEG(p), FP_OFF(p):
+the value, not the block), a field's address kept (`puVar1 = (WORD __far *)((BYTE __far *)p + 0xd)` is `&p->f_d`), and an element of a
+byte array inside the block (`*(BYTE __far *)((BYTE __far *)p + i + 0x1493)` is `p->f_1493[i]`, the array running from its offset to
+the next field's).
+
+**A pointer whose fields disagree with the table's is left out, not the table.** LZRead reads the byte at 3 (`flags & 1`) where LZInit
+stores a word (the curated `*(WORD FAR *)&p->flags = 0`): two sizes at one offset. Fix 11's rule dropped the table's whole structure for
+that, and with LZRead accepted the module lost s_0010 altogether (the first build of this fix). Each pointer's fields are now added to
+its table's only where they agree with those already there; one that does not keeps its own type and the rest stands. Nothing unrelated
+is fused, and a block whose fields disagree gets no structure from that pointer. So LZRead keeps its byte offsets for now (the
+narrower field with a wider store at it, as the curated writes it, would need Logan's word: it is a size conflict by option (c)).
+
+    LZSeek before                                                   after
+    uStack_8 = *((WORD __far *)MK_FP((*(WORD *)((char *)&lpMem     uStack_8 = lpMem->f_d;
+               + 2)), &((s_LZSEEK_iVar5 __far *)lpMem)->f_d));     iStack_6 = lpMem->f_f;
+    ...                                                             lpMem->f_d = uStack_8 + a2;
+
+s_0010 { int f_0; BYTE _pad_2[1]; WORD f_3; WORD f_5; int f_7; WORD f_9; WORD f_b; WORD f_d; int f_f; } (f_7 and f_f int by LZSeek's
+reads of them). The decompiler's s_LZSEEK_iVar5 is still declared in m.h (the module's header lists the records of the decompiled
+functions before the passes), now used by nothing.
+
+| kind | after fix 12 | after fix 13 |
+|---|---:|---:|
+| names | 1,014 | 1,014 |
+| types | 71 | 71 |
+| expressions | 528 | 497 |
+| constants | 141 | 141 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules; 14 images byte-identical to fix 12's (USER's
+among them: its every function's outcome as fix 12's), LZEXPAND's differs; `regress all15 --runs 1` PASS (5m25s; USER C 579 / gated 37, GDI 133 / 16, LZEXPAND 32 / 0); decompile.structs16.* 2/2 (one new: arrays,
+field addresses, the decompiler's structure with its stores, a pointer left out), decompile area 399/399, engine.pipeline 27/27 against
+the main checkout's settings (lzexpand.h golden: s_0010's field types), build.source_* 7/7, engine.win16.* 15/15; the default unity
+cb_tests builds.
