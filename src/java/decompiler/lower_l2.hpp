@@ -16,6 +16,8 @@
 // Not upstream code: Fernflower writes Java text only.
 #pragma once
 
+#include <filesystem>
+#include <optional>
 #include <vector>
 
 #include "core/arena.hpp"
@@ -37,8 +39,15 @@ struct Lowered {
     DecompileResult text;
 };
 
+struct Options {
+    // A JDK's home (the folder of its bin/ and jmods/): its java.base's class headers name a library member by the class that declares it, as
+    // javac does (Throwable.getMessage, called on an IllegalStateException), and say which take varargs. None: the classes the run read only,
+    // a library member named by the first library class on the way to it.
+    std::optional<std::filesystem::path> jdk;
+};
+
 // Decompiles `request` as decompile() does, and lowers each root class written: its unit in `arena`.
-Lowered decompile(const DecompileRequest& request, cb::Arena& arena);
+Lowered decompile(const DecompileRequest& request, cb::Arena& arena, const Options& options = {});
 
 }  // namespace lower_l2
 }  // namespace cb::java::decompiler

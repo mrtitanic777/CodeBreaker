@@ -57,6 +57,7 @@ struct CsfWork {
     }
     ~CsfWork() {
         std::error_code ec;
+        if (cb::fs::get_env("CB_CSF_KEEP")) return;
         stdfs::remove_all(path, ec);
     }
 };
