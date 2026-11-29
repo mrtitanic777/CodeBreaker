@@ -356,6 +356,9 @@ private:
         std::vector<std::string> order;
         std::map<Va, std::string> by_va;
         std::string err;
+        // the functions the program could not make, every time it is asked the same (not those stopped by the clock): {address: name}.
+        // Kept as such, so that the next run on the same description does not try them again
+        std::map<Va, std::string> failed;
     };
     Texts run_whole(const std::filesystem::path& description, std::span<const Va> only, std::optional<std::int64_t> max_instructions,
                     bool l2) const;

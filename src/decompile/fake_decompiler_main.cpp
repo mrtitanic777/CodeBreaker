@@ -10,6 +10,7 @@
 //     FAKE_DECOMPILER_FAIL=<hex>      writes a `decompile failed` body for that function
 //     FAKE_DECOMPILER_LONG=<hex>      writes the "too many instructions" failure for that function unless CB_MAX_INSTRUCTIONS gives room
 //     FAKE_DECOMPILER_SLEEP_MS=<n>    waits that long on each function (to see progress while it works)
+//     FAKE_DECOMPILER_CALLS=<name>    every other function's body calls that one
 // It notes each function it finishes in CB_PROGRESS_FILE, as the real one does.
 #if defined(_WIN32)
 #include <windows.h>
@@ -137,7 +138,9 @@ int main(int argc, char** argv) {
         }
         if (env("FAKE_DECOMPILER_NOTES") == "1") std::printf("/*@G %llx 4 4 */\n/*@P %s_p 4 */\n/*@S struct_%s 8 0:4:int4 4:4:int4 */\n", va, name.c_str(), name.c_str());
         if (!l2_text.empty()) std::printf("/*@L2 %s */\n", l2_text.c_str());
-        std::printf("int %s(void)\n{\n  return %llu;\n}\n", name.c_str(), va);
+        const std::string callee = env("FAKE_DECOMPILER_CALLS");
+        if (!callee.empty() && callee != name) std::printf("int %s(void)\n{\n  %s();\n  return %llu;\n}\n", name.c_str(), callee.c_str(), va);
+        else std::printf("int %s(void)\n{\n  return %llu;\n}\n", name.c_str(), va);
         std::fflush(stdout);
         note_finished();
     }

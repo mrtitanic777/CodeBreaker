@@ -704,6 +704,49 @@ std::string keyed_text(const std::string& description_text) {
 constexpr std::string_view kBlockOfNothing = "/* decompile failed";
 constexpr std::string_view kTooLong = "/* decompile failed: Flow exceeded maximum allowable instructions";
 
+// A function's entry in the per-function cache (decompiled_fn): name, text, callees n, n x (name, line), placeholders. A key holds a
+// few of them (fn_packed), one for each description the function was made from; one written before there were several is one.
+using FnEntry = std::vector<std::string>;
+constexpr std::string_view kPackedEntries = "\x1f" "entries";
+constexpr std::string_view kEveryLine = "\x1f" "every line";   // (a callee standing for every function's and import's line: a failure's)
+constexpr std::size_t kEntriesPerFunction = 4;
+
+std::vector<FnEntry> fn_entries(const std::vector<std::string>& kept) {
+    if (kept.empty() || kept[0] != kPackedEntries) return {kept};
+    std::vector<FnEntry> out;
+    std::size_t at = 1;
+    const std::optional<std::size_t> count = kept.size() > 1 ? text::parse_int<std::size_t>(kept[1]) : std::nullopt;
+    if (!count) return {};
+    ++at;
+    for (std::size_t n = 0; n < *count && at < kept.size(); ++n) {
+        const std::optional<std::size_t> size = text::parse_int<std::size_t>(kept[at++]);
+        if (!size || *size > kept.size() - at) return {};   // (cut short: none of it trusted)
+        out.emplace_back(kept.begin() + static_cast<std::ptrdiff_t>(at), kept.begin() + static_cast<std::ptrdiff_t>(at + *size));
+        at += *size;
+    }
+    return out;
+}
+
+std::vector<std::string> fn_packed(const std::vector<FnEntry>& entries) {
+    if (entries.size() == 1) return entries[0];   // (as one was always written)
+    std::vector<std::string> out{std::string(kPackedEntries), std::to_string(entries.size())};
+    for (const FnEntry& e : entries) {
+        out.push_back(std::to_string(e.size()));
+        out.insert(out.end(), e.begin(), e.end());
+    }
+    return out;
+}
+
+// Whether the program fails a function the same way each time it is given the same description: the analysis's own errors and its
+// budgets are (instructions, rule tests, memory: a function the governor stops for its memory fails again on its own -- NETDI's 82
+// that the whole run's processes lost so all failed again when they were done by themselves, none was made); the clock is not
+// (CB_FUNCTION_SECONDS: a busy machine is slower), nor, with threads set by hand, memory (the function holding the most of the
+// process's stops: which one depends on what the others are doing).
+bool failure_repeats(std::string_view text, bool one_thread) {
+    if (text.find("over the time limit") != std::string_view::npos) return false;
+    return one_thread || (text.find(" MB) in ") == std::string_view::npos && text.find("over the memory budget") == std::string_view::npos);
+}
+
 }  // namespace
 
 // The native program on a description as a whole (or on `only`). The description holds the module's bytes and every fact given
@@ -743,17 +786,22 @@ Decompiler::Texts Decompiler::run_whole(const std::filesystem::path& description
     }
     Texts result;
     std::vector<Va> large;
+    const bool retried = !(max_instructions && *max_instructions);   // (one too long is tried again with room, below)
     for (const Block& b : scan_blocks(out)) {
         const std::string_view t = text::trim(std::string_view(out).substr(b.body, b.end - b.body));
         if (t.starts_with(kTooLong)) large.push_back(b.va);
-        if (t.empty() || t.starts_with(kBlockOfNothing)) continue;
+        if (t.empty() || t.starts_with(kBlockOfNothing)) {
+            if (!(retried && t.starts_with(kTooLong)) && failure_repeats(t, context_.settings.threads.empty() || context_.settings.threads == "1")) result.failed.try_emplace(b.va, b.name);
+            continue;
+        }
         if (!result.texts.contains(b.name)) {
             result.texts.insert_or_assign(b.name, std::string(t));
             result.order.push_back(b.name);
             result.by_va[b.va] = b.name;
         }
     }
-    if (!large.empty() && !(max_instructions && *max_instructions)) {   // longer than a wrong start would run: again, with room
+    for (const auto& [va, name] : result.by_va) result.failed.erase(va);   // (made under another of its blocks)
+    if (!large.empty() && retried) {   // longer than a wrong start would run: again, with room
         if (phase_) phase_("large");
         struct PhaseEnds {
             const std::function<void(std::string_view)>& phase;
@@ -766,6 +814,7 @@ Decompiler::Texts Decompiler::run_whole(const std::filesystem::path& description
         for (const std::string& n : more.order)
             if (std::find(result.order.begin(), result.order.end(), n) == result.order.end()) result.order.push_back(n);
         for (const auto& [va, name] : more.by_va) result.by_va[va] = name;
+        for (const auto& [va, name] : more.failed) result.failed.try_emplace(va, name);   // (failed with room too: that is its answer)
     }
     result.err = err;
     return result;
@@ -829,26 +878,27 @@ Decompiler::Texts Decompiler::run_functions(const std::filesystem::path& descrip
     } else {
         wanted = starts;
     }
-    struct Reused {
-        std::string name, text;
+    // A function that failed was made with every function's and import's line as they were (which of them it reached is not known)
+    std::optional<std::string> every_line;
+    auto all_lines = [&]() -> const std::string& {
+        if (!every_line) {
+            std::vector<std::string> lines;
+            for (const auto& [name, line] : name_line) lines.push_back(line);
+            every_line = base::cache::key({lines});
+        }
+        return *every_line;
     };
-    std::map<Va, Reused> reused;
-    std::vector<Va> misses;
-    for (const Va va : wanted) {
-        if (!fn_line.contains(va) || cache == nullptr) {
-            misses.push_back(va);
-            continue;
-        }
-        // an entry: name, text, then the callees it was made with (name, line) and the placeholders it showed
-        const std::optional<std::vector<std::string>> had = cache->value<std::vector<std::string>>("decompiled_fn", entry_key(va));
-        if (!had || had->size() < 3) {
-            misses.push_back(va);
-            continue;
-        }
-        const std::vector<std::string>& e = *had;
+    // an entry: name, text (none: the function failed, as it does each time), then the callees it was made with (name, line) and the
+    // placeholders it showed. Is it one for the description of now?
+    auto entry_holds = [&](const std::vector<std::string>& e) {
+        if (e.size() < 3) return false;
         const std::size_t deps = static_cast<std::size_t>(decimal_field(e[2], "cache entry"));
         bool ok = e.size() >= 3 + 2 * deps;
         for (std::size_t i = 0; ok && i < deps; ++i) {
+            if (e[3 + 2 * i] == kEveryLine) {
+                ok = e[4 + 2 * i] == all_lines();
+                continue;
+            }
             const auto it = name_line.find(e[3 + 2 * i]);
             ok = it != name_line.end() && it->second == e[4 + 2 * i];
         }
@@ -856,15 +906,48 @@ Decompiler::Texts Decompiler::run_functions(const std::filesystem::path& descrip
             const std::optional<std::int64_t> unknown = text::parse_int<std::int64_t>(e[i], 16);
             ok = unknown && !fn_line.contains(*unknown);
         }
-        if (ok) reused[va] = Reused{e[0], e[1]};
-        else misses.push_back(va);
+        return ok;
+    };
+    struct Reused {
+        std::string name, text;
+    };
+    std::map<Va, Reused> reused;
+    std::map<Va, std::vector<FnEntry>> kept_entries;   // (each miss's entries as they were: the new one goes beside them)
+    std::vector<Va> misses;
+    for (const Va va : wanted) {
+        if (!fn_line.contains(va) || cache == nullptr) {
+            misses.push_back(va);
+            continue;
+        }
+        // its entries: one for each description it was made from (a later round of the module states a callee's arguments, and the
+        // next build asks for the first round's text again)
+        const std::optional<std::vector<std::string>> had = cache->value<std::vector<std::string>>("decompiled_fn", entry_key(va));
+        std::vector<FnEntry> entries = had ? fn_entries(*had) : std::vector<FnEntry>();
+        const auto hit = std::find_if(entries.begin(), entries.end(), entry_holds);
+        if (hit != entries.end()) {
+            reused[va] = Reused{(*hit)[0], (*hit)[1]};
+        } else {
+            misses.push_back(va);
+            kept_entries[va] = std::move(entries);
+        }
     }
     Texts out;
     if (!misses.empty()) {
         const bool whole_set = !only.empty() || misses.size() < starts.size();
         out = run_whole(description, whole_set ? std::span<const Va>(misses) : std::span<const Va>(), max_instructions, l2);
     }
+    // (kept beside the entries it has for other descriptions, the newest first; one for the same lines is this one again)
+    auto keep = [&](Va va, FnEntry entry) {
+        std::vector<FnEntry> entries{entry};
+        for (FnEntry& other : kept_entries[va]) {
+            const bool same = other.size() == entry.size() && other[0] == entry[0] && std::equal(other.begin() + 2, other.end(), entry.begin() + 2);
+            if (!same && entries.size() < kEntriesPerFunction) entries.push_back(std::move(other));
+        }
+        cache->keep("decompiled_fn", entry_key(va), fn_packed(entries));
+    };
     if (cache != nullptr) {
+        for (const auto& [va, name] : out.failed)   // (it fails each time: not tried again on these lines)
+            if (fn_line.contains(va) && !out.by_va.contains(va)) keep(va, FnEntry{name, "", "1", std::string(kEveryLine), all_lines()});
         for (const auto& [va, name] : out.by_va) {   // (kept for the next time, with their lines)
             if (!fn_line.contains(va)) continue;
             const std::string& text = out.texts.at(name);
@@ -893,10 +976,14 @@ Decompiler::Texts Decompiler::run_functions(const std::filesystem::path& descrip
             }
             entry[2] = std::to_string(seen.size());
             for (const internal::Placeholder& p : internal::find_placeholders(text)) entry.push_back(p.digits);
-            cache->keep("decompiled_fn", entry_key(va), entry);
+            keep(va, std::move(entry));
         }
     }
     for (const auto& [va, r] : reused) {
+        if (r.text.empty()) {   // (failed, as it did then)
+            out.failed[va] = r.name;
+            continue;
+        }
         out.texts.insert_or_assign(r.name, r.text);
         out.by_va[va] = r.name;
     }

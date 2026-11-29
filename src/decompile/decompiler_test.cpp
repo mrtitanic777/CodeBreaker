@@ -161,7 +161,7 @@ struct Fixture {
         cb::fs::set_env("FAKE_DECOMPILER_LOG", cb::fs::to_text(log));
     }
     ~Fixture() {
-        for (const char* name : {"FAKE_DECOMPILER_LOG", "FAKE_DECOMPILER_DIE", "FAKE_DECOMPILER_NOTES", "FAKE_DECOMPILER_L2", "FAKE_DECOMPILER_FAIL"})
+        for (const char* name : {"FAKE_DECOMPILER_LOG", "FAKE_DECOMPILER_DIE", "FAKE_DECOMPILER_NOTES", "FAKE_DECOMPILER_L2", "FAKE_DECOMPILER_FAIL", "FAKE_DECOMPILER_CALLS"})
             cb::fs::set_env(name, std::nullopt);
     }
 
@@ -604,6 +604,51 @@ CB_TEST("decompile.decompiler.run_survives_a_death", [] {
     Fixture g;
     g.describe({{0x401000, "a"}, {0x401010, "b"}});
     CB_CHECK_EQ(dt_names(g.decompiler.run(g.description).order), "a");
+});
+
+CB_TEST("decompile.decompiler.a_failure_is_kept_too", [] {
+    // a function the program fails on fails the same way on the same description: the next run asks for nothing (SETUPX's and NETDI's
+    // hundreds of functions over the analysis budget were made again by every build, each with room for 200,000 instructions)
+    cb::fs::set_env("FAKE_DECOMPILER_FAIL", "401010");
+    Fixture f;
+    f.describe({{0x401000, "a"}, {0x401010, "b"}});
+    CB_CHECK_EQ(dt_names(f.decompiler.run(f.description).order), "a");
+    CB_CHECK_EQ(f.runs().size(), std::size_t{1});
+    const dc::Run again = f.decompiler.run(f.description);
+    CB_CHECK_EQ(dt_names(again.order), "a");
+    CB_CHECK(!again.texts.contains("b"));
+    CB_CHECK_EQ(f.runs().size(), std::size_t{1});   // (nothing run: both kept, the failure as a failure)
+    // another function's line changed: the failure is tried again (it was made with every line as it was)
+    f.describe({{0x401000, "a"}, {0x401010, "b"}, {0x401020, "c"}});
+    cb::fs::set_env("FAKE_DECOMPILER_FAIL", std::nullopt);
+    const dc::Run changed = f.decompiler.run(f.description);
+    CB_CHECK_EQ(dt_names(changed.order), "a,b,c");
+    CB_CHECK_EQ(f.runs().size(), std::size_t{2});
+    CB_CHECK(dt_has(f.runs()[1], "--at 401010 401020"));   // (a kept: its own lines are as they were)
+});
+
+CB_TEST("decompile.decompiler.a_function_is_kept_for_each_description_it_was_made_from", [] {
+    // A later round of a 16-bit module states a callee's arguments (its line gets a seventh field) and makes its callers again; the next
+    // build of the module starts from the first round's description. Each text is kept beside the other: neither build makes them again
+    // (one entry, the second round's overwrote the first's, and every build made NETDI's callers of those functions twice).
+    Fixture f;
+    cb::fs::set_env("FAKE_DECOMPILER_CALLS", "callee");
+    const string head = "arch\tx86:LE:32:default:windows\nF\t401000\tcaller\t-1\n";
+    const string first = head + "F\t401010\tcallee\t-1\t__cdecl16far\t2\n";
+    const string stated = head + "F\t401010\tcallee\t-1\t__cdecl16far\t2\t4,2\n";
+    cb::fs::write_text(f.description, first);
+    CB_CHECK(dt_has(f.decompiler.run(f.description).texts.at("caller"), "callee();"));
+    CB_CHECK_EQ(f.runs().size(), std::size_t{1});
+    cb::fs::write_text(f.description, stated);
+    (void)f.decompiler.run(f.description);
+    CB_CHECK_EQ(f.runs().size(), std::size_t{2});   // (the callee's line changed: both made again)
+    for (int i = 0; i < 2; ++i) {   // the first description again, and the second: both kept
+        cb::fs::write_text(f.description, first);
+        CB_CHECK_EQ(f.decompiler.run(f.description).texts.size(), std::size_t{2});
+        cb::fs::write_text(f.description, stated);
+        CB_CHECK_EQ(f.decompiler.run(f.description).texts.size(), std::size_t{2});
+    }
+    CB_CHECK_EQ(f.runs().size(), std::size_t{2});
 });
 
 CB_TEST("decompile.decompiler.run_the_environment", [] {
