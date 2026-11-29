@@ -143,6 +143,7 @@ int run_command(std::span<const std::string> args) {
         std::string line = std::format("{:3}%  {}", p.percent, p.label);
         if (!p.detail.empty()) line += ": " + p.detail;
         out("{}\n", line);
+        flush_out();   // (to a file or a pipe too: held until 64K or the exit, a watcher saw nothing for the whole run)
     };
     const std::atomic<bool> never{false};
     const Outcome done = convert(request, standard_planner(to), say, never);
