@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 
 #include "core/json_fwd.hpp"
@@ -56,5 +57,15 @@ void collect_tables(const Json& doc, TableUses& uses);
 // The bases in the segment indexed as one type, not a global of `scalars` by that name.
 Arrays decide_tables(const TableUses& uses, std::int64_t data_size, const Table& scalars);
 int name_tables(Json& doc, const Arrays& arrays, std::int64_t data_size);
+
+// ---- addresses: MK_FP(DS, k) is the data at k ------------------------------------------------------------------------------------
+//
+// A far pointer to the data segment put together from DS (the register on entry, never assigned: the module's data segment) and an
+// offset inside it, passed to an import called by its prototype (calls16: lstrcpy(MK_FP(unaff_DS, 0x1e0), lpszFile)), is the data
+// there by name, `lstrcpy(g_01e0, lpszFile)`, where no global or array has that offset: each added to `bytes`, and the header declares
+// it as the far address it is (`#define g_01e0 ((uint1 __far *)MK_FP(codebreaker_ds(), 0x1e0))`, the same code). (A near place's far
+// conversion is not that: Watcom folds `(void __far *)(BYTE *)0x110` to 0:0x110.) How many.
+int name_addresses(Json& doc, const Table& globals, const Arrays& arrays, std::int64_t data_size, const std::set<std::string>& prototyped,
+                   std::set<std::int64_t>& bytes);
 
 }  // namespace cb::decompile::globals16

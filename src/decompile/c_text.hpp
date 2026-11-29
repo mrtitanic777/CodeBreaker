@@ -181,6 +181,7 @@ struct ModuleFacts {
     std::map<std::string, std::string> local_names;      // 16-bit: {placeholder local: the name it is given in the source form} (locals16)
     std::set<std::string> pascal_misfits;                // 16-bit: imports of pascal_calls a call of this function did not fit (calls16)
     std::set<std::string> constants_named;               // 16-bit: the SDK's constants its calls are written with (m.h defines them)
+    std::set<std::int64_t> data_bytes_named;             // 16-bit: the data segment's bytes its far addresses are written as (g_01e0; m.h defines them)
     std::optional<Heading> heading;
     // The documents the back end's planners answer and the module carries from one pass to the next, by key ("frame",
     // "frame_slots", "segment_values", "code_places", "selector_renames", "code_reads"): JSON text in the library's form.

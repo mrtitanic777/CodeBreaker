@@ -1071,6 +1071,11 @@ std::optional<std::string> Decompiler::c_from_l2(const std::optional<std::string
         if (module != nullptr && module->path == c_text::ModuleFacts::Path::Win16)   // (far pointers passed as two words: one parameter)
             farptr16::merge_parameters(doc, module->sdk_declared.get(), module->called_inside.get());
         if (module != nullptr && module->pascal_calls) calls16::order(doc, *module->pascal_calls, &module->pascal_misfits, module->constant_names.get(), &module->constants_named);   // (Windows' functions called in the SDK's order)
+        if (module != nullptr && module->ds_globals && module->ds_size > 0 && module->pascal_calls) {   // (a far address of the data segment: its global)
+            std::set<std::string> prototyped;
+            for (const auto& [symbol, sig] : *module->pascal_calls) prototyped.insert(symbol);
+            globals16::name_addresses(doc, *module->ds_globals, module->ds_arrays ? *module->ds_arrays : globals16::Arrays(), module->ds_size, prototyped, module->data_bytes_named);
+        }
         if (module != nullptr && module->path == c_text::ModuleFacts::Path::Win16) farptr16::join(doc);   // (far pointers put together again, as the pointers)
         if (module != nullptr && module->structs && module->import_names)   // (the structures behind the module's tables, by their fields)
             structs16::name(doc, *module->import_names, *module->structs);

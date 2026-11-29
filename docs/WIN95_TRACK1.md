@@ -685,3 +685,37 @@ Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB m
 fixes 12 and 13's), USER's of fix 12's size with every function's outcome as fix 12's, LZEXPAND's differs; `regress all15 --runs 1` PASS (5m46s; USER C 579 / gated 37, GDI 133 / 16, LZEXPAND 32 / 0);
 decompile.structs16.* 3/3 (one new), decompile area 400/400, translate.native_l2.* 64/64, engine.pipeline 27/27 against the main
 checkout's settings (lzexpand.h golden: s_0010), build.source_* 7/7, engine.win16.* 15/15; the default unity cb_tests builds.
+
+### Fix 15: a far address of the data segment or of the stack, passed to Windows, by name (decompile/globals16)
+
+Item 2. The calls fix 4 and 8 put in the SDK's order pass far pointers the decompiler put together from a segment register and an
+offset: `lstrcpy(MK_FP(unaff_DS, 0x1e0), a4)`, `lstrcmp(MK_FP(unaff_SS, (int)axStack_e), MK_FP(unaff_DS, 0x60))`. Where such an MK_FP
+is an argument of an import called by its prototype, whose parameter is far, it is now what it points at:
+
+- **DS** (the register on entry, never assigned in the function: the module's data segment) and an offset inside the segment that no
+  global or array of the module has: its bytes by name, `lstrcpy(g_01e0, a4)` (the curated g_achPath), `lstrcmp(..., g_0060)` (the
+  SZDD signature), declared in m.h as the far address they are, `#define g_01e0 ((uint1 __far *)MK_FP(codebreaker_ds(), 0x1e0))` --
+  the same code. The first build declared them near (`((BYTE *)0x1e0)`, as an array is) and the prototype made them far: the gate
+  caught `OutputDebugString(g_0110)` passing segment 0 (Watcom folds the far conversion of a constant near pointer as a number, 0:k),
+  and the same through `&g_0280` in three of USER's functions. So an offset that is a global or an array keeps its MK_FP for now.
+- **SS** (likewise never assigned) and the address of a local, an array or `&x`: the local, `lstrcmp(axStack_e, g_0060)`,
+  `OpenFile(a3, codebreaker_frame.axStack_a0, 0)`, `GetSystemDirectory(codebreaker_frame.acStack_32a, 0x104)` (VER). Watcom makes a
+  stack local's address far with SS: GETEXPANDEDNAME's call is `lea dx, [bp - 0xa6]; push ss; push dx`, as the original's.
+
+| kind | after fix 14 | after fix 15 |
+|---|---:|---:|
+| names | 1,014 | 1,013 |
+| types | 36 | 36 |
+| expressions | 406 | 401 |
+| constants | 126 | 123 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+(Names: the bytes' g_<offset> are placeholders, as every g_; the SS register's uses go. The far addresses of globals -- `(int __far
+*)((BYTE __far *)MK_FP(codebreaker_ds(), 0x27c))`, the C back end's -- are the next step: `&g_027c` written far.)
+
+Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules; 12 images byte-identical to fix 11's (and fix
+14's), LZEXPAND's, VER's and USER's differ; USER's every function's outcome as fix 12's (C 579 / gated 37), VER C 24 / 0, GDI 133 / 16;
+`regress all15 --runs 1` PASS (5m02s); decompile.globals16.* 6/6 (two new), decompile area 402/402, engine.pipeline 27/27 against the main checkout's settings
+(lzexpand.h golden: the four byte addresses), build.source_* 7/7, engine.win16.* 15/15; the default unity cb_tests builds.
