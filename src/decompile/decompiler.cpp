@@ -1087,7 +1087,7 @@ std::optional<std::string> Decompiler::c_from_l2(const std::optional<std::string
             const auto& of = *module->result_names;
             calls16::name_results(doc, [&](std::int64_t v) { return of(self, v); }, &module->constants_named);
         }
-        if (module != nullptr && module->import_names) module->local_names = locals16::plan(doc, *module->import_names);   // (its locals by what they hold: for the source form)
+        if (module != nullptr && module->import_names) module->local_names = locals16::plan(doc, *module->import_names, module->param_types.get());   // (its locals by what they hold: for the source form)
         if (module != nullptr && module->shared != nullptr && module->path == c_text::ModuleFacts::Path::Flat32) {
             // (a 32-bit module: its facts written as text, the module-wide parts once; what the back end left in them is read from its answer,
             // which holds every key it wrote -- the facts as given were never read back by apply_left, whose keys the back end writes)

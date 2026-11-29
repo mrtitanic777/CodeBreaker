@@ -780,3 +780,23 @@ that global (`g_027c -= 0x400` for sub_1_0000's piVar1). m.h declares only the d
 | comments / files / control | 168 / 21 / 4 | same |
 
 Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules; GDI's and KRNL386's images byte-identical to fix 16's, USER gated 37 and GDI gated 16 as before; decompile.* 404/404 (globals16 7/7, one new case), build.source_* 7/7, engine.win16.* 15/15, engine.pipeline 27/27 (lzexpand.h golden: the s_LZSEEK_iVar5 record is gone). `regress` not run (the images that regress booted are unchanged where compared; the others differ only in text the source form carries).
+
+### Fix 18: a parameter or a local by the handle type the SDK's prototype takes it as (decompile/locals16, build/source_form)
+
+Item 3, names. locals16 named a local only by what it was assigned from (hMem = GlobalAlloc) and by counting (i, j). It now also names a
+parameter the decompiler numbered (a4) or a local nothing above names by the SDK's spelling of the handle type every pass of it to a Windows
+function called by its prototype is at (`_lread(a4, ...)`, HFILE: `hf`; HWND hwnd, HGLOBAL hMem ...), the same table structs16 names fields by
+(structs16::handle_name); a variable passed as two types, or one with no named type, keeps its name. The module's parameter types of the
+prototyped imports reach the pass in ModuleFacts::param_types (without the imports whose call did not fit the SDK's order). The source form
+names an export's parameters from the SDK's header first (they are read as a<N>), then these.
+
+| kind | after fix 17 | after fix 18 |
+|---|---:|---:|
+| names | 1,000 | 929 |
+| types / expressions / constants | 36 / 364 / 115 | same |
+
+Locals and parameters named in the source forms (build --check-source): USER 105 -> 179, GDI 23 -> 37, VER 18 -> 27, LZEXPAND 24 -> 32
+(LZREAD(a1,a2,hf)). Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules, GDI's and KRNL386's images
+byte-identical to fix 17's, gated counts as before (GDI 16, USER 37); decompile.* 405/405 (one new locals16 case), build.* 247/247,
+engine.win16.* 15/15, engine.pipeline 27/27. The names are in the source form only (the build's compiled text keeps the decompiler's), so
+the images regress booted are unchanged; regress not run.

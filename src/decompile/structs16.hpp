@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "core/json_fwd.hpp"
@@ -27,6 +28,9 @@
 namespace cb::decompile::structs16 {
 
 using ImportNames = std::map<std::string, std::string>;   // {import symbol: its real name}
+
+// The name the SDK's own spelling gives a value of a handle type (the Hungarian of windows.h: HFILE hf, HWND hwnd ...), or "".
+std::string handle_name(std::string_view sdk_type);
 
 // {table: {offset: {(size, type as L2 JSON text): uses}}}; a table whose fields cannot be told is kept as "conflict"
 struct Uses {

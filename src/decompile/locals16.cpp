@@ -30,6 +30,14 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 46> kResults
     {"LoadCursor", "hcur"},           {"AllocSelector", "sel"},
 }};
 
+// a1, a2 ... : a parameter the decompiler numbered
+bool l16_numbered_param(std::string_view n) {
+    if (n.size() < 2 || n[0] != 'a') return false;
+    for (std::size_t i = 1; i < n.size(); ++i)
+        if (n[i] < '0' || n[i] > '9') return false;
+    return true;
+}
+
 bool l16_placeholder(std::string_view n) {
     // iVar2, piVar1, uStack_8, axStack_1c, local_8 -- not the registers on entry (in_AX, unaff_DS) nor anything the build reads by name
     const auto var = n.find("Var");
@@ -64,6 +72,15 @@ std::string l16_local(const Json& n) {
     const auto sym = n.find("sym");
     if (sym == n.end() || !sym->is_object() || sym->value("kind", "") != "local") return {};
     return sym->value("name", "");
+}
+
+// The parameter or local a Name node is, or "".
+std::string l16_variable(const Json& n) {
+    if (!n.is_object() || n.value("node", "") != "Name") return {};
+    const auto sym = n.find("sym");
+    if (sym == n.end() || !sym->is_object()) return {};
+    const std::string kind = sym->value("kind", "");
+    return kind == "local" || kind == "param" ? sym->value("name", "") : std::string();
 }
 
 // A value without the casts around it.
@@ -108,17 +125,19 @@ std::string result_name(std::string_view function) {
     return {};
 }
 
-std::map<std::string, std::string> plan(const Json& original, const ImportNames& imports) {
+std::map<std::string, std::string> plan(const Json& original, const ImportNames& imports, const structs16::ParamTypes* types) {
     Json doc = original;   // (the walks take a mutable tree; nothing is changed)
     // every name the function has, of whatever kind: a new one must be none of them
     std::set<std::string> taken;
     std::set<std::string> locals;
+    std::set<std::string> params;   // (the parameters the decompiler numbered)
     l16_walk(doc, [&](Json& n) {
         if (const auto sym = n.find("sym"); sym != n.end() && sym->is_object()) {
             const std::string nm = sym->value("name", "");
             // (a structure's field is a name of its own space: lpMem->hf beside a local hf)
             if (sym->value("kind", "") != "field") taken.insert(nm);
             if (sym->value("kind", "") == "local" && l16_placeholder(nm)) locals.insert(nm);
+            if (sym->value("kind", "") == "param" && l16_numbered_param(nm)) params.insert(nm);
         }
     });
     // what each placeholder holds: the kinds of every value assigned to it
@@ -163,6 +182,21 @@ std::map<std::string, std::string> plan(const Json& original, const ImportNames&
     };
     for (const auto& [local, kinds] : holds)
         if (kinds.size() == 1 && *kinds.begin() != "?") give(local, *kinds.begin());
+    // what each is passed as: the handle type of the SDK's prototype at every pass of it to a Windows function (and none of another type)
+    if (types != nullptr) {
+        std::map<std::string, std::set<std::string>> passed;   // {variable: the SDK types it is passed as; "" for a pass that names none}
+        l16_walk(doc, [&](Json& n) {
+            if (n.value("node", "") != "Call" || !n.contains("args") || !n["args"].is_array()) return;
+            const auto sig = types->find(n.value("target", Json::object()).value("sym", Json::object()).value("name", ""));
+            if (sig == types->end() || sig->second.size() != n["args"].size()) return;
+            for (std::size_t i = 0; i < n["args"].size(); ++i) {
+                const std::string v = l16_variable(l16_bare(n["args"][i]));
+                if (!v.empty() && (locals.contains(v) || params.contains(v))) passed[v].insert(structs16::handle_name(sig->second[i]));
+            }
+        });
+        for (const auto& [v, names] : passed)
+            if (names.size() == 1 && !names.begin()->empty() && !renames.contains(v)) give(v, *names.begin());
+    }
     static constexpr std::array<const char*, 3> kCounters = {"i", "j", "k"};
     std::size_t next = 0;
     for (const std::string& c : counters) {
@@ -173,11 +207,11 @@ std::map<std::string, std::string> plan(const Json& original, const ImportNames&
     return renames;
 }
 
-int name(Json& doc, const ImportNames& imports) {
-    const std::map<std::string, std::string> renames = plan(doc, imports);
+int name(Json& doc, const ImportNames& imports, const structs16::ParamTypes* types) {
+    const std::map<std::string, std::string> renames = plan(doc, imports, types);
     if (renames.empty()) return 0;
     l16_walk(doc, [&](Json& n) {
-        if (const auto sym = n.find("sym"); sym != n.end() && sym->is_object() && sym->value("kind", "") == "local") {
+        if (const auto sym = n.find("sym"); sym != n.end() && sym->is_object() && (sym->value("kind", "") == "local" || sym->value("kind", "") == "param")) {
             if (const auto r = renames.find(sym->value("name", "")); r != renames.end()) (*sym)["name"] = r->second;
         }
     });

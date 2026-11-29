@@ -175,6 +175,7 @@ struct Item16 {
     std::shared_ptr<const globals16::Table> ds_globals;   // the module's data-segment globals by name
     std::shared_ptr<const globals16::Arrays> ds_arrays;   // ... and its arrays
     std::shared_ptr<const structs16::Structs> structs;    // ... and the structures behind its tables
+    std::shared_ptr<const structs16::ParamTypes> param_types;   // the SDK's parameter types of the imports called by prototype
     std::int64_t ds_size = 0;
     std::shared_ptr<const std::map<std::string, std::string>> import_names;   // {import symbol: its real name}
     std::shared_ptr<const calls16::Signatures> pascal_calls;                  // the imports called in the SDK's order
@@ -212,6 +213,7 @@ Written16 w16_write(Services& services, const SegmentImages& images, const std::
     facts.ds_globals = item.ds_globals;
     facts.ds_arrays = item.ds_arrays;
     facts.structs = item.structs;
+    facts.param_types = item.param_types;
     facts.ds_size = item.ds_size;
     facts.import_names = item.import_names;
     facts.pascal_calls = item.pascal_calls;
@@ -388,11 +390,9 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         sdk_declared = std::make_shared<const calls16::Signatures>(known);
         pascal_calls = std::make_shared<const calls16::Signatures>(calls16::decide(known, uses));
     }
-    // the structures behind the data segment's tables of handles, from each function as it will be written up to them (structs16)
-    std::shared_ptr<const structs16::Structs> structs;
-    if (ds_arrays && !ds_arrays->empty()) {
-        structs16::Uses fields;
-        // (the prototypes' parameter types of the imports called the SDK's way, which the calls are then in the order of)
+    // (the prototypes' parameter types of the imports called the SDK's way, which the calls are then in the order of)
+    std::shared_ptr<const structs16::ParamTypes> param_types;
+    if (pascal_calls) {
         structs16::ParamTypes params;
         for (const auto& [symbol, sig] : *pascal_calls)
             if (const auto declared_at = d.import_declared.find(symbol); declared_at != d.import_declared.end()) {
@@ -400,6 +400,13 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
                 for (const auto& [type, pname] : declared_at->second.parameters) types.push_back(type);
                 params.emplace(symbol, std::move(types));
             }
+        param_types = std::make_shared<const structs16::ParamTypes>(std::move(params));
+    }
+    // the structures behind the data segment's tables of handles, from each function as it will be written up to them (structs16)
+    std::shared_ptr<const structs16::Structs> structs;
+    if (ds_arrays && !ds_arrays->empty()) {
+        structs16::Uses fields;
+        const structs16::ParamTypes params = param_types ? *param_types : structs16::ParamTypes();
         for (const auto& [va, name] : by_va)
             if (const auto it = d.notes.find(name); it != d.notes.end() && it->second.l2 != nullptr) {
                 Json doc = translate::l2::to_json(*it->second.l2);
@@ -437,6 +444,7 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         item.ds_globals = ds_globals;
         item.ds_arrays = ds_arrays;
         item.structs = structs;
+        item.param_types = param_types;
         item.ds_size = ds_size;
         item.import_names = import_names;
         item.pascal_calls = pascal_calls;
@@ -457,6 +465,12 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
             for (const std::string& s : misfits) fewer.erase(s);
             pascal_calls = std::make_shared<const calls16::Signatures>(std::move(fewer));
             for (Item16& item : items) item.pascal_calls = pascal_calls;
+            if (param_types) {   // (and their parameters' types are no more the order the calls are written in)
+                structs16::ParamTypes fewer_types = *param_types;
+                for (const std::string& s : misfits) fewer_types.erase(s);
+                param_types = std::make_shared<const structs16::ParamTypes>(std::move(fewer_types));
+                for (Item16& item : items) item.param_types = param_types;
+            }
             parallel::parallel_for(items.size(), [&](std::size_t i) { written[i] = w16_write(services, images, asm_images, items[i]); });
         }
     }

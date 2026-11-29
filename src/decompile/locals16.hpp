@@ -2,12 +2,14 @@
 //
 //     const int named = locals16::name(doc, import_names);   // doc (one function's L2) edited in place
 //
-// The decompiler names a local by its type and its order (iVar2, piVar1, uStack_8). Two things the code itself shows name one the
+// The decompiler names a local by its type and its order (iVar2, piVar1, uStack_8). Three things the code itself shows name one the
 // way its author is likely to have, and nothing else does:
 //
 //   what it holds    every value assigned to it comes from Windows functions of one kind: the handle GlobalAlloc returns (hMem),
 //                    the pointer GlobalLock returns (lpMem), the file OpenFile or _lopen returns (hf), a window (hwnd), a device
 //                    context (hdc), a module (hModule), a resource (hRsrc), a length (cch, cb) -- the SDK's own names for them
+//   what it is passed as  every pass of it (a parameter, or a local nothing above names) to a Windows function called by its prototype
+//                    is at one handle type the SDK's spelling gives a name (HFILE: hf, HWND: hwnd ...)
 //   how it counts    it steps by one inside a loop whose condition reads it: i, then j, k
 //
 // The 16-bit build keeps the decompiler's names in what it compiles (its passes read them: a name's first letter is its type to some)
@@ -22,6 +24,7 @@
 #include <string>
 
 #include "core/json_fwd.hpp"
+#include "decompile/structs16.hpp"
 
 namespace cb::decompile::locals16 {
 
@@ -32,8 +35,10 @@ using ImportNames = std::map<std::string, std::string>;
 std::string result_name(std::string_view function);
 
 // {placeholder: name} for the function's locals (nothing changed).
-std::map<std::string, std::string> plan(const Json& doc, const ImportNames& imports);
+// `params`: each prototyped import's parameter types, in the header's order (the calls are in that order): a parameter or a local passed
+// only as one named handle type takes its name.
+std::map<std::string, std::string> plan(const Json& doc, const ImportNames& imports, const structs16::ParamTypes* params = nullptr);
 // The plan applied to the document; how many.
-int name(Json& doc, const ImportNames& imports);
+int name(Json& doc, const ImportNames& imports, const structs16::ParamTypes* params = nullptr);
 
 }  // namespace cb::decompile::locals16

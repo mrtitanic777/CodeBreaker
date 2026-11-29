@@ -380,6 +380,8 @@ std::string s16_type_name(std::string_view type) {
 
 }  // namespace
 
+std::string handle_name(std::string_view sdk_type) { return s16_type_name(sdk_type); }
+
 void collect(const Json& doc, const ImportNames& imports, Uses& uses, const ParamTypes* params) {
     Json copy = doc;
     const auto pointers = s16_found(copy, imports);
