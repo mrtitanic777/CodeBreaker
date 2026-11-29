@@ -110,9 +110,9 @@ cb_status cb_binary_open(const char* path, cb_binary** out);
 
 **Thread safety.** Any thread.
 
-**Samples.** [samples/DisasmAnyCpu/main.c](../../../samples/DisasmAnyCpu/main.c), [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c)
+**Samples.** [samples/DisasmAnyCpu/main.c](../../../samples/DisasmAnyCpu/main.c), [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c), [samples/JudgeTwoBuilds/main.c](../../../samples/JudgeTwoBuilds/main.c)
 
-**Tests.** [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
+**Tests.** [src/sdk/sdk_engines_test.cpp](../../../src/sdk/sdk_engines_test.cpp), [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
 
 [The page of cb_binary_open](functions/cb_binary_open.md)
 
@@ -161,9 +161,9 @@ void cb_binary_close(cb_binary* binary);
 
 **Thread safety.** Any thread, when no other call is using the binary.
 
-**Samples.** [samples/DisasmAnyCpu/main.c](../../../samples/DisasmAnyCpu/main.c), [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c)
+**Samples.** [samples/DisasmAnyCpu/main.c](../../../samples/DisasmAnyCpu/main.c), [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c), [samples/JudgeTwoBuilds/main.c](../../../samples/JudgeTwoBuilds/main.c)
 
-**Tests.** [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
+**Tests.** [src/sdk/sdk_engines_test.cpp](../../../src/sdk/sdk_engines_test.cpp), [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
 
 [The page of cb_binary_close](functions/cb_binary_close.md)
 
@@ -596,7 +596,7 @@ cb_binary_analyze the functions it found.
 
 **Returns.** the count; 0 for a NULL binary.
 
-**Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c)
+**Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c), [samples/JudgeTwoBuilds/main.c](../../../samples/JudgeTwoBuilds/main.c)
 
 **Tests.** [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
 
@@ -619,7 +619,7 @@ const cb_function* cb_binary_function(const cb_binary* binary, size_t index);
 
 **Returns.** the function (owned by the binary); NULL for an index out of range or a NULL binary.
 
-**Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c)
+**Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c), [samples/JudgeTwoBuilds/main.c](../../../samples/JudgeTwoBuilds/main.c)
 
 **Tests.** [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
 
@@ -643,7 +643,9 @@ cb_status cb_binary_function_find(const cb_binary* binary, const char* name, con
 
 **Returns.** CB_OK; CB_ERROR_NOT_FOUND when the binary names no such function; CB_ERROR_INVALID_ARGUMENT for a NULL argument.
 
-**Tests.** [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
+**Samples.** [samples/JudgeTwoBuilds/main.c](../../../samples/JudgeTwoBuilds/main.c)
+
+**Tests.** [src/sdk/sdk_engines_test.cpp](../../../src/sdk/sdk_engines_test.cpp), [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
 
 [The page of cb_binary_function_find](functions/cb_binary_function_find.md)
 
@@ -685,7 +687,7 @@ const char* cb_function_name(const cb_function* function);
 
 **Returns.** a string the binary owns; "" for a NULL function.
 
-**Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c)
+**Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c), [samples/JudgeTwoBuilds/main.c](../../../samples/JudgeTwoBuilds/main.c)
 
 **Tests.** [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
 
@@ -703,7 +705,7 @@ cb_address cb_function_address(const cb_function* function);
 
 **Returns.** the address; style CB_ADDRESS_NONE for a NULL function.
 
-**Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c)
+**Samples.** [samples/HelloBinary/main.c](../../../samples/HelloBinary/main.c), [samples/JudgeTwoBuilds/main.c](../../../samples/JudgeTwoBuilds/main.c)
 
 **Tests.** [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
 

@@ -14,7 +14,7 @@ cb_binary_analyze the functions it found.
 
 **Returns.** the count; 0 for a NULL binary.
 
-**Samples.** [samples/HelloBinary/main.c](../../../../samples/HelloBinary/main.c)
+**Samples.** [samples/HelloBinary/main.c](../../../../samples/HelloBinary/main.c), [samples/JudgeTwoBuilds/main.c](../../../../samples/JudgeTwoBuilds/main.c)
 
 **Tests.** [src/sdk/sdk_test.cpp](../../../../src/sdk/sdk_test.cpp)
 

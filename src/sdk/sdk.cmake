@@ -24,7 +24,7 @@ set(CB_SDK_VERSION "${CB_SDK_VERSION_MAJOR}.${CB_SDK_VERSION_MINOR}.${CB_SDK_VER
 # (cb_area(sdk) is called by src/CMakeLists.txt, which includes this file after it)
 target_include_directories(cb_sdk PUBLIC "${CB_SDK_INCLUDE}")
 target_compile_definitions(cb_sdk PUBLIC CB_SDK_STATIC)   # (the declarations carry no dllimport inside the library and its tests)
-target_link_libraries(cb_sdk PUBLIC cb_core cb_base cb_formats cb_source cb_decompile cb_decompiler cb_engine)
+target_link_libraries(cb_sdk PUBLIC cb_core cb_base cb_formats cb_source cb_decompile cb_decompiler cb_engine cb_store cb_verify cb_translate)
 
 # The functions the DLL exports: every `CB_API ... cb_name(` of the public headers.
 file(GLOB CB_SDK_HEADERS CONFIGURE_DEPENDS "${CB_SDK_INCLUDE}/cb/*.h" "${CB_SDK_INCLUDE}/cb/*.hpp")

@@ -27,6 +27,9 @@
 namespace cb::engine {
 class LaneKit;
 }
+namespace cb::sdk_impl {
+struct Judged;   // judge.cpp
+}
 
 // ---- the handles ----------------------------------------------------------------------------------------------------------
 
@@ -57,6 +60,7 @@ struct cb_binary {
     bool analyzed = false;
     std::optional<std::string> module_c;             // the whole module's C, once made (decompile.cpp)
     cb_module_info module_info{};
+    std::shared_ptr<cb::sdk_impl::Judged> judged;    // what the judge said of it, once judged (judge.cpp)
 };
 
 namespace cb::sdk_impl {

@@ -16,5 +16,5 @@ void cb_cancel_free(cb_cancel* cancel);
 
 **Thread safety.** Any thread.
 
-**Tests.** [src/sdk/sdk_test.cpp](../../../../src/sdk/sdk_test.cpp)
+**Tests.** [src/sdk/sdk_engines_test.cpp](../../../../src/sdk/sdk_engines_test.cpp), [src/sdk/sdk_test.cpp](../../../../src/sdk/sdk_test.cpp)
 

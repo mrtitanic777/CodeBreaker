@@ -23,5 +23,5 @@ has them, CB_LANGUAGES_DIR, CB_DECOMPILER_BIN and CB_THIRD_PARTY_BIN: the settin
 
 **Samples.** [samples/framework/framework.c](../../../../samples/framework/framework.c)
 
-**Tests.** [src/sdk/sdk_test.cpp](../../../../src/sdk/sdk_test.cpp)
+**Tests.** [src/sdk/sdk_engines_test.cpp](../../../../src/sdk/sdk_engines_test.cpp), [src/sdk/sdk_test.cpp](../../../../src/sdk/sdk_test.cpp)
 

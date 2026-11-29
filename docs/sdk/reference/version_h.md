@@ -26,7 +26,7 @@ The major version of the headers this program is compiled against.
 The minor version of the headers.
 
 ```c
-#define CB_SDK_VERSION_MINOR 2
+#define CB_SDK_VERSION_MINOR 3
 ```
 
 ## CB_SDK_VERSION_PATCH
@@ -46,7 +46,7 @@ The patch version of the headers.
 The version of the headers as text, "major.minor.patch".
 
 ```c
-#define CB_SDK_VERSION_STRING "0.2.0"
+#define CB_SDK_VERSION_STRING "0.3.0"
 ```
 
 ## CB_SDK_MAKE_VERSION

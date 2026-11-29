@@ -178,13 +178,12 @@ std::vector<Processor> make_table() {
     return t;
 }
 
-// The decompiler core's language files: CB_LANGUAGES_DIR, or the checkout's (decompile/decompiler.cpp finds them the same way).
+}  // namespace
+
 std::filesystem::path languages() {
     if (const std::optional<std::string> env = cb::fs::get_env("CB_LANGUAGES_DIR"); env && !env->empty()) return cb::fs::from_text(*env);
     return config::current().checkout_root() / "src" / "decompile" / "engine" / "languages";
 }
-
-}  // namespace
 
 std::vector<Line> read_described(const Processor& processor, ByteView code, std::uint64_t base, std::size_t count) {
     return read_described(processor, code, base, count, {});

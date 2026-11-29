@@ -1,11 +1,14 @@
-// cb/cb.hpp -- the CodeBreaker SDK for C++: the C interface (cb.h, binary.h, disasm.h, decompile.h) with RAII handles,
-// std::string_view and std::span, and errors as exceptions. Header only, C++20; it adds nothing to a call but the check of its status.
+// cb/cb.hpp -- the CodeBreaker SDK for C++: the C interface (cb.h, binary.h, disasm.h, decompile.h, judge.h, l2.h, translate.h,
+// emulate.h) with RAII handles, std::string_view and std::span, and errors as exceptions. Header only, C++20; it adds nothing to a call
+// but the check of its status.
 //
 //     cb::sdk::Session session;                                     // cb_init ... cb_shutdown
 //     cb::sdk::Binary binary = cb::sdk::Binary::open("lz32.dll");
 //     for (const cb_section& s : binary.sections()) std::cout << s.name << "\n";
 //     std::cout << binary.function("LZCopy").decompile().view();
 //     for (const cb_instruction& i : cb::sdk::disasm("z80", bytes, 0x0000)) ...
+//     cb::sdk::L2Doc doc = cb::sdk::L2Doc::open(binary.function("LZCopy"));    // its L2 tree: doc.root().kind(), .children() ...
+//     cb::sdk::Cpu z80 = cb::sdk::Cpu::create("z80");                          // the one emulator: load, run, registers
 //
 // A call that fails throws cb::sdk::Error, with the status and cb_last_error()'s message.
 #ifndef CB_CB_HPP
@@ -14,16 +17,22 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "cb/binary.h"
 #include "cb/cb.h"
 #include "cb/decompile.h"
 #include "cb/disasm.h"
+#include "cb/emulate.h"
+#include "cb/judge.h"
+#include "cb/l2.h"
+#include "cb/translate.h"
 
 namespace cb::sdk {
 
@@ -145,6 +154,12 @@ public:
         String c;
         check(cb_function_decompile(f_, options, c.out()));
         return c;
+    }
+    // What the judge said of it (its module is judged first when its binary has not been).
+    cb_verdict verdict(const cb_judge_options* options = nullptr) const {
+        cb_verdict v{};
+        check(cb_function_verdict(f_, options, &v));
+        return v;
     }
 
 private:
@@ -276,6 +291,13 @@ public:
         return c;
     }
 
+    // Every function judged (or what the store kept of it): the module's tally.
+    cb_judge_info judge(const cb_judge_options* options = nullptr) {
+        cb_judge_info info{};
+        check(cb_module_judge(b_, options, &info));
+        return info;
+    }
+
 private:
     explicit Binary(cb_binary* b) noexcept : b_(b) {}
     cb_binary* b_ = nullptr;
@@ -333,6 +355,219 @@ inline const cb_arch& arch(const std::string& name) {
 
 // Whether the decompiler can run; Error says what is missing.
 inline void check_decompiler() { check(cb_decompiler_check()); }
+
+// ---- l2.h -------------------------------------------------------------------------------------------------------------------
+
+// One node of an L2 document (a view: the document owns it).
+class L2Node {
+public:
+    L2Node() = default;
+    explicit L2Node(const cb_l2_node* n) noexcept : n_(n) {}
+    const cb_l2_node* get() const noexcept { return n_; }
+    explicit operator bool() const noexcept { return n_ != nullptr; }
+    std::string_view kind() const noexcept { return cb_l2_node_kind(n_); }
+    cb_l2_category category() const noexcept { return cb_l2_node_category(n_); }
+    std::string_view name() const noexcept { return cb_l2_node_name(n_); }
+    std::string_view type() const noexcept { return cb_l2_node_type(n_); }
+    std::uint32_t line() const noexcept { return cb_l2_node_line(n_); }
+    std::size_t size() const noexcept { return cb_l2_node_child_count(n_); }
+    L2Node operator[](std::size_t i) const noexcept { return L2Node(cb_l2_node_child(n_, i)); }
+
+    // The nodes it holds, as a range of L2Node.
+    class Children {
+    public:
+        class iterator {
+        public:
+            using iterator_category = std::forward_iterator_tag;
+            using value_type = L2Node;
+            using difference_type = std::ptrdiff_t;
+            iterator() = default;
+            iterator(const cb_l2_node* n, std::size_t i) noexcept : n_(n), i_(i) {}
+            L2Node operator*() const noexcept { return L2Node(cb_l2_node_child(n_, i_)); }
+            iterator& operator++() noexcept {
+                ++i_;
+                return *this;
+            }
+            iterator operator++(int) noexcept {
+                iterator was = *this;
+                ++i_;
+                return was;
+            }
+            bool operator==(const iterator& other) const noexcept { return i_ == other.i_; }
+
+        private:
+            const cb_l2_node* n_ = nullptr;
+            std::size_t i_ = 0;
+        };
+        explicit Children(const cb_l2_node* n) noexcept : n_(n) {}
+        iterator begin() const noexcept { return {n_, 0}; }
+        iterator end() const noexcept { return {n_, cb_l2_node_child_count(n_)}; }
+
+    private:
+        const cb_l2_node* n_;
+    };
+    Children children() const noexcept { return Children(n_); }
+
+private:
+    const cb_l2_node* n_ = nullptr;
+};
+
+// An L2 document: cb_l2_open_function or cb_l2_read, cb_l2_free on destruction.
+class L2Doc {
+public:
+    // The document the decompiler made of a function (a 32-bit x86 PE's).
+    static L2Doc open(const Function& function, const cb_work* work = nullptr) {
+        cb_l2_doc* d = nullptr;
+        check(cb_l2_open_function(function.get(), work, &d));
+        return L2Doc(d);
+    }
+    // A document from its JSON text.
+    static L2Doc read(std::string_view json) {
+        cb_l2_doc* d = nullptr;
+        check(cb_l2_read(json.data(), json.size(), &d));
+        return L2Doc(d);
+    }
+    L2Doc() = default;
+    ~L2Doc() { cb_l2_free(d_); }
+    L2Doc(L2Doc&& other) noexcept : d_(std::exchange(other.d_, nullptr)) {}
+    L2Doc& operator=(L2Doc&& other) noexcept {
+        if (this != &other) {
+            cb_l2_free(d_);
+            d_ = std::exchange(other.d_, nullptr);
+        }
+        return *this;
+    }
+    L2Doc(const L2Doc&) = delete;
+    L2Doc& operator=(const L2Doc&) = delete;
+
+    cb_l2_doc* get() const noexcept { return d_; }
+    L2Node root() const noexcept { return L2Node(cb_l2_root(d_)); }
+    // The document, or one node of it and what is under it, as L2 JSON.
+    String write(L2Node node = {}) const {
+        String s;
+        check(cb_l2_write(d_, node.get(), s.out()));
+        return s;
+    }
+
+private:
+    explicit L2Doc(cb_l2_doc* d) noexcept : d_(d) {}
+    cb_l2_doc* d_ = nullptr;
+};
+
+// ---- translate.h ------------------------------------------------------------------------------------------------------------
+
+inline std::span<const cb_language> languages() noexcept {
+    std::size_t n = 0;
+    const cb_language* p = cb_language_list(&n);
+    return {p, n};
+}
+inline std::span<const cb_translate_path> translate_paths() noexcept {
+    std::size_t n = 0;
+    const cb_translate_path* p = cb_translate_path_list(&n);
+    return {p, n};
+}
+
+// What a translation did: cb_translation_free on destruction.
+class Translation {
+public:
+    Translation() = default;
+    explicit Translation(cb_translation* t) noexcept : t_(t) {}
+    ~Translation() { cb_translation_free(t_); }
+    Translation(Translation&& other) noexcept : t_(std::exchange(other.t_, nullptr)) {}
+    Translation& operator=(Translation&& other) noexcept {
+        if (this != &other) {
+            cb_translation_free(t_);
+            t_ = std::exchange(other.t_, nullptr);
+        }
+        return *this;
+    }
+    Translation(const Translation&) = delete;
+    Translation& operator=(const Translation&) = delete;
+
+    cb_translation_verdict_kind verdict() const noexcept { return cb_translation_verdict(t_); }
+    bool agrees() const noexcept { return verdict() == CB_TRANSLATION_AGREES; }
+    std::string_view detail() const noexcept { return cb_translation_detail(t_); }
+    std::string_view checked() const noexcept { return cb_translation_checked(t_); }
+    std::vector<std::string_view> files() const {
+        std::size_t n = 0;
+        const char* const* p = cb_translation_files(t_, &n);
+        return p == nullptr ? std::vector<std::string_view>() : std::vector<std::string_view>(p, p + n);
+    }
+
+private:
+    cb_translation* t_ = nullptr;
+};
+
+// Translate `input` into language `to`, written into `out_dir` when it agrees.
+inline Translation translate(const std::string& input, const std::string& to, const std::string& out_dir, const cb_translate_options* options = nullptr) {
+    cb_translation* t = nullptr;
+    check(cb_file_translate(input.c_str(), to.c_str(), out_dir.c_str(), options, &t));
+    return Translation(t);
+}
+
+// ---- emulate.h --------------------------------------------------------------------------------------------------------------
+
+// An emulated processor: cb_cpu_create on create(), cb_cpu_free on destruction.
+class Cpu {
+public:
+    static Cpu create(const std::string& arch) {
+        cb_cpu* c = nullptr;
+        check(cb_cpu_create(arch.c_str(), &c));
+        return Cpu(c);
+    }
+    Cpu() = default;
+    ~Cpu() { cb_cpu_free(c_); }
+    Cpu(Cpu&& other) noexcept : c_(std::exchange(other.c_, nullptr)) {}
+    Cpu& operator=(Cpu&& other) noexcept {
+        if (this != &other) {
+            cb_cpu_free(c_);
+            c_ = std::exchange(other.c_, nullptr);
+        }
+        return *this;
+    }
+    Cpu(const Cpu&) = delete;
+    Cpu& operator=(const Cpu&) = delete;
+
+    cb_cpu* get() const noexcept { return c_; }
+    std::string_view arch() const noexcept { return cb_cpu_arch(c_); }
+    void load(std::uint64_t address, std::span<const std::uint8_t> bytes) { check(cb_cpu_load(c_, address, bytes.data(), bytes.size())); }
+    void read(std::uint64_t address, std::span<std::uint8_t> out) const { check(cb_cpu_read(c_, address, out.data(), out.size())); }
+    std::vector<std::uint8_t> read(std::uint64_t address, std::size_t size) const {
+        std::vector<std::uint8_t> out(size);
+        read(address, std::span<std::uint8_t>(out));
+        return out;
+    }
+    std::span<const cb_register> registers() const noexcept {
+        std::size_t n = 0;
+        const cb_register* p = cb_cpu_registers(c_, &n);
+        return {p, n};
+    }
+    std::uint64_t reg(const char* name) const {
+        std::uint64_t v = 0;
+        check(cb_cpu_reg_get(c_, name, &v));
+        return v;
+    }
+    void set_reg(const char* name, std::uint64_t value) { check(cb_cpu_reg_set(c_, name, value)); }
+    std::uint64_t pc() const noexcept { return cb_cpu_pc(c_); }
+    void set_pc(std::uint64_t pc) { check(cb_cpu_set_pc(c_, pc)); }
+    std::uint64_t steps() const noexcept { return cb_cpu_steps(c_); }
+    cb_cpu_stop step() {
+        cb_cpu_stop stop = CB_CPU_RAN;
+        check(cb_cpu_step(c_, &stop));
+        return stop;
+    }
+    cb_cpu_run_result run(std::uint64_t max_steps, std::optional<std::uint64_t> until = std::nullopt) {
+        cb_cpu_run_result r{};
+        check(cb_cpu_run(c_, max_steps, until ? &*until : nullptr, &r));
+        return r;
+    }
+    void trace(cb_cpu_trace_fn fn, void* user = nullptr) { check(cb_cpu_trace(c_, fn, user)); }
+    void watch_writes(cb_cpu_write_fn fn, void* user = nullptr) { check(cb_cpu_watch_writes(c_, fn, user)); }
+
+private:
+    explicit Cpu(cb_cpu* c) noexcept : c_(c) {}
+    cb_cpu* c_ = nullptr;
+};
 
 }  // namespace cb::sdk
 

@@ -35,3 +35,12 @@ cb_status_name
 cb_string_free
 cb_version
 cb_version_string
+# 0.2.0
+cb_binary_analyze
+cb_binary_open_memory
+cb_binary_resources
+cb_binary_symbols
+cb_cancel_create
+cb_cancel_free
+cb_cancel_request
+cb_cancel_requested

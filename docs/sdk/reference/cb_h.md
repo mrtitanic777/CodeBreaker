@@ -108,7 +108,7 @@ const char* cb_status_name(cb_status status);
 
 **Thread safety.** Any thread, at any time (cb_init is not needed).
 
-**Samples.** [samples/HelloDecompile/main.cpp](../../../samples/HelloDecompile/main.cpp), [samples/framework/framework.c](../../../samples/framework/framework.c)
+**Samples.** [samples/HelloDecompile/main.cpp](../../../samples/HelloDecompile/main.cpp), [samples/WalkL2/main.cpp](../../../samples/WalkL2/main.cpp), [samples/framework/framework.c](../../../samples/framework/framework.c)
 
 **Tests.** [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
 
@@ -132,7 +132,7 @@ A call that succeeds does not change it.
 
 **Samples.** [samples/framework/framework.c](../../../samples/framework/framework.c)
 
-**Tests.** [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
+**Tests.** [src/sdk/sdk_engines_test.cpp](../../../src/sdk/sdk_engines_test.cpp), [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
 
 [The page of cb_last_error](functions/cb_last_error.md)
 
@@ -189,7 +189,7 @@ has them, CB_LANGUAGES_DIR, CB_DECOMPILER_BIN and CB_THIRD_PARTY_BIN: the settin
 
 **Samples.** [samples/framework/framework.c](../../../samples/framework/framework.c)
 
-**Tests.** [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
+**Tests.** [src/sdk/sdk_engines_test.cpp](../../../src/sdk/sdk_engines_test.cpp), [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
 
 [The page of cb_init](functions/cb_init.md)
 
@@ -209,7 +209,7 @@ Close every handle before the last cb_shutdown; a handle used after it is undefi
 
 **Samples.** [samples/framework/framework.c](../../../samples/framework/framework.c)
 
-**Tests.** [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
+**Tests.** [src/sdk/sdk_engines_test.cpp](../../../src/sdk/sdk_engines_test.cpp), [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
 
 [The page of cb_shutdown](functions/cb_shutdown.md)
 
@@ -249,7 +249,7 @@ void cb_string_free(cb_string* string);
 
 **Thread safety.** Any thread, at any time (cb_init is not needed).
 
-**Tests.** [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
+**Tests.** [src/sdk/sdk_engines_test.cpp](../../../src/sdk/sdk_engines_test.cpp), [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
 
 [The page of cb_string_free](functions/cb_string_free.md)
 
@@ -283,7 +283,7 @@ cb_status cb_cancel_create(cb_cancel** out);
 
 **Thread safety.** Any thread, at any time (cb_init is not needed).
 
-**Tests.** [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
+**Tests.** [src/sdk/sdk_engines_test.cpp](../../../src/sdk/sdk_engines_test.cpp), [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
 
 [The page of cb_cancel_create](functions/cb_cancel_create.md)
 
@@ -306,7 +306,7 @@ again goes on from there). The token stays cancelled.
 
 **Thread safety.** Any thread, at any time, also while calls are using the token.
 
-**Tests.** [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
+**Tests.** [src/sdk/sdk_engines_test.cpp](../../../src/sdk/sdk_engines_test.cpp), [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
 
 [The page of cb_cancel_request](functions/cb_cancel_request.md)
 
@@ -344,7 +344,7 @@ void cb_cancel_free(cb_cancel* cancel);
 
 **Thread safety.** Any thread.
 
-**Tests.** [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
+**Tests.** [src/sdk/sdk_engines_test.cpp](../../../src/sdk/sdk_engines_test.cpp), [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
 
 [The page of cb_cancel_free](functions/cb_cancel_free.md)
 

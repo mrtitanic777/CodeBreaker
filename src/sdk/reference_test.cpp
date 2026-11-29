@@ -112,10 +112,12 @@ CB_TEST("sdk.abi.no_name_of_a_release_is_gone", [] {
 });
 
 CB_TEST("sdk.includes.only_public_faces", [] {
-    // src/sdk is a thin layer: what it may include of the engines (docs/SDK_DESIGN.md, phase 2)
+    // src/sdk is a thin layer: what it may include of the engines (docs/SDK_DESIGN.md, phases 2 and 3)
     const std::set<std::string> faces = {"base/config.hpp",          "formats/inspect.hpp", "formats/pe.hpp",         "formats/ne.hpp",
                                          "formats/pe_functions.hpp", "source/processors.hpp", "decompile/decompiler.hpp", "decompile/describe.hpp",
-                                         "engine/lane_kit.hpp"};
+                                         "engine/lane_kit.hpp",      "engine/pipeline.hpp", "store/verdicts.hpp",    "verify/reconstruct.hpp",
+                                         "translate/ir.hpp",         "translate/l2.hpp",    "translate/capability.hpp", "translate/translate_file.hpp",
+                                         "decompile/engine/pcode_emulator.hh"};
     const stdfs::path sdk = stdfs::path(CB_SOURCE_DIR) / "sdk";
     for (const auto& entry : stdfs::directory_iterator(sdk)) {
         const std::string name = cb::fs::to_text(entry.path().filename());

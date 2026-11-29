@@ -19,5 +19,5 @@ again goes on from there). The token stays cancelled.
 
 **Thread safety.** Any thread, at any time, also while calls are using the token.
 
-**Tests.** [src/sdk/sdk_test.cpp](../../../../src/sdk/sdk_test.cpp)
+**Tests.** [src/sdk/sdk_engines_test.cpp](../../../../src/sdk/sdk_engines_test.cpp), [src/sdk/sdk_test.cpp](../../../../src/sdk/sdk_test.cpp)
 
