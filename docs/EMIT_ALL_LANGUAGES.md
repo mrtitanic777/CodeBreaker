@@ -119,6 +119,33 @@ std::string and std::vector: identified by signature, not decompiled. `config/sy
 
 What is left: /O2 inlines the string and vector members (small-string and growth sequences read as plain code; they need an idiom matcher in L2), so strings and errors.cpp are not done there; classes with no virtual function have no run-time type information (errors.cpp's Ledger and Guard come back as free functions); templates; the sizes of the classes (taken from the layout the code reads). Known: the x86 main of a program with a stack cookie returns the cookie check's value as its exit code.
 
+### Hand-over: native C++ (2026-11-29, end of the session that wrote 4.1)
+
+State (all committed; last commit bac0f7e2e): class model from RTTI (x64 and x86), exceptions as try/catch (FH3, FH4), std::string and std::vector<std::string> identified by signature
+and written as library calls (/Od, x64 and x86), writer fixes for raw decompiled code (casts, literals, memcpy arguments, CONCATnm, `x._1_7_`). Proof: `engine.native_cpp.*` 5/5
+(zoo and catches in four builds, strings x64/x86 /Od, and a test that a program without classes of its own comes back whole as C).
+
+Stopgap that must go: the C++ route is taken only when the unit holds the program (`lanes_unit_holds_program`: cpp_l2 `stats.dropped_free <= 100`), and convert's Language line
+approximates that (`cv_has_native_classes`: x64 with at most 400 function starts). A big C++ program (Sea of Thieves' launcher) therefore comes back as C -- wrong by the core rule.
+A program with no class of its own that uses std::string/vector is C++ only with `CB_CPP_STD=1` (the strings tests set it).
+
+Open, in this order:
+1. Write EVERY function in the C++ output. Class members as members, the rest as free functions (`CB_CPP_ALL=1`, snapshot only, adds every non-library non-startup free function to
+   the unit; zoo/catches x64 then fail with 9-12 compile errors: raw runtime code the typed writer cannot express). Needed: per function, typed C++ when it compiles, else its C text
+   (the engine's typedefs and macros in a prelude, so it compiles as C++); decide by compiling the function or by a conservative static check, cache the verdict.
+2. Then remove the 100-function guard and the 400-function approximation: one function both the lane and `cv_language_note` call.
+3. A test that pins the function count: every function the C route writes is present in the C++ output (zoo/catches/strings and a larger program of the corpora, not SoT).
+4. /O2: the string/vector members are inlined (the /O2 probe `probe/build_probe_o2.cmd` identifies 4-6 functions only; do not commit its rows, knowledge.* pins the counts). strings_x64_O2
+   compiles through the typed writer (forced route) but crashes: stack and return-address tricks of raw /O2 code. Needs an idiom pass in L2 that rewrites the small-string and growth
+   sequences to std:: calls.
+5. Classes without virtuals (no RTTI): group by the `this` register; then errors.cpp end to end on four builds.
+
+How to run: snapshot work/l2-native-cpp/snap (a copy of src; build with `work/l2-native-cpp/build.cmd <targets>` into `b`; copy `b/codebreaker.exe` to `snap/build/`; tests with
+`CB_CHECKOUT_ROOT=<snap>` so config/ is the snapshot's); `work/l2-native-cpp/e2e.ps1 -Cb <exe> -Names strings_x64_Od,...` decompiles, compiles with MSVC and compares output.
+Flags: `CB_CPP_TEXT=1` old text route; `CB_CPP_STD=1` std-only programs as C++; `CB_CPP_L2_TRACE=1|3|5|6|7|8` (6: library calls and "no way to write", 8: functions dropped).
+Data: `config/symbols/runtime_signatures.json` (probe rows by toolset; a thin wrapper's name reads `name -> callee @offset`), `config/symbols/std_calls.txt` (decorated name, tab, C++; `name|N` the form
+for a constant argument N). Known: the x86 stack-cookie exit code is fixed only for main (`return 0`); `operator new` with a size the engine lost is written `operator new(0)`.
+
 ## 4.2 Pascal / Delphi (2026-11-29)
 
 `translate/backends/pascal_l2` writes class-shaped L2 as Delphi-mode Object Pascal: one unit (`Prog.pas`: forward declarations, enumerations, records, interfaces, classes, then the bodies, the static
@@ -189,8 +216,8 @@ registry lists. "Wired" is the programs whose source language the back end takes
 | C++17 | no: Java, C# and Python | Java, C#, Python | 43 | 41 / 2 / 0 | 0 |
 | C# | no: Java and C# | Java, C# | 33 | 31 / 2 / 0 | 0 |
 | Java | no: C and C# | C, C# | 25 | 12 / 13 / 0 | 0 |
-| Go | no: Java only | Java | 20 | 11 / 9 / 0 | 0 |
-| Rust | no: Java only | Java | 20 | 13 / 6 / 0 | 1 |
+| Go | yes: Java, C and C# (rule sets java, c, csharp) | Java, C, C# | 45 | 18 / 27 / 0 | 0 |
+| Rust | yes: Java, C and C# (rule sets java, c, csharp) | Java, C, C# | 45 | 23 / 22 / 0 | 0 |
 | Pascal | no: Java, C# and C | Java, C#, C | 45 | skipped (no Free Pascal here) | |
 
 Fixed since the first run (each is a conform case that turned to agrees, and `translate.conform.the_fixed_miscompiles_agree` keeps them there):
@@ -321,3 +348,47 @@ the unsafe methods of C# programs it declined before (the harness's cs_gen progr
 inferred `i64` are not Java-shaped; the judge for Python compares `run_*` answers, so a Java harness is also needed); the decompiler's L2 to Java and C# (its pointers
 are segmented and its types `xunknown2`: the Java back end's emulated memory has no segments, so it is refused today); the C# programs of the conformance suite as rows
 for these two paths (adapters in `conform_adapters.cpp`).
+
+## Part 1: the Go and Rust back ends (2026-11-29)
+
+**One emitter, a rule set per source.** `backends/go_java` and `backends/rust_java` wrote Java programs only. Each is now split the way the C++17 back end is:
+
+| Piece | Go | Rust |
+|---|---|---|
+| the emitter: the forms of the target and its toolchain | `go_emit` (names, literals, precedence; go.mod, the runtime package, `go fmt`, `go build`) | `rust_emit` (keywords, labels, literals; the runtime file, rustfmt, rustc, `-D warnings` on request) |
+| the entry: the rule set is the unit's language (`Unit.lang`, else the clang front end's target, else Java) | `go::package/program/build` (`go.hpp`) | `rust::package/program/build` (`rust.hpp`) |
+| rule set java | `go_java` (as it was, over `go_emit`) | `rust_java` (as it was, over `rust_emit`) |
+| rule set c | `go_c` + runtime `config/translate/runtime/go_c/crt.go` | `rust_c` + runtime `config/translate/runtime/rust_c/crt.rs` |
+| rule set csharp | the rule set `rules/csharp_java` restates the program as Java-shaped L2 (the Java rule set writes it) | the same |
+| python | declined with its reason: a module is judged through a `run_*` harness these back ends have not got | the same |
+
+**Rule set c for Go** reads every pointer variable, field, parameter and result and gives each group of them that values pass between one form: `*T` where it points at one object,
+a slice `[]T` where it is indexed, stepped (`p++`, `p + n` is `p[n:]`) or points into an array; `malloc(sizeof T)` is `new`, `malloc(n * sizeof T)` a `make`. C's integers are Go's
+fixed-width ones (wrapping as -fwrapv), a struct a Go struct, an array a Go array; `printf` and the string, math and memory functions are `crt`. Refused with the reason: unions (Go has none; a
+byte-array model is not written), bit-fields, a pointer cast to another type, pointers to pointers, a pointer stepped back or subtracted or compared by position, the address of one variable
+held where a pointer is indexed, `long double`, variadic functions, a goto that jumps over a declaration, library functions the runtime lacks.
+
+**Rule set c for Rust** is the faithful tier: every function is `unsafe fn` over raw pointers, so unions (`#[repr(C)] union`), pointer casts, pointer subtraction and byte views are written, not
+refused. Integers wrap through `wrapping_*`; assignments, `?:` and `i++` in expressions are blocks and ifs; a `for` with a `continue` leaves a labelled block so its update still runs; a switch
+is a labelled block whose cases run from the matched one on; a goto to a later label leaves a labelled block and one to an earlier label continues a labelled loop (the blocks nest). The
+text compiles under `-D warnings` but for the lints a translation of C trips by nature (dead code, unused values, C's names, unreachable code, useless comparisons), allowed at the top. Refused:
+bit-fields, `long double`, null function pointers, variadic functions, a label jumped to from before and after, library functions the runtime lacks.
+
+**Fixed on the way.** A Java label named like a Rust keyword (`loop:`, `block:`, `static_:`) did not compile: every label is `'l_<name>` (found by the conformance suite's `labelled_loops`).
+A class's static initialiser that prints is refused by Go (it ran at the start of the program, the source on first use of the class: `nested_static` of C# was wrong, now refused with that reason).
+
+**Routes** (`translate --list`): C to Go, C to Rust, C# to Go, C# to Rust (clang or the .NET SDK, and go or rustc).
+
+**Proof.** `translate.go_c.*` 11/11 and `translate.rust_c.*` 11/11: eight C programs (hello, integer widths, arrays and strings, structs and malloc, control flow with switch fall-through,
+do-while, goto and comma, floating point and math, statics, enums, function pointers, the conformance suite's goto program) built as C by clang and as Go / Rust, same output and exit code; a
+union and a pointer cast are refused by Go and written by Rust. `translate.managed.csharp_to_go.*` (numbers, text, errors, shapes) and `csharp_to_rust.*` (those and control) agree with the
+C# program run by .NET. `translate.go_java.*` 10/10 and `translate.rust_java.*` 16/16 as before the split (no Java program changed its verdict). `translate.*` 600/600.
+
+**Conformance rows** (the suite, 55 programs; Go and Rust are wired for Java, C and C#): Go 18 agree / 27 refused / 0 wrong; Rust 23 / 22 / 0; none fails to compile. By source: Java
+(Go 11, Rust 14 of 20: both refuse lambdas, generics, closures, anonymous classes, `Array.clone()`; Go also records, enums with bodies, labelled blocks), C (Go 7, Rust 9 of 12; Go refuses
+unions, pointers compared by position, varargs, `toupper`, `round`; Rust varargs, `toupper`, `round`), C# (0 of 13 for both: the rule set csharp declines what it does not carry, and nothing
+else is written; the corpus's own Control, Numbers, Text, Errors and Shapes programs agree through the managed path).
+
+**Left.** Python (the harness); the Go and Rust Java rule sets' own gaps (lambdas, generics for Rust, records for Go, labelled blocks for Go); C# programs through the rule set csharp's
+`Collections` (Go builds a generic list's element as an interface{}: the rule set's typing, not yet refused); the Go back end's pointers to pointers and byte views (a byte-array memory model
+would carry unions and casts, as Rust does with raw pointers).
