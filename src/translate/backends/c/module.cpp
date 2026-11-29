@@ -129,9 +129,44 @@ std::string function_in_scope(const X& doc, const V& moved_v, const V& far, cons
 
 }  // namespace
 
-std::string function(const X& doc, const V& moved, const V& far, const V& facts) {
+namespace {
+
+// (what the writer wrote otherwise than the tree spells it, by the node's place in the body's walk as it was given -- `nodes`, walked
+// before the passes ran: see function's `handed`)
+V handed_of(const Nodes& nodes, const Handover& h) {
+    V out = V::list();
+    auto add = [&](std::size_t at, const char* what, const X& e, const std::string& text) {
+        out.append(V::tuple({V(static_cast<long long>(at)), V(what), V(node_kind(e)), V(text)}));
+    };
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        const X& e = nodes[i].e;
+        const Id k = id(e);
+        if (auto it = h.whole.find(k); it != h.whole.end()) add(i, "text", e, it->second);
+        if (auto it = h.cast_type.find(k); it != h.cast_type.end()) add(i, "cast", e, it->second);
+        if (now->gone.count(k)) add(i, "gone", e, "");
+        if (const Strs* lines = now->before.get(k))
+            for (const std::string& l : *lines) add(i, "before", e, l);
+        if (const Strs* lines = now->after.get(k))
+            for (const std::string& l : *lines) add(i, "after", e, l);
+    }
+    return out;
+}
+
+}  // namespace
+
+std::string function(const X& doc, const V& moved, const V& far, const V& facts, V* handed) {
     Scope s;
-    return function_in_scope(doc, moved, far, facts);
+    if (handed == nullptr) return function_in_scope(doc, moved, far, facts);
+    Handover h;
+    struct Back {
+        Handover* was;
+        ~Back() { handover = was; }
+    } back{handover};
+    handover = &h;
+    const Nodes given = walk(doc.get("body"));
+    std::string text = function_in_scope(doc, moved, far, facts);
+    *handed = handed_of(given, h);
+    return text;
 }
 
 V flags(const X& doc, const V& facts0) {

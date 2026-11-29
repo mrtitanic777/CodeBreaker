@@ -1091,14 +1091,25 @@ std::optional<std::string> Decompiler::c_from_l2(const std::optional<std::string
             // (`left`, the facts as the back end left them, is read by the 16-bit path's flags() alone; the 32-bit module's facts are
             // every function name and global, and writing them out again for every function was a fifth of the time)
             const bool keep_left = module->path == c_text::ModuleFacts::Path::Win16;
+            // (CB_L2CC_MEASURE=1: the tree written from kept, with what the back end wrote otherwise than it spells it, for a build
+            // that compiles it again through L2 -- build/l2cc/measure.hpp. Nothing written changes.)
+            static const bool keep_written = fs::get_env("CB_L2CC_MEASURE").value_or("") == "1";
+            std::vector<nl2::Handed> handed;
             try {
-                body = lib.function(doc, kMoved, std::nullopt, &facts);
+                body = lib.function(doc, kMoved, std::nullopt, &facts, keep_written && keep_left ? &handed : nullptr);
             } catch (...) {
                 if (keep_left) module->left = json::dump(facts, json::Style::Compact);
                 throw;
             }
             internal::apply_left(*module, facts);
             if (keep_left) module->left = json::dump(facts, json::Style::Compact);
+            if (keep_written && keep_left) {
+                auto written = std::make_shared<nl2::Written>();
+                written->arena = std::make_shared<Arena>();
+                written->tree = translate::l2::from_json(*written->arena, doc);
+                written->handed = std::move(handed);
+                notes.written = std::move(written);
+            }
         } else {
             body = lib.function(doc, kMoved);
         }

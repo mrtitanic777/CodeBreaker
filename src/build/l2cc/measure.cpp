@@ -93,11 +93,15 @@ Measured measure(x86cc::Target target, const std::string& header, const std::vec
                  const std::map<std::string, std::string>& environment, Spelling spelling) {
     using namespace measure_detail;
     Measured m;
+    auto note = [&m](std::map<std::string, std::size_t>& counts, const std::string& what, const std::string& name) {
+        ++counts[what];
+        m.functions[what].push_back(name);
+    };
     std::error_code ec;
     const bool keep = fs::get_env("CB_L2CC_KEEP").value_or("") == "1";
     for (const BuiltFunction& f : functions) {
         if (f.tree == nullptr) {
-            ++m.declined["no tree"];
+            note(m.declined, "no tree", f.name);
             continue;
         }
         const std::size_t locals = ml_locals(translate::l2::to_json(*f.tree));
@@ -116,13 +120,13 @@ Measured measure(x86cc::Target target, const std::string& header, const std::vec
             const bool by_passes = !tree_cut || !passed_cut || ml_shape(tree_cut->statements) != ml_shape(passed_cut->statements);
             rewrite = by_passes ? "statements, by the module's passes (written as text by the C back end)" : "statements, by the build's text passes";
             if (!built_cut) {
-                ++m.rewritten[rewrite];
+                note(m.rewritten, rewrite, f.name);
                 continue;
             }
         }
-        const std::string why = declines(f.tree, target);
+        const std::string why = declines(f.tree, target, f.handed);
         if (!why.empty()) {
-            ++m.declined[why];
+            note(m.declined, why, f.name);
             continue;
         }
         const std::string& definition = built_cut->definition;
@@ -133,18 +137,27 @@ Measured measure(x86cc::Target target, const std::string& header, const std::vec
         fs::write_text(dir / "m.h", header);
         Unit unit{.header = std::string(kInclude), .functions = {const_cast<translate::ir::Node*>(f.tree)}, .period16 = spelling.period16};
         unit.definitions[f.name] = definition;
+        if (f.handed != nullptr) unit.handed[f.name] = *f.handed;
         const auto l2_start = std::chrono::steady_clock::now();
         const Result l2 = compile(target, unit, "u.c", f.flags, dir, environment);
         const double l2_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - l2_start).count();
         if (!l2.declined.empty()) {
-            if (!rewrite.empty()) ++m.rewritten[rewrite];
-            else ++m.declined[l2.declined.front().substr(l2.declined.front().find(": ") + 2)];
+            if (!rewrite.empty()) note(m.rewritten, rewrite, f.name);
+            else note(m.declined, l2.declined.front().substr(l2.declined.front().find(": ") + 2), f.name);
             stdfs::remove_all(dir, ec);
             continue;
         }
         const auto time = stdfs::last_write_time(dir / "u.c");
         std::optional<Bytes> from_l2;
         if (stdfs::exists(dir / "u.obj")) from_l2 = fs::read_file(dir / "u.obj");
+        if (keep && from_l2) fs::write_file(dir / "l2.obj", *from_l2);   // (the L2 way's object, to be compared)
+        if (keep && !l2.failed.empty()) fs::write_text(dir / "l2.failed.txt", l2.failed);
+        if (keep) fs::write_text(dir / "l2.run.txt", l2.run.out + l2.run.err);
+        if (keep && f.handed != nullptr) {   // (what the C back end's passes wrote otherwise, by node)
+            std::string list;
+            for (const translate::native_l2::Handed& h : *f.handed) list += std::format("{} {} {}: {}\n", h.at, h.what, h.node, h.text);
+            fs::write_text(dir / "handed.txt", list);
+        }
         stdfs::remove(dir / "u.obj", ec);
         std::vector<std::string> args = f.flags;
         args.push_back("u.c");
@@ -160,10 +173,10 @@ Measured measure(x86cc::Target target, const std::string& header, const std::vec
         }
         const Bytes from_text = fs::read_file(dir / "u.obj");
         if (!l2.failed.empty() && !rewrite.empty()) {   // (a name the passes declared or rewrote: what the tree holds is not it)
-            ++m.rewritten[rewrite];
+            note(m.rewritten, rewrite, f.name);
         } else if (!l2.failed.empty()) {
             const std::string refused = l2.failed.substr(l2.failed.find(": ") + 2);
-            ++m.declined["front end: " + refused];
+            note(m.declined, "front end: " + refused, f.name);
         } else if (l2.run.exit_code == 0 && from_l2 && *from_l2 == from_text) {
             ++m.same;
             m.l2_ms += l2_ms;
@@ -172,8 +185,11 @@ Measured measure(x86cc::Target target, const std::string& header, const std::vec
             m.types_read += l2.types_read;
             if (own_head) ++m.own_heads;
             if (!rewrite.empty()) ++m.same_rewritten;
+            if (l2.handed > 0) ++m.with_handed;
+            m.handed += l2.handed;
         } else if (!rewrite.empty()) {   // (the tree does not hold what the passes wrote: not a fault of the lowering)
-            ++m.rewritten[rewrite];
+            note(m.rewritten, rewrite, f.name);
+            if (keep) continue;   // (its folder kept, to be looked at)
         } else {
             ++m.different;
             m.differing.push_back(f.name);
@@ -192,14 +208,21 @@ std::string report(const std::string& module, const Measured& m) {
         "{}: through L2 on the build's path: {} the same, {} different, {} declined, {} rewritten after the tree, {} not compiled from "
         "their text; the same ones compiled in {} ms through L2, {} ms from their text; their casts' types {} made from the tree, {} "
         "read from text; of the same, {} with the head and locals the module's passes wrote, {} whose statements the passes "
-        "rewrote to the same code\n",
+        "rewrote to the same code, {} with {} nodes built from the text the C back end's passes gave them\n",
         module, m.same, m.different, declined, rewritten, m.text_fails, static_cast<long>(m.l2_ms), static_cast<long>(m.text_ms),
-        m.types_made, m.types_read, m.own_heads, m.same_rewritten);
-    for (const auto& [what, n] : m.rewritten) out += std::format("  rewritten {}: {}\n", n, what);
+        m.types_made, m.types_read, m.own_heads, m.same_rewritten, m.with_handed, m.handed);
+    auto named = [&m](const std::string& what) {   // (the functions, after what)
+        const auto it = m.functions.find(what);
+        if (it == m.functions.end()) return std::string();
+        std::string list;
+        for (const std::string& f : it->second) list += (list.empty() ? " (" : ", ") + f;
+        return list + ")";
+    };
+    for (const auto& [what, n] : m.rewritten) out += std::format("  rewritten {}: {}{}\n", n, what, named(what));
     std::vector<std::pair<std::size_t, std::string>> by;
     for (const auto& [what, n] : m.declined) by.emplace_back(n, what);
     std::sort(by.rbegin(), by.rend());
-    for (const auto& [n, what] : by) out += std::format("  declined {}: {}\n", n, what);
+    for (const auto& [n, what] : by) out += std::format("  declined {}: {}{}\n", n, what, named(what));
     for (const std::string& d : m.differing) out += "  DIFFERENT " + d + "\n";
     return out;
 }

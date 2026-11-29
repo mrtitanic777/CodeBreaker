@@ -18,6 +18,7 @@
 
 #include "build/x86cc/x86cc.hpp"
 #include "translate/ir.hpp"
+#include "translate/native_l2.hpp"
 
 namespace cb::build::l2cc {
 
@@ -30,6 +31,10 @@ struct Unit {
     // The 16-bit build's period spelling (decompile/period16): the casts' types as WORD, LONG ..., the decompiler's CONCAT22 and
     // CONCAT11 as MAKELONG and MAKEWORD -- what the text the build compiles says.
     bool period16 = false;
+    // What the C back end wrote otherwise than a function's tree spells it (its passes' marks: a node written as other text, a
+    // cast's type, a statement left out, a line written before or after one), by function: those nodes are built from that text,
+    // read as C as a macro's list is -- the very text the text path compiles there.
+    std::map<std::string, std::vector<translate::native_l2::Handed>, std::less<>> handed;
 };
 
 struct Result {
@@ -39,10 +44,13 @@ struct Result {
     x86cc::Run run;                      // the compile (when nothing was declined)
     std::size_t types_made = 0;          // the casts' types the front end made from the tree's parts
     std::size_t types_read = 0;          // ... and those it read from their text (a base it cannot take without reading it)
+    std::size_t handed = 0;              // the nodes built from the text the C back end's passes gave them (Unit::handed)
 };
 
 // What of a function's body the lowering cannot take yet (the first construct, in words), or empty when it can take all of it.
-std::string declines(const translate::ir::Node* function, x86cc::Target target);
+// `handed`: what the C back end wrote otherwise than the tree spells it (Unit::handed): those nodes are taken as their text.
+std::string declines(const translate::ir::Node* function, x86cc::Target target,
+                     const std::vector<translate::native_l2::Handed>* handed = nullptr);
 
 // The head of a function's definition as C (`int add(int a, int b)`), from its L2 signature; empty when a type has no C
 // spelling here yet.
