@@ -476,9 +476,7 @@ Classes PpcSearch::run() {
 
 Classes find_classes(const Image& image) { return PpcSearch(image).run(); }
 
-// ---- an x64 program -----------------------------------------------------------------------------------------------------
-
-namespace x64 {
+// ---- a Windows PE image's memory (x86 and x64) ---------------------------------------------------------------------------
 
 namespace {
 
@@ -554,6 +552,14 @@ private:
     std::uint64_t image_base_ = 0;
     std::vector<X64Piece> pieces_;
 };
+
+}  // namespace
+
+// ---- an x64 program -----------------------------------------------------------------------------------------------------
+
+namespace x64 {
+
+namespace {
 
 bool x64_decorated_class(std::string_view s) { return s.size() > 4 && s.substr(0, 3) == ".?A" && (s[3] == 'V' || s[3] == 'U'); }
 
@@ -659,5 +665,108 @@ Classes find_classes(const formats::pe::Image& image) {
 }
 
 }  // namespace x64
+
+// ---- an x86 (32-bit) Windows program -------------------------------------------------------------------------------------
+
+namespace x86 {
+
+namespace {
+
+constexpr std::uint16_t kMachineX86 = 0x14c;
+
+bool x86_decorated_class(std::string_view s) { return s.size() > 4 && s.substr(0, 3) == ".?A" && (s[3] == 'V' || s[3] == 'U'); }
+
+// Every ref of a 32-bit program's records is an address (image base included): the view reads at addresses.
+RttiView x86_view(const X64Memory& m) {
+    const std::uint64_t base = m.image_base();
+    RttiView v;
+    v.u32 = [&m, base](std::uint64_t va) { return va < base ? std::nullopt : m.u32(va - base); };
+    v.holds_records = [&m, base](std::uint64_t va) { return va >= base && m.is_data_rva(va - base); };
+    v.descriptor = [&m, base](std::uint32_t td) -> std::optional<RttiView::Named> {
+        if (td < base || !m.is_data_rva(td - base)) return std::nullopt;
+        std::optional<std::string> s = m.text(std::uint64_t{td} - base + 8, 1024);   // (after type_info's vftable pointer and the spare)
+        if (!s || !x86_decorated_class(*s)) return std::nullopt;
+        return RttiView::Named{*s, rtti_readable(*s)};
+    };
+    return v;
+}
+
+struct X86Locator {
+    std::uint32_t offset = 0;
+    RttiView::Named named;
+    std::uint32_t chd = 0;
+};
+
+}  // namespace
+
+Classes find_classes(const formats::pe::Image& image) {
+    Classes out;
+    if (image.header().machine != kMachineX86) return out;
+    const X64Memory m(image);
+    const RttiView view = x86_view(m);
+    const std::uint64_t base = m.image_base();
+    // the locators, in image order: { 0, offset, constructor displacement, type descriptor, hierarchy descriptor }
+    std::vector<std::uint32_t> locators;
+    std::map<std::uint32_t, X86Locator> read;
+    m.each_data_piece([&](std::uint64_t piece, ByteView bytes) {
+        for (std::size_t k = 0; k + 20 <= bytes.size(); k += 4) {
+            if (bytes[k] != 0 || bytes[k + 1] != 0 || bytes[k + 2] != 0 || bytes[k + 3] != 0) continue;
+            const std::uint32_t va = static_cast<std::uint32_t>(base + piece + k);
+            const auto off = view.u32(va + 4ull), td = view.u32(va + 12ull), chd = view.u32(va + 16ull);
+            if (!off || !td || !chd || !view.holds_records(*chd)) continue;
+            std::optional<RttiView::Named> named = view.descriptor(*td);
+            if (!named) continue;
+            locators.push_back(va);
+            read.emplace(va, X86Locator{*off, std::move(*named), *chd});
+        }
+    });
+    if (locators.empty()) return out;
+    // the tables: a pointer to a locator, then the slots
+    std::map<std::uint32_t, std::vector<std::uint64_t>> tables_of;
+    std::set<std::uint64_t> table_starts;
+    m.each_data_piece([&](std::uint64_t piece, ByteView bytes) {
+        for (std::size_t k = 0; k + 8 <= bytes.size(); k += 4) {
+            const std::uint32_t v = static_cast<std::uint32_t>(bytes[k] | (bytes[k + 1] << 8) | (bytes[k + 2] << 16)) | (static_cast<std::uint32_t>(bytes[k + 3]) << 24);
+            if (!read.contains(v)) continue;
+            tables_of[v].push_back(base + piece + k + 4);
+            table_starts.insert(base + piece + k + 4);
+        }
+    });
+    for (const std::uint32_t va : locators) {
+        const X86Locator& l = read.at(va);
+        std::optional<RttiHierarchy> hierarchy = rtti_hierarchy(view, l.chd);
+        if (!hierarchy || hierarchy->bases.empty() || hierarchy->bases.front().decorated != l.named.decorated) continue;
+        Class* c = out.classes.find(l.named.decorated);
+        if (c == nullptr) {
+            out.classes.insert_or_assign(l.named.decorated, rtti_class<std::uint32_t>(l.named, std::move(*hierarchy)));
+            c = out.classes.find(l.named.decorated);
+        }
+        for (const std::uint64_t at : tables_of[va]) {
+            VTable t;
+            t.address = static_cast<std::uint32_t>(at);
+            t.locator = va;
+            t.offset = l.offset;
+            for (std::uint64_t slot = at; slot == at || !table_starts.contains(slot); slot += 4) {
+                const auto v = view.u32(slot);
+                if (!v || !m.is_code_va(*v)) break;
+                t.slots.push_back(*v);
+            }
+            if (t.slots.empty()) continue;
+            if (l.offset != 0)
+                for (const BaseClass& b : c->bases)
+                    if (!b.is_virtual() && b.mdisp >= 0 && static_cast<std::uint32_t>(b.mdisp) == l.offset) {
+                        t.for_base = b.name;
+                        break;
+                    }
+            c->vtables.push_back(std::move(t));
+        }
+    }
+    rtti_order_tables(out);
+    rtti_name_functions(out);
+    return out;
+}
+
+}  // namespace x86
+
 
 }  // namespace cb::symbols::cpp_classes

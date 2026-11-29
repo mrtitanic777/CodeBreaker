@@ -358,3 +358,46 @@ CB_TEST("symbols.cpp_classes_x64.an_image_without_type_information_has_no_classe
     CB_CHECK(c.classes.empty());
     CB_CHECK(c.slot_functions.empty());
 });
+
+// ---- an x86 program
+//
+// The x86 reader on decompile/testdata/native_cpp/zoo_x86_O2.exe (zoo.cpp beside it, cl /O2 /GR /EHsc /MD): Animal (abstract), Dog and
+// Bird : Animal, Duck : Bird, Swimmer (a second table for the Swimmer sub-object, after Bird's 16 bytes).
+
+namespace {
+
+namespace c86 = cb::symbols::cpp_classes::x86;
+
+c86::Classes cx86_zoo(const char* build) {
+    return c86::find_classes(cb::formats::pe::Image::open(cb::testing::data_path(std::string("decompile/testdata/native_cpp/") + build)));
+}
+
+}  // namespace
+
+CB_TEST("symbols.cpp_classes_x86.the_classes_and_their_tables_come_from_the_type_information", [] {
+    for (const char* build : {"zoo_x86_O2.exe", "zoo_x86_Od.exe"}) {
+        const c86::Classes c = cx86_zoo(build);
+        for (const char* d : {".?AVAnimal@@", ".?AVDog@@", ".?AVBird@@", ".?AVDuck@@"}) CB_CHECK(c.classes.contains(d));
+        const c86::Class& animal = *c.classes.find(".?AVAnimal@@");
+        const c86::Class& dog = *c.classes.find(".?AVDog@@");
+        const c86::Class& bird = *c.classes.find(".?AVBird@@");
+        const c86::Class& duck = *c.classes.find(".?AVDuck@@");
+        CB_CHECK_EQ(animal.name, std::string("Animal"));
+        CB_CHECK_EQ(animal.primary()->slots.size(), std::size_t{3});   // ~Animal, name, speed
+        CB_CHECK_EQ(dog.primary()->slots.size(), std::size_t{4});      // + learn
+        CB_CHECK_EQ(bird.primary()->slots.size(), std::size_t{3});
+        CB_CHECK(dog.primary_base() != nullptr && dog.primary_base()->name == "Animal");
+        CB_CHECK(duck.primary_base() != nullptr && duck.primary_base()->name == "Bird");
+        CB_CHECK_EQ(duck.vtables.size(), std::size_t{2});              // Bird's table and Swimmer's
+        CB_CHECK_EQ(duck.vtables[1].offset, std::uint32_t{16});
+        CB_CHECK(duck.vtables[1].for_base && *duck.vtables[1].for_base == "Swimmer");
+        CB_CHECK_EQ(duck.vtables[1].slots.size(), std::size_t{3});     // ~Swimmer, depth, dive
+        // Bird overrides speed (slot 2); Animal's is not Bird's
+        CB_CHECK(bird.primary()->slots[2] != animal.primary()->slots[2]);
+    }
+});
+
+CB_TEST("symbols.cpp_classes_x86.a_program_that_is_not_x86_has_none", [] {
+    const auto c = c86::find_classes(cb::formats::pe::Image::open(cb::testing::data_path("symbols/testdata/x64_classes/shapes.exe")));
+    CB_CHECK(c.classes.empty());
+});

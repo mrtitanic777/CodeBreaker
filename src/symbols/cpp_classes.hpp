@@ -183,4 +183,19 @@ Classes find_classes(const formats::pe::Image& image);
 
 }  // namespace x64
 
+// ---- an x86 (32-bit) Windows program -----------------------------------------------------------------------------------------
+
+namespace x86 {
+
+using VTable = BasicVTable<std::uint32_t>;
+using Class = BasicClass<std::uint32_t>;
+using Classes = BasicClasses<std::uint32_t>;
+using cpp_classes::BaseClass;
+
+// Read the classes a 32-bit x86 image's run-time type information holds (the records' refs are addresses, not RVAs; a table's
+// locator pointer is the word before it). Empty for an image that is not x86 or has none.
+Classes find_classes(const formats::pe::Image& image);
+
+}  // namespace x86
+
 }  // namespace cb::symbols::cpp_classes
