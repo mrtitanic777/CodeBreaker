@@ -57,7 +57,7 @@ struct File {
 // The files of the program `units` (Unit nodes): `Prog.pas`, and `Main.lpr` when a static main/Main is among the classes. Throws Decline.
 std::vector<File> files(std::span<ir::Node* const> units);
 
-// Free Pascal's compiler: CB_FPC, else fpc on the PATH, else the usual install folders (C:/FPC/<version>/bin/<target>, Lazarus's fpc). Nothing when it is not there.
+// Free Pascal's compiler: CB_FPC, else fpc on the PATH, else the project's toolchains/fpc (found from the working folder upwards), else the usual install folders (C:/FPC/<version>/bin/<target>, Lazarus's fpc). Nothing when it is not there.
 std::optional<std::filesystem::path> find_fpc();
 
 // The Free Pascal compiler's arguments that build the files written to a folder (relative to it).

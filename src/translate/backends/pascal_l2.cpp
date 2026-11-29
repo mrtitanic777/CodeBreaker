@@ -1487,6 +1487,16 @@ std::optional<std::filesystem::path> find_fpc() {
         for (const std::string_view dir : text::split(*path, kSeparator))
             if (!dir.empty() && is_file(fs::from_text(dir) / name)) return fs::from_text(dir) / name;
     }
+    // the project's own toolchains folder (toolchains/fpc/bin/<target>/fpc.exe), found from the working folder upwards
+    {
+        std::error_code ec;
+        for (stdfs::path dir = stdfs::current_path(ec); !ec && !dir.empty(); dir = dir.parent_path()) {
+            for (stdfs::directory_iterator target(dir / "toolchains" / "fpc" / "bin", ec), end; !ec && target != end; target.increment(ec))
+                if (is_file(target->path() / "fpc.exe")) return target->path() / "fpc.exe";
+            ec.clear();
+            if (dir == dir.parent_path()) break;
+        }
+    }
     for (const char* root : {"C:/FPC", "C:/lazarus/fpc"}) {
         std::error_code ec;
         for (stdfs::directory_iterator version(root, ec), end; !ec && version != end; version.increment(ec)) {
