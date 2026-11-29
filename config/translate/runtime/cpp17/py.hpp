@@ -1270,7 +1270,7 @@ template <class T> class list {
     struct iterator {
         const std::vector<T>* v;
         size_t i;
-        const T& operator*() const { return (*v)[i]; }
+        typename std::vector<T>::const_reference operator*() const { return (*v)[i]; }
         iterator& operator++() { ++i; return *this; }
         bool operator!=(const iterator&) const { return i < v->size(); }
     };
