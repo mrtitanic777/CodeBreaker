@@ -1,0 +1,63 @@
+// symbols/cpp_eh.hpp -- the try blocks and catch handlers of a Visual C++ program, from the exception handling tables its compiler wrote
+// (docs/EMIT_ALL_LANGUAGES.md 4.1: the way back to `try { } catch (T& e) { }`).
+//
+//     const cpp_eh::Functions f = cpp_eh::x86::find(image);
+//     f.functions     every function with a FuncInfo that has try blocks: its state count and its try blocks, each with the handlers
+//
+// A 32-bit program (__CxxFrameHandler3) keeps one FuncInfo per function that has handlers or unwinding. Here the tables are found as
+// the records they are: a FuncInfo starts with one of the magic numbers 0x19930520..0x19930522 and says how many try blocks it has and
+// where they are; a try block is { first state, last state, last state of its handlers, number of handlers, the handlers }; a handler is
+// { adjectives (1 const, 2 volatile, 8 reference, 0x40 catch(...)), the type descriptor, where the exception object is kept in the frame,
+// the address of the code that is the handler }. A handler's code is a funclet: a piece of the function that is entered and returns the
+// address to go on at. The x64 form (__CxxFrameHandler4: compressed, relative) is not read yet.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "formats/pe.hpp"
+
+namespace cb::symbols::cpp_eh {
+
+struct Handler {
+    std::uint32_t adjectives = 0;      // 1 const, 2 volatile, 8 reference (by reference), 0x40 `...`
+    std::string type;                  // the caught type as C++ writes it ("std::invalid_argument"); empty for `...`
+    std::int32_t object = 0;           // where the exception object is, in the frame
+    std::uint64_t handler = 0;         // the address of the handler's code (a funclet)
+    bool catch_all() const { return (adjectives & 0x40) != 0 || type.empty(); }
+};
+
+struct TryBlock {
+    std::int32_t low = 0, high = 0;    // the states in which an exception it catches can be thrown
+    std::int32_t catch_high = 0;       // the highest state of its handlers
+    std::vector<Handler> handlers;
+};
+
+struct Function {
+    std::uint64_t info = 0;            // the address of its FuncInfo
+    std::int32_t states = 0;           // the unwinding states it has
+    std::vector<TryBlock> tries;
+};
+
+struct Functions {
+    std::vector<Function> functions;
+    std::size_t try_blocks() const {
+        std::size_t n = 0;
+        for (const Function& f : functions) n += f.tries.size();
+        return n;
+    }
+    std::size_t handlers() const {
+        std::size_t n = 0;
+        for (const Function& f : functions)
+            for (const TryBlock& t : f.tries) n += t.handlers.size();
+        return n;
+    }
+};
+
+namespace x86 {
+// The FuncInfos of a 32-bit image that have try blocks. Empty for an image that is not 32-bit x86 or has none.
+Functions find(const formats::pe::Image& image);
+}  // namespace x86
+
+}  // namespace cb::symbols::cpp_eh
