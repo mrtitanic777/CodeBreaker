@@ -522,7 +522,7 @@ CB_TEST("app.convert.a_program_cannot_be_translated_yet_and_original_is_unchange
     f.input = testing::data_path("formats/testdata/lz32.dll");
     const Outcome done = convert(f.request(), standard_planner("java"), f.listener(), f.cancel);
     CB_CHECK(done.state == State::Unsupported);
-    CB_CHECK(done.message.starts_with("C to Java is not supported yet."));
+    CB_CHECK(done.message.starts_with("Translating a decompiled program is not available yet."));   // (C to Java exists for C source since daba9397c; a decompiled program's L2 is not C source)
     CB_CHECK(!stdfs::exists(f.root));
     // the lists the window shows
     const std::vector<cap::Target> list = targets_for(f.input);
