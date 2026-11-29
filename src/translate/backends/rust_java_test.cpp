@@ -105,6 +105,7 @@ CB_TEST("translate.rust_java.edge_cases_of_java_arithmetic_text_and_evaluation_o
 CB_TEST("translate.rust_java.memory_is_reclaimed_while_a_program_makes_gigabytes_of_garbage", [] { rj_translates("Churn"); });
 CB_TEST("translate.rust_java.varargs_switch_fallthrough_and_box_identity", [] { rj_translates("Misc2"); });
 CB_TEST("translate.rust_java.records_with_compact_constructors_and_interfaces", [] { rj_translates("Recs"); });
+CB_TEST("translate.rust_java.labels_named_like_rust_keywords", [] { rj_translates("KeywordLabels"); });
 CB_TEST("translate.rust_java.deep_recursion_has_room", [] { rj_translates("Deep"); });
 CB_TEST("translate.rust_java.enums_with_fields_switches_values_and_valueof", [] { rj_translates("Enums"); });
 
