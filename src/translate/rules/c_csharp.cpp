@@ -115,6 +115,11 @@ private:
         }
         if (const auto* c = std::get_if<ir::ClassType>(&body)) {
             if (structs_.count(c->name) != 0) return t;
+            // the decompiler's own names for bytes whose type it did not settle: the unsigned integer of that size
+            if (c->name == "xunknown1") return ir::prim_type(ir::Prim::U8);
+            if (c->name == "xunknown2") return ir::prim_type(ir::Prim::U16);
+            if (c->name == "xunknown4") return ir::prim_type(ir::Prim::U32);
+            if (c->name == "xunknown8") return ir::prim_type(ir::Prim::U64);
             decline("the type " + c->name + " (only the program's own structs are carried)");
         }
         if (std::holds_alternative<ir::PtrType>(body)) decline("a pointer (C# needs unsafe code for it, which the plain lowering does not write yet)");
@@ -241,13 +246,15 @@ private:
         out.name = entry ? "Main" : name;
         out.mods = {"public", "static"};
         out.ret = mt(m.ret);
+        params_.clear();
+        locals_.clear();
         if (entry && !m.params.empty()) decline("a main with arguments");
         for (const Node* p : m.params) {
             const auto* pd = ir::get<ir::Param>(p);
             SymP sym = std::make_shared<ir::Sym>(*pd->sym);
             sym->type = mt(pd->type);
             if (std::holds_alternative<ir::ArrayType>(sym->type->body)) decline("an array parameter (C passes a pointer)");
-            params_[pd->sym.get()] = sym;
+            params_[pd->sym->name] = sym;
             out.params.push_back(mk(n, TypeP(), ir::Param{.sym = sym, .type = sym->type}));
         }
         SymP sym = ir::make_sym(ir::SymKind::Method, out.name.value(), kClass, true);
@@ -256,6 +263,7 @@ private:
         methods_[name] = sym;
         out.sym = sym;
         returns_ = out.ret;
+        locals_.clear();
         std::vector<Node*> body;
         for (Node* s : ir::statements(m.body)) {
             if (const auto* b = ir::get<ir::Block>(s)) {
@@ -269,7 +277,7 @@ private:
         return mk(n, TypeP(), std::move(out));
     }
 
-    std::map<const ir::Sym*, SymP> params_, locals_;
+    std::map<std::string, SymP> params_, locals_;   // by name: the front ends make a symbol for each use of a variable, and a name is one variable within a function
     TypeP returns_;
 
     // ---- statements
@@ -285,7 +293,7 @@ private:
             if (has(l->mods, "extern")) decline("an external local");
             SymP sym = std::make_shared<ir::Sym>(*l->sym);
             sym->type = mt(l->type);
-            locals_[l->sym.get()] = sym;
+            locals_[l->sym->name] = sym;
             Node* init = l->init != nullptr ? value(l->init, sym->type) : std::holds_alternative<ir::ArrayType>(l->type->body) ? array_default(s, l->type) : default_of(s, sym->type);
             return mk(s, TypeP(), ir::Local{.sym = sym, .type = sym->type, .init = init});
         }
@@ -498,8 +506,8 @@ private:
     Node* name(Node* x, const ir::Name& nm) {
         const SymP& s = nm.sym;
         if (!s) decline("a name that is not resolved");
-        if (const auto it = locals_.find(s.get()); it != locals_.end()) return mk(x, it->second->type, ir::Name{.sym = it->second});
-        if (const auto it = params_.find(s.get()); it != params_.end()) return mk(x, it->second->type, ir::Name{.sym = it->second});
+        if (const auto it = locals_.find(s->name); s->kind != ir::SymKind::Global && it != locals_.end()) return mk(x, it->second->type, ir::Name{.sym = it->second});
+        if (const auto it = params_.find(s->name); s->kind != ir::SymKind::Global && it != params_.end()) return mk(x, it->second->type, ir::Name{.sym = it->second});
         if (const auto it = globals_.find(s->name); s->kind == ir::SymKind::Global && it != globals_.end())
             return mk(x, it->second->type, ir::Select{.obj = type_name(x, kClass), .sym = it->second});
         decline("the name " + s->name + " (a global defined elsewhere)");
@@ -507,7 +515,11 @@ private:
 
     // ---- calls
     Node* call(Node* x, const ir::Call& c, bool as_statement) {
-        if (!c.sym) decline("a call through a function pointer");
+        if (!c.sym) {
+            const auto* callee = c.target != nullptr ? ir::get<ir::Name>(strip(c.target)) : nullptr;
+            if (callee != nullptr && callee->sym) decline("a call of " + callee->sym->name + ", a function outside the program (an import, or code the decompiler did not reach)");
+            decline("a call through a function pointer");
+        }
         const std::string fn = c.sym->name;
         if (functions_.count(fn) != 0) {
             std::vector<Node*> args;
