@@ -175,3 +175,28 @@ CB_TEST("translate.managed.python_to_java_refuses_a_float_and_a_dict_with_reason
     CB_CHECK(r.files.empty());
     CB_CHECK(!r.detail.empty());
 });
+
+// Java as C# in the conformance suite: Integer.MIN_VALUE / -1 wraps in Java and used to throw OverflowException in C#; the integer widths program is the other
+// one that did not compile.
+CB_TEST("translate.managed.java_as_csharp_integer_overflow_and_widths_agree_in_the_suite", [] {
+    namespace cf = cb::translate::conform;
+    for (const char* tool : {"dotnet", "jdk"})
+        if (!cf::missing_tool(tool).empty()) return;
+    const cf::Environment environment{cb::config::Config::load(cb::testing::data_path(".."))};
+    const cf::Corpus corpus = cf::Corpus::load(cf::Corpus::default_root(environment.config));
+    for (const char* construct : {"integer_overflow", "integer_widths"}) {
+        cf::Options options;
+        options.backends = {"csharp"};
+        options.langs = {"java"};
+        options.constructs = {construct};
+        options.jobs = 2;
+        options.refresh = true;
+        options.work = mt_work(std::string("conform-java-cs-") + construct);
+        const std::vector<cf::Result> results = cf::run(environment, corpus, cb::translate::registry::standard(), options);
+        for (const cf::Result& r : results) {
+            if (r.verdict != cf::Verdict::Agrees) std::cerr << r.case_id << " -> " << r.target << ": " << cf::word(r.verdict) << " " << r.detail.substr(0, 600) << std::endl;
+            CB_CHECK(r.verdict == cf::Verdict::Agrees);
+        }
+        CB_CHECK(!results.empty());
+    }
+});

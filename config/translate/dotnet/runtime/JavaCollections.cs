@@ -10,6 +10,13 @@ using System.Text;
 
 public static partial class JLib
 {
+    // Java's int and long division and remainder: MIN_VALUE / -1 wraps to MIN_VALUE and MIN_VALUE % -1 is 0, where .NET throws OverflowException.
+    public static int Div(int a, int b) => b == -1 ? unchecked(-a) : a / b;
+    public static int Rem(int a, int b) => b == -1 ? 0 : a % b;
+    public static long Div(long a, long b) => b == -1 ? unchecked(-a) : a / b;
+    public static long Rem(long a, long b) => b == -1 ? 0 : a % b;
+
+
     // Comparable.compareTo, as Java orders each kind of value.
     public static int Natural<T>(T a, T b)
     {

@@ -2706,6 +2706,14 @@ Node* Pass::concat(Node* e) {
     return e;
 }
 
+// A divisor that C#'s division cannot overflow on: an integer constant other than -1.
+static bool division_is_safe(Node* divisor) {
+    const auto* lit = ir::get<ir::Lit>(strip(divisor));
+    if (lit == nullptr) return false;
+    if (const auto* v = std::get_if<std::int64_t>(&lit->value)) return *v != -1;
+    return std::holds_alternative<std::uint64_t>(lit->value);
+}
+
 Node* Pass::binary(Node* e) {
     auto& b = *ir::get<ir::Binary>(e);
     if (b.op == "==" || b.op == "!=") {
@@ -2734,6 +2742,10 @@ Node* Pass::binary(Node* e) {
     }
     b.left = expr(b.left);
     b.right = expr(b.right);
+    // Java's `/` and `%` of int and long wrap where C#'s throw: MIN_VALUE / -1 is MIN_VALUE and MIN_VALUE % -1 is 0. A divisor that is a constant other than -1
+    // cannot do it; any other goes through the runtime's helper.
+    if ((b.op == "/" || b.op == "%") && e->type && (e->type->kind() == "i32" || e->type->kind() == "i64") && !division_is_safe(b.right))
+        return jlib(b.op == "/" ? "Div" : "Rem", {b.left, b.right}, e->type);
     return e;
 }
 
@@ -3389,6 +3401,29 @@ Node* Pass::expr(Node* e) {
         const TypeP place = w->target->type;
         w->target = expr(w->target);
         w->value = w->op ? expr(w->value) : to(w->value, place);
+        // C# has no implicit conversion of an int constant to char, which `ch += 2` needs: written out as `ch = (char)(ch + 2)` (the place is read twice: only a plain
+        // name or field is rewritten)
+        if (w->op && place && place->kind() == "u16" && !(*w->op == "<<" || *w->op == ">>" || *w->op == ">>>")) {
+            Node* target = strip(w->target);
+            const auto* field = ir::get<ir::Select>(target);
+            if (ir::is<ir::Name>(target) || (field != nullptr && (field->obj == nullptr || ir::is<ir::This>(strip(field->obj)) || ir::is<ir::TypeName>(strip(field->obj))))) {
+                Node* sum = ir::make(arena_, ir::Binary{.op = *w->op, .left = ir::clone(arena_, w->target), .right = w->value}, ir::i32_type());
+                w->value = mk_.cast(place, sum);
+                w->op.reset();
+                return x;
+            }
+        }
+        // `x /= y` and `x %= y` of an int or a long through the same helper (the place is read twice: only a plain name or field is rewritten)
+        if (w->op && (*w->op == "/" || *w->op == "%") && place && (place->kind() == "i32" || place->kind() == "i64") && !division_is_safe(w->value)) {
+            Node* target = strip(w->target);
+            const auto* field = ir::get<ir::Select>(target);
+            if (ir::is<ir::Name>(target) || (field != nullptr && (field->obj == nullptr || ir::is<ir::This>(strip(field->obj)) || ir::is<ir::TypeName>(strip(field->obj))))) {
+                Node* read = ir::clone(arena_, w->target);
+                const std::string helper = *w->op == "/" ? "Div" : "Rem";
+                w->value = jlib(helper, {read, w->value}, place);
+                w->op.reset();
+            }
+        }
         return x;
     }
     ir::visit(*x, [&](auto& k) { k.each_child([&](Node*& child) { child = expr(child); }); });
