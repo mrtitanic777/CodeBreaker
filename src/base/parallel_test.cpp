@@ -1,5 +1,6 @@
 #include "base/parallel.hpp"
 
+#include <format>
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 
@@ -128,13 +129,14 @@ CB_TEST("base.parallel.a_slot_in_use_is_not_given_twice_and_is_given_back", [] {
     fs::ScopedTempDir dir("cbslots");
     const budget::Limits l = limits_in(dir, 1);   // one slot in all
     {
-        budget::Slots first(l, 1, 1);
+        budget::Slots first(l, 1, 1, "first");
         CB_CHECK_EQ(first.held(), 1);
         testing::CapturedStd cap;
         budget::Slots second(l, 1, 1, "second", 30ms, 10ms);   // none free: waits, then runs on one regardless
         CB_CHECK_EQ(second.held(), 0);
         CB_CHECK_EQ(second.count(), 1);
-        CB_CHECK(cap.err().find("(waiting for a free slot - second)") != std::string::npos);
+        // (and says who has the slot: this process, as `first`, and since when)
+        CB_CHECK(cap.err().find(std::format("(waiting for a free slot - second; held by pid {} (first) since ", fs::process_id())) != std::string::npos);
     }
     budget::Slots again(l, 1, 1);   // the first went out of scope
     CB_CHECK_EQ(again.held(), 1);

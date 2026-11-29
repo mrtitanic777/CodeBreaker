@@ -28,8 +28,9 @@ public:
     Slot(Slot&&) noexcept = default;
     Slot& operator=(Slot&&) noexcept = default;
 
-    bool take(const std::filesystem::path& path) {
-        lock_ = file_lock::try_acquire(path, "slot");
+    // `holder` is written into the file, so a process waiting for the slot can say who has it.
+    bool take(const std::filesystem::path& path, const std::string& holder) {
+        lock_ = file_lock::try_acquire(path, holder);
         return lock_.has_value();
     }
 
@@ -38,6 +39,25 @@ public:
 private:
     std::optional<file_lock::FileLock> lock_;
 };
+
+// What a slot's file says of the process holding it: its id, what it is doing and since when ("pid 7384 (decompile) since 9:28 AM").
+std::string holder_text(std::string_view label) {
+    const sys::LocalTime now = sys::local_time();
+    const int hour12 = now.hour % 12 == 0 ? 12 : now.hour % 12;
+    return std::format("pid {} ({}) since {}:{:02} {}", fs::process_id(), label.empty() ? std::string_view("work") : label, hour12,
+                       now.minute, now.hour < 12 ? "AM" : "PM");
+}
+
+// Who holds the slots, as their files say: what a process that found every slot taken prints, so that a holder that never lets go
+// (a run left behind by a session that ended) is named instead of waited on in silence.
+std::string holders(const std::filesystem::path& slot_dir, int cap) {
+    std::string out;
+    for (int i = 0; i < cap; ++i) {
+        const std::string who = file_lock::holder_of(slot_dir / std::format("slot-{}", i));
+        if (!who.empty()) out += (out.empty() ? "" : "; ") + who;
+    }
+    return out;
+}
 
 std::uint64_t cpu_ticks_idle_and_total(std::uint64_t& total) {
     std::uint64_t idle = 0;
@@ -101,6 +121,7 @@ struct Slots::Impl {
     int mb_each = 0;
     int cap = 0;
     int next = 0;   // the first slot file not yet tried by grow()
+    std::string holder;   // what this process writes into the slots it takes (holder_text)
 };
 
 Slots::Slots(const Limits& limits, int want_slots, int mb_each, std::string_view label,
@@ -110,6 +131,7 @@ Slots::Slots(const Limits& limits, int want_slots, int mb_each, std::string_view
     impl_->limits = limits;
     impl_->mb_each = mb_each;
     impl_->cap = cap;
+    impl_->holder = holder_text(label);
     int want = std::min(std::max(1, want_slots), cap);
     if (const auto by_memory = memory_allows(limits, mb_each)) want = std::min(want, std::max(1, *by_memory));
     if (want > 1) {   // (and no more than the processors free)
@@ -120,11 +142,14 @@ Slots::Slots(const Limits& limits, int want_slots, int mb_each, std::string_view
     while (true) {
         for (int i = 0; i < cap && static_cast<int>(impl_->held.size()) < want; ++i) {
             Slot slot;
-            if (slot.take(limits.slot_dir / std::format("slot-{}", i))) impl_->held.push_back(std::move(slot));
+            if (slot.take(limits.slot_dir / std::format("slot-{}", i), impl_->holder)) impl_->held.push_back(std::move(slot));
         }
         if (!impl_->held.empty() || waited >= limit) return;
-        if (waited.count() == 0)
-            cb::err("(waiting for a free slot{})\n", label.empty() ? std::string() : " - " + std::string(label));
+        if (waited.count() == 0) {
+            const std::string who = holders(limits.slot_dir, cap);
+            cb::err("(waiting for a free slot{}{})\n", label.empty() ? std::string() : " - " + std::string(label),
+                    who.empty() ? std::string() : "; held by " + who);
+        }
         std::this_thread::sleep_for(poll);
         waited += poll;
     }
@@ -143,7 +168,7 @@ bool Slots::grow(double idle_needed) {
     for (int tried = 0; tried < impl_->cap; ++tried) {   // (a slot this object holds is locked, so it is passed over like another's)
         const int i = (impl_->next + tried) % impl_->cap;
         Slot slot;
-        if (slot.take(impl_->limits.slot_dir / std::format("slot-{}", i))) {
+        if (slot.take(impl_->limits.slot_dir / std::format("slot-{}", i), impl_->holder)) {
             impl_->held.push_back(std::move(slot));
             impl_->next = (i + 1) % impl_->cap;
             return true;
