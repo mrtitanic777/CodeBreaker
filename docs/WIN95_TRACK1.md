@@ -331,3 +331,191 @@ the locals planned in L2 (7m57s) and on this build (4m53s); decompile.locals16.*
 
 Next: calls in the SDK's order (Pascal; `GlobalAlloc(0x2040, 0x1080L)`), which the parameters' names and the SDK's constants
 (GMEM_*) wait on; then far pointers and structures once per module; then the data segment's tables.
+
+### Fix 4: calls in the SDK's order, and its constants by name (decompile/calls16)
+
+Windows' functions are Pascal: the caller pushes the arguments first to last. The decompiler lists a call's arguments as they lie on
+the stack (the last first, a DWORD or a far pointer as two words, low first), and the build declared each import `__stdcall` with an
+open argument list, which pushes them again in that order. Now each import the 16-bit SDK headers declare as a Pascal (WINAPI)
+function (describe's `import_declared`, the knowledge base's win16 prototypes) is, where every call of the module fits its prototype
+(as many words, no parameter's words split), declared `__pascal` with the prototype's sizes (`extern DWORD __far __pascal
+GlobalAlloc(WORD, DWORD);`) and called in the header's order: its two words made one (a number of both, `(DWORD)x + c` for a word and
+its carry, the word alone where the high one is 0 -- the prototype widens it -- `MAKELONG(lo, hi)`, `MK_FP(seg, off)` for a far
+pointer). A far pointer's two numbers stay two words (`MK_FP(0, 0x6283)`), but for the null pointer, and so do a DWORD's whose high
+word is not 0 or FFFF: a number written as a pointer is a near one, which Watcom makes far with DS (MAKEINTRESOURCE's 0:6283 became
+DS:6283, and a selector the back end writes as the data segment was lost in the number -- the gate caught four of USER's functions
+calling FindResource, GetProfileString and an atom function so, in the first build). Two shapes keep a call as it was (the import
+then stays `__stdcall` in that module): a far pointer whose segment is the number 0 and its offset not (MAKEINTRESOURCE(n): Watcom
+folds `MK_FP(0, n)` to n, a near pointer, which it makes far with DS -- the gate's second find), and one that is two of the caller's
+own parameters (pushed on as they came; made one it is built in registers first, longer code that no longer fit USER's fixed segment
+1 for REGISTERWINDOWMESSAGE) -- those wait for far-pointer parameters (gap 2). The same words are pushed in the same order. A call the tree no longer fits when it is written (a misfit) makes the module
+write that import as before, every function again. Watcom's `__pascal` symbol is the name in capitals (KERNEL_15, the form's
+GLOBALALLOC): the link imports it so (module_build16, the function builder, the source form), `_name` too where assembly calls it;
+data.c leaves out its own declaration of one m.h declares so.
+
+Then the numbers: an argument where the SDK names the parameter's values (the readable pass's families, by the Win32 prototype's
+parameter at the same place: GMEM_, OF_, MB_ ...) is written by its name (`GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 0x18a5)`),
+and a number an export returns where its header names its results (lzexpand.h's LZERROR_: `return LZERROR_GLOBLOCK;`); m.h defines
+each name it uses as its value, so the code is the same code. (0x2040 stays a number: GMEM_SHARE and GMEM_DDESHARE are both 0x2000,
+and which was meant is not in the number.) The C back end writes such a far pointer, as an argument to nothing in particular, without
+its cast to bytes (`lstrcmp(MK_FP(seg, off), ...)`). In LZEXPAND 13 of its 21 imports are called so; OpenFile, _lopen, _lread,
+lstrcpy and the others it calls with its own parameters' words stay as they were.
+
+    before                                         after
+    hMem = GlobalAlloc(0x1080,0,0x2040);           hMem = GlobalAlloc(0x2040,0x1080);
+    GlobalAlloc(*(WORD *)0x27c + 1,                GlobalAlloc(0x2040,(DWORD)*(WORD *)0x27c + 1);
+      (WORD)(0xfffe < *(WORD *)0x27c),0x2040);
+    lPos = _llseek(2,0,0,*param_4);                lPos = _llseek(*param_4,0,2);
+    iVar2 = GlobalAlloc(0x18a5,0,0x42);            iVar2 = GlobalAlloc(GMEM_ZEROINIT | GMEM_MOVEABLE,0x18a5);
+    return -6;                                     return LZERROR_GLOBLOCK;
+
+| kind | after fix 3 | after fix 4 |
+|---|---:|---:|
+| names | 1,137 | 1,136 |
+| types | 36 | 36 |
+| expressions | 677 | 679 |
+| constants | 298 | 279 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+Named constants 0 -> 16, hex numbers 258 -> 255. Expressions rise by 2: a far pointer passed to Windows as two words of anything but
+the caller's parameters is now one pointer put together (MK_FP 85 -> 87); the casts stay 482. The parameters' a<N> do not move:
+lzexpand.h declares its functions without parameter names (the source form's export naming now looks the export up by the headers'
+spelling, LZSEEK as LZSeek, which names VER's, whose header names them).
+
+Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules; 11 images byte-identical to fix 3's, GDI's,
+USER's, VER's and LZEXPAND's differ (the calls), so `regress all15 --runs 1` on this build: PASS (5m36s; USER C 576 / gated 40, GDI 132 / 16, as fix 3); decompile.calls16.* 4/4, decompile area
+389/389, build.source_* 7/7, engine.win16.* 15/15; the default unity cb_tests builds.
+
+### Fix 5: a global read as a number of either sign is one global (decompile/globals16)
+
+The first piece of gap 2. Fix 1 named an offset of the data segment only where every function read and wrote it as one type; most of
+the 166 left by address were words one function reads as int and another as WORD (0x27c: WORD 8 times, int 6). Now an offset read
+and written only as numbers of one size, of either sign or as bytes, is one global of the type most of its uses have; a use of the
+other sign reads it by a cast to the type it was read as (`(int)g_027c`: the same bits, the same expression), a plain store stores
+into it (C converts the value), and anything that would change with the sign -- its address, ++ or --, a compound assignment -- keeps
+the place. What is left by address is mostly far pointers (0x44 read as a WORD, as an int and as a DWORD: an offset and its segment
+beside it at 0x46), which wait for the far pointers themselves.
+
+| kind | after fix 4 | after fix 5 |
+|---|---:|---:|
+| names | 1,136 | 1,136 |
+| types | 36 | 36 |
+| expressions | 679 | 644 |
+| constants | 279 | 210 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+Globals by address 165 -> 96, globals named by offset 150 -> 219 (still placeholders: the names gap does not move), hex numbers
+255 -> 186, casts 482 -> 447.
+
+Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules; 14 images byte-identical to fix 4's, USER's
+differs, so `regress all15 --runs 1` on this build: PASS (5m13s; USER C 576 / gated 40, GDI 132 / 16, as fix 4); decompile.globals16.* 2/2, decompile area 389/389, build.source_* 7/7,
+engine.win16.* 15/15; the default unity cb_tests builds.
+
+### Fix 6: a long and its low word are one global (decompile/globals16)
+
+Item 1 of gap 2 begins where the code does not change. What fix 5 left by address is mostly far pointers kept as numbers: LZEXPAND's
+0x44, 0x48, 0x50 and 0x5c are read as four bytes (`*(DWORD *)0x44`, the decompiler's xunknown4) and as their low word (the offset,
+`*(int *)0x44`), the segment beside them a global of its own (g_0046). An offset read and written only as numbers of two and four
+bytes is now the long (its real type, else its bytes: DWORD), its low word read by a cast to the word (`(int)g_0044`: the same load);
+a store of the word alone keeps the place, as does anything else of the word. The next steps -- the long as the far pointer it is
+(`BYTE __far *`), its two half-stores one store, `MK_FP(seg, off + n)` pointer arithmetic -- change the code and come with the boot.
+
+| kind | after fix 5 | after fix 6 |
+|---|---:|---:|
+| names | 1,136 | 1,136 |
+| types | 36 | 36 |
+| expressions | 644 | 626 |
+| constants | 210 | 150 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+Globals by address 96 -> 36 (the curated C has 10), hex numbers 186 -> 126, casts 447 -> 429.
+
+Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules, and the 15 images byte-identical to fix 5's
+(which regress booted); decompile.globals16.* 3/3, decompile area 390/390; the default unity cb_tests builds.
+
+### Fix 7: a far pointer put together from its own words is the pointer (decompile/farptr16), and is written far
+
+The decompiler reads a far pointer kept in four bytes as its two words and builds the address again from them:
+`MK_FP((int)((DWORD)g_0044 >> 0x10), (int)g_0044 + i)`. That is the pointer plus i bytes, and farptr16 (a pass on L2 after
+globals16 and calls16) writes it so: `(BYTE __far *)g_0044 + i` (Watcom's far pointer arithmetic changes the offset alone, as MK_FP's
+does), the pointer itself where the offset is the low word alone, of the type the MK_FP was read as.
+
+Writing it found a bug of the C back end: a cast L2 types as a far pointer of a four-byte number was written without `__far`
+(`*(BYTE *)g_0050`, before fix 5 `*(BYTE *)*(DWORD *)0x50`) -- in the medium model a near pointer, the long's offset alone through
+DS, where the original reads through the long's segment (LZEXPAND's decoder sub_9_0000, its byte readers sub_6_0000 and sub_6_00A4:
+C the build kept, which the zero-argument runs do not reach). Such a cast, and a cast of far pointer arithmetic, is now written far
+(passes2 far_concat_casts): `*(BYTE __far *)g_0050`.
+
+| kind | after fix 6 | after fix 7 |
+|---|---:|---:|
+| names | 1,136 | 1,132 |
+| types | 36 | 36 |
+| expressions | 626 | 607 |
+| constants | 150 | 146 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+Word-splitting 87 -> 79 (MK_FP and `>> 0x10`), casts 429 -> 418, names 1,136 -> 1,132.
+
+Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules; 12 images byte-identical to fix 6's, GDI's, USER's and LZEXPAND's differ, so `regress all15 --runs 1` on this build: PASS (5m00s; USER C 576 / gated 40, GDI 132 / 16, LZEXPAND 32 / 0); decompile.farptr16.* 1/1, decompile area 391/391, build.source_* 7/7, engine.win16.* 15/15; the default unity cb_tests builds.
+
+### Fix 8: a far pointer passed as two words is one parameter (decompile/farptr16), and the calls it held back
+
+Item 2 of gap 2. A function's parameters aN (the offset) and aN+1 (the segment), a word each beside each other on the stack, that it
+uses together as a far pointer -- `MK_FP(aN+1, aN + n)`, or as the two words of a pointer it passes on to a Windows function the SDK
+declares -- and never stores into or takes the address of, are one far pointer parameter aN of four bytes in their place
+(`BYTE __far *a4;`: the same stack, the same callers). A use of one word alone reads it from the pointer, and is written by the
+period's names: `FP_SEG(a4)`, `FP_OFF(a4)` (m.h defines them as the very expressions); both words compared with 0, the pointer
+(`a4 == 0`). The decision of which imports are called the SDK's way (fix 4) sees the functions as they are then written, so the calls
+fix 4 held back -- a far pointer that was two of the caller's own parameters -- are now the pointer: of LZEXPAND's 21 imports all but
+DOS3CALL (registers) are called the SDK's way (`OpenFile(MK_FP(unaff_DS, 0x1e0), a2, a1)`, `lstrcpy(MK_FP(unaff_DS, 0x1e0), a4)`).
+(A far cast of far pointer arithmetic is written far, fix 7; not a far cast of any operand L2 types far -- it types some near addresses so, and writing those far lengthened USER's sub_1_06BC past its fixed segment.) A function the module's own code calls keeps its two words: its callers pass them as two (USER's sub_2_0A1D calls itself so).
+
+| kind | after fix 7 | after fix 8 |
+|---|---:|---:|
+| names | 1,132 | 1,115 |
+| types | 36 | 36 |
+| expressions | 607 | 613 |
+| constants | 146 | 143 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+Parameters a<N> fewer by the merged ones' words. Expressions rise by 6: the calls now in the SDK's order show the far pointers they
+are passed to a stack local or a data-segment string, `MK_FP(unaff_SS, (int)axStack_a0)`, `MK_FP(unaff_DS, 0x1e0)`, which the stack
+order had hidden as two words -- they go with the frame's locals and the data segment's strings by name (gap 3).
+
+Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules; 11 images byte-identical to fix 7's, GDI's, USER's, VER's and LZEXPAND's differ, so `regress all15 --runs 1` on this build: PASS (4m45s; USER C 576 / gated 40, GDI 132 / 16, VER 24 / 0, LZEXPAND 32 / 0); every USER function's outcome the same as fix 7's (the first build of this fix lost sub_2_0A1D and sub_1_06BC to the two cases above); decompile.farptr16.* 2/2, decompile area 392/392, build.source_* 7/7, engine.win16.* 15/15; the default unity cb_tests builds.
+
+### Fix 9: a far pointer's words kept in locals (decompile/farptr16)
+
+The first step of item 3. LZEXPAND's functions lock their state (`lpMem = GlobalLock(h)`) and keep its two words in locals --
+`iVar5 = FP_SEG(lpMem); piVar3 = lpMem;` -- and reach every field through them: `*(WORD __far *)MK_FP(iVar5, (int)piVar3 + 5)`.
+Where the segment's local and the offset's local are each assigned once in the function, from one far pointer that is itself a
+parameter or a local assigned once (none of them stepped or its address taken), they hold nothing else: inside an MK_FP the segment
+local is that pointer's segment and `(int)` of the offset local its offset, so the MK_FP is the pointer's own words and fix 7 writes
+it as the pointer: `*(WORD __far *)((BYTE __far *)lpMem + 5)`. (The offset local used as a typed pointer, `piVar3 + 1`, scales by
+its type, and stays.)
+
+| kind | after fix 8 | after fix 9 |
+|---|---:|---:|
+| names | 1,115 | 1,005 |
+| types | 36 | 74 |
+| expressions | 613 | 555 |
+| constants | 143 | 143 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+Word-splitting 82 -> 27, placeholder locals fewer by the halves' uses. Types rise by 38: the fields are now written as what they are
+-- byte offsets into the locked block (`(BYTE __far *)lpMem + 5`, fields by offset 27 -> 65) -- which the module's structure (struct
+LZI, the next step) names.
+
+Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules; 11 images byte-identical to fix 8's, GDI's, USER's, VER's and LZEXPAND's differ, so `regress all15 --runs 1` on this build: PASS (4m58s; USER C 576 / gated 40 with every function's outcome as fix 8's, GDI C 132 -> 133 / gated 16); decompile.farptr16.* 3/3, decompile area 393/393, build.source_* 7/7, engine.win16.* 15/15; the default unity cb_tests builds.

@@ -24,7 +24,9 @@
 #include "decompile/asm_blocks.hpp"
 #include "decompile/decompiler.hpp"
 #include "decompile/decompiler_internal.hpp"
+#include "decompile/farptr16.hpp"
 #include "decompile/frame16.hpp"
+#include "decompile/calls16.hpp"
 #include "decompile/globals16.hpp"
 #include "decompile/locals16.hpp"
 #include "decompile/shape16.hpp"
@@ -1064,6 +1066,15 @@ std::optional<std::string> Decompiler::c_from_l2(const std::optional<std::string
     try {
         Json doc = notes.l2_exact_json ? json::parse(*notes.l2_exact_json) : translate::l2::to_json(*notes.l2);   // (its far pointers: L2's types say which)
         if (module != nullptr && module->ds_globals) globals16::name(doc, *module->ds_globals);   // (the data segment's globals by name)
+        if (module != nullptr && module->path == c_text::ModuleFacts::Path::Win16)   // (far pointers passed as two words: one parameter)
+            farptr16::merge_parameters(doc, module->sdk_declared.get(), module->called_inside.get());
+        if (module != nullptr && module->pascal_calls) calls16::order(doc, *module->pascal_calls, &module->pascal_misfits, module->constant_names.get(), &module->constants_named);   // (Windows' functions called in the SDK's order)
+        if (module != nullptr && module->path == c_text::ModuleFacts::Path::Win16) farptr16::join(doc);   // (far pointers put together again, as the pointers)
+        if (module != nullptr && module->result_names && doc.contains("sym") && doc["sym"].is_object()) {   // (its results by the header's names)
+            const std::string self = doc["sym"].value("name", std::string());
+            const auto& of = *module->result_names;
+            calls16::name_results(doc, [&](std::int64_t v) { return of(self, v); }, &module->constants_named);
+        }
         if (module != nullptr && module->import_names) module->local_names = locals16::plan(doc, *module->import_names);   // (its locals by what they hold: for the source form)
         if (module != nullptr && module->shared != nullptr && module->path == c_text::ModuleFacts::Path::Flat32) {
             // (a 32-bit module: its facts written as text, the module-wide parts once; what the back end left in them is read from its answer,

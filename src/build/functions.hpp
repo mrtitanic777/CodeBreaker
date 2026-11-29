@@ -233,6 +233,7 @@ struct Build16Input {
     const Texts& texts;
     std::vector<std::string> order;
     std::map<std::string, Import16> imports;          // {symbol: (module, ordinal)}, imported by name sorted
+    std::set<std::string> pascal_imports;                     // imports the header declares __pascal: the symbol is NAME, not _name
     std::filesystem::path outdir;
     std::map<int, Bytes> segments;                    // {segment: bytes}: other segments the code reads from
     std::optional<int> jobs;
