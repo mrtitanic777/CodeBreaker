@@ -796,6 +796,20 @@ BodyBuilder::Value Macros::expand(const std::string& name, const x86cc::Macro& m
     const std::size_t want = m.params < 0 ? 0 : static_cast<std::size_t>(m.params);
     if (args.size() != want) throw std::runtime_error(name + " called with " + std::to_string(args.size()) + " arguments");
     if (m.body.empty()) throw std::runtime_error(name + " stands for nothing");
+    // An argument is the caller's text: the macros it names are those the call site could name (MK_FP(MK_FP(s, o), 2)), not hidden by
+    // the list that expands around it.
+    for (Thunk& arg : args) {
+        arg = [this, outer = expanding_, inner = std::move(arg)] {
+            std::set<std::string, std::less<>> held = outer;
+            struct Back {
+                std::set<std::string, std::less<>>& set;
+                std::set<std::string, std::less<>> saved;
+                ~Back() { set = std::move(saved); }
+            } back{expanding_, std::move(expanding_)};
+            expanding_ = std::move(held);
+            return inner();
+        };
+    }
     expanding_.insert(name);
     struct Done {
         std::set<std::string, std::less<>>& set;

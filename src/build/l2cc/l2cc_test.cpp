@@ -200,11 +200,13 @@ CB_TEST("build.l2cc.a_macro_called_is_the_expression_it_stands_for", [] {
                           call("CARRY2", {f.name("a"), f.name("b")}), u32);
     sum = f.bin("+", sum, call("MAKELONG", {f.name("b"), f.name("a")}), u32);
     sum = f.bin("+", sum, g, u32);
+    // a macro called in its own argument (MK_FP(MK_FP(s, o), 2)): the argument's call is the macro, not a name
+    sum = f.bin("+", sum, call("CONCAT22", {call("CONCAT22", {f.name("a"), f.name("b")}), f.name("b")}), u32);
     ir::Node* fn = f.function("f", i32, {f.ret(sum)});
-    const std::string c = header + "int f(int a, int b)\n{\n    return CONCAT22(a,b + 1) + CARRY2(a,b) + MAKELONG(b,a) + G;\n}\n";
+    const std::string c = header + "int f(int a, int b)\n{\n    return CONCAT22(a,b + 1) + CARRY2(a,b) + MAKELONG(b,a) + G + CONCAT22(CONCAT22(a,b),b);\n}\n";
     same_object("macros", x86cc::Target::i386, c, {.header = header, .functions = {fn}}, {"-bt=nt", "-zq"});
     same_object("macros_other", x86cc::Target::i386,
-                header + "int f(int a, int b)\n{\n    return CONCAT22(b,a + 1) + CARRY2(a,b) + MAKELONG(b,a) + G;\n}\n",
+                header + "int f(int a, int b)\n{\n    return CONCAT22(b,a + 1) + CARRY2(a,b) + MAKELONG(b,a) + G + CONCAT22(CONCAT22(a,b),b);\n}\n",
                 {.header = header, .functions = {fn}}, {"-bt=nt", "-zq"}, false);
 });
 
