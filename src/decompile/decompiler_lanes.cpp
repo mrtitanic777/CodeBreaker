@@ -25,10 +25,12 @@
 #include "formats/nes.hpp"
 #include "formats/pe.hpp"
 #include "formats/pe_functions.hpp"
+#include "decompile/cpp_l2.hpp"
 #include "decompile/cpp_text_x64.hpp"
 #include "symbols/c_library.hpp"
 #include "symbols/cpp_classes.hpp"
 #include "symbols/dos_interrupts.hpp"
+#include "translate/backends/cpp17_tree/native.hpp"
 #include "translate/l2.hpp"
 
 namespace cb::decompile::decompiler {
@@ -669,6 +671,7 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
     c_text_dos::Layout dos_layout;   // and its source files, where it names them
     OrderedMap<std::uint64_t, std::string> pe_places;   // a 32-bit x86 module: each function's address (pe_split)
     std::string cpp_file;                               // an x64 C++ program: the one .cpp file its source is
+    std::string native_text;                            // ... and its text, when it came through L2 (decompile/cpp_l2)
     const std::string stem = text::lower(fs::to_text(module.filename()));
     std::optional<formats::detect::Lane> kind;
     const bool nes = formats::nes::probe(module);
@@ -679,6 +682,26 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
         texts = std::move(r.texts);
         order = std::move(r.order);
         total = r.description->names.size();
+    } else if (kind == Lane::Pe && formats::pe::Image::open(module).header().machine == kMachineX86 && [&] {
+                   // a 32-bit C++ program (the classes its run-time type information names): its class model as L2, written by the C++17 back end
+                   if (fs::get_env("CB_CPP_TEXT").value_or("") == "1") return false;
+                   const formats::pe::Image image = formats::pe::Image::open(module);
+                   const symbols::cpp_classes::x86::Classes classes = symbols::cpp_classes::x86::find_classes(image);
+                   if (classes.classes.empty()) return false;
+                   const std::vector<Va> carved = lanes_carved_functions(module);
+                   c_text::Decompiled raw_out = raw(module, carved, scratch_for({"decompiler", stem}));
+                   std::map<std::string, translate::ir::Node*> trees;
+                   for (const auto& [n, notes] : raw_out.notes)
+                       if (notes.l2 != nullptr) trees[n] = notes.l2;
+                   const cpp_l2::Recovered l2 = cpp_l2::recover({nullptr, &classes, &image, &raw_out.by_va, &raw_out.by_va, &trees, arena_.get(), stem});
+                   if (l2.unit == nullptr || l2.stats.methods == 0) return false;
+                   translate::ir::Node* units[] = {l2.unit};
+                   native_text = translate::cpp17tree::native::write(units).text;
+                   cpp_file = stem.substr(0, stem.rfind('.')) + ".cpp";
+                   total = raw_out.by_va.size();
+                   return true;
+               }()) {
+        // (written above)
     } else if (kind == Lane::Pe && formats::pe::Image::open(module).header().machine == kMachineX86) {
         c_text::Compilable32 m = compilable32(module);
         // (one module: the functions named in the order, then those of the texts it has no place for)
@@ -699,14 +722,61 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
         std::vector<Va> own;
         for (const Va va : starts)
             if (!identified.contains(va)) own.push_back(va);
-        Run r = run(d.path, own);
+        // a C++ program (the classes its run-time type information names): the functions' L2 is asked for, for the class model
+        const symbols::cpp_classes::x64::Classes classes = symbols::cpp_classes::x64::find_classes(image);
+        const bool cpp_program = !classes.classes.empty() && fs::get_env("CB_CPP_TEXT").value_or("") != "1";
+        Run r = cpp_program ? run(d.path, own, RunOptions{.l2 = true, .write = false}) : run(d.path, own);
+        if (cpp_program) {
+            // functions the code calls that no unwind table or table of the classes started (a constructor that stores one table and returns has
+            // no unwind data): described and decompiled too
+            std::set<Va> known(starts.begin(), starts.end());
+            std::vector<Va> extra;
+            for (const auto& [n, notes] : r.notes) {
+                if (notes.l2 == nullptr) continue;
+                for (const translate::ir::Node* x : translate::ir::walk(notes.l2)) {
+                    const auto* call = translate::ir::get<translate::ir::Call>(x);
+                    const auto* nm = call != nullptr ? translate::ir::get<translate::ir::Name>(call->target) : nullptr;
+                    if (nm == nullptr || !nm->sym || !nm->sym->name.starts_with("func_0x")) continue;
+                    const auto va = text::parse_int<std::uint64_t>(std::string_view(nm->sym->name).substr(7), 16);
+                    if (va && !known.contains(static_cast<Va>(*va)) && !d.names.contains(static_cast<Va>(*va)) && !identified.contains(static_cast<Va>(*va))) {
+                        known.insert(static_cast<Va>(*va));
+                        extra.push_back(static_cast<Va>(*va));
+                    }
+                }
+            }
+            if (!extra.empty()) {
+                std::vector<Va> all = starts;
+                all.insert(all.end(), extra.begin(), extra.end());
+                std::sort(all.begin(), all.end());
+                d = describe_module(module, image, all, scratch_for({"decompiler", stem}));
+                Run more = run(d.path, extra, RunOptions{.l2 = true, .write = false});
+                for (const std::string& n : more.order) {
+                    if (const std::string* t = more.texts.find(n)) r.texts.insert_or_assign(n, *t);
+                    r.order.push_back(n);
+                }
+                for (auto& [va, n] : more.by_va) r.by_va[va] = n;
+                for (auto& [n, notes] : more.notes) r.notes[n] = std::move(notes);
+            }
+        }
         texts = std::move(r.texts);
         order = std::move(r.order);
         total = starts.size();
         library = identified.size();
         // a C++ program: its classes declared, its methods written as their members, the whole a .cpp file
-        const symbols::cpp_classes::x64::Classes classes = symbols::cpp_classes::x64::find_classes(image);
         if (!classes.classes.empty()) {
+            // the class model as L2, written by the C++17 back end's rule set for native C++
+            if (cpp_program) {
+                std::map<std::string, translate::ir::Node*> trees;
+                for (const auto& [n, notes] : r.notes)
+                    if (notes.l2 != nullptr) trees[n] = notes.l2;
+                const cpp_l2::Recovered l2 = cpp_l2::recover({&classes, nullptr, &image, &d.names, &r.by_va, &trees, arena_.get(), stem});
+                if (l2.unit != nullptr && l2.stats.methods > 0) {
+                    translate::ir::Node* units[] = {l2.unit};
+                    native_text = translate::cpp17tree::native::write(units).text;
+                    cpp_file = stem.substr(0, stem.rfind('.')) + ".cpp";
+                }
+            }
+            if (native_text.empty()) {
             std::vector<core16::StructNote> structs;
             for (const auto& [n, notes] : r.notes) structs.insert(structs.end(), notes.structs.begin(), notes.structs.end());
             const cpp_text_x64::Recovered cpp = cpp_text_x64::recover({&classes, &d.names, &r.by_va, &texts, structs});
@@ -715,6 +785,7 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
                 header += (header.empty() ? "" : "\n\n") + std::format("/* {} classes from the run-time type information, {} methods */\n", cpp.classes,
                                                                         cpp.methods.size()) + cpp.declarations;
                 cpp_file = stem.substr(0, stem.rfind('.')) + ".cpp";
+            }
             }
         }
     } else if (kind == Lane::Pe) {   // PowerPC: as the decompiler gives it
@@ -794,6 +865,7 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
     }
     text += "\n";
     std::vector<std::pair<std::string, std::string>> files;
+    if (!native_text.empty()) text = native_text;
     if (!cpp_file.empty()) {
         files.emplace_back(cpp_file, text);
     } else if (dos) {

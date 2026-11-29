@@ -59,6 +59,37 @@ back as `ctor_<rva>` init methods. Behaviour is proved on `/Od` builds first.
 
 Test programs with known source: `src/decompile/testdata/native_cpp/` (`zoo.cpp`, `errors.cpp`; `build.cmd` makes x64 and x86, `/O2` and `/Od`).
 
+### Where it stands (2026-11-29)
+
+`decompile/cpp_l2` makes the class model from the run-time type information and the engine's L2 of each function: classes with their
+bases (a base no complete object made a table for is declared from the derived class's table for it), virtual functions in table order
+(`vf<slot>`, the introducing class's name added where a second base uses the slot), data members at their offsets (padding where the
+layout needs it; an access that does not fit stays a read of the object's bytes), constructors with their bases' constructors as the
+initialiser list, destructors (the deleting wrapper is the compiler's: its flag test and delete go, a destructor with a base's inlined
+is cut at the store of the base's table), overrides of a second base's functions (reached through a thunk, or written for the base's
+`this`), `new` and `delete`, the runtime's `dynamic_cast`, virtual calls (`cb_vcall<R>(object, slot, ...)` where the class of the
+object is not known), strings and globals read from the image, `printf` and the other runtime functions by name, the stack cookie
+dropped. `Unit.lang "cpp"` carries it; `translate/backends/cpp17_tree/native` writes it. `CB_CPP_TEXT=1` keeps the old text route;
+`CB_CPP_L2_TRACE=1` says what each function became.
+
+Measured by `engine.native_cpp.*` (each program decompiled by `convert`, compiled with Visual C++, run beside the original), zoo.cpp:
+
+| build | classes | members | compiles | same output |
+|---|---|---|---|---|
+| x64 /Od | 5 | 19 | yes | yes |
+| x64 /O2 | 5 | 19 | yes | yes |
+| x86 /Od | 5 | 20 | no | no |
+| x86 /O2 | 5 | 17 | no | no |
+
+errors.cpp (all four builds): no class of its own has a virtual function, so there is no type information for it to be read from: 0 classes,
+the program comes back as C, as before.
+
+What is left: x86 (thiscall: the object is in a register and the call carries no argument; the printf wrapper and the runtime's own
+operator new are told apart by a pattern the 32-bit L2 does not match yet); classes with no virtual function have no run-time type
+information, so errors.cpp (Ledger, Guard) comes back as free functions; exceptions (the EH tables are not read: try/catch/throw),
+std::string and std::vector (inlined template code reads as plain code), templates, the sizes of the classes (taken from the layout the
+code reads, not from the allocation sizes).
+
 ## Rules
 
 - No back end reads source text; no front end knows a target (TRANSLATOR_DESIGN.md "The rules every change follows").

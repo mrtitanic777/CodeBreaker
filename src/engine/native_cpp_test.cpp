@@ -1,0 +1,110 @@
+// Tests of a native C++ program's way back to C++ (decompile/cpp_l2 -> the C++17 back end's "cpp" rules, docs/EMIT_ALL_LANGUAGES.md 4.1) on
+// programs with known source: decompile/testdata/native_cpp (zoo.cpp, errors.cpp; each built by Visual C++ for x64 and x86, /O2 and /Od).
+//
+// The proof for a program: the C++ the decompiler writes is compiled with Visual C++ and run, and prints what the original does. Measured
+// for each: the classes and methods it comes back with (members of a class, against functions left free), whether it compiles, whether it
+// behaves the same; the table is printed (one line per program) so a change shows what it moved.
+//
+// It needs the decompiler program and Visual C++ (vcvarsall.bat); a machine without either skips.
+#include <cstdlib>
+#include <filesystem>
+#include <iostream>
+#include <regex>
+#include <sstream>
+
+#include "core/fs.hpp"
+#include "core/testing.hpp"
+#include "core/text.hpp"
+#include "engine/lane_kit.hpp"
+
+using namespace cb;
+using namespace cb::engine;
+namespace stdfs = std::filesystem;
+
+namespace {
+
+const char* const kVcvars = "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\VC\\Auxiliary\\Build\\vcvarsall.bat";
+
+struct Measured {
+    std::size_t classes = 0, members = 0;
+    bool compiled = false, same = false;
+};
+
+std::string run_text(const stdfs::path& exe) {
+    const stdfs::path out = exe.parent_path() / "out.txt";
+    std::system(("\"\"" + fs::to_text(exe) + "\" > \"" + fs::to_text(out) + "\" 2>&1\"").c_str());
+    return fs::read_text(out);
+}
+
+// The program as C++ (as the decompiler writes it), compiled for `arch`, run.
+Measured measure(LaneKit& kit, const std::string& build, const std::string& arch) {
+    Measured m;
+    fs::ScopedTempDir dir("cb-native-cpp");
+    const stdfs::path exe = dir.path() / (build + ".exe");
+    stdfs::copy_file(testing::data_path("decompile/testdata/native_cpp/" + build + ".exe"), exe);
+    const decompile::decompiler::AsC c = kit.decompiler().as_c(exe);
+    const stdfs::path cpp = dir.path() / (build + ".cpp");
+    fs::write_text(cpp, c.text);
+    const std::regex cls(R"((?:^|\n)(?:namespace \w+ \{ )?class \w+(?: : public [^{\n]+)? \{)");
+    m.classes = static_cast<std::size_t>(std::distance(std::sregex_iterator(c.text.begin(), c.text.end(), cls), std::sregex_iterator()));
+    const std::regex member(R"(
+(?:[A-Za-z_][\w:<>*&, ]* \**)?\w+::~?\w+\([^
+]*\)(?: :[^{
+]*)? \{)");   // a definition `Class::name(...) {`
+    m.members = static_cast<std::size_t>(std::distance(std::sregex_iterator(c.text.begin(), c.text.end(), member), std::sregex_iterator()));
+    const stdfs::path re = dir.path() / "re.exe";
+    const std::string command = std::string("cmd /c \"\"") + kVcvars + "\" " + arch + " >nul 2>&1 && cl /nologo /std:c++17 /EHsc /MD /w /Fe:\"" + fs::to_text(re) +
+                                "\" /Fo:\"" + fs::to_text(dir.path()) + "\\\\\" \"" + fs::to_text(cpp) + "\" > \"" + fs::to_text(dir.path() / "cl.log") + "\" 2>&1\"";
+    std::system(command.c_str());
+    m.compiled = stdfs::exists(re);
+    if (m.compiled) m.same = run_text(re) == run_text(exe);
+    std::cout << std::format("native_cpp {}: {} classes, {} members, compiles {}, behaves the same {}\n", build, m.classes, m.members, m.compiled ? "yes" : "no",
+                             m.same ? "yes" : "no");
+    return m;
+}
+
+bool ready(std::optional<config::Config>& config) {
+    if (!stdfs::exists(kVcvars)) {
+        std::cout << "SKIP Visual C++ is not installed\n";
+        return false;
+    }
+    try {
+        config = config::Config::load(config::current().main_checkout());
+    } catch (const Error&) {
+        std::cout << "SKIP no settings\n";
+        return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+CB_TEST("engine.native_cpp.an_x64_program_comes_back_as_classes_that_compile_and_behave_the_same", [] {
+    CB_WINDOWS_ONLY("it runs Visual C++ and the programs");
+    std::optional<config::Config> config;
+    if (!ready(config)) return;
+    fs::ScopedTempDir state("cb-native-cpp-state");
+    const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
+    LaneKit kit(config::Config::load(config->checkout_root()));
+    for (const char* build : {"zoo_x64_Od", "zoo_x64_O2"}) {
+        const Measured m = measure(kit, build, "x64");
+        CB_CHECK(m.classes >= 5);    // Animal, Dog, Bird, Swimmer, Duck
+        CB_CHECK(m.members >= 16);   // their constructors, destructors and virtual functions, written as members
+        CB_CHECK(m.compiled);
+        CB_CHECK(m.same);
+    }
+});
+
+CB_TEST("engine.native_cpp.an_x86_program_comes_back_as_its_classes", [] {
+    CB_WINDOWS_ONLY("it runs Visual C++ and the programs");
+    std::optional<config::Config> config;
+    if (!ready(config)) return;
+    fs::ScopedTempDir state("cb-native-cpp-state");
+    const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
+    LaneKit kit(config::Config::load(config->checkout_root()));
+    for (const char* build : {"zoo_x86_Od", "zoo_x86_O2"}) {
+        const Measured m = measure(kit, build, "x86");
+        CB_CHECK(m.classes >= 5);
+        CB_CHECK(m.members >= 10);
+    }
+});

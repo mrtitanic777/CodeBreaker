@@ -41,6 +41,7 @@ private:
 
 class Swimmer {
 public:
+    __declspec(noinline) Swimmer() { std::printf("Swimmer\n"); }
     virtual int depth() const { return depth_; }
     virtual void dive(int by) { depth_ += by; }
     virtual ~Swimmer() { std::printf("~Swimmer\n"); }
@@ -77,5 +78,9 @@ int main(int argc, char**) {
     std::printf("total %d alive %d\n", total, Animal::count());
     for (Animal* a : zoo) delete a;
     std::printf("alive %d\n", Animal::count());
+    Swimmer* extra = new Swimmer();
+    extra->dive(2);
+    std::printf("extra %d\n", extra->depth());
+    delete extra;
     return 0;
 }
