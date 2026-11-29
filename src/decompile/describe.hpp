@@ -25,6 +25,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -85,6 +86,23 @@ public:
     virtual ~Knowledge() = default;
     // How the Windows SDK's headers declare `name` for 64-bit code; nullopt when none does. (A 64-bit module's imports are typed from it.)
     virtual std::optional<Declared> declared(std::string_view name) { (void)name; return std::nullopt; }
+    // How the 16-bit SDK's headers declare `name` as a Pascal (WINAPI) function; nullopt for none (or one of another convention). A 16-bit
+    // module's calls of its imports are written in that order (calls16).
+    virtual std::optional<Declared> declared16(std::string_view name) { (void)name; return std::nullopt; }
+    // The SDK's name for `value` passed as parameter `index` (of `count`) of the Windows function `function`: one constant or an OR of them
+    // ("GMEM_SHARE | GMEM_ZEROINIT"); nullopt for a parameter whose values the SDK does not name, or a value it has no name for.
+    virtual std::optional<std::string> constant16(std::string_view function, std::size_t index, std::size_t count, std::int64_t value) {
+        (void)function; (void)index; (void)count; (void)value;
+        return std::nullopt;
+    }
+    // The value of one of the SDK's constants.
+    virtual std::optional<std::uint32_t> constant_value(std::string_view name) { (void)name; return std::nullopt; }
+    // The SDK's name for `value` returned by `function` (a module's own export, by its name), where its header names the function's
+    // results (lzexpand.h's LZERROR_); nullopt for none.
+    virtual std::optional<std::string> result_constant16(std::string_view function, std::int64_t value) {
+        (void)function; (void)value;
+        return std::nullopt;
+    }
     // Bytes of arguments a Win16 API removes (read from the module that exports it); nullopt when not known.
     virtual std::optional<std::int64_t> win16_argument_bytes(std::string_view api) { (void)api; return std::nullopt; }
     // The same for a Win32 export (by name, or "#n" for a number) of the module with this stem ("KERNEL32").
@@ -94,6 +112,9 @@ public:
     }
     // Bytes of arguments a function's declaration in the SDK headers gives.
     virtual std::optional<std::int64_t> declared_argument_bytes(std::string_view name) { (void)name; return std::nullopt; }
+    // The name an export of `module` has by its number in that module's own tables (the corpus's copy of it, the shipped ones),
+    // spelled as the headers spell it -- for naming what a 16-bit module's code does with it (import_names16). By default import_name.
+    virtual std::optional<std::string> export_name(std::string_view module, std::uint32_t ordinal) { return import_name(module, ordinal); }
     // The C name an export of `module` has by its number, when it has one.
     virtual std::optional<std::string> import_name(std::string_view module, std::uint32_t ordinal) {
         (void)module; (void)ordinal;
@@ -217,6 +238,11 @@ struct NeDescription : Description {
     std::vector<std::string> imports;                    // import names by stand-in address order (kExternSelector:16*n)
     std::set<SegOff> far_called;                         // (seg, off) a far call reaches
     std::map<std::string, std::string> import_names;     // symbol -> the import's real name
+    std::map<std::string, Declared> import_declared;     // symbol -> how the 16-bit SDK declares it (Pascal functions only)
+    // The SDK's name for a number an import is called with (Knowledge::constant16, by the import's symbol), and a constant's value.
+    std::function<std::optional<std::string>(const std::string& symbol, std::size_t index, std::size_t count, std::int64_t value)> constant_of;
+    std::function<std::optional<std::uint32_t>(std::string_view name)> constant_value;
+    std::function<std::optional<std::string>(std::string_view function, std::int64_t value)> result_of;   // Knowledge::result_constant16
     std::map<Va, SelectorImport> selector_imports;       // made-up value -> (import symbol, "segment" | "offset")
     std::map<std::int64_t, std::int64_t> code;           // segment -> bytes of code
     std::map<std::int64_t, Bytes> images;                // segment -> its bytes, relocated

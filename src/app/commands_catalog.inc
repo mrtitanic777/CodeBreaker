@@ -48,6 +48,7 @@
     {"driver-build", "driver-build <folder or .asm>", "assemble and link a driver, check it against the original"},
     {"driver-judge", "driver-judge <rebuilt> <orig>", "run every entry point of both drivers and compare"},
     {"resources", "resources <module> [--out DIR]", "a module's resources as .rc and files, compiled and compared"},
+    {"source-score", "source-score <curated folder> <source form> [--pairs]", "a source form scored against hand-curated C of the module, by kind of gap"},
     {"cab", "cab list|extract|create ...", "Microsoft cabinet files"},
     {"disc", "disc <folder> <out.iso>", "write a CD image (also --list, --extract)"},
     {"versions", "versions <module> --from A --to B", "match the functions of two builds: identical, changed, added, removed"},

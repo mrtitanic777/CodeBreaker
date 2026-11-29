@@ -70,6 +70,11 @@ bool is_fault_box(const Picture& screen);
 bool is_finish_page(const Picture& screen);
 // A page of Windows' second part that waits for a key: the Date/Time Properties dialog, the Add Printer Wizard, Setup's "restart your computer" box.
 bool is_known_question(const Picture& screen);
+// A page of Setup's wizard that takes a key: the wizard's window is the active one (its title bar navy -- not the white of a window behind a
+// box) and its Next button is enabled (black text, not the grey of a page still at work: the hardware detection).
+bool is_wizard_page_ready(const Picture& screen);
+// The two screens have the same wizard heading (the big title of the page, top right of the wizard: "Windows Components").
+bool same_heading(const Picture& a, const Picture& b);
 
 // ---- the machine as the driver sees it ---------------------------------------------------------------------------------
 
@@ -102,12 +107,14 @@ struct Timing {
     std::chrono::seconds windows_still{45};                     // a screen this long unchanged is a question waiting: Enter
     std::chrono::seconds text_at_most{4 * 60};                  // a text screen that stays this long, after the patch, is a fault
     int enters_at_most = 25;
-    // Off by default. On, a page is known by what is on the screen instead of by how long it has been quiet: the wizard's pages are left when the
-    // screen changed after the key and has stopped changing (a few looks, not half the page's time first), the copy ends at the Finishing Setup page
+    // On by default (off: the regression's setting install_recognise_screens=0). On, a page is known by what is on the screen instead of by how
+    // long it has been quiet: each key of the wizard waits for the page that key leads to -- the License page after the Welcome dialog, and after
+    // that a wizard page with a heading other than the one the key was pressed on, ready for a key (is_wizard_page_ready: so the hardware
+    // detection, the same heading with Next greyed, is waited out) and the same on two looks in a row; the copy ends at the Finishing Setup page
     // as soon as it shows (the long fixed minimum and the quiet minute and a half stay as the way out of a screen that is not that page), and a
-    // question of Windows' second part (the time zone, the printer wizard, the restart box) is answered after a few quiet seconds. The times above
-    // are still the limits: a screen that never comes ends as before.
-    bool recognise = false;
+    // question of Windows' second part (the time zone, the printer wizard, the restart box) is answered after a few quiet seconds. The times are
+    // still the limits: a page that never comes is left when its time is up, as with the fixed waits (the log says which).
+    bool recognise = true;
     // Off by default. On, FIX95CPU's files are already among those Setup installs (install() puts them on the CD): no disk goes in the floppy drive,
     // Finish restarts the machine from the hard disk, and the FIX95CPU stage does not exist.
     bool fix_preapplied = false;

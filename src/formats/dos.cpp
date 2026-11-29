@@ -7,7 +7,7 @@
 #include <set>
 
 #include "formats/exepack.hpp"
-#include "formats/format_builtin.hpp"
+#include "formats/gen/mz.hpp"
 #include "formats/read.hpp"
 
 namespace cb::formats::dos {
@@ -18,14 +18,17 @@ constexpr std::string_view kReader = "dos";
 
 bool is_mz_or_zm(ByteView d) { return starts_with(d, 0, "MZ") || starts_with(d, 0, "ZM"); }
 
-// The MZ header (and, with `relocations`, its relocation table) through config/formats/mz.fmt; nullopt when `data`
-// is not one.
-std::optional<engine::Tree> read_mz_tree(ByteView data, bool relocations = false) {
+// The MZ header (and, with `relocations`, its relocation table) through mz.fmt's generated reader; nullopt when `data` is
+// not one.
+std::optional<gen::mz::MzHeader> read_mz(ByteView data, bool relocations = false) {
     if (!is_mz_or_zm(data)) return std::nullopt;   // (most files a probe sees: no read at all)
-    engine::ReadOptions options;
-    options.keep_source = false;   // only read from
-    if (relocations) options.parts.insert("dos_relocs");
-    return engine::builtin().try_read("mz", data, options);
+    gen::mz::Options options;
+    options.parts.dos_relocs = relocations;
+    try {
+        return gen::mz::read(data, options).header;
+    } catch (const FormatError&) {
+        return std::nullopt;
+    }
 }
 
 bool printable(ByteView b) {
@@ -92,24 +95,24 @@ bool Program::inside(std::uint64_t linear) const {
 
 // ---- the MZ header, device headers, classification ------------------------------------------------------
 
+// The header's layout is mz.fmt's (its generated reader, formats/gen/mz); what makes it a DOS program (no Windows module
+// behind it) is decided here.
 std::optional<MzHeader> mz_header(ByteView data, bool stub) {
-    // The header's layout is mz.fmt's; what makes it a DOS program (no Windows module behind it) is decided here.
-    const std::optional<engine::Tree> tree = read_mz_tree(data);
-    if (!tree) return std::nullopt;
-    const engine::Node& d = tree->root.get("header");
+    const std::optional<gen::mz::MzHeader> m = read_mz(data);
+    if (!m) return std::nullopt;
     MzHeader h;
-    h.relocation_count = static_cast<std::uint16_t>(d.u("reloc_count"));
-    h.header_size = static_cast<std::uint32_t>(d.u("header_size"));
-    h.min_alloc = static_cast<std::uint16_t>(d.u("min_alloc"));
-    h.max_alloc = static_cast<std::uint16_t>(d.u("max_alloc"));
-    h.ss = static_cast<std::uint16_t>(d.u("ss"));
-    h.sp = static_cast<std::uint16_t>(d.u("sp"));
-    h.ip = static_cast<std::uint16_t>(d.u("ip"));
-    h.cs = static_cast<std::uint16_t>(d.u("cs"));
-    h.relocation_offset = static_cast<std::uint16_t>(d.u("reloc_offset"));
-    const std::int64_t size = d.i("image_size");
+    h.relocation_count = m->reloc_count;
+    h.header_size = static_cast<std::uint32_t>(m->header_size);
+    h.min_alloc = m->min_alloc;
+    h.max_alloc = m->max_alloc;
+    h.ss = m->ss;
+    h.sp = m->sp;
+    h.ip = m->ip;
+    h.cs = m->cs;
+    h.relocation_offset = m->reloc_offset;
+    const std::int64_t size = m->image_size;
     h.size = size > h.header_size ? std::min<std::uint64_t>(static_cast<std::uint64_t>(size), data.size()) : data.size();
-    const std::uint64_t new_header = d.u("new_header");
+    const std::uint64_t new_header = static_cast<std::uint64_t>(m->new_header);
     if (0x40 <= new_header && new_header + 1 < data.size() && !stub) {
         if (starts_with(data, new_header, "NE") || starts_with(data, new_header, "PE") ||
             starts_with(data, new_header, "LE") || starts_with(data, new_header, "LX"))
@@ -291,12 +294,11 @@ Loaded load_module(ByteView data, const MzHeader& h, Program& p, std::uint32_t s
     const ByteView body = clamped(data, h.header_size, h.size > h.header_size ? h.size - h.header_size : 0);
     L.image.assign(body.begin(), body.end());
     if (h.relocation_count != 0)
-        if (const std::optional<engine::Tree> tree = read_mz_tree(data, true))
-            if (const engine::Node* table = tree->root.find("header.relocs"))   // (the entries the file holds)
-                for (const engine::Node& r : table->children) {
-                    const std::uint32_t at = static_cast<std::uint32_t>(r.u("segment")) * 16 + static_cast<std::uint32_t>(r.u("offset"));
-                    if (at + 2 <= L.image.size()) L.relocs.push_back(at);
-                }
+        if (const std::optional<gen::mz::MzHeader> m = read_mz(data, true); m && m->relocs)   // (the entries the file holds)
+            for (const gen::mz::Reloc& r : *m->relocs) {
+                const std::uint32_t at = std::uint32_t{r.segment} * 16 + r.offset;
+                if (at + 2 <= L.image.size()) L.relocs.push_back(at);
+            }
     L.cs = h.cs, L.ip = h.ip, L.ss = h.ss, L.sp = h.sp;
     p.packer = packer_of(data, h);
     auto adopt = [&](Unpack& u, Unpacked how) {

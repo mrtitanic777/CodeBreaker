@@ -11,6 +11,7 @@
 #include "core/fs.hpp"
 #include "formats/dos.hpp"
 #include "formats/format_builtin.hpp"
+#include "formats/gen/mz.hpp"
 #include "formats/read.hpp"
 
 namespace cb::formats::detect {
@@ -114,37 +115,41 @@ bool holds_drivers(const std::filesystem::path& file, bool w3_bundles, bool w4_b
     return *sig == NewHeader::Le || *sig == NewHeader::Lx || (w3_bundles && *sig == NewHeader::W3) || (w4_bundles && *sig == NewHeader::W4);
 }
 
+// The header and its relocation table are mz.fmt's (its generated reader, formats/gen/mz).
 std::optional<DosHeader> dos_header(ByteView d) {
     if (!starts_with(d, 0, "MZ")) return std::nullopt;   // (mz.fmt also takes "ZM"; this answer is for "MZ" only)
-    engine::ReadOptions options;   // the header and its relocation table, through config/formats/mz.fmt
-    options.keep_source = false;
-    options.parts.insert("dos_relocs");
-    const std::optional<engine::Tree> tree = engine::builtin().try_read("mz", d, options);
-    if (!tree) return std::nullopt;
-    const engine::Node& m = tree->root.get("header");
-    auto w = [&](std::string_view field) { return static_cast<std::uint16_t>(m.u(field)); };
+    gen::mz::Options options;
+    options.parts.dos_relocs = true;
+    std::optional<gen::mz::MzHeader> read;
+    try {
+        read = gen::mz::read(d, options).header;
+    } catch (const FormatError&) {
+        return std::nullopt;
+    }
+    const gen::mz::MzHeader& m = *read;
     DosHeader h;
-    h.bytes_in_last_page = w("last_page_bytes");
-    h.pages = w("pages");
-    h.relocations = w("reloc_count");
-    h.header_paragraphs = w("header_paragraphs");
-    h.header_size = static_cast<std::uint32_t>(m.u("header_size"));
-    h.min_alloc = w("min_alloc");
-    h.max_alloc = w("max_alloc");
-    h.ss = w("ss");
-    h.sp = w("sp");
-    h.checksum = w("checksum");
-    h.ip = w("ip");
-    h.cs = w("cs");
-    h.relocation_table = w("reloc_offset");
-    h.overlay = w("overlay_number");
-    h.new_header = static_cast<std::uint32_t>(m.u("new_header"));
-    const std::int64_t image = std::max<std::int64_t>(0, m.i("image_size") - std::int64_t{h.header_size});
+    h.bytes_in_last_page = m.last_page_bytes;
+    h.pages = m.pages;
+    h.relocations = m.reloc_count;
+    h.header_paragraphs = m.header_paragraphs;
+    h.header_size = static_cast<std::uint32_t>(m.header_size);
+    h.min_alloc = m.min_alloc;
+    h.max_alloc = m.max_alloc;
+    h.ss = m.ss;
+    h.sp = m.sp;
+    h.checksum = m.checksum;
+    h.ip = m.ip;
+    h.cs = m.cs;
+    h.relocation_table = m.reloc_offset;
+    h.overlay = m.overlay_number;
+    h.new_header = static_cast<std::uint32_t>(m.new_header);
+    const std::int64_t image = std::max<std::int64_t>(0, m.image_size - std::int64_t{h.header_size});
     const std::int64_t rest = std::max<std::int64_t>(0, static_cast<std::int64_t>(d.size()) - std::int64_t{h.header_size});
     h.load_size = static_cast<std::uint64_t>(std::min(image, rest));
-    if (const engine::Node* relocs = m.find("relocs"))   // the entries that lie inside the file
-        for (const engine::Node& r : relocs->children)
-            h.relocation_entries.push_back({static_cast<std::uint16_t>(r.u("segment")), static_cast<std::uint16_t>(r.u("offset"))});
+    if (m.relocs) {   // the entries that lie inside the file
+        h.relocation_entries.reserve(m.relocs->size());
+        for (const gen::mz::Reloc& r : *m.relocs) h.relocation_entries.push_back({r.segment, r.offset});
+    }
     return h;
 }
 

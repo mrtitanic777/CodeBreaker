@@ -142,8 +142,8 @@ CB_TEST("engine.machine_lanes.the_lane_kit_has_a_registered_machine_like_one_of_
     cleanup.names = {"toykit"};
     machine_lanes().add(toy("toykit", ".toykit"));
     // the reconstruction path asks this for the lane of a file
-    CB_CHECK_EQ(kit_detail::machine_of_file("game.toykit"), "toykit");
-    CB_CHECK_EQ(kit_detail::machine_of_file("game.unheard"), "");
+    CB_CHECK_EQ(machine_of_file("game.toykit"), "toykit");
+    CB_CHECK_EQ(machine_of_file("game.unheard"), "");
     std::optional<config::Config> config;
     try {
         config = config::Config::load(config::current().main_checkout());

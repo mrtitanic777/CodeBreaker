@@ -4,13 +4,10 @@
 #include <format>
 
 #include "core/error.hpp"
-#include "core/io.hpp"
 #include "core/text.hpp"
-#include "formats/format_builtin.hpp"
+#include "formats/gen/pck.hpp"
 
 namespace cb::formats::xbox::pck {
-
-namespace eng = cb::formats::engine;
 
 namespace {
 
@@ -29,18 +26,16 @@ bool ends_with_png(const std::string& name) { return text::lower(name).ends_with
 
 }  // namespace
 
+// The layout is pck.fmt's (its generated reader, formats/gen/pck).
 Archive parse(ByteView file) {
-    // The layout is pck.fmt's.
-    eng::ReadOptions options;
-    options.keep_source = false;   // only read from
-    const eng::Tree tree = eng::builtin().read("pck", file, options);
-    auto text_of = [&](const eng::Node& n) { return utf16be(file.subspan(n.offset, n.size)); };
+    const gen::pck::File h = gen::pck::read(file);
     Archive a;
-    a.version = static_cast<std::uint32_t>(tree.root.u("version"));
-    for (const eng::Node& p : tree.root.get("properties").children) a.properties.emplace_back(static_cast<std::uint32_t>(p.u("id")), text_of(p.get("name")));
-    for (const eng::Node& n : tree.root.get("entries").children)
-        a.entries.push_back({static_cast<std::uint32_t>(n.u("size")), static_cast<std::uint32_t>(n.u("type")), text_of(n.get("name"))});
-    a.table_end = static_cast<std::size_t>(tree.root.u("table_end"));
+    a.version = h.version;
+    a.properties.reserve(h.properties.size());
+    for (const gen::pck::Property& p : h.properties) a.properties.emplace_back(p.id, utf16be(p.name));
+    a.entries.reserve(h.entries.size());
+    for (const gen::pck::PckEntry& n : h.entries) a.entries.push_back({n.size, n.type, utf16be(n.name)});
+    a.table_end = static_cast<std::size_t>(h.table_end);
     return a;
 }
 

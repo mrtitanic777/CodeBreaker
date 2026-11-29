@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <format>
+#include <functional>
 
 #include "core/crypto.hpp"
 #include "core/fs.hpp"
@@ -142,7 +143,8 @@ struct Run {
     std::string log;
     stdfs::path state = dir.path() / "state";
 
-    explicit Run(const std::vector<Picture>& screens, bool machine_ends_at_once = false, Timing timing = quick()) {
+    explicit Run(const std::vector<Picture>& screens, bool machine_ends_at_once = false, Timing timing = quick(),
+                 const std::function<void(Config&)>& speed = {}) {
         std::string script;
         for (std::size_t i = 0; i < screens.size(); ++i) {
             const stdfs::path ppm = dir.path() / std::format("screen{}.ppm", i);
@@ -158,6 +160,7 @@ struct Run {
         fs::write_text(dir.path() / "mini" / "prepared_hd.img", "disk");
         Config config = Config::in_state(state, fake_qemu(), dir.path() / "none.iso");
         config.mini_dir = dir.path() / "mini";
+        if (speed) speed(config);
         Options options;
         options.timing = timing;
         options.make_cd = [](const stdfs::path& out, const Replace& replace) {
@@ -407,4 +410,42 @@ CB_TEST("verify.gate16.setup16.config_in_state", [] {
     CB_CHECK(c.original() == stdfs::path("S") / "mini" / "original");
     CB_CHECK(c.cabinet() == stdfs::path("S") / "mini" / "MINI.CAB");
     CB_CHECK(c.prepared_disk() == stdfs::path("S") / "mini" / "prepared_hd.img");
+});
+
+// The speed settings: WHPX with TCG after it (for a host whose hypervisor platform is off), and the throwaway disk copy unsynced.
+CB_TEST("verify.gate16.setup16.the_speed_settings_reach_the_machine", [] {
+    const Run fast({kWelcome, license_page()}, false, quick(), [](Config& c) {
+        c.accel = "whpx";
+        c.unsafe_disk = true;
+    });
+    CB_CHECK(fast.outcome.verdict == Verdict::Pass);
+    CB_CHECK(has(fast.log, "-accel whpx -accel tcg"));
+    CB_CHECK(has(fast.log, "cache=unsafe"));
+    const Run plain({kWelcome, license_page()});
+    CB_CHECK(!has(plain.log, "-accel"));
+    CB_CHECK(!has(plain.log, "cache=unsafe"));
+});
+
+// WHPX runs on the x86_64 build of QEMU beside the i386 one; available_accel asks that QEMU what it was built with.
+CB_TEST("verify.gate16.setup16.whpx_is_used_when_qemu_has_it", [] {
+    fs::ScopedTempDir dir("cb-setup16-accel");
+    const stdfs::path i386 = dir.path() / "with" / "qemu-system-i386.exe", x86_64 = dir.path() / "with" / "qemu-system-x86_64.exe";
+    const stdfs::path alone = dir.path() / "alone" / "qemu-system-i386.exe";
+    for (const stdfs::path& p : {i386, x86_64, alone}) {
+        stdfs::create_directories(p.parent_path());
+        stdfs::copy_file(fake_qemu(), p);
+    }
+    CB_CHECK(qemu_for(i386, "whpx") == x86_64);
+    CB_CHECK(qemu_for(i386, "") == i386);
+    CB_CHECK(qemu_for(i386, "tcg") == i386);
+    CB_CHECK(qemu_for(alone, "whpx") == alone);   // (no sibling: the one there is)
+    {
+        const fs::ScopedEnv accels("FAKE_QEMU_ACCELS", "tcg,whpx");
+        CB_CHECK_EQ(available_accel(i386), "whpx");
+    }
+    {
+        const fs::ScopedEnv accels("FAKE_QEMU_ACCELS", "tcg");   // (a build without it: TCG)
+        CB_CHECK_EQ(available_accel(alone), "");
+    }
+    CB_CHECK_EQ(available_accel(dir.path() / "missing" / "qemu-system-i386.exe"), "");   // (no QEMU there: TCG)
 });

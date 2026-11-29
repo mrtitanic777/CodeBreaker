@@ -34,7 +34,6 @@
 #include "core/text.hpp"
 #include "decompile/decompiler.hpp"
 #include "engine/lane_kit.hpp"
-#include "engine/lane_kit_internal.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
 #include "formats/cab.hpp"
@@ -333,7 +332,7 @@ bool cv_is_pe64(const stdfs::path& input) {
 // ---- consoles --------------------------------------------------------------------------------------------------------------------
 
 std::string cv_machine_of(const stdfs::path& input) {
-    std::string name = engine::kit_detail::machine_of_file(input);
+    std::string name = engine::machine_of_file(input);
     if (name.empty()) name = engine::machine_lanes().name_of_file(input);
     return name;
 }

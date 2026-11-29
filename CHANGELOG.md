@@ -5,42 +5,141 @@ release is made. Each entry lists what a user notices: new commands and lanes, f
 
 ## Unreleased
 
+## 3.0.0 — 2026-11-28
+
+A major release: existing commands write different output (the 16-bit C in the period's own spellings, a 32-bit
+program's C++ classes as their own files, C# from one new writer, C and C++17 translations as one file pair per Java
+class, console programs from one writer), and several older engines are gone.
+
 ### Added
 
-- `codebreaker dos-run` (also `check --dos-run`): a DOS program run on CodeBreaker's own DOS executive, in the process -- no
-  DOSBox-X: what it printed, each file it made or changed (kept in memory; `--save` writes them out), and with `--trace-calls`
-  how often each address was called. The seed of the DOSBox-X replacement. C1.EXE runs on it as under DOSBox-X.
-- **x86asm, CodeBreaker's own x86 assembler, built into the program** (native/cb/build/x86asm, docs/X86ASM_DESIGN.md): NASM 3.02
-  with CodeBreaker's MASM mode ported to C++ as one of CodeBreaker's engines -- the preprocessor and MASM mode, the scanner,
-  expressions, floats and labels, the instruction tables (12,320 forms, from NASM's own data) and encoder, the parser,
-  directives, listings, the pass loop, and the `bin`, `obj` (OMF) and `win32`/`win64` (COFF) formats -- with no global state,
-  so any number of assemblies run at once, in memory. It gives the same bytes as NASM for every captured run (234 of 234,
-  with the COFF header's time stamp set aside) and in 15,000 instruction cases. `convert` (the PE, NE, LE, x64 and
-  WonderSwan writers' self-check) and the Win95 boot floppy now assemble with it: converting a Windows program needs no
-  separate NASM. `codebreaker nasm <NASM's arguments>` runs it on files, as nasm.exe did. The MASM-mode callers moved to it
-  too -- the Win16 idioms (`ne-asm idiom`, `ne-asm sweep`), the VxD builds (`vxd masm`, `vxd corpus`, `vxd idiom`) and the
-  byte-exact OpenWatcom VxD build (`vxd owbuild`) -- after 6,236 more captured runs (the VxD corpus, 190 NE modules) came
-  back byte for byte (with the 234 of the gate, 6,470 of 6,470). The separate NASM is gone: `native/nasm`, the `nasm`
-  setting and its fields are deleted; NASM's own MASM-mode fixtures are kept in `native/cb/build/testdata/masm`.
-
-### Fixed
-
-- A DOS program's C no longer calls the compiler's stack probe: `_chkstk();` (Microsoft C's, put at the start of a function
-  compiled with stack checking, its frame size in AX) is the compiler's and not the source's, and called from C without AX it
-  moved the stack by whatever AX held. In the C1.EXE behaviour check, 105 of the 154 C functions that broke the program called it.
-- Library code carried unchanged from one compiler to the next is named as the compiler a program was linked with. Learning signatures (`identify --learn`, and `--add`) kept only the first library a routine's bytes were seen in, so Microsoft C 4.0's and 5.0's copies of routines Visual C++ 1.5 also has were not in the table, and C1.EXE's `strncpy` was called Visual C++ 1.5's `_fstrncpy`. Each library now keeps its own row (a single match still finds the first); Microsoft C 4.0's and 5.0's libraries are learned again (16-bit signatures 5694 → 6970). C1.EXE: 63 functions from Microsoft C 4.0's libraries, and the 3 long shifts no Microsoft C library before Visual C++ 1.5 has are said to be "the same code as in" it.
+- **The CodeBreaker SDK** (docs/SDK_DESIGN.md): use CodeBreaker as a library. `include/cb` is a plain C interface of 35
+  functions named `cb_<noun>_<verb>` (open any binary and read its format, processor, sections, imports, exports and
+  functions; disassemble with every processor CodeBreaker knows; decompile one function or a whole module as C), with
+  C++ wrappers in `cb.hpp` (RAII, `std::string_view`, `std::span`, exceptions), over one versioned `cbsdk.dll` that exports
+  only those names. `cmake --install build --component sdk` installs the DLL, the headers, `find_package(CodeBreaker)` and the
+  data root `cb_init` finds beside `bin/`.
+- **SDK samples and reference**: `samples/` holds HelloBinary (C), HelloDecompile (C++) and DisasmAnyCpu (C), built
+  against the installed SDK and run by the gate against recorded output. `docs/sdk/reference` (an index, a page per header and
+  per function, with the samples and tests that call it) is generated from the headers' comments, and a test fails when a
+  function has no comment, is called by no sample or test, or drops a name of the 0.1.0 list.
+- **64-bit Windows programs (x64 PE32+) convert.** Their assembly is NASM source that builds back byte for byte; the
+  decompiler reads them (functions from `.pdata`, the Windows x64 convention) and writes C that builds with Visual C++ x64 and
+  is judged against the original, function by function, in a new `win64` lane. Their Microsoft runtime is set aside (9,990
+  signatures learned from Visual C++ 14.16-14.51 and the Universal CRT), Windows calls are typed from the computer's
+  Windows SDK, and a C++ program comes back as C++ with its classes (Visual C++'s run-time type information gives the
+  classes, bases and virtual function tables). notepad.exe: 386 functions judged, 141 verified, 90 weak; cmd.exe: 143
+  verified, 230 weak. Convert gains a Checking stage that does this judging and fills the Functions list with each class.
+- **A .NET program needs neither ilspycmd nor .NET installed.** CodeBreaker's own port of ILSpy (metadata reader, IL
+  disassembler, type system, ILAst and its transforms, the C# syntax tree and writer, `ilspycmd` itself) decompiles to C# in
+  the program: ILSpy's 112 Pretty test cases and real .NET 9, Framework 4, XNA and C++/CLI assemblies come out byte for byte as
+  `ilspycmd` 11 writes them. Settings counts .NET as ready; the `ilspycmd` setting, if it names a program, still runs that one
+  to compare. A .NET assembly, 32- or 64-bit, is no longer sent to a native lane.
+- **One C# writer for Java and for .NET** (docs/JAVA_TO_CSHARP_L2.md): Java reaches C# through L2 (Fernflower's tree is
+  lowered into L2, and a rule set restates Java's types, library, nested and anonymous classes, enums, lambdas, streams and
+  nullable boxes in .NET's terms), and the same ILSpy back end writes it. The old C# writer is retired (see Removed).
+- **C and C++17 translations mirror the Java program's files**: one header and one source per class, with Java's names and
+  package folders, compiled in parallel (Minecraft Beta: 1,884 files, built in under 2 minutes instead of 5). Go joins as a
+  target; Rust frees memory with its own collector and gains varargs, records, switch fall-through and boxed `==`.
+- **Format readers generated from the `.fmt` descriptions** (docs/FORMAT_CODEGEN.md): `format_gen` writes a typed C++
+  reader for every description at build time, at the speed of a hand reader (a reader moves to its generated code only
+  when it is proved never slower). MZ, CAB, the 32-bit ELF readers, XBE, XDBF, PCK, XUR, XPR, XZP and the PS3 and Vita
+  SELF readers read through them. New descriptions include ISO 9660, OMF, Orbis and the Switch NRO.
+- **A file is told by its description**: `detect` rules in the `.fmt` files replace 20 of the 41 lane probes (Switch, 3DS,
+  PS3, Vita, PSP, PS2, PlayStation, Neo Geo, Xbox One, Game Boy Advance, DS, NES).
+- **One console writer**: every console's source is written from one description per platform
+  (`config/platforms/<name>.json`) on a few shapes (z80-block, banked, cart6502, segmented, vectored, executable, flat), so
+  adding a console is a file of data. The per-console writers are gone; the source they wrote is the same on their tests and
+  samples. The Saturn and Dreamcast discs come from one minimal-disc writer.
+- **PlayStation programs are read from their discs**: a raw `.bin` or a `.cue` opens like an `.iso`, and convert and check
+  work on it under the disc's own name (CPUADD.exe: 50 of 50 verified). The Saturn and PlayStation 2 readers use the same disc
+  layer. The Nintendo 64's RSP runs and its RDP lists are read.
+- **One Xbox 360 recompiler** (docs/RECOMPILER.md): `recompile-project --translator pcode` (off by default; XenonRecomp stays
+  the default) writes each PowerPC instruction from its p-code and leaves only what the translator cannot write to
+  XenonRecomp, and reports what each wrote. On Minecraft (2,055,017 instructions) and Up (2,084,861) it declines nothing: both
+  present 6,600 frames in a 120 s headless check, and the instruction tests give 0 mismatches. It writes C++ 3.4 times the
+  size (Minecraft 465 MB against 137) and the programs 5% larger.
+- **The compiler's middle on L2** (docs/L2_COMPILER.md; nothing uses it by default): a function held as an L2 tree compiles
+  through the same front end as its C text to the same object. Statements, expressions, macros and casts' types are built from
+  the tree; lz32's 87 of 93 functions and lzexpand's 22 of 46 give the same object, 0 different.
+  `CB_L2CC_MEASURE=1` makes a module build compare each function this way as it builds.
+- **A Windows 95 module's source form** (docs/WIN95_TRACK1.md): a 16-bit build writes `<build folder>/source`, the sources the
+  link uses, each as it was compiled, with `m.h`, the `.def`, `.rc`, resources and a `makefile` for OpenWatcom's `wmake`.
+  `build --check-source` makes it with `wmake` and compares the image: the same image for all 15 MINI.CAB modules. It writes
+  `RECOVERY.md` (the original's size and SHA-256, how it was made and checked, every function with its form, where each
+  name came from). Imports are called by name, as the SDK spells them (by number: 450 to 18, call sites 967 to 1 on the 15).
+- **Windows 95 C in the period's spelling**: `WORD`, `DWORD`, `LONG`, `BYTE`, `MAKELONG` and `MAKEWORD` in place of the
+  decompiler's `uint2`, `int4`, `CONCAT22` ...; a module's data-segment variables are `g_<offset>` of one type, and locals are
+  named for what they hold (`hMem`, `lpMem`, `hf`, `hwnd`, `i`, `j`). Against LZEXPAND's curated C, type gaps fell from 992 to 36.
+- **`source-score <curated folder> <source form>`** (also `compare ... --source-score`): counts a source form's gaps against
+  curated C by kind (names, types, control, constants, expressions, comments, files).
+- **Names for the functions the Windows API calls back** (window, dialog, thread, hook, timer and enum procedures, by window
+  class and dialog title): `names MODULE --review` and `--accept-sure`, and the Proposed names tool. All 56 of Notepad's functions named.
+- **Minecraft and Java on the PC** (docs/java/MINECRAFT_LATER_VERSIONS.md): all 87 versions from Indev to Beta 1.9 build and
+  run on OpenGL and on Direct3D 7, 8, 9, 10, 11 and 12 (`java port --graphics d3d7 ... d3d12`) from one GL layer. Beta 1.7.3
+  and Indev play, Indev with its sounds and music (a RetroMCP workspace's sounds ship with the game), converted programs
+  collect garbage (a conservative mark-sweep collector, cycles included), and Convert takes a Java game's folder and builds
+  it (a Building stage).
+- **In the window**: Convert shows a running clock and the decompiler's progress; Tools hides its output pane until Show
+  output and shows how long a run has taken; Settings, Advanced lists the tools CodeBreaker works with (24, from
+  `config/tools/<id>.json`) with Scan this computer; the JDK, Visual Studio, MSBuild, CMake, ILSpy, the Xbox 360 SDK and
+  OpenWatcom are found on the computer, and a missing or old Java says to install JDK 11 or newer.
+- **Outside this machine**: `codebreaker mcp --setup` prints how to connect Claude Code, Claude Desktop or any MCP client to
+  this copy; `codebreaker report MODULE` writes one self-contained HTML page about a program.
+- **`codebreaker dos-run`** (also `check --dos-run`): a DOS program run on CodeBreaker's own DOS executive, no DOSBox-X: what it
+  printed, each file it made or changed (`--save` writes them out), and with `--trace-calls` how often each address was called.
+- **x86asm, CodeBreaker's own x86 assembler** (docs/X86ASM_DESIGN.md): NASM 3.02 with CodeBreaker's MASM mode ported to C++
+  and built into the program (the `bin`, `obj` and `win32`/`win64` formats; no global state, so assemblies run at once, in
+  memory). The same bytes as NASM for 234 of 234 captured runs and 15,000 instruction cases, and 6,236 more from the VxD
+  corpus and 190 NE modules. `convert`, the Win95 boot floppy, the Win16 idioms and the VxD builds use it; `codebreaker nasm`
+  runs it with NASM's own arguments.
 
 ### Changed
 
-- The OpenWatcom tree lives in `toolchains/open-watcom-v2` (was `experiments/premise-proof/open-watcom-v2`), beside the other
-  toolchains: the `openwatcom` setting's default and the docs say so. x86asm's proof cases are kept in
-  `binaries/test-inputs/x86asm/` (`gate/` is replayed by `cb_tests` wherever it exists), and the scripts that made its
-  generated tables are in docs/history/x86asm-generators.
-- `convert` writes a DOS program as the source files it was made of: where the program's version strings name its files, each is written on its own (`main1p.c`, `symbols.c`, `p0scanner.c` ...), its functions in link order after `#include "c1.h"`, the header holding the declarations and every prototype. Each file compiles on its own, as the originals did: one file of a whole program is more code than one 16-bit segment holds. **Every function is placed:** Microsoft C gives each module one code segment, and the files were linked in the order their version strings are, so a segment no data of a file decides is the file the link order puts between the placed segments around it, where as many files as segments lie between them; where fewer segments do (a file of data alone has no code) each is a file of its own named by its segment, `seg10F3.c`, said to be one of those files; the code in the run-time library's segment that no signature names is `runtime.c`. C1.EXE: `c1.h` and 33 files (29 of its 40 named files, `runtime.c`, 4 `seg` files), all 444 functions placed, each file compiling with `wcc -ml`. Fixed with it: the pushes before a call Microsoft C leaves its words for later are decoded forwards from the function's start (read backwards, `push word ptr [168Ah]` ends like `push ss`: SETVER's `main` was given one argument of its three).
-- Fixed: a DOS program's far access whose offset is a cast and then a step (`(xunknown2 *)a1 + 1`, the word after `a1`) kept the cast only as the access's type and stepped `a1` itself (`a1 + 1`, a byte or a whole `void` further), so it read another place than the original's. The cast now stays with what it steps through, and is taken off only when it is the whole offset.
-- More of a DOS program is told apart from its library and settled as C: what the analysis took for functions inside a library function's code (hand-written assembly calling its own labels: `_setargv`'s argument scanner) is that function's, called by name (`_setargv_03ABA`), not decompiled; a function called only by calls that leave their words on the stack for a later `add sp` takes the words pushed right before them; a library function returning a `double`, whose result the code reads through as a pointer (Microsoft C before 5.1 returned the address of the library's accumulator, `__fac`), is written `codebreaker_fac(atof(s))`, the value kept and its address given; and a variable the code sets to a small number (`mov cx, 0Dh` before `rep movsw`) is not made a structure pointer by the decompiler's structure recovery.
-- A library match whose code calls the program's own code is the program's. A signature leaves out the bytes the linker fills in, so C1.EXE's own two-argument wrapper of its own formatter matched Microsoft C 4.0's `fscanf` (push the arguments, call `_input`, return) and every call of it was written as `fscanf`. A DOS match that calls code no signature named, big enough to be told by its bytes (32) and away from the run of the program's other library functions (more than 1 KB), is left to be decompiled (identify_dos); the start-up code, which calls `main`, stays the library's. SETVER's C: 33 errors under `wcc -ms`, from 57.
-- A DOS program's C compiles further: C1.EXE (Microsoft C 4.0's compiler, pass 1) compiles whole with OpenWatcom (`wcc -ml`), all 444 of its functions, from 350 compiling and 205 errors. **A function its callers pass different numbers of words is variadic:** `int2 sub_1447A(int2 a1, ...)` (an error reporter given a message number and what the message names), so each call passes what it pushes, and a word the body reads past the fixed ones is read at its place beside the first; before, every caller was given the most any passed, and the words some never pushed spread into their own parameters. **A call Microsoft C left its words on the stack after** (a push before it, no `add sp` after: a later one removes both calls' words) says nothing of how many it passed, and is not counted. **A call passing a far pointer's two words** to a function whose clean C takes the pointer passes the pointer, `(void *)CONCAT22(high, low)`. **A four-byte local the statements dereference** is declared as the far pointer stored in it. **A library call passes each pointer as its header declares** (`fwrite((char *)a1, 1, 2, (FILE *)pxVar3)`: `data/symbols/c_library.json` now gives the C type of each pointer argument), and a library function that returns nothing is called alone (`exit(1)`, not `iVar4 = exit(1)`). **An argument a function never reads, and that does nothing**, is not passed. **A structure's fields are as wide as the decompiler found them** (a byte the code tests is a `uint1` of its own, not inside a word: `p->f_b & 2`). **A four-byte local read through a cast** (`(xunknown2 *)*xStack_6`) is a pointer too, and one nothing says the target of points at words; a far access through a `void *` reads a word. Fixed: a string shown beside a pointer (`/* ",..." */`) no longer counts as arguments, and `return _a1;` no longer hides the `#define` that names an argument pair read as one pointer.
+- **A 32-bit program's C++ classes are their own source files** (`<Class>.c`, each class's virtual functions), and its virtual
+  functions are named by class and slot. A match builds with the declarations repair gives it (imports as `dllimport`,
+  globals, `__fastcall` for methods taking ECX), so more functions come out identical.
+- **`convert` writes a DOS program as the source files it was made of**, named by its version strings (`main1p.c`,
+  `symbols.c` ...), each compiling alone with `wcc -ml`; every function is placed (C1.EXE: `c1.h` and 33 files, and all 444
+  functions compile with OpenWatcom, from 350 compiling and 205 errors). A function its callers pass different numbers of words
+  is variadic, and more of a program is told apart from its library: assembly inside a library function stays the library's,
+  and a match whose code calls the program's own code is the program's.
+- **One emulator, one assembler.** The Z80, Game Boy, 6502, 6809, 65C816, HuC6280, CP1610, 8048, F8, TLCS-900/H and V810
+  lanes run only on the one p-code emulator. SuperH, PowerPC, ARM and Thumb, MIPS (PlayStation, N64), AArch64 and CP1610
+  assemble through the one assembler's descriptions (`gas-sh`, `gas-ppc`, `gas-arm`, `gas-mips`, `gas-a64`, `as1600`).
+- **One reader per format**: one PNG codec, ZIP reader and writer, zlib wrapper, EXEPACK module, ISO 9660 reader, XACT wave
+  bank, and one C++ class reader for the PowerPC and x64 run-time type information.
+- **The NID tables of the Vita, PS3, PSP and Orbis are data** (`config/nids/*.nids`, replacing 10,705 lines of C++ tables).
+- **The code base is layered** (docs/SDK_DESIGN.md): layers point one way (a test fails on an include that points up), an
+  area's headers are its face unless marked private, and the naming pipeline, the toolchain drivers and the function store
+  are areas of their own. The L2 hub's C and C++17 back ends run on the typed tree.
+- `tools\gate.cmd` tests what a change can affect (`--full` runs everything).
+- The OpenWatcom tree lives in `toolchains/openwatcom`; x86asm's proof cases are in `test-inputs/x86asm/` and the scripts
+  that made its generated tables in docs/history/x86asm-generators.
+
+### Fixed
+
+- A check's memory no longer climbs while it judges (the small-block allocator lost a thread's blocks when it ended): peak
+  working set of `check` on ntdll 5,625 to 907 MB, user32 3,374 to 485 MB, kernel32 2,461 to 353 MB, with the same verdicts
+  and kernel32's check 778 s to 317 s.
+- A check no longer dies now and then with no output (a Unicorn 2.1.4 exception handler freed under another thread's throw).
+- The 6809's `ROR`, `BLT` and `BGT` and the 6502's decimal `ADC` and `SBC` do what the chips do; the XBE reader reads the
+  kernel image thunk where the header has it (0x158).
+- A converted Java program's arrays free themselves (reference-counted `JArray`), and three Minecraft versions that did not
+  build now do (in-20100104-2258, in-20100124-2310, in-20100125).
+- A DOS program's C no longer calls the compiler's stack probe (`_chkstk();`, put there by stack checking): 105 of the 154 C
+  functions that broke the C1.EXE behaviour check called it. A far access through a cast and a step steps the cast value,
+  not the pointer under it.
+- Library code carried unchanged from one compiler to the next is named as the compiler a program was linked with
+  (`identify --learn` kept only the first library a routine was seen in).
+
+### Removed
+
+- The old C# writer (`translate/backends/csharp*`) and its goldens; its tests are the one C# back end's.
+- The L2 core library `cb_l2` (16,569 lines): its back ends run in the program on the typed tree.
+- The separate NASM and its `nasm` setting.
+- The hand assemblers (SuperH, PowerPC, ARM, MIPS, AArch64, CP1610) and the emulator interpreters of the lanes named above.
+- The per-console source writers (now descriptions), and the need for `ilspycmd` and .NET to decompile a .NET program.
 
 ## 2.1.0 — 2026-11-19
 

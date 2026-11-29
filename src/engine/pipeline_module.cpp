@@ -8,7 +8,7 @@
 #include "analyze/classes.hpp"
 #include "analyze/conventions.hpp"
 #include "analyze/globals.hpp"
-#include "analyze/report_internal.hpp"
+#include "analyze/report.hpp"
 #include "analyze/strings.hpp"
 #include "analyze/structures.hpp"
 #include "core/fs.hpp"
@@ -255,7 +255,7 @@ struct ModuleRun {
         std::shared_ptr<analyze::Image> image;
         if (kind == "pe" || kind == "ne") {
             try {
-                image = analyze::report::detail::load_module(path, analysis_environment).image;
+                image = analyze::report::load_image(path, analysis_environment);
             } catch (const Error&) {   // a module the analyses cannot read gets no strings, no note on its globals, no classes
             }
         }

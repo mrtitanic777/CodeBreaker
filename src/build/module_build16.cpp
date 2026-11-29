@@ -11,7 +11,12 @@
 #include <set>
 
 #include "base/cache.hpp"
+#include "build/l2cc/measure.hpp"
 #include "build/module_internal.hpp"
+#include "build/source_form.hpp"
+#include "decompile/calls16.hpp"
+#include "decompile/period16.hpp"
+#include "core/crypto.hpp"
 #include "toolchain/msc6.hpp"
 #include "core/fs.hpp"
 #include <nlohmann/json.hpp>
@@ -22,6 +27,7 @@
 #include "core/text.hpp"
 #include "decompile/describe.hpp"
 #include "translate/l2.hpp"
+#include "translate/native_l2.hpp"
 
 namespace cb::build::module {
 
@@ -196,6 +202,40 @@ std::string unspecified_entry_result(std::string text) {
     return text;
 }
 
+// CB_L2CC_MEASURE=1: each function compiled again through L2 (build/l2cc/measure.hpp) beside what the build compiled -- its tree
+// against the build's final text, with the build's header and options; the counts in <folder>/l2cc.txt. Nothing the build makes changes.
+void measure_through_l2(const Ctx16& c) {
+    const translate::native_l2::Library lib = translate::native_l2::Library::builtin();
+    std::vector<l2cc::BuiltFunction> functions;
+    for (const auto& [name, stem] : c.stems) {
+        const std::optional<functions::MadeObject> made = c.builder().made(c.folder / (stem + ".obj"));
+        l2cc::BuiltFunction f;
+        f.name = name;
+        if (const auto it = c.m.description->notes.find(name); it != c.m.description->notes.end()) f.tree = it->second.l2;
+        if (!made || !made->text.starts_with("#include \"m.h\"\n\n")) continue;   // (not a function's own compile)
+        f.text = made->text.substr(std::string_view("#include \"m.h\"\n\n").size());
+        f.flags = made->flags;
+        if (const std::string* t = c.mtexts.find(name)) f.passed_text = decompile::period16::text(*t);
+        if (f.tree != nullptr) {
+            try {
+                f.tree_text = decompile::period16::text(lib.function(translate::l2::to_json(*f.tree)));
+            } catch (const std::exception&) {
+                f.tree = nullptr;   // (the back end does not write the tree alone)
+            }
+        }
+        functions.push_back(std::move(f));
+    }
+    const stdfs::path scratch = c.folder / "l2cc";
+    const l2cc::Measured m = l2cc::measure(x86cc::Target::i86, c.mheader, functions, scratch, c.cc.env, {.period16 = true});
+    const std::string text = l2cc::report(c.b.name, m);
+    fs::write_text(c.folder / "l2cc.txt", text);
+    std::fputs(text.c_str(), stderr);
+    if (m.differing.empty() && env_text("CB_L2CC_KEEP") != "1") {
+        std::error_code ec;
+        stdfs::remove_all(scratch, ec);
+    }
+}
+
 // Compile each function into the code segment it came from.
 void compile_functions(Ctx16& c) {
     Built& b = c.b;
@@ -263,6 +303,7 @@ void compile_functions(Ctx16& c) {
         for (const auto& [name, why] : done.dropped) b.rejected.insert_or_assign(name, why);
     }
     fs::write_text(c.folder / "m.h", c.mheader);   // for what is compiled beside the functions
+    if (env_text("CB_L2CC_MEASURE") == "1") measure_through_l2(c);
 }
 
 // The module's data as C, linked first so that it starts at offset 0 of the automatic data segment.
@@ -292,6 +333,7 @@ std::shared_ptr<const decompile::data::Data> make_data(Ctx16& c) {
         const auto it = in_segment.find(s);
         return it == in_segment.end() ? std::nullopt : std::optional<std::string>(it->second);
     };
+    names.declared = c.m.pascal_imports;   // (m.h declares them with their prototype)
     std::set<std::uint16_t> carried_keys;
     std::map<std::uint16_t, Bytes> carried_bytes;
     for (const auto& [n, bytes] : c.carried) {
@@ -678,6 +720,93 @@ private:
 
 }  // namespace
 
+namespace {
+
+// The module's source form (build/source_form.hpp), from what this build linked: <folder>/source. The names it writes are the symbol tables'
+// for an import called by number and for a function the decompiler left as sub_<seg>_<off>.
+void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imports, const std::string& base) {
+    Built& b = c.b;
+    source_form::Input in;
+    in.build_folder = c.folder;
+    in.module = b.name;
+    const std::string linked = fs::read_text(c.folder / "m.lnk");
+    for (std::string_view line : text::lines(linked)) in.link_lines.emplace_back(line);
+    in.made = [&c](const stdfs::path& object) { return c.builder().made(object); };
+    std::map<std::string, std::size_t> per_stem;
+    for (const auto& [name, stem] : c.stems) ++per_stem[stem];
+    for (const auto& [name, stem] : c.stems)
+        if (!stem.starts_with("asm/") && per_stem[stem] == 1) in.stem_function[stem] = name;
+    const ReadableNames known = c.services.readable_names ? c.services.readable_names(c.path) : ReadableNames{};
+    {
+        in.parameters = known.parameters;
+        for (const auto& [symbol, imported] : imports) {
+            const auto* ordinal = std::get_if<std::uint16_t>(&imported.which);
+            if (ordinal == nullptr) continue;
+            const auto name = known.imports.find({text::upper(imported.module), *ordinal});
+            if (name != known.imports.end()) in.names[symbol] = name->second;
+        }
+        for (const auto& [va, name] : c.by_va) {
+            const auto place = c.m.where.find(static_cast<core16::Va>(va));
+            if (!name.starts_with("sub_") || place == c.m.where.end()) continue;
+            const auto recovered = known.functions.find(std::format("{}:{:04x}", place->second.seg, place->second.off));
+            if (recovered != known.functions.end()) in.names[name] = recovered->second;
+        }
+    }
+    if (b.resources && b.resources->rc && b.resources->link_res) {
+        in.rc = b.resources->rc;
+        in.res = b.resources->link_res;
+        std::error_code ec;
+        if (stdfs::is_directory(c.folder / "res", ec))
+            for (const auto& e : stdfs::recursive_directory_iterator(c.folder / "res", ec))
+                if (e.is_regular_file()) in.resource_files.push_back(stdfs::relative(e.path(), c.folder));
+    }
+    for (const std::string& line : in.link_lines)
+        if (line.starts_with("option stub=")) in.carried.emplace_back(line.substr(12));
+    in.documents = {base + ".def", base + "_public.h"};
+    in.locals = c.m.local_names;
+    in.pascal_imports = c.m.pascal_imports;
+    const source_form::SourceForm form = source_form::write(in);
+    // RECOVERY.md: where each function's form and each name came from (the build's own record of the module, module.l2.json)
+    {
+        source_form::RecoveryInput r;
+        r.module = b.name;
+        const Bytes original = fs::read_file(c.path);
+        r.size = original.size();
+        r.sha256 = crypto::to_hex(crypto::sha256(original));
+        r.sources = known.sources;
+        r.headers = known.headers;
+        for (const auto& [symbol, imported] : imports)
+            if (const auto* ordinal = std::get_if<std::uint16_t>(&imported.which)) r.import_of[symbol] = std::format("{}.{}", text::upper(imported.module), *ordinal);
+        const nlohmann::json doc = nlohmann::json::parse(fs::read_text(c.folder / "module.l2.json"), nullptr, false);
+        if (doc.is_object() && doc.contains("units") && doc["units"].is_array()) {
+            for (const nlohmann::json& u : doc["units"]) {
+                source_form::RecoveryInput::Unit unit;
+                unit.name = u.value("name", std::string());
+                if (const auto o = u.find("origin"); o != u.end() && o->is_object()) {
+                    unit.seg = o->value("segment", 0u);
+                    unit.off = o->value("offset", 0u);
+                }
+                unit.c = u.value("node", std::string()) == "MethodDecl";
+                unit.reason = u.value("reason", std::string());
+                if (!unit.name.empty()) r.units.push_back(std::move(unit));
+            }
+        }
+        fs::write_text(form.folder / "RECOVERY.md", source_form::recovery(r, form));
+    }
+    b.source_form = form.folder;
+    b.source_missing = form.missing;
+    b.source_named_parameters = form.named_parameters;
+    b.source_named_locals = form.named_locals;
+    b.source_renamed_imports = 0;
+    b.source_renamed_functions = 0;
+    for (const auto& [from, to] : form.renamed) {
+        if (imports.contains(from)) ++b.source_renamed_imports;
+        else ++b.source_renamed_functions;
+    }
+}
+
+}  // namespace
+
 std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& original, const ct::Module16& m, const stdfs::path& folder) const {
     const Services& s = services_;
     const toolchain::watcom::OpenWatcom& ow = s.open_watcom;
@@ -685,13 +814,13 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     if (wcc.empty() || wlink.empty()) throw UsageError("OpenWatcom's 16-bit compiler is not set up (settings.json: openwatcom)");
     if (!m.description) throw UsageError("a 16-bit module is built with its description");
     const Env env = ow.environment(toolchain::watcom::Target::Win16);
-    Ctx16 c{.services = s, .b = b, .path = original, .m = m, .folder = folder, .ne = formats::ne::Module::open_file(original), .cc = {wcc, env}, .wlink = wlink,
+    Ctx16 c{.services = s, .b = b, .path = original, .m = m, .folder = folder, .ne = formats::ne::Module::open_file(original), .cc = {wcc, env, true}, .wlink = wlink,
             .wasm = ow.tool("wasm"), .env = env};
     c.iface = s.interface_of(original);
     for (const formats::ne::Segment& sg : c.ne.segments()) c.segs[sg.index] = sg;
     c.by_va = m.made.by_va();
     c.mtexts = m.made.texts();
-    c.mheader = m.made.header();
+    c.mheader = decompile::period16::header(m.made.header());   // (what the functions compile against, in the period's spelling)
     for (const auto& [va, name] : c.by_va) {
         const auto place = m.where.find(static_cast<core16::Va>(va));
         if (place != m.where.end()) c.at[place->second] = name;
@@ -817,6 +946,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         const ToolRun r = run_tool(c.wasm, {"-q", "interrupts.asm"}, folder, env, std::chrono::minutes(10));
         const std::string why = c.extra("interrupt_registers", text::replace_all(routines.c, "#include \"m.h\"\n", ""));
         if (r.code == 0 && why.empty()) {
+            c.builder().note_made(folder / "interrupts.obj", {fs::to_text(c.wasm.stem()), {"-q"}, "interrupts.asm", routines.assembly, folder});
             lines.push_back("file interrupts.obj");
             lines.push_back("file interrupt_registers.obj");
         } else {
@@ -932,11 +1062,14 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     for (const auto& [symbol, imported] : m.imports) imports[symbol] = {imported.first, static_cast<std::uint16_t>(imported.second)};
     for (const auto& [symbol, imported] : d->imports) imports.try_emplace(symbol, asm16::Import{imported.module, imported.by});
     for (const auto& [symbol, imported] : asm_imports) imports.try_emplace(symbol, imported);
-    // a C name compiled as __stdcall with an open argument list is the symbol `_name`
+    // a C name compiled as __stdcall with an open argument list is the symbol `_name`; one declared __pascal (called in the SDK's order,
+    // decompile/calls16) is NAME, and `_name` too where the module's assembly calls it
     for (const auto& [symbol, imported] : imports) {
         const std::string what = std::holds_alternative<std::uint16_t>(imported.which) ? std::to_string(std::get<std::uint16_t>(imported.which))
                                                                                          : quote_symbol(std::get<std::string>(imported.which));
-        lines.push_back(std::format("import _{} {}.{}", symbol, imported.module, what));
+        const bool sdk_order = m.pascal_imports.contains(symbol);
+        if (!sdk_order || asm_imports.contains(symbol)) lines.push_back(std::format("import _{} {}.{}", symbol, imported.module, what));
+        if (sdk_order) lines.push_back(std::format("import {} {}.{}", decompile::calls16::pascal_symbol(symbol), imported.module, what));
     }
 
     // The module's constants -- entries of segment 0xFE, KERNEL's __AHINCR, __0040H and the like: values, not places. Each is a public EQU in
@@ -957,8 +1090,12 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         src.push_back("end");
         src.push_back("");
         fs::write_text(folder / "constants.asm", text::join(src, "\n"));
-        if (run_tool(c.wasm, {"-q", "constants.asm"}, folder, env, std::chrono::minutes(10)).code == 0) lines.push_back("file constants.obj");
-        else constants.clear();
+        if (run_tool(c.wasm, {"-q", "constants.asm"}, folder, env, std::chrono::minutes(10)).code == 0) {
+            c.builder().note_made(folder / "constants.obj", {fs::to_text(c.wasm.stem()), {"-q"}, "constants.asm", text::join(src, "\n"), folder});
+            lines.push_back("file constants.obj");
+        } else {
+            constants.clear();
+        }
     }
     const definitions::SymbolAt symbol_at = [&](const definitions::Export& e) -> std::optional<std::string> {
         if (constants.contains(e.ordinal)) return const_symbol(e);
@@ -1094,6 +1231,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         b.l2 = module_document(*b.l2_arena, b.name, m, b.assembled, c.stems, folder, lengths);
         json::save(folder / "module.l2.json", translate::l2::to_json(*b.l2), json::Style::PythonCompatible);
     }
+    if (image) write_source_form(c, imports, base);
     return image;
 }
 

@@ -8,6 +8,7 @@
 #include <map>
 #include <set>
 
+#include "build/l2cc/measure.hpp"
 #include "build/module_internal.hpp"
 #include "core/fs.hpp"
 #include <nlohmann/json.hpp>
@@ -18,12 +19,52 @@
 #include "formats/omf.hpp"
 #include "formats/pe.hpp"
 #include "translate/l2.hpp"
+#include "translate/native_l2.hpp"
 
 namespace cb::build::module {
 
 using namespace internal;
 
 namespace ct = decompile::c_text;
+
+namespace {
+
+// CB_L2CC_MEASURE=1: each function compiled again through L2 (build/l2cc/measure.hpp) beside what the build compiled -- its tree
+// against the build's final text, with the build's header and options; the counts in <folder>/l2cc.txt. Nothing the build makes changes.
+void measure_through_l2_32(const std::string& module, const ct::Compilable32& m, functions::FunctionBuilder& builder,
+                           const std::map<std::string, std::string>& stems, const std::string& header, const Env& env, const stdfs::path& folder) {
+    const translate::native_l2::Library lib = translate::native_l2::Library::builtin();
+    constexpr std::string_view include = "#include \"m.h\"\n\n";
+    std::vector<l2cc::BuiltFunction> functions;
+    for (const auto& [name, stem] : stems) {
+        const std::optional<functions::MadeObject> made = builder.made(folder / (stem + ".obj"));
+        if (!made || !made->text.starts_with(include)) continue;   // (not a function's own compile)
+        l2cc::BuiltFunction f;
+        f.name = name;
+        f.text = made->text.substr(include.size());
+        f.flags = made->flags;
+        if (const std::string* t = m.texts.find(name)) f.passed_text = *t;
+        if (const auto it = m.docs.find(name); it != m.docs.end() && it->second != nullptr) {
+            try {
+                f.tree_text = lib.function(translate::l2::to_json(*it->second));
+                f.tree = it->second;
+            } catch (const std::exception&) {
+            }
+        }
+        functions.push_back(std::move(f));
+    }
+    const stdfs::path scratch = folder / "l2cc";
+    const l2cc::Measured measured = l2cc::measure(x86cc::Target::i386, header, functions, scratch, env, {});
+    const std::string text = l2cc::report(module, measured);
+    fs::write_text(folder / "l2cc.txt", text);
+    std::fputs(text.c_str(), stderr);
+    if (measured.differing.empty() && env_text("CB_L2CC_KEEP") != "1") {
+        std::error_code ec;
+        stdfs::remove_all(scratch, ec);
+    }
+}
+
+}  // namespace
 
 std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& original, const ct::Compilable32& m, const stdfs::path& folder) const {
     const Services& s = services_;
@@ -111,6 +152,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     }
     const functions::Compiled compiled = builder.compile_all(cc, cflags, header, texts, placed, folder);
     const std::map<std::string, std::string>& stems = compiled.stems;
+    if (env_text("CB_L2CC_MEASURE") == "1") measure_through_l2_32(b.name, m, builder, stems, header, env, folder);
     b.rejected = compiled.dropped;
     std::vector<std::string> objects;
     for (const std::string& n : placed) {

@@ -7,13 +7,11 @@
 #include "core/fs.hpp"
 #include "core/io.hpp"
 #include "core/log.hpp"
+#include "formats/gen/xdbf.hpp"
 #include "core/text.hpp"
-#include "formats/format_builtin.hpp"
 #include "formats/xbox/utf16.hpp"
 
 namespace cb::formats::xbox::xdbf {
-
-namespace eng = cb::formats::engine;
 
 namespace {
 
@@ -80,30 +78,25 @@ std::optional<Achievement> decode_achievement(ByteView b) {
     return a;
 }
 
+// The layout is xdbf.fmt's (its generated reader, formats/gen/xdbf); what a cut-short table or a payload outside the file
+// means is this reader's.
 Database Database::parse(ByteView file) {
-    // The layout is xdbf.fmt's; what a cut-short table or a payload outside the file means is this reader's.
     if (file.size() >= 4 && as_text(file.first(4)) != kMagic) throw FormatError(kXdbfReader, 0, "not an XDBF file (bad magic)");   // (shorter: the read says it is cut short)
-    eng::ReadOptions options;
-    options.keep_source = false;   // only read from
-    const eng::Tree tree = eng::builtin().read("xdbf", file, options);
-    const eng::Node& h = tree.root;
+    const gen::xdbf::File h = gen::xdbf::read(file);
     Database db;
-    db.version = static_cast<std::uint32_t>(h.u("version"));
-    db.entry_table_len = static_cast<std::uint32_t>(h.u("entry_table_len"));
-    const std::uint64_t entry_count = h.u("entry_count");
-    db.free_table_len = static_cast<std::uint32_t>(h.u("free_table_len"));
-    db.free_count = static_cast<std::uint32_t>(h.u("free_count"));
-    const eng::Node* table = h.child("entries");
-    if (!table) throw TruncatedError(kXdbfReader, kXdbfHeaderSize, entry_count * kXdbfEntrySize, file.size() - kXdbfHeaderSize);
-    for (const eng::Node& n : table->children) {
+    db.version = h.version;
+    db.entry_table_len = h.entry_table_len;
+    db.free_table_len = h.free_table_len;
+    db.free_count = h.free_count;
+    if (!h.entries) throw TruncatedError(kXdbfReader, kXdbfHeaderSize, std::uint64_t{h.entry_count} * kXdbfEntrySize, file.size() - kXdbfHeaderSize);
+    db.entries.reserve(h.entries->size());
+    for (const gen::xdbf::Entry& n : *h.entries) {
         Entry e;
-        e.ns = static_cast<std::uint16_t>(n.u("ns"));
-        e.id = n.u("id");
-        const std::uint64_t length = n.u("length");
-        // A zero-length payload is empty wherever its offset points; any other must lie in the file.
-        if (length) {
-            const eng::Node* payload = n.child("payload");   // (not in the tree: it lies outside the file, which checked_range says)
-            const ByteView at = payload ? file.subspan(payload->offset, payload->size) : io::checked_range(file, db.data_start() + n.u("offset"), length);
+        e.ns = n.ns;
+        e.id = n.id;
+        // A zero-length payload is empty wherever its offset points; any other must lie in the file (not read: outside it).
+        if (n.length) {
+            const ByteView at = n.payload ? *n.payload : io::checked_range(file, db.data_start() + n.offset, n.length);
             e.payload.assign(at.begin(), at.end());
         }
         db.entries.push_back(std::move(e));

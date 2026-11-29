@@ -16,7 +16,7 @@ using namespace kit_detail;
 namespace kit_detail {
 
 // The runner's surroundings: the models of Windows' functions and how many bytes of arguments each removes. The governor is the caller's.
-emulate::windows16::Environment win16_environment_of(knowledge::Knowledge& kb, KitSizes& sizes, emulate::native_trace::Governor& governor) {
+emulate::windows16::Environment win16_environment_of(knowledge::Knowledge& kb, ArgumentSizes& sizes, emulate::native_trace::Governor& governor) {
     emulate::windows16::Environment env;
     env.governor = &governor;
     env.models = emulate::windows16::models_of(kb);
@@ -34,7 +34,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::win16_lane() {
     Impl& i = *impl_;
     decompile::decompiler::Decompiler& decompiler = i.decompiler();
     build::functions::FunctionBuilder& builder = i.builder();
-    KitSizes& sizes = i.environment().sizes();
+    ArgumentSizes& sizes = i.environment().sizes();
     knowledge::Knowledge& kb = i.knowledge();
     emulate::pcode::LifterSet* lifters = i.lifters();
     const toolchain::watcom::OpenWatcom ow = i.openwatcom();
@@ -61,6 +61,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::win16_lane() {
         for (const auto& [name, text] : made_texts) texts[name] = text;
         build::functions::Build16Input in{.header = m.made.header(), .texts = texts, .order = m.made.order(), .outdir = work};
         for (const auto& [symbol, import] : m.imports) in.imports[symbol] = {import.first, static_cast<std::uint32_t>(import.second)};
+        in.pascal_imports = m.pascal_imports;
         for (const auto& [seg, bytes] : m.segments) in.segments[static_cast<int>(seg)] = bytes;
         for (const auto& [va, name] : m.made.by_va()) {
             const auto where = m.where.find(static_cast<std::int64_t>(va));
@@ -89,7 +90,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::win16_lane() {
 verify::gate16::Isolated16Spec LaneKit::isolated16_spec() {
     Impl& i = *impl_;
     knowledge::Knowledge& kb = i.knowledge();
-    KitSizes& sizes = i.environment().sizes();
+    ArgumentSizes& sizes = i.environment().sizes();
     verify::gate16::Isolated16Spec spec;
     spec.environment = [&kb, &sizes](emulate::native_trace::Governor& governor) { return win16_environment_of(kb, sizes, governor); };
     spec.lifters = i.lifters();

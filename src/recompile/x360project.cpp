@@ -144,35 +144,52 @@ struct Translated {
 // mapping.
 Translated translate(const Recompiler& rc, const stdfs::path& basic, const stdfs::path& work, const std::string& name, const std::string& suffix,
                      const stdfs::path& log_file) {
-    // switch tables: the finder's, with XenonAnalyse's for any bctr it leaves unresolved
+    // switch tables: the finder's; for XenonRecomp, with XenonAnalyse's for any bctr the finder leaves unresolved (the one recompiler
+    // takes the finder's alone)
     const stdfs::path analysed = work / "switch_tables.analysed.toml";
-    // optional: the finder locates nearly all of them by itself
-    if (const xenon_engine::Run a = rc.analyse({fs::to_text(stdfs::absolute(basic)), fs::to_text(stdfs::absolute(analysed))}); a.code != 0) {
-        log::warn(std::format("XenonAnalyse failed (exit {}); switch tables from the finder alone", a.code));
-    }
     std::error_code ec;
+    stdfs::remove(analysed, ec);
+    if (!rc.write_program) {
+        // optional: the finder locates nearly all of them by itself
+        if (const xenon_engine::Run a = rc.analyse({fs::to_text(stdfs::absolute(basic)), fs::to_text(stdfs::absolute(analysed))}); a.code != 0) {
+            log::warn(std::format("XenonAnalyse failed (exit {}); switch tables from the finder alone", a.code));
+        }
+    }
     const std::optional<std::string> with_analysed = stdfs::is_regular_file(analysed, ec) ? std::optional<std::string>(fs::read_text(analysed)) : std::nullopt;
     const Recompiler::SwitchTables tables = rc.write_switch_tables(work / "switch_tables.toml", basic, with_analysed);
 
-    // the configuration, then XenonRecomp into a fresh folder, synced into work/ppc
-    const stdfs::path cfg = work / (name + ".toml");
-    std::string config = rc.make_config(basic, "ppc.new", "switch_tables.toml", fs::to_text(basic.filename()));
-    if (!suffix.empty()) {
-        const std::string head = "[main]\n";
-        const std::size_t at = config.find(head);
-        if (at != std::string::npos) config.insert(at + head.size(), std::format("symbol_suffix = \"{0}\"\nsuffix_function_names = true\n", suffix));
-    }
-    fs::write_text(cfg, config);
+    Translated out;
     const stdfs::path fresh = work / "ppc.new";
     stdfs::remove_all(fresh, ec);
     fs::make_dirs(fresh);
-    const xenon_engine::Run r = rc.recomp({fs::to_text(stdfs::absolute(cfg)), fs::to_text(rc.source / "XenonUtils" / "ppc_context.h")});
-    Translated out;
-    out.log = r.log;
-    fs::write_text(log_file, out.log);   // also when it failed: the log says why
-    if (r.code != 0 || !stdfs::is_regular_file(fresh / "ppc_func_mapping.cpp", ec)) {
-        throw ToolError("XenonRecomp", static_cast<std::uint32_t>(r.code), out.log.size() > 3000 ? out.log.substr(out.log.size() - 3000) : out.log);
+    if (rc.write_program) {
+        // the one recompiler, from what CodeBreaker finds in the module: no configuration file
+        stdfs::remove(work / (name + ".toml"), ec);
+        try {
+            out.log = rc.write_program(basic, work / "switch_tables.toml", fresh, suffix);
+        } catch (const Error& e) {
+            fs::write_text(log_file, std::string(e.what()) + "\n");   // the log says why
+            throw;
+        }
+        fs::write_text(log_file, out.log);
+    } else {
+        // the configuration, then XenonRecomp into the fresh folder
+        const stdfs::path cfg = work / (name + ".toml");
+        std::string config = rc.make_config(basic, "ppc.new", "switch_tables.toml", fs::to_text(basic.filename()));
+        if (!suffix.empty()) {
+            const std::string head = "[main]\n";
+            const std::size_t at = config.find(head);
+            if (at != std::string::npos) config.insert(at + head.size(), std::format("symbol_suffix = \"{0}\"\nsuffix_function_names = true\n", suffix));
+        }
+        fs::write_text(cfg, config);
+        const xenon_engine::Run r = rc.recomp({fs::to_text(stdfs::absolute(cfg)), fs::to_text(rc.source / "XenonUtils" / "ppc_context.h")});
+        out.log = r.log;
+        fs::write_text(log_file, out.log);   // also when it failed: the log says why
+        if (r.code != 0 || !stdfs::is_regular_file(fresh / "ppc_func_mapping.cpp", ec)) {
+            throw ToolError("XenonRecomp", static_cast<std::uint32_t>(r.code), out.log.size() > 3000 ? out.log.substr(out.log.size() - 3000) : out.log);
+        }
     }
+    // synced into work/ppc
     sync_folder(fresh, work / "ppc");
     stdfs::remove_all(fresh, ec);
     const std::string mapping = fs::read_text(work / "ppc" / "ppc_func_mapping.cpp");
@@ -339,6 +356,8 @@ BuildResult build(const stdfs::path& out_dir, std::string_view name, unsigned jo
     const std::vector<std::string>& shown = errors.empty() ? lines : errors;
     BuildResult out;
     out.ok = r.exit_code == 0;
+    out.elapsed = r.elapsed;
+    out.cpu = r.cpu;
     out.tail.assign(shown.end() - static_cast<std::ptrdiff_t>(std::min<std::size_t>(12, shown.size())), shown.end());
     return out;
 }
@@ -394,6 +413,7 @@ CheckResult check(const stdfs::path& out_dir, std::string_view name, unsigned se
     CheckResult out = read_log(text);
     if (!r.timed_out) out.exit = r.exit_code;
     out.log = log_file;
+    out.cpu = r.cpu;
     return out;
 }
 

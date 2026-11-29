@@ -17,6 +17,7 @@
 #include "build/functions.hpp"
 #include "toolchain/watcom.hpp"
 #include "decompile/decompiler.hpp"
+#include "engine/argument_sizes.hpp"
 #include "engine/lane_kit.hpp"
 #include "formats/pe.hpp"
 #include "emulate/windows16.hpp"
@@ -42,32 +43,9 @@ private:
     base::cache::Cache& cache_;
 };
 
-// How many bytes of arguments the functions a module calls remove, read from the headers and the code of the modules that export them
-// (symbols/api_arguments), and what is found of a module from them: the 32-bit and the 16-bit tables, the stubs of a flat thunk.
-class KitSizes {
-public:
-    KitSizes(base::Corpus& corpus, knowledge::Knowledge& knowledge);
-    ~KitSizes();
-
-    std::optional<std::uint32_t> stack_bytes(std::string_view dll, std::string_view name);
-    std::optional<std::int64_t> argc(std::string_view dll, std::string_view name);
-    std::optional<std::uint32_t> header_bytes(std::string_view name);
-    // Bytes the function at `rva` of a PE module removes (read from its returns).
-    std::optional<std::uint32_t> pe_function_pop(const std::filesystem::path& module, std::uint32_t rva);
-    // The 16-bit table: "USER.@171" or "USER_171".
-    std::optional<std::uint32_t> win16_bytes(std::string_view api);
-    // The sizes found so far for the 16-bit exports, as text (what a cache of the gate's verdicts is keyed by).
-    std::string win16_table_text();
-    // The starts of the functions the thunk compiler generated in a flat-thunk module.
-    std::vector<std::uint64_t> flat_thunk_stubs(const std::filesystem::path& module);
-
-private:
-    struct Impl;
-    std::unique_ptr<Impl> impl_;
-};
 
 // The 16-bit runner's surroundings (lane_kit_win16.cpp).
-emulate::windows16::Environment win16_environment_of(knowledge::Knowledge& kb, KitSizes& sizes, emulate::native_trace::Governor& governor);
+emulate::windows16::Environment win16_environment_of(knowledge::Knowledge& kb, ArgumentSizes& sizes, emulate::native_trace::Governor& governor);
 
 // What the decompiler asks of the rest of CodeBreaker, answered from the symbol tables, the analyses and the readers.
 class KitEnvironment final : public decompile::decompiler::Environment {
@@ -75,7 +53,7 @@ public:
     KitEnvironment(const config::Config& config, base::Corpus& corpus, knowledge::Knowledge& knowledge);
     ~KitEnvironment() override;
 
-    KitSizes& sizes();
+    ArgumentSizes& sizes();
 
     decompile::describe::Knowledge& knowledge() override;
     const translate::native_l2::Library& library() override;
@@ -103,8 +81,6 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-// The machine a cartridge, snapshot or tape is made for ("nes", "sms", "gb", "genesis", "ps1", "gba", "zx", "msx", "coleco", "cpc"); empty when the file is none (lane_kit_machines).
-std::string machine_of_file(const std::filesystem::path& path);
 
 }  // namespace cb::engine::kit_detail
 

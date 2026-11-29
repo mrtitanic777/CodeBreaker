@@ -6,6 +6,10 @@
 // (fixed: take it off, so the list only shrinks). CB_LAYERS_UPDATE=1 rewrites the list from the tree; use it only after removing
 // upward includes.
 //
+// The second check is rule 2 (areas have a public face): a header an area marks private -- one under a detail/ or internal/
+// folder, or named *_internal, *_impl, *_private or *_detail -- is included only from its own area. There is no list for it: the
+// tree has none, and a new one is a header to make public (or the code that needs it to move into the area).
+//
 // It sits in app, the top layer, because it reads the whole tree and depends on nothing but core.
 
 #include <algorithm>
@@ -68,7 +72,20 @@ bool is_source(const stdfs::path& p) {
 
 std::string normal(const stdfs::path& p) { return p.lexically_normal().generic_string(); }
 
-std::set<std::string> upward_includes(const stdfs::path& src) {
+struct Edge {
+    std::string from, to, from_area, to_area;
+};
+
+bool is_private(std::string_view rel) {
+    const std::string_view file = rel.substr(rel.rfind('/') + 1);
+    const std::string_view stem = file.substr(0, file.find('.'));
+    for (std::string_view tail : {"_internal", "_impl", "_private", "_detail"})
+        if (stem.ends_with(tail)) return true;
+    return rel.find("/detail/") != std::string_view::npos || rel.find("/internal/") != std::string_view::npos;
+}
+
+// Every #include in product code from a file of a checked area to another file of the tree.
+std::vector<Edge> includes(const stdfs::path& src) {
     std::set<std::string> files;
     for (auto it = stdfs::recursive_directory_iterator(src); it != stdfs::recursive_directory_iterator(); ++it) {
         const std::string name = it->path().filename().string();
@@ -78,7 +95,7 @@ std::set<std::string> upward_includes(const stdfs::path& src) {
         }
         if (it->is_regular_file() && is_source(it->path())) files.insert(normal(stdfs::relative(it->path(), src)));
     }
-    std::set<std::string> found;
+    std::vector<Edge> found;
     for (const std::string& rel : files) {
         if (is_test(rel)) continue;
         const std::string from_area = area_of(rel);
@@ -102,11 +119,16 @@ std::set<std::string> upward_includes(const stdfs::path& src) {
                     break;
                 }
             if (to.empty()) continue;
-            const std::string to_area = area_of(to);
-            const int to_layer = layer_of(to_area);
-            if (to_area != from_area && to_layer > from_layer) found.insert(rel + " -> " + to);
+            found.push_back({rel, to, from_area, area_of(to)});
         }
     }
+    return found;
+}
+
+std::set<std::string> upward_includes(const stdfs::path& src) {
+    std::set<std::string> found;
+    for (const Edge& e : includes(src))
+        if (e.to_area != e.from_area && layer_of(e.to_area) > layer_of(e.from_area)) found.insert(e.from + " -> " + e.to);
     return found;
 }
 
@@ -135,4 +157,12 @@ CB_TEST("app.layers.includes_point_down_except_the_listed_ones", [] {
     for (const std::string& a : added) why << "\n  new upward include (move the shared piece down, or invert the dependency): " << a;
     for (const std::string& f : fixed) why << "\n  fixed (take it off tools/sdk/layer_baseline.txt, or run with CB_LAYERS_UPDATE=1): " << f;
     if (!added.empty() || !fixed.empty()) ::cb::testing::record_failure(__FILE__, __LINE__, "the layering moved:" + why.str());
+});
+
+CB_TEST("app.layers.private_headers_are_included_only_from_their_own_area", [] {
+    std::ostringstream why;
+    for (const Edge& e : includes(stdfs::path(CB_SOURCE_DIR)))
+        if (e.to_area != e.from_area && is_private(e.to))
+            why << "\n  " << e.from << " -> " << e.to << " (" << e.to_area << "'s private header: make what is needed public, or move the code into " << e.to_area << ")";
+    if (!why.str().empty()) ::cb::testing::record_failure(__FILE__, __LINE__, "private headers included from other areas:" + why.str());
 });

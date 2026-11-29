@@ -354,6 +354,7 @@ cb_area(formats)
 target_link_libraries(cb_formats PUBLIC cb_core cb_xex cb_zlib cb_knowledge)   # (cb_knowledge: the consoles' register and firmware names are descriptions, config/knowledge/<platform>/registers.json -- static libraries may be cyclic)
 include("${CMAKE_CURRENT_LIST_DIR}/formats/embed_formats.cmake")   # config/formats/*.fmt built into the program (formats/format_builtin)
 target_sources(cb_formats PRIVATE "${CMAKE_BINARY_DIR}/formats_embedded.cpp")
+include("${CMAKE_CURRENT_LIST_DIR}/formats/generate_formats.cmake")   # the descriptions as typed C++ readers (format_gen; docs/FORMAT_CODEGEN.md)
 include("${CMAKE_CURRENT_LIST_DIR}/formats/embed_nids.cmake")   # config/nids/*.nids built into the program (formats/nid_data: the consoles' function-ID tables)
 target_sources(cb_formats PRIVATE "${CMAKE_BINARY_DIR}/nids_embedded.cpp")
 add_executable(format_check EXCLUDE_FROM_ALL formats/format_check_main.cpp)   # the format engine's tree of a file, diffed against the hand-written reader
@@ -477,6 +478,10 @@ function(cb_copy_prebuilt_dlls target)
   add_custom_command(TARGET ${target} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CB_PREBUILT_LIBS} "$<TARGET_FILE_DIR:${target}>")
 endfunction()
+
+# The SDK (docs/SDK_DESIGN.md): include/cb implemented in src/sdk (the area cb_sdk), cbsdk.dll, its install layout and find_package config.
+cb_area(sdk)
+include("${CMAKE_CURRENT_LIST_DIR}/sdk/sdk.cmake")
 
 # ---- cbtrace.dll: the recorder's C interface (emulate/tracer/cbtrace.h), for the callers that still reach it through
 # ctypes or LoadLibrary (the Python callers that remain). The same sources as cb_emulate's tracer, exported. It is

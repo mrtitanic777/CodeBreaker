@@ -1591,11 +1591,64 @@ macro cr0flags(result ) {
 	# the first three bits of CR are set by signed comparison of the
 	# result to zero, and the fourth bit of CR is copied from the SO field
 	# of the XER
+@ifdef XENON_EXACT
+	# (the Xbox 360 runs a title in 32-bit mode: the low word is compared, as the console's results show)
+	local whole = result;
+	local low:4 = whole:4;
+	setCrBit(cr0, 0, (low s< 0)); # 0b100
+	setCrBit(cr0, 1, (low s> 0)); # 0b010
+	setCrBit(cr0, 2, (low == 0)); # 0b001
+@else
+	setCrBit(cr0, 0, (result s< 0)); # 0b100
+	setCrBit(cr0, 1, (result s> 0)); # 0b010
+	setCrBit(cr0, 2, (result == 0)); # 0b001
+@endif
+	setCrBit(cr0, 3, (xer_so & 1));
+}
+
+@ifdef XENON_EXACT
+# The Xenon as a title runs on it (the recompiler serves these): a fused multiply-add rounds once; the reservation of lwarx/ldarx is
+# the value they loaded, and stwcx./stdcx. store only if memory still holds it (an atomic compare and exchange: 1 when stored).
+define pcodeop fusedMultiplyAdd;
+define pcodeop fusedMultiplySubtract;
+define pcodeop fusedNegativeMultiplyAdd;
+define pcodeop fusedNegativeMultiplySubtract;
+define pcodeop fusedMultiplyAddSingle;
+define pcodeop fusedMultiplySubtractSingle;
+define pcodeop fusedNegativeMultiplyAddSingle;
+define pcodeop fusedNegativeMultiplySubtractSingle;
+define pcodeop loadWordAndReserve;
+define pcodeop loadDoublewordAndReserve;
+define pcodeop storeWordConditional;
+define pcodeop storeDoublewordConditional;
+define pcodeop vectorRecordCR6;
+define pcodeop vectorAddUnsignedByteModulo;
+define pcodeop vectorSubtractUnsignedHalfWordModuloX;
+define pcodeop moveFromFPSCR;
+define pcodeop moveToFPSCR;
+@endif
+@ifdef XENON_EXACT
+# CR0 from the whole doubleword: divd., divdu. and rldicl., as XenonRecomp has always written them
+macro cr0flags64(result) {
 	setCrBit(cr0, 0, (result s< 0)); # 0b100
 	setCrBit(cr0, 1, (result s> 0)); # 0b010
 	setCrBit(cr0, 2, (result == 0)); # 0b001
 	setCrBit(cr0, 3, (xer_so & 1));
 }
+
+# XER[CA] in the Xenon's 32-bit mode: of the low words' addition (addCarry) and of the subtraction b - a (subCarry: no borrow).
+macro addCarry(a, b) {
+	local x:$(REGISTER_SIZE) = a;
+	local y:$(REGISTER_SIZE) = b;
+	xer_ca = carry(x:4, y:4);
+}
+
+macro subCarry(a, b) {
+	local x:$(REGISTER_SIZE) = a;
+	local y:$(REGISTER_SIZE) = b;
+	xer_ca = (x:4 <= y:4);
+}
+@endif
 
 macro addOverflow(a,b) {
 	xer_ov = scarry(a,b);
@@ -1608,9 +1661,17 @@ macro subOverflow(a,b) {
 }
 
 macro addExtendedCarry(op1,op2){
+@ifdef XENON_EXACT
+	local carryIn:4 = zext(xer_ca);
+	local x:$(REGISTER_SIZE) = op1;
+	local y:$(REGISTER_SIZE) = op2;
+	tmp:4 = y:4 + carryIn;
+	xer_ca = carry(y:4, carryIn) || carry(x:4, tmp);
+@else
 	local carryIn:$(REGISTER_SIZE) = zext(xer_ca);
 	tmp:$(REGISTER_SIZE) = op2 + carryIn;
 	xer_ca = carry(op2, carryIn) || carry(op1, tmp);
+@endif
 }
 
 macro addExtendedOverflow(op1, op2) {
@@ -1621,10 +1682,19 @@ macro addExtendedOverflow(op1, op2) {
 }
 
 macro subExtendedCarry(op1,op2){
+@ifdef XENON_EXACT
+	local carryIn:4 = zext(!xer_ca);
+	local x:$(REGISTER_SIZE) = op1;
+	local y:$(REGISTER_SIZE) = op2;
+	local CYa = x:4 < y:4;
+	local result:4 = x:4 - y:4;
+	xer_ca = !(CYa || (result < carryIn) );
+@else
 	local carryIn = zext(!xer_ca);
 	local CYa = op1 < op2;
 	local result = op1 - op2;
 	xer_ca = !(CYa || (result < carryIn) );
+@endif
 }
 
 macro subExtendedOverflow(op1, op2) {
@@ -1867,8 +1937,14 @@ TOm: "lge"		is TO=5 { }
 TOm: "lgt"		is TO=1 { }
 TOm: ""			is TO { }
 
+@ifdef XENON_EXACT
+# (the Xenon's 32-bit mode: the count is the low word of CTR)
+CTR_DEC: "z"	is BO_3=1  	{CTR = CTR-1; tmp:1 = (CTR:4 == 0); export tmp; }
+CTR_DEC: "nz"	is BO_3=0  	{CTR = CTR-1; tmp:1 = (CTR:4 != 0); export tmp; }
+@else
 CTR_DEC: "z"	is BO_3=1  	{CTR = CTR-1; tmp:1 = (CTR == 0); export tmp; }
 CTR_DEC: "nz"	is BO_3=0  	{CTR = CTR-1; tmp:1 = (CTR != 0); export tmp; }
+@endif
 
 CC_TF: "t"		is BO_1=1	{ tmp:1 = 1; export tmp; }
 CC_TF: "f"		is BO_1=0	{ tmp:1 = 0; export tmp; }

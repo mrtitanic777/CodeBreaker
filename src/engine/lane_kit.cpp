@@ -156,7 +156,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::win32_lane() {
     decompile::decompiler::Decompiler& decompiler = i.decompiler();
     build::functions::FunctionBuilder& builder = i.builder();
     KitEnvironment& env = i.environment();
-    KitSizes& sizes = env.sizes();
+    ArgumentSizes& sizes = env.sizes();
     emulate::pcode::LifterSet* lifters = i.lifters();
     base::cache::Cache& cache = i.cache();
     knowledge::Knowledge& kb = i.knowledge();

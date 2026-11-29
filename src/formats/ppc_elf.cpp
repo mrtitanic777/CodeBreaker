@@ -9,12 +9,10 @@
 
 #include "core/error.hpp"
 #include "core/fs.hpp"
-#include "formats/format_builtin.hpp"
+#include "formats/gen/elfbe.hpp"
 #include "formats/probe.hpp"
 
 namespace cb::formats::ppc_elf {
-
-namespace eng = cb::formats::engine;
 
 namespace {
 
@@ -39,60 +37,55 @@ Bytes inflate_exact(ByteView in, std::size_t expected, std::size_t at) {
     return std::move(r.data);
 }
 
-std::uint32_t u32_of(const eng::Node& n, std::string_view field) { return static_cast<std::uint32_t>(n.u(field)); }
-
-// The headers of the file as it stands (no inflating). The layout is elf.fmt's (read big-endian: elfbe.fmt); that the
-// tables and the sections lie in the file is this reader's rule.
+// The headers of the file as it stands (no inflating). The layout is elf.fmt's, read big-endian (its generated reader,
+// formats/gen/elfbe); that the tables and the sections lie in the file is this reader's rule.
 Elf parse_headers(ByteView data) {
     if (!is_ppc_elf(data)) throw FormatError(kReader, 0, "not a 32-bit big-endian PowerPC ELF executable");
-    eng::ReadOptions options;
-    options.keep_source = false;   // only read from
-    const eng::Tree tree = eng::builtin().read("elfbe", data, options);
-    const eng::Node& e = tree.root.get("elf");
-    const eng::Node& id = e.get("ident");
-    const eng::Node& h = e.get("header");
+    const gen::elfbe::Elf e = gen::elfbe::read(data).elf;
+    const gen::elfbe::Header& h = e.header;
     Elf elf;
     elf.data.assign(data.begin(), data.end());
-    elf.os_abi = static_cast<std::uint8_t>(id.u("os_abi"));
-    elf.abi_version = static_cast<std::uint8_t>(id.u("abi_version"));
-    elf.type = static_cast<std::uint16_t>(h.u("type"));
-    elf.machine = static_cast<std::uint16_t>(h.u("machine"));
-    elf.version = u32_of(h, "version");
-    elf.entry = u32_of(h, "entry");
-    elf.phoff = u32_of(h, "phoff");
-    elf.shoff = u32_of(h, "shoff");
-    elf.flags = u32_of(h, "flags");
-    elf.ehsize = static_cast<std::uint16_t>(h.u("ehsize"));
-    elf.phentsize = static_cast<std::uint16_t>(h.u("phentsize"));
-    elf.phnum = static_cast<std::uint16_t>(h.u("phnum"));
-    elf.shentsize = static_cast<std::uint16_t>(h.u("shentsize"));
-    elf.shnum = static_cast<std::uint16_t>(h.u("shnum"));
-    elf.shstrndx = static_cast<std::uint16_t>(h.u("shstrndx"));
+    elf.os_abi = e.ident.os_abi;
+    elf.abi_version = e.ident.abi_version;
+    elf.type = h.type;
+    elf.machine = h.machine;
+    elf.version = h.version;
+    elf.entry = static_cast<std::uint32_t>(h.entry);
+    elf.phoff = static_cast<std::uint32_t>(h.phoff);
+    elf.shoff = static_cast<std::uint32_t>(h.shoff);
+    elf.flags = h.flags;
+    elf.ehsize = h.ehsize;
+    elf.phentsize = h.phentsize;
+    elf.phnum = h.phnum;
+    elf.shentsize = h.shentsize;
+    elf.shnum = h.shnum;
+    elf.shstrndx = h.shstrndx;
     elf.wiiu = elf.os_abi == kOsAbiCafe || elf.type == kTypeRpl;
     if (elf.phnum != 0) {
         if (elf.phentsize != kProgramHeaderSize || static_cast<std::uint64_t>(elf.phoff) + std::uint64_t{elf.phnum} * kProgramHeaderSize > data.size())
             throw FormatError(kReader, 28, "the program header table is outside the file");
-        for (const eng::Node& p : e.get("segments").children)
-            elf.program_headers.push_back({u32_of(p, "type"), u32_of(p, "offset"), u32_of(p, "vaddr"), u32_of(p, "paddr"), u32_of(p, "filesz"), u32_of(p, "memsz"),
-                                           u32_of(p, "flags"), u32_of(p, "align")});
+        elf.program_headers.reserve(elf.phnum);
+        if (e.segments)
+            for (const gen::elfbe::Segment& p : *e.segments)
+                elf.program_headers.push_back({p.type, static_cast<std::uint32_t>(p.offset), static_cast<std::uint32_t>(p.vaddr), static_cast<std::uint32_t>(p.paddr),
+                                               static_cast<std::uint32_t>(p.filesz), static_cast<std::uint32_t>(p.memsz), p.flags, static_cast<std::uint32_t>(p.align)});
     }
     if (elf.shnum != 0) {
         if (elf.shentsize != kSectionHeaderSize || static_cast<std::uint64_t>(elf.shoff) + std::uint64_t{elf.shnum} * kSectionHeaderSize > data.size())
             throw FormatError(kReader, 32, "the section header table is outside the file");
-        const eng::Node& sections = e.get("sections");
-        for (std::size_t i = 0; i < sections.children.size(); ++i) {
-            const eng::Node& n = sections.children[i];
-            SectionHeader s{u32_of(n, "name_offset"), u32_of(n, "type"), u32_of(n, "flags"), u32_of(n, "address"), u32_of(n, "offset"), u32_of(n, "size"),
-                            u32_of(n, "link"), u32_of(n, "info"), u32_of(n, "align"), u32_of(n, "entsize"), {}};
+        elf.sections.reserve(elf.shnum);
+        for (std::size_t i = 0; e.sections && i < e.sections->size(); ++i) {
+            const gen::elfbe::Section& n = (*e.sections)[i];
+            SectionHeader s{n.name_offset, n.type, static_cast<std::uint32_t>(n.flags), static_cast<std::uint32_t>(n.address), static_cast<std::uint32_t>(n.offset),
+                            static_cast<std::uint32_t>(n.size), n.link, n.info, static_cast<std::uint32_t>(n.align), static_cast<std::uint32_t>(n.entsize), {}};
             if (s.type != kTypeNobits && s.type != 0 && static_cast<std::uint64_t>(s.offset) + s.size > data.size())
-                throw FormatError(kReader, n.offset, std::format("section {} lies outside the file", i));
+                throw FormatError(kReader, n._offset, std::format("section {} lies outside the file", i));
             elf.sections.push_back(std::move(s));
         }
         // the names, unless the string table is itself stored compressed (they are read again once it is inflated)
-        const eng::Node* names = e.find("names");
-        if (names && !(elf.sections[elf.shstrndx].flags & kFlagDeflated))
+        if (e.names && !(elf.sections[elf.shstrndx].flags & kFlagDeflated))
             for (std::size_t i = 0; i < elf.sections.size(); ++i)
-                if (const eng::Node* t = names->children[i].child("text")) elf.sections[i].name = t->text.substr(0, t->text.find('\0'));
+                if (const auto& t = (*e.names)[i].text) elf.sections[i].name = std::string(t->substr(0, t->find('\0')));
     }
     return elf;
 }

@@ -1,8 +1,5 @@
 // Tests of the console descriptors built with `machine()`: nes, sms, gb, genesis, ps1. Each is checked against the values below.
-#include "platforms/gba.hpp"
-#include "platforms/neogeo.hpp"
-#include "platforms/segacd.hpp"
-#include "platforms/ps1.hpp"
+#include "platforms/package.hpp"
 
 #include "core/testing.hpp"
 
@@ -94,7 +91,7 @@ CB_TEST("platforms.genesis.descriptor", [] {
 });
 
 CB_TEST("platforms.ps1.descriptor", [] {
-    const Platform p = ps1();
+    const Platform p = described("ps1");
     check_machine(p, Id::Machine, "ps1", "PlayStation", "mips", "PS-X EXE (.exe, .psx)");
     CB_CHECK_EQ(p.cpu.language, "MIPS:LE:32:default");
     CB_CHECK_EQ(*p.cpu.bits, 32u);
@@ -119,8 +116,8 @@ CB_TEST("platforms.consoles.registry_identifies_each_by_its_probe", [] {
     registry.add(taking(described("sms"), ".sms"));
     registry.add(taking(described("gb"), ".gb"));
     registry.add(taking(described("genesis"), ".md"));
-    registry.add(taking(ps1(), ".psx"));
-    registry.add(taking(gba(), ".gba"));
+    registry.add(taking(described("ps1"), ".psx"));
+    registry.add(taking(described("gba"), ".gba"));
     CB_CHECK_EQ(registry.identify("g.nes")->name, "nes");   // (the registered machines are tried in the order they were added)
     CB_CHECK_EQ(registry.identify("g.sms")->name, "sms");
     CB_CHECK_EQ(registry.identify("g.gb")->name, "gb");
@@ -133,7 +130,7 @@ CB_TEST("platforms.consoles.registry_identifies_each_by_its_probe", [] {
 });
 
 CB_TEST("platforms.gba.descriptor", [] {
-    const Platform p = gba();
+    const Platform p = described("gba");
     check_machine(p, Id::Machine, "gba", "Game Boy Advance", "arm", "cartridge ROM (.gba)");
     CB_CHECK_EQ(p.cpu.language, "ARM:LE:32:v4t");
     CB_CHECK_EQ(*p.cpu.bits, 32u);
@@ -167,7 +164,7 @@ CB_TEST("platforms.cpc.descriptor", [] {
 });
 
 CB_TEST("platforms.neogeo.descriptor", [] {
-    const Platform p = neogeo();
+    const Platform p = described("neogeo");
     check_machine(p, Id::Machine, "neogeo", "Neo Geo (AES / MVS)", "68000", "cartridge P-ROM (.p1, .bin, word-swapped or not) or .neo file");
     CB_CHECK_EQ(p.cpu.language, "68000:BE:32:default");
     CB_CHECK(*p.cpu.endian == Endian::Big);
@@ -179,7 +176,7 @@ CB_TEST("platforms.neogeo.descriptor", [] {
 });
 
 CB_TEST("platforms.segacd.descriptor", [] {
-    const Platform p = segacd();
+    const Platform p = described("segacd");
     check_machine(p, Id::Machine, "segacd", "Sega CD / Mega-CD", "68000", "disc image boot sectors (.iso, .bin; 2048 or 2352 bytes a sector)");
     CB_CHECK_EQ(p.cpu.language, "68000:BE:32:default");
     CB_CHECK(std::get<OwnDecoder>(p.cpu.decoder) == OwnDecoder::M68k);

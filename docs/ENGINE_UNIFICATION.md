@@ -105,6 +105,8 @@ directives have no SLEIGH form. Its instruction encoding moves.
 runtime beside it. Tetris, Minecraft and Up must still play on the Xbox 360 at every step. After that it takes any CPU with a
 SLEIGH description.
 
+The design and its steps, each with its proof: docs/RECOMPILER.md.
+
 ## 6. The compiler middle on L2
 
 One optimizer and code generator under every language, from L2 down: x86cc is the first back end, then OpenWatcom's code generator
@@ -116,7 +118,13 @@ These come from the Board session's survey of duplicates (`unification-survey-20
 one at a time, in this order. Each is proven by identical output on its existing tests before the old code is deleted, and each
 tests only what it changes.
 
-7. One source writer for every console, plus a description of each platform (~18,000 lines of per-console writers).
+7. One source writer for every console, plus a description of each platform (~18,000 lines of per-console writers). **Done
+   2026-11-28:** every console is written by source/console_writer from config/platforms/<name>.json (48 descriptions, shapes
+   z80-block, banked, cart6502, segmented, vectored, flat, executable); the 42 per-console writers (`src/source/<console>_writer.*`)
+   and 40 per-machine descriptors (`src/platforms/<console>.*`) are deleted, their code either one shape or a processor's or
+   container's file under the console writer. src/source, src/platforms and config/platforms: 15,114 lines out, 6,279 in (8,835
+   fewer). Four machines keep a platforms/ descriptor a description cannot say yet (a Capstone decoder and a calling convention):
+   WonderSwan, PS4, PS5, Xbox One.
 8. File detection from the `.fmt` descriptions.
 9. The remaining hand-written readers onto the format engine: 7 ELF readers, MZ, NES, XEX, XBE, CAB, ISO, OMF and the Xbox
    containers.
@@ -192,3 +200,21 @@ tests only what it changes.
   byte-identical on 72 homebrew programs. Next: the `vectored` shape (Genesis first).
 - 2026-11-28: item 7: the `vectored` shape (68000): Genesis and Jaguar, byte-identical on their 10 homebrew programs (32X and Sega CD
   among them) and the Genesis golden. Next: the MIPS pair (PS1 and N64, near-duplicate writers), then GBA, then `executable`.
+- 2026-11-28: item 7: PS1 and N64 on `vectored`'s MIPS processor, byte-identical on 137 homebrew programs. Next: GBA, Neo Geo, Virtual Boy.
+- 2026-11-28: item 7: GBA on `vectored`'s ARM processor, byte-identical on its 41 homebrew programs. Next: Neo Geo, Virtual Boy.
+- 2026-11-28: item 7: Neo Geo (P-ROM and M-ROM) on `vectored` and `z80-block`, byte-identical on its homebrew programs. Next: Virtual Boy.
+- 2026-11-28: item 7: the Virtual Boy on `vectored`'s V810 processor, byte-identical on its 4 homebrew programs. Next: the `executable` shape.
+- 2026-11-28: item 7: the `executable` shape, PS2 and PSP on it (container `mips-elf`), byte-identical on their 15 homebrew programs.
+  Next: PS3, Vita, 3DS, DS, Switch, GameCube/Wii, Saturn, Dreamcast.
+- 2026-11-28: item 7: the rest of the `executable` shape -- Saturn and Dreamcast (container `sh2`), PS3, GameCube/Wii/Wii U, Vita, 3DS,
+  Switch and DS (containers of their own) -- byte-identical on their 34 homebrew programs. The table's rows are done.
+- 2026-11-28: item 7 done: the last twelve -- 32X, Sega CD, 3DO, CD-i, PS4/PS5 and Xbox One on `executable`; Odyssey 2, Channel F
+  (one 8-bit engine), Neo Geo Pocket, Vectrex, Intellivision and WonderSwan on the new `flat` shape -- byte-identical on their
+  homebrew programs and synthetic test images (48 dumps, old against new).
+- 2026-11-28: item 6 started (docs/L2_COMPILER.md): seam 1, L2 lowered through x86cc's front end by its own semantic actions
+  (build/x86cc/l2body.hpp, build/l2cc); first slice: parameters, integer literals, the binary operators and return give the same
+  object byte for byte as their C on wcc386 and wcc. Next: locals and the other statements, then the lz32/lzexpand corpus.
+- 2026-11-28: item 5 (docs/RECOMPILER.md): the design written; step 0, the baseline (Minecraft and Up checked from the branch;
+  Tetris skipped, as Logan said); step 1, an instruction's p-code as data (`sleigh::Reader::pcode`); step 2, the p-code
+  translator beside XenonRecomp, 0 mismatches on the instruction tests; step 3, `recompile-project --translator pcode`: Minecraft
+  and Up with about 78% of their instructions from p-code present 6,600 frames in 120 s, as before.

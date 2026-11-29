@@ -58,6 +58,10 @@ Two tools were merged, each giving what it does best:
 - **Hooks**: XenonRecomp emits every function as `__imp__sub_X` plus a weak `sub_X`, so a host
   function defined as `sub_X` replaces it; `midasm_hook` tables in a title's configuration put
   host code at single instructions.
+- **`--translator pcode`** (off by default) is the one recompiler (docs/RECOMPILER.md): XenonRecomp does not run. The
+  analysis above and the function list (`discover.cpp`'s port of XenonRecomp's) go straight to `driver.cpp`, which writes each
+  function with `emit.cpp` and each instruction with the p-code translator (`pcode_emit.cpp`, on the Xenon's SLEIGH
+  description). The output has the same form, so the runtime is the same.
 - **XEX**: the runtime loads any XEX (encrypted or not, basic or LZX) through CodeBreaker's one
   XEX reader (`src/formats/xex/reader.cmake`); XenonRecomp reads only unencrypted, basic-compressed
   files, and `codebreaker xex` (src/formats/xex.cpp) rewrites any XEX that way.

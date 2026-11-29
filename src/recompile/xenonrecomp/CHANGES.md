@@ -74,3 +74,23 @@ CodeBreaker links XenonRecomp and XenonAnalyse into `codebreaker.exe` (MSVC, cla
   (`Image::ParseImage`, both programs).
 - XenonAnalyse's output buffer is cleared at the start of each run (it is a file-level static).
 - Inside another build the programs (and xxhsum) build on request only.
+
+## The one recompiler, step 2 (2026-11-28)
+
+- An instruction translator the caller sets (`XenonRecomp/instruction_translator.h`, for the runs of one thread) is asked
+  for every instruction first, with the names the configuration gives each register. Where it writes the instruction,
+  its statements stand in for the `switch`'s (the flush mode set first when it computes with the FPU). Where it declines,
+  or when no translator is set or the code is `relocatable_code`, the output is what it was. CodeBreaker's p-code
+  translator (`src/recompile/pcode_emit`) is the one it is given (docs/RECOMPILER.md).
+- The instruction tests' harness printed its mismatches with `xenon_log::println`, which the generated `main.cpp` does not
+  have (a rename of fmt's `println` had reached the text it writes), so the tests no longer built: it is `fmt::println` again.
+- The translator's names carry the ways out of an instruction as the recompiler writes them (`jump`, `call`, `call_indirect`,
+  `jump_indirect`: the goto or tail call, the function call with its special cases, the indirect-call table, a `bctr`'s switch
+  table), MSR and the reservation, and a translated instruction can ask for the VMX flush mode (`vmx`).
+- A writer of whole functions and one of the program's files can be set the same way (`set_function_writer`,
+  `set_files_writer` in `XenonRecomp/instruction_translator.h`): the recompiler hands CodeBreaker's `recompile/emit` its
+  analysis as plain data (`MakeEmitProgram`, `WriteWithFunctionWriter`) and saves the files it gets back; a function the writer
+  declines, relocatable code and a function with a mid-assembly hook are written as before. Unset, the output is what it was.
+- A function lister can be set the same way (`set_function_lister`): after its own analysis, `Recompiler::ListWithFunctionLister`
+  hands CodeBreaker's port of it (`recompile/discover`'s `function_list`) the same image and configuration, logs how the two lists
+  differ, and writes CodeBreaker's list. Unset, the output is what it was.

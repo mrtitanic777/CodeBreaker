@@ -1,5 +1,6 @@
 // engine/lane_kit_build.cpp -- the module builder's services and the 16-bit gate's tables, wired (see lane_kit.hpp).
 #include <algorithm>
+#include <format>
 
 #include "analyze/origin.hpp"
 #include "core/error.hpp"
@@ -11,6 +12,7 @@
 #include "formats/ne.hpp"
 #include "formats/pe.hpp"
 #include "formats/pe_functions.hpp"
+#include "naming/workbench.hpp"
 #include "source/assembly.hpp"
 #include "verify/lanes/win16.hpp"
 #include "verify/lanes/win32.hpp"
@@ -229,7 +231,7 @@ build::module::Services LaneKit::module_services() {
         return env.import_lines(file, std::vector<std::string>(used.begin(), used.end()), ow)(object);
     };
     s.call_export = [&i, &corpus, &kb](const stdfs::path& file, std::string_view kind, const build::definitions::Export& e) -> build::module::CallOutcome {
-        KitSizes& sizes = i.environment().sizes();
+        ArgumentSizes& sizes = i.environment().sizes();
         if (kind == "pe") {
             emulate::emulator::Environment tracer_env;
             tracer_env.resolve = [&corpus](std::string_view name) { return corpus.resolve(name); };
@@ -291,7 +293,7 @@ build::module::Services LaneKit::module_services() {
     };
     // (no gate_contract: the call-contract check needs the describer of 16-bit modules, which is not wired here yet: the build then skips it)
     s.gate_stamp = [&i, &kb] {
-        KitSizes& sizes = i.environment().sizes();
+        ArgumentSizes& sizes = i.environment().sizes();
         emulate::pcode::LifterSet* lifters = i.lifters();
         std::string text = "gate16 checker, emulators, explorers; compiler ";
         text += base::cache::tool_id(i.openwatcom().tool("wcc"));
@@ -300,6 +302,39 @@ build::module::Services LaneKit::module_services() {
         text += lifters != nullptr ? " lifter " + base::cache::tool_id(lifters->config().exe) : " no lifter";
         (void)kb;
         return base::cache::key({text});
+    };
+    // the names of the module's placeholders, as `names <module>` lists them: an export's, a body's named once, a symbol file's, a runtime
+    // library's, the same body's in another module (never one only proposed); an import by number by its exporting module's name
+    s.readable_names = [&corpus, &config, &kb](const stdfs::path& file) {
+        build::module::ReadableNames out;
+        try {
+            naming::Workbench bench(symbols::Environment{&corpus, &config});
+            const symbols::names::ModuleNames named = bench.namer().of_module(file);
+            for (const symbols::names::FunctionName& f : named.functions)
+            {
+                if (f.source != "(none)" && !f.name.starts_with("sub_") && text::is_identifier(f.name)) {
+                    out.functions[text::lower(f.key)] = f.name;
+                    out.sources[text::lower(f.key)] = f.source;
+                }
+                if (f.source != "export") continue;
+                // (by the headers' spelling: a 16-bit export's name is in capitals, LZSEEK for LZSeek)
+                const symbols::prototypes::Prototype* p = kb.prototype("win16", f.name);
+                if (p == nullptr) p = kb.prototype("win16", kb.spelling(f.name));
+                if (p != nullptr) {
+                    std::vector<std::pair<std::string, std::string>> params;
+                    for (const symbols::prototypes::Parameter& a : p->parameters) params.emplace_back(a.type, a.name);
+                    out.parameters[f.name] = std::move(params);
+                    out.headers[f.name] = p->header;
+                }
+            }
+            for (const symbols::names::ImportName& i : named.imports)
+                if (i.ordinal && text::is_identifier(i.name)) {
+                    out.imports[{text::upper(i.module), *i.ordinal}] = i.name;
+                    out.sources[std::format("{}.{}", text::upper(i.module), *i.ordinal)] = i.source;
+                }
+        } catch (const Error&) {   // (no symbol tables: the build's own names stay)
+        }
+        return out;
     };
     s.build_apart = [this](const std::string& module, const std::optional<stdfs::path>& outdir, bool call) { return build_apart(module, outdir, call); };
     s.project_build_folder = [&config](const stdfs::path& file) {

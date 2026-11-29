@@ -387,6 +387,11 @@ ProcessResult run(const ProcessSpec& spec) {
     }
     // The program is done; whatever it left running goes with the job so the pipes can reach their end.
     TerminateJobObject(impl->job.get(), result.timed_out ? 1 : 0);
+    // (the CPU time of every process the job ran, user and kernel, in 100 ns units)
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION accounting{};
+    if (QueryInformationJobObject(impl->job.get(), JobObjectBasicAccountingInformation, &accounting, sizeof accounting, nullptr)) {
+        result.cpu = std::chrono::milliseconds((accounting.TotalUserTime.QuadPart + accounting.TotalKernelTime.QuadPart) / 10000);
+    }
     helpers.clear();   // joins
 
     DWORD code = 0;

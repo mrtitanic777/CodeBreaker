@@ -15,13 +15,11 @@
 #include "core/intmath.hpp"
 #include "core/io.hpp"
 #include "core/text.hpp"
+#include "formats/gen/cab.hpp"
 #include "formats/deflate.hpp"
-#include "formats/format_builtin.hpp"
 #include "formats/lzx.hpp"
 
 namespace cb::formats::cab {
-
-namespace eng = cb::formats::engine;
 
 namespace {
 
@@ -34,6 +32,25 @@ constexpr std::uint16_t kAttrUtf8Name = 0x80;
 constexpr std::uint16_t kAttrArchive = 0x20;
 
 [[noreturn]] void bad(std::string what, std::uint64_t offset = 0) { throw FormatError(kReader, offset, std::move(what)); }
+
+// A read through cab.fmt's generated reader (formats/gen/cab), its errors naming `reader` (the file, when there is one).
+template <class F>
+auto cab_read(const std::string& reader, F&& read) {
+    try {
+        return read();
+    } catch (const TruncatedError& e) {
+        throw TruncatedError(reader, e.offset(), e.wanted(), e.available());
+    } catch (const FormatError& e) {
+        throw FormatError(reader, e.offset(), e.what());
+    }
+}
+
+// A zero-terminated string of the description (its terminator included); one the file cuts off is damage.
+std::string cab_text(std::string_view n, std::uint64_t at, const std::string& reader, bool utf8 = false) {
+    if (n.empty() || n.back() != 0) throw TruncatedError(reader, at, n.size() + 1, n.size());
+    const std::string_view s = n.substr(0, n.size() - 1);
+    return utf8 ? text::sanitize_utf8(s) : text::from_latin1(as_bytes(s));
+}
 
 }  // namespace
 
@@ -58,60 +75,38 @@ std::string Cabinet::compression_of(const FileEntry& file) const {
     return k < folders.size() ? folders[k].compression() : "?";
 }
 
-namespace {
-
-// A read through cab.fmt, its errors naming `reader` (the file, when there is one).
-eng::Tree cab_tree(ByteView data, const std::string& reader, const eng::ReadOptions& options) {
-    try {
-        return eng::builtin().read("cab", data, options);
-    } catch (const TruncatedError& e) {
-        throw TruncatedError(reader, e.offset(), e.wanted(), e.available());
-    } catch (const FormatError& e) {
-        throw FormatError(reader, e.offset(), e.what());
-    }
-}
-
-// A zero-terminated string of the tree; one the file cuts off is damage.
-std::string cab_text(const eng::Node& n, const std::string& reader, bool utf8 = false) {
-    if (n.text.empty() || n.text.back() != '\0') throw TruncatedError(reader, n.offset, n.size + 1, n.size);
-    const std::string_view s = std::string_view(n.text).substr(0, n.text.size() - 1);
-    return utf8 ? text::sanitize_utf8(s) : text::from_latin1(as_bytes(s));
-}
-
-}  // namespace
-
 Cabinet parse(ByteView data, const std::filesystem::path& path) {
-    // The layout is cab.fmt's. Errors name the file when there is one.
+    // Errors name the file when there is one.
     const std::string reader = path.empty() ? std::string(kReader) : path_text(path);
     if (data.size() < kHeaderSize || std::string_view(reinterpret_cast<const char*>(data.data()), 4) != "MSCF") {
         throw FormatError(reader, 0, "not a cabinet (no MSCF signature)");
     }
-    eng::ReadOptions options;
-    options.keep_source = false;   // only read from
-    const eng::Tree tree = cab_tree(data, reader, options);
-    const eng::Node& h = tree.root;
+    // The layout is cab.fmt's.
+    const gen::cab::File h = cab_read(reader, [&] { return gen::cab::read(data); });
     Cabinet c;
     c.path = path;
-    c.size = static_cast<std::uint32_t>(h.u("size"));
-    c.version_minor = static_cast<std::uint8_t>(h.u("version_minor"));
-    c.version_major = static_cast<std::uint8_t>(h.u("version_major"));
-    c.flags = static_cast<std::uint16_t>(h.u("flags"));
-    c.set_id = static_cast<std::uint16_t>(h.u("set_id"));
-    c.index = static_cast<std::uint16_t>(h.u("index"));
-    if (const eng::Node* reserve = h.child("block_reserve")) c.block_reserve = static_cast<std::uint8_t>(reserve->value);
-    if (const eng::Node* cabinet = h.child("prev_cabinet")) c.prev = SetLink{cab_text(*cabinet, reader), cab_text(h.get("prev_disk"), reader)};
-    if (const eng::Node* cabinet = h.child("next_cabinet")) c.next = SetLink{cab_text(*cabinet, reader), cab_text(h.get("next_disk"), reader)};
-    for (const eng::Node& f : h.get("folders").children)
-        c.folders.push_back({static_cast<std::uint32_t>(f.u("data_offset")), static_cast<std::uint16_t>(f.u("block_count")), static_cast<std::uint16_t>(f.u("type"))});
-    for (const eng::Node& f : h.get("files").children) {
+    c.size = h.size;
+    c.version_minor = h.version_minor;
+    c.version_major = h.version_major;
+    c.flags = h.flags;
+    c.set_id = h.set_id;
+    c.index = h.index_;
+    if (h.block_reserve) c.block_reserve = *h.block_reserve;
+    auto at_of = [&](std::string_view t) { return static_cast<std::uint64_t>(reinterpret_cast<const std::uint8_t*>(t.data()) - data.data()); };
+    if (h.prev_cabinet) c.prev = SetLink{cab_text(*h.prev_cabinet, at_of(*h.prev_cabinet), reader), cab_text(*h.prev_disk, at_of(*h.prev_disk), reader)};
+    if (h.next_cabinet) c.next = SetLink{cab_text(*h.next_cabinet, at_of(*h.next_cabinet), reader), cab_text(*h.next_disk, at_of(*h.next_disk), reader)};
+    c.folders.reserve(h.folders.size());
+    for (const gen::cab::Folder& f : h.folders) c.folders.push_back({f.data_offset, f.block_count, f.type});
+    c.files.reserve(h.files.size());
+    for (const gen::cab::FileEntry& f : h.files) {
         FileEntry e;
-        e.size = static_cast<std::uint32_t>(f.u("size"));
-        e.offset = static_cast<std::uint32_t>(f.u("offset"));
-        e.folder = static_cast<std::uint16_t>(f.u("folder"));
-        e.date = static_cast<std::uint16_t>(f.u("date"));
-        e.time = static_cast<std::uint16_t>(f.u("time"));
-        e.attributes = static_cast<std::uint16_t>(f.u("attributes"));
-        e.name = cab_text(f.get("name"), reader, (e.attributes & kAttrUtf8Name) != 0);
+        e.size = f.size;
+        e.offset = f.offset;
+        e.folder = f.folder;
+        e.date = f.date;
+        e.time = f.time;
+        e.attributes = f.attributes;
+        e.name = cab_text(f.name, at_of(f.name), reader, (e.attributes & kAttrUtf8Name) != 0);
         c.files.push_back(std::move(e));
     }
     return c;
@@ -412,28 +407,16 @@ Bytes folder_stream(const Cabinet& start, std::size_t k, std::optional<std::uint
     while (true) {
         const FolderEntry& f = cab.folders[k];
         const fs::MappedFile file(cab.path);
-        // The folder's data blocks through cab.fmt (root Blocks); the list ends early where the file cuts a block short.
-        eng::ReadOptions options;
-        options.keep_source = false;
-        options.root = "Blocks";
-        options.at = f.data_offset;
-        options.vars = {{"count", f.block_count}, {"reserve", cab.block_reserve}};
-        const eng::Tree tree = cab_tree(file.view(), std::string(kReader), options);
-        const std::vector<eng::Node>& blocks = tree.root.get("blocks").children;
+        io::ByteReader r(file.view(), kReader);
+        r.seek(f.data_offset);
         for (std::uint16_t i = 0; i < f.block_count; ++i) {
-            if (i >= blocks.size()) {   // the block the file cuts short
-                const std::uint64_t at = i == 0 ? f.data_offset : blocks.back().offset + blocks.back().size;
-                const std::uint64_t have = file.view().size() > at ? file.view().size() - at : 0;
-                throw TruncatedError(kReader, at, std::max<std::uint64_t>(have + 1, 8 + std::uint64_t{cab.block_reserve}), have);
-            }
-            const eng::Node& block = blocks[i];
-            const std::uint32_t stored_checksum = static_cast<std::uint32_t>(block.u("checksum"));
-            const std::uint16_t compressed = static_cast<std::uint16_t>(block.u("compressed"));
-            const std::uint16_t uncompressed = static_cast<std::uint16_t>(block.u("uncompressed"));
-            const eng::Node& data = block.get("payload");
-            const ByteView payload = file.view().subspan(data.offset, data.size);
+            const std::uint32_t stored_checksum = r.u32();
+            const std::uint16_t compressed = r.u16();
+            const std::uint16_t uncompressed = r.u16();
+            r.skip(cab.block_reserve);
+            const ByteView payload = r.bytes(compressed);
             if (stored_checksum != 0 && stored_checksum != checksum(payload, uncompressed)) {
-                bad(path_text(cab.path) + ": data block checksum mismatch", block.offset + block.size);
+                bad(path_text(cab.path) + ": data block checksum mismatch", r.pos());
             }
             if (uncompressed == 0 && compressed != 0) {   // the first part of a block continued in the next cabinet
                 append(held, payload);

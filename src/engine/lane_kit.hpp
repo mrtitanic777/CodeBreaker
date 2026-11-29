@@ -50,6 +50,9 @@
 
 namespace cb::engine {
 
+// The machine a cartridge, snapshot or tape is made for ("nes", "sms", "gb", "genesis", "ps1", "gba", "zx", "msx", "coleco", "cpc"); empty when the file is none.
+std::string machine_of_file(const std::filesystem::path& path);
+
 class LaneKit {
 public:
     // The settings (the checkout, the state folder, where each tool is). The corpus is the configuration's products unless given.

@@ -108,6 +108,10 @@ struct Options {
     std::optional<std::size_t> observed = 100;  // the functions observe runs, the informative first (--run N); nullopt: every one (--run all)
 };
 
+// The module at `path` as the analyses see it (a PE or NE module; its addresses, sections, imports), without running them. Error
+// for a module that cannot be read.
+std::shared_ptr<Image> load_image(const std::filesystem::path& path, const Environment& environment);
+
 // Load a module and run the analyses on it. UsageError for a module that is not found; UnsupportedError for one of a format not read here (a DOS program).
 Result run(std::string_view module, const Options& options, const Environment& environment);
 

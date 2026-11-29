@@ -36,8 +36,6 @@
 #include "formats/zx.hpp"
 #include "source/console_writer.hpp"
 #include "source/dos_writer.hpp"
-#include "source/gba_writer.hpp"
-#include "source/ps1_writer.hpp"
 #include "verify/lanes/dos.hpp"
 #include "verify/lanes/image_lane.hpp"
 #include "verify/lanes/msx.hpp"
@@ -575,7 +573,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::machine_lane(std::string_vie
         spec.effects = ps1_effects;
         spec.what = {"end", "V0", "V1", "S registers", "SP", "HI", "LO", "GTE registers", "RAM changes", "hardware accesses", "BIOS calls"};
         spec.start = [](const lanes::State& s) { return std::format("from A0={:08X} A1={:08X} A2={:X}", at(s, "a0"), at(s, "a1"), at(s, "a2")); };
-        spec.writer = [](const stdfs::path& m, const stdfs::path& out) { return written_of(source::ps1_writer::reconstruct(m, out)); };
+        spec.writer = [](const stdfs::path& m, const stdfs::path& out) { return written_of(source::console_writer::reconstruct("ps1", m, out)); };
         spec.key_digits = 8;
     } else if (name == "gba") {
         spec.kind = "gba";
@@ -585,7 +583,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::machine_lane(std::string_vie
         spec.effects = gba_effects;
         spec.what = {"end", "R0", "R1", "R4-R11", "SP", "RAM changes", "hardware accesses", "BIOS calls"};
         spec.start = [](const lanes::State& s) { return std::format("from R0={:08X} R1={:08X} R2={:X}", at(s, "a0"), at(s, "a1"), at(s, "a2")); };
-        spec.writer = [](const stdfs::path& m, const stdfs::path& out) { return written_of(source::gba_writer::reconstruct(m, out)); };
+        spec.writer = [](const stdfs::path& m, const stdfs::path& out) { return written_of(source::console_writer::reconstruct("gba", m, out)); };
         spec.key_digits = 8;
     } else if (name == "zx") {
         spec = flat_spec(FlatMachine{
@@ -633,7 +631,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::machine_lane(std::string_vie
 
 // The machine a file is made for, by its format (a cartridge, a snapshot, a tape), in the order the platforms are tried (the order of
 // engine/lane_list.cpp); empty when it is none.
-std::string kit_detail::machine_of_file(const stdfs::path& path) {
+std::string machine_of_file(const stdfs::path& path) {
     register_all_lanes();
     for (const std::shared_ptr<const LaneRegistration>& lane : registered_lanes()) {
         try {

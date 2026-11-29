@@ -563,6 +563,14 @@ std::string slashes(std::string_view s) {
 
 }  // namespace
 
+Configuration configure(const Title& title, disassemble::Disassembler& dis, const SwitchTables& tables) {
+    Configuration c;
+    c.addresses = helpers(title, dis);
+    const discover::Discovery discovery = discover::discover(title.image, dis, {.pointer_scan = true, .seeds = title.seeds});
+    c.functions = extra_functions(title, discovery.functions, dis, tables);
+    return c;
+}
+
 std::string make(const Title& title, disassemble::Disassembler& dis, const std::filesystem::path& xex_path, const MakeOptions& options) {
     std::string out = "# XenonRecomp configuration, written by CodeBreaker (recompile/config)\n[main]\n";
     out += std::format("file_path = \"{}\"\n", slashes(options.file_path ? *options.file_path : fs::to_text(xex_path)));
@@ -570,7 +578,6 @@ std::string make(const Title& title, disassemble::Disassembler& dis, const std::
     out += std::format("switch_table_file_path = \"{}\"\n\n", slashes(options.switch_tables));
     for (const RegisterSetting& s : kRegisterSettings) out += std::format("{} = {}\n", s.key, s.value ? "true" : "false");
     out += '\n';
-    for (const auto& [key, address] : helpers(title, dis)) out += std::format("{} = 0x{:08X}\n", key, address);
     SwitchTables tables;
     if (options.switches) {
         tables = *options.switches;
@@ -579,8 +586,9 @@ std::string make(const Title& title, disassemble::Disassembler& dis, const std::
         std::error_code ec;
         if (std::filesystem::is_regular_file(beside, ec)) tables = read_switch_tables(beside);
     }
-    const discover::Discovery discovery = discover::discover(title.image, dis, {.pointer_scan = true, .seeds = title.seeds});
-    const std::vector<ExtraFunction> extra = extra_functions(title, discovery.functions, dis, tables);
+    const Configuration c = configure(title, dis, tables);
+    for (const auto& [key, address] : c.addresses) out += std::format("{} = 0x{:08X}\n", key, address);
+    const std::vector<ExtraFunction>& extra = c.functions;
     out += std::format("\n# functions .pdata leaves out ({})\nfunctions = [\n", extra.size());
     for (const ExtraFunction& f : extra) out += std::format("    {{ address = 0x{:08X}, size = 0x{:X} }},\n", f.address, f.size);
     out += "]\n";
