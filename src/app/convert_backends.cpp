@@ -40,6 +40,7 @@
 #include "engine/lane_kit.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
+#include "formats/language.hpp"
 #include "formats/cab.hpp"
 #include "formats/detect.hpp"
 #include "formats/media.hpp"
@@ -531,6 +532,18 @@ Route cv_container_route() {
 
 // ---- which route a file takes ----------------------------------------------------------------------------------------------------
 
+// What a program was written in, and the back end that follows from it (formats/language.hpp). The C back end is the one that writes native
+// programs today; another language's is said plainly not to be wired yet. Empty when detection says nothing.
+std::string cv_language_note(const stdfs::path& input) {
+    try {
+        const formats::language::Verdict verdict = formats::language::detect(input);
+        if (verdict.primary() == nullptr) return {};
+        return formats::language::back_end(verdict, formats::language::Table::standard(), [](std::string_view id) { return id == "c"; }).note;
+    } catch (const std::exception&) {
+        return {};
+    }
+}
+
 Plan cv_plan(const stdfs::path& input) {
     engine::register_all_lanes();
     Plan plan;
@@ -547,6 +560,7 @@ Plan cv_plan(const stdfs::path& input) {
     } catch (const std::exception&) {
     }
     if (lane) {
+        plan.language = cv_language_note(input);
         if (plan.what.empty()) plan.what = std::string("Windows or DOS program (") + formats::detect::lane_name(*lane) + ")";
         switch (*lane) {
             case formats::detect::Lane::Pe: {

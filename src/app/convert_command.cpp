@@ -150,6 +150,7 @@ int run_command(std::span<const std::string> args) {
     switch (done.state) {
         case State::Done:
             out("100%  Done\n{} files written to {}\n", done.files, fs::to_text(done.output));
+            if (!done.language.empty()) out("Language: {}\n", done.language);
             if (!done.checked.empty()) out("Checked: {}\n", done.checked);
             return 0;
         case State::Unsupported:

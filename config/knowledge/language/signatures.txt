@@ -1,0 +1,390 @@
+# config/knowledge/language/signatures.txt -- the marks a compiler and its runtime leave in a program, by the language they say it was written in.
+# Read by formats/language.cpp. A rule is one line, fields separated by `|`; `#` starts a comment; blank lines are ignored.
+#
+#   kind | formats | language | toolchain | weight | min | needle | what it is
+#
+#   kind      rich     (PE) objects the tool block before the PE header counts for a compiler product id (needle: 0x104) in the build the linker is
+#                      of: the program's own objects, not the libraries'; `min` is the number of objects
+#             string   the bytes `needle` anywhere in the file (counted; `min` of them make the mark)
+#             import   a DLL the program imports (PE) or lists as needed (ELF/Mach-O strings are `string` rules): needle is the lower-case
+#                      name; a trailing `*` takes any name that starts so
+#             section  a section of the file (PE, ELF, Mach-O): the name, a trailing `*` takes any that starts so
+#             format   the container alone says it (needle: the container id; `weight` is its worth); `min` is ignored
+#             symbol   how ONE function name says its language (first rule that matches wins, file order); weight and min are ignored
+#   formats   which containers the rule is for: pe (native), dotnet (a managed PE), ne, le, mz (DOS), elf, macho, class, ar, xex, xbe;
+#             comma-separated; `*` for any
+#   language  the language id the mark argues for (names are given by the `name` lines)
+#   toolchain the compiler or runtime it also names, `-` when it does not
+#   weight    what the mark is worth, 1..100, with `!` after it when the mark is the language's own and not its family's (an object compiled as C); the marks of a language add up (a language's confidence is the sum, at most 99)
+#   needle    string: the bytes, with \xNN for any byte and \| \& \\ for the characters themselves
+#             symbol: tests joined by `&`, all of which must hold: ^PREFIX   ~CONTAINS   $SUFFIX
+#
+# Other lines:
+#   name | language | cpp | C++            the display name of a language id
+#   name | toolchain | msvc | MSVC         the display name of a toolchain id
+#   cap | c | 60                          what a language's family marks can add up to at most (marks with a `!` after the weight are its own: not capped)
+#   subsumes | cpp | c | 30                when `cpp` has at least 30, `c` (its marks are the family's) is not a language of its own unless it has 50
+#   backend | cpp | * | cpp17              the translator's language a program of this language and toolchain (`*`: any) comes back as
+#
+# The marks are the compilers' own and the runtimes': none is a guess about how a program is written. A program that has none of a
+# language's marks is not shown as that language.
+
+name | language | c | C
+name | language | cpp | C++
+name | language | objc | Objective-C
+name | language | swift | Swift
+name | language | pascal | Pascal (Delphi / Free Pascal)
+name | language | vb6 | Visual Basic 6 (or earlier)
+name | language | vbnet | VB.NET
+name | language | csharp | C#
+name | language | fsharp | F#
+name | language | cppcli | C++/CLI
+name | language | go | Go
+name | language | rust | Rust
+name | language | d | D
+name | language | fortran | Fortran
+name | language | ada | Ada
+name | language | nim | Nim
+name | language | zig | Zig
+name | language | java | Java
+name | language | kotlin | Kotlin
+name | language | scala | Scala
+name | language | groovy | Groovy
+name | language | clojure | Clojure
+name | language | python | Python (bundled)
+name | toolchain | msvc | MSVC
+name | toolchain | gcc | GCC
+name | toolchain | clang | Clang
+name | toolchain | watcom | Watcom
+name | toolchain | borland | Borland
+name | toolchain | delphi | Delphi
+name | toolchain | fpc | Free Pascal
+name | toolchain | vb | Microsoft Visual Basic
+name | toolchain | rustc | rustc
+name | toolchain | gc | the Go toolchain
+name | toolchain | swiftc | swiftc
+name | toolchain | dmd | DMD / LDC / GDC
+name | toolchain | gnat | GNAT
+name | toolchain | gfortran | gfortran
+name | toolchain | ifort | Intel Fortran
+name | toolchain | roslyn | Roslyn (csc, vbc)
+name | toolchain | fsc | the F# compiler
+name | toolchain | xdk | the Xbox XDK compiler
+name | toolchain | javac | javac
+name | toolchain | kotlinc | kotlinc
+name | toolchain | scalac | scalac
+name | toolchain | pyinstaller | PyInstaller
+
+cap | c | 60
+subsumes | cpp | c | 30
+subsumes | objc | c | 30
+subsumes | cppcli | cpp | 30
+subsumes | cppcli | csharp | 30
+subsumes | fsharp | csharp | 30
+subsumes | vbnet | csharp | 30
+subsumes | kotlin | java | 30
+subsumes | scala | java | 30
+subsumes | groovy | java | 30
+subsumes | clojure | java | 30
+subsumes | swift | c | 30
+subsumes | swift | objc | 30
+subsumes | rust | c | 30
+subsumes | rust | cpp | 30
+subsumes | go | c | 30
+subsumes | go | cpp | 30
+subsumes | d | c | 30
+subsumes | d | cpp | 30
+subsumes | pascal | c | 30
+subsumes | pascal | cpp | 30
+subsumes | vb6 | c | 30
+subsumes | vb6 | cpp | 30
+subsumes | fortran | c | 30
+subsumes | fortran | cpp | 30
+subsumes | ada | c | 30
+subsumes | ada | cpp | 30
+subsumes | nim | c | 30
+subsumes | nim | cpp | 30
+subsumes | zig | c | 30
+subsumes | zig | cpp | 30
+subsumes | python | c | 30
+subsumes | python | cpp | 30
+
+backend | c | * | c
+backend | cpp | * | cpp17
+backend | csharp | * | csharp
+backend | java | * | java
+backend | go | * | go
+backend | rust | * | rust
+backend | python | * | python
+
+# ---- C and C++: MSVC -------------------------------------------------------------------------------------------------------------------
+import | pe | c | msvc | 15 | 1 | msvcr* | the Visual C++ C runtime DLL
+import | pe | c | msvc | 15 | 1 | vcruntime* | the Visual C++ runtime DLL
+import | pe | c | msvc | 15 | 1 | ucrtbase.dll | the universal C runtime
+import | pe | c | msvc | 15 | 1 | api-ms-win-crt-* | the universal C runtime (API set)
+import | pe | c | msvc | 20 | 1 | crtdll.dll | Windows' own C runtime
+string | pe,ne,le,mz | c | msvc | 15 | 1 | Microsoft Visual C++ Runtime Library | the runtime's error box title
+string | pe,ne,le,mz | c | msvc | 25 | 1 | MS Run-Time Library | the Microsoft C 5-8 runtime's copyright
+rich | pe | c | msvc | 40! | 1 | 0x104 | objects compiled as C by Microsoft's compiler
+rich | pe | cpp | msvc | 40! | 1 | 0x105 | objects compiled as C++ by Microsoft's compiler
+string | pe,ne,le,mz | c | msvc | 20 | 1 | R6002 | a Visual C++ run-time error message (floating point support not loaded)
+string | pe | c | msvc | 20 | 1 | _CRT_ | the runtime's own symbols
+import | pe | cpp | msvc | 40 | 1 | msvcp* | the Visual C++ C++ runtime DLL (the standard library)
+import | pe | cpp | msvc | 35 | 1 | mfc* | MFC, a C++ class library
+import | pe | cpp | msvc | 25 | 1 | atl*.dll | ATL, a C++ template library
+import | pe | cpp | msvc | 25 | 1 | concrt* | the Concurrency Runtime (C++)
+import | pe | cpp | msvc | 25 | 1 | vcomp* | OpenMP for Visual C++
+string | pe,ne,le,mz,xex,xbe | cpp | msvc | 30 | 1 | __CxxFrameHandler | the C++ exception handler
+string | pe,ne,le,mz,xex,xbe | cpp | msvc | 25 | 1 | _CxxThrowException | the C++ throw
+string | pe,ne,le,mz,xex,xbe | cpp | msvc | 25 | 8 | .?AV | run-time type information: class type descriptors
+string | pe,ne,le,mz,xex,xbe | cpp | msvc | 15 | 4 | .?AU | run-time type information: struct type descriptors
+string | pe,ne,le,mz,xex,xbe | cpp | msvc | 15 | 2 | @@QAE | MSVC mangled names of 32-bit member functions
+string | pe,ne,le,mz,xex,xbe | cpp | msvc | 15 | 2 | @@UAE | MSVC mangled names of 32-bit virtual functions
+string | pe,ne,le,mz,xex,xbe | cpp | msvc | 15 | 2 | @@QEAA | MSVC mangled names of 64-bit member functions
+string | pe,ne,le,mz,xex,xbe | cpp | msvc | 15 | 2 | @@UEAA | MSVC mangled names of 64-bit virtual functions
+string | pe,ne,le,mz,xex,xbe | cpp | msvc | 25 | 1 | vector too long | the standard library's exception text
+string | pe,ne,le,mz,xex,xbe | cpp | msvc | 20 | 1 | invalid string position | the standard library's exception text
+string | pe,ne,le,mz,xex,xbe | cpp | msvc | 20 | 1 | invalid vector subscript | the standard library's exception text
+string | pe,ne,le,mz,xex,xbe | cpp | msvc | 20 | 1 | string too long | the standard library's exception text
+string | pe,ne,le,mz,xex,xbe | cpp | msvc | 10 | 1 | Unknown exception | the C++ runtime's last-resort exception text
+string | pe,ne,le,mz,xex,xbe | cpp | msvc | 15 | 1 | CRuntimeClass | MFC run-time class records
+format | xex | cpp | xdk | 70 | 1 | xex | an Xbox 360 title: built with the XDK's C++ compiler (its libraries and runtime are C++)
+format | xbe | cpp | xdk | 70 | 1 | xbe | an Xbox title: built with the XDK's C++ compiler
+
+# ---- C and C++: GCC, MinGW, Clang ---------------------------------------------------------------------------------------------------
+string | elf,macho,pe,xex,ar | c | gcc | 30 | 1 | GCC: ( | the compiler's note in the file (.comment)
+string | elf,macho,pe,ar | c | clang | 30 | 1 | clang version | the compiler's note in the file (.comment)
+string | pe | c | gcc | 25 | 1 | Mingw-w64 runtime failure | the MinGW runtime
+string | pe | c | gcc | 20 | 1 | __mingw_ | the MinGW runtime
+string | pe | c | gcc | 15 | 1 | libgcc_ | the GCC support library
+import | pe | cpp | gcc | 40 | 1 | libstdc++* | the GNU C++ standard library
+import | pe | cpp | gcc | 30 | 1 | libgcc_s* | the GCC runtime DLL (its unwinder: C++ exceptions)
+import | pe | cpp | clang | 40 | 1 | libc++* | the LLVM C++ standard library
+string | elf,macho,pe | cpp | gcc | 40 | 1 | libstdc++ | the GNU C++ standard library
+string | elf | cpp | gcc | 25 | 1 | GLIBCXX_ | versions of the GNU C++ standard library
+string | elf,macho,pe | cpp | clang | 40 | 1 | libc++. | the LLVM C++ standard library
+string | elf,macho,pe | cpp | - | 35 | 1 | __gxx_personality_v0 | the C++ exception personality (Itanium ABI)
+string | elf,macho,pe | cpp | - | 30 | 1 | __cxa_throw | the C++ throw
+string | elf,macho,pe | cpp | - | 25 | 1 | __cxa_begin_catch | the C++ catch
+string | elf,macho,pe | cpp | - | 20 | 1 | __cxa_pure_virtual | a pure virtual function's stub
+string | elf,macho,pe | cpp | - | 20 | 2 | _ZTV | Itanium mangled virtual tables
+string | elf,macho,pe | cpp | - | 20 | 2 | _ZTI | Itanium mangled type information
+string | elf,macho,pe | cpp | - | 15 | 3 | _ZNSt | Itanium mangled names of the standard library
+string | elf,macho,pe | cpp | - | 15 | 3 | _ZNK | Itanium mangled names of const member functions
+string | elf,macho,pe | cpp | - | 25 | 1 | St9exception | run-time type information of std::exception
+string | elf,macho,pe | cpp | - | 20 | 1 | St9bad_alloc | run-time type information of std::bad_alloc
+
+import | pe | c | gcc | 25 | 1 | cygwin1.dll | the Cygwin runtime
+import | pe | c | gcc | 25 | 1 | msys-2.0.dll | the MSYS2 runtime
+import | pe | cpp | gcc | 40 | 1 | cygstdc++* | the Cygwin C++ standard library
+import | pe | cpp | gcc | 40 | 1 | msys-stdc++* | the MSYS2 C++ standard library
+
+# ---- Watcom, Borland ---------------------------------------------------------------------------------------------------------------
+string | pe,ne,le,mz | c | watcom | 35 | 1 | WATCOM C/C++ | Watcom's runtime banner
+string | pe,ne,le,mz | c | watcom | 35 | 1 | WATCOM International | Watcom's runtime copyright
+string | pe,ne,le,mz | c | watcom | 30 | 1 | Open Watcom | Open Watcom's runtime banner
+string | pe,ne,le,mz | c | watcom | 20 | 1 | _wcpp | Watcom's C++ runtime
+string | pe,ne,le,mz | c | watcom | 25 | 1 | CauseWay | the CauseWay DOS extender Watcom programs ship with
+string | pe,ne,le,mz | c | watcom | 25 | 1 | DOS/4G | the DOS/4GW extender Watcom programs ship with
+string | pe,ne,le,mz | c | borland | 35 | 1 | Borland C++ - Copyright | Borland C++'s startup banner
+string | pe,ne,le,mz | c | borland | 30 | 1 | Borland Intl | Borland C++'s startup copyright
+string | pe,ne,le,mz | c | borland | 25 | 1 | Borland C++ | the Borland C++ runtime
+string | pe | cpp | borland | 40 | 1 | __CPPdebugHook | C++Builder's debugger hook
+import | pe | cpp | borland | 40 | 1 | cc32* | Borland C++'s C++ runtime DLL
+import | pe | c | borland | 25 | 1 | borlndmm.dll | Borland's shared memory manager
+import | pe | pascal | borland | 15 | 1 | borlndmm.dll | Borland's shared memory manager
+string | pe,ne,le,mz | pascal | borland | 40 | 1 | Copyright (c) 1983,9 | Turbo Pascal's copyright
+string | pe,ne,le,mz | pascal | borland | 25 | 1 | Runtime error | the Pascal runtime's error text
+string | pe,ne,le,mz | pascal | borland | 25 | 1 | Turbo Pascal | the Turbo Pascal runtime
+symbol | * | cpp | borland | 0 | 1 | ^@&~$q&~$b | a Borland C++ constructor or destructor
+symbol | * | pascal | delphi | 0 | 1 | ^@&~$qqr | a Borland name with the register convention (Delphi's own)
+symbol | * | cpp | borland | 0 | 1 | ^@&~$q | a Borland mangled name
+
+# ---- Pascal: Delphi, Free Pascal --------------------------------------------------------------------------------------------------------
+section | pe | pascal | delphi | 30 | 1 | CODE | Borland's code section name
+section | pe | pascal | delphi | 15 | 1 | BSS | Borland's bss section name
+string | pe | pascal | delphi | 45 | 1 | Software\\Borland\\Delphi\\RTL | the Delphi RTL's registry key
+string | pe | pascal | delphi | 45 | 1 | SOFTWARE\\Borland\\Delphi\\RTL | the Delphi RTL's registry key
+string | pe | pascal | delphi | 50 | 1 | Embarcadero Delphi | the compiler's version string
+string | pe | pascal | delphi | 30 | 1 | \x07TObject | the root class's name, a Pascal string (run-time type information)
+string | pe | pascal | delphi | 20 | 1 | \x08SysUtils | a unit name, a Pascal string
+string | pe | pascal | delphi | 25 | 1 | \x0fSystem.SysUtils | a unit name, a Pascal string (Delphi XE and later)
+string | pe | pascal | delphi | 15 | 1 | \x0bTInterfacedObject | a class of the RTL, a Pascal string
+string | pe | pascal | delphi | 20 | 1 | FastMM | Delphi's memory manager
+string | pe | pascal | delphi | 20 | 1 | Exception class not found | the VCL runtime's text
+string | pe | pascal | fpc | 50 | 1 | FPC 3. | the Free Pascal compiler's version string
+string | pe,elf,macho | pascal | fpc | 45 | 1 | FPC_ | Free Pascal's runtime symbols
+section | pe | pascal | fpc | 40 | 1 | .fpc | Free Pascal's version section
+string | pe | pascal | fpc | 25 | 1 | FPCRTL | Free Pascal's runtime library
+import | pe | pascal | delphi | 20 | 1 | vcl* | the VCL packages
+import | pe | pascal | delphi | 15 | 1 | rtl* | the Delphi RTL package
+
+# ---- Visual Basic 5 and 6 -------------------------------------------------------------------------------------------------------------------
+import | pe | vb6 | vb | 70 | 1 | msvbvm* | the Visual Basic runtime DLL
+import | pe,ne | vb6 | vb | 60 | 1 | vb400* | the Visual Basic 4 runtime DLL
+import | pe,ne | vb6 | vb | 60 | 1 | vbrun* | the Visual Basic 3 runtime
+string | pe | vb6 | vb | 40 | 1 | VB5! | the Visual Basic program header
+string | pe | vb6 | vb | 30 | 1 | ThunRTMain | the Visual Basic runtime's start
+string | pe | vb6 | vb | 25 | 2 | __vba | Visual Basic's runtime functions
+string | pe | vb6 | vb | 20 | 1 | MSVBVM60 | the Visual Basic 6 runtime
+
+# ---- Go --------------------------------------------------------------------------------------------------------------------------------------------------
+string | pe,elf,macho | go | gc | 40 | 1 | \xff Go buildinf:\x08 | the build-info header (64-bit pointers)
+string | pe,elf,macho | go | gc | 40 | 1 | \xff Go buildinf:\x04 | the build-info header (32-bit pointers)
+string | pe,elf,macho | go | gc | 30 | 1 | Go build ID: | the build ID
+string | pe,elf,macho | go | gc | 35 | 1 | \xfb\xff\xff\xff\x00\x00\x01\x08 | the function table header (Go 1.2, instruction quantum 1, pointers of 8 bytes)
+string | pe,elf,macho | go | gc | 35 | 1 | \xfb\xff\xff\xff\x00\x00\x01\x04 | the function table header (Go 1.2, instruction quantum 1, pointers of 4 bytes)
+string | pe,elf,macho | go | gc | 35 | 1 | \xfb\xff\xff\xff\x00\x00\x04\x08 | the function table header (Go 1.2, instruction quantum 4, pointers of 8 bytes)
+string | pe,elf,macho | go | gc | 35 | 1 | \xfb\xff\xff\xff\x00\x00\x04\x04 | the function table header (Go 1.2, instruction quantum 4, pointers of 4 bytes)
+string | pe,elf,macho | go | gc | 35 | 1 | \xfa\xff\xff\xff\x00\x00\x01\x08 | the function table header (Go 1.16, instruction quantum 1, pointers of 8 bytes)
+string | pe,elf,macho | go | gc | 35 | 1 | \xfa\xff\xff\xff\x00\x00\x01\x04 | the function table header (Go 1.16, instruction quantum 1, pointers of 4 bytes)
+string | pe,elf,macho | go | gc | 35 | 1 | \xfa\xff\xff\xff\x00\x00\x04\x08 | the function table header (Go 1.16, instruction quantum 4, pointers of 8 bytes)
+string | pe,elf,macho | go | gc | 35 | 1 | \xfa\xff\xff\xff\x00\x00\x04\x04 | the function table header (Go 1.16, instruction quantum 4, pointers of 4 bytes)
+string | pe,elf,macho | go | gc | 35 | 1 | \xf0\xff\xff\xff\x00\x00\x01\x08 | the function table header (Go 1.18, instruction quantum 1, pointers of 8 bytes)
+string | pe,elf,macho | go | gc | 35 | 1 | \xf0\xff\xff\xff\x00\x00\x01\x04 | the function table header (Go 1.18, instruction quantum 1, pointers of 4 bytes)
+string | pe,elf,macho | go | gc | 35 | 1 | \xf0\xff\xff\xff\x00\x00\x04\x08 | the function table header (Go 1.18, instruction quantum 4, pointers of 8 bytes)
+string | pe,elf,macho | go | gc | 35 | 1 | \xf0\xff\xff\xff\x00\x00\x04\x04 | the function table header (Go 1.18, instruction quantum 4, pointers of 4 bytes)
+string | pe,elf,macho | go | gc | 35 | 1 | \xf1\xff\xff\xff\x00\x00\x01\x08 | the function table header (Go 1.20, instruction quantum 1, pointers of 8 bytes)
+string | pe,elf,macho | go | gc | 35 | 1 | \xf1\xff\xff\xff\x00\x00\x01\x04 | the function table header (Go 1.20, instruction quantum 1, pointers of 4 bytes)
+string | pe,elf,macho | go | gc | 35 | 1 | \xf1\xff\xff\xff\x00\x00\x04\x08 | the function table header (Go 1.20, instruction quantum 4, pointers of 8 bytes)
+string | pe,elf,macho | go | gc | 35 | 1 | \xf1\xff\xff\xff\x00\x00\x04\x04 | the function table header (Go 1.20, instruction quantum 4, pointers of 4 bytes)
+string | pe,elf,macho | go | gc | 15 | 1 | runtime.gopanic | the Go runtime
+string | pe,elf,macho | go | gc | 10 | 1 | runtime.goexit | the Go runtime
+string | pe,elf,macho | go | gc | 10 | 1 | runtime.main | the Go runtime
+section | elf | go | gc | 40 | 1 | .gopclntab | the function table section
+section | elf | go | gc | 30 | 1 | .go.buildinfo | the build-info section
+section | macho | go | gc | 40 | 1 | __gopclntab | the function table section
+symbol | * | go | gc | 0 | 1 | ^main. | a function of package main
+symbol | * | go | gc | 0 | 1 | ^runtime. | a function of the Go runtime
+symbol | * | go | gc | 0 | 1 | ^go. | a Go compiler symbol
+symbol | * | go | gc | 0 | 1 | ^type: | a Go type symbol
+symbol | * | go | gc | 0 | 1 | ~.(* | a Go method
+
+# ---- Rust --------------------------------------------------------------------------------------------------------------------------------------------
+string | pe,elf,macho | rust | rustc | 30 | 1 | /rustc/ | a path into rustc's own source (panic locations)
+string | pe,elf,macho | rust | rustc | 25 | 1 | rust_begin_unwind | the panic entry
+string | pe,elf,macho | rust | rustc | 25 | 1 | rust_eh_personality | the unwinding personality
+string | pe,elf,macho | rust | rustc | 20 | 1 | RUST_BACKTRACE | the backtrace setting the runtime reads
+string | pe,elf,macho | rust | rustc | 30 | 1 | called `Result::unwrap()` on an `Err` value | the panic text of unwrap
+string | pe,elf,macho | rust | rustc | 30 | 1 | called `Option::unwrap()` on a `None` value | the panic text of unwrap
+string | pe,elf,macho | rust | rustc | 20 | 1 | library/core/src/ | a path into the standard library's source
+string | pe,elf,macho | rust | rustc | 15 | 1 | library/std/src/ | a path into the standard library's source
+string | pe,elf,macho | rust | rustc | 25 | 1 | __rust_alloc | the allocator interface
+string | pe,elf,macho | rust | rustc | 20 | 1 | __rust_dealloc | the allocator interface
+string | pe,elf,macho | rust | rustc | 15 | 1 | core::panicking | the panic module's path
+string | pe,elf,macho | rust | rustc | 15 | 1 | core::fmt | the formatting module's path
+section | elf,macho | rust | rustc | 20 | 1 | .rustc | rustc's metadata section
+symbol | * | rust | rustc | 0 | 1 | ^_ZN&~17h&$E | a Rust (legacy) mangled name
+symbol | * | rust | rustc | 0 | 1 | ^__ZN&~17h&$E | a Rust (legacy) mangled name
+symbol | * | rust | rustc | 0 | 1 | ^_RNv | a Rust (v0) mangled name
+symbol | * | rust | rustc | 0 | 1 | ^_RINv | a Rust (v0) mangled name
+symbol | * | rust | rustc | 0 | 1 | ^_RNC | a Rust (v0) mangled name
+symbol | * | rust | rustc | 0 | 1 | ^_RC | a Rust (v0) mangled name
+symbol | * | rust | rustc | 0 | 1 | ^rust_ | a Rust runtime hook
+symbol | * | rust | rustc | 0 | 1 | ^__rust | a Rust runtime hook
+
+# ---- Swift and Objective-C -------------------------------------------------------------------------------------------------------------
+section | macho | swift | swiftc | 40 | 1 | __swift5_* | Swift's metadata sections
+section | elf | swift | swiftc | 40 | 1 | swift5_* | Swift's metadata sections
+section | pe | swift | swiftc | 40 | 1 | .sw5* | Swift's metadata sections
+string | macho,elf,pe | swift | swiftc | 35 | 1 | libswiftCore | the Swift runtime library
+string | macho,elf,pe | swift | swiftc | 20 | 1 | swift_retain | the Swift runtime's reference counting
+string | macho,elf,pe | swift | swiftc | 15 | 1 | swift_release | the Swift runtime's reference counting
+section | macho | objc | clang | 35 | 1 | __objc_* | Objective-C's metadata sections
+string | macho,elf | objc | clang | 25 | 1 | objc_msgSend | the Objective-C message send
+string | macho | objc | clang | 25 | 1 | libobjc.A.dylib | the Objective-C runtime
+string | macho,elf | objc | clang | 30 | 1 | _OBJC_CLASS_$_ | an Objective-C class symbol
+string | elf | objc | gcc | 25 | 1 | libobjc.so | the Objective-C runtime
+string | elf | objc | gcc | 25 | 1 | __objc_exec_class | the GNU Objective-C runtime's registration
+symbol | * | swift | swiftc | 0 | 1 | ^$s | a Swift mangled name
+symbol | * | swift | swiftc | 0 | 1 | ^_$s | a Swift mangled name
+symbol | * | swift | swiftc | 0 | 1 | ^$S | a Swift mangled name
+symbol | * | swift | swiftc | 0 | 1 | ^_$S | a Swift mangled name
+symbol | * | swift | swiftc | 0 | 1 | ^_T0 | a Swift mangled name
+symbol | * | swift | swiftc | 0 | 1 | ^swift_ | a Swift runtime function
+symbol | * | objc | clang | 0 | 1 | ^-[ | an Objective-C instance method
+symbol | * | objc | clang | 0 | 1 | ^+[ | an Objective-C class method
+symbol | * | objc | clang | 0 | 1 | ^_OBJC_ | an Objective-C metadata symbol
+
+# ---- D, Fortran, Ada, Nim, Zig ---------------------------------------------------------------------------------------------------------
+string | pe,elf,macho | d | dmd | 30 | 1 | _Dmain | the D program's main
+string | pe,elf,macho | d | dmd | 30 | 1 | _d_run_main | druntime's start
+string | pe,elf,macho | d | dmd | 25 | 1 | rt.dmain2 | druntime's module of the start
+string | pe,elf,macho | d | dmd | 20 | 1 | core.exception | druntime's exception module
+string | pe,elf,macho | d | dmd | 20 | 1 | _d_arraybounds | druntime's bounds check
+string | pe,elf,macho | d | dmd | 20 | 1 | _D4core | a D mangled name of druntime
+section | elf | d | dmd | 30 | 1 | .minfo | D's module info section
+symbol | * | d | dmd | 0 | 1 | ^_D&~core | a D mangled name
+symbol | * | d | dmd | 0 | 1 | ^_D1 | a D mangled name
+symbol | * | d | dmd | 0 | 1 | ^_D2 | a D mangled name
+symbol | * | d | dmd | 0 | 1 | ^_D3 | a D mangled name
+symbol | * | d | dmd | 0 | 1 | ^_D4 | a D mangled name
+symbol | * | d | dmd | 0 | 1 | ^_D5 | a D mangled name
+symbol | * | d | dmd | 0 | 1 | ^_D6 | a D mangled name
+symbol | * | d | dmd | 0 | 1 | ^_D7 | a D mangled name
+symbol | * | d | dmd | 0 | 1 | ^_D8 | a D mangled name
+symbol | * | d | dmd | 0 | 1 | ^_D9 | a D mangled name
+string | pe,elf,macho | fortran | gfortran | 40 | 1 | _gfortran_ | the gfortran runtime's functions
+import | pe | fortran | gfortran | 40 | 1 | libgfortran* | the gfortran runtime DLL
+string | elf,macho | fortran | gfortran | 40 | 1 | libgfortran | the gfortran runtime library
+string | pe,elf,macho | fortran | ifort | 40 | 1 | libifcore | the Intel Fortran runtime
+import | pe | fortran | ifort | 40 | 1 | libifcore* | the Intel Fortran runtime
+string | pe,elf,macho | fortran | ifort | 30 | 1 | forrtl | the Intel Fortran runtime's messages
+string | pe,elf,macho | fortran | ifort | 25 | 1 | for_write_seq_lis | the Intel Fortran runtime's list-directed write
+string | pe,elf,macho | fortran | - | 25 | 1 | Fortran runtime error | a Fortran runtime error text
+string | pe,elf,macho | fortran | - | 20 | 1 | MAIN__ | the Fortran main program symbol
+string | pe,elf,macho | fortran | - | 40 | 1 | libflang | the LLVM Flang runtime
+symbol | * | fortran | gfortran | 0 | 1 | ^_gfortran_ | a gfortran runtime function
+symbol | * | fortran | gfortran | 0 | 1 | ~_MOD_ | a Fortran module procedure
+symbol | * | fortran | ifort | 0 | 1 | ^for_ | an Intel Fortran runtime function
+string | pe,elf,macho | ada | gnat | 40 | 1 | adainit | the Ada elaboration entry
+string | pe,elf,macho | ada | gnat | 40 | 1 | libgnat | the GNAT runtime library
+string | pe,elf,macho | ada | gnat | 30 | 1 | __gnat_ | the GNAT runtime's functions
+string | pe,elf,macho | ada | gnat | 20 | 1 | system__secondary_stack | an Ada runtime package
+symbol | * | ada | gnat | 0 | 1 | ^__gnat_ | a GNAT runtime function
+symbol | * | ada | gnat | 0 | 1 | ^ada__ | an Ada runtime package's function
+string | pe,elf,macho | nim | - | 35 | 1 | NimMain | the Nim program's start
+string | pe,elf,macho | nim | - | 30 | 1 | nimGC_ | the Nim garbage collector
+string | pe,elf,macho | nim | - | 20 | 1 | nim_program_result | the Nim program's exit code
+string | pe,elf,macho | zig | - | 30 | 1 | lib/zig/std/ | a path into Zig's standard library
+string | pe,elf,macho | zig | - | 25 | 1 | zig_panic | Zig's panic entry
+symbol | * | zig | - | 0 | 1 | ^__zig_ | a Zig runtime function
+
+# ---- .NET ---------------------------------------------------------------------------------------------------------------------------------------
+format | dotnet | csharp | roslyn | 50 | 1 | dotnet | a .NET assembly (C# is its common language: no other language's marks are in it)
+string | dotnet | csharp | roslyn | 30 | 1 | Microsoft.CodeAnalysis.EmbeddedAttribute | the C# compiler's embedded attribute
+string | dotnet | csharp | roslyn | 15 | 1 | <>c__DisplayClass | the C# compiler's closure class
+string | dotnet | csharp | roslyn | 30 | 1 | <Main>$ | the C# compiler's top-level statements entry
+string | dotnet | fsharp | fsc | 50 | 1 | FSharp.Core | the F# core library
+string | dotnet | fsharp | fsc | 40 | 1 | FSharpInterfaceDataVersionAttribute | the F# signature data
+string | dotnet | vbnet | roslyn | 50 | 1 | Microsoft.VisualBasic | the Visual Basic runtime library
+string | dotnet | vbnet | roslyn | 25 | 1 | StandardModuleAttribute | the attribute Visual Basic's Module gets
+string | dotnet | vbnet | roslyn | 10 | 1 | MyApplication | the Visual Basic application framework
+string | dotnet | cppcli | msvc | 45 | 1 | <CrtImplementationDetails> | the C++/CLI runtime support
+string | dotnet | cppcli | msvc | 45 | 1 | <CppImplementationDetails> | the C++/CLI compiler's support
+import | dotnet | cppcli | msvc | 40 | 1 | msvcm* | the C++/CLI mixed-mode runtime
+import | dotnet | cppcli | msvc | 30 | 1 | msvcr* | the C runtime a mixed-mode assembly links
+string | dotnet | cppcli | msvc | 30 | 1 | .nativeentry | the native entry of a mixed-mode assembly
+section | dotnet | cppcli | msvc | 30 | 1 | .nep | the native entry section of a mixed-mode assembly
+
+# ---- the JVM ---------------------------------------------------------------------------------------------------------------------------------
+format | class | java | javac | 60 | 1 | class | a class file (Java is the common language of the JVM: no other language's marks are in it)
+string | class | kotlin | kotlinc | 60 | 1 | Lkotlin/Metadata; | Kotlin's metadata annotation
+string | class | kotlin | kotlinc | 30 | 1 | kotlin/jvm/internal/Intrinsics | Kotlin's null checks
+string | class | scala | scalac | 60 | 1 | scala/reflect/ScalaSignature | Scala's signature annotation
+string | class | scala | scalac | 40 | 1 | scala/Predef$ | Scala's predefined object
+string | class | scala | scalac | 30 | 1 | ScalaInlineInfo | Scala's inline info attribute
+string | class | groovy | - | 60 | 1 | groovy/lang/GroovyObject | Groovy's root interface
+string | class | clojure | - | 60 | 1 | clojure/lang/ | Clojure's runtime
+string | class | java | javac | 15 | 1 | java/lang/StringBuilder | the class javac builds string concatenation with
+
+# ---- bundled interpreters --------------------------------------------------------------------------------------------------------------
+import | pe | python | pyinstaller | 20 | 1 | python3*.dll | the Python runtime DLL
+string | pe,elf,macho | python | pyinstaller | 50 | 1 | pyi-runtime-tmpdir | PyInstaller's bootloader option
+string | pe,elf,macho | python | pyinstaller | 50 | 1 | PYZ-00.pyz | PyInstaller's archive
+string | pe,elf,macho | python | pyinstaller | 40 | 1 | _MEIPASS | PyInstaller's extraction folder
+
+# ---- the general manglings, after every language that has a mangling of its own on the same prefix (the first symbol rule that matches wins) ----
+symbol | * | cpp | msvc | 0 | 1 | ^?&~@@ | an MSVC mangled name
+symbol | * | cpp | - | 0 | 1 | ^_Z | an Itanium mangled name
+symbol | * | cpp | - | 0 | 1 | ^__Z | an Itanium mangled name (Mach-O)

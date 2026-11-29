@@ -458,3 +458,14 @@ CB_TEST("coverage.reach.command_parses_its_options", [] {
         CB_CHECK_THROWS_AS(UsageError, cli.run({"reach"}));   // nothing to look at: a usage error (the program's main maps it to exit 2)
     }
 });
+
+CB_TEST("coverage.reach.describe_names_the_language_of_a_native_program", [] {
+    fs::ScopedTempDir tmp("reach-language");
+    const r::Services s = services_in(tmp.path() / "state");
+    const r::Described cpp = r::describe(testing::data_path("formats/testdata/language/msvc_cpp_md.exe"), s);
+    CB_CHECK(cpp.language.starts_with("C++ (MSVC)"));
+    const r::Described c = r::describe(testing::data_path("formats/testdata/language/msvc_c_md.exe"), s);
+    CB_CHECK(c.language.starts_with("C (MSVC)"));
+    write(tmp.path() / "notes.txt", "hello");
+    CB_CHECK(r::describe(tmp.path() / "notes.txt", s).language.empty());   // no program: no language, and nothing is scanned
+});

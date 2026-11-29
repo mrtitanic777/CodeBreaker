@@ -641,3 +641,13 @@ CB_TEST("app.convert.a_retromcp_workspace_folder_is_converted_whole", [] {
 
 }  // namespace
 }  // namespace cb::app::convert
+
+CB_TEST("app.convert.a_program_says_the_language_it_was_written_in_and_what_comes_of_it", [] {
+    const cb::app::convert::Plan cpp = cb::app::convert::standard_planner()(cb::testing::data_path("formats/testdata/language/msvc_cpp_md.exe"));
+    CB_CHECK(cpp.route.has_value());
+    CB_CHECK(cpp.language.find("Written in C++ (MSVC)") == 0);
+    CB_CHECK(cpp.language.find("not wired yet, so it comes back as C") != std::string::npos);   // said plainly: the C back end is the only one for native programs
+    const cb::app::convert::Plan c = cb::app::convert::standard_planner()(cb::testing::data_path("formats/testdata/language/msvc_c_md.exe"));
+    CB_CHECK(c.language.find("Written in C (MSVC)") == 0);
+    CB_CHECK(c.language.find("it comes back as c.") != std::string::npos);
+});

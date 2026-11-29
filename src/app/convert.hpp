@@ -168,6 +168,7 @@ struct Plan {
     std::string refusal;                      // none: the sentence to show instead of "This looks like ... CodeBreaker cannot convert it." (a target that is not supported)
     std::string folder_suffix;                // added to the output folder's name when it is made from the file's name: "_cpp17" gives Converted/Bank_cpp17
     std::string output_name;                  // the output folder's name instead of the input's stem (a folder dropped deep inside a game: the game's)
+    std::string language;                     // a program's source language as detection found it, and what is done about it ("Written in C++ (MSVC): ..."); empty when not established
 };
 using Planner = std::function<Plan(const std::filesystem::path& input)>;
 
@@ -188,6 +189,7 @@ struct Outcome {
     std::vector<State> stages;                 // every state passed through, in order (Identifying first, the final state last)
     std::uint64_t files = 0;                   // Done: files written
     std::string route;                         // the route's name; empty when none was chosen
+    std::string language;                      // the plan's language sentence (a program's source language and the back end it takes)
     std::string checked;                       // Done after a translation: how it was proved ("... printed the same output and exited with the same code")
     std::vector<FunctionRecord> functions;     // Done: the functions of the result a route could name, with what it knows of each (empty: the route does not say)
     bool can_recheck = false;                  // the route can judge the result again ("Check again" in the window)

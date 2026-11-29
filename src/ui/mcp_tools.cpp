@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 #include <set>
 
+#include "formats/language.hpp"
 #include "core/fs.hpp"
 #include "core/sys.hpp"
 #include "core/json.hpp"
@@ -970,7 +971,28 @@ Json Server::Impl::triage(const Json& a) {
     out["path"] = p.string();
     Json is = Json::object();
     for (const char* k : {"found", "platform", "lane", "family", "size"}) is[k] = member(d, k);
+    if (truthy(member(d, "language"))) is["language"] = member(d, "language");
     out["is"] = std::move(is);
+    try {   // the languages it was written in, with the marks each rests on, and the functions by language where the file names them
+        const formats::language::Verdict verdict = formats::language::detect(p);
+        if (!verdict.candidates.empty() || !verdict.parts.empty()) {
+            const formats::language::Table& table = formats::language::Table::standard();
+            Json lang = Json::object();
+            lang["container"] = verdict.container;
+            Json cands = Json::array();
+            for (const formats::language::Candidate& c : verdict.candidates)
+                cands.push_back(Json{{"language", table.display(c.language)}, {"toolchain", c.toolchain == "-" ? Json(nullptr) : Json(table.toolchain_name(c.toolchain))},
+                                     {"confidence", c.confidence}, {"evidence", c.evidence}});
+            lang["candidates"] = std::move(cands);
+            Json parts = Json::array();
+            for (const formats::language::Part& part : verdict.parts)
+                parts.push_back(Json{{"language", table.display(part.language)}, {"functions", part.functions}, {"example", part.example}});
+            lang["functions_by_language"] = std::move(parts);
+            if (!verdict.note.empty()) lang["note"] = verdict.note;
+            out["language"] = std::move(lang);
+        }
+    } catch (const std::exception&) {
+    }
     out["summary"] = member(d, "summary");
     try {
         const Json info = hex_addresses(need(s.inspect, "the inspector")(p));
