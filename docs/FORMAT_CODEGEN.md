@@ -44,8 +44,16 @@ Per description `F`, in `namespace cb::formats::gen::F`:
     differ in sign or width) is one member; a name that is a number in one branch and a structure in the other is one
     member per type, `name_Type`.
   * every struct has `_offset` and `_size` (the bytes it covers, as the engine's node).
-* `struct Parts` (a `bool` per `part NAME`), `struct Vars` (an `std::int64_t` per `$name`), `struct Options { Parts
-  parts; bool all_parts; Vars vars; }`.
+* `struct Parts` (a `bool` per `part NAME`), `struct Vars` (an `std::int64_t` per `$name`), `struct Each` (below),
+  `struct Options { Parts parts; bool all_parts; Vars vars; Each each; }`.
+* `struct Each`: a `std::function<void(const T&)>` per array no expression of the description (or of what it `use`s)
+  names, `Struct_member` (iso9660's `Directory_slots`, orbis's `Tables_symbols`). An array given a function there is
+  streamed: each element is read into a value of its own and handed to the function as it is read, in order, and none
+  is kept (the member is there and empty). The elements handed over are the ones the array would keep: a `try` array's
+  up to the one that fails, an `until`'s up to and including the one that ends it (the condition sees the element just
+  read). A reader that walks a table once (a directory's records, a symbol table, the records of an object) builds
+  nothing it does not keep. What the function throws comes out of the read as it was thrown, even from under a `try`
+  (which leaves out what the data does not hold, never what the reader says of it).
 * `File read(ByteView data, const Options& = {})` (the root struct at 0) and `T read_T(ByteView data, std::uint64_t at,
   const Options& = {})` for every struct (the engine's `ReadOptions::root` and `::at`).
 * `values(data)`: what `read()` gives as (path, value) pairs in the engine tree's terms (a number its value, a str, bytes or
