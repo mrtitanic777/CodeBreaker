@@ -152,6 +152,20 @@ CB_TEST("java.decompiler.structs.every_class_of_a_jar_is_read_as_the_original_re
     }
 });
 
+CB_TEST("java.decompiler.structs.bytecode_version_follows_the_class_file_major_version", [] {
+    CB_CHECK_EQ(bytecode_version_of(45), cc::BYTECODE_JAVA_LE_4);
+    CB_CHECK_EQ(bytecode_version_of(48), cc::BYTECODE_JAVA_LE_4);
+    CB_CHECK_EQ(bytecode_version_of(49), cc::BYTECODE_JAVA_5);
+    CB_CHECK_EQ(bytecode_version_of(50), cc::BYTECODE_JAVA_6);
+    CB_CHECK_EQ(bytecode_version_of(51), cc::BYTECODE_JAVA_7);
+    CB_CHECK_EQ(bytecode_version_of(52), cc::BYTECODE_JAVA_8);
+    CB_CHECK_EQ(bytecode_version_of(53), cc::BYTECODE_JAVA_9);
+    CB_CHECK_EQ(bytecode_version_of(55), cc::BYTECODE_JAVA_11);
+    CB_CHECK_EQ(bytecode_version_of(61), cc::BYTECODE_JAVA_17);
+    CB_CHECK_EQ(bytecode_version_of(65), cc::BYTECODE_JAVA_21);
+    for (int major = 52; major < 80; ++major) CB_CHECK(bytecode_version_of(major) >= cc::BYTECODE_JAVA_8 && bytecode_version_of(major + 1) == bytecode_version_of(major) + 1);   // lambdas (Java 8 and later) are read for every release
+});
+
 CB_TEST("java.decompiler.structs.types_and_descriptors", [] {
     const VarType t = VarType::parse("[[Ljava/lang/String;");
     CB_CHECK(t.type == cc::TYPE_OBJECT && t.array_dim == 2 && t.value == "java/lang/String" && t.to_string() == "[[Ljava/lang/String;");

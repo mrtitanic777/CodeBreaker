@@ -127,15 +127,17 @@ StructMethod* StructClass::get_method(const std::string& key) const { return met
 
 StructMethod* StructClass::get_method(const std::string& name, const std::string& descriptor) const { return get_method(unique_key(name, descriptor)); }
 
-int StructClass::bytecode_version() const {
-    switch (major_) {
-        case 52: return cc::BYTECODE_JAVA_8;
+int bytecode_version_of(int major) {
+    if (major >= 52) return cc::BYTECODE_JAVA_8 + (major - 52);   // 52 is Java 8, 53 Java 9 ...: a later release has what the earlier ones have
+    switch (major) {
         case 51: return cc::BYTECODE_JAVA_7;
         case 50: return cc::BYTECODE_JAVA_6;
         case 49: return cc::BYTECODE_JAVA_5;
         default: return cc::BYTECODE_JAVA_LE_4;
     }
 }
+
+int StructClass::bytecode_version() const { return bytecode_version_of(major_); }
 
 // ---- StructContext
 

@@ -15,6 +15,12 @@ inline constexpr int BYTECODE_JAVA_5 = 2;
 inline constexpr int BYTECODE_JAVA_6 = 3;
 inline constexpr int BYTECODE_JAVA_7 = 4;
 inline constexpr int BYTECODE_JAVA_8 = 5;
+// Java 9 and later: one step for each class-file major version (53 is Java 9, 54 is 10 ...). Every test is "this version or later", so a
+// release newer than the ones named here still lands above BYTECODE_JAVA_8.
+inline constexpr int BYTECODE_JAVA_9 = 6;
+inline constexpr int BYTECODE_JAVA_11 = BYTECODE_JAVA_9 + 2;
+inline constexpr int BYTECODE_JAVA_17 = BYTECODE_JAVA_9 + 8;
+inline constexpr int BYTECODE_JAVA_21 = BYTECODE_JAVA_9 + 12;
 
 // VARIABLE TYPES
 
