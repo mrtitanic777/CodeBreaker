@@ -32,6 +32,9 @@ struct Uses {
     std::map<std::string, std::map<std::int64_t, std::map<std::pair<int, std::string>, std::int64_t>>> fields;
     // {table: {offset: {element type as L2 JSON text: uses}}}: a byte array inside the block, indexed (p + i + k)
     std::map<std::string, std::map<std::int64_t, std::map<std::string, std::int64_t>>> arrays;
+    // {table: {offset: {size: stores}}}: of `fields`, the uses that store into the place. A store wider than the reads at its offset is
+    // the narrower field stored through a cast of its address (`*(WORD __far *)&p->f_3 = 0`) where it overlaps no other field.
+    std::map<std::string, std::map<std::int64_t, std::map<int, std::int64_t>>> stores;
     std::map<std::string, bool> conflict;
 };
 void collect(const Json& doc, const ImportNames& imports, Uses& uses);

@@ -374,19 +374,33 @@ void collect(const Json& doc, const ImportNames& imports, Uses& uses) {
     // each pointer's fields on their own, then added to its table's where they agree with them (a pointer whose fields disagree --
     // two sizes at an offset, an overlap -- is left out: it keeps its type, and the others' structure stands)
     std::map<std::string, Uses> each;
-    std::function<bool(Json&)> visit = [&](Json& n) {
-        if (const auto f = s16_field(n, pointers)) {
-            const int size = s16_size(*f->type);
-            const std::string& table = pointers.at(f->pointer);
-            Uses& one = each[f->pointer];
-            one.fields[table];
-            if (size == 0) one.conflict[table] = true;
-            else if (f->index != nullptr) ++one.arrays[table][f->offset][json::dump(*f->type, json::Style::Compact)];
-            else ++one.fields[table][f->offset][{size, json::dump(*f->type, json::Style::Compact)}];
-            if (f->index != nullptr) {
-                Json index = *f->index;
-                s16_walk(index, visit);
+    std::function<bool(Json&)> visit;
+    const auto record = [&](const S16Field& f, bool store) {
+        const int size = s16_size(*f.type);
+        const std::string& table = pointers.at(f.pointer);
+        Uses& one = each[f.pointer];
+        one.fields[table];
+        if (size == 0) one.conflict[table] = true;
+        else if (f.index != nullptr) ++one.arrays[table][f.offset][json::dump(*f.type, json::Style::Compact)];
+        else {
+            ++one.fields[table][f.offset][{size, json::dump(*f.type, json::Style::Compact)}];
+            if (store) ++one.stores[table][f.offset][size];
+        }
+        if (f.index != nullptr) {
+            Json index = *f.index;
+            s16_walk(index, visit);
+        }
+    };
+    visit = [&](Json& n) {
+        // (a store into a field: told apart, for a store wider than the field's reads)
+        if (n.value("node", "") == "Assign" && n.contains("target") && n.contains("value"))
+            if (const auto f = s16_field(n["target"], pointers); f && !f->address) {
+                record(*f, true);
+                s16_walk(n["value"], visit);
+                return true;
             }
+        if (const auto f = s16_field(n, pointers)) {
+            record(*f, false);
             return true;
         }
         return false;
@@ -398,14 +412,19 @@ void collect(const Json& doc, const ImportNames& imports, Uses& uses) {
         Uses merged;
         if (const auto f = uses.fields.find(table); f != uses.fields.end()) merged.fields[table] = f->second;
         if (const auto a = uses.arrays.find(table); a != uses.arrays.end()) merged.arrays[table] = a->second;
+        if (const auto s = uses.stores.find(table); s != uses.stores.end()) merged.stores[table] = s->second;
         for (const auto& [offset, types] : one.fields.at(table))
             for (const auto& [t, n] : types) merged.fields[table][offset][t] += n;
+        if (const auto s = one.stores.find(table); s != one.stores.end())
+            for (const auto& [offset, sizes] : s->second)
+                for (const auto& [z, n] : sizes) merged.stores[table][offset][z] += n;
         if (const auto a = one.arrays.find(table); a != one.arrays.end())
             for (const auto& [offset, types] : a->second)
                 for (const auto& [t, n] : types) merged.arrays[table][offset][t] += n;
         if (!decide(merged).contains(table)) continue;
         uses.fields[table] = std::move(merged.fields[table]);
         if (merged.arrays.contains(table)) uses.arrays[table] = std::move(merged.arrays[table]);
+        if (merged.stores.contains(table)) uses.stores[table] = std::move(merged.stores[table]);
     }
 }
 
@@ -440,24 +459,43 @@ Structs decide(const Uses& uses) {
                 end = offset + a->second.second;
                 continue;
             }
-            std::set<int> sizes;
+            std::map<int, std::int64_t> sizes;   // size -> uses
+            for (const auto& [st, n] : types) sizes[st.first] += n;
+            const int narrow = sizes.begin()->first;
+            // (a wider size only stored into, overlapping nothing after: the narrower field, stored through its address)
+            int widest = narrow;
+            const auto stored = [&](int z) -> std::int64_t {
+                const auto s = uses.stores.find(table);
+                if (s == uses.stores.end()) return 0;
+                const auto o = s->second.find(offset);
+                if (o == s->second.end()) return 0;
+                const auto c = o->second.find(z);
+                return c == o->second.end() ? 0 : c->second;
+            };
+            bool sizes_ok = true;
+            for (const auto& [z, n] : sizes)
+                if (z != narrow) {
+                    if (stored(z) != n) sizes_ok = false;
+                    widest = std::max(widest, z);
+                }
+            if (const auto next = all.upper_bound(offset); next != all.end() && next->first < offset + widest) sizes_ok = false;
+            if (!sizes_ok || offset < end) {   // (two sizes at one offset read, or overlapping the field before or after)
+                ok = false;
+                break;
+            }
             std::string best, bytes;
             std::int64_t best_n = -1;
             for (const auto& [st, n] : types) {
-                sizes.insert(st.first);
+                if (st.first != narrow) continue;
                 if (s16_bytes(json::parse(st.second))) bytes = st.second;
                 else if (n > best_n) {
                     best = st.second;
                     best_n = n;
                 }
             }
-            if (sizes.size() != 1 || offset < end) {   // (two sizes at one offset, or overlapping the field before)
-                ok = false;
-                break;
-            }
             const std::string type = best_n >= 0 ? best : bytes;
             list.push_back({{"name", s16_field_name(offset)}, {"offset", offset}, {"type", json::parse(type)}});
-            end = offset + *sizes.begin();
+            end = offset + narrow;
         }
         if (!ok || list.empty()) continue;
         const std::string name = "s_" + (table.starts_with("g_") ? table.substr(2) : table);
@@ -497,14 +535,28 @@ int name(Json& doc, const ImportNames& imports, const Structs& structs) {
         std::set<std::string> misfit;
         Json scan = doc;
         std::function<bool(Json&)> check = [&](Json& n) {
-            const auto f = s16_field(n, pointers);
+            bool store = false;
+            std::optional<S16Field> f;
+            if (n.value("node", "") == "Assign" && n.contains("target") && n.contains("value"))
+                if (auto t = s16_field(n["target"], pointers); t && !t->address) {
+                    f = t;
+                    store = true;
+                    s16_walk(n["value"], check);
+                }
+            if (!f) f = s16_field(n, pointers);
             if (!f) return false;
             bool fits = false;
-            for (const Json& field : structs.at(pointers.at(f->pointer)).type["fields"]) {
+            const Json& all_fields = structs.at(pointers.at(f->pointer)).type["fields"];
+            for (const Json& field : all_fields) {   // (a wide store reaching the next field fits nothing)
+                const std::int64_t at = field["offset"].get<std::int64_t>();
+                if (at > f->offset && at < f->offset + s16_size(*f->type)) misfit.insert(f->pointer);
+            }
+            for (const Json& field : all_fields) {
                 if (field["offset"].get<std::int64_t>() != f->offset) continue;
                 const bool array = field["type"].value("kind", "") == "array";
+                // (a store wider than the field: through its address, as decide allowed it)
                 fits = f->index != nullptr ? array && s16_size(field["type"]["elem"]) == s16_size(*f->type)
-                                           : !array && s16_size(field["type"]) == s16_size(*f->type);
+                                           : !array && (s16_size(field["type"]) == s16_size(*f->type) || (store && s16_size(field["type"]) < s16_size(*f->type)));
             }
             if (!fits) misfit.insert(f->pointer);
             if (f->index != nullptr) {
@@ -541,6 +593,12 @@ int name(Json& doc, const ImportNames& imports, const Structs& structs) {
                 Json sel = {{"node", "Select"}, {"type", t ? *t : Json()}, {"obj", through(f->pointer)}, {"sym", {{"kind", "field"}, {"name", s16_field_name(f->offset)}}}};
                 if (t && f->index == nullptr && !array && s16_size(*t) == s16_size(*f->type)) {   // (a store: C converts the value)
                     n["target"] = std::move(sel);
+                    ++named;
+                } else if (t && f->index == nullptr && !array && s16_size(*t) < s16_size(*f->type)) {   // *(WORD __far *)&p->f_3 = ...
+                    const Json wide = *f->type;
+                    Json addr = {{"node", "Unary"}, {"type", {{"kind", "ptr"}, {"space", "far"}, {"to", *t}}}, {"op", "&"}, {"x", std::move(sel)}};
+                    n["target"] = {{"node", "Unary"}, {"type", wide}, {"op", "*"},
+                                   {"x", {{"node", "Cast"}, {"type", {{"kind", "ptr"}, {"space", "far"}, {"to", wide}}}, {"x", std::move(addr)}}}};
                     ++named;
                 } else if (t && f->index != nullptr && array && s16_size((*t)["elem"]) == s16_size(*f->type)) {
                     Json index = *f->index;

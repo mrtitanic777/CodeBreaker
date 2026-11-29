@@ -569,6 +569,15 @@ void p_far_concat_casts(Nodes& nodes, const std::set<std::string>&) {
              (v.get("node") == "Binary" && vt.get("kind") == "ptr" && vt.get("space") == "far")) &&
             R.fullmatch(type_text(e.get("type"))))
             now->marks[id(e)] = "_far";
+        // ... and the address of a field reached through a far pointer (decompile/structs16's `*(WORD __far *)&p->f_3 = 0`: a store
+        // wider than the field), which is far whatever L2 types it
+        if (py::truthy(ct) && ct.get("kind") == "ptr" && ct.get("space") == "far" && v.get("node") == "Unary" && v.get("op") == "&" && !in_whole(v)) {
+            const X sel = at(v, "x");
+            const X obj = sel.get("node") == "Select" ? at(sel, "obj") : X();
+            const X ptr = !obj.is_none() && obj.get("node") == "Unary" && obj.get("op") == "*" ? at(obj, "x") : X();
+            const X pt = !ptr.is_none() ? ptr.get("type") : X();
+            if (py::truthy(pt) && pt.get("kind") == "ptr" && pt.get("space") == "far" && R.fullmatch(type_text(e.get("type")))) now->marks[id(e)] = "_far";
+        }
     }
 }
 

@@ -167,7 +167,7 @@ static uint4 int21_ax_dx_ds(uint2 ax, uint2 dx, uint2 ds) { codebreaker_int.ax =
 #define g_027e (*(int2 *)0x27e)
 #define g_0280 (*(uint2 *)0x280)
 #define g_0282 (*(int2 *)0x282)
-typedef _Packed struct s_0010 { int2 f_0; uint1 _pad_2[1]; xunknown2 f_3; uint2 f_5; int2 f_7; xunknown2 f_9; xunknown2 f_b; uint2 f_d; int2 f_f; } s_0010;
+typedef _Packed struct s_0010 { int2 f_0; uint1 _pad_2[1]; uint1 f_3; uint1 _pad_4[1]; uint2 f_5; int2 f_7; xunknown2 f_9; xunknown2 f_b; uint2 f_d; int2 f_f; uint1 _pad_11[5250]; xunknown1 f_1493[0x40c]; uint2 f_189f; uint2 f_18a1; int2 f_18a3; } s_0010;
 #define g_0010 ((int2 *)0x10)
 #define iRam1050035f (*(int2 __far *)(((uint4)(uint2)((uint4)(void __far *)&___EXPORTEDSTUB >> 16) << 16) | 0x35f))
 #define uRam10500071 (*(uint2 __far *)(((uint4)(uint2)((uint4)(void __far *)&___EXPORTEDSTUB >> 16) << 16) | 0x71))

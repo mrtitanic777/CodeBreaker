@@ -647,3 +647,41 @@ among them: its every function's outcome as fix 12's), LZEXPAND's differs; `regr
 field addresses, the decompiler's structure with its stores, a pointer left out), decompile area 399/399, engine.pipeline 27/27 against
 the main checkout's settings (lzexpand.h golden: s_0010's field types), build.source_* 7/7, engine.win16.* 15/15; the default unity
 cb_tests builds.
+
+### Fix 14: LZRead folded in -- a wider store at a field is through its address (decompile/structs16, Logan's answer)
+
+Logan (2026-11-28): a byte read and a wider store at the same offset are the narrower field, the store written through a cast of its
+address, only where the store overlaps no other field. structs16 now tells a field's stores from its reads; at an offset read at one
+size and also stored at a wider one, the field is the read's size, and each wider store is `*(WORD __far *)&p->f_3 = 0` -- where the
+store reaches no other field (else the pointer that makes it is left out, fix 13). LZInit's word store of the flags and LZRead's byte
+reads of them (`flags & 1`) now agree, so LZRead's pointer is the table's structure: its window `p->f_1493[i]`, the kept address
+`puVar1 = &lpMem->f_d`, and the fields at 0x189f, 0x18a1 and 0x18a3 (the curated wWinFill and base).
+
+    s_0010 { int f_0; BYTE _pad_2[1]; BYTE f_3; BYTE _pad_4[1]; WORD f_5; int f_7; WORD f_9; WORD f_b; WORD f_d; int f_f;
+             BYTE _pad_11[5250]; BYTE f_1493[0x40c]; WORD f_189f; WORD f_18a1; int f_18a3; }
+    (curated: hf; alg; flags; _r04; cbOrig; cbFile; pos; inbuf[0x402]; ring[0x1080]; win[0x400]; s_flags ... s_putp; wWinFill; base)
+
+The window runs to the next field the module reads (0x189f): the save area the curated knows between them (0x1893..0x189e) is reached
+only by the state functions, which take the pointer as two words (sub_5_*), so it is padding here. The DWORDs (cbOrig, pos, base) are
+still two words each.
+
+The first build wrote LZInit's store `*(WORD *)&lpMem->f_3 = 0`: a near cast, which in the medium model stores through DS -- the C back
+end writes a cast far only for a four-byte number or far pointer arithmetic (fix 8). The address of a field reached through a far pointer
+is now written far too (passes2 far_concat_casts): `*(WORD __far *)&lpMem->f_3 = 0`, `mov word ptr es:[si + 3], 0` as the original.
+
+| kind | after fix 13 | after fix 14 |
+|---|---:|---:|
+| names | 1,014 | 1,014 |
+| types | 71 | 36 |
+| expressions | 497 | 406 |
+| constants | 141 | 126 |
+| comments | 168 | 168 |
+| files | 21 | 21 |
+| control | 4 | 4 |
+
+Fields by byte offset 62 -> 0 in the paired functions (types), the hex offsets with them (constants), their casts (expressions).
+
+Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB modules; 13 images byte-identical to fix 11's (and so to
+fixes 12 and 13's), USER's of fix 12's size with every function's outcome as fix 12's, LZEXPAND's differs; `regress all15 --runs 1` PASS (5m46s; USER C 579 / gated 37, GDI 133 / 16, LZEXPAND 32 / 0);
+decompile.structs16.* 3/3 (one new), decompile area 400/400, translate.native_l2.* 64/64, engine.pipeline 27/27 against the main
+checkout's settings (lzexpand.h golden: s_0010), build.source_* 7/7, engine.win16.* 15/15; the default unity cb_tests builds.

@@ -130,3 +130,37 @@ CB_TEST("decompile.structs16.arrays_field_addresses_and_the_decompiler_s_own_str
 });
 
 }  // namespace
+
+namespace {
+
+CB_TEST("decompile.structs16.a_wider_store_at_a_field_is_through_its_address", [] {
+    const s16::ImportNames imports = {{"KERNEL_18", "GlobalLock"}};
+    const Json u8 = {{"kind", "u8"}}, u16 = {{"kind", "u16"}}, u32 = {{"kind", "u32"}};
+    const auto fn = [&](const char* p, Json last) {
+        return Json{{"node", "MethodDecl"},
+                    {"body", Json::array({s16t_assign(s16t_local("h", kS16I16), s16t_table(s16t_local("i", kS16I16))),
+                                          s16t_assign(s16t_local(p, kS16Far), s16t_lock(s16t_local("h", kS16I16))), std::move(last)})}};
+    };
+    const Json one = {{"node", "Lit"}, {"type", kS16I16}, {"value", 0}};
+    // f reads the byte at 3 and the word at 5; g stores a word at 3 (the byte and the one after it, free); k stores four bytes at 3,
+    // over the word at 5: left out
+    Json f = fn("p", {{"node", "Return"}, {"expr", s16t_field("p", 3, u8)}});
+    f["body"].push_back({{"node", "Return"}, {"expr", s16t_field("p", 5, u16)}});
+    Json g = fn("q", s16t_assign(s16t_field("q", 3, u16), one));
+    Json k = fn("r", s16t_assign(s16t_field("r", 3, u32), one));
+    s16::Uses uses;
+    s16::collect(f, imports, uses);
+    s16::collect(g, imports, uses);
+    s16::collect(k, imports, uses);
+    const s16::Structs s = s16::decide(uses);
+    CB_CHECK_EQ(s16::declaration(s.at("g_0010")), std::string("typedef _Packed struct s_0010 { uint1 _pad_0[3]; uint1 f_3; uint1 _pad_4[1]; uint2 f_5; } s_0010;"));
+    CB_CHECK_EQ(s16::name(g, imports, s), 1);
+    const Json& t = g["body"][2]["expr"]["target"];   // *(uint2 __far *)&q->f_3
+    CB_CHECK_EQ(t.value("op", ""), std::string("*"));
+    CB_CHECK_EQ(t["x"].value("node", ""), std::string("Cast"));
+    CB_CHECK_EQ(t["x"]["x"].value("op", ""), std::string("&"));
+    CB_CHECK_EQ(t["x"]["x"]["x"]["sym"].value("name", ""), std::string("f_3"));
+    CB_CHECK_EQ(s16::name(k, imports, s), 0);
+});
+
+}  // namespace
