@@ -51,11 +51,26 @@ std::optional<MlCut> ml_cut(const std::string& text, std::size_t locals) {
     if (locals > 0 && open + locals + 1 < lines.size() && text::trim(lines[open + locals + 1]).empty()) {
         end = open + locals;
     } else {
+        int fields = 0;   // (inside a structure declared over several lines: the passes' `_Packed struct {` ... `} codebreaker_frame;`)
         for (std::size_t k = open + 1; k < lines.size(); ++k) {
             const std::string_view l = text::trim(lines[k]);
+            if (fields > 0) {
+                if (l.starts_with("}")) {
+                    --fields;
+                    if (fields == 0 && !l.ends_with(";")) break;
+                } else if (l.ends_with("{")) {
+                    ++fields;
+                }
+                continue;
+            }
             if (l.empty()) {
                 end = k - 1;
                 break;
+            }
+            if (l.ends_with("{") && (l.find("struct") != std::string_view::npos || l.find("union") != std::string_view::npos) &&
+                l.find('(') == std::string_view::npos) {
+                ++fields;
+                continue;
             }
             if (!ml_declaration(l)) break;   // (no declarations: the statements start at once)
         }
@@ -100,6 +115,10 @@ Measured measure(x86cc::Target target, const std::string& header, const std::vec
     std::error_code ec;
     const bool keep = fs::get_env("CB_L2CC_KEEP").value_or("") == "1";
     for (const BuiltFunction& f : functions) {
+        if (f.stand_in) {   // (not compiled from its text either)
+            ++m.text_fails;
+            continue;
+        }
         if (f.tree == nullptr) {
             note(m.declined, "no tree", f.name);
             continue;
@@ -135,9 +154,13 @@ Measured measure(x86cc::Target target, const std::string& header, const std::vec
         stdfs::remove_all(dir, ec);
         stdfs::create_directories(dir);
         fs::write_text(dir / "m.h", header);
+        // (read once before either way is timed: the first open of a file just written pays for the system's look at it, and the
+        // way compiled first would pay that for both)
+        (void)fs::read_file(dir / "m.h");
         Unit unit{.header = std::string(kInclude), .functions = {const_cast<translate::ir::Node*>(f.tree)}, .period16 = spelling.period16};
         unit.definitions[f.name] = definition;
         if (f.handed != nullptr) unit.handed[f.name] = *f.handed;
+        if (!f.words.empty()) unit.words[f.name] = f.words;
         const auto l2_start = std::chrono::steady_clock::now();
         const Result l2 = compile(target, unit, "u.c", f.flags, dir, environment);
         const double l2_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - l2_start).count();
@@ -174,6 +197,7 @@ Measured measure(x86cc::Target target, const std::string& header, const std::vec
         const Bytes from_text = fs::read_file(dir / "u.obj");
         if (!l2.failed.empty() && !rewrite.empty()) {   // (a name the passes declared or rewrote: what the tree holds is not it)
             note(m.rewritten, rewrite, f.name);
+            if (keep) continue;   // (its folder kept, to be looked at)
         } else if (!l2.failed.empty()) {
             const std::string refused = l2.failed.substr(l2.failed.find(": ") + 2);
             note(m.declined, "front end: " + refused, f.name);
@@ -186,6 +210,7 @@ Measured measure(x86cc::Target target, const std::string& header, const std::vec
             if (own_head) ++m.own_heads;
             if (!rewrite.empty()) ++m.same_rewritten;
             if (l2.handed > 0) ++m.with_handed;
+            if (!f.words.empty()) ++m.with_words;
             m.handed += l2.handed;
         } else if (!rewrite.empty()) {   // (the tree does not hold what the passes wrote: not a fault of the lowering)
             note(m.rewritten, rewrite, f.name);
@@ -208,9 +233,10 @@ std::string report(const std::string& module, const Measured& m) {
         "{}: through L2 on the build's path: {} the same, {} different, {} declined, {} rewritten after the tree, {} not compiled from "
         "their text; the same ones compiled in {} ms through L2, {} ms from their text; their casts' types {} made from the tree, {} "
         "read from text; of the same, {} with the head and locals the module's passes wrote, {} whose statements the passes "
-        "rewrote to the same code, {} with {} nodes built from the text the C back end's passes gave them\n",
+        "rewrote to the same code, {} with {} nodes built from the text the C back end's passes gave them, {} with words as the "
+        "build's text passes wrote them\n",
         module, m.same, m.different, declined, rewritten, m.text_fails, static_cast<long>(m.l2_ms), static_cast<long>(m.text_ms),
-        m.types_made, m.types_read, m.own_heads, m.same_rewritten, m.with_handed, m.handed);
+        m.types_made, m.types_read, m.own_heads, m.same_rewritten, m.with_handed, m.handed, m.with_words);
     auto named = [&m](const std::string& what) {   // (the functions, after what)
         const auto it = m.functions.find(what);
         if (it == m.functions.end()) return std::string();

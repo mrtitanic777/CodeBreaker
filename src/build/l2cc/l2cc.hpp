@@ -22,6 +22,8 @@
 
 namespace cb::build::l2cc {
 
+using Words = std::map<std::string, std::string, std::less<>>;
+
 struct Unit {
     std::string header;                                // the unit's declarations, as C text (an L2 Module's `header`)
     std::vector<translate::ir::Node*> functions;       // MethodDecls
@@ -35,6 +37,10 @@ struct Unit {
     // cast's type, a statement left out, a line written before or after one), by function: those nodes are built from that text,
     // read as C as a macro's list is -- the very text the text path compiles there.
     std::map<std::string, std::vector<translate::native_l2::Handed>, std::less<>> handed;
+    // What the build's own text passes wrote in place of a word of a function's text (by function): a name or a literal as the
+    // tree's text spells it (`func_0x00011234`, `in_AX`, `0x4031a0`), each of its uses written as that text (`sub_11_1234`, `0`,
+    // `((int4)&DAT_004031a0)`) -- read as C as a handed text is, in the tree's nodes and in the passes' texts alike.
+    std::map<std::string, Words, std::less<>> words;
 };
 
 struct Result {

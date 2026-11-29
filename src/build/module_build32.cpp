@@ -32,7 +32,8 @@ namespace {
 // CB_L2CC_MEASURE=1: each function compiled again through L2 (build/l2cc/measure.hpp) beside what the build compiled -- its tree
 // against the build's final text, with the build's header and options; the counts in <folder>/l2cc.txt. Nothing the build makes changes.
 void measure_through_l2_32(const std::string& module, const ct::Compilable32& m, functions::FunctionBuilder& builder,
-                           const std::map<std::string, std::string>& stems, const std::string& header, const Env& env, const stdfs::path& folder) {
+                           const std::map<std::string, std::string>& stems, const std::string& header, const Env& env, const stdfs::path& folder,
+                           const std::map<std::string, std::map<std::string, std::string, std::less<>>>& words) {
     const translate::native_l2::Library lib = translate::native_l2::Library::builtin();
     constexpr std::string_view include = "#include \"m.h\"\n\n";
     std::vector<l2cc::BuiltFunction> functions;
@@ -43,6 +44,7 @@ void measure_through_l2_32(const std::string& module, const ct::Compilable32& m,
         f.name = name;
         f.text = made->text.substr(include.size());
         f.flags = made->flags;
+        if (const auto w = words.find(name); w != words.end()) f.words = w->second;   // (the addresses the build relocated)
         if (const std::string* t = m.texts.find(name)) f.passed_text = *t;
         if (const auto it = m.docs.find(name); it != m.docs.end() && it->second != nullptr) {
             try {
@@ -112,6 +114,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     if (!exported.empty()) attempts.push_back(exported);
     attempts.emplace_back();
     std::shared_ptr<decompile::data::Data> d;
+    std::map<std::string, std::map<std::string, std::string, std::less<>>> relocated_words;   // (by function: l2cc::BuiltFunction::words)
     for (const auto& named : attempts) {
         d = std::make_shared<decompile::data::Data>(decompile::data::data32(pe, file_name, at_get, named));
         b.data = d;
@@ -144,6 +147,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
             const auto addresses = constants.find(va.at(n));
             const decompile::data::Relocated relocated = decompile::data::relocate_text(m.texts.at(n), addresses != constants.end() ? addresses->second : std::set<std::uint64_t>(), *d, at_get);
             texts[n] = relocated.text;
+            if (!relocated.words.empty()) relocated_words[n] = relocated.words;
             b.lost_addresses += relocated.lost.size();
         }
     } else {
@@ -152,7 +156,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
     }
     const functions::Compiled compiled = builder.compile_all(cc, cflags, header, texts, placed, folder);
     const std::map<std::string, std::string>& stems = compiled.stems;
-    if (env_text("CB_L2CC_MEASURE") == "1") measure_through_l2_32(b.name, m, builder, stems, header, env, folder);
+    if (env_text("CB_L2CC_MEASURE") == "1") measure_through_l2_32(b.name, m, builder, stems, header, env, folder, relocated_words);
     b.rejected = compiled.dropped;
     std::vector<std::string> objects;
     for (const std::string& n : placed) {

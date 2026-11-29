@@ -207,3 +207,24 @@ CB_TEST("build.l2cc.a_macro_called_is_the_expression_it_stands_for", [] {
                 header + "int f(int a, int b)\n{\n    return CONCAT22(b,a + 1) + CARRY2(a,b) + MAKELONG(b,a) + G;\n}\n",
                 {.header = header, .functions = {fn}}, {"-bt=nt", "-zq"}, false);
 });
+
+CB_TEST("build.l2cc.words_the_build_passes_wrote_and_a_type_given_to_a_macro", [] {
+    if (!x86cc::available()) return;
+    // what a build's text passes write in place of a word of the tree's text (Unit::words): a call by address named, the
+    // unspecified AX result as 0, a constant relocated -- here to a macro whose parameter is a cast's type, given as text
+    const std::string header = "struct S { int pad; int f; };\ntypedef struct S S;\nint g(int);\n#define SEG_PTR(T, p) ((T *)(p))\n";
+    cb::Arena arena;
+    Fn f{arena};
+    f.param("a", i32);
+    ir::Node* called = ir::make(arena, ir::Call{.target = ir::make(arena, ir::Name{.sym = ir::make_sym(ir::SymKind::Function, "func_0x00001234")}),
+                                                .args = {f.name("a")}}, i32);
+    ir::Node* ax = ir::make(arena, ir::Name{.sym = ir::make_sym(ir::SymKind::Local, "in_AX", std::nullopt, false, i32)}, i32);
+    ir::Node* address = ir::make(arena, ir::Lit{.value = std::int64_t{0x4031a0}, .text = "0x4031a0"}, i32);
+    ir::Node* fn = f.function("f", i32, {f.ret(f.bin("+", f.bin("+", called, ax, i32), address, i32))});
+    l2cc::Unit unit{.header = header, .functions = {fn}};
+    unit.words["f"] = {{"func_0x00001234", "g"}, {"in_AX", "0"}, {"0x4031a0", "SEG_PTR(S, a)->f"}};
+    const std::string c = header + "int f(int a)\n{\n    return g(a) + 0 + SEG_PTR(S, a)->f;\n}\n";
+    same_object("words", x86cc::Target::i386, c, unit, {"-bt=nt", "-zq"});
+    same_object("words_other", x86cc::Target::i386, header + "int f(int a)\n{\n    return g(a) + 1 + SEG_PTR(S, a)->pad;\n}\n", unit,
+                {"-bt=nt", "-zq"}, false);
+});

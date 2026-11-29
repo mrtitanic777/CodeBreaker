@@ -484,6 +484,9 @@ private:
 // `sizeof`, strings ...) is an error: the function is declined, never built otherwise.
 
 using Thunk = std::function<BodyBuilder::Value()>;
+// Each argument's words as the text gave them, where it was text (a macro called from a list or a handed text): what a parameter
+// in a cast's type stands for (`SEG_PTR(T, s)`'s `(T __far *)`); none for an argument built from the tree.
+using ArgWords = std::vector<std::optional<std::vector<std::string>>>;
 
 // A cast's type made by the front end from its parts, not read from text: its base (the words `unsigned char`, `void`, a typedef
 // name) and the `*`s over it. When the front end cannot make the base without reading it (a macro, a tag ...), the whole text is
@@ -519,7 +522,8 @@ public:
         return it->second ? &*it->second : nullptr;
     }
 
-    BodyBuilder::Value expand(const std::string& name, const x86cc::Macro& m, std::vector<Thunk> args, Target target);
+    BodyBuilder::Value expand(const std::string& name, const x86cc::Macro& m, std::vector<Thunk> args, Target target,
+                              const ArgWords& words = {});
 
     BodyBuilder& builder() { return b_; }
     TypeCounts types;   // the casts' types made from their parts, and read from their text
@@ -534,8 +538,8 @@ private:
 class MacroParser {
 public:
     MacroParser(Macros& macros, const std::vector<x86cc::MacroToken>& tokens, std::size_t from, std::size_t to,
-                const std::vector<Thunk>& args, Target target)
-        : m_(macros), b_(macros.builder()), t_(tokens), at_(from), end_(to), args_(args), target_(target) {}
+                const std::vector<Thunk>& args, Target target, const ArgWords* words = nullptr)
+        : m_(macros), b_(macros.builder()), t_(tokens), at_(from), end_(to), args_(args), target_(target), words_(words) {}
 
     BodyBuilder::Value whole() {
         BodyBuilder::Value v = comma();
@@ -602,17 +606,36 @@ private:
         }
     }
 
-    static bool type_word(const x86cc::MacroToken& t) {
-        if (t.param >= 0 || t.text.empty()) return false;
-        if (t.text == "*") return true;
-        const char c = t.text.front();
+    static bool type_word(std::string_view t) {
+        if (t.empty()) return false;
+        if (t == "*") return true;
+        const char c = t.front();
         return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+    }
+
+    // The words a token stands for: its own, or a parameter's argument as the text gave it; none when that argument is no text.
+    std::optional<std::vector<std::string>> words_of(const x86cc::MacroToken& t) const {
+        if (t.param < 0) return std::vector<std::string>{t.text};
+        if (words_ == nullptr || static_cast<std::size_t>(t.param) >= words_->size()) return std::nullopt;
+        return (*words_)[static_cast<std::size_t>(t.param)];
+    }
+
+    bool type_word(const x86cc::MacroToken& t) const {
+        const auto w = words_of(t);
+        return w && !w->empty() && std::all_of(w->begin(), w->end(), [](const std::string& x) { return type_word(std::string_view(x)); });
     }
 
     // `(` at at_: a cast's type when what it holds is words (and `*`) and an operand follows its `)`; its `)` then, else none
     std::optional<std::size_t> cast_close() const {
         std::size_t i = at_ + 1;
-        while (i < end_ && type_word(t_[i])) ++i;
+        // (a parameter only in the base, beside a word of the list's own: `(T *)` is a type, `(a)` and `(a * b)` are operands)
+        bool own = false, star = false;
+        while (i < end_ && type_word(t_[i])) {
+            if (t_[i].param >= 0 && star) return std::nullopt;
+            star |= t_[i].param < 0 && t_[i].text == "*";
+            own |= t_[i++].param < 0;
+        }
+        if (!own) return std::nullopt;
         if (i == at_ + 1 || !word(i, ")") || t_[at_ + 1].text == "*") return std::nullopt;
         const std::size_t after = i + 1;
         if (after >= end_) return std::nullopt;
@@ -643,10 +666,13 @@ private:
                     std::string type, base;
                     std::size_t stars = 0;
                     for (std::size_t i = at_ + 1; i < *close; ++i) {
-                        type += (type.empty() ? "" : " ") + t_[i].text;
-                        if (t_[i].text == "*") ++stars;
-                        else if (stars == 0) base += (base.empty() ? "" : " ") + t_[i].text;
-                        else base = "*";   // (a word after a `*`: read as text)
+                        const std::optional<std::vector<std::string>> given = words_of(t_[i]);   // (a parameter: its argument's words)
+                        for (const std::string& w : *given) {
+                            type += (type.empty() ? "" : " ") + w;
+                            if (w == "*") ++stars;
+                            else if (stars == 0) base += (base.empty() ? "" : " ") + w;
+                            else base = "*";   // (a word after a `*`: read as text)
+                        }
                     }
                     at_ = *close + 1;
                     const BodyBuilder::Type ty = made_type(b_, base, stars, type, m_.types);   // (the type is made first)
@@ -730,13 +756,21 @@ private:
         const bool called = next_is("(");
         if (const x86cc::Macro* inner = m_.find(id); inner != nullptr && (inner->params < 0 || called)) {
             std::vector<Thunk> args;
+            ArgWords words;
             if (inner->params >= 0) {
                 ++at_;
                 for (const auto& [from, to] : arguments()) {
-                    args.push_back([this, from, to] { return MacroParser(m_, t_, from, to, args_, target_).whole(); });
+                    args.push_back([this, from, to] { return MacroParser(m_, t_, from, to, args_, target_, words_).whole(); });
+                    std::optional<std::vector<std::string>> given = std::vector<std::string>{};
+                    for (std::size_t k = from; k < to && given; ++k) {
+                        const auto w = words_of(t_[k]);
+                        if (w) given->insert(given->end(), w->begin(), w->end());
+                        else given.reset();
+                    }
+                    words.push_back(std::move(given));
                 }
             }
-            return m_.expand(id, *inner, std::move(args), target_);
+            return m_.expand(id, *inner, std::move(args), target_, words);
         }
         const BodyBuilder::Value fn = b_.name(id, called);
         if (!called) return fn;
@@ -744,8 +778,8 @@ private:
         const auto ranges = arguments();
         const BodyBuilder::Value call = b_.call_start(fn, !ranges.empty());
         if (ranges.empty()) return call;
-        for (std::size_t i = 0; i + 1 < ranges.size(); ++i) b_.call_arg(MacroParser(m_, t_, ranges[i].first, ranges[i].second, args_, target_).whole());
-        return b_.call_end(MacroParser(m_, t_, ranges.back().first, ranges.back().second, args_, target_).whole());
+        for (std::size_t i = 0; i + 1 < ranges.size(); ++i) b_.call_arg(MacroParser(m_, t_, ranges[i].first, ranges[i].second, args_, target_, words_).whole());
+        return b_.call_end(MacroParser(m_, t_, ranges.back().first, ranges.back().second, args_, target_, words_).whole());
     }
 
     Macros& m_;
@@ -754,9 +788,11 @@ private:
     std::size_t at_, end_;
     const std::vector<Thunk>& args_;
     Target target_;
+    const ArgWords* words_;
 };
 
-BodyBuilder::Value Macros::expand(const std::string& name, const x86cc::Macro& m, std::vector<Thunk> args, Target target) {
+BodyBuilder::Value Macros::expand(const std::string& name, const x86cc::Macro& m, std::vector<Thunk> args, Target target,
+                                  const ArgWords& words) {
     const std::size_t want = m.params < 0 ? 0 : static_cast<std::size_t>(m.params);
     if (args.size() != want) throw std::runtime_error(name + " called with " + std::to_string(args.size()) + " arguments");
     if (m.body.empty()) throw std::runtime_error(name + " stands for nothing");
@@ -766,15 +802,16 @@ BodyBuilder::Value Macros::expand(const std::string& name, const x86cc::Macro& m
         const std::string& name;
         ~Done() { set.erase(name); }
     } done{expanding_, name};
-    return MacroParser(*this, m.body, 0, m.body.size(), args, target).whole();
+    return MacroParser(*this, m.body, 0, m.body.size(), args, target, &words).whole();
 }
 
 // ---- the lowering: the builder's calls in the order of the text the C back end writes
 
 class Lowering {
 public:
-    Lowering(BodyBuilder& b, Target target, const translate::native_l2::Library& lib, bool period16, Hand* hand)
-        : b_(b), target_(target), lib_(lib), period16_(period16), hand_(hand), macros_(b) {}
+    Lowering(BodyBuilder& b, Target target, const translate::native_l2::Library& lib, bool period16, Hand* hand, const Words* words)
+        : b_(b), target_(target), lib_(lib), period16_(period16), hand_(hand), words_(words != nullptr && !words->empty() ? words : nullptr),
+          macros_(b) {}
 
     void body(const ir::MethodDecl& m) {
         list(shown(m.body), Next::CloseBrace);
@@ -824,12 +861,32 @@ private:
         ++hand_->placed;
     }
 
-    // An expression from its text, read as C as a macro's list is.
-    BodyBuilder::Value from_text(std::string_view text) {
+    // An expression from its text, read as C as a macro's list is; the words the build's text passes wrote otherwise (Unit::words)
+    // as they wrote them, unless the text is already theirs (`as_written`).
+    BodyBuilder::Value from_text(std::string_view text, bool as_written = false) {
         std::optional<std::vector<x86cc::MacroToken>> tokens = c_tokens(text);
         if (!tokens || tokens->empty()) throw std::runtime_error("a text of the C back end's passes not read here: " + std::string(text));
+        if (words_ != nullptr && !as_written) {
+            std::vector<x86cc::MacroToken> out;
+            out.reserve(tokens->size());
+            for (x86cc::MacroToken& t : *tokens) {
+                const std::string* w = word(t.text);
+                const std::optional<std::vector<x86cc::MacroToken>> by = w != nullptr ? c_tokens(*w) : std::nullopt;
+                if (w != nullptr && (!by || by->empty())) throw std::runtime_error("a text of the build's passes not read here: " + *w);
+                if (by) out.insert(out.end(), by->begin(), by->end());
+                else out.push_back(std::move(t));
+            }
+            *tokens = std::move(out);
+        }
         static const std::vector<Thunk> none;
         return MacroParser(macros_, *tokens, 0, tokens->size(), none, target_).whole();
+    }
+
+    // What the build's text passes wrote in place of a word of the tree's text, if anything.
+    const std::string* word(std::string_view w) const {
+        if (words_ == nullptr) return nullptr;
+        const auto it = words_->find(w);
+        return it == words_->end() ? nullptr : &it->second;
     }
 
     // A cast's type from the text the passes wrote it as: made from its words and `*`s where it is only those, read otherwise.
@@ -972,11 +1029,15 @@ private:
         if (hand_ != nullptr)
             if (const std::string* text = hand_->text_of(n)) return from_text(*text);   // (as the passes wrote it)
         if (const auto* name = ir::get<ir::Name>(n)) {
+            if (const std::string* w = word(name->sym->name)) return from_text(*w, true);   // (as the build's passes wrote it)
             if (const x86cc::Macro* m = macros_.find(name->sym->name); m != nullptr && m->params < 0)   // (a global written as a macro)
                 return macros_.expand(name->sym->name, *m, {}, target_);
             return b_.name(name->sym->name);
         }
         if (const auto* lit = ir::get<ir::Lit>(n)) {
+            if (words_ != nullptr)
+                if (const auto spelled = literal_text(*lit))
+                    if (const std::string* w = word(*spelled)) return from_text(*w, true);
             if (!literal(*lit, target_)) return from_text(*lit->text);   // (a constant the header names: LZERROR_BADINHANDLE ...)
             const Literal l = *literal(*lit, target_);
             const BodyBuilder::Value v = b_.integer(l.value, l.type);
@@ -1006,9 +1067,17 @@ private:
         }
         if (const auto* c = ir::get<ir::Call>(n)) {
             const auto* callee = ir::get<ir::Name>(c->target);
+            std::string function = callee != nullptr ? callee->sym->name : std::string();
+            if (const std::string* w = callee != nullptr ? word(function) : nullptr) {   // (a call the build's passes named: `sub_11_1234`)
+                if (w->empty() || !std::all_of(w->begin(), w->end(), [](char ch) {
+                        return ch == '_' || (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+                    }))
+                    throw std::runtime_error("a call the build's passes wrote as other than a name: " + *w);
+                function = *w;
+            }
             if (callee != nullptr) {
                 // (the period's spelling: CONCAT22(hi, lo) is MAKELONG(lo, hi), CONCAT11 MAKEWORD -- decompile/period16)
-                std::string called = callee->sym->name;
+                std::string called = function;
                 std::vector<const ir::Node*> given(c->args.begin(), c->args.end());
                 if (period16_ && given.size() == 2 && (called == "CONCAT22" || called == "CONCAT11")) {
                     called = called == "CONCAT22" ? "MAKELONG" : "MAKEWORD";
@@ -1020,7 +1089,7 @@ private:
                     return macros_.expand(called, *m, std::move(args), target_);
                 }
             }
-            const BodyBuilder::Value fn = callee != nullptr ? b_.name(callee->sym->name, true) : expr(c->target);
+            const BodyBuilder::Value fn = callee != nullptr ? b_.name(function, true) : expr(c->target);
             const BodyBuilder::Value call = b_.call_start(fn, !c->args.empty());
             if (c->args.empty()) return call;
             for (std::size_t i = 0; i + 1 < c->args.size(); ++i) b_.call_arg(expr(c->args[i]));
@@ -1084,6 +1153,7 @@ private:
     const translate::native_l2::Library& lib_;
     bool period16_;
     Hand* hand_;
+    const Words* words_;
     Macros macros_;
 };
 
@@ -1097,6 +1167,7 @@ public:
             by_name_.emplace(name, method_of(f));
             if (const auto it = unit.handed.find(name); it != unit.handed.end() && !it->second.empty())
                 hands_.emplace(name, hand_of(f, it->second, period16_));
+            if (const auto it = unit.words.find(name); it != unit.words.end() && !it->second.empty()) words_.emplace(name, &it->second);
         }
     }
 
@@ -1110,7 +1181,8 @@ public:
             handed_ += hand->size();
         }
         try {
-            Lowering lowering(builder, target_, lib_, period16_, hand);
+            const auto words = words_.find(function);
+            Lowering lowering(builder, target_, lib_, period16_, hand, words != words_.end() ? words->second : nullptr);
             try {
                 lowering.body(m);
             } catch (...) {
@@ -1137,6 +1209,7 @@ private:
     translate::native_l2::Library lib_;
     std::map<std::string, const ir::MethodDecl*, std::less<>> by_name_;
     std::map<std::string, Hand, std::less<>> hands_;
+    std::map<std::string, const Words*, std::less<>> words_;
     std::string failed_;
     std::size_t types_made_ = 0, types_read_ = 0, handed_ = 0;
 };

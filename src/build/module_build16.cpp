@@ -136,6 +136,9 @@ struct Ctx16 {
     std::map<std::uint32_t, std::vector<std::string>> by_segment;
     std::map<std::string, std::uint32_t> segment_of;
     std::map<std::string, std::string> texts;      // each function's text, its calls by address named
+    // what the build's text passes wrote in place of a word of each function's text (`func_0x00011234` named, `in_AX` as 0), for
+    // compiling the function's tree as the build compiled its text (CB_L2CC_MEASURE=1: l2cc::BuiltFunction::words)
+    std::map<std::string, std::map<std::string, std::string, std::less<>>> words;
     std::map<std::int64_t, Bytes> carried;         // every data segment of the module the build carries
     std::uint32_t autodata = 0;
     std::set<std::string> forced;                  // functions rebuilt from their instructions
@@ -221,6 +224,8 @@ void measure_through_l2(const Ctx16& c) {
         if (!made || !made->text.starts_with("#include \"m.h\"\n\n")) continue;   // (not a function's own compile)
         f.text = made->text.substr(std::string_view("#include \"m.h\"\n\n").size());
         f.flags = made->flags;
+        f.stand_in = c.b.rejected.contains(name);   // (its text did not compile: the build compiled a stand-in in its place)
+        if (const auto w = c.words.find(name); w != c.words.end()) f.words = w->second;
         if (const std::string* t = c.mtexts.find(name)) f.passed_text = decompile::period16::text(*t);
         if (f.tree != nullptr) {
             try {
@@ -255,7 +260,10 @@ void compile_functions(Ctx16& c) {
             const std::string* target = c.by_va.find(va);
             if (target == nullptr) return std::nullopt;
             const auto where = c.segment_of.find(*target);
-            if (!c.m.near.contains(*target) || (where != c.segment_of.end() && where->second == seg)) return *target;
+            if (!c.m.near.contains(*target) || (where != c.segment_of.end() && where->second == seg)) {
+                c.words[name][std::format("func_0x{:08x}", va)] = *target;
+                return *target;
+            }
             return std::nullopt;
         });
         // A function's address stored as two plain words (a window class built on the stack) goes to the function where it lands. On by default (proved by
@@ -277,7 +285,11 @@ void compile_functions(Ctx16& c) {
                 return at->second;
             });
         }
-        c.texts[name] = unspecified_entry_result(std::move(c.texts[name]));
+        {
+            const std::size_t before = c.texts[name].size();
+            c.texts[name] = unspecified_entry_result(std::move(c.texts[name]));
+            if (c.texts[name].size() != before) c.words[name]["in_AX"] = "0";   // (its returns: the declaration goes with the head's text)
+        }
         // (CB_BISECT=<name>:<hex>,<hex>[:<default>]: a window procedure of five words answers only those messages (its fourth word) with its own C; every other
         // goes to `<default>` (sub_1_5D4F, the DefWindowProc-like call of USER's wndprocs) with the same arguments. For finding which message's C breaks a
         // boot: run with a set, and halve it. The function is not run beside the original by the gate (module_build.cpp), whose answer it would differ from.)
