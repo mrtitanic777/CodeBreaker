@@ -10,6 +10,8 @@
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "translate/capability.hpp"
+#include "translate/conform.hpp"
+#include "translate/registry.hpp"
 
 namespace {
 
@@ -82,4 +84,28 @@ CB_TEST("translate.managed.what_java_cannot_carry_is_refused_with_its_reasons", 
         CB_CHECK(r.files.empty());
         for (const char* what : {"struct", "Dictionary", "unsigned", "floating-point"}) CB_CHECK(r.detail.find(what) != std::string::npos);
     }
+});
+
+// The suite's rows for these two paths: every C# program of the conformance corpus written as Java and as C and run beside the reference. None may be wrong or
+// fail to compile (a program the rule set cannot carry is refused with its reason), and the constructs the rule set carries agree.
+CB_TEST("translate.managed.the_conformance_suite_has_rows_for_csharp_as_java_and_as_c", [] {
+    namespace cf = cb::translate::conform;
+    for (const char* tool : {"dotnet", "jdk", "cc"})
+        if (!cf::missing_tool(tool).empty()) return;
+    const cf::Environment environment{cb::config::Config::load(cb::testing::data_path(".."))};
+    const cf::Corpus corpus = cf::Corpus::load(cf::Corpus::default_root(environment.config));
+    cf::Options options;
+    options.backends = {"java", "c"};
+    options.langs = {"csharp"};
+    options.jobs = 4;
+    options.work = mt_work("conform-managed");
+    const std::vector<cf::Result> results = cf::run(environment, corpus, cb::translate::registry::standard(), options);
+    std::size_t agrees[2] = {0, 0};
+    for (const cf::Result& r : results) {
+        if (r.verdict != cf::Verdict::Agrees) std::cerr << r.case_id << " -> " << r.target << ": " << cf::word(r.verdict) << " " << r.detail.substr(0, 300) << std::endl;
+        CB_CHECK(r.verdict == cf::Verdict::Agrees || r.verdict == cf::Verdict::Refused);
+        if (r.verdict == cf::Verdict::Agrees) ++agrees[r.target == "java" ? 0 : 1];
+    }
+    std::cerr << "csharp as java: " << agrees[0] << " agree, as c: " << agrees[1] << " agree, of " << results.size() / 2 << std::endl;
+    CB_CHECK(agrees[0] > 0 && agrees[1] > 0);
 });

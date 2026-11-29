@@ -136,15 +136,18 @@ The same restated L2 feeds both targets, so C# to C is the C back end (`c_java`)
 **What is refused (each with its reason in the judge's detail).** Unsigned integers (`uint`, `byte`, `ushort`: Java has none), structs and enums (value types), `Dictionary`/`HashSet`
 (iteration order is not Java's), a double or float in a string (.NET and Java write them differently), `checked` arithmetic, delegates and lambdas, anonymous classes, indexers
 and operators a program defines, `using`, `as`, a rethrow, `Equals`/`GetHashCode`/`CompareTo` overrides, the `Message` of a library exception (the runtime's own text), a
-library member the table lacks.
+library member the table lacks, and a method that hides a base method without `override` (Java would override it: the conformance
+suite's virtual_dispatch program found it).
 
-**Known departures** (behaviour not reproduced, none met by the corpus): a null string in a concatenation is empty in C# and `null` in Java; a method that hides a base method
-without `override` overrides it in Java; static initialisation runs on first use in Java.
+**Known departures** (behaviour not reproduced, none met by the corpus): a null string in a concatenation is empty in C# and `null` in Java; static initialisation runs on first use in Java.
 
 **Proof.** `translate.java_l2.*` 6/6: the L2 of Java programs (bank, calc, mix, names, zoo) written as Java, compiled with javac and run, print what the JVM printed.
 `translate.managed.*` 14/14: Control, Numbers, Text, Errors, Collections (written for this) and the C# corpus's Shapes, as C# and as Java, and as C# and as C, print the same
 (csc and .NET against javac and the JVM, against clang), and Refused.cs is refused with a reason for each member. The paths are in `capability::paths()` (`translate --list`
 reports C# to Java and C# to C when .NET, a JDK and a C compiler are installed).
+
+**Conformance rows.** The suite has adapters for both paths (`conform_adapters_managed.cpp`): of the 13 C# programs, 1 agrees as Java and as C and 12 are refused with a reason each
+(`translate.managed.the_conformance_suite_has_rows_for_csharp_as_java_and_as_c`: none wrong, none that fails to compile). The refusals are the list above plus what the C# front end declines first.
 
 **What is left of part 1.** C to C# (the plain lowering declines pointers: needs `unsafe`, the address-of and dereference operators and `fixed`; a pointer-free subset needs the
 rule set `c` of the C# back end, printf formats lowered at translation time, C's truth values as bool); Python to C and Java (the Python front end's `py.*` library and its

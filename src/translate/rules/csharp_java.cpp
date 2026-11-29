@@ -405,8 +405,8 @@ private:
             } else if (m == "static") {
                 out.push_back(m);
                 if (is_static != nullptr) *is_static = true;
-            } else if (m == "internal" || m == "virtual" || m == "override" || m == "new" || m == "readonly") {
-                continue;
+            } else if (m == "internal" || m == "virtual" || m == "override" || m == "new" || m == "readonly" || m == "IMPLICIT" || m == "GENERATED") {
+                continue;   // (the last two: a member the compiler made)
             } else if (m == "sealed") {
                 out.push_back("final");
             } else if (m == "const") {
@@ -457,6 +457,19 @@ private:
         if (has(d.mods, "async")) decline("an async method");
         if (has(d.mods, "iterator")) decline("an iterator method (yield)");
         bool is_static = false;
+        if (kind == "method" && !has(d.mods, "override") && !has(d.mods, "static") && d.sym) {   // a method that hides a base method: Java would override it
+            const std::string own = owner->qname.value_or("");
+            std::string up = own;
+            for (int guard = 0; guard < 64; ++guard) {
+                const auto b = base_of_.find(up);
+                if (b == base_of_.end()) break;
+                up = b->second;
+                const auto it = declared_.find(up + "." + d.sym->name);
+                if (it == declared_.end()) continue;
+                for (const SymP& base : it->second)
+                    if (base->params.size() == d.sym->params.size() && !base->is_static) decline("a method that hides " + up + "." + d.sym->name + " without overriding it (Java would override it)");
+            }
+        }
         d.mods = member_mods(d.mods, in_interface, &is_static);
         if (kind == "static_ctor" || kind == "static_init") {
             d.kind = "static_init";

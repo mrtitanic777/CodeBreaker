@@ -244,6 +244,8 @@ Outcome ca_c_java(Job& job) {
 const std::vector<Adapter>& adapters() {
     static const std::vector<Adapter> table = {
         {"c", "java", {"cc"}, ca_java_c},
+        {"c", "csharp", {"dotnet", "cc"}, ca_csharp_as_c},
+        {"java", "csharp", {"dotnet", "jdk"}, ca_csharp_as_java},
         {"cpp17", "java", {"cxx"}, ca_java_cpp17},
         {"cpp17", "csharp", {"dotnet", "cxx"}, ca_csharp_cpp17},
         {"csharp", "java", {"dotnet"}, ca_java_csharp},

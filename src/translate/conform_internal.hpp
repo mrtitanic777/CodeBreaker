@@ -55,6 +55,10 @@ struct Job {
 // Runs a built program (the Java-source back ends' runtimes take the main class from JRT_MAIN) and returns what it printed.
 translate::dotnet::judge::Run run_executable(const std::filesystem::path& exe, const std::string& main_class, std::chrono::seconds timeout = std::chrono::seconds(60));
 
+// The C# programs of the suite written by the Java-shaped back ends, after the rule set csharp (conform_adapters_managed.cpp).
+Outcome ca_csharp_as_java(Job& job);
+Outcome ca_csharp_as_c(Job& job);
+
 // A Refused outcome for a back end's `why` of the form "Decline: ...", a NoCompile outcome for any other.
 Outcome built_or_declined(const std::string& why);
 
