@@ -68,7 +68,7 @@ void register_csharp_cpp17_back_end(Registry& r) {
 void register_java_back_end(Registry& r) {
     r.add(BackEnd{"java",
                   "backends/java",
-                  {{"c", "judge-c-java", "each corpus program run as C and as Java: 184 of 187 C programs equivalent; the C++ programs 7 of 9, two refused", {"cxx", "jdk"}, false}}});
+                  {{"c", "judge-c-java", "each corpus program run as C and as Java: 184 of 187 C programs equivalent; the C++ programs 7 of 9, two refused", {"cxx", "jdk"}, true}}});
     r.add(BackEnd{"java",
                   "backends/java_l2 with rules/csharp_java",
                   {{"csharp", "translate_file", "writes the program as Java, runs it beside the C# program (csc and the installed .NET, javac and the JVM), and compares what they print and their exit code",

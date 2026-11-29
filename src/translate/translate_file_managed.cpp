@@ -289,10 +289,59 @@ Result c_to_csharp(const stdfs::path& input, const stdfs::path& out, const stdfs
     return result;
 }
 
+Result c_to_java(const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const judge_cs_cpp::Environment& environment) {
+    const auto java = java::jar::find_java({});
+    if (!java) throw Error("translating C to Java needs a JDK (java and javac): none found");
+    const judge_cs_cpp::Observer& watch = environment.observer;
+    if (watch.translating) watch.translating(0, 0, fs::to_text(input.filename()));
+    const judge_c_java::ProductionHost made = judge_c_java::make_host({environment.config});
+    const jnj::Host& host = made.host;
+    const std::string name = jnj::class_name(fs::to_text(input.stem()));
+    const stdfs::path judged = work / "judge";
+    Result result;
+    if (host.language_of(input) != "c") {
+        result.verdict = Verdict::Refused;
+        result.detail = "this is C++, and only C is carried to Java here (classes, templates and the library are not)";
+        return result;
+    }
+    jnj::JudgeOptions options;
+    options.name = name;
+    options.language = "c";
+    const stdfs::path files[] = {input};
+    if (watch.checking) watch.checking(0, 1, "Running the C program and its Java translation");
+    const jnj::Verdict v = jnj::judge(host, files, judged, options);
+    if (watch.checking) watch.checking(1, 1, {});
+    switch (v.verdict) {
+        case jnj::Kind::Equivalent: result.verdict = Verdict::Agrees; break;
+        case jnj::Kind::Divergent: result.verdict = Verdict::Differs; break;
+        case jnj::Kind::Refused: result.verdict = Verdict::Refused; break;
+        case jnj::Kind::NoCompile: result.verdict = Verdict::CompileFailed; break;
+        case jnj::Kind::NoOriginal: result.verdict = Verdict::BadInput; break;
+    }
+    if (result.verdict != Verdict::Agrees) {
+        result.detail = std::string(jnj::word(v.verdict)) + ": " + v.reason;
+        return result;
+    }
+    // handed over: the Java, the C runtime's Java sources it builds with, and how
+    fs::make_dirs(out);
+    fs::write_text(out / (name + ".java"), v.java.value_or(""));
+    result.files.push_back(stdfs::path(name + ".java"));
+    for (const stdfs::directory_entry& e : stdfs::recursive_directory_iterator(host.runtime_sources)) {
+        if (!e.is_regular_file() || e.path().extension() != ".java") continue;
+        copy_out(e.path(), out / "crt" / e.path().filename(), result, out);
+    }
+    const stdfs::path note = out / "BUILD.txt";
+    fs::write_text(note, "The Java translation of " + input.filename().string() + " (" + v.tier.value_or("faithful") + " tier).\n\nIt builds with a JDK (Java 17 or later); crt/ is the C runtime in Java.\n\n"
+                         "  javac -d classes crt/*.java " + name + ".java\n  java -cp classes " + name + "\n");
+    result.files.push_back(stdfs::relative(note, out));
+    result.checked = "The C program and its Java translation printed the same output and exited with the same code.";
+    return result;
+}
+
 }  // namespace
 
 bool can_run_managed(const capability::Path& path) {
-    return (path.from == "csharp" && (path.to == "java" || path.to == "c")) || (path.from == "c" && path.to == "csharp");
+    return (path.from == "csharp" && (path.to == "java" || path.to == "c")) || (path.from == "c" && (path.to == "csharp" || path.to == "java"));
 }
 
 Result run_managed(const capability::Path& path, const stdfs::path& input, const stdfs::path& out, const stdfs::path& work,
@@ -301,7 +350,7 @@ Result run_managed(const capability::Path& path, const stdfs::path& input, const
     const stdfs::path absolute_work = stdfs::absolute(work);
     fs::make_dirs(absolute_work);
     fs::make_dirs(out);
-    Result result = path.from == "c" ? c_to_csharp(absolute_input, out, absolute_work, environment) : csharp_to(path.to, absolute_input, out, absolute_work, environment);
+    Result result = path.from == "c" ? (path.to == "java" ? c_to_java(absolute_input, out, absolute_work, environment) : c_to_csharp(absolute_input, out, absolute_work, environment)) : csharp_to(path.to, absolute_input, out, absolute_work, environment);
     if (result.verdict != Verdict::Agrees) result.files.clear();
     return result;
 }

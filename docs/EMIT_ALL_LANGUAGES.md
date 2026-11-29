@@ -187,6 +187,17 @@ arithmetic carry over; a comparison is a bool where a condition wants one and `x
 as C# (csc, .NET); refused.c is refused for its pointer and its `%f`. Refused with the reason: pointers (they need `unsafe`, which the plain lowering does not write yet), strings
 other than printf's, floating-point and width/precision conversions, unions, goto, function pointers, static locals, a main with arguments, library functions the table lacks.
 
+**C to Java, as a file path.** The Java back end for C (`backends/java`: idiomatic tier for disciplined pointers, the emulated memory `crt.Mem` for everything else) was
+registered as a route only and judged by `judge-c-java`; it is now a file path too (`c_to_java` in `translate_file_managed`, the judge's own steps: clang builds and runs the C, javac
+and the JVM the Java, output, stderr and exit code compared), so `translate --list` reports C to Java. `translate.managed.c_to_java.*`: control.c, numbers.c and refused.c agree;
+refused.c is the program C# declines (a pointer, `%f`): Java carries it through the emulated memory.
+
+**The decompiler's L2, today.** `translate.decompiled.*` takes lz32's 91 functions (flat 32-bit, one unit) through the rule set c: 5 are carried as C# (the scalar ones; the decompiler's
+`xunknown1/2/4/8` are read as `u8/u16/u32/u64`), 46 call a function outside the module (an import, or code the decompiler did not reach), 14 call through a function pointer, 21 use a
+pointer, the rest goto or a global the module does not define. The Java back end writes programs, and a module has no main ("no main function"). 16-bit segmented code is refused for its
+far pointers with the same reasons. What would carry more: function-level output for libraries (a static class of the carried functions), pointers through `unsafe`/the emulated memory,
+and the imports as a table (GlobalAlloc, lstrcpyA ... to their .NET and Java counterparts).
+
 **What is left of part 1.** C to C# with pointers (the plain lowering declines them: it needs `unsafe`, address-of and dereference, `fixed`, NativeMemory for malloc); Python to C and Java (the Python front end's `py.*` library and its
 inferred `i64` are not Java-shaped; the judge for Python compares `run_*` answers, so a Java harness is also needed); the decompiler's L2 to Java and C# (its pointers
 are segmented and its types `xunknown2`: the Java back end's emulated memory has no segments, so it is refused today); the C# programs of the conformance suite as rows

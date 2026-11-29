@@ -76,14 +76,14 @@ CB_TEST("translate.managed.csharp_to_c.shapes", [] { mt_agrees("c", "csharp/Shap
 
 // C as C#: the pointer-free subset, each program run as C (clang) and as C# (csc and .NET).
 namespace {
-void mt_c_agrees(const std::string& file) {
-    const cap::Path* path = cap::find_path("c", "csharp");
+void mt_c_agrees(const std::string& file, const char* to = "csharp") {
+    const cap::Path* path = cap::find_path("c", to);
     CB_CHECK(path != nullptr);
     if (path == nullptr || !cap::missing_tool(*path).empty()) return;
-    const stdfs::path work = mt_work("managed-c-" + file);
+    const stdfs::path work = mt_work(std::string("managed-c-") + to + "-" + file);
     cb::translate::judge_cs_cpp::Environment environment{cb::config::Config::load(cb::testing::data_path("..")), {}};
     const tf::Result r = tf::run(*path, mt_corpus("c_csharp/" + file), work / "out", work / "scratch", environment);
-    if (r.verdict != tf::Verdict::Agrees) std::cerr << file << " -> csharp: " << r.detail.substr(0, 1500) << std::endl;
+    if (r.verdict != tf::Verdict::Agrees) std::cerr << file << " -> " << to << ": " << r.detail.substr(0, 1500) << std::endl;
     CB_CHECK(r.verdict == tf::Verdict::Agrees);
     std::error_code ec;
     stdfs::remove_all(work, ec);
@@ -91,6 +91,9 @@ void mt_c_agrees(const std::string& file) {
 }  // namespace
 
 CB_TEST("translate.managed.c_to_csharp.control", [] { mt_c_agrees("control.c"); });
+CB_TEST("translate.managed.c_to_java.control", [] { mt_c_agrees("control.c", "java"); });
+CB_TEST("translate.managed.c_to_java.numbers", [] { mt_c_agrees("numbers.c", "java"); });
+CB_TEST("translate.managed.c_to_java.pointers_and_floats_through_the_emulated_memory", [] { mt_c_agrees("refused.c", "java"); });   // (what C# declines, Java's emulated memory carries)
 CB_TEST("translate.managed.c_to_csharp.numbers", [] { mt_c_agrees("numbers.c"); });
 
 CB_TEST("translate.managed.c_to_csharp.a_pointer_and_a_float_in_printf_are_refused_with_their_reasons", [] {
