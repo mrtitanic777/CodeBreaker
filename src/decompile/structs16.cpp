@@ -5,6 +5,7 @@
 #include <functional>
 #include <optional>
 #include <set>
+#include <string_view>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -366,9 +367,20 @@ std::map<std::string, std::string> s16_found(Json& doc, const ImportNames& impor
 
 std::string s16_field_name(std::int64_t offset) { return std::format("f_{:x}", offset); }
 
+// The name the SDK's own spelling gives a value of a handle type (the Hungarian of windows.h: HFILE hf, HWND hwnd ...), or none.
+std::string s16_type_name(std::string_view type) {
+    static const std::map<std::string, std::string, std::less<>> names = {
+        {"HFILE", "hf"},         {"HWND", "hwnd"},       {"HDC", "hdc"},         {"HGLOBAL", "hMem"},   {"HLOCAL", "hLocal"},
+        {"HINSTANCE", "hInstance"}, {"HMODULE", "hModule"}, {"HMENU", "hmenu"},  {"HBRUSH", "hbr"},     {"HPEN", "hpen"},
+        {"HFONT", "hfont"},      {"HBITMAP", "hbm"},     {"HICON", "hicon"},     {"HCURSOR", "hcur"},   {"HRGN", "hrgn"},
+        {"HPALETTE", "hpal"},    {"HRSRC", "hRsrc"},     {"HTASK", "hTask"},     {"ATOM", "atom"},      {"HACCEL", "haccel"}};
+    const auto it = names.find(type);
+    return it == names.end() ? std::string() : it->second;
+}
+
 }  // namespace
 
-void collect(const Json& doc, const ImportNames& imports, Uses& uses) {
+void collect(const Json& doc, const ImportNames& imports, Uses& uses, const ParamTypes* params) {
     Json copy = doc;
     const auto pointers = s16_found(copy, imports);
     // each pointer's fields on their own, then added to its table's where they agree with them (a pointer whose fields disagree --
@@ -392,6 +404,13 @@ void collect(const Json& doc, const ImportNames& imports, Uses& uses) {
         }
     };
     visit = [&](Json& n) {
+        // (a field passed to a Windows function: the prototype's parameter type there)
+        if (params != nullptr && n.value("node", "") == "Call" && n.contains("args") && n["args"].is_array())
+            if (const auto sig = params->find(n.value("target", Json::object()).value("sym", Json::object()).value("name", ""));
+                sig != params->end() && sig->second.size() == n["args"].size())
+                for (std::size_t i = 0; i < n["args"].size(); ++i)
+                    if (const auto f = s16_field(s16_uncast(n["args"][i]), pointers); f && !f->address && f->index == nullptr)
+                        ++each[f->pointer].passed[pointers.at(f->pointer)][f->offset][sig->second[i]];
         // (a store into a field: told apart, for a store wider than the field's reads)
         if (n.value("node", "") == "Assign" && n.contains("target") && n.contains("value"))
             if (const auto f = s16_field(n["target"], pointers); f && !f->address) {
@@ -413,6 +432,10 @@ void collect(const Json& doc, const ImportNames& imports, Uses& uses) {
         if (const auto f = uses.fields.find(table); f != uses.fields.end()) merged.fields[table] = f->second;
         if (const auto a = uses.arrays.find(table); a != uses.arrays.end()) merged.arrays[table] = a->second;
         if (const auto s = uses.stores.find(table); s != uses.stores.end()) merged.stores[table] = s->second;
+        if (const auto s = uses.passed.find(table); s != uses.passed.end()) merged.passed[table] = s->second;
+        if (const auto s = one.passed.find(table); s != one.passed.end())
+            for (const auto& [offset, types] : s->second)
+                for (const auto& [t, n] : types) merged.passed[table][offset][t] += n;
         for (const auto& [offset, types] : one.fields.at(table))
             for (const auto& [t, n] : types) merged.fields[table][offset][t] += n;
         if (const auto s = one.stores.find(table); s != one.stores.end())
@@ -425,6 +448,7 @@ void collect(const Json& doc, const ImportNames& imports, Uses& uses) {
         uses.fields[table] = std::move(merged.fields[table]);
         if (merged.arrays.contains(table)) uses.arrays[table] = std::move(merged.arrays[table]);
         if (merged.stores.contains(table)) uses.stores[table] = std::move(merged.stores[table]);
+        if (merged.passed.contains(table)) uses.passed[table] = std::move(merged.passed[table]);
     }
 }
 
@@ -498,6 +522,20 @@ Structs decide(const Uses& uses) {
             end = offset + narrow;
         }
         if (!ok || list.empty()) continue;
+        // a field passed to Windows only as one handle type: the SDK's name for it, where no other field would have that name
+        if (const auto ps = uses.passed.find(table); ps != uses.passed.end()) {
+            std::map<std::string, int> given;
+            std::map<std::int64_t, std::string> want;
+            for (const auto& [offset, types] : ps->second)
+                if (types.size() == 1)
+                    if (const std::string n = s16_type_name(types.begin()->first); !n.empty()) {
+                        want[offset] = n;
+                        ++given[n];
+                    }
+            for (Json& f : list)
+                if (const auto w = want.find(f["offset"].get<std::int64_t>()); w != want.end() && given[w->second] == 1 && f["type"].value("kind", "") != "array")
+                    f["name"] = w->second;
+        }
         const std::string name = "s_" + (table.starts_with("g_") ? table.substr(2) : table);
         out[table] = {name, {{"kind", "record"}, {"size", end}, {"fields", std::move(list)}, {"name", name}, {"role", "struct"}, {"packed", true}}};
     }
@@ -578,6 +616,11 @@ int name(Json& doc, const ImportNames& imports, const Structs& structs) {
         return Json{{"node", "Unary"}, {"type", structs.at(pointers.at(p)).type}, {"op", "*"},
                     {"x", {{"node", "Name"}, {"type", record_ptr(p)}, {"sym", {{"kind", "local"}, {"name", p}}}}}};
     };
+    const auto field_name = [&](const std::string& p, std::int64_t offset) -> std::string {
+        for (const Json& f : structs.at(pointers.at(p)).type["fields"])
+            if (f["offset"].get<std::int64_t>() == offset) return f["name"].get<std::string>();
+        return s16_field_name(offset);
+    };
     const auto field_type = [&](const std::string& p, std::int64_t offset) -> std::optional<Json> {
         for (const Json& f : structs.at(pointers.at(p)).type["fields"])
             if (f["offset"].get<std::int64_t>() == offset) return Json(f["type"]);
@@ -590,7 +633,7 @@ int name(Json& doc, const ImportNames& imports, const Structs& structs) {
             if (const auto f = s16_field(n["target"], pointers); f && !f->address) {
                 const auto t = field_type(f->pointer, f->offset);
                 const bool array = t && t->value("kind", "") == "array";
-                Json sel = {{"node", "Select"}, {"type", t ? *t : Json()}, {"obj", through(f->pointer)}, {"sym", {{"kind", "field"}, {"name", s16_field_name(f->offset)}}}};
+                Json sel = {{"node", "Select"}, {"type", t ? *t : Json()}, {"obj", through(f->pointer)}, {"sym", {{"kind", "field"}, {"name", field_name(f->pointer, f->offset)}}}};
                 if (t && f->index == nullptr && !array && s16_size(*t) == s16_size(*f->type)) {   // (a store: C converts the value)
                     n["target"] = std::move(sel);
                     ++named;
@@ -615,7 +658,7 @@ int name(Json& doc, const ImportNames& imports, const Structs& structs) {
             const auto t = field_type(f->pointer, f->offset);
             if (!t) return false;
             const Json read_as = *f->type;
-            Json sel = {{"node", "Select"}, {"type", *t}, {"obj", through(f->pointer)}, {"sym", {{"kind", "field"}, {"name", s16_field_name(f->offset)}}}};
+            Json sel = {{"node", "Select"}, {"type", *t}, {"obj", through(f->pointer)}, {"sym", {{"kind", "field"}, {"name", field_name(f->pointer, f->offset)}}}};
             const bool array = t->value("kind", "") == "array";
             if (f->index != nullptr) {   // p->f[i]
                 if (!array || s16_size((*t)["elem"]) != s16_size(read_as)) return false;

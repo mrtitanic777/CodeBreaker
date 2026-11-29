@@ -164,3 +164,30 @@ CB_TEST("decompile.structs16.a_wider_store_at_a_field_is_through_its_address", [
 });
 
 }  // namespace
+
+namespace {
+
+CB_TEST("decompile.structs16.a_field_passed_to_windows_as_one_handle_type_is_named_so", [] {
+    const s16::ImportNames imports = {{"KERNEL_18", "GlobalLock"}};
+    const Json u16 = {{"kind", "u16"}};
+    const auto call = [](const char* callee, Json arg) {
+        return Json{{"node", "ExprStmt"}, {"expr", {{"node", "Call"}, {"target", {{"node", "Name"}, {"sym", {{"kind", "function"}, {"name", callee}}}}}, {"args", Json::array({std::move(arg)})}}}};
+    };
+    // _lclose(*p) (HFILE): f_0 is hf; GlobalFree(p's word at 5) (HGLOBAL) and GlobalUnlock of it too: hMem; the word at 7 passed as
+    // HFILE and as HGLOBAL: no name
+    Json f = {{"node", "MethodDecl"},
+              {"body", Json::array({s16t_assign(s16t_local("h", kS16I16), s16t_table(s16t_local("i", kS16I16))),
+                                   s16t_assign(s16t_local("p", kS16Far), s16t_lock(s16t_local("h", kS16I16))),
+                                   call("KERNEL_81", {{"node", "Unary"}, {"type", kS16I16}, {"op", "*"}, {"x", s16t_local("p", kS16Far)}}),
+                                   call("KERNEL_17", s16t_field("p", 5, u16)), call("KERNEL_19", s16t_field("p", 5, u16)),
+                                   call("KERNEL_81", s16t_field("p", 7, u16)), call("KERNEL_17", s16t_field("p", 7, u16))})}};
+    const s16::ParamTypes params = {{"KERNEL_81", {"HFILE"}}, {"KERNEL_17", {"HGLOBAL"}}, {"KERNEL_19", {"HGLOBAL"}}};
+    s16::Uses uses;
+    s16::collect(f, imports, uses, &params);
+    const s16::Structs s = s16::decide(uses);
+    CB_CHECK_EQ(s16::declaration(s.at("g_0010")), std::string("typedef _Packed struct s_0010 { int2 hf; uint1 _pad_2[3]; uint2 hMem; uint2 f_7; } s_0010;"));
+    CB_CHECK(s16::name(f, imports, s) >= 3);
+    CB_CHECK_EQ(f["body"][2]["expr"]["args"][0]["sym"].value("name", ""), std::string("hf"));
+});
+
+}  // namespace

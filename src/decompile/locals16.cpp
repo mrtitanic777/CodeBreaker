@@ -116,7 +116,8 @@ std::map<std::string, std::string> plan(const Json& original, const ImportNames&
     l16_walk(doc, [&](Json& n) {
         if (const auto sym = n.find("sym"); sym != n.end() && sym->is_object()) {
             const std::string nm = sym->value("name", "");
-            taken.insert(nm);
+            // (a structure's field is a name of its own space: lpMem->hf beside a local hf)
+            if (sym->value("kind", "") != "field") taken.insert(nm);
             if (sym->value("kind", "") == "local" && l16_placeholder(nm)) locals.insert(nm);
         }
     });

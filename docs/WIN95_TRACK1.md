@@ -719,3 +719,44 @@ Proof: `build --check-source` "wmake makes the same image" for all 15 MINI.CAB m
 14's), LZEXPAND's, VER's and USER's differ; USER's every function's outcome as fix 12's (C 579 / gated 37), VER C 24 / 0, GDI 133 / 16;
 `regress all15 --runs 1` PASS (5m02s); decompile.globals16.* 6/6 (two new), decompile area 402/402, engine.pipeline 27/27 against the main checkout's settings
 (lzexpand.h golden: the four byte addresses), build.source_* 7/7, engine.win16.* 15/15; the default unity cb_tests builds.
+
+### Fix 16: a structure's field by the SDK type it is passed as; a field's name does not take a local's (decompile/structs16, locals16, build/source_form)
+
+Item 3, its first piece. The 16-bit prototypes name no parameters (`_lclose(HFILE)`), so a field is named by the type the SDK's
+prototype passes it as, in the SDK's own spelling of that type's values (HFILE hf, HWND hwnd, HGLOBAL hMem ...: locals16's convention):
+where every pass of the field to a Windows function called by its prototype is at one such type, and no other field would get the name.
+The module-wide collect now puts the calls in the SDK's order first (calls16), as the functions are written. LZEXPAND: s_0010's f_0
+is `hf` (`_lclose(lpMem->hf)`, `lpMem->hf = a1`), the curated name.
+
+A field's name kept a local from it: locals16 counted the function's field names as taken, and the source form every identifier of every
+text, members too. A structure's members are a name space of their own in C: both now leave them out (after `.` or `->`, between a
+struct's braces), so the locals planned before stay named (LZEXPAND 23 -> 24, USER 101 -> 105 locals named, against fix 15's form).
+
+| kind | after fix 15 | after fix 16 |
+|---|---:|---:|
+| names | 1,013 | 1,013 |
+| types / expressions / constants | 36 / 401 / 123 | same |
+
+(The score does not count a field by its offset, f_0, as a placeholder, so the name does not move it.) Proof: `build --check-source`
+"wmake makes the same image" for all 15 MINI.CAB modules, and the 15 images byte-identical to fix 15's, which regress booted;
+decompile.structs16.* 4/4 and decompile.locals16.* (one case each new), build.source_form (identifiers_of's members), decompile area
+403/403, build.source_* 7/7, engine.win16.* 15/15, engine.pipeline 27/27 against the main checkout's settings (lzexpand.h golden: hf);
+the default unity cb_tests builds.
+
+### Hand-over (2026-11-29): the worktree retired
+
+Done on `win95` (not pushed): fixes 12-16 above. LZEXPAND against its curated C, after fix 11 -> after fix 16: names 1,010 -> 1,013,
+types 71 -> 36, expressions 533 -> 401, constants 141 -> 123 (comments 168, files 21, control 4 unchanged). Two behaviour bugs the
+boot gate could not see were found and fixed on the way (fix 12: LZSeek's fields read as bytes; fix 14: a store's far cast written near),
+and three of USER's functions gated before are C now (fix 12). Scripts (run_check.ps1, cb.cmd, build.cmd) are kept in the main checkout's
+work/win95-track1-wip/.
+
+Next, largest first:
+1. The far addresses of globals: `(int __far *)((BYTE __far *)MK_FP(codebreaker_ds(), 0x27c))` (the C back end's, 9 in LZEXPAND) and
+   `MK_FP(unaff_DS, k)` where k is a global or an array, as `&g_027c` written far -- not the near place's address, whose far conversion
+   Watcom folds to 0:k (fix 15). A far macro per such global, or the back end writing `(T __far *)&g` with DS, gated.
+2. The DWORDs of s_0010 still two words (f_5/f_7 cbOrig, f_d/f_f pos, f_18a1/f_18a3 base): a field pair always read and written as the
+   two halves of one long, as fix 6 did for globals.
+3. Names: globals by role (g_0280 the curated g_current ...), functions by their callers and exports (sub_5_0000 setup_lzstate), where
+   the evidence states them; the dead s_LZSEEK_iVar5 declaration in m.h.
+4. Pieces the scorer cannot pair (LZEXPAND's MINI.CAB build lays segments 10 and 11 out differently from the curated one).

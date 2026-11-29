@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "core/json_fwd.hpp"
 
@@ -35,9 +36,14 @@ struct Uses {
     // {table: {offset: {size: stores}}}: of `fields`, the uses that store into the place. A store wider than the reads at its offset is
     // the narrower field stored through a cast of its address (`*(WORD __far *)&p->f_3 = 0`) where it overlaps no other field.
     std::map<std::string, std::map<std::int64_t, std::map<int, std::int64_t>>> stores;
+    // {table: {offset: {SDK parameter type: passes}}}: a field passed to a Windows function, as the prototype's parameter of that type
+    // (_lclose(p->f_0): HFILE). A field passed only as one type the SDK's own names give a name to is named so (HFILE: hf).
+    std::map<std::string, std::map<std::int64_t, std::map<std::string, std::int64_t>>> passed;
     std::map<std::string, bool> conflict;
 };
-void collect(const Json& doc, const ImportNames& imports, Uses& uses);
+// {import symbol: its prototype's parameter types, in the header's order}: the calls are then in that order (calls16).
+using ParamTypes = std::map<std::string, std::vector<std::string>>;
+void collect(const Json& doc, const ImportNames& imports, Uses& uses, const ParamTypes* params = nullptr);
 
 struct Struct {
     std::string name;   // s_0010

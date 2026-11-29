@@ -392,14 +392,23 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
     std::shared_ptr<const structs16::Structs> structs;
     if (ds_arrays && !ds_arrays->empty()) {
         structs16::Uses fields;
+        // (the prototypes' parameter types of the imports called the SDK's way, which the calls are then in the order of)
+        structs16::ParamTypes params;
+        for (const auto& [symbol, sig] : *pascal_calls)
+            if (const auto declared_at = d.import_declared.find(symbol); declared_at != d.import_declared.end()) {
+                std::vector<std::string> types;
+                for (const auto& [type, pname] : declared_at->second.parameters) types.push_back(type);
+                params.emplace(symbol, std::move(types));
+            }
         for (const auto& [va, name] : by_va)
             if (const auto it = d.notes.find(name); it != d.notes.end() && it->second.l2 != nullptr) {
                 Json doc = translate::l2::to_json(*it->second.l2);
                 if (ds_globals) globals16::name(doc, *ds_globals);
                 globals16::name_tables(doc, *ds_arrays, ds_size);
                 farptr16::merge_parameters(doc, sdk_declared.get(), called_inside.get());
+                calls16::order(doc, *pascal_calls);   // (as the function will be written: the calls in the SDK's order)
                 farptr16::join(doc);
-                structs16::collect(doc, d.import_names, fields);
+                structs16::collect(doc, d.import_names, fields, &params);
             }
         structs = std::make_shared<const structs16::Structs>(structs16::decide(fields));
     }

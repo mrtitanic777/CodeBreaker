@@ -44,6 +44,13 @@ CB_TEST("decompile.locals16.named_by_what_it_holds_and_counts", [] {
     CB_CHECK_EQ(body[4]["sym"].value("name", ""), std::string("unaff_DS"));
     CB_CHECK_EQ(body[6]["expr"]["value"]["x"]["args"][0]["sym"].value("name", ""), std::string("hMem"));   // every use
     CB_CHECK_EQ(l16::result_name("_lopen"), std::string("hf"));
+    // a structure's field hf (p->hf) leaves the name hf free for a local: fields are a name space of their own
+    Json g = {{"node", "MethodDecl"},
+              {"body", Json::array({{{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", "iVar1"}}}},
+                                   l16_assign(l16_name("iVar1"), l16_call("KERNEL_85", Json::array())),
+                                   l16_assign({{"node", "Select"}, {"obj", l16_name("p")}, {"sym", {{"kind", "field"}, {"name", "hf"}}}}, l16_name("iVar1"))})}};
+    CB_CHECK_EQ(l16::name(g, {{"KERNEL_85", "_lopen"}}), 1);
+    CB_CHECK_EQ(g["body"][0]["sym"].value("name", ""), std::string("hf"));
 });
 
 }  // namespace
