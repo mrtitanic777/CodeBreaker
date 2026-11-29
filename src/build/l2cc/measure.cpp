@@ -117,6 +117,7 @@ Measured measure(x86cc::Target target, const std::string& header, const std::vec
     for (const BuiltFunction& f : functions) {
         if (f.stand_in) {   // (not compiled from its text either)
             ++m.text_fails;
+            m.functions["not compiled from its text"].push_back(f.name);
             continue;
         }
         if (f.tree == nullptr) {
@@ -191,7 +192,9 @@ Measured measure(x86cc::Target target, const std::string& header, const std::vec
         const double text_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - text_start).count();
         if (text.exit_code != 0 || !stdfs::exists(dir / "u.obj")) {
             ++m.text_fails;
-            stdfs::remove_all(dir, ec);
+            m.functions["not compiled from its text"].push_back(f.name);
+            if (keep) fs::write_text(dir / "text.run.txt", text.out + text.err);
+            if (!keep) stdfs::remove_all(dir, ec);   // (kept, to be looked at: u.c and the compiler's own words)
             continue;
         }
         const Bytes from_text = fs::read_file(dir / "u.obj");
@@ -249,6 +252,7 @@ std::string report(const std::string& module, const Measured& m) {
     for (const auto& [what, n] : m.declined) by.emplace_back(n, what);
     std::sort(by.rbegin(), by.rend());
     for (const auto& [n, what] : by) out += std::format("  declined {}: {}{}\n", n, what, named(what));
+    if (m.text_fails != 0) out += std::format("  not compiled from their text {}: the build's own text{}\n", m.text_fails, named("not compiled from its text"));
     for (const std::string& d : m.differing) out += "  DIFFERENT " + d + "\n";
     return out;
 }
