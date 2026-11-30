@@ -169,17 +169,6 @@ Support for newer systems is mainly for unencrypted homebrew. CodeBreaker doesn'
 
 ## How it works
 
-```mermaid
-flowchart LR
-    A["Your program"] --> B["Identify<br/>and unpack"]
-    B --> C["Decompile or<br/>disassemble"]
-    C --> D["Write source"]
-    D --> E["Rebuild it"]
-    E --> F{"Same<br/>behaviour<br/>or bytes?"}
-    F -->|Yes| G["Report the match"]
-    F -->|No| H["Show what differs"]
-```
-
 1. **Identify it.** CodeBreaker works out the file type, processor and, where it can, the compiler and original
    language. Known library functions are recognised by their signatures, so they aren't treated as the program's own code.
 2. **Work out what the code does.** For decompiled programs, machine code becomes L2, a shared form that records types,
