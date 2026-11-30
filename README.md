@@ -1,392 +1,355 @@
+<div align="center">
+
 # CodeBreaker
 
-**Binaries back to readable source — proven by running it.**
+### Turn compiled programs back into source code, then run both to check it.
 
-CodeBreaker takes a compiled program — a Windows DLL, a DOS tool, a device driver, an Xbox 360 game,
-a Java program, an 8-bit cartridge — and gives back source code a person can read, change and build,
-in the language it was first written in. Then it proves the source is right: it compiles it, runs
-it beside the original in an emulator on the same inputs, and compares what both actually did.
+[![Latest release](https://img.shields.io/github/v/release/mrtitanic777/CodeBreaker?label=release&color=2ea8e6)](https://github.com/mrtitanic777/CodeBreaker/releases/latest)
+[![Windows 10 and 11, x64](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-2ea8e6)](#get-started)
+[![C++20](https://img.shields.io/badge/C%2B%2B-20-2ea8e6)](CONTRIBUTING.md)
+[![Apache 2.0 license](https://img.shields.io/badge/license-Apache%202.0-2ea8e6)](LICENSE)
 
-A function only counts when it **compiles** and **behaves like the original**: the same calls with
-the same arguments, the same return value, the same memory left behind, the same stack and
-registers. Byte-identical output is never the goal; it is only used as a hint for which of several
-correct sources is closest to what was originally written.
+[**Download**](https://github.com/mrtitanic777/CodeBreaker/releases/latest) ·
+[Get started](#get-started) ·
+[What it can open](#what-it-can-open) ·
+[How it works](#how-it-works) ·
+[Documentation](#documentation)
 
-| Light | Dark |
+<br>
+
+<img src="docs/images/readme/reverse.gif" width="900" alt="Animation: the 74 bytes of a C++ constructor become 16 instructions, then recovered C++ source. The original program and the one rebuilt from that source then print the same 26 lines.">
+
+<sub>A real result, start to finish: one function from a <a href="src/decompile/testdata/native_cpp/zoo.cpp">C++ test program</a> in this repository.<br>The animation is made from CodeBreaker's own output, then both programs' output.</sub>
+
+</div>
+
+---
+
+CodeBreaker is a Windows app and command-line tool for reverse engineering. Give it a Windows program, a DOS tool,
+a game cartridge, a .NET program or an Xbox 360 game, and it works out what the file is and writes source code for it.
+Java programs have their own command.
+
+**Looking right isn't enough.** Where CodeBreaker can, it builds what it wrote, runs it beside the original on the same
+inputs, and compares what they do. The results say what matched, what didn't, and what couldn't be checked.
+
+|  |  |
 |---|---|
-| ![The CodeBreaker window, light](docs/images/app-idle-light.png) | ![The CodeBreaker window, dark](docs/images/app-idle-dark.png) |
-
-> **Version 3.0.0** — the CodeBreaker SDK (use it as a library: `cbsdk.dll`, `include/cb`, samples), x64 Windows, Java and .NET to C# through L2, one writer for every console, and Windows 95 modules that rebuild byte for byte from source that reads like the period's own. CodeBreaker is one native C++20 program (`codebreaker.exe`): with no
-> arguments it is a Windows 11 app, with arguments it is the command line. Every command runs natively, and there is no
-> Python anywhere in it.
-
----
-
-## Contents
-
-- [What it handles](#what-it-handles)
-- [See it work](#see-it-work)
-- [How it works](#how-it-works)
-- [System map](#system-map)
-- [Architecture in depth](#architecture-in-depth)
-- [The Windows 95 proof](#the-windows-95-proof)
-- [Getting started](#getting-started)
-- [Commands](#commands)
-- [Repository layout](#repository-layout)
-- [Testing](#testing)
-- [Documentation](#documentation)
-- [License](#license)
-
----
-
-## What it handles
-
-| Kind of code | Comes back as | Rebuilt | Checked by |
-|---|---|---|---|
-| 32-bit Windows modules, original Xbox (XBE) | C | per function, into a DLL | behaviour, beside the original |
-| 16-bit Windows modules (NE) | C — or assembly, where it was written in assembly | per function, or the whole module | behaviour; Windows 95 boots and installs on them |
-| VxD drivers, real-mode DOS programs | assembly source (DDK macros, MASM, NASM) | the whole file | byte for byte, and behaviour |
-| Xbox 360 (XEX, packages, discs) | C per function; or the whole title as C++ that runs on a PC | per function / the whole game | behaviour; recompiled titles play |
-| XNA games (.NET, Xbox 360 or PC) | C#, content as PNG / JSON / WAV, shaders as HLSL | a MonoGame project | builds and runs |
-| Java programs | C++03 | per class | behaviour, beside the JVM |
-| NES, Master System / Game Gear, Game Boy / Color, Genesis, ZX Spectrum, MSX | assembly source (ca65, WLA-DX, RGBDS, Motorola syntax, sjasmplus) | the whole cartridge or tape | byte for byte; functions run in CodeBreaker's own 6502 / Z80 / SM83 / 68000 |
-
-Beyond reconstruction, the same engine is a **universal translator**: Java, Python and C# programs
-go into one typed intermediate form (L2) and come out as C, C++17 or C++03.
-
-`codebreaker reach <any file or folder>` says what CodeBreaker makes of anything you point it at
-(discs and packages are opened). The real programs put through each lane are listed in
-[docs/TESTED_SOFTWARE.md](docs/TESTED_SOFTWARE.md); the full platform map, including what is not
-handled yet, is [docs/PLATFORMS.md](docs/PLATFORMS.md).
-
-![Platforms and lanes](docs/architecture/06-platforms-and-lanes.svg)
-
----
+| **Closer to the original** | The goal is the language each program was written in. Hand-written assembly stays assembly, and C++ programs can come back with their classes. Other compiled languages are [still to come](#where-it-stands). |
+| **Checked by running it** | Where a check is available, CodeBreaker compares return values, memory, calls and saved registers. Byte-for-byte rebuilds are checked too. |
+| **Many kinds of software** | Windows from 3.x to 64-bit, DOS, drivers, Java, .NET, Xbox 360, and consoles from the Atari 2600 to the Switch. |
+| **Use it your way** | Use the app, the command line, a C and C++ [SDK](#for-developers), or an AI assistant. |
 
 ## See it work
 
-**Drop a file, get its source code.** Run `codebreaker` with no arguments (or double-click it), drag a
-program onto the window or press Browse, and the conversion runs with its real progress: the stage it
-is in (identifying, unpacking, opening, disassembling, decompiling, writing the source), functions
-decompiled of the total, files written of the total. When it finishes, the output folder is one click
-away; a file CodeBreaker cannot convert is named for what it is (for example "This looks like a PNG
-image") with a way to try another. The same pipeline runs on the command line as
-`codebreaker convert FILE [--out DIR]`, which prints the stages and percentages.
+### Drop in a file
 
-| Working | Done | A file it cannot convert |
+Open CodeBreaker and drag in a program. You can follow each step, then open the finished source code.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/app-idle-dark.png">
+  <img src="docs/images/app-idle-light.png" width="900" alt="The CodeBreaker app's Convert page, with an area to drop a program and a list of output languages.">
+</picture>
+
+### Or use one command
+
+```powershell
+codebreaker convert zoo_x64_Od.exe --out zoo
+```
+
+<img src="docs/images/readme/convert.gif" width="900" alt="Animation: convert identifies, decompiles and checks the test program, then writes a C++ file. Its result shows 33 functions verified, 17 weak, 1 unverified, none that fail to compile, 2 with no source and 17 from the runtime library.">
+
+<details>
+<summary><b>What do these results mean?</b></summary>
+
+<br>
+
+| Result | Meaning |
+|---|---|
+| **Verified** | The rebuilt function matched the original in every comparison, and the checks were strong enough to show it |
+| **Weak** | Nothing different turned up, but the checks didn't prove enough |
+| **Unverified** | The check found a difference. `codebreaker check FILE --why` groups the most common ones |
+| **Doesn't compile** | The source written for this function couldn't be built |
+| **No source** | CodeBreaker couldn't write this function |
+| **Library** | Recognised as compiler or runtime code, not written by the program's authors |
+
+Don't add these numbers together. They can come to more than the number of functions.
+
+</details>
+
+### The same code, before and after
+
+This is the `Dog` class from the animation. The program didn't keep its member and method names, but CodeBreaker
+recovered its base class, constructor, destructor and virtual methods.
+
+<table>
+<tr><th>Original source</th><th>What CodeBreaker wrote</th></tr>
+<tr><td valign="top">
+
+```cpp
+class Dog : public Animal {
+public:
+    Dog() : Animal(4), tricks_(0) {
+        std::printf("Dog\n");
+    }
+    ~Dog() override {
+        std::printf("~Dog %d\n", tricks_);
+    }
+    const char* name() const override {
+        return "dog";
+    }
+    virtual void learn() { ++tricks_; }
+    int tricks() const { return tricks_; }
+private:
+    int tricks_;
+};
+```
+
+</td><td valign="top">
+
+```cpp
+class Dog : public ::Animal {
+public:
+    std::uint32_t f_10;
+    ~Dog() override;
+    std::uint64_t Animal_vf1() override;
+    virtual void vf3();
+    Dog();
+};
+
+Dog::Dog() : ::Animal(4) {
+    this->f_10 = 0;
+    printf("Dog\n");
+}
+
+void Dog::vf3() {
+    this->f_10 = this->f_10 + 1;
+    return;
+}
+```
+
+</td></tr>
+</table>
+
+<sub>Shortened to fit: the original's <code>__declspec(noinline)</code> and two of the recovered function bodies aren't shown.</sub>
+
+## What it can open
+
+| You have | You get | How it's checked |
 |---|---|---|
-| ![Converting](docs/images/app-working-light.png) | ![Finished](docs/images/app-done-light.png) | ![Unsupported file](docs/images/app-unsupported-light.png) |
+| **32-bit Windows programs** | C, or C++ for detected Visual C++ programs | Function by function, beside the original |
+| **Original Xbox programs** | C | Function by function, beside the original |
+| **64-bit Windows programs** | C or C++ | Function by function, beside the original |
+| **Windows 3.x programs and DLLs** | C, or assembly for code written that way | By behaviour; some modules are also tested in Windows 95 |
+| **DOS programs and Windows 9x drivers** | C for DOS programs, or assembly with `--asm`; assembly for drivers | Assembly can be rebuilt and compared byte for byte |
+| **Xbox 360 games** | C for single functions, or a C++ project for PC | By behaviour for functions; project builds can also be run |
+| **.NET programs and XNA games** | C#; XNA content is also converted | XNA projects can be built and run |
+| **Java programs** (`.class` and `.jar`) | Java, using `codebreaker java fernflower` | Not checked against the original; methods it can't recover are marked |
+| **Console and handheld games** | Assembly for most systems; some also support C | Rebuilt files are compared; some functions are also run |
 
-Which stages a file passes through depends on what it is: *Unpacking* only for containers (disc and disk
-images, cabinets); *Decompiling* only where the source is C (Windows 32-bit and 16-bit programs, drivers,
-DOS programs); console programs come back as assembly source. The window is plain Win32 with Direct2D
-and DirectWrite (Mica backdrop, the system accent colour and light or dark theme, per-monitor DPI); the
-screenshots above are drawn by it: `codebreaker app --screenshot OUT.png [--state idle|working|done|unsupported|failed|language|translating|tools|settings|recent|batch|preview|dragout|functions|check|compare|palette]
-[--theme light|dark] [--size WxH] [--scale N]`.
+CodeBreaker can also open many disc images, cabinets and packages, and it unpacks supported UPX files. Support varies by system.
+See the [platform guide](docs/PLATFORMS.md) for details and limits, and the [list of tested software](docs/TESTED_SOFTWARE.md) for real results.
 
-**Several files, recent work, the source at a glance.** Drop several files (or choose several in the file dialog) and
-they are converted one after another: the Program card lists the queue (a state icon, the file, the stage of the one
-running, a bar and *Done*, a percentage, *Waiting* or *Can't convert*) with **Cancel all**, and files dropped during a run
-join the end; when they have all finished the Source card shows the last one and every one is in **Recent**, the list under
-the drop area of the last five conversions (what each became, how many files, when; a click reopens its Source card; one
-whose folder has gone says so and offers Remove). The Source card lists the output folder's files, the main source first, and
-shows the selected one, read-only, with simple colouring for C, C++, C# and assembly (wheel and arrow keys scroll, Ctrl+C copies
-it; a long file shows its first 128 KB and says so). The output box is a drag source: drag the folder out of the window into
-Explorer, VS Code or a USB drive. The taskbar button shows the progress of the run (red if it failed), and a conversion that
-finishes while the window is not in front shows a Windows notification with *Open folder* and *Show* buttons (not when Windows
-says not to disturb).
+<details>
+<summary><b>Consoles and handhelds</b></summary>
 
-| Recent | Several files | Source preview | Drag the folder out |
-|---|---|---|---|
-| ![Recent conversions](docs/images/app-recent-light.png) | ![A queue of files](docs/images/app-batch-light.png) | ![The Source card's preview](docs/images/app-preview-dark.png) | ![The output box as a drag source](docs/images/app-dragout-light.png) |
+<br>
 
-**Functions, Check, Compare and the command palette.** The finished Source card has three tabs. **Files** is the preview above.
-**Functions** lists every function of the result with its address and a chip: *Behaves like the original*, *Differs* or *Not
-checked*, under a segmented bar and "38 of 42 behave like the original" (the *Show* button cycles All, Differs, Not checked).
-A function is *Not checked* unless something actually ran it: a route that judges each function records the verdict, and for a
-Windows program the function store's latest verdicts are read; most routes do not judge, and the list says so rather than guess.
-**Check** is the ring with the share that behaves alike and the three counts, with **Show what differs** (the list filtered to
-Differs) and **Check again** (disabled, with the reason, until a route can judge again); with no verdicts it says "This
-conversion was not checked by running it." instead of a 0% ring. Clicking a function opens **Compare**: its original
-disassembly (from the output folder's `.asm`) beside its rebuilt source (from the `.c`), a function drop-down, **All
-functions** to go back and the verdict chip; clicking a line lights the line it corresponds to (today, where a `call` by name
-appears on both sides). **Ctrl+K** opens the command palette anywhere: type to filter the tools, the recent conversions and the
-pages (Settings: Advanced is Ctrl+,), the arrow keys move, Enter runs, Esc closes.
-
-| Functions | Check | Compare | Command palette |
-|---|---|---|---|
-| ![The Functions tab](docs/images/app-functions-light.png) | ![The Check tab](docs/images/app-check-dark.png) | ![Compare a function](docs/images/app-compare-light.png) | ![The command palette](docs/images/app-palette-dark.png) |
-
-**Translate source code, and have it checked.** Drop a C# or Python file instead of a program and open the
-**Language** drop-down above the Output box. It lists every language the translator knows; the ones it cannot
-write for that file are greyed out with the reason underneath ("Python output is not supported yet", "C# to
-Java is not supported yet"), and the list is asked of the translator, not written into the window. Choose
-C++17 (C# and Python) or C# (the round trip) and the run adds two stages: *Translating* (functions written of
-the total) and *Checking* (the translation is built and run beside the original, and what both print is
-compared). The run is Done only when both agree; if they do not, or the translator cannot do the program
-yet, it says so and keeps nothing. The choice is remembered. Alt+Down opens the list from the keyboard.
-On the command line: `codebreaker convert Bank.cs --to cpp17`; `--languages` lists the choices for a file.
-
-| Choosing a language | Translating |
+| Family | Systems include |
 |---|---|
-| ![The Language drop-down open](docs/images/app-language-light.png) | ![A translation running](docs/images/app-translating-dark.png) |
+| **Nintendo** | NES, SNES, Nintendo 64, GameCube, Wii, Wii U, Switch, Game Boy and Game Boy Color, Game Boy Advance, DS, 3DS, Virtual Boy |
+| **Sega** | SG-1000, Master System, Game Gear, Genesis / Mega Drive, Sega CD, 32X, Saturn, Dreamcast |
+| **Sony** | PlayStation, PS2, PS3, PS4, PS5, PSP, PS Vita |
+| **Microsoft** | Original Xbox, Xbox 360, Xbox One and Series (developer mode) |
+| **Atari** | 2600, 5200, 7800, Lynx, Jaguar |
+| **More** | Neo Geo, Neo Geo Pocket, PC Engine / TurboGrafx-16, WonderSwan, 3DO, CD-i, Vectrex, Intellivision, ColecoVision, Odyssey 2, Channel F, ZX Spectrum, MSX, Amstrad CPC |
 
-**Every command, from the window.** A navigation rail on the left (Convert, Tools, Settings; Ctrl+1, 2, 3) takes you
-to the **Tools** page: every command in groups (Convert, Inspect, Extract, Build, Check, Compare, Collection,
-Look up, Xbox 360, Maintenance), each with a plain-word title (*Windows program*, *Windows 3.x program*, *What is this file?*, *C# to C++*),
-a search box that matches the title, the command's name and its description, and a form made from the command's
-arguments: Browse buttons for files and folders, switches, drop-downs, lists, required fields marked, and Run
-disabled until they are filled. Run starts the command as a child of the same program; its output streams into the
-pane, the bar follows the percentages the command prints (a moving bar when it prints none), Stop ends that child, and
-a run goes on if you go back to Convert (the rail's Tools item shows a dot). **Settings** edits `settings.json`
-(paths with Browse, switches) and the theme (System, Light, Dark). The command line and `help` are unchanged.
+Support for newer systems is mainly for unencrypted homebrew. CodeBreaker doesn't decrypt retail games for them.
 
-| Tools | Settings |
-|---|---|
-| ![The Tools page](docs/images/app-tools-light.png) | ![The Settings page](docs/images/app-settings-dark.png) |
-
-**A module, function by function.** `codebreaker decompile lzexpand.dll` writes each function's
-recovered C, `codebreaker names`, `analyze` and `info` say what is in it, and `measure` and `module`
-judge it. This is `lzexpand.dll` from Windows 95: 16-bit code coming back as C with its far pointers
-intact.
-
-**Windows 95 Setup, running on modules rebuilt from CodeBreaker's source.** These are screenshots
-from the milestone regression run of 2026-11-14 — a real VM, booting and installing with every
-reconstructed module in place:
-
-| Setup starts | The license page | The wizard |
-|---|---|---|
-| ![Setup's welcome](docs/images/win95-setup-welcome.png) | ![The license page](docs/images/win95-setup-license.png) | ![The setup wizard](docs/images/win95-setup-wizard.png) |
-
-| Copying Windows | The desktop, installed |
-|---|---|
-| ![Copying files](docs/images/win95-setup-copy.png) | ![The Windows 95 desktop](docs/images/win95-desktop.png) |
-
----
+</details>
 
 ## How it works
 
-![How a binary becomes source](docs/architecture/02-reconstruction-flow.svg)
+```mermaid
+flowchart LR
+    A["Your program"] --> B["Identify<br/>and unpack"]
+    B --> C["Decompile or<br/>disassemble"]
+    C --> D["Write source"]
+    D --> E["Rebuild it"]
+    E --> F{"Same<br/>behaviour<br/>or bytes?"}
+    F -->|Yes| G["Report the match"]
+    F -->|No| H["Show what differs"]
+```
 
-1. **Unpack and identify.** Containers are opened (discs, packages, cabinets, ROM sets). Each file's
-   CPU, OS, SDK and compiler are named, and runtime-library functions are *identified by signature*
-   instead of being reconstructed — they were linked, not written.
-2. **Decompile.** Machine code is lifted through SLEIGH processor specs to p-code, then into **L2**, a
-   typed intermediate form where types, structures, far pointers and calling conventions are worked
-   out.
-3. **Write the source as it was authored.** Compiled code comes back as C; hand-written assembly
-   stays assembly (MASM, NASM or the DDK's macros). Names are found once and propagated across the
-   whole corpus.
-4. **Build.** With OpenWatcom C and MASM, or with the original's period compilers when matching
-   bytes is useful as a check.
-5. **Judge.** The original and the rebuild run side by side in an emulator, from the same state with
-   the same inputs, and every observable effect is compared.
+1. **Identify it.** CodeBreaker works out the file type, processor and, where it can, the compiler and original
+   language. Known library functions are recognised by their signatures, so they aren't treated as the program's own code.
+2. **Work out what the code does.** For decompiled programs, machine code becomes L2, a shared form that records types,
+   structures and how functions call each other.
+3. **Write the source.** The same form is used to write readable code. Assembly routes rebuild the program from its instructions.
+4. **Check it.** Where a check is available, the source is built and compared with the original, by behaviour or byte for byte.
 
-![The judge](docs/architecture/03-the-judge.svg)
+The steps depend on the file, and not every route can check its result. CodeBreaker's own checker is tested too:
+`codebreaker teeth` deliberately breaks functions that passed, to see if it notices.
+See [how CodeBreaker is built](docs/ARCHITECTURE.md).
 
-The judge is tested too: `codebreaker teeth` breaks functions it passed, on purpose, and checks
-that it notices.
+## Tested with Windows 95
 
----
+The strongest test is to put rebuilt code back into a real operating system. In this one, Windows 95 starts Setup and
+installs all the way to the desktop with **22 rebuilt modules**: 15 from Setup's startup files, plus Setup's own seven programs.
 
-## System map
+<img src="docs/images/readme/windows95.gif" width="900" alt="Animated slideshow of Windows 95 running on rebuilt modules: Setup starts, shows the license page, gets ready to copy, copies files and reaches the desktop.">
 
-![CodeBreaker system map](docs/architecture/01-system-map.svg)
+<sub>These screenshots are from November 14, 2026. The Setup and full-install tests passed again on November 30, before 3.0.0 was refreshed.</sub>
 
-| Layer | Where | What lives there |
-|---|---|---|
-| Interfaces | `src/app`, `src/ui` | the command table, the Windows app (`window_*`) and its conversion pipeline (`convert`), the MCP server (32 tools), the service |
-| The path | `formats` → `symbols`, `analyze` → `decompile` → `source`, `port`, `exact` → `build` → `emulate`, `compare`, `verify` | reconstruct, rebuild, judge, record |
-| Lanes | `recompile`, `xna`, `java`, `translate`, `platforms`, `invert` | Xbox 360 recompilation, XNA ports, Java, the translator, platform descriptions, compiler inversion |
-| Engine | `engine`, `store`, `knowledge`, `coverage`, `jobs`, `core`, `base` | incremental engine and program database, function store, knowledge base, scoreboards, jobs, the C++ foundation |
+**That doesn't mean Windows 95 is all C.** In the [audit of these modules](docs/WIN95_AUDIT.md), 9% of their 8,727 functions
+were C, 51% were assembly, and 40% were compiled code kept as instructions. The other Windows 95 modules are still in progress.
 
-`src` alone is about 505,000 lines of C++ across 26 areas, with 5,450 unit tests.
+## Translate code between languages
 
----
+`convert --to` translates C, C#, Java or Python source, then runs the original and the translation to compare their
+output. If they don't match, or CodeBreaker can't translate something faithfully, it tells you.
 
-## Architecture in depth
+| From | To |
+|---|---|
+| **C** | C#, Go, Java, Rust |
+| **C#** | C, C++17, Go, Java, Rust (and back to C#, as a test) |
+| **Java** | C, C++17, C#, Go, Rust |
+| **Python** | C, C++17, Java |
 
-**Inside the decompiler.** Four loaders feed one engine; every format reaches the same p-code, the
-same L2 passes, and the same C and assembly writers.
+```powershell
+codebreaker convert Program.cs --languages
+codebreaker convert Program.cs --to rust --out translated
+```
 
-![Inside the decompiler](docs/architecture/04-decompiler.svg)
+Each language needs its own compiler or runtime. `--languages` shows which choices are available for your file.
 
-**One program, one service.** The command line, the window and the MCP server all reach
-the same command table; long work runs as jobs on one service process over one state folder.
+**More languages are on the way.** C++03, F#, Kotlin, Scala, Pascal, VB.NET, Objective-C, Swift, D, Fortran, Ada and Zig
+are being tested with a shared set of small programs. You can't choose these 12 with `convert --to` yet, and they
+support different amounts of code. VB6 can be written too, but there's no compiler here to test it. See the
+[language scoreboard](docs/EMIT_ALL_LANGUAGES.md#scoreboard).
 
-![One program, one service](docs/architecture/05-program-and-service.svg)
+## Get started
 
-**Xbox 360: a whole title recompiled to C++.** From a retail package, disc or folder to a PC program
-that builds and runs.
+### Download
 
-![Xbox 360 recompile](docs/architecture/07-xbox360-recompile.svg)
+1. Download the latest ZIP from [**Releases**](https://github.com/mrtitanic777/CodeBreaker/releases/latest) and unzip it.
+   You need 64-bit Windows 10 or 11.
+2. Open `bin\codebreaker.exe` to start the app.
+3. To use the command line, open PowerShell in the unzipped folder:
 
-**The universal translator.** Every source language goes into L2 and every target comes out of it,
-so a new language is one front end or one back end — never a hand-written pair.
+```powershell
+.\bin\codebreaker.exe settings
+.\bin\codebreaker.exe convert C:\path\to\program.exe --out C:\path\to\source
+```
 
-![The universal translator](docs/architecture/08-universal-translator.svg)
+`settings` lists the tools CodeBreaker can use and whether it found them. Some features need extra tools, such as
+Visual C++ to check 64-bit Windows programs or an SDK to build for a particular system. To use `codebreaker` from any
+folder, as in the other examples here, add `bin` to your `PATH`.
 
----
+> [!IMPORTANT]
+> Use CodeBreaker only on software you have the right to analyse. This repository doesn't include commercial programs,
+> game files or proprietary toolchains. See [what isn't included](docs/NOT_IN_REPO.md).
 
-## The Windows 95 proof
+### Build from source
 
-![The Windows 95 proof](docs/architecture/09-windows95-proof.svg)
+You need 64-bit Windows 10 or 11, Git, CMake 3.20 or newer, Ninja, and Visual Studio with **Desktop development with C++**.
 
-Per-function judging shows that each function behaves the same. The Windows 95 lane goes further:
-whole modules rebuilt from CodeBreaker's source are put back into the real operating system and
-used for real. The milestone regression (`codebreaker regress`) boots the 15 MINI.CAB modules to
-Setup, runs the whole Setup chain on Setup's own reconstructed programs, and installs Windows 95 to
-the desktop with all 22 modules rebuilt — two runs of each, on VMs.
-
----
-
-## Getting started
-
-**Download.** The [latest release](https://github.com/mrtitanic777/CodeBreaker/releases/latest) has
-`CodeBreaker-3.0.0-win64.zip`: the program (`bin\codebreaker.exe`), the engines it calls and the
-tables it reads, with no tests. Unzip it, add its `bin` folder to `PATH`, and run `codebreaker settings`.
-
-**Or build from source:**
-
-**Requirements:** Windows 10 or 11 (x64), CMake and Ninja, Git, and a C++20 compiler. CodeBreaker builds with
-MSVC (Visual Studio 2022 or 2026), Clang (`clang-cl`) and GCC (MinGW-w64), and CI builds it with all three on every
-push; the build scripts use MSVC (the assembler, x86asm, is part of the program). The Java lane needs JDK 21. The individual
-lanes use their own tools (OpenWatcom, the period compilers, which run on the built-in DOS executive, an Xbox 360 SDK); `codebreaker
-settings` lists every one and whether it was found.
-
-```bash
+```powershell
 git clone https://github.com/mrtitanic777/CodeBreaker.git
-```
-
-```bash
 cd CodeBreaker
-```
-
-```bash
 tools\build_native.cmd
-```
-
-```bash
 tools\build_codebreaker_exe.cmd
+build\codebreaker.exe
 ```
 
-The first builds the one native tree (the program, the decompiler and `pcodecheck`, the trace tool); the
-second installs the program with the decompiler beside it. The engines (L2, the format, XEX and DOS libraries) are linked
-into `codebreaker.exe`. The program is installed as `build\codebreaker.exe` (add that folder to `PATH`). Copy
-`settings.example.json` to `settings.json` and point it at your corpus and tools, then:
-
-```bash
-codebreaker settings
-```
-
-```bash
-codebreaker reach C:\path\to\some.dll
-```
-
-```bash
-codebreaker
-```
-
----
+The build scripts use MSVC. See [CONTRIBUTING.md](CONTRIBUTING.md) for the other compilers, tests and optional tools.
 
 ## Commands
 
-Nine verbs, one program. Each works out what to do from what you give it (a file's kind, a folder's contents, a word), and `codebreaker VERB --help` says what it picks and ends with the older names it replaces. `codebreaker help` lists them:
-
 | Command | What it does |
 |---|---|
-| `convert FILE` | any program to source code, picking the steps itself; `--to LANG` translates the source (proved by running both), `--asm` gives assembly source, `--check` builds and judges the result |
-| `inspect FILE` | what a file is and what is inside it; `--names`, `--functions`, `--analyze`, `--classes`, `--imports`, `--facts` ask one thing |
-| `extract FILE [OUT]` | the files out of a cabinet, floppy or CD image, Xbox 360 package or disc, game archive, menu or font; `--list` only lists |
-| `build FOLDER` | a program made again from its source folder (a driver's or DOS program's assembly, a 16-bit DLL's C); a module name builds the whole module |
-| `check FILE` | prove rebuilt source behaves like the original; `--bytes` asks for the original's bytes; a `.java`, `.cs` or `.py` file is run against its C++ translation |
-| `compare A B` | two builds of a program, function by function: identical, changed, added, removed |
-| `corpus [run\|progress\|scoreboard\|place\|coverage\|reach\|list]` | the whole collection: run it, watch it, score it |
-| `lookup NAME` | a decorated C++ name, a DOS or BIOS interrupt, a driver service, or a name from the knowledge base |
-| `xbox [xex\|edit\|crypto\|config\|match]` | the Xbox 360 specialist tools |
+| `convert FILE` | Turns a program into source code, or translates source code with `--to` |
+| `java fernflower FILE FOLDER` | Turns Java `.class` and `.jar` files back into Java |
+| `inspect FILE` | Shows what a file is and what's inside it |
+| `extract FILE` | Gets files out of a disc image, cabinet, archive or package |
+| `build FOLDER` | Builds a program again from its source folder and checks it |
+| `check FILE` | Checks rebuilt source against the original; add `--why` to see the most common differences |
+| `compare A B` | Compares two versions of a program, function by function |
+| `corpus` | Runs and tracks work on a whole collection |
+| `lookup NAME` | Explains a name, system call or signature |
+| `xbox` | Works with Xbox 360 programs and recompiler settings |
 
-`settings`, `cache` (which also tidies state), `regress`, `serve`, `mcp` and `app` (the window; what `codebreaker` with no command starts) stay as they were. Every command name of earlier versions still works, hidden from `help`: `decompile x.dll` is `convert x.dll --decompile`, `pe-source` is `convert FILE --asm`, `names` is `inspect FILE --names`, `sweep` is `corpus run`, and the same output.
+`disassemble`, `assemble`, `compile` and `link` give you each tool separately. Run `codebreaker help` for the full list,
+or `codebreaker COMMAND --help` for help with one command.
 
----|---|
-| `reach <file or folder>` | what CodeBreaker makes of anything: formats, lanes, what can be reconstructed |
-| `module <name>` | reconstruct one module: decompile, build, judge, write its source |
-| `decompile <name>` | decompile any module (32-bit, 16-bit, PowerPC) to C |
-| `measure <name>` | reconstruct and judge one module without writing to the source tree |
-| `sweep` | reconstruct and judge every module of the corpus (resumable) |
-| `coverage` | how much of every module is accounted for, and in what state |
-| `names` / `identify` | best names for every function; runtime-library functions and what built the module |
-| `recompile-project <title> --check` | an Xbox 360 title as a C++ project that runs on a PC, built and run headless |
-| `xna <package>` | an XNA game as C#, content and HLSL, ready for MonoGame |
-| `java <tool>` | the Java transpiler (Java to C++03) |
-| `driver-source`, `dos-source`, `pe-source`, `ne-source` | whole-file assembly source, built and compared byte for byte |
-| `regress all15\|setup\|install\|slow` | the milestone regression: Windows 95 boot, Setup chain, full install, slow cases |
-| `convert FILE` | one file in, a folder of source code out, with its stages and percentages (the window runs the same pipeline) |
-| `app` | the window (what `codebreaker` with no command starts); `app --screenshot OUT.png` draws it to a file |
-| `mcp` | CodeBreaker as an MCP server, so an AI assistant can drive it ([docs/MCP.md](docs/MCP.md); `mcp --setup` prints how to connect one) |
-| `report` | one page about a program to read or share: what it is, what made it, how much came back as source and how faithful |
+## For developers
 
----
+**Build CodeBreaker into your own tools.** The [C and C++ SDK](docs/SDK_DESIGN.md) can open and disassemble programs,
+decompile them, work with L2, translate code, run code in an emulator, and compare two builds. There are
+[samples](samples) and a [full reference](docs/sdk/reference). One sample shows how to use the SDK from Python.
 
-## Repository layout
+**Use it with an AI assistant.** CodeBreaker includes a [Model Context Protocol (MCP) server](docs/MCP.md).
+To see how to connect it, run:
 
-```
-src/                    the program: 26 areas of C++20 and its third-party code (see the system map)
-src/decompile/engine/   SLEIGH processor specs and the decompiler core
-src/translate/l2/       L2, the typed intermediate form, and its back ends
-src/recompile/          the Xbox 360 recompiler and runtime (x360, xenonrecomp, rexglue)
-data/               tables CodeBreaker reads: API maps, symbol tables, runtimes for translated code
-targets/            programs being taken back to source, with their research notes
-tests/              everything for testing: the command cases and goldens, fixtures
-tools/              build, gate and packaging scripts (package_release.cmd makes the release zip)
-docs/               design notes, platform map, tested software, diagrams
+```powershell
+codebreaker mcp --setup
 ```
 
-Unit tests sit beside the code they test (`*_test.cpp` and `testdata/` folders under `src/`). None of
-the test material ships: the release package holds only the program and what it reads at run time, and
-the source archives leave the tests out. Original binaries, toolchains and generated output are kept
-outside version control ([docs/NOT_IN_REPO.md](docs/NOT_IN_REPO.md)).
+<details>
+<summary><b>Find your way around the code</b></summary>
 
----
+<br>
 
-## Testing
+| Folder | What's there |
+|---|---|
+| [`src/app`](src/app), [`src/ui`](src/ui) | The app, commands and MCP server |
+| [`src/formats`](src/formats), [`src/symbols`](src/symbols), [`src/analyze`](src/analyze) | File formats, names, signatures and analysis |
+| [`src/decompile`](src/decompile), [`src/dotnet`](src/dotnet), [`src/java`](src/java) | The native, .NET and Java decompilers |
+| [`src/source`](src/source), [`src/translate`](src/translate) | Source writers and language translation |
+| [`src/build`](src/build), [`src/emulate`](src/emulate), [`src/verify`](src/verify) | Building, running and checking code |
+| [`src/recompile`](src/recompile), [`src/xna`](src/xna) | Xbox 360 recompilation and XNA projects |
+| [`include/cb`](include/cb), [`samples`](samples) | The SDK and its samples |
+| [`config`](config) | Platform, language, signature and library data |
+| [`tests`](tests), [`tools`](tools) | End-to-end tests, and scripts to build, test and package CodeBreaker |
 
-![How CodeBreaker is tested](docs/architecture/10-testing.svg)
+</details>
 
-```bash
-tools\gate.cmd
-```
+## Where it stands
 
-The gate builds everything and runs, in one parallel pass:
+CodeBreaker is in active development. Here are its main limits:
 
-- **5,450 unit tests** (`cb_tests`, in 8 shards);
-- **161 command cases** — every command run as a user would, its output compared with a reviewed
-  golden ([tests/exe_gate](tests/exe_gate));
-- **the window**: `codebreaker app --screenshot` in every state and both themes, each a non-empty PNG of the size asked.
+- **Recovered code can still be wrong.** Original names, comments and some structure may be gone for good. Large 64-bit
+  programs still have many functions that are weakly checked, don't match or don't compile.
+- **C++ recovery is incomplete.** It works best on programs with Visual C++'s type information. Optimised code, classes
+  without virtual functions and some templates are still difficult. On large programs, some functions may stay as C or be
+  missing, and some missing library calls can stop the rebuilt program when it reaches them.
+- **Most native languages don't come back as themselves yet.** CodeBreaker can recognise signs of languages such as
+  Delphi, Go, Rust and Swift in native programs. Today, those programs come back as C instead.
+- **Java has a known bug.** In programs compiled for Java 9 or newer, methods that join text with `+` may not be
+  recovered. They're marked `Couldn't be decompiled`.
+- **Every system has its own limits.** Encryption, unusual cartridge hardware, graphics and sound may not be supported.
 
-The milestone regression adds the end-to-end proofs: `codebreaker regress all15`, `setup`,
-`install` and `slow` (an Xbox 360 title recompiled and run headless).
-
----
+See the [roadmap](docs/ROADMAP.md) for what's next and the [changelog](CHANGELOG.md) for what's changed.
 
 ## Documentation
 
-| Document | About |
+| I want to... | Read |
 |---|---|
-| [CONTRIBUTING.md](CONTRIBUTING.md) | how to build, test and send a change |
-| [ROADMAP.md](docs/ROADMAP.md) | the nine tracks: Windows 95 in full, every console, Linux, speed, the translator, ... |
-| [PLATFORMS.md](docs/PLATFORMS.md) | every platform family: what is handled, what is next |
-| [TESTED_SOFTWARE.md](docs/TESTED_SOFTWARE.md) | real programs put through each lane, and the results |
-| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | the program database, incremental engine and service |
-| [CPP_DESIGN.md](docs/CPP_DESIGN.md) | how the C++ is written: vocabulary types, errors, layering |
-| [TRANSLATOR_DESIGN.md](docs/TRANSLATOR_DESIGN.md) | the universal translator over L2 |
-| [RECOMPILE.md](docs/RECOMPILE.md) | Xbox 360 titles recompiled to C++ |
-| [VXD.md](docs/VXD.md), [WIN16_LESSONS.md](docs/WIN16_LESSONS.md) | the Windows 9x driver and 16-bit lanes |
-| [MCP.md](docs/MCP.md) | driving CodeBreaker from an AI assistant |
-| [PYTHON_RETIREMENT.md](docs/history/PYTHON_RETIREMENT.md) | how the program moved from Python to native C++ |
+| See which systems are supported | [Platforms](docs/PLATFORMS.md) · [Tested software](docs/TESTED_SOFTWARE.md) |
+| Understand how it works | [Architecture](docs/ARCHITECTURE.md) · [Adding a platform](docs/LANES.md) |
+| Learn about C++ recovery | [C++ output](docs/CPP_OUTPUT.md) |
+| Translate code | [Translator design](docs/TRANSLATOR_DESIGN.md) · [Languages](docs/EMIT_ALL_LANGUAGES.md) |
+| Recompile an Xbox 360 game | [Recompilation guide](docs/RECOMPILE.md) |
+| Follow the Windows 95 work | [Audit](docs/WIN95_AUDIT.md) · [16-bit Windows](docs/WIN16_LESSONS.md) · [Drivers](docs/VXD.md) |
+| Use the SDK or an AI assistant | [SDK](docs/SDK_DESIGN.md) · [SDK samples](samples/README.md) · [MCP](docs/MCP.md) |
+| Help with development | [Contributing](CONTRIBUTING.md) · [C++ guide](docs/CPP_DESIGN.md) · [Roadmap](docs/ROADMAP.md) |
 
----
+## Contributing
+
+Bug reports and pull requests are welcome. Start with the [contributing guide](CONTRIBUTING.md) and please follow the
+[code of conduct](CODE_OF_CONDUCT.md). In a bug report, include the command you ran, what you expected and what happened
+instead. **Don't upload software you don't have permission to share.**
 
 ## License
 
-Apache License 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE). Third-party components under
-`native/` keep their own licenses.
+CodeBreaker uses the [Apache License 2.0](LICENSE). Some included and adapted components have their own licenses.
+See [NOTICE](NOTICE) and the license files beside those components.
