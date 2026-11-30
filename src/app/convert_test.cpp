@@ -528,10 +528,10 @@ CB_TEST("app.convert.an_unsupported_target_is_refused_before_any_work_and_says_w
     const std::vector<State> expected = {State::Identifying, State::Unsupported};
     CB_CHECK(done.stages == expected);   // no stage of work was entered
     CB_CHECK(!stdfs::exists(f.root));
-    // a pair that has a back end but no path (C# to Java has one since the csharp rule set; C# to Go has not)
-    const Outcome go = convert(f.request(), standard_planner("go"), nullptr, f.cancel);
-    CB_CHECK(go.state == State::Unsupported);
-    CB_CHECK(go.message.starts_with("C# to Go is not supported yet."));
+    // a pair that has a back end but no path (C# to Java, Go and Rust have one; C# to Pascal has a rule set but no file path yet)
+    const Outcome pascal = convert(f.request(), standard_planner("pascal"), nullptr, f.cancel);
+    CB_CHECK(pascal.state == State::Unsupported);
+    CB_CHECK(pascal.message.starts_with("C# to Pascal is not supported yet."));
     // an unknown name
     CB_CHECK(convert(f.request(), standard_planner("cobol"), nullptr, f.cancel).state == State::Unsupported);
 });
