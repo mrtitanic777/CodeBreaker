@@ -54,15 +54,16 @@ public:
         collect();
         std::string code;
         for (const ir::MethodDecl* m : methods_) code += procedure(*m, false);
+        const std::string classes = class_code();
         std::string specs;
         if (d_ == Dialect::Ada)
-            for (const ir::MethodDecl* m : methods_) specs += "    " + signature(*m) + ";\n";
+            for (const std::string& sg : specs_) specs += "    " + sg + ";\n";
         std::string globals;
         for (const ir::FieldDecl* f : fields_) globals += global_decl(*f);
         const bool coded = main_ != nullptr && !is_void(main_->ret);
         switch (d_) {
             case Dialect::Fortran: {
-                std::string t = "! written by CodeBreaker's Fortran back end\nprogram app\n    implicit none\n" + globals + "contains\n" + code +
+                std::string t = "! written by CodeBreaker's Fortran back end\nprogram app\n    implicit none\n" + class_types_ + globals + "contains\n" + classes + code +
                                 "    function cb_i(n) result(s)\n        integer(8), value :: n\n        character(len=:), allocatable :: s\n        character(len=24) :: b\n"
                                 "        write(b, '(I0)') n\n        s = trim(b)\n    end function cb_i\nend program app\n";
                 // the program's executable part sits before `contains`
@@ -73,15 +74,15 @@ public:
             case Dialect::Ada: {
                 std::string array_types;
                 for (const std::string& e : ada_arrays_) array_types += "    type Arr_" + e + " is array (Natural range <>) of " + e + ";\n    type Ref_" + e + " is access Arr_" + e + ";\n";
-                std::string t = "--  written by CodeBreaker's Ada back end\nwith Ada.Text_IO;\nwith Ada.Command_Line;\nwith Ada.Strings.Unbounded;\nuse Ada.Strings.Unbounded;\n\nprocedure App is\n" + array_types + globals +
+                std::string t = "--  written by CodeBreaker's Ada back end\nwith Ada.Text_IO;\nwith Ada.Command_Line;\nwith Ada.Strings.Unbounded;\nuse Ada.Strings.Unbounded;\n\nprocedure App is\n" + array_types + class_types_ + globals +
                                 "    function Img (X : Long_Long_Integer) return String is\n        S : constant String := Long_Long_Integer'Image (X);\n    begin\n"
                                 "        if S (S'First) = ' ' then\n            return S (S'First + 1 .. S'Last);\n        end if;\n        return S;\n    end Img;\n" +
-                                specs + code + "begin\n" +
+                                specs + classes + code + "begin\n" +
                                 (coded ? "    Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Exit_Status (Cb_Main));\n" : "    Cb_Main;\n") + "end App;\n";
                 return {{"app.adb", t}};
             }
             case Dialect::Zig: {
-                std::string t = "// written by CodeBreaker's Zig back end\nconst std = @import(\"std\");\n\n" + (zig_div_ ? zig_div_text() : std::string()) + globals + (globals.empty() ? "" : "\n") + code +
+                std::string t = "// written by CodeBreaker's Zig back end\nconst std = @import(\"std\");\n\n" + (zig_div_ ? zig_div_text() : std::string()) + globals + (globals.empty() ? "" : "\n") + classes + code +
                                 "pub fn main() void {\n" +
                                 (coded ? "    const code = cb_main();\n    std.process.exit(@as(u8, @truncate(@as(u32, @bitCast(code)))));\n" : "    cb_main();\n") + "}\n";
                 return {{"app.zig", t}};
@@ -152,7 +153,7 @@ private:
             // Zig
             "addrspace", "align", "allowzero", "anyframe", "anytype", "asm", "async", "await", "break", "callconv", "catch", "comptime", "defer", "enum", "errdefer", "error", "export",
             "extern", "fn", "inline", "linksection", "noalias", "nosuspend", "opaque", "orelse", "packed", "pub", "resume", "struct", "suspend", "switch", "test", "threadlocal", "try",
-            "union", "unreachable", "usingnamespace", "var", "volatile", "std", "bool", "void", "main", "undefined", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "isize"};
+            "union", "unreachable", "usingnamespace", "var", "volatile", "self", "std", "bool", "void", "main", "undefined", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "isize"};
         return words.contains(text::lower(n));
     }
     std::string mangle(const std::string& n) const {
@@ -182,25 +183,38 @@ private:
         if (kind != "class") decline("the " + kind + " " + q + " has no form here (structs, interfaces and enumerations are not written)");
         if (!c.typeparams.empty() || !c.tparams.empty()) decline("the generic class " + q);
         const auto* e = class_type_of(c.extends);
-        if (e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object") decline("inheritance (" + q + ")");
+        if (e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object" && !classes_ok()) decline("inheritance (" + q + ")");   // (Zig: a base that is not a class of the program is refused after all are gathered)
         if (!c.implements.empty()) decline("the class " + q + " implements an interface");
+        Cls cls;
+        cls.decl = &c;
+        cls.q = q;
+        for (const char ch : q) cls.san += std::isalnum(static_cast<unsigned char>(ch)) ? ch : '_';
+        if (e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object") cls.base = e->name;
         for (const ir::Node* m : c.members) {
             if (const auto* inner = ir::get<ir::ClassDecl>(m)) {
                 gather(*inner, holder);
             } else if (const auto* md = ir::get<ir::MethodDecl>(m)) {
                 const std::string k = md->kind.value_or("method");
                 if (k == "ctor") {
-                    if (!md->params.empty()) decline("a constructor with arguments (" + q + ")");
+                    cls.ctors.push_back(md);
                     continue;
                 }
                 if (k != "method") decline("a " + k + " (" + q + "): not written");
-                if (!md->sym || !md->sym->is_static) decline("the instance method " + q + "." + md->name.value_or("?") + ": the class is not written, only its static members");
-                if (!md->tparams.empty() || !md->typeparams.empty() || md->sym->varargs) decline("a generic or variable-argument method (" + md->name.value_or("?") + ")");
+                if (!md->tparams.empty() || !md->typeparams.empty() || (md->sym && md->sym->varargs)) decline("a generic or variable-argument method (" + md->name.value_or("?") + ")");
+                if (!md->sym || !md->sym->is_static) {
+                    if (!classes_ok()) decline("the instance method " + q + "." + md->name.value_or("?") + ": the class is not written, only its static members");
+                    cls.methods.push_back(md);
+                    continue;
+                }
                 if (holder_name_.empty()) holder_name_ = q;
                 if (holder_name_ != q) decline("static members in more than one class (" + q + ")");
                 methods_.push_back(md);
             } else if (const auto* f = ir::get<ir::FieldDecl>(m)) {
-                if (!f->sym->is_static) decline("the instance field " + q + "." + f->sym->name);
+                if (!f->sym->is_static) {
+                    if (!classes_ok()) decline("the instance field " + q + "." + f->sym->name);
+                    cls.fields.push_back(f);
+                    continue;
+                }
                 if (holder_name_.empty()) holder_name_ = q;
                 if (holder_name_ != q) decline("static members in more than one class (" + q + ")");
                 fields_.push_back(f);
@@ -208,9 +222,75 @@ private:
                 decline("a property or enumeration constant (" + q + ")");
             }
         }
+        cls.object = !cls.fields.empty() || !cls.methods.empty() || !cls.base.empty() || std::any_of(cls.ctors.begin(), cls.ctors.end(), [](const ir::MethodDecl* m) { return !m->params.empty(); });
+        classes_[q] = cls;
+        class_order_.push_back(q);
         holder = holder || !methods_.empty();
     }
     std::string holder_name_;
+
+    // ---- classes (Zig): every class of a hierarchy is one record type holding the fields of all its classes and a tag; a call that can reach several
+    // implementations goes through a function that switches on the tag
+    struct Cls {
+        const ir::ClassDecl* decl = nullptr;
+        std::string q, san, base, root;
+        std::vector<const ir::FieldDecl*> fields;
+        std::vector<const ir::MethodDecl*> methods, ctors;
+        bool object = false;   // written as a record (it has instance members, or it is a base or a subclass)
+    };
+    std::map<std::string, Cls> classes_;
+    std::vector<std::string> class_order_;
+    std::set<std::string> dispatchers_, tests_;   // "S|name|arity" and "T" asked for while writing
+    std::string dispatcher_text_;
+    bool self_used_ = false;
+    std::string self_type_;     // the record type of the method being written ("" outside a class)
+    std::string self_class_;    // its class
+    std::string name_override_; // the function's name where it is not the method's
+    bool is_ctor_ = false;
+    bool classes_ok() const { return true; }
+    static std::string call_stmt(bool fort, const std::string& c) { return fort ? "call " + c : c + ";"; }
+    static bool is_ref_type(const ir::TypeP& t) { return t && std::holds_alternative<ir::ArrayType>(t->body); }
+    const Cls* cls_of(const std::string& q) const {
+        const auto it = classes_.find(q);
+        return it == classes_.end() || !it->second.object ? nullptr : &it->second;
+    }
+    const Cls* cls_of_type(const ir::TypeP& t) const {
+        const auto* c = class_type_of(t);
+        return c == nullptr ? nullptr : cls_of(c->name);
+    }
+    std::string obj_type(const Cls& c) const { return "Obj_" + classes_.at(c.root).san; }
+    std::string class_ref(const Cls& c) const { return ada() ? "Ref_" + classes_.at(c.root).san : fortran() ? "type(" + obj_type(c) + "), pointer" : "*" + obj_type(c); }   // (the type of a variable that holds an object)
+    // the class that supplies `name` for an object of class `c`, or null (abstract)
+    const ir::MethodDecl* find_impl(const Cls& c, const std::string& name, std::size_t arity, const Cls** owner) const {
+        for (const Cls* k = &c;; k = &classes_.at(k->base)) {
+            for (const ir::MethodDecl* m : k->methods)
+                if (m->name.value_or("") == name && m->params.size() == arity && !(m->sym && m->sym->is_static)) {
+                    const bool has_body = std::holds_alternative<ir::Node*>(m->body) ? std::get<ir::Node*>(m->body) != nullptr : !std::get<std::vector<ir::Node*>>(m->body).empty();
+                    if (has_body) {
+                        *owner = k;
+                        return m;
+                    }
+                    if (!has_mod(m->mods, "abstract")) {
+                        *owner = k;
+                        return m;
+                    }
+                    return nullptr;
+                }
+            if (k->base.empty()) return nullptr;
+        }
+    }
+    const ir::MethodDecl* find_decl(const Cls& c, const std::string& name, std::size_t arity) const {
+        for (const Cls* k = &c;; k = &classes_.at(k->base)) {
+            for (const ir::MethodDecl* m : k->methods)
+                if (m->name.value_or("") == name && m->params.size() == arity) return m;
+            if (k->base.empty()) return nullptr;
+        }
+    }
+    void descendants(const std::string& q, std::vector<const Cls*>& out) const {
+        out.push_back(&classes_.at(q));
+        for (const auto& [k, c] : classes_)
+            if (c.object && c.base == q) descendants(k, out);
+    }
 
     void collect() {
         bool holder = false;
@@ -221,6 +301,18 @@ private:
                     if (const auto* c = ir::get<ir::ClassDecl>(t)) gather(*c, holder);
             }
         if (!holder) decline("no static members to write as a module of functions");
+        for (auto& [q, c] : classes_) {   // (a base must be a class of the program, and the hierarchy's root names its record)
+            if (!c.base.empty() && !classes_.contains(c.base)) decline("inheritance (" + q + ")");
+            if (!c.base.empty()) {
+                c.object = true;
+                classes_.at(c.base).object = true;
+            }
+        }
+        for (auto& [q, c] : classes_) {
+            std::string r = q;
+            while (!classes_.at(r).base.empty()) r = classes_.at(r).base;
+            c.root = r;
+        }
         for (const ir::MethodDecl* m : methods_) {
             const std::string n = m->name.value_or("");
             if ((n == "main" || n == "Main") && m->params.size() <= 1) main_ = m;
@@ -258,6 +350,7 @@ private:
             }
             return "[]" + e;
         }
+        if (const Cls* c = cls_of_type(t)) return class_ref(*c);
         if (class_type_of(t) != nullptr) decline("the type " + class_type_of(t)->name + " (" + where_ + ")");
         decline("the type " + ir::to_text(*t) + " has no form here");
     }
@@ -335,8 +428,51 @@ private:
             if (ignored_.contains(n.sym->name)) decline("the program's command-line arguments (" + where_ + ")");
             return {local(n.sym->name), true};
         }
+        if (n.sym->kind == ir::SymKind::Field && !n.sym->is_static && !self_type_.empty()) {
+            self_used_ = true;
+            return {std::string(ada() ? "Self." : fortran() ? "self%" : "self.") + field_member(n.sym->owner.value_or(""), n.sym->name), true};
+        }
         if (n.sym->kind == ir::SymKind::Field || n.sym->kind == ir::SymKind::Global) return {mangle(n.sym->name), true};
         decline("the name " + n.sym->name + " has no form here (" + where_ + ")");
+    }
+    std::string field_member(const std::string& owner, const std::string& name) const {
+        const auto it = classes_.find(owner);
+        if (it == classes_.end()) decline("a field of the class " + owner + " (" + where_ + ")");
+        return "f_" + it->second.san + "_" + name;
+    }
+    Ex expr_of(ir::Node*, const ir::This&) {
+        if (self_type_.empty()) decline("this outside a class (" + where_ + ")");
+        self_used_ = true;
+        return {ada() ? "Self" : "self", true};
+    }
+    Ex expr_of(ir::Node* n, const ir::InstanceOf& i) {
+        if (i.binding != nullptr) decline("a type test with a pattern variable (" + where_ + ")");
+        const Cls* c = cls_of_type(i.test);
+        if (c == nullptr || cls_of_type(i.x->type) == nullptr) decline("a type test of that kind (" + where_ + ")");
+        tests_.insert(c->q);
+        (void)n;
+        return {"is_" + c->san + "(" + expr(i.x).code + ")", true};
+    }
+    Ex expr_of(ir::Node* n, const ir::New& nw) {
+        const Cls* c = cls_of_type(n->type);
+        if (c == nullptr || nw.body != nullptr || nw.outer != nullptr) decline("new of a class with no form here (" + where_ + ")");
+        const std::size_t k = ctor_index(*c, nw.args.size());
+        std::string args;
+        for (std::size_t i = 0; i < nw.args.size(); ++i) args += (i ? ", " : "") + expr(nw.args[i]).code;
+        if (ada() && nw.args.empty()) return {c->san + "_new" + std::to_string(k), true};
+        return {c->san + "_new" + std::to_string(k) + "(" + args + ")", true};
+    }
+    // the position of the constructor with `arity` parameters (a class that declares none has the one, empty)
+    std::size_t ctor_index(const Cls& c, std::size_t arity) const {
+        std::size_t found = c.ctors.size(), hits = 0;
+        for (std::size_t i = 0; i < c.ctors.size(); ++i)
+            if (c.ctors[i]->params.size() == arity) {
+                found = i;
+                ++hits;
+            }
+        if (c.ctors.empty() && arity == 0) return 0;
+        if (hits != 1) decline("constructors of " + c.q + " that cannot be told apart by their number of arguments (" + where_ + ")");
+        return found;
     }
     Ex expr_of(ir::Node*, const ir::Select& s) {
         if (s.sym->owner.value_or("") == "System.String" && s.sym->name == "Length") return string_length(expr(s.obj));
@@ -354,6 +490,7 @@ private:
             }
         }
         if (ir::is<ir::TypeName>(s.obj) && s.sym->is_static) return {mangle(s.sym->name), true};
+        if (!s.sym->is_static && !ir::is<ir::TypeName>(s.obj) && cls_of_type(s.obj->type) != nullptr) return {expr(s.obj).at() + (fortran() ? "%" : ".") + field_member(s.sym->owner.value_or(""), s.sym->name), true};
         decline("the member " + s.sym->name + " has no form here (" + where_ + ")");
     }
     Ex string_length(const Ex& o) const {
@@ -541,6 +678,7 @@ private:
         return {"(if (" + expr(c.cond).code + ") " + expr(c.then).code + " else " + expr(c.orelse).code + ")", true};
     }
     Ex expr_of(ir::Node* n, const ir::Cast& c) {
+        if (cls_of_type(n->type) != nullptr && cls_of_type(c.x->type) != nullptr) return expr(c.x);   // (one record type: a pointer is a pointer)
         const auto* tp = prim_of(n->type);
         const auto* fp = prim_of(c.x->type);
         if (tp == nullptr || fp == nullptr) decline("a conversion with no form here (" + where_ + ")");
@@ -592,11 +730,438 @@ private:
             }
         }
         if (owner.starts_with("System.") || owner.starts_with("java.")) decline("the library member " + owner + "." + name + " has no form here (" + where_ + ")");
+        if (!c.sym->is_static && cls_of(owner) != nullptr) return method_call(c, owner, name);
         if (c.target != nullptr && !ir::is<ir::TypeName>(c.target)) decline("a call on an object (" + where_ + ")");
         std::string args;
         for (std::size_t i = 0; i < c.args.size(); ++i) args += (i ? ", " : "") + expr(c.args[i]).code;
         if (ada() && c.args.empty()) return {fn_name(name), true};
         return {fn_name(name) + "(" + args + ")", true};
+    }
+
+    std::string fortran_pdecl(const ir::TypeP& type, const std::string& n) const {
+        return is_array(type) ? ty(type) + " :: " + vn(type, n) : is_string(type) ? "character(len=*) :: " + n : cls_of_type(type) != nullptr ? ty(type) + " :: " + n : ty(type) + ", value :: " + n;
+    }
+    void field_inits(const Cls& c) {
+        for (const ir::FieldDecl* f : c.fields) {
+            if (f->init == nullptr) continue;
+            where_ = f->sym->name;
+            self_used_ = true;
+            const ir::TypeP type = f->type ? f->type : f->sym->type;
+            const bool ref = fortran() && (is_array(type) || cls_of_type(type) != nullptr);
+            emit(std::string(ada() ? "Self." : fortran() ? "self%" : "self.") + field_member(c.q, f->sym->name) + (ada() ? " := " : ref ? " => " : " = ") + coerce(expr(f->init), f->init->type, type).code + ";");
+        }
+    }
+    std::string param_list(const ir::MethodDecl& md, bool names_only, const char* first) {
+        std::string out = first;
+        for (std::size_t i = 0; i < md.params.size(); ++i) {
+            const auto* p = ir::get<ir::Param>(md.params[i]);
+            const ir::TypeP type = p->type ? p->type : p->sym->type;
+            if (!out.empty()) out += ", ";
+            out += names_only ? "p" + std::to_string(i) : "p" + std::to_string(i) + ": " + ty(type);
+        }
+        return out;
+    }
+    // the records, constructors, methods, dispatchers and type tests of the program's classes (Zig)
+    std::string class_types_;   // the records, written where the types go (Ada)
+    std::string class_code() {
+        if (ada()) return class_code_ada();
+        if (fortran()) return class_code_fortran();
+        if (!zig()) return "";
+        std::string out;
+        std::vector<std::string> done;
+        for (const std::string& q : class_order_) {
+            const Cls& c = classes_.at(q);
+            if (!c.object || !c.base.empty()) continue;   // (a record per root)
+            std::vector<const Cls*> all;
+            descendants(q, all);
+            std::string tags;
+            for (const Cls* k : all) tags += (tags.empty() ? "" : ", ") + k->san;
+            out += "const Tag_" + c.san + " = enum { " + tags + " };\n";
+            out += "const " + obj_type(c) + " = struct {\n    tag: Tag_" + c.san + ",\n";
+            for (const Cls* k : all)
+                for (const ir::FieldDecl* f : k->fields) {
+                    where_ = k->q + "." + f->sym->name;
+                    const ir::TypeP type = f->type ? f->type : f->sym->type;
+                    const std::string dflt = is_string(type) ? "\"\"" : is_array(type) || cls_of_type(type) != nullptr ? "undefined" : prim_of(type)->prim == ir::Prim::Bool ? "false" : "0";
+                    out += "    " + field_member(k->q, f->sym->name) + ": " + ty(type) + " = " + dflt + ",\n";
+                }
+            out += "};\n\n";
+        }
+        for (const std::string& q : class_order_) {
+            const Cls& c = classes_.at(q);
+            if (!c.object) continue;
+            self_class_ = q;
+            self_type_ = "*" + obj_type(c);
+            const std::string rec = obj_type(c);
+            const std::size_t count = c.ctors.empty() ? 1 : c.ctors.size();
+            for (std::size_t i = 0; i < count; ++i) {
+                const std::string init = c.san + "_init" + std::to_string(i);
+                std::string params;
+                if (c.ctors.empty()) {   // (no constructor declared: the base's, then the initialisers)
+                    names_.clear();
+                    used_.clear();
+                    decls_.clear();
+                    out_.clear();
+                    depth_ = 1;
+                    self_used_ = false;
+                    where_ = q;
+                    if (!c.base.empty()) {
+                        const Cls& b = classes_.at(c.base);
+                        self_used_ = true;
+                        line(b.san + "_init" + std::to_string(ctor_index(b, 0)) + "(self);");
+                    }
+                    field_inits(c);
+                    out += "fn " + init + "(self: " + self_type_ + ") void {\n" + (self_used_ ? "" : "    _ = self;\n") + out_ + "}\n\n";
+                } else {
+                    const ir::MethodDecl& md = *c.ctors[i];
+                    name_override_ = init;
+                    is_ctor_ = true;
+                    out += procedure(md, false);
+                    is_ctor_ = false;
+                    name_override_.clear();
+                    params = param_list(md, false, "");
+                }
+                const std::size_t arity = c.ctors.empty() ? 0 : c.ctors[i]->params.size();
+                std::string pnames = "o";
+                for (std::size_t k = 0; k < arity; ++k) pnames += ", p" + std::to_string(k);
+                out += "fn " + c.san + "_new" + std::to_string(i) + "(" + params + ") " + self_type_ + " {\n    const o = std.heap.page_allocator.create(" + rec + ") catch unreachable;\n    o.* = .{ .tag = ." + c.san + " };\n    " + init + "(" + pnames + ");\n    return o;\n}\n\n";
+            }
+            for (const ir::MethodDecl* m : c.methods) {
+                const bool has_body = std::holds_alternative<ir::Node*>(m->body) ? std::get<ir::Node*>(m->body) != nullptr : !std::get<std::vector<ir::Node*>>(m->body).empty();
+                if (!has_body) continue;
+                name_override_ = c.san + "_" + mangle(m->name.value_or(""));
+                out += procedure(*m, false);
+                name_override_.clear();
+            }
+        }
+        self_type_.clear();
+        self_class_.clear();
+        // the functions that switch on the tag
+        for (const std::string& d : dispatchers_) {
+            const std::size_t a = d.find('|'), b = d.rfind('|');
+            const std::string sq = d.substr(0, a), name = d.substr(a + 1, b - a - 1);
+            const std::size_t arity = std::stoul(d.substr(b + 1));
+            const Cls& sc = classes_.at(sq);
+            const ir::MethodDecl* decl = find_decl(sc, name, arity);
+            if (decl == nullptr) decline("a call of " + name + " that no class of the program declares");
+            where_ = name;
+            std::map<std::string, std::string> arms;   // implementing class -> its tags
+            std::vector<const Cls*> all;
+            descendants(sq, all);
+            std::size_t covered = 0;
+            for (const Cls* k : all) {
+                const Cls* o = nullptr;
+                if (find_impl(*k, name, arity, &o) == nullptr) continue;
+                arms[o->san] += (arms[o->san].empty() ? "." : ", .") + k->san;
+                ++covered;
+            }
+            std::string args = "self";
+            for (std::size_t i = 0; i < arity; ++i) args += ", p" + std::to_string(i);
+            out += "fn Dsp_" + sc.san + "_" + mangle(name) + "(" + param_list(*decl, false, ("self: *" + obj_type(sc)).c_str()) + ") " + (is_void(decl->ret) ? "void" : ty(decl->ret)) + " {\n    return switch (self.tag) {\n";
+            for (const auto& [impl, tags] : arms) out += "        " + tags + " => " + impl + "_" + mangle(name) + "(" + args + "),\n";
+            if (covered != all.size()) out += "        else => unreachable,\n";
+            out += "    };\n}\n\n";
+        }
+        for (const std::string& q : tests_) {
+            const Cls& c = classes_.at(q);
+            std::vector<const Cls*> all, root;
+            descendants(q, all);
+            descendants(c.root, root);
+            std::string tags;
+            for (const Cls* k : all) tags += (tags.empty() ? "." : ", .") + k->san;
+            out += "fn is_" + c.san + "(o: *" + obj_type(c) + ") bool {\n    return switch (o.tag) {\n        " + tags + " => true,\n" + (all.size() == root.size() ? "" : "        else => false,\n") + "    };\n}\n\n";
+        }
+        return out;
+    }
+
+    std::string ada_param_list(const ir::MethodDecl& md, const char* first) {
+        std::string out = first;
+        for (std::size_t i = 0; i < md.params.size(); ++i) {
+            const auto* p = ir::get<ir::Param>(md.params[i]);
+            const ir::TypeP type = p->type ? p->type : p->sym->type;
+            if (!out.empty()) out += "; ";
+            out += "P" + std::to_string(i) + " : " + ty(type);
+        }
+        return out;
+    }
+    std::string class_code_fortran() {
+        std::string out;
+        int tag = 0;
+        std::string tags_text;
+        for (const std::string& q : class_order_)
+            if (classes_.at(q).object) tags_text += "    integer, parameter :: Tag_" + classes_.at(q).san + " = " + std::to_string(++tag) + "\n";
+        class_types_ = tags_text;
+        for (const std::string& q : class_order_) {
+            const Cls& c = classes_.at(q);
+            if (!c.object || !c.base.empty()) continue;
+            std::vector<const Cls*> all;
+            descendants(q, all);
+            class_types_ += "    type :: " + obj_type(c) + "\n        integer :: cb_tag = 0\n";
+            for (const Cls* k : all)
+                for (const ir::FieldDecl* f : k->fields) {
+                    where_ = k->q + "." + f->sym->name;
+                    const ir::TypeP type = f->type ? f->type : f->sym->type;
+                    const std::string nm = field_member(k->q, f->sym->name);
+                    if (is_string(type)) class_types_ += "        character(len=:), allocatable :: " + nm + "\n";
+                    else if (is_array(type)) class_types_ += "        " + ty(type) + " :: " + nm + "(:) => null()\n";
+                    else if (cls_of_type(type) != nullptr) class_types_ += "        " + ty(type) + " :: " + nm + " => null()\n";
+                    else class_types_ += "        " + ty(type) + " :: " + nm + " = " + (prim_of(type)->prim == ir::Prim::Bool ? ".false." : "0") + "\n";
+                }
+            class_types_ += "    end type " + obj_type(c) + "\n";
+        }
+        for (const std::string& q : class_order_) {
+            const Cls& c = classes_.at(q);
+            if (!c.object) continue;
+            self_class_ = q;
+            self_type_ = class_ref(c);
+            const std::size_t count = c.ctors.empty() ? 1 : c.ctors.size();
+            std::vector<const Cls*> all;
+            descendants(c.root, all);
+            for (std::size_t i = 0; i < count; ++i) {
+                const std::string init = c.san + "_init" + std::to_string(i);
+                std::string pnames, pdecls;
+                if (c.ctors.empty()) {
+                    names_.clear();
+                    used_.clear();
+                    decls_.clear();
+                    out_.clear();
+                    depth_ = 2;
+                    where_ = q;
+                    if (!c.base.empty()) {
+                        const Cls& b = classes_.at(c.base);
+                        emit(call_stmt(true, b.san + "_init" + std::to_string(ctor_index(b, 0)) + "(self)"));
+                    }
+                    field_inits(c);
+                    out += "    recursive subroutine " + init + "(self)\n        " + self_type_ + " :: self\n" + out_ + "    end subroutine " + init + "\n\n";
+                } else {
+                    const ir::MethodDecl& md = *c.ctors[i];
+                    name_override_ = init;
+                    is_ctor_ = true;
+                    out += procedure(md, false);
+                    is_ctor_ = false;
+                    name_override_.clear();
+                    for (std::size_t k = 0; k < md.params.size(); ++k) {
+                        const auto* pp = ir::get<ir::Param>(md.params[k]);
+                        pnames += (k ? ", p" : "p") + std::to_string(k);
+                        pdecls += "        " + fortran_pdecl(pp->type ? pp->type : pp->sym->type, "p" + std::to_string(k)) + "\n";
+                    }
+                }
+                const std::string nm = c.san + "_new" + std::to_string(i);
+                out += "    recursive function " + nm + "(" + pnames + ") result(r_)\n" + pdecls + "        " + self_type_ + " :: r_\n        allocate(r_)\n        r_%cb_tag = Tag_" + c.san + "\n";
+                for (const Cls* k : all)
+                    for (const ir::FieldDecl* f : k->fields)
+                        if (is_string(f->type ? f->type : f->sym->type)) out += "        r_%" + field_member(k->q, f->sym->name) + " = ''\n";
+                out += "        call " + init + "(r_" + (pnames.empty() ? "" : ", " + pnames) + ")\n    end function " + nm + "\n\n";
+            }
+            for (const ir::MethodDecl* m : c.methods) {
+                const bool has_body = std::holds_alternative<ir::Node*>(m->body) ? std::get<ir::Node*>(m->body) != nullptr : !std::get<std::vector<ir::Node*>>(m->body).empty();
+                if (!has_body) continue;
+                name_override_ = c.san + "_" + mangle(m->name.value_or(""));
+                out += procedure(*m, false);
+                name_override_.clear();
+            }
+        }
+        self_type_.clear();
+        self_class_.clear();
+        for (const std::string& d : dispatchers_) {
+            const std::size_t a = d.find('|'), b = d.rfind('|');
+            const std::string sq = d.substr(0, a), name = d.substr(a + 1, b - a - 1);
+            const std::size_t arity = std::stoul(d.substr(b + 1));
+            const Cls& sc = classes_.at(sq);
+            const ir::MethodDecl* decl = find_decl(sc, name, arity);
+            if (decl == nullptr) decline("a call of " + name + " that no class of the program declares");
+            where_ = name;
+            const bool fn = !is_void(decl->ret);
+            std::map<std::string, std::string> arms;
+            std::vector<const Cls*> all;
+            descendants(sq, all);
+            std::size_t covered = 0;
+            for (const Cls* k : all) {
+                const Cls* o = nullptr;
+                if (find_impl(*k, name, arity, &o) == nullptr) continue;
+                arms[o->san] += (arms[o->san].empty() ? "" : ", ") + std::string("Tag_") + k->san;
+                ++covered;
+            }
+            std::string args = "self", pn = "self";
+            std::string pd = "        " + class_ref(sc) + " :: self\n";
+            for (std::size_t i = 0; i < arity; ++i) {
+                const auto* pp = ir::get<ir::Param>(decl->params[i]);
+                args += ", p" + std::to_string(i);
+                pn += ", p" + std::to_string(i);
+                pd += "        " + fortran_pdecl(pp->type ? pp->type : pp->sym->type, "p" + std::to_string(i)) + "\n";
+            }
+            const std::string nm = "Dsp_" + sc.san + "_" + mangle(name);
+            const bool refret = fn && (is_array(decl->ret) || cls_of_type(decl->ret) != nullptr);
+            out += "    recursive " + std::string(fn ? "function " : "subroutine ") + nm + "(" + pn + ")" + (fn ? " result(r_)" : "") + "\n" + pd;
+            if (fn) out += "        " + ty(decl->ret) + " :: " + vn(decl->ret, "r_") + "\n";
+            out += "        select case (self%cb_tag)\n";
+            for (const auto& [impl, tags] : arms) {
+                const std::string callee = impl + "_" + mangle(name) + "(" + args + ")";
+                out += "        case (" + tags + ")\n            " + (fn ? std::string("r_ ") + (refret ? "=> " : "= ") + callee : "call " + callee) + "\n";
+            }
+            if (covered != all.size()) out += "        case default\n            error stop\n";
+            out += "        end select\n    end " + std::string(fn ? "function " : "subroutine ") + nm + "\n\n";
+        }
+        for (const std::string& q : tests_) {
+            const Cls& c = classes_.at(q);
+            std::vector<const Cls*> all;
+            descendants(q, all);
+            std::string cond;
+            for (const Cls* k : all) cond += (cond.empty() ? "" : " .or. ") + std::string("(o%cb_tag == Tag_") + k->san + ")";
+            out += "    recursive function is_" + c.san + "(o) result(r_)\n        " + class_ref(c) + " :: o\n        logical :: r_\n        r_ = " + cond + "\n    end function is_" + c.san + "\n\n";
+        }
+        return out;
+    }
+    std::string class_code_ada() {
+        std::string out;
+        for (const std::string& q : class_order_) {
+            const Cls& c = classes_.at(q);
+            if (!c.object || !c.base.empty()) continue;
+            std::vector<const Cls*> all;
+            descendants(q, all);
+            std::string tags;
+            for (const Cls* k : all) tags += (tags.empty() ? "" : ", ") + k->san;
+            class_types_ += "    type Tag_" + c.san + " is (" + tags + ");\n    type Obj_" + c.san + ";\n    type Ref_" + c.san + " is access Obj_" + c.san + ";\n    type Obj_" + c.san + " is record\n        Cb_Tag : Tag_" + c.san + ";\n";
+            for (const Cls* k : all)
+                for (const ir::FieldDecl* f : k->fields) {
+                    where_ = k->q + "." + f->sym->name;
+                    const ir::TypeP type = f->type ? f->type : f->sym->type;
+                    const std::string dflt = is_string(type) ? "Null_Unbounded_String" : is_array(type) || cls_of_type(type) != nullptr ? "null" : prim_of(type)->prim == ir::Prim::Bool ? "False" : "0";
+                    class_types_ += "        " + field_member(k->q, f->sym->name) + " : " + ty(type) + " := " + dflt + ";\n";
+                }
+            class_types_ += "    end record;\n";
+        }
+        for (const std::string& q : class_order_) {
+            const Cls& c = classes_.at(q);
+            if (!c.object) continue;
+            self_class_ = q;
+            self_type_ = class_ref(c);
+            const std::size_t count = c.ctors.empty() ? 1 : c.ctors.size();
+            for (std::size_t i = 0; i < count; ++i) {
+                const std::string init = c.san + "_init" + std::to_string(i);
+                std::string params;
+                if (c.ctors.empty()) {
+                    names_.clear();
+                    used_.clear();
+                    decls_.clear();
+                    out_.clear();
+                    depth_ = 2;
+                    where_ = q;
+                    if (!c.base.empty()) {
+                        const Cls& b = classes_.at(c.base);
+                        line(b.san + "_init" + std::to_string(ctor_index(b, 0)) + " (Self);");
+                    }
+                    field_inits(c);
+                    if (out_.empty()) line("null;");
+                    const std::string sg = "procedure " + init + " (Self : " + self_type_ + ")";
+                    specs_.push_back(sg);
+                    out += "    " + sg + " is\n    begin\n" + out_ + "    end " + init + ";\n\n";
+                } else {
+                    const ir::MethodDecl& md = *c.ctors[i];
+                    name_override_ = init;
+                    is_ctor_ = true;
+                    out += procedure(md, false);
+                    is_ctor_ = false;
+                    name_override_.clear();
+                    params = ada_param_list(md, "");
+                }
+                const std::size_t arity = c.ctors.empty() ? 0 : c.ctors[i]->params.size();
+                std::string pnames = "O";
+                for (std::size_t k = 0; k < arity; ++k) pnames += ", P" + std::to_string(k);
+                const std::string nm = c.san + "_new" + std::to_string(i);
+                const std::string sg = "function " + nm + (params.empty() ? "" : " (" + params + ")") + " return " + self_type_;
+                specs_.push_back(sg);
+                out += "    " + sg + " is\n        O : constant " + self_type_ + " := new Obj_" + classes_.at(c.root).san + "'(Cb_Tag => " + c.san + ", others => <>);\n    begin\n        " + init + " (" + pnames + ");\n        return O;\n    end " + nm + ";\n\n";
+            }
+            for (const ir::MethodDecl* m : c.methods) {
+                const bool has_body = std::holds_alternative<ir::Node*>(m->body) ? std::get<ir::Node*>(m->body) != nullptr : !std::get<std::vector<ir::Node*>>(m->body).empty();
+                if (!has_body) continue;
+                name_override_ = c.san + "_" + mangle(m->name.value_or(""));
+                out += procedure(*m, false);
+                name_override_.clear();
+            }
+        }
+        self_type_.clear();
+        self_class_.clear();
+        for (const std::string& d : dispatchers_) {
+            const std::size_t a = d.find('|'), b = d.rfind('|');
+            const std::string sq = d.substr(0, a), name = d.substr(a + 1, b - a - 1);
+            const std::size_t arity = std::stoul(d.substr(b + 1));
+            const Cls& sc = classes_.at(sq);
+            const ir::MethodDecl* decl = find_decl(sc, name, arity);
+            if (decl == nullptr) decline("a call of " + name + " that no class of the program declares");
+            where_ = name;
+            const bool fn = !is_void(decl->ret);
+            std::map<std::string, std::string> arms;
+            std::vector<const Cls*> all;
+            descendants(sq, all);
+            std::size_t covered = 0;
+            for (const Cls* k : all) {
+                const Cls* o = nullptr;
+                if (find_impl(*k, name, arity, &o) == nullptr) continue;
+                arms[o->san] += (arms[o->san].empty() ? "" : " | ") + k->san;
+                ++covered;
+            }
+            std::string args = "Self";
+            for (std::size_t i = 0; i < arity; ++i) args += ", P" + std::to_string(i);
+            const std::string nm = "Dsp_" + sc.san + "_" + mangle(name);
+            const std::string sg = std::string(fn ? "function " : "procedure ") + nm + " (" + ada_param_list(*decl, ("Self : " + class_ref(sc)).c_str()) + ")" + (fn ? " return " + ty(decl->ret) : "");
+            specs_.push_back(sg);
+            out += "    " + sg + " is\n    begin\n        case Self.Cb_Tag is\n";
+            for (const auto& [impl, tags] : arms) out += "            when " + tags + " => " + (fn ? "return " : "") + impl + "_" + mangle(name) + " (" + args + ");\n";
+            if (covered != all.size()) out += "            when others => raise Program_Error;\n";
+            out += "        end case;\n    end " + nm + ";\n\n";
+        }
+        for (const std::string& q : tests_) {
+            const Cls& c = classes_.at(q);
+            std::vector<const Cls*> all;
+            descendants(q, all);
+            std::string tags;
+            for (const Cls* k : all) tags += (tags.empty() ? "" : " | ") + k->san;
+            const std::string sg = "function Is_" + c.san + " (O : " + class_ref(c) + ") return Boolean";
+            specs_.push_back(sg);
+            out += "    " + sg + " is\n    begin\n        return O.Cb_Tag in " + tags + ";\n    end Is_" + c.san + ";\n\n";
+        }
+        return out;
+    }
+
+    // a call of an instance method: direct where one implementation can be reached, else through the function that switches on the tag
+    Ex method_call(const ir::Call& c, const std::string& owner, const std::string& name) {
+        const Cls* recv_class = nullptr;
+        std::string recv = ada() ? "Self" : "self";
+        const bool super = c.target != nullptr && ir::is<ir::Super>(c.target);
+        if (c.target == nullptr || ir::is<ir::This>(c.target) || super) {
+            if (self_type_.empty()) decline("a call of an instance method outside a class (" + where_ + ")");
+            self_used_ = true;
+            recv_class = cls_of(self_class_);
+        } else {
+            recv = expr(c.target).code;
+            recv_class = cls_of_type(c.target->type);
+        }
+        if (recv_class == nullptr) decline("a call on an object of a type with no form here (" + where_ + ")");
+        (void)owner;
+        std::string args = recv;
+        for (std::size_t i = 0; i < c.args.size(); ++i) args += ", " + expr(c.args[i]).code;
+        const Cls* impl_owner = nullptr;
+        if (super) {
+            const Cls* base = &classes_.at(recv_class->base.empty() ? recv_class->q : recv_class->base);
+            const ir::MethodDecl* m = find_impl(*base, name, c.args.size(), &impl_owner);
+            if (m == nullptr) decline("a call of an abstract method through super (" + where_ + ")");
+            return {impl_owner->san + "_" + mangle(name) + "(" + args + ")", true};
+        }
+        std::vector<const Cls*> all;
+        descendants(recv_class->q, all);
+        std::set<const ir::MethodDecl*> impls;
+        for (const Cls* k : all) {
+            const Cls* o = nullptr;
+            impls.insert(find_impl(*k, name, c.args.size(), &o));
+        }
+        if (impls.size() == 1 && *impls.begin() != nullptr) {
+            find_impl(*recv_class, name, c.args.size(), &impl_owner);
+            return {impl_owner->san + "_" + mangle(name) + "(" + args + ")", true};
+        }
+        dispatchers_.insert(recv_class->q + "|" + name + "|" + std::to_string(c.args.size()));
+        return {"Dsp_" + recv_class->san + "_" + mangle(name) + "(" + args + ")", true};
     }
 
     // ---- text
@@ -802,7 +1367,7 @@ private:
             }
             return target.code + (zig() || fortran() ? " = " : " := ") + value.code + ";";
         }
-        if (is_array(a.target->type) && fortran()) return expr(a.target).code + " => " + expr(a.value).code;
+        if ((is_array(a.target->type) || cls_of_type(a.target->type) != nullptr) && fortran()) return expr(a.target).code + " => " + expr(a.value).code;
         const Ex target = expr(a.target);
         Ex value = expr(a.value);
         if (a.op) {
@@ -854,9 +1419,15 @@ private:
             else if (l.init != nullptr) line(n + " => " + expr(l.init).code);
             return;
         }
+        if (fortran() && cls_of_type(type) != nullptr) {
+            const std::string decl = ty(type) + " :: " + n;
+            if (std::find(decls_.begin(), decls_.end(), decl) == decls_.end()) decls_.push_back(decl);
+            if (l.init != nullptr) line(n + " => " + expr(l.init).code);
+            return;
+        }
         const std::string init = l.init != nullptr ? coerce(expr(l.init), l.init->type, type).code : "";
         if (zig()) {
-            line("var " + n + ": " + t + " = " + (l.init != nullptr ? init : is_string(type) ? "\"\"" : is_array(type) ? "undefined" : prim_of(type)->prim == ir::Prim::Bool ? "false" : "0") + ";");
+            line("var " + n + ": " + t + " = " + (l.init != nullptr ? init : is_string(type) ? "\"\"" : is_array(type) || cls_of_type(type) != nullptr ? "undefined" : prim_of(type)->prim == ir::Prim::Bool ? "false" : "0") + ";");
             line("_ = &" + n + ";");
             return;
         }
@@ -1086,11 +1657,19 @@ private:
         }
         const std::string v = coerce(expr(r.expr), r.expr->type, ret_).code;
         if (fortran()) {
-            line(is_array(ret_) ? "r_ => " + v : "r_ = " + v);
+            line(is_array(ret_) || cls_of_type(ret_) != nullptr ? "r_ => " + v : "r_ = " + v);
             line("return");
         } else {
             line("return " + v + ";");
         }
+    }
+    void stmt_of(ir::Node*, const ir::CtorCall& cc) {
+        const Cls* target = cls_of(cc.sym ? cc.sym->owner.value_or("") : "");
+        if (target == nullptr) return;   // (Object's)
+        std::string args = ada() ? "Self" : "self";
+        for (ir::Node* a : cc.args) args += ", " + expr(a).code;
+        self_used_ = true;
+        emit(call_stmt(fortran(), target->san + "_init" + std::to_string(ctor_index(*target, cc.args.size())) + "(" + args + ")"));
     }
     void stmt_of(ir::Node*, const ir::Goto&) { decline("a goto (" + where_ + "): the labels are not written"); }
     void stmt_of(ir::Node*, const ir::Labeled&) { decline("a label (" + where_ + ")"); }
@@ -1167,8 +1746,9 @@ private:
             params += (i ? (ada() ? "; " : ", ") : "") + (ada() ? n + " : " + ty(type) : zig() ? n + ": " + ty(type) : n);
         }
         mutated_ = saved_mut;
-        const std::string name = fn_name(md.name.value_or(""));
-        if (ada()) return std::string(fn ? "function " : "procedure ") + name + (md.params.empty() || &md == main_ ? "" : " (" + params + ")") + (fn ? " return " + ty(md.ret) : "");
+        const std::string name = name_override_.empty() ? fn_name(md.name.value_or("")) : name_override_;
+        if (!self_type_.empty()) params = (ada() ? "Self : " + self_type_ : fortran() ? std::string("self") : "self: " + self_type_) + (params.empty() ? "" : (ada() ? "; " : ", ") + params);
+        if (ada()) return std::string(fn ? "function " : "procedure ") + name + ((md.params.empty() && self_type_.empty()) || &md == main_ ? "" : " (" + params + ")") + (fn ? " return " + ty(md.ret) : "");
         return name + "(" + params + ")";
     }
     void mutate_scan(const ir::MethodDecl& md) {
@@ -1218,6 +1798,7 @@ private:
         depth_ = zig() ? 1 : 2;
         const bool fn = !is_void(md.ret);
         ret_ = md.ret;
+        self_used_ = false;
         const bool is_main = &md == main_;
         mutate_scan(md);
         if (is_main)
@@ -1241,7 +1822,7 @@ private:
             const ir::TypeP type = p->type ? p->type : p->sym->type;
             const bool copy = mutated_.contains(p->sym->name) && !fortran();
             const std::string n = local(p->sym->name);
-            if (fortran()) pdecl.push_back(is_array(type) ? ty(type) + " :: " + vn(type, n) : is_string(type) ? "character(len=*) :: " + n : ty(type) + ", value :: " + n);
+            if (fortran()) pdecl.push_back(fortran_pdecl(type, n));
             if (copy) copies.push_back(n);
             if (copy && ada()) decls_.push_back(n + " : " + ty(type) + " := in_" + n);
             if (copy && zig()) {
@@ -1250,6 +1831,7 @@ private:
             }
             if (!copy && zig() && !used.contains(p->sym->name)) line("_ = " + n + ";");
         }
+        if (fortran() && !self_type_.empty()) pdecl.insert(pdecl.begin(), self_type_ + " :: self");
         if (is_main) {
             for (const ir::FieldDecl* f : fields_) {
                 if (f->init == nullptr) continue;
@@ -1272,11 +1854,31 @@ private:
             stmts = std::get<std::vector<ir::Node*>>(md.body);
         }
         where_ = md.name.value_or("");
-        for (ir::Node* s : stmts) stmt(s);
+        if (is_ctor_) {   // the other constructor or the base's first, then the fields' initialisers (not after this(...)), then the rest
+            std::size_t from = 0;
+            bool chained = false;
+            const Cls& c = classes_.at(self_class_);
+            if (!stmts.empty())
+                if (const auto* cc = ir::get<ir::CtorCall>(stmts[0])) {
+                    from = 1;
+                    chained = cc->kind.value_or("").starts_with("this");
+                    stmt(stmts[0]);
+                }
+            if (from == 0 && !c.base.empty()) {
+                const Cls& b = classes_.at(c.base);
+                self_used_ = true;
+                emit(call_stmt(fortran(), b.san + "_init" + std::to_string(ctor_index(b, 0)) + (ada() ? "(Self)" : "(self)")));
+            }
+            if (!chained) field_inits(c);
+            for (std::size_t i = from; i < stmts.size(); ++i) stmt(stmts[i]);
+        } else {
+            for (ir::Node* s : stmts) stmt(s);
+        }
+        if (zig() && !self_type_.empty() && !self_used_) out_ = "    _ = self;\n" + out_;
         std::string text;
         const std::string pad = zig() ? "" : "    ";
         if (fortran()) {
-            const std::string name = fn_name(md.name.value_or(""));
+            const std::string name = name_override_.empty() ? fn_name(md.name.value_or("")) : name_override_;
             text += pad + "recursive " + (fn ? "function " : "subroutine ") + sig + (fn ? " result(r_)" : "") + "\n";
             for (const std::string& d : pdecl) text += pad + "    " + d + "\n";
             if (fn) text += pad + "    " + ty(md.ret) + " :: " + vn(md.ret, "r_") + "\n";
@@ -1285,7 +1887,7 @@ private:
         } else if (ada()) {
             text += pad + sig + " is\n";
             for (const std::string& d : decls_) text += pad + "    " + d + ";\n";
-            text += pad + "begin\n" + out_ + pad + "end " + fn_name(md.name.value_or("")) + ";\n\n";
+            text += pad + "begin\n" + out_ + pad + "end " + (name_override_.empty() ? fn_name(md.name.value_or("")) : name_override_) + ";\n\n";
         } else {
             text += "fn " + sig + " " + (fn ? ty(md.ret) : "void") + " {\n" + out_ + "}\n\n";
         }
