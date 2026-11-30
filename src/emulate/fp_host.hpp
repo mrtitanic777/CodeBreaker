@@ -45,25 +45,40 @@ bool fp_nan_result(T x, T y, T& result) {
     return true;
 }
 
+// The NaN an operation on x and y returns, or `result` when neither is one (the operation made the NaN). Kept out of line: NaNs
+// are rare, and with this in it MSVC does not inline the operation.
+template <class T>
+#ifdef _MSC_VER
+__declspec(noinline)
+#else
+__attribute__((noinline))
+#endif
+T fp_nan_or(T x, T y, T result) {
+    T n;
+    return fp_nan_result(x, y, n) ? n : result;
+}
+
+// `result` of an operation on x and y. A NaN operand always makes the result a NaN, so any other result needs no check of the operands.
+template <class T>
+T fp_choose_nan(T x, T y, T result) {
+    return result == result ? result : fp_nan_or(x, y, result);   // (a NaN is the one value not equal to itself)
+}
+
 template <class T>
 T fp_add(T x, T y) {
-    T n;
-    return fp_nan_result(x, y, n) ? n : x + y;
+    return fp_choose_nan(x, y, x + y);
 }
 template <class T>
 T fp_sub(T x, T y) {
-    T n;
-    return fp_nan_result(x, y, n) ? n : x - y;
+    return fp_choose_nan(x, y, x - y);
 }
 template <class T>
 T fp_mul(T x, T y) {
-    T n;
-    return fp_nan_result(x, y, n) ? n : x * y;
+    return fp_choose_nan(x, y, x * y);
 }
 template <class T>
 T fp_div(T x, T y) {
-    T n;
-    return fp_nan_result(x, y, n) ? n : x / y;
+    return fp_choose_nan(x, y, x / y);
 }
 
 }  // namespace cb::emulate
