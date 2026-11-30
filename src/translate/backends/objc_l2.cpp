@@ -58,7 +58,7 @@ public:
 
     std::vector<File> run() {
         collect();
-        std::string out = "// written by CodeBreaker's Objective-C back end; build with -fwrapv\n#import <Foundation/Foundation.h>\n#include <stdbool.h>\n#include <stdio.h>\n#include <stdlib.h>\n\n";
+        std::string out = "// written by CodeBreaker's Objective-C back end; build with -fwrapv\n#import <Foundation/Foundation.h>\n#include <stdbool.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <math.h>\n\n";
         std::string forward, structs, statics, interfaces, impls, entry;
         std::vector<std::string> order;
         std::set<std::string> done;
@@ -98,7 +98,7 @@ public:
             }
             if (!entry.empty()) break;
         }
-        const std::string helpers = array_helpers();
+        const std::string helpers = (sprintf_ ? sprintf_text() : std::string()) + (jfloat_ ? jfloat_text() : std::string()) + (d2_ ? d2_text() : std::string()) + array_helpers();
         out += forward + "\n" + helpers + structs + (structs.empty() ? "" : "\n") + statics + (statics.empty() ? "" : "\n") + array_inits_ + (array_inits_.empty() ? "" : "\n") + interfaces + impls + entry;
         return {{"Program.m", out}};
     }
@@ -181,12 +181,17 @@ private:
         if (const auto* arr = std::get_if<ir::ArrayType>(&t->body); arr != nullptr && arr->rank == 1 && is_string(arr->elem)) return "const char **";   // (main's arguments: never indexed here)
         if (const auto* arr = std::get_if<ir::ArrayType>(&t->body)) {
             if (arr->rank != 1 || arr->count) decline("a multi-dimensional or fixed-size array (" + where_ + ")");
-            if (prim_of(arr->elem) == nullptr) decline("an array of objects, strings or arrays (" + where_ + ")");
+            if (prim_of(arr->elem) == nullptr && !is_class_elem(arr->elem)) decline("an array of strings or arrays (" + where_ + ")");
             return "CBArr_" + array_name(arr->elem) + " *";   // (a reference, as the sources' arrays are: a length and the elements in one allocation)
         }
         decline("the type " + ir::to_text(*t) + " has no Objective-C form");
     }
     static std::string field_name(const std::string& n) { return "f_" + n; }
+    bool is_class_elem(const ir::TypeP& t) const {
+        const auto* c = class_type_of(t);
+        const Cls* k = c ? find_class(c->name) : nullptr;
+        return k != nullptr && k->kind == "class";
+    }
     std::string array_name(const ir::TypeP& elem) {
         std::string c = ty(elem), n;
         for (const char ch : c) n += std::isalnum(static_cast<unsigned char>(ch)) ? ch : '_';
@@ -197,10 +202,69 @@ private:
         std::string out;
         for (const auto& [n, c] : arr_types_) {
             out += "typedef struct { int length; " + c + " data[]; } CBArr_" + n + ";" + "\n" + "static CBArr_" + n + " *cb_new_" + n + "(int n) {" + "\n" + "    CBArr_" + n + " *a = calloc(1, sizeof(CBArr_" + n + ") + sizeof(" + c + ") * (size_t)n);" + "\n" +
-                   "    a->length = n;" + "\n" + "    return a;" + "\n" + "}" + "\n" + "static CBArr_" + n + " *cb_lit_" + n + "(int n, const " + c + " *v) {" + "\n" + "    CBArr_" + n + " *a = cb_new_" + n + "(n);" + "\n" +
+                   "    a->length = n;" + "\n" + "    return a;" + "\n" + "}" + "\n" + "static CBArr_" + n + " *cb_lit_" + n + "(int n, " + c + " const *v) {" + "\n" + "    CBArr_" + n + " *a = cb_new_" + n + "(n);" + "\n" +
                    "    for (int i = 0; i < n; i++) a->data[i] = v[i];" + "\n" + "    return a;" + "\n" + "}" + "\n" + "\n";
         }
         return out;
+    }
+    bool jfloat_ = false, d2_ = false, sprintf_ = false;
+    static std::string sprintf_text() {
+        return "#include <stdarg.h>\nstatic const char *cb_sprintf(const char *f, ...) {\n    va_list a, b;\n    va_start(a, f);\n    va_copy(b, a);\n    int n = vsnprintf(0, 0, f, a);\n    va_end(a);\n    char *s = malloc((size_t)n + 1);\n    vsnprintf(s, (size_t)n + 1, f, b);\n    va_end(b);\n    return s;\n}\n\n";
+    }
+    static std::string jfloat_text() {
+        return R"CBO(// Double.toString and Float.toString of Java: the shortest digits that read back, in Java's layout
+static char cb_jbuf[8][48];
+static int cb_jn = 0;
+static const char *cb_jlayout(double v, int fl) {
+    char *out = cb_jbuf[cb_jn++ & 7];
+    if (v != v) return "NaN";
+    if (v > 1.7976931348623157e308) return "Infinity";
+    if (v < -1.7976931348623157e308) return "-Infinity";
+    if (v == 0) return signbit(v) ? "-0.0" : "0.0";
+    char s[40];
+    for (int p = 1; p <= 17; p++) {
+        snprintf(s, sizeof s, "%.*e", p - 1, v);
+        if (fl ? (float)strtod(s, 0) == (float)v : strtod(s, 0) == v) break;
+    }
+    char digits[24];
+    int n = 0, o = 0, neg = 0;
+    char *q = s;
+    if (*q == '-') { neg = 1; q++; }
+    for (; *q && *q != 'e'; q++) if (*q != '.') digits[n++] = *q;
+    int e10 = atoi(q + 1);
+    while (n > 1 && digits[n - 1] == '0') n--;
+    if (neg) out[o++] = '-';
+    if (e10 >= -3 && e10 < 7) {
+        if (e10 >= 0) {
+            for (int k = 0; k <= e10; k++) out[o++] = k < n ? digits[k] : '0';
+            out[o++] = '.';
+            if (n > e10 + 1) for (int k = e10 + 1; k < n; k++) out[o++] = digits[k];
+            else out[o++] = '0';
+        } else {
+            out[o++] = '0';
+            out[o++] = '.';
+            for (int k = 0; k < -e10 - 1; k++) out[o++] = '0';
+            for (int k = 0; k < n; k++) out[o++] = digits[k];
+        }
+    } else {
+        out[o++] = digits[0];
+        out[o++] = '.';
+        if (n > 1) for (int k = 1; k < n; k++) out[o++] = digits[k];
+        else out[o++] = '0';
+        o += sprintf(out + o, "E%d", e10);
+    }
+    out[o] = 0;
+    return out;
+}
+static const char *cb_jdouble(double v) { return cb_jlayout(v, 0); }
+static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
+#define cb_jfloat(x) _Generic((x), float: cb_jfloat32, default: cb_jdouble)(x)
+
+)CBO";
+    }
+    static std::string d2_text() {
+        return "static int cb_d2i(double x) {\n    if (x != x) return 0;\n    if (x >= 2147483647.0) return 2147483647;\n    if (x <= -2147483648.0) return -2147483647 - 1;\n    return (int)x;\n}\n"
+               "static long long cb_d2l(double x) {\n    if (x != x) return 0;\n    if (x >= 9223372036854775807.0) return 9223372036854775807LL;\n    if (x <= -9223372036854775808.0) return -9223372036854775807LL - 1;\n    return (long long)x;\n}\n\n";
     }
     std::map<std::string, std::string> arr_types_;   // the element types arrays were made of: name, C type
     std::string array_inits_;                        // constructors that set the static arrays before main runs
@@ -314,7 +378,7 @@ private:
     }
     Ex expr_of(ir::Node*, const ir::Length& l) { return {expr(l.arr).at(kPost) + "->length", kPost}; }
     Ex expr_of(ir::Node*, const ir::NewArray& na) {
-        if (na.dims.size() > 1 || prim_of(na.elem) == nullptr) decline("an array of several dimensions or of objects (" + where_ + ")");
+        if (na.dims.size() > 1 || (prim_of(na.elem) == nullptr && !is_class_elem(na.elem))) decline("an array of several dimensions or of strings (" + where_ + ")");
         const std::string n = array_name(na.elem), c = ty(na.elem);
         if (na.init.empty()) return {"cb_new_" + n + "(" + expr(na.dims.at(0)).code + ")", kPost};
         std::string items;
@@ -332,7 +396,7 @@ private:
         if (b.sym) decline("an operator the program defines (" + where_ + ")");
         if (b.overflow && *b.overflow == ir::Overflow::Trap) decline("checked arithmetic (" + where_ + ")");
         if (b.lift != ir::Lift::None || b.coalesce) decline("a null-propagating operator (" + where_ + ")");
-        if (is_string(n->type) && b.op == "+") decline("string concatenation outside a print (" + where_ + "): text is printf's here");
+        if (is_string(n->type) && b.op == "+") return sprintf_value(n, "", "");
         if (b.op == ">>>") decline("an unsigned shift to the right (" + where_ + ")");
         if ((b.op == "==" || b.op == "!=") && (is_string(b.left->type) || is_string(b.right->type))) decline("a comparison of strings (" + where_ + "): they are C pointers here");
         static const std::map<std::string, int> level = {{"*", kMul}, {"/", kMul}, {"%", kMul}, {"+", kAdd}, {"-", kAdd}, {"<<", kShift}, {">>", kShift}, {"<", kRel}, {"<=", kRel}, {">", kRel}, {">=", kRel},
@@ -344,7 +408,13 @@ private:
     Ex expr_of(ir::Node*, const ir::Cond& c) { return {expr(c.cond).at(kOr) + " ? " + expr(c.then).at(kCond) + " : " + expr(c.orelse).at(kCond), kCond}; }
     Ex expr_of(ir::Node* n, const ir::Cast& c) {
         if (c.implicit || (n->type && c.x->type && *n->type == *c.x->type)) return expr(c.x);
+        if (const auto* cc = class_type_of(n->type); cc != nullptr && find_class(cc->name) != nullptr && find_class(cc->name)->kind == "class") return {"((" + ty(n->type) + ")" + expr(c.x).at(kUnary) + ")", kAtom};
         if (prim_of(n->type) == nullptr) decline("a conversion to a class or string type (" + where_ + ")");
+        if (prim_of(c.x->type) != nullptr && (prim_of(c.x->type)->prim == ir::Prim::F32 || prim_of(c.x->type)->prim == ir::Prim::F64) && prim_of(n->type)->prim != ir::Prim::F32 && prim_of(n->type)->prim != ir::Prim::F64) {
+            if (prim_of(n->type)->prim != ir::Prim::I32 && prim_of(n->type)->prim != ir::Prim::I64) decline("a conversion of a floating-point number to that type (" + where_ + ")");
+            d2_ = true;
+            return {std::string(prim_of(n->type)->prim == ir::Prim::I32 ? "cb_d2i(" : "cb_d2l(") + expr(c.x).code + ")", kPost};
+        }
         return {"(" + ty(n->type) + ")" + expr(c.x).at(kUnary), kUnary};
     }
     Ex expr_of(ir::Node*, const ir::InstanceOf& i) {
@@ -354,12 +424,16 @@ private:
         if (k == nullptr) decline("a type test against a library type (" + where_ + ")");
         return {"[" + expr(i.x).code + " isKindOfClass:[" + k->cname + " class]]", kAtom};
     }
+    Ex expr_of(ir::Node* n, const ir::Concat&) { return sprintf_value(n, "", ""); }
     Ex expr_of(ir::Node* n, const ir::Assign& a) {
         if (a.sym) decline("an operator the program defines (" + where_ + ")");
         if (a.overflow && *a.overflow == ir::Overflow::Trap) decline("checked arithmetic (" + where_ + ")");
         const std::string op = a.op ? *a.op : "";
         if (op == ">>>") decline("an unsigned shift to the right (" + where_ + ")");
-        if (is_string(a.target->type) && op == "+") decline("string concatenation outside a print (" + where_ + ")");
+        if (is_string(a.target->type) && op == "+") {
+            const std::string t = expr(a.target).code;
+            return {t + " = " + sprintf_value(a.value, "%s", ", " + t).code, kAssign};
+        }
         (void)n;
         return {expr(a.target).at(kUnary) + " " + op + "= " + expr(a.value).at(kAssign), kAssign};
     }
@@ -391,10 +465,9 @@ private:
         }
         out.push_back(n);
     }
-    std::string printf_call(ir::Node* arg, bool newline) {
+    void text_parts(ir::Node* arg, std::string& format, std::string& args) {
         std::vector<ir::Node*> parts;
         if (arg != nullptr) flatten(arg, parts);
-        std::string format, args;
         for (ir::Node* p : parts) {
             const auto* lit = ir::get<ir::Lit>(p);
             if (lit != nullptr && is_string(p->type) && std::holds_alternative<std::string>(lit->value)) {
@@ -418,12 +491,29 @@ private:
                     case ir::Prim::U16: format += character ? "%c" : "%u"; args += ", " + e.at(kAssign); break;
                     case ir::Prim::I64: format += "%lld"; args += ", " + e.at(kAssign); break;
                     case ir::Prim::U64: format += "%llu"; args += ", " + e.at(kAssign); break;
-                    default: decline("a floating-point number in text (" + where_ + "): printf writes it differently from the source language");
+                    default:
+                        if (lang_ != "java") decline("a floating-point number in text (" + where_ + "): C#'s layout is not written");
+                        jfloat_ = true;
+                        format += "%s";
+                        args += ", cb_jfloat(" + e.code + ")";
                 }
             } else {
                 decline("a value of that type in text (" + where_ + ")");
             }
         }
+    }
+    // a string made of the parts: C's strings are values nobody owns, so it is formatted into an allocation
+    Ex sprintf_value(ir::Node* arg, const std::string& prefix_format, const std::string& prefix_args) {
+        std::string format = prefix_format, args = prefix_args;
+        text_parts(arg, format, args);
+        std::string lit;
+        for (const char c : format) lit += c == '"' ? std::string("\\\"") : c == '\\' ? std::string("\\\\") : c == '\n' ? std::string("\\n") : std::string(1, c);
+        sprintf_ = true;
+        return {"cb_sprintf(" + std::string(1, '"') + lit + std::string(1, '"') + args + ")", kPost};
+    }
+    std::string printf_call(ir::Node* arg, bool newline) {
+        std::string format, args;
+        text_parts(arg, format, args);
         if (newline) format += "\n";
         std::string lit;
         for (const char c : format) lit += c == '\n' ? std::string("\\n") : c == '"' ? std::string("\\\"") : c == '\\' ? std::string("\\\\") : std::string(1, c);
@@ -590,7 +680,7 @@ private:
             where_ = k.qname + "." + f->sym->name;
             const std::string type = ty(f->type ? f->type : f->sym->type);
             out += "static " + type + (type.back() == '*' ? "" : " ") + k.cname + "_" + field_name(f->sym->name);
-            if (f->init != nullptr && std::holds_alternative<ir::ArrayType>((f->type ? f->type : f->sym->type)->body)) {
+            if (f->init != nullptr && (std::holds_alternative<ir::ArrayType>((f->type ? f->type : f->sym->type)->body) || !ir::is<ir::Lit>(f->init))) {   // (not a constant: set by a function that runs before main)
                 const std::string name = k.cname + "_" + field_name(f->sym->name);
                 array_inits_ += "__attribute__((constructor)) static void cb_init_" + name + "(void) { " + name + " = " + expr(f->init).at(kAssign) + "; }" + "\n";
             } else if (f->init != nullptr) {

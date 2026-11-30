@@ -82,7 +82,7 @@ public:
                 return {{"app.adb", t}};
             }
             case Dialect::Zig: {
-                std::string t = "// written by CodeBreaker's Zig back end\nconst std = @import(\"std\");\n\n" + (zig_div_ ? zig_div_text() : std::string()) + globals + (globals.empty() ? "" : "\n") + classes + code +
+                std::string t = "// written by CodeBreaker's Zig back end\nconst std = @import(\"std\");\n\n" + (zig_div_ ? zig_div_text() : std::string()) + (zig_float_text_ ? zig_float_helpers() : std::string()) + (zig_d2_ ? zig_d2_text() : std::string()) + globals + (globals.empty() ? "" : "\n") + classes + code +
                                 "pub fn main() void {\n" +
                                 (coded ? "    const code = cb_main();\n    std.process.exit(@as(u8, @truncate(@as(u32, @bitCast(code)))));\n" : "    cb_main();\n") + "}\n";
                 return {{"app.zig", t}};
@@ -120,6 +120,70 @@ private:
     std::string vn(const ir::TypeP& t, const std::string& n) const { return fortran() && is_array(t) ? n + "(:)" : n; }
     std::vector<std::string> specs_;       // Ada: each subprogram's specification, as its body has it
 
+    bool floats_ok() const { return zig() && lang_ == "java"; }   // (Java's Double.toString is the one layout written so far)
+    static bool is_float(const ir::TypeP& t) {
+        const auto* p = prim_of(t);
+        return p != nullptr && (p->prim == ir::Prim::F32 || p->prim == ir::Prim::F64);
+    }
+    bool zig_float_text_ = false, zig_d2_ = false;
+    static std::string zig_float_helpers() {
+        return R"CBZ(// Double.toString and Float.toString of Java: the shortest digits that read back, in Java's layout
+fn cb_jfloat(v: anytype) []const u8 {
+    const a = std.heap.page_allocator;
+    if (v != v) return "NaN";
+    if (v == std.math.inf(@TypeOf(v))) return "Infinity";
+    if (v == -std.math.inf(@TypeOf(v))) return "-Infinity";
+    if (v == 0) return if (std.math.signbit(v)) "-0.0" else "0.0";
+    const sci = std.fmt.allocPrint(a, "{e}", .{@abs(v)}) catch unreachable;
+    const at = std.mem.indexOfScalar(u8, sci, 'e').?;
+    const e10 = std.fmt.parseInt(i32, sci[at + 1 ..], 10) catch unreachable;
+    var digits: [32]u8 = undefined;
+    var n: usize = 0;
+    for (sci[0..at]) |ch| {
+        if (ch != '.') {
+            digits[n] = ch;
+            n += 1;
+        }
+    }
+    var out = std.ArrayList(u8).empty;
+    if (v < 0) out.append(a, '-') catch unreachable;
+    if (e10 >= -3 and e10 < 7) {
+        if (e10 >= 0) {
+            const ip: usize = @intCast(e10 + 1);
+            var k: usize = 0;
+            while (k < ip) : (k += 1) out.append(a, if (k < n) digits[k] else '0') catch unreachable;
+            out.append(a, '.') catch unreachable;
+            if (n > ip) {
+                out.appendSlice(a, digits[ip..n]) catch unreachable;
+            } else {
+                out.append(a, '0') catch unreachable;
+            }
+        } else {
+            out.appendSlice(a, "0.") catch unreachable;
+            var z: i32 = -e10 - 1;
+            while (z > 0) : (z -= 1) out.append(a, '0') catch unreachable;
+            out.appendSlice(a, digits[0..n]) catch unreachable;
+        }
+    } else {
+        out.append(a, digits[0]) catch unreachable;
+        out.append(a, '.') catch unreachable;
+        if (n > 1) {
+            out.appendSlice(a, digits[1..n]) catch unreachable;
+        } else {
+            out.append(a, '0') catch unreachable;
+        }
+        out.append(a, 'E') catch unreachable;
+        out.appendSlice(a, std.fmt.allocPrint(a, "{d}", .{e10}) catch unreachable) catch unreachable;
+    }
+    return out.items;
+}
+
+)CBZ";
+    }
+    static std::string zig_d2_text() {
+        return "fn cb_d2i(x: anytype) i32 {\n    if (x != x) return 0;\n    if (x >= 2147483647.0) return 2147483647;\n    if (x <= -2147483648.0) return -2147483648;\n    return @intFromFloat(x);\n}\n"
+               "fn cb_d2l(x: anytype) i64 {\n    if (x != x) return 0;\n    if (x >= 9223372036854775807.0) return 9223372036854775807;\n    if (x <= -9223372036854775808.0) return -9223372036854775807 - 1;\n    return @intFromFloat(x);\n}\n\n";
+    }
     static std::string zig_div_text() {
         return "fn cb_div(a: anytype, b: @TypeOf(a)) @TypeOf(a) {\n"
                "    return if (b == -1) 0 -% a else @divTrunc(a, b);\n"
@@ -329,7 +393,10 @@ private:
         if (!t) decline("a value of no type");
         if (const auto* p = prim_of(t)) {
             if (is_char_type(t, lang_)) return fortran() ? "integer(4)" : ada() ? "Integer" : "u16";   // (Fortran and Ada hold a character's code in an Integer: it is written as text only where the source's type says character)
-            if (p->prim == ir::Prim::F32 || p->prim == ir::Prim::F64) decline("a floating-point number (" + where_ + ")");
+            if (p->prim == ir::Prim::F32 || p->prim == ir::Prim::F64) {
+                if (!floats_ok()) decline("a floating-point number (" + where_ + ")");
+                return p->prim == ir::Prim::F32 ? "f32" : "f64";
+            }
             if (p->prim == ir::Prim::Bool) return fortran() ? "logical" : ada() ? "Boolean" : "bool";
             const int bits = bits_of(p->prim);
             if (bits == 0) decline("the type " + ir::to_text(*t) + " has no form here");
@@ -341,7 +408,7 @@ private:
         if (is_string(t)) return fortran() ? "character(len=:), allocatable" : ada() ? "Unbounded_String" : "[]const u8";
         if (const auto* arr = std::get_if<ir::ArrayType>(&t->body)) {
             if (arr->rank != 1 || arr->count) decline("a multi-dimensional or fixed-size array (" + where_ + ")");
-            if (prim_of(arr->elem) == nullptr) decline("an array of objects, strings or arrays (" + where_ + ")");
+            if (prim_of(arr->elem) == nullptr && !(zig() && cls_of_type(arr->elem) != nullptr)) decline("an array of objects, strings or arrays (" + where_ + ")");
             const std::string e = ty(arr->elem);
             if (fortran()) return e + ", pointer";
             if (ada()) {
@@ -397,7 +464,10 @@ private:
         if (const auto* b = std::get_if<bool>(&l.value)) return {fortran() ? (*b ? ".true." : ".false.") : ada() ? (*b ? "True" : "False") : (*b ? "true" : "false"), true};
         if (const auto* i = std::get_if<std::int64_t>(&l.value)) {
             const auto* p = prim_of(n->type);
-            if (p != nullptr && (p->prim == ir::Prim::F32 || p->prim == ir::Prim::F64)) decline("a floating-point number (" + where_ + ")");
+            if (p != nullptr && (p->prim == ir::Prim::F32 || p->prim == ir::Prim::F64)) {
+                if (!floats_ok()) decline("a floating-point number (" + where_ + ")");
+                return {std::to_string(*i) + ".0", *i >= 0};
+            }
             if (is_char_type(n->type, lang_)) return {std::to_string(*i), true};
             if (*i < -2147483647 && !(p != nullptr && p->prim == ir::Prim::I64)) decline("the smallest 32-bit integer written as a literal (" + where_ + ")");
             if (*i == std::numeric_limits<std::int64_t>::min()) decline("the smallest 64-bit integer written as a literal (" + where_ + ")");
@@ -409,7 +479,12 @@ private:
             if (!zig()) decline("an unsigned integer (" + where_ + ")");
             return {std::to_string(*u), true};
         }
-        if (std::holds_alternative<double>(l.value)) decline("a floating-point number (" + where_ + ")");
+        if (const auto* d = std::get_if<double>(&l.value)) {
+            if (!floats_ok() || std::isnan(*d) || std::isinf(*d)) decline("a floating-point number (" + where_ + ")");
+            std::string t = std::format("{}", *d);
+            if (t.find_first_of(".eE") == std::string::npos) t += ".0";
+            return {t, *d >= 0};
+        }
         if (const auto* text = std::get_if<std::string>(&l.value)) {
             if (is_char_type(n->type, lang_)) {   // (a character written as text: its code)
                 if (text->size() != 1 || static_cast<unsigned char>((*text)[0]) >= 0x80) decline("a character that is not ASCII (" + where_ + ")");
@@ -513,7 +588,7 @@ private:
     }
     // `new T[n]` and `new T[] {a, b}`: Fortran can only make one as the whole of an assignment (see make_array)
     Ex expr_of(ir::Node* n, const ir::NewArray& na) {
-        if (na.dims.size() > 1 || prim_of(na.elem) == nullptr) decline("an array of several dimensions or of objects (" + where_ + ")");
+        if (na.dims.size() > 1 || (prim_of(na.elem) == nullptr && !(zig() && cls_of_type(na.elem) != nullptr && !na.init.empty()))) decline("an array of several dimensions or of objects (" + where_ + ")");
         if (fortran()) {   // Fortran allocates in a statement: a temporary made just before the one that uses it
             const std::string tmp = "cb_a" + std::to_string(blocks_++);
             decls_.push_back(ty(ir::array_of(na.elem)) + " :: " + tmp + "(:)");
@@ -521,7 +596,7 @@ private:
             return {tmp, true};
         }
         const std::string e = ty(na.elem);
-        const bool boolean = prim_of(na.elem)->prim == ir::Prim::Bool;
+        const bool boolean = prim_of(na.elem) != nullptr && prim_of(na.elem)->prim == ir::Prim::Bool;
         if (ada()) {
             if (na.init.empty() && !na.dims.empty()) return {"new Arr_" + e + "'(0 .. " + arith("-", expr(na.dims[0]), Ex{"1", true}, false).code + " => " + (boolean ? "False" : "0") + ")", true};
             std::string items;
@@ -544,7 +619,7 @@ private:
         const bool boolean = p != nullptr && p->prim == ir::Prim::Bool;
         if (u.op == "+") return x;
         if (u.op == "!" || (u.op == "~" && boolean)) return {fortran() ? ".not. " + x.at() : ada() ? "not " + x.at() : "!" + x.at(), false};
-        if (u.op == "-") return {zig() ? "-%" + x.at() : "-" + x.at(), false};
+        if (u.op == "-") return {zig() && !is_float(u.x->type) ? "-%" + x.at() : "-" + x.at(), false};
         if (u.op == "~") {
             if (ada()) decline("a bitwise complement (" + where_ + "): Ada has it on modular types only");
             return {fortran() ? "not(" + x.code + ")" : "~" + x.at(), fortran()};
@@ -579,12 +654,15 @@ private:
     Ex coerce(const Ex& x, const ir::TypeP& from, const ir::TypeP& to) {
         const auto* fp = prim_of(from);
         const auto* tp = prim_of(to);
+        if (fp != nullptr && tp != nullptr && floats_ok() && is_float(to) && bits_of(fp->prim) != 0) return {"@as(" + ty(to) + ", @floatFromInt(" + x.code + "))", true};
+        if (fp != nullptr && tp != nullptr && floats_ok() && is_float(to) && is_float(from) && fp->prim == ir::Prim::F32 && tp->prim == ir::Prim::F64) return {"@as(f64, " + x.code + ")", true};
         if (fp == nullptr || tp == nullptr || fortran()) return x;
         const bool as_int = ada() && is_char_type(from, lang_);   // (Ada holds a character's code in an Integer)
         const int fb = as_int ? 32 : bits_of(fp->prim), tb = bits_of(tp->prim);
         if (fb == 0 || tb == 0 || fb >= tb || (!as_int && is_unsigned(fp->prim) != is_unsigned(tp->prim))) return x;
         return ada() ? Ex{ty(to) + " (" + x.code + ")", true} : Ex{"@as(" + ty(to) + ", " + x.code + ")", true};
     }
+    static ir::TypeP wider_float(const ir::TypeP& a, const ir::TypeP& b) { return prim_of(a)->prim == ir::Prim::F64 ? a : b; }
     ir::TypeP wider(const ir::TypeP& a, const ir::TypeP& b) const {
         const auto* ap = prim_of(a);
         const auto* bp = prim_of(b);
@@ -644,6 +722,14 @@ private:
             decline("a string operation with no form here (" + where_ + ")");
         }
         if ((b.op == "&&" || b.op == "||") && fortran() && !pure(b.right)) decline("a " + b.op + " whose right side has effects (" + where_ + "): Fortran does not short-circuit");
+        if (floats_ok() && (is_float(b.left->type) || is_float(b.right->type))) {   // (the narrower side is converted, as the sources do)
+            if (b.op == "%") decline("a remainder of floating-point numbers (" + where_ + ")");
+            const ir::TypeP w = is_float(b.left->type) && is_float(b.right->type) ? wider_float(b.left->type, b.right->type) : is_float(b.left->type) ? b.left->type : b.right->type;
+            const Ex l = coerce(expr(b.left), b.left->type, w), r = coerce(expr(b.right), b.right->type, w);
+            const bool cmp = b.op == "==" || b.op == "!=" || b.op == "<" || b.op == "<=" || b.op == ">" || b.op == ">=";
+            if (cmp || b.op == "+" || b.op == "-" || b.op == "*" || b.op == "/") return {l.at() + " " + b.op + " " + r.at(), false};
+            decline("the operator " + b.op + " on floating-point numbers (" + where_ + ")");
+        }
         const auto* lp = prim_of(b.left->type);
         const bool boolean = lp != nullptr && lp->prim == ir::Prim::Bool;
         if (class_type_of(b.left->type) != nullptr) decline("a comparison of objects (" + where_ + ")");
@@ -682,6 +768,15 @@ private:
         const auto* tp = prim_of(n->type);
         const auto* fp = prim_of(c.x->type);
         if (tp == nullptr || fp == nullptr) decline("a conversion with no form here (" + where_ + ")");
+        if (floats_ok() && (is_float(n->type) || is_float(c.x->type))) {
+            if (is_float(n->type)) {
+                if (is_float(c.x->type)) return {"@as(" + ty(n->type) + ", @floatCast(" + expr(c.x).code + "))", true};
+                return {"@as(" + ty(n->type) + ", @floatFromInt(" + expr(c.x).code + "))", true};
+            }
+            if (tp->prim != ir::Prim::I32 && tp->prim != ir::Prim::I64) decline("a conversion of a floating-point number to that type (" + where_ + ")");
+            zig_d2_ = true;
+            return {std::string(tp->prim == ir::Prim::I32 ? "cb_d2i(" : "cb_d2l(") + expr(c.x).code + ")", true};
+        }
         if (tp->prim == fp->prim) return expr(c.x);
         const int tb = bits_of(tp->prim), fb = bits_of(fp->prim);
         if (tb == 0 || fb == 0) decline("a conversion between booleans and integers (" + where_ + ")");
@@ -1203,7 +1298,15 @@ private:
         }
         const auto* pr = prim_of(n->type);
         if (pr == nullptr) decline("a value of that type in text (" + where_ + ")");
-        if (pr->prim == ir::Prim::F32 || pr->prim == ir::Prim::F64) decline("a floating-point number in text (" + where_ + ")");
+        if ((pr->prim == ir::Prim::F32 || pr->prim == ir::Prim::F64) && !floats_ok()) decline("a floating-point number in text (" + where_ + ")");
+        if (pr->prim == ir::Prim::F32 || pr->prim == ir::Prim::F64) {
+            zig_float_text_ = true;
+            Piece fp;
+            fp.str = true;
+            fp.ex = {"cb_jfloat(" + expr(n).code + ")", true};
+            out.push_back(fp);
+            return;
+        }
         const bool chr = is_char_type(n->type, lang_);
         if (is_unsigned(pr->prim) && !zig() && !chr) decline("an unsigned integer (" + where_ + ")");
         Piece p;
@@ -1375,6 +1478,11 @@ private:
             if (op == "<<" || op == ">>" || op == ">>>") decline("a shift (" + where_ + ")");
             const auto* tp = prim_of(a.target->type);
             const bool bl = tp != nullptr && tp->prim == ir::Prim::Bool;
+            if (floats_ok() && is_float(a.target->type)) {
+                if (op != "+" && op != "-" && op != "*" && op != "/") decline("the operator " + op + "= on a floating-point number (" + where_ + ")");
+                value = {target.code + " " + op + " " + coerce(value, a.value->type, a.target->type).at(), false};
+                return target.code + " = " + value.code + ";";
+            }
             value = bl ? arith(op, target, value, true) : arith(op, target, coerce(value, a.value->type, a.target->type), false);
         } else {
             value = coerce(value, a.value->type, a.target->type);

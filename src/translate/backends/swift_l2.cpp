@@ -88,6 +88,8 @@ public:
             out_ += "\n";
         }
         if (arrays_) out += "final class CBArray<T> {\n    var a: [T]\n    init(_ a: [T]) { self.a = a }\n}\n\n";
+        if (jfloat_) out += jfloat_text();
+        if (d2_) out += d2_text();
         out += out_;
         for (const std::string& q : order) {
             const Cls& k = classes_.at(q);
@@ -115,7 +117,54 @@ private:
     std::string where_;
     std::string out_;
     int depth_ = 0;
-    bool arrays_ = false;
+    bool arrays_ = false, jfloat_ = false, d2_ = false;
+    static std::string jfloat_text() {
+        return R"CBS(// Double.toString and Float.toString of Java: the shortest digits that read back (Swift's description), in Java's layout
+func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> String {
+    if v.isNaN { return "NaN" }
+    if v.isInfinite { return v < 0 ? "-Infinity" : "Infinity" }
+    if v == 0 { return v.sign == .minus ? "-0.0" : "0.0" }
+    var d = "\(v.magnitude)"
+    var e10 = 0
+    if let ei = d.firstIndex(where: { $0 == "e" || $0 == "E" }) {
+        e10 = Int(d[d.index(after: ei)...])!
+        d = String(d[..<ei])
+    }
+    var intPart = d
+    var frac = ""
+    if let dot = d.firstIndex(of: ".") {
+        intPart = String(d[..<dot])
+        frac = String(d[d.index(after: dot)...])
+    }
+    var digits = intPart + frac
+    var exp = e10 + intPart.count - 1
+    while digits.hasPrefix("0") && digits.count > 1 { digits.removeFirst(); exp -= 1 }
+    while digits.hasSuffix("0") && digits.count > 1 { digits.removeLast() }
+    var out = v < 0 ? "-" : ""
+    let n = digits.count
+    if exp >= -3 && exp < 7 {
+        if exp >= 0 {
+            let ip = exp + 1
+            for k in 0..<ip { out += k < n ? String(digits[digits.index(digits.startIndex, offsetBy: k)]) : "0" }
+            out += "."
+            out += n > ip ? String(digits[digits.index(digits.startIndex, offsetBy: ip)...]) : "0"
+        } else {
+            out += "0." + String(repeating: "0", count: -exp - 1) + digits
+        }
+    } else {
+        out += String(digits.first!) + "."
+        out += n > 1 ? String(digits.dropFirst()) : "0"
+        out += "E" + String(exp)
+    }
+    return out
+}
+
+)CBS";
+    }
+    static std::string d2_text() {
+        return "func cb_d2i<T: BinaryFloatingPoint>(_ v: T) -> Int32 {\n    let x = Double(v)\n    if x.isNaN { return 0 }\n    if x >= 2147483647.0 { return Int32.max }\n    if x <= -2147483648.0 { return Int32.min }\n    return Int32(x)\n}\n"
+               "func cb_d2l<T: BinaryFloatingPoint>(_ v: T) -> Int64 {\n    let x = Double(v)\n    if x.isNaN { return 0 }\n    if x >= 9223372036854775807.0 { return Int64.max }\n    if x <= -9223372036854775808.0 { return Int64.min }\n    return Int64(x)\n}\n\n";
+    }
 
     void line(const std::string& s) {
         out_.append(static_cast<std::size_t>(depth_) * 4, ' ');
@@ -192,11 +241,20 @@ private:
         if (const auto* arr = std::get_if<ir::ArrayType>(&t->body); arr != nullptr && arr->rank == 1 && is_string(arr->elem)) return "[String]";   // (main's arguments: never indexed here)
         if (const auto* arr = std::get_if<ir::ArrayType>(&t->body)) {
             if (arr->rank != 1 || arr->count) decline("a multi-dimensional or fixed-size array (" + where_ + ")");
-            if (prim_of(arr->elem) == nullptr && !is_struct_type(arr->elem)) decline("an array of objects, strings or arrays (" + where_ + ")");
+            if (prim_of(arr->elem) == nullptr && !is_struct_type(arr->elem) && !is_class_type(arr->elem)) decline("an array of strings or arrays (" + where_ + ")");
             arrays_ = true;
-            return "CBArray<" + ty(arr->elem) + ">!";   // (a reference, as the sources' arrays are: a class holding the Swift array)
+            return "CBArray<" + elem_ty(arr->elem) + ">!";   // (a reference, as the sources' arrays are: a class holding the Swift array)
         }
         decline("the type " + ir::to_text(*t) + " has no Swift form");
+    }
+    bool is_class_type(const ir::TypeP& t) const {
+        const auto* c = class_type_of(t);
+        const Cls* k = c ? find_class(c->name) : nullptr;
+        return k != nullptr && k->kind == "class";
+    }
+    std::string elem_ty(const ir::TypeP& t) {   // (an element of a class type is an optional: the box's array starts with no objects)
+        if (is_class_type(t)) return find_class(class_type_of(t)->name)->sname + "?";
+        return ty(t);
     }
     bool is_struct_type(const ir::TypeP& t) const {
         const auto* c = class_type_of(t);
@@ -294,12 +352,14 @@ private:
     Ex expr_of(ir::Node*, const ir::Index& i) {
         const auto* one = std::get_if<ir::Node*>(&i.index);
         if (one == nullptr || i.sym || !std::holds_alternative<ir::ArrayType>(i.arr->type->body)) decline("an index of a kind with no Swift form (" + where_ + ")");
-        return {expr(i.arr).at(kPost) + ".a[" + (is_literal(*one) ? expr(*one).code : "Int(" + expr(*one).code + ")") + "]", kPost};
+        const ir::TypeP& at = i.arr->type;
+        const bool obj = is_class_type(std::get<ir::ArrayType>(at->body).elem);
+        return {expr(i.arr).at(kPost) + ".a[" + (is_literal(*one) ? expr(*one).code : "Int(" + expr(*one).code + ")") + "]" + (obj ? "!" : ""), kPost};
     }
     Ex expr_of(ir::Node* n, const ir::NewArray& na) {
-        if (na.dims.size() > 1 || (prim_of(na.elem) == nullptr && !is_struct_type(na.elem))) decline("an array of several dimensions or of objects (" + where_ + ")");
+        if (na.dims.size() > 1 || (prim_of(na.elem) == nullptr && !is_struct_type(na.elem) && !is_class_type(na.elem))) decline("an array of several dimensions or of strings (" + where_ + ")");
         arrays_ = true;
-        const std::string e = ty(na.elem);
+        const std::string e = elem_ty(na.elem);
         (void)n;
         if (na.init.empty()) return {"CBArray<" + e + ">([" + e + "](repeating: " + default_value(na.elem) + ", count: Int(" + expr(na.dims.at(0)).code + ")))", kAtom};
         std::string items;
@@ -367,6 +427,11 @@ private:
         if (tp != nullptr && fp != nullptr) {
             if (c.overflow && *c.overflow == ir::Overflow::Trap) decline("a checked conversion (" + where_ + ")");
             if (integral(tp->prim) && integral(fp->prim)) return {ty(n->type) + "(truncatingIfNeeded: " + x.code + ")", kAtom};
+            if (integral(tp->prim) && (fp->prim == ir::Prim::F32 || fp->prim == ir::Prim::F64)) {   // (Java saturates and turns NaN into 0; Swift would stop)
+                if (tp->prim != ir::Prim::I32 && tp->prim != ir::Prim::I64) decline("a conversion of a floating-point number to that type (" + where_ + ")");
+                d2_ = true;
+                return {std::string(tp->prim == ir::Prim::I32 ? "cb_d2i(" : "cb_d2l(") + x.code + ")", kAtom};
+            }
             return {ty(n->type) + "(" + x.code + ")", kAtom};
         }
         if (const auto* tc = class_type_of(n->type); tc != nullptr && find_class(tc->name) != nullptr) {
@@ -431,7 +496,12 @@ private:
                 continue;
             }
             const auto* pp = prim_of(p->type);
-            if (pp != nullptr && (pp->prim == ir::Prim::F32 || pp->prim == ir::Prim::F64)) decline("a floating-point number in text (" + where_ + "): Swift writes it its own way");
+            if (pp != nullptr && (pp->prim == ir::Prim::F32 || pp->prim == ir::Prim::F64)) {
+                if (lang_ != "java") decline("a floating-point number in text (" + where_ + "): C#'s layout is not written");
+                jfloat_ = true;
+                body += "\\(cb_jfloat(" + expr(p).code + "))";
+                continue;
+            }
             if (pp != nullptr && pp->prim == ir::Prim::U16 && (pp->encoding || lang_ == "java")) {   // (a character is held as its code and written as the character)
                 body += "\\(Character(UnicodeScalar(UInt8(truncatingIfNeeded: " + expr(p).code + "))))";
                 continue;
@@ -502,7 +572,8 @@ private:
     std::string assign_text(const ir::Assign& a) {
         if (a.sym) decline("an operator the program defines (" + where_ + ")");
         if (a.overflow && *a.overflow == ir::Overflow::Trap) decline("checked arithmetic (" + where_ + ")");
-        const Ex target = expr(a.target);
+        Ex target = expr(a.target);
+        if (ir::is<ir::Index>(a.target) && !target.code.empty() && target.code.back() == '!' && !a.op) target.code.pop_back();   // (an element of a class type is assigned, not unwrapped)
         if (!a.op) return target.code + " = " + coerce(a.value, a.target->type).code;
         const auto* tp = prim_of(a.target->type);
         const std::string op = *a.op;
@@ -546,7 +617,8 @@ private:
     void stmt_of(ir::Node*, const ir::ForEach& f) {
         const auto* v = ir::get<ir::Local>(f.var);
         if (v == nullptr || !f.iterable->type || !std::holds_alternative<ir::ArrayType>(f.iterable->type->body)) decline("a for-each over something that is not an array (" + where_ + ")");
-        line("for " + ident(v->sym->name) + " in " + expr(f.iterable).at(kPost) + ".a {");
+        const bool obj = is_class_type(std::get<ir::ArrayType>(f.iterable->type->body).elem);
+        line("for " + std::string(obj ? "case let " + ident(v->sym->name) + "?" : ident(v->sym->name)) + " in " + expr(f.iterable).at(kPost) + ".a {");
         braced(f.body);
         line("}");
     }

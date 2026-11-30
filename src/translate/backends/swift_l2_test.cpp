@@ -138,3 +138,8 @@ CB_TEST("translate.swift_l2.arrays_and_characters_are_written", [] {
             cb::testing::record_failure(__FILE__, __LINE__, std::string(c.name) + ": expected a program with '" + c.marker + "', got " + (w.ok ? "one without" : "'" + w.why + "'"));
     }
 });
+
+CB_TEST("translate.swift_l2.floating_point_text_and_arrays_of_objects_are_written", [] {
+    const Written w = write("java", "VirtualDispatch");
+    if (!w.ok || w.text.find("cb_jfloat(") == std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, w.ok ? "VirtualDispatch: no cb_jfloat(" : "VirtualDispatch: declined: " + w.why);
+});

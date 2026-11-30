@@ -131,3 +131,10 @@ CB_TEST("translate.proc_l2.a_procedural_program_is_written_and_held_to_golden_te
             CB_CHECK_EQ(w.text, cb::fs::read_text(cb::testing::data_path(std::string("translate/testdata/proc/") + pr.golden + "." + dialect_name(d) + ".txt")));
         }
 });
+
+// Floating-point numbers in Zig (Java's layout, through a helper) and arrays of objects.
+CB_TEST("translate.proc_l2.zig_writes_floating_point_text_and_arrays_of_objects", [] {
+    const Written w = write(pl::Dialect::Zig, "java", "VirtualDispatch");
+    if (!w.ok || w.text.find("cb_jfloat(") == std::string::npos || w.text.find("[]*Obj_") == std::string::npos)
+        cb::testing::record_failure(__FILE__, __LINE__, w.ok ? "VirtualDispatch: no cb_jfloat or no array of objects" : "VirtualDispatch: declined: " + w.why);
+});
