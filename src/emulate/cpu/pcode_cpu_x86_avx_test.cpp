@@ -1,7 +1,7 @@
 // cb-unity: alone (file-local names that other files in a batch also use)
 // The VEX-encoded instructions of the x86 engine (AVX, AVX2, F16C, FMA, AES-NI and CLMUL in their VEX forms) against the host's own instructions through the compiler's intrinsics:
 // Unicorn has no AVX (it takes the VEX prefix for none, and refuses 256 bits), so it is no judge of them. One instruction at a time, on random vector registers, in its register form
-// and its memory form, 128 and 256 bits, the result compared bit for bit. Guarded: it runs where the compiler is MSVC (or builds for AVX2) and the processor has AVX2, FMA, F16C,
+// and its memory form, 128 and 256 bits, the result compared bit for bit. Guarded: it runs where the compiler is MSVC (or builds for AVX2: GCC and clang-cl need -mavx2 for the intrinsics) and the processor has AVX2, FMA, F16C,
 // AES and PCLMULQDQ; elsewhere it says so and passes.
 #include <cstdio>
 #include <cstring>
@@ -14,7 +14,7 @@
 #include "emulate/unicorn_uc.hpp"
 #include "emulate/cpu/pcode_cpu_x86.hpp"
 
-#if defined(_MSC_VER) || defined(__AVX2__)
+#if (defined(_MSC_VER) && !defined(__clang__)) || defined(__AVX2__)   // (clang-cl takes the AVX2 intrinsics only for a build with -mavx2: without it they do not compile)
 #include <immintrin.h>
 #if defined(_MSC_VER)
 #include <intrin.h>
@@ -323,6 +323,8 @@ CB_TEST("emulate.pcode_cpu.x86_64_avx_instructions_equal_the_hosts", [] {
 });
 
 #else
+
+}  // namespace   (the anonymous namespace opened above, which the AVX branch closes after its helpers)
 
 CB_TEST("emulate.pcode_cpu.x86_64_avx_instructions_equal_the_hosts", [] { std::printf("pcode_cpu_x86 avx: no host intrinsics with this compiler: skipped\n"); });
 
