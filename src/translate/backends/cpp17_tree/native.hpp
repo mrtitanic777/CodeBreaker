@@ -53,6 +53,7 @@ struct Output {
     std::vector<Span> c_spans;             // its functions written from the typed tree (the `as_c` ones the C writer takes, and those C++ declined)
     std::vector<std::string> in_c;         // the functions it holds, written as C from the typed tree
     std::vector<std::string> as_text;      // the functions it holds as the decompiler's C text
+    std::vector<std::string> moved_why;    // the functions the writer itself moved to the companion (C++ would not take them): "name: why"
 };
 
 // The units' declarations as one C++17 translation unit: forward declarations, the classes (bases first), globals, prototypes, then

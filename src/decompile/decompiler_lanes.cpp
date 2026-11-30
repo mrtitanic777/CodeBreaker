@@ -297,7 +297,7 @@ NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::fil
         for (const char c : out.text) h = (h ^ static_cast<unsigned char>(c)) * 1099511628211ull;
         key = std::format("{:016x}-{}-{}-v2", h, out.text.size(), x86 ? "x86" : "x64");
         const std::filesystem::path cached = work / ("tiers-" + key + ".txt");
-        if (std::filesystem::exists(cached)) {
+        if (std::filesystem::exists(cached) && !fs::get_env("CB_CPP_CHECK_KEEP")) {   // (a study of the reasons reads the program again)
             const std::string listed = fs::read_text(cached);
             for (const std::string_view l : text::lines(listed)) {
                 if (l.size() > 2 && l[0] == 'c' && l[1] == ' ') options.as_c.insert(std::string(l.substr(2)));
@@ -370,6 +370,7 @@ NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::fil
         fs::write_text(fs::from_text(*keep) / "raw_reasons.txt", reasons);
         std::string moved;
         for (const auto& [name, message] : why_moved) moved += name + ": " + message + "\n";
+        for (const std::string& w : out.moved_why) moved += w + '\n';   // (the ones the writer moved before the compiler read anything)
         fs::write_text(fs::from_text(*keep) / "moved_reasons.txt", moved);   // (the functions that are not C++: the compiler's word on each)
     }
     if (const auto keep = fs::get_env("CB_CPP_CHECK_KEEP")) {   // (what the companion would be if C took every function the C++ did not: for whoever studies why it does not)

@@ -14,7 +14,7 @@ const char* const kSupport = R"CB(// the processor's vector registers (16 and 32
 #include <intrin.h>
 #endif
 #if defined(__GNUC__) && !defined(__clang__) && !defined(_MSC_VER)
-#pragma GCC target("sse4.2,avx2,pclmul,popcnt")
+#pragma GCC target("sse4.2,avx2,avx512f,avx512vl,pclmul,popcnt")
 #endif
 #include <immintrin.h>
 #include <cmath>
@@ -88,6 +88,14 @@ template <std::size_t N, class... W> cb_bytes<N> cb_bytes_of(W... words) {   // 
     std::memset(r.b, 0, N);
     const std::uint64_t w[] = {static_cast<std::uint64_t>(words)...};
     std::memcpy(r.b, w, sizeof(w) < N ? sizeof(w) : N);
+    return r;
+}
+template <std::size_t N> void cb_store(void* p, const cb_bytes<N>& v) {   // the register's bytes written to memory
+    std::memcpy(p, v.b, N);
+}
+template <std::size_t N> cb_bytes<N> cb_load(const void* p) {   // the register's bytes read from memory
+    cb_bytes<N> r;
+    std::memcpy(r.b, p, N);
     return r;
 }
 template <std::size_t N> cb_bytes<N> operator&(const cb_bytes<N>& a, const cb_bytes<N>& c) { cb_bytes<N> r; for (std::size_t i = 0; i < N; ++i) r.b[i] = a.b[i] & c.b[i]; return r; }
@@ -300,6 +308,13 @@ const Table& table() {
             }
             if (!scalar(r.stem)) add("v" + legacy + "_avx2", define("v" + legacy + "_avx2", r.kind, r.stem, 32), imm, 32, arities_of(r.kind));
         }
+        // (the forms a program's code reaches beyond the rows: a lane-wise unsigned 64-bit minimum of AVX-512VL, the masked load of AVX2 as the loaded value it is, the 128-bit lane permutes)
+        add("vpminuq_avx512vl", define("vpminuq_avx512vl", Kind::Int2, "min_epu64", 16), false, 16, {2});
+        add("vpminuq_avx512vl", define("vpminuq_avx512vl", Kind::Int2, "min_epu64", 32), false, 32, {2});
+        add("vpmaskmovd_avx2", "inline cb_bytes<16> vpmaskmovd_avx2(cb_bytes<16> m, cb_bytes<16> a) { return cb_from(_mm_and_si128(cb_i(a), _mm_srai_epi32(cb_i(m), 31))); }\n", false, 16, {2});
+        add("vpmaskmovd_avx2", "inline cb_bytes<32> vpmaskmovd_avx2(cb_bytes<32> m, cb_bytes<32> a) { return cb_from(_mm256_and_si256(cb_i(a), _mm256_srai_epi32(cb_i(m), 31))); }\n", false, 32, {2});
+        add("vperm2f128_avx", "template <int I> inline cb_bytes<32> vperm2f128_avx(cb_bytes<32> a, cb_bytes<32> b) { return cb_from(_mm256_permute2f128_si256(cb_i(a), cb_i(b), I)); }\n", true, 32, {2});
+        add("vperm2i128_avx2", "template <int I> inline cb_bytes<32> vperm2i128_avx2(cb_bytes<32> a, cb_bytes<32> b) { return cb_from(_mm256_permute2x128_si256(cb_i(a), cb_i(b), I)); }\n", true, 32, {2});
         add("vmovntdq_avx", "template <std::size_t N> inline cb_bytes<N> vmovntdq_avx(cb_bytes<N> a) { return a; }\n", false, 16);
         add("vmovntdqa_avx", "template <std::size_t N> inline cb_bytes<N> vmovntdqa_avx(cb_bytes<N> a) { return a; }\n", false, 16);
         add("rdtsc", "inline std::uint64_t rdtsc() { return __rdtsc(); }\n", false, 8);

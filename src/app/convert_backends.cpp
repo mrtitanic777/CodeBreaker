@@ -192,7 +192,9 @@ void cv_decompile(Reporter& r, const config::Config& config, const stdfs::path& 
     r.check();
     if (c.files.empty()) fs::write_text(work / (cv_lower(fs::to_text(input.stem())) + ".c"), c.text);
     for (const auto& [name, text] : c.files) fs::write_text(work / name, text);   // (a program as the source files it was made of)
-    r.count(c.decompiled, std::max(c.found, c.decompiled), std::format("{} of {} functions", c.decompiled, std::max(c.found, c.decompiled)));
+    std::string words = std::format("{} of {} functions", c.decompiled, std::max(c.found, c.decompiled));
+    if (c.written > 0) words += std::format(" ({} written as C++, {} of them kept as C, {} raw)", c.written, c.kept_as_c, c.kept_raw);   // (a C++ program: what became of each function)
+    r.count(c.decompiled, std::max(c.found, c.decompiled), words);
 }
 
 std::optional<std::string> cv_packed(const stdfs::path& input);
