@@ -78,6 +78,7 @@ struct JudgedFunction {
     std::optional<store::Verdict> verdict;   // the judge's verdict; none when nothing is recorded
     store::Classification classification;
     std::string reason;        // why the judge said so, or the compiler's message
+    std::string detail;        // a divergent function's: what differed first
 };
 
 struct Judging {

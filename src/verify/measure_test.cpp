@@ -80,6 +80,18 @@ CB_TEST("verify.measure.nothing_to_say", [] {
     CB_CHECK(render(summarise(std::vector<Row>{Row{std::nullopt, "x"}})).empty());
 });
 
+CB_TEST("verify.measure.why_lists_the_commonest_first_differences_under_each_cause", [] {
+    std::vector<Row> rows = {
+        {Verdict::Divergent, "deps-differ", "call sub_0012AB(0x10) not made", "sub_001000"},
+        {Verdict::Divergent, "deps-differ", "call sub_00FF00(0x2) not made", "sub_002000"},   // (the same difference at another address)
+        {Verdict::Divergent, "deps-differ", "GetProcAddress(1,2) given 3", ""},
+        {Verdict::Divergent, "writes-differ", "", "sub_003000"},
+        {Verdict::Equivalent, "", "ignored", "sub_004000"}};
+    CB_CHECK_EQ(fold_detail("call sub_0012AB(0x10) not made"), std::string("call sub_N(N) not made"));
+    CB_CHECK_EQ(render_why(rows), std::string("deps-differ 3:\n      2  call sub_N(N) not made  (e.g. sub_001000)\n      1  GetProcAddress(N,N) given N\n"
+                                              "writes-differ 1:\n      1  (no detail recorded)  (e.g. sub_003000)\n"));
+});
+
 CB_TEST("verify.measure.command", [] {
     std::filesystem::path judged;
     Engine engine_seen = Engine::Default;

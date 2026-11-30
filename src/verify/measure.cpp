@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <format>
+#include <map>
+#include <regex>
 
 #include "core/error.hpp"
 #include "core/log.hpp"
@@ -71,12 +73,46 @@ std::string render(const Summary& summary) {
     return out;
 }
 
-int run(const Services& services, std::string_view module, Engine engine) {
+std::string fold_detail(std::string_view detail) {
+    static const std::regex names(R"(\b(sub|func|FUN|LAB|DAT)_(?:0x)?[0-9A-Fa-f]+\b)");
+    static const std::regex numbers(R"(\b(?:0x[0-9A-Fa-f]+|[0-9A-Fa-f]*[0-9][0-9A-Fa-f]*)\b)");
+    std::string out = std::regex_replace(std::string(detail), names, "$1_N");
+    out = std::regex_replace(out, numbers, "N");
+    return std::string(prefix_bytes(text::trim(out), 160));
+}
+
+std::string render_why(std::span<const Row> rows, std::size_t per_cause) {
+    OrderedMap<std::string, Tally> by_cause;
+    OrderedMap<std::string, std::size_t> totals;
+    std::map<std::string, std::string> example;   // folded detail -> the first function met with it
+    for (const Row& r : rows) {
+        if (r.verdict != store::Verdict::Divergent) continue;
+        const std::string cause = r.reason.empty() ? "(no reason given)" : r.reason;
+        ++totals[cause];
+        const std::string key = r.detail.empty() ? "(no detail recorded)" : fold_detail(r.detail);
+        by_cause[cause].add(key);
+        if (!r.name.empty()) example.try_emplace(cause + "\n" + key, r.name);
+    }
+    std::vector<std::pair<std::string, std::size_t>> order(totals.begin(), totals.end());
+    std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+    std::string out;
+    for (const auto& [cause, count] : order) {
+        out += std::format("{} {}:\n", cause, count);
+        for (const Cause& c : by_cause.at(cause).most_common(per_cause)) {
+            const auto e = example.find(cause + "\n" + c.reason);
+            out += std::format("  {:>5}  {}{}\n", c.count, c.reason, e == example.end() ? "" : "  (e.g. " + e->second + ")");
+        }
+    }
+    return out;
+}
+
+int run(const Services& services, std::string_view module, Engine engine, bool why) {
     std::optional<std::filesystem::path> path = services.find_module(module);
     if (!path)
         throw NotFoundError(std::filesystem::path(module), 2, "no such module in the corpus");
     const std::vector<Row> rows = services.judge(*path, engine);
     out_text(render(summarise(rows)));
+    if (why) out_text(render_why(rows));
     return kExitOk;
 }
 
@@ -86,14 +122,15 @@ cli::Command command(Services services) {
         "reconstruct and judge one module; writes nothing to the tree",
         {cli::Positional{"module", "a corpus name, or a folder (a Java program)"},
          cli::Option{"--no-engine", "", "run the old direct path instead of the engine", cli::Arg::Flag},
-         cli::Option{"--engine", "", "run the engine (the default; kept for scripts)", cli::Arg::Flag}},
+         cli::Option{"--engine", "", "run the engine (the default; kept for scripts)", cli::Arg::Flag},
+         cli::Option{"--why", "", "also list, under each cause, the commonest first differences", cli::Arg::Flag}},
         [services = std::move(services)](const cli::Args& args) {
             Engine engine = Engine::Default;
             if (args.flag("engine"))
                 engine = Engine::On;
             if (args.flag("no-engine"))
                 engine = Engine::Off; // (given with --engine, the old path wins)
-            return run(services, args.required("module"), engine);
+            return run(services, args.required("module"), engine, args.flag("why"));
         },
         {},
         "",
