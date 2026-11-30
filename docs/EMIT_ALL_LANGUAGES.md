@@ -206,6 +206,21 @@ Both decline, each with its reason: exceptions, arrays, characters, floating poi
 a method that hides its base's (C#'s `new`), a `for` that continues, a switch that falls through, an assignment or increment whose value is used; Objective-C strings other than literals.
 A Swift or Objective-C program the detector finds names the `swift`/`objc` back end (still "not wired yet" for binaries).
 
+## 4.5 Kotlin and Scala (2026-11-29)
+
+**Kotlin** (`translate/backends/kotlin_l2`). Java programs, and C# ones through `rules/csharp_java`, written as Kotlin for the JVM; Kotlin shares Java's library, so its calls are written as they are
+(`System.out.println`, `Math.abs`). What Kotlin says differently is written out: a class is `open` (Java's methods are virtual), constructors are secondary constructors, a method that overrides one of
+the program's (or `toString`, `equals`, `hashCode`) is `override`, statics live in a `companion object` (`@JvmStatic`), `new T(a)` is `T(a)`, `==` on references is `===`, the bit operators are `shl`, `shr`, `ushr`,
+`and`, `or`, `xor`, `inv()`; no number is converted by Kotlin itself (an operand, argument, assigned or returned value is converted to the type Java gave it, a char is a number only through `.code`); a counted
+`for` that does not assign its variable is `for (i in a until b)`, any other is a `while`; a parameter the body assigns is copied into a `var` of its name; a call that passes an array to a vararg is spread (`*a`).
+**Refusals**: a null where Kotlin's types forbid it, anonymous and local classes, inner classes that reach their outer instance, try-with-resources, synchronized, a switch that falls through, an assignment or
+increment used as a value, a `continue` in a `for` that has an update, a labelled block that is not a loop, generics of the program, lambdas with statements, `String.split`, `String.indexOf` of a character code,
+records and the C# the rule set does not carry (structs, delegates, `using`, unsigned integers, `String.Join`/`Compare`). **Proved by running**: kotlinc 2.4.21 (the project's `toolchains/kotlin`, found from the working
+folder upwards; `CB_KOTLINC` or the PATH override it) builds the files with `-include-runtime` and the JVM runs `MainKt`. `translate conform --backend kotlin`: 9 agree (`inheritance`, `virtual_dispatch`,
+`exceptions`, `integer_widths`, `integer_overflow`, `floating_point`, `varargs`, `recursion`, `procedural`, all from Java), 25 are refused, none wrong, none fail to compile (C# programs are all refused by the rule set or the
+back end). `translate.kotlin_l2.*`: golden text of the corpus (control, numbers, text, errors, shapes, calc, mix, names, zoo, bank) and the conformance rows. **Run**: `codebreaker translate conform --backend kotlin
+[--details]`; `CB_KEEP_SRC=<folder>` keeps the Kotlin written. **Detector**: a class file with `Lkotlin/Metadata;` or `kotlin/jvm/internal/Intrinsics` names the `kotlin` back end (`signatures.txt`).
+
 ## 4.6 F# (2026-11-29)
 
 **State.** `translate/backends/fsharp_l2` writes C# programs (and C ones through `rules/c_csharp`) as F# source, one `Program.fs`. F# runs on the .NET the C# does, so the library is the same
@@ -274,6 +289,7 @@ registry lists. "Wired" is the programs whose source language the back end takes
 | Objective-C | yes: Java, C# and C (clang with libobjc2) | Java, C#, C | 47 | 3 / 44 / 0 | 0 |
 | Swift | yes: Java, C# and C (swiftc) | Java, C#, C | 47 | 3 / 44 / 0 | 0 |
 | F# | no: C# and C (the .NET SDK's fsc) | C#, C | 26 | 4 / 22 / 0 | 0 |
+| Kotlin | no: Java and C# (rule set csharp) | Java, C# | 34 | 9 / 25 / 0 | 0 |
 
 Fixed since the first run (each is a conform case that turned to agrees, and `translate.conform.the_fixed_miscompiles_agree` keeps them there):
 

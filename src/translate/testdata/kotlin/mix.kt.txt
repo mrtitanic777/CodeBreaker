@@ -1,0 +1,1 @@
+declined: an enum with constructor arguments

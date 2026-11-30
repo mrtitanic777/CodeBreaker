@@ -144,6 +144,14 @@ void register_fsharp_back_end(Registry& r) {
                     {"dotnet"}, false}}});
 }
 
+// Java and C# (through rules/csharp_java) as Kotlin (backends/kotlin_l2): the same JVM and library as Java. Built with kotlinc (toolchains/kotlin, CB_KOTLINC or the PATH).
+void register_kotlin_back_end(Registry& r) {
+    r.add(BackEnd{"kotlin",
+                  "backends/kotlin_l2",
+                  {{"java", "translate conform", "writes the program as Kotlin, builds it with kotlinc and compares what it prints with the reference", {"jdk", "kotlinc"}, false},
+                   {"csharp", "translate conform", "writes the program as Kotlin (through the rule set csharp), builds it with kotlinc and compares what it prints with the reference", {"dotnet", "kotlinc"}, false}}});
+}
+
 // Java, C# and C as Objective-C (backends/objc_l2) and as Swift (backends/swift_l2). Objective-C is built with clang against a stand-in for Foundation and GNUstep's libobjc2 (the
 // project's toolchains/msys2) and run; Swift is built with swiftc (toolchains/swift) under Visual Studio's linker and run. The proof is `translate conform`.
 void register_objc_back_end(Registry& r) {

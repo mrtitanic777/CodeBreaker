@@ -1,0 +1,3583 @@
+[
+  {
+    "node": "Unit",
+    "path": "Control",
+    "package": "Corpus.Control",
+    "types": [
+      {
+        "node": "ClassDecl",
+        "line": 6,
+        "col": 5,
+        "name": "Program",
+        "qname": "Corpus.Control.Program",
+        "kind": "class",
+        "mods": [
+          "public",
+          "final"
+        ],
+        "members": [
+          {
+            "node": "MethodDecl",
+            "line": 8,
+            "col": 9,
+            "sym": {
+              "kind": "method",
+              "name": "Fib",
+              "owner": "Corpus.Control.Program",
+              "static": true,
+              "params": [
+                {
+                  "kind": "i32"
+                }
+              ],
+              "ret": {
+                "kind": "i32"
+              }
+            },
+            "name": "Fib",
+            "kind": "method",
+            "params": [
+              {
+                "node": "Param",
+                "line": 8,
+                "col": 24,
+                "sym": {
+                  "kind": "param",
+                  "name": "n",
+                  "owner": "Corpus.Control.Program.Fib",
+                  "type": {
+                    "kind": "i32"
+                  }
+                },
+                "type": {
+                  "kind": "i32"
+                }
+              }
+            ],
+            "ret": {
+              "kind": "i32"
+            },
+            "body": {
+              "node": "Block",
+              "line": 9,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "If",
+                  "line": 10,
+                  "col": 13,
+                  "cond": {
+                    "node": "Binary",
+                    "line": 10,
+                    "col": 17,
+                    "type": {
+                      "kind": "bool"
+                    },
+                    "op": "<",
+                    "left": {
+                      "node": "Name",
+                      "line": 10,
+                      "col": 17,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "sym": {
+                        "kind": "param",
+                        "name": "n",
+                        "owner": "Corpus.Control.Program.Fib",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    },
+                    "right": {
+                      "node": "Lit",
+                      "line": 10,
+                      "col": 21,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "value": 2
+                    }
+                  },
+                  "then": {
+                    "node": "Return",
+                    "line": 10,
+                    "col": 24,
+                    "expr": {
+                      "node": "Name",
+                      "line": 10,
+                      "col": 31,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "sym": {
+                        "kind": "param",
+                        "name": "n",
+                        "owner": "Corpus.Control.Program.Fib",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "node": "Return",
+                  "line": 11,
+                  "col": 13,
+                  "expr": {
+                    "node": "Binary",
+                    "line": 11,
+                    "col": 20,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "op": "+",
+                    "left": {
+                      "node": "Call",
+                      "line": 11,
+                      "col": 20,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "target": {
+                        "node": "TypeName",
+                        "line": 11,
+                        "col": 20,
+                        "type": {
+                          "kind": "class",
+                          "name": "Corpus.Control.Program"
+                        }
+                      },
+                      "sym": {
+                        "kind": "method",
+                        "name": "Fib",
+                        "owner": "Corpus.Control.Program",
+                        "static": true,
+                        "params": [
+                          {
+                            "kind": "i32"
+                          }
+                        ],
+                        "ret": {
+                          "kind": "i32"
+                        }
+                      },
+                      "args": [
+                        {
+                          "node": "Binary",
+                          "line": 11,
+                          "col": 24,
+                          "type": {
+                            "kind": "i32"
+                          },
+                          "op": "-",
+                          "left": {
+                            "node": "Name",
+                            "line": 11,
+                            "col": 24,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "sym": {
+                              "kind": "param",
+                              "name": "n",
+                              "owner": "Corpus.Control.Program.Fib",
+                              "type": {
+                                "kind": "i32"
+                              }
+                            }
+                          },
+                          "right": {
+                            "node": "Lit",
+                            "line": 11,
+                            "col": 28,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "value": 1
+                          }
+                        }
+                      ]
+                    },
+                    "right": {
+                      "node": "Call",
+                      "line": 11,
+                      "col": 33,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "target": {
+                        "node": "TypeName",
+                        "line": 11,
+                        "col": 33,
+                        "type": {
+                          "kind": "class",
+                          "name": "Corpus.Control.Program"
+                        }
+                      },
+                      "sym": {
+                        "kind": "method",
+                        "name": "Fib",
+                        "owner": "Corpus.Control.Program",
+                        "static": true,
+                        "params": [
+                          {
+                            "kind": "i32"
+                          }
+                        ],
+                        "ret": {
+                          "kind": "i32"
+                        }
+                      },
+                      "args": [
+                        {
+                          "node": "Binary",
+                          "line": 11,
+                          "col": 37,
+                          "type": {
+                            "kind": "i32"
+                          },
+                          "op": "-",
+                          "left": {
+                            "node": "Name",
+                            "line": 11,
+                            "col": 37,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "sym": {
+                              "kind": "param",
+                              "name": "n",
+                              "owner": "Corpus.Control.Program.Fib",
+                              "type": {
+                                "kind": "i32"
+                              }
+                            }
+                          },
+                          "right": {
+                            "node": "Lit",
+                            "line": 11,
+                            "col": 41,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "value": 2
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "static"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 14,
+            "col": 9,
+            "sym": {
+              "kind": "method",
+              "name": "Kind",
+              "owner": "Corpus.Control.Program",
+              "static": true,
+              "params": [
+                {
+                  "kind": "i32"
+                }
+              ],
+              "ret": {
+                "kind": "class",
+                "name": "java.lang.String"
+              }
+            },
+            "name": "Kind",
+            "kind": "method",
+            "params": [
+              {
+                "node": "Param",
+                "line": 14,
+                "col": 28,
+                "sym": {
+                  "kind": "param",
+                  "name": "k",
+                  "owner": "Corpus.Control.Program.Kind",
+                  "type": {
+                    "kind": "i32"
+                  }
+                },
+                "type": {
+                  "kind": "i32"
+                }
+              }
+            ],
+            "ret": {
+              "kind": "class",
+              "name": "java.lang.String"
+            },
+            "body": {
+              "node": "Block",
+              "line": 15,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "Switch",
+                  "line": 16,
+                  "col": 13,
+                  "expr": {
+                    "node": "Name",
+                    "line": 16,
+                    "col": 21,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "sym": {
+                      "kind": "param",
+                      "name": "k",
+                      "owner": "Corpus.Control.Program.Kind",
+                      "type": {
+                        "kind": "i32"
+                      }
+                    }
+                  },
+                  "cases": [
+                    {
+                      "node": "Case",
+                      "line": 18,
+                      "col": 17,
+                      "labels": [
+                        {
+                          "node": "Lit",
+                          "line": 18,
+                          "col": 22,
+                          "type": {
+                            "kind": "i32"
+                          },
+                          "value": 1
+                        }
+                      ],
+                      "body": [
+                        {
+                          "node": "Return",
+                          "line": 18,
+                          "col": 25,
+                          "expr": {
+                            "node": "Lit",
+                            "line": 18,
+                            "col": 32,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "value": "one"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "node": "Case",
+                      "line": 19,
+                      "col": 17,
+                      "labels": [
+                        {
+                          "node": "Lit",
+                          "line": 19,
+                          "col": 22,
+                          "type": {
+                            "kind": "i32"
+                          },
+                          "value": 2
+                        },
+                        {
+                          "node": "Lit",
+                          "line": 20,
+                          "col": 22,
+                          "type": {
+                            "kind": "i32"
+                          },
+                          "value": 3
+                        }
+                      ],
+                      "body": [
+                        {
+                          "node": "Return",
+                          "line": 20,
+                          "col": 25,
+                          "expr": {
+                            "node": "Lit",
+                            "line": 20,
+                            "col": 32,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "value": "few"
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "node": "Case",
+                      "line": 21,
+                      "col": 17,
+                      "labels": [],
+                      "default": true,
+                      "body": [
+                        {
+                          "node": "Return",
+                          "line": 21,
+                          "col": 26,
+                          "expr": {
+                            "node": "Lit",
+                            "line": 21,
+                            "col": 33,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "value": "many"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "mods": [
+              "static"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 25,
+            "col": 9,
+            "sym": {
+              "kind": "method",
+              "name": "Code",
+              "owner": "Corpus.Control.Program",
+              "static": true,
+              "params": [
+                {
+                  "kind": "class",
+                  "name": "java.lang.String"
+                }
+              ],
+              "ret": {
+                "kind": "i32"
+              }
+            },
+            "name": "Code",
+            "kind": "method",
+            "params": [
+              {
+                "node": "Param",
+                "line": 25,
+                "col": 25,
+                "sym": {
+                  "kind": "param",
+                  "name": "s",
+                  "owner": "Corpus.Control.Program.Code",
+                  "type": {
+                    "kind": "class",
+                    "name": "java.lang.String"
+                  }
+                },
+                "type": {
+                  "kind": "class",
+                  "name": "java.lang.String"
+                }
+              }
+            ],
+            "ret": {
+              "kind": "i32"
+            },
+            "body": {
+              "node": "Block",
+              "line": 26,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "Switch",
+                  "line": 27,
+                  "col": 13,
+                  "expr": {
+                    "node": "Name",
+                    "line": 27,
+                    "col": 21,
+                    "type": {
+                      "kind": "class",
+                      "name": "java.lang.String"
+                    },
+                    "sym": {
+                      "kind": "param",
+                      "name": "s",
+                      "owner": "Corpus.Control.Program.Code",
+                      "type": {
+                        "kind": "class",
+                        "name": "java.lang.String"
+                      }
+                    }
+                  },
+                  "cases": [
+                    {
+                      "node": "Case",
+                      "line": 29,
+                      "col": 17,
+                      "labels": [
+                        {
+                          "node": "Lit",
+                          "line": 29,
+                          "col": 22,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          },
+                          "value": "a"
+                        }
+                      ],
+                      "body": [
+                        {
+                          "node": "Return",
+                          "line": 29,
+                          "col": 27,
+                          "expr": {
+                            "node": "Lit",
+                            "line": 29,
+                            "col": 34,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "value": 10
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "node": "Case",
+                      "line": 30,
+                      "col": 17,
+                      "labels": [
+                        {
+                          "node": "Lit",
+                          "line": 30,
+                          "col": 22,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          },
+                          "value": "b"
+                        }
+                      ],
+                      "body": [
+                        {
+                          "node": "Return",
+                          "line": 30,
+                          "col": 27,
+                          "expr": {
+                            "node": "Lit",
+                            "line": 30,
+                            "col": 34,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "value": 20
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "node": "Case",
+                      "line": 31,
+                      "col": 17,
+                      "labels": [],
+                      "default": true,
+                      "body": [
+                        {
+                          "node": "Return",
+                          "line": 31,
+                          "col": 26,
+                          "expr": {
+                            "node": "Unary",
+                            "line": 31,
+                            "col": 33,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "op": "-",
+                            "x": {
+                              "node": "Lit",
+                              "line": 31,
+                              "col": 34,
+                              "type": {
+                                "kind": "i32"
+                              },
+                              "value": 1
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "mods": [
+              "static"
+            ]
+          },
+          {
+            "node": "MethodDecl",
+            "line": 35,
+            "col": 9,
+            "sym": {
+              "kind": "method",
+              "name": "main",
+              "owner": "Corpus.Control.Program",
+              "static": true,
+              "params": [],
+              "ret": {
+                "kind": "void"
+              }
+            },
+            "name": "main",
+            "kind": "method",
+            "params": [
+              {
+                "node": "Param",
+                "sym": {
+                  "kind": "param",
+                  "name": "args",
+                  "owner": "Corpus.Control.Program.main",
+                  "type": {
+                    "kind": "array",
+                    "elem": {
+                      "kind": "class",
+                      "name": "java.lang.String"
+                    }
+                  }
+                },
+                "type": {
+                  "kind": "array",
+                  "elem": {
+                    "kind": "class",
+                    "name": "java.lang.String"
+                  }
+                }
+              }
+            ],
+            "ret": {
+              "kind": "void"
+            },
+            "body": {
+              "node": "Block",
+              "line": 36,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "Local",
+                  "line": 37,
+                  "col": 17,
+                  "sym": {
+                    "kind": "local",
+                    "name": "total",
+                    "owner": "Corpus.Control.Program.Main",
+                    "type": {
+                      "kind": "i32"
+                    }
+                  },
+                  "type": {
+                    "kind": "i32"
+                  },
+                  "init": {
+                    "node": "Lit",
+                    "line": 37,
+                    "col": 25,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "value": 0
+                  }
+                },
+                {
+                  "node": "For",
+                  "line": 38,
+                  "col": 13,
+                  "init": [
+                    {
+                      "node": "Local",
+                      "line": 38,
+                      "col": 22,
+                      "sym": {
+                        "kind": "local",
+                        "name": "i",
+                        "owner": "Corpus.Control.Program.Main",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      },
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "init": {
+                        "node": "Lit",
+                        "line": 38,
+                        "col": 26,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "value": 0
+                      }
+                    }
+                  ],
+                  "cond": {
+                    "node": "Binary",
+                    "line": 38,
+                    "col": 29,
+                    "type": {
+                      "kind": "bool"
+                    },
+                    "op": "<",
+                    "left": {
+                      "node": "Name",
+                      "line": 38,
+                      "col": 29,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "sym": {
+                        "kind": "local",
+                        "name": "i",
+                        "owner": "Corpus.Control.Program.Main",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    },
+                    "right": {
+                      "node": "Lit",
+                      "line": 38,
+                      "col": 33,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "value": 10
+                    }
+                  },
+                  "update": [
+                    {
+                      "node": "Unary",
+                      "line": 38,
+                      "col": 37,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "op": "++",
+                      "x": {
+                        "node": "Name",
+                        "line": 38,
+                        "col": 37,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "sym": {
+                          "kind": "local",
+                          "name": "i",
+                          "owner": "Corpus.Control.Program.Main",
+                          "type": {
+                            "kind": "i32"
+                          }
+                        }
+                      },
+                      "postfix": true
+                    }
+                  ],
+                  "body": {
+                    "node": "Block",
+                    "line": 39,
+                    "col": 13,
+                    "stmts": [
+                      {
+                        "node": "If",
+                        "line": 40,
+                        "col": 17,
+                        "cond": {
+                          "node": "Binary",
+                          "line": 40,
+                          "col": 21,
+                          "type": {
+                            "kind": "bool"
+                          },
+                          "op": "==",
+                          "left": {
+                            "node": "Binary",
+                            "line": 40,
+                            "col": 21,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "op": "%",
+                            "left": {
+                              "node": "Name",
+                              "line": 40,
+                              "col": 21,
+                              "type": {
+                                "kind": "i32"
+                              },
+                              "sym": {
+                                "kind": "local",
+                                "name": "i",
+                                "owner": "Corpus.Control.Program.Main",
+                                "type": {
+                                  "kind": "i32"
+                                }
+                              }
+                            },
+                            "right": {
+                              "node": "Lit",
+                              "line": 40,
+                              "col": 25,
+                              "type": {
+                                "kind": "i32"
+                              },
+                              "value": 2
+                            }
+                          },
+                          "right": {
+                            "node": "Lit",
+                            "line": 40,
+                            "col": 30,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "value": 0
+                          }
+                        },
+                        "then": {
+                          "node": "Continue",
+                          "line": 40,
+                          "col": 33
+                        }
+                      },
+                      {
+                        "node": "If",
+                        "line": 41,
+                        "col": 17,
+                        "cond": {
+                          "node": "Binary",
+                          "line": 41,
+                          "col": 21,
+                          "type": {
+                            "kind": "bool"
+                          },
+                          "op": ">",
+                          "left": {
+                            "node": "Name",
+                            "line": 41,
+                            "col": 21,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "sym": {
+                              "kind": "local",
+                              "name": "i",
+                              "owner": "Corpus.Control.Program.Main",
+                              "type": {
+                                "kind": "i32"
+                              }
+                            }
+                          },
+                          "right": {
+                            "node": "Lit",
+                            "line": 41,
+                            "col": 25,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "value": 7
+                          }
+                        },
+                        "then": {
+                          "node": "Break",
+                          "line": 41,
+                          "col": 28
+                        }
+                      },
+                      {
+                        "node": "ExprStmt",
+                        "line": 42,
+                        "col": 17,
+                        "expr": {
+                          "node": "Assign",
+                          "line": 42,
+                          "col": 17,
+                          "type": {
+                            "kind": "i32"
+                          },
+                          "op": "+",
+                          "target": {
+                            "node": "Name",
+                            "line": 42,
+                            "col": 17,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "sym": {
+                              "kind": "local",
+                              "name": "total",
+                              "owner": "Corpus.Control.Program.Main",
+                              "type": {
+                                "kind": "i32"
+                              }
+                            }
+                          },
+                          "value": {
+                            "node": "Name",
+                            "line": 42,
+                            "col": 26,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "sym": {
+                              "kind": "local",
+                              "name": "i",
+                              "owner": "Corpus.Control.Program.Main",
+                              "type": {
+                                "kind": "i32"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 44,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 44,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 44,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 44,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "i32"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Name",
+                        "line": 44,
+                        "col": 31,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "sym": {
+                          "kind": "local",
+                          "name": "total",
+                          "owner": "Corpus.Control.Program.Main",
+                          "type": {
+                            "kind": "i32"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "Local",
+                  "line": 45,
+                  "col": 17,
+                  "sym": {
+                    "kind": "local",
+                    "name": "n",
+                    "owner": "Corpus.Control.Program.Main",
+                    "type": {
+                      "kind": "i32"
+                    }
+                  },
+                  "type": {
+                    "kind": "i32"
+                  },
+                  "init": {
+                    "node": "Lit",
+                    "line": 45,
+                    "col": 21,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "value": 0
+                  }
+                },
+                {
+                  "node": "While",
+                  "line": 46,
+                  "col": 13,
+                  "cond": {
+                    "node": "Binary",
+                    "line": 46,
+                    "col": 20,
+                    "type": {
+                      "kind": "bool"
+                    },
+                    "op": "<",
+                    "left": {
+                      "node": "Name",
+                      "line": 46,
+                      "col": 20,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "sym": {
+                        "kind": "local",
+                        "name": "n",
+                        "owner": "Corpus.Control.Program.Main",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    },
+                    "right": {
+                      "node": "Lit",
+                      "line": 46,
+                      "col": 24,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "value": 100
+                    }
+                  },
+                  "body": {
+                    "node": "ExprStmt",
+                    "line": 46,
+                    "col": 29,
+                    "expr": {
+                      "node": "Assign",
+                      "line": 46,
+                      "col": 29,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "target": {
+                        "node": "Name",
+                        "line": 46,
+                        "col": 29,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "sym": {
+                          "kind": "local",
+                          "name": "n",
+                          "owner": "Corpus.Control.Program.Main",
+                          "type": {
+                            "kind": "i32"
+                          }
+                        }
+                      },
+                      "value": {
+                        "node": "Binary",
+                        "line": 46,
+                        "col": 33,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "op": "+",
+                        "left": {
+                          "node": "Binary",
+                          "line": 46,
+                          "col": 33,
+                          "type": {
+                            "kind": "i32"
+                          },
+                          "op": "*",
+                          "left": {
+                            "node": "Name",
+                            "line": 46,
+                            "col": 33,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "sym": {
+                              "kind": "local",
+                              "name": "n",
+                              "owner": "Corpus.Control.Program.Main",
+                              "type": {
+                                "kind": "i32"
+                              }
+                            }
+                          },
+                          "right": {
+                            "node": "Lit",
+                            "line": 46,
+                            "col": 37,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "value": 2
+                          }
+                        },
+                        "right": {
+                          "node": "Lit",
+                          "line": 46,
+                          "col": 41,
+                          "type": {
+                            "kind": "i32"
+                          },
+                          "value": 1
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 47,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 47,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 47,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 47,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "i32"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Name",
+                        "line": 47,
+                        "col": 31,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "sym": {
+                          "kind": "local",
+                          "name": "n",
+                          "owner": "Corpus.Control.Program.Main",
+                          "type": {
+                            "kind": "i32"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "DoWhile",
+                  "line": 48,
+                  "col": 13,
+                  "body": {
+                    "node": "Block",
+                    "line": 48,
+                    "col": 16,
+                    "stmts": [
+                      {
+                        "node": "ExprStmt",
+                        "line": 48,
+                        "col": 18,
+                        "expr": {
+                          "node": "Assign",
+                          "line": 48,
+                          "col": 18,
+                          "type": {
+                            "kind": "i32"
+                          },
+                          "op": "-",
+                          "target": {
+                            "node": "Name",
+                            "line": 48,
+                            "col": 18,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "sym": {
+                              "kind": "local",
+                              "name": "n",
+                              "owner": "Corpus.Control.Program.Main",
+                              "type": {
+                                "kind": "i32"
+                              }
+                            }
+                          },
+                          "value": {
+                            "node": "Lit",
+                            "line": 48,
+                            "col": 23,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "value": 30
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "cond": {
+                    "node": "Binary",
+                    "line": 48,
+                    "col": 36,
+                    "type": {
+                      "kind": "bool"
+                    },
+                    "op": ">",
+                    "left": {
+                      "node": "Name",
+                      "line": 48,
+                      "col": 36,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "sym": {
+                        "kind": "local",
+                        "name": "n",
+                        "owner": "Corpus.Control.Program.Main",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    },
+                    "right": {
+                      "node": "Lit",
+                      "line": 48,
+                      "col": 40,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "value": 0
+                    }
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 49,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 49,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 49,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 49,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "i32"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Name",
+                        "line": 49,
+                        "col": 31,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "sym": {
+                          "kind": "local",
+                          "name": "n",
+                          "owner": "Corpus.Control.Program.Main",
+                          "type": {
+                            "kind": "i32"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "For",
+                  "line": 50,
+                  "col": 13,
+                  "init": [
+                    {
+                      "node": "Local",
+                      "line": 50,
+                      "col": 22,
+                      "sym": {
+                        "kind": "local",
+                        "name": "i",
+                        "owner": "Corpus.Control.Program.Main",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      },
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "init": {
+                        "node": "Lit",
+                        "line": 50,
+                        "col": 26,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "value": 0
+                      }
+                    }
+                  ],
+                  "cond": {
+                    "node": "Binary",
+                    "line": 50,
+                    "col": 29,
+                    "type": {
+                      "kind": "bool"
+                    },
+                    "op": "<",
+                    "left": {
+                      "node": "Name",
+                      "line": 50,
+                      "col": 29,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "sym": {
+                        "kind": "local",
+                        "name": "i",
+                        "owner": "Corpus.Control.Program.Main",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    },
+                    "right": {
+                      "node": "Lit",
+                      "line": 50,
+                      "col": 33,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "value": 8
+                    }
+                  },
+                  "update": [
+                    {
+                      "node": "Unary",
+                      "line": 50,
+                      "col": 36,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "op": "++",
+                      "x": {
+                        "node": "Name",
+                        "line": 50,
+                        "col": 36,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "sym": {
+                          "kind": "local",
+                          "name": "i",
+                          "owner": "Corpus.Control.Program.Main",
+                          "type": {
+                            "kind": "i32"
+                          }
+                        }
+                      },
+                      "postfix": true
+                    }
+                  ],
+                  "body": {
+                    "node": "ExprStmt",
+                    "line": 50,
+                    "col": 41,
+                    "expr": {
+                      "node": "Call",
+                      "line": 50,
+                      "col": 41,
+                      "type": {
+                        "kind": "void"
+                      },
+                      "target": {
+                        "node": "Select",
+                        "line": 50,
+                        "col": 41,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        },
+                        "obj": {
+                          "node": "TypeName",
+                          "line": 50,
+                          "col": 41,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.System"
+                          }
+                        },
+                        "sym": {
+                          "kind": "field",
+                          "name": "out",
+                          "owner": "java.lang.System",
+                          "static": true,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.io.PrintStream"
+                          }
+                        }
+                      },
+                      "sym": {
+                        "kind": "method",
+                        "name": "print",
+                        "owner": "java.io.PrintStream",
+                        "params": [
+                          {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          }
+                        ],
+                        "ret": {
+                          "kind": "void"
+                        }
+                      },
+                      "args": [
+                        {
+                          "node": "Concat",
+                          "line": 50,
+                          "col": 55,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          },
+                          "parts": [
+                            {
+                              "node": "Call",
+                              "line": 50,
+                              "col": 55,
+                              "type": {
+                                "kind": "i32"
+                              },
+                              "target": {
+                                "node": "TypeName",
+                                "line": 50,
+                                "col": 55,
+                                "type": {
+                                  "kind": "class",
+                                  "name": "Corpus.Control.Program"
+                                }
+                              },
+                              "sym": {
+                                "kind": "method",
+                                "name": "Fib",
+                                "owner": "Corpus.Control.Program",
+                                "static": true,
+                                "params": [
+                                  {
+                                    "kind": "i32"
+                                  }
+                                ],
+                                "ret": {
+                                  "kind": "i32"
+                                }
+                              },
+                              "args": [
+                                {
+                                  "node": "Name",
+                                  "line": 50,
+                                  "col": 59,
+                                  "type": {
+                                    "kind": "i32"
+                                  },
+                                  "sym": {
+                                    "kind": "local",
+                                    "name": "i",
+                                    "owner": "Corpus.Control.Program.Main",
+                                    "type": {
+                                      "kind": "i32"
+                                    }
+                                  }
+                                }
+                              ]
+                            },
+                            {
+                              "node": "Lit",
+                              "line": 50,
+                              "col": 64,
+                              "type": {
+                                "kind": "class",
+                                "name": "java.lang.String"
+                              },
+                              "value": " "
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 51,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 51,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 51,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 51,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": []
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 52,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 52,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 52,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 52,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Concat",
+                        "line": 52,
+                        "col": 31,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "parts": [
+                          {
+                            "node": "Call",
+                            "line": 52,
+                            "col": 31,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "target": {
+                              "node": "TypeName",
+                              "line": 52,
+                              "col": 31,
+                              "type": {
+                                "kind": "class",
+                                "name": "Corpus.Control.Program"
+                              }
+                            },
+                            "sym": {
+                              "kind": "method",
+                              "name": "Kind",
+                              "owner": "Corpus.Control.Program",
+                              "static": true,
+                              "params": [
+                                {
+                                  "kind": "i32"
+                                }
+                              ],
+                              "ret": {
+                                "kind": "class",
+                                "name": "java.lang.String"
+                              }
+                            },
+                            "args": [
+                              {
+                                "node": "Lit",
+                                "line": 52,
+                                "col": 36,
+                                "type": {
+                                  "kind": "i32"
+                                },
+                                "value": 1
+                              }
+                            ]
+                          },
+                          {
+                            "node": "Call",
+                            "line": 52,
+                            "col": 41,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "target": {
+                              "node": "TypeName",
+                              "line": 52,
+                              "col": 41,
+                              "type": {
+                                "kind": "class",
+                                "name": "Corpus.Control.Program"
+                              }
+                            },
+                            "sym": {
+                              "kind": "method",
+                              "name": "Kind",
+                              "owner": "Corpus.Control.Program",
+                              "static": true,
+                              "params": [
+                                {
+                                  "kind": "i32"
+                                }
+                              ],
+                              "ret": {
+                                "kind": "class",
+                                "name": "java.lang.String"
+                              }
+                            },
+                            "args": [
+                              {
+                                "node": "Lit",
+                                "line": 52,
+                                "col": 46,
+                                "type": {
+                                  "kind": "i32"
+                                },
+                                "value": 3
+                              }
+                            ]
+                          },
+                          {
+                            "node": "Call",
+                            "line": 52,
+                            "col": 51,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "target": {
+                              "node": "TypeName",
+                              "line": 52,
+                              "col": 51,
+                              "type": {
+                                "kind": "class",
+                                "name": "Corpus.Control.Program"
+                              }
+                            },
+                            "sym": {
+                              "kind": "method",
+                              "name": "Kind",
+                              "owner": "Corpus.Control.Program",
+                              "static": true,
+                              "params": [
+                                {
+                                  "kind": "i32"
+                                }
+                              ],
+                              "ret": {
+                                "kind": "class",
+                                "name": "java.lang.String"
+                              }
+                            },
+                            "args": [
+                              {
+                                "node": "Lit",
+                                "line": 52,
+                                "col": 56,
+                                "type": {
+                                  "kind": "i32"
+                                },
+                                "value": 9
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 53,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 53,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 53,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 53,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "i32"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Binary",
+                        "line": 53,
+                        "col": 31,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "op": "+",
+                        "left": {
+                          "node": "Binary",
+                          "line": 53,
+                          "col": 31,
+                          "type": {
+                            "kind": "i32"
+                          },
+                          "op": "+",
+                          "left": {
+                            "node": "Call",
+                            "line": 53,
+                            "col": 31,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "target": {
+                              "node": "TypeName",
+                              "line": 53,
+                              "col": 31,
+                              "type": {
+                                "kind": "class",
+                                "name": "Corpus.Control.Program"
+                              }
+                            },
+                            "sym": {
+                              "kind": "method",
+                              "name": "Code",
+                              "owner": "Corpus.Control.Program",
+                              "static": true,
+                              "params": [
+                                {
+                                  "kind": "class",
+                                  "name": "java.lang.String"
+                                }
+                              ],
+                              "ret": {
+                                "kind": "i32"
+                              }
+                            },
+                            "args": [
+                              {
+                                "node": "Lit",
+                                "line": 53,
+                                "col": 36,
+                                "type": {
+                                  "kind": "class",
+                                  "name": "java.lang.String"
+                                },
+                                "value": "a"
+                              }
+                            ]
+                          },
+                          "right": {
+                            "node": "Call",
+                            "line": 53,
+                            "col": 43,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "target": {
+                              "node": "TypeName",
+                              "line": 53,
+                              "col": 43,
+                              "type": {
+                                "kind": "class",
+                                "name": "Corpus.Control.Program"
+                              }
+                            },
+                            "sym": {
+                              "kind": "method",
+                              "name": "Code",
+                              "owner": "Corpus.Control.Program",
+                              "static": true,
+                              "params": [
+                                {
+                                  "kind": "class",
+                                  "name": "java.lang.String"
+                                }
+                              ],
+                              "ret": {
+                                "kind": "i32"
+                              }
+                            },
+                            "args": [
+                              {
+                                "node": "Lit",
+                                "line": 53,
+                                "col": 48,
+                                "type": {
+                                  "kind": "class",
+                                  "name": "java.lang.String"
+                                },
+                                "value": "b"
+                              }
+                            ]
+                          }
+                        },
+                        "right": {
+                          "node": "Call",
+                          "line": 53,
+                          "col": 55,
+                          "type": {
+                            "kind": "i32"
+                          },
+                          "target": {
+                            "node": "TypeName",
+                            "line": 53,
+                            "col": 55,
+                            "type": {
+                              "kind": "class",
+                              "name": "Corpus.Control.Program"
+                            }
+                          },
+                          "sym": {
+                            "kind": "method",
+                            "name": "Code",
+                            "owner": "Corpus.Control.Program",
+                            "static": true,
+                            "params": [
+                              {
+                                "kind": "class",
+                                "name": "java.lang.String"
+                              }
+                            ],
+                            "ret": {
+                              "kind": "i32"
+                            }
+                          },
+                          "args": [
+                            {
+                              "node": "Lit",
+                              "line": 53,
+                              "col": 60,
+                              "type": {
+                                "kind": "class",
+                                "name": "java.lang.String"
+                              },
+                              "value": "zz"
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "Local",
+                  "line": 54,
+                  "col": 19,
+                  "sym": {
+                    "kind": "local",
+                    "name": "squares",
+                    "owner": "Corpus.Control.Program.Main",
+                    "type": {
+                      "kind": "array",
+                      "elem": {
+                        "kind": "i32"
+                      }
+                    }
+                  },
+                  "type": {
+                    "kind": "array",
+                    "elem": {
+                      "kind": "i32"
+                    }
+                  },
+                  "init": {
+                    "node": "NewArray",
+                    "line": 54,
+                    "col": 29,
+                    "type": {
+                      "kind": "array",
+                      "elem": {
+                        "kind": "i32"
+                      }
+                    },
+                    "elem": {
+                      "kind": "i32"
+                    },
+                    "dims": [
+                      {
+                        "node": "Lit",
+                        "line": 54,
+                        "col": 37,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "value": 6
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "For",
+                  "line": 55,
+                  "col": 13,
+                  "init": [
+                    {
+                      "node": "Local",
+                      "line": 55,
+                      "col": 22,
+                      "sym": {
+                        "kind": "local",
+                        "name": "i",
+                        "owner": "Corpus.Control.Program.Main",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      },
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "init": {
+                        "node": "Lit",
+                        "line": 55,
+                        "col": 26,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "value": 0
+                      }
+                    }
+                  ],
+                  "cond": {
+                    "node": "Binary",
+                    "line": 55,
+                    "col": 29,
+                    "type": {
+                      "kind": "bool"
+                    },
+                    "op": "<",
+                    "left": {
+                      "node": "Name",
+                      "line": 55,
+                      "col": 29,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "sym": {
+                        "kind": "local",
+                        "name": "i",
+                        "owner": "Corpus.Control.Program.Main",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    },
+                    "right": {
+                      "node": "Length",
+                      "line": 55,
+                      "col": 33,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "arr": {
+                        "node": "Name",
+                        "line": 55,
+                        "col": 33,
+                        "type": {
+                          "kind": "array",
+                          "elem": {
+                            "kind": "i32"
+                          }
+                        },
+                        "sym": {
+                          "kind": "local",
+                          "name": "squares",
+                          "owner": "Corpus.Control.Program.Main",
+                          "type": {
+                            "kind": "array",
+                            "elem": {
+                              "kind": "i32"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "update": [
+                    {
+                      "node": "Unary",
+                      "line": 55,
+                      "col": 49,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "op": "++",
+                      "x": {
+                        "node": "Name",
+                        "line": 55,
+                        "col": 49,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "sym": {
+                          "kind": "local",
+                          "name": "i",
+                          "owner": "Corpus.Control.Program.Main",
+                          "type": {
+                            "kind": "i32"
+                          }
+                        }
+                      },
+                      "postfix": true
+                    }
+                  ],
+                  "body": {
+                    "node": "ExprStmt",
+                    "line": 55,
+                    "col": 54,
+                    "expr": {
+                      "node": "Assign",
+                      "line": 55,
+                      "col": 54,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "target": {
+                        "node": "Index",
+                        "line": 55,
+                        "col": 54,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "arr": {
+                          "node": "Name",
+                          "line": 55,
+                          "col": 54,
+                          "type": {
+                            "kind": "array",
+                            "elem": {
+                              "kind": "i32"
+                            }
+                          },
+                          "sym": {
+                            "kind": "local",
+                            "name": "squares",
+                            "owner": "Corpus.Control.Program.Main",
+                            "type": {
+                              "kind": "array",
+                              "elem": {
+                                "kind": "i32"
+                              }
+                            }
+                          }
+                        },
+                        "index": {
+                          "node": "Name",
+                          "line": 55,
+                          "col": 62,
+                          "type": {
+                            "kind": "i32"
+                          },
+                          "sym": {
+                            "kind": "local",
+                            "name": "i",
+                            "owner": "Corpus.Control.Program.Main",
+                            "type": {
+                              "kind": "i32"
+                            }
+                          }
+                        }
+                      },
+                      "value": {
+                        "node": "Binary",
+                        "line": 55,
+                        "col": 67,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "op": "*",
+                        "left": {
+                          "node": "Name",
+                          "line": 55,
+                          "col": 67,
+                          "type": {
+                            "kind": "i32"
+                          },
+                          "sym": {
+                            "kind": "local",
+                            "name": "i",
+                            "owner": "Corpus.Control.Program.Main",
+                            "type": {
+                              "kind": "i32"
+                            }
+                          }
+                        },
+                        "right": {
+                          "node": "Name",
+                          "line": 55,
+                          "col": 71,
+                          "type": {
+                            "kind": "i32"
+                          },
+                          "sym": {
+                            "kind": "local",
+                            "name": "i",
+                            "owner": "Corpus.Control.Program.Main",
+                            "type": {
+                              "kind": "i32"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "node": "Local",
+                  "line": 56,
+                  "col": 17,
+                  "sym": {
+                    "kind": "local",
+                    "name": "sum",
+                    "owner": "Corpus.Control.Program.Main",
+                    "type": {
+                      "kind": "i32"
+                    }
+                  },
+                  "type": {
+                    "kind": "i32"
+                  },
+                  "init": {
+                    "node": "Lit",
+                    "line": 56,
+                    "col": 23,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "value": 0
+                  }
+                },
+                {
+                  "node": "ForEach",
+                  "line": 57,
+                  "col": 13,
+                  "var": {
+                    "node": "Local",
+                    "line": 57,
+                    "col": 22,
+                    "sym": {
+                      "kind": "local",
+                      "name": "s",
+                      "owner": "Corpus.Control.Program.Main",
+                      "type": {
+                        "kind": "i32"
+                      }
+                    },
+                    "type": {
+                      "kind": "i32"
+                    }
+                  },
+                  "iterable": {
+                    "node": "Name",
+                    "line": 57,
+                    "col": 31,
+                    "type": {
+                      "kind": "array",
+                      "elem": {
+                        "kind": "i32"
+                      }
+                    },
+                    "sym": {
+                      "kind": "local",
+                      "name": "squares",
+                      "owner": "Corpus.Control.Program.Main",
+                      "type": {
+                        "kind": "array",
+                        "elem": {
+                          "kind": "i32"
+                        }
+                      }
+                    }
+                  },
+                  "body": {
+                    "node": "ExprStmt",
+                    "line": 57,
+                    "col": 40,
+                    "expr": {
+                      "node": "Assign",
+                      "line": 57,
+                      "col": 40,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "op": "+",
+                      "target": {
+                        "node": "Name",
+                        "line": 57,
+                        "col": 40,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "sym": {
+                          "kind": "local",
+                          "name": "sum",
+                          "owner": "Corpus.Control.Program.Main",
+                          "type": {
+                            "kind": "i32"
+                          }
+                        }
+                      },
+                      "value": {
+                        "node": "Name",
+                        "line": 57,
+                        "col": 47,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "sym": {
+                          "kind": "local",
+                          "name": "s",
+                          "owner": "Corpus.Control.Program.Main",
+                          "type": {
+                            "kind": "i32"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 58,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 58,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 58,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 58,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "i32"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Name",
+                        "line": 58,
+                        "col": 31,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "sym": {
+                          "kind": "local",
+                          "name": "sum",
+                          "owner": "Corpus.Control.Program.Main",
+                          "type": {
+                            "kind": "i32"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "Local",
+                  "line": 59,
+                  "col": 21,
+                  "sym": {
+                    "kind": "local",
+                    "name": "grid",
+                    "owner": "Corpus.Control.Program.Main",
+                    "type": {
+                      "kind": "array",
+                      "elem": {
+                        "kind": "array",
+                        "elem": {
+                          "kind": "i32"
+                        }
+                      }
+                    }
+                  },
+                  "type": {
+                    "kind": "array",
+                    "elem": {
+                      "kind": "array",
+                      "elem": {
+                        "kind": "i32"
+                      }
+                    }
+                  },
+                  "init": {
+                    "node": "NewArray",
+                    "line": 59,
+                    "col": 28,
+                    "type": {
+                      "kind": "array",
+                      "elem": {
+                        "kind": "array",
+                        "elem": {
+                          "kind": "i32"
+                        }
+                      }
+                    },
+                    "elem": {
+                      "kind": "i32"
+                    },
+                    "dims": [
+                      {
+                        "node": "Lit",
+                        "line": 59,
+                        "col": 36,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "value": 3
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "For",
+                  "line": 60,
+                  "col": 13,
+                  "init": [
+                    {
+                      "node": "Local",
+                      "line": 60,
+                      "col": 22,
+                      "sym": {
+                        "kind": "local",
+                        "name": "r",
+                        "owner": "Corpus.Control.Program.Main",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      },
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "init": {
+                        "node": "Lit",
+                        "line": 60,
+                        "col": 26,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "value": 0
+                      }
+                    }
+                  ],
+                  "cond": {
+                    "node": "Binary",
+                    "line": 60,
+                    "col": 29,
+                    "type": {
+                      "kind": "bool"
+                    },
+                    "op": "<",
+                    "left": {
+                      "node": "Name",
+                      "line": 60,
+                      "col": 29,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "sym": {
+                        "kind": "local",
+                        "name": "r",
+                        "owner": "Corpus.Control.Program.Main",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    },
+                    "right": {
+                      "node": "Lit",
+                      "line": 60,
+                      "col": 33,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "value": 3
+                    }
+                  },
+                  "update": [
+                    {
+                      "node": "Unary",
+                      "line": 60,
+                      "col": 36,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "op": "++",
+                      "x": {
+                        "node": "Name",
+                        "line": 60,
+                        "col": 36,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "sym": {
+                          "kind": "local",
+                          "name": "r",
+                          "owner": "Corpus.Control.Program.Main",
+                          "type": {
+                            "kind": "i32"
+                          }
+                        }
+                      },
+                      "postfix": true
+                    }
+                  ],
+                  "body": {
+                    "node": "Block",
+                    "line": 61,
+                    "col": 13,
+                    "stmts": [
+                      {
+                        "node": "ExprStmt",
+                        "line": 62,
+                        "col": 17,
+                        "expr": {
+                          "node": "Assign",
+                          "line": 62,
+                          "col": 17,
+                          "type": {
+                            "kind": "array",
+                            "elem": {
+                              "kind": "i32"
+                            }
+                          },
+                          "target": {
+                            "node": "Index",
+                            "line": 62,
+                            "col": 17,
+                            "type": {
+                              "kind": "array",
+                              "elem": {
+                                "kind": "i32"
+                              }
+                            },
+                            "arr": {
+                              "node": "Name",
+                              "line": 62,
+                              "col": 17,
+                              "type": {
+                                "kind": "array",
+                                "elem": {
+                                  "kind": "array",
+                                  "elem": {
+                                    "kind": "i32"
+                                  }
+                                }
+                              },
+                              "sym": {
+                                "kind": "local",
+                                "name": "grid",
+                                "owner": "Corpus.Control.Program.Main",
+                                "type": {
+                                  "kind": "array",
+                                  "elem": {
+                                    "kind": "array",
+                                    "elem": {
+                                      "kind": "i32"
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            "index": {
+                              "node": "Name",
+                              "line": 62,
+                              "col": 22,
+                              "type": {
+                                "kind": "i32"
+                              },
+                              "sym": {
+                                "kind": "local",
+                                "name": "r",
+                                "owner": "Corpus.Control.Program.Main",
+                                "type": {
+                                  "kind": "i32"
+                                }
+                              }
+                            }
+                          },
+                          "value": {
+                            "node": "NewArray",
+                            "line": 62,
+                            "col": 27,
+                            "type": {
+                              "kind": "array",
+                              "elem": {
+                                "kind": "i32"
+                              }
+                            },
+                            "elem": {
+                              "kind": "i32"
+                            },
+                            "dims": [
+                              {
+                                "node": "Binary",
+                                "line": 62,
+                                "col": 35,
+                                "type": {
+                                  "kind": "i32"
+                                },
+                                "op": "+",
+                                "left": {
+                                  "node": "Name",
+                                  "line": 62,
+                                  "col": 35,
+                                  "type": {
+                                    "kind": "i32"
+                                  },
+                                  "sym": {
+                                    "kind": "local",
+                                    "name": "r",
+                                    "owner": "Corpus.Control.Program.Main",
+                                    "type": {
+                                      "kind": "i32"
+                                    }
+                                  }
+                                },
+                                "right": {
+                                  "node": "Lit",
+                                  "line": 62,
+                                  "col": 39,
+                                  "type": {
+                                    "kind": "i32"
+                                  },
+                                  "value": 1
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "node": "For",
+                        "line": 63,
+                        "col": 17,
+                        "init": [
+                          {
+                            "node": "Local",
+                            "line": 63,
+                            "col": 26,
+                            "sym": {
+                              "kind": "local",
+                              "name": "c",
+                              "owner": "Corpus.Control.Program.Main",
+                              "type": {
+                                "kind": "i32"
+                              }
+                            },
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "init": {
+                              "node": "Lit",
+                              "line": 63,
+                              "col": 30,
+                              "type": {
+                                "kind": "i32"
+                              },
+                              "value": 0
+                            }
+                          }
+                        ],
+                        "cond": {
+                          "node": "Binary",
+                          "line": 63,
+                          "col": 33,
+                          "type": {
+                            "kind": "bool"
+                          },
+                          "op": "<=",
+                          "left": {
+                            "node": "Name",
+                            "line": 63,
+                            "col": 33,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "sym": {
+                              "kind": "local",
+                              "name": "c",
+                              "owner": "Corpus.Control.Program.Main",
+                              "type": {
+                                "kind": "i32"
+                              }
+                            }
+                          },
+                          "right": {
+                            "node": "Name",
+                            "line": 63,
+                            "col": 38,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "sym": {
+                              "kind": "local",
+                              "name": "r",
+                              "owner": "Corpus.Control.Program.Main",
+                              "type": {
+                                "kind": "i32"
+                              }
+                            }
+                          }
+                        },
+                        "update": [
+                          {
+                            "node": "Unary",
+                            "line": 63,
+                            "col": 41,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "op": "++",
+                            "x": {
+                              "node": "Name",
+                              "line": 63,
+                              "col": 41,
+                              "type": {
+                                "kind": "i32"
+                              },
+                              "sym": {
+                                "kind": "local",
+                                "name": "c",
+                                "owner": "Corpus.Control.Program.Main",
+                                "type": {
+                                  "kind": "i32"
+                                }
+                              }
+                            },
+                            "postfix": true
+                          }
+                        ],
+                        "body": {
+                          "node": "ExprStmt",
+                          "line": 63,
+                          "col": 46,
+                          "expr": {
+                            "node": "Assign",
+                            "line": 63,
+                            "col": 46,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "target": {
+                              "node": "Index",
+                              "line": 63,
+                              "col": 46,
+                              "type": {
+                                "kind": "i32"
+                              },
+                              "arr": {
+                                "node": "Index",
+                                "line": 63,
+                                "col": 46,
+                                "type": {
+                                  "kind": "array",
+                                  "elem": {
+                                    "kind": "i32"
+                                  }
+                                },
+                                "arr": {
+                                  "node": "Name",
+                                  "line": 63,
+                                  "col": 46,
+                                  "type": {
+                                    "kind": "array",
+                                    "elem": {
+                                      "kind": "array",
+                                      "elem": {
+                                        "kind": "i32"
+                                      }
+                                    }
+                                  },
+                                  "sym": {
+                                    "kind": "local",
+                                    "name": "grid",
+                                    "owner": "Corpus.Control.Program.Main",
+                                    "type": {
+                                      "kind": "array",
+                                      "elem": {
+                                        "kind": "array",
+                                        "elem": {
+                                          "kind": "i32"
+                                        }
+                                      }
+                                    }
+                                  }
+                                },
+                                "index": {
+                                  "node": "Name",
+                                  "line": 63,
+                                  "col": 51,
+                                  "type": {
+                                    "kind": "i32"
+                                  },
+                                  "sym": {
+                                    "kind": "local",
+                                    "name": "r",
+                                    "owner": "Corpus.Control.Program.Main",
+                                    "type": {
+                                      "kind": "i32"
+                                    }
+                                  }
+                                }
+                              },
+                              "index": {
+                                "node": "Name",
+                                "line": 63,
+                                "col": 54,
+                                "type": {
+                                  "kind": "i32"
+                                },
+                                "sym": {
+                                  "kind": "local",
+                                  "name": "c",
+                                  "owner": "Corpus.Control.Program.Main",
+                                  "type": {
+                                    "kind": "i32"
+                                  }
+                                }
+                              }
+                            },
+                            "value": {
+                              "node": "Binary",
+                              "line": 63,
+                              "col": 59,
+                              "type": {
+                                "kind": "i32"
+                              },
+                              "op": "+",
+                              "left": {
+                                "node": "Binary",
+                                "line": 63,
+                                "col": 59,
+                                "type": {
+                                  "kind": "i32"
+                                },
+                                "op": "*",
+                                "left": {
+                                  "node": "Name",
+                                  "line": 63,
+                                  "col": 59,
+                                  "type": {
+                                    "kind": "i32"
+                                  },
+                                  "sym": {
+                                    "kind": "local",
+                                    "name": "r",
+                                    "owner": "Corpus.Control.Program.Main",
+                                    "type": {
+                                      "kind": "i32"
+                                    }
+                                  }
+                                },
+                                "right": {
+                                  "node": "Lit",
+                                  "line": 63,
+                                  "col": 63,
+                                  "type": {
+                                    "kind": "i32"
+                                  },
+                                  "value": 10
+                                }
+                              },
+                              "right": {
+                                "node": "Name",
+                                "line": 63,
+                                "col": 68,
+                                "type": {
+                                  "kind": "i32"
+                                },
+                                "sym": {
+                                  "kind": "local",
+                                  "name": "c",
+                                  "owner": "Corpus.Control.Program.Main",
+                                  "type": {
+                                    "kind": "i32"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 65,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 65,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 65,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 65,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "i32"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Binary",
+                        "line": 65,
+                        "col": 31,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "op": "+",
+                        "left": {
+                          "node": "Index",
+                          "line": 65,
+                          "col": 31,
+                          "type": {
+                            "kind": "i32"
+                          },
+                          "arr": {
+                            "node": "Index",
+                            "line": 65,
+                            "col": 31,
+                            "type": {
+                              "kind": "array",
+                              "elem": {
+                                "kind": "i32"
+                              }
+                            },
+                            "arr": {
+                              "node": "Name",
+                              "line": 65,
+                              "col": 31,
+                              "type": {
+                                "kind": "array",
+                                "elem": {
+                                  "kind": "array",
+                                  "elem": {
+                                    "kind": "i32"
+                                  }
+                                }
+                              },
+                              "sym": {
+                                "kind": "local",
+                                "name": "grid",
+                                "owner": "Corpus.Control.Program.Main",
+                                "type": {
+                                  "kind": "array",
+                                  "elem": {
+                                    "kind": "array",
+                                    "elem": {
+                                      "kind": "i32"
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            "index": {
+                              "node": "Lit",
+                              "line": 65,
+                              "col": 36,
+                              "type": {
+                                "kind": "i32"
+                              },
+                              "value": 2
+                            }
+                          },
+                          "index": {
+                            "node": "Lit",
+                            "line": 65,
+                            "col": 39,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "value": 1
+                          }
+                        },
+                        "right": {
+                          "node": "Index",
+                          "line": 65,
+                          "col": 44,
+                          "type": {
+                            "kind": "i32"
+                          },
+                          "arr": {
+                            "node": "Index",
+                            "line": 65,
+                            "col": 44,
+                            "type": {
+                              "kind": "array",
+                              "elem": {
+                                "kind": "i32"
+                              }
+                            },
+                            "arr": {
+                              "node": "Name",
+                              "line": 65,
+                              "col": 44,
+                              "type": {
+                                "kind": "array",
+                                "elem": {
+                                  "kind": "array",
+                                  "elem": {
+                                    "kind": "i32"
+                                  }
+                                }
+                              },
+                              "sym": {
+                                "kind": "local",
+                                "name": "grid",
+                                "owner": "Corpus.Control.Program.Main",
+                                "type": {
+                                  "kind": "array",
+                                  "elem": {
+                                    "kind": "array",
+                                    "elem": {
+                                      "kind": "i32"
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            "index": {
+                              "node": "Lit",
+                              "line": 65,
+                              "col": 49,
+                              "type": {
+                                "kind": "i32"
+                              },
+                              "value": 1
+                            }
+                          },
+                          "index": {
+                            "node": "Lit",
+                            "line": 65,
+                            "col": 52,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "value": 0
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "Local",
+                  "line": 66,
+                  "col": 18,
+                  "sym": {
+                    "kind": "local",
+                    "name": "flag",
+                    "owner": "Corpus.Control.Program.Main",
+                    "type": {
+                      "kind": "bool"
+                    }
+                  },
+                  "type": {
+                    "kind": "bool"
+                  },
+                  "init": {
+                    "node": "Binary",
+                    "line": 66,
+                    "col": 25,
+                    "type": {
+                      "kind": "bool"
+                    },
+                    "op": "&&",
+                    "left": {
+                      "node": "Binary",
+                      "line": 66,
+                      "col": 25,
+                      "type": {
+                        "kind": "bool"
+                      },
+                      "op": ">",
+                      "left": {
+                        "node": "Name",
+                        "line": 66,
+                        "col": 25,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "sym": {
+                          "kind": "local",
+                          "name": "total",
+                          "owner": "Corpus.Control.Program.Main",
+                          "type": {
+                            "kind": "i32"
+                          }
+                        }
+                      },
+                      "right": {
+                        "node": "Lit",
+                        "line": 66,
+                        "col": 33,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "value": 5
+                      }
+                    },
+                    "right": {
+                      "node": "Binary",
+                      "line": 66,
+                      "col": 38,
+                      "type": {
+                        "kind": "bool"
+                      },
+                      "op": "<",
+                      "left": {
+                        "node": "Name",
+                        "line": 66,
+                        "col": 38,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "sym": {
+                          "kind": "local",
+                          "name": "n",
+                          "owner": "Corpus.Control.Program.Main",
+                          "type": {
+                            "kind": "i32"
+                          }
+                        }
+                      },
+                      "right": {
+                        "node": "Lit",
+                        "line": 66,
+                        "col": 42,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "value": 0
+                      }
+                    }
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 67,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 67,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 67,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 67,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Cond",
+                        "line": 67,
+                        "col": 31,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "cond": {
+                          "node": "Name",
+                          "line": 67,
+                          "col": 31,
+                          "type": {
+                            "kind": "bool"
+                          },
+                          "sym": {
+                            "kind": "local",
+                            "name": "flag",
+                            "owner": "Corpus.Control.Program.Main",
+                            "type": {
+                              "kind": "bool"
+                            }
+                          }
+                        },
+                        "then": {
+                          "node": "Lit",
+                          "line": 67,
+                          "col": 31,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          },
+                          "value": "True"
+                        },
+                        "orelse": {
+                          "node": "Lit",
+                          "line": 67,
+                          "col": 31,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          },
+                          "value": "False"
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 68,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 68,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 68,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 68,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Cond",
+                        "line": 68,
+                        "col": 31,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "cond": {
+                          "node": "Binary",
+                          "line": 68,
+                          "col": 31,
+                          "type": {
+                            "kind": "bool"
+                          },
+                          "op": "==",
+                          "left": {
+                            "node": "Name",
+                            "line": 68,
+                            "col": 31,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "sym": {
+                              "kind": "local",
+                              "name": "total",
+                              "owner": "Corpus.Control.Program.Main",
+                              "type": {
+                                "kind": "i32"
+                              }
+                            }
+                          },
+                          "right": {
+                            "node": "Lit",
+                            "line": 68,
+                            "col": 40,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "value": 16
+                          }
+                        },
+                        "then": {
+                          "node": "Lit",
+                          "line": 68,
+                          "col": 45,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          },
+                          "value": "sixteen"
+                        },
+                        "orelse": {
+                          "node": "Lit",
+                          "line": 68,
+                          "col": 57,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          },
+                          "value": "other"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "public",
+              "static"
+            ]
+          }
+        ]
+      }
+    ],
+    "lang": "java"
+  }
+]

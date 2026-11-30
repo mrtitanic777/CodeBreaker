@@ -1,0 +1,54 @@
+// ==== Corpus/Text/Program.kt ====
+package Corpus.Text
+
+class Program {
+
+    companion object {
+        @JvmStatic
+        fun main(args: Array<String>) {
+            var s: String = "Hello, World"
+            System.out.println(s.length)
+            System.out.println(s.uppercase())
+            System.out.println(s.lowercase())
+            System.out.println(s.substring(7))
+            System.out.println(s.substring(0, (0 + 5)))
+            System.out.println(s.indexOf("World"))
+            System.out.println((if (s.contains("lo, W")) "True" else "False"))
+            System.out.println(((if (s.startsWith("Hell")) "True" else "False") + " " + (if (s.endsWith("x")) "True" else "False")))
+            System.out.println(s.replace("l", "L"))
+            System.out.println(("  padded  ".trim() + "|"))
+            var t: String = ("Hel" + "lo, World")
+            System.out.println((if (java.util.Objects.equals(s, t)) "True" else "False"))
+            System.out.println((if ((!java.util.Objects.equals(s, t))) "True" else "False"))
+            var sb: StringBuilder = StringBuilder()
+            for (i in 0 until 5) {
+                sb.append(i).append(',')
+            }
+            sb.append("end")
+            System.out.println(sb.toString())
+            System.out.println(sb.length)
+            var letters: Int = 0
+            var digits: Int = 0
+            var upper: Int = 0
+            for (ch in "a1B2c3D4!".toCharArray()) {
+                if (Character.isLetter(ch)) {
+                    letters++
+                }
+                if (Character.isDigit(ch)) {
+                    digits++
+                }
+                if (Character.isUpperCase(ch)) {
+                    upper++
+                }
+            }
+            System.out.println(("" + letters + "/" + digits + "/" + upper))
+            var big: Long = 123456789012L
+            var first: Char = s[0]
+            System.out.println(("n=" + 42 + " big=" + big + " first=" + first + " ok=" + (if (true) "True" else "False")))
+        }
+    }
+}
+// ==== Main.kt ====
+fun main(args: Array<String>) {
+    Corpus.Text.Program.main(args)
+}

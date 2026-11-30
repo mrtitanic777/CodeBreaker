@@ -1,0 +1,85 @@
+// ==== Corpus/Errors/InsufficientFunds.kt ====
+package Corpus.Errors
+
+open class InsufficientFunds : RuntimeException {
+    private var _Short: Int = 0
+    open fun getShort(): Int {
+        return this._Short
+    }
+    private fun setShort(`value`: Int) {
+        this._Short = `value`
+    }
+    constructor(message: String, shortBy: Int) : super(message) {
+        this.setShort(shortBy)
+    }
+}
+// ==== Corpus/Errors/Account.kt ====
+package Corpus.Errors
+
+open class Account {
+    private var balance: Int = 0
+    constructor(opening: Int) {
+        this.balance = opening
+    }
+    open fun getBalance(): Int {
+        return this.balance
+    }
+    open fun Withdraw(amount: Int) {
+        if ((amount > this.balance)) {
+            throw Corpus.Errors.InsufficientFunds("need more", (amount - this.balance))
+        }
+        this.balance = (this.balance - amount)
+    }
+}
+// ==== Corpus/Errors/Program.kt ====
+package Corpus.Errors
+
+class Program {
+
+    companion object {
+        @JvmStatic
+        fun Guarded(a: Corpus.Errors.Account, amount: Int): Int {
+            try {
+                a.Withdraw(amount)
+                return 1
+            } catch (e: Corpus.Errors.InsufficientFunds) {
+                System.out.println(("caught " + e.message + " by " + e.getShort()))
+                return 0
+            } finally {
+                System.out.println(("finally " + amount))
+            }
+        }
+        @JvmStatic
+        fun main(args: Array<String>) {
+            var a: Corpus.Errors.Account = Corpus.Errors.Account(100)
+            System.out.println(Corpus.Errors.Program.Guarded(a, 30))
+            System.out.println(Corpus.Errors.Program.Guarded(a, 500))
+            System.out.println(a.getBalance())
+            try {
+                try {
+                    throw IllegalStateException("inner")
+                } finally {
+                    System.out.println("inner finally")
+                }
+            } catch (ignored1: IllegalStateException) {
+                System.out.println("outer caught")
+            }
+            var data: IntArray = IntArray(2)
+            try {
+                data[5] = 1
+            } catch (ignored2: ArrayIndexOutOfBoundsException) {
+                System.out.println("index")
+            }
+            try {
+                var zero: Int = data[0]
+                System.out.println((10 / zero))
+            } catch (ignored3: ArithmeticException) {
+                System.out.println("divide")
+            }
+        }
+    }
+}
+// ==== Main.kt ====
+fun main(args: Array<String>) {
+    Corpus.Errors.Program.main(args)
+}

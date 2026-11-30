@@ -84,6 +84,10 @@ Outcome ca_java_swift(Job& job);
 Outcome ca_csharp_swift(Job& job);
 Outcome ca_c_swift(Job& job);
 
+// Java and C# programs written as Kotlin and built with kotlinc (conform_adapters_kotlin.cpp).
+Outcome ca_java_kotlin(Job& job);
+Outcome ca_csharp_kotlin(Job& job);
+
 // C# and C programs written as F# and built with the SDK's fsc (conform_adapters_fsharp.cpp).
 Outcome ca_csharp_fsharp(Job& job);
 Outcome ca_c_fsharp(Job& job);

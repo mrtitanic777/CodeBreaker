@@ -16,6 +16,7 @@
 #include "translate/backends/d_l2.hpp"
 #include "translate/backends/proc_l2.hpp"
 #include "translate/backends/c_java.hpp"
+#include "translate/backends/kotlin_l2.hpp"
 #include "translate/backends/go_java.hpp"
 #include "translate/backends/rust_java.hpp"
 #include "translate/dotnet/package.hpp"
@@ -121,6 +122,7 @@ std::string cap_check_tool(const std::string& tool) {
     if (tool == "gfortran") return backends::proc_l2::find_gfortran() ? std::string() : "gfortran";
     if (tool == "gnatmake") return backends::proc_l2::find_gnatmake() ? std::string() : "GNAT (gnatmake)";
     if (tool == "zig") return backends::proc_l2::find_zig() ? std::string() : "Zig";
+    if (tool == "kotlinc") return backends::kotlin_l2::find_kotlinc() ? std::string() : "the Kotlin compiler (kotlinc)";
     if (tool == "dotnet") {
         const auto sdk = dotnet::Sdk::find();
         return sdk && sdk->available() ? std::string() : "the .NET SDK";

@@ -1,0 +1,130 @@
+// ==== Corpus/Shapes/IShape.kt ====
+package Corpus.Shapes
+
+interface IShape {
+    fun getName(): String
+    fun Area(): Int
+}
+// ==== Corpus/Shapes/Shape.kt ====
+package Corpus.Shapes
+
+abstract class Shape : Corpus.Shapes.IShape {
+    private var _Id: Int = 0
+    open fun getId(): Int {
+        return this._Id
+    }
+    private fun setId(`value`: Int) {
+        this._Id = `value`
+    }
+    abstract fun getName(): String
+    protected constructor() {
+        Corpus.Shapes.Shape.made++
+        this.setId(Corpus.Shapes.Shape.made)
+    }
+    abstract fun Area(): Int
+    open fun Describe(): String {
+        return (this.getName() + "#" + this.getId() + " area=" + Area())
+    }
+
+    companion object {
+        private var made: Int = 0
+        @JvmStatic
+        fun getMade(): Int {
+            return Corpus.Shapes.Shape.made
+        }
+    }
+}
+// ==== Corpus/Shapes/Rect.kt ====
+package Corpus.Shapes
+
+open class Rect : Corpus.Shapes.Shape {
+    private var _W: Int = 0
+    open fun getW(): Int {
+        return this._W
+    }
+    open fun setW(`value`: Int) {
+        this._W = `value`
+    }
+    private var _H: Int = 0
+    open fun getH(): Int {
+        return this._H
+    }
+    open fun setH(`value`: Int) {
+        this._H = `value`
+    }
+    constructor(w: Int, h: Int) : super() {
+        this.setW(w)
+        this.setH(h)
+    }
+    override fun getName(): String {
+        return "rect"
+    }
+    override fun Area(): Int {
+        return (this.getW() * this.getH())
+    }
+}
+// ==== Corpus/Shapes/Square.kt ====
+package Corpus.Shapes
+
+open class Square : Corpus.Shapes.Rect {
+    constructor(side: Int) : super(side, side) {
+    }
+    override fun getName(): String {
+        return "square"
+    }
+    override fun Describe(): String {
+        return ("[" + super.Describe() + "]")
+    }
+}
+// ==== Corpus/Shapes/Tri.kt ====
+package Corpus.Shapes
+
+open class Tri : Corpus.Shapes.Shape {
+    private var b: Int = 0
+    private var h: Int = 0
+    constructor(b: Int, h: Int) : super() {
+        this.b = b
+        this.h = h
+    }
+    override fun getName(): String {
+        return "tri"
+    }
+    override fun Area(): Int {
+        return ((this.b * this.h) / 2)
+    }
+}
+// ==== Corpus/Shapes/Program.kt ====
+package Corpus.Shapes
+
+class Program {
+
+    companion object {
+        @JvmStatic
+        fun Total(shapes: MutableList<Corpus.Shapes.IShape>): Int {
+            var t: Int = 0
+            for (s in shapes) {
+                t = (t + s.Area())
+            }
+            return t
+        }
+        @JvmStatic
+        fun main(args: Array<String>) {
+            var shapes: MutableList<Corpus.Shapes.IShape> = ArrayList<Corpus.Shapes.IShape>()
+            shapes.add(Corpus.Shapes.Rect(3, 4))
+            shapes.add(Corpus.Shapes.Square(5))
+            shapes.add(Corpus.Shapes.Tri(7, 3))
+            for (i in 0 until shapes.size) {
+                var s: Corpus.Shapes.Shape = (shapes.`get`(i) as Corpus.Shapes.Shape)
+                System.out.println(s.Describe())
+            }
+            var r: Corpus.Shapes.Rect = (shapes.`get`(0) as Corpus.Shapes.Rect)
+            r.setW(10)
+            System.out.println(("after resize: " + r.Describe() + " total=" + Corpus.Shapes.Program.Total(shapes)))
+            System.out.println(("made " + Corpus.Shapes.Shape.getMade() + " shapes"))
+        }
+    }
+}
+// ==== Main.kt ====
+fun main(args: Array<String>) {
+    Corpus.Shapes.Program.main(args)
+}

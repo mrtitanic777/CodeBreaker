@@ -1,0 +1,1 @@
+declined: a null (Kotlin's types forbid it where Java's allow it)

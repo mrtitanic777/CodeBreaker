@@ -1,0 +1,3037 @@
+[
+  {
+    "node": "Unit",
+    "path": "Text",
+    "package": "Corpus.Text",
+    "types": [
+      {
+        "node": "ClassDecl",
+        "line": 7,
+        "col": 5,
+        "name": "Program",
+        "qname": "Corpus.Text.Program",
+        "kind": "class",
+        "mods": [
+          "public",
+          "final"
+        ],
+        "members": [
+          {
+            "node": "MethodDecl",
+            "line": 9,
+            "col": 9,
+            "sym": {
+              "kind": "method",
+              "name": "main",
+              "owner": "Corpus.Text.Program",
+              "static": true,
+              "params": [],
+              "ret": {
+                "kind": "void"
+              }
+            },
+            "name": "main",
+            "kind": "method",
+            "params": [
+              {
+                "node": "Param",
+                "sym": {
+                  "kind": "param",
+                  "name": "args",
+                  "owner": "Corpus.Text.Program.main",
+                  "type": {
+                    "kind": "array",
+                    "elem": {
+                      "kind": "class",
+                      "name": "java.lang.String"
+                    }
+                  }
+                },
+                "type": {
+                  "kind": "array",
+                  "elem": {
+                    "kind": "class",
+                    "name": "java.lang.String"
+                  }
+                }
+              }
+            ],
+            "ret": {
+              "kind": "void"
+            },
+            "body": {
+              "node": "Block",
+              "line": 10,
+              "col": 9,
+              "stmts": [
+                {
+                  "node": "Local",
+                  "line": 11,
+                  "col": 20,
+                  "sym": {
+                    "kind": "local",
+                    "name": "s",
+                    "owner": "Corpus.Text.Program.Main",
+                    "type": {
+                      "kind": "class",
+                      "name": "java.lang.String"
+                    }
+                  },
+                  "type": {
+                    "kind": "class",
+                    "name": "java.lang.String"
+                  },
+                  "init": {
+                    "node": "Lit",
+                    "line": 11,
+                    "col": 24,
+                    "type": {
+                      "kind": "class",
+                      "name": "java.lang.String"
+                    },
+                    "value": "Hello, World"
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 12,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 12,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 12,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 12,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "i32"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Call",
+                        "line": 12,
+                        "col": 31,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "target": {
+                          "node": "Name",
+                          "line": 12,
+                          "col": 31,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          },
+                          "sym": {
+                            "kind": "local",
+                            "name": "s",
+                            "owner": "Corpus.Text.Program.Main",
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            }
+                          }
+                        },
+                        "sym": {
+                          "kind": "method",
+                          "name": "length",
+                          "owner": "java.lang.String",
+                          "params": [],
+                          "ret": {
+                            "kind": "i32"
+                          }
+                        },
+                        "args": []
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 13,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 13,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 13,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 13,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Call",
+                        "line": 13,
+                        "col": 31,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "target": {
+                          "node": "Name",
+                          "line": 13,
+                          "col": 31,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          },
+                          "sym": {
+                            "kind": "local",
+                            "name": "s",
+                            "owner": "Corpus.Text.Program.Main",
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            }
+                          }
+                        },
+                        "sym": {
+                          "kind": "method",
+                          "name": "toUpperCase",
+                          "owner": "java.lang.String",
+                          "params": [],
+                          "ret": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          }
+                        },
+                        "args": []
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 14,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 14,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 14,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 14,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Call",
+                        "line": 14,
+                        "col": 31,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "target": {
+                          "node": "Name",
+                          "line": 14,
+                          "col": 31,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          },
+                          "sym": {
+                            "kind": "local",
+                            "name": "s",
+                            "owner": "Corpus.Text.Program.Main",
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            }
+                          }
+                        },
+                        "sym": {
+                          "kind": "method",
+                          "name": "toLowerCase",
+                          "owner": "java.lang.String",
+                          "params": [],
+                          "ret": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          }
+                        },
+                        "args": []
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 15,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 15,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 15,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 15,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Call",
+                        "line": 15,
+                        "col": 31,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "target": {
+                          "node": "Name",
+                          "line": 15,
+                          "col": 31,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          },
+                          "sym": {
+                            "kind": "local",
+                            "name": "s",
+                            "owner": "Corpus.Text.Program.Main",
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            }
+                          }
+                        },
+                        "sym": {
+                          "kind": "method",
+                          "name": "substring",
+                          "owner": "java.lang.String",
+                          "params": [
+                            {
+                              "kind": "i32"
+                            }
+                          ],
+                          "ret": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          }
+                        },
+                        "args": [
+                          {
+                            "node": "Lit",
+                            "line": 15,
+                            "col": 43,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "value": 7
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 16,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 16,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 16,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 16,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Call",
+                        "line": 16,
+                        "col": 31,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "target": {
+                          "node": "Name",
+                          "line": 16,
+                          "col": 31,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          },
+                          "sym": {
+                            "kind": "local",
+                            "name": "s",
+                            "owner": "Corpus.Text.Program.Main",
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            }
+                          }
+                        },
+                        "sym": {
+                          "kind": "method",
+                          "name": "substring",
+                          "owner": "java.lang.String",
+                          "params": [
+                            {
+                              "kind": "i32"
+                            },
+                            {
+                              "kind": "i32"
+                            }
+                          ],
+                          "ret": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          }
+                        },
+                        "args": [
+                          {
+                            "node": "Lit",
+                            "line": 16,
+                            "col": 43,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "value": 0
+                          },
+                          {
+                            "node": "Binary",
+                            "line": 16,
+                            "col": 31,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "op": "+",
+                            "left": {
+                              "node": "Lit",
+                              "line": 16,
+                              "col": 43,
+                              "type": {
+                                "kind": "i32"
+                              },
+                              "value": 0
+                            },
+                            "right": {
+                              "node": "Lit",
+                              "line": 16,
+                              "col": 46,
+                              "type": {
+                                "kind": "i32"
+                              },
+                              "value": 5
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 17,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 17,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 17,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 17,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "i32"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Call",
+                        "line": 17,
+                        "col": 31,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "target": {
+                          "node": "Name",
+                          "line": 17,
+                          "col": 31,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          },
+                          "sym": {
+                            "kind": "local",
+                            "name": "s",
+                            "owner": "Corpus.Text.Program.Main",
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            }
+                          }
+                        },
+                        "sym": {
+                          "kind": "method",
+                          "name": "indexOf",
+                          "owner": "java.lang.String",
+                          "params": [
+                            {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            }
+                          ],
+                          "ret": {
+                            "kind": "i32"
+                          }
+                        },
+                        "args": [
+                          {
+                            "node": "Lit",
+                            "line": 17,
+                            "col": 41,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "value": "World"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 18,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 18,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 18,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 18,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Cond",
+                        "line": 18,
+                        "col": 31,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "cond": {
+                          "node": "Call",
+                          "line": 18,
+                          "col": 31,
+                          "type": {
+                            "kind": "bool"
+                          },
+                          "target": {
+                            "node": "Name",
+                            "line": 18,
+                            "col": 31,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "sym": {
+                              "kind": "local",
+                              "name": "s",
+                              "owner": "Corpus.Text.Program.Main",
+                              "type": {
+                                "kind": "class",
+                                "name": "java.lang.String"
+                              }
+                            }
+                          },
+                          "sym": {
+                            "kind": "method",
+                            "name": "contains",
+                            "owner": "java.lang.String",
+                            "params": [
+                              {
+                                "kind": "class",
+                                "name": "java.lang.CharSequence"
+                              }
+                            ],
+                            "ret": {
+                              "kind": "bool"
+                            }
+                          },
+                          "args": [
+                            {
+                              "node": "Lit",
+                              "line": 18,
+                              "col": 42,
+                              "type": {
+                                "kind": "class",
+                                "name": "java.lang.String"
+                              },
+                              "value": "lo, W"
+                            }
+                          ]
+                        },
+                        "then": {
+                          "node": "Lit",
+                          "line": 18,
+                          "col": 31,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          },
+                          "value": "True"
+                        },
+                        "orelse": {
+                          "node": "Lit",
+                          "line": 18,
+                          "col": 31,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          },
+                          "value": "False"
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 19,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 19,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 19,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 19,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Concat",
+                        "line": 19,
+                        "col": 31,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "parts": [
+                          {
+                            "node": "Cond",
+                            "line": 19,
+                            "col": 31,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "cond": {
+                              "node": "Call",
+                              "line": 19,
+                              "col": 31,
+                              "type": {
+                                "kind": "bool"
+                              },
+                              "target": {
+                                "node": "Name",
+                                "line": 19,
+                                "col": 31,
+                                "type": {
+                                  "kind": "class",
+                                  "name": "java.lang.String"
+                                },
+                                "sym": {
+                                  "kind": "local",
+                                  "name": "s",
+                                  "owner": "Corpus.Text.Program.Main",
+                                  "type": {
+                                    "kind": "class",
+                                    "name": "java.lang.String"
+                                  }
+                                }
+                              },
+                              "sym": {
+                                "kind": "method",
+                                "name": "startsWith",
+                                "owner": "java.lang.String",
+                                "params": [
+                                  {
+                                    "kind": "class",
+                                    "name": "java.lang.String"
+                                  }
+                                ],
+                                "ret": {
+                                  "kind": "bool"
+                                }
+                              },
+                              "args": [
+                                {
+                                  "node": "Lit",
+                                  "line": 19,
+                                  "col": 44,
+                                  "type": {
+                                    "kind": "class",
+                                    "name": "java.lang.String"
+                                  },
+                                  "value": "Hell"
+                                }
+                              ]
+                            },
+                            "then": {
+                              "node": "Lit",
+                              "line": 19,
+                              "col": 31,
+                              "type": {
+                                "kind": "class",
+                                "name": "java.lang.String"
+                              },
+                              "value": "True"
+                            },
+                            "orelse": {
+                              "node": "Lit",
+                              "line": 19,
+                              "col": 31,
+                              "type": {
+                                "kind": "class",
+                                "name": "java.lang.String"
+                              },
+                              "value": "False"
+                            }
+                          },
+                          {
+                            "node": "Lit",
+                            "line": 19,
+                            "col": 54,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "value": " "
+                          },
+                          {
+                            "node": "Cond",
+                            "line": 19,
+                            "col": 60,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "cond": {
+                              "node": "Call",
+                              "line": 19,
+                              "col": 60,
+                              "type": {
+                                "kind": "bool"
+                              },
+                              "target": {
+                                "node": "Name",
+                                "line": 19,
+                                "col": 60,
+                                "type": {
+                                  "kind": "class",
+                                  "name": "java.lang.String"
+                                },
+                                "sym": {
+                                  "kind": "local",
+                                  "name": "s",
+                                  "owner": "Corpus.Text.Program.Main",
+                                  "type": {
+                                    "kind": "class",
+                                    "name": "java.lang.String"
+                                  }
+                                }
+                              },
+                              "sym": {
+                                "kind": "method",
+                                "name": "endsWith",
+                                "owner": "java.lang.String",
+                                "params": [
+                                  {
+                                    "kind": "class",
+                                    "name": "java.lang.String"
+                                  }
+                                ],
+                                "ret": {
+                                  "kind": "bool"
+                                }
+                              },
+                              "args": [
+                                {
+                                  "node": "Lit",
+                                  "line": 19,
+                                  "col": 71,
+                                  "type": {
+                                    "kind": "class",
+                                    "name": "java.lang.String"
+                                  },
+                                  "value": "x"
+                                }
+                              ]
+                            },
+                            "then": {
+                              "node": "Lit",
+                              "line": 19,
+                              "col": 60,
+                              "type": {
+                                "kind": "class",
+                                "name": "java.lang.String"
+                              },
+                              "value": "True"
+                            },
+                            "orelse": {
+                              "node": "Lit",
+                              "line": 19,
+                              "col": 60,
+                              "type": {
+                                "kind": "class",
+                                "name": "java.lang.String"
+                              },
+                              "value": "False"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 20,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 20,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 20,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 20,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Call",
+                        "line": 20,
+                        "col": 31,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "target": {
+                          "node": "Name",
+                          "line": 20,
+                          "col": 31,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          },
+                          "sym": {
+                            "kind": "local",
+                            "name": "s",
+                            "owner": "Corpus.Text.Program.Main",
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            }
+                          }
+                        },
+                        "sym": {
+                          "kind": "method",
+                          "name": "replace",
+                          "owner": "java.lang.String",
+                          "params": [
+                            {
+                              "kind": "class",
+                              "name": "java.lang.CharSequence"
+                            },
+                            {
+                              "kind": "class",
+                              "name": "java.lang.CharSequence"
+                            }
+                          ],
+                          "ret": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          }
+                        },
+                        "args": [
+                          {
+                            "node": "Lit",
+                            "line": 20,
+                            "col": 41,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "value": "l"
+                          },
+                          {
+                            "node": "Lit",
+                            "line": 20,
+                            "col": 46,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "value": "L"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 21,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 21,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 21,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 21,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Concat",
+                        "line": 21,
+                        "col": 31,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "parts": [
+                          {
+                            "node": "Call",
+                            "line": 21,
+                            "col": 31,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "target": {
+                              "node": "Lit",
+                              "line": 21,
+                              "col": 31,
+                              "type": {
+                                "kind": "class",
+                                "name": "java.lang.String"
+                              },
+                              "value": "  padded  "
+                            },
+                            "sym": {
+                              "kind": "method",
+                              "name": "trim",
+                              "owner": "java.lang.String",
+                              "params": [],
+                              "ret": {
+                                "kind": "class",
+                                "name": "java.lang.String"
+                              }
+                            },
+                            "args": []
+                          },
+                          {
+                            "node": "Lit",
+                            "line": 21,
+                            "col": 53,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "value": "|"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "Local",
+                  "line": 22,
+                  "col": 20,
+                  "sym": {
+                    "kind": "local",
+                    "name": "t",
+                    "owner": "Corpus.Text.Program.Main",
+                    "type": {
+                      "kind": "class",
+                      "name": "java.lang.String"
+                    }
+                  },
+                  "type": {
+                    "kind": "class",
+                    "name": "java.lang.String"
+                  },
+                  "init": {
+                    "node": "Concat",
+                    "line": 22,
+                    "col": 24,
+                    "type": {
+                      "kind": "class",
+                      "name": "java.lang.String"
+                    },
+                    "parts": [
+                      {
+                        "node": "Lit",
+                        "line": 22,
+                        "col": 24,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "value": "Hel"
+                      },
+                      {
+                        "node": "Lit",
+                        "line": 22,
+                        "col": 32,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "value": "lo, World"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 23,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 23,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 23,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 23,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Cond",
+                        "line": 23,
+                        "col": 31,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "cond": {
+                          "node": "Call",
+                          "line": 23,
+                          "col": 31,
+                          "type": {
+                            "kind": "bool"
+                          },
+                          "target": {
+                            "node": "TypeName",
+                            "line": 23,
+                            "col": 31,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.util.Objects"
+                            }
+                          },
+                          "sym": {
+                            "kind": "method",
+                            "name": "equals",
+                            "owner": "java.util.Objects",
+                            "static": true,
+                            "params": [
+                              {
+                                "kind": "class",
+                                "name": "java.lang.Object"
+                              },
+                              {
+                                "kind": "class",
+                                "name": "java.lang.Object"
+                              }
+                            ],
+                            "ret": {
+                              "kind": "bool"
+                            }
+                          },
+                          "args": [
+                            {
+                              "node": "Name",
+                              "line": 23,
+                              "col": 31,
+                              "type": {
+                                "kind": "class",
+                                "name": "java.lang.String"
+                              },
+                              "sym": {
+                                "kind": "local",
+                                "name": "s",
+                                "owner": "Corpus.Text.Program.Main",
+                                "type": {
+                                  "kind": "class",
+                                  "name": "java.lang.String"
+                                }
+                              }
+                            },
+                            {
+                              "node": "Name",
+                              "line": 23,
+                              "col": 36,
+                              "type": {
+                                "kind": "class",
+                                "name": "java.lang.String"
+                              },
+                              "sym": {
+                                "kind": "local",
+                                "name": "t",
+                                "owner": "Corpus.Text.Program.Main",
+                                "type": {
+                                  "kind": "class",
+                                  "name": "java.lang.String"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "then": {
+                          "node": "Lit",
+                          "line": 23,
+                          "col": 31,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          },
+                          "value": "True"
+                        },
+                        "orelse": {
+                          "node": "Lit",
+                          "line": 23,
+                          "col": 31,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          },
+                          "value": "False"
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 24,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 24,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 24,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 24,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Cond",
+                        "line": 24,
+                        "col": 31,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "cond": {
+                          "node": "Unary",
+                          "line": 24,
+                          "col": 31,
+                          "type": {
+                            "kind": "bool"
+                          },
+                          "op": "!",
+                          "x": {
+                            "node": "Call",
+                            "line": 24,
+                            "col": 31,
+                            "type": {
+                              "kind": "bool"
+                            },
+                            "target": {
+                              "node": "TypeName",
+                              "line": 24,
+                              "col": 31,
+                              "type": {
+                                "kind": "class",
+                                "name": "java.util.Objects"
+                              }
+                            },
+                            "sym": {
+                              "kind": "method",
+                              "name": "equals",
+                              "owner": "java.util.Objects",
+                              "static": true,
+                              "params": [
+                                {
+                                  "kind": "class",
+                                  "name": "java.lang.Object"
+                                },
+                                {
+                                  "kind": "class",
+                                  "name": "java.lang.Object"
+                                }
+                              ],
+                              "ret": {
+                                "kind": "bool"
+                              }
+                            },
+                            "args": [
+                              {
+                                "node": "Name",
+                                "line": 24,
+                                "col": 31,
+                                "type": {
+                                  "kind": "class",
+                                  "name": "java.lang.String"
+                                },
+                                "sym": {
+                                  "kind": "local",
+                                  "name": "s",
+                                  "owner": "Corpus.Text.Program.Main",
+                                  "type": {
+                                    "kind": "class",
+                                    "name": "java.lang.String"
+                                  }
+                                }
+                              },
+                              {
+                                "node": "Name",
+                                "line": 24,
+                                "col": 36,
+                                "type": {
+                                  "kind": "class",
+                                  "name": "java.lang.String"
+                                },
+                                "sym": {
+                                  "kind": "local",
+                                  "name": "t",
+                                  "owner": "Corpus.Text.Program.Main",
+                                  "type": {
+                                    "kind": "class",
+                                    "name": "java.lang.String"
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        "then": {
+                          "node": "Lit",
+                          "line": 24,
+                          "col": 31,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          },
+                          "value": "True"
+                        },
+                        "orelse": {
+                          "node": "Lit",
+                          "line": 24,
+                          "col": 31,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          },
+                          "value": "False"
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "Local",
+                  "line": 25,
+                  "col": 27,
+                  "sym": {
+                    "kind": "local",
+                    "name": "sb",
+                    "owner": "Corpus.Text.Program.Main",
+                    "type": {
+                      "kind": "class",
+                      "name": "java.lang.StringBuilder"
+                    }
+                  },
+                  "type": {
+                    "kind": "class",
+                    "name": "java.lang.StringBuilder"
+                  },
+                  "init": {
+                    "node": "New",
+                    "line": 25,
+                    "col": 32,
+                    "type": {
+                      "kind": "class",
+                      "name": "java.lang.StringBuilder"
+                    },
+                    "sym": {
+                      "kind": "ctor",
+                      "name": "<init>",
+                      "owner": "java.lang.StringBuilder",
+                      "params": [],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [],
+                    "memory": "gc"
+                  }
+                },
+                {
+                  "node": "For",
+                  "line": 26,
+                  "col": 13,
+                  "init": [
+                    {
+                      "node": "Local",
+                      "line": 26,
+                      "col": 22,
+                      "sym": {
+                        "kind": "local",
+                        "name": "i",
+                        "owner": "Corpus.Text.Program.Main",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      },
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "init": {
+                        "node": "Lit",
+                        "line": 26,
+                        "col": 26,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "value": 0
+                      }
+                    }
+                  ],
+                  "cond": {
+                    "node": "Binary",
+                    "line": 26,
+                    "col": 29,
+                    "type": {
+                      "kind": "bool"
+                    },
+                    "op": "<",
+                    "left": {
+                      "node": "Name",
+                      "line": 26,
+                      "col": 29,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "sym": {
+                        "kind": "local",
+                        "name": "i",
+                        "owner": "Corpus.Text.Program.Main",
+                        "type": {
+                          "kind": "i32"
+                        }
+                      }
+                    },
+                    "right": {
+                      "node": "Lit",
+                      "line": 26,
+                      "col": 33,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "value": 5
+                    }
+                  },
+                  "update": [
+                    {
+                      "node": "Unary",
+                      "line": 26,
+                      "col": 36,
+                      "type": {
+                        "kind": "i32"
+                      },
+                      "op": "++",
+                      "x": {
+                        "node": "Name",
+                        "line": 26,
+                        "col": 36,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "sym": {
+                          "kind": "local",
+                          "name": "i",
+                          "owner": "Corpus.Text.Program.Main",
+                          "type": {
+                            "kind": "i32"
+                          }
+                        }
+                      },
+                      "postfix": true
+                    }
+                  ],
+                  "body": {
+                    "node": "ExprStmt",
+                    "line": 26,
+                    "col": 41,
+                    "expr": {
+                      "node": "Call",
+                      "line": 26,
+                      "col": 41,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.lang.StringBuilder"
+                      },
+                      "target": {
+                        "node": "Call",
+                        "line": 26,
+                        "col": 41,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.StringBuilder"
+                        },
+                        "target": {
+                          "node": "Name",
+                          "line": 26,
+                          "col": 41,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.StringBuilder"
+                          },
+                          "sym": {
+                            "kind": "local",
+                            "name": "sb",
+                            "owner": "Corpus.Text.Program.Main",
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.StringBuilder"
+                            }
+                          }
+                        },
+                        "sym": {
+                          "kind": "method",
+                          "name": "append",
+                          "owner": "java.lang.StringBuilder",
+                          "params": [
+                            {
+                              "kind": "i32"
+                            }
+                          ],
+                          "ret": {
+                            "kind": "class",
+                            "name": "java.lang.StringBuilder"
+                          }
+                        },
+                        "args": [
+                          {
+                            "node": "Name",
+                            "line": 26,
+                            "col": 51,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "sym": {
+                              "kind": "local",
+                              "name": "i",
+                              "owner": "Corpus.Text.Program.Main",
+                              "type": {
+                                "kind": "i32"
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "sym": {
+                        "kind": "method",
+                        "name": "append",
+                        "owner": "java.lang.StringBuilder",
+                        "params": [
+                          {
+                            "kind": "u16",
+                            "enc": "utf16"
+                          }
+                        ],
+                        "ret": {
+                          "kind": "class",
+                          "name": "java.lang.StringBuilder"
+                        }
+                      },
+                      "args": [
+                        {
+                          "node": "Lit",
+                          "line": 26,
+                          "col": 61,
+                          "type": {
+                            "kind": "u16",
+                            "enc": "utf16"
+                          },
+                          "value": ","
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 27,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 27,
+                    "col": 13,
+                    "type": {
+                      "kind": "class",
+                      "name": "java.lang.StringBuilder"
+                    },
+                    "target": {
+                      "node": "Name",
+                      "line": 27,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.lang.StringBuilder"
+                      },
+                      "sym": {
+                        "kind": "local",
+                        "name": "sb",
+                        "owner": "Corpus.Text.Program.Main",
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.StringBuilder"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "append",
+                      "owner": "java.lang.StringBuilder",
+                      "params": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "class",
+                        "name": "java.lang.StringBuilder"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Lit",
+                        "line": 27,
+                        "col": 23,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "value": "end"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 28,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 28,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 28,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 28,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Call",
+                        "line": 28,
+                        "col": 31,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "target": {
+                          "node": "Name",
+                          "line": 28,
+                          "col": 31,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.StringBuilder"
+                          },
+                          "sym": {
+                            "kind": "local",
+                            "name": "sb",
+                            "owner": "Corpus.Text.Program.Main",
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.StringBuilder"
+                            }
+                          }
+                        },
+                        "sym": {
+                          "kind": "method",
+                          "name": "toString",
+                          "owner": "java.lang.StringBuilder",
+                          "params": [],
+                          "ret": {
+                            "kind": "class",
+                            "name": "java.lang.String"
+                          }
+                        },
+                        "args": []
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 29,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 29,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 29,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 29,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "i32"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Call",
+                        "line": 29,
+                        "col": 31,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "target": {
+                          "node": "Name",
+                          "line": 29,
+                          "col": 31,
+                          "type": {
+                            "kind": "class",
+                            "name": "java.lang.StringBuilder"
+                          },
+                          "sym": {
+                            "kind": "local",
+                            "name": "sb",
+                            "owner": "Corpus.Text.Program.Main",
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.StringBuilder"
+                            }
+                          }
+                        },
+                        "sym": {
+                          "kind": "method",
+                          "name": "length",
+                          "owner": "java.lang.StringBuilder",
+                          "params": [],
+                          "ret": {
+                            "kind": "i32"
+                          }
+                        },
+                        "args": []
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "Local",
+                  "line": 30,
+                  "col": 17,
+                  "sym": {
+                    "kind": "local",
+                    "name": "letters",
+                    "owner": "Corpus.Text.Program.Main",
+                    "type": {
+                      "kind": "i32"
+                    }
+                  },
+                  "type": {
+                    "kind": "i32"
+                  },
+                  "init": {
+                    "node": "Lit",
+                    "line": 30,
+                    "col": 27,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "value": 0
+                  }
+                },
+                {
+                  "node": "Local",
+                  "line": 30,
+                  "col": 30,
+                  "sym": {
+                    "kind": "local",
+                    "name": "digits",
+                    "owner": "Corpus.Text.Program.Main",
+                    "type": {
+                      "kind": "i32"
+                    }
+                  },
+                  "type": {
+                    "kind": "i32"
+                  },
+                  "init": {
+                    "node": "Lit",
+                    "line": 30,
+                    "col": 39,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "value": 0
+                  }
+                },
+                {
+                  "node": "Local",
+                  "line": 30,
+                  "col": 42,
+                  "sym": {
+                    "kind": "local",
+                    "name": "upper",
+                    "owner": "Corpus.Text.Program.Main",
+                    "type": {
+                      "kind": "i32"
+                    }
+                  },
+                  "type": {
+                    "kind": "i32"
+                  },
+                  "init": {
+                    "node": "Lit",
+                    "line": 30,
+                    "col": 50,
+                    "type": {
+                      "kind": "i32"
+                    },
+                    "value": 0
+                  }
+                },
+                {
+                  "node": "ForEach",
+                  "line": 31,
+                  "col": 13,
+                  "var": {
+                    "node": "Local",
+                    "line": 31,
+                    "col": 22,
+                    "sym": {
+                      "kind": "local",
+                      "name": "ch",
+                      "owner": "Corpus.Text.Program.Main",
+                      "type": {
+                        "kind": "u16",
+                        "enc": "utf16"
+                      }
+                    },
+                    "type": {
+                      "kind": "u16",
+                      "enc": "utf16"
+                    }
+                  },
+                  "iterable": {
+                    "node": "Call",
+                    "line": 31,
+                    "col": 13,
+                    "type": {
+                      "kind": "array",
+                      "elem": {
+                        "kind": "u16",
+                        "enc": "utf16"
+                      }
+                    },
+                    "target": {
+                      "node": "Lit",
+                      "line": 31,
+                      "col": 33,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.lang.String"
+                      },
+                      "value": "a1B2c3D4!"
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "toCharArray",
+                      "owner": "java.lang.String",
+                      "params": [],
+                      "ret": {
+                        "kind": "array",
+                        "elem": {
+                          "kind": "u16",
+                          "enc": "utf16"
+                        }
+                      }
+                    },
+                    "args": []
+                  },
+                  "body": {
+                    "node": "Block",
+                    "line": 32,
+                    "col": 13,
+                    "stmts": [
+                      {
+                        "node": "If",
+                        "line": 33,
+                        "col": 17,
+                        "cond": {
+                          "node": "Call",
+                          "line": 33,
+                          "col": 21,
+                          "type": {
+                            "kind": "bool"
+                          },
+                          "target": {
+                            "node": "TypeName",
+                            "line": 33,
+                            "col": 21,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.Character"
+                            }
+                          },
+                          "sym": {
+                            "kind": "method",
+                            "name": "isLetter",
+                            "owner": "java.lang.Character",
+                            "static": true,
+                            "params": [
+                              {
+                                "kind": "u16",
+                                "enc": "utf16"
+                              }
+                            ],
+                            "ret": {
+                              "kind": "bool"
+                            }
+                          },
+                          "args": [
+                            {
+                              "node": "Name",
+                              "line": 33,
+                              "col": 35,
+                              "type": {
+                                "kind": "u16",
+                                "enc": "utf16"
+                              },
+                              "sym": {
+                                "kind": "local",
+                                "name": "ch",
+                                "owner": "Corpus.Text.Program.Main",
+                                "type": {
+                                  "kind": "u16",
+                                  "enc": "utf16"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "then": {
+                          "node": "ExprStmt",
+                          "line": 33,
+                          "col": 40,
+                          "expr": {
+                            "node": "Unary",
+                            "line": 33,
+                            "col": 40,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "op": "++",
+                            "x": {
+                              "node": "Name",
+                              "line": 33,
+                              "col": 40,
+                              "type": {
+                                "kind": "i32"
+                              },
+                              "sym": {
+                                "kind": "local",
+                                "name": "letters",
+                                "owner": "Corpus.Text.Program.Main",
+                                "type": {
+                                  "kind": "i32"
+                                }
+                              }
+                            },
+                            "postfix": true
+                          }
+                        }
+                      },
+                      {
+                        "node": "If",
+                        "line": 34,
+                        "col": 17,
+                        "cond": {
+                          "node": "Call",
+                          "line": 34,
+                          "col": 21,
+                          "type": {
+                            "kind": "bool"
+                          },
+                          "target": {
+                            "node": "TypeName",
+                            "line": 34,
+                            "col": 21,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.Character"
+                            }
+                          },
+                          "sym": {
+                            "kind": "method",
+                            "name": "isDigit",
+                            "owner": "java.lang.Character",
+                            "static": true,
+                            "params": [
+                              {
+                                "kind": "u16",
+                                "enc": "utf16"
+                              }
+                            ],
+                            "ret": {
+                              "kind": "bool"
+                            }
+                          },
+                          "args": [
+                            {
+                              "node": "Name",
+                              "line": 34,
+                              "col": 34,
+                              "type": {
+                                "kind": "u16",
+                                "enc": "utf16"
+                              },
+                              "sym": {
+                                "kind": "local",
+                                "name": "ch",
+                                "owner": "Corpus.Text.Program.Main",
+                                "type": {
+                                  "kind": "u16",
+                                  "enc": "utf16"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "then": {
+                          "node": "ExprStmt",
+                          "line": 34,
+                          "col": 39,
+                          "expr": {
+                            "node": "Unary",
+                            "line": 34,
+                            "col": 39,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "op": "++",
+                            "x": {
+                              "node": "Name",
+                              "line": 34,
+                              "col": 39,
+                              "type": {
+                                "kind": "i32"
+                              },
+                              "sym": {
+                                "kind": "local",
+                                "name": "digits",
+                                "owner": "Corpus.Text.Program.Main",
+                                "type": {
+                                  "kind": "i32"
+                                }
+                              }
+                            },
+                            "postfix": true
+                          }
+                        }
+                      },
+                      {
+                        "node": "If",
+                        "line": 35,
+                        "col": 17,
+                        "cond": {
+                          "node": "Call",
+                          "line": 35,
+                          "col": 21,
+                          "type": {
+                            "kind": "bool"
+                          },
+                          "target": {
+                            "node": "TypeName",
+                            "line": 35,
+                            "col": 21,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.Character"
+                            }
+                          },
+                          "sym": {
+                            "kind": "method",
+                            "name": "isUpperCase",
+                            "owner": "java.lang.Character",
+                            "static": true,
+                            "params": [
+                              {
+                                "kind": "u16",
+                                "enc": "utf16"
+                              }
+                            ],
+                            "ret": {
+                              "kind": "bool"
+                            }
+                          },
+                          "args": [
+                            {
+                              "node": "Name",
+                              "line": 35,
+                              "col": 34,
+                              "type": {
+                                "kind": "u16",
+                                "enc": "utf16"
+                              },
+                              "sym": {
+                                "kind": "local",
+                                "name": "ch",
+                                "owner": "Corpus.Text.Program.Main",
+                                "type": {
+                                  "kind": "u16",
+                                  "enc": "utf16"
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        "then": {
+                          "node": "ExprStmt",
+                          "line": 35,
+                          "col": 39,
+                          "expr": {
+                            "node": "Unary",
+                            "line": 35,
+                            "col": 39,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "op": "++",
+                            "x": {
+                              "node": "Name",
+                              "line": 35,
+                              "col": 39,
+                              "type": {
+                                "kind": "i32"
+                              },
+                              "sym": {
+                                "kind": "local",
+                                "name": "upper",
+                                "owner": "Corpus.Text.Program.Main",
+                                "type": {
+                                  "kind": "i32"
+                                }
+                              }
+                            },
+                            "postfix": true
+                          }
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 37,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 37,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 37,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 37,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Concat",
+                        "line": 37,
+                        "col": 31,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "parts": [
+                          {
+                            "node": "Name",
+                            "line": 37,
+                            "col": 31,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "sym": {
+                              "kind": "local",
+                              "name": "letters",
+                              "owner": "Corpus.Text.Program.Main",
+                              "type": {
+                                "kind": "i32"
+                              }
+                            }
+                          },
+                          {
+                            "node": "Lit",
+                            "line": 37,
+                            "col": 41,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "value": "/"
+                          },
+                          {
+                            "node": "Name",
+                            "line": 37,
+                            "col": 47,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "sym": {
+                              "kind": "local",
+                              "name": "digits",
+                              "owner": "Corpus.Text.Program.Main",
+                              "type": {
+                                "kind": "i32"
+                              }
+                            }
+                          },
+                          {
+                            "node": "Lit",
+                            "line": 37,
+                            "col": 56,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "value": "/"
+                          },
+                          {
+                            "node": "Name",
+                            "line": 37,
+                            "col": 62,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "sym": {
+                              "kind": "local",
+                              "name": "upper",
+                              "owner": "Corpus.Text.Program.Main",
+                              "type": {
+                                "kind": "i32"
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "Local",
+                  "line": 38,
+                  "col": 18,
+                  "sym": {
+                    "kind": "local",
+                    "name": "big",
+                    "owner": "Corpus.Text.Program.Main",
+                    "type": {
+                      "kind": "i64"
+                    }
+                  },
+                  "type": {
+                    "kind": "i64"
+                  },
+                  "init": {
+                    "node": "Lit",
+                    "line": 38,
+                    "col": 24,
+                    "type": {
+                      "kind": "i64"
+                    },
+                    "value": 123456789012
+                  }
+                },
+                {
+                  "node": "Local",
+                  "line": 39,
+                  "col": 18,
+                  "sym": {
+                    "kind": "local",
+                    "name": "first",
+                    "owner": "Corpus.Text.Program.Main",
+                    "type": {
+                      "kind": "u16",
+                      "enc": "utf16"
+                    }
+                  },
+                  "type": {
+                    "kind": "u16",
+                    "enc": "utf16"
+                  },
+                  "init": {
+                    "node": "Call",
+                    "line": 39,
+                    "col": 26,
+                    "type": {
+                      "kind": "u16",
+                      "enc": "utf16"
+                    },
+                    "target": {
+                      "node": "Name",
+                      "line": 39,
+                      "col": 26,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.lang.String"
+                      },
+                      "sym": {
+                        "kind": "local",
+                        "name": "s",
+                        "owner": "Corpus.Text.Program.Main",
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "charAt",
+                      "owner": "java.lang.String",
+                      "params": [
+                        {
+                          "kind": "i32"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "u16",
+                        "enc": "utf16"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Lit",
+                        "line": 39,
+                        "col": 28,
+                        "type": {
+                          "kind": "i32"
+                        },
+                        "value": 0
+                      }
+                    ]
+                  }
+                },
+                {
+                  "node": "ExprStmt",
+                  "line": 40,
+                  "col": 13,
+                  "expr": {
+                    "node": "Call",
+                    "line": 40,
+                    "col": 13,
+                    "type": {
+                      "kind": "void"
+                    },
+                    "target": {
+                      "node": "Select",
+                      "line": 40,
+                      "col": 13,
+                      "type": {
+                        "kind": "class",
+                        "name": "java.io.PrintStream"
+                      },
+                      "obj": {
+                        "node": "TypeName",
+                        "line": 40,
+                        "col": 13,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.System"
+                        }
+                      },
+                      "sym": {
+                        "kind": "field",
+                        "name": "out",
+                        "owner": "java.lang.System",
+                        "static": true,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.io.PrintStream"
+                        }
+                      }
+                    },
+                    "sym": {
+                      "kind": "method",
+                      "name": "println",
+                      "owner": "java.io.PrintStream",
+                      "params": [
+                        {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        }
+                      ],
+                      "ret": {
+                        "kind": "void"
+                      }
+                    },
+                    "args": [
+                      {
+                        "node": "Concat",
+                        "line": 40,
+                        "col": 31,
+                        "type": {
+                          "kind": "class",
+                          "name": "java.lang.String"
+                        },
+                        "parts": [
+                          {
+                            "node": "Lit",
+                            "line": 40,
+                            "col": 31,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "value": "n="
+                          },
+                          {
+                            "node": "Lit",
+                            "line": 40,
+                            "col": 38,
+                            "type": {
+                              "kind": "i32"
+                            },
+                            "value": 42
+                          },
+                          {
+                            "node": "Lit",
+                            "line": 40,
+                            "col": 43,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "value": " big="
+                          },
+                          {
+                            "node": "Name",
+                            "line": 40,
+                            "col": 53,
+                            "type": {
+                              "kind": "i64"
+                            },
+                            "sym": {
+                              "kind": "local",
+                              "name": "big",
+                              "owner": "Corpus.Text.Program.Main",
+                              "type": {
+                                "kind": "i64"
+                              }
+                            }
+                          },
+                          {
+                            "node": "Lit",
+                            "line": 40,
+                            "col": 59,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "value": " first="
+                          },
+                          {
+                            "node": "Name",
+                            "line": 40,
+                            "col": 71,
+                            "type": {
+                              "kind": "u16",
+                              "enc": "utf16"
+                            },
+                            "sym": {
+                              "kind": "local",
+                              "name": "first",
+                              "owner": "Corpus.Text.Program.Main",
+                              "type": {
+                                "kind": "u16",
+                                "enc": "utf16"
+                              }
+                            }
+                          },
+                          {
+                            "node": "Lit",
+                            "line": 40,
+                            "col": 79,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "value": " ok="
+                          },
+                          {
+                            "node": "Cond",
+                            "line": 40,
+                            "col": 88,
+                            "type": {
+                              "kind": "class",
+                              "name": "java.lang.String"
+                            },
+                            "cond": {
+                              "node": "Lit",
+                              "line": 40,
+                              "col": 88,
+                              "type": {
+                                "kind": "bool"
+                              },
+                              "value": true
+                            },
+                            "then": {
+                              "node": "Lit",
+                              "line": 40,
+                              "col": 88,
+                              "type": {
+                                "kind": "class",
+                                "name": "java.lang.String"
+                              },
+                              "value": "True"
+                            },
+                            "orelse": {
+                              "node": "Lit",
+                              "line": 40,
+                              "col": 88,
+                              "type": {
+                                "kind": "class",
+                                "name": "java.lang.String"
+                              },
+                              "value": "False"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "mods": [
+              "public",
+              "static"
+            ]
+          }
+        ]
+      }
+    ],
+    "lang": "java"
+  }
+]
