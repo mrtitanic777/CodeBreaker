@@ -36,6 +36,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
+#include "decompile/cpp_program.hpp"
 #include "decompile/decompiler.hpp"
 #include "engine/lane_kit.hpp"
 #include "engine/lane_registry.hpp"
@@ -558,27 +559,15 @@ Route cv_container_route() {
 
 // ---- which route a file takes ----------------------------------------------------------------------------------------------------
 
-// Whether a 32- or 64-bit Windows program has classes of its own that its run-time type information names: the decompiler then writes it as
-// C++ (decompile/cpp_l2, the C++17 back end's rules for native programs); without them it comes back as C.
+// Whether a 32- or 64-bit Windows program was written in C++ (decompile/cpp_program: its run-time type information, its imports of the C++ runtime, a
+// decorated name): the decompiler then writes it as C++ (decompile/cpp_l2, the C++17 back end's rules for native programs) whatever its size, and this says the
+// same: both ask the one function. Without those it comes back as C.
 bool cv_has_native_classes(const stdfs::path& input) {
     try {
-        const formats::pe::Image image = formats::pe::Image::open(input);
-        const auto own = [](const auto& classes) {
-            for (const auto& [key, c] : classes.classes) {
-                const std::string_view name = c.name;
-                if (c.primary() == nullptr || name == c.decorated || name.find('<') != std::string_view::npos || name.find('`') != std::string_view::npos) continue;
-                if (name.starts_with("std::") || name.starts_with("type_info") || name.starts_with("__") || name.starts_with("Concurrency::")) continue;
-                return true;
-            }
-            return false;
-        };
-        // (a big program is not written from the class model: the unit holds the classes' members and what the entry reaches, not its plain functions -- it comes back as C;
-        // the decompiler's own test is `lanes_unit_holds_program` (decompile/decompiler_lanes), which needs the functions decompiled: the number of functions says the same here)
-        if (image.header().machine == formats::pe::kMachineX64) return image.x64_function_starts().size() <= 400 && own(symbols::cpp_classes::x64::find_classes(image));
-        if (image.header().machine == 0x14c) return own(symbols::cpp_classes::x86::find_classes(image));
+        return decompile::cpp_program::written_in_cpp(formats::pe::Image::open(input));
     } catch (const std::exception&) {
+        return false;
     }
-    return false;
 }
 
 // What a program was written in, and the back end that follows from it (formats/language.hpp). The C back end is the one that writes native

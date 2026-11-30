@@ -21,6 +21,7 @@
 // The decompiler's own scalar types (int4, uint8, xunknown4, float8 ...) are written as the standard ones (std::int32_t ...).
 #pragma once
 
+#include <set>
 #include <span>
 #include <string>
 #include <vector>
@@ -29,13 +30,28 @@
 
 namespace cb::translate::cpp17tree::native {
 
+// Where a function stands in the text written: its name as the writer says it (`Class::member`, or the free function's), the lines of its
+// definition (1-based, inclusive), and whether it is written in its typed form or as the stub (see Options).
+struct Span {
+    std::string name;
+    std::size_t first = 0, last = 0;
+    bool stub = false;
+};
+
 struct Output {
     std::string text;
     std::vector<std::string> declined;
+    std::vector<Span> spans;   // every function body, in the order written
+};
+
+// A function the typed tree could not make compile is written as a stub: its signature, the decompiler's C of it (MethodDecl::text) in a comment, and a
+// body that stops (std::abort). `stubs` names them as Span::name does. The function stays in the program, with its place and its prototype.
+struct Options {
+    std::set<std::string> stubs;
 };
 
 // The units' declarations as one C++17 translation unit: forward declarations, the classes (bases first), globals, prototypes, then
 // every body out of line.
-Output write(std::span<ir::Node* const> units);
+Output write(std::span<ir::Node* const> units, const Options& options = {});
 
 }  // namespace cb::translate::cpp17tree::native

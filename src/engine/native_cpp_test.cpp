@@ -150,7 +150,6 @@ CB_TEST("engine.native_cpp.std_string_and_vector_come_back_as_library_calls_that
     if (!ready(config)) return;
     fs::ScopedTempDir state("cb-native-cpp-state");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
-    const fs::ScopedEnv std_route("CB_CPP_STD", "1");   // (a program without a class of its own comes back as C++ only when asked)
     LaneKit kit(config::Config::load(config->checkout_root()));
     for (const char* build : {"strings_x64_Od", "strings_x86_Od"}) {
         const Measured m = measure(kit, build, std::string(build).find("x86") != std::string::npos ? "x86" : "x64");
@@ -160,8 +159,40 @@ CB_TEST("engine.native_cpp.std_string_and_vector_come_back_as_library_calls_that
     }
 });
 
-// A program the class model does not hold whole comes back as C, every function of it: a program with no class of its own (strings.cpp) is written as C++ only when asked.
-CB_TEST("engine.native_cpp.a_program_without_classes_of_its_own_comes_back_whole_as_c_unless_asked", [] {
+// Every function the engine decompiled is in the C++ the program comes back as, or is left out for a reason the lane says (the runtime's, the start-up code's, a
+// catch's funclet): none is "unaccounted" (a function the engine decompiled that the unit neither holds nor leaves out). A function the typed tree could not make
+// compile is still there, as a stub (its C in a comment). A program with no class of its own (strings.cpp: free functions and std::string) is C++ too, a .cpp with all its functions.
+CB_TEST("engine.native_cpp.every_function_of_the_program_is_in_the_c_plus_plus", [] {
+    CB_WINDOWS_ONLY("it reads Windows programs");
+    std::optional<config::Config> config;
+    if (!ready(config)) return;
+    fs::ScopedTempDir state("cb-native-cpp-state");
+    const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
+    LaneKit kit(config::Config::load(config->checkout_root()));
+    fs::ScopedTempDir dir("cb-native-cpp");
+    struct Program {
+        const char* path;
+        const char* name;
+    };
+    for (const Program p : {Program{"decompile/testdata/native_cpp/zoo_x64_Od.exe", "zoo_x64_Od"}, Program{"decompile/testdata/native_cpp/zoo_x86_O2.exe", "zoo_x86_O2"},
+                            Program{"decompile/testdata/native_cpp/catches_x64_O2.exe", "catches_x64_O2"}, Program{"decompile/testdata/native_cpp/strings_x64_Od.exe", "strings_x64_Od"},
+                            Program{"decompile/testdata/native_cpp/strings_x86_Od.exe", "strings_x86_Od"}, Program{"decompile/testdata/native_cpp/errors_x64_Od.exe", "errors_x64_Od"},
+                            Program{"formats/testdata/language/msvc2017_mixed.exe", "msvc2017_mixed"}}) {
+        const stdfs::path exe = dir.path() / (std::string(p.name) + ".exe");
+        stdfs::copy_file(testing::data_path(p.path), exe, stdfs::copy_options::overwrite_existing);
+        const decompile::decompiler::AsC c = kit.decompiler().as_c(exe);
+        std::size_t unaccounted = 0;
+        for (const std::string& o : c.omitted)
+            if (o.find(": unaccounted") != std::string::npos) ++unaccounted;
+        std::cout << std::format("native_cpp {}: {} functions, {} written ({} as stubs), {} left out, {} unaccounted\n", p.name, c.decompiled, c.written, c.stubs, c.omitted.size(), unaccounted);
+        CB_CHECK(c.text.find("A C++ program recovered") != std::string::npos);   // (C++: a .cpp, whatever the program holds)
+        CB_CHECK(c.written > 0);
+        CB_CHECK_EQ(unaccounted, std::size_t{0});
+    }
+});
+
+// A C program is not C++: no run-time type information, no imports of the C++ runtime, no decorated names. It comes back as C, every function of it.
+CB_TEST("engine.native_cpp.a_c_program_stays_c", [] {
     CB_WINDOWS_ONLY("it reads a Windows program");
     std::optional<config::Config> config;
     if (!ready(config)) return;
@@ -169,10 +200,9 @@ CB_TEST("engine.native_cpp.a_program_without_classes_of_its_own_comes_back_whole
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
     LaneKit kit(config::Config::load(config->checkout_root()));
     fs::ScopedTempDir dir("cb-native-cpp");
-    const stdfs::path exe = dir.path() / "strings_x64_Od.exe";
-    stdfs::copy_file(testing::data_path("decompile/testdata/native_cpp/strings_x64_Od.exe"), exe);
+    const stdfs::path exe = dir.path() / "msvc_c_md.exe";
+    stdfs::copy_file(testing::data_path("formats/testdata/language/msvc_c_md.exe"), exe);
     const decompile::decompiler::AsC c = kit.decompiler().as_c(exe);
-    CB_CHECK(c.text.find("A C++ program recovered") == std::string::npos);   // (C: the plain functions are all there)
-    CB_CHECK(c.text.find("sub_001000") != std::string::npos);
-    CB_CHECK(c.text.find("sub_0010E0") != std::string::npos);
+    CB_CHECK(c.text.find("A C++ program recovered") == std::string::npos);
+    CB_CHECK_EQ(c.written, std::size_t{0});
 });

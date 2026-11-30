@@ -1,0 +1,37 @@
+// decompile/cpp_check.hpp -- does a C++ program the decompiler wrote compile? The C++ compiler of the machine reads it (syntax and meaning, no code
+// made) and says where it does not: the line of each error. decompile/decompiler_lanes uses that to leave a function it could not write as C++ as a stub
+// (translate/backends/cpp17_tree/native Options::stubs) instead of handing on a program that does not compile.
+//
+//     const Verdict v = check(text, x86, work);   // work: a folder for the compiler's files
+//     v.ran             a compiler was found and run (false: nothing is known; the program is handed on as it is)
+//     v.error_lines     the lines an error names, 1-based, in order (a repeated line once)
+//     v.complete        the compiler gave all its errors (Visual C++ stops at a hundred: the rest show once those are dealt with)
+#pragma once
+
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace cb::decompile::cpp_check {
+
+struct Verdict {
+    bool ran = false;
+    bool complete = true;
+    std::vector<std::size_t> error_lines;
+    std::string compiler;   // what read it ("Visual C++", "clang++"), for the trace
+    std::string log;        // its messages
+};
+
+// `x86`: the program is 32-bit (Visual C++ is run for that target).
+Verdict check(std::string_view text, bool x86, const std::filesystem::path& work);
+
+// The same for a big program, read in parts: the text's first `header_lines` lines (what every function needs: the classes, the prototypes) and then,
+// each in a translation unit of its own, the lines `first..last` (1-based, inclusive) of one part. A compiler stops after a hundred errors in a unit, and
+// the parts are read side by side. `error_lines` are lines of the whole text; an error in the header is the header's own line.
+struct Part {
+    std::size_t first = 0, last = 0;
+};
+Verdict check_parts(std::string_view text, std::size_t header_lines, const std::vector<Part>& parts, bool x86, const std::filesystem::path& work);
+
+}  // namespace cb::decompile::cpp_check

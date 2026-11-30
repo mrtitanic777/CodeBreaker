@@ -2,7 +2,9 @@
 #include "translate/backends/cpp17_tree/native.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <format>
 #include <functional>
 #include <map>
@@ -115,12 +117,21 @@ int binary_precedence(std::string_view op) {
 
 class Writer {
 public:
-    explicit Writer(std::span<Node* const> units) : units_(units) {}
+    Writer(std::span<Node* const> units, const Options& options) : units_(units), options_(options) {}
     Output run();
 
 private:
     // ---- the program
     std::span<Node* const> units_;
+    const Options& options_;
+    std::vector<Span> spans_;
+    std::size_t counted_to_ = 0, counted_lines_ = 0;   // (the lines in out_ up to counted_to_)
+    std::size_t line_now() {   // the number of the line the next one written takes
+        if (counted_to_ > out_.size()) counted_to_ = counted_lines_ = 0;   // (taken back: counted again)
+        for (; counted_to_ < out_.size(); ++counted_to_) counted_lines_ += out_[counted_to_] == '\n';
+        return counted_lines_ + 1;
+    }
+    void stub_body(const ir::MethodDecl& m);
     std::vector<Node*> classes_, functions_, globals_;
     std::map<std::string, Node*> class_by_name_, function_by_name_;
     std::vector<std::string> declined_;
@@ -441,19 +452,44 @@ void Writer::write_method_body(const ir::ClassDecl& c, Node* node) {
     ret_type_ = m.ret;
     for (Node* n : ir::walk(node))
         if (const auto* l = ir::get<ir::Local>(n)) local_types_[l->sym->name] = l->type;
+    const std::size_t first = line_now();
+    const bool stubbed = options_.stubs.contains(where_);
     line(method_head(c, m, false) + init + " {");
     ++depth_;
+    const std::size_t mark = out_.size();   // (what a body that cannot be written leaves is taken back)
+    const int mark_depth = depth_;
+    bool declined = false;
     try {
-        if (std::find(m.mods.begin(), m.mods.end(), "stub") != m.mods.end()) line("std::abort();   // no source was recovered for this virtual function");
-        block_body(stmts);
+        if (stubbed) stub_body(m);
+        else if (std::find(m.mods.begin(), m.mods.end(), "stub") != m.mods.end()) line("std::abort();   // no source was recovered for this virtual function");
+        if (!stubbed) block_body(stmts);
     } catch (const Declined& d) {
+        out_.resize(mark);
+        counted_to_ = counted_lines_ = 0;   // (the lines are counted again)
+        depth_ = mark_depth;
         declined_.push_back(where_ + ": " + d.what);
         line("/* not recovered: " + d.what + " */");
-        if (kind != "ctor" && kind != "dtor" && m.ret && !std::holds_alternative<ir::VoidType>(m.ret->body)) line("std::abort();");
+        declined = true;
+        if (m.text) stub_body(m);
+        else if (kind != "ctor" && kind != "dtor" && m.ret && !std::holds_alternative<ir::VoidType>(m.ret->body)) line("std::abort();");
     }
     --depth_;
     line("}");
+    spans_.push_back({c.qname.value_or("") + "::" + m.name.value_or(""), first, line_now() - 1, stubbed || declined});
     current_class_ = nullptr;
+}
+
+// The stub of a function: the decompiler's C of it, kept in a comment, and a body that stops.
+void Writer::stub_body(const ir::MethodDecl& m) {
+    line("// the typed tree of this function did not compile as C++; the decompiler's C of it:");
+    std::string text = m.text.value_or("");
+    for (std::size_t at = text.find("*/"); at != std::string::npos; at = text.find("*/", at + 3)) text.replace(at, 2, "* /");
+    text.erase(std::remove(text.begin(), text.end(), '\r'), text.end());
+    line("/*");
+    out_ += text;
+    if (text.empty() || text.back() != '\n') out_ += "\n";
+    line("*/");
+    line("std::abort();");
 }
 
 void Writer::write_prototype(Node* node) {
@@ -471,17 +507,29 @@ void Writer::write_function(Node* node) {
     ret_type_ = m.ret;
     for (Node* n : ir::walk(node))
         if (const auto* l = ir::get<ir::Local>(n)) local_types_[l->sym->name] = l->type;
+    const std::size_t first = line_now();
+    const bool stubbed = options_.stubs.contains(where_);
     line(decl(m.ret ? m.ret : ir::void_type(), m.name.value_or("f") + "(" + params_text(m.params, true) + ")") + " {");
     ++depth_;
+    const std::size_t mark = out_.size();   // (what a body that cannot be written leaves is taken back)
+    const int mark_depth = depth_;
+    bool declined = false;
     try {
-        block_body(ir::statements(m.body));
+        if (stubbed) stub_body(m);
+        else block_body(ir::statements(m.body));
     } catch (const Declined& d) {
+        out_.resize(mark);
+        counted_to_ = counted_lines_ = 0;   // (the lines are counted again)
+        depth_ = mark_depth;
         declined_.push_back(where_ + ": " + d.what);
         line("/* not recovered: " + d.what + " */");
-        if (m.ret && !std::holds_alternative<ir::VoidType>(m.ret->body)) line("std::abort();");
+        declined = true;
+        if (m.text) stub_body(m);
+        else if (m.ret && !std::holds_alternative<ir::VoidType>(m.ret->body)) line("std::abort();");
     }
     --depth_;
     line("}");
+    spans_.push_back({where_, first, line_now() - 1, stubbed || declined});
 }
 
 void Writer::write_global(Node* node) {
@@ -626,6 +674,8 @@ std::string Writer::lit_text(Node* e) {
     if (std::holds_alternative<std::monostate>(l.value)) return "nullptr";
     if (const auto* b = std::get_if<bool>(&l.value)) return *b ? "true" : "false";
     if (const auto* d = std::get_if<double>(&l.value)) {
+        if (std::isnan(*d)) return "std::numeric_limits<double>::quiet_NaN()";
+        if (std::isinf(*d)) return *d < 0 ? "-std::numeric_limits<double>::infinity()" : "std::numeric_limits<double>::infinity()";
         std::string t = std::format("{:.17g}", *d);
         if (t.find_first_of(".eEn") == std::string::npos) t += ".0";
         return t;
@@ -983,6 +1033,7 @@ Output Writer::run() {
     line("#include <cstdio>");
     line("#include <cstdlib>");
     line("#include <cstring>");
+    line("#include <limits>");
     line("#include <new>");
     line("#include <type_traits>");
     bool library = false;
@@ -1106,11 +1157,11 @@ Output Writer::run() {
         write_function(n);
         blank();
     }
-    return {std::move(out_), std::move(declined_)};
+    return {std::move(out_), std::move(declined_), std::move(spans_)};
 }
 
 }  // namespace
 
-Output write(std::span<Node* const> units) { return Writer(units).run(); }
+Output write(std::span<Node* const> units, const Options& options) { return Writer(units, options).run(); }
 
 }  // namespace cb::translate::cpp17tree::native

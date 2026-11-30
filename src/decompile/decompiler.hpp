@@ -248,6 +248,12 @@ struct AsC {
     std::size_t decompiled = 0;
     std::size_t found = 0;
     std::size_t library = 0;   // of `found`: identified as the compiler's library and left out of the text
+    // A C++ program (native C++, decompile/cpp_l2): every function the engine decompiled is written as a definition or left out for a reason that is
+    // said here (the runtime's, the start-up code's, a catch's funclet): `written` + `omitted.size()` = `decompiled`. A function the engine named that is neither
+    // is listed in `omitted` as "name: unaccounted".
+    std::size_t written = 0;
+    std::vector<std::string> omitted;
+    std::size_t stubs = 0;   // of `written`: the functions whose typed tree did not compile and are kept as stubs (their C in a comment)
 };
 
 // ---- the decompiler -----------------------------------------------------------------------------------------------------

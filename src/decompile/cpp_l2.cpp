@@ -2837,9 +2837,9 @@ Recovered Recoverer::layout_and_unit() {
         if (f.role != Role::Free && f.role != Role::Wrapper) reach(f.va);
     for (const Fn& f : fns_)
         if (keep.contains(f.va) && unwritten_from_.contains(f.name)) ++stats_.std_unwritten;
+    // (every function of the program is written: the plain functions the entry does not reach as well, the library's and the start-up code's aside)
     for (const Fn& f : fns_)
-        if (f.role == Role::Free && !keep.contains(f.va) && !library_function(f) && !startup(f)) ++stats_.dropped_free;
-    if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "8") std::fprintf(stderr, "cpp_l2: dropped %zu free functions of %zu\n", stats_.dropped_free, fns_.size());
+        if (f.role == Role::Free && !library_function(f) && !startup(f)) keep.insert(f.va);
     for (Fn& f : fns_) {
         if (f.role != Role::Free || !keep.contains(f.va) || library_function(f)) continue;
         types.push_back(f.tree);
@@ -2847,6 +2847,15 @@ Recovered Recoverer::layout_and_unit() {
     }
     for (const Fn& f : fns_)
         if (f.role != Role::Free && f.role != Role::Wrapper) ++stats_.methods;
+    // (what became of each function: written, or left out and why -- the program's every function is one or the other)
+    for (const Fn& f : fns_) {
+        if (f.role == Role::Thunk) stats_.omitted.push_back(f.name + ": a catch's funclet or a thunk (written in the function it belongs to)");
+        else if (f.role != Role::Free && f.role != Role::Wrapper) stats_.written.push_back(f.name);
+        else if (f.role == Role::Free && keep.contains(f.va) && !library_function(f)) stats_.written.push_back(f.name);
+        else if (f.role == Role::Wrapper) stats_.omitted.push_back(f.name + ": the compiler's deleting destructor (a destructor's flag test and delete)");
+        else if (library_function(f)) stats_.omitted.push_back(f.name + ": the runtime's (operator new and delete, printf's wrapper, a thunk to the library)");
+        else stats_.omitted.push_back(f.name + ": the runtime's start-up code");
+    }
     // (the globals the program written uses, in the order they were met)
     {
         std::set<std::string> used;
@@ -2880,7 +2889,7 @@ Recovered Recoverer::run() {
     if (in_.image != nullptr) base_ = in_.image->header().image_base;
     if (in_.classes64 != nullptr) load(*in_.classes64);
     if (in_.classes86 != nullptr) load(*in_.classes86);
-    if (classes_.empty() && in_.std_calls == nullptr) return out;
+    if (classes_.empty() && in_.std_calls == nullptr && !in_.program) return out;
     order_and_name();
     synthesize_bases();
     for (const auto& [va, name] : *in_.by_va) {
@@ -2890,6 +2899,8 @@ Recovered Recoverer::run() {
         f.name = name;
         f.va = va;
         f.tree = ir::clone(*in_.arena, t->second);
+        if (in_.texts != nullptr)   // (the decompiler's C of it: what a function the typed tree cannot write is left as)
+            if (const auto text = in_.texts->find(name); text != in_.texts->end()) ir::get<ir::MethodDecl>(f.tree)->text = text->second;
         // (a variable is declared with its type: the symbol that names it is given it where it has none)
         for (Node* n : ir::walk(f.tree))
             if (const auto* l = ir::get<ir::Local>(n); l != nullptr && l->sym && !l->sym->type) l->sym->type = l->type;

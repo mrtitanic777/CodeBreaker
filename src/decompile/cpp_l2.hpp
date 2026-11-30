@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <map>
 #include <string>
+#include <vector>
 
 #include "core/arena.hpp"
 #include "formats/pe.hpp"
@@ -40,6 +41,8 @@ struct Input {
     const std::map<std::string, std::string>* std_calls = nullptr;   // how a call of an identified library function is written: its decorated name -> the C++ (config/symbols/std_calls.txt)
     Arena* arena = nullptr;                                          // the nodes made are in it
     std::string module;                                              // the program's name, for the Unit's path
+    const std::map<std::string, std::string>* texts = nullptr;       // the decompiler's C of each function, by name (kept in MethodDecl::text)
+    bool program = false;                                            // a C++ program with no class of its own (and no library call to name) is still written: its functions are all the unit holds
 };
 
 struct Stats {
@@ -52,7 +55,8 @@ struct Stats {
     std::size_t free_functions = 0;
     std::size_t fields = 0;
     std::size_t globals = 0;
-    std::size_t dropped_free = 0;   // free functions of the program the class model's reach left out (not the library's nor the start-up code's): the unit does not hold the whole program
+    std::vector<std::string> written;   // the functions (by the engine's name) the unit holds: members and free functions
+    std::vector<std::string> omitted;   // the others, each "name: why" (the runtime's, the start-up code's, a funclet written in its function)
     std::size_t std_unwritten = 0;  // functions the program's own code reaches that call a function of the C++ library that no template says how to write
     std::size_t std_calls = 0;      // calls of the C++ library's functions (identified, not decompiled) written as the library's own
 };

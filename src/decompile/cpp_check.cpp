@@ -1,0 +1,148 @@
+#include "decompile/cpp_check.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <format>
+#include <optional>
+#include <set>
+
+#include "core/fs.hpp"
+#include "core/process.hpp"
+#include "core/text.hpp"
+
+namespace cb::decompile::cpp_check {
+
+namespace stdfs = std::filesystem;
+
+namespace {
+
+bool is_file(const stdfs::path& p) {
+    std::error_code ec;
+    return stdfs::is_regular_file(p, ec);
+}
+
+// Visual Studio's environment batch for the target (CB_VCVARS names the 64-bit one; the 32-bit one is its sibling).
+std::optional<stdfs::path> vcvars(bool x86) {
+    std::vector<stdfs::path> candidates;
+    if (const auto env = fs::get_env("CB_VCVARS")) candidates.push_back(fs::from_text(*env));
+    for (const char* year : {"18", "2022"})
+        candidates.push_back(fs::from_text(std::string("C:/Program Files/Microsoft Visual Studio/") + year + "/Community/VC/Auxiliary/Build/vcvars64.bat"));
+    for (stdfs::path p : candidates) {
+        if (!is_file(p)) continue;
+        if (x86) p.replace_filename("vcvars32.bat");
+        if (is_file(p)) return p;
+    }
+    return std::nullopt;
+}
+
+std::optional<stdfs::path> clang() {
+    for (const char* year : {"18", "2022"}) {
+        const stdfs::path p = fs::from_text(std::string("C:/Program Files/Microsoft Visual Studio/") + year + "/Community/VC/Tools/Llvm/x64/bin/clang++.exe");
+        if (is_file(p)) return p;
+    }
+    return std::nullopt;
+}
+
+// The line a compiler message names: `file(123): error ...` (Visual C++, with `(123,5)` too) or `file:123:5: error:` (clang).
+std::optional<std::size_t> error_line(std::string_view line, bool msvc) {
+    if (msvc) {
+        const std::size_t at = line.find("): error ");
+        const std::size_t at2 = line.find("): fatal error ");
+        // (an error inside a template is named where the template is; the place that asked for it is on the note that follows: `): note: see reference to ... being compiled`)
+        const std::size_t at3 = line.find("): note: see reference to ");
+        const std::size_t end = at != std::string_view::npos ? at : at2 != std::string_view::npos ? at2 : at3;
+        if (end == std::string_view::npos) return std::nullopt;
+        const std::size_t open = line.rfind('(', end);
+        if (open == std::string_view::npos) return std::nullopt;
+        std::string_view n = line.substr(open + 1, end - open - 1);
+        n = n.substr(0, n.find(','));
+        return text::parse_int<std::size_t>(n, 10);
+    }
+    const std::size_t at = line.find(": error:");
+    if (at == std::string_view::npos) return std::nullopt;
+    std::string_view head = line.substr(0, at);   // file:line:col
+    const std::size_t c2 = head.rfind(':');
+    if (c2 == std::string_view::npos) return std::nullopt;
+    head = head.substr(0, c2);
+    const std::size_t c1 = head.rfind(':');
+    if (c1 == std::string_view::npos) return std::nullopt;
+    return text::parse_int<std::size_t>(head.substr(c1 + 1), 10);
+}
+
+}  // namespace
+
+Verdict check(std::string_view text, bool x86, const stdfs::path& work) { return check_parts(text, 0, {}, x86, work); }
+
+Verdict check_parts(std::string_view text, std::size_t header_lines, const std::vector<Part>& parts, bool x86, const stdfs::path& work) {
+    Verdict v;
+    fs::make_dirs(work);
+    // where each line of the text starts
+    std::vector<std::size_t> starts{0};
+    for (std::size_t at = text.find('\n'); at != std::string_view::npos; at = text.find('\n', at + 1)) starts.push_back(at + 1);
+    const auto lines = [&](std::size_t first, std::size_t last) {   // lines first..last, 1-based, inclusive
+        if (first > last || first > starts.size()) return std::string_view();
+        const std::size_t b = starts[first - 1];
+        const std::size_t e = last < starts.size() ? starts[last] : text.size();
+        return text.substr(b, e - b);
+    };
+    std::vector<stdfs::path> sources;
+    if (parts.empty()) {
+        sources.push_back(work / "check.cpp");
+        fs::write_text(sources.back(), std::string(text));
+    } else {
+        for (std::size_t k = 0; k < parts.size(); ++k) {
+            sources.push_back(work / std::format("part{}.cpp", k));
+            fs::write_text(sources.back(), std::string(lines(1, header_lines)) + std::string(lines(parts[k].first, parts[k].last)));
+        }
+    }
+    // a line of source k is line n of the whole text: the header's own, or the part's, where it stood
+    const auto whole_line = [&](std::size_t k, std::size_t n) -> std::size_t {
+        if (parts.empty() || n <= header_lines) return n;
+        return parts[k].first + (n - header_lines) - 1;
+    };
+    process::ProcessSpec spec;
+    spec.err = process::Capture::Merge;
+    spec.cwd = work;
+    spec.timeout = std::chrono::minutes(30);
+    bool msvc = false;
+    if (const auto vc = vcvars(x86)) {
+        std::string list;
+        for (const stdfs::path& s : sources) list += "\"" + fs::to_text(s) + "\"" + "\r\n";
+        fs::write_text(work / "check.rsp", list);
+        const stdfs::path bat = work / "check.cmd";
+        fs::write_text(bat, std::format("@echo off" "\r\n" "call \"{}\" >nul" "\r\n" "cl /nologo /std:c++17 /EHsc /utf-8 /w /bigobj /MP8 /Zs @\"{}\"" "\r\n", fs::to_text(*vc), fs::to_text(work / "check.rsp")));
+        spec.argv = {"cmd", "/c", fs::to_text(bat)};
+        v.compiler = "Visual C++";
+        msvc = true;
+    } else if (const auto cl = clang(); cl && !x86) {
+        // (one process for a unit at a time)
+        spec.argv = {fs::to_text(*cl), "-std=c++17", "-fsyntax-only", "-w", "-ferror-limit=0", "-fms-extensions"};
+        for (const stdfs::path& s : sources) spec.argv.push_back(fs::to_text(s));
+        v.compiler = "clang++";
+    } else {
+        return v;
+    }
+    const process::ProcessResult r = process::run(spec);
+    v.ran = true;
+    v.log = std::string(reinterpret_cast<const char*>(r.out.data()), r.out.size());
+    std::set<std::size_t> found;
+    for (const std::string_view l : text::lines(v.log)) {
+        if (const auto n = error_line(l, msvc)) {
+            // (the unit it names: `part3.cpp(12)`, the last name before the line)
+            std::size_t k = 0;
+            if (!parts.empty()) {
+                const std::size_t dot = l.find(".cpp(");
+                const std::size_t at = dot == std::string_view::npos ? dot : l.rfind("part", dot);
+                if (at != std::string_view::npos) k = text::parse_int<std::size_t>(l.substr(at + 4, dot - at - 4), 10).value_or(0);
+            }
+            found.insert(whole_line(std::min(k, parts.empty() ? std::size_t{0} : parts.size() - 1), *n));
+        }
+        if (l.find("C1003") != std::string_view::npos || l.find("error count exceeds") != std::string_view::npos) v.complete = false;
+    }
+    v.error_lines.assign(found.begin(), found.end());
+    // a nonzero exit with no line to name (the compiler did not run, or a linker-like failure): not known to be clean
+    if (r.exit_code != 0 && v.error_lines.empty()) v.complete = false;
+    return v;
+}
+
+}  // namespace cb::decompile::cpp_check
