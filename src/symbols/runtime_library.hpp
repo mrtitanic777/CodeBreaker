@@ -279,6 +279,14 @@ struct Learned {
 Learned learn(std::span<const LearnSource> sources, platforms::DecoderSet& decoders,
               const std::function<void(const std::string&)>& log);
 
+// The bytes of a function of a linked program that depend on where the program was linked (a call's displacement outside the function, an address of the image):
+// 1 for each, 0 for the rest -- the mask a signature needs, as a library's relocations would give it.
+std::vector<std::uint8_t> link_dependent_bytes(platforms::DecoderSet& decoders, Bits bits, ByteView code, std::uint64_t address, std::uint64_t image_base, std::uint64_t image_size);
+
+// One function of a program as a signature of `what` ("Universal CRT 10.0.17134 x86: C library (static) (LIBUCRT.LIB)"): a function that is library code whose library is not at hand,
+// named by some other proof (it was run against the library's own). Added to `learned` as learn() would; false when the signature is too little to tell it by or is there already.
+bool learn_function(Learned& learned, std::string_view what, Bits bits, ByteView code, ByteView mask, std::string_view name);
+
 // What a runtime_signatures.json holds, as learn() makes it. FormatError for text that is not that layout.
 Learned read_signature_file(std::string_view text);
 

@@ -731,6 +731,51 @@ Learned learn(std::span<const LearnSource> sources, platforms::DecoderSet& decod
     return learned;
 }
 
+std::vector<std::uint8_t> link_dependent_bytes(platforms::DecoderSet& decoders, Bits bits, ByteView code, std::uint64_t address, std::uint64_t image_base, std::uint64_t image_size) {
+    std::vector<std::uint8_t> mask(code.size(), 0);
+    const platforms::Decoder& cs = decoders.get(platforms::Arch::X86, static_cast<unsigned>(bits), false);
+    for (const platforms::Insn& i : cs.disasm(code, address)) {
+        const std::size_t at = static_cast<std::size_t>(i.address - address);
+        if (at + i.size > code.size()) break;
+        const bool relative = i.size == 5 && (i.bytes[0] == 0xE8 || i.bytes[0] == 0xE9);
+        if (relative) {   // a call or jump: the displacement, unless the target is inside the function
+            std::uint32_t d;
+            std::memcpy(&d, i.bytes.data() + 1, 4);
+            const std::uint64_t target = i.address + 5 + static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int32_t>(d)));
+            if (target < address || target >= address + code.size())
+                for (std::size_t k = 1; k < 5; ++k) mask[at + k] = 1;
+            continue;
+        }
+        for (std::size_t k = 1; k + 4 <= i.size; ++k) {   // an address of the image held in the instruction
+            std::uint32_t v;
+            std::memcpy(&v, i.bytes.data() + k, 4);
+            if (v >= image_base && v < image_base + image_size) {
+                for (std::size_t q = 0; q < 4; ++q) mask[at + k + q] = 1;
+                k += 3;
+            }
+        }
+    }
+    return mask;
+}
+
+bool learn_function(Learned& learned, std::string_view what, Bits bits, ByteView code, ByteView mask, std::string_view name) {
+    const std::optional<Signature> sig = signature(code, mask);
+    std::size_t lead = 0;
+    while (lead < kLead && lead < code.size() && !(lead < mask.size() && mask[lead] != 0)) ++lead;
+    if (!sig || lead == 0) return false;
+    const std::string label(what);
+    auto lib_at = std::find(learned.libraries.begin(), learned.libraries.end(), label);
+    if (lib_at == learned.libraries.end()) lib_at = learned.libraries.insert(learned.libraries.end(), label);
+    LearnedRow row;
+    row.bits = bits;
+    row.library = static_cast<std::size_t>(lib_at - learned.libraries.begin());
+    row.row = {crypto::to_hex(code.first(lead)), sig->size, sig->mask_text, sig->digest, std::string(name), {}};
+    for (const LearnedRow& r : learned.rows)
+        if (r.bits == bits && r.row.size == row.row.size && r.row.mask_text == row.row.mask_text && r.row.digest == row.row.digest) return false;
+    learned.rows.push_back(std::move(row));
+    return true;
+}
+
 Learned read_signature_file(std::string_view text) {
     Learned learned;
     try {

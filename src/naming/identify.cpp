@@ -240,6 +240,37 @@ int learn_command(const symbols::Environment& environment, const std::vector<std
     return 0;
 }
 
+// `--learn-function "WHAT;FILE;RVA;SIZE;NAME"`: a function of a linked program as a signature of library WHAT, named NAME -- library code whose library file is not at hand, its
+// name proved by running it (engine.ucrt_pow). The bytes that depend on where the program was linked are left out of the signature as relocations would be.
+int learn_function_command(const symbols::Environment& environment, const std::vector<std::string>& arguments) {
+    platforms::DecoderSet decoders;
+    std::filesystem::path file = environment.signature_file;
+    if (file.empty()) file = environment.config->checkout_root() / "config" / "symbols" / "runtime_signatures.json";
+    rl::Learned all;
+    if (std::filesystem::exists(file)) {
+        const Bytes kept = fs::read_file(file);
+        all = rl::read_signature_file(as_text(kept));
+    }
+    for (const std::string& a : arguments) {
+        std::vector<std::string> parts;
+        for (const std::string_view part : text::split(a, ';')) parts.emplace_back(part);
+        if (parts.size() != 5) throw UsageError("identify --learn-function \"WHAT;FILE;RVA;SIZE;NAME\"");
+        const formats::pe::Image image = formats::pe::Image::open(fs::from_text(parts[1]));
+        const std::uint64_t rva = std::stoull(parts[2], nullptr, 16), size = std::stoull(parts[3], nullptr, 16);
+        const std::optional<ByteView> code = image.read_rva(rva, size);
+        if (!code) throw NotFoundError(fs::from_text(parts[1]), static_cast<int>(rva), "the function is not inside the file");
+        const formats::pe::OptionalHeader oh = image.optional_header();
+        const rl::Bits bits = image.header().machine == 0x8664 ? rl::Bits::X64 : rl::Bits::X32;
+        const std::vector<std::uint8_t> mask = rl::link_dependent_bytes(decoders, bits, *code, oh.image_base + rva, oh.image_base, oh.image_size);
+        const bool added = rl::learn_function(all, parts[0], bits, *code, mask, parts[4]);
+        cb::out("{}: {}\n", parts[4], added ? "learned" : "not learned (too little to tell it by, or there already)");
+    }
+    const std::string text = rl::format_signature_file(all);
+    fs::write_file(file, ByteView(reinterpret_cast<const std::uint8_t*>(text.data()), text.size()));
+    cb::out("{} 32-bit, {} 16-bit and {} x64 signatures\n", all.count(rl::Bits::X32), all.count(rl::Bits::X16), all.count(rl::Bits::X64));
+    return 0;
+}
+
 }  // namespace
 
 cli::Command command(const symbols::Environment& environment) {
@@ -248,10 +279,12 @@ cli::Command command(const symbols::Environment& environment) {
         "which of a module's functions came with the compiler (the C runtime, MFC), and which compiler built it",
         {cli::Option{"--learn", "", "make the signatures from library files: the arguments are WHAT=FILE (\"Visual C++ 2.0 C runtime=C:\\\\msvc20\\\\lib\\\\libc.lib\")",
                      cli::Arg::Flag},
+         cli::Option{"--learn-function", "", "make a signature from a function of a linked program: the arguments are \"WHAT;FILE;RVA;SIZE;NAME\" (RVA and SIZE in hex)", cli::Arg::Flag},
          cli::Option{"--add", "", "with --learn: keep the signatures already learned and add these after them", cli::Arg::Flag},
          cli::Positional{"arguments", "MODULE (a corpus name or a path), or WHAT=FILE... with --learn", false, true}},
         [environment](const cli::Args& args) -> int {
             const std::vector<std::string> arguments = args.values("arguments");
+            if (args.flag("--learn-function")) return learn_function_command(environment, arguments);
             if (args.flag("--learn")) return learn_command(environment, arguments, args.flag("--add"));
             if (arguments.empty()) throw UsageError(std::string(kUsage));
             const std::optional<std::filesystem::path> found_path = environment.corpus->retail(arguments[0]);
