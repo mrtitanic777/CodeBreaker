@@ -1,1 +1,1 @@
-declined: an enum with constructor arguments
+declined: an inner class that reaches its outer instance

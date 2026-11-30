@@ -232,11 +232,6 @@ private:
                 consts += std::string(consts.empty() ? "" : ", ") + ident(e->sym->name) + (e->args.empty() ? "" : "(" + args + ")");
             }
             line(consts + ";");
-            if (std::any_of(c->members.begin(), c->members.end(), [](ir::Node* m) {
-                    const auto* d = ir::get<ir::MethodDecl>(m);
-                    return d != nullptr && d->kind == "ctor" && !d->params.empty();
-                }))
-                decline("an enum with constructor arguments");
         }
         for (ir::Node* m : c->members) {
             if (const auto* f = ir::get<ir::FieldDecl>(m)) {
@@ -636,8 +631,8 @@ private:
 
     std::string case_label(const ir::Node* l, const ir::TypeP& type) {
         ir::Node* n = strip(const_cast<ir::Node*>(l));
-        if (const auto* s = ir::get<ir::Select>(n); s != nullptr && s->sym && s->sym->kind == ir::SymKind::EnumConst) return ident(s->sym->name);
-        if (const auto* nm = ir::get<ir::Name>(n); nm != nullptr && nm->sym && nm->sym->kind == ir::SymKind::EnumConst) return ident(nm->sym->name);
+        if (const auto* s = ir::get<ir::Select>(n); s != nullptr && s->sym && s->sym->kind == ir::SymKind::EnumConst) return type_text(type) + "." + ident(s->sym->name);
+        if (const auto* nm = ir::get<ir::Name>(n); nm != nullptr && nm->sym && nm->sym->kind == ir::SymKind::EnumConst) return type_text(type) + "." + ident(nm->sym->name);
         return literal(n, type);
     }
 
@@ -996,6 +991,8 @@ private:
             if (name == "remove" && argc == 1 && prim_of(c.args[0]->type)) return target + ".removeAt(" + arg(0) + ")";
         }
         if ((owner == "java.lang.StringBuilder" || owner == "java.lang.AbstractStringBuilder" || owner == "java.lang.CharSequence") && name == "length" && argc == 0) return target + ".length";
+        if (c.target != nullptr && !ir::is<ir::TypeName>(c.target) && argc == 0 && (name == "ordinal" || name == "name") && (owner == "java.lang.Enum" || (classes_.count(owner) && classes_.at(owner)->kind.value_or("") == "enum")))
+            return target + "." + name;
         if (owner == "java.lang.Throwable" || (owner.starts_with("java.lang.") && owner.ends_with("Exception"))) {
             if (name == "getMessage" && argc == 0) return target + ".message";
         }

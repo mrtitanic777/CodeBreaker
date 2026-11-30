@@ -100,7 +100,11 @@ public:
     std::vector<File> write() {
         for (ir::Node* node : units_)
             for (ir::Node* n : ir::walk(node))
-                if (const auto* c = ir::get<ir::ClassDecl>(n); c != nullptr && c->qname && !c->qname->empty()) classes_[*c->qname] = c;
+                if (const auto* c = ir::get<ir::ClassDecl>(n); c != nullptr && c->qname && !c->qname->empty()) {
+                    classes_[*c->qname] = c;
+                    for (const ir::Node* m : c->members)
+                        if (const auto* d = ir::get<ir::MethodDecl>(m); d != nullptr && d->kind != "ctor" && d->name) method_names_[*c->qname].insert(*d->name);
+                }
         std::vector<File> out;
         for (ir::Node* node : units_) {
             const auto* unit = ir::get<ir::Unit>(node);
@@ -127,6 +131,14 @@ public:
 private:
     std::span<ir::Node* const> units_;
     std::map<std::string, const ir::ClassDecl*> classes_;
+    std::map<std::string, std::set<std::string>> method_names_;
+    // a field and a method of one name are two members in Java, and one in Scala: the field is `f_name`
+    std::string field_id(const ir::SymP& sym) {
+        const std::string owner = sym->owner.value_or("");
+        const auto it = method_names_.find(owner);
+        if (it != method_names_.end() && it->second.count(sym->name)) return "f_" + sym->name;
+        return ident(sym->name);
+    }
     std::string out_;
     int depth_ = 0;
     ir::TypeP ret_type_;
@@ -174,7 +186,7 @@ private:
         const auto* c = ir::get<ir::ClassDecl>(node);
         if (c == nullptr) decline("a member that is not a class");
         const std::string kind = c->kind.value_or("class");
-        if (kind != "class" && kind != "interface") decline("a " + kind);
+        if (kind != "class" && kind != "interface" && kind != "enum") decline("a " + kind);
         if (!c->tparams.empty() || !c->typeparams.empty()) decline("a generic class");
         if (c->name.value_or("").empty()) decline("an anonymous class");
         for (const char* own : {"Unit", "Any", "AnyRef", "AnyVal", "Nothing", "Null", "Int", "Long", "Short", "Byte", "Char", "Float", "Double", "Boolean", "String", "Array", "Option", "List", "Seq", "Map", "Set", "Either", "Some", "None"})
@@ -194,7 +206,7 @@ private:
             head = "trait " + name;
             for (std::size_t i = 0; i < all.size(); ++i) supers += (i == 0 ? " extends " : " with ") + type_text(all[i]);
         } else {
-            head = std::string(has(c->mods, "abstract") ? "abstract " : has(c->mods, "final") ? "" : "open ") + "class " + name;
+            head = kind == "enum" ? "enum " + name : std::string(has(c->mods, "abstract") ? "abstract " : has(c->mods, "final") ? "" : "open ") + "class " + name;
             ctor_names_.clear();
             if (!ctors.empty()) {
                 // the constructor's parameters are the class's: named apart from the fields (a Scala class cannot have a parameter and a var of one name)
@@ -223,6 +235,16 @@ private:
         }
         line(head + supers + " {");
         ++depth_;
+        if (kind == "enum") {
+            for (ir::Node* m : c->members) {
+                const auto* e = ir::get<ir::EnumConst>(m);
+                if (e == nullptr) continue;
+                if (e->body != nullptr) decline("an enum constant with a body");
+                std::string args;
+                for (std::size_t i = 0; i < e->args.size(); ++i) args += (i ? ", " : "") + expr(e->args[i]);
+                line("case " + ident(e->sym->name) + (e->args.empty() ? std::string() : " extends " + name + "(" + args + ")"));
+            }
+        }
         for (ir::Node* m : c->members) {
             if (const auto* f = ir::get<ir::FieldDecl>(m)) {
                 if (f->sym->is_static) statics.push_back(m);
@@ -290,7 +312,7 @@ private:
     void field(const ir::FieldDecl& f) {
         const std::string vis = has(f.mods, "private") ? "private " : has(f.mods, "protected") ? "protected " : "";
         const bool fin = has(f.mods, "final") && f.init != nullptr;
-        line(vis + (fin ? "val " : "var ") + ident(f.sym->name) + ": " + type_text(f.type) + " = " + (f.init != nullptr ? convert(f.init, f.type) : default_value(f.type)));
+        line(vis + (fin ? "val " : "var ") + field_id(f.sym) + ": " + type_text(f.type) + " = " + (f.init != nullptr ? convert(f.init, f.type) : default_value(f.type)));
     }
 
     // the parameters the body assigns (or steps): Scala's are values, so they come in as `_name` and are copied into a var of their name
@@ -574,7 +596,7 @@ private:
 
     std::string case_label(const ir::Node* l, const ir::TypeP& type) {
         ir::Node* n = strip(const_cast<ir::Node*>(l));
-        if (const auto* s = ir::get<ir::Select>(n); s != nullptr && s->sym && s->sym->kind == ir::SymKind::EnumConst) return ident(s->sym->name);
+        if (const auto* s = ir::get<ir::Select>(n); s != nullptr && s->sym && s->sym->kind == ir::SymKind::EnumConst) return type_text(n->type) + "." + ident(s->sym->name);
         return literal(n, type);
     }
 
@@ -795,7 +817,7 @@ private:
     std::string expr(ir::Node* n) {
         if (n == nullptr) return "()";
         if (ir::is<ir::Lit>(n)) return literal(n, n->type);
-        if (const auto* nm = ir::get<ir::Name>(n)) return ident((ctor_names_.count(nm->sym->name) ? "_" : "") + nm->sym->name);
+        if (const auto* nm = ir::get<ir::Name>(n)) return nm->sym->kind == ir::SymKind::Field ? field_id(nm->sym) : ident((ctor_names_.count(nm->sym->name) ? "_" : "") + nm->sym->name);
         if (ir::is<ir::This>(n)) return "this";
         if (ir::is<ir::Super>(n)) return "super";
         if (ir::is<ir::TypeName>(n)) {
@@ -804,8 +826,8 @@ private:
             return c->name;
         }
         if (const auto* s = ir::get<ir::Select>(n)) {
-            if (s->obj == nullptr) return ident(s->sym->name);
-            return expr(s->obj) + "." + ident(s->sym->name);
+            if (s->obj == nullptr) return field_id(s->sym);
+            return expr(s->obj) + "." + field_id(s->sym);
         }
         if (const auto* p = ir::get<ir::Paren>(n)) return "(" + expr(p->x) + ")";
         if (const auto* c = ir::get<ir::Call>(n)) return call(n, *c);
@@ -921,6 +943,12 @@ private:
         const std::string owner = c.sym->owner.value_or("");
         const std::string callee = ident(c.sym->name);
         const std::string args = args_text(c.args, c.sym);
+        const bool of_enum = owner == "java.lang.Enum" || (classes_.count(owner) && classes_.at(owner)->kind.value_or("") == "enum");
+        if (of_enum && c.args.empty()) {
+            if (c.sym->is_static && c.sym->name == "values") return owner + ".values";
+            if (!c.sym->is_static && c.target != nullptr && c.sym->name == "ordinal") return expr(c.target) + ".ordinal";
+            if (!c.sym->is_static && c.target != nullptr && c.sym->name == "name") return expr(c.target) + ".toString";
+        }
         if (owner == "java.lang.Character" && c.sym->is_static && (c.sym->name == "toUpperCase" || c.sym->name == "toLowerCase") && c.args.size() == 1) {
             const bool as_int = n->type && prim_of(n->type) && prim_of(n->type)->prim == ir::Prim::I32;
             return "java.lang.Character." + c.sym->name + "(" + args + ")" + (as_int ? ".toInt" : "");

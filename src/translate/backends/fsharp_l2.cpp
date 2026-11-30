@@ -125,6 +125,13 @@ public:
 private:
     std::span<ir::Node* const> units_;
     std::map<std::string, const ir::ClassDecl*> classes_;
+    // an enum is a value type: it is compared with `=` and converted to its number with the number's name
+    bool is_enum(const ir::TypeP& t) const {
+        const auto* c = class_of(t);
+        if (c == nullptr) return false;
+        const auto it = classes_.find(c->name);
+        return it != classes_.end() && it->second->kind.value_or("") == "enum";
+    }
     std::string out_, package_;
     int depth_ = 0;
     int next_ = 0;
@@ -855,7 +862,9 @@ private:
         };
         l.brk = finds(fe.body, 0);
         if (l.brk) line("let mutable __brk" + std::to_string(l.id) + " = false");
-        line("for " + ident(v->sym->name) + " in " + expr(fe.iterable) + " do");
+        // a non-generic collection (Enum.GetValues) gives objects: they are cast to the loop variable's type
+        const bool untyped = !(fe.iterable->type && std::get_if<ir::ArrayType>(&fe.iterable->type->body)) && v->type && !is_void(v->type) && is_enum(v->type);
+        line("for " + ident(v->sym->name) + " in " + (untyped ? "(" + expr(fe.iterable) + " |> Seq.cast<" + type_text(v->type) + ">)" : expr(fe.iterable)) + " do");
         ++depth_;
         loops_.push_back(l);
         line("let mutable __cont" + std::to_string(l.id) + " = false");
@@ -1169,6 +1178,7 @@ private:
         if (const auto* l = ir::get<ir::Lit>(n)) return literal_for(n, n->type);
         if (const auto* nm = ir::get<ir::Name>(n)) return ident(nm->sym->name);
         if (ir::is<ir::This>(n)) return "this";
+        if (const auto* cl = ir::get<ir::ClassLit>(n)) return "typeof<" + type_text(cl->of) + ">";
         if (ir::is<ir::Super>(n)) return "base";
         if (const auto* t = ir::get<ir::TypeName>(n)) {
             (void)t;
@@ -1284,7 +1294,7 @@ private:
         const bool comparison = b.op == "==" || b.op == "!=" || b.op == "<" || b.op == ">" || b.op == "<=" || b.op == ">=";
         if (b.op == "&&" || b.op == "||") return "(" + expr(b.left) + " " + b.op + " " + expr(b.right) + ")";
         if (b.op == "==" || b.op == "!=") {
-            const bool refs = (class_of(lt) && !is_string(lt)) || (class_of(rt) && !is_string(rt));
+            const bool refs = ((class_of(lt) && !is_string(lt)) || (class_of(rt) && !is_string(rt))) && !is_enum(lt) && !is_enum(rt);
             if (refs && !(is_numeric(lt) && is_numeric(rt))) {
                 const std::string eq = "obj.ReferenceEquals(" + expr(b.left) + ", " + expr(b.right) + ")";
                 return b.op == "==" ? "(" + eq + ")" : "(not (" + eq + "))";
@@ -1321,6 +1331,8 @@ private:
         const ir::TypeP from = strip(c.x)->type, to = n->type;
         const std::string x = expr(c.x);
         if (is_numeric(from) && is_numeric(to)) return "(" + prim_text(*prim_of(to)) + " (" + x + "))";
+        if (is_enum(from) && is_numeric(to)) return "(" + prim_text(*prim_of(to)) + " (" + x + "))";
+        if (is_numeric(from) && is_enum(to)) return "(enum<" + type_text(to) + "> (" + x + "))";
         if (is_void(to)) return x;
         if (prim_of(to) && !prim_of(from)) return "(unbox<" + type_text(to) + "> (" + x + "))";
         if (prim_of(from) && class_of(to)) return "(box (" + x + "))";
