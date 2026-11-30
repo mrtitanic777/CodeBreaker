@@ -1,5 +1,7 @@
 // cb-unity: alone (file-local names that other files in a batch also use)
 // emulate/cpu/pcode_cpu_a64_fp.cpp -- see pcode_cpu_a64_fp.hpp.
+#include "emulate/fp_host.hpp"
+#include "emulate/fused_multiply_add.hpp"
 #include "emulate/cpu/pcode_cpu_a64_fp.hpp"
 
 #include <bit>
@@ -107,11 +109,11 @@ u64 scalar_result(u32 w, u64 n, u64 m, u64 a) {
     const bool o1 = bits_of(w, 21, 1), o0 = bits_of(w, 15, 1);
     if (ftype == 0) {
         const float x = std::bit_cast<float>(static_cast<u32>(n)), y = std::bit_cast<float>(static_cast<u32>(m)), z = std::bit_cast<float>(static_cast<u32>(a));
-        const float r = !o1 && !o0 ? std::fma(x, y, z) : !o1 && o0 ? std::fma(-x, y, z) : o1 && !o0 ? std::fma(-x, y, -z) : std::fma(x, y, -z);
+        const float r = !o1 && !o0 ? fused_multiply_add(x, y, z) : !o1 && o0 ? fused_multiply_add(-x, y, z) : o1 && !o0 ? fused_multiply_add(-x, y, -z) : fused_multiply_add(x, y, -z);
         return std::bit_cast<u32>(r);
     }
     const double x = std::bit_cast<double>(n), y = std::bit_cast<double>(m), z = std::bit_cast<double>(a);
-    const double r = !o1 && !o0 ? std::fma(x, y, z) : !o1 && o0 ? std::fma(-x, y, z) : o1 && !o0 ? std::fma(-x, y, -z) : std::fma(x, y, -z);
+    const double r = !o1 && !o0 ? fused_multiply_add(x, y, z) : !o1 && o0 ? fused_multiply_add(-x, y, z) : o1 && !o0 ? fused_multiply_add(-x, y, -z) : fused_multiply_add(x, y, -z);
     return std::bit_cast<u64>(r);
     }
     // one source
@@ -147,26 +149,26 @@ u64 scalar_result(u32 w, u64 n, u64 m, u64 a) {
         const double x = to_double(n, ftype), y = to_double(m, ftype);
         double r;
         switch (opcode) {
-            case 0: r = x * y; break;
-            case 1: r = x / y; break;
-            case 2: r = x + y; break;
-            case 3: r = x - y; break;
-            case 4: r = std::isnan(x) || std::isnan(y) ? std::numeric_limits<double>::quiet_NaN() : std::fmax(x, y); break;
-            case 5: r = std::isnan(x) || std::isnan(y) ? std::numeric_limits<double>::quiet_NaN() : std::fmin(x, y); break;
-            case 6: r = std::fmax(x, y); break;   // (maxnm and minnm: a quiet NaN operand loses)
-            case 7: r = std::fmin(x, y); break;
-            default: r = -(x * y); break;
+            case 0: r = fp_mul(x, y); break;
+            case 1: r = fp_div(x, y); break;
+            case 2: r = fp_add(x, y); break;
+            case 3: r = fp_sub(x, y); break;
+            case 4: r = std::isnan(x) || std::isnan(y) ? std::numeric_limits<double>::quiet_NaN() : fp_max(x, y); break;
+            case 5: r = std::isnan(x) || std::isnan(y) ? std::numeric_limits<double>::quiet_NaN() : fp_min(x, y); break;
+            case 6: r = fp_max(x, y); break;   // (maxnm and minnm: a quiet NaN operand loses)
+            case 7: r = fp_min(x, y); break;
+            default: r = -(fp_mul(x, y)); break;
         }
         if (ftype == 0) {
             // single precision: compute in single so rounding is single's
             const float fa = static_cast<float>(x), fb = static_cast<float>(y);
             float fr;
             switch (opcode) {
-                case 0: fr = fa * fb; break;
-                case 1: fr = fa / fb; break;
-                case 2: fr = fa + fb; break;
-                case 3: fr = fa - fb; break;
-                case 8: fr = -(fa * fb); break;
+                case 0: fr = fp_mul(fa, fb); break;
+                case 1: fr = fp_div(fa, fb); break;
+                case 2: fr = fp_add(fa, fb); break;
+                case 3: fr = fp_sub(fa, fb); break;
+                case 8: fr = -(fp_mul(fa, fb)); break;
                 default: fr = static_cast<float>(r); break;
             }
             return std::bit_cast<u32>(fr);
@@ -287,14 +289,14 @@ bool fused_lanes(u32 w, std::string_view mnemonic, int form, const std::uint8_t*
             std::memcpy(&x, n + (form == 2 ? 0 : i), 4);
             std::memcpy(&y, m + at, 4);
             std::memcpy(&acc, d + (form == 2 ? 0 : i), 4);
-            const float r = std::fma(subtract ? -x : x, y, acc);
+            const float r = fused_multiply_add(subtract ? -x : x, y, acc);
             std::memcpy(out + i, &r, 4);
         } else {
             double x, y, acc;
             std::memcpy(&x, n + (form == 2 ? 0 : i), 8);
             std::memcpy(&y, m + at, 8);
             std::memcpy(&acc, d + (form == 2 ? 0 : i), 8);
-            const double r = std::fma(subtract ? -x : x, y, acc);
+            const double r = fused_multiply_add(subtract ? -x : x, y, acc);
             std::memcpy(out + i, &r, 8);
         }
     }
@@ -330,13 +332,13 @@ bool host_lanes(u32 w, std::string_view mnemonic, int form, const std::uint8_t* 
             float x, y;
             std::memcpy(&x, n + i, 4);
             std::memcpy(&y, m + at, 4);
-            const float r = op == 0 ? x + y : op == 1 ? x - y : op == 2 ? x * y : op == 3 ? x / y : std::fabs(x - y);
+            const float r = op == 0 ? fp_add(x, y) : op == 1 ? fp_sub(x, y) : op == 2 ? fp_mul(x, y) : op == 3 ? fp_div(x, y) : std::fabs(fp_sub(x, y));
             std::memcpy(out + i, &r, 4);
         } else {
             double x, y;
             std::memcpy(&x, n + i, 8);
             std::memcpy(&y, m + at, 8);
-            const double r = op == 0 ? x + y : op == 1 ? x - y : op == 2 ? x * y : op == 3 ? x / y : std::fabs(x - y);
+            const double r = op == 0 ? fp_add(x, y) : op == 1 ? fp_sub(x, y) : op == 2 ? fp_mul(x, y) : op == 3 ? fp_div(x, y) : std::fabs(fp_sub(x, y));
             std::memcpy(out + i, &r, 8);
         }
     }

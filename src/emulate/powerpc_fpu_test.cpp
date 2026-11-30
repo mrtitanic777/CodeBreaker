@@ -12,6 +12,7 @@
 #include <random>
 #include <string>
 
+#include "emulate/fused_multiply_add.hpp"
 #include "core/testing.hpp"
 #include "emulate/powerpc_fpu.hpp"
 
@@ -183,7 +184,7 @@ CB_TEST("emulate.powerpc_fpu.fused_multiply_add_rounds_once", [] {
         std::uint32_t s[4] = {0, 1, 2, 3};
         std::uint64_t r[4];
         for (unsigned rn = 0; rn < 4; ++rn) r[rn] = fpu::execute(s[rn], fpu::Op::Madd, false, a, b, c).bits;
-        const double expect = std::fma(dbl(a), dbl(c), dbl(b));
+        const double expect = cb::emulate::fused_multiply_add(dbl(a), dbl(c), dbl(b));
         ++checked;
         bool bad = false;
         if (!std::isnan(expect)) {

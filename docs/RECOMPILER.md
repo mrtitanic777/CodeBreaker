@@ -17,8 +17,8 @@ work that overlaps.
 | XenonRecomp | `src/recompile/xenonrecomp/XenonRecomp` (3,600 lines; hedge-dev's, MIT, with our changes in CHANGES.md) | Translates each guest instruction into one C++ statement on a `PPCContext`. It decodes with its own copy of binutils' `ppc-dis.c` and reads a TOML configuration. | Every title `recompile-project` makes, the Dashboard's modules, and the `xenon-recompile` command |
 | XenonAnalyse | `src/recompile/xenonrecomp/XenonAnalyse` | Finds switch tables by matching fixed instruction sequences. | `recompile-project`, to add the tables our own finder misses |
 | CodeBreaker's analysis | `src/recompile/discover`, `switches`, `config`, `jumptable` | Finds every function (`.pdata`, calls, data pointers, built addresses, leaf functions), the save/restore runs, `setjmp`/`longjmp` and the switch tables, then writes XenonRecomp's configuration. It decodes with Capstone plus `decompile/vmx128`. | `recompile-project` |
-| CodeBreaker's translator | `src/recompile/powerpc`, `builders/` (3,400 lines, derived from rexglue's code generator) | The same per-instruction C++ form, one function at a time or a whole image. | The `recompile` command, its tests, and `recompile-project --runtime rexglue` |
-| rexglue | `src/recompile/rexglue/kernel` (rexglue's kernel core) and `dxbc` (its shader translator to DXBC) | A second runtime, Xenia-shaped. It is copied into a `--runtime rexglue` project. Its headers are the include path for `recompile --check`. | Only the `--runtime rexglue` project form and `recompile --check`. No title plays on it. |
+| CodeBreaker's translator (**removed 2026-11-30**, step 5) | `src/recompile/powerpc`, `builders/` (3,400 lines, derived from rexglue's code generator) | The same per-instruction C++ form, one function at a time or a whole image. | The `recompile` command, its tests, and `recompile-project --runtime rexglue`. `recompile` now runs the p-code translator |
+| rexglue (**removed 2026-11-30**, step 5) | `src/recompile/rexglue/kernel` (rexglue's kernel core) and `dxbc` (its shader translator to DXBC) | A second runtime, Xenia-shaped. It is copied into a `--runtime rexglue` project. Its headers are the include path for `recompile --check`. | Only the `--runtime rexglue` project form and `recompile --check`. No title plays on it. |
 | The x360 runtime | `src/recompile/x360` (runtime, system UI, server) | The Xbox 360 as native code: the kernel and XAM export by export, Xenos on Direct3D 12, XMA, input, files, the Guide. | Every title that plays |
 
 Beside these, the shared core already has the Xbox 360's CPU as a description:
@@ -133,7 +133,7 @@ buttons.
    with the Dashboard's 7 modules giving the same `ppc/` as the step 3 build. Proof: the step 3 checks, run again, and Logan's
    go-ahead for the Dashboard. The memory note *xenonrecomp-one-home* says to delete nothing of the Dashboard's line until it
    builds from here and Logan agrees.
-5. **rexglue and the builders retire.** The `recompile` command (one function, `--all`, `--check`) runs the one translator.
+5. **rexglue and the builders retire** (done 2026-11-30, see Status). The `recompile` command (one function, `--all`, `--check`) runs the one translator.
    `--runtime rexglue` goes away, and with it `src/recompile/rexglue` and `src/recompile/builders`. Proof: the `recompile` unit
    tests rewritten on the one translator, and the three titles' generated C++ byte-identical to step 4's, since this step does
    not touch the project path.
@@ -426,3 +426,13 @@ buttons.
   - Then XenonRecomp, XenonAnalyse and binutils' decoder retire, once Logan has built and run the Dashboard on the new recompiler.
     Xenia's export tables (`XenonUtils/xbox/*_table.inc`, which `recompile/import_names` reads) and the runtime's `ppc_context.h`
     move out of the fork first.
+- 2026-11-30: step 5 (brought forward as step 1 of docs/XBOX360_ENGINE.md): rexglue and the builders retire. `recompile` runs the one
+  translator: `recompile/standalone` writes a function by itself (`--at`), `driver::write_program` the program (`--all`, `--limit`),
+  and `--check` compiles the files with clang-cl against the XenonRecomp fork's `ppc_context.h`. `src/recompile/rexglue`, `builders`,
+  `powerpc.*`, `jumptable.*`, `gpu.*` and the rexglue project form are gone, with their tests; their coverage is `recompile.standalone.*`
+  (6 tests), `recompile.command.*`, `source.ppc_recompiled.*` (C compiled with the Xbox 360 compiler, recompiled by p-code, built with
+  clang-cl against `ppc_context.h`, run: the same 5 cases as before) and Xenia's instruction tests. Measured: Minecraft's and Up's generated
+  files byte-identical before and after on both the default path and `--translator pcode` (180 and 128 files each); the instruction tests
+  0 mismatches through both translators; `recompile LoganMinecraftTest.xex --all` writes 5,751 functions, 595,237 of 595,237
+  instructions, in 12 s on one thread, and its 27 files compile (`--check`, 25 s, 4 at a time). The old command's recorded test
+  output had 8,561 functions for the same program (not re-run here; a different function finder: the new one is the project's, as `recompile-project` uses it).

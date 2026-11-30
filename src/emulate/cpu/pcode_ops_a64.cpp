@@ -8,6 +8,7 @@
 //   - an operation that changes the width of the lanes takes the width of the source lanes, the narrowing ones the old Rd first (`NEON_sqxtn(Rd, Rn, 2:1)`; the "2" forms keep
 //     the low half of Rd), the widening ones the source vector (the "2" forms are given the 16 byte register and use its upper half);
 //   - an immediate is a constant of one to four bytes.
+#include "emulate/fp_host.hpp"
 #include "emulate/cpu/pcode_ops_a64.hpp"
 
 #include <algorithm>
@@ -370,12 +371,12 @@ enum class HostMinMax : std::uint8_t { Max, Min, MaxNum, MinNum, PairMaxNum, Pai
 template <class T>
 T hostMinMax(T x, T y, HostMinMax mode) {
     switch (mode) {
-        case HostMinMax::Max: return std::isnan(x) || std::isnan(y) ? std::numeric_limits<T>::quiet_NaN() : std::fmax(x, y);
-        case HostMinMax::Min: return std::isnan(x) || std::isnan(y) ? std::numeric_limits<T>::quiet_NaN() : std::fmin(x, y);
-        case HostMinMax::MaxNum: return std::isnan(x) ? y : std::isnan(y) ? x : std::fmax(x, y);
-        case HostMinMax::MinNum: return std::isnan(x) ? y : std::isnan(y) ? x : std::fmin(x, y);
-        case HostMinMax::PairMaxNum: return std::fmax(x, y);
-        default: return std::fmin(x, y);
+        case HostMinMax::Max: return std::isnan(x) || std::isnan(y) ? std::numeric_limits<T>::quiet_NaN() : fp_max(x, y);
+        case HostMinMax::Min: return std::isnan(x) || std::isnan(y) ? std::numeric_limits<T>::quiet_NaN() : fp_min(x, y);
+        case HostMinMax::MaxNum: return std::isnan(x) ? y : std::isnan(y) ? x : fp_max(x, y);
+        case HostMinMax::MinNum: return std::isnan(x) ? y : std::isnan(y) ? x : fp_min(x, y);
+        case HostMinMax::PairMaxNum: return fp_max(x, y);
+        default: return fp_min(x, y);
     }
 }
 template <class T>
@@ -440,7 +441,7 @@ bool opFpAcross(Emu& self, Call& c, void* ctx) {   // FMAXV, FMINV, FMAXNMV, FMI
         for (unsigned i = 1; i < 4; ++i) {
             float x;
             std::memcpy(&x, c.in[0] + 4 * i, 4);
-            r = Minimum ? std::fmin(r, x) : std::fmax(r, x);
+            r = Minimum ? fp_min(r, x) : fp_max(r, x);
         }
         std::memcpy(c.out, &r, 4);
         return true;

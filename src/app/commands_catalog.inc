@@ -56,7 +56,7 @@
     {"fonts", "fonts FILE [--show TEXT]", "list and draw the raster fonts in a .FON/.FNT"},
     {"info", "info <file-or-module>", "what an executable is and holds (headers, imports, exports, resources)"},
     {"xex", "xex <command> <file.xex> ...", "an Xbox 360 executable: info, list, extract the basefile, convert, patch, re-sign (any command takes a .xex: it is read as its basefile)"},
-    {"recompile", "recompile <image or .xex> --all [-o FILE]", "an Xbox 360 program as C++ that runs on a PC (every function; --at ADDR --size N for one; --check compiles it)"},
+    {"recompile", "recompile <image or .xex> --all [-o FOLDER]", "an Xbox 360 program as C++ that runs on a PC (every function; --at ADDR --size N for one; --check compiles it)"},
     {"recompile-project", "recompile-project <title> [--check [s]]", "an Xbox 360 title (a .xex, package, disc image or folder) as a project that builds and runs on a PC (docs/RECOMPILE.md)"},
     {"xenon-recompile", "xenon-recompile <config.toml>", "XenonRecomp on a configuration, its output folder synced (changed files in, stale ones out): what a build runs, the Xbox 360 Dashboard's modules too"},
     {"heavyiron", "heavyiron <cmd> <file.ho> ...", "Heavy Iron GoodEngine archives (Up, WALL-E, SpongeBob): list, extract, replace an asset, textures as PNG"},

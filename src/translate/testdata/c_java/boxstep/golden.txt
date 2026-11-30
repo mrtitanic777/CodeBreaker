@@ -1,0 +1,263 @@
+// ==== jprogram.h ====
+/* written by CodeBreaker's C back end for Java (cb/translate/backends/c_java) from
+   the program's L2; it runs on jrt.h / jrt.c, the Java library in C. */
+#ifndef JPROGRAM_H
+#define JPROGRAM_H
+
+#include "jrt.h"
+
+typedef struct BoxStep BoxStep;
+
+#endif
+// ==== BoxStep.h ====
+/* BoxStep.h -- BoxStep: its structs and function tables, and what the other files of the program call. */
+#ifndef BOXSTEP_H
+#define BOXSTEP_H
+
+#include "jprogram.h"
+
+struct BoxStep {
+	jobject hdr_;
+	jobject* own;
+};
+struct BoxStep_vt {
+	jobject_vt o_;
+	BoxStep* (*self_)(jobject*);
+};
+extern jobject* BoxStep_counter;
+extern int32_t BoxStep_calls;
+extern jarray* BoxStep_held;
+
+extern const jclass BoxStep_class;
+void BoxStep_init(BoxStep* self);
+BoxStep* BoxStep_new(void);
+int32_t BoxStep_index(void);
+BoxStep* BoxStep_self_(jobject*);
+void BoxStep_main(jarray*);
+void BoxStep_finit(BoxStep* self);
+void BoxStep_clinit(void);
+static inline BoxStep* BoxStep_self__v(jobject* o) { return ((const struct BoxStep_vt*)jrt_vt(o))->self_(o); }
+
+#endif
+// ==== BoxStep.c ====
+/* BoxStep.c -- the code and static data of BoxStep. */
+#include "BoxStep.h"
+
+static jstring* lit_1;
+static jstring* lit_2;
+static jstring* lit_3;
+static jstring* lit_4;
+
+jobject* BoxStep_counter = NULL;
+int32_t BoxStep_calls = 0;
+jarray* BoxStep_held = NULL;
+static bool BoxStep_inited_;
+
+void BoxStep_init(BoxStep* self) {
+	BoxStep_finit(self);
+}
+
+BoxStep* BoxStep_new(void) {
+	BoxStep_clinit();
+	BoxStep* o = (BoxStep*)jrt_alloc(&BoxStep_class);
+	BoxStep_init(o);
+	return o;
+}
+
+int32_t BoxStep_index(void) {
+	BoxStep_clinit();
+	BoxStep_calls++;
+	return 1;
+}
+
+BoxStep* BoxStep_self_(jobject* self_) {
+	BoxStep* self = (BoxStep*)self_;
+	BoxStep_calls++;
+	return self;
+}
+
+void BoxStep_main(jarray* args) {
+	BoxStep_clinit();
+	jobject* volatile i = jrt_box_I(1);
+	volatile int32_t a = jrt_unbox_I((jobject*)((jobject*)jrt_box_step_I((jobject* volatile*)&i, 1, true)));
+	volatile int32_t b = jrt_unbox_I((jobject*)((jobject*)jrt_box_step_I((jobject* volatile*)&i, 1, false)));
+	jobject* volatile c = ((jobject*)jrt_box_step_I((jobject* volatile*)&i, -1, true));
+	jobject* volatile d = ((jobject*)jrt_box_step_I((jobject* volatile*)&i, -1, false));
+	jrt_PrintStream_println_Str(jrt_System_out, jrt_concat(9, jrt_str_I(a), jrt_lit(&lit_1, u" ", 1), jrt_str_I(b), jrt_lit(&lit_1, u" ", 1), jrt_str_O((jobject*)c), jrt_lit(&lit_1, u" ", 1), jrt_str_O((jobject*)d), jrt_lit(&lit_1, u" ", 1), jrt_str_O((jobject*)i)));
+	((jobject*)jrt_box_step_I((jobject* volatile*)&BoxStep_counter, 1, true));
+	jstring* volatile jrt_o1 = NULL;
+	jstring* volatile jrt_o2 = NULL;
+	jrt_PrintStream_println_Str(jrt_System_out, (jrt_o1 = jrt_str_O((jobject*)((jobject*)jrt_box_step_I((jobject* volatile*)&BoxStep_counter, -1, true))), jrt_o2 = jrt_str_O((jobject*)BoxStep_counter), jrt_concat(3, jrt_o1, jrt_lit(&lit_1, u" ", 1), jrt_o2)));
+	BoxStep* volatile o = BoxStep_new();
+	((jobject*)jrt_box_step_J((jobject* volatile*)&((BoxStep*)jrt_nn(BoxStep_self__v((jobject*)o)))->own, 1, true));
+	jrt_PrintStream_println_Str(jrt_System_out, jrt_concat(3, jrt_str_O((jobject*)((BoxStep*)jrt_nn(o))->own), jrt_lit(&lit_1, u" ", 1), jrt_str_I(BoxStep_calls)));
+	((jobject*)jrt_box_step_I((jobject* volatile*)&JA(jobject*, BoxStep_held, BoxStep_index()), 1, true));
+	jrt_PrintStream_println_Str(jrt_System_out, jrt_concat(3, jrt_str_O((jobject*)JA(jobject*, BoxStep_held, 1)), jrt_lit(&lit_1, u" ", 1), jrt_str_I(BoxStep_calls)));
+	jobject* volatile l = jrt_box_J(JRT_LONG_MAX);
+	((jobject*)jrt_box_step_J((jobject* volatile*)&l, 1, true));
+	jobject* volatile m = jrt_box_I(JRT_INT_MAX);
+	((jobject*)jrt_box_step_I((jobject* volatile*)&m, 1, true));
+	jobject* volatile s = jrt_box_S(((int16_t)32767));
+	((jobject*)jrt_box_step_S((jobject* volatile*)&s, 1, true));
+	jobject* volatile y = jrt_box_B(((int8_t)-128));
+	((jobject*)jrt_box_step_B((jobject* volatile*)&y, -1, true));
+	jobject* volatile ch = jrt_box_C(u'a');
+	((jobject*)jrt_box_step_C((jobject* volatile*)&ch, 1, true));
+	jobject* volatile v = jrt_box_D(1.5);
+	((jobject*)jrt_box_step_D((jobject* volatile*)&v, -1, true));
+	jobject* volatile f = jrt_box_F(2.5f);
+	((jobject*)jrt_box_step_F((jobject* volatile*)&f, 1, true));
+	jrt_PrintStream_println_Str(jrt_System_out, jrt_concat(13, jrt_str_O((jobject*)l), jrt_lit(&lit_1, u" ", 1), jrt_str_O((jobject*)m), jrt_lit(&lit_1, u" ", 1), jrt_str_O((jobject*)s), jrt_lit(&lit_1, u" ", 1), jrt_str_O((jobject*)y), jrt_lit(&lit_1, u" ", 1), jrt_str_O((jobject*)ch), jrt_lit(&lit_1, u" ", 1), jrt_str_O((jobject*)v), jrt_lit(&lit_1, u" ", 1), jrt_str_O((jobject*)f)));
+	{
+		jobject* volatile n = jrt_box_I(0);
+		for (; jrt_unbox_I((jobject*)n) < 3; ((jobject*)jrt_box_step_I((jobject* volatile*)&n, 1, true))) {
+			jrt_PrintStream_print_Str(jrt_System_out, jrt_concat(2, jrt_str_O((jobject*)n), jrt_lit(&lit_1, u" ", 1)));
+		}
+	}
+	jrt_PrintStream_println_(jrt_System_out);
+	jobject* volatile total = jrt_box_I(7);
+	jobject* volatile* volatile jrt_place3 = NULL;
+	volatile int32_t jrt_old3 = 0;
+	(jrt_place3 = (jobject* volatile*)&total, jrt_old3 = jrt_unbox_I(*jrt_place3), jrt_old3 += 3, *jrt_place3 = jrt_box_I(jrt_old3), (jobject*)*jrt_place3);
+	jobject* volatile* volatile jrt_place4 = NULL;
+	volatile int32_t jrt_old4 = 0;
+	(jrt_place4 = (jobject* volatile*)&total, jrt_old4 = jrt_unbox_I(*jrt_place4), jrt_old4 *= 2, *jrt_place4 = jrt_box_I(jrt_old4), (jobject*)*jrt_place4);
+	jobject* volatile* volatile jrt_place5 = NULL;
+	volatile int32_t jrt_old5 = 0;
+	(jrt_place5 = (jobject* volatile*)&total, jrt_old5 = jrt_unbox_I(*jrt_place5), jrt_old5 = (int32_t)jrt_div_I(jrt_old5, 3), *jrt_place5 = jrt_box_I(jrt_old5), (jobject*)*jrt_place5);
+	jobject* volatile* volatile jrt_place6 = NULL;
+	volatile int32_t jrt_old6 = 0;
+	(jrt_place6 = (jobject* volatile*)&total, jrt_old6 = jrt_unbox_I(*jrt_place6), jrt_old6 = (int32_t)jrt_rem_I(jrt_old6, 4), *jrt_place6 = jrt_box_I(jrt_old6), (jobject*)*jrt_place6);
+	jobject* volatile* volatile jrt_place7 = NULL;
+	volatile int32_t jrt_old7 = 0;
+	(jrt_place7 = (jobject* volatile*)&total, jrt_old7 = jrt_unbox_I(*jrt_place7), jrt_old7 <<= (3 & 31), *jrt_place7 = jrt_box_I(jrt_old7), (jobject*)*jrt_place7);
+	jobject* volatile* volatile jrt_place8 = NULL;
+	volatile int32_t jrt_old8 = 0;
+	(jrt_place8 = (jobject* volatile*)&total, jrt_old8 = jrt_unbox_I(*jrt_place8), jrt_old8 >>= (1 & 31), *jrt_place8 = jrt_box_I(jrt_old8), (jobject*)*jrt_place8);
+	jobject* volatile* volatile jrt_place9 = NULL;
+	volatile int32_t jrt_old9 = 0;
+	(jrt_place9 = (jobject* volatile*)&total, jrt_old9 = jrt_unbox_I(*jrt_place9), jrt_old9 = (int32_t)jrt_ushr_I(jrt_old9, (1 & 31)), *jrt_place9 = jrt_box_I(jrt_old9), (jobject*)*jrt_place9);
+	jobject* volatile* volatile jrt_place10 = NULL;
+	volatile int32_t jrt_old10 = 0;
+	(jrt_place10 = (jobject* volatile*)&total, jrt_old10 = jrt_unbox_I(*jrt_place10), jrt_old10 ^= 5, *jrt_place10 = jrt_box_I(jrt_old10), (jobject*)*jrt_place10);
+	jobject* volatile* volatile jrt_place11 = NULL;
+	volatile int32_t jrt_old11 = 0;
+	(jrt_place11 = (jobject* volatile*)&total, jrt_old11 = jrt_unbox_I(*jrt_place11), jrt_old11 |= 8, *jrt_place11 = jrt_box_I(jrt_old11), (jobject*)*jrt_place11);
+	jobject* volatile* volatile jrt_place12 = NULL;
+	volatile int32_t jrt_old12 = 0;
+	(jrt_place12 = (jobject* volatile*)&total, jrt_old12 = jrt_unbox_I(*jrt_place12), jrt_old12 &= 12, *jrt_place12 = jrt_box_I(jrt_old12), (jobject*)*jrt_place12);
+	jobject* volatile big = jrt_box_J(1LL);
+	jobject* volatile* volatile jrt_place13 = NULL;
+	volatile int64_t jrt_old13 = 0;
+	(jrt_place13 = (jobject* volatile*)&big, jrt_old13 = jrt_unbox_J(*jrt_place13), jrt_old13 += jrt_unbox_I((jobject*)total), *jrt_place13 = jrt_box_J(jrt_old13), (jobject*)*jrt_place13);
+	jobject* volatile* volatile jrt_place14 = NULL;
+	volatile int64_t jrt_old14 = 0;
+	(jrt_place14 = (jobject* volatile*)&big, jrt_old14 = jrt_unbox_J(*jrt_place14), jrt_old14 <<= (40 & 63), *jrt_place14 = jrt_box_J(jrt_old14), (jobject*)*jrt_place14);
+	jobject* volatile half = jrt_box_D(1.0);
+	jobject* volatile* volatile jrt_place15 = NULL;
+	volatile double jrt_old15 = 0;
+	(jrt_place15 = (jobject* volatile*)&half, jrt_old15 = jrt_unbox_D(*jrt_place15), jrt_old15 /= 4, *jrt_place15 = jrt_box_D(jrt_old15), (jobject*)*jrt_place15);
+	jobject* volatile* volatile jrt_place16 = NULL;
+	volatile double jrt_old16 = 0;
+	(jrt_place16 = (jobject* volatile*)&half, jrt_old16 = jrt_unbox_D(*jrt_place16), jrt_old16 = (double)fmod(jrt_old16, 0.2), *jrt_place16 = jrt_box_D(jrt_old16), (jobject*)*jrt_place16);
+	jobject* volatile small = (jobject*)jrt_box_S((int16_t)30000);
+	small = jrt_box_S((int16_t)((jrt_unbox_S((jobject*)small) + 1)));
+	jobject* volatile next = jrt_box_C(u'x');
+	next = jrt_box_C((char16_t)((jrt_unbox_C((jobject*)next) + 1)));
+	jobject* volatile* volatile jrt_place17 = NULL;
+	volatile int32_t jrt_old17 = 0;
+	(jrt_place17 = (jobject* volatile*)&JA(jobject*, BoxStep_held, BoxStep_index()), jrt_old17 = jrt_unbox_I(*jrt_place17), jrt_old17 += 10, *jrt_place17 = jrt_box_I(jrt_old17), (jobject*)*jrt_place17);
+	jobject* volatile* volatile jrt_place18 = NULL;
+	volatile int64_t jrt_old18 = 0;
+	(jrt_place18 = (jobject* volatile*)&((BoxStep*)jrt_nn(BoxStep_self__v((jobject*)o)))->own, jrt_old18 = jrt_unbox_J(*jrt_place18), jrt_old18 -= 3, *jrt_place18 = jrt_box_J(jrt_old18), (jobject*)*jrt_place18);
+	jobject* volatile* volatile jrt_place19 = NULL;
+	volatile int32_t jrt_old19 = 0;
+	(jrt_place19 = (jobject* volatile*)&BoxStep_counter, jrt_old19 = jrt_unbox_I(*jrt_place19), jrt_old19 *= 3, *jrt_place19 = jrt_box_I(jrt_old19), (jobject*)*jrt_place19);
+	jrt_PrintStream_println_Str(jrt_System_out, jrt_concat(17, jrt_str_O((jobject*)total), jrt_lit(&lit_1, u" ", 1), jrt_str_O((jobject*)big), jrt_lit(&lit_1, u" ", 1), jrt_str_O((jobject*)half), jrt_lit(&lit_1, u" ", 1), jrt_str_O((jobject*)small), jrt_lit(&lit_1, u" ", 1), jrt_str_O((jobject*)next), jrt_lit(&lit_1, u" ", 1), jrt_str_O((jobject*)JA(jobject*, BoxStep_held, 1)), jrt_lit(&lit_1, u" ", 1), jrt_str_O((jobject*)((BoxStep*)jrt_nn(o))->own), jrt_lit(&lit_1, u" ", 1), jrt_str_O((jobject*)BoxStep_counter), jrt_lit(&lit_1, u" ", 1), jrt_str_I(BoxStep_calls)));
+	jobject* volatile shown = jrt_box_I(2);
+	jobject* volatile* volatile jrt_place20 = NULL;
+	volatile int32_t jrt_old20 = 0;
+	jstring* volatile jrt_o21 = NULL;
+	jstring* volatile jrt_o22 = NULL;
+	jrt_PrintStream_println_Str(jrt_System_out, (jrt_o21 = jrt_str_O((jobject*)((jrt_place20 = (jobject* volatile*)&shown, jrt_old20 = jrt_unbox_I(*jrt_place20), jrt_old20 += 5, *jrt_place20 = jrt_box_I(jrt_old20), (jobject*)*jrt_place20))), jrt_o22 = jrt_str_O((jobject*)shown), jrt_concat(3, jrt_o21, jrt_lit(&lit_1, u" ", 1), jrt_o22)));
+	jobject* volatile zero = jrt_box_I(4);
+	{
+		jrt_try t23;
+		jrt_push(&t23);
+		if (setjmp(t23.jb) == 0) {
+			jobject* volatile* volatile jrt_place24 = NULL;
+			volatile int32_t jrt_old24 = 0;
+			(jrt_place24 = (jobject* volatile*)&zero, jrt_old24 = jrt_unbox_I(*jrt_place24), jrt_old24 = (int32_t)jrt_div_I(jrt_old24, jrt_unbox_I((jobject*)zero) - 4), *jrt_place24 = jrt_box_I(jrt_old24), (jobject*)*jrt_place24);
+			jrt_pop(&t23);
+		} else {
+			jrt_pop(&t23);
+			if (jrt_instanceof(t23.ex, &jrt_ArithmeticException_class)) {
+				jrt_Throwable* e = (jrt_Throwable*)t23.ex;
+				jrt_PrintStream_println_Str(jrt_System_out, jrt_concat(2, jrt_lit(&lit_2, u"div ", 4), jrt_str_O((jobject*)zero)));
+			} else {
+				jrt_throw(t23.ex);
+			}
+		}
+	}
+	jobject* volatile absent = NULL;
+	{
+		jrt_try t25;
+		jrt_push(&t25);
+		if (setjmp(t25.jb) == 0) {
+			jobject* volatile* volatile jrt_place26 = NULL;
+			volatile int32_t jrt_old26 = 0;
+			(jrt_place26 = (jobject* volatile*)&absent, jrt_old26 = jrt_unbox_I(*jrt_place26), jrt_old26 += BoxStep_index(), *jrt_place26 = jrt_box_I(jrt_old26), (jobject*)*jrt_place26);
+			jrt_pop(&t25);
+		} else {
+			jrt_pop(&t25);
+			if (jrt_instanceof(t25.ex, &jrt_NullPointerException_class)) {
+				jrt_Throwable* e = (jrt_Throwable*)t25.ex;
+				jrt_PrintStream_println_Str(jrt_System_out, jrt_concat(2, jrt_lit(&lit_3, u"npe before the right side ", 26), jrt_str_I(BoxStep_calls)));
+			} else {
+				jrt_throw(t25.ex);
+			}
+		}
+	}
+	jobject* volatile none = NULL;
+	{
+		jrt_try t27;
+		jrt_push(&t27);
+		if (setjmp(t27.jb) == 0) {
+			((jobject*)jrt_box_step_I((jobject* volatile*)&none, 1, true));
+			jrt_pop(&t27);
+		} else {
+			jrt_pop(&t27);
+			if (jrt_instanceof(t27.ex, &jrt_NullPointerException_class)) {
+				jrt_Throwable* e = (jrt_Throwable*)t27.ex;
+				jrt_PrintStream_println_Str(jrt_System_out, jrt_concat(2, jrt_lit(&lit_4, u"npe ", 4), jrt_str_Z(((jobject*)none == (jobject*)NULL))));
+			} else {
+				jrt_throw(t27.ex);
+			}
+		}
+	}
+}
+
+void BoxStep_finit(BoxStep* self) {
+	self->own = jrt_box_J(10LL);
+}
+
+void BoxStep_clinit(void) {
+	if (BoxStep_inited_) return;
+	BoxStep_inited_ = true;
+	BoxStep_counter = jrt_box_I(5);
+	BoxStep_held = jrt_array_of(sizeof(jobject*), 3, (jobject*[]){jrt_box_I(1), jrt_box_I(2), jrt_box_I(3)});
+}
+
+static const struct BoxStep_vt BoxStep_vt_ = {{jrt_Object_toString, jrt_Object_equals, jrt_Object_hashCode}, (BoxStep* (*)(jobject*))BoxStep_self_};
+const jclass BoxStep_class = {"BoxStep", &jrt_Object_class, sizeof(BoxStep), &BoxStep_vt_, 0, 0, 0};
+
+// ==== jmain.c ====
+/* jmain.c -- the program's entry point: JRT_MAIN names the class whose main runs, else the program's own. */
+#include "jprogram.h"
+#include "BoxStep.h"
+
+int main(int argc, char** argv) {
+	const char* which = getenv("JRT_MAIN");
+	if (which && strcmp(which, "BoxStep") == 0) return jrt_run_main(BoxStep_main, argc, argv);
+	return jrt_run_main(BoxStep_main, argc, argv);
+}

@@ -31,7 +31,7 @@ The engine is a library linked into `codebreaker.exe`; there is no separate `xex
 `codebreaker xex <command>` runs its command line in-process.
 The parsing and the basefile (`xex_file`, `basefile`, LZX decoding, the crypto) are the reader,
 `src/formats/xex/reader.cmake`: compiled into the library `cb_xex`, and into the recompiled-game
-runtime (`src/recompile/x360/runtime_lib`), whose loader (`runtime/src/xex.cpp`) has no parser of its own.
+runtime (the setting `xbox360_runtime`), whose loader (`runtime/src/xex.cpp`) has no parser of its own.
 `test_lzxenc` and `test_sign` are hand-run byte-identity harnesses against samples kept outside
 the repository (`src/formats/xex/_re/`, gitignored).
 
@@ -49,7 +49,7 @@ the repository (`src/formats/xex/_re/`, gitignored).
 | `compress <file> <out> [enc\|unenc]` | LZX-compress |
 | `decompress`, `binary` | uncompressed basic, flat binary basic |
 | `encrypt`, `decrypt` | toggle encryption |
-| `machine <file> <d\|r> <out>` | force devkit or retail |
+| `machine <file> <d\|r> <out>` | force devkit or retail (turning a retail file into a devkit one needs the private key, see below) |
 | `remove-limits <file> <opts> <out>` | a=all m=media r=region z=media id b=bound path d=device id l=min library |
 | `bounding-path <file> <path> <out>` | add a bounding path |
 | `patch <base> <patch.xexp> <out>` | apply a delta patch |
@@ -85,6 +85,11 @@ Recorded nowhere else:
   to a whole granule after encryption.
 - **Devkit signing.** `sig = (PSS · R²)^d mod N` (R = 2^2048, e = 3), every bignum qword-reversed;
   the PSS DB mask is an RC4 keystream keyed by H, not MGF1.
+  CodeBreaker has only the public key, which is all that reading a XEX needs. To sign devkit files, put the private
+  exponent *d* (256 bytes, big-endian) in `devkit_private.key`, in the `keys` folder of CodeBreaker's own folder (in a
+  download, beside `bin`). The setting `xbox360_keys` names another folder to use instead. The key is checked
+  against the public key before it is used. Without it, changing a devkit file leaves its old signature, which no longer
+  matches (the command says so), and `machine` does not turn a retail file into a devkit one.
 - **`machine`** re-wraps the stored title key whether or not the payload is encrypted (guarding
   it on encryption left the key wrapped under the source machine's key, at `sec+0x150`).
 - **`patch`** reads the base header up to `baseHeaderSize`, not `headerTargetSize`, and in the

@@ -23,6 +23,13 @@
 #include <string.h>
 #include <uchar.h>
 
+/* Windows GCC's setjmp records the frame's address, and longjmp then unwinds the stack to it, which can crash inside Windows
+ * (GCC 15 and 16 at -O1). C needs no unwinding, so no frame is recorded and longjmp only puts the registers back. */
+#if defined(__MINGW64__) && defined(__x86_64__)
+#undef setjmp
+#define setjmp(buf) _setjmp((buf), NULL)
+#endif
+
 typedef struct jclass jclass;
 typedef struct jobject { const jclass* cls; } jobject;
 typedef struct jstring jstring;

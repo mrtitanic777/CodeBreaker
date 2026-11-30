@@ -121,14 +121,11 @@ std::string replace_all(std::string text, const std::string& what, const std::st
 }
 
 std::string program_files_x86() {
-    char* value = nullptr;
-    std::size_t length = 0;
     std::string result;
-#ifdef _WIN32
-    if (_dupenv_s(&value, &length, "ProgramFiles(x86)") == 0 && value != nullptr) result = value;
-    if (result.empty() && _dupenv_s(&value, &length, "ProgramFiles") == 0 && value != nullptr) result = value;
-    std::free(value);
-#endif
+    if (const auto value = fs::get_env("ProgramFiles(x86)")) result = *value;
+    if (result.empty()) {
+        if (const auto value = fs::get_env("ProgramFiles")) result = *value;
+    }
     return result;
 }
 

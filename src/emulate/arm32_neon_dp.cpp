@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "emulate/fused_multiply_add.hpp"
 #include "decompile/arm32_neon_dp.hpp"
 #include "decompile/arm_ext.hpp"
 #include "emulate/arm.hpp"
@@ -200,7 +201,7 @@ u32 fpFma(u32 a, u32 b, u32 c, Fx& fx) {   // a * b + c with one rounding
     }
     const double t = twoSumError(p, z, s);
     if (t == 0) return finish(s, fx, false);
-    return finishFused(std::fma(asF(a), asF(b), asF(c)), s, fx, t);
+    return finishFused(fused_multiply_add(asF(a), asF(b), asF(c)), s, fx, t);
 }
 u32 fpMax(u32 a, u32 b, bool is_max, Fx& fx) {
     a = flushIn(a, fx);
@@ -386,7 +387,7 @@ B vfpFma(B a, B b, B c) {
     const bool invalid_product = (inf(a) && zero(b)) || (zero(a) && inf(b));
     for (unsigned i = 0; i < 3; ++i)
         if (nan(ops[i])) return invalid_product && i == 0 ? default_nan : ops[i];
-    const F r = std::fma(std::bit_cast<F>(a), std::bit_cast<F>(b), std::bit_cast<F>(c));
+    const F r = fused_multiply_add(std::bit_cast<F>(a), std::bit_cast<F>(b), std::bit_cast<F>(c));
     return std::isnan(r) ? default_nan : std::bit_cast<B>(r);
 }
 u32 halfFromSingleExact(u32 b) {   // round to nearest, denormals kept, a NaN's payload truncated and quieted

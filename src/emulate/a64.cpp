@@ -1,5 +1,7 @@
 // cb-unity: alone
 // emulate/a64.cpp -- the AArch64 interpreter (emulate/a64.hpp).
+#include "emulate/fp_host.hpp"
+#include "emulate/fused_multiply_add.hpp"
 #include "emulate/a64.hpp"
 
 #include <algorithm>
@@ -931,26 +933,26 @@ std::optional<std::string> Cpu::step() {
             const double a = to_double(R.v[rn].lo, ftype), b = to_double(R.v[rm].lo, ftype);
             double r;
             switch (opcode) {
-                case 0: r = a * b; break;
-                case 1: r = a / b; break;
-                case 2: r = a + b; break;
-                case 3: r = a - b; break;
-                case 4: r = std::isnan(a) || std::isnan(b) ? std::numeric_limits<double>::quiet_NaN() : std::fmax(a, b); break;
-                case 5: r = std::isnan(a) || std::isnan(b) ? std::numeric_limits<double>::quiet_NaN() : std::fmin(a, b); break;
-                case 6: r = std::fmax(a, b); break;   // (maxnm and minnm: a quiet NaN operand loses)
-                case 7: r = std::fmin(a, b); break;
-                default: r = -(a * b); break;
+                case 0: r = fp_mul(a, b); break;
+                case 1: r = fp_div(a, b); break;
+                case 2: r = fp_add(a, b); break;
+                case 3: r = fp_sub(a, b); break;
+                case 4: r = std::isnan(a) || std::isnan(b) ? std::numeric_limits<double>::quiet_NaN() : fp_max(a, b); break;
+                case 5: r = std::isnan(a) || std::isnan(b) ? std::numeric_limits<double>::quiet_NaN() : fp_min(a, b); break;
+                case 6: r = fp_max(a, b); break;   // (maxnm and minnm: a quiet NaN operand loses)
+                case 7: r = fp_min(a, b); break;
+                default: r = -(fp_mul(a, b)); break;
             }
             if (ftype == 0) {
                 // single precision: compute in single so rounding is single's
                 const float fa = static_cast<float>(a), fb = static_cast<float>(b);
                 float fr;
                 switch (opcode) {
-                    case 0: fr = fa * fb; break;
-                    case 1: fr = fa / fb; break;
-                    case 2: fr = fa + fb; break;
-                    case 3: fr = fa - fb; break;
-                    case 8: fr = -(fa * fb); break;
+                    case 0: fr = fp_mul(fa, fb); break;
+                    case 1: fr = fp_div(fa, fb); break;
+                    case 2: fr = fp_add(fa, fb); break;
+                    case 3: fr = fp_sub(fa, fb); break;
+                    case 8: fr = -(fp_mul(fa, fb)); break;
                     default: fr = static_cast<float>(r); break;
                 }
                 R.v[rd] = {std::bit_cast<u32>(fr), 0};
@@ -965,11 +967,11 @@ std::optional<std::string> Cpu::step() {
             const bool o1 = bits(21, 1), o0 = bits(15, 1);
             if (ftype == 0) {
                 const float n = std::bit_cast<float>(static_cast<u32>(R.v[rn].lo)), m = std::bit_cast<float>(static_cast<u32>(R.v[rm].lo)), a = std::bit_cast<float>(static_cast<u32>(R.v[ra].lo));
-                const float r = !o1 && !o0 ? std::fma(n, m, a) : !o1 && o0 ? std::fma(-n, m, a) : o1 && !o0 ? std::fma(-n, m, -a) : std::fma(n, m, -a);
+                const float r = !o1 && !o0 ? fused_multiply_add(n, m, a) : !o1 && o0 ? fused_multiply_add(-n, m, a) : o1 && !o0 ? fused_multiply_add(-n, m, -a) : fused_multiply_add(n, m, -a);
                 R.v[rd] = {std::bit_cast<u32>(r), 0};
             } else {
                 const double n = std::bit_cast<double>(R.v[rn].lo), m = std::bit_cast<double>(R.v[rm].lo), a = std::bit_cast<double>(R.v[ra].lo);
-                const double r = !o1 && !o0 ? std::fma(n, m, a) : !o1 && o0 ? std::fma(-n, m, a) : o1 && !o0 ? std::fma(-n, m, -a) : std::fma(n, m, -a);
+                const double r = !o1 && !o0 ? fused_multiply_add(n, m, a) : !o1 && o0 ? fused_multiply_add(-n, m, a) : o1 && !o0 ? fused_multiply_add(-n, m, -a) : fused_multiply_add(n, m, -a);
                 R.v[rd] = {std::bit_cast<u64>(r), 0};
             }
             break;

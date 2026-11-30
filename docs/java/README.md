@@ -10,7 +10,7 @@ J2CTool, the deterministic Java -> C++03 transpiler, is `codebreaker/java` since
 | the Xbox 360 tooling (`assets`, `xact`, `achievements`, `platform_*`, `sdk`, `vcxproj`, the rewrites) | `codebreaker/java/console/` |
 | `j2ctool/decompile.py` | `codebreaker/decompile/jar.py` |
 | `docs/platform/{canonical,reference,companions,assets}` | `codebreaker/java/platform/` |
-| `docs/platform/notes`, the XDK index | `docs/java/platform-notes`, `docs/java/xdk` |
+| `docs/platform/notes` | `docs/java/platform-notes` (the index of Microsoft's SDK help is not kept here) |
 | `apimap/` | `codebreaker/java/api_maps/` |
 | `python -m j2ctool <tool>` | `codebreaker java <tool>` |
 | the PySide6 window | the terminal interface (`ui`): `java <tool>` from its command palette |

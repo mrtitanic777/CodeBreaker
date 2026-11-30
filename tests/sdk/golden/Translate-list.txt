@@ -3,16 +3,38 @@ Languages:
   cpp03      C++03        writes 
   cpp17      C++17        writes 
   csharp     C#           reads writes from .cs
+  fsharp     F#           writes 
   go         Go           writes 
   java       Java         reads writes from .java
+  kotlin     Kotlin       writes 
+  pascal     Pascal       writes 
   python     Python       reads from .py
   rust       Rust         writes 
+  scala      Scala        writes 
+  vbnet      VB.NET       writes 
+  vb6        Visual Basic 6 writes 
+  objc       Objective-C  writes 
+  swift      Swift        writes 
+  d          D            writes 
+  fortran    Fortran      writes 
+  ada        Ada          writes 
+  zig        Zig          writes 
 Paths:
+  c -> csharp (needs dotnet cc)
+  c -> go (needs clang go)
+  c -> java (needs cxx jdk)
+  c -> rust (needs clang rustc)
+  csharp -> c (needs dotnet cc)
   csharp -> cpp17 (needs dotnet cxx)
   csharp -> csharp (needs dotnet)
+  csharp -> go (needs dotnet go)
+  csharp -> java (needs dotnet jdk)
+  csharp -> rust (needs dotnet rustc)
   java -> c (needs jdk cc)
   java -> cpp17 (needs jdk cxx l2)
   java -> csharp (needs jdk dotnet)
   java -> go (needs jdk go)
   java -> rust (needs jdk rustc)
+  python -> c (needs python cc)
   python -> cpp17 (needs python cxx l2)
+  python -> java (needs python jdk)

@@ -16,6 +16,12 @@
 //   * an array initialiser's nested `new T[]{...}` without a type of its own takes its element type without the tree being changed;
 #include "translate/backends/c_java.hpp"
 
+#include <iostream>
+#include <optional>
+#include <string_view>
+#include <system_error>
+#include <vector>
+
 #include <nlohmann/json.hpp>
 
 #include "core/fs.hpp"
@@ -285,6 +291,70 @@ void runs_as_the_jvm_under_stress(const std::string& name, const std::string& go
     }
 }
 }  // namespace
+
+namespace {
+
+#ifdef _WIN32
+constexpr char kPathSeparator = ';';
+constexpr const char* kGccProgram = "gcc.exe";
+const std::vector<const char*> kMathLibrary;
+#else
+constexpr char kPathSeparator = ':';
+constexpr const char* kGccProgram = "gcc";
+const std::vector<const char*> kMathLibrary{"-lm"};
+#endif
+
+// The first gcc on PATH, else the one of the checkout's toolchains.
+std::optional<std::filesystem::path> gcc_here() {
+    std::error_code ec;
+    const std::string folders = cb::fs::get_env("PATH").value_or("");
+    for (const std::string_view folder : cb::text::split(folders, kPathSeparator)) {
+        if (folder.empty()) continue;
+        const std::filesystem::path file = cb::fs::from_text(std::string(folder)) / kGccProgram;
+        if (std::filesystem::is_regular_file(file, ec)) return file;
+    }
+    const std::filesystem::path ours = cb::testing::data_path("../toolchains/msys2/mingw64/bin") / kGccProgram;
+    if (std::filesystem::is_regular_file(ours, ec)) return ours;
+    return std::nullopt;
+}
+
+}  // namespace
+
+// Windows GCC's setjmp records the frame's address for longjmp to unwind to. With -O1 that could end in an access violation inside
+// Windows, in about half the runs of BoxStep (its first caught exception), and never with clang. So: GCC, and many runs.
+CB_TEST("translate.c_java.exceptions.a_program_built_by_gcc_catches_them_every_time", [] {
+    const std::optional<std::filesystem::path> gcc = gcc_here();
+    if (!gcc) {
+        std::cout << "SKIP no gcc here\n";
+        return;
+    }
+    cb::fs::ScopedTempDir dir("cb-c-java-gcc");
+    const cb::fs::ScopedEnv path("PATH", cb::fs::to_text(gcc->parent_path()) + kPathSeparator + cb::fs::get_env("PATH").value_or(""));   // (its own DLLs)
+    const std::filesystem::path runtime = cb::testing::data_path("../config/translate/runtime/c");
+    const std::string exe = cb::fs::to_text(dir.path() / "program.exe");
+    cb::process::ProcessSpec build;
+    build.argv.push_back(cb::fs::to_text(*gcc));
+    for (const std::string_view flag : cj::kFlags) build.argv.emplace_back(flag);
+    for (const std::string& arg : {"-I" + cb::fs::to_text(runtime), "-I" + cb::fs::to_text(dir.path() / "src"), std::string("-o"), exe}) build.argv.push_back(arg);
+    for (const std::string& source : write_golden_files("c_java/boxstep/golden.txt", dir.path())) build.argv.push_back(source);
+    build.argv.push_back(cb::fs::to_text(runtime / "jrt.c"));
+    for (const char* library : kMathLibrary) build.argv.emplace_back(library);
+    build.timeout = std::chrono::seconds(120);
+    const cb::process::ProcessResult built = cb::process::run(build);
+    if (built.exit_code != 0) std::cerr << cb::as_text(built.err) << std::endl;
+    CB_CHECK(built.exit_code == 0);
+    if (built.exit_code != 0) return;
+    const std::string want = cb::text::replace_all(cb::fs::read_text(data("c_java/boxstep/jvm.txt")), "\r\n", "\n");
+    int right = 0;
+    for (int n = 0; n < 30; ++n) {
+        cb::process::ProcessSpec spec;
+        spec.argv = {exe};
+        spec.timeout = std::chrono::seconds(60);
+        const cb::process::ProcessResult ran = cb::process::run(spec);
+        right += ran.exit_code == 0 && cb::text::replace_all(std::string(cb::as_text(ran.out)), "\r\n", "\n") == want;
+    }
+    CB_CHECK_EQ(right, 30);
+});
 
 CB_TEST("translate.c_java.collector.frees_garbage_and_keeps_what_is_reachable", [] {
     cb::fs::ScopedTempDir dir;
