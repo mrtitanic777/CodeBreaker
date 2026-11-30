@@ -318,7 +318,7 @@ string cb_cfloat(T)(T v)
                 if (p->prim == ir::Prim::F32) suffix = ".0f";
                 if (p->prim == ir::Prim::F64) suffix = ".0";
                 if (p->prim == ir::Prim::U16 && (p->encoding || lang_ == "java")) {
-                    if (*i >= 0x20 && *i < 0x7f && *i != 39 && *i != 92) return {std::string("'") + static_cast<char>(*i) + "'w", kAtom};
+                    if (*i >= 0x20 && *i < 0x7f && *i != 39 && *i != 92) return {std::string("'") + static_cast<char>(*i) + "'", kAtom};
                     return {"cast(wchar) " + std::to_string(*i), kUnary};
                 }
             }
@@ -334,7 +334,14 @@ string cb_cfloat(T)(T v)
             return {s + (p != nullptr && p->prim == ir::Prim::F32 ? "f" : ""), *d < 0 ? kUnary : kAtom};
         }
         if (const auto* s = std::get_if<std::string>(&l.value)) {
-            if (p != nullptr && p->prim == ir::Prim::U16) decline("a character literal (" + where_ + ")");
+            if (p != nullptr && p->prim == ir::Prim::U16) {   // (a character written as text: one ASCII character)
+                if (s->size() == 1 && static_cast<unsigned char>((*s)[0]) < 0x80) {
+                    const int ch = static_cast<unsigned char>((*s)[0]);
+                    if (ch >= 0x20 && ch < 0x7f && ch != 39 && ch != 92) return {std::string("'") + static_cast<char>(ch) + "'", kAtom};
+                    return {"cast(wchar) " + std::to_string(ch), kUnary};
+                }
+                decline("a character literal (" + where_ + ")");
+            }
             return {string_literal(*s), kAtom};
         }
         decline("a literal of a kind with no D form");
@@ -661,7 +668,15 @@ string cb_cfloat(T)(T v)
             }
             ++depth_;
             for (ir::Node* x : c->body) stmt(x);
-            if (!ends(c->body.back())) line(ci + 1 != sw.cases.size() ? "goto case;" : "break;");   // (a case that falls through: D says so)
+            if (!ends(c->body.back())) {   // (a case that falls through: D says so, and `goto case;` skips a default that comes next)
+                bool next_default = false;
+                for (std::size_t cj = ci + 1; cj < sw.cases.size(); ++cj) {
+                    const auto* nc = ir::get<ir::Case>(sw.cases[cj]);
+                    next_default = next_default || nc->is_default;
+                    if (!nc->body.empty()) break;
+                }
+                line(ci + 1 != sw.cases.size() ? (next_default ? "goto default;" : "goto case;") : "break;");
+            }
             --depth_;
             labels.clear();
             pending_default = false;
@@ -678,6 +693,13 @@ string cb_cfloat(T)(T v)
                 const auto* md = ir::get<ir::MethodDecl>(m);
                 if (md != nullptr && md->kind != "ctor" && md->name.value_or("") == name && md->params.size() == arity) return true;
             }
+            std::set<std::string> ifs;
+            all_ifaces(b, ifs);
+            for (const std::string& iq : ifs)
+                for (const ir::Node* m : classes_.at(iq).decl->members) {
+                    const auto* md = ir::get<ir::MethodDecl>(m);
+                    if (md != nullptr && md->kind.value_or("method") == "method" && md->name.value_or("") == name && md->params.size() == arity && !body_stmts(*md).empty() && !(md->sym && md->sym->is_static)) return true;
+                }
             b = base.base_q;
         }
         return false;
@@ -691,7 +713,7 @@ string cb_cfloat(T)(T v)
         }
         return "(" + out + ")";
     }
-    std::vector<ir::Node*> body_stmts(const ir::MethodDecl& md) {
+    std::vector<ir::Node*> body_stmts(const ir::MethodDecl& md) const {
         if (const auto* one = std::get_if<ir::Node*>(&md.body)) {
             if (*one == nullptr) return {};
             if (const auto* b = ir::get<ir::Block>(*one)) return b->stmts;
@@ -779,8 +801,14 @@ string cb_cfloat(T)(T v)
             }
             const std::string sig = mods + (is_void(md->ret) ? "void" : ty(md->ret)) + " " + mname(k.qname, name) + params_text(*md);
             if (k.kind == "interface") {
-                if (!stmts.empty() || is_static) decline("the interface " + k.qname + " has a default or static method " + name);
-                line(sig + ";");
+                if (is_static && !stmts.empty()) {   // (a static method with its body: D allows one in an interface)
+                    line(sig + " {");
+                    braced_stmts(stmts);
+                    line("}");
+                } else {
+                    if (is_static) decline("the interface " + k.qname + " has a static method with no body (" + name + ")");
+                    line(sig + ";");   // (a default method is declared here and written in each class that does not supply its own: D's interfaces cannot hold an overridable body)
+                }
                 continue;
             }
             if (has_mod(md->mods, "abstract") && stmts.empty()) {
@@ -791,8 +819,51 @@ string cb_cfloat(T)(T v)
             braced_stmts(stmts);
             line("}");
         }
+        if (k.kind == "class") default_copies(k);
         --depth_;
         line("}");
+    }
+    // the interfaces a class implements, those they extend included
+    void all_ifaces(const std::string& q, std::set<std::string>& out) const {
+        for (const std::string& i : classes_.at(q).ifaces)
+            if (out.insert(i).second) all_ifaces(i, out);
+    }
+    static bool declares(const Cls& k, const std::string& name, std::size_t arity) {
+        for (const ir::Node* m : k.decl->members) {
+            const auto* md = ir::get<ir::MethodDecl>(m);
+            if (md != nullptr && md->kind.value_or("method") == "method" && md->name.value_or("") == name && md->params.size() == arity && !(md->sym && md->sym->is_static)) return true;
+        }
+        return false;
+    }
+    // a default method of an interface the class implements, written in the class where neither it nor a base class supplies the method
+    void default_copies(const Cls& k) {
+        std::set<std::string> mine, inherited;
+        all_ifaces(k.qname, mine);
+        for (std::string b = k.base_q; !b.empty(); b = classes_.at(b).base_q) all_ifaces(b, inherited);
+        for (const std::string& iq : mine) {
+            if (inherited.contains(iq)) continue;
+            const Cls& ik = classes_.at(iq);
+            for (const ir::Node* m : ik.decl->members) {
+                const auto* md = ir::get<ir::MethodDecl>(m);
+                if (md == nullptr || md->kind.value_or("method") != "method" || (md->sym && md->sym->is_static)) continue;
+                const std::vector<ir::Node*> stmts = body_stmts(*md);
+                if (stmts.empty()) continue;
+                const std::string name = md->name.value_or("");
+                bool provided = false;
+                for (const Cls* c = &k;; c = &classes_.at(c->base_q)) {
+                    if (declares(*c, name, md->params.size())) {
+                        provided = true;
+                        break;
+                    }
+                    if (c->base_q.empty()) break;
+                }
+                if (provided) continue;
+                where_ = ik.qname + "." + name;
+                line((is_void(md->ret) ? "void" : ty(md->ret)) + " " + mname(ik.qname, name) + params_text(*md) + " {");
+                braced_stmts(stmts);
+                line("}");
+            }
+        }
     }
     void braced_stmts(const std::vector<ir::Node*>& stmts) {
         ++depth_;

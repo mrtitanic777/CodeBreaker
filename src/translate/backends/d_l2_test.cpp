@@ -172,3 +172,21 @@ CB_TEST("translate.d_l2.floating_point_text_follows_the_sources_rules", [] {
     CB_CHECK_EQ(out, expected);
     stdfs::remove_all(dir);
 });
+
+// What `translate conform --backend d` proves by running (agrees with the reference): written here, with the construct that made each possible.
+CB_TEST("translate.d_l2.character_literals_a_default_in_the_middle_and_interface_defaults_are_written", [] {
+    struct Case {
+        const char* lang;
+        const char* name;
+        const char* marker;
+    };
+    const Case cases[] = {{"java", "Recursion", "'a'"},                         // a character literal written as text
+                          {"java", "SwitchFallthrough", "goto default;"},       // a case that falls into a default that is not the next `case`
+                          {"java", "InterfaceDefaultBasic", "escribe() {"},      // a default method written in the class that does not supply its own
+                          {"csharp", "InterfaceDefaultBasic", "escribe() {"}};
+    for (const Case& c : cases) {
+        const Written w = write(c.lang, c.name);
+        if (!w.ok || w.text.find(c.marker) == std::string::npos)
+            cb::testing::record_failure(__FILE__, __LINE__, std::string(c.name) + ": expected a program with '" + c.marker + "', got " + (w.ok ? "one without" : "'" + w.why + "'"));
+    }
+});
