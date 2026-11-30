@@ -45,7 +45,8 @@ struct Fake {
         };
         rc.source = dir.path() / "XenonRecomp";
         rc.visual_studio = "C:/VS/Community";
-        rc.runtime_cmake = "C:/cb/src/recompile/x360/x360.cmake";
+        rc.runtime = "C:/runtime";
+        rc.codebreaker = "C:/cb";
         rc.write_basic = [](const stdfs::path& xex, const stdfs::path& out) { fs::write_file(out, fs::read_file(xex)); };
         rc.write_switch_tables = [](const stdfs::path& file, const stdfs::path&, const std::optional<std::string>& analysed) {
             fs::write_text(file, analysed ? "[analysed]\n" : "[none]\n");
@@ -127,7 +128,11 @@ CB_TEST("recompile.x360project.scaffold_writes_the_project", [] {
     CB_CHECK(has(info_cpp, "extern const modules::RecompiledModule g_titleModule = {\n    \"default.xex\","));
     CB_CHECK_EQ(fs::read_text(out / "CMakeLists.txt"),
                 "# Written by CodeBreaker (cb/recompile/x360project.cpp).\ncmake_minimum_required(VERSION 3.20)\nproject(pac_man_c_e CXX)\n"
-                "include(\"C:/cb/src/recompile/x360/x360.cmake\")\n"
+                "set(X360_RUNTIME_DIR \"C:/runtime\")\nset(X360_CODEBREAKER \"C:/cb\")\n"
+                "if (NOT EXISTS \"${X360_RUNTIME_DIR}/x360.cmake\")\n"
+                "    message(FATAL_ERROR \"This game needs the Xbox 360 runtime to build, and it is not at \\\"${X360_RUNTIME_DIR}\\\". "
+                "Set xbox360_runtime in CodeBreaker's settings to the folder with x360.cmake, then convert the game again.\")\n"
+                "endif()\ninclude(\"${X360_RUNTIME_DIR}/x360.cmake\")\n"
                 "x360_title(pac_man_c_e \"${CMAKE_CURRENT_SOURCE_DIR}/src/ppc\" \"${CMAKE_CURRENT_SOURCE_DIR}/src/module_info.cpp\")\n");
     const std::string build_bat = fs::read_text(out / "Build-pac_man_c_e.bat");
     CB_CHECK(has(build_bat, "rem Builds pac_man_c_e with clang-cl and Ninja (written by CodeBreaker). Run: build\\pac_man_c_e.exe assets\r\n"));
@@ -140,6 +145,23 @@ CB_TEST("recompile.x360project.scaffold_writes_the_project", [] {
     CB_CHECK_EQ(fs::read_text(out / "assets" / "media" / "a.bin"), "a");
     CB_CHECK_EQ(fs::read_text(out / "assets" / "readme.txt"), "hello");
     CB_CHECK_EQ(fs::read_text(out / "assets" / "default.xex"), "XEX2 fake");
+});
+
+CB_TEST("recompile.x360project.without_the_runtime_the_project_is_written_and_says_what_is_missing", [] {
+    Fake fake;
+    fake.rc.runtime.clear();
+    const stdfs::path out = fake.dir.path() / "out";
+    (void)scaffold(fake.rc, fake.xex(), out);
+    CB_CHECK(has(fs::read_text(out / "CMakeLists.txt"), "set(X360_RUNTIME_DIR \"\")\n"));
+    CB_CHECK(stdfs::exists(out / "src" / "ppc" / "ppc_func_mapping.cpp"));
+
+    const auto unset = cb::recompile::x360project::runtime_problem({});
+    CB_CHECK(unset && has(*unset, "not set") && has(*unset, "xbox360_runtime"));
+    const stdfs::path folder = fake.dir.path() / "runtime";
+    const auto missing = cb::recompile::x360project::runtime_problem(folder);
+    CB_CHECK(missing && has(*missing, fs::to_text(folder)) && has(*missing, "xbox360_runtime"));
+    fs::write_text(folder / "x360.cmake", "");
+    CB_CHECK(!cb::recompile::x360project::runtime_problem(folder));
 });
 
 CB_TEST("recompile.x360project.the_other_modules_of_a_title_are_translated_and_listed", [] {

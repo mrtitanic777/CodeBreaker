@@ -141,7 +141,7 @@ void Dog::vf3() {
 | **64-bit Windows programs** | C or C++ | Function by function, beside the original |
 | **Windows 3.x programs and DLLs** | C, or assembly for code written that way | By behaviour; some modules are also tested in Windows 95 |
 | **DOS programs and Windows 9x drivers** | C for DOS programs, or assembly with `--asm`; assembly for drivers | Assembly can be rebuilt and compared byte for byte |
-| **Xbox 360 games** | C for single functions, or a C++ project for PC | By behaviour for functions; project builds can also be run |
+| **Xbox 360 games** | C for single functions, or a C++ project for PC ([building it needs a separate runtime](docs/RECOMPILE.md)) | By behaviour for functions; project builds can also be run |
 | **.NET programs and XNA games** | C#; XNA content is also converted | XNA projects can be built and run |
 | **Java programs** (`.class` and `.jar`) | Java, using `codebreaker java fernflower` | Not checked against the original; methods it can't recover are marked |
 | **Console and handheld games** | Assembly for most systems; some also support C | Rebuilt files are compared; some functions are also run |

@@ -212,7 +212,7 @@ std::optional<std::vector<std::string>> import_libraries(const std::filesystem::
 }
 
 bool use_signing_key(const std::filesystem::path& keys_folder) {
-    const std::filesystem::path file = keys_folder / "XEX_devkit_prv.bin";
+    const std::filesystem::path file = keys_folder / "devkit_private.key";
     std::error_code ec;
     if (!std::filesystem::is_regular_file(file, ec)) return false;
     const Bytes d = fs::read_file(file);

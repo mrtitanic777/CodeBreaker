@@ -101,7 +101,7 @@
 <text x="940" y="672" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8b949e" text-anchor="start" font-weight="normal">the typed IR hub: passes,</text>
 <text x="940" y="689.5" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8b949e" text-anchor="start" font-weight="normal">C / C++17 / C++03 back ends</text>
 <rect x="642" y="732" width="272" height="92" rx="9" fill="#1b3d2a" stroke="#3fb950" stroke-width="1.4"/>
-<text x="654" y="756" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" fill="#e6edf3" text-anchor="start" font-weight="600">xenonrecomp/ · rexglue/ · x360/</text>
+<text x="654" y="756" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" fill="#e6edf3" text-anchor="start" font-weight="600">xenonrecomp/ · x360/</text>
 <text x="654" y="776" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.5" fill="#8b949e" text-anchor="start" font-weight="normal">Xbox 360 recompiler and runtime</text>
 <rect x="928" y="732" width="272" height="92" rx="9" fill="#3d2f12" stroke="#d29922" stroke-width="1.4"/>
 <text x="940" y="756" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" fill="#e6edf3" text-anchor="start" font-weight="600">nasm/ · dosexec/</text>

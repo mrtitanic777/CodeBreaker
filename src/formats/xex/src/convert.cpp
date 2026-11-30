@@ -310,8 +310,8 @@ std::vector<uint8_t> convert_machine(const XexFile& x, bool to_devkit) {
     if (to_devkit && !crypto::can_sign_devkit()) {
         const size_t sig = size_t(x.sec_info_offset()) + 8;
         if (sig + 256 > x.raw().size() || !crypto::verify_devkit_sig(&x.raw()[sig]))
-            throw std::runtime_error("making a devkit file needs the devkit private key: put XEX_devkit_prv.bin in the folder of "
-                                     "the setting xbox360_keys (docs/XEX.md)");
+            throw std::runtime_error("making a devkit file needs the devkit private key: put devkit_private.key in CodeBreaker's keys "
+                                     "folder (docs/XEX.md)");
     }
     // -m RE-SERIALIZES the basefile through the same rebuild path as -c, then
     // re-keys and re-signs. It is NOT a header-only transform: on an

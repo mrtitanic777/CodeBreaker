@@ -5,6 +5,7 @@
 #include <format>
 #include <map>
 #include <optional>
+#include <set>
 #include <string_view>
 
 #include "core/error.hpp"
@@ -20,23 +21,6 @@ void put_word(Bytes& bytes, std::size_t at, std::uint32_t w) {
     bytes[at + 1] = static_cast<std::uint8_t>(w >> 16);
     bytes[at + 2] = static_cast<std::uint8_t>(w >> 8);
     bytes[at + 3] = static_cast<std::uint8_t>(w);
-}
-
-// The register settings, as config::kRegisterSettings gives them.
-emit::Settings register_settings() {
-    emit::Settings s;
-    const std::map<std::string_view, bool*> fields = {
-        {"skip_lr", &s.skip_lr},
-        {"skip_msr", &s.skip_msr},
-        {"ctr_as_local", &s.ctr_as_local},
-        {"xer_as_local", &s.xer_as_local},
-        {"reserved_as_local", &s.reserved_as_local},
-        {"cr_as_local", &s.cr_as_local},
-        {"non_argument_as_local", &s.non_argument_as_local},
-        {"non_volatile_as_local", &s.non_volatile_as_local},
-    };
-    for (const config::RegisterSetting& r : config::kRegisterSettings) *fields.at(r.key) = r.value;
-    return s;
 }
 
 std::uint32_t address_of(const config::Addresses& addresses, const std::string& key) {
@@ -58,6 +42,23 @@ discover::Helpers helpers_of(const config::Addresses& a) {
 }
 
 }  // namespace
+
+// The register settings, as config::kRegisterSettings gives them.
+emit::Settings register_settings() {
+    emit::Settings s;
+    const std::map<std::string_view, bool*> fields = {
+        {"skip_lr", &s.skip_lr},
+        {"skip_msr", &s.skip_msr},
+        {"ctr_as_local", &s.ctr_as_local},
+        {"xer_as_local", &s.xer_as_local},
+        {"reserved_as_local", &s.reserved_as_local},
+        {"cr_as_local", &s.cr_as_local},
+        {"non_argument_as_local", &s.non_argument_as_local},
+        {"non_volatile_as_local", &s.non_volatile_as_local},
+    };
+    for (const config::RegisterSetting& r : config::kRegisterSettings) *fields.at(r.key) = r.value;
+    return s;
+}
 
 WordDecoder sleigh_words(const pcode_emit::Translator& translator) {
     return [&translator](std::uint32_t address, std::uint32_t word) {
@@ -129,9 +130,23 @@ Written write_program(const config::Title& title, disassemble::Disassembler& dis
         if (discover::Symbols::Symbol* entry = found.symbols.find(title.image.entry)) entry->name = "_xstart" + options.symbol_suffix;
     }
 
+    // `--limit`: only the first functions are written, and only they and the import thunks are named, so a call to another goes through
+    // the indirect-call table (the project paths never set a limit)
+    const std::size_t count = options.limit ? std::min(*options.limit, found.functions.size()) : found.functions.size();
+    std::set<std::uint32_t> kept;
+    if (options.limit) {
+        for (std::size_t i = 0; i < count; ++i) kept.insert(found.functions[i].base);
+        for (const config::ImportRecord& r : title.imports) {
+            if (r.thunk) kept.insert(r.address);
+        }
+    }
+    const auto named = [&](std::uint32_t address) { return !options.limit || kept.contains(address); };
+
     // the program as the writer sees it
     emit::Program program;
-    for (const auto& [address, symbol] : found.symbols) program.functions.emplace(address, symbol.name);
+    for (const auto& [address, symbol] : found.symbols) {
+        if (named(address)) program.functions.emplace(address, symbol.name);
+    }
     for (const auto& [base, e] : tables) {
         if (!e->reg) throw ParseError("switch tables", 0, 0, std::format("the switch at 0x{:X} has no `r`", base));
         program.switch_tables.emplace(base, emit::SwitchTable{*e->reg, e->labels});
@@ -152,12 +167,14 @@ Written write_program(const config::Title& title, disassemble::Disassembler& dis
     }
     layout.code_begin = code_min;
     layout.code_end = code_max;
-    for (const auto& [address, symbol] : found.symbols) layout.symbols.emplace_back(address, symbol.name);
+    for (const auto& [address, symbol] : found.symbols) {
+        if (named(address)) layout.symbols.emplace_back(address, symbol.name);
+    }
     layout.symbol_suffix = options.symbol_suffix;
     layout.context_header = options.context_header;
 
     const std::vector<discover::ListedFunction>& functions = found.functions;
-    out.functions = functions.size();
+    out.functions = count;
     const auto write = [&](std::size_t i) {
         const discover::ListedFunction& listed = functions[i];
         emit::Function fn;
@@ -182,7 +199,7 @@ Written write_program(const config::Title& title, disassemble::Disassembler& dis
         if (!text) throw ToolError("recompile", 0, "", std::format("the instruction translator declines a word of {} (0x{:X})", fn.name, fn.base));
         return std::move(*text);
     };
-    out.files = emit::write_files(settings, layout, functions.size(), write);
+    out.files = emit::write_files(settings, layout, count, write);
     return out;
 }
 

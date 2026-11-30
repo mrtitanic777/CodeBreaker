@@ -7,13 +7,16 @@ __pycache__/
 /config/app.json
 /config/app.recent.json
 /config/attached_tools.json
+# private keys: never committed (keys\README.txt says what goes there)
+/keys/*
+!/keys/README.txt
+*.key
 # native build output (src/build is source: the build area). The engines inside src that are built by
 # their own tools keep their output beside them: XenonRecomp's (built on demand), the Xbox 360 runtime's tests.
 src/*/build/
 !src/build/
 src/recompile/xenonrecomp/build/
 src/recompile/x360/**/build/
-src/recompile/rexglue/**/build/
 *.obj
 *.o
 

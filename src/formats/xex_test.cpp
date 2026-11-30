@@ -244,7 +244,9 @@ CB_TEST("formats.xex.a_wrong_private_key_is_refused", [] {
     CB_CHECK_EQ(::xex::crypto::can_sign_devkit(), could);
     fs::ScopedTempDir dir("xex-key-test");
     CB_CHECK(!use_signing_key(dir.path()));
-    fs::write_file(dir.path() / "XEX_devkit_prv.bin", Bytes(256, 1));
+    fs::write_file(dir.path() / "XEX_devkit_prv.bin", Bytes(256, 1));   // (its name before 3.0.0's refresh: not read)
+    CB_CHECK(!use_signing_key(dir.path()));
+    fs::write_file(dir.path() / "devkit_private.key", Bytes(256, 1));
     CB_CHECK_THROWS_AS(FormatError, (void)use_signing_key(dir.path()));
 });
 

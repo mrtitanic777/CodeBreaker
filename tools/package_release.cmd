@@ -2,7 +2,7 @@
 rem package_release.cmd VERSION -- the release package, build\release\CodeBreaker-VERSION-win64.zip:
 rem
 rem     the committed source without its tests (git archive honours .gitattributes' export-ignore: tests\, every
-rem     testdata\ folder and *_test.cpp, docs\history\), plus what runs it:
+rem     testdata\ folder and *_test.cpp, docs\history\, and the Xbox 360 runtime with docs\x360\), plus what runs it:
 rem       bin\               codebreaker.exe, the DLLs it loads and the programs it starts (decompiler.exe, pcodecheck.exe)
 rem       src\third_party\bin
 rem
@@ -16,25 +16,33 @@ set NAME=CodeBreaker-%V%-win64
 set REL=%ROOT%\build\release
 set OUT=%REL%\%NAME%
 set EXE=%ROOT%\build
+rem Windows' own tar: another one on PATH (Git's) takes the C: of a path for a remote host
+set TAR=%SystemRoot%\System32\tar.exe
 if not exist "%EXE%\codebreaker.exe" (echo the program is not built: run tools\build_codebreaker_exe.cmd& exit /b 1)
 if exist "%OUT%" rmdir /s /q "%OUT%"
 if exist "%REL%\%NAME%.zip" del /q "%REL%\%NAME%.zip"
 mkdir "%REL%" 2>nul
 
 git -C "%ROOT%" archive --format=tar --prefix=%NAME%/ -o "%REL%\%NAME%.tar" HEAD || exit /b 1
-tar -xf "%REL%\%NAME%.tar" -C "%REL%" || exit /b 1
+"%TAR%" -xf "%REL%\%NAME%.tar" -C "%REL%" || exit /b 1
 del /q "%REL%\%NAME%.tar"
 
 mkdir "%OUT%\bin"
 for %%F in (codebreaker.exe cb_lane_worker.exe cb_observe_worker.exe decompiler.exe pcodecheck.exe unicorn.dll capstone.dll libz3.dll) do copy /y "%EXE%\%%F" "%OUT%\bin\" >nul || exit /b 1
 mkdir "%OUT%\src\third_party\bin" 2>nul
-copy /y "%ROOT%\src\third_party\bin\*" "%OUT%\src\third_party\bin\" >nul
+copy /y "%ROOT%\src\third_party\bin\*" "%OUT%\src\third_party\bin\" >nul || exit /b 1
+if not exist "%OUT%\src\CMakeLists.txt" (echo the package has no source& exit /b 1)
+for %%D in (src\recompile\x360 docs\x360) do if exist "%OUT%\%%D\*" (dir /a-d /b /s "%OUT%\%%D" >nul 2>&1 && (echo %%D must not be in the package& exit /b 1))
 
 rem the folders the archive left empty (testdata\ and tests\ whose files were all left out)
 for /f "delims=" %%D in ('dir /ad /b /s "%OUT%" ^| sort /r') do rd "%%D" 2>nul
+if not exist "%OUT%\keys\README.txt" (echo the package has no keys folder& exit /b 1)
 "%OUT%\bin\codebreaker.exe" help >nul 2>&1 || (echo the packaged program does not start& exit /b 1)
 rem the start-up check made the program's work folder and its knowledge base; neither is part of the package
 if exist "%OUT%\work" rmdir /s /q "%OUT%\work"
 if exist "%OUT%\build" rmdir /s /q "%OUT%\build"
-tar -a -cf "%REL%\%NAME%.zip" -C "%REL%" %NAME% || exit /b 1
+rem no private key may be in the package, and the keys folder holds only its README
+dir /a-d /b /s "%OUT%\*.key" >nul 2>&1 && (echo a .key file must not be in the package& exit /b 1)
+for /f "delims=" %%F in ('dir /a /b "%OUT%\keys"') do if /i not "%%F"=="README.txt" (echo keys\%%F must not be in the package& exit /b 1)
+"%TAR%" -a -cf "%REL%\%NAME%.zip" -C "%REL%" %NAME% || exit /b 1
 echo packaged %REL%\%NAME%.zip

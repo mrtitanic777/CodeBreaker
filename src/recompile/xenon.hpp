@@ -10,7 +10,7 @@
 // needed (VMX128 compares that set CR6, the import library index, symbol suffixes for several modules in one
 // program, MMIO stores, the shared indirect-call table; every change from upstream is listed in
 // src/recompile/xenonrecomp/CHANGES.md). It is the one XenonRecomp: the Xbox 360 Dashboard's line was merged into it. It
-// turns each guest instruction into one C++ statement on a PPCContext; the runtime (src/recompile/x360) supplies the
+// turns each guest instruction into one C++ statement on a PPCContext; the Xbox 360 runtime supplies the
 // kernel, XAM, GPU, audio and input.
 //
 // It is linked into the program (LibXenonRecomp, LibXenonAnalyseMain) and runs in-process (xenon_engine.hpp). The

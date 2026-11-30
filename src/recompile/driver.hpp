@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -39,6 +40,7 @@ struct Options {
     std::string context_header;                  // the runtime's ppc_context.h, copied into the program's
     std::string symbol_suffix;                   // on the fixed symbols (_xstart, the helpers, PPCFuncMappings): one module of several
     bool suffix_function_names = false;          // ... and on sub_<address> (modules that share a load address)
+    std::optional<std::size_t> limit;            // only the first N functions (`recompile --limit`); the project paths never set it
 };
 
 struct Written {
@@ -46,6 +48,9 @@ struct Written {
     std::size_t functions = 0;                   // the functions written (ppc_func_mapping.cpp also maps the imports)
     std::vector<std::string> log;                // what the analysis and the writer had to say (a branch to no known function ...)
 };
+
+// The register settings the program's ppc_config.h states (config::kRegisterSettings).
+emit::Settings register_settings();
 
 // The image as the program loads it: the title's memory with its import records as XenonRecomp's loader left them (each record's
 // word byte-reversed, each function's thunk `nop; nop; nop; blr`), and its sections (executable: code, or IMAGE_SCN_MEM_EXECUTE).

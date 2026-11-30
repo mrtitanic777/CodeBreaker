@@ -5,7 +5,7 @@
 # its own flags (not /W4 /WX).
 #
 # reader.cmake names the parser alone (the reader, the basefile's decryption and decompression) for the recompiled-game
-# runtime, which compiles it with clang-cl (cb/recompile/x360).
+# runtime, which compiles it with clang-cl (the setting xbox360_runtime).
 include("${CMAKE_CURRENT_LIST_DIR}/reader.cmake")
 file(GLOB CB_XEX_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/src/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/src/crypto/*.cpp"
      "${CMAKE_CURRENT_LIST_DIR}/src/compress/*.cpp")

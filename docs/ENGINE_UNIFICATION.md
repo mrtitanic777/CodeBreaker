@@ -14,7 +14,7 @@ and what proves it. Each item's section gets its status as it lands.
 | Translator back ends | `cpp03` (Java), `cpp17` (shim) + `cb_l2`'s `cpp17_core` with rules `cpp17_java`, `cpp17_python`, `csharp_cpp17` (C#), `c` + `c_java` (Java) + `cb_l2`'s C back end (binaries), `csharp` + `csharp_java`, `java`, `go_java`, `rust_java`, `asm` | 28,700 + 15,200 |
 | Emulators | `emulate/pcode` (SLEIGH p-code) and 25 hand-written: a64, allegrex, arm, cp1610, ee, f8, huc6280, i8048, m6502, m6809, m68k, mips, powerpc (+fpu, gekko), r4300, rsp (2026-11-26), sh2, sh4, sm83, tlcs900, v810, w65816, z80; Unicorn as the x86 oracle | |
 | Assemblers | `decompile/engine/sleigh_assembler.cc` and seven of their own: a64, arm, cp1610, mips, ppc, sh, sm83 (`src/build/*_asm`), with x86asm (MASM-compatible) | |
-| Static recompilers | `recompile/x360`, `recompile/xenonrecomp`, `recompile/rexglue` | |
+| Static recompilers | `recompile/x360`, `recompile/xenonrecomp` (`recompile/rexglue` was removed, 2026-11-30) | |
 | Compilers | the OpenWatcom fork (wcc/wcc386), x86cc, each with its own middle | |
 
 The finding that shapes item 1: the "pair" back ends already read L2. `translate::ir` is L2's tree in memory, and `l2.hpp` is only
@@ -101,7 +101,7 @@ directives have no SLEIGH form. Its instruction encoding moves.
 
 ## 5. One recompiler
 
-`recompile/x360`, `xenonrecomp` and `rexglue` become one static recompiler on the shared p-code / L2 core, with each console's
+`recompile/x360`, `xenonrecomp` and `rexglue` (removed 2026-11-30: docs/XBOX360_ENGINE.md, step 1) become one static recompiler on the shared p-code / L2 core, with each console's
 runtime beside it. Tetris, Minecraft and Up must still play on the Xbox 360 at every step. After that it takes any CPU with a
 SLEIGH description.
 
