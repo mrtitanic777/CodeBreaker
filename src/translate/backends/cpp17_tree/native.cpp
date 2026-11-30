@@ -240,7 +240,9 @@ private:
     std::map<std::string, std::size_t> extern_arity_;   // the most arguments a call of each external gives
     std::set<std::string> vector_used_;             // the processor instructions the unit calls that native_vector writes (<immintrin.h>)
     bool vector_types_ = false;                     // the unit holds a 16- or 32-byte value (an array of unknown bytes of that size): `cb_bytes<N>`
-    static bool is_vector_array(const TypeP& t);
+    bool is_vector_array(const TypeP& t) const;
+    std::set<std::string> wide_functions_;          // the functions that use an array of unknown bytes as a value (assigned, cast to): all such arrays are `cb_bytes<N>` in them
+    bool wide_arrays_ = false;                      // (the one being written is one)
     std::set<std::string> pseudo_;                  // what the engine names for a processor instruction (cpuid, a vector operation): there is no function of that name
     std::string stdcall_word() const { return std::string(c_mode_ ? "uint32_t" : "std::uint32_t"); }
     bool used_end_label_ = false;
@@ -280,9 +282,10 @@ std::string Writer::base_type(const TypeP& t) {
 }
 
 // A processor register's bytes: an array of 16 or 32 unknown bytes (the engine's `xunknown1 [16]`). It is a value in C++ (copied, passed, returned), as the register is.
-bool Writer::is_vector_array(const TypeP& t) {
+bool Writer::is_vector_array(const TypeP& t) const {
     const auto* a = t ? std::get_if<ir::ArrayType>(&t->body) : nullptr;
-    if (a == nullptr || !a->count || (*a->count != 16 && *a->count != 32)) return false;   // (a processor register's width: other sizes are buffers the program takes the address of)
+    if (a == nullptr || !a->count) return false;
+    if (*a->count != 16 && *a->count != 32 && !(wide_arrays_ && *a->count >= 2 && *a->count <= 64)) return false;   // (a processor register's width: other sizes are buffers the program takes the address of, unless the function makes values of them)
     const auto* e = a->elem ? std::get_if<ir::ClassType>(&a->elem->body) : nullptr;
     return e != nullptr && e->name == "xunknown1";
 }
@@ -391,6 +394,24 @@ void Writer::collect_units() {
     for (Node* f : functions_) function_by_name_[ir::get<ir::MethodDecl>(f)->name.value_or("")] = f;
     for (Node* g : globals_)
         if (const auto* f = ir::get<ir::FieldDecl>(g); f != nullptr && f->sym) global_types_[f->sym->name] = f->type;
+    {   // (a function that assigns an array of unknown bytes, or makes one from a number: those arrays are values in it)
+        const auto bytes_array = [](const TypeP& t) {
+            const auto* a = t ? std::get_if<ir::ArrayType>(&t->body) : nullptr;
+            const auto* e = a != nullptr && a->elem ? std::get_if<ir::ClassType>(&a->elem->body) : nullptr;
+            return a != nullptr && a->count && *a->count >= 2 && *a->count <= 64 && e != nullptr && e->name == "xunknown1";
+        };
+        const auto named = [&](Node* x) { const auto* nm = ir::get<ir::Name>(x); return nm != nullptr && nm->sym ? nm->sym->type : TypeP(); };
+        for (Node* f : functions_)
+            for (Node* x : ir::walk(f)) {
+                bool value = false;
+                if (const auto* c = ir::get<ir::Cast>(x)) value = bytes_array(x->type) && !ir::is<ir::Name>(c->x);
+                else if (const auto* a = ir::get<ir::Assign>(x); a != nullptr && !a->op) value = bytes_array(named(a->target)) || bytes_array(a->target ? a->target->type : TypeP()) || bytes_array(named(a->value));
+                if (value) {
+                    wide_functions_.insert(ir::get<ir::MethodDecl>(f)->name.value_or(""));
+                    break;
+                }
+            }
+    }
     for (Node* n : classes_) walk_types(n);
     for (Node* n : functions_) walk_types(n);
     for (Node* n : globals_) walk_types(n);
@@ -641,6 +662,11 @@ void Writer::write_prototype(Node* node) {
 bool Writer::write_function_body(Node* node, bool want_head) {
     const auto& m = *ir::get<ir::MethodDecl>(node);
     where_ = m.name.value_or("");
+    wide_arrays_ = wide_functions_.contains(where_) && !c_mode_;
+    struct EndWide {
+        bool& flag;
+        ~EndWide() { flag = false; }
+    } end_wide{wide_arrays_};
     local_types_.clear();
     ret_type_ = m.ret;
     for (Node* n : ir::walk(node))
@@ -990,7 +1016,8 @@ Node* Writer::fold_piece(Node* object, long& extra) {
 }
 
 TypeP Writer::element_of(const ir::Index& ix) {
-    TypeP at = ix.arr ? ix.arr->type : TypeP();
+    TypeP at = ir::is<ir::Name>(ix.arr) ? type_of(ix.arr) : TypeP();   // (a variable is indexed as what it is declared)
+    if (!at) at = ix.arr ? ix.arr->type : TypeP();
     if (!at) at = type_of(ix.arr);
     if (at) {
         if (const auto* p = std::get_if<ir::PtrType>(&at->body)) return p->to;
@@ -1001,7 +1028,14 @@ TypeP Writer::element_of(const ir::Index& ix) {
 
 TypeP Writer::type_of(Node* n) {
     if (n == nullptr) return TypeP();
-    if (const auto* ix = ir::get<ir::Index>(n)) return element_of(*ix);   // (an Index's own type is the pointer's)
+    if (const auto* ix = ir::get<ir::Index>(n)) {   // (an Index's own type is the element's when what is indexed is a number; else what the pointer or array holds)
+        const TypeP held = type_of(ix->arr);
+        if (held && (is_prim(held) || is_scalar_class(held)) && !is_ptr(held) && n->type && !std::holds_alternative<ir::VoidType>(n->type->body)) return n->type;
+        return element_of(*ix);
+    }
+    if (const auto* u = ir::get<ir::Unary>(n); u != nullptr && u->op == "&" && !u->postfix) {   // (the address of a place is a pointer to what the place is)
+        if (const TypeP of = type_of(u->x); of && !std::holds_alternative<ir::VoidType>(of->body) && !std::holds_alternative<ir::ArrayType>(of->body)) return ir::pointer_to(of);
+    }
     if (const auto* sel = ir::get<ir::Select>(n); sel != nullptr && sel->sym && sel->obj != nullptr) {   // a member of a structure the program recovered: as the structure declares it
         Node* object = sel->obj;
         if (const auto* u = ir::get<ir::Unary>(object); u != nullptr && u->op == "*" && !u->postfix) object = u->x;
@@ -1017,6 +1051,13 @@ TypeP Writer::type_of(Node* n) {
                 for (const ir::RecordField& f : written->fields)
                     if (!f.pad && f.name == sel->sym->name && f.type) return f.type;
             }
+    }
+    if (const auto* b = ir::get<ir::Binary>(n); b != nullptr && (b->op == "+" || b->op == "-")) {   // (a pointer moved by a number is the kind of pointer it was, whatever the engine says the sum is)
+        const TypeP lt = type_of(b->left);
+        if (lt && is_ptr(lt) && std::get<ir::PtrType>(lt->body).to && !std::holds_alternative<ir::VoidType>(std::get<ir::PtrType>(lt->body).to->body)) {
+            const TypeP rt = type_of(b->right);
+            if (!(rt && is_ptr(rt))) return lt;
+        }
     }
     if (const auto* call = ir::get<ir::Call>(n); call != nullptr && !call->sym && call->target != nullptr)   // (a call of a function the program has: what that function returns)
         if (const auto* tn = ir::get<ir::Name>(call->target); tn != nullptr && tn->sym)
@@ -1160,6 +1201,10 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                 return "*" + mk_cast((at ? type_text(at) : strip_std(word_)) + " *", expr(u->x));
             }
         }
+        if (op == "&" && !u->postfix && !c_mode_ && e->type && is_ptr(e->type) && (ir::is<ir::Unary>(u->x) || ir::is<ir::Index>(u->x) || ir::is<ir::Select>(u->x))) {   // (the address of a place, as the pointer the engine says it is)
+            prec = kPostfix;
+            return mk_cast(type_text(e->type), "&" + expr(u->x, kUnary));
+        }
         return op + expr(u->x, kUnary);
     }
     if (const auto* b = ir::get<ir::Binary>(e)) {
@@ -1177,6 +1222,11 @@ std::string Writer::expr_inner(Node* e, int& prec) {
             const auto plain = [&](Node* x) { const TypeP t = type_of(x); return t && (is_prim(t) || is_scalar_class(t)) && !is_ptr(t); };
             if (null_lit(b->left) && plain(b->right)) return "0 " + b->op + " " + expr(b->right, prec + 1);
             if (null_lit(b->right) && plain(b->left)) return expr(b->left, prec) + " " + b->op + " 0";
+        }
+        if (!c_mode_ && (b->op == "<" || b->op == "<=" || b->op == ">" || b->op == ">=" || b->op == "==" || b->op == "!=")) {   // (pointers of unlike kinds: the numbers they are)
+            const TypeP lt = type_of(b->left), rt = type_of(b->right);
+            if (lt && rt && is_ptr(lt) && is_ptr(rt) && !(*lt == *rt) && std::get<ir::PtrType>(lt->body).to && std::get<ir::PtrType>(rt->body).to && !std::holds_alternative<ir::VoidType>(std::get<ir::PtrType>(lt->body).to->body) && !std::holds_alternative<ir::VoidType>(std::get<ir::PtrType>(rt->body).to->body))
+                return "cb_num(" + expr(b->left) + ") " + b->op + " cb_num(" + expr(b->right) + ")";
         }
         if (b->op == "<" || b->op == "<=" || b->op == ">" || b->op == ">=") {   // (a pointer against a number: the pointer as the number it is)
             const auto addressy = [&](Node* x) { const TypeP t = type_of(x); return t && (is_ptr(t) || std::holds_alternative<ir::ArrayType>(t->body)); };
@@ -1253,8 +1303,8 @@ std::string Writer::expr_inner(Node* e, int& prec) {
             const TypeP want = type_of(a->target);
             if (address || (number && (!want || is_ptr(want)))) return expr(place, kUnary) + " = " + (c_mode_ ? expr(a->value) : "cb_cast<std::remove_reference_t<decltype(" + expr(place) + ")>>(" + expr(a->value, kAssign + 1) + ")");
         }
-        if (!a->op && !c_mode_ && ir::is<ir::Lit>(a->value) && !is_zero_lit(a->value) && !std::holds_alternative<std::string>(ir::get<ir::Lit>(a->value)->value) && (ir::is<ir::Index>(a->target) || ir::is<ir::Select>(a->target) || ir::is<ir::Unary>(a->target))) {   // (a number into a place that is a pointer)
-            const TypeP want = type_of(a->target);
+        if (!a->op && !c_mode_ && ir::is<ir::Lit>(a->value) && !is_zero_lit(a->value) && !std::holds_alternative<std::string>(ir::get<ir::Lit>(a->value)->value) && (ir::is<ir::Index>(place) || ir::is<ir::Select>(place) || ir::is<ir::Unary>(place))) {   // (a number into a place that is a pointer)
+            const TypeP want = type_of(place);
             if (want && is_ptr(want)) return expr(place, kUnary) + " = cb_cast<std::remove_reference_t<decltype(" + expr(place) + ")>>(" + expr(a->value, kAssign + 1) + ")";
         }
         if (!a->op && !c_mode_) {   // (what the program says is a pointer where a number is, or the other way, or one whose kind is not known here: converted to what the target is)
@@ -1917,6 +1967,7 @@ Output Writer::run() {
             for (const ir::RecordField& f : r->fields) vector_types_ = vector_types_ || is_vector_array(f.type);
         for (Node* g : globals_)
             if (const auto* f = ir::get<ir::FieldDecl>(g); f != nullptr) vector_types_ = vector_types_ || is_vector_array(f->type);
+        vector_types_ = vector_types_ || !wide_functions_.empty();
         if (!vector_used_.empty() || vector_types_) {
             line("// processor registers and instructions");
             const auto block = [&](const std::string& text) {

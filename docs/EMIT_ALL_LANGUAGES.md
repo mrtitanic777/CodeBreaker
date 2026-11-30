@@ -146,8 +146,8 @@ A program written in C++ comes back as a `.cpp` whatever its size, with every fu
 
 Measured (the snapshot build; "kept as C" = the companion's functions, of which "raw" are tier 3): zoo, catches and strings (x64 and x86; zoo and catches at /O2 too; strings at /Od) compile with the companion linked
 beside the C++ and behave the same as the originals (`engine.native_cpp.*`). Functions written / kept as C / raw: zoo x64 /Od 58 / 0 / 0, zoo x86 /O2 63 / 4 / 3, strings x64 /Od 55 / 0 / 0, strings x86 /Od 61 / 5 / 4,
-msvc2017_mixed (x86, 1,406 functions) 917 written / 22 kept as C / 1 raw (was 1,400 / 55 / 18: the C runtime's 489 functions are identified by signature and called by name, they are no longer written), Sea of Thieves'
-launcher (6,312 functions) 140 in the companion and 45 raw (was 347 and 131; 185 kept as C of 478; the C++ and the companion both compile with Visual C++ `/Zs`; 4 rounds, 1 min 23 s with the engine's decompile cached).
+msvc2017_mixed (x86, 1,406 functions) 917 written / 10 kept as C / 1 raw (was 1,400 / 55 / 18: the C runtime's 489 functions are identified by signature and called by name, they are no longer written), Sea of Thieves'
+launcher (6,312 functions) 67 in the companion and 27 raw (was 347 and 131; 94 kept as C of 478; the C++ and the companion both compile with Visual C++ `/Zs`; 5 rounds, 1 min 47 s with the engine's decompile cached).
 What took them down: a member read through the structure the program writes (a name's first version is the one printed, so the expression's own record is no guide), an implicit conversion between a number and a pointer
 written out, `true` and `false` in C, a math or string function of the library no longer taken for an instruction; then (third session) the C runtime of an x86 program identified, not decompiled
 (`identify --learn` of Visual C++ 14.16's libvcruntime, libcmt, msvcrt and the Universal CRT's libucrt for x86: 3,489 rows; an identified function of those libraries is named as the library names it and called by name; the compiler's
@@ -162,17 +162,18 @@ function (336 forms: the SSE to SSE4.2, SSSE3 and AVX/AVX2 integer and floating-
 `rdtsc`) is an inline function over the `<immintrin.h>` intrinsic, an immediate a template argument (`pshuflw<0x1b>(a, b)`). `engine.native_vector.*` compiles all of them in one probe program, calls each on random registers
 and compares the bytes with the emulator's implementation of the same instruction (`emulate/cpu/pcode_ops_x86`, which is held to Unicorn's): 2,860 calls, none differs; the estimates (`rcpps`, `rsqrtps`) are not compared
 (the processors differ in their low bits). The emulator reads a shift count of 16 bytes whose upper quadword is not zero as a count of 2^64 (the processor reads the lower quadword only); the test gives it counts of the lower
-quadword. A 16/32-byte array is the register everywhere in C++; one of another size (8, 64: the engine's `xunknown1 [8]` for a value) stays an array, the program takes the address of such buffers (a `std::string`'s storage)
-and a struct would not decay.
+quadword. A 16/32-byte array is the register everywhere in C++; one of another size is an array (the program takes the address of such buffers, a `std::string`'s storage, and a struct would not decay) unless the function
+assigns an array of unknown bytes or makes one from a number (`xunknown1 [8]` for a value, `ZEXT1664`): in that function every such array of 2 to 64 bytes is `cb_bytes<N>`. What a variable is, is what it is declared (a global, an element of
+a variable), a pointer moved by a number is its kind of pointer, the address of a place is a pointer to what the place is, a number into a place that is a pointer is converted, pointers of unlike kinds in an order are numbers.
 `CB_CPP_CHECK_KEEP=<dir>` writes `raw_reasons.txt` (why a function is kept as the decompiler's text) and `moved_reasons.txt` (what Visual C++ said of the first error of each function that left C++).
-What is left raw: of the launcher's 45, 7 hold a register's bytes in C (the C++ fails on them for a reason the list names), 8 an instruction in C (`vblendvpd`, `vpsubq`, `pshufb` ... in functions the C++ refused), 5 a cast to an array type,
-4 a pointer difference, 3 a cast of a number to a structure pointer, 3 an assignment to a conversion, 2 a `try` in C, the rest single causes; msvc2017_mixed's one is an x87 helper of the Universal CRT (`fscale`, `f2xm1`) of a version older than the
-two learned (10.0.22621 and 10.0.26100: the SDK the program was built with is not on the machine), which the signatures do not name. errors.cpp (classes without virtuals) compiles and does not behave the same yet (open item 3).
+What is left raw: the launcher's 27 are 4 pointer differences (`-8ull - p[-1]` of an element the writer types as a number), 5 stores of a 16- or 32-byte value into a byte of an array of registers (`p[6][0] = (xunknown1 [16])x`: the
+engine's notation for a lane write), 2 `&` of a register constant against an array of the stack, `(array + 48) = v`, `(&g)[i]` of a global, a `goto` into a `try` scope, a number from a helper into a pointer, and single causes; msvc2017_mixed's one is an
+x87 helper of the Universal CRT (`fscale`, `f2xm1`) of a version older than the two learned (10.0.22621 and 10.0.26100: the SDK the program was built with is not on the machine), which the signatures do not name. errors.cpp (classes without virtuals) compiles and does not behave the same yet (open item 3).
 
 ### Hand-over: native C++ (2026-11-29)
 
 Open, in this order:
-1. Bring "kept raw" to zero (launcher 45, msvc2017_mixed 1; was 131 and 18), and the functions kept as C down (launcher 185, was 478; msvc2017_mixed 23, was 55). The Sea of Thieves session's `c_text_x64` machinery (`as_cpp_function`,
+1. Bring "kept raw" to zero (launcher 27, msvc2017_mixed 1; was 131 and 18), and the functions kept as C down (launcher 94, was 478; msvc2017_mixed 10, was 55). The Sea of Thieves session's `c_text_x64` machinery (`as_cpp_function`,
    the C++ header of `compilable_x64`) was looked at and not wired in: its header reads globals and imports at the original image's absolute addresses (it builds beside the original), so a standalone program built from it would read
    the wrong memory, silently. Done: the x86 C runtime by signature, the vector registers and instructions as intrinsics (above), the small classes that were 71 of the launcher's raw ones. What is left, from `raw_reasons.txt` and
    `moved_reasons.txt` of a `CB_CPP_CHECK_KEEP` run (a tool to see each function's C++ errors alone: compile `round0.cpp`'s header and the function in its own file with `cl /Zs`): arrays of unknown bytes of 8, 64 ... as values (a per-variable
