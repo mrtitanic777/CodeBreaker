@@ -187,7 +187,7 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
         k.sname = sanitized(k.qname);
         k.lang = lang;
         k.kind = c.kind.value_or("class");
-        if (k.kind != "class" && k.kind != "struct") decline("the " + k.kind + " " + k.qname + " has no Swift form here (protocols and enumerations are not written yet)");
+        if (k.kind != "class" && k.kind != "struct" && !(k.kind == "enum" && lang == "java")) decline("the " + k.kind + " " + k.qname + " has no Swift form here (protocols and enumerations are not written yet)");
         if (!c.typeparams.empty() || !c.tparams.empty()) decline("the generic class " + k.qname);
         classes_[k.qname] = k;
         class_order_.push_back(k.qname);
@@ -201,11 +201,36 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
                     if (const auto* c = ir::get<ir::ClassDecl>(t)) gather(*c, u->lang.value_or("java"));
         for (auto& [q, k] : classes_) {
             const auto* e = class_type_of(k.decl->extends);
-            if (e != nullptr && classes_.contains(e->name)) k.base_q = e->name;
+            if (k.kind == "enum") {   // (an enum is a class of the program that starts with its constants made)
+            } else if (e != nullptr && classes_.contains(e->name)) k.base_q = e->name;
             else if (e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object" && e->name != "System.ValueType" && e->name != "java.lang.Record")
                 decline("the class " + q + " extends the library class " + e->name + " (exceptions are not written)");
             if (!k.decl->implements.empty()) decline("the class " + q + " implements an interface (protocols are not written yet)");
         }
+    }
+    const Cls* enum_of(const ir::TypeP& t) const {
+        const auto* c = class_type_of(t);
+        const Cls* k = c != nullptr ? find_class(c->name) : nullptr;
+        return k != nullptr && k->kind == "enum" ? k : nullptr;
+    }
+    bool declares(const Cls& k, const std::string& name) const {
+        for (const ir::Node* m : k.decl->members) {
+            const auto* md = ir::get<ir::MethodDecl>(m);
+            if (md != nullptr && md->kind.value_or("method") == "method" && md->name.value_or("") == name && md->params.empty()) return true;
+        }
+        return false;
+    }
+    std::size_t enum_ordinal(const Cls& k, const ir::Node* label) const {
+        ir::SymP sym;
+        if (const auto* sl = ir::get<ir::Select>(label)) sym = sl->sym;
+        else if (const auto* nm = ir::get<ir::Name>(label)) sym = nm->sym;
+        std::size_t i = 0;
+        for (const ir::Node* m : k.decl->members)
+            if (const auto* ec = ir::get<ir::EnumConst>(m)) {
+                if (sym && ec->sym->name == sym->name) return i;
+                ++i;
+            }
+        decline("a case label that is not a constant of the enumeration (" + where_ + ")");
     }
     const Cls* find_class(const std::string& q) const {
         const auto it = classes_.find(q);
@@ -250,7 +275,7 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
     bool is_class_type(const ir::TypeP& t) const {
         const auto* c = class_type_of(t);
         const Cls* k = c ? find_class(c->name) : nullptr;
-        return k != nullptr && k->kind == "class";
+        return k != nullptr && (k->kind == "class" || k->kind == "enum");
     }
     std::string elem_ty(const ir::TypeP& t) {   // (an element of a class type is an optional: the box's array starts with no objects)
         if (is_class_type(t)) return find_class(class_type_of(t)->name)->sname + "?";
@@ -336,6 +361,10 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
     Ex expr_of(ir::Node*, const ir::Name& n) {
         if (n.sym->kind == ir::SymKind::Local || n.sym->kind == ir::SymKind::Param) return {ident(n.sym->name), kAtom};
         if (n.sym->kind == ir::SymKind::Field) return {"self." + field_name(n.sym->name), kPost};
+        if (n.sym->kind == ir::SymKind::EnumConst) {
+            const Cls* k = find_class(n.sym->owner.value_or(""));
+            if (k != nullptr) return {k->sname + "." + field_name(n.sym->name), kPost};
+        }
         decline("the name " + n.sym->name + " has no Swift form (" + where_ + ")");
     }
     Ex expr_of(ir::Node*, const ir::Select& s) {
@@ -390,6 +419,7 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
         const auto* rp = prim_of(result);
         if (op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=") {
             if (is_string(l->type) && is_string(r->type) && (op == "==" || op == "!=")) return {expr(l).at(kRel + 1) + " " + op + " " + expr(r).at(kRel + 1), kEq};
+            if ((op == "==" || op == "!=") && is_class_type(l->type) && is_class_type(r->type)) return {expr(l).at(kRel + 1) + (op == "==" ? " === " : " !== ") + expr(r).at(kRel + 1), kEq};
             // both sides as the wider of the two
             const auto* lp = prim_of(l->type);
             const auto* rr = prim_of(r->type);
@@ -510,6 +540,11 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
                 body += "\\(" + expr(p).at(kOr) + " ? \"True\" : \"False\")";
                 continue;
             }
+            if (const Cls* en = enum_of(p->type)) {
+                if (declares(*en, "toString")) decline("an enumeration with its own toString (" + where_ + ")");
+                body += "\\(" + expr(p).at(kPost) + ".cb_name)";
+                continue;
+            }
             if (pp == nullptr && !is_string(p->type)) decline("a value of that type in text (" + where_ + ")");
             body += "\\(" + expr(p).code + ")";
         }
@@ -530,7 +565,10 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
             return {expr(c.target).at(kRel + 1) + " == " + expr(c.args[0]).at(kRel + 1), kEq};
         if ((owner == "java.lang.Math" || owner == "System.Math") && (name == "abs" || name == "Abs") && prim_of(c.args.at(0)->type) != nullptr && integral(prim_of(c.args[0]->type)->prim))
             return {"abs(" + expr(c.args[0]).code + ")", kAtom};
+        if (const Cls* en = c.target != nullptr && !ir::is<ir::TypeName>(c.target) ? enum_of(c.target->type) : nullptr; en != nullptr && c.args.empty() && (name == "ordinal" || name == "name" || name == "toString") && !declares(*en, name))
+            return {expr(c.target).at(kPost) + (name == "ordinal" ? ".cb_ordinal" : ".cb_name"), kPost};
         const Cls* ok = find_class(owner);
+        if (ok != nullptr && ok->kind == "enum" && c.sym->is_static && c.args.empty() && name == "values") return {ok->sname + ".cb_values", kPost};
         if (ok == nullptr) decline("the library member " + owner + "." + name + " has no Swift form here (" + where_ + ")");
         if (c.sym->varargs) decline("a method with a variable number of arguments (" + where_ + ")");
         const std::string args = args_text(c.args, c.sym);
@@ -696,13 +734,14 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
     }
     void stmt_of(ir::Node*, const ir::Switch& sw) {
         if (sw.lifted || is_string(sw.expr->type)) decline("a switch on strings or a nullable (" + where_ + ")");
-        line("switch " + expr(sw.expr).code + " {");
+        const Cls* en = enum_of(sw.expr->type);
+        line("switch " + (en != nullptr ? expr(sw.expr).at(kPost) + ".cb_ordinal" : expr(sw.expr).code) + " {");
         bool has_default = false;
         std::vector<std::string> labels;
         bool pending_default = false;
         for (std::size_t ci = 0; ci < sw.cases.size(); ++ci) {
             const auto* c = ir::get<ir::Case>(sw.cases[ci]);
-            for (ir::Node* l : c->labels) labels.push_back(expr(l).code);
+            for (ir::Node* l : c->labels) labels.push_back(en != nullptr ? std::to_string(enum_ordinal(*en, l)) : expr(l).code);
             for (const auto& [lo, hi] : c->ranges) labels.push_back(std::to_string(lo) + "..." + std::to_string(hi));
             if (c->is_default) pending_default = true;
             if (c->body.empty()) continue;
@@ -810,9 +849,26 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
                 const ir::TypeP type = f->type ? f->type : f->sym->type;
                 std::string init = f->init != nullptr ? coerce(f->init, type).code : default_value(type);
                 line(std::string(f->sym->is_static ? "static " : "") + "var " + field_name(f->sym->name) + ": " + ty(type) + " = " + init);
+            } else if (const auto* ec = ir::get<ir::EnumConst>(m); ec != nullptr && k.kind == "enum") {
+                if (ec->body != nullptr) decline("an enumeration constant with a body of its own (" + k.qname + ")");
             } else if (ir::is<ir::Property>(m) || ir::is<ir::EnumConst>(m)) {
                 decline("a property or enumeration constant (" + k.qname + ")");
             }
+        }
+        if (k.kind == "enum") {   // the constants (made on first use, with their names and ordinals) and `values()`
+            std::string all;
+            std::size_t n = 0;
+            line("var cb_name: String = \"\"");
+            line("var cb_ordinal: Int32 = 0");
+            for (const ir::Node* m : c.members)
+                if (const auto* ec = ir::get<ir::EnumConst>(m)) {
+                    const std::string f = field_name(ec->sym->name);
+                    line("static let " + f + ": " + k.sname + " = { let o = " + k.sname + args_text(ec->args, ec->ctor) + "; o.cb_name = \"" + ec->sym->name + "\"; o.cb_ordinal = " + std::to_string(n) + "; return o }()");
+                    all += (n ? ", " : "") + k.sname + "." + f;
+                    ++n;
+                }
+            arrays_ = true;
+            line("static let cb_values: CBArray<" + k.sname + "?> = CBArray<" + k.sname + "?>([" + all + "] as [" + k.sname + "?])");
         }
         for (const ir::Node* m : c.members) {
             const auto* md = ir::get<ir::MethodDecl>(m);

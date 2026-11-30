@@ -112,7 +112,7 @@ CB_TEST("translate.d_l2.what_has_no_faithful_form_is_declined_with_its_reason", 
         const char* name;
         const char* reason;
     };
-    const Case cases[] = {{"csharp", "Properties", "property"}, {"java", "Generics", "generic"}, {"java", "Enums", "enum"}, {"java", "Lambdas", "generic"},
+    const Case cases[] = {{"csharp", "Properties", "property"}, {"java", "Generics", "generic"}, {"java", "Enums", "compareTo"}, {"java", "Lambdas", "generic"},
                           {"csharp", "Delegates", "delegate"}, {"c", "pointers", "pointer"}};
     for (const Case& c : cases) {
         const Written w = write(c.lang, c.name);
@@ -183,6 +183,7 @@ CB_TEST("translate.d_l2.character_literals_a_default_in_the_middle_and_interface
     const Case cases[] = {{"java", "Recursion", "'a'"},                         // a character literal written as text
                           {"java", "SwitchFallthrough", "goto default;"},       // a case that falls into a default that is not the next `case`
                           {"java", "InterfaceDefaultBasic", "escribe() {"},      // a default method written in the class that does not supply its own
+                          {"java", "EnumsBasic", "[] cb_values;"},   // an enum: a final class whose constants are made when the program starts, with a name and an ordinal
                           {"csharp", "InterfaceDefaultBasic", "escribe() {"}};
     for (const Case& c : cases) {
         const Written w = write(c.lang, c.name);

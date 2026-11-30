@@ -166,3 +166,11 @@ CB_TEST("translate.objc_l2.floating_point_text_and_arrays_of_objects_are_written
     const Written w = write("java", "VirtualDispatch");
     if (!w.ok || w.text.find("cb_jfloat(") == std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, w.ok ? "VirtualDispatch: no cb_jfloat(" : "VirtualDispatch: declined: " + w.why);
 });
+
+// A Java enum is a class of the program: its constants are made by a function that runs before main, each with a name and an ordinal, `values()` is an array of them, a switch is over the ordinal.
+CB_TEST("translate.objc_l2.enums_are_classes_with_a_name_and_an_ordinal", [] {
+    const Written w = write("java", "EnumsBasic");
+    if (!w.ok || w.text.find("_cb_values") == std::string::npos || w.text.find("cb_ordinal") == std::string::npos)
+        cb::testing::record_failure(__FILE__, __LINE__, w.ok ? "EnumsBasic: no values array or no ordinal" : "EnumsBasic: declined: " + w.why);
+    if (write("java", "Enums").ok) cb::testing::record_failure(__FILE__, __LINE__, "Enums: constants with bodies of their own and compareTo are not written yet, expected a refusal");
+});

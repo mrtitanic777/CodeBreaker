@@ -158,3 +158,14 @@ CB_TEST("translate.proc_l2.ada_writes_structs_by_value_and_ref_parameters", [] {
         cb::testing::record_failure(__FILE__, __LINE__, a.ok ? "StructsBasic: no record or no in out receiver" : "StructsBasic: declined: " + a.why);
     if (!b.ok || b.text.find("p : in out Pt") == std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, b.ok ? "StructsByValue: no in out parameter" : "StructsByValue: declined: " + b.why);
 });
+
+// A Java enum is a class of the program: its constants are made when the program starts, each with a name and an ordinal, `values()` is an array of them, a switch is over the ordinal.
+CB_TEST("translate.proc_l2.enums_are_classes_with_a_name_and_an_ordinal", [] {
+    for (const pl::Dialect d : {pl::Dialect::Fortran, pl::Dialect::Ada, pl::Dialect::Zig}) {
+        const Written w = write(d, "java", "EnumsBasic");
+        if (!w.ok || w.text.find("_values") == std::string::npos || w.text.find("cb_ordinal") == std::string::npos)
+            cb::testing::record_failure(__FILE__, __LINE__, w.ok ? std::string(dialect_name(d)) + ": EnumsBasic: no values array or no ordinal" : std::string(dialect_name(d)) + ": EnumsBasic: declined: " + w.why);
+    }
+    const Written c = write(pl::Dialect::Zig, "java", "Enums");   // (a constant with a body of its own is declined)
+    if (c.ok || c.why.find("body") == std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, "Enums: expected a refusal mentioning the constant's body");
+});

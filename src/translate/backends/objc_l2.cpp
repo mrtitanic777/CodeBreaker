@@ -99,7 +99,7 @@ public:
             if (!entry.empty()) break;
         }
         const std::string helpers = (sprintf_ ? sprintf_text() : std::string()) + (jfloat_ ? jfloat_text() : std::string()) + (d2_ ? d2_text() : std::string()) + array_helpers();
-        out += forward + "\n" + helpers + structs + (structs.empty() ? "" : "\n") + statics + (statics.empty() ? "" : "\n") + array_inits_ + (array_inits_.empty() ? "" : "\n") + interfaces + impls + entry;
+        out += forward + "\n" + helpers + structs + (structs.empty() ? "" : "\n") + statics + (statics.empty() ? "" : "\n") + array_inits_ + (array_inits_.empty() ? "" : "\n") + interfaces + impls + enum_inits_ + entry;
         return {{"Program.m", out}};
     }
 
@@ -126,7 +126,7 @@ private:
         k.cname = sanitized(k.qname);
         k.lang = lang;
         k.kind = c.kind.value_or("class");
-        if (k.kind != "class" && k.kind != "struct") decline("the " + k.kind + " " + k.qname + " has no Objective-C form here (" + (k.kind == "interface" ? "protocols are not written yet" : "not written yet") + ")");
+        if (k.kind != "class" && k.kind != "struct" && !(k.kind == "enum" && lang == "java")) decline("the " + k.kind + " " + k.qname + " has no Objective-C form here (" + (k.kind == "interface" ? "protocols are not written yet" : "not written yet") + ")");
         if (!c.typeparams.empty() || !c.tparams.empty()) decline("the generic class " + k.qname);
         classes_[k.qname] = k;
         class_order_.push_back(k.qname);
@@ -140,7 +140,8 @@ private:
                     if (const auto* c = ir::get<ir::ClassDecl>(t)) gather(*c, u->lang.value_or("java"));
         for (auto& [q, k] : classes_) {
             const auto* e = class_type_of(k.decl->extends);
-            if (e != nullptr && classes_.contains(e->name)) k.base_q = e->name;
+            if (k.kind == "enum") {   // (an enum is a class of the program whose constants are made before main)
+            } else if (e != nullptr && classes_.contains(e->name)) k.base_q = e->name;
             else if (e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object" && e->name != "System.ValueType" && e->name != "java.lang.Record")
                 decline("the class " + q + " extends the library class " + e->name);
             if (!k.decl->implements.empty()) decline("the class " + q + " implements an interface (protocols are not written yet)");
@@ -190,7 +191,31 @@ private:
     bool is_class_elem(const ir::TypeP& t) const {
         const auto* c = class_type_of(t);
         const Cls* k = c ? find_class(c->name) : nullptr;
-        return k != nullptr && k->kind == "class";
+        return k != nullptr && (k->kind == "class" || k->kind == "enum");
+    }
+    const Cls* enum_of(const ir::TypeP& t) const {
+        const auto* c = class_type_of(t);
+        const Cls* k = c != nullptr ? find_class(c->name) : nullptr;
+        return k != nullptr && k->kind == "enum" ? k : nullptr;
+    }
+    bool declares(const Cls& k, const std::string& name) const {
+        for (const ir::Node* m : k.decl->members) {
+            const auto* md = ir::get<ir::MethodDecl>(m);
+            if (md != nullptr && md->kind.value_or("method") == "method" && md->name.value_or("") == name && md->params.empty()) return true;
+        }
+        return false;
+    }
+    std::size_t enum_ordinal(const Cls& k, const ir::Node* label) const {
+        ir::SymP sym;
+        if (const auto* sl = ir::get<ir::Select>(label)) sym = sl->sym;
+        else if (const auto* nm = ir::get<ir::Name>(label)) sym = nm->sym;
+        std::size_t i = 0;
+        for (const ir::Node* m : k.decl->members)
+            if (const auto* ec = ir::get<ir::EnumConst>(m)) {
+                if (sym && ec->sym->name == sym->name) return i;
+                ++i;
+            }
+        decline("a case label that is not a constant of the enumeration (" + where_ + ")");
     }
     std::string array_name(const ir::TypeP& elem) {
         std::string c = ty(elem), n;
@@ -267,6 +292,7 @@ static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
                "static long long cb_d2l(double x) {\n    if (x != x) return 0;\n    if (x >= 9223372036854775807.0) return 9223372036854775807LL;\n    if (x <= -9223372036854775808.0) return -9223372036854775807LL - 1;\n    return (long long)x;\n}\n\n";
     }
     std::map<std::string, std::string> arr_types_;   // the element types arrays were made of: name, C type
+    std::string enum_inits_;                         // the functions that make each enum's constants before main runs (after the interfaces: they send messages)
     std::string array_inits_;                        // constructors that set the static arrays before main runs
 
     // ---- selectors
@@ -357,6 +383,8 @@ static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
     Ex expr_of(ir::Node*, const ir::Name& n) {
         if (n.sym->kind == ir::SymKind::Local || n.sym->kind == ir::SymKind::Param) return {ident(n.sym->name), kAtom};
         if (n.sym->kind == ir::SymKind::Field) return {"self->" + field_name(n.sym->name), kPost};
+        if (n.sym->kind == ir::SymKind::EnumConst)
+            if (const Cls* k = find_class(n.sym->owner.value_or(""))) return {k->cname + "_" + field_name(n.sym->name), kAtom};
         decline("the name " + n.sym->name + " has no Objective-C form (" + where_ + ")");
     }
     Ex expr_of(ir::Node*, const ir::Select& s) {
@@ -479,6 +507,10 @@ static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
             if (is_string(t)) {
                 format += "%s";
                 args += ", " + e.at(kAssign);
+            } else if (const Cls* en = enum_of(t)) {
+                if (declares(*en, "toString")) decline("an enumeration with its own toString (" + where_ + ")");
+                format += "%s";
+                args += ", " + e.at(kPost) + "->cb_name";
             } else if (const auto* pp = prim_of(t)) {
                 const bool character = pp->prim == ir::Prim::U16 && (pp->encoding || lang_ == "java");
                 switch (pp->prim) {
@@ -522,6 +554,10 @@ static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
 
     Ex expr_of(ir::Node*, const ir::Call& c) {
         if (!c.sym) decline("a call with no symbol");
+        if (const Cls* en = c.target != nullptr && !ir::is<ir::TypeName>(c.target) ? enum_of(c.target->type) : nullptr; en != nullptr && c.args.empty() && (c.sym->name == "ordinal" || c.sym->name == "name" || c.sym->name == "toString") && !declares(*en, c.sym->name))
+            return {expr(c.target).at(kPost) + (c.sym->name == "ordinal" ? "->cb_ordinal" : "->cb_name"), kPost};
+        if (c.sym->is_static && c.args.empty() && c.sym->name == "values")
+            if (const Cls* ok = find_class(c.sym->owner.value_or("")); ok != nullptr && ok->kind == "enum") return {ok->cname + "_cb_values", kAtom};
         const std::string owner = c.sym->owner.value_or(""), name = c.sym->name;
         if ((owner == "java.io.PrintStream" && (name == "println" || name == "print")) || (owner == "System.Console" && (name == "WriteLine" || name == "Write"))) {
             if (c.args.size() > 1) decline("a formatted write (" + where_ + ")");
@@ -642,10 +678,11 @@ static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
     }
     void stmt_of(ir::Node*, const ir::Switch& sw) {
         if (sw.lifted || is_string(sw.expr->type)) decline("a switch on strings or a nullable (" + where_ + ")");
-        line("switch (" + expr(sw.expr).code + ") {");
+        const Cls* en = enum_of(sw.expr->type);
+        line("switch (" + (en != nullptr ? expr(sw.expr).at(kPost) + "->cb_ordinal" : expr(sw.expr).code) + ") {");
         for (ir::Node* cn : sw.cases) {
             const auto* c = ir::get<ir::Case>(cn);
-            for (ir::Node* l : c->labels) line("case " + expr(l).code + ":");
+            for (ir::Node* l : c->labels) line("case " + (en != nullptr ? std::to_string(enum_ordinal(*en, l)) : expr(l).code) + ":");
             for (const auto& [lo, hi] : c->ranges) line("case " + std::to_string(lo) + " ... " + std::to_string(hi) + ":");
             if (c->is_default) line("default:");
             ++depth_;
@@ -674,6 +711,26 @@ static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
     }
     std::string static_fields(const Cls& k) {
         std::string out;
+        if (k.kind == "enum") {   // the constants and `values()`, made by one function before main
+            std::string made, all;
+            std::size_t n = 0;
+            ir::TypeP type;
+            for (const ir::Node* m : k.decl->members)
+                if (const auto* ec = ir::get<ir::EnumConst>(m)) {
+                    where_ = k.qname;
+                    type = ec->sym->type;
+                    const std::string g = k.cname + "_" + field_name(ec->sym->name);
+                    out += "static " + k.cname + " *" + g + ";\n";
+                    std::vector<std::string> args;
+                    for (ir::Node* a : ec->args) args.push_back(expr(a).code);
+                    made += "    " + g + " = [[" + k.cname + " alloc] " + call_sel("", args.size(), true, args) + "]; " + g + "->cb_name = \"" + ec->sym->name + "\"; " + g + "->cb_ordinal = " + std::to_string(n) + ";\n";
+                    all += (n ? ", " : "") + g;
+                    ++n;
+                }
+            const std::string an = array_name(type);
+            out += "static CBArr_" + an + " *" + k.cname + "_cb_values;\n";
+            enum_inits_ += "__attribute__((constructor)) static void cb_init_enum_" + k.cname + "(void) {\n" + made + "    " + k.cname + "_cb_values = cb_lit_" + an + "(" + std::to_string(n) + ", (" + k.cname + " *[]){" + all + "});\n}\n\n";
+        }
         for (const ir::Node* m : k.decl->members) {
             const auto* f = ir::get<ir::FieldDecl>(m);
             if (f == nullptr || !f->sym->is_static) continue;
@@ -695,7 +752,9 @@ static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
     std::string interface_decl(const Cls& k) {
         std::string out = "@interface " + k.cname + " : " + base_name(k) + " {\n@public\n";
         for (const ir::Node* m : k.decl->members)
-            if (ir::is<ir::Property>(m) || ir::is<ir::EnumConst>(m)) decline("a property or enumeration constant (" + k.qname + ")");
+            if (ir::is<ir::Property>(m) || (ir::is<ir::EnumConst>(m) && k.kind != "enum")) decline("a property or enumeration constant (" + k.qname + ")");
+            else if (const auto* ec = ir::get<ir::EnumConst>(m); ec != nullptr && ec->body != nullptr) decline("an enumeration constant with a body of its own (" + k.qname + ")");
+        if (k.kind == "enum") out += "    int cb_ordinal;\n    const char *cb_name;\n";
         for (const ir::Node* m : k.decl->members) {
             const auto* f = ir::get<ir::FieldDecl>(m);
             if (f == nullptr || f->sym->is_static) continue;

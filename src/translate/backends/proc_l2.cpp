@@ -60,6 +60,8 @@ public:
             for (const std::string& sg : specs_) specs += "    " + sg + ";\n";
         std::string globals;
         for (const ir::FieldDecl* f : fields_) globals += global_decl(*f);
+        for (const std::string& q : class_order_)
+            if (classes_.at(q).enumeration) globals += enum_globals(classes_.at(q));
         const bool coded = main_ != nullptr && !is_void(main_->ret);
         switch (d_) {
             case Dialect::Fortran: {
@@ -497,16 +499,18 @@ fn cb_jfloat(v: anytype) []const u8 {
     void gather(const ir::ClassDecl& c, bool& holder) {
         const std::string kind = c.kind.value_or("class");
         const std::string q = c.qname.value_or(c.name.value_or("X"));
-        if (kind != "class" && !(kind == "struct" && (zig() || ada()))) decline("the " + kind + " " + q + " has no form here (structs, interfaces and enumerations are not written)");
+        if (kind != "class" && !(kind == "struct" && (zig() || ada())) && !(kind == "enum" && lang_ == "java")) decline("the " + kind + " " + q + " has no form here (structs, interfaces and enumerations are not written)");
         if (!c.typeparams.empty() || !c.tparams.empty()) decline("the generic class " + q);
         const auto* e = class_type_of(c.extends);
+        const bool enumeration = kind == "enum";
         if (e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object" && !classes_ok()) decline("inheritance (" + q + ")");   // (Zig: a base that is not a class of the program is refused after all are gathered)
         if (!c.implements.empty()) decline("the class " + q + " implements an interface");
         Cls cls;
         cls.decl = &c;
         cls.q = q;
         for (const char ch : q) cls.san += std::isalnum(static_cast<unsigned char>(ch)) ? ch : '_';
-        if (e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object" && e->name != "System.ValueType") cls.base = e->name;
+        if (!enumeration && e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object" && e->name != "System.ValueType") cls.base = e->name;
+        cls.enumeration = enumeration;
         cls.value = kind == "struct";
         for (const ir::Node* m : c.members) {
             if (const auto* inner = ir::get<ir::ClassDecl>(m)) {
@@ -536,11 +540,14 @@ fn cb_jfloat(v: anytype) []const u8 {
                 if (holder_name_.empty()) holder_name_ = q;
                 if (holder_name_ != q) decline("static members in more than one class (" + q + ")");
                 fields_.push_back(f);
+            } else if (const auto* ec = ir::get<ir::EnumConst>(m); ec != nullptr && enumeration) {
+                if (ec->body != nullptr) decline("an enumeration constant with a body of its own (" + q + ")");
+                cls.consts.push_back(ec);
             } else if (ir::is<ir::Property>(m) || ir::is<ir::EnumConst>(m)) {
                 decline("a property or enumeration constant (" + q + ")");
             }
         }
-        cls.object = cls.value || !cls.fields.empty() || !cls.methods.empty() || !cls.base.empty() || std::any_of(cls.ctors.begin(), cls.ctors.end(), [](const ir::MethodDecl* m) { return !m->params.empty(); });
+        cls.object = cls.value || cls.enumeration || !cls.fields.empty() || !cls.methods.empty() || !cls.base.empty() || std::any_of(cls.ctors.begin(), cls.ctors.end(), [](const ir::MethodDecl* m) { return !m->params.empty(); });
         classes_[q] = cls;
         class_order_.push_back(q);
         holder = holder || !methods_.empty();
@@ -554,6 +561,8 @@ fn cb_jfloat(v: anytype) []const u8 {
         std::string q, san, base, root;
         std::vector<const ir::FieldDecl*> fields;
         std::vector<const ir::MethodDecl*> methods, ctors;
+        bool enumeration = false;   // a Java enum: a class whose instances are made when the program starts, with a name and an ordinal
+        std::vector<const ir::EnumConst*> consts;
         bool value = false;    // a struct: a record copied on assignment (Zig)
         bool object = false;   // written as a record (it has instance members, or it is a base or a subclass)
     };
@@ -577,6 +586,25 @@ fn cb_jfloat(v: anytype) []const u8 {
     const Cls* cls_of_type(const ir::TypeP& t) const {
         const auto* c = class_type_of(t);
         return c == nullptr ? nullptr : cls_of(c->name);
+    }
+    // an enum's constants are globals made when the program starts; `values()` is a global array
+    std::string enum_global(const std::string& owner, const std::string& name) const {
+        const auto it = classes_.find(owner);
+        if (it == classes_.end() || !it->second.enumeration) decline("an enumeration constant of a type with no form here (" + where_ + ")");
+        return it->second.san + "_" + name;
+    }
+    const Cls* enum_of(const ir::TypeP& t) const {
+        const Cls* c = cls_of_type(t);
+        return c != nullptr && c->enumeration ? c : nullptr;
+    }
+    std::string member_of(const Ex& obj, const std::string& owner, const std::string& name) const { return obj.at() + (fortran() ? "%" : ".") + field_member(owner, name); }
+    std::size_t enum_ordinal(const Cls& c, const ir::Node* label) const {
+        ir::SymP sym;
+        if (const auto* sl = ir::get<ir::Select>(label)) sym = sl->sym;
+        else if (const auto* nm = ir::get<ir::Name>(label)) sym = nm->sym;
+        for (std::size_t i = 0; i < c.consts.size(); ++i)
+            if (sym && c.consts[i]->sym->name == sym->name) return i;
+        decline("a case label that is not a constant of the enumeration (" + where_ + ")");
     }
     std::string obj_type(const Cls& c) const { return c.value ? c.san : "Obj_" + classes_.at(c.root).san; }
     std::string class_ref(const Cls& c) const { return ada() ? "Ref_" + classes_.at(c.root).san : fortran() ? "type(" + obj_type(c) + "), pointer" : "*" + obj_type(c); }
@@ -643,6 +671,67 @@ fn cb_jfloat(v: anytype) []const u8 {
         for (const ir::FieldDecl* f : fields_) taken_.insert(text::lower(mangle(f->sym->name)));
         std::set<std::string> seen;
         for (const std::string& t : taken_) (void)seen.insert(t);
+    }
+
+    std::string enum_globals(const Cls& c) {
+        std::string out;
+        where_ = c.q;
+        ir::TypeP type;
+        if (!c.consts.empty()) type = c.consts[0]->sym->type;
+        if (!type) decline("an enumeration with no constants (" + c.q + ")");
+        const std::string vals = c.san + "_values", arr = ty(ir::array_of(type));
+        for (const ir::EnumConst* ec : c.consts) {
+            const std::string g = c.san + "_" + ec->sym->name;
+            if (fortran()) out += "    " + ty(type) + " :: " + g + " => null()\n";
+            else if (ada()) out += "    " + g + " : " + ty(type) + " := null;\n";
+            else out += "var " + g + ": " + ty(type) + " = undefined;\n";
+        }
+        if (fortran()) out += "    " + arr + " :: " + vals + "(:) => null()\n";
+        else if (ada()) out += "    " + vals + " : " + arr + " := null;\n";
+        else out += "var " + vals + ": " + arr + " = undefined;\n";
+        return out;
+    }
+    // the statements that make an enum's constants and the array `values()` gives, at the start of main
+    void enum_start() {
+        for (const std::string& q : class_order_) {
+            const Cls& c = classes_.at(q);
+            if (!c.enumeration) continue;
+            self_class_.clear();
+            where_ = c.q;
+            std::string items_ada, items_zig;
+            std::size_t k = 0;
+            if (fortran()) emit("allocate(" + c.san + "_values(0:" + std::to_string(c.consts.size() - 1) + "))");
+            for (const ir::EnumConst* ec : c.consts) {
+                const std::string g = c.san + "_" + ec->sym->name;
+                std::string args;
+                for (std::size_t i = 0; i < ec->args.size(); ++i) args += (i ? ", " : "") + arg_value(ec->args[i], ec->ctor, i).code;
+                const std::string made = c.san + "_new" + std::to_string(ctor_index(c, ec->args.size())) + (args.empty() && ada() ? "" : "(" + args + ")");
+                const std::string nm = field_member(c.q, "cb_name"), ord = field_member(c.q, "cb_ordinal");
+                if (fortran()) {
+                    emit(g + " => " + made);
+                    emit(g + "%" + nm + " = '" + ec->sym->name + "'");
+                    emit(g + "%" + ord + " = " + std::to_string(k));
+                    emit(c.san + "_values(" + std::to_string(k) + ")%p => " + g);
+                } else if (ada()) {
+                    line(g + " := " + made + ";");
+                    line(g + "." + nm + " := To_Unbounded_String (\"" + ec->sym->name + "\");");
+                    line(g + "." + ord + " := " + std::to_string(k) + ";");
+                    items_ada += (k ? ", " : "") + std::to_string(k) + " => " + g;
+                } else {
+                    line(g + " = " + made + ";");
+                    line(g + "." + nm + " = \"" + ec->sym->name + "\";");
+                    line(g + "." + ord + " = " + std::to_string(k) + ";");
+                    items_zig += "t[" + std::to_string(k) + "] = " + g + "; ";
+                }
+                ++k;
+            }
+            const std::string e = ty(c.consts[0]->sym->type);
+            if (ada()) line(c.san + "_values := new Arr_" + e + "'(" + items_ada + ");");
+            if (zig()) {
+                const std::string label = "blk" + std::to_string(blocks_++);
+                line(c.san + "_values = " + label + ": { const t = std.heap.page_allocator.alloc(" + e + ", " + std::to_string(c.consts.size()) + ") catch unreachable; " + items_zig + "break :" + label + " t; };");
+            }
+        }
     }
 
     // ---- types
@@ -786,6 +875,7 @@ fn cb_jfloat(v: anytype) []const u8 {
             self_used_ = true;
             return {std::string(ada() ? "Self." : fortran() ? "self%" : "self.") + field_member(n.sym->owner.value_or(""), n.sym->name), true};
         }
+        if (n.sym->kind == ir::SymKind::EnumConst) return {enum_global(n.sym->owner.value_or(""), n.sym->name), true};
         if (n.sym->kind == ir::SymKind::Field || n.sym->kind == ir::SymKind::Global) return {mangle(n.sym->name), true};
         decline("the name " + n.sym->name + " has no form here (" + where_ + ")");
     }
@@ -829,6 +919,7 @@ fn cb_jfloat(v: anytype) []const u8 {
         return found;
     }
     Ex expr_of(ir::Node*, const ir::Select& s) {
+        if (s.sym->kind == ir::SymKind::EnumConst) return {enum_global(s.sym->owner.value_or(""), s.sym->name), true};
         if (s.sym->owner.value_or("") == "System.String" && s.sym->name == "Length") return string_length(expr(s.obj));
         {
             static const std::map<std::pair<std::string, std::string>, std::pair<std::string, int>> limits = {   // (type, 1 maximum / 0 minimum) of the library's constants
@@ -1013,6 +1104,12 @@ fn cb_jfloat(v: anytype) []const u8 {
         }
         const auto* lp = prim_of(b.left->type);
         const bool boolean = lp != nullptr && lp->prim == ir::Prim::Bool;
+        if (const Cls* oc = cls_of_type(b.left->type); oc != nullptr && !oc->value && (b.op == "==" || b.op == "!=") && cls_of_type(b.right->type) != nullptr) {   // (the same object: a pointer compared with a pointer)
+            const Ex l = expr(b.left), r = expr(b.right);
+            const bool eq = b.op == "==";
+            if (fortran()) return {std::string(eq ? "" : ".not. ") + "associated(" + l.code + ", " + r.code + ")", eq};
+            return {l.at() + (ada() ? (eq ? " = " : " /= ") : (eq ? " == " : " != ")) + r.at(), false};
+        }
         if (class_type_of(b.left->type) != nullptr) decline("a comparison of objects (" + where_ + ")");
         if (zig() && (b.op == "/" || b.op == "%") && !boolean) {   // (the smallest value over -1 is the value itself in the sources; Zig's safety check panics)
             const auto* d = ir::get<ir::Lit>(b.right);
@@ -1112,6 +1209,10 @@ fn cb_jfloat(v: anytype) []const u8 {
                 return {"(" + o.at() + (fortran() ? " == " : " = ") + r.at() + ")", true};
             }
         }
+        if (const Cls* en = c.target != nullptr && !ir::is<ir::TypeName>(c.target) ? enum_of(c.target->type) : nullptr; en != nullptr && c.args.empty() && (name == "ordinal" || name == "name" || name == "toString") && find_decl(*en, name, 0) == nullptr)
+            return {member_of(expr(c.target), en->q, name == "ordinal" ? "cb_ordinal" : "cb_name"), true};
+        if (c.sym->is_static && c.args.empty() && name == "values")
+            if (const auto it = classes_.find(owner); it != classes_.end() && it->second.enumeration) return {it->second.san + "_values", true};
         if (owner.starts_with("System.") || owner.starts_with("java.")) decline("the library member " + owner + "." + name + " has no form here (" + where_ + ")");
         if (!c.sym->is_static && cls_of(owner) != nullptr) return method_call(c, owner, name);
         if (c.target != nullptr && !ir::is<ir::TypeName>(c.target)) decline("a call on an object (" + where_ + ")");
@@ -1161,13 +1262,15 @@ fn cb_jfloat(v: anytype) []const u8 {
             for (const Cls* k : all) tags += (tags.empty() ? "" : ", ") + k->san;
             if (!c.value) out += "const Tag_" + c.san + " = enum { " + tags + " };\n";
             out += "const " + obj_type(c) + " = struct {\n" + (c.value ? "" : "    tag: Tag_" + c.san + ",\n");
-            for (const Cls* k : all)
+            for (const Cls* k : all) {
+                if (k->enumeration) out += "    " + field_member(k->q, "cb_name") + ": []const u8 = \"\",\n    " + field_member(k->q, "cb_ordinal") + ": i32 = 0,\n";
                 for (const ir::FieldDecl* f : k->fields) {
                     where_ = k->q + "." + f->sym->name;
                     const ir::TypeP type = f->type ? f->type : f->sym->type;
                     const std::string dflt = is_string(type) ? "\"\"" : is_array(type) || cls_of_type(type) != nullptr ? "undefined" : prim_of(type)->prim == ir::Prim::Bool ? "false" : "0";
                     out += "    " + field_member(k->q, f->sym->name) + ": " + ty(type) + " = " + dflt + ",\n";
                 }
+            }
             out += "};\n\n";
         }
         for (const std::string& q : class_order_) {
@@ -1287,7 +1390,8 @@ fn cb_jfloat(v: anytype) []const u8 {
             std::vector<const Cls*> all;
             descendants(q, all);
             class_types_ += "    type :: " + obj_type(c) + "\n        integer :: cb_tag = 0\n";
-            for (const Cls* k : all)
+            for (const Cls* k : all) {
+                if (k->enumeration) class_types_ += "        character(len=:), allocatable :: " + field_member(k->q, "cb_name") + "\n        integer(4) :: " + field_member(k->q, "cb_ordinal") + " = 0\n";
                 for (const ir::FieldDecl* f : k->fields) {
                     where_ = k->q + "." + f->sym->name;
                     const ir::TypeP type = f->type ? f->type : f->sym->type;
@@ -1297,6 +1401,7 @@ fn cb_jfloat(v: anytype) []const u8 {
                     else if (cls_of_type(type) != nullptr) class_types_ += "        " + ty(type) + " :: " + nm + " => null()\n";
                     else class_types_ += "        " + ty(type) + " :: " + nm + " = " + (prim_of(type)->prim == ir::Prim::Bool ? ".false." : "0") + "\n";
                 }
+            }
             class_types_ += "    end type " + obj_type(c) + "\n";
         }
         for (const std::string& q : class_order_) {
@@ -1338,9 +1443,11 @@ fn cb_jfloat(v: anytype) []const u8 {
                 }
                 const std::string nm = c.san + "_new" + std::to_string(i);
                 out += "    recursive function " + nm + "(" + pnames + ") result(r_)\n" + pdecls + "        " + self_type_ + " :: r_\n        allocate(r_)\n        r_%cb_tag = Tag_" + c.san + "\n";
-                for (const Cls* k : all)
+                for (const Cls* k : all) {
+                    if (k->enumeration) out += "        r_%" + field_member(k->q, "cb_name") + " = ''\n";
                     for (const ir::FieldDecl* f : k->fields)
                         if (is_string(f->type ? f->type : f->sym->type)) out += "        r_%" + field_member(k->q, f->sym->name) + " = ''\n";
+                }
                 out += "        call " + init + "(r_" + (pnames.empty() ? "" : ", " + pnames) + ")\n    end function " + nm + "\n\n";
             }
             for (const ir::MethodDecl* m : c.methods) {
@@ -1425,13 +1532,15 @@ fn cb_jfloat(v: anytype) []const u8 {
             std::string tags;
             for (const Cls* k : all) tags += (tags.empty() ? "" : ", ") + k->san;
             class_types_ += "    type Tag_" + c.san + " is (" + tags + ");\n    type Obj_" + c.san + ";\n    type Ref_" + c.san + " is access Obj_" + c.san + ";\n    type Obj_" + c.san + " is record\n        Cb_Tag : Tag_" + c.san + ";\n";
-            for (const Cls* k : all)
+            for (const Cls* k : all) {
+                if (k->enumeration) class_types_ += "        " + field_member(k->q, "cb_name") + " : Unbounded_String := Null_Unbounded_String;\n        " + field_member(k->q, "cb_ordinal") + " : Integer := 0;\n";
                 for (const ir::FieldDecl* f : k->fields) {
                     where_ = k->q + "." + f->sym->name;
                     const ir::TypeP type = f->type ? f->type : f->sym->type;
                     const std::string dflt = is_string(type) ? "Null_Unbounded_String" : is_array(type) || cls_of_type(type) != nullptr ? "null" : prim_of(type)->prim == ir::Prim::Bool ? "False" : is_float(type) ? "0.0" : "0";
                     class_types_ += "        " + field_member(k->q, f->sym->name) + " : " + ty(type) + (cls_of_type(type) != nullptr && cls_of_type(type)->value ? std::string() : " := " + dflt) + ";\n";
                 }
+            }
             class_types_ += "    end record;\n";
         }
         for (const std::string& q : class_order_) {
@@ -1613,6 +1722,14 @@ fn cb_jfloat(v: anytype) []const u8 {
             return;
         }
         const auto* pr = prim_of(n->type);
+        if (const Cls* en = enum_of(n->type)) {
+            if (find_decl(*en, "toString", 0) != nullptr) decline("an enumeration with its own toString (" + where_ + ")");
+            Piece ep;
+            ep.str = true;
+            ep.ex = {member_of(expr(n), en->q, "cb_name"), true};
+            out.push_back(ep);
+            return;
+        }
         if (pr == nullptr) decline("a value of that type in text (" + where_ + ")");
         if ((pr->prim == ir::Prim::F32 || pr->prim == ir::Prim::F64) && !floats_ok()) decline("a floating-point number in text (" + where_ + ")");
         if (pr->prim == ir::Prim::F32 || pr->prim == ir::Prim::F64) {
@@ -2122,16 +2239,17 @@ fn cb_jfloat(v: anytype) []const u8 {
     }
     void stmt_of(ir::Node*, const ir::Switch& sw) {
         const auto* sp = prim_of(sw.expr->type);
-        if (sp == nullptr || bits_of(sp->prim) == 0) decline("a switch on something that is not an integer (" + where_ + ")");
+        const Cls* en = enum_of(sw.expr->type);
+        if (en == nullptr && (sp == nullptr || bits_of(sp->prim) == 0)) decline("a switch on something that is not an integer (" + where_ + ")");
         if (sw.lifted) decline("a switch over a nullable (" + where_ + ")");
-        const std::string e = expr(sw.expr).code;
+        const std::string e = en != nullptr ? member_of(expr(sw.expr), en->q, "cb_ordinal") : expr(sw.expr).code;
         line(fortran() ? "select case (" + e + ")" : ada() ? "case " + e + " is" : "switch (" + e + ") {");
         loops_.push_back({true, false});
         std::vector<std::string> labels;
         bool pending_default = false, has_default = false;
         for (std::size_t ci = 0; ci < sw.cases.size(); ++ci) {
             const auto* c = ir::get<ir::Case>(sw.cases[ci]);
-            for (ir::Node* l : c->labels) labels.push_back(expr(l).code);
+            for (ir::Node* l : c->labels) labels.push_back(en != nullptr ? std::to_string(enum_ordinal(*en, l)) : expr(l).code);
             for (const auto& [lo, hi] : c->ranges)
                 labels.push_back(fortran() ? std::to_string(lo) + ":" + std::to_string(hi) : ada() ? std::to_string(lo) + " .. " + std::to_string(hi) : std::to_string(lo) + "..." + std::to_string(hi));
             if (c->is_default) pending_default = true;
@@ -2299,6 +2417,7 @@ fn cb_jfloat(v: anytype) []const u8 {
         }
         if (fortran() && !self_type_.empty()) pdecl.insert(pdecl.begin(), self_type_ + " :: self");
         if (is_main) {
+            enum_start();
             for (const ir::FieldDecl* f : fields_) {
                 if (f->init == nullptr) continue;
                 where_ = f->sym->name;

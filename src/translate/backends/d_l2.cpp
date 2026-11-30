@@ -210,7 +210,7 @@ string cb_cfloat(T)(T v)
         k.dname = sanitized(k.qname);
         k.lang = lang;
         k.kind = c.kind.value_or("class");
-        if (k.kind != "class" && k.kind != "struct" && k.kind != "interface") decline("the " + k.kind + " " + k.qname + " has no D form here (enumerations, records and delegates are not written yet)");
+        if (k.kind != "class" && k.kind != "struct" && k.kind != "interface" && !(k.kind == "enum" && lang == "java")) decline("the " + k.kind + " " + k.qname + " has no D form here (enumerations, records and delegates are not written yet)");
         if (!c.typeparams.empty() || !c.tparams.empty()) decline("the generic class " + k.qname);
         classes_[k.qname] = k;
         class_order_.push_back(k.qname);
@@ -229,6 +229,7 @@ string cb_cfloat(T)(T v)
                 else k.base_q = e->name;
             } else if (e != nullptr && is_exception_name(e->name)) {
                 k.exception = true;
+            } else if (k.kind == "enum") {   // (an enum is a final class of the program that starts with its constants made)
             } else if (e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object" && e->name != "System.ValueType" && e->name != "java.lang.Record") {
                 decline("the class " + q + " extends the library class " + e->name);
             }
@@ -241,6 +242,11 @@ string cb_cfloat(T)(T v)
         for (auto& [q, k] : classes_)
             for (std::string b = k.base_q; !b.empty() && !k.exception; b = classes_.at(b).base_q)
                 if (classes_.at(b).exception) k.exception = true;
+    }
+    const Cls* enum_of(const ir::TypeP& t) const {
+        const auto* c = class_type_of(t);
+        const Cls* k = c != nullptr ? find_class(c->name) : nullptr;
+        return k != nullptr && k->kind == "enum" ? k : nullptr;
     }
     const Cls* find_class(const std::string& q) const {
         const auto it = classes_.find(q);
@@ -352,6 +358,10 @@ string cb_cfloat(T)(T v)
     Ex expr_of(ir::Node*, const ir::Name& n) {
         if (n.sym->kind == ir::SymKind::Local || n.sym->kind == ir::SymKind::Param) return {ident(n.sym->name), kAtom};
         if (n.sym->kind == ir::SymKind::Field) return {"this." + field_name(n.sym->name), kPost};
+        if (n.sym->kind == ir::SymKind::EnumConst) {
+            const Cls* k = find_class(n.sym->owner.value_or(""));
+            if (k != nullptr) return {k->dname + "." + field_name(n.sym->name), kPost};
+        }
         decline("the name " + n.sym->name + " has no D form (" + where_ + ")");
     }
     Ex expr_of(ir::Node*, const ir::Select& s) {
@@ -484,6 +494,10 @@ string cb_cfloat(T)(T v)
         if (const auto* b = ir::get<ir::Binary>(n); b != nullptr && b->op == "+" && is_string(n->type)) return {text_of(b->left).at(kAdd) + " ~ " + text_of(b->right).at(kAdd + 1), kAdd};
         const Ex e = expr(n);
         if (is_string(n->type)) return e;
+        if (const Cls* en = enum_of(n->type)) {
+            if (declares(*en, "toString")) decline("an enumeration with its own toString (" + where_ + ")");
+            return {e.at(kPost) + ".cb_name", kPost};
+        }
         const auto* p = prim_of(n->type);
         if (p == nullptr) decline("a value of that type in text (" + where_ + ")");
         if (p->prim == ir::Prim::F32 || p->prim == ir::Prim::F64) {   // (Java's Double.toString and C#'s differ from D's: the helper writes the source's own)
@@ -520,7 +534,10 @@ string cb_cfloat(T)(T v)
         if ((owner == "java.lang.Math" || owner == "System.Math") && (name == "abs" || name == "Abs") && prim_of(c.args.at(0)->type) != nullptr && prim_of(c.args[0]->type)->prim != ir::Prim::F32 &&
             prim_of(c.args[0]->type)->prim != ir::Prim::F64)
             return {"(" + expr(c.args[0]).at(kPost) + " < 0 ? -" + expr(c.args[0]).at(kUnary) + " : " + expr(c.args[0]).at(kCond) + ")", kAtom};
+        if (const Cls* en = c.target != nullptr && !ir::is<ir::TypeName>(c.target) ? enum_of(c.target->type) : nullptr; en != nullptr && c.args.empty() && (name == "ordinal" || name == "name" || name == "toString") && !declares(*en, name))
+            return {expr(c.target).at(kPost) + (name == "ordinal" ? ".cb_ordinal" : ".cb_name"), kPost};
         const Cls* ok = find_class(owner);
+        if (ok != nullptr && ok->kind == "enum" && c.sym->is_static && c.args.empty() && name == "values") return {ok->dname + ".cb_values", kPost};
         if (ok == nullptr) decline("the library member " + owner + "." + name + " has no D form here (" + where_ + ")");
         if (c.sym->varargs) decline("a method with a variable number of arguments (" + where_ + ")");
         const std::string args = args_text(c.args);
@@ -528,6 +545,26 @@ string cb_cfloat(T)(T v)
         if (c.target == nullptr) return {(c.sym->is_static ? ok->dname + "." : std::string("this.")) + mname(owner, name) + args, kPost};
         if (ir::is<ir::TypeName>(c.target)) return {ok->dname + "." + mname(owner, name) + args, kPost};
         return {expr(c.target).at(kPost) + "." + mname(owner, name) + args, kPost};
+    }
+
+    std::size_t enum_ordinal(const Cls& k, const ir::Node* label) const {
+        ir::SymP sym;
+        if (const auto* sl = ir::get<ir::Select>(label)) sym = sl->sym;
+        else if (const auto* nm = ir::get<ir::Name>(label)) sym = nm->sym;
+        std::size_t i = 0;
+        for (const ir::Node* m : k.decl->members)
+            if (const auto* ec = ir::get<ir::EnumConst>(m)) {
+                if (sym && ec->sym->name == sym->name) return i;
+                ++i;
+            }
+        decline("a case label that is not a constant of the enumeration (" + where_ + ")");
+    }
+    bool declares(const Cls& k, const std::string& name) const {
+        for (const ir::Node* m : k.decl->members) {
+            const auto* md = ir::get<ir::MethodDecl>(m);
+            if (md != nullptr && md->kind.value_or("method") == "method" && md->name.value_or("") == name && md->params.empty()) return true;
+        }
+        return false;
     }
 
     // ---- statements
@@ -650,12 +687,13 @@ string cb_cfloat(T)(T v)
     }
     void stmt_of(ir::Node*, const ir::Switch& sw) {
         if (sw.lifted) decline("a switch over a nullable (" + where_ + ")");
-        line("switch (" + expr(sw.expr).code + ") {");
+        const Cls* en = enum_of(sw.expr->type);
+        line("switch (" + (en != nullptr ? expr(sw.expr).at(kPost) + ".cb_ordinal" : expr(sw.expr).code) + ") {");
         std::vector<std::string> labels;
         bool pending_default = false, has_default = false;
         for (std::size_t ci = 0; ci < sw.cases.size(); ++ci) {
             const auto* c = ir::get<ir::Case>(sw.cases[ci]);
-            for (ir::Node* l : c->labels) labels.push_back(expr(l).code);
+            for (ir::Node* l : c->labels) labels.push_back(en != nullptr ? std::to_string(enum_ordinal(*en, l)) : expr(l).code);
             for (const auto& [lo, hi] : c->ranges) labels.push_back(std::to_string(lo) + ": .. case " + std::to_string(hi));
             if (c->is_default) pending_default = true;
             if (c->body.empty()) continue;
@@ -733,7 +771,7 @@ string cb_cfloat(T)(T v)
                 for (std::size_t i = 0; i < k.ifaces.size(); ++i) head += (i ? ", " : "") + classes_.at(k.ifaces[i]).dname;
             }
         } else {
-            head = std::string(has_mod(c.mods, "abstract") ? "abstract " : "") + "class " + k.dname;
+            head = std::string(has_mod(c.mods, "abstract") ? "abstract " : k.kind == "enum" ? "final " : "") + "class " + k.dname;
             std::vector<std::string> supers;
             if (!k.base_q.empty()) supers.push_back(classes_.at(k.base_q).dname);
             else if (k.exception) supers.push_back("Exception");
@@ -750,9 +788,31 @@ string cb_cfloat(T)(T v)
                 const bool late = f->sym->is_static && f->init != nullptr && !ir::is<ir::Lit>(f->init);
                 line(std::string(f->sym->is_static ? "static " : "") + ty(type) + " " + field_name(f->sym->name) + (f->init != nullptr && !late ? " = " + expr(f->init).at(kAssign) : f->init == nullptr ? default_value(type) : "") + ";");
                 if (late) line("static this() { " + field_name(f->sym->name) + " = " + expr(f->init).at(kAssign) + "; }");
+            } else if (const auto* ec = ir::get<ir::EnumConst>(m); ec != nullptr && k.kind == "enum") {
+                if (ec->body != nullptr) decline("an enumeration constant with a body of its own (" + k.qname + ")");
             } else if (ir::is<ir::Property>(m) || ir::is<ir::EnumConst>(m)) {
                 decline("a property or enumeration constant (" + k.qname + ")");
             }
+        }
+        if (k.kind == "enum") {   // the constants, their names and ordinals, and `values()`, made when the program starts
+            std::vector<std::string> made;
+            std::string all;
+            std::size_t n = 0;
+            for (const ir::Node* m : c.members)
+                if (const auto* ec = ir::get<ir::EnumConst>(m)) {
+                    const std::string f = field_name(ec->sym->name);
+                    line("static " + k.dname + " " + f + ";");
+                    made.push_back("    " + f + " = new " + k.dname + args_text(ec->args) + "; " + f + ".cb_name = \"" + ec->sym->name + "\"; " + f + ".cb_ordinal = " + std::to_string(n) + ";");
+                    all += (n ? ", " : "") + f;
+                    ++n;
+                }
+            line("string cb_name;");
+            line("int cb_ordinal;");
+            line("static " + k.dname + "[] cb_values;");
+            line("static this() {");
+            for (const std::string& m : made) line(m);
+            line("    cb_values = [" + all + "];");
+            line("}");
         }
         for (const ir::Node* m : c.members) {
             const auto* md = ir::get<ir::MethodDecl>(m);
