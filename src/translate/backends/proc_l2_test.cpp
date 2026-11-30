@@ -140,3 +140,12 @@ CB_TEST("translate.proc_l2.floating_point_text_and_arrays_of_objects", [] {
             cb::testing::record_failure(__FILE__, __LINE__, w.ok ? std::string(dialect_name(d)) + ": VirtualDispatch: no float helper or no array of objects" : std::string(dialect_name(d)) + ": VirtualDispatch: declined: " + w.why);
     }
 });
+
+// C# structs and `ref` parameters in Zig: a struct is a record copied on assignment; a ref parameter is a pointer.
+CB_TEST("translate.proc_l2.zig_writes_structs_by_value_and_ref_parameters", [] {
+    const Written a = write(pl::Dialect::Zig, "csharp", "StructsBasic");
+    const Written b = write(pl::Dialect::Zig, "csharp", "StructsByValue");
+    if (!a.ok || a.text.find("const Program_Point = struct") == std::string::npos && a.text.find("= struct {") == std::string::npos)
+        cb::testing::record_failure(__FILE__, __LINE__, a.ok ? "StructsBasic: no struct" : "StructsBasic: declined: " + a.why);
+    if (!b.ok || b.text.find(": *") == std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, b.ok ? "StructsByValue: no pointer parameter" : "StructsByValue: declined: " + b.why);
+});

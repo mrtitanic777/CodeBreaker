@@ -123,6 +123,7 @@ private:
     // an argument as the parameter's type (an int given to a double parameter is converted: Ada and Fortran would not)
     Ex arg_value(ir::Node* a, const ir::SymP& sym, std::size_t i) {
         const Ex x = expr(a);
+        if (zig() && sym && i < sym->refs.size() && sym->refs[i] != ir::PassMode::ByValue) return {"&" + x.at(), true};
         if (sym && i < sym->params.size() && sym->params[i] && a->type && is_float(sym->params[i])) return coerce(x, a->type, sym->params[i]);
         return x;
     }
@@ -361,7 +362,7 @@ fn cb_jfloat(v: anytype) []const u8 {
     void gather(const ir::ClassDecl& c, bool& holder) {
         const std::string kind = c.kind.value_or("class");
         const std::string q = c.qname.value_or(c.name.value_or("X"));
-        if (kind != "class") decline("the " + kind + " " + q + " has no form here (structs, interfaces and enumerations are not written)");
+        if (kind != "class" && !(kind == "struct" && zig())) decline("the " + kind + " " + q + " has no form here (structs, interfaces and enumerations are not written)");
         if (!c.typeparams.empty() || !c.tparams.empty()) decline("the generic class " + q);
         const auto* e = class_type_of(c.extends);
         if (e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object" && !classes_ok()) decline("inheritance (" + q + ")");   // (Zig: a base that is not a class of the program is refused after all are gathered)
@@ -370,7 +371,8 @@ fn cb_jfloat(v: anytype) []const u8 {
         cls.decl = &c;
         cls.q = q;
         for (const char ch : q) cls.san += std::isalnum(static_cast<unsigned char>(ch)) ? ch : '_';
-        if (e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object") cls.base = e->name;
+        if (e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object" && e->name != "System.ValueType") cls.base = e->name;
+        cls.value = kind == "struct";
         for (const ir::Node* m : c.members) {
             if (const auto* inner = ir::get<ir::ClassDecl>(m)) {
                 gather(*inner, holder);
@@ -403,7 +405,7 @@ fn cb_jfloat(v: anytype) []const u8 {
                 decline("a property or enumeration constant (" + q + ")");
             }
         }
-        cls.object = !cls.fields.empty() || !cls.methods.empty() || !cls.base.empty() || std::any_of(cls.ctors.begin(), cls.ctors.end(), [](const ir::MethodDecl* m) { return !m->params.empty(); });
+        cls.object = cls.value || !cls.fields.empty() || !cls.methods.empty() || !cls.base.empty() || std::any_of(cls.ctors.begin(), cls.ctors.end(), [](const ir::MethodDecl* m) { return !m->params.empty(); });
         classes_[q] = cls;
         class_order_.push_back(q);
         holder = holder || !methods_.empty();
@@ -417,6 +419,7 @@ fn cb_jfloat(v: anytype) []const u8 {
         std::string q, san, base, root;
         std::vector<const ir::FieldDecl*> fields;
         std::vector<const ir::MethodDecl*> methods, ctors;
+        bool value = false;    // a struct: a record copied on assignment (Zig)
         bool object = false;   // written as a record (it has instance members, or it is a base or a subclass)
     };
     std::map<std::string, Cls> classes_;
@@ -424,6 +427,7 @@ fn cb_jfloat(v: anytype) []const u8 {
     std::set<std::string> dispatchers_, tests_;   // "S|name|arity" and "T" asked for while writing
     std::string dispatcher_text_;
     bool self_used_ = false;
+    std::set<std::string> refs_;   // the parameters passed by reference (Zig: pointers)
     std::string self_type_;     // the record type of the method being written ("" outside a class)
     std::string self_class_;    // its class
     std::string name_override_; // the function's name where it is not the method's
@@ -439,8 +443,9 @@ fn cb_jfloat(v: anytype) []const u8 {
         const auto* c = class_type_of(t);
         return c == nullptr ? nullptr : cls_of(c->name);
     }
-    std::string obj_type(const Cls& c) const { return "Obj_" + classes_.at(c.root).san; }
-    std::string class_ref(const Cls& c) const { return ada() ? "Ref_" + classes_.at(c.root).san : fortran() ? "type(" + obj_type(c) + "), pointer" : "*" + obj_type(c); }   // (the type of a variable that holds an object)
+    std::string obj_type(const Cls& c) const { return c.value ? c.san : "Obj_" + classes_.at(c.root).san; }
+    std::string class_ref(const Cls& c) const { return ada() ? "Ref_" + classes_.at(c.root).san : fortran() ? "type(" + obj_type(c) + "), pointer" : "*" + obj_type(c); }
+    std::string var_type(const Cls& c) const { return c.value ? c.san : class_ref(c); }   // (a variable: a struct holds its value, an object a pointer)   // (the type of a variable that holds an object)
     // the class that supplies `name` for an object of class `c`, or null (abstract)
     const ir::MethodDecl* find_impl(const Cls& c, const std::string& name, std::size_t arity, const Cls** owner) const {
         for (const Cls* k = &c;; k = &classes_.at(k->base)) {
@@ -538,7 +543,7 @@ fn cb_jfloat(v: anytype) []const u8 {
             }
             return "[]" + e;
         }
-        if (const Cls* c = cls_of_type(t)) return class_ref(*c);
+        if (const Cls* c = cls_of_type(t)) return var_type(*c);
         if (class_type_of(t) != nullptr) decline("the type " + class_type_of(t)->name + " (" + where_ + ")");
         decline("the type " + ir::to_text(*t) + " has no form here");
     }
@@ -623,6 +628,7 @@ fn cb_jfloat(v: anytype) []const u8 {
     Ex expr_of(ir::Node*, const ir::Name& n) {
         if (n.sym->kind == ir::SymKind::Local || n.sym->kind == ir::SymKind::Param) {
             if (ignored_.contains(n.sym->name)) decline("the program's command-line arguments (" + where_ + ")");
+            if (refs_.contains(n.sym->name)) return {local(n.sym->name) + ".*", true};
             return {local(n.sym->name), true};
         }
         if (n.sym->kind == ir::SymKind::Field && !n.sym->is_static && !self_type_.empty()) {
@@ -710,7 +716,7 @@ fn cb_jfloat(v: anytype) []const u8 {
     }
     // `new T[n]` and `new T[] {a, b}`: Fortran can only make one as the whole of an assignment (see make_array)
     Ex expr_of(ir::Node* n, const ir::NewArray& na) {
-        if (na.dims.size() > 1 || (prim_of(na.elem) == nullptr && !((zig() || ada()) && cls_of_type(na.elem) != nullptr && !na.init.empty()))) decline("an array of several dimensions or of objects (" + where_ + ")");
+        if (na.dims.size() > 1 || (prim_of(na.elem) == nullptr && !((zig() || ada()) && cls_of_type(na.elem) != nullptr && (!na.init.empty() || cls_of_type(na.elem)->value)))) decline("an array of several dimensions or of objects (" + where_ + ")");
         if (fortran()) {   // Fortran allocates in a statement: a temporary made just before the one that uses it
             const std::string tmp = "cb_a" + std::to_string(blocks_++);
             decls_.push_back(ty(ir::array_of(na.elem)) + " :: " + tmp + "(:)");
@@ -729,7 +735,7 @@ fn cb_jfloat(v: anytype) []const u8 {
         const std::string label = "blk" + std::to_string(blocks_++);
         std::string count = na.init.empty() ? "@as(usize, @intCast(" + expr(na.dims.at(0)).code + "))" : std::to_string(na.init.size());
         std::string body = label + ": { const t = std.heap.page_allocator.alloc(" + e + ", " + count + ") catch unreachable; ";
-        if (na.init.empty()) body += std::string("@memset(t, ") + (boolean ? "false" : "0") + "); ";
+        if (na.init.empty()) body += std::string("@memset(t, ") + (cls_of_type(na.elem) != nullptr ? e + "{}" : boolean ? "false" : "0") + "); ";
         for (std::size_t k = 0; k < na.init.size(); ++k) body += "t[" + std::to_string(k) + "] = " + coerce(expr(na.init[k]), na.init[k]->type, na.elem).code + "; ";
         (void)n;
         return {body + "break :" + label + " t; }", true};
@@ -995,8 +1001,8 @@ fn cb_jfloat(v: anytype) []const u8 {
             descendants(q, all);
             std::string tags;
             for (const Cls* k : all) tags += (tags.empty() ? "" : ", ") + k->san;
-            out += "const Tag_" + c.san + " = enum { " + tags + " };\n";
-            out += "const " + obj_type(c) + " = struct {\n    tag: Tag_" + c.san + ",\n";
+            if (!c.value) out += "const Tag_" + c.san + " = enum { " + tags + " };\n";
+            out += "const " + obj_type(c) + " = struct {\n" + (c.value ? "" : "    tag: Tag_" + c.san + ",\n");
             for (const Cls* k : all)
                 for (const ir::FieldDecl* f : k->fields) {
                     where_ = k->q + "." + f->sym->name;
@@ -1012,6 +1018,7 @@ fn cb_jfloat(v: anytype) []const u8 {
             self_class_ = q;
             self_type_ = "*" + obj_type(c);
             const std::string rec = obj_type(c);
+            const bool value = c.value;
             const std::size_t count = c.ctors.empty() ? 1 : c.ctors.size();
             for (std::size_t i = 0; i < count; ++i) {
                 const std::string init = c.san + "_init" + std::to_string(i);
@@ -1043,7 +1050,13 @@ fn cb_jfloat(v: anytype) []const u8 {
                 const std::size_t arity = c.ctors.empty() ? 0 : c.ctors[i]->params.size();
                 std::string pnames = "o";
                 for (std::size_t k = 0; k < arity; ++k) pnames += ", p" + std::to_string(k);
-                out += "fn " + c.san + "_new" + std::to_string(i) + "(" + params + ") " + self_type_ + " {\n    const o = std.heap.page_allocator.create(" + rec + ") catch unreachable;\n    o.* = .{ .tag = ." + c.san + " };\n    " + init + "(" + pnames + ");\n    return o;\n}\n\n";
+                if (value) {
+                    std::string vnames = "&o";
+                    for (std::size_t k = 0; k < arity; ++k) vnames += ", p" + std::to_string(k);
+                    out += "fn " + c.san + "_new" + std::to_string(i) + "(" + params + ") " + rec + " {\n    var o = " + rec + "{};\n    " + init + "(" + vnames + ");\n    return o;\n}\n\n";
+                } else {
+                    out += "fn " + c.san + "_new" + std::to_string(i) + "(" + params + ") " + self_type_ + " {\n    const o = std.heap.page_allocator.create(" + rec + ") catch unreachable;\n    o.* = .{ .tag = ." + c.san + " };\n    " + init + "(" + pnames + ");\n    return o;\n}\n\n";
+                }
             }
             for (const ir::MethodDecl* m : c.methods) {
                 const bool has_body = std::holds_alternative<ir::Node*>(m->body) ? std::get<ir::Node*>(m->body) != nullptr : !std::get<std::vector<ir::Node*>>(m->body).empty();
@@ -1354,8 +1367,8 @@ fn cb_jfloat(v: anytype) []const u8 {
             self_used_ = true;
             recv_class = cls_of(self_class_);
         } else {
-            recv = expr(c.target).code;
             recv_class = cls_of_type(c.target->type);
+            recv = recv_class != nullptr && recv_class->value ? "&" + expr(c.target).at() : expr(c.target).code;
         }
         if (recv_class == nullptr) decline("a call on an object of a type with no form here (" + where_ + ")");
         (void)owner;
@@ -1982,10 +1995,10 @@ fn cb_jfloat(v: anytype) []const u8 {
             if (&md == main_) continue;
             const ir::TypeP type = p->type ? p->type : p->sym->type;
             const bool by_ref = md.sym && i < md.sym->refs.size() && md.sym->refs[i] != ir::PassMode::ByValue;
-            if (by_ref) decline("a parameter passed by reference (" + where_ + ")");
-            const bool copy = mutated_.contains(p->sym->name) && !fortran();
+            if (by_ref && !zig()) decline("a parameter passed by reference (" + where_ + ")");
+            const bool copy = mutated_.contains(p->sym->name) && !fortran() && !by_ref;
             const std::string n = fortran() ? local(p->sym->name) : param_name(*p, copy);
-            params += (i ? (ada() ? "; " : ", ") : "") + (ada() ? n + " : " + ty(type) : zig() ? n + ": " + ty(type) : n);
+            params += (i ? (ada() ? "; " : ", ") : "") + (ada() ? n + " : " + ty(type) : zig() ? n + ": " + (by_ref ? "*" : "") + ty(type) : n);
         }
         mutated_ = saved_mut;
         const std::string name = name_override_.empty() ? fn_name(md.name.value_or("")) : name_override_;
@@ -2003,8 +2016,10 @@ fn cb_jfloat(v: anytype) []const u8 {
                     ir::Node* target = nullptr;
                     if (const auto* a = ir::get<ir::Assign>(n)) target = a->target;
                     else if (const auto* u = ir::get<ir::Unary>(n); u != nullptr && (u->op == "++" || u->op == "--")) target = u->x;
-                    if (const auto* nm = target ? ir::get<ir::Name>(target) : nullptr)
-                        if (nm->sym->kind == ir::SymKind::Param) mutated_.insert(nm->sym->name);
+                    const ir::Node* root = target;
+                    while (const auto* sel = root != nullptr ? ir::get<ir::Select>(root) : nullptr) root = sel->obj;
+                    if (const auto* nm = root ? ir::get<ir::Name>(root) : nullptr)
+                        if (nm->sym->kind == ir::SymKind::Param && (root == target || (cls_of_type(root->type) != nullptr && cls_of_type(root->type)->value))) mutated_.insert(nm->sym->name);
                 }
     }
     std::string global_decl(const ir::FieldDecl& f) {
@@ -2041,6 +2056,7 @@ fn cb_jfloat(v: anytype) []const u8 {
         const bool fn = !is_void(md.ret);
         ret_ = md.ret;
         self_used_ = false;
+        refs_.clear();
         const bool is_main = &md == main_;
         mutate_scan(md);
         if (is_main)
@@ -2062,7 +2078,9 @@ fn cb_jfloat(v: anytype) []const u8 {
         for (std::size_t i = 0; i < md.params.size() && !is_main; ++i) {
             const auto* p = ir::get<ir::Param>(md.params[i]);
             const ir::TypeP type = p->type ? p->type : p->sym->type;
-            const bool copy = mutated_.contains(p->sym->name) && !fortran();
+            const bool by_ref = md.sym && i < md.sym->refs.size() && md.sym->refs[i] != ir::PassMode::ByValue;
+            if (by_ref) refs_.insert(p->sym->name);
+            const bool copy = mutated_.contains(p->sym->name) && !fortran() && !by_ref;
             const std::string n = local(p->sym->name);
             if (fortran()) pdecl.push_back(fortran_pdecl(type, n));
             if (copy) copies.push_back(n);
