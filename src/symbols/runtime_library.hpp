@@ -70,6 +70,11 @@ struct Identified {
     std::string name;      // as the C name
     std::string library;   // "<compiler>: <library>" as it was learned
     std::size_t bytes = 0; // how many of its bytes the signature compared (0: not by signature): the code is the library's that far
+    // A thin wrapper (the C++ library's `operator+=(const char*)` is a call of `append(const char*)`, its bytes those of any other that
+    // calls something with its arguments) is told from the others by what it calls: the symbol its relative call names, at this offset.
+    // The row's name then reads "name -> callee @offset" (hex).
+    std::string callee;
+    std::uint32_t call_at = 0;
     friend bool operator==(const Identified&, const Identified&) = default;
 };
 
@@ -148,6 +153,9 @@ struct Pe32Module {
     // Where the same code is in several toolsets' libraries, credit it to the toolset most of the module's matches are in (an x64
     // module: Visual C++ carried most of its start-up code from one version to the next unchanged). Otherwise the first row wins.
     bool vote = false;
+    // The import-address-table slots (address -> the symbol the loader puts there): what a stub that jumps through one is, for telling
+    // a thin wrapper by what it calls (the C++ library's `length` calls `strlen`).
+    std::map<std::uint64_t, std::string> import_slots;
 };
 
 // {address: what it is} of the functions of a 32-bit module that belong to a runtime library: by signature, the thunk
@@ -270,6 +278,14 @@ struct Learned {
 // A library that cannot be read, or is not x86 code, is reported to `log` and passed over.
 Learned learn(std::span<const LearnSource> sources, platforms::DecoderSet& decoders,
               const std::function<void(const std::string&)>& log);
+
+// The bytes of a function of a linked program that depend on where the program was linked (a call's displacement outside the function, an address of the image):
+// 1 for each, 0 for the rest -- the mask a signature needs, as a library's relocations would give it.
+std::vector<std::uint8_t> link_dependent_bytes(platforms::DecoderSet& decoders, Bits bits, ByteView code, std::uint64_t address, std::uint64_t image_base, std::uint64_t image_size);
+
+// One function of a program as a signature of `what` ("Universal CRT 10.0.17134 x86: C library (static) (LIBUCRT.LIB)"): a function that is library code whose library is not at hand,
+// named by some other proof (it was run against the library's own). Added to `learned` as learn() would; false when the signature is too little to tell it by or is there already.
+bool learn_function(Learned& learned, std::string_view what, Bits bits, ByteView code, ByteView mask, std::string_view name);
 
 // What a runtime_signatures.json holds, as learn() makes it. FormatError for text that is not that layout.
 Learned read_signature_file(std::string_view text);

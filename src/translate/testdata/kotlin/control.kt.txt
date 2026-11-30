@@ -1,0 +1,1 @@
+declined: an array of objects made by size (Kotlin has no null element for it)

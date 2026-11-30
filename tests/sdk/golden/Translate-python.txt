@@ -1,0 +1,14 @@
+primes.py -> cpp17: agrees
+  CPython and the C++17 translation gave the same answer for every run_* function of the module.
+  written into primes-cpp17:
+    primes.hpp
+    primes.cpp
+    runtime/py.hpp
+    runtime/py_json.hpp
+    runtime/py_os.hpp
+    runtime/py_settings.hpp
+    runtime/py_stdlib.hpp
+    runtime/py_unicode.hpp
+    runtime/py_unicode_print.hpp
+    runtime/coro.hpp
+    BUILD.txt

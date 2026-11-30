@@ -1,0 +1,57 @@
+==== app.zig
+// written by CodeBreaker's Zig back end
+const std = @import("std");
+
+var greeting: []const u8 = "";
+
+fn pad(s: []const u8, n: i32) []const u8 {
+    var r: []const u8 = s;
+    _ = &r;
+    {
+        var i: i32 = @as(i32, @intCast(s.len));
+        _ = &i;
+        while (i < n) : (i = i +% 1) {
+            r = (std.fmt.allocPrint(std.heap.page_allocator, "{s}.", .{r}) catch unreachable);
+        }
+    }
+    return r;
+}
+
+fn describe(n: i32) []const u8 {
+    if (@rem(n, 2) == 0) {
+        return (std.fmt.allocPrint(std.heap.page_allocator, "even", .{}) catch unreachable);
+    }
+    return (std.fmt.allocPrint(std.heap.page_allocator, "odd", .{}) catch unreachable);
+}
+
+fn same(a: []const u8, b: []const u8) bool {
+    return std.mem.eql(u8, a, b);
+}
+
+fn cb_main() void {
+    greeting = (std.fmt.allocPrint(std.heap.page_allocator, "hello", .{}) catch unreachable);
+    std.debug.print("{s}, world {d}\n", .{greeting, 42});
+    var s: []const u8 = pad((std.fmt.allocPrint(std.heap.page_allocator, "ab", .{}) catch unreachable), 5);
+    _ = &s;
+    std.debug.print("{s}|{d}\n", .{s, @as(i32, @intCast(s.len))});
+    std.debug.print("{s} {s}\n", .{if (same((std.fmt.allocPrint(std.heap.page_allocator, "x", .{}) catch unreachable), (std.fmt.allocPrint(std.heap.page_allocator, "x", .{}) catch unreachable))) "true" else "false", if (same((std.fmt.allocPrint(std.heap.page_allocator, "x", .{}) catch unreachable), (std.fmt.allocPrint(std.heap.page_allocator, "y", .{}) catch unreachable))) "true" else "false"});
+    var acc: []const u8 = (std.fmt.allocPrint(std.heap.page_allocator, "", .{}) catch unreachable);
+    _ = &acc;
+    {
+        var i: i32 = 0;
+        _ = &i;
+        while (i < 5) : (i = i +% 1) {
+            acc = (std.fmt.allocPrint(std.heap.page_allocator, "{s}{d}", .{acc, i}) catch unreachable);
+        }
+    }
+    std.debug.print("{s} {d}\n", .{acc, @as(i32, @intCast(acc.len))});
+    std.debug.print("{s} {s}\n", .{describe(7), describe(10)});
+    var t: []const u8 = greeting;
+    _ = &t;
+    t = (std.fmt.allocPrint(std.heap.page_allocator, "{s}!", .{t}) catch unreachable);
+    std.debug.print("{s} {s}\n", .{t, if (std.mem.eql(u8, t, greeting)) "true" else "false"});
+}
+
+pub fn main() void {
+    cb_main();
+}

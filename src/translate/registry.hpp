@@ -105,5 +105,17 @@ void register_csharp_cpp17_back_end(Registry&);
 void register_java_back_end(Registry&);       // backends/java: C and C++ as Java
 void register_rust_back_end(Registry&);       // backends/rust_java: Java as Rust
 void register_go_back_end(Registry&);         // backends/go_java: Java as Go
+void register_pascal_back_end(Registry&);     // backends/pascal_l2: Java, C# and C as Object Pascal
+void register_vbnet_back_end(Registry&);      // backends/vbnet_l2: Java, C# and C as VB.NET
+void register_vb6_back_end(Registry&);        // backends/vb6_l2: C and C# (the procedural subset) as Visual Basic 6
+void register_objc_back_end(Registry&);       // backends/objc_l2: Java, C# and C as Objective-C
+void register_swift_back_end(Registry&);      // backends/swift_l2: Java, C# and C as Swift
+void register_scala_back_end(Registry&);      // backends/scala_l2: Java-shaped programs (Java, C#) as Scala 3
+void register_kotlin_back_end(Registry&);     // backends/kotlin_l2: Java-shaped programs (Java, C#) as Kotlin
+void register_fsharp_back_end(Registry&);     // backends/fsharp_l2: C# and C as F#
+void register_d_back_end(Registry&);          // backends/d_l2: Java, C# and C as D
+void register_fortran_back_end(Registry&);    // backends/proc_l2: the static, pointer-free part of C, Java and C# as Fortran
+void register_ada_back_end(Registry&);        // backends/proc_l2: as Ada
+void register_zig_back_end(Registry&);        // backends/proc_l2: as Zig
 
 }  // namespace cb::translate::registry

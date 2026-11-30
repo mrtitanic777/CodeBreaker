@@ -230,7 +230,9 @@ void fill_symbols(Services& services, const std::shared_ptr<Context>& context) {
         coverage::reach::Services reach;
         reach.identify_platform = coverage::reach::identify_with(*registry);
         const coverage::reach::Described d = coverage::reach::describe(p, reach);
-        return Json{{"found", d.found}, {"platform", d.platform}, {"lane", d.lane ? Json(*d.lane) : Json(nullptr)}, {"family", d.family}};
+        Json out{{"found", d.found}, {"platform", d.platform}, {"lane", d.lane ? Json(*d.lane) : Json(nullptr)}, {"family", d.family}};
+        if (!d.language.empty()) out["language"] = d.language;   // (a native program: the language it was written in, with the evidence at `triage`)
+        return out;
     };
     services.java_classes = [](const std::filesystem::path& p) { return static_cast<std::int64_t>(java::corpus::discover(p).size()); };
     services.version = [] { return std::string("3.0.0"); };

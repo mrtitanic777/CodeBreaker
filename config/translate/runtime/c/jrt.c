@@ -1078,6 +1078,8 @@ double jrt_Math_min_DD(double a, double b) { if (a != a) return a; if (a == 0 &&
 float jrt_Math_min_FF(float a, float b) { if (a != a) return a; if (a == 0 && b == 0) return signbit(a) ? a : b; return a < b ? a : b; }
 int32_t jrt_Math_floorMod_II(int32_t a, int32_t b) { int32_t m = jrt_rem_I(a, b); if (m != 0 && ((m < 0) != (b < 0))) m += b; return m; }
 int32_t jrt_Math_floorDiv_II(int32_t a, int32_t b) { int32_t q = jrt_div_I(a, b); if ((a % b != 0) && ((a < 0) != (b < 0))) --q; return q; }
+int64_t jrt_Math_floorMod_JJ(int64_t a, int64_t b) { int64_t m = jrt_rem_J(a, b); if (m != 0 && ((m < 0) != (b < 0))) m += b; return m; }
+int64_t jrt_Math_floorDiv_JJ(int64_t a, int64_t b) { int64_t q = jrt_div_J(a, b); if ((a % b != 0) && ((a < 0) != (b < 0))) --q; return q; }
 int64_t jrt_Math_round_D(double v) { if (v != v) return 0; return jrt_d2l(floor(v + 0.5)); }
 int32_t jrt_Math_round_F(float v) { if (v != v) return 0; return jrt_d2i(floor((double)v + 0.5)); }
 double jrt_Math_signum_D(double v) { return v > 0 ? 1.0 : (v < 0 ? -1.0 : v); }
@@ -1116,6 +1118,21 @@ jarray* jrt_array_clone(jarray* a) { jrt_nn(a); return jrt_array_of(a->esize, a-
 static int cmp_c(const void* a, const void* b) { return (int)*(const char16_t*)a - (int)*(const char16_t*)b; }
 static int cmp_i(const void* a, const void* b) { int32_t x = *(const int32_t*)a, y = *(const int32_t*)b; return x < y ? -1 : x > y; }
 static int cmp_d(const void* a, const void* b) { return jrt_Double_compare_DD(*(const double*)a, *(const double*)b); }
+/* Arrays.copyOf: the first n elements, padded with zeros (null, false) when n is longer; a negative n throws as new T[n] does */
+static jarray* copy_of(jarray* a, int32_t n) {
+	jarray* r = jrt_new_array(((jarray*)jrt_nn(a))->esize, n);
+	memcpy(r->data, a->data, (size_t)(n < a->length ? n : a->length) * (size_t)a->esize);
+	return r;
+}
+jarray* jrt_Arrays_copyOf_IAI(jarray* a, int32_t n) { return copy_of(a, n); }
+jarray* jrt_Arrays_copyOf_JAI(jarray* a, int32_t n) { return copy_of(a, n); }
+jarray* jrt_Arrays_copyOf_DAI(jarray* a, int32_t n) { return copy_of(a, n); }
+jarray* jrt_Arrays_copyOf_FAI(jarray* a, int32_t n) { return copy_of(a, n); }
+jarray* jrt_Arrays_copyOf_BAI(jarray* a, int32_t n) { return copy_of(a, n); }
+jarray* jrt_Arrays_copyOf_CAI(jarray* a, int32_t n) { return copy_of(a, n); }
+jarray* jrt_Arrays_copyOf_SAI(jarray* a, int32_t n) { return copy_of(a, n); }
+jarray* jrt_Arrays_copyOf_ZAI(jarray* a, int32_t n) { return copy_of(a, n); }
+jarray* jrt_Arrays_copyOf_OAI(jarray* a, int32_t n) { return copy_of(a, n); }
 void jrt_Arrays_sort_CA(jarray* a) { qsort(((jarray*)jrt_nn(a))->data, a->length, 2, cmp_c); }
 void jrt_Arrays_sort_IA(jarray* a) { qsort(((jarray*)jrt_nn(a))->data, a->length, 4, cmp_i); }
 void jrt_Arrays_sort_DA(jarray* a) { qsort(((jarray*)jrt_nn(a))->data, a->length, 8, cmp_d); }
@@ -2144,6 +2161,15 @@ jstring* jrt_String_join(jstring* sep, jobject* parts) {
 	jobject* it = jrt_Collection_iterator_(parts);
 	bool first = true;
 	while (jrt_Iterator_hasNext_(it)) { if (!first) jrt_StringBuilder_append_Str(b, sep); first = false; jrt_StringBuilder_append_Str(b, jrt_str_O(jrt_Iterator_next_(it))); }
+	return jrt_StringBuilder_toString_(b);
+}
+
+/* String.join(sep, a, b, c) and String.join(sep, array): the parts are the elements of the array */
+jstring* jrt_String_join_OOA(jobject* sep, jarray* parts) {
+	jrt_StringBuilder* b = jrt_StringBuilder_new_();
+	jstring* s = jrt_str_O(sep);
+	jarray* p = (jarray*)jrt_nn(parts);
+	for (int32_t i = 0; i < p->length; ++i) { if (i) jrt_StringBuilder_append_Str(b, s); jrt_StringBuilder_append_Str(b, jrt_str_O(((jobject**)p->data)[i])); }
 	return jrt_StringBuilder_toString_(b);
 }
 

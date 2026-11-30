@@ -186,6 +186,7 @@ public:
         for (auto& [n, s] : structs_) collect(s);
         for (auto& [n, s] : structs_) analyse(n, s);
         resolve();
+        find_streams();
         write_header(header);
         write_source(source);
     }
@@ -198,6 +199,12 @@ private:
     std::set<std::string> vars_;
     std::set<std::string> parts_;
     std::string out_;   // the read functions being written
+    std::set<std::string> referenced_;            // every name an expression of the chain looks up
+    struct Stream {
+        std::string each;   // its member of Each: Struct_member
+        TyP elem;
+    };
+    std::map<std::string, Stream> streams_;      // the arrays that can be streamed, by "Struct.member"
 
     const FnDef* find_fn(const std::string& n) const {
         for (const Format* g : chain_)
@@ -332,6 +339,38 @@ private:
         auto it = st.find(cn);
         if (it != st.end() && it->second != Pres::Absent) fail(s.def->name, "the name '" + cn + "' is read twice on one path (not handled)");
         st[cn] = p;
+    }
+
+    // ---- the streams ----
+
+    // Every name an expression looks up or takes a member of (a function's body through its calls).
+    void all_names(const Expr& e, int depth = 0) {
+        if (depth > 32) return;
+        if (e.op == Expr::Op::Name || e.op == Expr::Op::Member) referenced_.insert(e.name);
+        if (e.op == Expr::Op::Call)
+            if (const FnDef* fn = find_fn(e.name)) all_names(*fn->body, depth + 1);
+        for (const ExprP& k : e.kids) all_names(*k, depth);
+    }
+
+    // An array no expression of the chain names can be streamed (Options::each): its elements are handed to the reader's
+    // function as they are read and none is kept, so nothing may look at the array afterwards.
+    void find_streams() {
+        std::function<void(const std::vector<Stmt>&)> walk = [&](const std::vector<Stmt>& body) {
+            for (const Stmt& st : body) {
+                if (st.expr) all_names(*st.expr);
+                if (st.k == Stmt::K::Field) {
+                    std::vector<const Expr*> es;
+                    field_exprs(st.field, es);
+                    for (const Expr* e : es) all_names(*e);
+                }
+                walk(st.body);
+                walk(st.else_body);
+            }
+        };
+        for (const auto& [n, s] : structs_) walk(s.def->body);
+        for (const auto& [n, s] : structs_)
+            for (const Member& m : s.members)
+                if (m.ty->k == Ty::K::Array && !referenced_.contains(m.name)) streams_[n + "." + m.cname] = {n + "_" + m.cname, m.ty->elem};
     }
 
     // ---- the analysis: the names each struct needs from its enclosers, its sites ----
@@ -848,9 +887,22 @@ private:
         }
         Env cond = env;
         cond.pos = "c";
-        auto element = [&](int dd, const std::string& idx) {
-            if (tol) {
-                if (const std::uint64_t each = min_size(fd.type); each != 0) line(dd, std::format("if (c > fend || {} > fend - c) break;   // (an element the data cannot hold)", each));
+        // an array streamed (Options::each) reads each element into a value of its own and hands it over; else it keeps them
+        const auto stream = fd.arr == Arr::None ? streams_.end() : streams_.find(sname + "." + m.cname);
+        auto element = [&](int dd, const std::string& idx, bool streamed) {
+            const std::uint64_t each = min_size(fd.type);
+            if (tol && each != 0) line(dd, std::format("if (c > fend || {} > fend - c) break;   // (an element the data cannot hold)", each));
+            if (streamed) {
+                line(dd, cpp(target) + " el{};");
+                if (tol) line(dd, "try {");
+                read_value(dd + (tol ? 1 : 0), fd, "el", "c", "fend", idx, env, site, target);
+                if (tol) {
+                    line(dd, "} catch (const FormatError&) {");
+                    line(dd + 1, "break;");
+                    line(dd, "}");
+                }
+                line(dd, "rt::hand(cx.opt.each." + stream->second.each + ", el);");
+            } else if (tol) {
                 line(dd, "try {");
                 line(dd + 1, "auto& el = arr.emplace_back();");
                 read_value(dd + 1, fd, "el", "c", "fend", idx, env, site, target);
@@ -863,72 +915,85 @@ private:
                 read_value(dd, fd, "el", "c", "fend", idx, env, site, target);
             }
         };
-        switch (fd.arr) {
-            case Arr::None: {
-                read_value(d, fd, dst, "c", "fend", "0", env, site, target);
-                if (!fd.magic.empty()) {
-                    std::string test;
-                    for (const Literal& l : fd.magic) {
-                        if (!test.empty()) test += " || ";
-                        if (fd.type.k == TypeRef::K::Int) {
-                            if (l.is_text) test += "false";
-                            else test += std::format("static_cast<std::uint64_t>({}) == {}ull", dst, l.num);
-                        } else if (fd.type.k == TypeRef::K::Struct) {
-                            fail(sname, "a magic on a structure");
-                        } else {
-                            test += l.is_text ? "rt::magic_bytes(" + dst + ", " + sv_literal(l.text) + ")" : "false";
-                        }
+        auto elements = [&](int d, bool streamed) {
+            const std::string last = streamed ? "el" : "arr.back()";   // `_` in an until: the element just read
+            switch (fd.arr) {
+                case Arr::None: break;
+                case Arr::Count:
+                    line(d, "const std::uint64_t count = rt::length(cx, pos, " + num(*fd.arr_expr, env) + ");");
+                    line(d, "if (count > (1u << 24)) {");
+                    line(d + 1, "if (c > fend || count > fend - c) cx.truncated(c, count, c > fend ? 0 : fend - c);");
+                    line(d + 1, "cx.fail(fat, " + cstring("'" + fd.name + "' claims ") + " + std::to_string(count) + \" elements\");");
+                    line(d, "}");
+                    if (streamed) {
+                    } else if (const std::uint64_t each = min_size(fd.type); each != 0) {   // (as many as the data can hold: a damaged count reserves no more)
+                        line(d, std::format("arr.reserve(static_cast<std::size_t>(std::min<std::uint64_t>(count, c <= fend ? (fend - c) / {} : 0)));", each));
+                    } else {
+                        line(d, "arr.reserve(static_cast<std::size_t>(std::min<std::uint64_t>(count, 4096)));");
                     }
-                    line(d, "if (!(" + test + ")) cx.fail(fat, " + cstring("'" + fd.name + "' is not what the format starts with (magic mismatch)") + ");");
-                }
-                break;
-            }
-            case Arr::Count:
-                line(d, "const std::uint64_t count = rt::length(cx, pos, " + num(*fd.arr_expr, env) + ");");
-                line(d, "if (count > (1u << 24)) {");
-                line(d + 1, "if (c > fend || count > fend - c) cx.truncated(c, count, c > fend ? 0 : fend - c);");
-                line(d + 1, "cx.fail(fat, " + cstring("'" + fd.name + "' claims ") + " + std::to_string(count) + \" elements\");");
-                line(d, "}");
-                if (const std::uint64_t each = min_size(fd.type); each != 0)   // (as many as the data can hold: a damaged count reserves no more)
-                    line(d, std::format("arr.reserve(static_cast<std::size_t>(std::min<std::uint64_t>(count, c <= fend ? (fend - c) / {} : 0)));", each));
-                else
-                    line(d, "arr.reserve(static_cast<std::size_t>(std::min<std::uint64_t>(count, 4096)));");
-                line(d, "for (std::uint64_t i = 0; i < count; ++i) {");
-                element(d + 1, "i");
-                line(d, "}");
-                break;
-            case Arr::Until: {
-                open_reserve(d, fd);
-                line(d, "for (std::uint64_t i = 0; c < fend; ++i) {");
-                element(d + 1, "i");
-                Env u = cond;
-                u.under = "arr.back()";
-                u.under_ty = target;
-                line(d + 1, "if (" + num(*fd.arr_expr, u) + " != 0) break;");
-                line(d, "}");
-                break;
-            }
-            case Arr::Size:
-                open_reserve(d, fd);
-                line(d, "const std::uint64_t limit = fat + rt::length(cx, pos, " + num(*fd.arr_expr, env) + ");");
-                line(d, "for (std::uint64_t i = 0; c < limit && c < fend; ++i) {");
-                element(d + 1, "i");
-                line(d, "}");
-                break;
-            case Arr::While: {
-                open_reserve(d, fd);
-                line(d, "for (std::uint64_t i = 0; " + num(*fd.arr_expr, cond) + " != 0; ++i) {");
-                line(d + 1, "if (i >= (1u << 24)) cx.fail(fat, " + cstring("'" + fd.name + "' has more than 16 million elements") + ");");
-                element(d + 1, "i");
-                if (fd.arr_until) {
+                    line(d, "for (std::uint64_t i = 0; i < count; ++i) {");
+                    element(d + 1, "i", streamed);
+                    line(d, "}");
+                    break;
+                case Arr::Until: {
+                    if (!streamed) open_reserve(d, fd);
+                    line(d, "for (std::uint64_t i = 0; c < fend; ++i) {");
+                    element(d + 1, "i", streamed);
                     Env u = cond;
-                    u.under = "arr.back()";
+                    u.under = last;
                     u.under_ty = target;
-                    line(d + 1, "if (" + num(*fd.arr_until, u) + " != 0) break;");
+                    line(d + 1, "if (" + num(*fd.arr_expr, u) + " != 0) break;");
+                    line(d, "}");
+                    break;
                 }
-                line(d, "}");
-                break;
+                case Arr::Size:
+                    if (!streamed) open_reserve(d, fd);
+                    line(d, "const std::uint64_t limit = fat + rt::length(cx, pos, " + num(*fd.arr_expr, env) + ");");
+                    line(d, "for (std::uint64_t i = 0; c < limit && c < fend; ++i) {");
+                    element(d + 1, "i", streamed);
+                    line(d, "}");
+                    break;
+                case Arr::While: {
+                    if (!streamed) open_reserve(d, fd);
+                    line(d, "for (std::uint64_t i = 0; " + num(*fd.arr_expr, cond) + " != 0; ++i) {");
+                    line(d + 1, "if (i >= (1u << 24)) cx.fail(fat, " + cstring("'" + fd.name + "' has more than 16 million elements") + ");");
+                    element(d + 1, "i", streamed);
+                    if (fd.arr_until) {
+                        Env u = cond;
+                        u.under = last;
+                        u.under_ty = target;
+                        line(d + 1, "if (" + num(*fd.arr_until, u) + " != 0) break;");
+                    }
+                    line(d, "}");
+                    break;
+                }
             }
+        };
+        if (fd.arr == Arr::None) {
+            read_value(d, fd, dst, "c", "fend", "0", env, site, target);
+            if (!fd.magic.empty()) {
+                std::string test;
+                for (const Literal& l : fd.magic) {
+                    if (!test.empty()) test += " || ";
+                    if (fd.type.k == TypeRef::K::Int) {
+                        if (l.is_text) test += "false";
+                        else test += std::format("static_cast<std::uint64_t>({}) == {}ull", dst, l.num);
+                    } else if (fd.type.k == TypeRef::K::Struct) {
+                        fail(sname, "a magic on a structure");
+                    } else {
+                        test += l.is_text ? "rt::magic_bytes(" + dst + ", " + sv_literal(l.text) + ")" : "false";
+                    }
+                }
+                line(d, "if (!(" + test + ")) cx.fail(fat, " + cstring("'" + fd.name + "' is not what the format starts with (magic mismatch)") + ");");
+            }
+        } else if (stream != streams_.end()) {
+            line(d, "if (cx.opt.each." + stream->second.each + ") {");
+            elements(d + 1, true);
+            line(d, "} else {");
+            elements(d + 1, false);
+            line(d, "}");
+        } else {
+            elements(d, false);
         }
         while (inner_close--) {
             --d;
@@ -1123,7 +1188,7 @@ private:
 
     void write_header(std::string& h) {
         h += "// generated by format_gen from config/formats/" + f_.name + ".fmt (docs/FORMAT_CODEGEN.md) -- do not edit\n";
-        h += "#pragma once\n\n#include <cstdint>\n#include <optional>\n#include <string_view>\n#include <vector>\n\n#include \"core/bytes.hpp\"\n\n";
+        h += "#pragma once\n\n#include <cstdint>\n#include <functional>\n#include <optional>\n#include <string_view>\n#include <vector>\n\n#include \"core/bytes.hpp\"\n\n";
         h += "namespace " + ns() + " {\n\n";
         h += "inline constexpr std::string_view kFormat = " + cstring(f_.name) + ";\n\n";
         for (const auto& [n, s] : structs_) h += "struct " + n + ";\n";
@@ -1142,7 +1207,11 @@ private:
         for (const std::string& p : parts_) h += "    bool " + cname(p) + " = false;\n";
         h += "};\n\nstruct Vars {\n";
         for (const std::string& v : vars_) h += "    std::int64_t " + cname(v) + " = 0;\n";
-        h += "};\n\nstruct Options {\n    Parts parts;\n    bool all_parts = false;\n    Vars vars;\n};\n\n";
+        h += "};\n\n// An array given a function here is streamed: each element is handed to it as it is read, in order, and none is kept\n";
+        h += "// (the array is there and empty). The elements a `try` array keeps are the ones handed over; one that fails is not.\n";
+        h += "struct Each {\n";
+        for (const auto& [where, st] : streams_) h += "    std::function<void(const " + cpp(st.elem) + "&)> " + st.each + ";\n";
+        h += "};\n\nstruct Options {\n    Parts parts;\n    bool all_parts = false;\n    Vars vars;\n    Each each;\n};\n\n";
         std::set<std::string> enums;
         for (const Format* g : chain_)
             for (const auto& [n, e] : g->enums)
@@ -1262,7 +1331,11 @@ private:
             c += n + " read_" + n + "(ByteView data, std::uint64_t at, const Options& options) {\n";
             c += "    const detail::Cx cx{{data, kFormat}, options};\n";
             c += "    if (at > data.size()) cx.truncated(at, 1, 0);\n";
-            c += "    " + n + " out;\n    detail::read_" + n + "(cx, out, at, data.size(), 0, detail::Root" + n + "{});\n    return out;\n}\n\n";
+            const std::string call = "detail::read_" + n + "(cx, out, at, data.size(), 0, detail::Root" + n + "{});\n";
+            if (streams_.empty()) c += "    " + n + " out;\n    " + call + "    return out;\n}\n\n";
+            else
+                c += "    " + n + " out;\n    try {\n        " + call + "    } catch (const cb::formats::gen::rt::Handed& h) {   // (what a streamed array's function threw)\n" +
+                     "        std::rethrow_exception(h.error);\n    }\n    return out;\n}\n\n";
         }
         if (structs_.contains(f_.root)) {
             c += f_.root + " read(ByteView data, const Options& options) { return read_" + f_.root + "(data, 0, options); }\n\n";

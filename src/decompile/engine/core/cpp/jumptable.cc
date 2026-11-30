@@ -2345,6 +2345,12 @@ bool JumpTable::isThunk(Funcdata *fd) const
   Address addr = addresstable[0];
   if (addr.getOffset()==0)
     return true;
+  // CodeBreaker: the one destination is a known function's entry -- a tail call (`jmp [slot]`
+  // through an import's slot, whose made-up address holds no code), not a switch. Taken as a table,
+  // flow walked on from the import's address until it ran out of instructions (an x64 MSVC
+  // `jmp qword ptr [__imp_SetEvent]` after real work: 7-27 s, then no function at all).
+  if (fd->getArch()->symboltab->getGlobalScope()->queryFunction(addr) != (Funcdata *)0)
+    return true;
   list<PcodeOp *>::const_iterator iter;
   for(iter = fd->beginOpAlive(); iter != fd->endOpAlive(); ++iter) {
     OpCode opc = (*iter)->code();

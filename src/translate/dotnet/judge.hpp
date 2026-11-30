@@ -72,6 +72,7 @@ struct CSharpOptions {
     std::chrono::seconds timeout = kTimeout;
     std::string name = "Program";
     std::optional<std::string> main;
+    bool allow_unsafe = false;   // -unsafe+ (a translation of C writes pointers)
 };
 // What the adapter needs of a .NET toolchain: a compiler and a runner. `of` is the installed SDK (which must outlive
 // the toolchain made from it).

@@ -196,7 +196,17 @@ int merge_parameters(Json& doc, const calls16::Signatures* known, const std::set
                     together.emplace_back(los, seg["sym"].value("name", ""));
                 }
             } else if (known != nullptr && known->contains(callee)) {
-                for (std::size_t i = 0; i + 1 < args.size(); ++i) {
+                // (the words as they lie on the stack: the last parameter first, each of two words low first -- a pair only where the
+                // prototype has a far pointer, never a LONG's or two parameters' words: _llseek(hf, lOffset, iOrigin))
+                const calls16::Signature& sig = known->at(callee);
+                std::vector<std::size_t> far_at;   // the stack index of each far pointer's low word
+                std::size_t words = 0;
+                for (auto p = sig.rbegin(); p != sig.rend(); ++p) {
+                    if (p->words == 2 && p->pointer) far_at.push_back(words);
+                    words += static_cast<std::size_t>(p->words);
+                }
+                if (words != args.size()) far_at.clear();
+                for (const std::size_t i : far_at) {
                     const Json& lo = fp16_uncast(args[i]);
                     const Json& hi = fp16_uncast(args[i + 1]);
                     if (lo.is_object() && hi.is_object() && lo.value("node", "") == "Name" && hi.value("node", "") == "Name" &&

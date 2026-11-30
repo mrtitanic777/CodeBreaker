@@ -367,6 +367,7 @@ Outcome convert(const Request& request, const Planner& planner, const ProgressFn
             if (progress && !folder) machine.stream_hex(request.input);
             Plan plan = planner(request.input);
             outcome.what = plan.what;
+            outcome.language = plan.language;
             if (!plan.route && folder && plan.refusal.empty()) {
                 outcome.state = State::Unsupported;
                 outcome.what = "folder";

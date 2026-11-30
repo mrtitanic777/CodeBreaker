@@ -1,0 +1,119 @@
+==== app.f90
+! written by CodeBreaker's Fortran back end
+program app
+    implicit none
+    integer, parameter :: Tag_Color = 1
+    integer, parameter :: Tag_Planet = 2
+    type :: Obj_Color
+        integer :: cb_tag = 0
+        character(len=:), allocatable :: f_Color_cb_name
+        integer(4) :: f_Color_cb_ordinal = 0
+    end type Obj_Color
+    type :: Ref_Obj_Color
+        type(Obj_Color), pointer :: p => null()
+    end type Ref_Obj_Color
+    type :: Obj_Planet
+        integer :: cb_tag = 0
+        character(len=:), allocatable :: f_Planet_cb_name
+        integer(4) :: f_Planet_cb_ordinal = 0
+    end type Obj_Planet
+    type :: Ref_Obj_Planet
+        type(Obj_Planet), pointer :: p => null()
+    end type Ref_Obj_Planet
+    type(Obj_Color), pointer :: Color_Red => null()
+    type(Obj_Color), pointer :: Color_Green => null()
+    type(Obj_Color), pointer :: Color_Blue => null()
+    type(Ref_Obj_Color), pointer :: Color_values(:) => null()
+    type(Obj_Planet), pointer :: Planet_Small => null()
+    type(Obj_Planet), pointer :: Planet_Big => null()
+    type(Ref_Obj_Planet), pointer :: Planet_values(:) => null()
+    call cb_main()
+contains
+    recursive subroutine Color_init0(self)
+        type(Obj_Color), pointer :: self
+    end subroutine Color_init0
+
+    recursive function Color_new0() result(r_)
+        type(Obj_Color), pointer :: r_
+        allocate(r_)
+        r_%cb_tag = Tag_Color
+        r_%f_Color_cb_name = ''
+        call Color_init0(r_)
+    end function Color_new0
+
+    recursive subroutine Planet_init0(self)
+        type(Obj_Planet), pointer :: self
+    end subroutine Planet_init0
+
+    recursive function Planet_new0() result(r_)
+        type(Obj_Planet), pointer :: r_
+        allocate(r_)
+        r_%cb_tag = Tag_Planet
+        r_%f_Planet_cb_name = ''
+        call Planet_init0(r_)
+    end function Planet_new0
+
+    recursive function Describe(c) result(r_)
+        type(Obj_Color), pointer :: c
+        character(len=:), allocatable :: r_
+        select case (c%f_Color_cb_ordinal)
+        case (0)
+            r_ = 'warm'
+            return
+        case (1)
+            r_ = 'natural'
+            return
+        case default
+            r_ = 'cool'
+            return
+        end select
+    end function Describe
+
+    recursive subroutine cb_main()
+        integer(4) :: cb_k0
+        type(Obj_Color), pointer :: c
+        type(Obj_Color), pointer :: x
+        integer(4) :: cb_k1
+        type(Obj_Planet), pointer :: p
+        allocate(Color_values(0:2))
+        Color_Red => Color_new0()
+        Color_Red%f_Color_cb_name = 'Red'
+        Color_Red%f_Color_cb_ordinal = 0
+        Color_values(0)%p => Color_Red
+        Color_Green => Color_new0()
+        Color_Green%f_Color_cb_name = 'Green'
+        Color_Green%f_Color_cb_ordinal = 1
+        Color_values(1)%p => Color_Green
+        Color_Blue => Color_new0()
+        Color_Blue%f_Color_cb_name = 'Blue'
+        Color_Blue%f_Color_cb_ordinal = 2
+        Color_values(2)%p => Color_Blue
+        allocate(Planet_values(0:1))
+        Planet_Small => Planet_new0()
+        Planet_Small%f_Planet_cb_name = 'Small'
+        Planet_Small%f_Planet_cb_ordinal = 1
+        Planet_values(0)%p => Planet_Small
+        Planet_Big => Planet_new0()
+        Planet_Big%f_Planet_cb_name = 'Big'
+        Planet_Big%f_Planet_cb_ordinal = 10
+        Planet_values(1)%p => Planet_Big
+        do cb_k0 = lbound(Color_values, 1), ubound(Color_values, 1)
+            c => Color_values(cb_k0)%p
+            write(*, '(A)') c%f_Color_cb_name // ' ' // cb_i(int(c%f_Color_cb_ordinal, 8)) // ' ' // Describe(c)
+        end do
+        x => Color_Green
+        write(*, '(A)') trim(merge('True ', 'False', associated(x, Color_Green)))
+        do cb_k1 = lbound(Planet_values, 1), ubound(Planet_values, 1)
+            p => Planet_values(cb_k1)%p
+            write(*, '(A)') p%f_Planet_cb_name // ' ' // cb_i(int(p%f_Planet_cb_ordinal, 8))
+        end do
+    end subroutine cb_main
+
+    function cb_i(n) result(s)
+        integer(8), value :: n
+        character(len=:), allocatable :: s
+        character(len=24) :: b
+        write(b, '(I0)') n
+        s = trim(b)
+    end function cb_i
+end program app

@@ -220,6 +220,10 @@ int CommandTable::main(const std::vector<std::string>& args) const {
         return run(args);
     } catch (const std::exception& e) { // the dispatcher is an isolation boundary: one command's failure ends the run
         err_text(std::format("codebreaker: {}\n", e.what()));
+        if (const auto* tool = dynamic_cast<const ToolError*>(&e); tool && !tool->output().empty()) {
+            err_text(tool->output());
+            if (tool->output().back() != '\n') err_text("\n");
+        }
         return exit_code_of(e);
     }
 }

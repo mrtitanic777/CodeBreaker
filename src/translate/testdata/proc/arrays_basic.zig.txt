@@ -1,0 +1,117 @@
+==== app.zig
+// written by CodeBreaker's Zig back end
+const std = @import("std");
+
+var table: []i32 = undefined;
+var calls: i32 = 0;
+
+fn sum(a: []i32) i32 {
+    var total: i32 = 0;
+    _ = &total;
+    for (a) |x| {
+        total = total +% x;
+    }
+    return total;
+}
+
+fn sort(a: []i32) void {
+    calls = calls +% 1;
+    {
+        var i: i32 = 0;
+        _ = &i;
+        while (i < @as(i32, @intCast(a.len))) : (i = i +% 1) {
+            {
+                var j: i32 = 0;
+                _ = &j;
+                while ((j +% 1) < (@as(i32, @intCast(a.len)) -% i)) : (j = j +% 1) {
+                    if (a[@as(usize, @intCast(j))] > a[@as(usize, @intCast(j +% 1))]) {
+                        var t: i32 = a[@as(usize, @intCast(j))];
+                        _ = &t;
+                        a[@as(usize, @intCast(j))] = a[@as(usize, @intCast(j +% 1))];
+                        a[@as(usize, @intCast(j +% 1))] = t;
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn prefix(a: []i32) []i32 {
+    var p: []i32 = blk0: { const t = std.heap.page_allocator.alloc(i32, @as(usize, @intCast(@as(i32, @intCast(a.len))))) catch unreachable; @memset(t, 0); break :blk0 t; };
+    _ = &p;
+    var run: i32 = 0;
+    _ = &run;
+    {
+        var i: i32 = 0;
+        _ = &i;
+        while (i < @as(i32, @intCast(a.len))) : (i = i +% 1) {
+            run = run +% a[@as(usize, @intCast(i))];
+            p[@as(usize, @intCast(i))] = run;
+        }
+    }
+    return p;
+}
+
+fn countPrimes(limit: i32) i32 {
+    var composite: []bool = blk1: { const t = std.heap.page_allocator.alloc(bool, @as(usize, @intCast(limit +% 1))) catch unreachable; @memset(t, false); break :blk1 t; };
+    _ = &composite;
+    var count: i32 = 0;
+    _ = &count;
+    {
+        var i: i32 = 2;
+        _ = &i;
+        while (i <= limit) : (i = i +% 1) {
+            if (!composite[@as(usize, @intCast(i))]) {
+                count = count +% 1;
+                {
+                    var j: i32 = i *% 2;
+                    _ = &j;
+                    while (j <= limit) : (j = j +% i) {
+                        composite[@as(usize, @intCast(j))] = true;
+                    }
+                }
+            }
+        }
+    }
+    return count;
+}
+
+fn cb_main() void {
+    table = blk2: { const t = std.heap.page_allocator.alloc(i32, 6) catch unreachable; t[0] = 4; t[1] = 8; t[2] = 15; t[3] = 16; t[4] = 23; t[5] = 42; break :blk2 t; };
+    calls = 0;
+    var data_: []i32 = blk3: { const t = std.heap.page_allocator.alloc(i32, 5) catch unreachable; t[0] = 5; t[1] = 3; t[2] = 9; t[3] = 1; t[4] = 7; break :blk3 t; };
+    _ = &data_;
+    sort(data_);
+    {
+        var i: i32 = 0;
+        _ = &i;
+        while (i < @as(i32, @intCast(data_.len))) : (i = i +% 1) {
+            std.debug.print("{d} ", .{data_[@as(usize, @intCast(i))]});
+        }
+    }
+    std.debug.print("\n", .{});
+    std.debug.print("sum={d} table={d}\n", .{sum(data_), sum(table)});
+    var p: []i32 = prefix(table);
+    _ = &p;
+    std.debug.print("last={d} first={d}\n", .{p[@as(usize, @intCast(@as(i32, @intCast(p.len)) -% 1))], p[0]});
+    var big: []i64 = blk4: { const t = std.heap.page_allocator.alloc(i64, @as(usize, @intCast(3))) catch unreachable; @memset(t, 0); break :blk4 t; };
+    _ = &big;
+    big[0] = @as(i64, 1);
+    {
+        var i: i32 = 1;
+        _ = &i;
+        while (i < @as(i32, @intCast(big.len))) : (i = i +% 1) {
+            big[@as(usize, @intCast(i))] = big[@as(usize, @intCast(i -% 1))] *% @as(i64, 100000);
+        }
+    }
+    std.debug.print("{d}\n", .{big[2]});
+    var alias: []i32 = data_;
+    _ = &alias;
+    alias[0] = 100;
+    std.debug.print("{d} {d}\n", .{data_[0], calls});
+    std.debug.print("primes={d}\n", .{countPrimes(100)});
+}
+
+pub fn main() void {
+    cb_main();
+}

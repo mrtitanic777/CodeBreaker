@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "core/arena.hpp"
+#include "translate/backends/go_emit.hpp"
 #include "translate/backends/go_java.hpp"
 #include "translate/backends/jmodel.hpp"
 #include "translate/ir.hpp"
@@ -27,7 +28,7 @@ using jmodel::ClassInfo;
 using Lines = std::vector<std::string>;
 
 // How tightly Go's operators bind (a Code's `prec`): an operand looser than its operator is parenthesised.
-inline constexpr int kLow = 0, kOr = 1, kAnd = 2, kCmp = 3, kAdd = 4, kMul = 5, kUnary = 6, kAtom = 7;
+using go_emit::kLow, go_emit::kOr, go_emit::kAnd, go_emit::kCmp, go_emit::kAdd, go_emit::kMul, go_emit::kUnary, go_emit::kAtom;
 
 // An expression's Go text and its Java type. `bare` marks a number written as an untyped Go constant (it takes the type its place wants).
 struct Code {
@@ -72,13 +73,7 @@ template <class P> bool any_node(const ir::Node* root, P&& pred) {
     return false;
 }
 
-std::string ident(std::string_view name);                 // a local's name as a Go one (keywords and predeclared names get a trailing `_`)
-std::string field_ident(std::string_view name);           // a field's name (only keywords get a trailing `_`)
-std::string capital(std::string_view name);               // a method's name: first letter upper case
-std::string go_string(std::string_view utf8);             // a Go string literal for Java text; a Decline for text Go cannot hold
-std::string float_text(double value, bool single);
-std::string join(const std::vector<std::string>& parts, std::string_view sep = ", ");
-std::string indent_of(std::size_t depth);
+using go_emit::ident, go_emit::field_ident, go_emit::capital, go_emit::go_string, go_emit::float_text, go_emit::join, go_emit::indent_of;
 std::string short_code(const ir::TypeP& type);            // a type as part of a method's name: int, str, Animal, int_arr
 // a number or other literal with its type spelled out
 std::string typed_text(const Code& c);

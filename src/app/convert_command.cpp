@@ -143,12 +143,14 @@ int run_command(std::span<const std::string> args) {
         std::string line = std::format("{:3}%  {}", p.percent, p.label);
         if (!p.detail.empty()) line += ": " + p.detail;
         out("{}\n", line);
+        flush_out();   // (to a file or a pipe too: held until 64K or the exit, a watcher saw nothing for the whole run)
     };
     const std::atomic<bool> never{false};
     const Outcome done = convert(request, standard_planner(to), say, never);
     switch (done.state) {
         case State::Done:
             out("100%  Done\n{} files written to {}\n", done.files, fs::to_text(done.output));
+            if (!done.language.empty()) out("Language: {}\n", done.language);
             if (!done.checked.empty()) out("Checked: {}\n", done.checked);
             return 0;
         case State::Unsupported:

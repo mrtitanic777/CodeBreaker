@@ -1,0 +1,90 @@
+==== app.zig
+// written by CodeBreaker's Zig back end
+const std = @import("std");
+
+const Tag_Inheritance_Animal = enum { Inheritance_Animal, Inheritance_Bird, Inheritance_Penguin };
+const Obj_Inheritance_Animal = struct {
+    tag: Tag_Inheritance_Animal,
+    f_Inheritance_Animal_name: []const u8 = "",
+    f_Inheritance_Animal_legs: i32 = 0,
+    f_Inheritance_Bird_flies: bool = false,
+};
+
+fn Inheritance_Animal_init0(self: *Obj_Inheritance_Animal, name: []const u8) void {
+    self.f_Inheritance_Animal_legs = 4;
+    self.f_Inheritance_Animal_name = name;
+    std.debug.print("Animal({s})\n", .{name});
+}
+
+fn Inheritance_Animal_new0(p0: []const u8) *Obj_Inheritance_Animal {
+    const o = std.heap.page_allocator.create(Obj_Inheritance_Animal) catch unreachable;
+    o.* = .{ .tag = .Inheritance_Animal };
+    Inheritance_Animal_init0(o, p0);
+    return o;
+}
+
+fn Inheritance_Animal_describe(self: *Obj_Inheritance_Animal) []const u8 {
+    return (std.fmt.allocPrint(std.heap.page_allocator, "{s} has {d} legs", .{self.f_Inheritance_Animal_name, self.f_Inheritance_Animal_legs}) catch unreachable);
+}
+
+fn Inheritance_Bird_init0(self: *Obj_Inheritance_Animal, name: []const u8, flies: bool) void {
+    Inheritance_Animal_init0(self, name);
+    self.f_Inheritance_Animal_legs = 2;
+    self.f_Inheritance_Bird_flies = flies;
+    std.debug.print("Bird({s})\n", .{name});
+}
+
+fn Inheritance_Bird_new0(p0: []const u8, p1: bool) *Obj_Inheritance_Animal {
+    const o = std.heap.page_allocator.create(Obj_Inheritance_Animal) catch unreachable;
+    o.* = .{ .tag = .Inheritance_Bird };
+    Inheritance_Bird_init0(o, p0, p1);
+    return o;
+}
+
+fn Inheritance_Bird_describe(self: *Obj_Inheritance_Animal) []const u8 {
+    return (std.fmt.allocPrint(std.heap.page_allocator, "{s}{s}", .{Inheritance_Animal_describe(self), (if (self.f_Inheritance_Bird_flies) (std.fmt.allocPrint(std.heap.page_allocator, " and flies", .{}) catch unreachable) else (std.fmt.allocPrint(std.heap.page_allocator, " and walks", .{}) catch unreachable))}) catch unreachable);
+}
+
+fn Inheritance_Penguin_init0(self: *Obj_Inheritance_Animal) void {
+    Inheritance_Bird_init0(self, (std.fmt.allocPrint(std.heap.page_allocator, "penguin", .{}) catch unreachable), false);
+    std.debug.print("Penguin()\n", .{});
+}
+
+fn Inheritance_Penguin_new0() *Obj_Inheritance_Animal {
+    const o = std.heap.page_allocator.create(Obj_Inheritance_Animal) catch unreachable;
+    o.* = .{ .tag = .Inheritance_Penguin };
+    Inheritance_Penguin_init0(o);
+    return o;
+}
+
+fn Dsp_Inheritance_Animal_describe(self: *Obj_Inheritance_Animal) []const u8 {
+    return switch (self.tag) {
+        .Inheritance_Animal => Inheritance_Animal_describe(self),
+        .Inheritance_Bird, .Inheritance_Penguin => Inheritance_Bird_describe(self),
+    };
+}
+
+fn is_Inheritance_Bird(o: *Obj_Inheritance_Animal) bool {
+    return switch (o.tag) {
+        .Inheritance_Bird, .Inheritance_Penguin => true,
+        else => false,
+    };
+}
+
+fn cb_main() void {
+    var a: *Obj_Inheritance_Animal = Inheritance_Animal_new0((std.fmt.allocPrint(std.heap.page_allocator, "dog", .{}) catch unreachable));
+    _ = &a;
+    std.debug.print("{s}\n", .{Dsp_Inheritance_Animal_describe(a)});
+    var b: *Obj_Inheritance_Animal = Inheritance_Bird_new0((std.fmt.allocPrint(std.heap.page_allocator, "sparrow", .{}) catch unreachable), true);
+    _ = &b;
+    std.debug.print("{s}\n", .{Inheritance_Bird_describe(b)});
+    var p: *Obj_Inheritance_Animal = Inheritance_Penguin_new0();
+    _ = &p;
+    std.debug.print("{s}\n", .{Dsp_Inheritance_Animal_describe(p)});
+    std.debug.print("{s}\n", .{if (is_Inheritance_Bird(p)) "true" else "false"});
+    std.debug.print("{s}\n", .{if (is_Inheritance_Bird(a)) "true" else "false"});
+}
+
+pub fn main() void {
+    cb_main();
+}

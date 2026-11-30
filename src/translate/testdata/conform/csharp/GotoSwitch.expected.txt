@@ -1,0 +1,11 @@
+other 0: done
+one two 1: done
+two 2: done
+three-four 3: done
+three-four 4: done
+other 5: done
+2 -1
+negative zero small large
+12
+found
+end

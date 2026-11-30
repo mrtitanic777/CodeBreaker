@@ -1,0 +1,25 @@
+#include <winver.h>
+1 ICON "tiny.ico"
+STRINGTABLE
+BEGIN
+    1 "alpha beta gamma"
+    2 "delta epsilon"
+END
+100 RCDATA { "some raw bytes of the program", 0x1234, 0x5678 }
+1 VERSIONINFO
+FILEVERSION 1,2,3,4
+PRODUCTVERSION 1,2,3,4
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "UPX resource fixture"
+            VALUE "FileVersion", "1.2.3.4"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

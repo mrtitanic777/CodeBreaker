@@ -220,8 +220,21 @@ Json Library::answer_of(std::string_view name, const std::pair<int, std::string>
 
 // ---- the C back end -------------------------------------------------------------------------------------------------
 
+std::vector<ir::Node*> handed_order(ir::Node* function) {
+    std::vector<ir::Node*> out;
+    auto* m = function != nullptr ? ir::get<ir::MethodDecl>(function) : nullptr;
+    if (m == nullptr) return out;
+    auto into = [&out](auto& self, ir::Node* x) -> void {   // (translate/backends/c's walk_into)
+        out.push_back(x);
+        ir::visit(*x, [&](auto& k) { k.each_child([&](ir::Node*& c) { self(self, c); }); });
+    };
+    for (ir::Node* n : ir::statements(m->body))
+        if (n != nullptr) into(into, n);
+    return out;
+}
+
 std::string Library::function(const Json& doc, std::span<const std::string> moved, const std::optional<std::set<std::string>>& far,
-                              Json* facts) const {
+                              Json* facts, std::vector<Handed>* handed) const {
     Json far_json(nullptr);
     if (far) {
         far_json = Json::array();
@@ -230,6 +243,7 @@ std::string Library::function(const Json& doc, std::span<const std::string> move
     // The module's facts are most of what a function's call carries (every function name, every global ...): they go into the
     // arguments by swap, not by copy, and come back out before the answer is merged into them.
     Json arguments = Json::array({doc, strings_json(moved), far_json, Json(nullptr)});
+    if (handed != nullptr) arguments.push_back(true);
     if (facts != nullptr) arguments[3].swap(*facts);
     const std::string text = wire(arguments);
     if (facts != nullptr) arguments[3].swap(*facts);
@@ -237,6 +251,12 @@ std::string Library::function(const Json& doc, std::span<const std::string> move
     if (facts != nullptr && items(r).size() > 1 && items(r)[1].is_object()) {
         if (!facts->is_object()) *facts = Json::object();
         for (const auto& [k, v] : items(r)[1].items()) (*facts)[k] = v;
+    }
+    if (handed != nullptr && items(r).size() > 2) {
+        for (const Json& h : items(items(r)[2])) {
+            const Json& e = items(h);
+            handed->push_back(Handed{static_cast<std::size_t>(int_of(e.at(0))), text_of(e.at(1)), text_of(e.at(2)), text_of(e.at(3))});
+        }
     }
     return text_of(items(r).at(0));
 }

@@ -21,7 +21,7 @@ cb_status cb_binary_open(const char* path, cb_binary** out);
 
 **Thread safety.** Any thread.
 
-**Samples.** [samples/DisasmAnyCpu/main.c](../../../../samples/DisasmAnyCpu/main.c), [samples/HelloBinary/main.c](../../../../samples/HelloBinary/main.c)
+**Samples.** [samples/DisasmAnyCpu/main.c](../../../../samples/DisasmAnyCpu/main.c), [samples/HelloBinary/main.c](../../../../samples/HelloBinary/main.c), [samples/JudgeTwoBuilds/main.c](../../../../samples/JudgeTwoBuilds/main.c)
 
-**Tests.** [src/sdk/sdk_test.cpp](../../../../src/sdk/sdk_test.cpp)
+**Tests.** [src/sdk/sdk_engines_test.cpp](../../../../src/sdk/sdk_engines_test.cpp), [src/sdk/sdk_test.cpp](../../../../src/sdk/sdk_test.cpp)
 

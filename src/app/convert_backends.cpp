@@ -3,10 +3,11 @@
 //
 //   Windows 32-bit (PE, x86), Windows 16-bit (NE), drivers (LE/LX), DOS     Opening, Disassembling (the NASM / MASM-style source that builds back
 //                                                                           into the original: source/pe_writer ...), Decompiling (C)
-//   Windows 64-bit (PE32+, x64)                                             Opening, Disassembling (NASM source that builds back into the
-//                                                                           original: source/pe64_writer), Decompiling (C, as the decompiler gives it),
-//                                                                           Checking (the C built with Visual C++ x64 and each function run beside
+//   Windows 64-bit (PE32+, x64)                                             Opening, Decompiling (C, or C++ for a program written in C++),
+//                                                                           Checking (the source built with Visual C++ x64 and each function run beside
 //                                                                           the original, as `check` does: convert_judge.hpp, for any route whose lane judges)
+//   a Windows program packed by UPX (32- or 64-bit)                         Unpacking (formats/upx: the program as `upx -d` gives it back,
+//                                                                           kept as unpacked/<name>), then the route of the program it held
 //   a .NET program (a PE with a CLR header, 32- or 64-bit)                  Opening, Decompiling (its C#: ILSpy, after de4dot when it was
 //                                                                           obfuscated; xna/run)
 //   a console cartridge, disc executable or snapshot of a registered lane   Opening, Disassembling (its machine's assembly source)
@@ -20,8 +21,11 @@
 //
 // Anything else is Unsupported, with what identification says it is.
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <cmath>
 #include <format>
+#include <optional>
 #include <set>
 #include <stdexcept>
 
@@ -32,20 +36,23 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
+#include "decompile/cpp_program.hpp"
 #include "decompile/decompiler.hpp"
 #include "engine/lane_kit.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
+#include "formats/language.hpp"
 #include "formats/cab.hpp"
 #include "formats/detect.hpp"
 #include "formats/media.hpp"
 #include "formats/pe.hpp"
+#include "symbols/cpp_classes.hpp"
+#include "formats/upx.hpp"
 #include "java/port.hpp"
 #include "java/tools.hpp"
 #include "source/dos_writer.hpp"
 #include "source/le_writer.hpp"
 #include "source/ne_writer.hpp"
-#include "source/pe64_writer.hpp"
 #include "source/pe_writer.hpp"
 #include "translate/translate_file.hpp"
 #include "verify/lanes/image_lane.hpp"
@@ -185,14 +192,35 @@ void cv_decompile(Reporter& r, const config::Config& config, const stdfs::path& 
     r.check();
     if (c.files.empty()) fs::write_text(work / (cv_lower(fs::to_text(input.stem())) + ".c"), c.text);
     for (const auto& [name, text] : c.files) fs::write_text(work / name, text);   // (a program as the source files it was made of)
-    r.count(c.decompiled, std::max(c.found, c.decompiled), std::format("{} of {} functions", c.decompiled, std::max(c.found, c.decompiled)));
+    std::string words = std::format("{} of {} functions", c.decompiled, std::max(c.found, c.decompiled));
+    if (c.written > 0) words += std::format(" ({} written as C++, {} of them kept as C, {} raw)", c.written, c.kept_as_c, c.kept_raw);   // (a C++ program: what became of each function)
+    r.count(c.decompiled, std::max(c.found, c.decompiled), words);
 }
 
-Route cv_mz_route(CvMz kind, std::string route_name) {
+std::optional<std::string> cv_packed(const stdfs::path& input);
+
+// The most code (bytes in executable sections, as they are in the file) a 32-bit Windows program's route still writes whole as
+// assembly source for: 2 MB, three minutes of the assembler's rounds.
+constexpr std::uint64_t kCvWholeFileCode = 2u << 20;
+std::uint64_t cv_code_bytes(const stdfs::path& input) {
+    try {
+        const formats::pe::Image image = formats::pe::Image::open(input);
+        std::uint64_t n = 0;
+        for (const formats::pe::Section& s : image.sections())
+            if (s.is_code()) n += s.raw_size;
+        return n;
+    } catch (const std::exception&) {
+        return 0;
+    }
+}
+
+// `whole_file`: the program is also written whole as assembly source that builds back into it (a 32-bit Windows program's only
+// while its code is small: the assembler takes every round over all of it, about 90 s a megabyte; `convert --asm` makes it for any).
+Route cv_mz_route(CvMz kind, std::string route_name, bool whole_file = true) {
     Route route;
     route.name = std::move(route_name);
-    route.stages = {State::Opening, State::Disassembling, State::Decompiling};
-    route.run = [kind](Reporter& r, const stdfs::path& input, const stdfs::path& work) {
+    route.stages = whole_file ? std::vector<State>{State::Opening, State::Disassembling, State::Decompiling} : std::vector<State>{State::Opening, State::Decompiling};
+    route.run = [kind, whole_file](Reporter& r, const stdfs::path& input, const stdfs::path& work) {
         const config::Config& config = config::current();
         const CvTools tools(config);
         r.enter(State::Opening);
@@ -203,8 +231,14 @@ Route cv_mz_route(CvMz kind, std::string route_name) {
                 throw NotConvertible(std::format("This is a Windows program for the {} processor. CodeBreaker converts Windows programs for 32-bit x86 and x64.",
                                                  label != nullptr ? label : std::format("{:#06x}", image.header().machine)));
             }
+            if (const std::optional<std::string> packed = cv_packed(input)) throw NotConvertible(*packed);
         }
         r.count(1, 1, fs::to_text(input.filename()));
+        if (!whole_file) {
+            r.enter(State::Decompiling);
+            cv_decompile(r, config, input, work);
+            return;
+        }
 
         r.enter(State::Disassembling);
         const stdfs::path scratch = cv_scratch(work);
@@ -254,33 +288,78 @@ Route cv_mz_route(CvMz kind, std::string route_name) {
     return route;
 }
 
-// A 64-bit Windows program: its NASM source (source/pe64_writer), the program assembled from it to check it, and its C, judged (the win64 lane).
+// Why a program's code is not on disk to read, when it is packed: the entry point is outside its largest code section, and that
+// section's bytes are compressed or encrypted (near 8 bits of entropy a byte; machine code is near 6). Its code exists only in
+// memory, after the loader at the entry point has unpacked it.
+std::optional<std::string> cv_packed(const stdfs::path& input) {
+    const formats::pe::Image image = formats::pe::Image::open(input);
+    const formats::pe::Section* code = nullptr;
+    for (const formats::pe::Section& s : image.sections())
+        if (s.is_code() && (code == nullptr || s.virtual_size > code->virtual_size)) code = &s;
+    if (code == nullptr || code->raw_size < 0x10000) return std::nullopt;
+    const std::uint32_t entry = image.optional_header().entry_point;
+    if (entry >= code->virtual_address && entry < code->virtual_address + std::max(code->virtual_size, code->raw_size)) return std::nullopt;
+    const Bytes bytes = fs::read_file(input);
+    if (static_cast<std::uint64_t>(code->raw_ptr) + code->raw_size > bytes.size()) return std::nullopt;
+    std::array<std::uint64_t, 256> counts{};
+    const std::size_t n = std::min<std::size_t>(code->raw_size, 8u << 20);
+    for (std::size_t k = 0; k < n; ++k) ++counts[bytes[code->raw_ptr + k]];
+    double entropy = 0;
+    for (const std::uint64_t c : counts)
+        if (c != 0) entropy -= static_cast<double>(c) / static_cast<double>(n) * std::log2(static_cast<double>(c) / static_cast<double>(n));
+    if (entropy < 7.5) return std::nullopt;
+    std::string loader = "a section of its own";
+    for (const formats::pe::Section& s : image.sections())
+        if (entry >= s.virtual_address && entry < s.virtual_address + std::max(s.virtual_size, s.raw_size))
+            loader = s.name.empty() ? std::format("the section at RVA {:#x}", s.virtual_address) : "its " + s.name + " section";
+    return std::format("This program's code is packed: it starts in a loader ({}), and its code section ({} MB in memory, {} MB on disk) holds "
+                       "compressed or encrypted bytes ({:.2f} bits of entropy a byte), not instructions. The code exists only in memory, once the "
+                       "loader has run; CodeBreaker reads programs as they are on disk.",
+                       loader, code->virtual_size >> 20, code->raw_size >> 20, entropy);
+}
+
+// A 64-bit Windows program: its C or C++ (as it was written), judged (the win64 lane). Its whole-file NASM source is `convert --asm`'s:
+// the decompiler reads the program itself, and for a large one the source is hundreds of megabytes assembled whole, round after round.
 Route cv_pe64_route() {
     Route route;
     route.name = "pe64";
-    route.stages = {State::Opening, State::Disassembling, State::Decompiling};
+    route.stages = {State::Opening, State::Decompiling};
     route.run = [](Reporter& r, const stdfs::path& input, const stdfs::path& work) {
         r.enter(State::Opening);
-        const Bytes bytes = fs::read_file(input);
+        if (const std::optional<std::string> packed = cv_packed(input)) throw NotConvertible(*packed);
         r.count(1, 1, fs::to_text(input.filename()));
-
-        r.enter(State::Disassembling);
-        const stdfs::path scratch = cv_scratch(work);
-        source::pe64_writer::Options o;
-        o.name = cv_lower(fs::to_text(input.filename()));
-        const source::image_writer::Written done = source::pe64_writer::write(bytes, fs::to_text(input.filename()), scratch, o);
-        r.check();
-        if (done.source.empty()) throw NotConvertible("No source could be written for this 64-bit program: " + (done.notes.empty() ? std::string("the writer gave no reason") : done.notes.front()));
-        cv_keep(done.source, work);
-        cv_keep_built(done.built, done.same, input, work);
-        r.count(done.functions.size(), done.functions.size(), std::format("{} functions", done.functions.size()));
-        std::error_code ec;
-        stdfs::remove_all(scratch, ec);
 
         r.enter(State::Decompiling);
         cv_decompile(r, config::current(), input, work);
     };
     return judged(std::move(route));   // (the win64 lane judges it: convert_judge.hpp)
+}
+
+// A Windows program packed by UPX: unpacked first (formats/upx, as `upx -d` gives it back) into <work>/unpacked/<its name>,
+// then converted by the route of the program it held.
+bool cv_upx_packed(const stdfs::path& input) {
+    try {
+        return formats::upx::find_pack_header(fs::read_file(input)).has_value();
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
+Route cv_upx_route(Route inner) {
+    Route route = std::move(inner);
+    route.name = "upx+" + route.name;
+    route.stages.insert(route.stages.begin(), State::Unpacking);
+    route.run = [run = std::move(route.run)](Reporter& r, const stdfs::path& input, const stdfs::path& work) {
+        r.enter(State::Unpacking);
+        const formats::upx::Unpacked u = formats::upx::unpack(fs::read_file(input));
+        const stdfs::path program = work / "unpacked" / input.filename();
+        stdfs::create_directories(program.parent_path());
+        fs::write_file(program, u.file);
+        r.count(1, 1, std::format("unpacked from UPX: {} bytes", u.file.size()));
+        r.check();
+        run(r, program, work);
+    };
+    return route;
 }
 
 // A .NET program: its C#, as ILSpy writes it (a project: .csproj and a .cs file per class), after de4dot when an obfuscator was over it.
@@ -482,6 +561,36 @@ Route cv_container_route() {
 
 // ---- which route a file takes ----------------------------------------------------------------------------------------------------
 
+// Whether a 32- or 64-bit Windows program was written in C++ (decompile/cpp_program: its run-time type information, its imports of the C++ runtime, a
+// decorated name): the decompiler then writes it as C++ (decompile/cpp_l2, the C++17 back end's rules for native programs) whatever its size, and this says the
+// same: both ask the one function. Without those it comes back as C.
+bool cv_has_native_classes(const stdfs::path& input) {
+    try {
+        return decompile::cpp_program::written_in_cpp(formats::pe::Image::open(input));
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
+// What a program was written in, and the back end that follows from it (formats/language.hpp). The C back end is the one that writes native
+// programs; the C++17 back end writes a C++ program that has classes of its own (cv_has_native_classes); another language's is said plainly
+// not to be wired yet. Empty when detection says nothing.
+std::string cv_language_note(const stdfs::path& input) {
+    try {
+        const formats::language::Verdict verdict = formats::language::detect(input);
+        if (verdict.primary() == nullptr) return {};
+        const bool classes = cv_has_native_classes(input);
+        std::string note = formats::language::back_end(verdict, formats::language::Table::standard(),
+                                                       [&](std::string_view id) { return id == "c" || (id == "cpp17" && classes); }).note;
+        const std::string unwired = "back end for native programs is not wired yet, so it comes back as C.";
+        if (note.find(unwired) != std::string::npos && verdict.primary()->language == "cpp")
+            note = note.substr(0, note.find(": the ")) + ": it has no class of its own (no run-time type information to read one from), so it comes back as C.";
+        return note;
+    } catch (const std::exception&) {
+        return {};
+    }
+}
+
 Plan cv_plan(const stdfs::path& input) {
     engine::register_all_lanes();
     Plan plan;
@@ -498,12 +607,20 @@ Plan cv_plan(const stdfs::path& input) {
     } catch (const std::exception&) {
     }
     if (lane) {
+        plan.language = cv_language_note(input);
         if (plan.what.empty()) plan.what = std::string("Windows or DOS program (") + formats::detect::lane_name(*lane) + ")";
         switch (*lane) {
-            case formats::detect::Lane::Pe:
+            case formats::detect::Lane::Pe: {
                 // (.NET first: its code is the CLR's, whatever processor the header names)
-                plan.route = formats::pe::is_dotnet_file(input) ? cv_dotnet_route() : cv_is_pe64(input) ? cv_pe64_route() : cv_mz_route(CvMz::Pe, "pe");
+                const bool dotnet = formats::pe::is_dotnet_file(input);
+                Route route = dotnet ? cv_dotnet_route() : cv_is_pe64(input) ? cv_pe64_route() : cv_mz_route(CvMz::Pe, "pe", cv_code_bytes(input) <= kCvWholeFileCode);
+                if (!dotnet && cv_upx_packed(input)) {
+                    plan.what += ", packed by UPX";
+                    route = cv_upx_route(std::move(route));
+                }
+                plan.route = std::move(route);
                 break;
+            }
             case formats::detect::Lane::Ne: plan.route = cv_mz_route(CvMz::Ne, "ne"); break;
             case formats::detect::Lane::Le: plan.route = cv_mz_route(CvMz::Le, "le"); break;
             case formats::detect::Lane::Dos: plan.route = cv_mz_route(CvMz::Dos, "dos"); break;

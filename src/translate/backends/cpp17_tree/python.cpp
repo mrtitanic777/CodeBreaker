@@ -551,6 +551,12 @@ struct PyWriter : Emitter {
                 if (starts(ls, "INT64_C(INT64_C(")) ls = expr(l);
                 return ls + " " + op + " " + sub(node(e, "right"), p, true);
             }
+            if (op == "<" || op == ">" || op == "<=" || op == ">=" || op == "==" || op == "!=") {
+                // two string literals compared as C++ would compare their pointers: a literal is a py::str first
+                const NodeP r = node(e, "right");
+                if ((lit_str(l) && tname_is(type(l), "py.str")) || (lit_str(r) && tname_is(type(r), "py.str")))
+                    return operand(l) + " " + op + " " + operand(r);
+            }
             return sub(l, p) + " " + op + " " + sub(node(e, "right"), p, true);
         }
         if (k == "Concat") return x_concat(e);
@@ -967,7 +973,7 @@ struct PyWriter : Emitter {
             std::string lo = lit_none(a[0]) ? "py::none" : X(a[0]);
             std::string hi = lit_none(a[1]) ? "py::none" : X(a[1]);
             if (a.size() > 2) return obj + ".slice(" + lo + ", " + hi + ", " + X(a[2]) + ")";
-            if (hi == "py::none") return obj + ".slice_from(" + lo + ")";
+            if (hi == "py::none") return obj + ".slice_from(" + (lo == "py::none" ? "0" : lo) + ")";   // (a[:] is a copy from the start)
             if (lo == "py::none") return obj + ".slice_to(" + hi + ")";
             return obj + ".slice(" + lo + ", " + hi + ")";
         }

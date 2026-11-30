@@ -1,0 +1,2 @@
+["dog has 4 legs", "sparrow has 2 legs and flies", "penguin has 2 legs and walks"]
+[2, 4, 2]

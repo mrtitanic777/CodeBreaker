@@ -110,6 +110,10 @@ formats::Decoder described_decoder(const Processor& processor);
 // The instruction encoder of its description (the one assembler under a directive layer: one instruction's text at an address -> its bytes).
 const build::Encoder& described_encoder(const Processor& processor);
 
+// The folder of the compiled descriptions (`<sla>` and the emulator's exact builds, `<stem>exact.sla`): CB_LANGUAGES_DIR, else the
+// checkout's decompile/engine/languages (decompile/decompiler.cpp finds them the same way).
+std::filesystem::path languages();
+
 // Every processor, in a fixed order.
 std::span<const Processor> all();
 // The processor a name or alias names (case-blind), or nullptr.

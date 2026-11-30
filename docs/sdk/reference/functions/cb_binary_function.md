@@ -17,7 +17,7 @@ const cb_function* cb_binary_function(const cb_binary* binary, size_t index);
 
 **Returns.** the function (owned by the binary); NULL for an index out of range or a NULL binary.
 
-**Samples.** [samples/HelloBinary/main.c](../../../../samples/HelloBinary/main.c)
+**Samples.** [samples/HelloBinary/main.c](../../../../samples/HelloBinary/main.c), [samples/JudgeTwoBuilds/main.c](../../../../samples/JudgeTwoBuilds/main.c)
 
 **Tests.** [src/sdk/sdk_test.cpp](../../../../src/sdk/sdk_test.cpp)
 

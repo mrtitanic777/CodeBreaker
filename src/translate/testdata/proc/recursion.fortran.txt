@@ -1,0 +1,111 @@
+==== app.f90
+! written by CodeBreaker's Fortran back end
+program app
+    implicit none
+    call cb_main()
+contains
+    recursive function fact(n) result(r_)
+        integer(4), value :: n
+        integer(8) :: r_
+        if (n <= 1_4) then
+            r_ = 1_4
+            return
+        end if
+        r_ = n * fact(n - 1_4)
+        return
+    end function fact
+
+    recursive function fib(n) result(r_)
+        integer(4), value :: n
+        integer(4) :: r_
+        if (n < 2_4) then
+            r_ = n
+            return
+        end if
+        r_ = fib(n - 1_4) + fib(n - 2_4)
+        return
+    end function fib
+
+    recursive function even(n) result(r_)
+        integer(4), value :: n
+        logical :: r_
+        if ((n == 0_4)) then
+            r_ = .true.
+            return
+        end if
+        r_ = odd(n - 1_4)
+        return
+    end function even
+
+    recursive function odd(n) result(r_)
+        integer(4), value :: n
+        logical :: r_
+        if (.not. (n /= 0_4)) then
+            r_ = .false.
+            return
+        end if
+        r_ = even(n - 1_4)
+        return
+    end function odd
+
+    recursive function hanoi(n, from, to, via) result(r_)
+        integer(4), value :: n
+        integer(4), value :: from
+        integer(4), value :: to
+        integer(4), value :: via
+        integer(4) :: r_
+        if (n == 0_4) then
+            r_ = 0_4
+            return
+        end if
+        r_ = (hanoi(n - 1_4, from, via, to) + 1_4) + hanoi(n - 1_4, via, to, from)
+        return
+    end function hanoi
+
+    recursive function sum(a, i) result(r_)
+        integer(4), pointer :: a(:)
+        integer(4), value :: i
+        integer(4) :: r_
+        if (i == size(a)) then
+            r_ = 0_4
+            return
+        end if
+        r_ = a(i) + sum(a, i + 1_4)
+        return
+    end function sum
+
+    recursive function depth(n) result(r_)
+        integer(4), value :: n
+        integer(4) :: r_
+        if (n == 0_4) then
+            r_ = 0_4
+            return
+        end if
+        r_ = 1_4 + depth(n - 1_4)
+        return
+    end function depth
+
+    recursive subroutine cb_main()
+        integer(4), pointer :: cb_a0(:)
+        write(*, '(A)') cb_i(int(fact(20_4), 8))
+        write(*, '(A)') cb_i(int(fib(20_4), 8))
+        write(*, '(A)') trim(merge('true ', 'false', even(10_4))) // ' ' // trim(merge('true ', 'false', odd(7_4))) // ' ' // trim(merge('true ', 'false', even(7_4)))
+        write(*, '(A)') cb_i(int(hanoi(10_4, 97, 99, 98), 8))
+        allocate(cb_a0(0:4))
+        cb_a0(0) = 1_4
+        cb_a0(1) = 2_4
+        cb_a0(2) = 3_4
+        cb_a0(3) = 4_4
+        cb_a0(4) = 5_4
+        write(*, '(A)') cb_i(int(sum(cb_a0, 0_4), 8))
+        write(*, '(A)') cb_i(int(depth(3000_4), 8))
+    end subroutine cb_main
+
+    function cb_i(n) result(s)
+        integer(8), value :: n
+        character(len=:), allocatable :: s
+        character(len=24) :: b
+        write(b, '(I0)') n
+        s = trim(b)
+    end function cb_i
+end program app

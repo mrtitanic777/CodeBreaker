@@ -1,0 +1,6 @@
+0
+1
+10
+30
+a+b+c|
+fixed varargs varargs

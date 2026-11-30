@@ -192,3 +192,10 @@ CB_TEST("symbols.demangle.command", [] {
     CB_CHECK_EQ(cap.out(), "void __cdecl f(void)\nLZRead\n?bad  (not readable)\n");
     CB_CHECK_EQ(dm::run({}), cb::kExitUsage);
 });
+
+CB_TEST("symbols.demangle.a_64_bit_name_reads_its_pointers", [] {
+    const auto text = [](const char* n) { const auto d = cb::symbols::demangle::parse64(n); return d ? d->text : std::string("-"); };
+    CB_CHECK_EQ(text("??2@YAPEAX_K@Z"), std::string("void * __cdecl operator new(unsigned __int64)"));
+    CB_CHECK_EQ(text("?f@C@@QEAAH_N@Z"), std::string("public: int __cdecl C::f(bool)"));
+    CB_CHECK_EQ(text("?g@@YAXAEBH@Z"), std::string("void __cdecl g(int const &)"));
+});

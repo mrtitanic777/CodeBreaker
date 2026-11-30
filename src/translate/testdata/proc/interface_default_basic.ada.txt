@@ -1,0 +1,114 @@
+==== app.adb
+--  written by CodeBreaker's Ada back end
+with Ada.Text_IO;
+with Ada.Command_Line;
+with Ada.Strings.Unbounded;
+use Ada.Strings.Unbounded;
+
+procedure App is
+    type Tag_InterfaceDefaultBasic_Shape is (InterfaceDefaultBasic_Square, InterfaceDefaultBasic_Circle);
+    type Obj_InterfaceDefaultBasic_Shape;
+    type Ref_InterfaceDefaultBasic_Shape is access Obj_InterfaceDefaultBasic_Shape;
+    type Obj_InterfaceDefaultBasic_Shape is record
+        Cb_Tag : Tag_InterfaceDefaultBasic_Shape;
+        f_InterfaceDefaultBasic_Square_side : Integer := 0;
+    end record;
+    function Img (X : Long_Long_Integer) return String is
+        S : constant String := Long_Long_Integer'Image (X);
+    begin
+        if S (S'First) = ' ' then
+            return S (S'First + 1 .. S'Last);
+        end if;
+        return S;
+    end Img;
+    function unit return Ref_InterfaceDefaultBasic_Shape;
+    procedure cb_main;
+    function InterfaceDefaultBasic_Shape_describe (Self : Ref_InterfaceDefaultBasic_Shape) return Unbounded_String;
+    procedure InterfaceDefaultBasic_Square_init0 (Self : Ref_InterfaceDefaultBasic_Shape; side : Integer);
+    function InterfaceDefaultBasic_Square_new0 (P0 : Integer) return Ref_InterfaceDefaultBasic_Shape;
+    function InterfaceDefaultBasic_Square_area (Self : Ref_InterfaceDefaultBasic_Shape) return Integer;
+    procedure InterfaceDefaultBasic_Circle_init0 (Self : Ref_InterfaceDefaultBasic_Shape);
+    function InterfaceDefaultBasic_Circle_new0 return Ref_InterfaceDefaultBasic_Shape;
+    function InterfaceDefaultBasic_Circle_area (Self : Ref_InterfaceDefaultBasic_Shape) return Integer;
+    function InterfaceDefaultBasic_Circle_describe (Self : Ref_InterfaceDefaultBasic_Shape) return Unbounded_String;
+    function Dsp_InterfaceDefaultBasic_Shape_area (Self : Ref_InterfaceDefaultBasic_Shape) return Integer;
+    function Dsp_InterfaceDefaultBasic_Shape_describe (Self : Ref_InterfaceDefaultBasic_Shape) return Unbounded_String;
+    function InterfaceDefaultBasic_Shape_describe (Self : Ref_InterfaceDefaultBasic_Shape) return Unbounded_String is
+    begin
+        return To_Unbounded_String ("shape of area ") & To_Unbounded_String (Img (Long_Long_Integer (Dsp_InterfaceDefaultBasic_Shape_area(Self))));
+    end InterfaceDefaultBasic_Shape_describe;
+
+    procedure InterfaceDefaultBasic_Square_init0 (Self : Ref_InterfaceDefaultBasic_Shape; side : Integer) is
+    begin
+        Self.f_InterfaceDefaultBasic_Square_side := side;
+    end InterfaceDefaultBasic_Square_init0;
+
+    function InterfaceDefaultBasic_Square_new0 (P0 : Integer) return Ref_InterfaceDefaultBasic_Shape is
+        O : constant Ref_InterfaceDefaultBasic_Shape := new Obj_InterfaceDefaultBasic_Shape'(Cb_Tag => InterfaceDefaultBasic_Square, others => <>);
+    begin
+        InterfaceDefaultBasic_Square_init0 (O, P0);
+        return O;
+    end InterfaceDefaultBasic_Square_new0;
+
+    function InterfaceDefaultBasic_Square_area (Self : Ref_InterfaceDefaultBasic_Shape) return Integer is
+    begin
+        return Self.f_InterfaceDefaultBasic_Square_side * Self.f_InterfaceDefaultBasic_Square_side;
+    end InterfaceDefaultBasic_Square_area;
+
+    procedure InterfaceDefaultBasic_Circle_init0 (Self : Ref_InterfaceDefaultBasic_Shape) is
+    begin
+        null;
+    end InterfaceDefaultBasic_Circle_init0;
+
+    function InterfaceDefaultBasic_Circle_new0 return Ref_InterfaceDefaultBasic_Shape is
+        O : constant Ref_InterfaceDefaultBasic_Shape := new Obj_InterfaceDefaultBasic_Shape'(Cb_Tag => InterfaceDefaultBasic_Circle, others => <>);
+    begin
+        InterfaceDefaultBasic_Circle_init0 (O);
+        return O;
+    end InterfaceDefaultBasic_Circle_new0;
+
+    function InterfaceDefaultBasic_Circle_area (Self : Ref_InterfaceDefaultBasic_Shape) return Integer is
+    begin
+        return 3;
+    end InterfaceDefaultBasic_Circle_area;
+
+    function InterfaceDefaultBasic_Circle_describe (Self : Ref_InterfaceDefaultBasic_Shape) return Unbounded_String is
+    begin
+        return To_Unbounded_String ("circle");
+    end InterfaceDefaultBasic_Circle_describe;
+
+    function Dsp_InterfaceDefaultBasic_Shape_area (Self : Ref_InterfaceDefaultBasic_Shape) return Integer is
+    begin
+        case Self.Cb_Tag is
+            when InterfaceDefaultBasic_Circle => return InterfaceDefaultBasic_Circle_area (Self);
+            when InterfaceDefaultBasic_Square => return InterfaceDefaultBasic_Square_area (Self);
+        end case;
+    end Dsp_InterfaceDefaultBasic_Shape_area;
+
+    function Dsp_InterfaceDefaultBasic_Shape_describe (Self : Ref_InterfaceDefaultBasic_Shape) return Unbounded_String is
+    begin
+        case Self.Cb_Tag is
+            when InterfaceDefaultBasic_Circle => return InterfaceDefaultBasic_Circle_describe (Self);
+            when InterfaceDefaultBasic_Square => return InterfaceDefaultBasic_Shape_describe (Self);
+        end case;
+    end Dsp_InterfaceDefaultBasic_Shape_describe;
+
+    function unit return Ref_InterfaceDefaultBasic_Shape is
+    begin
+        return InterfaceDefaultBasic_Square_new0(1);
+    end unit;
+
+    procedure cb_main is
+        a : Ref_InterfaceDefaultBasic_Shape;
+        b : Ref_InterfaceDefaultBasic_Shape;
+    begin
+        a := InterfaceDefaultBasic_Square_new0(3);
+        b := InterfaceDefaultBasic_Circle_new0;
+        Ada.Text_IO.Put_Line (To_String (Dsp_InterfaceDefaultBasic_Shape_describe(a)));
+        Ada.Text_IO.Put_Line (To_String (Dsp_InterfaceDefaultBasic_Shape_describe(b)));
+        Ada.Text_IO.Put_Line (To_String (Dsp_InterfaceDefaultBasic_Shape_describe(unit)));
+    end cb_main;
+
+begin
+    Cb_Main;
+end App;

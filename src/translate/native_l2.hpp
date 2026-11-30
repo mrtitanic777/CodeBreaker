@@ -34,11 +34,37 @@
 #include <utility>
 #include <vector>
 
+#include "core/arena.hpp"
 #include "core/error.hpp"
 #include "core/json_fwd.hpp"
 #include "core/ordered_map.hpp"
 
+namespace cb::translate::ir {
+struct Node;
+}
+
 namespace cb::translate::native_l2 {
+
+// What the C back end wrote otherwise than a function's tree spells it, one node at a time (Library::function's `handed`): its
+// passes mark nodes and give them text rather than change the tree, and a caller that compiles the tree itself (build/l2cc) builds
+// those nodes from that text. `at` is the node's place in handed_order; `what`: "text" (the expression written as `text`), "cast"
+// (the cast's type written as `text`), "gone" (the statement not written), "before" / "after" (a line written before or after the
+// statement); `node` the node's kind, as a check that the place is the same node.
+struct Handed {
+    std::size_t at = 0;
+    std::string what, node, text;
+};
+
+// A function's tree as the C back end wrote it, and what it wrote otherwise than the tree spells it.
+struct Written {
+    std::shared_ptr<Arena> arena;   // (the tree's)
+    translate::ir::Node* tree = nullptr;
+    std::vector<Handed> handed;
+};
+
+// A function's nodes in the order Handed::at counts them: the C back end's walk of its body (a node, then its children as its
+// document writes them).
+std::vector<translate::ir::Node*> handed_order(translate::ir::Node* function);
 
 // An error an entry point reports. `type()` is its word for the kind ("KeyError", "ValueError", "Decline" ...).
 class LibraryError : public Error {
@@ -143,8 +169,10 @@ public:
 
     // C text of one function's L2 document. `moved`: the passes of the module's C text done on the tree; `far`: the names of
     // the far pointers, when the decompiler's notes say; `facts`: what the function is written with, changed in place.
+    // `handed` (when given): what the writer wrote otherwise than the tree spells it, by node (Handed).
     std::string function(const Json& doc, std::span<const std::string> moved = {},
-                         const std::optional<std::set<std::string>>& far = std::nullopt, Json* facts = nullptr) const;
+                         const std::optional<std::set<std::string>>& far = std::nullopt, Json* facts = nullptr,
+                         std::vector<Handed>* handed = nullptr) const;
     // The same with the facts already written as the entries' JSON text (decompiler's facts_text): nothing is built or copied for them.
     // `left` (when given) receives what the entry answered of them (the keys it wrote), not the facts as given.
     std::string function_with_facts_text(const Json& doc, std::span<const std::string> moved, std::string_view facts_text, Json* left) const;

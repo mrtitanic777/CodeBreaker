@@ -46,6 +46,7 @@ std::vector<Function> x86_functions(const Object& obj) {
         ByteView bytes;
         Bytes masked;   // 1 where a relocation fills the byte
         std::vector<std::tuple<std::uint32_t, string, std::uint8_t>> symbols;   // (offset, name, storage class)
+        std::vector<std::pair<std::uint32_t, string>> calls;   // (offset of a relative reference, the symbol it names)
     };
     std::map<int, Code> sections;   // by section number, iterated in order
     int number = 0;
@@ -56,6 +57,8 @@ std::vector<Function> x86_functions(const Object& obj) {
         code.masked.assign(code.bytes.size(), 0);
         for (const Relocation& r : obj.relocations(sec)) {
             const std::uint32_t width = field_width(obj.machine(), r.type);
+            if (r.type == (obj.machine() == kAmd64 ? 0x4 : 0x14) && r.symbol < obj.symbols().size() && obj.symbols()[r.symbol])   // REL32
+                code.calls.emplace_back(r.offset, obj.symbols()[r.symbol]->name);
             for (std::uint32_t k = 0; k < width; ++k) {
                 if (r.offset + std::uint64_t{k} < code.masked.size()) code.masked[r.offset + k] = 1;
             }
@@ -89,6 +92,8 @@ std::vector<Function> x86_functions(const Object& obj) {
             f.code.assign(code.bytes.begin() + static_cast<std::ptrdiff_t>(from), code.bytes.begin() + static_cast<std::ptrdiff_t>(to));
             f.mask.assign(code.masked.begin() + static_cast<std::ptrdiff_t>(from), code.masked.begin() + static_cast<std::ptrdiff_t>(to));
             f.at = start;
+            for (const auto& [where, callee] : code.calls)
+                if (where >= from && where + 4 <= to) f.calls.emplace_back(static_cast<std::uint32_t>(where - from), callee);
             out.push_back(std::move(f));
         }
     }

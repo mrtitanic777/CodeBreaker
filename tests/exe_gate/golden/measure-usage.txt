@@ -12,6 +12,7 @@ arguments:
 options:
       --no-engine  run the old direct path instead of the engine
       --engine     run the engine (the default; kept for scripts)
+      --why        also list, under each cause, the commonest first differences
   -h, --help       show this help
 --- files
 --- stderr (not compared)

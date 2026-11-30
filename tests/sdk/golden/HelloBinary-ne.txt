@@ -75,6 +75,11 @@ exports (30)
     29  11:0010        (by ordinal)
     30  11:034e        (by ordinal)
 
+resources (1)
+  VERSION        #1            480 bytes at 0x0024f0
+
+symbols (52: 30 exports, 22 imports, 0 entry)
+
 functions (30)
   1:0000         ordinal_23
   1:00b2         ordinal_22

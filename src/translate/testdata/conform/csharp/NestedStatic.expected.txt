@@ -1,0 +1,5 @@
+main
+static ctor
+2 1 2
+101 102
+27

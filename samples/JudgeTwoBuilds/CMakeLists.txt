@@ -1,0 +1,13 @@
+# samples/JudgeTwoBuilds (README.md): one program on the installed CodeBreaker SDK.
+cmake_minimum_required(VERSION 3.20)
+project(JudgeTwoBuilds LANGUAGES C)
+if(NOT TARGET CodeBreaker::cbsdk)
+  find_package(CodeBreaker 0.3 REQUIRED)
+endif()
+if(NOT TARGET cb_samples_framework)
+  add_subdirectory(../framework "${CMAKE_CURRENT_BINARY_DIR}/framework")
+endif()
+add_executable(JudgeTwoBuilds main.c)
+set_target_properties(JudgeTwoBuilds PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+target_link_libraries(JudgeTwoBuilds PRIVATE CodeBreaker::cbsdk cb_samples_framework)
+codebreaker_runtime(JudgeTwoBuilds)

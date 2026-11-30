@@ -264,3 +264,18 @@ same class: the same tree, apart from source positions. Then the C# from both is
     reference to a raw `Op<T>`, and LocalKit's `List.of` with no inferred type;
   - the methods Fernflower cannot decompile (CollectionKit's, LibraryKit's, TryKit's);
   - RetroMCP's jar, and the Java back end reading these units.
+- 2026-11-29: hand-over (paused, nothing of step 4's rest committed). Work in progress is work/java-csharp/wip.patch (paths
+  relative to the checkout, a diff of HEAD against work/java-csharp/snap). It holds:
+  - the JDK's class headers for the lowering: `lower_l2::Options::jdk` (a JDK home); `L2Jdk` reads jmods/java.base.jmod lazily
+    (a zip after the 4-byte "JM" header) and `declaring_class` falls back to it, so a library member is named by the class that
+    declares it and gets its varargs flag. pairs::jvm_to_csharp and the lower_l2 test pass the JDK; the test no longer erases
+    a JDK member's owner and varargs. Temporary L2JDK debug prints are in it (remove them).
+  - not yet working: the first run showed the JDK not being read (FormatKit's String.format had no varargs); the debug prints
+    were added to find out why. Two differences the owners now expose need a fix: javac names a member from the receiver's
+    static type as the text declares it (`ArrayList x = new ArrayList(); x.add(..)` is ArrayList.add where the bytecode says
+    List.add), so the lookup should start at the receiver's type; and an anonymous class's implicit super constructor of a JDK
+    class has javac's owner (AnonLibKit's LinkedHashMap, ArrayList).
+  - the methods Fernflower cannot decompile, found by the test's new log lines: CollectionKit.sets and lists, LibraryKit.maps,
+    TryKit.kinds ("couldn't be decompiled").
+  Next, in this order: finish the JDK headers (above), then the raw generic types (modern's map iterator, JumpKit's raw Op<T>,
+  LocalKit's List.of), the four methods above, RetroMCP's jar through the lowering, the Java back end on these units.

@@ -1,0 +1,131 @@
+==== Prog.pas
+{$mode delphi}{$modeswitch advancedrecords}{$H+}{$SCOPEDENUMS ON}{$INTERFACES CORBA}
+unit Prog;
+
+interface
+
+uses SysUtils;
+
+type
+  TRecursion = class;
+
+  TArr1_Integer = array of Integer;
+  TArr2_string = array of string;
+  TRecursion = class(TObject)
+    constructor Create; overload;
+    class function fact(n: Integer): Int64; static;
+    class function fib(n: Integer): Integer; static;
+    class function even(n: Integer): Boolean; static;
+    class function odd_(n: Integer): Boolean; static;
+    class function hanoi(n: Integer; from: Word; to_: Word; via: Word): Integer; static;
+    class function sum(a: TArr1_Integer; i: Integer): Integer; static;
+    class function depth(n: Integer): Integer; static;
+    class procedure main(args: TArr2_string); static;
+  end;
+
+
+implementation
+
+function jbool_java(b: Boolean): string;
+begin
+  if b then Result := 'true' else Result := 'false';
+end;
+
+function jbool_cs(b: Boolean): string;
+begin
+  if b then Result := 'True' else Result := 'False';
+end;
+
+constructor TRecursion.Create;
+begin
+  inherited Create;
+end;
+
+class function TRecursion.fact(n: Integer): Int64;
+var
+  tmp_1: Int64;
+begin
+  if n <= 1 then begin tmp_1 := 1; end else begin tmp_1 := n * TRecursion.fact(Integer(n - 1)); end;
+  Result := tmp_1;
+  Exit;
+end;
+
+class function TRecursion.fib(n: Integer): Integer;
+var
+  tmp_1: Integer;
+begin
+  if n < 2 then begin tmp_1 := n; end else begin tmp_1 := Integer(TRecursion.fib(Integer(n - 1)) + TRecursion.fib(Integer(n - 2))); end;
+  Result := tmp_1;
+  Exit;
+end;
+
+class function TRecursion.even(n: Integer): Boolean;
+begin
+  Result := (n = 0) or TRecursion.odd_(Integer(n - 1));
+  Exit;
+end;
+
+class function TRecursion.odd_(n: Integer): Boolean;
+begin
+  Result := (n <> 0) and TRecursion.even(Integer(n - 1));
+  Exit;
+end;
+
+class function TRecursion.hanoi(n: Integer; from: Word; to_: Word; via: Word): Integer;
+begin
+  if (n = 0) then
+  begin
+    Result := 0;
+    Exit;
+  end;
+  Result := Integer(Integer(TRecursion.hanoi(Integer(n - 1), from, via, to_) + 1) + TRecursion.hanoi(Integer(n - 1), via, to_, from));
+  Exit;
+end;
+
+class function TRecursion.sum(a: TArr1_Integer; i: Integer): Integer;
+var
+  tmp_1: Integer;
+begin
+  if i = Length(a) then begin tmp_1 := 0; end else begin tmp_1 := Integer(a[i] + TRecursion.sum(a, Integer(i + 1))); end;
+  Result := tmp_1;
+  Exit;
+end;
+
+class function TRecursion.depth(n: Integer): Integer;
+var
+  tmp_1: Integer;
+begin
+  if n = 0 then begin tmp_1 := 0; end else begin tmp_1 := Integer(1 + TRecursion.depth(Integer(n - 1))); end;
+  Result := tmp_1;
+  Exit;
+end;
+
+class procedure TRecursion.main(args: TArr2_string);
+var
+  tmp_1: TArr1_Integer;
+begin
+  WriteLn(IntToStr(TRecursion.fact(20)));
+  WriteLn(IntToStr(TRecursion.fib(20)));
+  WriteLn(jbool_java(TRecursion.even(10)) + ' ' + jbool_java(TRecursion.odd_(7)) + ' ' + jbool_java(TRecursion.even(7)));
+  WriteLn(IntToStr(TRecursion.hanoi(10, Ord('a'), Ord('c'), Ord('b'))));
+  SetLength(tmp_1, 5);
+  tmp_1[0] := 1;
+  tmp_1[1] := 2;
+  tmp_1[2] := 3;
+  tmp_1[3] := 4;
+  tmp_1[4] := 5;
+  WriteLn(IntToStr(TRecursion.sum(tmp_1, 0)));
+  WriteLn(IntToStr(TRecursion.depth(3000)));
+end;
+
+end.
+==== Main.lpr
+{$mode delphi}{$H+}
+program Main;
+{$APPTYPE CONSOLE}
+
+uses Prog;
+
+begin
+  TRecursion.main(nil);
+end.

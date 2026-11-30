@@ -12,8 +12,8 @@
 
 namespace cb::translate::frontends::cil {
 
-namespace il_ns = dotnet::decompiler::il;
-namespace ts_ns = dotnet::decompiler::typesystem;
+namespace il_ns = cb::dotnet::decompiler::il;
+namespace ts_ns = cb::dotnet::decompiler::typesystem;
 using ir::Node;
 
 // ---- the enums that are the same list on both sides (checked here, so a reordering on either side breaks the build) -------------
@@ -248,9 +248,9 @@ inline const ir::TypeP& string_type() {
     return kString;
 }
 // A decimal's exact text, scale kept ("1.50"); a negative zero keeps its sign ("-0.0").
-std::string decimal_text(const dotnet::decompiler::util::Decimal& d);
+std::string decimal_text(const cb::dotnet::decompiler::util::Decimal& d);
 // The decimal of such a text; nothing for a text that is not one.
-std::optional<dotnet::decompiler::util::Decimal> decimal_from(std::string_view text);
+std::optional<cb::dotnet::decompiler::util::Decimal> decimal_from(std::string_view text);
 
 // ---- prefixes: volatile and unaligned. -----------------------------------------------------------------------------------------
 inline void set_prefixes(ir::Node& n, bool is_volatile, std::uint8_t unaligned) {

@@ -21,6 +21,7 @@
 #include "core/process.hpp"
 #include "core/sys.hpp"
 #include "core/text.hpp"
+#include "formats/language.hpp"
 #include "formats/detect.hpp"
 #include "formats/pe.hpp"
 #include "platforms/package.hpp"
@@ -221,7 +222,21 @@ std::optional<Gap> gap_of(const stdfs::path& path, ByteView head) {
     return std::nullopt;
 }
 
+namespace {
+Described describe_what(const stdfs::path& path, const Services& services);
+}
+
 Described describe(const stdfs::path& path, const Services& services) {
+    Described d = describe_what(path, services);
+    // a program's source language: its container is read and one scan made (a file that is no program costs nothing)
+    std::error_code ec;
+    if (!stdfs::is_directory(path, ec)) d.language = formats::language::detect(path).summary();
+    if (d.language == "language not established") d.language.clear();
+    return d;
+}
+
+namespace {
+Described describe_what(const stdfs::path& path, const Services& services) {
     CB_ASSERT(services.identify_platform != nullptr, "reach::describe needs Services::identify_platform");
     const std::vector<formats::detect::Detected> detected = formats::detect::identify(path);
     const formats::detect::Detected found = detected.empty() ? formats::detect::Detected{} : detected.front();
@@ -252,6 +267,7 @@ Described describe(const stdfs::path& path, const Services& services) {
     }
     return {fmt.empty() ? "unknown" : fmt, "", std::nullopt, found.family};
 }
+}  // namespace
 
 // ---- finding the programs
 namespace {

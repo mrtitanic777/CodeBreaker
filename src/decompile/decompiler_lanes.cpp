@@ -4,6 +4,7 @@
 #include <cctype>
 #include <format>
 #include <set>
+#include <thread>
 
 #include <nlohmann/json.hpp>
 
@@ -25,10 +26,15 @@
 #include "formats/nes.hpp"
 #include "formats/pe.hpp"
 #include "formats/pe_functions.hpp"
+#include "decompile/cpp_check.hpp"
+#include "decompile/cpp_l2.hpp"
+#include "decompile/cpp_program.hpp"
+#include "symbols/cpp_eh.hpp"
 #include "decompile/cpp_text_x64.hpp"
 #include "symbols/c_library.hpp"
 #include "symbols/cpp_classes.hpp"
 #include "symbols/dos_interrupts.hpp"
+#include "translate/backends/cpp17_tree/native.hpp"
 #include "translate/l2.hpp"
 
 namespace cb::decompile::decompiler {
@@ -236,6 +242,182 @@ DosLibrary lanes_dos_library(Decompiler& decompiler, describe::DosDescription& d
     return out;
 }
 
+
+// The C++ of a unit (translate/backends/cpp17_tree/native), every function of it there with a body that works. A function the typed tree cannot make compile as
+// C++ is written as C in a companion unit (<name>_c.c; the C++ declares it extern "C"), and one C does not take either stays there as the decompiler's own C text,
+// behind CB_RAW_C: the compiler of the machine reads the C++ and the companion (side by side, each in parts: a compiler stops after a hundred errors per unit),
+// the functions that hold the errors move one tier down, and it reads them again until it finds no function left to move. Without a compiler the text is handed
+// on as written. CB_CPP_CHECK=0: no compiler is run.
+struct NativeText {
+    std::string text, c_text;
+    std::size_t functions = 0;     // functions written as C++ (members and free functions)
+    std::size_t kept_as_c = 0;     // functions in the companion, written as C from the typed tree
+    std::size_t kept_raw = 0;      // functions in the companion as the decompiler's C text (not yet written as C: not built until CB_RAW_C)
+    std::size_t errors = 0;        // lines of errors that remain in the C++ and the companion (in no function that can move)
+    std::size_t members_failing = 0;
+    std::string compiler;
+};
+
+std::vector<cpp_check::Part> lanes_parts(const std::vector<translate::cpp17tree::native::Span>& spans) {
+    std::vector<cpp_check::Part> parts;
+    for (std::size_t i = 0; i < spans.size();) {
+        std::size_t j = i;
+        while (j + 1 < spans.size() && spans[j].last - spans[i].first < 2500) ++j;
+        parts.push_back({spans[i].first, j + 1 < spans.size() ? spans[j + 1].first - 1 : spans[j].last});
+        i = j + 1;
+    }
+    if (parts.size() < 2) parts.clear();
+    return parts;
+}
+
+NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::filesystem::path& work) {
+    namespace native = translate::cpp17tree::native;
+    translate::ir::Node* units[] = {unit};
+    native::Options options;
+    native::Output out = native::write(units, options);
+    NativeText result;
+    const bool check_on = fs::get_env("CB_CPP_CHECK").value_or("") != "0";
+    if (const auto keep = fs::get_env("CB_CPP_CHECK_KEEP")) {   // (for whoever studies what does not compile)
+        fs::make_dirs(fs::from_text(*keep));
+        fs::write_text(fs::from_text(*keep) / "round0.cpp", out.text);
+        if (!out.c_text.empty()) fs::write_text(fs::from_text(*keep) / "round0_c.c", out.c_text);
+        fs::write_text(fs::from_text(*keep) / "declined.txt", text::join(out.declined, "\n"));
+    }
+    const auto finish = [&](native::Output& o) {
+        result.functions = o.spans.size() + o.in_c.size() + o.as_text.size();   // (written: in the C++ and in its companion)
+        result.kept_as_c = o.in_c.size();
+        result.kept_raw = o.as_text.size();
+        result.text = std::move(o.text);
+        result.c_text = std::move(o.c_text);
+    };
+    // (the verdict is kept, keyed on the text the first writing gives and the compiler that reads it: the same program is not read again)
+    std::string key;
+    if (check_on) {
+        std::uint64_t h = 1469598103934665603ull;
+        for (const char c : out.text) h = (h ^ static_cast<unsigned char>(c)) * 1099511628211ull;
+        key = std::format("{:016x}-{}-{}-v2", h, out.text.size(), x86 ? "x86" : "x64");
+        const std::filesystem::path cached = work / ("tiers-" + key + ".txt");
+        if (std::filesystem::exists(cached) && !fs::get_env("CB_CPP_CHECK_KEEP")) {   // (a study of the reasons reads the program again)
+            const std::string listed = fs::read_text(cached);
+            for (const std::string_view l : text::lines(listed)) {
+                if (l.size() > 2 && l[0] == 'c' && l[1] == ' ') options.as_c.insert(std::string(l.substr(2)));
+                else if (l.size() > 2 && l[0] == 't' && l[1] == ' ') options.as_text.insert(std::string(l.substr(2)));
+            }
+            out = native::write(units, options);
+            finish(out);
+            return result;
+        }
+    }
+    const bool trace = fs::get_env("CB_CPP_CHECK_TRACE").has_value();
+    std::map<std::string, std::string> why_raw, why_moved;   // (why each function left C++: what Visual C++ said of its first error)
+    // (what the writer cannot write as C++ is the companion's already: the first writing took it)
+    if (check_on) {
+        for (int round = 0; round < 40; ++round) {
+            const std::size_t header_lines = out.spans.empty() ? 0 : out.spans.front().first - 1;
+            const std::size_t c_header_lines = out.c_spans.empty() ? 0 : out.c_spans.front().first - 1;
+            const std::vector<cpp_check::Part> parts = lanes_parts(out.spans), c_parts = lanes_parts(out.c_spans);
+            cpp_check::Verdict cv, cc;
+            std::thread other;
+            if (!out.c_spans.empty())   // (the companion is read at the same time as the C++)
+                other = std::thread([&] { cc = c_parts.empty() ? cpp_check::check(out.c_text, x86, work, true) : cpp_check::check_parts(out.c_text, c_header_lines, c_parts, x86, work, true); });
+            cv = parts.empty() ? cpp_check::check(out.text, x86, work) : cpp_check::check_parts(out.text, header_lines, parts, x86, work);
+            if (other.joinable()) other.join();
+            result.compiler = cv.compiler;
+            if (round == 0)
+                if (const auto keep = fs::get_env("CB_CPP_CHECK_KEEP")) {
+                    fs::write_text(fs::from_text(*keep) / "round0.log", cv.log);
+                    if (!cc.log.empty()) fs::write_text(fs::from_text(*keep) / "round0_c.log", cc.log);
+                }
+            if (trace) std::fprintf(stderr, "lanes: round %d: %s, C++ %zu error lines%s, companion %zu%s (%zu in C, %zu raw)\n", round, cv.compiler.c_str(), cv.error_lines.size(), cv.complete ? "" : " (more behind)", cc.error_lines.size(), cc.complete ? "" : " (more behind)", out.in_c.size(), out.as_text.size());
+            if (!cv.ran) break;
+            result.errors = cv.error_lines.size() + cc.error_lines.size();
+            result.members_failing = 0;
+            bool more = false;
+            std::set<std::string> failing_members;
+            for (const std::size_t line : cv.error_lines) {
+                const auto it = std::find_if(out.spans.begin(), out.spans.end(), [&](const native::Span& sp) { return sp.first <= line && line <= sp.last; });
+                if (it == out.spans.end()) continue;
+                if (it->name.find("::") != std::string::npos) failing_members.insert(it->name);   // (a member: the companion cannot take it)
+                else if (options.as_c.insert(it->name).second) {
+                    more = true;
+                    for (const auto& [at, message] : cv.messages)
+                        if (at == line) {
+                            why_moved[it->name] = message;
+                            break;
+                        }
+                }
+            }
+            for (const std::size_t line : cc.error_lines) {
+                const auto it = std::find_if(out.c_spans.begin(), out.c_spans.end(), [&](const native::Span& sp) { return sp.first <= line && line <= sp.last; });
+                if (it != out.c_spans.end() && options.as_text.insert(it->name).second) {
+                    more = true;
+                    for (const auto& [at, message] : cc.messages)
+                        if (at == line) {
+                            why_raw[it->name] = message;   // (what the C compiler said of the first error of the function)
+                            break;
+                        }
+                }
+            }
+            result.members_failing = failing_members.size();
+            if (!more) break;
+            out = native::write(units, options);
+        }
+    }
+    if (const auto keep = fs::get_env("CB_CPP_CHECK_KEEP")) {   // (why each function is kept raw: what the C compiler said, or why the writer would not)
+        std::string reasons;
+        for (const std::string& d : out.declined) reasons += d + "\n";
+        for (const auto& [name, message] : why_raw) reasons += name + ": " + message + "\n";
+        fs::write_text(fs::from_text(*keep) / "raw_reasons.txt", reasons);
+        std::string moved;
+        for (const auto& [name, message] : why_moved) moved += name + ": " + message + "\n";
+        for (const std::string& w : out.moved_why) moved += w + '\n';   // (the ones the writer moved before the compiler read anything)
+        fs::write_text(fs::from_text(*keep) / "moved_reasons.txt", moved);   // (the functions that are not C++: the compiler's word on each)
+    }
+    if (const auto keep = fs::get_env("CB_CPP_CHECK_KEEP")) {   // (what the companion would be if C took every function the C++ did not: for whoever studies why it does not)
+        native::Options all = options;
+        for (const std::string& n : options.as_text) all.as_c.insert(n);
+        all.as_text.clear();
+        const native::Output study = native::write(units, all);
+        fs::write_text(fs::from_text(*keep) / "study_c.c", study.c_text);
+        fs::write_text(fs::from_text(*keep) / "study.cpp", study.text);
+        fs::write_text(fs::from_text(*keep) / "study_declined.txt", text::join(study.declined, "\n"));
+    }
+    if (!key.empty() && !result.compiler.empty() && result.errors == 0) {
+        std::string listed;
+        for (const std::string& n : options.as_c) listed += "c " + n + "\n";
+        for (const std::string& n : options.as_text) listed += "t " + n + "\n";
+        fs::make_dirs(work);
+        fs::write_text(work / ("tiers-" + key + ".txt"), listed);
+    }
+    finish(out);
+    return result;
+}
+
+// What became of each function the engine decompiled: the unit says which it holds and which it leaves out (and why); one it names neither way is said so.
+std::vector<std::string> lanes_omitted(const cpp_l2::Stats& stats, const std::vector<std::string>& decompiled, const std::vector<std::string>& by_name) {
+    std::set<std::string> known(stats.written.begin(), stats.written.end());
+    std::vector<std::string> out = stats.omitted;
+    for (const std::string& o : stats.omitted) known.insert(o.substr(0, o.find(':')));
+    for (const std::string& n : by_name) {
+        if (known.insert(n).second) out.push_back(n + ": a function of the C++ library, identified by its signature and called by name");
+    }
+    for (const std::string& n : decompiled)
+        if (!known.contains(n)) out.push_back(n + ": unaccounted");
+    return out;
+}
+
+// How a call of an identified function of the C++ library is written: config/symbols/std_calls.txt (a decorated name, a tab, the C++).
+std::map<std::string, std::string> lanes_std_calls(const std::filesystem::path& checkout) {
+    std::map<std::string, std::string> out;
+    const std::filesystem::path table = checkout / "config" / "symbols" / "std_calls.txt";
+    const std::string table_text = std::filesystem::exists(table) ? fs::read_text(table) : std::string();
+    for (const std::string_view line : text::lines(table_text)) {
+        const std::size_t tab = line.find('\t');
+        if (!line.empty() && line[0] != '#' && tab != std::string_view::npos) out[std::string(line.substr(0, tab))] = std::string(text::trim(line.substr(tab + 1)));
+    }
+    return out;
+}
+
 // The functions of an x64 module that are a runtime library's are named as the library names them -- so a call reads
 // `__security_check_cookie(x)`, not `sub_1400019F0(x)` -- and left out of what is decompiled: nobody wrote the start-up code for
 // this program. The description is rewritten to say so; what goes at the top of its C lists them, by library.
@@ -251,6 +433,7 @@ std::string lanes_x64_library(describe::PeDescription& d, const std::map<Va, Lib
     for (std::size_t k = 0; k < lines.size(); ++k)
         if (lines[k].starts_with("F\t")) f_line.emplace(lines[k].substr(0, lines[k].find('\t', 2) + 1), k);
     std::map<std::string, std::vector<std::string>> by_library;
+    std::vector<std::string> prototypes;
     for (const auto& [va, what] : identified) {
         const auto named = d.names.find(va);
         const auto at = f_line.find("F\t" + hex(static_cast<std::int64_t>(va)) + "\t");
@@ -263,7 +446,12 @@ std::string lanes_x64_library(describe::PeDescription& d, const std::map<Va, Lib
         line = at->first + name + (name_end == std::string::npos ? std::string() : line.substr(name_end));
         named->second = name;
         by_library[what.library].push_back(what.name);
+        // A C++ name says the function's whole prototype: every caller passes its arguments (without it, a call whose argument
+        // register was set three instructions back -- operator new's size in std::string's growth -- was written with none)
+        if (const std::optional<std::string> prototype = describe::x64_prototype_of_decorated(what.name))
+            prototypes.push_back("P\t" + hex(static_cast<std::int64_t>(va)) + "\t" + *prototype);
     }
+    lines.insert(lines.end(), prototypes.begin(), prototypes.end());
     fs::write_text(d.path, text::join(lines, "\n") + "\n");
     std::string out;
     for (const auto& [lib, names] : by_library)
@@ -669,6 +857,10 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
     c_text_dos::Layout dos_layout;   // and its source files, where it names them
     OrderedMap<std::uint64_t, std::string> pe_places;   // a 32-bit x86 module: each function's address (pe_split)
     std::string cpp_file;                               // an x64 C++ program: the one .cpp file its source is
+    std::size_t native_written = 0, native_kept_c = 0, native_kept_raw = 0;
+    std::string native_companion;     // ... the functions it holds, and those of them left as stubs
+    std::vector<std::string> native_omitted;             // ... and the engine's functions it leaves out, each with its reason
+    std::string native_text;                            // ... and its text, when it came through L2 (decompile/cpp_l2)
     const std::string stem = text::lower(fs::to_text(module.filename()));
     std::optional<formats::detect::Lane> kind;
     const bool nes = formats::nes::probe(module);
@@ -679,6 +871,96 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
         texts = std::move(r.texts);
         order = std::move(r.order);
         total = r.description->names.size();
+    } else if (kind == Lane::Pe && formats::pe::Image::open(module).header().machine == kMachineX86 && [&] {
+                   // a 32-bit C++ program (the classes its run-time type information names): its class model as L2, written by the C++17 back end
+                   if (fs::get_env("CB_CPP_TEXT").value_or("") == "1") return false;
+                   const formats::pe::Image image = formats::pe::Image::open(module);
+                   const symbols::cpp_classes::x86::Classes classes = symbols::cpp_classes::x86::find_classes(image);
+                   // (a program that uses the C++ library's string and vector: their members are identified by signature, from the compiler's own code)
+                   const std::map<Va, LibraryFunction> identified = context_.environment->pe_library(module);
+                   bool uses_std = false;
+                   for (const auto& [va, what] : identified)
+                       if (what.name.starts_with("?") && what.name.find("@std@@") != std::string::npos && (what.name.find("basic_string") != std::string::npos || what.name.find("?$vector") != std::string::npos)) uses_std = true;
+                   if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "6") std::fprintf(stderr, "lanes: x86 %zu identified, uses_std %d, %zu classes\n", identified.size(), uses_std ? 1 : 0, classes.classes.size());
+                   if (!cpp_program::written_in_cpp(image)) return false;
+                   std::vector<Va> carved = lanes_carved_functions(module);
+                   {   // (the functions the classes' tables hold are in the program whether or not the carve reaches them)
+                       std::set<Va> have(carved.begin(), carved.end());
+                       for (const auto& [key, cls] : classes.classes)
+                           for (const auto& t : cls.vtables)
+                               for (const std::uint32_t slot : t.slots)
+                                   if (have.insert(static_cast<Va>(slot)).second) carved.push_back(static_cast<Va>(slot));
+                       for (const auto& e : symbols::cpp_eh::x86::find(image).functions)   // (and the code of the catches: funclets of the functions with try blocks)
+                           for (const auto& t : e.tries)
+                               for (const auto& h : t.handlers)
+                                   if (have.insert(static_cast<Va>(h.handler)).second) carved.push_back(static_cast<Va>(h.handler));
+                       std::sort(carved.begin(), carved.end());
+                   }
+                   c_text::Decompiled raw_out = raw(module, carved, scratch_for({"decompiler", stem}));
+                   std::map<std::string, translate::ir::Node*> trees;
+                   for (const auto& [n, notes] : raw_out.notes)
+                       if (notes.l2 != nullptr) trees[n] = notes.l2;
+                   const std::map<std::string, std::string> std_calls = lanes_std_calls(context_.settings.checkout);
+                   std::map<std::string, std::string> c_texts;   // (the decompiler's C of each, kept with it)
+                   for (const std::string& n : raw_out.order)
+                       if (const std::string* t = raw_out.texts.find(n)) c_texts.emplace(n, *t);
+                   // The identified functions a call of which std_calls.txt says how to write are called by name, not written. If the program's own code reaches a
+                   // function of the library that is not among them, the library's code stays in the program as it was decompiled.
+                   std::vector<std::string> by_name_erased;   // (the library's functions an attempt leaves to be called by name)
+                   // The C runtime the compiler's own libraries carried into the program (the Universal CRT, vcruntime, the start-up code) is not the program's source:
+                   // an identified function of it is named as the library names it and called by name, not decompiled. (The helpers whose convention is the compiler's own,
+                   // _allmul and the like, stay: their bodies are written and behave as they did.)
+                   std::set<Va> library_c;
+                   for (const auto& [va, what] : identified) {
+                       static const std::set<std::string> compiler_helpers = {"_allmul", "_alldiv", "_allrem", "_allshl", "_allshr", "_aullrem", "_aulldiv", "_aullshr", "_alldvrm", "_aulldvrm", "_chkstk", "_alloca_probe", "_ftol2", "_ftol2_sse", "_ftol", "_CIpow", "_CIsqrt", "_CIsin", "_CIcos", "_CIexp", "_CIlog", "_CIatan", "_CIatan2", "_CIfmod"};
+                       const bool family = what.library.starts_with("Universal CRT") || what.library.starts_with("Visual C++ 14") || what.library.find(": C runtime") != std::string::npos;
+                       if (!family || what.library.find("C++ library") != std::string::npos || what.name.empty() || what.name[0] == '?' || compiler_helpers.contains(what.name) || what.name.find("@std@@") != std::string::npos) continue;
+                       library_c.insert(va);
+                       if (const auto at = raw_out.by_va.find(va + 2); at != raw_out.by_va.end())   // (`mov edi, edi` before the frame: the carve starts a second function there)
+                           if (const auto code = image.read_rva(static_cast<std::uint64_t>(va) - image.header().image_base, 2); code && (*code)[0] == 0x8B && (*code)[1] == 0xFF) library_c.insert(va + 2);
+                   }
+                   const auto attempt = [&](bool by_name, bool c_library) {
+                       by_name_erased.clear();
+                       std::map<std::string, translate::ir::Node*> kept = trees;
+                       std::map<Va, std::string> names = raw_out.by_va;
+                       if (by_name)
+                           for (const auto& [va, what] : identified)
+                               if (what.name.find("@std@@") != std::string::npos) {
+                                   if (const auto at = raw_out.by_va.find(va); at != raw_out.by_va.end()) kept.erase(at->second), by_name_erased.push_back(at->second);
+                                   names[va] = text::sanitize_identifier(what.name);
+                               }
+                       if (c_library)
+                           for (const Va va : library_c)
+                               if (const auto at = raw_out.by_va.find(va); at != raw_out.by_va.end()) {
+                                   kept.erase(at->second);
+                                   by_name_erased.push_back(at->second);
+                                   const auto named = identified.find(va);
+                                   names[va] = text::sanitize_identifier(named != identified.end() ? named->second.name : identified.at(va - 2).name);
+                               }
+                       return cpp_l2::recover({nullptr, &classes, &image, &names, &raw_out.by_va, &kept, by_name ? &std_calls : nullptr, arena_.get(), stem, &c_texts, true});
+                   };
+                   cpp_l2::Recovered l2 = attempt(uses_std, !library_c.empty());
+                   if (uses_std && l2.stats.std_unwritten > 0) {
+                       uses_std = false;
+                       l2 = attempt(false, !library_c.empty());
+                   }
+                   if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "6") std::fprintf(stderr, "lanes: x86 unit %d methods %zu std_calls %zu unwritten %zu\n", l2.unit != nullptr ? 1 : 0, static_cast<std::size_t>(l2.stats.methods), static_cast<std::size_t>(l2.stats.std_calls), static_cast<std::size_t>(l2.stats.std_unwritten));
+                   if (l2.unit == nullptr) return false;
+                   {
+                       NativeText made = lanes_native_text(l2.unit, true, scratch_for({"decompiler", stem, "cpp_check"}));
+                       native_text = std::move(made.text);
+                       native_written = made.functions;
+                       native_kept_c = made.kept_as_c;
+                       native_kept_raw = made.kept_raw;
+                       native_companion = std::move(made.c_text);
+                       native_omitted = lanes_omitted(l2.stats, raw_out.order, by_name_erased);
+                       order = raw_out.order;
+                   }
+                   cpp_file = stem.substr(0, stem.rfind('.')) + ".cpp";
+                   total = raw_out.by_va.size();
+                   return true;
+               }()) {
+        // (written above)
     } else if (kind == Lane::Pe && formats::pe::Image::open(module).header().machine == kMachineX86) {
         c_text::Compilable32 m = compilable32(module);
         // (one module: the functions named in the order, then those of the texts it has no place for)
@@ -692,21 +974,96 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
         pe_places = made.by_va();
     } else if (kind == Lane::Pe && formats::pe::Image::open(module).header().machine == kMachineX64) {
         const formats::pe::Image image = formats::pe::Image::open(module);
-        const std::vector<Va> starts = lanes_x64_functions(image);
+        std::vector<Va> starts = lanes_x64_functions(image);
         const std::map<Va, LibraryFunction> identified = context_.environment->pe_library(module);
+        {   // (a function of the library that keeps no frame has no unwind entry: the signatures found it by the call that names it, and it is described, named)
+            std::set<Va> have(starts.begin(), starts.end());
+            for (const auto& [va, what] : identified)
+                if (have.insert(va).second) starts.push_back(va);
+            std::sort(starts.begin(), starts.end());
+        }
         describe::PeDescription d = describe_module(module, image, starts, scratch_for({"decompiler", stem}));
         header = lanes_x64_library(d, identified);
         std::vector<Va> own;
         for (const Va va : starts)
             if (!identified.contains(va)) own.push_back(va);
-        Run r = run(d.path, own);
+        // a C++ program (the classes its run-time type information names): the functions' L2 is asked for, for the class model
+        const symbols::cpp_classes::x64::Classes classes = symbols::cpp_classes::x64::find_classes(image);
+        // (a program written in C++ -- its run-time type information, its imports of the C++ runtime, a decorated name -- comes back as C++ whatever it holds)
+        const bool as_cpp = cpp_program::written_in_cpp(image) && fs::get_env("CB_CPP_TEXT").value_or("") != "1";
+        Run r = as_cpp ? run(d.path, own, RunOptions{.l2 = true, .write = false}) : run(d.path, own);
+        if (as_cpp) {
+            // functions the code calls that no unwind table or table of the classes started (a constructor that stores one table and returns has
+            // no unwind data): described and decompiled too
+            std::set<Va> known(starts.begin(), starts.end());
+            std::vector<Va> extra;
+            for (const auto& [n, notes] : r.notes) {
+                if (notes.l2 == nullptr) continue;
+                for (const translate::ir::Node* x : translate::ir::walk(notes.l2)) {
+                    const auto* call = translate::ir::get<translate::ir::Call>(x);
+                    const auto* nm = call != nullptr ? translate::ir::get<translate::ir::Name>(call->target) : nullptr;
+                    if (nm == nullptr || !nm->sym || !nm->sym->name.starts_with("func_0x")) continue;
+                    const auto va = text::parse_int<std::uint64_t>(std::string_view(nm->sym->name).substr(7), 16);
+                    if (va && !known.contains(static_cast<Va>(*va)) && !d.names.contains(static_cast<Va>(*va)) && !identified.contains(static_cast<Va>(*va))) {
+                        known.insert(static_cast<Va>(*va));
+                        extra.push_back(static_cast<Va>(*va));
+                    }
+                }
+            }
+            if (!extra.empty()) {
+                std::vector<Va> all = starts;
+                all.insert(all.end(), extra.begin(), extra.end());
+                std::sort(all.begin(), all.end());
+                d = describe_module(module, image, all, scratch_for({"decompiler", stem}));
+                (void)lanes_x64_library(d, identified);   // (the library's functions are named again in the new description)
+                Run more = run(d.path, extra, RunOptions{.l2 = true, .write = false});
+                for (const std::string& n : more.order) {
+                    if (const std::string* t = more.texts.find(n)) r.texts.insert_or_assign(n, *t);
+                    r.order.push_back(n);
+                }
+                for (auto& [va, n] : more.by_va) r.by_va[va] = n;
+                for (auto& [n, notes] : more.notes) r.notes[n] = std::move(notes);
+            }
+        }
         texts = std::move(r.texts);
         order = std::move(r.order);
         total = starts.size();
         library = identified.size();
         // a C++ program: its classes declared, its methods written as their members, the whole a .cpp file
-        const symbols::cpp_classes::x64::Classes classes = symbols::cpp_classes::x64::find_classes(image);
-        if (!classes.classes.empty()) {
+        if (as_cpp || !classes.classes.empty()) {
+            // the class model as L2, written by the C++17 back end's rule set for native C++
+            if (as_cpp) {
+                std::map<std::string, translate::ir::Node*> trees;
+                for (const auto& [n, notes] : r.notes)
+                    if (notes.l2 != nullptr) trees[n] = notes.l2;
+                const std::map<std::string, std::string> std_calls = lanes_std_calls(context_.settings.checkout);
+                // every function the description names (the identified library functions among them, by the name the engine writes for them)
+                std::map<Va, std::string> all_names = d.names;
+                const std::string described = fs::read_text(d.path);
+                for (const std::string_view line : text::lines(described)) {
+                    if (!line.starts_with("F	")) continue;
+                    const std::vector<std::string_view> p = text::split(line, '	');
+                    if (p.size() > 2)
+                        if (const auto va = text::parse_int<std::uint64_t>(p[1], 16)) all_names[static_cast<Va>(*va)] = std::string(p[2]);
+                }
+                std::map<std::string, std::string> c_texts;   // (the decompiler's C of each, kept with it)
+                for (const std::string& n : order)
+                    if (const std::string* t = texts.find(n)) c_texts.emplace(n, *t);
+                const cpp_l2::Recovered l2 = cpp_l2::recover({&classes, nullptr, &image, &all_names, &r.by_va, &trees, &std_calls, arena_.get(), stem, &c_texts, true});
+                if (l2.unit != nullptr) {
+                    {
+                        NativeText made = lanes_native_text(l2.unit, false, scratch_for({"decompiler", stem, "cpp_check"}));
+                        native_text = std::move(made.text);
+                        native_written = made.functions;
+                        native_kept_c = made.kept_as_c;
+                       native_kept_raw = made.kept_raw;
+                       native_companion = std::move(made.c_text);
+                        native_omitted = lanes_omitted(l2.stats, order, {});
+                    }
+                    cpp_file = stem.substr(0, stem.rfind('.')) + ".cpp";
+                }
+            }
+            if (native_text.empty()) {
             std::vector<core16::StructNote> structs;
             for (const auto& [n, notes] : r.notes) structs.insert(structs.end(), notes.structs.begin(), notes.structs.end());
             const cpp_text_x64::Recovered cpp = cpp_text_x64::recover({&classes, &d.names, &r.by_va, &texts, structs});
@@ -715,6 +1072,7 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
                 header += (header.empty() ? "" : "\n\n") + std::format("/* {} classes from the run-time type information, {} methods */\n", cpp.classes,
                                                                         cpp.methods.size()) + cpp.declarations;
                 cpp_file = stem.substr(0, stem.rfind('.')) + ".cpp";
+            }
             }
         }
     } else if (kind == Lane::Pe) {   // PowerPC: as the decompiler gives it
@@ -794,8 +1152,10 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
     }
     text += "\n";
     std::vector<std::pair<std::string, std::string>> files;
+    if (!native_text.empty()) text = native_text;
     if (!cpp_file.empty()) {
         files.emplace_back(cpp_file, text);
+        if (!native_companion.empty()) files.emplace_back(cpp_file.substr(0, cpp_file.rfind('.')) + "_c.c", native_companion);
     } else if (dos) {
         dos_layout.stem = stem.substr(0, stem.rfind('.'));
         c_text_dos::Result r = c_text_dos::compilable(text, c_text::header16(), dos_layout);
@@ -816,7 +1176,7 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
             files = pe_split::source_files(base, "/* " + fs::to_text(module.filename()) + " -- decompiled by CodeBreaker; not built, not judged. */\n\n" + header + "\n", split, functions);
         }
     }
-    return {std::move(text), std::move(files), order.size(), total, library};
+    return {std::move(text), std::move(files), order.size(), total, library, native_written, std::move(native_omitted), native_kept_c, native_kept_raw};
 }
 
 // ---- the command ---------------------------------------------------------------------------------------------------------------
@@ -846,6 +1206,8 @@ int command(Decompiler& decompiler, const base::Corpus& corpus, const store::con
         if (c.files.size() == 1 && c.files.front().first.ends_with(".cpp")) out.replace_extension(".cpp");   // (a C++ program)
     }
     fs::write_text(out, c.text);
+    for (const auto& [name, body] : c.files)   // (a C++ program's companion C unit, beside it)
+        if (name.ends_with("_c.c")) fs::write_text(out.parent_path() / name, body);
     if (project)
         project->record("decompile", {out}, std::to_string(c.decompiled) + " of " + std::to_string(c.found) + " functions as C (readable; not built or judged)");
     out_text(fs::to_text(path->filename()) + ": " + std::to_string(c.decompiled) + " of " + std::to_string(c.found) + " functions -> " + fs::to_text(out) + "\n");

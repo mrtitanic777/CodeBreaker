@@ -149,6 +149,7 @@ struct ModuleFacts {
     std::shared_ptr<const globals16::Table> ds_globals;  // the module's data-segment globals by name (globals16.hpp)
     std::shared_ptr<const globals16::Arrays> ds_arrays;  // ... and its arrays (g_0010[i])
     std::shared_ptr<const structs16::Structs> structs;   // the structures behind its tables of handles (structs16.hpp)
+    std::shared_ptr<const structs16::ParamTypes> param_types;   // the SDK's parameter types of the imports called by prototype (locals16)
     std::int64_t ds_size = 0;                            // the data segment's size
     std::shared_ptr<const std::map<std::string, std::string>> import_names;   // {import symbol (KERNEL_18): its real name}, for naming locals
     std::shared_ptr<const calls16::Signatures> pascal_calls;  // the imports the module calls in the SDK's argument order (calls16.hpp)
@@ -181,6 +182,7 @@ struct ModuleFacts {
     std::map<std::string, std::string> local_names;      // 16-bit: {placeholder local: the name it is given in the source form} (locals16)
     std::set<std::string> pascal_misfits;                // 16-bit: imports of pascal_calls a call of this function did not fit (calls16)
     std::set<std::string> constants_named;               // 16-bit: the SDK's constants its calls are written with (m.h defines them)
+    std::set<std::int64_t> data_bytes_named;             // 16-bit: the data segment's bytes its far addresses are written as (g_01e0; m.h defines them)
     std::optional<Heading> heading;
     // The documents the back end's planners answer and the module carries from one pass to the next, by key ("frame",
     // "frame_slots", "segment_values", "code_places", "selector_renames", "code_reads"): JSON text in the library's form.
@@ -371,7 +373,15 @@ struct ModuleX64 {
     // {the function's C name: the member it is written as} for its methods, whose texts are C++ (by the member's name).
     std::size_t classes = 0;
     std::map<std::string, std::string> methods;
+    bool cplusplus = false;                           // written in C++: every function's text is C++ (as_cpp_function, or a method's)
 };
+// What a C++ function's text begins with after its brace: its C name bound to the C++ function (the line ends `=" __FUNCDNAME__)`),
+// so that C that calls it by that name, taking any arguments, links to it.
+inline constexpr std::string_view kCppAlternateName = "#pragma comment(linker, \"/ALTERNATENAME:";
+// A C++ program's function `name`, its decompiled C written as C++: `return;` in a function giving a value goes to its end
+// (`goto cb_return;`), where it runs off as C's `return;` does (the result register as it is), a call
+// through a pointer `(*)()` takes any arguments `(*)(...)`, and the body begins by binding the C name to the C++ function.
+std::string as_cpp_function(std::string_view name, std::string text);
 ModuleX64 compilable_x64(Services& services, const std::filesystem::path& module, const std::filesystem::path& outdir);
 // One function's text as compilable_x64 writes it, of the rewrites a text needs on its own: the decompiler's names for parts of
 // variables, unnamed fields, 128-bit products, whole-array assignments, labels at a block's end, locals it reaches as pointers.

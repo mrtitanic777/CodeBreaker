@@ -1,0 +1,6 @@
+Point[x=1, y=2]
+1 2 3
+true false false
+true
+Named[name=bolt, count=40]
+bolt40

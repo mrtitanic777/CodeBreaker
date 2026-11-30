@@ -310,6 +310,9 @@ std::map<Va, std::string> function_names(const formats::pe::Image& image, std::s
                                          const std::set<std::string>& imported);
 // {address: linker name} for the functions a module exports under a name that is not a C name (a C++ decorated name).
 std::map<Va, std::string> decorated_names(const formats::pe::Image& image);
+// The `P` line's result and arguments (x64) for a function a decorated C++ name declares (`??2@YAPEAX_K@Z`: `8p	8u`), every type
+// known; nullopt for a name that is not one or a type that is not known (a class by value).
+std::optional<std::string> x64_prototype_of_decorated(std::string_view decorated);
 std::map<Va, std::string> decorated_names(const formats::ne::Module& module);
 // {symbol: name} for a 16-bit module's imports by number: the symbol the C text uses (`USER_91`) and the real name.
 std::map<std::string, std::string> import_names16(const formats::ne::Module& module, Knowledge& knowledge);

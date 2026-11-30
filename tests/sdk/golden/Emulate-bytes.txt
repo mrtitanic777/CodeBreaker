@@ -1,0 +1,8 @@
+  z80, 6 bytes at 0000
+  step 1: pc=0002 (ran)
+  step 2: pc=0003 (ran)
+  step 3: pc=0002 (ran)
+  run: 8 more steps, at the stop address, pc=0005, 11 in all
+  AF=0042 BC=0000 DE=0000 HL=0000 I=00 R=00 AF_=0000 BC_=0000
+  DE_=0000 HL_=0000 PC=0005 SP=0000 IX=0000 IY=0000 rCBAR=00 rCBR=00
+  rBBR=00 DECOMPILE_MODE=00 MEMPTR=0000

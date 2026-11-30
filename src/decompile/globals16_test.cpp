@@ -119,3 +119,98 @@ CB_TEST("decompile.globals16.a_table_indexed_and_one_indexed_from_a_bias", [] {
 });
 
 }  // namespace
+
+namespace {
+
+CB_TEST("decompile.globals16.a_far_address_of_the_data_segment_is_its_global", [] {
+    namespace g = cb::decompile::globals16;
+    const cb::Json i16 = {{"kind", "i16"}}, far_void = {{"kind", "ptr"}, {"space", "far"}, {"to", {{"kind", "void"}}}};
+    const auto ds = cb::Json{{"node", "Name"}, {"type", i16}, {"sym", {{"kind", "local"}, {"name", "unaff_DS"}}}};
+    const auto mk = [&](long long k) {
+        return cb::Json{{"node", "Call"}, {"type", far_void}, {"target", {{"node", "Name"}, {"sym", {{"kind", "function"}, {"name", "MK_FP"}}}}},
+                        {"args", cb::Json::array({ds, {{"node", "Lit"}, {"type", i16}, {"value", k}}})}};
+    };
+    const auto call = [&](long long k) {
+        return cb::Json{{"node", "ExprStmt"}, {"expr", {{"node", "Call"}, {"target", {{"node", "Name"}, {"sym", {{"kind", "function"}, {"name", "KERNEL_88"}}}}}, {"args", cb::Json::array({mk(k)})}}}};
+    };
+    // the global at 0x280 (stays), the bytes at 0x1e0, and 0x900 past the segment's end (stays)
+    cb::Json f = {{"node", "MethodDecl"}, {"body", cb::Json::array({call(0x280), call(0x1e0), call(0x900)})}};
+    const g::Table globals = {{0x280, {"g_0280", R"({"kind":"u16"})"}}};
+    std::set<std::int64_t> bytes;
+    const std::set<std::string> prototyped = {"KERNEL_88"};
+    CB_CHECK_EQ(g::name_addresses(f, globals, g::Arrays(), 0x284, prototyped, bytes), 1);
+    const cb::Json& a = f["body"][0]["expr"]["args"][0];
+    CB_CHECK_EQ(a.value("node", ""), std::string("Call"));   // (the global's address stays MK_FP: a near place's far conversion is folded as a number)
+    CB_CHECK_EQ(f["body"][1]["expr"]["args"][0]["sym"].value("name", ""), std::string("g_01e0"));
+    CB_CHECK_EQ(f["body"][2]["expr"]["args"][0].value("node", ""), std::string("Call"));
+    CB_CHECK(bytes == std::set<std::int64_t>{0x1e0});
+    // DS assigned in the function: not known to be the data segment
+    cb::Json h = {{"node", "MethodDecl"}, {"body", cb::Json::array({{{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", ds}, {"value", {{"node", "Lit"}, {"type", i16}, {"value", 7}}}}}}, call(0x1e0)})}};
+    CB_CHECK_EQ(g::name_addresses(h, globals, g::Arrays(), 0x284, prototyped, bytes), 0);
+    // an import not called by its prototype: stays
+    cb::Json k = {{"node", "MethodDecl"}, {"body", cb::Json::array({call(0x1e0)})}};
+    CB_CHECK_EQ(g::name_addresses(k, globals, g::Arrays(), 0x284, std::set<std::string>(), bytes), 0);
+});
+
+}  // namespace
+
+namespace {
+
+CB_TEST("decompile.globals16.a_far_address_of_a_stack_array_is_the_array", [] {
+    namespace g = cb::decompile::globals16;
+    const cb::Json i16 = {{"kind", "i16"}}, far_void = {{"kind", "ptr"}, {"space", "far"}, {"to", {{"kind", "void"}}}};
+    const auto ss = cb::Json{{"node", "Name"}, {"type", i16}, {"sym", {{"kind", "local"}, {"name", "unaff_SS"}}}};
+    const auto arr = cb::Json{{"node", "Name"}, {"sym", {{"kind", "local"}, {"name", "axStack_e"}}}};
+    const cb::Json mk = {{"node", "Call"}, {"type", far_void}, {"target", {{"node", "Name"}, {"sym", {{"kind", "function"}, {"name", "MK_FP"}}}}},
+                         {"args", cb::Json::array({ss, {{"node", "Cast"}, {"type", i16}, {"x", arr}}})}};
+    // lstrcmp(MK_FP(unaff_SS, (int)axStack_e), ...) -> lstrcmp(axStack_e, ...)
+    cb::Json f = {{"node", "MethodDecl"},
+                  {"body", cb::Json::array({{{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", "axStack_e"}}}, {"type", {{"kind", "array"}, {"elem", {{"kind", "u8"}}}, {"count", 10}}}},
+                                            {{"node", "ExprStmt"}, {"expr", {{"node", "Call"}, {"target", {{"node", "Name"}, {"sym", {{"kind", "function"}, {"name", "USER_430"}}}}}, {"args", cb::Json::array({mk})}}}}})}};
+    std::set<std::int64_t> bytes;
+    CB_CHECK_EQ(g::name_addresses(f, g::Table(), g::Arrays(), 0x284, std::set<std::string>{"USER_430"}, bytes), 1);
+    CB_CHECK_EQ(f["body"][1]["expr"]["args"][0]["sym"].value("name", ""), std::string("axStack_e"));
+});
+
+CB_TEST("decompile.globals16.far_pointer_held_to_a_global", [] {
+    namespace g = cb::decompile::globals16;
+    const Json i16 = {{"kind", "i16"}};
+    const Json far_i16 = {{"kind", "ptr"}, {"space", "far"}, {"to", i16}};
+    const Json near_i16 = {{"kind", "ptr"}, {"space", "near"}, {"to", i16}, {"seg", "ds"}};
+    const auto p = [&](const char* n) { return Json{{"node", "Name"}, {"type", far_i16}, {"sym", {{"kind", "local"}, {"name", n}}}}; };
+    const auto deref = [&](const char* n) { return Json{{"node", "Unary"}, {"type", i16}, {"op", "*"}, {"x", p(n)}}; };
+    const auto set = [&](const char* n, std::int64_t k) {
+        return Json{{"node", "ExprStmt"},
+                    {"expr", {{"node", "Assign"}, {"target", p(n)}, {"value", {{"node", "Cast"}, {"type", near_i16}, {"x", {{"node", "Lit"}, {"type", near_i16}, {"value", k}}}}}}}};
+    };
+    const Json minus = {{"node", "Lit"}, {"type", i16}, {"value", -0x400}};
+    // sub_1_0000: piVar1 = &DS:0x27c (twice, the same); *piVar1 = *piVar1 + -0x400; return *piVar1 -- piVar2 is also passed: kept
+    Json f = {{"node", "MethodDecl"},
+              {"body", Json::array({{{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", "piVar1"}}}, {"type", far_i16}},
+                                    {{"node", "Local"}, {"sym", {{"kind", "local"}, {"name", "piVar2"}}}, {"type", far_i16}},
+                                    set("piVar1", 0x27c), set("piVar2", 0x30),
+                                    {{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", deref("piVar1")},
+                                                                     {"value", {{"node", "Binary"}, {"type", i16}, {"op", "+"}, {"left", deref("piVar1")}, {"right", minus}}}}}},
+                                    set("piVar1", 0x27c),
+                                    {{"node", "ExprStmt"}, {"expr", {{"node", "Call"}, {"args", Json::array({p("piVar2")})}}}},
+                                    {{"node", "Return"}, {"expr", deref("piVar1")}}})}};
+    Json before = f;
+    CB_CHECK_EQ(g::fold_pointers(f), 3);
+    // the local and its two assignments gone; piVar2's kept
+    CB_CHECK_EQ(f["body"].size(), std::size_t{5});
+    CB_CHECK_EQ(f["body"][0]["sym"].value("name", ""), std::string("piVar2"));
+    g::Uses uses;
+    g::collect(before, uses);   // (collect folds as well: 0x27c is read and written as int2)
+    const g::Table t = g::decide(uses, 0x284);
+    CB_CHECK(t.contains(0x27c));
+    CB_CHECK_EQ(g::name(f, t), 3);
+    CB_CHECK_EQ(f["body"][2]["expr"]["target"]["sym"].value("name", ""), std::string("g_027c"));
+    CB_CHECK_EQ(f["body"][4]["expr"]["sym"].value("name", ""), std::string("g_027c"));
+    // a function that sets DS: nothing (the far address was DS as it was then)
+    Json h = before;
+    h["body"].push_back({{"node", "ExprStmt"}, {"expr", {{"node", "Assign"}, {"target", {{"node", "Name"}, {"type", {{"kind", "u16"}}}, {"sym", {{"kind", "local"}, {"name", "unaff_DS"}}}}},
+                                                       {"value", {{"node", "Lit"}, {"type", {{"kind", "u16"}}}, {"value", 0}}}}}});
+    CB_CHECK_EQ(g::fold_pointers(h), 0);
+});
+
+}  // namespace

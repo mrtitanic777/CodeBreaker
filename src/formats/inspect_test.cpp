@@ -66,6 +66,24 @@ CB_TEST("formats.inspect.describe_equals_the_recorded_original", [] {
     }
 });
 
+CB_TEST("formats.inspect.describe_from_memory_is_describe_of_the_file", [] {
+    // (the bytes and the file name are all a description is made of: the same document, path aside, for every kind of file)
+    for (const char* name : {"lz32.dll", "lzexpand.dll", "bios.vxd", "xcopy.exe", "fastadd.obj", "choice.com"}) {
+        Json from_file = insp::to_json(insp::describe(td(name)));
+        const insp::Description in_memory = insp::describe(cb::fs::read_file(td(name)), name);
+        CB_CHECK_EQ(in_memory.path, std::string(name));
+        Json from_memory = insp::to_json(in_memory);
+        from_file.erase("path");
+        from_memory.erase("path");
+        if (canon(from_file) != canon(from_memory))
+            cb::testing::record_failure(__FILE__, __LINE__, std::string(name) + ": the description from memory differs from the file's");
+        cb::testing::count_check();
+    }
+    const insp::Description nothing = insp::describe(cb::Bytes{}, "empty.bin");
+    CB_CHECK(!nothing.format.has_value());
+    CB_CHECK_EQ(nothing.size, 0u);
+});
+
 CB_TEST("formats.inspect.document_keys_come_in_the_order_a_reader_expects", [] {
     const std::string base = "path,name,size,format,kind,ok,notes,summary,dos,headers,sections,exports,imports,resources";
     CB_CHECK_EQ(join_keys(insp::to_json(insp::describe(td("lz32.dll")))),

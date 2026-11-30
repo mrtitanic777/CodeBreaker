@@ -1,0 +1,7 @@
+gcd=12 fib=610 fact=2432902008176640000
+collatz(27)=111
+10 20 20 30 40 
+primes=15 digits=1 5
+counter=15 total=40
+k=42
+ok=true

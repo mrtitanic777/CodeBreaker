@@ -38,6 +38,7 @@
 
 #include "core/arena.hpp"
 #include "translate/backends/cpp03.hpp"
+#include "translate/backends/rust_emit.hpp"
 #include "translate/ir.hpp"
 
 namespace cb::translate::backends::rust_java {
@@ -56,6 +57,9 @@ std::optional<std::filesystem::path> find_rustc();
 // The flags the build gives rustc.
 inline constexpr std::string_view kFlags[] = {"--edition", "2021", "-O", "-C", "debuginfo=0", "-A", "warnings"};
 
+// The program as the files rustc is given: its text and the runtime file (rust.hpp's `package` for the Java rule set).
+rust_emit::Package package(Arena& arena, std::span<ir::Node* const> units, const std::string& main = {}, const std::filesystem::path& runtime_dir = {});
+
 // The Rust text of the whole program `units` (Unit nodes of one Java program). The modern forms Rust has no word for are lowered first, in
 // the units' own arena. `main` names the class whose main runs (its qualified or simple name); empty: the only class with a main. Throws Decline.
 std::string program(Arena& arena, std::span<ir::Node* const> units, const std::string& main = {});
@@ -68,10 +72,7 @@ struct BuildOptions {
 };
 
 // What building a program gave: the executable, or why not (a decline, or the compiler's first error).
-struct Built {
-    std::optional<std::filesystem::path> exe;
-    std::string why;
-};
+using Built = rust_emit::Built;
 
 // Write the program as Rust under `out` (program.rs, with runtime/jrt.rs beside it) and compile it into out/program.exe. A decline is a
 // Built with no exe.

@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 
 #include "core/testing.hpp"
+#include "formats/xboxone_test_image.hpp"
 
 namespace cc = cb::symbols::cpp_classes;
 namespace cx = cb::symbols::cpp_classes::x64;
@@ -357,4 +358,64 @@ CB_TEST("symbols.cpp_classes_x64.an_image_without_type_information_has_no_classe
     const cx::Classes c = cx::find_classes(cb::formats::pe::Image::open(cb::testing::data_path("formats/testdata/lz32.dll")));
     CB_CHECK(c.classes.empty());
     CB_CHECK(c.slot_functions.empty());
+});
+
+// ---- an x86 program
+//
+// The x86 reader on decompile/testdata/native_cpp/zoo_x86_O2.exe (zoo.cpp beside it, cl /O2 /GR /EHsc /MD): Animal (abstract), Dog and
+// Bird : Animal, Duck : Bird, Swimmer (a second table for the Swimmer sub-object, after Bird's 16 bytes).
+
+namespace {
+
+namespace c86 = cb::symbols::cpp_classes::x86;
+
+c86::Classes cx86_zoo(const char* build) {
+    return c86::find_classes(cb::formats::pe::Image::open(cb::testing::data_path(std::string("decompile/testdata/native_cpp/") + build)));
+}
+
+}  // namespace
+
+CB_TEST("symbols.cpp_classes_x86.the_classes_and_their_tables_come_from_the_type_information", [] {
+    for (const char* build : {"zoo_x86_O2.exe", "zoo_x86_Od.exe"}) {
+        const c86::Classes c = cx86_zoo(build);
+        for (const char* d : {".?AVAnimal@@", ".?AVDog@@", ".?AVBird@@", ".?AVDuck@@"}) CB_CHECK(c.classes.contains(d));
+        const c86::Class& animal = *c.classes.find(".?AVAnimal@@");
+        const c86::Class& dog = *c.classes.find(".?AVDog@@");
+        const c86::Class& bird = *c.classes.find(".?AVBird@@");
+        const c86::Class& duck = *c.classes.find(".?AVDuck@@");
+        CB_CHECK_EQ(animal.name, std::string("Animal"));
+        CB_CHECK_EQ(animal.primary()->slots.size(), std::size_t{3});   // ~Animal, name, speed
+        CB_CHECK_EQ(dog.primary()->slots.size(), std::size_t{4});      // + learn
+        CB_CHECK_EQ(bird.primary()->slots.size(), std::size_t{3});
+        CB_CHECK(dog.primary_base() != nullptr && dog.primary_base()->name == "Animal");
+        CB_CHECK(duck.primary_base() != nullptr && duck.primary_base()->name == "Bird");
+        CB_CHECK_EQ(duck.vtables.size(), std::size_t{2});              // Bird's table and Swimmer's
+        CB_CHECK_EQ(duck.vtables[1].offset, std::uint32_t{16});
+        CB_CHECK(duck.vtables[1].for_base && *duck.vtables[1].for_base == "Swimmer");
+        CB_CHECK_EQ(duck.vtables[1].slots.size(), std::size_t{3});     // ~Swimmer, depth, dive
+        // Bird overrides speed (slot 2); Animal's is not Bird's
+        CB_CHECK(bird.primary()->slots[2] != animal.primary()->slots[2]);
+    }
+});
+
+CB_TEST("symbols.cpp_classes_x86.a_program_that_is_not_x86_has_none", [] {
+    const auto c = c86::find_classes(cb::formats::pe::Image::open(cb::testing::data_path("symbols/testdata/x64_classes/shapes.exe")));
+    CB_CHECK(c.classes.empty());
+});
+
+// ---- written_in_cpp: what Visual C++ leaves only in C++ ---------------------------------------------------------------------
+
+CB_TEST("symbols.cpp_classes.x64.a_program_is_cpp_when_it_imports_the_cpp_library_or_a_decorated_name", [] {
+    namespace xt = cb::formats::xboxone_test;
+    const auto cpp = [](const Bytes& pe) { const auto image = cb::formats::pe::Image::parse(pe); return cx::written_in_cpp(image, cx::find_classes(image)); };
+    CB_CHECK(!cpp(xt::pe(false)));   // KERNEL32.dll!Sleep and no run-time type information: C
+    Bytes library = xt::pe(false);
+    xt::put_text(library, 0x460, "MSVCP140.dll");   // (the same length as KERNEL32.dll)
+    CB_CHECK(cpp(library));
+    Bytes handler = xt::pe(false);
+    xt::put_text(handler, 0x472, "__CxxFrameHandler4");
+    CB_CHECK(cpp(handler));
+    Bytes decorated = xt::pe(false);
+    xt::put_text(decorated, 0x472, "?Run@Game@@QEAAXXZ");
+    CB_CHECK(cpp(decorated));
 });

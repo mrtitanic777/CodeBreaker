@@ -12,7 +12,9 @@
 #include "core/testing.hpp"
 #include "formats/format_builtin.hpp"
 #include "formats/gen/cab.hpp"
+#include "formats/gen/iso9660.hpp"
 #include "formats/gen/mz.hpp"
+#include "formats/gen/orbis.hpp"
 #include "formats/gen/ps3.hpp"
 #include "formats/gen/xur.hpp"
 #include "formats/gen/xzp.hpp"
@@ -156,4 +158,71 @@ CB_TEST("formats.format_gen.typed_members", [] {
     CB_CHECK_EQ(cab.files[0].name, std::string_view("a.txt", 6));
     CB_CHECK_EQ(cab.index_, 0u);
     gen_expect_agreement(reg, c.b, "cab");
+});
+
+// An array streamed (Options::each): the elements handed over, in order, are the ones a read that keeps them keeps -- a
+// `while` (iso9660's directory slots), an `until` that stops on the element just read (orbis's dynamic table), a `try`
+// array the data cuts short (orbis's symbols) -- and the streamed array is there and empty.
+CB_TEST("formats.format_gen.streamed_elements_are_the_kept_ones", [] {
+    const auto same_places = [](const auto& kept, const auto& handed, const char* what) {
+        CB_CHECK_EQ(handed.size(), kept.size());
+        for (std::size_t i = 0; i < std::min(kept.size(), handed.size()); ++i)
+            if (kept[i]._offset != handed[i].first || kept[i]._size != handed[i].second)
+                ::cb::testing::record_failure(__FILE__, __LINE__, std::format("{}: element {} differs", what, i));
+    };
+    // a directory: two records, the zero that pads the sector, a record in the next sector
+    GenW d;
+    const auto record = [&d](std::string_view name) {
+        d.u8(33 + name.size() + (name.size() % 2 == 0)).u8(0).u32(20).u32(0).u32(2048).u32(0).u8(90).u8(1).u8(2).u8(3).u8(4).u8(5).u8(0).u8(2).u8(0).u8(0).u32(1).u8(name.size()).str(name);
+        if (name.size() % 2 == 0) d.u8(0);
+    };
+    record(std::string_view("\0", 1));
+    record("README.TXT;1");
+    d.pad_to(2048);
+    record("NEXT");
+    d.pad_to(2100);
+    const gen::iso9660::Directory dir = gen::iso9660::read_Directory(d.b);
+    CB_CHECK_EQ(dir.slots.size(), 5u);   // (and the zeros that pad each sector)
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> slots;
+    std::size_t bodies = 0;
+    gen::iso9660::Options each;
+    each.each.Directory_slots = [&](const gen::iso9660::Slot& s) {
+        slots.emplace_back(s._offset, s._size);
+        bodies += s.body.has_value();
+    };
+    const gen::iso9660::Directory streamed = gen::iso9660::read_Directory(d.b, 0, each);
+    same_places(dir.slots, slots, "iso9660 slots");
+    CB_CHECK_EQ(bodies, 3u);
+    CB_CHECK(streamed.slots.empty());
+    CB_CHECK_EQ(streamed._size, dir._size);
+
+    // orbis: a dynamic table up to its zero tag (one entry past it is not read), and symbols the file cuts after two
+    GenW o;
+    o.u64(1).u64(5).u64(0x6100000F).u64(7).u64(0).u64(0).u64(1).u64(9);
+    const std::size_t symbols_at = o.b.size();
+    for (int k = 0; k < 2; ++k) o.u32(k).u8(0x12).u8(0).u16(1).u64(0x1000 + k).u64(8);
+    o.u32(9).u8(0);   // (a third, cut short)
+    gen::orbis::Options dyn;
+    dyn.vars.dyn_at = 0;
+    dyn.vars.dyn_end = 64;
+    const gen::orbis::Dynamic kept = gen::orbis::read_Dynamic(o.b, 0, dyn);
+    CB_CHECK_EQ(kept.entries.size(), 3u);
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> entries;
+    dyn.each.Dynamic_entries = [&](const gen::orbis::Dyn& e) { entries.emplace_back(e._offset, e._size); };
+    CB_CHECK(gen::orbis::read_Dynamic(o.b, 0, dyn).entries.empty());
+    same_places(kept.entries, entries, "orbis dynamic entries");
+    gen::orbis::Options tables;
+    tables.vars.sym_at = static_cast<std::int64_t>(symbols_at);
+    tables.vars.sym_count = 3;
+    const gen::orbis::Tables some = gen::orbis::read_Tables(o.b, 0, tables);
+    CB_CHECK(some.symbols.has_value() && some.symbols->size() == 2);
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> symbols;
+    tables.each.Tables_symbols = [&](const gen::orbis::Sym24& e) { symbols.emplace_back(e._offset, e._size); };
+    const gen::orbis::Tables none = gen::orbis::read_Tables(o.b, 0, tables);
+    CB_CHECK(none.symbols.has_value() && none.symbols->empty());
+    if (some.symbols) same_places(*some.symbols, symbols, "orbis symbols");
+    // what the function throws comes out of the read, though the array is read `try` (which leaves out only what the data
+    // does not hold)
+    tables.each.Tables_symbols = [](const gen::orbis::Sym24& e) { throw FormatError("test", e._offset, "the reader refuses it"); };
+    CB_CHECK_THROWS_AS(FormatError, gen::orbis::read_Tables(o.b, 0, tables));
 });

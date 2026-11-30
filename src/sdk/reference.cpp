@@ -52,10 +52,12 @@ std::pair<std::string, std::string> reference_declared(const std::string& declar
     static const std::regex define(R"(^#define\s+([A-Za-z0-9_]+))");
     static const std::regex closing(R"(\}\s*([A-Za-z0-9_]+)\s*;\s*$)");
     static const std::regex handle(R"(^typedef\s+struct\s+[A-Za-z0-9_]+\s+([A-Za-z0-9_]+)\s*;)");
+    static const std::regex callback(R"(^typedef\s+[^;(]+\(\s*\*\s*([A-Za-z0-9_]+)\s*\))");
     std::smatch m;
     if (std::regex_search(declaration, m, define)) return {m[1].str(), "macro"};
     if (declaration.starts_with("CB_API") && std::regex_search(declaration, m, function)) return {m[1].str(), "function"};
     if (std::regex_search(declaration, m, handle)) return {m[1].str(), "type"};
+    if (std::regex_search(declaration, m, callback)) return {m[1].str(), "callback"};
     if (std::regex_search(declaration, m, closing)) return {m[1].str(), declaration.starts_with("typedef enum") ? "enum" : "type"};
     return {"", ""};
 }

@@ -1,0 +1,52 @@
+// ==== Corpus/Numbers/Program.kt ====
+package Corpus.Numbers
+
+class Program {
+
+    companion object {
+        @JvmStatic
+        fun main(args: Array<String>) {
+            var big: Int = 2147483647
+            big = (big + 1)
+            System.out.println(big)
+            var wide: Long = 9223372036854775807L
+            wide++
+            System.out.println(wide)
+            System.out.println((1 shl 33))
+            System.out.println(((-17) shr 2))
+            System.out.println(((-17) / 5))
+            System.out.println(((-17) % 5))
+            var c: Char = 'a'
+            c = (c.code + 2.toChar().code).toChar()
+            System.out.println(c)
+            System.out.println((c.code + 1))
+            System.out.println(((c.code + 1)).toChar())
+            var s: Short = (32767).toShort()
+            s++
+            System.out.println(s.toInt())
+            var b: Byte = (127).toByte()
+            b++
+            System.out.println(b.toInt())
+            var x: Int = 7
+            x = (x * 3)
+            x = (x - 4)
+            x = (x / 2)
+            x = (x % 5)
+            x = (x shl 4)
+            x = (x xor 85)
+            System.out.println(x)
+            var big2: Long = 3000000000L
+            System.out.println(big2.toInt())
+            System.out.println(((Math.abs((-12)) + Math.max(3, 9)) + Math.min(4, 2)))
+            var h: Int = 17
+            for (i in 0 until 10) {
+                h = ((h * 31) + i)
+            }
+            System.out.println(h)
+        }
+    }
+}
+// ==== Main.kt ====
+fun main(args: Array<String>) {
+    Corpus.Numbers.Program.main(args)
+}

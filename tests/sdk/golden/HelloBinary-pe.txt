@@ -46,6 +46,12 @@ exports (12)
     11  0xbfea11a1     LZOpenFileW
     12  0xbfea1198     GetExpandedNameW
 
+resources (1)
+  VERSION        #1            820 bytes at 0x001060
+
+symbols (30: 12 exports, 17 imports, 1 entry)
+  the first import with a slot: KERNEL32.dll!#21 at 0xbfea3070
+
 functions (13)
   0xbfea1000     entry
   0xbfea1123     LZStart

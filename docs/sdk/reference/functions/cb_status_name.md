@@ -18,7 +18,7 @@ const char* cb_status_name(cb_status status);
 
 **Thread safety.** Any thread, at any time (cb_init is not needed).
 
-**Samples.** [samples/HelloDecompile/main.cpp](../../../../samples/HelloDecompile/main.cpp), [samples/framework/framework.c](../../../../samples/framework/framework.c)
+**Samples.** [samples/HelloDecompile/main.cpp](../../../../samples/HelloDecompile/main.cpp), [samples/WalkL2/main.cpp](../../../../samples/WalkL2/main.cpp), [samples/framework/framework.c](../../../../samples/framework/framework.c)
 
 **Tests.** [src/sdk/sdk_test.cpp](../../../../src/sdk/sdk_test.cpp)
 

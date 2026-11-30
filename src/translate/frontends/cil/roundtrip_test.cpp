@@ -28,9 +28,9 @@
 namespace cb::translate::frontends::cil {
 namespace cil_roundtrip_test {
 
-namespace dd = dotnet::decompiler;
-namespace il = dotnet::decompiler::il;
-namespace srm = dotnet::metadata;
+namespace dd = cb::dotnet::decompiler;
+namespace il = cb::dotnet::decompiler::il;
+namespace srm = cb::dotnet::metadata;
 
 class NoReferences final : public dd::metadata::IAssemblyResolver {
 public:

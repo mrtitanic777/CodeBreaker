@@ -1,0 +1,6 @@
+exit: 0
+--- stdout
+upx_tiny_nrv2b.exe: packed by UPX (header version 13, format 36), method 2, level 9, filter 0x49 (cto 0x00)
+  3602 bytes packed, 21742 unpacked; the original file was 9728 bytes
+--- files
+--- stderr (not compared)

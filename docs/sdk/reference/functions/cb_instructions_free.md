@@ -16,7 +16,7 @@ void cb_instructions_free(cb_instructions* instructions);
 
 **Thread safety.** Any thread.
 
-**Samples.** [samples/DisasmAnyCpu/main.c](../../../../samples/DisasmAnyCpu/main.c)
+**Samples.** [samples/DisasmAnyCpu/main.c](../../../../samples/DisasmAnyCpu/main.c), [samples/Emulate/main.c](../../../../samples/Emulate/main.c)
 
 **Tests.** [src/sdk/sdk_test.cpp](../../../../src/sdk/sdk_test.cpp)
 

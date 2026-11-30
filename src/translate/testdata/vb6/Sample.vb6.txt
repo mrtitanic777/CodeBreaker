@@ -1,0 +1,87 @@
+==== Program.vbp
+Type=Exe
+Module=Module1; Module1.bas
+Module=CbRt; CbRt.bas
+Startup="Sub Main"
+Name="Program"
+ExeName32="Program.exe"
+CompilationType=0
+OptimizationType=1
+BoundsCheck=0
+OverflowCheck=-1
+FlPointCheck=0
+FDIVCheck=0
+UnroundedFP=0
+NoAliasing=0
+==== Module1.bas
+Attribute VB_Name = "Module1"
+Option Explicit
+
+Public Type Pt
+    X As Long
+    Y As Long
+End Type
+
+Public Total As Long
+
+Public Function Sum(ByVal n As Long) As Long
+    Dim s As Long
+    Dim i As Long
+    s = 0
+    i = 1
+    Do While i <= n
+        s = s + i
+        i = i + 1
+    Loop
+    Sum = s
+    Exit Function
+End Function
+
+Public Function Scale(ByRef p_in As Pt, ByVal k As Long) As Long
+    Dim p As Pt
+    p = p_in
+    Scale = (p.X + p.Y) * k
+    Exit Function
+End Function
+
+Public Sub Main_()
+    Dim p As Pt
+    p.X = 3
+    p.Y = 4
+    Total = Sum(10)
+    Call WriteLine("sum=" & CStr(Total))
+    Select Case Total Mod 3
+    Case 0
+        Call WriteLine("zero")
+    Case 1, 2
+        Call WriteLine("other")
+    End Select
+    Call WriteLine(CStr(Scale(p, 2)))
+End Sub
+
+Public Sub Main()
+    Call Main_
+End Sub
+
+==== CbRt.bas
+Attribute VB_Name = "CbRt"
+Option Explicit
+
+Private Declare Function GetStdHandle Lib "kernel32" (ByVal nStdHandle As Long) As Long
+Private Declare Function WriteFile Lib "kernel32" (ByVal hFile As Long, ByRef lpBuffer As Any, ByVal nNumberOfBytesToWrite As Long, ByRef lpNumberOfBytesWritten As Long, ByVal lpOverlapped As Long) As Long
+Private Declare Sub ExitProcess Lib "kernel32" (ByVal uExitCode As Long)
+
+Public Sub WriteText(ByVal s As String)
+    Dim b() As Byte, n As Long
+    If Len(s) = 0 Then Exit Sub
+    b = StrConv(s, vbFromUnicode)
+    WriteFile GetStdHandle(-11), b(0), UBound(b) + 1, n, 0
+End Sub
+
+Public Sub WriteLine(ByVal s As String)
+    WriteText s & vbLf
+End Sub
+
+Public Sub ExitWith(ByVal code As Long)
+    ExitProcess code
+End Sub

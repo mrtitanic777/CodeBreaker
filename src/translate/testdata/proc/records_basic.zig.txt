@@ -1,0 +1,142 @@
+==== app.zig
+// written by CodeBreaker's Zig back end
+const std = @import("std");
+
+fn cb_strhash(s: []const u8) i32 {
+    var h: i32 = 0;
+    for (s) |c| h = 31 *% h +% @as(i32, c);
+    return h;
+}
+
+const Tag_RecordsBasic_Point = enum { RecordsBasic_Point };
+const Obj_RecordsBasic_Point = struct {
+    tag: Tag_RecordsBasic_Point,
+    f_RecordsBasic_Point_x: i32 = 0,
+    f_RecordsBasic_Point_y: i32 = 0,
+};
+
+const Tag_RecordsBasic_Named = enum { RecordsBasic_Named };
+const Obj_RecordsBasic_Named = struct {
+    tag: Tag_RecordsBasic_Named,
+    f_RecordsBasic_Named_name: []const u8 = "",
+    f_RecordsBasic_Named_count: i32 = 0,
+};
+
+fn RecordsBasic_Point_init0(self: *Obj_RecordsBasic_Point, x: i32, y: i32) void {
+    self.f_RecordsBasic_Point_x = x;
+    self.f_RecordsBasic_Point_y = y;
+}
+
+fn RecordsBasic_Point_new0(p0: i32, p1: i32) *Obj_RecordsBasic_Point {
+    const o = std.heap.page_allocator.create(Obj_RecordsBasic_Point) catch unreachable;
+    o.* = .{ .tag = .RecordsBasic_Point };
+    RecordsBasic_Point_init0(o, p0, p1);
+    return o;
+}
+
+fn RecordsBasic_Point_sum(self: *Obj_RecordsBasic_Point) i32 {
+    return self.f_RecordsBasic_Point_x +% self.f_RecordsBasic_Point_y;
+}
+
+fn RecordsBasic_Point_x(self: *Obj_RecordsBasic_Point) i32 {
+    return self.f_RecordsBasic_Point_x;
+}
+
+fn RecordsBasic_Point_y(self: *Obj_RecordsBasic_Point) i32 {
+    return self.f_RecordsBasic_Point_y;
+}
+
+fn RecordsBasic_Point_toString(self: *Obj_RecordsBasic_Point) []const u8 {
+    return (std.fmt.allocPrint(std.heap.page_allocator, "Point[x={d}, y={d}]", .{self.f_RecordsBasic_Point_x, self.f_RecordsBasic_Point_y}) catch unreachable);
+}
+
+fn RecordsBasic_Point_hashCode(self: *Obj_RecordsBasic_Point) i32 {
+    var h: i32 = 0;
+    _ = &h;
+    h = (31 *% h) +% self.f_RecordsBasic_Point_x;
+    h = (31 *% h) +% self.f_RecordsBasic_Point_y;
+    return h;
+}
+
+fn RecordsBasic_Point_equals(self: *Obj_RecordsBasic_Point, o: *Obj_RecordsBasic_Point) bool {
+    if (!is_RecordsBasic_Point(o)) {
+        return false;
+    }
+    var that: *Obj_RecordsBasic_Point = o;
+    _ = &that;
+    return (self.f_RecordsBasic_Point_x == that.f_RecordsBasic_Point_x) and (self.f_RecordsBasic_Point_y == that.f_RecordsBasic_Point_y);
+}
+
+fn RecordsBasic_Named_init0(self: *Obj_RecordsBasic_Named, name: []const u8, count: i32) void {
+    self.f_RecordsBasic_Named_name = name;
+    self.f_RecordsBasic_Named_count = count;
+}
+
+fn RecordsBasic_Named_new0(p0: []const u8, p1: i32) *Obj_RecordsBasic_Named {
+    const o = std.heap.page_allocator.create(Obj_RecordsBasic_Named) catch unreachable;
+    o.* = .{ .tag = .RecordsBasic_Named };
+    RecordsBasic_Named_init0(o, p0, p1);
+    return o;
+}
+
+fn RecordsBasic_Named_name(self: *Obj_RecordsBasic_Named) []const u8 {
+    return self.f_RecordsBasic_Named_name;
+}
+
+fn RecordsBasic_Named_count(self: *Obj_RecordsBasic_Named) i32 {
+    return self.f_RecordsBasic_Named_count;
+}
+
+fn RecordsBasic_Named_toString(self: *Obj_RecordsBasic_Named) []const u8 {
+    return (std.fmt.allocPrint(std.heap.page_allocator, "Named[name={s}, count={d}]", .{self.f_RecordsBasic_Named_name, self.f_RecordsBasic_Named_count}) catch unreachable);
+}
+
+fn RecordsBasic_Named_hashCode(self: *Obj_RecordsBasic_Named) i32 {
+    var h: i32 = 0;
+    _ = &h;
+    h = (31 *% h) +% cb_strhash(self.f_RecordsBasic_Named_name);
+    h = (31 *% h) +% self.f_RecordsBasic_Named_count;
+    return h;
+}
+
+fn RecordsBasic_Named_equals(self: *Obj_RecordsBasic_Named, o: *Obj_RecordsBasic_Named) bool {
+    if (!is_RecordsBasic_Named(o)) {
+        return false;
+    }
+    var that: *Obj_RecordsBasic_Named = o;
+    _ = &that;
+    return std.mem.eql(u8, self.f_RecordsBasic_Named_name, that.f_RecordsBasic_Named_name) and (self.f_RecordsBasic_Named_count == that.f_RecordsBasic_Named_count);
+}
+
+fn is_RecordsBasic_Named(o: *Obj_RecordsBasic_Named) bool {
+    return switch (o.tag) {
+        .RecordsBasic_Named => true,
+    };
+}
+
+fn is_RecordsBasic_Point(o: *Obj_RecordsBasic_Point) bool {
+    return switch (o.tag) {
+        .RecordsBasic_Point => true,
+    };
+}
+
+fn cb_main() void {
+    var a: *Obj_RecordsBasic_Point = RecordsBasic_Point_new0(1, 2);
+    _ = &a;
+    var b: *Obj_RecordsBasic_Point = RecordsBasic_Point_new0(1, 2);
+    _ = &b;
+    var c: *Obj_RecordsBasic_Point = RecordsBasic_Point_new0(3, 4);
+    _ = &c;
+    std.debug.print("{s}\n", .{RecordsBasic_Point_toString(a)});
+    std.debug.print("{d} {d} {d}\n", .{RecordsBasic_Point_x(a), RecordsBasic_Point_y(a), RecordsBasic_Point_sum(a)});
+    std.debug.print("{s} {s} {s}\n", .{if (RecordsBasic_Point_equals(a, b)) "true" else "false", if (RecordsBasic_Point_equals(a, c)) "true" else "false", if (a == b) "true" else "false"});
+    std.debug.print("{s}\n", .{if (RecordsBasic_Point_hashCode(a) == RecordsBasic_Point_hashCode(b)) "true" else "false"});
+    var n: *Obj_RecordsBasic_Named = RecordsBasic_Named_new0((std.fmt.allocPrint(std.heap.page_allocator, "bolt", .{}) catch unreachable), 40);
+    _ = &n;
+    std.debug.print("{s}\n", .{RecordsBasic_Named_toString(n)});
+    std.debug.print("{s}{d}\n", .{RecordsBasic_Named_name(n), RecordsBasic_Named_count(n)});
+}
+
+pub fn main() void {
+    cb_main();
+}

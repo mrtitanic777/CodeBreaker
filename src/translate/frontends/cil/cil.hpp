@@ -66,14 +66,14 @@ private:
 };
 
 // The object behind an entity, a type or a symbol made by the lowering; null for another one (or none).
-const dotnet::decompiler::typesystem::IType* clr_type(const ir::EntityP& entity);
-const dotnet::decompiler::typesystem::IType* clr_type(const ir::TypeP& type);
-const dotnet::decompiler::typesystem::IMethod* clr_method(const ir::SymP& sym);
-const dotnet::decompiler::typesystem::IMethod* clr_method(const ir::EntityP& entity);
-const dotnet::decompiler::typesystem::IField* clr_field(const ir::SymP& sym);
-const dotnet::decompiler::typesystem::IField* clr_field(const ir::EntityP& entity);
-const dotnet::decompiler::typesystem::IMember* clr_member(const ir::SymP& sym);
-const dotnet::decompiler::typesystem::IParameter* clr_parameter(const ir::SymP& sym);
+const cb::dotnet::decompiler::typesystem::IType* clr_type(const ir::EntityP& entity);
+const cb::dotnet::decompiler::typesystem::IType* clr_type(const ir::TypeP& type);
+const cb::dotnet::decompiler::typesystem::IMethod* clr_method(const ir::SymP& sym);
+const cb::dotnet::decompiler::typesystem::IMethod* clr_method(const ir::EntityP& entity);
+const cb::dotnet::decompiler::typesystem::IField* clr_field(const ir::SymP& sym);
+const cb::dotnet::decompiler::typesystem::IField* clr_field(const ir::EntityP& entity);
+const cb::dotnet::decompiler::typesystem::IMember* clr_member(const ir::SymP& sym);
+const cb::dotnet::decompiler::typesystem::IParameter* clr_parameter(const ir::SymP& sym);
 
 class LiftMap;
 
@@ -99,20 +99,20 @@ public:
     // for a delegate or an expression tree. A Lowering error (std::logic_error) names an ILAst state the L2 cannot hold. `map`, if
     // given, gets each node's instruction and each symbol's variable, as a Lifting of the tree would link them to what it makes (a
     // reader that keeps the ILAst, the C# builders, reads the tree beside it without lifting it).
-    ir::Node* function(const dotnet::decompiler::il::ILFunction& function, LiftMap* map = nullptr);
+    ir::Node* function(const cb::dotnet::decompiler::il::ILFunction& function, LiftMap* map = nullptr);
     const LoweringStats& stats() const;
 
     // For a reader that keeps the tree current while it changes the ILAst (the C# builders, stage 14), in the function lowered last: the
     // type made from an IType; the symbol of a variable made after the lowering; a symbol stated again from its variable after the
     // variable changed (its kind, type or name: the symbol stays the same object).
-    ir::TypeP type(const dotnet::decompiler::typesystem::IType* type);
-    ir::SymP new_variable(const dotnet::decompiler::il::ILVariable& variable);
+    ir::TypeP type(const cb::dotnet::decompiler::typesystem::IType* type);
+    ir::SymP new_variable(const cb::dotnet::decompiler::il::ILVariable& variable);
     // An instruction made after the lowering (by such a reader: a default value, a constant, a call it builds), not part of the
     // function, lowered as an expression of the function lowered last; `map`, if given, gets what it lowered from what.
-    ir::Node* expression(const dotnet::decompiler::il::ILInstruction& inst, LiftMap* map = nullptr);
+    ir::Node* expression(const cb::dotnet::decompiler::il::ILInstruction& inst, LiftMap* map = nullptr);
     // The symbol a variable of that function was lowered to; null for one it does not have.
-    ir::SymP symbol_of(const dotnet::decompiler::il::ILVariable& variable) const;
-    void restate(ir::Sym& sym, const dotnet::decompiler::il::ILVariable& variable);
+    ir::SymP symbol_of(const cb::dotnet::decompiler::il::ILVariable& variable) const;
+    void restate(ir::Sym& sym, const cb::dotnet::decompiler::il::ILVariable& variable);
 
     struct State;   // (the lowering's own; lower.cpp)
 
@@ -126,34 +126,34 @@ private:
 // tree through it too. A link to a node or instruction made after the lifting is added with `link`.
 class LiftMap {
 public:
-    const ir::Node* node(const dotnet::decompiler::il::ILInstruction* inst) const {
+    const ir::Node* node(const cb::dotnet::decompiler::il::ILInstruction* inst) const {
         const ir::Node* const* n = nodes_.find(inst);
         return n != nullptr ? *n : nullptr;
     }
-    dotnet::decompiler::il::ILInstruction* instruction(const ir::Node* node) const {
-        dotnet::decompiler::il::ILInstruction* const* i = instructions_.find(node);
+    cb::dotnet::decompiler::il::ILInstruction* instruction(const ir::Node* node) const {
+        cb::dotnet::decompiler::il::ILInstruction* const* i = instructions_.find(node);
         return i != nullptr ? *i : nullptr;
     }
-    dotnet::decompiler::il::ILVariable* variable(const ir::Sym* sym) const {
-        dotnet::decompiler::il::ILVariable* const* v = variables_.find(sym);
+    cb::dotnet::decompiler::il::ILVariable* variable(const ir::Sym* sym) const {
+        cb::dotnet::decompiler::il::ILVariable* const* v = variables_.find(sym);
         return v != nullptr ? *v : nullptr;
     }
-    const ir::SymP* sym(const dotnet::decompiler::il::ILVariable* v) const { return syms_.find(v); }
+    const ir::SymP* sym(const cb::dotnet::decompiler::il::ILVariable* v) const { return syms_.find(v); }
 
-    void link(const ir::Node* node, dotnet::decompiler::il::ILInstruction* inst) {
+    void link(const ir::Node* node, cb::dotnet::decompiler::il::ILInstruction* inst) {
         nodes_.get(inst).value = node;
         instructions_.get(node).value = inst;
     }
-    void link(const ir::SymP& sym, dotnet::decompiler::il::ILVariable* v) {
+    void link(const ir::SymP& sym, cb::dotnet::decompiler::il::ILVariable* v) {
         syms_.get(v).value = sym;
         variables_.get(sym.get()).value = v;
     }
 
 private:
-    FlatMap<const dotnet::decompiler::il::ILInstruction*, const ir::Node*> nodes_;
-    FlatMap<const ir::Node*, dotnet::decompiler::il::ILInstruction*> instructions_;
-    FlatMap<const ir::Sym*, dotnet::decompiler::il::ILVariable*> variables_;
-    FlatMap<const dotnet::decompiler::il::ILVariable*, ir::SymP> syms_;
+    FlatMap<const cb::dotnet::decompiler::il::ILInstruction*, const ir::Node*> nodes_;
+    FlatMap<const ir::Node*, cb::dotnet::decompiler::il::ILInstruction*> instructions_;
+    FlatMap<const ir::Sym*, cb::dotnet::decompiler::il::ILVariable*> variables_;
+    FlatMap<const cb::dotnet::decompiler::il::ILVariable*, ir::SymP> syms_;
 };
 
 // Lifts what a Lowering made back into the ILAst, in the thread's current il::ILArena: the function is connected (its variables' load,
@@ -167,7 +167,7 @@ public:
     Lifting& operator=(const Lifting&) = delete;
 
     // `map`, if given, gets what was made from what.
-    dotnet::decompiler::il::ILFunction* function(const ir::Node* root, LiftMap* map = nullptr);
+    cb::dotnet::decompiler::il::ILFunction* function(const ir::Node* root, LiftMap* map = nullptr);
 
     struct State;   // (the lifting's own; lift.cpp)
 

@@ -547,6 +547,19 @@ std::optional<Tls> Image::tls() const {
     return Tls{word_at(*off), word_at(*off + w), word_at(*off + 2 * w), word_at(*off + 3 * w)};
 }
 
+std::optional<GuardCf> Image::guard_cf() const {
+    constexpr std::size_t kDirLoadConfig = 10;
+    const auto off = directory_offset(kDirLoadConfig);
+    if (!off) return std::nullopt;
+    // (IMAGE_LOAD_CONFIG_DIRECTORY64: the two pointers at 0x70 and 0x78; the 32-bit one: at 0x48 and 0x4C. The structure says its
+    // own size, which an older linker wrote shorter.)
+    const std::uint64_t check = header_.is_plus ? 0x70 : 0x48, w = header_.is_plus ? 8 : 4;
+    if (*off + 4 > data_.size() || u32_at(*off) < check + 2 * w || *off + check + 2 * w > data_.size()) return std::nullopt;
+    GuardCf g{word_at(*off + check), word_at(*off + check + w)};
+    if (g.check_slot_va == 0 && g.dispatch_slot_va == 0) return std::nullopt;
+    return g;
+}
+
 std::vector<RuntimeFunction> Image::runtime_functions() const {
     std::vector<RuntimeFunction> out;
     if (!header_.is_plus) return out;

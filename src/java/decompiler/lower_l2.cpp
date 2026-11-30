@@ -8,13 +8,18 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <string>
 #include <string_view>
 
+#include "core/fs.hpp"
+#include "formats/zip.hpp"
 #include "java/decompiler/class_writer.hpp"
 #include "java/decompiler/classes.hpp"
 #include "java/decompiler/collectors.hpp"
@@ -168,6 +173,73 @@ struct L2Declined {
     std::string kind;
     std::string why;
 };
+
+// ---- the JDK's own classes ------------------------------------------------------------------------------------------------------------
+
+// The class headers of a JDK's java.base (its jmods/java.base.jmod: "JM", a version, then a zip of classes/<name>.class), each read when first
+// asked for: what javac reads to name a library member by the class that declares it, and to know it takes varargs. Kept for the process (one
+// per JDK), the classes read without their code.
+class L2Jdk {
+public:
+    static L2Jdk* of(const std::filesystem::path& home) {
+        static std::mutex lock;
+        static std::map<std::filesystem::path, std::unique_ptr<L2Jdk>> made;
+        const std::scoped_lock held(lock);
+        auto& slot = made[home];
+        if (!slot) {
+            const std::filesystem::path jmod = home / "jmods" / "java.base.jmod";
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(jmod, ec)) return nullptr;
+            slot = std::unique_ptr<L2Jdk>(new L2Jdk(jmod));
+        }
+        return slot->zip_ ? slot.get() : nullptr;
+    }
+
+    // The class of that internal name ("java/lang/Throwable"), or null when java.base has none.
+    const StructClass* get(const std::string& internal) {
+        const std::scoped_lock held(lock_);
+        const auto [it, fresh] = classes_.try_emplace(internal);
+        if (fresh) {
+            if (const formats::ZipArchive::Entry* e = zip_->find("classes/" + internal + ".class")) {
+                try {
+                    Bytes& bytes = bytes_.emplace_back(zip_->read(*e));   // (kept: what the class reads may stay a view of them)
+                    it->second = std::make_unique<StructClass>(ByteView(bytes), false);
+                } catch (const std::exception&) {
+                    it->second.reset();   // (a damaged entry: as if there were none)
+                }
+            }
+        }
+        return it->second.get();
+    }
+
+private:
+    explicit L2Jdk(const std::filesystem::path& jmod) : data_(cb::fs::read_file(jmod)) {
+        if (data_.size() > 4 && data_[0] == 'J' && data_[1] == 'M') {
+            try {
+                zip_.emplace(formats::ZipArchive::view(ByteView(data_).subspan(4), "java.base.jmod"));
+            } catch (const std::exception&) {
+                zip_.reset();
+            }
+        }
+    }
+
+    Bytes data_;
+    std::optional<formats::ZipArchive> zip_;
+    std::mutex lock_;
+    std::map<std::string, std::unique_ptr<StructClass>> classes_;
+    std::deque<Bytes> bytes_;
+};
+
+thread_local L2Jdk* l2_jdk = nullptr;   // (the run's: set while a class is lowered, on the thread that lowers it)
+
+// A class by its internal name: one the run read, else the JDK's.
+const StructClass* l2_class(const std::string& internal) {
+    const StructContext* sc = DecompilerContext::current().struct_context;
+    if (sc != nullptr) {
+        if (const StructClass* cl = sc->get_class(internal)) return cl;
+    }
+    return l2_jdk != nullptr ? l2_jdk->get(internal) : nullptr;
+}
 
 // ---- the lowering of one root class -------------------------------------------------------------------------------------------------
 
@@ -869,9 +941,8 @@ private:
     // The class that declares a member a reference names through `classname` (javac's symbol's owner), among the classes this run read: that
     // class, else its base classes, else its interfaces (as Java looks a member up); none when no read class has it.
     static const StructClass* declaring_class(const std::string& classname, const std::function<bool(const StructClass&)>& has, int depth = 0) {
-        const StructContext* sc = DecompilerContext::current().struct_context;
-        if (sc == nullptr || depth > 64) return nullptr;
-        const StructClass* cl = sc->get_class(classname);
+        if (depth > 64) return nullptr;
+        const StructClass* cl = l2_class(classname);
         if (cl == nullptr) return nullptr;
         if (has(*cl)) return cl;
         if (cl->super_class != nullptr) {
@@ -886,10 +957,9 @@ private:
     // `size()` of a class extending ArrayList is ArrayList's), else `classname`.
     static std::string declaring(const std::string& classname, const std::function<bool(const StructClass&)>& has) {
         if (const StructClass* cl = declaring_class(classname, has)) return cl->qualified_name;
-        const StructContext* sc = DecompilerContext::current().struct_context;
         std::string at = classname;
-        for (int depth = 0; sc != nullptr && depth < 64; ++depth) {
-            const StructClass* cl = sc->get_class(at);
+        for (int depth = 0; depth < 64; ++depth) {
+            const StructClass* cl = l2_class(at);
             if (cl == nullptr) return at;   // (not read: the library's class)
             if (cl->super_class == nullptr) break;
             at = cl->super_class->get_string();
@@ -897,11 +967,33 @@ private:
         return classname;
     }
 
+    // Whether `classname` is `base` or reaches it through its bases and interfaces, among the classes known (the run's and the JDK's).
+    static bool reaches(const std::string& classname, const std::string& base, int depth = 0) {
+        if (classname == base) return true;
+        const StructClass* cl = depth > 64 ? nullptr : l2_class(classname);
+        if (cl == nullptr) return false;
+        if (cl->super_class != nullptr && reaches(cl->super_class->get_string(), base, depth + 1)) return true;
+        for (std::size_t i = 0; i < cl->interfaces().size(); ++i)
+            if (reaches(cl->get_interface(i), base, depth + 1)) return true;
+        return false;
+    }
+
+    // The class javac starts the lookup of an instance method at: the receiver's type as the text declares it (`ArrayList x; x.add(..)` is
+    // ArrayList's add where the bytecode names List's), when that type reaches the class the bytecode names; else that class.
+    static std::string lookup_start(const InvocationExprent& inv) {
+        const std::string& named = inv.get_classname();
+        if (inv.is_static() || inv.get_instance() == nullptr || inv.get_invocation_typ() == InvocationExprent::INVOKE_SPECIAL) return named;
+        const VarType rt = inv.get_instance()->get_expr_type();
+        if (rt.type != cc::TYPE_OBJECT || rt.array_dim != 0 || !rt.value || *rt.value == named) return named;
+        return reaches(*rt.value, named) ? *rt.value : named;
+    }
+
     SymP method_sym(const InvocationExprent& inv) {
         const auto has = [&](const StructClass& cl) { return cl.get_method(inv.get_name(), inv.get_string_descriptor()) != nullptr; };
-        const StructClass* decl = declaring_class(inv.get_classname(), has);
+        const std::string start = lookup_start(inv);
+        const StructClass* decl = declaring_class(start, has);
         const bool on_array = inv.get_classname().starts_with("[");
-        SymP s = ir::make_sym(ir::SymKind::Method, inv.get_name(), on_array ? std::string("Array") : l2_class_name(declaring(inv.get_classname(), has)), inv.is_static());
+        SymP s = ir::make_sym(ir::SymKind::Method, inv.get_name(), on_array ? std::string("Array") : l2_class_name(declaring(start, has)), inv.is_static());
         for (const VarType& p : inv.get_descriptor().params) s->params.push_back(l2_type(p));
         s->ret = l2_type(inv.get_descriptor().ret);
         if (on_array && inv.get_name() == "clone") s->ret = l2_type(VarType::parse(inv.get_classname(), false));   // (an array's clone() is of its type)
@@ -1381,8 +1473,9 @@ private:
         implicit.kind = "ctor";
         implicit.ret = ir::void_type();
         const bool of_enum = kind == "enum";
-        const bool with_args = of_enum || !taken.empty();
-        SymP base = ir::make_sym(ir::SymKind::Ctor, "<init>", with_args ? std::optional<std::string>(l2_class_name(*node->anonymous_class_type->value)) : std::nullopt, false);
+        // (the base constructor's owner is the class extended: Object for a class that implements an interface, as javac's is)
+        const std::string base_class = cl->super_class != nullptr ? cl->super_class->get_string() : *node->anonymous_class_type->value;
+        SymP base = ir::make_sym(ir::SymKind::Ctor, "<init>", l2_class_name(of_enum ? *node->anonymous_class_type->value : base_class), false);
         base->ret = ir::void_type();
         ir::CtorCall call{.kind = "super:implicit", .sym = base};
         const std::vector<std::string> names = base_param_names(node->super_invocation);
@@ -1455,11 +1548,17 @@ private:
 
 Node* lower_class(cb::Arena& arena, ClassNode* root) { return ClassLowering(arena).unit(root); }
 
-Lowered decompile(const DecompileRequest& request, cb::Arena& arena) {
+Lowered decompile(const DecompileRequest& request, cb::Arena& arena, const Options& options) {
     Lowered out;
+    L2Jdk* const jdk = options.jdk ? L2Jdk::of(*options.jdk) : nullptr;
     DecompileRequest with = request;
-    with.on_class_written = [&out, &arena, then = request.on_class_written](ClassNode* root) {
+    with.on_class_written = [&out, &arena, jdk, then = request.on_class_written](ClassNode* root) {   // (on the decompiler's own thread)
         if (then) then(root);
+        L2Jdk* const saved = std::exchange(l2_jdk, jdk);
+        struct Restore {
+            L2Jdk* saved;
+            ~Restore() { l2_jdk = saved; }
+        } restore{saved};
         out.units.push_back(lower_class(arena, root));
     };
     out.text = cb::java::decompiler::decompile(with);

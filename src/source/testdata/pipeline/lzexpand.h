@@ -167,12 +167,14 @@ static uint4 int21_ax_dx_ds(uint2 ax, uint2 dx, uint2 ds) { codebreaker_int.ax =
 #define g_027e (*(int2 *)0x27e)
 #define g_0280 (*(uint2 *)0x280)
 #define g_0282 (*(int2 *)0x282)
-typedef _Packed struct s_0010 { int2 f_0; uint1 _pad_2[1]; xunknown2 f_3; xunknown2 f_5; xunknown2 f_7; xunknown2 f_9; xunknown2 f_b; xunknown2 f_d; xunknown2 f_f; } s_0010;
+typedef _Packed struct s_0010 { int2 hf; uint1 _pad_2[1]; uint1 f_3; uint1 _pad_4[1]; uint2 f_5; int2 f_7; xunknown2 f_9; xunknown2 f_b; uint2 f_d; int2 f_f; uint1 _pad_11[5250]; xunknown1 f_1493[0x40c]; uint2 f_189f; uint2 f_18a1; int2 f_18a3; } s_0010;
 #define g_0010 ((int2 *)0x10)
+#define g_0060 ((uint1 __far *)MK_FP(codebreaker_ds(), 0x60))
+#define g_0072 ((uint1 __far *)MK_FP(codebreaker_ds(), 0x72))
+#define g_0110 ((uint1 __far *)MK_FP(codebreaker_ds(), 0x110))
+#define g_01e0 ((uint1 __far *)MK_FP(codebreaker_ds(), 0x1e0))
 #define iRam1050035f (*(int2 __far *)(((uint4)(uint2)((uint4)(void __far *)&___EXPORTEDSTUB >> 16) << 16) | 0x35f))
 #define uRam10500071 (*(uint2 __far *)(((uint4)(uint2)((uint4)(void __far *)&___EXPORTEDSTUB >> 16) << 16) | 0x71))
-typedef struct s_LZSEEK_iVar5 s_LZSEEK_iVar5;
-_Packed struct s_LZSEEK_iVar5 { uint1 _pad_0[5]; uint2 f_5; int2 f_7; uint1 _pad_9[4]; uint2 f_d; int2 f_f; };
 typedef _Packed struct seg_sub_11_00D8_unaff_DS { uint1 _pad_0[164]; xunknown2 f_a4; xunknown2 f_a6; } seg_sub_11_00D8_unaff_DS;
 #ifndef GMEM_MOVEABLE
 #define GMEM_MOVEABLE 0x2
@@ -225,7 +227,7 @@ int2 __cdecl16far __export sub_1_0116();
 int2 __stdcall16far __export LZINIT(int2 a1);
 int2 __stdcall16far __export GETEXPANDEDNAME(uint1 __far * a1, uint1 __far * a3);
 int2 __stdcall16far __export LZOPENFILE(int2 a1, void __far * a2, uint1 __far * a4);
-int2 __stdcall16far __export LZSEEK(uint1 __far * a1, uint1 __far * a3);
+int2 __stdcall16far __export LZSEEK(int2 a1, int2 a2, int2 a3, int2 a4);
 int2 __stdcall16far __export LZREAD(int2 a1, uint1 __far * a2, int2 a4);
 xunknown2 __stdcall16far __export LZCLOSE(int2 a1);
 xunknown2 __stdcall16far __export WEP(int2 a1);

@@ -1,0 +1,18 @@
+Languages:
+  c          C            reads writes from .c .h
+  cpp03      C++03        writes 
+  cpp17      C++17        writes 
+  csharp     C#           reads writes from .cs
+  go         Go           writes 
+  java       Java         reads writes from .java
+  python     Python       reads from .py
+  rust       Rust         writes 
+Paths:
+  csharp -> cpp17 (needs dotnet cxx)
+  csharp -> csharp (needs dotnet)
+  java -> c (needs jdk cc)
+  java -> cpp17 (needs jdk cxx l2)
+  java -> csharp (needs jdk dotnet)
+  java -> go (needs jdk go)
+  java -> rust (needs jdk rustc)
+  python -> cpp17 (needs python cxx l2)

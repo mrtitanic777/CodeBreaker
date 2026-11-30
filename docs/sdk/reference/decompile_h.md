@@ -31,13 +31,15 @@ How a decompile call works. Make one with CB_DECOMPILE_OPTIONS_INIT.
 typedef struct cb_decompile_options {
     uint32_t struct_size;
     const char* language;
+    const cb_work* work;
 } cb_decompile_options;
 ```
 
 | Field | |
 |---|---|
-| `struct_size` | sizeof(cb_decompile_options). |
+| `struct_size` | sizeof(cb_decompile_options) (a program built with the 0.1 headers, which have no work, is understood too). |
 | `language` | the language to write: NULL or "c" (the only one in this version). |
+| `work` | NULL, or the progress (step "decompile": functions done of those asked for) and the cancel token. The native decompiler runs as a program of its own: a stop is seen when the run in progress ends (what it made is kept), and the call returns CB_ERROR_CANCELLED. Since 0.2. |
 
 ## CB_DECOMPILE_OPTIONS_INIT
 
@@ -46,7 +48,7 @@ typedef struct cb_decompile_options {
 The defaults of cb_decompile_options.
 
 ```c
-#define CB_DECOMPILE_OPTIONS_INIT {sizeof(cb_decompile_options), NULL}
+#define CB_DECOMPILE_OPTIONS_INIT {sizeof(cb_decompile_options), NULL, NULL}
 ```
 
 ## cb_module_info
@@ -103,7 +105,7 @@ cb_status cb_function_decompile(const cb_function* function, const cb_decompile_
 | `options` | NULL for the defaults. |
 | `out` | receives the C: the function with the comment lines above it. Free it with cb_string_free. |
 
-**Returns.** CB_OK; CB_ERROR_NOT_FOUND when the decompiler made no function at that address, or cannot run (cb_decompiler_check); CB_ERROR_UNSUPPORTED for a file that is not an executable this version decompiles, or a language other than "c"; CB_ERROR_TOOL when the native decompiler failed; CB_ERROR_INVALID_ARGUMENT for a NULL argument; CB_ERROR_NOT_INITIALIZED before cb_init.
+**Returns.** CB_OK; CB_ERROR_NOT_FOUND when the decompiler made no function at that address, or cannot run (cb_decompiler_check); CB_ERROR_UNSUPPORTED for a file that is not an executable this version decompiles, or a language other than "c"; CB_ERROR_TOOL when the native decompiler failed; CB_ERROR_CANCELLED when the options' work said to stop; CB_ERROR_INVALID_ARGUMENT for a NULL argument; CB_ERROR_NOT_INITIALIZED before cb_init.
 
 **Ownership.** The caller owns the string.
 
@@ -132,7 +134,7 @@ cb_status cb_module_decompile(cb_binary* binary, const cb_decompile_options* opt
 | `out` | receives the C. Free it with cb_string_free. |
 | `info` | NULL, or receives how many functions were found and decompiled. |
 
-**Returns.** CB_OK; CB_ERROR_UNSUPPORTED for a file that is not an executable this version decompiles, or a language other than "c"; CB_ERROR_NOT_FOUND when the decompiler cannot run (cb_decompiler_check); CB_ERROR_TOOL when the native decompiler failed; CB_ERROR_INVALID_ARGUMENT for a NULL argument; CB_ERROR_NOT_INITIALIZED before cb_init.
+**Returns.** CB_OK; CB_ERROR_UNSUPPORTED for a file that is not an executable this version decompiles, or a language other than "c"; CB_ERROR_NOT_FOUND when the decompiler cannot run (cb_decompiler_check); CB_ERROR_TOOL when the native decompiler failed; CB_ERROR_CANCELLED when the options' work said to stop; CB_ERROR_INVALID_ARGUMENT for a NULL argument; CB_ERROR_NOT_INITIALIZED before cb_init.
 
 **Ownership.** The caller owns the string. The binary keeps its own copy for cb_function_decompile.
 

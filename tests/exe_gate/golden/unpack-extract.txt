@@ -1,0 +1,6 @@
+exit: 0
+--- stdout
+upx_tiny_nrv2b.exe: unpacked, 9728 bytes: <work>/out/upx_tiny_nrv2b.exe
+--- files
+upx_tiny_nrv2b.exe 9728 ab2b56b4efbd433805e209a55b24e070f283fc49cb65d64920f06bd21414798a
+--- stderr (not compared)

@@ -89,7 +89,7 @@ public class Calc
         int var2 = 0;
         try
         {
-            var2 = 100 / (var1 & 3);
+            var2 = JLib.Div(100, var1 & 3);
         }
         catch (ArithmeticException var3)
         {

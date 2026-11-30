@@ -1,0 +1,4 @@
+["ok 8", "value", "key"]
+["inner 10", "outer caught", "outer caught"]
+-1
+-2

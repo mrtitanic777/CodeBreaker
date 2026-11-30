@@ -400,6 +400,15 @@ struct Now {
 
 extern thread_local Now* now;                      // the function being written (one per thread)
 
+// What the writer wrote otherwise than the tree spells it, by node: asked by a caller that compiles the tree itself (build/l2cc,
+// docs/L2_COMPILER.md), which builds those nodes from the text the passes gave them. The passes mark nodes and give them text
+// rather than change the tree; this hands the marks over beside it. Kept while a function is written, when asked.
+struct Handover {
+    std::unordered_map<Id, std::string> whole;       // an expression written as this text
+    std::unordered_map<Id, std::string> cast_type;   // a cast whose type is written as this text
+};
+extern thread_local Handover* handover;
+
 // A fresh state for one call, on this thread.
 struct Scope {
     Now state;
@@ -549,7 +558,10 @@ V parameters(const std::string& text);
 V argument_words(const std::string& arg, const V& types);
 
 // ---------------------------------------------------------------------------------------------- the entry points (module.cpp)
-std::string function(const X& doc, const V& moved, const V& far, const V& facts);
+// `handed`: when given, what the writer wrote otherwise than the tree spells it, by the node's place in walk(doc's body): a list of
+// [place, what, node kind, text], `what` one of "text" (the expression written as the text), "cast" (the cast's type written as the
+// text), "gone" (the statement not written), "before" / "after" (a line written before or after the statement).
+std::string function(const X& doc, const V& moved, const V& far, const V& facts, V* handed = nullptr);
 V flags(const X& doc, const V& facts);
 V module_names32(const X& doc);
 V type_names(const X& doc);

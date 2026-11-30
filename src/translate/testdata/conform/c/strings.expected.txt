@@ -1,0 +1,9 @@
+12 o 7
+Hello, World|HELLO, WORLD
+1 1
+DLROW ,OLLEH
+0,1,2,3,4 10
+c 100 d
+1 0 81
+tab	here "quoted" back\slash
+14 beta

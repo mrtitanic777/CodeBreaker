@@ -1,0 +1,12 @@
+12
+found 2 3
+all stages
+undo 2
+undo 1
+stage 3
+stage 0
+undo 1
+stage 1
+undo 2
+undo 1
+stage 2

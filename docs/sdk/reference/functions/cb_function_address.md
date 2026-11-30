@@ -12,7 +12,7 @@ cb_address cb_function_address(const cb_function* function);
 
 **Returns.** the address; style CB_ADDRESS_NONE for a NULL function.
 
-**Samples.** [samples/HelloBinary/main.c](../../../../samples/HelloBinary/main.c)
+**Samples.** [samples/HelloBinary/main.c](../../../../samples/HelloBinary/main.c), [samples/JudgeTwoBuilds/main.c](../../../../samples/JudgeTwoBuilds/main.c)
 
 **Tests.** [src/sdk/sdk_test.cpp](../../../../src/sdk/sdk_test.cpp)
 

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <exception>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -28,6 +29,21 @@ struct Base {
     // that it stands for a number in the generated code.
     [[noreturn]] std::int64_t fail_value(std::uint64_t at, const std::string& what) const { fail(at, what); }
 };
+
+// An exception the function of a streamed array (Options::each) threw: carried past the description's `try`s, which leave
+// out what the data does not hold, never what the reader says of it, to the read that was asked for, which throws it again.
+struct Handed {
+    std::exception_ptr error;
+};
+
+template <class F, class T>
+inline void hand(const F& each, const T& element) {
+    try {
+        each(element);
+    } catch (...) {
+        throw Handed{std::current_exception()};
+    }
+}
 
 // A field of `width` bytes at c must lie before `end`.
 inline void room(const Base& cx, std::uint64_t c, std::uint64_t need, std::uint64_t end) {
