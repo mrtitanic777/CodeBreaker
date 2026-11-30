@@ -155,7 +155,9 @@ constexpr int kMaxDepth = 100;   // real names nest a dozen deep; a runaway one 
 
 class Reader {
 public:
-    explicit Reader(string_view text) : s_(text) {}
+    // `ptr64`: a 64-bit name, whose pointers carry __ptr64 (E) and may carry __unaligned (F) and __restrict (I) before what they
+    // point at; in a 16-bit name E to H say __far (and I to L __huge) instead
+    explicit Reader(string_view text, bool ptr64 = false) : s_(text), ptr64_(ptr64) {}
 
     // ---- the name's own structure ----
     size_t position() const { return i_; }
@@ -302,6 +304,8 @@ public:
     }
 
     PointeeKind pointee_kind() {
+        if (ptr64_)
+            while (!at_end() && in(peek_char(), "EFI")) ++i_;
         const char c = take();
         if (in(c, "ABCD")) return {string(kQualifier[static_cast<size_t>(c - 'A')]), "", "data"};
         if (in(c, "EFGH")) return {string(kQualifier[static_cast<size_t>(c - 'E')]), "__far", "data"};
@@ -317,7 +321,7 @@ public:
         FunctionType f;
         const string_view two = peek(2);
         const string_view second = two.size() > 1 ? two.substr(1) : string_view();
-        const bool skip = at('E') && !(second == "A" || second == "C" || second == "G" || second == "I");
+        const bool skip = !ptr64_ && at('E') && !(second == "A" || second == "C" || second == "G" || second == "I");
         if (with_this && !skip) f.this_qualifier = pointee_kind().words;
         const string_view convention = convention_of(take());
         if (convention.empty()) fail();
@@ -461,6 +465,7 @@ private:
     std::vector<string> names_;   // the pieces of qualified names seen, for back-references
     std::vector<string> types_;   // the parameter types seen, for back-references
     int depth_ = 0;
+    bool ptr64_ = false;
 };
 
 string replace_first_text(const string& text, const string& from, const string& to) {
@@ -469,9 +474,9 @@ string replace_first_text(const string& text, const string& from, const string& 
 }
 
 // The reading of a whole name starting with '?'.
-Declaration read(string_view name) {
+Declaration read(string_view name, bool ptr64) {
     if (name.empty() || name[0] != '?') throw FormatError("demangle", 0, "not a decorated C++ name");
-    Reader r(name.substr(1));
+    Reader r(name.substr(1), ptr64);
     Declaration out;
     if (r.peek(4) == "?_C@") {
         out.name = out.text = "`string'";
@@ -572,8 +577,17 @@ bool identifier_text(string_view n) { return text::is_identifier(n); }
 std::optional<Declaration> parse(std::string_view name) {
     if (name.empty()) return std::nullopt;
     try {
-        return read(name);
+        return read(name, false);
     } catch (const FormatError&) {   // not a name this reader understands: no answer, never a guess
+        return std::nullopt;
+    }
+}
+
+std::optional<Declaration> parse64(std::string_view name) {
+    if (name.empty()) return std::nullopt;
+    try {
+        return read(name, true);
+    } catch (const FormatError&) {
         return std::nullopt;
     }
 }

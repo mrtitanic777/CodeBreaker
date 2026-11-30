@@ -433,6 +433,7 @@ std::string lanes_x64_library(describe::PeDescription& d, const std::map<Va, Lib
     for (std::size_t k = 0; k < lines.size(); ++k)
         if (lines[k].starts_with("F\t")) f_line.emplace(lines[k].substr(0, lines[k].find('\t', 2) + 1), k);
     std::map<std::string, std::vector<std::string>> by_library;
+    std::vector<std::string> prototypes;
     for (const auto& [va, what] : identified) {
         const auto named = d.names.find(va);
         const auto at = f_line.find("F\t" + hex(static_cast<std::int64_t>(va)) + "\t");
@@ -445,7 +446,12 @@ std::string lanes_x64_library(describe::PeDescription& d, const std::map<Va, Lib
         line = at->first + name + (name_end == std::string::npos ? std::string() : line.substr(name_end));
         named->second = name;
         by_library[what.library].push_back(what.name);
+        // A C++ name says the function's whole prototype: every caller passes its arguments (without it, a call whose argument
+        // register was set three instructions back -- operator new's size in std::string's growth -- was written with none)
+        if (const std::optional<std::string> prototype = describe::x64_prototype_of_decorated(what.name))
+            prototypes.push_back("P\t" + hex(static_cast<std::int64_t>(va)) + "\t" + *prototype);
     }
+    lines.insert(lines.end(), prototypes.begin(), prototypes.end());
     fs::write_text(d.path, text::join(lines, "\n") + "\n");
     std::string out;
     for (const auto& [lib, names] : by_library)

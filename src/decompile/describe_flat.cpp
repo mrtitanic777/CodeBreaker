@@ -9,6 +9,7 @@
 #include "core/intmath.hpp"
 #include "core/log.hpp"
 #include "decompile/describe_internal.hpp"
+#include "symbols/demangle.hpp"
 
 namespace cb::decompile::describe {
 
@@ -182,6 +183,26 @@ std::optional<std::string> x64_prototype(const std::optional<Declared>& declared
 }
 
 }  // namespace
+
+std::optional<std::string> x64_prototype_of_decorated(std::string_view decorated) {
+    const std::optional<symbols::demangle::Declaration> d = symbols::demangle::parse64(decorated);
+    if (!d || d->kind != symbols::demangle::Kind::Function) return std::nullopt;
+    // C++'s types as the headers' C writes them: a reference is a pointer, `bool` a byte, __int64 the header's name for it (the
+    // header reader drops every `__` word as an annotation)
+    const auto as_c = [](std::string t) {
+        t = text::replace_all(text::replace_all(t, "&", "*"), "unsigned __int64", "ULONGLONG");
+        t = text::replace_all(t, "__int64", "LONGLONG");
+        return text::trim(t) == "bool" ? std::string("unsigned char") : t;
+    };
+    Declared declared;
+    declared.returns = d->returns.empty() ? "void" : as_c(d->returns);
+    if (!d->access.empty() && !d->is_static) declared.parameters.push_back({"void *", "this"});   // (a method's object, in RCX)
+    for (const std::string& p : d->parameters) {
+        if (p == "...") declared.varargs = true;
+        else declared.parameters.push_back({as_c(p), ""});
+    }
+    return x64_prototype(declared);
+}
 
 // Write the description of a PE module for the native program: its processor, where its bytes sit in memory, and the facts
 // about `functions` (addresses) and its imports.
