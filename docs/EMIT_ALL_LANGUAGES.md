@@ -234,6 +234,24 @@ and shapes agree; control is refused: a for with both a break and a continue). *
 `codebreaker translate conform --backend scala [--details]`; `CB_KEEP_SRC=<folder>` keeps the Scala written. **Detector**: a class file with `scala/reflect/ScalaSignature` (or `scala/Predef$`,
 `ScalaInlineInfo`) names the `scala` back end (`signatures.txt`).
 
+**Hand-over: what is left for Kotlin, Scala and F# (2026-11-29).** Each item is a refusal today, with what the corpus program that needs it also needs, so the count unlocked is not the count of programs named.
+Build and proof: a snapshot build of `cb_tests` and `codebreaker`; `codebreaker translate conform --backend kotlin|scala|fsharp --details` (`--work <own folder>`; `CB_KEEP_SRC=<folder>` keeps the Kotlin and Scala
+written, `CB_FSHARP_KEEP` the F#); run `cb_tests` from the checkout root (the Java lane wants `config/java` beside it); a golden is regenerated with `CB_KOTLIN_OUT` / `CB_SCALA_OUT=<testdata folder>`.
+- **Lambdas** (`Lambdas`, `Interfaces`, `Closures` from Java; `names` and `zoo` goldens). The L2 node is `Lambda{params, body, ret, captures}`, typed as the functional interface it implements. Kotlin: a Java library
+  interface (`Supplier`, `Function`, `Runnable`) is built with its SAM constructor (`Supplier<Int> { ... }`, valid wherever a lambda is wanted), a program interface with one abstract method must be written
+  `fun interface`, `return` in a block body is `return@Supplier`; Scala: `(x: Int) => ...` converts to a Java functional interface where one is expected. `Lambdas` also needs `++n[0]` (an element: Scala
+  refuses it, the index could run twice: bind it to a `val` first) and a method reference (`Lambdas::square`, a `MethodRef` node: write the lambda that calls it); `Interfaces` also needs an array of objects
+  from an initialiser (`arrayOf<Greeter>(...)`, `Array[Greeter](...)`), a static method in an interface (a `companion object`) and default methods.
+- **Records** (`Records`). Java's `toString` is `Point[x=1, y=2]`, `equals` and `hashCode` are by component: Kotlin `data class` and Scala `case class` print `Point(x=1, y=2)` and `Point(1,2)`, so write the
+  three methods out beside the class; a compact constructor is the constructor's validation before the fields are set.
+- **Generics** (`Generics`). `type_text` already knows a type variable; what is refused is the declaration (`class Box<T>`: Kotlin `open class Box<T>`, Scala `class Box[T]`; a generic method: `fun <T> f`, `def f[T]`;
+  a bound `T extends Comparable<T>`: `T : Comparable<T>`, `T <: Comparable[T]`). `Generics` also has an anonymous class (`new Mapper<..>() { .. }`: a Kotlin `object : Mapper<..> { .. }`, a Scala `new Mapper[..] { .. }`).
+- **F# structs** (`structs_by_value`, `operator_overloading`, the `Pair` of `generics`). `[<Struct>]` types with `val mutable` fields and explicit `new`; a struct is copied where C# copies it (an assignment, an argument,
+  a return), so a `let mutable` local and `<-` on its fields give the by-value semantics; operators are `static member (+)`. Records, generics and lambdas of F# follow the Kotlin items above (`closures`: a delegate is a
+  function value: `Func<_,_>` or an F# function).
+- Other refusals worth a look: Kotlin `String.split` and `String.indexOf(char code)` (Kotlin's differ from Java's); Scala `scala.util.boundary` loops with both break and continue; both: a switch that falls through, a
+  labelled loop (Kotlin writes `loop@`, Scala would need nested boundaries), C# `properties`/`exceptions`/`variants`/`goto`/`varargs` that the rule set csharp does not carry.
+
 ## 4.6 F# (2026-11-29)
 
 **State.** `translate/backends/fsharp_l2` writes C# programs (and C ones through `rules/c_csharp`) as F# source, one `Program.fs`. F# runs on the .NET the C# does, so the library is the same
