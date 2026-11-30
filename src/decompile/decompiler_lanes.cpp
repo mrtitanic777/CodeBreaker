@@ -4,6 +4,7 @@
 #include <cctype>
 #include <format>
 #include <set>
+#include <thread>
 
 #include <nlohmann/json.hpp>
 
@@ -242,14 +243,32 @@ DosLibrary lanes_dos_library(Decompiler& decompiler, describe::DosDescription& d
 }
 
 
-// The C++ of a unit (translate/backends/cpp17_tree/native), every function of it there. A function the typed tree could not write as C++ that compiles is a
-// stub (its C in a comment): the compiler of the machine reads the text, the functions that hold the errors it names become stubs, and it reads it again,
-// until it finds none (or no more to stub). Without a compiler the text is handed on as written. CB_CPP_CHECK=0: no compiler is run.
+// The C++ of a unit (translate/backends/cpp17_tree/native), every function of it there with a body that works. A function the typed tree cannot make compile as
+// C++ is written as C in a companion unit (<name>_c.c; the C++ declares it extern "C"), and one C does not take either stays there as the decompiler's own C text,
+// behind CB_RAW_C: the compiler of the machine reads the C++ and the companion (side by side, each in parts: a compiler stops after a hundred errors per unit),
+// the functions that hold the errors move one tier down, and it reads them again until it finds no function left to move. Without a compiler the text is handed
+// on as written. CB_CPP_CHECK=0: no compiler is run.
 struct NativeText {
-    std::string text;
-    std::size_t functions = 0, stubs = 0, errors = 0;   // functions written; those left as stubs; errors that remain (in no function, or in a stub)
+    std::string text, c_text;
+    std::size_t functions = 0;     // functions written as C++ (members and free functions)
+    std::size_t kept_as_c = 0;     // functions in the companion, written as C from the typed tree
+    std::size_t kept_raw = 0;      // functions in the companion as the decompiler's C text (not yet written as C: not built until CB_RAW_C)
+    std::size_t errors = 0;        // lines of errors that remain in the C++ and the companion (in no function that can move)
+    std::size_t members_failing = 0;
     std::string compiler;
 };
+
+std::vector<cpp_check::Part> lanes_parts(const std::vector<translate::cpp17tree::native::Span>& spans) {
+    std::vector<cpp_check::Part> parts;
+    for (std::size_t i = 0; i < spans.size();) {
+        std::size_t j = i;
+        while (j + 1 < spans.size() && spans[j].last - spans[i].first < 2500) ++j;
+        parts.push_back({spans[i].first, j + 1 < spans.size() ? spans[j + 1].first - 1 : spans[j].last});
+        i = j + 1;
+    }
+    if (parts.size() < 2) parts.clear();
+    return parts;
+}
 
 NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::filesystem::path& work) {
     namespace native = translate::cpp17tree::native;
@@ -257,60 +276,95 @@ NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::fil
     native::Options options;
     native::Output out = native::write(units, options);
     NativeText result;
+    const bool check_on = fs::get_env("CB_CPP_CHECK").value_or("") != "0";
+    if (const auto keep = fs::get_env("CB_CPP_CHECK_KEEP")) {   // (for whoever studies what does not compile)
+        fs::make_dirs(fs::from_text(*keep));
+        fs::write_text(fs::from_text(*keep) / "round0.cpp", out.text);
+        if (!out.c_text.empty()) fs::write_text(fs::from_text(*keep) / "round0_c.c", out.c_text);
+        fs::write_text(fs::from_text(*keep) / "declined.txt", text::join(out.declined, "\n"));
+    }
+    const auto finish = [&](native::Output& o) {
+        result.functions = o.spans.size() + o.in_c.size() + o.as_text.size();   // (written: in the C++ and in its companion)
+        result.kept_as_c = o.in_c.size();
+        result.kept_raw = o.as_text.size();
+        result.text = std::move(o.text);
+        result.c_text = std::move(o.c_text);
+    };
     // (the verdict is kept, keyed on the text the first writing gives and the compiler that reads it: the same program is not read again)
     std::string key;
-    if (fs::get_env("CB_CPP_CHECK").value_or("") != "0") {
+    if (check_on) {
         std::uint64_t h = 1469598103934665603ull;
         for (const char c : out.text) h = (h ^ static_cast<unsigned char>(c)) * 1099511628211ull;
-        key = std::format("{:016x}-{}-{}", h, out.text.size(), x86 ? "x86" : "x64");
-        const std::filesystem::path cached = work / ("stubs-" + key + ".txt");
+        key = std::format("{:016x}-{}-{}-v2", h, out.text.size(), x86 ? "x86" : "x64");
+        const std::filesystem::path cached = work / ("tiers-" + key + ".txt");
         if (std::filesystem::exists(cached)) {
             const std::string listed = fs::read_text(cached);
-            for (const std::string_view l : text::lines(listed))
-                if (!l.empty()) options.stubs.insert(std::string(l));
-            if (!options.stubs.empty()) out = native::write(units, options);
-            result.functions = out.spans.size();
-            result.stubs = options.stubs.size();
-            result.text = std::move(out.text);
+            for (const std::string_view l : text::lines(listed)) {
+                if (l.size() > 2 && l[0] == 'c' && l[1] == ' ') options.as_c.insert(std::string(l.substr(2)));
+                else if (l.size() > 2 && l[0] == 't' && l[1] == ' ') options.as_text.insert(std::string(l.substr(2)));
+            }
+            out = native::write(units, options);
+            finish(out);
             return result;
         }
     }
     const bool trace = fs::get_env("CB_CPP_CHECK_TRACE").has_value();
-    if (fs::get_env("CB_CPP_CHECK").value_or("") != "0") {
+    // (what the writer cannot write as C++ is the companion's already: the first writing took it)
+    if (check_on) {
         for (int round = 0; round < 40; ++round) {
-            // (a big program is read in parts: a compiler stops after a hundred errors in one unit)
-            std::vector<cpp_check::Part> parts;
             const std::size_t header_lines = out.spans.empty() ? 0 : out.spans.front().first - 1;
-            for (std::size_t i = 0; i < out.spans.size();) {
-                std::size_t j = i;
-                while (j + 1 < out.spans.size() && out.spans[j].last - out.spans[i].first < 2500) ++j;
-                parts.push_back({out.spans[i].first, j + 1 < out.spans.size() ? out.spans[j + 1].first - 1 : out.spans[j].last});
-                i = j + 1;
-            }
-            if (parts.size() < 2) parts.clear();
-            const cpp_check::Verdict v = parts.empty() ? cpp_check::check(out.text, x86, work) : cpp_check::check_parts(out.text, header_lines, parts, x86, work);
-            result.compiler = v.compiler;
-            if (trace) std::fprintf(stderr, "lanes: round %d: %s, %zu error lines%s\n", round, v.compiler.c_str(), v.error_lines.size(), v.complete ? "" : " (more behind)");
-            if (!v.ran) break;
-            result.errors = v.error_lines.size();
-            if (v.error_lines.empty() && v.complete) break;
+            const std::size_t c_header_lines = out.c_spans.empty() ? 0 : out.c_spans.front().first - 1;
+            const std::vector<cpp_check::Part> parts = lanes_parts(out.spans), c_parts = lanes_parts(out.c_spans);
+            cpp_check::Verdict cv, cc;
+            std::thread other;
+            if (!out.c_spans.empty())   // (the companion is read at the same time as the C++)
+                other = std::thread([&] { cc = c_parts.empty() ? cpp_check::check(out.c_text, x86, work, true) : cpp_check::check_parts(out.c_text, c_header_lines, c_parts, x86, work, true); });
+            cv = parts.empty() ? cpp_check::check(out.text, x86, work) : cpp_check::check_parts(out.text, header_lines, parts, x86, work);
+            if (other.joinable()) other.join();
+            result.compiler = cv.compiler;
+            if (round == 0)
+                if (const auto keep = fs::get_env("CB_CPP_CHECK_KEEP")) {
+                    fs::write_text(fs::from_text(*keep) / "round0.log", cv.log);
+                    if (!cc.log.empty()) fs::write_text(fs::from_text(*keep) / "round0_c.log", cc.log);
+                }
+            if (trace) std::fprintf(stderr, "lanes: round %d: %s, C++ %zu error lines%s, companion %zu%s (%zu in C, %zu raw)\n", round, cv.compiler.c_str(), cv.error_lines.size(), cv.complete ? "" : " (more behind)", cc.error_lines.size(), cc.complete ? "" : " (more behind)", out.in_c.size(), out.as_text.size());
+            if (!cv.ran) break;
+            result.errors = cv.error_lines.size() + cc.error_lines.size();
+            result.members_failing = 0;
             bool more = false;
-            for (const std::size_t line : v.error_lines) {
+            std::set<std::string> failing_members;
+            for (const std::size_t line : cv.error_lines) {
                 const auto it = std::find_if(out.spans.begin(), out.spans.end(), [&](const native::Span& sp) { return sp.first <= line && line <= sp.last; });
-                if (it != out.spans.end() && !it->stub && options.stubs.insert(it->name).second) more = true;
-                else if (trace) std::fprintf(stderr, "lanes:   error at line %zu stays: %s\n", line, it == out.spans.end() ? "in no function" : "in a stub");
+                if (it == out.spans.end()) continue;
+                if (it->name.find("::") != std::string::npos) failing_members.insert(it->name);   // (a member: the companion cannot take it)
+                else if (options.as_c.insert(it->name).second) more = true;
             }
+            for (const std::size_t line : cc.error_lines) {
+                const auto it = std::find_if(out.c_spans.begin(), out.c_spans.end(), [&](const native::Span& sp) { return sp.first <= line && line <= sp.last; });
+                if (it != out.c_spans.end() && options.as_text.insert(it->name).second) more = true;
+            }
+            result.members_failing = failing_members.size();
             if (!more) break;
             out = native::write(units, options);
         }
     }
-    if (!key.empty() && !result.compiler.empty() && result.errors == 0) {
-        fs::make_dirs(work);
-        fs::write_text(work / ("stubs-" + key + ".txt"), text::join(std::vector<std::string>(options.stubs.begin(), options.stubs.end()), "\n") + "\n");
+    if (const auto keep = fs::get_env("CB_CPP_CHECK_KEEP")) {   // (what the companion would be if C took every function the C++ did not: for whoever studies why it does not)
+        native::Options all = options;
+        for (const std::string& n : options.as_text) all.as_c.insert(n);
+        all.as_text.clear();
+        const native::Output study = native::write(units, all);
+        fs::write_text(fs::from_text(*keep) / "study_c.c", study.c_text);
+        fs::write_text(fs::from_text(*keep) / "study.cpp", study.text);
+        fs::write_text(fs::from_text(*keep) / "study_declined.txt", text::join(study.declined, "\n"));
     }
-    result.functions = out.spans.size();
-    result.stubs = options.stubs.size();
-    result.text = std::move(out.text);
+    if (!key.empty() && !result.compiler.empty() && result.errors == 0) {
+        std::string listed;
+        for (const std::string& n : options.as_c) listed += "c " + n + "\n";
+        for (const std::string& n : options.as_text) listed += "t " + n + "\n";
+        fs::make_dirs(work);
+        fs::write_text(work / ("tiers-" + key + ".txt"), listed);
+    }
+    finish(out);
     return result;
 }
 
@@ -772,7 +826,8 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
     c_text_dos::Layout dos_layout;   // and its source files, where it names them
     OrderedMap<std::uint64_t, std::string> pe_places;   // a 32-bit x86 module: each function's address (pe_split)
     std::string cpp_file;                               // an x64 C++ program: the one .cpp file its source is
-    std::size_t native_written = 0, native_stubs = 0;     // ... the functions it holds, and those of them left as stubs
+    std::size_t native_written = 0, native_kept_c = 0, native_kept_raw = 0;
+    std::string native_companion;     // ... the functions it holds, and those of them left as stubs
     std::vector<std::string> native_omitted;             // ... and the engine's functions it leaves out, each with its reason
     std::string native_text;                            // ... and its text, when it came through L2 (decompile/cpp_l2)
     const std::string stem = text::lower(fs::to_text(module.filename()));
@@ -844,7 +899,9 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
                        NativeText made = lanes_native_text(l2.unit, true, scratch_for({"decompiler", stem, "cpp_check"}));
                        native_text = std::move(made.text);
                        native_written = made.functions;
-                       native_stubs = made.stubs;
+                       native_kept_c = made.kept_as_c;
+                       native_kept_raw = made.kept_raw;
+                       native_companion = std::move(made.c_text);
                        native_omitted = lanes_omitted(l2.stats, raw_out.order, by_name_erased);
                        order = raw_out.order;
                    }
@@ -947,7 +1004,9 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
                         NativeText made = lanes_native_text(l2.unit, false, scratch_for({"decompiler", stem, "cpp_check"}));
                         native_text = std::move(made.text);
                         native_written = made.functions;
-                        native_stubs = made.stubs;
+                        native_kept_c = made.kept_as_c;
+                       native_kept_raw = made.kept_raw;
+                       native_companion = std::move(made.c_text);
                         native_omitted = lanes_omitted(l2.stats, order, {});
                     }
                     cpp_file = stem.substr(0, stem.rfind('.')) + ".cpp";
@@ -1045,6 +1104,7 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
     if (!native_text.empty()) text = native_text;
     if (!cpp_file.empty()) {
         files.emplace_back(cpp_file, text);
+        if (!native_companion.empty()) files.emplace_back(cpp_file.substr(0, cpp_file.rfind('.')) + "_c.c", native_companion);
     } else if (dos) {
         dos_layout.stem = stem.substr(0, stem.rfind('.'));
         c_text_dos::Result r = c_text_dos::compilable(text, c_text::header16(), dos_layout);
@@ -1065,7 +1125,7 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
             files = pe_split::source_files(base, "/* " + fs::to_text(module.filename()) + " -- decompiled by CodeBreaker; not built, not judged. */\n\n" + header + "\n", split, functions);
         }
     }
-    return {std::move(text), std::move(files), order.size(), total, library, native_written, std::move(native_omitted), native_stubs};
+    return {std::move(text), std::move(files), order.size(), total, library, native_written, std::move(native_omitted), native_kept_c, native_kept_raw};
 }
 
 // ---- the command ---------------------------------------------------------------------------------------------------------------
@@ -1095,6 +1155,8 @@ int command(Decompiler& decompiler, const base::Corpus& corpus, const store::con
         if (c.files.size() == 1 && c.files.front().first.ends_with(".cpp")) out.replace_extension(".cpp");   // (a C++ program)
     }
     fs::write_text(out, c.text);
+    for (const auto& [name, body] : c.files)   // (a C++ program's companion C unit, beside it)
+        if (name.ends_with("_c.c")) fs::write_text(out.parent_path() / name, body);
     if (project)
         project->record("decompile", {out}, std::to_string(c.decompiled) + " of " + std::to_string(c.found) + " functions as C (readable; not built or judged)");
     out_text(fs::to_text(path->filename()) + ": " + std::to_string(c.decompiled) + " of " + std::to_string(c.found) + " functions -> " + fs::to_text(out) + "\n");

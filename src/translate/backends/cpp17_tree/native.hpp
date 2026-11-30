@@ -30,24 +30,29 @@
 
 namespace cb::translate::cpp17tree::native {
 
-// Where a function stands in the text written: its name as the writer says it (`Class::member`, or the free function's), the lines of its
-// definition (1-based, inclusive), and whether it is written in its typed form or as the stub (see Options).
+// Where a function stands in the text written: its name as the writer says it (`Class::member`, or the free function's) and the lines of its
+// definition (1-based, inclusive).
 struct Span {
     std::string name;
     std::size_t first = 0, last = 0;
-    bool stub = false;
+};
+
+// What a function the C++ could not be made to compile becomes: written as C in a companion unit (`as_c`), or, where C does not take it either, as the
+// decompiler's own C text (`as_text`: MethodDecl::text, kept in the companion where a compiler does not read it until it is asked to). Names as Span::name.
+// The program's C++ declares each of them `extern "C"` (as it does every free function once a companion exists), so what is written in C++ calls them and
+// they call it.
+struct Options {
+    std::set<std::string> as_c, as_text;
 };
 
 struct Output {
-    std::string text;
+    std::string text;                      // the C++
     std::vector<std::string> declined;
-    std::vector<Span> spans;   // every function body, in the order written
-};
-
-// A function the typed tree could not make compile is written as a stub: its signature, the decompiler's C of it (MethodDecl::text) in a comment, and a
-// body that stops (std::abort). `stubs` names them as Span::name does. The function stays in the program, with its place and its prototype.
-struct Options {
-    std::set<std::string> stubs;
+    std::vector<Span> spans;               // every function body written in it, in the order written
+    std::string c_text;                    // the companion C unit (empty: none is needed)
+    std::vector<Span> c_spans;             // its functions written from the typed tree (the `as_c` ones the C writer takes, and those C++ declined)
+    std::vector<std::string> in_c;         // the functions it holds, written as C from the typed tree
+    std::vector<std::string> as_text;      // the functions it holds as the decompiler's C text
 };
 
 // The units' declarations as one C++17 translation unit: forward declarations, the classes (bases first), globals, prototypes, then

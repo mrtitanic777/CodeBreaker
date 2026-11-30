@@ -23,8 +23,8 @@ struct Verdict {
     std::string log;        // its messages
 };
 
-// `x86`: the program is 32-bit (Visual C++ is run for that target).
-Verdict check(std::string_view text, bool x86, const std::filesystem::path& work);
+// `x86`: the program is 32-bit (Visual C++ is run for that target). `c_language`: the text is C (the companion unit), read as C.
+Verdict check(std::string_view text, bool x86, const std::filesystem::path& work, bool c_language = false);
 
 // The same for a big program, read in parts: the text's first `header_lines` lines (what every function needs: the classes, the prototypes) and then,
 // each in a translation unit of its own, the lines `first..last` (1-based, inclusive) of one part. A compiler stops after a hundred errors in a unit, and
@@ -32,6 +32,6 @@ Verdict check(std::string_view text, bool x86, const std::filesystem::path& work
 struct Part {
     std::size_t first = 0, last = 0;
 };
-Verdict check_parts(std::string_view text, std::size_t header_lines, const std::vector<Part>& parts, bool x86, const std::filesystem::path& work);
+Verdict check_parts(std::string_view text, std::size_t header_lines, const std::vector<Part>& parts, bool x86, const std::filesystem::path& work, bool c_language = false);
 
 }  // namespace cb::decompile::cpp_check

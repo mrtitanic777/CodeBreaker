@@ -46,6 +46,12 @@ Measured measure(LaneKit& kit, const std::string& build, const std::string& arch
     const decompile::decompiler::AsC c = kit.decompiler().as_c(exe);
     const stdfs::path cpp = dir.path() / (build + ".cpp");
     fs::write_text(cpp, c.text);
+    std::string companion;   // (the functions the C++ could not take, written as C: built beside it)
+    for (const auto& [name, body] : c.files)
+        if (name.ends_with("_c.c")) {
+            fs::write_text(dir.path() / name, body);
+            companion = " \"" + fs::to_text(dir.path() / name) + "\"";
+        }
     const std::regex cls(R"((?:^|\n)(?:namespace \w+ \{ )?class \w+(?: : public [^{\n]+)? \{)");
     m.classes = static_cast<std::size_t>(std::distance(std::sregex_iterator(c.text.begin(), c.text.end(), cls), std::sregex_iterator()));
     const std::regex member(R"(
@@ -58,7 +64,7 @@ Measured measure(LaneKit& kit, const std::string& build, const std::string& arch
     for (std::size_t at = c.text.find("std::string"); at != std::string::npos; at = c.text.find("std::string", at + 1)) ++m.library;
     const stdfs::path re = dir.path() / "re.exe";
     const std::string command = std::string("cmd /c \"\"") + kVcvars + "\" " + arch + " >nul 2>&1 && cl /nologo /std:c++17 /EHsc /MD /w /Fe:\"" + fs::to_text(re) +
-                                "\" /Fo:\"" + fs::to_text(dir.path()) + "\\\\\" \"" + fs::to_text(cpp) + "\" > \"" + fs::to_text(dir.path() / "cl.log") + "\" 2>&1\"";
+                                "\" /Fo:\"" + fs::to_text(dir.path()) + "\\\\\" \"" + fs::to_text(cpp) + "\""+ companion + " > \"" + fs::to_text(dir.path() / "cl.log") + "\" 2>&1\"";
     std::system(command.c_str());
     m.compiled = stdfs::exists(re);
     if (m.compiled) m.same = run_text(re) == run_text(exe);
@@ -184,7 +190,7 @@ CB_TEST("engine.native_cpp.every_function_of_the_program_is_in_the_c_plus_plus",
         std::size_t unaccounted = 0;
         for (const std::string& o : c.omitted)
             if (o.find(": unaccounted") != std::string::npos) ++unaccounted;
-        std::cout << std::format("native_cpp {}: {} functions, {} written ({} as stubs), {} left out, {} unaccounted\n", p.name, c.decompiled, c.written, c.stubs, c.omitted.size(), unaccounted);
+        std::cout << std::format("native_cpp {}: {} functions, {} written ({} kept as C, {} of them raw C text), {} left out, {} unaccounted\n", p.name, c.decompiled, c.written, c.kept_as_c + c.kept_raw, c.kept_raw, c.omitted.size(), unaccounted);
         CB_CHECK(c.text.find("A C++ program recovered") != std::string::npos);   // (C++: a .cpp, whatever the program holds)
         CB_CHECK(c.written > 0);
         CB_CHECK_EQ(unaccounted, std::size_t{0});

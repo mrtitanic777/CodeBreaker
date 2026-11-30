@@ -126,32 +126,43 @@ A program written in C++ comes back as a `.cpp` whatever its size, with every fu
 - **One decision** (`decompile/cpp_program::written_in_cpp`, over `symbols::cpp_classes::x64::written_in_cpp`: run-time type information, imports of the C++ runtime -- MSVCP*.dll, `__CxxFrameHandler*`,
   `_CxxThrowException` -- or a decorated name; for x86 also the x86 classes). The lane (`Decompiler::as_c`, x64 and x86) and convert's Language line (`cv_has_native_classes`) both call it; the 100-function guard
   (`lanes_unit_holds_program`, `Stats::dropped_free`), the 400-function approximation and `CB_CPP_STD` are gone. A C program has none of these and stays C (`engine.native_cpp.a_c_program_stays_c`).
-- **Every function written.** `cpp_l2` keeps every free function that is not the runtime's (operator new/delete, printf's wrapper, thunks to the library) or the start-up code's, with its C text in `MethodDecl::text`;
-  `Stats::written` / `Stats::omitted` say what became of each function (omitted: with its reason). A function the typed tree cannot make compile as C++ is a **stub**: its signature, the decompiler's C in a comment,
-  `std::abort()` (`native::Options::stubs`; a body the writer declines is a stub too, its half-written lines taken back). Which functions: the lane compiles the text with the machine's compiler (`decompile/cpp_check`:
-  Visual C++ `/Zs` for the target, else clang++; in parts of about 2,500 lines side by side, since a compiler stops after a hundred errors per unit; an error inside a template is charged to the function whose
-  note `see reference to ... being compiled` names), stubs the functions that hold the errors, and compiles again until clean (5 rounds for Sea of Thieves' launcher). The verdict is kept
-  (`<scratch>/cpp_check/stubs-<hash of the first text>.txt`), so the same program is not compiled again. No compiler found (or `CB_CPP_CHECK=0`): the text is handed on as written.
+- **Every function written, with a body that works.** `cpp_l2` keeps every free function that is not the runtime's or the start-up code's, with its C text in `MethodDecl::text`; `Stats::written` / `Stats::omitted` say what
+  became of each. The writer (`native.cpp`) puts the conversions C++ needs where the engine's types leave a number and a pointer, or two kinds of pointer, to meet (`cb_cast<T>(x)`: a pointer from a number, a number from
+  a pointer, one pointer from another; a dereference of a number; a comparison or a bit operation on a pointer through `cb_num`; a call through an address held in a variable as a call of any arguments; a bare `return;`
+  of a function that gives a value runs off its end, as the engine's register does; the decompiler's `bool` is a byte), declares what the code names that nothing in the program declares (an import, `MXCSR`: in `namespace cbx`,
+  `extern "C"`; a 32-bit import `__stdcall` with its arity so it links), and defines the engine's helpers (`LOCK`, `CARRY4`, `SUB84`, `ZEXT48`, `CONCAT44`). What C++ still refuses goes down, one tier at a time, by the compiler's
+  word (`decompile/cpp_check`: Visual C++ `/Zs` for the target, else clang++; the C++ and the companion read at the same time, each in parts of about 2,500 lines side by side, since a compiler stops after a hundred errors per
+  unit; an error inside a template is charged to the function its `see reference` note names):
+  1. typed C++ (members and free functions);
+  2. **the companion C unit** `<name>_c.c`, the same typed tree written as C (`c_mode_` of the writer; no header: its own typedefs; shares the globals, `extern "C"`); the C++ declares every free function `extern "C"` once a
+     companion exists, so what is C++ calls the C and the C calls the C++ (a member cannot be called from C: such a function is the next tier);
+  3. the decompiler's own C text, in the companion behind `#ifdef CB_RAW_C` ("kept raw": the body is real and in the program, but not built -- the class to bring to zero). The program is linked whole: a function kept raw, a
+     processor instruction the engine names as a function (`cpuid`), and library code the program carries that the unit does not hold (std's internals) resolve through `/ALTERNATENAME` to `cb_raw_missing`, which says so and
+     aborts if it is ever reached; a symbol the linker finds is left to it.
+  No `std::abort` stands for a body. `AsC::written` counts both units, `AsC::kept_as_c` (tiers 2 and 3) and `AsC::kept_raw` (tier 3) say how many. The verdict is kept (`<scratch>/cpp_check/tiers-<hash of the first text>.txt`), so
+  an unchanged program is not compiled again; `CB_CPP_CHECK=0`: no compiler is run (nothing moves down).
 - **Pinned.** `engine.native_cpp.every_function_of_the_program_is_in_the_c_plus_plus` (zoo, catches, strings, errors in x64 and x86, and msvc2017_mixed.exe, a 1,400-function program of the formats corpus): the output is C++,
-  and no function the engine decompiled is "unaccounted" (`AsC::written`, `AsC::omitted`, `AsC::stubs`).
+  and no function the engine decompiled is "unaccounted" (`AsC::written`, `AsC::omitted`, `AsC::kept_as_c`, `AsC::kept_raw`).
 
-Measured: zoo/catches/strings x64 and x86 compile and behave the same as before (strings /Od too); at /O2 strings and errors compile but do not behave the same (open items 4 and 5). Stub rates: zoo x64 /Od 10 of 58 functions
-(all the compiler's runtime: `__GSHandlerCheck`, `__std_exception_copy`, the `vfprintf` wrapper ...), strings x64 /Od 19 of 55, msvc2017_mixed 613 of 1,400 (raw x86 code the typed writer cannot yet express). Sea of Thieves'
-launcher (6,312 functions, 6,265 of them written as definitions, the rest the runtime's and the start-up code's; the C route wrote the same functions): 16 MB of C++ with 4,000 of them stubs, compiles with Visual C++ `/Zs` (round 0: 9,476 error lines, round 4: none); 7.5 minutes the first time, the compile verdict kept for the next.
+Measured (the snapshot build; "kept as C" = the companion's functions, of which "raw" are tier 3): zoo, catches and strings (x64 and x86; zoo and catches at /O2 too; strings at /Od) compile with the companion linked
+beside the C++ and behave the same as the originals (`engine.native_cpp.*`). Functions written / kept as C / raw: zoo x64 /Od 58 / 0 / 0, zoo x86 /O2 63 / 4 / 3, strings x64 /Od 55 / 0 / 0, strings x86 /Od 61 / 5 / 4,
+msvc2017_mixed (x86, 1,406 functions) 1,400 / 77 / 49 (5.5% in the companion, 3.5% raw), Sea of Thieves' launcher (6,312 functions) 6,265 / 599 / 335 (9.6% in the companion, 5.3% raw; the C++ compiles with Visual C++
+`/Zs`, so does the companion; 5 rounds). Time on the launcher: 1 min 35 s the first time the compiler reads it (the engine's decompile cached), 14 s again (the verdict is kept). The failure classes of the raw functions,
+from msvc2017_mixed: a dereference of what the program keeps as a number (the C writer's types are the engine's), SIMD operations on 16- and 32-byte values (arrays that C cannot assign), a cast to an array type, a `try`
+(C has none), a member called from C. errors.cpp (classes without virtuals) compiles and does not behave the same yet (open item 3).
 
 ### Hand-over: native C++ (2026-11-29)
 
 Open, in this order:
-1. Fewer stubs. A stub is the decompiler's C in a comment: not yet C++. Rewriting the typed tree's failures (the runtime's wrappers; calls to functions the headers declare differently; pointers the writer types as numbers) is
-   the way down; a second tier that keeps the engine's C as code (with the typedefs and macros of `c_text` in a prelude) was not built: the engine's C leans on C's conversions, which C++ rejects, so most of it would be stubbed again
-   (the Sea of Thieves session's `c_text_x64` `as_cpp_function` does this for the build lane).
-2. /O2: the string/vector members are inlined (the /O2 probe `probe/build_probe_o2.cmd` identifies 4-6 functions only; do not commit its rows, knowledge.* pins the counts). strings_x64_O2 compiles through the typed writer
-   but crashes: stack and return-address tricks of raw /O2 code. Needs an idiom pass in L2 that rewrites the small-string and growth sequences to std:: calls.
-3. Classes without virtuals (no RTTI): group by the `this` register; then errors.cpp end to end on four builds.
+1. Bring "kept raw" to zero (5% of the launcher): the failure classes above, in the writer (C mode) and in the typed C++; a second look at reusing the Sea of Thieves session's `c_text_x64` machinery (`as_cpp_function`, the C++
+   header of `compilable_x64`, which its win64 lane builds with) for the functions that stay raw: it compiles the engine's own text as C++.
+2. /O2: the string/vector members are inlined (the /O2 probe `probe/build_probe_o2.cmd` identifies 4-6 functions only; do not commit its rows, knowledge.* pins the counts). strings_x64_O2 compiles
+   but does not behave the same: stack and return-address tricks of raw /O2 code. Needs an idiom pass in L2 that rewrites the small-string and growth sequences to std:: calls.
+3. Classes without virtuals (no RTTI): group by the `this` register; then errors.cpp end to end on four builds (it compiles on x64 /Od and does not behave the same).
 
 How to run: snapshot work/l2-native-cpp/snap (python work/sdk-inventory/snap_sync.py <snap> NONE_PATH; build with `work/l2-native-cpp/build.cmd <targets>` into `b`; copy `b/codebreaker.exe` to `snap/build/`; tests with `CB_CHECKOUT_ROOT=<snap>`);
 `work/l2-native-cpp/e2e.ps1 -Cb <exe> -Names strings_x64_Od,...` decompiles, compiles with MSVC and compares output.
-Flags: `CB_CPP_TEXT=1` old text route; `CB_CPP_CHECK=0` no compiler is run (nothing is stubbed); `CB_CPP_CHECK_TRACE=1` each round's error count; `CB_CPP_L2_TRACE=1|3|5|6|7|8` (6: library calls and "no way to write").
+Flags: `CB_CPP_TEXT=1` old text route; `CB_CPP_CHECK=0` no compiler is run (nothing moves down a tier); `CB_CPP_CHECK_TRACE=1` each round's error count; `CB_CPP_CHECK_KEEP=<dir>` the first text, the compiler's log and the C unit the typed tree would make of every function that left C++ (`study_c.c`) with the writer's reasons; `CB_CPP_L2_TRACE=1|3|5|6|7|8` (6: library calls and "no way to write").
 Data: `config/symbols/runtime_signatures.json` (probe rows by toolset; a thin wrapper's name reads `name -> callee @offset`), `config/symbols/std_calls.txt` (decorated name, tab, C++; `name|N` the form for a constant argument N).
 Known: the x86 stack-cookie exit code is fixed only for main (`return 0`); `operator new` with a size the engine lost is written `operator new(0)`.
 

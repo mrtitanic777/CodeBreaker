@@ -253,7 +253,8 @@ struct AsC {
     // is listed in `omitted` as "name: unaccounted".
     std::size_t written = 0;
     std::vector<std::string> omitted;
-    std::size_t stubs = 0;   // of `written`: the functions whose typed tree did not compile and are kept as stubs (their C in a comment)
+    std::size_t kept_as_c = 0;     // of `written`: the functions the C++ could not take, written as C from the typed tree in the companion unit (<name>_c.c, a second entry of `files`)
+    std::size_t kept_raw = 0;      // ... and those C did not take either: the decompiler's own C text, in the companion behind CB_RAW_C (not built yet): the class to bring to zero
 };
 
 // ---- the decompiler -----------------------------------------------------------------------------------------------------

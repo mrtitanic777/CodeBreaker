@@ -2871,6 +2871,16 @@ Recovered Recoverer::layout_and_unit() {
 
     ir::Unit u;
     u.lang = "cpp";
+    u.target = ir::CompilerTarget{};
+    u.target->pointer = static_cast<std::uint32_t>(pointer_ * 8);
+    if (pointer_ == 4 && in_.image != nullptr)   // (a 32-bit program's imports of the system's libraries are called with the callee clearing the stack: stdcall)
+        for (const bool delay : {false, true})
+            for (const formats::pe::ImportModule& m : in_.image->import_table(delay)) {
+                const std::string lib = text::lower(m.module);
+                if (lib.starts_with("api-ms-win-crt") || lib.starts_with("ucrtbase") || lib.starts_with("msvc") || lib.starts_with("vcruntime")) continue;
+                for (const formats::pe::ImportSymbol& sym : m.symbols)
+                    if (sym.name) u.imports.push_back("stdcall:" + *sym.name);
+            }
     u.path = in_.module;
     u.types = std::move(types);
     out.unit = mk_.make(std::move(u));

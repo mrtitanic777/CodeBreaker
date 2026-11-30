@@ -71,9 +71,9 @@ std::optional<std::size_t> error_line(std::string_view line, bool msvc) {
 
 }  // namespace
 
-Verdict check(std::string_view text, bool x86, const stdfs::path& work) { return check_parts(text, 0, {}, x86, work); }
+Verdict check(std::string_view text, bool x86, const stdfs::path& work, bool c_language) { return check_parts(text, 0, {}, x86, work, c_language); }
 
-Verdict check_parts(std::string_view text, std::size_t header_lines, const std::vector<Part>& parts, bool x86, const stdfs::path& work) {
+Verdict check_parts(std::string_view text, std::size_t header_lines, const std::vector<Part>& parts, bool x86, const stdfs::path& work, bool c_language) {
     Verdict v;
     fs::make_dirs(work);
     // where each line of the text starts
@@ -87,11 +87,11 @@ Verdict check_parts(std::string_view text, std::size_t header_lines, const std::
     };
     std::vector<stdfs::path> sources;
     if (parts.empty()) {
-        sources.push_back(work / "check.cpp");
+        sources.push_back(work / (c_language ? "check.c" : "check.cpp"));
         fs::write_text(sources.back(), std::string(text));
     } else {
         for (std::size_t k = 0; k < parts.size(); ++k) {
-            sources.push_back(work / std::format("part{}.cpp", k));
+            sources.push_back(work / ("part" + std::to_string(k) + (c_language ? ".c" : ".cpp")));
             fs::write_text(sources.back(), std::string(lines(1, header_lines)) + std::string(lines(parts[k].first, parts[k].last)));
         }
     }
@@ -108,15 +108,16 @@ Verdict check_parts(std::string_view text, std::size_t header_lines, const std::
     if (const auto vc = vcvars(x86)) {
         std::string list;
         for (const stdfs::path& s : sources) list += "\"" + fs::to_text(s) + "\"" + "\r\n";
-        fs::write_text(work / "check.rsp", list);
-        const stdfs::path bat = work / "check.cmd";
-        fs::write_text(bat, std::format("@echo off" "\r\n" "call \"{}\" >nul" "\r\n" "cl /nologo /std:c++17 /EHsc /utf-8 /w /bigobj /MP8 /Zs @\"{}\"" "\r\n", fs::to_text(*vc), fs::to_text(work / "check.rsp")));
+        fs::write_text(work / (c_language ? "checkc.rsp" : "check.rsp"), list);
+        const stdfs::path bat = work / (c_language ? "checkc.cmd" : "check.cmd");
+        const std::string flags = c_language ? "/TC /std:c11" : "/std:c++17 /EHsc";
+        fs::write_text(bat, std::format("@echo off""\r\n" "call \"{}\" >nul" "\r\n" "cl /nologo {} /utf-8 /w /bigobj /MP8 /Zs @\"{}\"" "\r\n", fs::to_text(*vc), flags, fs::to_text(work / (c_language ? "checkc.rsp" : "check.rsp"))));
         spec.argv = {"cmd", "/c", fs::to_text(bat)};
         v.compiler = "Visual C++";
         msvc = true;
     } else if (const auto cl = clang(); cl && !x86) {
         // (one process for a unit at a time)
-        spec.argv = {fs::to_text(*cl), "-std=c++17", "-fsyntax-only", "-w", "-ferror-limit=0", "-fms-extensions"};
+        spec.argv = {fs::to_text(*cl), c_language ? "-xc" : "-std=c++17", c_language ? "-std=c11" : "-fno-rtti", "-fsyntax-only", "-w", "-ferror-limit=0", "-fms-extensions"};
         for (const stdfs::path& s : sources) spec.argv.push_back(fs::to_text(s));
         v.compiler = "clang++";
     } else {
@@ -131,7 +132,7 @@ Verdict check_parts(std::string_view text, std::size_t header_lines, const std::
             // (the unit it names: `part3.cpp(12)`, the last name before the line)
             std::size_t k = 0;
             if (!parts.empty()) {
-                const std::size_t dot = l.find(".cpp(");
+                const std::size_t dot = l.find(c_language ? ".c(" : ".cpp(");
                 const std::size_t at = dot == std::string_view::npos ? dot : l.rfind("part", dot);
                 if (at != std::string_view::npos) k = text::parse_int<std::size_t>(l.substr(at + 4, dot - at - 4), 10).value_or(0);
             }
