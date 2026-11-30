@@ -309,6 +309,7 @@ NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::fil
         }
     }
     const bool trace = fs::get_env("CB_CPP_CHECK_TRACE").has_value();
+    std::map<std::string, std::string> why_raw;
     // (what the writer cannot write as C++ is the companion's already: the first writing took it)
     if (check_on) {
         for (int round = 0; round < 40; ++round) {
@@ -341,12 +342,25 @@ NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::fil
             }
             for (const std::size_t line : cc.error_lines) {
                 const auto it = std::find_if(out.c_spans.begin(), out.c_spans.end(), [&](const native::Span& sp) { return sp.first <= line && line <= sp.last; });
-                if (it != out.c_spans.end() && options.as_text.insert(it->name).second) more = true;
+                if (it != out.c_spans.end() && options.as_text.insert(it->name).second) {
+                    more = true;
+                    for (const auto& [at, message] : cc.messages)
+                        if (at == line) {
+                            why_raw[it->name] = message;   // (what the C compiler said of the first error of the function)
+                            break;
+                        }
+                }
             }
             result.members_failing = failing_members.size();
             if (!more) break;
             out = native::write(units, options);
         }
+    }
+    if (const auto keep = fs::get_env("CB_CPP_CHECK_KEEP")) {   // (why each function is kept raw: what the C compiler said, or why the writer would not)
+        std::string reasons;
+        for (const std::string& d : out.declined) reasons += d + "\n";
+        for (const auto& [name, message] : why_raw) reasons += name + ": " + message + "\n";
+        fs::write_text(fs::from_text(*keep) / "raw_reasons.txt", reasons);
     }
     if (const auto keep = fs::get_env("CB_CPP_CHECK_KEEP")) {   // (what the companion would be if C took every function the C++ did not: for whoever studies why it does not)
         native::Options all = options;

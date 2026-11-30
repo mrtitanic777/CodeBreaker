@@ -146,16 +146,19 @@ A program written in C++ comes back as a `.cpp` whatever its size, with every fu
 
 Measured (the snapshot build; "kept as C" = the companion's functions, of which "raw" are tier 3): zoo, catches and strings (x64 and x86; zoo and catches at /O2 too; strings at /Od) compile with the companion linked
 beside the C++ and behave the same as the originals (`engine.native_cpp.*`). Functions written / kept as C / raw: zoo x64 /Od 58 / 0 / 0, zoo x86 /O2 63 / 4 / 3, strings x64 /Od 55 / 0 / 0, strings x86 /Od 61 / 5 / 4,
-msvc2017_mixed (x86, 1,406 functions) 1,400 / 77 / 49 (5.5% in the companion, 3.5% raw), Sea of Thieves' launcher (6,312 functions) 6,265 / 599 / 335 (9.6% in the companion, 5.3% raw; the C++ compiles with Visual C++
-`/Zs`, so does the companion; 5 rounds). Time on the launcher: 1 min 35 s the first time the compiler reads it (the engine's decompile cached), 14 s again (the verdict is kept). The failure classes of the raw functions,
-from msvc2017_mixed: a dereference of what the program keeps as a number (the C writer's types are the engine's), SIMD operations on 16- and 32-byte values (arrays that C cannot assign), a cast to an array type, a `try`
-(C has none), a member called from C. errors.cpp (classes without virtuals) compiles and does not behave the same yet (open item 3).
+msvc2017_mixed (x86, 1,406 functions) 1,400 / 55 / 19 (3.9% in the companion, 1.4% raw; was 77 / 49), Sea of Thieves' launcher (6,312 functions) 6,265 / 481 / 162 (7.7% in the companion, 2.6% raw; was 599 / 335; the C++
+and the companion both compile with Visual C++ `/Zs`; 5 rounds, 2 min 37 s with the engine's decompile cached). What took them down: a member read through the structure the program writes (a name's first version is the one
+printed, so the expression's own record is no guide), an implicit conversion between a number and a pointer written out, `true` and `false` in C, a math or string function of the library no longer taken for an instruction.
+What is left raw, from `CB_CPP_CHECK_KEEP=<dir>` (`raw_reasons.txt`): of msvc2017_mixed's 19, 14 call a vector or x87 operation the engine names as a function (`pshuflw`, `vpcmpeqb_avx2`, `f2xm1`, `fscale`, `roundsd`,
+`cpuid_basic_info`) -- the C runtime's own SIMD variants of `memchr` and `strlen`, which are the library's to identify by signature, not to write -- and 5 hold a cast to an array type, an array assignment or a `try`. errors.cpp (classes without virtuals) compiles and does not behave the same yet (open item 3).
 
 ### Hand-over: native C++ (2026-11-29)
 
 Open, in this order:
-1. Bring "kept raw" to zero (5% of the launcher): the failure classes above, in the writer (C mode) and in the typed C++; a second look at reusing the Sea of Thieves session's `c_text_x64` machinery (`as_cpp_function`, the C++
-   header of `compilable_x64`, which its win64 lane builds with) for the functions that stay raw: it compiles the engine's own text as C++.
+1. Bring "kept raw" to zero (2.6% of the launcher). The Sea of Thieves session's `c_text_x64` machinery (`as_cpp_function`, the C++ header of `compilable_x64`) was looked at and not wired in: its header reads globals and
+   imports at the original image's absolute addresses (it builds beside the original), so a standalone program built from it would read the wrong memory, silently. What is left: the SIMD and x87 functions (identify the
+   C runtime's variants by signature in `config/symbols/runtime_signatures.json`, or give 16- and 32-byte values a struct type with the instructions as `<immintrin.h>` calls), array casts and assignments (a struct
+   wrapper), `try` in C (stays C++), a member called from C (an `extern "C"` shim per member).
 2. /O2: the string/vector members are inlined (the /O2 probe `probe/build_probe_o2.cmd` identifies 4-6 functions only; do not commit its rows, knowledge.* pins the counts). strings_x64_O2 compiles
    but does not behave the same: stack and return-address tricks of raw /O2 code. Needs an idiom pass in L2 that rewrites the small-string and growth sequences to std:: calls.
 3. Classes without virtuals (no RTTI): group by the `this` register; then errors.cpp end to end on four builds (it compiles on x64 /Od and does not behave the same).

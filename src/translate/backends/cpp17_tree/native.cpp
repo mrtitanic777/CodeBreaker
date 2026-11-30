@@ -9,6 +9,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <regex>
 #include <set>
 #include <variant>
 
@@ -386,7 +387,9 @@ void Writer::collect_externals() {
         if (!declared.contains(n) && !builtin.contains(n) && !intrinsic(n)) {
             extern_functions_.insert(n);
             // (a name of lower case letters that is not the library's, nor an import's: the engine's word for a processor instruction)
-            if (!n.empty() && n[0] >= 'a' && n[0] <= 'z' && !stdcall_.contains(n) && n.find_first_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ") == std::string::npos) pseudo_.insert(n);
+            // (a processor instruction the engine writes as a function: a vector or x87 operation, cpuid; no library has a function of that name)
+            static const std::regex instruction(R"(^(v(p[a-z0-9_]+|mov[a-z0-9_]*|cvt[a-z0-9_]*|zeroupper|zeroall|perm[a-z0-9_]*|blend[a-z0-9_]*|broadcast[a-z0-9_]*|fmadd[a-z0-9_]*|insert[a-z0-9_]*|extract[a-z0-9_]*|gather[a-z0-9_]*)|p(add|sub|mul|and|or|xor|cmp|min|max|abs|avg|sad|shuf|sll|srl|sra|ack|unpck|mov|ext|ins|test|align|hadd|sign|blend)[a-z0-9]*|(add|sub|mul|div|max|min|sqrt|rcp|rsqrt|and|andn|or|xor|cmp|round|cvt[a-z0-9]*|cvtt[a-z0-9]*|comi|ucomi|shuf|unpck[hl]|movm|movh|movl|blend|dp|hadd|hsub|pack[a-z]*|aes[a-z]*|sha[a-z0-9]*|pclmul[a-z]*|crc32)(ps|pd|ss|sd|dq|qdq)?|f2xm1|fscale|fyl2x|fyl2xp1|fptan|fpatan|fsin|fcos|fsincos|fprem1?|frndint|fxam|fchs|fabs|cpuid[a-z0-9_]*|xgetbv|rdtscp?|rdrand|rdseed|lzcnt|tzcnt|popcnt|bswap|[a-z]*_avx2?|[a-z]*_sse[0-9]*|[a-z]*_avx512[a-z]*)$)");
+            if (!n.starts_with("sub_") && !n.starts_with("func_0x") && !builtin.contains(n) && !stdcall_.contains(n) && std::regex_match(n, instruction)) pseudo_.insert(n);
         }
     for (const std::string& n : used)
         if (!declared.contains(n) && !called.contains(n) && !builtin.contains(n) && !intrinsic(n) && n != "_" && n.find("::") == std::string::npos) {
@@ -858,7 +861,12 @@ std::string Writer::cast_text(Node* e) {
             if (!from && nm->sym)
                 if (const auto it = local_types_.find(nm->sym->name); it != local_types_.end()) from = it->second;
         }
-    if (c.implicit) return expr(c.x, kUnary);
+    if (const TypeP better = type_of(c.x)) from = better;   // (what the operand is as written: a member is what its structure declares)
+    if (c.implicit) {   // (an implicit conversion between a number and a pointer is the compiler's to make in the engine's C, not C++'s: written out)
+        const TypeP have = type_of(c.x);
+        const auto addressy = [](const TypeP& t) { return t && (is_ptr(t) || is_fnptr(t) || std::holds_alternative<ir::ArrayType>(t->body)); };
+        if (!(to && have && addressy(to) != addressy(have) && (is_prim(have) || is_scalar_class(have) || is_prim(to) || is_scalar_class(to) || addressy(have)))) return expr(c.x, kUnary);
+    }
     const std::string t = type_text(to);
     if (const std::string vc = value_call(c.x); !vc.empty()) {
         return mk_cast(t, vc);
@@ -902,9 +910,14 @@ TypeP Writer::type_of(Node* n) {
         if (of)
             if (const auto* p = std::get_if<ir::PtrType>(&of->body)) of = p->to;
         if (of)
-            if (const auto* r = std::get_if<ir::RecordType>(&of->body))
-                for (const ir::RecordField& f : r->fields)
+            if (const auto* r = std::get_if<ir::RecordType>(&of->body)) {
+                // (a structure of that name is written once, whichever function's version came first: the member is what that one declares)
+                const ir::RecordType* written = r;
+                if (r->name)
+                    if (const auto it = records_.find(*r->name); it != records_.end()) written = it->second;
+                for (const ir::RecordField& f : written->fields)
                     if (!f.pad && f.name == sel->sym->name && f.type) return f.type;
+            }
     }
     if (const auto* call = ir::get<ir::Call>(n); call != nullptr && !call->sym && call->target != nullptr)   // (a call of a function the program has: what that function returns)
         if (const auto* tn = ir::get<ir::Name>(call->target); tn != nullptr && tn->sym)
@@ -1450,6 +1463,8 @@ void Writer::write_c_unit() {
     line("typedef unsigned long long uint64_t;");
     line(word_ == "uint32_t" ? "typedef unsigned int uintptr_t, size_t;" : "typedef unsigned long long uintptr_t, size_t;");
     line("typedef unsigned char bool;");
+    line("#define true 1");
+    line("#define false 0");
     line("void *memcpy(void *, const void *, size_t);");
     line("void *memmove(void *, const void *, size_t);");
     line("void *memset(void *, int, size_t);");

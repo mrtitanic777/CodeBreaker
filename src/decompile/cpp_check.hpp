@@ -19,6 +19,7 @@ struct Verdict {
     bool ran = false;
     bool complete = true;
     std::vector<std::size_t> error_lines;
+    std::vector<std::pair<std::size_t, std::string>> messages;   // each error: its line of the whole text, and what the compiler said
     std::string compiler;   // what read it ("Visual C++", "clang++"), for the trace
     std::string log;        // its messages
 };

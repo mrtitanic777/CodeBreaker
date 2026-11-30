@@ -136,7 +136,12 @@ Verdict check_parts(std::string_view text, std::size_t header_lines, const std::
                 const std::size_t at = dot == std::string_view::npos ? dot : l.rfind("part", dot);
                 if (at != std::string_view::npos) k = text::parse_int<std::size_t>(l.substr(at + 4, dot - at - 4), 10).value_or(0);
             }
-            found.insert(whole_line(std::min(k, parts.empty() ? std::size_t{0} : parts.size() - 1), *n));
+            const std::size_t at_line = whole_line(std::min(k, parts.empty() ? std::size_t{0} : parts.size() - 1), *n);
+            found.insert(at_line);
+            if (v.messages.size() < 20000) {
+                const std::size_t e = l.find("error ");
+                v.messages.emplace_back(at_line, std::string(e == std::string_view::npos ? l : l.substr(e)));
+            }
         }
         if (l.find("C1003") != std::string_view::npos || l.find("error count exceeds") != std::string_view::npos) v.complete = false;
     }
