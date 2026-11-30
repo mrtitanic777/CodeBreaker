@@ -217,8 +217,9 @@ the program's (or `toString`, `equals`, `hashCode`) is `override`, statics live 
 increment used as a value, a `continue` in a `for` that has an update, a labelled block that is not a loop, generics of the program, lambdas with statements, `String.split`, `String.indexOf` of a character code,
 records and the C# the rule set does not carry (structs, delegates, `using`, unsigned integers, `String.Join`/`Compare`). **Proved by running**: kotlinc 2.4.21 (the project's `toolchains/kotlin`, found from the working
 folder upwards; `CB_KOTLINC` or the PATH override it) builds the files with `-include-runtime` and the JVM runs `MainKt`. `translate conform --backend kotlin`: 9 agree (`inheritance`, `virtual_dispatch`,
-`exceptions`, `integer_widths`, `integer_overflow`, `floating_point`, `varargs`, `recursion`, `procedural`, all from Java), 25 are refused, none wrong, none fail to compile (C# programs are all refused by the rule set or the
-back end). `translate.kotlin_l2.*`: golden text of the corpus (control, numbers, text, errors, shapes, calc, mix, names, zoo, bank) and the conformance rows. **Run**: `codebreaker translate conform --backend kotlin
+`exceptions`, `integer_widths`, `integer_overflow`, `floating_point`, `varargs`, `recursion`, `procedural`, all from Java), 25 are refused, none wrong, none fail to compile (the C# programs of the conformance corpus are all refused by the rule set or the
+back end). `translate.kotlin_l2.*`: golden text (control, numbers, text, errors, shapes, calc, mix, names, zoo, bank), the conformance rows, and the C# programs of `tests/translate/corpus` built
+with kotlinc and run beside the C# run (`the_csharp_programs_are_built_with_kotlinc_and_agree`: numbers, text, errors and shapes agree; control is refused: an array of objects made by size). **Run**: `codebreaker translate conform --backend kotlin
 [--details]`; `CB_KEEP_SRC=<folder>` keeps the Kotlin written. **Detector**: a class file with `Lkotlin/Metadata;` or `kotlin/jvm/internal/Intrinsics` names the `kotlin` back end (`signatures.txt`).
 
 **Scala** (`translate/backends/scala_l2`). Java programs, and C# ones through `rules/csharp_java`, written as Scala 3 for the JVM, one `Name.scala` for each top-level class. A class has one primary constructor (a class with several is
@@ -229,7 +230,8 @@ closed with `;` so Scala does not read it as an anonymous class body. **Refusals
 several constructors, generics, lambdas with statements, labelled break/continue, a class named like a Scala type (`Unit`, `Int` ...), and the library members the rule set has no word for (`String.Compare`).
 **Proved by running**: Scala 3.10.1 (the project's `toolchains/scala`; `CB_SCALAC` or the PATH override it; `-color:never`) compiles the files and the JVM runs the main object beside the Scala library jar.
 `translate conform --backend scala`: 11 agree (`inheritance`, `exceptions`, `integer_widths`, `integer_overflow`, `floating_point`, `strings`, `arrays_dynamic`, `arrays_multidim`, `varargs`, `recursion`,
-`procedural`, all from Java), 23 are refused, none wrong, none fail to compile; the C# programs are proved as golden text only (`translate.scala_l2.*`: the corpus written, or the reason it is declined). **Run**:
+`procedural`, all from Java), 23 are refused, none wrong, none fail to compile; `translate.scala_l2.*`: golden text and the C# programs of `tests/translate/corpus` built with scalac and run beside the C# run (`the_csharp_programs_are_built_with_scalac_and_agree`: numbers, text, errors
+and shapes agree; control is refused: a for with both a break and a continue). **Run**:
 `codebreaker translate conform --backend scala [--details]`; `CB_KEEP_SRC=<folder>` keeps the Scala written. **Detector**: a class file with `scala/reflect/ScalaSignature` (or `scala/Predef$`,
 `ScalaInlineInfo`) names the `scala` back end (`signatures.txt`).
 

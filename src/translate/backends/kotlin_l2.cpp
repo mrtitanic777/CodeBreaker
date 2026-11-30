@@ -390,7 +390,7 @@ private:
         else if (!is_static && !in_interface && !has(d.mods, "final") && !has(d.mods, "private") && !has(d.mods, "static")) head += has(c.mods, "final") ? "" : "open ";
         if (has(d.mods, "private")) head = "private ";
         else if (has(d.mods, "protected")) head = "protected " + head;
-        if (abstract_method && !in_interface) head = std::string(has(d.mods, "protected") ? "protected " : "") + "abstract ";
+        if (abstract_method && !in_interface) head = std::string(has(d.mods, "protected") ? "protected " : "") + (!is_static && overrides(c, d.name.value_or(""), d.params.size()) ? "abstract override " : "abstract ");
         const std::string result = is_void(d.ret) ? std::string() : ": " + type_text(d.ret);
         if (is_static) line("@JvmStatic");
         if (abstract_method) {

@@ -1,12 +1,15 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of the Scala back end (scala_l2): Java programs written as Scala, held to golden text (scalac is not installed here: where CB_SCALAC or the PATH has it, the
-// programs are also built and run beside the JVM's output). A program the back end cannot write is declined with its reason.
+// Tests of the Scala back end (scala_l2): Java programs written as Scala, held to golden text and, where scalac is installed (toolchains/scala, CB_SCALAC or the PATH), built and run beside the
+// reference. A program the back end cannot write is declined with its reason.
 #include "translate/backends/scala_l2.hpp"
 
 #include <iostream>
 
 #include "base/config.hpp"
 #include "core/fs.hpp"
+#include "core/process.hpp"
+#include "java/jar.hpp"
+#include "translate/dotnet/judge.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
@@ -69,6 +72,71 @@ std::vector<sir::Node*> st_frozen(cb::Arena& arena, const std::string& name, con
     return units;
 }
 
+namespace dj = cb::translate::dotnet::judge;
+
+// A C# program of the corpus, restated as Java (rules/csharp_java), written as Scala, built with scalac, run on the JVM and compared with the C# run. "" when they agree (or when
+// scalac, a JDK or the .NET SDK is missing), else why not (a refusal begins "declined").
+std::string st_build_compare(const std::string& name, const char* source) {
+    const auto scalac = sl::find_scalac();
+    const auto java = cb::java::jar::find_java({});
+    const auto sdk = cb::translate::dotnet::Sdk::find();
+    if (!scalac || !java || !sdk) return "";
+    cb::Arena arena;
+    std::vector<sir::Node*> units = st_frozen(arena, name, source);
+    std::vector<sl::File> files;
+    try {
+        files = sl::files(units);
+    } catch (const sl::Decline& d) {
+        return std::string("declined: ") + d.what();
+    }
+    const stdfs::path input = cb::testing::data_path(std::string("../tests/translate/corpus/") + source);
+    const stdfs::path work = cb::testing::data_path("../work/translate-file-tests/scala-run-" + name);
+    std::error_code ec;
+    stdfs::remove_all(work, ec);
+    cb::process::ProcessSpec build;
+    build.argv = {cb::fs::to_text(*scalac), "-color:never", "-nowarn", "-d", cb::fs::to_text(work / "classes")};
+    cb::fs::make_dirs(work / "classes");
+    for (const sl::File& f : files) {
+        cb::fs::write_text(work / "src" / cb::fs::from_text(f.path), f.text);
+        build.argv.push_back(cb::fs::to_text(work / "src" / cb::fs::from_text(f.path)));
+    }
+    build.err = cb::process::Capture::Merge;
+    build.timeout = std::chrono::seconds(600);
+    const cb::process::ProcessResult built = cb::process::run(build);
+    if (built.exit_code != 0) return "does not compile: " + dj::first_errors(std::string(cb::as_text(built.out)));
+    std::string main;
+    for (sir::Node* node : units) {
+        const auto* unit = sir::get<sir::Unit>(node);
+        for (sir::Node* type : unit->types)
+            if (const auto* c = sir::get<sir::ClassDecl>(type))
+                for (sir::Node* m : c->members)
+                    if (const auto* d = sir::get<sir::MethodDecl>(m); d != nullptr && d->name == "main" && d->sym && d->sym->is_static && main.empty())
+                        main = (unit->package && !unit->package->empty() ? *unit->package + "." : std::string()) + c->name.value_or("");
+    }
+    if (main.empty()) return "declined: no main to run";
+    const stdfs::path lib = scalac->parent_path().parent_path() / "lib" / "scala.jar";
+    cb::process::ProcessSpec run;
+    run.argv = {cb::fs::to_text(*java), "-cp", cb::fs::to_text(work / "classes") + ";" + cb::fs::to_text(lib), main};
+    run.timeout = std::chrono::seconds(60);
+    const cb::process::ProcessResult ran = cb::process::run(run);
+    dj::Run translation;
+    translation.ok = true;
+    translation.exit = ran.timed_out ? std::nullopt : std::optional<std::uint32_t>(ran.exit_code);
+    translation.out = std::string(cb::as_text(ran.out));
+    translation.err = std::string(cb::as_text(ran.err));
+    const dj::Run original = dj::csharp(dj::CSharpToolchain::of(*sdk), {input}, work / "cs");
+    const dj::Judgement j = dj::compare(original, translation);
+    stdfs::remove_all(work, ec);
+    return j.verdict == dj::Verdict::Equivalent ? std::string() : std::string(dj::word(j.verdict)) + ": " + j.detail;
+}
+
+// The program built and run: it agrees with the C# program, or it is refused with a reason (never wrong, never rejected by scalac).
+void st_agrees_or_declined(const std::string& name, const char* source) {
+    const std::string why = st_build_compare(name, source);
+    std::cerr << name << " as Scala: " << (why.empty() ? std::string("agrees") : why.substr(0, 1200)) << std::endl;
+    CB_CHECK(why.empty() || why.starts_with("declined"));
+}
+
 }  // namespace
 
 CB_TEST("translate.scala_l2.control", [] {
@@ -90,6 +158,14 @@ CB_TEST("translate.scala_l2.errors", [] {
 CB_TEST("translate.scala_l2.shapes", [] {
     cb::Arena arena;
     st_golden("shapes", st_frozen(arena, "shapes", "csharp/Shapes.cs"));
+});
+
+CB_TEST("translate.scala_l2.the_csharp_programs_are_built_with_scalac_and_agree", [] {
+    st_agrees_or_declined("control", "csharp_java/Control.cs");
+    st_agrees_or_declined("numbers", "csharp_java/Numbers.cs");
+    st_agrees_or_declined("text", "csharp_java/Text.cs");
+    st_agrees_or_declined("errors", "csharp_java/Errors.cs");
+    st_agrees_or_declined("shapes", "csharp/Shapes.cs");
 });
 
 CB_TEST("translate.scala_l2.bank", [] {
