@@ -186,18 +186,18 @@ private:
         if (c == nullptr) decline("a member that is not a class");
         const std::string kind = c->kind.value_or("class");
         if (kind != "class" && kind != "interface" && kind != "enum") decline("a " + kind);
-        if (!c->tparams.empty() || !c->typeparams.empty()) decline("a generic class");
         if (c->name.value_or("").empty()) decline("an anonymous class");
+        if (!c->tparams.empty() || !c->typeparams.empty()) no_calls_on_type_variables(node);
         const ir::ClassDecl* saved = self_;
         self_ = c;
         const std::string name = ident(c->name.value_or("?"));
         std::string head;
         if (kind == "interface") {
-            head = "interface " + name;
+            head = "interface " + name + tparams_text(c->tparams, c->typeparams);
         } else if (kind == "enum") {
             head = "enum class " + name;
         } else {
-            head = std::string(has(c->mods, "abstract") ? "abstract " : has(c->mods, "final") ? "" : "open ") + "class " + name;
+            head = std::string(has(c->mods, "abstract") ? "abstract " : has(c->mods, "final") ? "" : "open ") + "class " + name + tparams_text(c->tparams, c->typeparams);
         }
         std::vector<std::string> supers;
         std::string base_ctor;
@@ -300,6 +300,30 @@ private:
         return {};
     }
 
+    // `<T : Any>` or `<T : Bound>`: a Kotlin type parameter has no null unless it says so (the Java programs here do not use one)
+    std::string tparams_text(const std::vector<ir::Node*>& tp, const std::vector<std::string>& names) {
+        std::string out;
+        if (!tp.empty()) {
+            for (const ir::Node* n : tp) {
+                const auto* t = ir::get<ir::TypeParam>(n);
+                if (t == nullptr) decline("a type parameter that is not a name");
+                if (!t->bounds.empty()) decline("a bounded type parameter (a bound has not been proved yet)");
+                out += std::string(out.empty() ? "" : ", ") + t->name.value_or("T") + " : " + (t->bounds.empty() ? std::string("Any") : type_text(t->bounds[0]));
+            }
+        } else {
+            for (const std::string& n : names) out += std::string(out.empty() ? "" : ", ") + n + " : Any";
+        }
+        return out.empty() ? out : "<" + out + ">";
+    }
+
+    // a value of a type parameter has only what Object has (the bounds of a Java type parameter are not carried): a call on one would need the bound
+    static void no_calls_on_type_variables(ir::Node* root) {
+        for (ir::Node* x : ir::walk(root))
+            if (const auto* c = ir::get<ir::Call>(x); c != nullptr && c->target != nullptr && c->target->type && std::holds_alternative<ir::TypeVarType>(c->target->type->body) && c->sym &&
+                                                         c->sym->name != "toString" && c->sym->name != "equals" && c->sym->name != "hashCode")
+                decline("a call on a value of a type parameter (its bound is not carried)");
+    }
+
     void field(const ir::FieldDecl& f) {
         if (has(f.mods, "volatile") || has(f.mods, "transient")) decline("a volatile or transient field");
         const std::string vis = has(f.mods, "private") ? "private " : has(f.mods, "protected") ? "protected " : "";
@@ -375,7 +399,9 @@ private:
     }
 
     void method(const ir::ClassDecl& c, const ir::MethodDecl& d, bool is_static = false) {
-        if (!d.tparams.empty() || !d.typeparams.empty()) decline("a generic method");
+        const std::string generic = tparams_text(d.tparams, d.typeparams);
+        if (!generic.empty())
+            for (ir::Node* st : ir::statements(d.body)) no_calls_on_type_variables(st);
         if (has(d.mods, "synchronized") || has(d.mods, "native")) decline("a synchronized or native method");
         const std::string name = ident(d.name.value_or("?"));
         const bool in_interface = c.kind.value_or("") == "interface";
@@ -389,10 +415,10 @@ private:
         const std::string result = is_void(d.ret) ? std::string() : ": " + type_text(d.ret);
         if (is_static) line("@JvmStatic");
         if (abstract_method) {
-            line(head + "fun " + name + "(" + params_text(d) + ")" + result);
+            line(head + "fun " + (generic.empty() ? "" : generic + " ") + name + "(" + params_text(d) + ")" + result);
             return;
         }
-        line(head + "fun " + name + "(" + params_text(d) + ")" + result + " {");
+        line(head + "fun " + (generic.empty() ? "" : generic + " ") + name + "(" + params_text(d) + ")" + result + " {");
         ++depth_;
         ret_type_ = d.ret;
         body(d);

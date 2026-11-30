@@ -187,10 +187,10 @@ private:
         if (c == nullptr) decline("a member that is not a class");
         const std::string kind = c->kind.value_or("class");
         if (kind != "class" && kind != "interface" && kind != "enum") decline("a " + kind);
-        if (!c->tparams.empty() || !c->typeparams.empty()) decline("a generic class");
         if (c->name.value_or("").empty()) decline("an anonymous class");
         for (const char* own : {"Unit", "Any", "AnyRef", "AnyVal", "Nothing", "Null", "Int", "Long", "Short", "Byte", "Char", "Float", "Double", "Boolean", "String", "Array", "Option", "List", "Seq", "Map", "Set", "Either", "Some", "None"})
             if (c->name.value_or("") == own) decline("a class named " + std::string(own) + " (the name of a Scala type)");
+        if (!c->tparams.empty() || !c->typeparams.empty()) no_calls_on_type_variables(node);
         const std::string name = ident(c->name.value_or("?"));
         std::vector<const ir::MethodDecl*> ctors;
         std::vector<ir::Node*> statics;
@@ -203,10 +203,10 @@ private:
         if (kind == "interface") {
             std::vector<ir::TypeP> all = c->implements;
             if (c->extends) all.insert(all.begin(), c->extends);
-            head = "trait " + name;
+            head = "trait " + name + tparams_text(c->tparams, c->typeparams);
             for (std::size_t i = 0; i < all.size(); ++i) supers += (i == 0 ? " extends " : " with ") + type_text(all[i]);
         } else {
-            head = kind == "enum" ? "enum " + name : std::string(has(c->mods, "abstract") ? "abstract " : has(c->mods, "final") ? "" : "open ") + "class " + name;
+            head = kind == "enum" ? "enum " + name : std::string(has(c->mods, "abstract") ? "abstract " : has(c->mods, "final") ? "" : "open ") + "class " + name + tparams_text(c->tparams, c->typeparams);
             ctor_names_.clear();
             if (!ctors.empty()) {
                 // the constructor's parameters are the class's: named apart from the fields (a Scala class cannot have a parameter and a var of one name)
@@ -306,7 +306,32 @@ private:
                 default: return "0";
             }
         }
+        if (t && std::holds_alternative<ir::TypeVarType>(t->body)) return "null.asInstanceOf[" + type_text(t) + "]";
         return "null";
+    }
+
+    // `[T]` or `[T <: Bound]`
+    std::string tparams_text(const std::vector<ir::Node*>& tp, const std::vector<std::string>& names) {
+        std::string out;
+        if (!tp.empty()) {
+            for (const ir::Node* n : tp) {
+                const auto* t = ir::get<ir::TypeParam>(n);
+                if (t == nullptr) decline("a type parameter that is not a name");
+                if (!t->bounds.empty()) decline("a bounded type parameter (a bound has not been proved yet)");
+                out += std::string(out.empty() ? "" : ", ") + t->name.value_or("T") + (t->bounds.empty() ? std::string() : " <: " + type_text(t->bounds[0]));
+            }
+        } else {
+            for (const std::string& n : names) out += std::string(out.empty() ? "" : ", ") + n;
+        }
+        return out.empty() ? out : "[" + out + "]";
+    }
+
+    // a value of a type parameter has only what Object has (the bounds of a Java type parameter are not carried): a call on one would need the bound
+    static void no_calls_on_type_variables(ir::Node* root) {
+        for (ir::Node* x : ir::walk(root))
+            if (const auto* c = ir::get<ir::Call>(x); c != nullptr && c->target != nullptr && c->target->type && std::holds_alternative<ir::TypeVarType>(c->target->type->body) && c->sym &&
+                                                         c->sym->name != "toString" && c->sym->name != "equals" && c->sym->name != "hashCode")
+                decline("a call on a value of a type parameter (its bound is not carried)");
     }
 
     void field(const ir::FieldDecl& f) {
@@ -383,13 +408,15 @@ private:
     }
 
     void method(const ir::ClassDecl& c, const ir::MethodDecl& d, bool is_static = false) {
-        if (!d.tparams.empty() || !d.typeparams.empty()) decline("a generic method");
+        const std::string generic = tparams_text(d.tparams, d.typeparams);
+        if (!generic.empty())
+            for (ir::Node* st : ir::statements(d.body)) no_calls_on_type_variables(st);
         if (has(d.mods, "synchronized") || has(d.mods, "native")) decline("a synchronized or native method");
         std::string name = ident(d.name.value_or("?"));
         const bool abstract_method = !ir::present(d.body);
         std::string head = has(d.mods, "private") ? "private " : has(d.mods, "protected") ? "protected " : "";
         if (!is_static && overrides(c, d.name.value_or(""), d.params.size())) head += "override ";
-        const std::string signature = "def " + name + "(" + params_text(d) + "): " + type_text(d.ret);
+        const std::string signature = "def " + name + generic + "(" + params_text(d) + "): " + type_text(d.ret);
         if (abstract_method) {
             line(head + signature);
             return;

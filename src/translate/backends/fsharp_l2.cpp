@@ -176,6 +176,22 @@ private:
         return pkg.empty() ? base : pkg + "." + base;
     }
 
+    // `<'T, 'U>`: a type parameter with a constraint is declined
+    std::string tparams_text(const std::vector<ir::Node*>& tp, const std::vector<std::string>& names) {
+        std::string out;
+        if (!tp.empty()) {
+            for (const ir::Node* n : tp) {
+                const auto* t = ir::get<ir::TypeParam>(n);
+                if (t == nullptr) decline("a type parameter that is not a name");
+                if (!t->bounds.empty() || !t->flags.empty()) decline("a type parameter with a constraint");
+                out += std::string(out.empty() ? "" : ", ") + "'" + t->name.value_or("T");
+            }
+        } else {
+            for (const std::string& n : names) out += std::string(out.empty() ? "" : ", ") + "'" + n;
+        }
+        return out.empty() ? out : "<" + out + ">";
+    }
+
     std::string type_text(const ir::TypeP& t) {
         if (is_void(t)) return "unit";
         if (const auto* p = prim_of(t)) return prim_text(*p);
@@ -190,6 +206,7 @@ private:
             }
             return name;
         }
+        if (const auto* v = std::get_if<ir::TypeVarType>(&t->body)) return "'" + v->name;
         if (const auto* a = std::get_if<ir::ArrayType>(&t->body)) {
             if (a->rank != 1) decline("a rectangular array");
             return type_text(a->elem) + "[]";
@@ -204,7 +221,7 @@ private:
         if (c == nullptr) decline("a top-level member that is not a type");
         const std::string kind = c->kind.value_or("class");
         if (kind != "class" && kind != "interface" && kind != "enum") decline("a " + kind + " (value types, records and delegates are not carried)");
-        if (!c->tparams.empty() || !c->typeparams.empty()) decline("a generic class");
+        const std::string generic_class = tparams_text(c->tparams, c->typeparams);
         const std::string name = flat(c->qname.value_or(c->name.value_or("?")));
         self_ = c;
         if (kind == "enum") {
@@ -222,7 +239,7 @@ private:
         }
         if (kind == "interface") {
             line("[<AllowNullLiteral>]");
-            line("type " + name + " =");
+            line("type " + name + generic_class + " =");
             ++depth_;
             bool any = false;
             for (const std::string& base : bases_of(*c, true)) line("inherit " + base), any = true;
@@ -266,7 +283,7 @@ private:
             line("[<AllowNullLiteral>]");
             if (has(c->mods, "abstract")) line("[<AbstractClass>]");
         }
-        line("type " + name + (is_static_class ? " =" : " ="));
+        line("type " + name + generic_class + " =");
         ++depth_;
         std::string base;
         if (const auto* e = class_of(c->extends); e != nullptr && e->name != "System.Object") {
@@ -452,7 +469,7 @@ private:
 
     void method(const ir::ClassDecl& c, const ir::MethodDecl& d) {
         if (has(d.mods, "async") || has(d.mods, "iterator")) decline("an async or iterator method");
-        if (!d.tparams.empty() || !d.typeparams.empty()) decline("a generic method");
+        const std::string generic = tparams_text(d.tparams, d.typeparams);
         const std::string name = ident(d.name.value_or("?"));
         const bool is_static = d.sym && d.sym->is_static;
         const bool is_abstract = has(d.mods, "abstract");
@@ -465,7 +482,7 @@ private:
             return;
         }
         if (is_virtual) line("abstract " + name + ": " + signature(d));
-        const std::string head = std::string(is_static ? "static member " : is_virtual ? "default " : is_override ? "override " : "member ") + priv + (is_static ? "" : "this.") + name +
+        const std::string head = std::string(is_static ? "static member " : is_virtual ? "default " : is_override ? "override " : "member ") + priv + (is_static ? "" : "this.") + name + generic +
                                  "(" + param_list(d) + ") : " + type_text(d.ret) + " =";
         (void)self;
         line(head);
