@@ -1,0 +1,118 @@
+==== app.adb
+--  written by CodeBreaker's Ada back end
+with Ada.Text_IO;
+with Ada.Command_Line;
+with Ada.Strings.Unbounded;
+use Ada.Strings.Unbounded;
+
+procedure App is
+    type Tag_Color is (Color);
+    type Obj_Color;
+    type Ref_Color is access Obj_Color;
+    type Obj_Color is record
+        Cb_Tag : Tag_Color;
+        f_Color_cb_name : Unbounded_String := Null_Unbounded_String;
+        f_Color_cb_ordinal : Integer := 0;
+    end record;
+    type Tag_Planet is (Planet);
+    type Obj_Planet;
+    type Ref_Planet is access Obj_Planet;
+    type Obj_Planet is record
+        Cb_Tag : Tag_Planet;
+        f_Planet_cb_name : Unbounded_String := Null_Unbounded_String;
+        f_Planet_cb_ordinal : Integer := 0;
+    end record;
+    type Arr_Ref_Color is array (Natural range <>) of Ref_Color;
+    type Ref_Ref_Color is access Arr_Ref_Color;
+    type Arr_Ref_Planet is array (Natural range <>) of Ref_Planet;
+    type Ref_Ref_Planet is access Arr_Ref_Planet;
+    Color_Red : Ref_Color := null;
+    Color_Green : Ref_Color := null;
+    Color_Blue : Ref_Color := null;
+    Color_values : Ref_Ref_Color := null;
+    Planet_Small : Ref_Planet := null;
+    Planet_Big : Ref_Planet := null;
+    Planet_values : Ref_Ref_Planet := null;
+    function Img (X : Long_Long_Integer) return String is
+        S : constant String := Long_Long_Integer'Image (X);
+    begin
+        if S (S'First) = ' ' then
+            return S (S'First + 1 .. S'Last);
+        end if;
+        return S;
+    end Img;
+    function Describe (c : Ref_Color) return Unbounded_String;
+    procedure cb_main;
+    procedure Color_init0 (Self : Ref_Color);
+    function Color_new0 return Ref_Color;
+    procedure Planet_init0 (Self : Ref_Planet);
+    function Planet_new0 return Ref_Planet;
+    procedure Color_init0 (Self : Ref_Color) is
+    begin
+        null;
+    end Color_init0;
+
+    function Color_new0 return Ref_Color is
+        O : constant Ref_Color := new Obj_Color'(Cb_Tag => Color, others => <>);
+    begin
+        Color_init0 (O);
+        return O;
+    end Color_new0;
+
+    procedure Planet_init0 (Self : Ref_Planet) is
+    begin
+        null;
+    end Planet_init0;
+
+    function Planet_new0 return Ref_Planet is
+        O : constant Ref_Planet := new Obj_Planet'(Cb_Tag => Planet, others => <>);
+    begin
+        Planet_init0 (O);
+        return O;
+    end Planet_new0;
+
+    function Describe (c : Ref_Color) return Unbounded_String is
+    begin
+        case c.f_Color_cb_ordinal is
+        when 0 =>
+            return To_Unbounded_String ("warm");
+        when 1 =>
+            return To_Unbounded_String ("natural");
+        when others =>
+            return To_Unbounded_String ("cool");
+        end case;
+    end Describe;
+
+    procedure cb_main is
+        x : Ref_Color;
+    begin
+        Color_Red := Color_new0;
+        Color_Red.f_Color_cb_name := To_Unbounded_String ("Red");
+        Color_Red.f_Color_cb_ordinal := 0;
+        Color_Green := Color_new0;
+        Color_Green.f_Color_cb_name := To_Unbounded_String ("Green");
+        Color_Green.f_Color_cb_ordinal := 1;
+        Color_Blue := Color_new0;
+        Color_Blue.f_Color_cb_name := To_Unbounded_String ("Blue");
+        Color_Blue.f_Color_cb_ordinal := 2;
+        Color_values := new Arr_Ref_Color'(0 => Color_Red, 1 => Color_Green, 2 => Color_Blue);
+        Planet_Small := Planet_new0;
+        Planet_Small.f_Planet_cb_name := To_Unbounded_String ("Small");
+        Planet_Small.f_Planet_cb_ordinal := 1;
+        Planet_Big := Planet_new0;
+        Planet_Big.f_Planet_cb_name := To_Unbounded_String ("Big");
+        Planet_Big.f_Planet_cb_ordinal := 10;
+        Planet_values := new Arr_Ref_Planet'(0 => Planet_Small, 1 => Planet_Big);
+        for c of Color_values.all loop
+            Ada.Text_IO.Put_Line (To_String (c.f_Color_cb_name) & " " & Img (Long_Long_Integer (c.f_Color_cb_ordinal)) & " " & To_String (Describe(c)));
+        end loop;
+        x := Color_Green;
+        Ada.Text_IO.Put_Line ((if x = Color_Green then "True" else "False"));
+        for p of Planet_values.all loop
+            Ada.Text_IO.Put_Line (To_String (p.f_Planet_cb_name) & " " & Img (Long_Long_Integer (p.f_Planet_cb_ordinal)));
+        end loop;
+    end cb_main;
+
+begin
+    Cb_Main;
+end App;

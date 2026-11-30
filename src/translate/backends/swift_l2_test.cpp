@@ -109,7 +109,7 @@ CB_TEST("translate.swift_l2.what_has_no_faithful_form_is_declined_with_its_reaso
         const char* name;
         const char* reason;
     };
-    const Case cases[] = {{"csharp", "Properties", "property"}, {"java", "Generics", "generic"}, {"java", "Interfaces", "interface"}, {"java", "Exceptions", "library class"},
+    const Case cases[] = {{"csharp", "Properties", "property"}, {"java", "Generics", "generic"}, {"java", "Interfaces", "Lambda"}, {"java", "Exceptions", "library class"},
                           {"csharp", "Delegates", "delegate"}, {"c", "pointers", "pointer"}};
     for (const Case& c : cases) {
         const Written w = write(c.lang, c.name);
@@ -131,7 +131,7 @@ CB_TEST("translate.swift_l2.arrays_and_characters_are_written", [] {
         const char* name;
         const char* marker;
     };
-    const Case cases[] = {{"java", "ArrayLoops", "CBArray<Int32>"}, {"java", "Recursion", "UInt16"}, {"csharp", "StructsBasic", "init() {}"}, {"csharp", "StructsByValue", "CBArray<"}, {"java", "Inheritance", "has \\("}};
+    const Case cases[] = {{"java", "ArrayLoops", "CBArray<Int32>"}, {"java", "Recursion", "UInt16"}, {"csharp", "StructsBasic", "init() {}"}, {"csharp", "StructsByValue", "CBArray<"}, {"java", "RecordsBasic", "cb_strhash("}, {"java", "InterfaceDefaultBasic", "protocol InterfaceDefaultBasic"}, {"csharp", "EnumsBasic", "cb_values"}, {"java", "Inheritance", "has \\("}};
     for (const Case& c : cases) {
         const Written w = write(c.lang, c.name);
         if (!w.ok || w.text.find(c.marker) == std::string::npos)

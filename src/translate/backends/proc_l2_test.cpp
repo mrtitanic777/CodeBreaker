@@ -96,7 +96,7 @@ CB_TEST("translate.proc_l2.what_has_no_faithful_form_is_declined_with_its_reason
         const char* name;
         const char* reason;
     };
-    const Case cases[] = {{pl::Dialect::Fortran, "csharp", "Properties", "property"},   {pl::Dialect::Ada, "java", "Generics", "generic"},      {pl::Dialect::Zig, "java", "Interfaces", "interface"},
+    const Case cases[] = {{pl::Dialect::Fortran, "csharp", "Properties", "property"},   {pl::Dialect::Ada, "java", "Generics", "generic"},      {pl::Dialect::Zig, "java", "Interfaces", "Lambda"},
                           {pl::Dialect::Fortran, "java", "Exceptions", "inheritance"},      {pl::Dialect::Ada, "c", "pointers", "pointer"},      {pl::Dialect::Zig, "c", "structs", "struct"}};
     for (const Case& c : cases) {
         const Written w = write(c.dialect, c.lang, c.name);
@@ -121,7 +121,7 @@ CB_TEST("translate.proc_l2.a_procedural_program_is_written_and_held_to_golden_te
         const char* name;
         const char* golden;
     };
-    for (const Program& pr : {Program{"c", "procedural", "procedural"}, Program{"java", "ArrayLoops", "arrays_basic"}, Program{"java", "StringsBasic", "strings_basic"}, Program{"java", "Recursion", "recursion"}, Program{"java", "Inheritance", "inheritance"}})
+    for (const Program& pr : {Program{"c", "procedural", "procedural"}, Program{"java", "ArrayLoops", "arrays_basic"}, Program{"java", "StringsBasic", "strings_basic"}, Program{"java", "Recursion", "recursion"}, Program{"java", "Inheritance", "inheritance"}, Program{"java", "RecordsBasic", "records_basic"}, Program{"java", "InterfaceDefaultBasic", "interface_default_basic"}, Program{"csharp", "EnumsBasic", "enums_basic_cs"}})
         for (const pl::Dialect d : {pl::Dialect::Fortran, pl::Dialect::Ada, pl::Dialect::Zig}) {
             const Written w = write(d, pr.lang, pr.name);
             if (!w.ok) {

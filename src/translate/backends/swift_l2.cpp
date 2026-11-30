@@ -61,6 +61,7 @@ bool is_literal(const ir::Node* n) {
 struct Cls {
     const ir::ClassDecl* decl = nullptr;
     std::string qname, sname, lang, kind, base_q;
+    std::vector<std::string> ifaces;   // the interfaces of the program it implements (an interface: those it extends)
 };
 
 class Emitter {
@@ -90,6 +91,7 @@ public:
         if (arrays_) out += "final class CBArray<T> {\n    var a: [T]\n    init(_ a: [T]) { self.a = a }\n}\n\n";
         if (jfloat_) out += jfloat_text();
         if (d2_) out += d2_text();
+        if (strhash_) out += "func cb_strhash(_ s: String) -> Int32 {\n    var h: Int32 = 0\n    for u in s.utf16 { h = 31 &* h &+ Int32(u) }\n    return h\n}\n\n";
         out += out_;
         for (const std::string& q : order) {
             const Cls& k = classes_.at(q);
@@ -117,7 +119,15 @@ private:
     std::string where_;
     std::string out_;
     int depth_ = 0;
-    bool arrays_ = false, jfloat_ = false, d2_ = false;
+    bool arrays_ = false, jfloat_ = false, d2_ = false, strhash_ = false;
+    static inline const std::string BS = std::string(1, char(92));
+    static std::string static_home(const Cls& k) { return k.kind == "interface" ? k.sname + "_cb_static" : k.sname; }   // (a protocol holds no static method with a body: they are in a class beside it)
+    bool has_to_string(const Cls& k) const {
+        for (const Cls* c = &k;; c = &classes_.at(c->base_q)) {
+            if (declares(*c, "toString", 0)) return true;
+            if (c->base_q.empty()) return false;
+        }
+    }
     static std::string jfloat_text() {
         return R"CBS(// Double.toString and Float.toString of Java: the shortest digits that read back (Swift's description), in Java's layout
 func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> String {
@@ -187,7 +197,8 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
         k.sname = sanitized(k.qname);
         k.lang = lang;
         k.kind = c.kind.value_or("class");
-        if (k.kind != "class" && k.kind != "struct" && !(k.kind == "enum" && lang == "java")) decline("the " + k.kind + " " + k.qname + " has no Swift form here (protocols and enumerations are not written yet)");
+        if (k.kind == "record" && lang == "java") k.kind = "class";   // (a Java record's own members are all in the L2: components, accessors, toString, hashCode, equals)
+        if (k.kind != "class" && k.kind != "struct" && k.kind != "interface" && !(k.kind == "enum" && (lang == "java" || lang == "csharp"))) decline("the " + k.kind + " " + k.qname + " has no Swift form here (protocols and enumerations are not written yet)");
         if (!c.typeparams.empty() || !c.tparams.empty()) decline("the generic class " + k.qname);
         classes_[k.qname] = k;
         class_order_.push_back(k.qname);
@@ -202,10 +213,15 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
         for (auto& [q, k] : classes_) {
             const auto* e = class_type_of(k.decl->extends);
             if (k.kind == "enum") {   // (an enum is a class of the program that starts with its constants made)
-            } else if (e != nullptr && classes_.contains(e->name)) k.base_q = e->name;
+            } else if (e != nullptr && classes_.contains(e->name) && k.kind == "interface") k.ifaces.push_back(e->name);
+            else if (e != nullptr && classes_.contains(e->name)) k.base_q = e->name;
             else if (e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object" && e->name != "System.ValueType" && e->name != "java.lang.Record")
                 decline("the class " + q + " extends the library class " + e->name + " (exceptions are not written)");
-            if (!k.decl->implements.empty()) decline("the class " + q + " implements an interface (protocols are not written yet)");
+            for (const ir::TypeP& i : k.decl->implements) {
+                const auto* ic = class_type_of(i);
+                if (ic != nullptr && classes_.contains(ic->name) && classes_.at(ic->name).kind == "interface") k.ifaces.push_back(ic->name);
+                else decline("the class " + q + " implements the library interface " + (ic ? ic->name : std::string("?")));
+            }
         }
     }
     const Cls* enum_of(const ir::TypeP& t) const {
@@ -220,6 +236,13 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
         }
         return false;
     }
+    bool declares(const Cls& k, const std::string& name, std::size_t arity) const {
+        for (const ir::Node* m : k.decl->members) {
+            const auto* md = ir::get<ir::MethodDecl>(m);
+            if (md != nullptr && md->kind.value_or("method") == "method" && md->name.value_or("") == name && md->params.size() == arity && !(md->sym && md->sym->is_static)) return true;
+        }
+        return false;
+    }
     std::size_t enum_ordinal(const Cls& k, const ir::Node* label) const {
         ir::SymP sym;
         if (const auto* sl = ir::get<ir::Select>(label)) sym = sl->sym;
@@ -227,7 +250,7 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
         std::size_t i = 0;
         for (const ir::Node* m : k.decl->members)
             if (const auto* ec = ir::get<ir::EnumConst>(m)) {
-                if (sym && ec->sym->name == sym->name) return i;
+                if (sym && ec->sym->name == sym->name) return static_cast<std::size_t>(ec->value.value_or(static_cast<std::int64_t>(i)));
                 ++i;
             }
         decline("a case label that is not a constant of the enumeration (" + where_ + ")");
@@ -260,7 +283,8 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
         if (is_string(t)) return "String";
         if (const auto* c = class_type_of(t)) {
             if (!c->args.empty()) decline("the generic type " + c->name);
-            if (const Cls* k = find_class(c->name)) return k->kind == "struct" ? k->sname : k->sname + "!";
+            if (c->name == "java.lang.Object" || c->name == "System.Object") return "AnyObject!";
+            if (const Cls* k = find_class(c->name)) return k->kind == "struct" ? k->sname : k->sname + "!";   // (an interface is a protocol: `Shape!`)
             decline("the library type " + c->name + " has no Swift form here (" + where_ + ")");
         }
         if (const auto* arr = std::get_if<ir::ArrayType>(&t->body); arr != nullptr && arr->rank == 1 && is_string(arr->elem)) return "[String]";   // (main's arguments: never indexed here)
@@ -275,7 +299,7 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
     bool is_class_type(const ir::TypeP& t) const {
         const auto* c = class_type_of(t);
         const Cls* k = c ? find_class(c->name) : nullptr;
-        return k != nullptr && (k->kind == "class" || k->kind == "enum");
+        return k != nullptr && (k->kind == "class" || k->kind == "enum" || k->kind == "interface");
     }
     std::string elem_ty(const ir::TypeP& t) {   // (an element of a class type is an optional: the box's array starts with no objects)
         if (is_class_type(t)) return find_class(class_type_of(t)->name)->sname + "?";
@@ -454,6 +478,7 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
         const auto* tp = prim_of(n->type);
         const auto* fp = prim_of(c.x->type);
         const Ex x = expr(c.x);
+        if (tp != nullptr && enum_of(c.x->type) != nullptr) return {ty(n->type) + "(truncatingIfNeeded: " + x.at(kPost) + ".cb_ordinal)", kAtom};   // (C#: the number of the constant)
         if (tp != nullptr && fp != nullptr) {
             if (c.overflow && *c.overflow == ir::Overflow::Trap) decline("a checked conversion (" + where_ + ")");
             if (integral(tp->prim) && integral(fp->prim)) return {ty(n->type) + "(truncatingIfNeeded: " + x.code + ")", kAtom};
@@ -545,7 +570,15 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
                 body += "\\(" + expr(p).at(kPost) + ".cb_name)";
                 continue;
             }
-            if (pp == nullptr && !is_string(p->type)) decline("a value of that type in text (" + where_ + ")");
+            if (pp == nullptr && !is_string(p->type)) {   // an object of the program: its toString
+                const auto* oc = class_type_of(p->type);
+                const Cls* ok = oc != nullptr ? find_class(oc->name) : nullptr;
+                if (ok != nullptr && ok->kind == "class" && has_to_string(*ok)) {
+                    body += BS + "(" + expr(p).at(kPost) + ".toString())";
+                    continue;
+                }
+                decline("a value of that type in text (" + where_ + ")");
+            }
             body += "\\(" + expr(p).code + ")";
         }
         return "\"" + body + "\"";
@@ -560,6 +593,26 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
             const std::string text = c.args.empty() ? "\"\"" : text_of(c.args[0]);
             return {"print(" + text + (nl ? "" : ", terminator: \"\"") + ")", kAtom};
         }
+        if (owner == "java.lang.Integer" && name == "hashCode" && c.args.size() == 1) return {expr(c.args[0]).code, kAtom};
+        if (owner == "java.lang.Long" && name == "hashCode" && c.args.size() == 1) return {"Int32(truncatingIfNeeded: " + expr(c.args[0]).at(kXor) + " ^ (" + expr(c.args[0]).at(kShift) + " >> 32))", kAtom};
+        if (owner == "java.lang.Boolean" && name == "hashCode" && c.args.size() == 1) return {"(" + expr(c.args[0]).at(kOr) + " ? 1231 : 1237)", kAtom};
+        if (owner == "java.util.Objects" && c.args.size() == 1 && name == "hashCode") {
+            const ir::TypeP t = c.args[0]->type;
+            if (is_string(t)) {
+                strhash_ = true;
+                return {"cb_strhash(" + expr(c.args[0]).code + ")", kAtom};
+            }
+            const auto* oc = class_type_of(t);
+            if (oc != nullptr && find_class(oc->name) != nullptr) return {"(" + expr(c.args[0]).at(kPost) + " == nil ? 0 : " + expr(c.args[0]).at(kPost) + ".hashCode())", kAtom};
+            if (prim_of(t) != nullptr && prim_of(t)->prim == ir::Prim::I32) return {expr(c.args[0]).code, kAtom};
+        }
+        if (owner == "java.util.Objects" && c.args.size() == 2 && name == "equals") {
+            const ir::TypeP t = c.args[0]->type;
+            const auto* oc = class_type_of(t);
+            const Cls* ok = oc != nullptr ? find_class(oc->name) : nullptr;
+            if (is_string(t) || prim_of(t) != nullptr) return {expr(c.args[0]).at(kEq) + " == " + expr(c.args[1]).at(kEq + 1), kEq};
+            if (ok != nullptr && declares(*ok, "equals", 1)) return {"(" + expr(c.args[0]).at(kPost) + " == nil ? " + expr(c.args[1]).at(kEq + 1) + " == nil : " + expr(c.args[0]).at(kPost) + ".equals(" + expr(c.args[1]).code + "))", kAtom};
+        }
         if (owner == "java.lang.String" && name == "length") return {"Int32(" + expr(c.target).at(kPost) + ".count)", kAtom};
         if ((owner == "java.lang.String" || owner == "System.String") && c.target != nullptr && (name == "equals" || name == "Equals") && c.args.size() == 1 && is_string(c.args[0]->type))
             return {expr(c.target).at(kRel + 1) + " == " + expr(c.args[0]).at(kRel + 1), kEq};
@@ -569,12 +622,15 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
             return {expr(c.target).at(kPost) + (name == "ordinal" ? ".cb_ordinal" : ".cb_name"), kPost};
         const Cls* ok = find_class(owner);
         if (ok != nullptr && ok->kind == "enum" && c.sym->is_static && c.args.empty() && name == "values") return {ok->sname + ".cb_values", kPost};
+        if (owner == "System.Enum" && name == "GetValues" && c.args.size() == 1)
+            if (const auto* cl = ir::get<ir::ClassLit>(c.args[0]); cl != nullptr && class_type_of(cl->of) != nullptr && find_class(class_type_of(cl->of)->name) != nullptr && find_class(class_type_of(cl->of)->name)->kind == "enum")
+                return {find_class(class_type_of(cl->of)->name)->sname + ".cb_values", kPost};
         if (ok == nullptr) decline("the library member " + owner + "." + name + " has no Swift form here (" + where_ + ")");
         if (c.sym->varargs) decline("a method with a variable number of arguments (" + where_ + ")");
         const std::string args = args_text(c.args, c.sym);
         if (ir::is<ir::Super>(c.target)) return {"super." + ident(name) + args, kPost};
-        if (c.target == nullptr) return {(c.sym->is_static ? ok->sname + "." : std::string("self.")) + ident(name) + args, kPost};
-        if (ir::is<ir::TypeName>(c.target)) return {ok->sname + "." + ident(name) + args, kPost};
+        if (c.target == nullptr) return {(c.sym->is_static ? static_home(*ok) + "." : std::string("self.")) + ident(name) + args, kPost};
+        if (ir::is<ir::TypeName>(c.target)) return {static_home(*ok) + "." + ident(name) + args, kPost};
         return {expr(c.target).at(kPost) + "." + ident(name) + args, kPost};
     }
 
@@ -654,6 +710,8 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
     }
     void stmt_of(ir::Node*, const ir::ForEach& f) {
         const auto* v = ir::get<ir::Local>(f.var);
+        if (const auto* gv = ir::get<ir::Call>(f.iterable); gv != nullptr && gv->sym && gv->sym->owner.value_or("") == "System.Enum" && gv->sym->name == "GetValues" && gv->args.size() == 1)
+            if (const auto* cl = ir::get<ir::ClassLit>(gv->args[0]); cl != nullptr) f.iterable->type = ir::array_of(cl->of);   // (Enum.GetValues(typeof(T)): the array of the constants)
         if (v == nullptr || !f.iterable->type || !std::holds_alternative<ir::ArrayType>(f.iterable->type->body)) decline("a for-each over something that is not an array (" + where_ + ")");
         const bool obj = is_class_type(std::get<ir::ArrayType>(f.iterable->type->body).elem);
         line("for " + std::string(obj ? "case let " + ident(v->sym->name) + "?" : ident(v->sym->name)) + " in " + expr(f.iterable).at(kPost) + ".a {");
@@ -837,10 +895,100 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
         return std::get<std::vector<ir::Node*>>(md.body);
     }
 
+    // the interfaces a class implements, those they extend included
+    void all_ifaces(const std::string& q, std::set<std::string>& out) const {
+        for (const std::string& i : classes_.at(q).ifaces)
+            if (out.insert(i).second) all_ifaces(i, out);
+    }
+    // a protocol declares each method; its default methods are written in each class that does not supply its own (as in D: the protocol holds no body)
+    void protocol_decl(const Cls& k) {
+        std::string head = "protocol " + k.sname + ": AnyObject";
+        for (const std::string& i : k.ifaces) head += ", " + classes_.at(i).sname;
+        line(head + " {");
+        ++depth_;
+        bool statics = false;
+        for (const ir::Node* m : k.decl->members) {
+            if (ir::is<ir::FieldDecl>(m) || ir::is<ir::Property>(m)) decline("a constant or property of the interface " + k.qname);
+            const auto* md = ir::get<ir::MethodDecl>(m);
+            if (md == nullptr || md->kind.value_or("method") != "method") continue;
+            where_ = k.qname + "." + md->name.value_or("");
+            if (!md->tparams.empty() || !md->typeparams.empty() || (md->sym && md->sym->varargs)) decline("a generic or variable-argument method (" + where_ + ")");
+            if (md->sym && md->sym->is_static) {
+                statics = true;
+                continue;
+            }
+            line("func " + ident(md->name.value_or("")) + params_text(*md) + (is_void(md->ret) ? "" : " -> " + ty(md->ret)));
+        }
+        --depth_;
+        line("}");
+        if (!statics) return;
+        line("final class " + static_home(k) + " {");
+        ++depth_;
+        for (const ir::Node* m : k.decl->members) {
+            const auto* md = ir::get<ir::MethodDecl>(m);
+            if (md == nullptr || md->kind.value_or("method") != "method" || !(md->sym && md->sym->is_static)) continue;
+            where_ = k.qname + "." + md->name.value_or("");
+            cur_ret_ = md->ret;
+            const std::vector<ir::Node*> stmts = body_stmts(*md);
+            line("static func " + ident(md->name.value_or("")) + params_text(*md) + (is_void(md->ret) ? "" : " -> " + ty(md->ret)) + " {");
+            ++depth_;
+            copy_assigned_params(*md, stmts);
+            for (ir::Node* x : stmts) stmt(x);
+            --depth_;
+            line("}");
+        }
+        --depth_;
+        line("}");
+    }
+    static bool declares_method(const Cls& k, const std::string& name, std::size_t arity) {
+        for (const ir::Node* m : k.decl->members) {
+            const auto* md = ir::get<ir::MethodDecl>(m);
+            if (md != nullptr && md->kind.value_or("method") == "method" && md->name.value_or("") == name && md->params.size() == arity && !(md->sym && md->sym->is_static)) return true;
+        }
+        return false;
+    }
+    // the default methods of the interfaces a class implements, written in the class where neither it nor a base class supplies the method
+    void default_copies(const Cls& k) {
+        std::set<std::string> mine, inherited;
+        all_ifaces(k.qname, mine);
+        for (std::string b = k.base_q; !b.empty(); b = classes_.at(b).base_q) all_ifaces(b, inherited);
+        for (const std::string& iq : mine) {
+            if (inherited.contains(iq)) continue;
+            const Cls& ik = classes_.at(iq);
+            for (const ir::Node* m : ik.decl->members) {
+                const auto* md = ir::get<ir::MethodDecl>(m);
+                if (md == nullptr || md->kind.value_or("method") != "method" || (md->sym && md->sym->is_static)) continue;
+                const std::vector<ir::Node*> stmts = body_stmts(*md);
+                if (stmts.empty()) continue;
+                const std::string name = md->name.value_or("");
+                bool provided = false;
+                for (const Cls* c = &k;; c = &classes_.at(c->base_q)) {
+                    if (declares_method(*c, name, md->params.size())) {
+                        provided = true;
+                        break;
+                    }
+                    if (c->base_q.empty()) break;
+                }
+                if (provided) continue;
+                where_ = ik.qname + "." + name;
+                cur_ret_ = md->ret;
+                line("func " + ident(name) + params_text(*md) + (is_void(md->ret) ? "" : " -> " + ty(md->ret)) + " {");
+                ++depth_;
+                copy_assigned_params(*md, stmts);
+                for (ir::Node* x : stmts) stmt(x);
+                --depth_;
+                line("}");
+            }
+        }
+    }
+
     void class_decl(const Cls& k) {
+        if (k.kind == "interface") return protocol_decl(k);
         const ir::ClassDecl& c = *k.decl;
         const bool is_struct = k.kind == "struct";
         std::string head = is_struct ? "struct " + k.sname : "class " + k.sname + (k.base_q.empty() ? "" : ": " + classes_.at(k.base_q).sname);
+        if (!is_struct)
+            for (const std::string& i : k.ifaces) head += (head.find(':') == std::string::npos ? ": " : ", ") + classes_.at(i).sname;
         line(head + " {");
         ++depth_;
         for (const ir::Node* m : c.members) {
@@ -863,7 +1011,7 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
             for (const ir::Node* m : c.members)
                 if (const auto* ec = ir::get<ir::EnumConst>(m)) {
                     const std::string f = field_name(ec->sym->name);
-                    line("static let " + f + ": " + k.sname + " = { let o = " + k.sname + args_text(ec->args, ec->ctor) + "; o.cb_name = \"" + ec->sym->name + "\"; o.cb_ordinal = " + std::to_string(n) + "; return o }()");
+                    line("static let " + f + ": " + k.sname + " = { let o = " + k.sname + args_text(ec->args, ec->ctor) + "; o.cb_name = \"" + ec->sym->name + "\"; o.cb_ordinal = " + std::to_string(ec->value.value_or(static_cast<std::int64_t>(n))) + "; return o }()");
                     all += (n ? ", " : "") + k.sname + "." + f;
                     ++n;
                 }
@@ -931,6 +1079,7 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
             --depth_;
             line("}");
         }
+        if (!is_struct) default_copies(k);
         --depth_;
         line("}");
     }

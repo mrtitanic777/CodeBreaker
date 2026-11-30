@@ -184,6 +184,7 @@ string cb_cfloat(T)(T v)
     }
     static std::string helper_text() {
         return "// division as the source defines it: the smallest value over -1 is itself, and its remainder 0 (the processor traps)\n"
+               "int cb_strhash(string s) { int h = 0; foreach (char c; s) h = 31 * h + c; return h; }\n"
                "T cb_div(T)(T a, T b) { return b == -1 ? cast(T)(-a) : a / b; }\n"
                "T cb_rem(T)(T a, T b) { return b == -1 ? 0 : a % b; }\n\n";
     }
@@ -210,7 +211,8 @@ string cb_cfloat(T)(T v)
         k.dname = sanitized(k.qname);
         k.lang = lang;
         k.kind = c.kind.value_or("class");
-        if (k.kind != "class" && k.kind != "struct" && k.kind != "interface" && !(k.kind == "enum" && lang == "java")) decline("the " + k.kind + " " + k.qname + " has no D form here (enumerations, records and delegates are not written yet)");
+        if (k.kind == "record" && lang == "java") k.kind = "class";   // (a Java record's own members are all in the L2: components, accessors, toString, hashCode, equals)
+        if (k.kind != "class" && k.kind != "struct" && k.kind != "interface" && !(k.kind == "enum" && (lang == "java" || lang == "csharp"))) decline("the " + k.kind + " " + k.qname + " has no D form here (enumerations, records and delegates are not written yet)");
         if (!c.typeparams.empty() || !c.tparams.empty()) decline("the generic class " + k.qname);
         classes_[k.qname] = k;
         class_order_.push_back(k.qname);
@@ -277,6 +279,7 @@ string cb_cfloat(T)(T v)
         if (const auto* c = class_type_of(t)) {
             if (!c->args.empty()) decline("the generic type " + c->name);
             if (is_exception_name(c->name)) return "Exception";
+            if (c->name == "java.lang.Object" || c->name == "System.Object") return "Object";
             if (const Cls* k = find_class(c->name)) return k->dname;
             decline("the library type " + c->name + " has no D form here (" + where_ + ")");
         }
@@ -448,6 +451,7 @@ string cb_cfloat(T)(T v)
     Ex expr_of(ir::Node*, const ir::Cond& c) { return {expr(c.cond).at(kOr) + " ? " + expr(c.then).at(kCond) + " : " + expr(c.orelse).at(kCond), kCond}; }
     Ex expr_of(ir::Node* n, const ir::Cast& c) {
         if (c.implicit || (n->type && c.x->type && *n->type == *c.x->type)) return expr(c.x);
+        if (enum_of(c.x->type) != nullptr && prim_of(n->type) != nullptr) return {"cast(" + ty(n->type) + ")" + expr(c.x).at(kPost) + ".cb_ordinal", kUnary};   // (C#: the number of the constant)
         if (prim_of(n->type) == nullptr && class_type_of(n->type) == nullptr) decline("a conversion D has no form for (" + where_ + ")");
         return {"cast(" + ty(n->type) + ")" + expr(c.x).at(kUnary), kUnary};
     }
@@ -499,7 +503,12 @@ string cb_cfloat(T)(T v)
             return {e.at(kPost) + ".cb_name", kPost};
         }
         const auto* p = prim_of(n->type);
-        if (p == nullptr) decline("a value of that type in text (" + where_ + ")");
+        if (p == nullptr) {   // an object of the program: its toString (the class's own, or one it inherits)
+            const auto* oc = class_type_of(n->type);
+            const Cls* ok = oc != nullptr ? find_class(oc->name) : nullptr;
+            if (ok != nullptr && ok->kind == "class" && has_to_string(*ok)) return {e.at(kPost) + ".toString()", kPost};
+            decline("a value of that type in text (" + where_ + ")");
+        }
         if (p->prim == ir::Prim::F32 || p->prim == ir::Prim::F64) {   // (Java's Double.toString and C#'s differ from D's: the helper writes the source's own)
             floats_ = true;
             return {std::string(lang_ == "csharp" ? "cb_cfloat(" : "cb_jfloat(") + e.code + ")", kAtom};
@@ -530,6 +539,27 @@ string cb_cfloat(T)(T v)
             if (name == "substring" && c.args.size() == 2) return {o + "[" + expr(c.args[0]).code + " .. " + expr(c.args[1]).code + "]", kPost};
             if (name == "Substring" && c.args.size() == 2) return {o + "[" + expr(c.args[0]).code + " .. " + expr(c.args[0]).at(kAdd) + " + " + expr(c.args[1]).at(kAdd + 1) + "]", kPost};
         }
+        if (owner == "java.lang.Integer" && name == "hashCode" && c.args.size() == 1) return {expr(c.args[0]).code, kAtom};
+        if ((owner == "java.lang.Long" && name == "hashCode") && c.args.size() == 1) return {"cast(int) (" + expr(c.args[0]).at(kXor) + " ^ (" + expr(c.args[0]).at(kShift) + " >>> 32))", kAtom};
+        if (owner == "java.lang.Boolean" && name == "hashCode" && c.args.size() == 1) return {"(" + expr(c.args[0]).at(kOr) + " ? 1231 : 1237)", kAtom};
+        if (owner == "java.util.Objects" && c.args.size() == 1 && name == "hashCode") {
+            const ir::TypeP t = c.args[0]->type;
+            if (is_string(t)) {
+                helpers_ = true;
+                return {"cb_strhash(" + expr(c.args[0]).code + ")", kAtom};
+            }
+            const auto* oc = class_type_of(t);
+            const Cls* ok = oc != nullptr ? find_class(oc->name) : nullptr;
+            if (ok != nullptr) return {"(" + expr(c.args[0]).at(kPost) + " is null ? 0 : " + expr(c.args[0]).at(kPost) + ".hashCode())", kAtom};
+            if (prim_of(t) != nullptr && prim_of(t)->prim == ir::Prim::I32) return {expr(c.args[0]).code, kAtom};
+        }
+        if (owner == "java.util.Objects" && c.args.size() == 2 && name == "equals") {
+            const ir::TypeP t = c.args[0]->type;
+            const auto* oc = class_type_of(t);
+            const Cls* ok = oc != nullptr ? find_class(oc->name) : nullptr;
+            if (is_string(t) || prim_of(t) != nullptr) return {"(" + expr(c.args[0]).at(kEq) + " == " + expr(c.args[1]).at(kEq + 1) + ")", kAtom};
+            if (ok != nullptr && declares(*ok, "equals", 1)) return {"(" + expr(c.args[0]).at(kPost) + " is null ? " + expr(c.args[1]).at(kRel + 1) + " is null : " + expr(c.args[0]).at(kPost) + ".equals(" + expr(c.args[1]).code + "))", kAtom};
+        }
         if ((owner == "java.lang.Throwable" && name == "getMessage") || (owner == "System.Exception" && name == "get_Message")) return {expr(c.target).at(kPost) + ".msg", kPost};
         if ((owner == "java.lang.Math" || owner == "System.Math") && (name == "abs" || name == "Abs") && prim_of(c.args.at(0)->type) != nullptr && prim_of(c.args[0]->type)->prim != ir::Prim::F32 &&
             prim_of(c.args[0]->type)->prim != ir::Prim::F64)
@@ -538,6 +568,9 @@ string cb_cfloat(T)(T v)
             return {expr(c.target).at(kPost) + (name == "ordinal" ? ".cb_ordinal" : ".cb_name"), kPost};
         const Cls* ok = find_class(owner);
         if (ok != nullptr && ok->kind == "enum" && c.sym->is_static && c.args.empty() && name == "values") return {ok->dname + ".cb_values", kPost};
+        if (owner == "System.Enum" && name == "GetValues" && c.args.size() == 1)
+            if (const auto* cl = ir::get<ir::ClassLit>(c.args[0]); cl != nullptr && class_type_of(cl->of) != nullptr && find_class(class_type_of(cl->of)->name) != nullptr && find_class(class_type_of(cl->of)->name)->kind == "enum")
+                return {find_class(class_type_of(cl->of)->name)->dname + ".cb_values", kPost};
         if (ok == nullptr) decline("the library member " + owner + "." + name + " has no D form here (" + where_ + ")");
         if (c.sym->varargs) decline("a method with a variable number of arguments (" + where_ + ")");
         const std::string args = args_text(c.args);
@@ -554,10 +587,16 @@ string cb_cfloat(T)(T v)
         std::size_t i = 0;
         for (const ir::Node* m : k.decl->members)
             if (const auto* ec = ir::get<ir::EnumConst>(m)) {
-                if (sym && ec->sym->name == sym->name) return i;
+                if (sym && ec->sym->name == sym->name) return static_cast<std::size_t>(ec->value.value_or(static_cast<std::int64_t>(i)));
                 ++i;
             }
         decline("a case label that is not a constant of the enumeration (" + where_ + ")");
+    }
+    bool has_to_string(const Cls& k) const {
+        for (const Cls* c = &k;; c = &classes_.at(c->base_q)) {
+            if (declares(*c, "toString")) return true;
+            if (c->base_q.empty()) return false;
+        }
     }
     bool declares(const Cls& k, const std::string& name) const {
         for (const ir::Node* m : k.decl->members) {
@@ -802,7 +841,7 @@ string cb_cfloat(T)(T v)
                 if (const auto* ec = ir::get<ir::EnumConst>(m)) {
                     const std::string f = field_name(ec->sym->name);
                     line("static " + k.dname + " " + f + ";");
-                    made.push_back("    " + f + " = new " + k.dname + args_text(ec->args) + "; " + f + ".cb_name = \"" + ec->sym->name + "\"; " + f + ".cb_ordinal = " + std::to_string(n) + ";");
+                    made.push_back("    " + f + " = new " + k.dname + args_text(ec->args) + "; " + f + ".cb_name = \"" + ec->sym->name + "\"; " + f + ".cb_ordinal = " + std::to_string(ec->value.value_or(static_cast<std::int64_t>(n))) + ";");
                     all += (n ? ", " : "") + f;
                     ++n;
                 }
@@ -854,7 +893,8 @@ string cb_cfloat(T)(T v)
             const bool is_static = md->sym && md->sym->is_static;
             std::string mods = is_static ? "static " : "";
             if (!is_static && k.kind == "class") {
-                const bool ov = k.lang == "csharp" ? has_mod(md->mods, "override") : overrides(k, name, md->params.size());
+                const bool object_member = md->params.empty() && name == "toString" && is_string(md->ret);   // (Object's own)
+                const bool ov = object_member || (k.lang == "csharp" ? has_mod(md->mods, "override") : overrides(k, name, md->params.size()));
                 if (ov) mods += "override ";
                 else if (k.lang == "csharp" && !has_mod(md->mods, "virtual") && !has_mod(md->mods, "abstract")) mods += "final ";
                 if (has_mod(md->mods, "abstract")) mods += "abstract ";

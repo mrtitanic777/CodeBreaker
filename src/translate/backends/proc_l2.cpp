@@ -72,7 +72,7 @@ public:
                 }
                 std::string t = "! written by CodeBreaker's Fortran back end\nprogram app\n    implicit none\n" + class_types_ + globals + "contains\n" + classes + code +
                                 "    function cb_i(n) result(s)\n        integer(8), value :: n\n        character(len=:), allocatable :: s\n        character(len=24) :: b\n"
-                                "        write(b, '(I0)') n\n        s = trim(b)\n    end function cb_i\n" + (fort_float_text_ ? fortran_float_text() : std::string()) + (fort_d2_ ? fortran_d2_text() : std::string()) + "end program app\n";
+                                "        write(b, '(I0)') n\n        s = trim(b)\n    end function cb_i\n" + (fort_float_text_ ? fortran_float_text() : std::string()) + (fort_d2_ ? fortran_d2_text() : std::string()) + (strhash_ ? "    function cb_strhash(s) result(h)\n        character(len=*), intent(in) :: s\n        integer(4) :: h, i\n        h = 0\n        do i = 1, len(s)\n            h = 31_4 * h + ichar(s(i:i))\n        end do\n    end function cb_strhash\n" : std::string()) + "end program app\n";
                 // the program's executable part sits before `contains`
                 const std::string call = coded ? "    call exit(cb_main())\n" : "    call cb_main()\n";
                 t.replace(t.find("contains\n"), 9, call + "contains\n");
@@ -84,12 +84,13 @@ public:
                 std::string t = "--  written by CodeBreaker's Ada back end\nwith Ada.Text_IO;\nwith Ada.Command_Line;\nwith Ada.Strings.Unbounded;\nuse Ada.Strings.Unbounded;\n\nprocedure App is\n" + class_types_ + array_types + globals +
                                 "    function Img (X : Long_Long_Integer) return String is\n        S : constant String := Long_Long_Integer'Image (X);\n    begin\n"
                                 "        if S (S'First) = ' ' then\n            return S (S'First + 1 .. S'Last);\n        end if;\n        return S;\n    end Img;\n" + (ada_float_ ? ada_float_text() : std::string()) +
+                                (strhash_ ? "    function Cb_Strhash (S : Unbounded_String) return Integer is \n        H : Integer := 0;\n        T : constant String := To_String (S);\n    begin\n        for C of T loop\n            H := 31 * H + Character'Pos (C);\n        end loop;\n        return H;\n    end Cb_Strhash;\n" : std::string()) +
                                 specs + classes + code + "begin\n" +
                                 (coded ? "    Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Exit_Status (Cb_Main));\n" : "    Cb_Main;\n") + "end App;\n";
                 return {{"app.adb", t}};
             }
             case Dialect::Zig: {
-                std::string t = "// written by CodeBreaker's Zig back end\nconst std = @import(\"std\");\n\n" + (zig_div_ ? zig_div_text() : std::string()) + (zig_float_text_ ? zig_float_helpers() : std::string()) + (zig_d2_ ? zig_d2_text() : std::string()) + globals + (globals.empty() ? "" : "\n") + classes + code +
+                std::string t = "// written by CodeBreaker's Zig back end\nconst std = @import(\"std\");\n\n" + (zig_div_ ? zig_div_text() : std::string()) + (zig_float_text_ ? zig_float_helpers() : std::string()) + (zig_d2_ ? zig_d2_text() : std::string()) + (strhash_ ? "fn cb_strhash(s: []const u8) i32 {\n    var h: i32 = 0;\n    for (s) |c| h = 31 *% h +% @as(i32, c);\n    return h;\n}\n\n" : std::string()) + globals + (globals.empty() ? "" : "\n") + classes + code +
                                 "pub fn main() void {\n" +
                                 (coded ? "    const code = cb_main();\n    std.process.exit(@as(u8, @truncate(@as(u32, @bitCast(code)))));\n" : "    cb_main();\n") + "}\n";
                 return {{"app.zig", t}};
@@ -141,7 +142,7 @@ private:
         const auto* p = prim_of(t);
         return p != nullptr && (p->prim == ir::Prim::F32 || p->prim == ir::Prim::F64);
     }
-    bool zig_float_text_ = false, zig_d2_ = false;
+    bool zig_float_text_ = false, zig_d2_ = false, strhash_ = false;
     mutable bool ada_float_ = false;
     static std::string ada_float_text() {
         return R"CBA(    package LF_IO is new Ada.Text_IO.Float_IO (Long_Float);
@@ -482,6 +483,10 @@ fn cb_jfloat(v: anytype) []const u8 {
         if (!clash) return s;
         return ada() ? "u_" + s : s + "_";
     }
+    std::string own_name(const ir::MethodDecl& md) const {
+        const auto it = static_names_.find(&md);
+        return it != static_names_.end() ? it->second : fn_name(md.name.value_or(""));
+    }
     std::string fn_name(const std::string& raw) const { return (raw == "main" || raw == "Main") && main_ != nullptr ? "cb_main" : mangle(raw); }
     std::string local(const std::string& n) {
         const auto it = names_.find(n);
@@ -497,19 +502,26 @@ fn cb_jfloat(v: anytype) []const u8 {
 
     // ---- the program's shape
     void gather(const ir::ClassDecl& c, bool& holder) {
-        const std::string kind = c.kind.value_or("class");
+        std::string kind = c.kind.value_or("class");
         const std::string q = c.qname.value_or(c.name.value_or("X"));
-        if (kind != "class" && !(kind == "struct" && (zig() || ada())) && !(kind == "enum" && lang_ == "java")) decline("the " + kind + " " + q + " has no form here (structs, interfaces and enumerations are not written)");
+        if (kind == "record" && lang_ == "java") kind = "class";   // (a Java record's own members are all in the L2: components, accessors, toString, hashCode, equals)
+        if (kind != "class" && kind != "interface" && !(kind == "struct" && (zig() || ada())) && !(kind == "enum" && (lang_ == "java" || lang_ == "csharp"))) decline("the " + kind + " " + q + " has no form here (structs, interfaces and enumerations are not written)");
         if (!c.typeparams.empty() || !c.tparams.empty()) decline("the generic class " + q);
         const auto* e = class_type_of(c.extends);
         const bool enumeration = kind == "enum";
         if (e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object" && !classes_ok()) decline("inheritance (" + q + ")");   // (Zig: a base that is not a class of the program is refused after all are gathered)
-        if (!c.implements.empty()) decline("the class " + q + " implements an interface");
         Cls cls;
+        cls.iface = kind == "interface";
+        for (const ir::TypeP& i : c.implements) {
+            const auto* ic = class_type_of(i);
+            if (ic == nullptr) decline("the class " + q + " implements a type that is not a class");
+            cls.iface_names.push_back(ic->name);
+        }
+        if (cls.iface && e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object") cls.iface_names.push_back(e->name);
         cls.decl = &c;
         cls.q = q;
         for (const char ch : q) cls.san += std::isalnum(static_cast<unsigned char>(ch)) ? ch : '_';
-        if (!enumeration && e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object" && e->name != "System.ValueType") cls.base = e->name;
+        if (!enumeration && !cls.iface && e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object" && e->name != "System.ValueType" && e->name != "java.lang.Record") cls.base = e->name;
         cls.enumeration = enumeration;
         cls.value = kind == "struct";
         for (const ir::Node* m : c.members) {
@@ -529,8 +541,8 @@ fn cb_jfloat(v: anytype) []const u8 {
                     continue;
                 }
                 if (holder_name_.empty()) holder_name_ = q;
-                if (holder_name_ != q) decline("static members in more than one class (" + q + ")");
                 methods_.push_back(md);
+                static_owner_[md] = q;
             } else if (const auto* f = ir::get<ir::FieldDecl>(m)) {
                 if (!f->sym->is_static) {
                     if (!classes_ok()) decline("the instance field " + q + "." + f->sym->name);
@@ -538,7 +550,7 @@ fn cb_jfloat(v: anytype) []const u8 {
                     continue;
                 }
                 if (holder_name_.empty()) holder_name_ = q;
-                if (holder_name_ != q) decline("static members in more than one class (" + q + ")");
+                if (holder_name_ != q) decline("static fields in more than one class (" + q + ")");
                 fields_.push_back(f);
             } else if (const auto* ec = ir::get<ir::EnumConst>(m); ec != nullptr && enumeration) {
                 if (ec->body != nullptr) decline("an enumeration constant with a body of its own (" + q + ")");
@@ -547,12 +559,15 @@ fn cb_jfloat(v: anytype) []const u8 {
                 decline("a property or enumeration constant (" + q + ")");
             }
         }
-        cls.object = cls.value || cls.enumeration || !cls.fields.empty() || !cls.methods.empty() || !cls.base.empty() || std::any_of(cls.ctors.begin(), cls.ctors.end(), [](const ir::MethodDecl* m) { return !m->params.empty(); });
+        cls.object = cls.iface || !cls.iface_names.empty() || cls.value || cls.enumeration || !cls.fields.empty() || !cls.methods.empty() || !cls.base.empty() || std::any_of(cls.ctors.begin(), cls.ctors.end(), [](const ir::MethodDecl* m) { return !m->params.empty(); });
         classes_[q] = cls;
         class_order_.push_back(q);
         holder = holder || !methods_.empty();
     }
     std::string holder_name_;
+    std::map<const ir::MethodDecl*, std::string> static_owner_, static_names_;   // a static method's class, and its name where two classes have one of the same name
+    std::map<std::string, std::string> static_call_names_;                        // "owner|name|arity" -> that name
+    bool any_iface_ = false;
 
     // ---- classes (Zig): every class of a hierarchy is one record type holding the fields of all its classes and a tag; a call that can reach several
     // implementations goes through a function that switches on the tag
@@ -563,6 +578,8 @@ fn cb_jfloat(v: anytype) []const u8 {
         std::vector<const ir::MethodDecl*> methods, ctors;
         bool enumeration = false;   // a Java enum: a class whose instances are made when the program starts, with a name and an ordinal
         std::vector<const ir::EnumConst*> consts;
+        bool iface = false;    // an interface: no instances of its own, a record type shared by every class of its family; its default methods are functions over that record
+        std::vector<std::string> iface_names, ifaces;   // the interfaces of the program it implements (an interface: those it extends)
         bool value = false;    // a struct: a record copied on assignment (Zig)
         bool object = false;   // written as a record (it has instance members, or it is a base or a subclass)
     };
@@ -585,6 +602,8 @@ fn cb_jfloat(v: anytype) []const u8 {
     }
     const Cls* cls_of_type(const ir::TypeP& t) const {
         const auto* c = class_type_of(t);
+        // (`Object` inside a class is that class's own record type: one record holds every class of a hierarchy, and the parameter of an equals is a member of it)
+        if (c != nullptr && (c->name == "java.lang.Object" || c->name == "System.Object") && !self_class_.empty()) return cls_of(self_class_);
         return c == nullptr ? nullptr : cls_of(c->name);
     }
     // an enum's constants are globals made when the program starts; `values()` is a global array
@@ -603,42 +622,96 @@ fn cb_jfloat(v: anytype) []const u8 {
         if (const auto* sl = ir::get<ir::Select>(label)) sym = sl->sym;
         else if (const auto* nm = ir::get<ir::Name>(label)) sym = nm->sym;
         for (std::size_t i = 0; i < c.consts.size(); ++i)
-            if (sym && c.consts[i]->sym->name == sym->name) return i;
+            if (sym && c.consts[i]->sym->name == sym->name) return static_cast<std::size_t>(c.consts[i]->value.value_or(static_cast<std::int64_t>(i)));
         decline("a case label that is not a constant of the enumeration (" + where_ + ")");
     }
     std::string obj_type(const Cls& c) const { return c.value ? c.san : "Obj_" + classes_.at(c.root).san; }
     std::string class_ref(const Cls& c) const { return ada() ? "Ref_" + classes_.at(c.root).san : fortran() ? "type(" + obj_type(c) + "), pointer" : "*" + obj_type(c); }
     std::string var_type(const Cls& c) const { return c.value ? c.san : class_ref(c); }   // (a variable: a struct holds its value, an object a pointer)   // (the type of a variable that holds an object)
     // the class that supplies `name` for an object of class `c`, or null (abstract)
+    // the interfaces of a class and of its base classes, those they extend included, in the order they are named
+    void all_ifaces(const Cls& c, std::vector<const Cls*>& out) const {
+        for (const Cls* k = &c;; k = &classes_.at(k->base)) {
+            for (const std::string& i : k->ifaces) add_iface(i, out);
+            if (k->base.empty()) return;
+        }
+    }
+    void add_iface(const std::string& q, std::vector<const Cls*>& out) const {
+        const Cls& i = classes_.at(q);
+        if (std::find(out.begin(), out.end(), &i) != out.end()) return;
+        out.push_back(&i);
+        for (const std::string& p : i.ifaces) add_iface(p, out);
+    }
+    static bool has_body_of(const ir::MethodDecl* m) { return std::holds_alternative<ir::Node*>(m->body) ? std::get<ir::Node*>(m->body) != nullptr : !std::get<std::vector<ir::Node*>>(m->body).empty(); }
+    // the class that supplies `name` for an object of class `c`, or null (abstract): a method of its class or a base class, else a default method of an interface
     const ir::MethodDecl* find_impl(const Cls& c, const std::string& name, std::size_t arity, const Cls** owner) const {
         for (const Cls* k = &c;; k = &classes_.at(k->base)) {
             for (const ir::MethodDecl* m : k->methods)
                 if (m->name.value_or("") == name && m->params.size() == arity && !(m->sym && m->sym->is_static)) {
-                    const bool has_body = std::holds_alternative<ir::Node*>(m->body) ? std::get<ir::Node*>(m->body) != nullptr : !std::get<std::vector<ir::Node*>>(m->body).empty();
-                    if (has_body) {
+                    if (has_body_of(m)) {
                         *owner = k;
                         return m;
                     }
-                    if (!has_mod(m->mods, "abstract")) {
+                    if (!has_mod(m->mods, "abstract") && !k->iface) {
                         *owner = k;
                         return m;
                     }
-                    return nullptr;
+                    if (!k->iface) return nullptr;
                 }
-            if (k->base.empty()) return nullptr;
+            if (k->base.empty()) break;
         }
+        std::vector<const Cls*> ifs;
+        all_ifaces(c, ifs);
+        for (const Cls* i : ifs)
+            for (const ir::MethodDecl* m : i->methods)
+                if (m->name.value_or("") == name && m->params.size() == arity && has_body_of(m)) {
+                    *owner = i;
+                    return m;
+                }
+        return nullptr;
     }
     const ir::MethodDecl* find_decl(const Cls& c, const std::string& name, std::size_t arity) const {
         for (const Cls* k = &c;; k = &classes_.at(k->base)) {
             for (const ir::MethodDecl* m : k->methods)
                 if (m->name.value_or("") == name && m->params.size() == arity) return m;
-            if (k->base.empty()) return nullptr;
+            if (k->base.empty()) break;
+        }
+        std::vector<const Cls*> ifs;
+        all_ifaces(c, ifs);
+        if (c.iface) add_iface(c.q, ifs);
+        for (const Cls* i : ifs)
+            for (const ir::MethodDecl* m : i->methods)
+                if (m->name.value_or("") == name && m->params.size() == arity) return m;
+        return nullptr;
+    }
+    bool is_subtype(const Cls& k, const std::string& q) const {
+        for (const Cls* c = &k;; c = &classes_.at(c->base)) {
+            if (c->q == q) return true;
+            std::vector<const Cls*> ifs;
+            for (const std::string& i : c->ifaces) add_iface(i, ifs);
+            for (const Cls* i : ifs)
+                if (i->q == q) return true;
+            if (c->base.empty()) return false;
         }
     }
+    // the classes (not the interfaces) that are `q` or inherit from it or implement it
     void descendants(const std::string& q, std::vector<const Cls*>& out) const {
-        out.push_back(&classes_.at(q));
-        for (const auto& [k, c] : classes_)
-            if (c.object && c.base == q) descendants(k, out);
+        if (!any_iface_) {
+            out.push_back(&classes_.at(q));
+            for (const auto& [k, c] : classes_)
+                if (c.object && c.base == q) descendants(k, out);
+            return;
+        }
+        for (const std::string& k : class_order_) {
+            const Cls& c = classes_.at(k);
+            if (c.object && !c.iface && is_subtype(c, q)) out.push_back(&c);
+        }
+    }
+    // every class and interface of the record type named `root`
+    void family(const std::string& root, std::vector<const Cls*>& out) const {
+        if (!any_iface_) return descendants(root, out);
+        for (const std::string& k : class_order_)
+            if (classes_.at(k).object && classes_.at(k).root == root) out.push_back(&classes_.at(k));
     }
 
     void collect() {
@@ -657,17 +730,49 @@ fn cb_jfloat(v: anytype) []const u8 {
                 classes_.at(c.base).object = true;
             }
         }
-        for (auto& [q, c] : classes_) {
-            std::string r = q;
-            while (!classes_.at(r).base.empty()) r = classes_.at(r).base;
-            c.root = r;
+        for (auto& [q, c] : classes_)
+            for (const std::string& i : c.iface_names) {
+                if (!classes_.contains(i) || !classes_.at(i).iface) decline("the class " + q + " implements the library interface " + i);
+                c.ifaces.push_back(i);
+                any_iface_ = true;
+            }
+        {   // the family of a class: the classes joined to it by what they extend and implement; one record type holds them all, named by the first root among them
+            std::map<std::string, std::string> up;
+            for (const auto& [q, c] : classes_) up[q] = q;
+            const std::function<std::string(const std::string&)> find = [&](const std::string& x) {
+                std::string r = x;
+                while (up.at(r) != r) r = up.at(r);
+                return r;
+            };
+            for (const auto& [q, c] : classes_) {
+                if (!c.base.empty()) up[find(q)] = find(c.base);
+                for (const std::string& i : c.ifaces) up[find(q)] = find(i);
+            }
+            for (auto& [q, c] : classes_) {
+                std::string best;
+                for (const std::string& m : class_order_)
+                    if (find(m) == find(q) && classes_.at(m).base.empty() && (best.empty() || false)) {
+                        best = m;
+                        break;
+                    }
+                c.root = best.empty() ? q : best;
+            }
+        }
+        {   // a static method that two classes have under one name is written with its class's name in front
+            std::map<std::string, int> count;
+            for (const ir::MethodDecl* m : methods_) ++count[text::lower(m->name.value_or(""))];
+            for (const ir::MethodDecl* m : methods_) {
+                const std::string n = m->name.value_or("");
+                if (count[text::lower(n)] > 1 && n != "main" && n != "Main") static_names_[m] = mangle(classes_.at(static_owner_.at(m)).san + "_" + n);
+                static_call_names_[static_owner_.at(m) + "|" + n + "|" + std::to_string(m->params.size())] = static_names_.contains(m) ? static_names_.at(m) : fn_name(n);
+            }
         }
         for (const ir::MethodDecl* m : methods_) {
             const std::string n = m->name.value_or("");
             if ((n == "main" || n == "Main") && m->params.size() <= 1) main_ = m;
         }
         if (main_ == nullptr) decline("no main function to start the program");
-        for (const ir::MethodDecl* m : methods_) taken_.insert(text::lower(fn_name(m->name.value_or(""))));
+        for (const ir::MethodDecl* m : methods_) taken_.insert(text::lower(static_names_.contains(m) ? static_names_.at(m) : fn_name(m->name.value_or(""))));
         for (const ir::FieldDecl* f : fields_) taken_.insert(text::lower(mangle(f->sym->name)));
         std::set<std::string> seen;
         for (const std::string& t : taken_) (void)seen.insert(t);
@@ -710,17 +815,17 @@ fn cb_jfloat(v: anytype) []const u8 {
                 if (fortran()) {
                     emit(g + " => " + made);
                     emit(g + "%" + nm + " = '" + ec->sym->name + "'");
-                    emit(g + "%" + ord + " = " + std::to_string(k));
+                    emit(g + "%" + ord + " = " + std::to_string(ec->value.value_or(static_cast<std::int64_t>(k))));
                     emit(c.san + "_values(" + std::to_string(k) + ")%p => " + g);
                 } else if (ada()) {
                     line(g + " := " + made + ";");
                     line(g + "." + nm + " := To_Unbounded_String (\"" + ec->sym->name + "\");");
-                    line(g + "." + ord + " := " + std::to_string(k) + ";");
+                    line(g + "." + ord + " := " + std::to_string(ec->value.value_or(static_cast<std::int64_t>(k))) + ";");
                     items_ada += (k ? ", " : "") + std::to_string(k) + " => " + g;
                 } else {
                     line(g + " = " + made + ";");
                     line(g + "." + nm + " = \"" + ec->sym->name + "\";");
-                    line(g + "." + ord + " = " + std::to_string(k) + ";");
+                    line(g + "." + ord + " = " + std::to_string(ec->value.value_or(static_cast<std::int64_t>(k))) + ";");
                     items_zig += "t[" + std::to_string(k) + "] = " + g + "; ";
                 }
                 ++k;
@@ -1142,7 +1247,8 @@ fn cb_jfloat(v: anytype) []const u8 {
         return {"(if (" + expr(c.cond).code + ") " + expr(c.then).code + " else " + expr(c.orelse).code + ")", true};
     }
     Ex expr_of(ir::Node* n, const ir::Cast& c) {
-        if (cls_of_type(n->type) != nullptr && cls_of_type(c.x->type) != nullptr) return expr(c.x);   // (one record type: a pointer is a pointer)
+        if (cls_of_type(n->type) != nullptr && cls_of_type(c.x->type) != nullptr) return expr(c.x);
+        if (const Cls* en = enum_of(c.x->type); en != nullptr && prim_of(n->type) != nullptr && prim_of(n->type)->prim == ir::Prim::I32) return {member_of(expr(c.x), en->q, "cb_ordinal"), true};   // (C#: the number of the constant)   // (one record type: a pointer is a pointer)
         const auto* tp = prim_of(n->type);
         const auto* fp = prim_of(c.x->type);
         if (tp == nullptr || fp == nullptr) decline("a conversion with no form here (" + where_ + ")");
@@ -1211,15 +1317,44 @@ fn cb_jfloat(v: anytype) []const u8 {
         }
         if (const Cls* en = c.target != nullptr && !ir::is<ir::TypeName>(c.target) ? enum_of(c.target->type) : nullptr; en != nullptr && c.args.empty() && (name == "ordinal" || name == "name" || name == "toString") && find_decl(*en, name, 0) == nullptr)
             return {member_of(expr(c.target), en->q, name == "ordinal" ? "cb_ordinal" : "cb_name"), true};
+        if (owner == "System.Enum" && name == "GetValues" && c.args.size() == 1)
+            if (const auto* cl = ir::get<ir::ClassLit>(c.args[0]); cl != nullptr && class_type_of(cl->of) != nullptr)
+                if (const auto it = classes_.find(class_type_of(cl->of)->name); it != classes_.end() && it->second.enumeration) return {it->second.san + "_values", true};
         if (c.sym->is_static && c.args.empty() && name == "values")
             if (const auto it = classes_.find(owner); it != classes_.end() && it->second.enumeration) return {it->second.san + "_values", true};
+        if (owner == "java.lang.Integer" && name == "hashCode" && c.args.size() == 1) return expr(c.args[0]);
+        if (owner == "java.lang.Boolean" && name == "hashCode" && c.args.size() == 1) {
+            const Ex b = expr(c.args[0]);
+            if (zig()) return {"@as(i32, if (" + b.code + ") 1231 else 1237)", true};
+            if (ada()) return {"(if " + b.code + " then 1231 else 1237)", true};
+            return {"merge(1231, 1237, " + b.code + ")", true};
+        }
+        if (owner == "java.util.Objects" && c.args.size() == 1 && name == "hashCode") {
+            const ir::TypeP t = c.args[0]->type;
+            if (is_string(t)) {
+                strhash_ = true;
+                return {"cb_strhash(" + expr(c.args[0]).code + ")", true};
+            }
+            if (prim_of(t) != nullptr && prim_of(t)->prim == ir::Prim::I32) return expr(c.args[0]);
+        }
+        if (owner == "java.util.Objects" && c.args.size() == 2 && name == "equals" && is_string(c.args[0]->type)) {
+            const Ex o = expr(c.args[0]), r = expr(c.args[1]);
+            if (zig()) return {"std.mem.eql(u8, " + o.code + ", " + r.code + ")", true};
+            return {"(" + o.at() + (fortran() ? " == " : " = ") + r.at() + ")", true};
+        }
+        if (owner == "java.util.Objects" && c.args.size() == 2 && name == "equals" && prim_of(c.args[0]->type) != nullptr) {
+            const Ex o = expr(c.args[0]), r = expr(c.args[1]);
+            return {"(" + o.at() + (ada() ? " = " : " == ") + r.at() + ")", true};
+        }
         if (owner.starts_with("System.") || owner.starts_with("java.")) decline("the library member " + owner + "." + name + " has no form here (" + where_ + ")");
         if (!c.sym->is_static && cls_of(owner) != nullptr) return method_call(c, owner, name);
         if (c.target != nullptr && !ir::is<ir::TypeName>(c.target)) decline("a call on an object (" + where_ + ")");
         std::string args;
         for (std::size_t i = 0; i < c.args.size(); ++i) args += (i ? ", " : "") + arg_value(c.args[i], c.sym, i).code;
-        if (ada() && c.args.empty()) return {fn_name(name), true};
-        return {fn_name(name) + "(" + args + ")", true};
+        const auto sn = static_call_names_.find(owner + "|" + name + "|" + std::to_string(c.args.size()));
+        const std::string callee = sn != static_call_names_.end() ? sn->second : fn_name(name);
+        if (ada() && c.args.empty()) return {callee, true};
+        return {callee + "(" + args + ")", true};
     }
 
     std::string fortran_pdecl(const ir::TypeP& type, const std::string& n) const {
@@ -1255,11 +1390,12 @@ fn cb_jfloat(v: anytype) []const u8 {
         std::vector<std::string> done;
         for (const std::string& q : class_order_) {
             const Cls& c = classes_.at(q);
-            if (!c.object || !c.base.empty()) continue;   // (a record per root)
+            if (!c.object || c.root != q) continue;   // (a record per family)
             std::vector<const Cls*> all;
-            descendants(q, all);
+            family(q, all);
             std::string tags;
-            for (const Cls* k : all) tags += (tags.empty() ? "" : ", ") + k->san;
+            for (const Cls* k : all)
+                if (!k->iface) tags += (tags.empty() ? "" : ", ") + k->san;
             if (!c.value) out += "const Tag_" + c.san + " = enum { " + tags + " };\n";
             out += "const " + obj_type(c) + " = struct {\n" + (c.value ? "" : "    tag: Tag_" + c.san + ",\n");
             for (const Cls* k : all) {
@@ -1280,7 +1416,7 @@ fn cb_jfloat(v: anytype) []const u8 {
             self_type_ = "*" + obj_type(c);
             const std::string rec = obj_type(c);
             const bool value = c.value;
-            const std::size_t count = c.ctors.empty() ? 1 : c.ctors.size();
+            const std::size_t count = c.iface ? 0 : c.ctors.empty() ? 1 : c.ctors.size();
             for (std::size_t i = 0; i < count; ++i) {
                 const std::string init = c.san + "_init" + std::to_string(i);
                 std::string params;
@@ -1359,7 +1495,8 @@ fn cb_jfloat(v: anytype) []const u8 {
             const Cls& c = classes_.at(q);
             std::vector<const Cls*> all, root;
             descendants(q, all);
-            descendants(c.root, root);
+            family(c.root, root);
+            root.erase(std::remove_if(root.begin(), root.end(), [](const Cls* k) { return k->iface; }), root.end());
             std::string tags;
             for (const Cls* k : all) tags += (tags.empty() ? "." : ", .") + k->san;
             out += "fn is_" + c.san + "(o: *" + obj_type(c) + ") bool {\n    return switch (o.tag) {\n        " + tags + " => true,\n" + (all.size() == root.size() ? "" : "        else => false,\n") + "    };\n}\n\n";
@@ -1382,13 +1519,13 @@ fn cb_jfloat(v: anytype) []const u8 {
         int tag = 0;
         std::string tags_text;
         for (const std::string& q : class_order_)
-            if (classes_.at(q).object) tags_text += "    integer, parameter :: Tag_" + classes_.at(q).san + " = " + std::to_string(++tag) + "\n";
+            if (classes_.at(q).object && !classes_.at(q).iface) tags_text += "    integer, parameter :: Tag_" + classes_.at(q).san + " = " + std::to_string(++tag) + "\n";
         class_types_ = tags_text;
         for (const std::string& q : class_order_) {
             const Cls& c = classes_.at(q);
-            if (!c.object || !c.base.empty()) continue;
+            if (!c.object || c.root != q) continue;
             std::vector<const Cls*> all;
-            descendants(q, all);
+            family(q, all);
             class_types_ += "    type :: " + obj_type(c) + "\n        integer :: cb_tag = 0\n";
             for (const Cls* k : all) {
                 if (k->enumeration) class_types_ += "        character(len=:), allocatable :: " + field_member(k->q, "cb_name") + "\n        integer(4) :: " + field_member(k->q, "cb_ordinal") + " = 0\n";
@@ -1409,7 +1546,7 @@ fn cb_jfloat(v: anytype) []const u8 {
             if (!c.object) continue;
             self_class_ = q;
             self_type_ = class_ref(c);
-            const std::size_t count = c.ctors.empty() ? 1 : c.ctors.size();
+            const std::size_t count = c.iface ? 0 : c.ctors.empty() ? 1 : c.ctors.size();
             std::vector<const Cls*> all;
             descendants(c.root, all);
             for (std::size_t i = 0; i < count; ++i) {
@@ -1513,7 +1650,7 @@ fn cb_jfloat(v: anytype) []const u8 {
         std::string out;
         for (const std::string& q : class_order_) {
             const Cls& c = classes_.at(q);
-            if (!c.object || !c.base.empty()) continue;
+            if (!c.object || c.root != q) continue;
             if (c.value) {   // a struct is a record held by value: Ada copies it on assignment
                 class_types_ += "    type " + c.san + " is record\n";
                 for (const ir::FieldDecl* f : c.fields) {
@@ -1528,9 +1665,10 @@ fn cb_jfloat(v: anytype) []const u8 {
                 continue;
             }
             std::vector<const Cls*> all;
-            descendants(q, all);
+            family(q, all);
             std::string tags;
-            for (const Cls* k : all) tags += (tags.empty() ? "" : ", ") + k->san;
+            for (const Cls* k : all)
+                if (!k->iface) tags += (tags.empty() ? "" : ", ") + k->san;
             class_types_ += "    type Tag_" + c.san + " is (" + tags + ");\n    type Obj_" + c.san + ";\n    type Ref_" + c.san + " is access Obj_" + c.san + ";\n    type Obj_" + c.san + " is record\n        Cb_Tag : Tag_" + c.san + ";\n";
             for (const Cls* k : all) {
                 if (k->enumeration) class_types_ += "        " + field_member(k->q, "cb_name") + " : Unbounded_String := Null_Unbounded_String;\n        " + field_member(k->q, "cb_ordinal") + " : Integer := 0;\n";
@@ -1548,7 +1686,7 @@ fn cb_jfloat(v: anytype) []const u8 {
             if (!c.object) continue;
             self_class_ = q;
             self_type_ = c.value ? "in out " + c.san : class_ref(c);
-            const std::size_t count = c.ctors.empty() ? 1 : c.ctors.size();
+            const std::size_t count = c.iface ? 0 : c.ctors.empty() ? 1 : c.ctors.size();
             for (std::size_t i = 0; i < count; ++i) {
                 const std::string init = c.san + "_init" + std::to_string(i);
                 std::string params;
@@ -1661,6 +1799,7 @@ fn cb_jfloat(v: anytype) []const u8 {
         (void)owner;
         std::string args = recv;
         for (std::size_t i = 0; i < c.args.size(); ++i) args += ", " + arg_value(c.args[i], c.sym, i).code;
+        if (!super) return dispatch(*recv_class, name, c.args.size(), args);
         const Cls* impl_owner = nullptr;
         if (super) {
             const Cls* base = &classes_.at(recv_class->base.empty() ? recv_class->q : recv_class->base);
@@ -1668,19 +1807,24 @@ fn cb_jfloat(v: anytype) []const u8 {
             if (m == nullptr) decline("a call of an abstract method through super (" + where_ + ")");
             return {impl_owner->san + "_" + mangle(name) + "(" + args + ")", true};
         }
+        return {impl_owner->san + "_" + mangle(name) + "(" + args + ")", true};
+    }
+    // a call of `name` on an object of `recv_class` with the arguments written (the receiver first): direct where one implementation can be reached
+    Ex dispatch(const Cls& recv_class, const std::string& name, std::size_t arity, const std::string& args) {
+        const Cls* impl_owner = nullptr;
         std::vector<const Cls*> all;
-        descendants(recv_class->q, all);
+        descendants(recv_class.q, all);
         std::set<const ir::MethodDecl*> impls;
         for (const Cls* k : all) {
             const Cls* o = nullptr;
-            impls.insert(find_impl(*k, name, c.args.size(), &o));
+            impls.insert(find_impl(*k, name, arity, &o));
         }
         if (impls.size() == 1 && *impls.begin() != nullptr) {
-            find_impl(*recv_class, name, c.args.size(), &impl_owner);
+            find_impl(recv_class, name, arity, &impl_owner);
             return {impl_owner->san + "_" + mangle(name) + "(" + args + ")", true};
         }
-        dispatchers_.insert(recv_class->q + "|" + name + "|" + std::to_string(c.args.size()));
-        return {"Dsp_" + recv_class->san + "_" + mangle(name) + "(" + args + ")", true};
+        dispatchers_.insert(recv_class.q + "|" + name + "|" + std::to_string(arity));
+        return {"Dsp_" + recv_class.san + "_" + mangle(name) + "(" + args + ")", true};
     }
 
     // ---- text
@@ -1730,7 +1874,17 @@ fn cb_jfloat(v: anytype) []const u8 {
             out.push_back(ep);
             return;
         }
-        if (pr == nullptr) decline("a value of that type in text (" + where_ + ")");
+        if (pr == nullptr) {   // an object of the program: its toString
+            const Cls* oc = cls_of_type(n->type);
+            if (oc != nullptr && !oc->value && find_decl(*oc, "toString", 0) != nullptr) {
+                Piece op;
+                op.str = true;
+                op.ex = dispatch(*oc, "toString", 0, expr(n).code);
+                out.push_back(op);
+                return;
+            }
+            decline("a value of that type in text (" + where_ + ")");
+        }
         if ((pr->prim == ir::Prim::F32 || pr->prim == ir::Prim::F64) && !floats_ok()) decline("a floating-point number in text (" + where_ + ")");
         if (pr->prim == ir::Prim::F32 || pr->prim == ir::Prim::F64) {
             zig_float_text_ = true;
@@ -2007,6 +2161,8 @@ fn cb_jfloat(v: anytype) []const u8 {
     }
     void stmt_of(ir::Node*, const ir::ForEach& f) {
         const auto* v = ir::get<ir::Local>(f.var);
+        if (const auto* gv = ir::get<ir::Call>(f.iterable); gv != nullptr && gv->sym && gv->sym->owner.value_or("") == "System.Enum" && gv->sym->name == "GetValues" && gv->args.size() == 1)
+            if (const auto* cl = ir::get<ir::ClassLit>(gv->args[0]); cl != nullptr) f.iterable->type = ir::array_of(cl->of);   // (Enum.GetValues(typeof(T)): the array of the constants)
         if (v == nullptr || !is_array(f.iterable->type)) decline("a for-each over something that is not an array (" + where_ + ")");
         const std::string n = local(v->sym->name);
         const ir::TypeP et = v->type ? v->type : v->sym->type;
@@ -2305,7 +2461,7 @@ fn cb_jfloat(v: anytype) []const u8 {
             params += (i ? (ada() ? "; " : ", ") : "") + (ada() ? n + " : " + (by_ref ? "in out " : "") + ty(type) : zig() ? n + ": " + (by_ref ? "*" : "") + ty(type) : n);
         }
         mutated_ = saved_mut;
-        const std::string name = name_override_.empty() ? fn_name(md.name.value_or("")) : name_override_;
+        const std::string name = name_override_.empty() ? own_name(md) : name_override_;
         if (!self_type_.empty()) params = (ada() ? "Self : " + self_type_ : fortran() ? std::string("self") : "self: " + self_type_) + (params.empty() ? "" : (ada() ? "; " : ", ") + params);
         if (ada()) return std::string(fn ? "function " : "procedure ") + name + ((md.params.empty() && self_type_.empty()) || &md == main_ ? "" : " (" + params + ")") + (fn ? " return " + ty(md.ret) : "");
         return name + "(" + params + ")";
@@ -2463,7 +2619,7 @@ fn cb_jfloat(v: anytype) []const u8 {
         std::string text;
         const std::string pad = zig() ? "" : "    ";
         if (fortran()) {
-            const std::string name = name_override_.empty() ? fn_name(md.name.value_or("")) : name_override_;
+            const std::string name = name_override_.empty() ? own_name(md) : name_override_;
             text += pad + "recursive " + (fn ? "function " : "subroutine ") + sig + (fn ? " result(r_)" : "") + "\n";
             for (const std::string& d : pdecl) text += pad + "    " + d + "\n";
             if (fn) text += pad + "    " + ty(md.ret) + " :: " + vn(md.ret, "r_") + "\n";
@@ -2472,7 +2628,7 @@ fn cb_jfloat(v: anytype) []const u8 {
         } else if (ada()) {
             text += pad + sig + " is\n";
             for (const std::string& d : decls_) text += pad + "    " + d + ";\n";
-            text += pad + "begin\n" + (out_.empty() ? pad + "    null;\n" : out_) + pad + "end " + (name_override_.empty() ? fn_name(md.name.value_or("")) : name_override_) + ";\n\n";
+            text += pad + "begin\n" + (out_.empty() ? pad + "    null;\n" : out_) + pad + "end " + (name_override_.empty() ? own_name(md) : name_override_) + ";\n\n";
         } else {
             text += "fn " + sig + " " + (fn ? ty(md.ret) : "void") + " {\n" + out_ + "}\n\n";
         }

@@ -111,7 +111,7 @@ CB_TEST("translate.objc_l2.what_has_no_faithful_form_is_declined_with_its_reason
         const char* name;
         const char* reason;
     };
-    const Case cases[] = {{"csharp", "Properties", "property"}, {"java", "Generics", "generic"}, {"java", "Interfaces", "interface"}, {"java", "Exceptions", "library class"},
+    const Case cases[] = {{"csharp", "Properties", "property"}, {"java", "Generics", "generic"}, {"java", "Interfaces", "Lambda"}, {"java", "Exceptions", "library class"},
                           {"csharp", "Delegates", "delegate"}, {"c", "pointers", "pointer"}};
     for (const Case& c : cases) {
         const Written w = write(c.lang, c.name);
@@ -154,7 +154,7 @@ CB_TEST("translate.objc_l2.arrays_and_characters_are_written", [] {
         const char* name;
         const char* marker;
     };
-    const Case cases[] = {{"java", "ArrayLoops", "CBArr_int"}, {"java", "Recursion", "->data["}};
+    const Case cases[] = {{"java", "ArrayLoops", "CBArr_int"}, {"java", "Recursion", "->data["}, {"java", "RecordsBasic", "[a toString]"}, {"java", "InterfaceDefaultBasic", "@protocol "}, {"csharp", "EnumsBasic", "_cb_values"}};
     for (const Case& c : cases) {
         const Written w = write(c.lang, c.name);
         if (!w.ok || w.text.find(c.marker) == std::string::npos)

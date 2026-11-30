@@ -50,6 +50,7 @@ std::string simple_of(const std::string& q) {
 struct Cls {
     const ir::ClassDecl* decl = nullptr;
     std::string qname, cname, lang, kind, base_q;
+    std::vector<std::string> ifaces;   // the interfaces (protocols) of the program it implements (an interface: those it extends)
 };
 
 class Emitter {
@@ -67,6 +68,7 @@ public:
             done.insert(q);
             const Cls& k = classes_.at(q);
             if (!k.base_q.empty()) visit(k.base_q);
+            for (const std::string& i : k.ifaces) visit(i);
             order.push_back(q);
         };
         for (const std::string& q : class_order_) visit(q);
@@ -78,7 +80,7 @@ public:
                 structs += struct_decl(k);
                 continue;
             }
-            forward += "@class " + k.cname + ";\n";
+            forward += (k.kind == "interface" ? "@protocol " + k.cname + ";\n" : std::string()) + "@class " + k.cname + ";\n";
             interfaces += interface_decl(k);
             statics += static_fields(k);
             impls += implementation(k);
@@ -98,7 +100,7 @@ public:
             }
             if (!entry.empty()) break;
         }
-        const std::string helpers = (sprintf_ ? sprintf_text() : std::string()) + (jfloat_ ? jfloat_text() : std::string()) + (d2_ ? d2_text() : std::string()) + array_helpers();
+        const std::string helpers = (sprintf_ ? sprintf_text() : std::string()) + (jfloat_ ? jfloat_text() : std::string()) + (d2_ ? d2_text() : std::string()) + (strhash_ ? std::string("static int cb_strhash(const char *s) {\n    int h = 0;\n    for (; *s; s++) h = (int)(31u * (unsigned)h + (unsigned char)*s);\n    return h;\n}\n\n") : std::string()) + array_helpers();
         out += forward + "\n" + helpers + structs + (structs.empty() ? "" : "\n") + statics + (statics.empty() ? "" : "\n") + array_inits_ + (array_inits_.empty() ? "" : "\n") + interfaces + impls + enum_inits_ + entry;
         return {{"Program.m", out}};
     }
@@ -126,7 +128,8 @@ private:
         k.cname = sanitized(k.qname);
         k.lang = lang;
         k.kind = c.kind.value_or("class");
-        if (k.kind != "class" && k.kind != "struct" && !(k.kind == "enum" && lang == "java")) decline("the " + k.kind + " " + k.qname + " has no Objective-C form here (" + (k.kind == "interface" ? "protocols are not written yet" : "not written yet") + ")");
+        if (k.kind == "record" && lang == "java") k.kind = "class";   // (a Java record's own members are all in the L2: components, accessors, toString, hashCode, equals)
+        if (k.kind != "class" && k.kind != "struct" && k.kind != "interface" && !(k.kind == "enum" && (lang == "java" || lang == "csharp"))) decline("the " + k.kind + " " + k.qname + " has no Objective-C form here (" + (k.kind == "interface" ? "protocols are not written yet" : "not written yet") + ")");
         if (!c.typeparams.empty() || !c.tparams.empty()) decline("the generic class " + k.qname);
         classes_[k.qname] = k;
         class_order_.push_back(k.qname);
@@ -141,10 +144,15 @@ private:
         for (auto& [q, k] : classes_) {
             const auto* e = class_type_of(k.decl->extends);
             if (k.kind == "enum") {   // (an enum is a class of the program whose constants are made before main)
-            } else if (e != nullptr && classes_.contains(e->name)) k.base_q = e->name;
+            } else if (e != nullptr && classes_.contains(e->name) && k.kind == "interface") k.ifaces.push_back(e->name);
+            else if (e != nullptr && classes_.contains(e->name)) k.base_q = e->name;
             else if (e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object" && e->name != "System.ValueType" && e->name != "java.lang.Record")
                 decline("the class " + q + " extends the library class " + e->name);
-            if (!k.decl->implements.empty()) decline("the class " + q + " implements an interface (protocols are not written yet)");
+            for (const ir::TypeP& i : k.decl->implements) {
+                const auto* ic = class_type_of(i);
+                if (ic != nullptr && classes_.contains(ic->name) && classes_.at(ic->name).kind == "interface") k.ifaces.push_back(ic->name);
+                else decline("the class " + q + " implements the library interface " + (ic ? ic->name : std::string("?")));
+            }
         }
     }
     const Cls* find_class(const std::string& q) const {
@@ -176,7 +184,8 @@ private:
         if (is_string(t)) return "const char *";
         if (const auto* c = class_type_of(t)) {
             if (!c->args.empty()) decline("the generic type " + c->name);
-            if (const Cls* k = find_class(c->name)) return k->kind == "struct" ? k->cname : k->cname + " *";
+            if (c->name == "java.lang.Object" || c->name == "System.Object") return "id";
+            if (const Cls* k = find_class(c->name)) return k->kind == "struct" ? k->cname : k->kind == "interface" ? "id<" + k->cname + ">" : k->cname + " *";
             decline("the library type " + c->name + " has no Objective-C form here (" + where_ + ")");
         }
         if (const auto* arr = std::get_if<ir::ArrayType>(&t->body); arr != nullptr && arr->rank == 1 && is_string(arr->elem)) return "const char **";   // (main's arguments: never indexed here)
@@ -191,7 +200,7 @@ private:
     bool is_class_elem(const ir::TypeP& t) const {
         const auto* c = class_type_of(t);
         const Cls* k = c ? find_class(c->name) : nullptr;
-        return k != nullptr && (k->kind == "class" || k->kind == "enum");
+        return k != nullptr && (k->kind == "class" || k->kind == "enum" || k->kind == "interface");
     }
     const Cls* enum_of(const ir::TypeP& t) const {
         const auto* c = class_type_of(t);
@@ -212,7 +221,7 @@ private:
         std::size_t i = 0;
         for (const ir::Node* m : k.decl->members)
             if (const auto* ec = ir::get<ir::EnumConst>(m)) {
-                if (sym && ec->sym->name == sym->name) return i;
+                if (sym && ec->sym->name == sym->name) return static_cast<std::size_t>(ec->value.value_or(static_cast<std::int64_t>(i)));
                 ++i;
             }
         decline("a case label that is not a constant of the enumeration (" + where_ + ")");
@@ -232,7 +241,20 @@ private:
         }
         return out;
     }
-    bool jfloat_ = false, d2_ = false, sprintf_ = false;
+    bool jfloat_ = false, d2_ = false, sprintf_ = false, strhash_ = false;
+    bool has_to_string(const Cls& k) const {
+        for (const Cls* c = &k;; c = &classes_.at(c->base_q)) {
+            if (declares(*c, "toString")) return true;
+            if (c->base_q.empty()) return false;
+        }
+    }
+    bool declares(const Cls& k, const std::string& name, std::size_t arity) const {
+        for (const ir::Node* m : k.decl->members) {
+            const auto* md = ir::get<ir::MethodDecl>(m);
+            if (md != nullptr && md->kind.value_or("method") == "method" && md->name.value_or("") == name && md->params.size() == arity && !(md->sym && md->sym->is_static)) return true;
+        }
+        return false;
+    }
     static std::string sprintf_text() {
         return "#include <stdarg.h>\nstatic const char *cb_sprintf(const char *f, ...) {\n    va_list a, b;\n    va_start(a, f);\n    va_copy(b, a);\n    int n = vsnprintf(0, 0, f, a);\n    va_end(a);\n    char *s = malloc((size_t)n + 1);\n    vsnprintf(s, (size_t)n + 1, f, b);\n    va_end(b);\n    return s;\n}\n\n";
     }
@@ -436,6 +458,7 @@ static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
     Ex expr_of(ir::Node*, const ir::Cond& c) { return {expr(c.cond).at(kOr) + " ? " + expr(c.then).at(kCond) + " : " + expr(c.orelse).at(kCond), kCond}; }
     Ex expr_of(ir::Node* n, const ir::Cast& c) {
         if (c.implicit || (n->type && c.x->type && *n->type == *c.x->type)) return expr(c.x);
+        if (enum_of(c.x->type) != nullptr && prim_of(n->type) != nullptr) return {"(" + ty(n->type) + ")" + expr(c.x).at(kPost) + "->cb_ordinal", kUnary};   // (C#: the number of the constant)
         if (const auto* cc = class_type_of(n->type); cc != nullptr && find_class(cc->name) != nullptr && find_class(cc->name)->kind == "class") return {"((" + ty(n->type) + ")" + expr(c.x).at(kUnary) + ")", kAtom};
         if (prim_of(n->type) == nullptr) decline("a conversion to a class or string type (" + where_ + ")");
         if (prim_of(c.x->type) != nullptr && (prim_of(c.x->type)->prim == ir::Prim::F32 || prim_of(c.x->type)->prim == ir::Prim::F64) && prim_of(n->type)->prim != ir::Prim::F32 && prim_of(n->type)->prim != ir::Prim::F64) {
@@ -529,6 +552,9 @@ static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
                         format += "%s";
                         args += ", cb_jfloat(" + e.code + ")";
                 }
+            } else if (const auto* oc = class_type_of(t); oc != nullptr && find_class(oc->name) != nullptr && find_class(oc->name)->kind == "class" && has_to_string(*find_class(oc->name))) {
+                format += "%s";   // (an object of the program: its toString)
+                args += ", [" + e.code + " toString]";
             } else {
                 decline("a value of that type in text (" + where_ + ")");
             }
@@ -558,6 +584,9 @@ static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
             return {expr(c.target).at(kPost) + (c.sym->name == "ordinal" ? "->cb_ordinal" : "->cb_name"), kPost};
         if (c.sym->is_static && c.args.empty() && c.sym->name == "values")
             if (const Cls* ok = find_class(c.sym->owner.value_or("")); ok != nullptr && ok->kind == "enum") return {ok->cname + "_cb_values", kAtom};
+        if (c.sym->owner.value_or("") == "System.Enum" && c.sym->name == "GetValues" && c.args.size() == 1)
+            if (const auto* cl = ir::get<ir::ClassLit>(c.args[0]); cl != nullptr && class_type_of(cl->of) != nullptr && find_class(class_type_of(cl->of)->name) != nullptr && find_class(class_type_of(cl->of)->name)->kind == "enum")
+                return {find_class(class_type_of(cl->of)->name)->cname + "_cb_values", kAtom};
         const std::string owner = c.sym->owner.value_or(""), name = c.sym->name;
         if ((owner == "java.io.PrintStream" && (name == "println" || name == "print")) || (owner == "System.Console" && (name == "WriteLine" || name == "Write"))) {
             if (c.args.size() > 1) decline("a formatted write (" + where_ + ")");
@@ -566,6 +595,27 @@ static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
         if ((owner == "java.lang.Math" || owner == "System.Math") && (name == "abs" || name == "Abs") && prim_of(c.args.at(0)->type) != nullptr &&
             prim_of(c.args.at(0)->type)->prim != ir::Prim::F32 && prim_of(c.args.at(0)->type)->prim != ir::Prim::F64)
             return {"abs(" + expr(c.args[0]).code + ")", kAtom};
+        if (owner == "java.lang.Integer" && name == "hashCode" && c.args.size() == 1) return {expr(c.args[0]).code, kAtom};
+        if (owner == "java.lang.Long" && name == "hashCode" && c.args.size() == 1) return {"(int) (" + expr(c.args[0]).at(kXor) + " ^ ((unsigned long long) " + expr(c.args[0]).at(kUnary) + " >> 32))", kAtom};
+        if (owner == "java.lang.Boolean" && name == "hashCode" && c.args.size() == 1) return {"(" + expr(c.args[0]).at(kOr) + " ? 1231 : 1237)", kAtom};
+        if (owner == "java.util.Objects" && c.args.size() == 1 && name == "hashCode") {
+            const ir::TypeP t = c.args[0]->type;
+            if (is_string(t)) {
+                strhash_ = true;
+                return {"cb_strhash(" + expr(c.args[0]).code + ")", kAtom};
+            }
+            const auto* oc = class_type_of(t);
+            if (oc != nullptr && find_class(oc->name) != nullptr) return {"(" + expr(c.args[0]).at(kPost) + " == nil ? 0 : [" + expr(c.args[0]).code + " hashCode])", kAtom};
+            if (prim_of(t) != nullptr && prim_of(t)->prim == ir::Prim::I32) return {expr(c.args[0]).code, kAtom};
+        }
+        if (owner == "java.util.Objects" && c.args.size() == 2 && name == "equals") {
+            const ir::TypeP t = c.args[0]->type;
+            const auto* oc = class_type_of(t);
+            const Cls* ok2 = oc != nullptr ? find_class(oc->name) : nullptr;
+            if (is_string(t)) return {"(strcmp(" + expr(c.args[0]).code + ", " + expr(c.args[1]).code + ") == 0)", kAtom};
+            if (prim_of(t) != nullptr) return {"(" + expr(c.args[0]).at(kEq) + " == " + expr(c.args[1]).at(kEq + 1) + ")", kAtom};
+            if (ok2 != nullptr && declares(*ok2, "equals", 1)) return {"(" + expr(c.args[0]).at(kPost) + " == nil ? " + expr(c.args[1]).at(kEq + 1) + " == nil : [" + expr(c.args[0]).code + " equals:" + expr(c.args[1]).code + "])", kAtom};
+        }
         const Cls* ok = find_class(owner);
         if (ok == nullptr) decline("the library member " + owner + "." + name + " has no Objective-C form here (" + where_ + ")");
         if (c.sym->varargs) decline("a method with a variable number of arguments (" + where_ + ")");
@@ -612,6 +662,8 @@ static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
     void stmt_of(ir::Node*, const ir::ExprStmt& e) { line(expr(e.expr).code + ";"); }
     void stmt_of(ir::Node*, const ir::ForEach& f) {
         const auto* v = ir::get<ir::Local>(f.var);
+        if (const auto* gv = ir::get<ir::Call>(f.iterable); gv != nullptr && gv->sym && gv->sym->owner.value_or("") == "System.Enum" && gv->sym->name == "GetValues" && gv->args.size() == 1)
+            if (const auto* cl = ir::get<ir::ClassLit>(gv->args[0]); cl != nullptr) f.iterable->type = ir::array_of(cl->of);   // (Enum.GetValues(typeof(T)): the array of the constants)
         if (v == nullptr || !f.iterable->type || !std::holds_alternative<ir::ArrayType>(f.iterable->type->body)) decline("a for-each over something that is not an array (" + where_ + ")");
         const std::string a = "cb_a" + std::to_string(depth_), k = "cb_k" + std::to_string(depth_);
         const std::string type = ty(v->type ? v->type : v->sym->type);
@@ -723,7 +775,7 @@ static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
                     out += "static " + k.cname + " *" + g + ";\n";
                     std::vector<std::string> args;
                     for (ir::Node* a : ec->args) args.push_back(expr(a).code);
-                    made += "    " + g + " = [[" + k.cname + " alloc] " + call_sel("", args.size(), true, args) + "]; " + g + "->cb_name = \"" + ec->sym->name + "\"; " + g + "->cb_ordinal = " + std::to_string(n) + ";\n";
+                    made += "    " + g + " = [[" + k.cname + " alloc] " + call_sel("", args.size(), true, args) + "]; " + g + "->cb_name = \"" + ec->sym->name + "\"; " + g + "->cb_ordinal = " + std::to_string(ec->value.value_or(static_cast<std::int64_t>(n))) + ";\n";
                     all += (n ? ", " : "") + g;
                     ++n;
                 }
@@ -749,8 +801,85 @@ static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
     }
     std::string base_name(const Cls& k) const { return k.base_q.empty() ? "NSObject" : classes_.at(k.base_q).cname; }
 
+    // the interfaces a class implements, those they extend included
+    void all_ifaces(const std::string& q, std::set<std::string>& out) const {
+        for (const std::string& i : classes_.at(q).ifaces)
+            if (out.insert(i).second) all_ifaces(i, out);
+    }
+    static std::vector<ir::Node*> body_of(const ir::MethodDecl& md) {
+        if (const auto* one = std::get_if<ir::Node*>(&md.body)) {
+            if (*one == nullptr) return {};
+            if (const auto* b = ir::get<ir::Block>(*one)) return b->stmts;
+            return {*one};
+        }
+        return std::get<std::vector<ir::Node*>>(md.body);
+    }
+    static bool is_static_method(const ir::MethodDecl& md) { return md.sym && md.sym->is_static; }
+    // a protocol declares each method (its default methods are written in each class that does not supply its own: a protocol holds no body); the static methods are in a class of the same name
+    std::string protocol_decl(const Cls& k) {
+        std::string out = "@protocol " + k.cname;
+        if (!k.ifaces.empty()) {
+            out += " <";
+            for (std::size_t i = 0; i < k.ifaces.size(); ++i) out += (i ? ", " : "") + classes_.at(k.ifaces[i]).cname;
+            out += ">";
+        }
+        out += "\n";
+        std::string statics;
+        for (const ir::Node* m : k.decl->members) {
+            if (ir::is<ir::FieldDecl>(m) || ir::is<ir::Property>(m)) decline("a constant or property of the interface " + k.qname);
+            const auto* md = ir::get<ir::MethodDecl>(m);
+            if (md == nullptr || md->kind.value_or("method") != "method") continue;
+            where_ = k.qname + "." + md->name.value_or("?");
+            if (!md->tparams.empty() || !md->typeparams.empty() || (md->sym && md->sym->varargs)) decline("a generic or variable-argument method (" + where_ + ")");
+            const std::string decl = std::string(is_static_method(*md) ? "+ (" : "- (") + (is_void(md->ret) ? "void" : ty(md->ret)) + ")" + method_sel_decl(*md, md->name.value_or(""), false) + ";\n";
+            (is_static_method(*md) ? statics : out) += decl;
+        }
+        out += "@end\n\n";
+        if (!statics.empty()) out += "@interface " + k.cname + " : NSObject\n" + statics + "@end\n\n";
+        return out;
+    }
+    // the default methods of the interfaces a class implements, written in the class where neither it nor a base class supplies the method
+    std::string default_copies(const Cls& k) {
+        std::set<std::string> mine, inherited;
+        all_ifaces(k.qname, mine);
+        for (std::string b = k.base_q; !b.empty(); b = classes_.at(b).base_q) all_ifaces(b, inherited);
+        std::string out;
+        for (const std::string& iq : mine) {
+            if (inherited.contains(iq)) continue;
+            const Cls& ik = classes_.at(iq);
+            for (const ir::Node* m : ik.decl->members) {
+                const auto* md = ir::get<ir::MethodDecl>(m);
+                if (md == nullptr || md->kind.value_or("method") != "method" || is_static_method(*md)) continue;
+                const std::vector<ir::Node*> stmts = body_of(*md);
+                if (stmts.empty()) continue;
+                const std::string name = md->name.value_or("");
+                bool provided = false;
+                for (const Cls* c = &k;; c = &classes_.at(c->base_q)) {
+                    for (const ir::Node* cm : c->decl->members) {
+                        const auto* cd = ir::get<ir::MethodDecl>(cm);
+                        if (cd != nullptr && cd->kind.value_or("method") == "method" && cd->name.value_or("") == name && cd->params.size() == md->params.size() && !is_static_method(*cd)) provided = true;
+                    }
+                    if (provided || c->base_q.empty()) break;
+                }
+                if (provided) continue;
+                where_ = ik.qname + "." + name;
+                out_.clear();
+                depth_ = 1;
+                for (ir::Node* x : stmts) stmt(x);
+                out += std::string("- (") + (is_void(md->ret) ? "void" : ty(md->ret)) + ")" + method_sel_decl(*md, name, false) + " {\n" + out_ + "}\n";
+            }
+        }
+        return out;
+    }
     std::string interface_decl(const Cls& k) {
-        std::string out = "@interface " + k.cname + " : " + base_name(k) + " {\n@public\n";
+        if (k.kind == "interface") return protocol_decl(k);
+        std::string out = "@interface " + k.cname + " : " + base_name(k);
+        if (!k.ifaces.empty()) {
+            out += " <";
+            for (std::size_t i = 0; i < k.ifaces.size(); ++i) out += (i ? ", " : "") + classes_.at(k.ifaces[i]).cname;
+            out += ">";
+        }
+        out += " {\n@public\n";
         for (const ir::Node* m : k.decl->members)
             if (ir::is<ir::Property>(m) || (ir::is<ir::EnumConst>(m) && k.kind != "enum")) decline("a property or enumeration constant (" + k.qname + ")");
             else if (const auto* ec = ir::get<ir::EnumConst>(m); ec != nullptr && ec->body != nullptr) decline("an enumeration constant with a body of its own (" + k.qname + ")");
@@ -782,11 +911,20 @@ static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
     }
 
     std::string implementation(const Cls& k) {
+        if (k.kind == "interface") {   // only its static methods have a body here
+            bool any = false;
+            for (const ir::Node* m : k.decl->members) {
+                const auto* md = ir::get<ir::MethodDecl>(m);
+                any = any || (md != nullptr && md->kind.value_or("method") == "method" && is_static_method(*md));
+            }
+            if (!any) return "";
+        }
         std::string out = "@implementation " + k.cname + "\n";
-        bool has_ctor = false;
+        bool has_ctor = k.kind == "interface";
         for (const ir::Node* m : k.decl->members) {
             const auto* md = ir::get<ir::MethodDecl>(m);
             if (md == nullptr) continue;
+            if (k.kind == "interface" && (md->kind.value_or("method") != "method" || !is_static_method(*md))) continue;
             const std::string kind = md->kind.value_or("method");
             if (kind == "static_init" || kind == "init") {
                 if (kind == "static_init") decline("a static initialiser (" + k.qname + ")");
@@ -844,6 +982,7 @@ static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
             for (ir::Node* s : stmts) stmt(s);
             out += std::string(md->sym && md->sym->is_static ? "+ (" : "- (") + (is_void(md->ret) ? "void" : ty(md->ret)) + ")" + method_sel_decl(*md, name, false) + " {\n" + out_ + "}\n";
         }
+        if (k.kind != "interface") out += default_copies(k);
         if (!has_ctor) {
             // the default constructor the source left to the compiler: its field initialisers run
             out_.clear();

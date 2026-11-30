@@ -1,0 +1,94 @@
+==== app.zig
+// written by CodeBreaker's Zig back end
+const std = @import("std");
+
+var Color_Red: *Obj_Color = undefined;
+var Color_Green: *Obj_Color = undefined;
+var Color_Blue: *Obj_Color = undefined;
+var Color_values: []*Obj_Color = undefined;
+var Planet_Small: *Obj_Planet = undefined;
+var Planet_Big: *Obj_Planet = undefined;
+var Planet_values: []*Obj_Planet = undefined;
+
+const Tag_Color = enum { Color };
+const Obj_Color = struct {
+    tag: Tag_Color,
+    f_Color_cb_name: []const u8 = "",
+    f_Color_cb_ordinal: i32 = 0,
+};
+
+const Tag_Planet = enum { Planet };
+const Obj_Planet = struct {
+    tag: Tag_Planet,
+    f_Planet_cb_name: []const u8 = "",
+    f_Planet_cb_ordinal: i32 = 0,
+};
+
+fn Color_init0(self: *Obj_Color) void {
+    _ = self;
+}
+
+fn Color_new0() *Obj_Color {
+    const o = std.heap.page_allocator.create(Obj_Color) catch unreachable;
+    o.* = .{ .tag = .Color };
+    Color_init0(o);
+    return o;
+}
+
+fn Planet_init0(self: *Obj_Planet) void {
+    _ = self;
+}
+
+fn Planet_new0() *Obj_Planet {
+    const o = std.heap.page_allocator.create(Obj_Planet) catch unreachable;
+    o.* = .{ .tag = .Planet };
+    Planet_init0(o);
+    return o;
+}
+
+fn Describe(c: *Obj_Color) []const u8 {
+    switch (c.f_Color_cb_ordinal) {
+    0 => {
+        return (std.fmt.allocPrint(std.heap.page_allocator, "warm", .{}) catch unreachable);
+    },
+    1 => {
+        return (std.fmt.allocPrint(std.heap.page_allocator, "natural", .{}) catch unreachable);
+    },
+    else => {
+        return (std.fmt.allocPrint(std.heap.page_allocator, "cool", .{}) catch unreachable);
+    },
+    }
+}
+
+fn cb_main() void {
+    Color_Red = Color_new0();
+    Color_Red.f_Color_cb_name = "Red";
+    Color_Red.f_Color_cb_ordinal = 0;
+    Color_Green = Color_new0();
+    Color_Green.f_Color_cb_name = "Green";
+    Color_Green.f_Color_cb_ordinal = 1;
+    Color_Blue = Color_new0();
+    Color_Blue.f_Color_cb_name = "Blue";
+    Color_Blue.f_Color_cb_ordinal = 2;
+    Color_values = blk0: { const t = std.heap.page_allocator.alloc(*Obj_Color, 3) catch unreachable; t[0] = Color_Red; t[1] = Color_Green; t[2] = Color_Blue; break :blk0 t; };
+    Planet_Small = Planet_new0();
+    Planet_Small.f_Planet_cb_name = "Small";
+    Planet_Small.f_Planet_cb_ordinal = 1;
+    Planet_Big = Planet_new0();
+    Planet_Big.f_Planet_cb_name = "Big";
+    Planet_Big.f_Planet_cb_ordinal = 10;
+    Planet_values = blk1: { const t = std.heap.page_allocator.alloc(*Obj_Planet, 2) catch unreachable; t[0] = Planet_Small; t[1] = Planet_Big; break :blk1 t; };
+    for (Color_values) |c| {
+        std.debug.print("{s} {d} {s}\n", .{c.f_Color_cb_name, c.f_Color_cb_ordinal, Describe(c)});
+    }
+    var x: *Obj_Color = Color_Green;
+    _ = &x;
+    std.debug.print("{s}\n", .{if (x == Color_Green) "True" else "False"});
+    for (Planet_values) |p| {
+        std.debug.print("{s} {d}\n", .{p.f_Planet_cb_name, p.f_Planet_cb_ordinal});
+    }
+}
+
+pub fn main() void {
+    cb_main();
+}

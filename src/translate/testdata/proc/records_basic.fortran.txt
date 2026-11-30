@@ -1,0 +1,205 @@
+==== app.f90
+! written by CodeBreaker's Fortran back end
+program app
+    implicit none
+    integer, parameter :: Tag_RecordsBasic_Point = 1
+    integer, parameter :: Tag_RecordsBasic_Named = 2
+    type :: Obj_RecordsBasic_Point
+        integer :: cb_tag = 0
+        integer(4) :: f_RecordsBasic_Point_x = 0
+        integer(4) :: f_RecordsBasic_Point_y = 0
+    end type Obj_RecordsBasic_Point
+    type :: Obj_RecordsBasic_Named
+        integer :: cb_tag = 0
+        character(len=:), allocatable :: f_RecordsBasic_Named_name
+        integer(4) :: f_RecordsBasic_Named_count = 0
+    end type Obj_RecordsBasic_Named
+    call cb_main()
+contains
+    recursive subroutine RecordsBasic_Point_init0(self, x, y)
+        type(Obj_RecordsBasic_Point), pointer :: self
+        integer(4), value :: x
+        integer(4), value :: y
+        self%f_RecordsBasic_Point_x = x
+        self%f_RecordsBasic_Point_y = y
+    end subroutine RecordsBasic_Point_init0
+
+    recursive function RecordsBasic_Point_new0(p0, p1) result(r_)
+        integer(4), value :: p0
+        integer(4), value :: p1
+        type(Obj_RecordsBasic_Point), pointer :: r_
+        allocate(r_)
+        r_%cb_tag = Tag_RecordsBasic_Point
+        call RecordsBasic_Point_init0(r_, p0, p1)
+    end function RecordsBasic_Point_new0
+
+    recursive function RecordsBasic_Point_sum(self) result(r_)
+        type(Obj_RecordsBasic_Point), pointer :: self
+        integer(4) :: r_
+        r_ = self%f_RecordsBasic_Point_x + self%f_RecordsBasic_Point_y
+        return
+    end function RecordsBasic_Point_sum
+
+    recursive function RecordsBasic_Point_x(self) result(r_)
+        type(Obj_RecordsBasic_Point), pointer :: self
+        integer(4) :: r_
+        r_ = self%f_RecordsBasic_Point_x
+        return
+    end function RecordsBasic_Point_x
+
+    recursive function RecordsBasic_Point_y(self) result(r_)
+        type(Obj_RecordsBasic_Point), pointer :: self
+        integer(4) :: r_
+        r_ = self%f_RecordsBasic_Point_y
+        return
+    end function RecordsBasic_Point_y
+
+    recursive function RecordsBasic_Point_toString(self) result(r_)
+        type(Obj_RecordsBasic_Point), pointer :: self
+        character(len=:), allocatable :: r_
+        r_ = 'Point[' // 'x=' // cb_i(int(self%f_RecordsBasic_Point_x, 8)) // ', y=' // cb_i(int(self%f_RecordsBasic_Point_y, 8)) // ']'
+        return
+    end function RecordsBasic_Point_toString
+
+    recursive function RecordsBasic_Point_hashCode(self) result(r_)
+        type(Obj_RecordsBasic_Point), pointer :: self
+        integer(4) :: r_
+        integer(4) :: h
+        h = 0_4
+        h = (31_4 * h) + self%f_RecordsBasic_Point_x
+        h = (31_4 * h) + self%f_RecordsBasic_Point_y
+        r_ = h
+        return
+    end function RecordsBasic_Point_hashCode
+
+    recursive function RecordsBasic_Point_equals(self, o) result(r_)
+        type(Obj_RecordsBasic_Point), pointer :: self
+        type(Obj_RecordsBasic_Point), pointer :: o
+        logical :: r_
+        type(Obj_RecordsBasic_Point), pointer :: that
+        if (.not. is_RecordsBasic_Point(o)) then
+            r_ = .false.
+            return
+        end if
+        that => o
+        if (.not. (self%f_RecordsBasic_Point_x == that%f_RecordsBasic_Point_x)) then
+            r_ = .false.
+            return
+        end if
+        r_ = self%f_RecordsBasic_Point_y == that%f_RecordsBasic_Point_y
+        return
+    end function RecordsBasic_Point_equals
+
+    recursive subroutine RecordsBasic_Named_init0(self, name, count)
+        type(Obj_RecordsBasic_Named), pointer :: self
+        character(len=*) :: name
+        integer(4), value :: count
+        self%f_RecordsBasic_Named_name = name
+        self%f_RecordsBasic_Named_count = count
+    end subroutine RecordsBasic_Named_init0
+
+    recursive function RecordsBasic_Named_new0(p0, p1) result(r_)
+        character(len=*) :: p0
+        integer(4), value :: p1
+        type(Obj_RecordsBasic_Named), pointer :: r_
+        allocate(r_)
+        r_%cb_tag = Tag_RecordsBasic_Named
+        r_%f_RecordsBasic_Named_name = ''
+        call RecordsBasic_Named_init0(r_, p0, p1)
+    end function RecordsBasic_Named_new0
+
+    recursive function RecordsBasic_Named_name(self) result(r_)
+        type(Obj_RecordsBasic_Named), pointer :: self
+        character(len=:), allocatable :: r_
+        r_ = self%f_RecordsBasic_Named_name
+        return
+    end function RecordsBasic_Named_name
+
+    recursive function RecordsBasic_Named_count(self) result(r_)
+        type(Obj_RecordsBasic_Named), pointer :: self
+        integer(4) :: r_
+        r_ = self%f_RecordsBasic_Named_count
+        return
+    end function RecordsBasic_Named_count
+
+    recursive function RecordsBasic_Named_toString(self) result(r_)
+        type(Obj_RecordsBasic_Named), pointer :: self
+        character(len=:), allocatable :: r_
+        r_ = 'Named[' // 'name=' // self%f_RecordsBasic_Named_name // ', count=' // cb_i(int(self%f_RecordsBasic_Named_count, 8)) // ']'
+        return
+    end function RecordsBasic_Named_toString
+
+    recursive function RecordsBasic_Named_hashCode(self) result(r_)
+        type(Obj_RecordsBasic_Named), pointer :: self
+        integer(4) :: r_
+        integer(4) :: h
+        h = 0_4
+        h = (31_4 * h) + cb_strhash(self%f_RecordsBasic_Named_name)
+        h = (31_4 * h) + self%f_RecordsBasic_Named_count
+        r_ = h
+        return
+    end function RecordsBasic_Named_hashCode
+
+    recursive function RecordsBasic_Named_equals(self, o) result(r_)
+        type(Obj_RecordsBasic_Named), pointer :: self
+        type(Obj_RecordsBasic_Named), pointer :: o
+        logical :: r_
+        type(Obj_RecordsBasic_Named), pointer :: that
+        if (.not. is_RecordsBasic_Named(o)) then
+            r_ = .false.
+            return
+        end if
+        that => o
+        if (.not. (self%f_RecordsBasic_Named_name == that%f_RecordsBasic_Named_name)) then
+            r_ = .false.
+            return
+        end if
+        r_ = self%f_RecordsBasic_Named_count == that%f_RecordsBasic_Named_count
+        return
+    end function RecordsBasic_Named_equals
+
+    recursive function is_RecordsBasic_Named(o) result(r_)
+        type(Obj_RecordsBasic_Named), pointer :: o
+        logical :: r_
+        r_ = (o%cb_tag == Tag_RecordsBasic_Named)
+    end function is_RecordsBasic_Named
+
+    recursive function is_RecordsBasic_Point(o) result(r_)
+        type(Obj_RecordsBasic_Point), pointer :: o
+        logical :: r_
+        r_ = (o%cb_tag == Tag_RecordsBasic_Point)
+    end function is_RecordsBasic_Point
+
+    recursive subroutine cb_main()
+        type(Obj_RecordsBasic_Point), pointer :: a
+        type(Obj_RecordsBasic_Point), pointer :: b
+        type(Obj_RecordsBasic_Point), pointer :: c
+        type(Obj_RecordsBasic_Named), pointer :: n
+        a => RecordsBasic_Point_new0(1_4, 2_4)
+        b => RecordsBasic_Point_new0(1_4, 2_4)
+        c => RecordsBasic_Point_new0(3_4, 4_4)
+        write(*, '(A)') RecordsBasic_Point_toString(a)
+        write(*, '(A)') cb_i(int(RecordsBasic_Point_x(a), 8)) // ' ' // cb_i(int(RecordsBasic_Point_y(a), 8)) // ' ' // cb_i(int(RecordsBasic_Point_sum(a), 8))
+        write(*, '(A)') trim(merge('true ', 'false', RecordsBasic_Point_equals(a, b))) // ' ' // trim(merge('true ', 'false', RecordsBasic_Point_equals(a, c))) // ' ' // trim(merge('true ', 'false', associated(a, b)))
+        write(*, '(A)') trim(merge('true ', 'false', RecordsBasic_Point_hashCode(a) == RecordsBasic_Point_hashCode(b)))
+        n => RecordsBasic_Named_new0('bolt', 40_4)
+        write(*, '(A)') RecordsBasic_Named_toString(n)
+        write(*, '(A)') RecordsBasic_Named_name(n) // cb_i(int(RecordsBasic_Named_count(n), 8))
+    end subroutine cb_main
+
+    function cb_i(n) result(s)
+        integer(8), value :: n
+        character(len=:), allocatable :: s
+        character(len=24) :: b
+        write(b, '(I0)') n
+        s = trim(b)
+    end function cb_i
+    function cb_strhash(s) result(h)
+        character(len=*), intent(in) :: s
+        integer(4) :: h, i
+        h = 0
+        do i = 1, len(s)
+            h = 31_4 * h + ichar(s(i:i))
+        end do
+    end function cb_strhash
+end program app
