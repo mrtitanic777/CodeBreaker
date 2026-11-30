@@ -42,12 +42,20 @@ ZipArchive ZipArchive::open(const std::filesystem::path& path) {
     return from_bytes(fs::read_file(path), fs::to_text(path.filename()));
 }
 
+ZipArchive ZipArchive::from_bytes(Bytes data, std::string name) {
+    return from_bytes(std::move(data), std::move(name), Options{});
+}
+
 ZipArchive ZipArchive::from_bytes(Bytes data, std::string name, Options options) {
     ZipArchive z;
     z.owned_ = std::move(data);
     z.name_ = std::move(name);
     z.options_ = options;
     return parse(std::move(z));
+}
+
+ZipArchive ZipArchive::view(ByteView data, std::string name) {
+    return view(data, std::move(name), Options{});
 }
 
 ZipArchive ZipArchive::view(ByteView data, std::string name, Options options) {

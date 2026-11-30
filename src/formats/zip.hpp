@@ -42,9 +42,11 @@ public:
     // FormatError when the file is not a zip (no end-of-central-directory record, a damaged directory);
     // UnsupportedError for zip64.
     static ZipArchive open(const std::filesystem::path& path);
-    static ZipArchive from_bytes(Bytes data, std::string name = "zip", Options options = {});
+    static ZipArchive from_bytes(Bytes data, std::string name = "zip");
+    static ZipArchive from_bytes(Bytes data, std::string name, Options options);
     // The archive in `data`, which must outlive the ZipArchive and everything read through it.
-    static ZipArchive view(ByteView data, std::string name = "zip", Options options = {});
+    static ZipArchive view(ByteView data, std::string name = "zip");
+    static ZipArchive view(ByteView data, std::string name, Options options);
 
     // The entries in directory order (directories included).
     const std::vector<Entry>& entries() const { return entries_; }
