@@ -476,5 +476,5 @@ unions, pointers compared by position, varargs, `toupper`, `round`; Rust varargs
 else is written; the corpus's own Control, Numbers, Text, Errors and Shapes programs agree through the managed path).
 
 **Left.** Python (the harness); the Go and Rust Java rule sets' own gaps (lambdas, generics for Rust, records for Go, labelled blocks for Go); C# programs through the rule set csharp's
-`Collections` (Go builds a generic list's element as an interface{}: the rule set's typing, not yet refused); the Go back end's pointers to pointers and byte views (a byte-array memory model
+`Collections` (fixed: the rule set csharp types a list's `get` as the Object the library declares and the node as the element, so Go casts it; `translate.managed.csharp_to_go.collections` agrees); the Go back end's pointers to pointers and byte views (a byte-array memory model
 would carry unions and casts, as Rust does with raw pointers).

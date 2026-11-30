@@ -71,14 +71,15 @@ CB_TEST("translate.managed.csharp_to_java.shapes", [] { mt_agrees("java", "cshar
 CB_TEST("translate.managed.csharp_to_go.numbers", [] { mt_agrees("go", "csharp_java/Numbers.cs"); });
 CB_TEST("translate.managed.csharp_to_go.text", [] { mt_agrees("go", "csharp_java/Text.cs"); });
 CB_TEST("translate.managed.csharp_to_go.errors", [] { mt_agrees("go", "csharp_java/Errors.cs"); });
+CB_TEST("translate.managed.csharp_to_go.collections", [] { mt_agrees("go", "csharp_java/Collections.cs"); });
 CB_TEST("translate.managed.csharp_to_go.shapes", [] { mt_agrees("go", "csharp/Shapes.cs"); });
 CB_TEST("translate.managed.csharp_to_rust.control", [] { mt_agrees("rust", "csharp_java/Control.cs"); });
 CB_TEST("translate.managed.csharp_to_rust.numbers", [] { mt_agrees("rust", "csharp_java/Numbers.cs"); });
 CB_TEST("translate.managed.csharp_to_rust.text", [] { mt_agrees("rust", "csharp_java/Text.cs"); });
 CB_TEST("translate.managed.csharp_to_rust.errors", [] { mt_agrees("rust", "csharp_java/Errors.cs"); });
 CB_TEST("translate.managed.csharp_to_rust.shapes", [] { mt_agrees("rust", "csharp/Shapes.cs"); });
-// What the Go and Rust back ends for Java do not write is refused with the reason (a labelled block in Go, a generic class in Rust). Go does build the
-// Collections program's text wrongly (a generic list's element is an interface{} where the C# said Item): a gap of the rule set csharp's typing, not yet a refusal.
+// What the Go and Rust back ends for Java do not write is refused with the reason (a labelled block in Go, a generic class in Rust). A list's element comes out of `get`
+// as the Object the library declares and is typed as the element the C# said (the rule set csharp), so Go casts it (Collections, `items[1].Qty += 5`).
 CB_TEST("translate.managed.csharp_to_go_and_rust.what_the_java_rule_sets_do_not_write_is_refused", [] {
     for (const auto& [to, file, reason] : {std::tuple<const char*, const char*, const char*>{"go", "csharp_java/Control.cs", "labeled block"}, {"rust", "csharp_java/Collections.cs", "generic class"}}) {
         const cap::Path* path = cap::find_path("csharp", to);

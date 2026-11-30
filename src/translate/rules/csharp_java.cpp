@@ -832,7 +832,12 @@ private:
         const std::vector<Node*> idx = ir::statements(ix.index);
         if (idx.size() != 1) decline("an indexer of several arguments");
         if (owner == "System.String") return jcall(n, rx(ix.arr), "java.lang.String", "charAt", false, {rx(idx[0])}, char_type(), {ir::i32_type()});
-        return jcall(n, rx(ix.arr), "java.util.List", "get", false, {rx(idx[0])}, mt(n->type, true), {ir::i32_type()});
+        // the library's `get` gives an Object (the element type is erased): the node is typed as the element, the method as Java declares it, so a back end that has no generics
+        // (Go's `any`) casts the result to the element's type
+        const bool element_is_reference = n->type && class_of(n->type) != nullptr && *class_of(n->type) != "java.lang.String";
+        Node* got = jcall(n, rx(ix.arr), "java.util.List", "get", false, {rx(idx[0])}, element_is_reference ? ir::class_type("java.lang.Object") : mt(n->type, true), {ir::i32_type()});
+        got->type = mt(n->type, true);
+        return got;
     }
 
     Node* library_select(Node* n, ir::Select& s) {
