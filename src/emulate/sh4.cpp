@@ -6,6 +6,7 @@
 #include <cstring>
 #include <limits>
 
+#include "emulate/fused_multiply_add.hpp"
 #include "emulate/sh2.hpp"
 
 namespace cb::emulate::sh2 {
@@ -229,7 +230,7 @@ std::optional<Fault> Cpu::sh4_fpu(std::uint16_t w, std::uint32_t at) {
             return std::nullopt;
         }
         case 0xE:   // FMAC FR0,FRm,FRn
-            set_flt(n, std::fma(flt(0), flt(m), flt(n)));
+            set_flt(n, fused_multiply_add(flt(0), flt(m), flt(n)));
             return std::nullopt;
         case 0xD: break;
         default: return std::nullopt;

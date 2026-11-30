@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "emulate/fused_multiply_add.hpp"
 #include "core/testing.hpp"
 #include "emulate/powerpc.hpp"
 #include "emulate/cpu/pcode_cpu.hpp"
@@ -483,12 +484,12 @@ std::vector<Case> float_cases() {
                  }, 1});
     c.push_back({"vmaddfp", [] { return va(46); }, [](const V& a, const V& b, const V& d, std::uint32_t&, unsigned) {   // vmaddfp vD,vA,vC,vB: vA * vC + vB (the third operand of the VA form is vC)
                      V r{};
-                     for (unsigned i = 0; i < 4; ++i) put_flt(r, i, std::fmaf(flt(a, i), flt(d, i), flt(b, i)));
+                     for (unsigned i = 0; i < 4; ++i) put_flt(r, i, cb::emulate::fused_multiply_add(flt(a, i), flt(d, i), flt(b, i)));
                      return r;
                  }, 1});
     c.push_back({"vnmsubfp", [] { return va(47); }, [](const V& a, const V& b, const V& d, std::uint32_t&, unsigned) {
                      V r{};
-                     for (unsigned i = 0; i < 4; ++i) put_flt(r, i, -std::fmaf(flt(a, i), flt(d, i), -flt(b, i)));
+                     for (unsigned i = 0; i < 4; ++i) put_flt(r, i, -cb::emulate::fused_multiply_add(flt(a, i), flt(d, i), -flt(b, i)));
                      return r;
                  }, 1});
     const auto unary = [&](const char* name, unsigned xo, std::function<float(float)> f) {
@@ -862,9 +863,9 @@ CB_TEST("emulate.pcode_ops_ppc.vmx128_floating_point_and_memory_operations", [] 
                     case 0: put_flt(want, i, x + y); break;                    // vaddfp128
                     case 1: put_flt(want, i, x - y); break;                    // vsubfp128
                     case 2: put_flt(want, i, x * y); break;                    // vmulfp128
-                    case 3: put_flt(want, i, std::fmaf(x, y, z)); break;       // vmaddfp128: vA * vB + vD
-                    case 4: put_flt(want, i, std::fmaf(x, z, y)); break;       // vmaddcfp128: vA * vD + vB
-                    case 5: put_flt(want, i, -std::fmaf(x, z, -y)); break;     // vnmsubfp128: -(vA * vD - vB)
+                    case 3: put_flt(want, i, cb::emulate::fused_multiply_add(x, y, z)); break;       // vmaddfp128: vA * vB + vD
+                    case 4: put_flt(want, i, cb::emulate::fused_multiply_add(x, z, y)); break;       // vmaddcfp128: vA * vD + vB
+                    case 5: put_flt(want, i, -cb::emulate::fused_multiply_add(x, z, -y)); break;     // vnmsubfp128: -(vA * vD - vB)
                     default: break;
                 }
             }
