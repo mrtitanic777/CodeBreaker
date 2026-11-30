@@ -192,11 +192,16 @@ private:
         if (const auto* arr = std::get_if<ir::ArrayType>(&t->body); arr != nullptr && arr->rank == 1 && is_string(arr->elem)) return "[String]";   // (main's arguments: never indexed here)
         if (const auto* arr = std::get_if<ir::ArrayType>(&t->body)) {
             if (arr->rank != 1 || arr->count) decline("a multi-dimensional or fixed-size array (" + where_ + ")");
-            if (prim_of(arr->elem) == nullptr) decline("an array of objects, strings or arrays (" + where_ + ")");
+            if (prim_of(arr->elem) == nullptr && !is_struct_type(arr->elem)) decline("an array of objects, strings or arrays (" + where_ + ")");
             arrays_ = true;
             return "CBArray<" + ty(arr->elem) + ">!";   // (a reference, as the sources' arrays are: a class holding the Swift array)
         }
         decline("the type " + ir::to_text(*t) + " has no Swift form");
+    }
+    bool is_struct_type(const ir::TypeP& t) const {
+        const auto* c = class_type_of(t);
+        const Cls* k = c ? find_class(c->name) : nullptr;
+        return k != nullptr && k->kind == "struct";
     }
     std::string default_value(const ir::TypeP& t) {
         if (const auto* p = prim_of(t)) return p->prim == ir::Prim::Bool ? "false" : (p->prim == ir::Prim::F32 || p->prim == ir::Prim::F64) ? "0.0" : "0";
@@ -292,7 +297,7 @@ private:
         return {expr(i.arr).at(kPost) + ".a[" + (is_literal(*one) ? expr(*one).code : "Int(" + expr(*one).code + ")") + "]", kPost};
     }
     Ex expr_of(ir::Node* n, const ir::NewArray& na) {
-        if (na.dims.size() > 1 || prim_of(na.elem) == nullptr) decline("an array of several dimensions or of objects (" + where_ + ")");
+        if (na.dims.size() > 1 || (prim_of(na.elem) == nullptr && !is_struct_type(na.elem))) decline("an array of several dimensions or of objects (" + where_ + ")");
         arrays_ = true;
         const std::string e = ty(na.elem);
         (void)n;
@@ -383,11 +388,11 @@ private:
         const Cls* k = c ? find_class(c->name) : nullptr;
         if (k == nullptr) decline("new of a library class (" + where_ + ")");
         if (k->kind == "struct") {
-            if (!nw.args.empty()) decline("a struct made with arguments (" + where_ + ")");
-            return {k->sname + "()", kAtom};
+            return {k->sname + args_text(nw.args, nw.sym), kAtom};
         }
         return {k->sname + args_text(nw.args, nullptr), kAtom};
     }
+    Ex expr_of(ir::Node* n, const ir::Concat&) { return {text_of(n), kAtom}; }
     Ex expr_of(ir::Node*, const ir::Assign&) { decline("an assignment whose value is used (" + where_ + ")"); }
 
     std::string args_text(const std::vector<ir::Node*>& args, const ir::SymP& msym) {
@@ -673,7 +678,10 @@ private:
                     ir::Node* target = nullptr;
                     if (const auto* a = ir::get<ir::Assign>(n)) target = a->target;
                     else if (const auto* u = ir::get<ir::Unary>(n); u != nullptr && (u->op == "++" || u->op == "--")) target = u->x;
-                    if (const auto* nm = target != nullptr ? ir::get<ir::Name>(target) : nullptr)
+                    // (a field of a struct parameter is the parameter's own change: the copy is a var)
+                    const ir::Node* root = target;
+                    while (const auto* sel = root != nullptr ? ir::get<ir::Select>(root) : nullptr) root = sel->obj;
+                    if (const auto* nm = root != nullptr ? ir::get<ir::Name>(root) : nullptr)
                         if (nm->sym->kind == ir::SymKind::Param) assigned.insert(nm->sym->name);
                 }
         for (std::size_t i = 0; i < md.params.size(); ++i) {
@@ -681,6 +689,24 @@ private:
             const bool by_ref = md.sym && i < md.sym->refs.size() && md.sym->refs[i] != ir::PassMode::ByValue;
             if (!by_ref && assigned.contains(p->sym->name)) line("var " + ident(p->sym->name) + " = " + ident(p->sym->name));
         }
+    }
+    // a struct's method that changes its own fields is `mutating`
+    static bool assigns_self(const std::vector<ir::Node*>& stmts) {
+        for (ir::Node* r : stmts)
+            if (r != nullptr)
+                for (ir::Node* n : ir::walk(r)) {
+                    ir::Node* target = nullptr;
+                    if (const auto* a = ir::get<ir::Assign>(n)) target = a->target;
+                    else if (const auto* u = ir::get<ir::Unary>(n); u != nullptr && (u->op == "++" || u->op == "--")) target = u->x;
+                    const ir::Node* root = target;
+                    while (const auto* sel = root != nullptr ? ir::get<ir::Select>(root) : nullptr) {
+                        if (ir::is<ir::This>(sel->obj)) return true;
+                        root = sel->obj;
+                    }
+                    if (const auto* nm = root != nullptr ? ir::get<ir::Name>(root) : nullptr)
+                        if (nm->sym->kind == ir::SymKind::Field && !nm->sym->is_static) return true;
+                }
+        return false;
     }
     std::string params_text(const ir::MethodDecl& md) {
         std::string out;
@@ -730,7 +756,16 @@ private:
             cur_ret_ = md->ret;
             if (kind == "ctor") {
                 if (is_struct && md->params.empty()) continue;
-                if (is_struct) decline("a constructor of the struct " + k.qname + " (the memberwise one is Swift's)");
+                if (is_struct) {   // (a struct with an initialiser of its own has no default or memberwise one: the empty one is written too)
+                    line("init() {}");
+                    line("init" + params_text(*md) + " {");
+                    ++depth_;
+                    copy_assigned_params(*md, stmts);
+                    for (ir::Node* x : stmts) stmt(x);
+                    --depth_;
+                    line("}");
+                    continue;
+                }
                 bool convenience = false;
                 std::string first;
                 std::size_t from = 0;
@@ -754,6 +789,7 @@ private:
             const bool fn = !is_void(md->ret);
             const bool is_static = md->sym && md->sym->is_static;
             std::string mhead = std::string(is_static ? "static " : "");
+            if (is_struct && !is_static && assigns_self(stmts)) mhead += "mutating ";
             if (!is_static && !k.base_q.empty()) {
                 const bool ov = k.lang == "csharp" ? has_mod(md->mods, "override") : overrides(k, name, md->params.size());
                 if (!ov && overrides(k, name, md->params.size())) decline("the method " + k.qname + "." + name + " hides one of its base class (Swift can only override)");
