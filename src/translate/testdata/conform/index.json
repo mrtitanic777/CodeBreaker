@@ -411,5 +411,103 @@
   "lang": "java",
   "name": "StringsBasic",
   "main": "StringsBasic"
+ },
+ {
+  "construct": "lambdas_basic",
+  "title": "Lambdas, one feature: a lambda held in a variable, called, passed to a method, returned from one, and capturing a local.",
+  "lang": "java",
+  "name": "LambdasBasic",
+  "main": "LambdasBasic"
+ },
+ {
+  "construct": "lambdas_basic",
+  "title": "Lambdas, one feature: a lambda held in a variable, called, passed to a method, returned from one, and capturing a local.",
+  "lang": "csharp",
+  "name": "LambdasBasic",
+  "main": "Program"
+ },
+ {
+  "construct": "method_refs_basic",
+  "title": "Method references, one feature: a static method, and a method of an object, each used as a function value.",
+  "lang": "java",
+  "name": "MethodRefsBasic",
+  "main": "MethodRefsBasic"
+ },
+ {
+  "construct": "method_refs_basic",
+  "title": "Method references, one feature: a static method, and a method of an object, each used as a function value.",
+  "lang": "csharp",
+  "name": "MethodRefsBasic",
+  "main": "Program"
+ },
+ {
+  "construct": "records_basic",
+  "title": "Records, one feature: components, accessors, toString, equals and hashCode by value, a method.",
+  "lang": "java",
+  "name": "RecordsBasic",
+  "main": "RecordsBasic"
+ },
+ {
+  "construct": "records_basic",
+  "title": "Records, one feature: components, accessors, toString, equals and hashCode by value, a method.",
+  "lang": "csharp",
+  "name": "RecordsBasic",
+  "main": "Program"
+ },
+ {
+  "construct": "generics_basic",
+  "title": "Generics, one feature: a generic class with a type parameter used for a field, an argument and a result; a generic method.",
+  "lang": "java",
+  "name": "GenericsBasic",
+  "main": "GenericsBasic"
+ },
+ {
+  "construct": "generics_basic",
+  "title": "Generics, one feature: a generic class with a type parameter used for a field, an argument and a result; a generic method.",
+  "lang": "csharp",
+  "name": "GenericsBasic",
+  "main": "Program"
+ },
+ {
+  "construct": "anonymous_class_basic",
+  "title": "Anonymous classes, one feature: an interface and an abstract class implemented on the spot, one capturing a local.",
+  "lang": "java",
+  "name": "AnonymousClassBasic",
+  "main": "AnonymousClassBasic"
+ },
+ {
+  "construct": "interface_default_basic",
+  "title": "Interfaces with default and static methods, one feature: a default method used as it is and overridden, a static method on the interface.",
+  "lang": "java",
+  "name": "InterfaceDefaultBasic",
+  "main": "InterfaceDefaultBasic"
+ },
+ {
+  "construct": "interface_default_basic",
+  "title": "Interfaces with default and static methods, one feature: a default method used as it is and overridden, a static method on the interface.",
+  "lang": "csharp",
+  "name": "InterfaceDefaultBasic",
+  "main": "Program"
+ },
+ {
+  "construct": "enums_basic",
+  "title": "Enums, one feature: constants, name and number, all the values, a switch over an enum, a field set by the constructor (Java).",
+  "lang": "java",
+  "name": "EnumsBasic",
+  "main": "EnumsBasic"
+ },
+ {
+  "construct": "enums_basic",
+  "title": "Enums, one feature: constants, name and number, all the values, a switch over an enum, a field set by the constructor (Java).",
+  "lang": "csharp",
+  "name": "EnumsBasic",
+  "main": "Program"
+ },
+ {
+  "construct": "structs_basic",
+  "title": "Structs, one feature: a value type with fields and a method, copied on assignment and on a call, and a struct in an array.",
+  "lang": "csharp",
+  "name": "StructsBasic",
+  "main": "Program"
  }
 ]
