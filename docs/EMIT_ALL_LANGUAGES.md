@@ -347,6 +347,18 @@ Open, in order of programs unlocked: (1) classes for Fortran, Ada and Zig are wr
 
 Gotchas learned: a shared file edited by several sessions is committed from a temp index (`GIT_INDEX_FILE=... git read-tree HEAD`, `git update-index --cacheinfo` with a blob made from HEAD's text plus the edit, `git commit`, then `git reset -q -- <paths>`), never by `git commit -- <path>` when others have uncommitted edits in it. A tool-call's `\n` inside a Python heredoc can turn into a real newline: write patch scripts with the Write tool or build the backslash with `chr(92)`. D starts floating-point fields at NaN and `wchar` at 0xFFFF; Zig's comptime arithmetic does not wrap; gfortran needs `-fwrapv`, GNAT `-gnatp -fwrapv`; Swift parameters are constants; Java and C# define MIN / -1 and shift counts modulo the width, hardware and D/Zig do not.
 
+### Second round of the procedural back ends (2026-11-29, later the same day)
+
+Scoreboard of the six (agree of 63; none wrong, none non-compiling): D 19 to 28, Swift 11 to 22, Objective-C 9 to 17, Zig 12 to 17, Ada 10 to 15, Fortran 8 to 13. What was written, each proved by running (`translate conform`) and held by goldens or markers in the `*_l2_test.cpp` files:
+
+- **Records** (Java): a record's accessors, `toString`, `hashCode` and `equals` are ordinary members in the L2, so a record is a class (`java.lang.Record` is no base). In Fortran, Ada and Zig `Object` inside a class is that class's own record type (one record holds a whole family), so `equals(Object)` takes it; `Integer.hashCode`, `Objects.hashCode`/`equals`, and a string hash helper; a class's `toString` is what text uses. `records_basic.java` agrees in all six, `records.java` (a compact constructor that throws) in D and Objective-C. Still open: C# records (`records_basic.csharp`: the L2 has an empty primary constructor and properties with no fields; the lowering to fields, a constructor that assigns, and `ToString`/`Equals`/`GetHashCode` in the C# layout `Point { X = 1, Y = 2 }` would be one shared pass before the back ends).
+- **Interfaces**: Swift `protocol` and Objective-C `@protocol` hold the signatures; default methods are written in each class that does not supply its own (as D's), the static methods are in a class beside the protocol (Swift `<Name>_cb_static`, Objective-C a class of the protocol's name). Fortran, Ada and Zig: a *family* is the classes joined by what they extend and implement, it is one record type with a tag; interfaces are members with no tag of their own, a default method is a function over the record found like a method (`find_impl` looks in the class chain, then in the interfaces), `descendants` is the concrete classes that are subtypes, static methods may be in several classes (a name two share gets its class in front). `interface_default_basic` (Java and C#) agrees in Swift, Objective-C, Fortran, Ada and Zig.
+- **C# enums** are the Java ones with the constants' numbers as ordinal; `(int)` of one, `Enum.GetValues(typeof(T))`. `enums_basic.csharp` agrees in all six.
+- **Exceptions of the library** (D, Objective-C): `Throwable`, `Exception`, `RuntimeException`, `IllegalArgument`, `IllegalState`, `Arithmetic`, `UnsupportedOperation` and the System ones are classes written into the program, so a catch tells them apart; a user exception extends them. Not written: the exceptions the language raises (array index, division by zero: `exceptions.java`), Swift's `throws`/`try`, Ada's exception model, Fortran and Zig (no faithful form yet).
+- **Smaller**: an increment used as a value inside an assignment statement is done before it (Fortran, Ada, Zig, Swift: `globals.java`); Swift/Objective-C limits, masked shift counts, `>>>`, `/` and `%` where the divisor may be -1; Swift `fallthrough`, string `switch`, `trim`; Ada constant shifts; D labelled loops and blocks; Objective-C `String.length`/`equals`; D and Swift functional interfaces and delegates as delegates/closures (`Function`, `Supplier`, `Runnable`, `Consumer`, `Predicate`, `BiFunction`, `Func`, `Action`), lambdas, and method references (`lambdas_basic`, `method_refs_basic` in Java and C#, `closures.java` in D). A C# method that hides its base's (`new`) is declined in Objective-C (a message goes to the object's own class).
+
+Left, in order of programs unlocked: generics (`Box<T>`, `Pair<A,B>`, a generic method: D templates, Swift generics, `generics_basic` in Java and C# x two back ends); C# records (above) x six; Objective-C blocks for lambdas (needs the BlocksRuntime library in toolchains/msys2); the language-raised exceptions and Swift/Ada/Zig/Fortran exceptions; `String.charAt`/`substring`/`indexOf` in Fortran, Ada and Zig (and `StringBuilder`, `split` for `strings.java`); `Double.isNaN`, `String.format` (`floating_point`); varargs and overloads that share an arity; multi-dimensional arrays; labelled loops in Swift and Objective-C; a switch whose default is not last (Swift); Java enum extras (`valueOf`, `compareTo`, constants with bodies); an increment used as a value outside an assignment statement (a `while` condition); fallthrough in Fortran, Ada and Zig.
+
 ## Rules
 
 - No back end reads source text; no front end knows a target (TRANSLATOR_DESIGN.md "The rules every change follows").
@@ -369,12 +381,12 @@ registry lists. "Wired" is the programs whose source language the back end takes
 | Go | yes: Java, C and C# (rule sets java, c, csharp) | Java, C, C# | 45 | 18 / 27 / 0 | 0 |
 | Rust | yes: Java, C and C# (rule sets java, c, csharp) | Java, C, C# | 45 | 23 / 22 / 0 | 0 |
 | Pascal | no: Java, C# and C | Java, C#, C | 45 | skipped (no Free Pascal here) | |
-| D | yes: Java, C# and C (rule sets java, csharp, c) | Java, C#, C | 63 | 19 / 44 / 0 | 0 |
-| Fortran | yes: the static part of Java, C# and C | Java, C#, C | 63 | 8 / 55 / 0 | 0 |
-| Ada | yes: the static part of Java, C# and C | Java, C#, C | 63 | 10 / 53 / 0 | 0 |
-| Zig | yes: the static part of Java, C# and C | Java, C#, C | 63 | 12 / 51 / 0 | 0 |
-| Objective-C | yes: Java, C# and C (clang with libobjc2) | Java, C#, C | 63 | 9 / 54 / 0 | 0 |
-| Swift | yes: Java, C# and C (swiftc) | Java, C#, C | 63 | 11 / 52 / 0 | 0 |
+| D | yes: Java, C# and C (rule sets java, csharp, c) | Java, C#, C | 63 | 28 / 35 / 0 | 0 |
+| Fortran | yes: the static part of Java, C# and C | Java, C#, C | 63 | 13 / 50 / 0 | 0 |
+| Ada | yes: the static part of Java, C# and C | Java, C#, C | 63 | 15 / 48 / 0 | 0 |
+| Zig | yes: the static part of Java, C# and C | Java, C#, C | 63 | 17 / 46 / 0 | 0 |
+| Objective-C | yes: Java, C# and C (clang with libobjc2) | Java, C#, C | 63 | 17 / 46 / 0 | 0 |
+| Swift | yes: Java, C# and C (swiftc) | Java, C#, C | 63 | 22 / 41 / 0 | 0 |
 | F# | no: C# and C (the .NET SDK's fsc) | C#, C | 33 | 10 / 23 / 0 | 0 |
 | Kotlin | no: Java and C# (rule set csharp) | Java, C# | 50 | 24 / 26 / 0 | 0 |
 | Scala | no: Java and C# (rule set csharp) | Java, C# | 50 | 26 / 24 / 0 | 0 |

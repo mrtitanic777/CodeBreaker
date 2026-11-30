@@ -265,6 +265,35 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
     }
 
     // ---- types
+    // a type argument of a functional interface: a boxed number is the number
+    std::string boxed_ty(const ir::TypeP& t) {
+        if (const auto* c = class_type_of(t)) {
+            static const std::map<std::string, std::string> boxes = {{"java.lang.Integer", "Int32"}, {"java.lang.Long", "Int64"}, {"java.lang.Boolean", "Bool"}, {"java.lang.Double", "Double"},
+                                                                     {"java.lang.Short", "Int16"}, {"java.lang.Byte", "Int8"}, {"java.lang.Float", "Float"}};
+            if (const auto it = boxes.find(c->name); it != boxes.end()) return it->second;
+        }
+        return ty(t);
+    }
+    // the library's functional interfaces and delegates are Swift closures
+    std::optional<std::string> function_type(const ir::ClassType& c) {
+        const std::string& n = c.name;
+        std::vector<std::string> args;
+        for (const ir::TypeP& a : c.args) args.push_back(boxed_ty(a));
+        const auto join = [&](std::size_t from, std::size_t to) {
+            std::string out;
+            for (std::size_t i = from; i < to; ++i) out += (i > from ? ", " : "") + args[i];
+            return out;
+        };
+        if (n == "java.lang.Runnable" || (n == "System.Action" && args.empty())) return std::string("() -> Void");
+        if (n == "java.util.function.Function" && args.size() == 2) return "(" + args[0] + ") -> " + args[1];
+        if (n == "java.util.function.BiFunction" && args.size() == 3) return "(" + args[0] + ", " + args[1] + ") -> " + args[2];
+        if (n == "java.util.function.Supplier" && args.size() == 1) return "() -> " + args[0];
+        if (n == "java.util.function.Consumer" && args.size() == 1) return "(" + args[0] + ") -> Void";
+        if (n == "java.util.function.Predicate" && args.size() == 1) return "(" + args[0] + ") -> Bool";
+        if (n == "System.Func" && !args.empty()) return "(" + join(0, args.size() - 1) + ") -> " + args.back();
+        if (n == "System.Action" && !args.empty()) return "(" + join(0, args.size()) + ") -> Void";
+        return std::nullopt;
+    }
     std::string ty(const ir::TypeP& t) {
         if (!t) decline("a value of no type");
         if (const auto* p = prim_of(t)) {
@@ -286,6 +315,7 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
         if (std::holds_alternative<ir::VoidType>(t->body)) return "Void";
         if (is_string(t)) return "String";
         if (const auto* c = class_type_of(t)) {
+            if (const auto fn = function_type(*c)) return *fn;
             if (!c->args.empty()) decline("the generic type " + c->name);
             if (c->name == "java.lang.Object" || c->name == "System.Object") return "AnyObject!";
             if (const Cls* k = find_class(c->name)) return k->kind == "struct" ? k->sname : k->sname + "!";   // (an interface is a protocol: `Shape!`)
@@ -558,6 +588,49 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
         return {k->sname + args_text(nw.args, nullptr), kAtom};
     }
     Ex expr_of(ir::Node* n, const ir::Concat&) { return {text_of(n), kAtom}; }
+    Ex expr_of(ir::Node* n, const ir::Lambda& l) {
+        const auto* fc = class_type_of(n->type);
+        const auto fn = fc != nullptr ? function_type(*fc) : std::nullopt;
+        if (!fn) decline("a lambda of a type with no closure form (" + where_ + ")");
+        std::string params;
+        for (std::size_t i = 0; i < l.params.size(); ++i) {
+            const auto* p = ir::get<ir::Param>(l.params[i]);
+            if (p == nullptr) decline("a lambda parameter of a kind with no form here (" + where_ + ")");
+            params += (i ? ", " : "") + ident(p->sym->name) + ": " + boxed_ty(p->type ? p->type : p->sym->type);
+        }
+        const std::string ret = fn->substr(fn->rfind("-> ") + 3);
+        std::string body;
+        if (const auto* b = ir::get<ir::Block>(l.body)) {
+            const std::size_t at = out_.size();
+            const int saved = depth_;
+            const ir::TypeP saved_ret = cur_ret_;
+            depth_ = 0;
+            cur_ret_ = fc->args.empty() || ret == "Void" ? ir::TypeP() : fc->args.back();
+            for (ir::Node* x : b->stmts) stmt(x);
+            cur_ret_ = saved_ret;
+            depth_ = saved;
+            body = out_.substr(at);
+            out_.erase(at);
+            std::replace(body.begin(), body.end(), '\n', ';');
+        } else {
+            body = (ret == "Void" ? "" : "return ") + expr(l.body).code;
+        }
+        return {"{ (" + params + ") -> " + ret + " in " + body + " }", kAtom};
+    }
+    Ex expr_of(ir::Node*, const ir::MethodRef& m) {
+        if (!m.sym || m.mode.value_or("invoke") != "invoke") decline("a method reference of that kind (" + where_ + ")");
+        const Cls* k = find_class(m.sym->owner.value_or(""));
+        if (k == nullptr) decline("a method reference to a library method (" + where_ + ")");
+        std::string params, args;
+        for (std::size_t i = 0; i < m.sym->params.size(); ++i) {
+            params += (i ? ", " : "") + std::string("a") + std::to_string(i) + ": " + boxed_ty(m.sym->params[i]);
+            args += (i ? ", " : "") + std::string("a") + std::to_string(i);
+        }
+        const std::string ret = is_void(m.sym->ret) ? "Void" : boxed_ty(m.sym->ret);
+        const std::string recv = m.sym->is_static ? static_home(*k) : m.target != nullptr ? expr(m.target).at(kPost) : "";
+        if (recv.empty()) decline("a method reference with no receiver (" + where_ + ")");
+        return {"{ (" + params + ") -> " + ret + " in " + (ret == "Void" ? "" : "return ") + recv + "." + ident(m.sym->name) + "(" + args + ") }", kAtom};
+    }
     Ex expr_of(ir::Node*, const ir::Assign&) { decline("an assignment whose value is used (" + where_ + ")"); }
 
     std::string args_text(const std::vector<ir::Node*>& args, const ir::SymP& msym) {
@@ -615,6 +688,11 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
                 body += "\\(" + expr(p).at(kPost) + ".cb_name)";
                 continue;
             }
+            if (pp == nullptr)
+                if (const auto* bc = class_type_of(p->type); bc != nullptr && (bc->name == "java.lang.Integer" || bc->name == "java.lang.Long" || bc->name == "java.lang.Short" || bc->name == "java.lang.Byte")) {
+                    body += BS + "(" + expr(p).code + ")";   // (a boxed number is the number)
+                    continue;
+                }
             if (pp == nullptr && !is_string(p->type)) {   // an object of the program: its toString
                 const auto* oc = class_type_of(p->type);
                 const Cls* ok = oc != nullptr ? find_class(oc->name) : nullptr;
@@ -658,6 +736,9 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
             if (is_string(t) || prim_of(t) != nullptr) return {expr(c.args[0]).at(kEq) + " == " + expr(c.args[1]).at(kEq + 1), kEq};
             if (ok != nullptr && declares(*ok, "equals", 1)) return {"(" + expr(c.args[0]).at(kPost) + " == nil ? " + expr(c.args[1]).at(kEq + 1) + " == nil : " + expr(c.args[0]).at(kPost) + ".equals(" + expr(c.args[1]).code + "))", kAtom};
         }
+        if (c.target != nullptr && !ir::is<ir::TypeName>(c.target) && ((owner.starts_with("java.util.function.") && (name == "apply" || name == "get" || name == "accept" || name == "test")) ||
+                                                                      (owner == "java.lang.Runnable" && name == "run") || ((owner == "System.Func" || owner == "System.Action") && name == "Invoke")))
+            return {expr(c.target).at(kPost) + args_text(c.args, nullptr), kPost};   // (a call of a closure)
         if ((owner == "java.lang.String" || owner == "System.String") && c.target != nullptr && (name == "trim" || name == "Trim") && c.args.empty())   // (Java's trim removes every character up to the space)
             return {expr(c.target).at(kPost) + ".trimmingCharacters(in: CharacterSet(charactersIn: UnicodeScalar(0)...UnicodeScalar(32)))", kPost};
         if (owner == "java.lang.String" && name == "length") return {"Int32(" + expr(c.target).at(kPost) + ".count)", kAtom};

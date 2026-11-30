@@ -286,6 +286,35 @@ string cb_cfloat(T)(T v)
         return it == classes_.end() ? nullptr : &it->second;
     }
 
+    // a type argument of a functional interface: a boxed number is the number
+    std::string boxed_ty(const ir::TypeP& t) {
+        if (const auto* c = class_type_of(t)) {
+            static const std::map<std::string, std::string> boxes = {{"java.lang.Integer", "int"}, {"java.lang.Long", "long"}, {"java.lang.Boolean", "bool"}, {"java.lang.Double", "double"},
+                                                                     {"java.lang.Short", "short"}, {"java.lang.Byte", "byte"}, {"java.lang.Float", "float"}};
+            if (const auto it = boxes.find(c->name); it != boxes.end()) return it->second;
+        }
+        return ty(t);
+    }
+    // the library's functional interfaces and delegates are D delegates
+    std::optional<std::string> function_type(const ir::ClassType& c) {
+        const std::string& n = c.name;
+        std::vector<std::string> args;
+        for (const ir::TypeP& a : c.args) args.push_back(boxed_ty(a));
+        const auto join = [&](std::size_t from, std::size_t to) {
+            std::string out;
+            for (std::size_t i = from; i < to; ++i) out += (i > from ? ", " : "") + args[i];
+            return out;
+        };
+        if (n == "java.lang.Runnable" || (n == "System.Action" && args.empty())) return std::string("void delegate()");
+        if (n == "java.util.function.Function" && args.size() == 2) return args[1] + " delegate(" + args[0] + ")";
+        if (n == "java.util.function.BiFunction" && args.size() == 3) return args[2] + " delegate(" + args[0] + ", " + args[1] + ")";
+        if (n == "java.util.function.Supplier" && args.size() == 1) return args[0] + " delegate()";
+        if (n == "java.util.function.Consumer" && args.size() == 1) return "void delegate(" + args[0] + ")";
+        if (n == "java.util.function.Predicate" && args.size() == 1) return "bool delegate(" + args[0] + ")";
+        if (n == "System.Func" && !args.empty()) return args.back() + " delegate(" + join(0, args.size() - 1) + ")";
+        if (n == "System.Action" && !args.empty()) return "void delegate(" + join(0, args.size()) + ")";
+        return std::nullopt;
+    }
     std::string ty(const ir::TypeP& t) {
         if (!t) decline("a value of no type");
         if (const auto* p = prim_of(t)) {
@@ -308,6 +337,7 @@ string cb_cfloat(T)(T v)
         if (std::holds_alternative<ir::VoidType>(t->body)) return "void";
         if (is_string(t)) return "string";
         if (const auto* c = class_type_of(t)) {
+            if (const auto fn = function_type(*c)) return *fn;
             if (!c->args.empty()) decline("the generic type " + c->name);
             if (is_exception_name(c->name)) {
                 exceptions_ = true;
@@ -437,6 +467,48 @@ string cb_cfloat(T)(T v)
         return {"new " + ty(na.elem) + "[](" + expr(na.dims[0]).code + ")", kAtom};
     }
     Ex expr_of(ir::Node* n, const ir::Concat&) { return text_of(n); }
+    Ex expr_of(ir::Node* n, const ir::Lambda& l) {
+        if (const auto* lc = class_type_of(n->type); lc == nullptr || !function_type(*lc)) decline("a lambda for a type that is not a delegate (" + where_ + ")");
+        std::string params;
+        for (std::size_t i = 0; i < l.params.size(); ++i) {
+            const auto* p = ir::get<ir::Param>(l.params[i]);
+            if (p == nullptr) decline("a lambda parameter of a kind with no form here (" + where_ + ")");
+            params += (i ? ", " : "") + boxed_ty(p->type ? p->type : p->sym->type) + " " + ident(p->sym->name);
+        }
+        const auto* fc = class_type_of(n->type);
+        const bool void_result = fc != nullptr && (fc->name == "java.lang.Runnable" || fc->name == "java.util.function.Consumer" || fc->name == "System.Action");
+        std::string body;
+        if (const auto* b = ir::get<ir::Block>(l.body)) {
+            const std::size_t at = out_.size();
+            const int saved = depth_;
+            depth_ = 0;
+            for (ir::Node* x : b->stmts) stmt(x);
+            depth_ = saved;
+            body = out_.substr(at);
+            out_.erase(at);
+            std::replace(body.begin(), body.end(), '\n', ' ');
+        } else if (void_result || is_void(l.body->type)) {
+            body = expr(l.body).code + ";";
+        } else {
+            body = "return " + expr(l.body).code + ";";
+        }
+        return {"(" + params + ") { " + body + " }", kAtom};
+    }
+    Ex expr_of(ir::Node*, const ir::MethodRef& m) {
+        if (!m.sym || m.mode.value_or("invoke") != "invoke") decline("a method reference of that kind (" + where_ + ")");
+        const Cls* k = find_class(m.sym->owner.value_or(""));
+        if (k == nullptr) decline("a method reference to a library method (" + where_ + ")");
+        if (m.sym->is_static) {
+            std::string params, args;
+            for (std::size_t i = 0; i < m.sym->params.size(); ++i) {
+                params += (i ? ", " : "") + boxed_ty(m.sym->params[i]) + " a" + std::to_string(i);
+                args += (i ? ", " : "") + std::string("a") + std::to_string(i);
+            }
+            return {"(" + params + ") { return " + k->dname + "." + ident(m.sym->name) + "(" + args + "); }", kAtom};
+        }
+        if (m.target == nullptr) decline("a method reference with no receiver (" + where_ + ")");
+        return {"&" + expr(m.target).at(kPost) + "." + ident(m.sym->name), kUnary};
+    }
     Ex expr_of(ir::Node*, const ir::Unary& u) {
         const Ex x = expr(u.x);
         if (u.op == "++" || u.op == "--") return u.postfix ? Ex{x.at(kPost) + u.op, kPost} : Ex{u.op + x.at(kUnary), kUnary};
@@ -537,6 +609,8 @@ string cb_cfloat(T)(T v)
             return {e.at(kPost) + ".cb_name", kPost};
         }
         const auto* p = prim_of(n->type);
+        if (p == nullptr)
+            if (const auto* bc = class_type_of(n->type); bc != nullptr && (bc->name == "java.lang.Integer" || bc->name == "java.lang.Long" || bc->name == "java.lang.Short" || bc->name == "java.lang.Byte")) return {"to!string(" + e.code + ")", kAtom};   // (a boxed number is the number)
         if (p == nullptr) {   // an object of the program: its toString (the class's own, or one it inherits)
             const auto* oc = class_type_of(n->type);
             const Cls* ok = oc != nullptr ? find_class(oc->name) : nullptr;
@@ -594,6 +668,9 @@ string cb_cfloat(T)(T v)
             if (is_string(t) || prim_of(t) != nullptr) return {"(" + expr(c.args[0]).at(kEq) + " == " + expr(c.args[1]).at(kEq + 1) + ")", kAtom};
             if (ok != nullptr && declares(*ok, "equals", 1)) return {"(" + expr(c.args[0]).at(kPost) + " is null ? " + expr(c.args[1]).at(kRel + 1) + " is null : " + expr(c.args[0]).at(kPost) + ".equals(" + expr(c.args[1]).code + "))", kAtom};
         }
+        if (c.target != nullptr && !ir::is<ir::TypeName>(c.target) && ((owner.starts_with("java.util.function.") && (name == "apply" || name == "get" || name == "accept" || name == "test")) ||
+                                                                      (owner == "java.lang.Runnable" && name == "run") || ((owner == "System.Func" || owner == "System.Action") && name == "Invoke")))
+            return {expr(c.target).at(kPost) + args_text(c.args), kPost};   // (a call of a delegate)
         if ((owner == "java.lang.Throwable" && name == "getMessage") || (owner == "System.Exception" && name == "get_Message")) return {expr(c.target).at(kPost) + ".msg", kPost};
         if ((owner == "java.lang.Math" || owner == "System.Math") && (name == "abs" || name == "Abs") && prim_of(c.args.at(0)->type) != nullptr && prim_of(c.args[0]->type)->prim != ir::Prim::F32 &&
             prim_of(c.args[0]->type)->prim != ir::Prim::F64)

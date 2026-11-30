@@ -112,7 +112,7 @@ CB_TEST("translate.d_l2.what_has_no_faithful_form_is_declined_with_its_reason", 
         const char* name;
         const char* reason;
     };
-    const Case cases[] = {{"csharp", "Properties", "property"}, {"java", "Generics", "generic"}, {"java", "Enums", "compareTo"}, {"java", "Lambdas", "generic"},
+    const Case cases[] = {{"csharp", "Properties", "property"}, {"java", "Generics", "generic"}, {"java", "Enums", "compareTo"}, 
                           {"csharp", "Delegates", "delegate"}, {"c", "pointers", "pointer"}};
     for (const Case& c : cases) {
         const Written w = write(c.lang, c.name);
@@ -185,7 +185,7 @@ CB_TEST("translate.d_l2.character_literals_a_default_in_the_middle_and_interface
                           {"java", "InterfaceDefaultBasic", "escribe() {"},      // a default method written in the class that does not supply its own
                           {"java", "EnumsBasic", "[] cb_values;"},   // an enum: a final class whose constants are made when the program starts, with a name and an ordinal
                           {"csharp", "InterfaceDefaultBasic", "escribe() {"},
-                          {"java", "RecordsBasic", "override string toString()"}, {"csharp", "EnumsBasic", "cb_values"}, {"java", "LabelledLoops", ": for ("}, {"java", "Records", "catch (Cb_IllegalArgumentException e)"}};   // a record: a class whose accessors, toString, equals and hashCode the L2 holds
+                          {"java", "RecordsBasic", "override string toString()"}, {"csharp", "EnumsBasic", "cb_values"}, {"java", "LabelledLoops", ": for ("}, {"java", "LambdasBasic", "int delegate(int)"}, {"csharp", "MethodRefsBasic", "delegate(int)"}, {"java", "Records", "catch (Cb_IllegalArgumentException e)"}};   // a record: a class whose accessors, toString, equals and hashCode the L2 holds
     for (const Case& c : cases) {
         const Written w = write(c.lang, c.name);
         if (!w.ok || w.text.find(c.marker) == std::string::npos)
