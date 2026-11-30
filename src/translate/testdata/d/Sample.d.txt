@@ -2,6 +2,8 @@
 // written by CodeBreaker's D back end
 import std.stdio;
 import std.conv;
+import std.string;
+import std.uni;
 
 struct Pt {
     int f_X;

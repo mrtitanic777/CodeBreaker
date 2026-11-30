@@ -2,6 +2,13 @@
 // written by CodeBreaker's Zig back end
 const std = @import("std");
 
+fn cb_div(a: anytype, b: @TypeOf(a)) @TypeOf(a) {
+    return if (b == -1) 0 -% a else @divTrunc(a, b);
+}
+fn cb_rem(a: anytype, b: @TypeOf(a)) @TypeOf(a) {
+    return if (b == -1) 0 else @rem(a, b);
+}
+
 var counter: i32 = 0;
 var total: i64 = 0;
 
@@ -11,7 +18,7 @@ fn gcd(in_a: i32, in_b: i32) i32 {
     var b: i32 = in_b;
     _ = &b;
     while (b != 0) {
-        var t: i32 = @rem(a, b);
+        var t: i32 = cb_rem(a, b);
         _ = &t;
         a = b;
         b = t;
@@ -68,7 +75,7 @@ fn is_prime(n: i32) i32 {
         var i: i32 = 2;
         _ = &i;
         while ((i *% i) <= n) : (i = i +% 1) {
-            if (@rem(n, i) == 0) {
+            if (cb_rem(n, i) == 0) {
                 return 0;
             }
         }
@@ -129,7 +136,7 @@ fn cb_main() i32 {
     std.debug.print("counter={d} total={d}\n", .{counter, total});
     var k: i32 = 0;
     _ = &k;
-    while (1 != 0) {
+    while (@as(i32, 1) != 0) {
         k = k +% 7;
         if (((k > 40) and (@rem(k, 2) == 0)) or (k > 100)) {
             break;

@@ -89,7 +89,7 @@ public:
             }
             if (!entry.empty()) break;
         }
-        return {{"app.d", "// written by CodeBreaker's D back end\nimport std.stdio;\nimport std.conv;\n\n" + (helpers_ ? helper_text() : std::string()) + out_ + entry}};
+        return {{"app.d", "// written by CodeBreaker's D back end\nimport std.stdio;\nimport std.conv;\nimport std.string;\nimport std.uni;\n\n" + (helpers_ ? helper_text() : std::string()) + (floats_ ? float_text() : std::string()) + out_ + entry}};
     }
 
 private:
@@ -101,8 +101,85 @@ private:
     std::string out_;
     int depth_ = 0;
     bool helpers_ = false;
+    bool floats_ = false;
     static bool is_unsigned_prim(ir::Prim p) { return p == ir::Prim::U8 || p == ir::Prim::U16 || p == ir::Prim::U32 || p == ir::Prim::U64; }
 
+    // D starts a floating-point field at NaN and a wchar at 0xFFFF; the sources start them at zero
+    static std::string default_value(const ir::TypeP& t) {
+        const auto* p = prim_of(t);
+        if (p == nullptr) return "";
+        if (p->prim == ir::Prim::F32 || p->prim == ir::Prim::F64) return " = 0.0";
+        if (p->prim == ir::Prim::U16) return " = 0";
+        return "";
+    }
+    static std::string float_text() {
+        return R"CBD(// Double.toString (Java) and double.ToString() (C#): the shortest digits that read back as the same number, in the source's layout
+string cb_digits(T)(T v, out int e10)
+{
+    foreach (p; 1 .. (is(T == float) ? 10 : 18))
+    {
+        string s = format("%.*e", p - 1, v);
+        if (to!T(s) == v)
+        {
+            auto k = s.indexOf('e');
+            e10 = to!int(s[k + 1 .. $]);
+            string d;
+            foreach (ch; s[0 .. k]) if (ch >= '0' && ch <= '9') d ~= ch;
+            while (d.length > 1 && d[$ - 1] == '0') d = d[0 .. $ - 1];
+            return d;
+        }
+    }
+    return "0";
+}
+string cb_jfloat(T)(T v)
+{
+    if (v != v) return "NaN";
+    if (v == T.infinity) return "Infinity";
+    if (v == -T.infinity) return "-Infinity";
+    if (v == 0) return (1 / v < 0) ? "-0.0" : "0.0";
+    string sign = v < 0 ? "-" : "";
+    int e;
+    string d = cb_digits!T(v < 0 ? -v : v, e);
+    if (e >= -3 && e < 7)
+    {
+        if (e >= 0)
+        {
+            while (d.length < e + 1) d ~= '0';
+            string frac = d[e + 1 .. $];
+            return sign ~ d[0 .. e + 1] ~ "." ~ (frac.length ? frac : "0");
+        }
+        string z; foreach (i; 0 .. -e - 1) z ~= '0';
+        return sign ~ "0." ~ z ~ d;
+    }
+    return sign ~ d[0 .. 1] ~ "." ~ (d.length > 1 ? d[1 .. $] : "0") ~ "E" ~ to!string(e);
+}
+string cb_cfloat(T)(T v)
+{
+    if (v != v) return "NaN";
+    if (v == T.infinity) return "Infinity";
+    if (v == -T.infinity) return "-Infinity";
+    if (v == 0) return (1 / v < 0) ? "-0" : "0";
+    string sign = v < 0 ? "-" : "";
+    int e;
+    string d = cb_digits!T(v < 0 ? -v : v, e);
+    if (e >= -5 && e < 15)
+    {
+        if (e >= 0)
+        {
+            while (d.length < e + 1) d ~= '0';
+            string frac = d[e + 1 .. $];
+            return sign ~ d[0 .. e + 1] ~ (frac.length ? "." ~ frac : "");
+        }
+        string z; foreach (i; 0 .. -e - 1) z ~= '0';
+        return sign ~ "0." ~ z ~ d;
+    }
+    string ex = to!string(e < 0 ? -e : e);
+    while (ex.length < 2) ex = "0" ~ ex;
+    return sign ~ d[0 .. 1] ~ (d.length > 1 ? "." ~ d[1 .. $] : "") ~ "E" ~ (e < 0 ? "-" : "+") ~ ex;
+}
+
+)CBD";
+    }
     static std::string helper_text() {
         return "// division as the source defines it: the smallest value over -1 is itself, and its remainder 0 (the processor traps)\n"
                "T cb_div(T)(T a, T b) { return b == -1 ? cast(T)(-a) : a / b; }\n"
@@ -171,7 +248,7 @@ private:
     std::string ty(const ir::TypeP& t) {
         if (!t) decline("a value of no type");
         if (const auto* p = prim_of(t)) {
-            if (p->prim == ir::Prim::U16 && (p->encoding || lang_ == "java")) decline("a character (" + where_ + ")");
+            if (p->prim == ir::Prim::U16 && (p->encoding || lang_ == "java")) return "wchar";
             switch (p->prim) {
                 case ir::Prim::Bool: return "bool";
                 case ir::Prim::I8: return "byte";
@@ -238,7 +315,10 @@ private:
                 if (p->prim == ir::Prim::U64) suffix = "UL";
                 if (p->prim == ir::Prim::F32) suffix = ".0f";
                 if (p->prim == ir::Prim::F64) suffix = ".0";
-                if (p->prim == ir::Prim::U16 && (p->encoding || lang_ == "java")) decline("a character literal (" + where_ + ")");
+                if (p->prim == ir::Prim::U16 && (p->encoding || lang_ == "java")) {
+                    if (*i >= 0x20 && *i < 0x7f && *i != 39 && *i != 92) return {std::string("'") + static_cast<char>(*i) + "'w", kAtom};
+                    return {"cast(wchar) " + std::to_string(*i), kUnary};
+                }
             }
             if (*i == std::numeric_limits<std::int64_t>::min()) return {"long.min", kAtom};
             if (*i == -2147483647 - 1 && (p == nullptr || p->prim == ir::Prim::I32)) return {"int.min", kAtom};
@@ -397,8 +477,11 @@ private:
         if (is_string(n->type)) return e;
         const auto* p = prim_of(n->type);
         if (p == nullptr) decline("a value of that type in text (" + where_ + ")");
-        if (p->prim == ir::Prim::F32 || p->prim == ir::Prim::F64) decline("a floating-point number in text (" + where_ + "): D writes it its own way");
-        if (p->prim == ir::Prim::U16 && (p->encoding || lang_ == "java")) decline("a character in text (" + where_ + ")");
+        if (p->prim == ir::Prim::F32 || p->prim == ir::Prim::F64) {   // (Java's Double.toString and C#'s differ from D's: the helper writes the source's own)
+            floats_ = true;
+            return {std::string(lang_ == "csharp" ? "cb_cfloat(" : "cb_jfloat(") + e.code + ")", kAtom};
+        }
+        if (p->prim == ir::Prim::U16 && (p->encoding || lang_ == "java")) return {"to!string(" + e.code + ")", kAtom};
         if (p->prim == ir::Prim::Bool) return {"(" + e.at(kOr) + (lang_ == "csharp" ? " ? \"True\" : \"False\")" : " ? \"true\" : \"false\")"), kAtom};
         return {"to!string(" + e.code + ")", kAtom};
     }
@@ -411,7 +494,19 @@ private:
             const bool nl = name == "println" || name == "WriteLine";
             return {std::string(nl ? "writeln(" : "write(") + (c.args.empty() ? std::string() : text_of(c.args[0]).code) + ")", kAtom};
         }
-        if (owner == "java.lang.String" && name == "length") return {expr(c.target).at(kPost) + ".length", kPost};
+        if ((owner == "java.lang.String" || owner == "System.String") && c.target != nullptr) {
+            const std::string o = expr(c.target).at(kPost);
+            if (name == "length") return {o + ".length", kPost};
+            if (name == "charAt" || name == "get_Chars") return {"cast(wchar) " + o + "[" + expr(c.args.at(0)).code + "]", kUnary};
+            if (name == "isEmpty") return {"(" + o + ".length == 0)", kAtom};
+            if (name == "trim" || name == "Trim") return {"strip(" + o + ")", kAtom};
+            if (name == "toUpperCase" || name == "ToUpper") return {"toUpper(" + o + ")", kAtom};
+            if (name == "toLowerCase" || name == "ToLower") return {"toLower(" + o + ")", kAtom};
+            if (name == "equals" || name == "Equals") return {"(" + o + " == " + expr(c.args.at(0)).at(kRel + 1) + ")", kAtom};
+            if ((name == "substring" || name == "Substring") && c.args.size() == 1) return {o + "[" + expr(c.args[0]).code + " .. $]", kPost};
+            if (name == "substring" && c.args.size() == 2) return {o + "[" + expr(c.args[0]).code + " .. " + expr(c.args[1]).code + "]", kPost};
+            if (name == "Substring" && c.args.size() == 2) return {o + "[" + expr(c.args[0]).code + " .. " + expr(c.args[0]).at(kAdd) + " + " + expr(c.args[1]).at(kAdd + 1) + "]", kPost};
+        }
         if ((owner == "java.lang.Throwable" && name == "getMessage") || (owner == "System.Exception" && name == "get_Message")) return {expr(c.target).at(kPost) + ".msg", kPost};
         if ((owner == "java.lang.Math" || owner == "System.Math") && (name == "abs" || name == "Abs") && prim_of(c.args.at(0)->type) != nullptr && prim_of(c.args[0]->type)->prim != ir::Prim::F32 &&
             prim_of(c.args[0]->type)->prim != ir::Prim::F64)
@@ -627,7 +722,10 @@ private:
             if (const auto* f = ir::get<ir::FieldDecl>(m)) {
                 where_ = k.qname + "." + f->sym->name;
                 const ir::TypeP type = f->type ? f->type : f->sym->type;
-                line(std::string(f->sym->is_static ? "static " : "") + ty(type) + " " + field_name(f->sym->name) + (f->init != nullptr ? " = " + expr(f->init).at(kAssign) : "") + ";");
+                // (a static whose initialiser is not a constant is set when the class starts: D would read it at compile time)
+                const bool late = f->sym->is_static && f->init != nullptr && !ir::is<ir::Lit>(f->init);
+                line(std::string(f->sym->is_static ? "static " : "") + ty(type) + " " + field_name(f->sym->name) + (f->init != nullptr && !late ? " = " + expr(f->init).at(kAssign) : f->init == nullptr ? default_value(type) : "") + ";");
+                if (late) line("static this() { " + field_name(f->sym->name) + " = " + expr(f->init).at(kAssign) + "; }");
             } else if (ir::is<ir::Property>(m) || ir::is<ir::EnumConst>(m)) {
                 decline("a property or enumeration constant (" + k.qname + ")");
             }

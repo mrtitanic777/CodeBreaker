@@ -69,7 +69,7 @@ Outcome proc_run(Job& job, std::span<ir::Node* const> units, proc::Dialect d) {
     const std::string bin = fs::to_text(tool->parent_path());
     Built b;
     if (d == proc::Dialect::Fortran) {
-        b = build(folder, {fs::to_text(*tool), "-fwrapv", "-ffree-line-length-none", "-O0", "-w", "app.f90", "-o", "Program.exe"}, bin);
+        b = build(folder, {fs::to_text(*tool), "-fwrapv", "-fno-range-check", "-ffree-line-length-none", "-O0", "-w", "app.f90", "-o", "Program.exe"}, bin);
     } else if (d == proc::Dialect::Ada) {
         b = build(folder, {fs::to_text(*tool), "-gnatp", "-O0", "-fwrapv", "-q", "app.adb", "-o", "Program.exe"}, bin);
     } else {

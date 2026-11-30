@@ -75,7 +75,7 @@ public:
                 return {{"app.adb", t}};
             }
             case Dialect::Zig: {
-                std::string t = "// written by CodeBreaker's Zig back end\nconst std = @import(\"std\");\n\n" + globals + (globals.empty() ? "" : "\n") + code +
+                std::string t = "// written by CodeBreaker's Zig back end\nconst std = @import(\"std\");\n\n" + (zig_div_ ? zig_div_text() : std::string()) + globals + (globals.empty() ? "" : "\n") + code +
                                 "pub fn main() void {\n" +
                                 (coded ? "    const code = cb_main();\n    std.process.exit(@as(u8, @truncate(@as(u32, @bitCast(code)))));\n" : "    cb_main();\n") + "}\n";
                 return {{"app.zig", t}};
@@ -105,8 +105,17 @@ private:
     std::string result_;
     ir::TypeP ret_;
     bool dummy_ = false;
+    bool zig_div_ = false;
     std::vector<std::string> specs_;       // Ada: each subprogram's specification, as its body has it
 
+    static std::string zig_div_text() {
+        return "fn cb_div(a: anytype, b: @TypeOf(a)) @TypeOf(a) {\n"
+               "    return if (b == -1) 0 -% a else @divTrunc(a, b);\n"
+               "}\n"
+               "fn cb_rem(a: anytype, b: @TypeOf(a)) @TypeOf(a) {\n"
+               "    return if (b == -1) 0 else @rem(a, b);\n"
+               "}\n\n";
+    }
     bool fortran() const { return d_ == Dialect::Fortran; }
     bool ada() const { return d_ == Dialect::Ada; }
     bool zig() const { return d_ == Dialect::Zig; }
@@ -296,7 +305,7 @@ private:
             if (const auto it = limits.find({s.sym->owner.value_or(""), s.sym->name}); it != limits.end()) {
                 const bool big = it->second.first == "i64", max = it->second.second == 1;
                 const std::string v = big ? (max ? "9223372036854775807" : "9223372036854775808") : (max ? "2147483647" : "2147483648");
-                if (zig()) return {std::string("std.math.") + (max ? "maxInt(" : "minInt(") + it->second.first + ")", true};
+                if (zig()) return {"@as(" + it->second.first + ", std.math." + (max ? "maxInt(" : "minInt(") + it->second.first + "))", true};
                 if (ada()) return {std::string(big ? "Long_Long_Integer'" : "Integer'") + (max ? "Last" : "First"), true};
                 return {std::string(max ? "huge(0_" : "-huge(0_") + (big ? "8" : "4") + ")" + (max ? "" : " - 1_" + std::string(big ? "8" : "4")), max};
             }
@@ -306,7 +315,7 @@ private:
     }
     Ex expr_of(ir::Node*, const ir::Unary& u) {
         if (u.op == "++" || u.op == "--") decline("an increment whose value is used (" + where_ + ")");
-        const Ex x = expr(u.x);
+        const Ex x = (u.op == "~" || u.op == "-") ? typed_literal(u.x, expr(u.x)) : expr(u.x);
         const auto* p = prim_of(u.x->type);
         const bool boolean = p != nullptr && p->prim == ir::Prim::Bool;
         if (u.op == "+") return x;
@@ -358,6 +367,13 @@ private:
         return bits_of(bp->prim) > bits_of(ap->prim) ? b : a;
     }
     // Java and C# take a shift's count modulo the width. Zig: std.math.shl/shr (arithmetic for a signed value); Fortran: shiftl, shifta (arithmetic), shiftr (logical).
+    // Zig evaluates arithmetic on two bare literals as comptime_int, which does not wrap and has no bit width: a literal that meets another is given its type.
+    Ex typed_literal(ir::Node* n, Ex x) {
+        const ir::Node* in = n;
+        while (const auto* p = ir::get<ir::Paren>(in)) in = p->x;
+        if (zig() && ir::is<ir::Lit>(in) && prim_of(n->type) != nullptr && bits_of(prim_of(n->type)->prim) != 0 && x.code.find("@as(") == std::string::npos) return {"@as(" + ty(n->type) + ", " + x.code + ")", true};
+        return x;
+    }
     Ex shift(const ir::Binary& b) {
         const auto* lp = prim_of(b.left->type);
         if (lp == nullptr || bits_of(lp->prim) == 0) decline("a shift of that type (" + where_ + ")");
@@ -365,7 +381,7 @@ private:
         const int bits = bits_of(lp->prim) == 64 ? 64 : (bits_of(lp->prim) < 32 ? 32 : bits_of(lp->prim));
         if (bits_of(lp->prim) < 32) decline("a shift of a value narrower than 32 bits (" + where_ + ")");
         const int mask = bits - 1;
-        const Ex x = expr(b.left);
+        const Ex x = typed_literal(b.left, expr(b.left));
         std::string c;
         if (const auto* l = ir::get<ir::Lit>(b.right); l != nullptr && std::holds_alternative<std::int64_t>(l->value)) c = std::to_string(std::get<std::int64_t>(l->value) & mask);
         else c = (fortran() ? "iand(" + expr(b.right).code + ", " + std::to_string(mask) + ")" : "(" + expr(b.right).at() + " & " + std::to_string(mask) + ")");
@@ -391,10 +407,25 @@ private:
         const auto* lp = prim_of(b.left->type);
         const bool boolean = lp != nullptr && lp->prim == ir::Prim::Bool;
         if (class_type_of(b.left->type) != nullptr) decline("a comparison of objects (" + where_ + ")");
+        if (zig() && (b.op == "/" || b.op == "%") && !boolean) {   // (the smallest value over -1 is the value itself in the sources; Zig's safety check panics)
+            const auto* d = ir::get<ir::Lit>(b.right);
+            const auto* v = d != nullptr ? std::get_if<std::int64_t>(&d->value) : nullptr;
+            if (v == nullptr || *v == -1 || *v == 0) {
+                zig_div_ = true;
+                const ir::TypeP w = wider(b.left->type, b.right->type);
+                return {std::string(b.op == "/" ? "cb_div(" : "cb_rem(") + coerce(expr(b.left), b.left->type, w).code + ", " + coerce(expr(b.right), b.right->type, w).code + ")", true};
+            }
+        }
         const bool compare = b.op == "==" || b.op == "!=" || b.op == "<" || b.op == "<=" || b.op == ">" || b.op == ">=" || b.op == "+" || b.op == "-" || b.op == "*" || b.op == "/" || b.op == "%" || b.op == "&" || b.op == "|" || b.op == "^";
         if (compare && !boolean) {
             const ir::TypeP w = wider(b.left->type, b.right->type);
-            return arith(b.op, coerce(expr(b.left), b.left->type, w), coerce(expr(b.right), b.right->type, w), boolean);
+            Ex l = expr(b.left), r = expr(b.right);
+            const auto bare = [](const ir::Node* n) {
+                while (const auto* p = ir::get<ir::Paren>(n)) n = p->x;
+                return ir::is<ir::Lit>(n);
+            };
+            if (bare(b.left) && bare(b.right)) l = typed_literal(b.left, l);   // (two literals: comptime_int would not wrap)
+            return arith(b.op, coerce(l, b.left->type, w), coerce(r, b.right->type, w), boolean);
         }
         return arith(b.op, expr(b.left), expr(b.right), boolean);
     }
@@ -428,7 +459,7 @@ private:
                 return {zig() ? (v < 0 ? "@as(" + ty(n->type) + ", " + t + ")" : "@as(" + ty(n->type) + ", " + t + ")") : (v < 0 ? "(" + t + ")" : t), true};
             }
         }
-        const Ex x = expr(c.x);
+        const Ex x = typed_literal(c.x, expr(c.x));
         const std::string to = ty(n->type);
         const bool widening = tb > fb && (is_unsigned(tp->prim) == is_unsigned(fp->prim) || (!is_unsigned(tp->prim) && is_unsigned(fp->prim)));
         if (widening) return fortran() ? Ex{"int(" + x.code + ", " + std::to_string(tb / 8) + ")", true} : ada() ? Ex{to + " (" + x.code + ")", true} : Ex{"@as(" + to + ", " + x.code + ")", true};
