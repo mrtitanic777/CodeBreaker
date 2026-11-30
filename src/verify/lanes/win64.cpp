@@ -957,7 +957,8 @@ store::Judgement Win64Lane::judge_function(const Context& context, const Item& i
     const store::Judgement made = lane_common::judged([&]() -> store::Judgement {
         const std::function<compare::Fingerprint(const Vector&)> original = [&](const Vector& v) {
             std::optional<std::string> key;
-            if (context.sha) key = compare::cache_key_text(std::format("win64 {} {} {:x} {:x} {} | {}", kRev, *context.sha, item.va, item.end, item.novalue, vector_text(v)));
+            // (traced, the original runs again: where it faults is said too)
+            if (context.sha && !fs::get_env("CB_WIN64_TRACE")) key = compare::cache_key_text(std::format("win64 {} {} {:x} {:x} {} | {}", kRev, *context.sha, item.va, item.end, item.novalue, vector_text(v)));
             return lane_common::remembered(context.fingerprints, key, [&] {
                 return fingerprint(context, item.va, v, false, item.novalue, std::pair{item.va, item.end});
             });
