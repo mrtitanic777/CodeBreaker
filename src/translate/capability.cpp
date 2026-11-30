@@ -9,7 +9,15 @@
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "java/jar.hpp"
+#include "translate/backends/pascal_l2.hpp"
+#include "translate/backends/vb6_l2.hpp"
+#include "translate/backends/objc_l2.hpp"
+#include "translate/backends/swift_l2.hpp"
+#include "translate/backends/d_l2.hpp"
+#include "translate/backends/proc_l2.hpp"
 #include "translate/backends/c_java.hpp"
+#include "translate/backends/scala_l2.hpp"
+#include "translate/backends/kotlin_l2.hpp"
 #include "translate/backends/go_java.hpp"
 #include "translate/backends/rust_java.hpp"
 #include "translate/dotnet/package.hpp"
@@ -104,8 +112,19 @@ bool cap_has_jdk() {
 std::string cap_check_tool(const std::string& tool) {
     if (tool == "jdk") return cap_has_jdk() ? std::string() : "a Java JDK (java and javac)";
     if (tool == "cc") return cap_is_file(fs::from_text(std::string(backends::c_java::kClang))) || cap_on_path("gcc") ? std::string() : "a C compiler (clang or gcc)";
+    if (tool == "clang") return cap_is_file(fs::from_text(std::string(backends::c_java::kClang))) || cap_on_path("clang") ? std::string() : "clang (for the C program the translation is compared with)";
     if (tool == "go") return backends::go_java::find_go() ? std::string() : "the Go toolchain (go)";
     if (tool == "rustc") return backends::rust_java::find_rustc() ? std::string() : "the Rust compiler (rustc)";
+    if (tool == "fpc") return backends::pascal_l2::find_fpc() ? std::string() : "Free Pascal (fpc)";
+    if (tool == "vb6") return backends::vb6_l2::find_vb6() ? std::string() : "Visual Basic 6 (VB6.EXE)";
+    if (tool == "clang") return backends::objc_l2::find_clang() ? std::string() : "clang";
+    if (tool == "swiftc") return backends::swift_l2::find_swiftc() ? std::string() : "Swift (swiftc)";
+    if (tool == "ldc2") return backends::d_l2::find_ldc() ? std::string() : "LDC (ldc2)";
+    if (tool == "gfortran") return backends::proc_l2::find_gfortran() ? std::string() : "gfortran";
+    if (tool == "gnatmake") return backends::proc_l2::find_gnatmake() ? std::string() : "GNAT (gnatmake)";
+    if (tool == "zig") return backends::proc_l2::find_zig() ? std::string() : "Zig";
+    if (tool == "kotlinc") return backends::kotlin_l2::find_kotlinc() ? std::string() : "the Kotlin compiler (kotlinc)";
+    if (tool == "scalac") return backends::scala_l2::find_scalac() ? std::string() : "the Scala compiler (scalac)";
     if (tool == "dotnet") {
         const auto sdk = dotnet::Sdk::find();
         return sdk && sdk->available() ? std::string() : "the .NET SDK";

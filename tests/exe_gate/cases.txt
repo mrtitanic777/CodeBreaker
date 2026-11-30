@@ -59,6 +59,9 @@ cab-list: cab list {fmt}/cab/w_text.cab
 cab-extract: cab extract {fmt}/cab/w_text.cab {out}
 cab-create: cab create {out}/made.cab {fmt}/xex_cmd/imports_indev.txt @sizeonly=.cab
 cab-bad: cab list {fmt}/cab/bad_data.cab
+unpack-list: unpack list {fmt}/upx_tiny_nrv2b.exe
+unpack-extract: unpack {fmt}/upx_tiny_nrv2b.exe {out}
+unpack-not-packed: unpack list {fmt}/upx_tiny.exe
 media-list-iso: media list {fmt}/iso9660/mini_setup.iso
 media-list-img: media list {fmt}/media/old.img
 media-extract: media extract {fmt}/iso9660/mini_setup.iso {out}
@@ -162,7 +165,7 @@ knowledge-platform: knowledge win95
 tidy-dry: tidy-state --dry @mask="(?m)^Converted/.*$"
 tidy-stray: tidy-state --dry --stray @mask="(?m)^Converted/.*$"
 progress-once: progress --once @mask="\[\d\d:\d\d:\d\d\]"
-settings: settings @mask="(?m)^ +(ok|--|!!) .*$" @needs=toolchains
+settings: settings @mask="(?m)^ +(?:ok|--|!!) .*(?:\n +(?:ok|--|!!) .*)*|^ +w95_key .*$" @needs=toolchains
 serve-status: serve --status
 serve-stop: serve --stop
 serve-help: serve --help

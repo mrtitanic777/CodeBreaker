@@ -54,6 +54,10 @@ protected:
     Attributes attributes_;
 };
 
+// The bytecode version (code_constants BYTECODE_JAVA_*) of a class file's major version: 45..48 Java 4 or older, 49 Java 5, 50 Java 6, 51 Java 7,
+// 52 Java 8, and one more for each release after.
+int bytecode_version_of(int major);
+
 class StructClass;
 
 class StructField : public StructMember {

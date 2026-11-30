@@ -25,7 +25,7 @@ cb_status cb_disasm(const char* arch, const void* code, size_t size, uint64_t ad
 
 **Thread safety.** Any thread; calls for the same processor from several threads run side by side.
 
-**Samples.** [samples/DisasmAnyCpu/main.c](../../../../samples/DisasmAnyCpu/main.c)
+**Samples.** [samples/DisasmAnyCpu/main.c](../../../../samples/DisasmAnyCpu/main.c), [samples/Emulate/main.c](../../../../samples/Emulate/main.c)
 
 **Tests.** [src/sdk/sdk_test.cpp](../../../../src/sdk/sdk_test.cpp)
 

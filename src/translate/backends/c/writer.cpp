@@ -455,6 +455,7 @@ void push(Stack& st, const X& e, std::optional<bool> paren) {
         }
         if (seeing) now->owners.pop_back();
         if (seeing) now->shown[id(e)] = shown;
+        if (handover != nullptr) handover->whole[id(e)] = shown;
         std::string raw = now->room.count(id(e)) ? std::string() : raw_text(e);
         st.whole(op_of(e), raw, shown, paren, &e);
         return;
@@ -468,16 +469,20 @@ void push(Stack& st, const X& e, std::optional<bool> paren) {
         const X sym = e.get("sym");
         bool field = (py::truthy(sym) ? sym.get("kind") : X()) == "field";
         if (now->frame.count(name) && !field) {
-            st.atom(name, name == ENTRY_SP ? std::string("((int4)&_f + (int4)sizeof(_f))") : "_f." + name, false, &e);
+            std::string framed = name == ENTRY_SP ? std::string("((int4)&_f + (int4)sizeof(_f))") : "_f." + name;
+            if (handover != nullptr) handover->whole[id(e)] = framed;
+            st.atom(name, std::move(framed), false, &e);
             return;
         }
         auto al = now->alias.find(name);
         if (al != now->alias.end()) {
+            if (handover != nullptr) handover->whole[id(e)] = al->second;
             st.atom(name, al->second, false, &e);
             return;
         }
         Opt shown;
         if (mark_of(e) == "_ss") shown = mk_fp_text("codebreaker_ss()", e, ", ", name);
+        if (shown && handover != nullptr) handover->whole[id(e)] = *shown;
         st.atom(name, shown, false, &e);
         return;
     }
@@ -495,13 +500,20 @@ void push(Stack& st, const X& e, std::optional<bool> paren) {
         st.op(&CAST, paren);
         std::string ct = cast_type(e);
         Opt pops_ = pops(ct) != ct ? Opt("code_callee_pops") : Opt();
-        if (mk == "_near")
-            push_type(st, at(e, "type").as_type(), std::nullopt, false, Opt(" __near"), std::nullopt, pops_);
-        else
-            push_type(st, at(e, "type").as_type(), std::nullopt, mk == "_far" || mk == "_ds", std::nullopt, std::nullopt, pops_);
+        const bool far_mark = mk == "_far" || mk == "_ds";
+        const Opt word = mk == "_near" ? Opt(" __near") : Opt();
+        if (handover != nullptr && (!mk.empty() || pops_)) {   // (the type as written here, for a caller that builds the cast itself)
+            handover->cast_type[id(e)] = flat_text([&](Em* tem) {
+                Stack ts(tem);
+                push_type(ts, at(e, "type").as_type(), std::nullopt, far_mark, word, std::nullopt, pops_);
+            });
+        }
+        push_type(st, at(e, "type").as_type(), std::nullopt, far_mark, word, std::nullopt, pops_);
         if (mk == "_ds") {
             std::string num = lit(x);
-            st.atom(num, mk_fp_text("codebreaker_ds()", x, ", ", num));
+            std::string fp = mk_fp_text("codebreaker_ds()", x, ", ", num);
+            if (handover != nullptr) handover->whole[id(x)] = fp;
+            st.atom(num, std::move(fp));
             return;
         }
         push(st, x);

@@ -444,11 +444,13 @@ Relocated relocate_text(std::string_view text, const std::set<std::uint64_t>& ad
                 if (value && addresses.contains(*value)) {
                     if (const auto fn = name_at(function_at, *value)) {
                         out.text += "((int4)" + *fn + ")";
+                        out.words.insert_or_assign(std::string(body.substr(i, q - i)), "((int4)" + *fn + ")");
                         i = q;
                         continue;
                     }
                     if (const auto place = d.place(*value)) {
                         out.text += "((int4)" + *place + ")";
+                        out.words.insert_or_assign(std::string(body.substr(i, q - i)), "((int4)" + *place + ")");
                         i = q;
                         continue;
                     }

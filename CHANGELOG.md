@@ -5,11 +5,112 @@ release is made. Each entry lists what a user notices: new commands and lanes, f
 
 ## Unreleased
 
-## 3.0.0 — 2026-11-28
+## 3.0.0 — 2026-11-28 (refreshed 2026-11-29)
 
 A major release: existing commands write different output (the 16-bit C in the period's own spellings, a 32-bit
 program's C++ classes as their own files, C# from one new writer, C and C++17 translations as one file pair per Java
 class, console programs from one writer), and several older engines are gone.
+
+### Since the first 3.0.0 build (2026-11-29)
+
+This is the same 3.0.0 release, refreshed. The repository's history was rewritten to remove a product key and AI
+attribution lines from old commits, so every commit id changed: old clones should re-clone.
+
+#### Added
+
+- **64-bit Windows programs judge better** (measured on Sea of Thieves' launcher): verified functions 981 to 1,120,
+  functions that do not compile 85 to 67. A program written in C++ (run-time type information, the MSVCP/C++ runtime
+  imports, decorated names) is rebuilt and judged as C++: compiled `/TP`, with C++ conversion errors repaired, so 96% of
+  the launcher's functions are judged as C++. The demangler reads 64-bit (`__ptr64`) names, and runtime-library
+  `operator new`/`delete` get their exact prototypes from them. 64-bit unsigned constants are written `8ULL`, so unsigned
+  comparisons stay unsigned. A packed program is recognised by its entropy and said so, not decompiled as noise.
+- **Test aids:** `CB_WIN64_TRACE` shows where each side of a win64 judgement faults; the native C++ test prints the
+  compiler's first errors, and `CB_NATIVE_CPP_KEEP=<dir>` keeps the C++ it wrote.
+
+- **Every typed language can be written from L2** (docs/EMIT_ALL_LANGUAGES.md). One back end per language, fed by any
+  front end that reaches L2: C, C++03, C++17, C#, Java, Go, Rust, Object Pascal (Delphi mode), VB.NET, VB6, Objective-C,
+  Swift, D, Fortran, Ada, Zig, F#, Kotlin and Scala. Go, Rust, Pascal, D, Swift, Objective-C, Fortran, Ada and Zig take
+  Java, C# and C; Kotlin and Scala take Java and C#; F# takes C# and C; C# also takes C (with pointers, as unsafe code);
+  Java takes C and C#; C++17 takes Python as well. Each is proved by compiling and running the output with the real
+  compiler and comparing what it prints. VB6 is the exception: it is written and held by golden text, but no VB6 compiler
+  is available to prove it, and the suite skips it until `VB6.EXE` is found.
+- **Refusals say why.** A back end declines a construct it cannot write faithfully (a lambda in Go, generics in Rust,
+  a `goto` that does not nest in Java ...) and prints the reason instead of writing wrong code.
+- **`codebreaker translate conform`: the conformance suite.** A corpus of 73 small programs (30 Java, 20 C#, 13 C, 10
+  Python), many of them one feature each (lambdas, method references, records, generics, anonymous classes, default
+  interface methods, enums, structs), each frozen with the output the original prints. The suite writes every program
+  through every back end that takes its language, builds it with that language's toolchain, runs it and reports `agrees`,
+  `refused`, `wrong`, `no-compile` or `skipped`. Results are cached; `--backend`, `--construct`, `--details`, `--report`,
+  `--list` and `--freeze` narrow or record a run. Scoreboard of agreeing programs (63 wired for the last six; none wrong,
+  none that does not compile): D 28, Swift 22, Objective-C 17, Zig 17, Ada 15, Fortran 13. Earlier rows: C++17 41 of 43,
+  C# 31 of 33, Scala 26 and Kotlin 24 of 50, Rust 23 and Go 18 of 45, F# 10 of 33. The only wrong results are three
+  C++03 programs, which are the old Java lane's own findings.
+- **Toolchains under `toolchains/`**, found by the suite from any folder above the working directory (or `CB_TOOLCHAINS`):
+  Free Pascal 3.2.2, Swift for Windows 6.4.3, LDC (D), Zig, Kotlin 2.4.21, Scala 3.10.1, and MSYS2 with gfortran, GNAT
+  and clang with GNUstep's libobjc2. A test that needs a tool reports `skipped` where it is missing.
+- **A native program comes back in its original language.** `formats/language` detects what a program was written in
+  from the marks its compiler and runtime leave: MSVC, clang-cl and MinGW/GCC C and C++, Watcom, Borland, Delphi and Free
+  Pascal, VB5/6, Go, Rust, Swift, Objective-C, D, Fortran, Ada, Nim, Zig, .NET (C#, F#, VB.NET, C++/CLI), the JVM
+  (Kotlin, Scala, Groovy, Clojure), Xbox and Xbox 360, bundled Python. `describe`, `triage` and convert print the language
+  and the evidence.
+- **A C++ program comes back as C++, with every function.** Classes, bases and virtual tables come from Visual C++'s
+  run-time type information (x64 and x86); `try` and `catch` come from the exception tables (`__CxxFrameHandler3` and 4,
+  /Od and /O2); `std::string` and `std::vector` are identified by signature and written as the library's own calls; the
+  processor's vector instructions are written as C++ intrinsics (`cb_bytes<N>`). Every function is kept: typed C++ where
+  the writer can, otherwise the decompiler's C in a companion unit, never an `abort` stub. A program is C++ by one decision
+  shared by convert and the lane, and the win64 lane compiles it as C++. Sea of Thieves' launcher (6,312 functions):
+  functions kept as the decompiler's raw text 335 to 0, kept as C 478 to 13 (convert prints "N written as C++, M of them
+  kept as C, K raw"); `msvc2017_mixed` raw 49 to 0, kept as C 55 to 3. The zoo, catches and strings test programs
+  compile as C++ and print what the originals print.
+- **The C runtime is identified, not decompiled, on x86.** 3,489 signatures learned from Visual C++ 14.16's libvcruntime,
+  libcmt, msvcrt and the Universal CRT (9,142 32-bit rows, was 5,653; the 64-bit set is 10,418). `identify --learn-function
+  "WHAT;FILE;RVA;SIZE;NAME"` makes a signature from one function of a linked program, for library code whose library file
+  is not at hand; the Universal CRT's `pow` is identified this way and checked against the C library on 925 inputs.
+- **`codebreaker unpack` and UPX.** CodeBreaker's own UPX unpacker (NRV2B, NRV2D, NRV2E and LZMA, the Windows filters,
+  32- and 64-bit .exe and .dll) gives back what `upx -d` gives, byte for byte; `convert` unpacks a UPX file first. A packed
+  64-bit program that is not UPX is refused at once with the reason.
+- **SDK 0.3**: `cb/judge.h`, `cb/l2.h`, `cb/translate.h` and `cb/emulate.h` (about 35 more functions), their C++ wrappers,
+  samples 4-7 (Emulate, JudgeTwoBuilds, WalkL2, Translate: a Python file to C++17, proved by running both) and Python
+  bindings (`samples/FromPython`, over ctypes, no compiled extension). SDK 0.2 adds `cb_cancel`, progress callbacks and
+  `CB_ERROR_CANCELLED`.
+- **`measure --why`** (and `check FILE --why`): under each cause of unverified functions, the commonest first differences
+  with an example function.
+- **More translations.** C to C#, Java, Go and Rust; C# to Java, C, Go and Rust; Python to Java and C.
+- **The format generator streams arrays** (`Options::each`); orbis reads its ELF through generated code, within 100-104%
+  of the hand-written reader in thread cycles.
+
+#### Changed
+
+- **convert for a 64-bit Windows program goes straight to its source** (Opening, Decompiling, Checking). The whole-file NASM
+  source it used to build first (353 MB for a 60 MB game) is only written by `convert --asm`. A 32-bit program is written
+  whole as assembly only while its code is at most 2 MB.
+- **convert prints each progress line as it happens** when its output is a file or a pipe; the lines used to be held until
+  the program exited.
+- **`build_msvc` compiles up to 32 functions per `cl.exe`**, one batch per worker, instead of one process per function.
+- **Control Flow Guard's indirect calls are read as calls of what RAX holds**, so about 1,999 launcher functions that
+  seemed to call nothing now call what they call (part of the launcher's verified 981 to 1,120).
+- **Compiler middle on L2**: LZEXPAND's real build comes out the same in 45 of 46 functions (was 43), lz32's 39 of 39.
+- **Track 1, LZEXPAND (16-bit)**: far pointers held in locals or as two words are one pointer; data-segment tables are
+  arrays and the module's structure is declared once; Windows calls use the SDK's argument order, handle types and
+  constants by name.
+- **Java 9 and later class files** are read with the right bytecode version, and the decompiler reads the JDK's own
+  class headers.
+- **The decompile cache keeps what a program fails on** and each function's text per description; a process waiting for a
+  decompile slot names who holds it.
+- **Windows batch files are kept with CRLF** in the repository (`.gitattributes`).
+
+#### Fixed
+
+- **The emulator's vector shifts** (PSLL/PSRL/PSRA by an XMM count) ignore the count's upper quadword; they cleared every
+  lane when it was not zero.
+- **An x64 tail jump through an import slot** is a tail call, not a one-entry switch.
+- **An x86 `main` returns what the source says** (a stack-cookie check's value is no longer its exit code); a decorated
+  name's prototype is given only to a free function outside the C++ library.
+- **Java as C#**: `Integer.MIN_VALUE / -1` and `% -1` wrap as in Java, and a char takes `+= int`. C# `[Flags]` enums keep
+  their attribute. C++17 from Python and C# fixed on the suite's findings (string comparisons, checked arithmetic, the
+  order of static constructors).
+- **The CIL front end no longer depends on include order** in a unity build.
+- **The settings test** masks machine-specific rows; 21 stale entries came off the exe gate's known-failures list.
 
 ### Added
 

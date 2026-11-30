@@ -95,3 +95,41 @@ CB_TEST("sdk.cpp.disasm", [] {
     cb::sdk::String empty;
     CB_CHECK(empty.view().empty() && empty.size() == 0 && std::string(empty.c_str()).empty());
 });
+
+CB_TEST("sdk.cpp.emulate_and_l2", [] {
+    CppSession s;
+    // LD A,5 / loop: DEC A / JR NZ,loop / HALT
+    const std::uint8_t code[] = {0x3E, 0x05, 0x3D, 0x20, 0xFD, 0x76};
+    cb::sdk::Cpu z80 = cb::sdk::Cpu::create("z80");
+    CB_CHECK_EQ(z80.arch(), std::string_view("z80"));
+    z80.load(0, code);
+    z80.set_pc(0);
+    const cb_cpu_run_result r = z80.run(1000, 0x0005);
+    CB_CHECK_EQ(r.steps, std::uint64_t{11});
+    CB_CHECK_EQ(r.stop, static_cast<std::uint32_t>(CB_CPU_AT_STOP));
+    CB_CHECK_EQ(z80.reg("A"), std::uint64_t{0});
+    CB_CHECK(z80.read(0, 2) == (std::vector<std::uint8_t>{0x3E, 0x05}));
+    CB_CHECK(!z80.registers().empty());
+    cb::sdk::Cpu moved = std::move(z80);
+    CB_CHECK(z80.get() == nullptr && moved.get() != nullptr);   // NOLINT(bugprone-use-after-move)
+    try {
+        (void)moved.reg("NO_SUCH_REGISTER");
+        CB_CHECK(false);
+    } catch (const cb::sdk::Error& e) {
+        CB_CHECK_EQ(e.status(), CB_ERROR_NOT_FOUND);
+    }
+
+    const cb::sdk::L2Doc doc = cb::sdk::L2Doc::read(R"({"node":"Block","stmts":[{"node":"Return","expr":{"node":"Lit","type":{"kind":"i32"},"value":7}}]})");
+    const cb::sdk::L2Node root = doc.root();
+    CB_CHECK_EQ(root.kind(), std::string_view("Block"));
+    std::size_t kids = 0;
+    for (const cb::sdk::L2Node child : root.children()) {
+        CB_CHECK_EQ(child.kind(), std::string_view("Return"));
+        CB_CHECK_EQ(child[0].type(), std::string_view("i32"));
+        ++kids;
+    }
+    CB_CHECK_EQ(kids, std::size_t{1});
+    const cb::sdk::L2Doc again = cb::sdk::L2Doc::read(doc.write().view());
+    CB_CHECK_EQ(again.write().str(), doc.write().str());
+    CB_CHECK(!cb::sdk::languages().empty() && !cb::sdk::translate_paths().empty());
+});

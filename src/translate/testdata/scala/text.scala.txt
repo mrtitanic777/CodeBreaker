@@ -1,0 +1,53 @@
+// ==== Corpus/Text/Program.scala ====
+package Corpus.Text
+
+class Program {
+}
+
+object Program {
+  def main(args: Array[String]): Unit = {
+    var s: String = "Hello, World"
+    java.lang.System.out.println(s.length())
+    java.lang.System.out.println(s.toUpperCase())
+    java.lang.System.out.println(s.toLowerCase())
+    java.lang.System.out.println(s.substring(7))
+    java.lang.System.out.println(s.substring(0, (0 + 5)))
+    java.lang.System.out.println(s.indexOf("World"))
+    java.lang.System.out.println((if (s.contains("lo, W")) "True" else "False"))
+    java.lang.System.out.println(((if (s.startsWith("Hell")) "True" else "False") + " " + (if (s.endsWith("x")) "True" else "False")))
+    java.lang.System.out.println(s.replace("l", "L"))
+    java.lang.System.out.println(("  padded  ".trim() + "|"))
+    var t: String = ("Hel" + "lo, World")
+    java.lang.System.out.println((if (java.util.Objects.equals(s, t)) "True" else "False"))
+    java.lang.System.out.println((if ((!java.util.Objects.equals(s, t))) "True" else "False"))
+    var sb: java.lang.StringBuilder = new java.lang.StringBuilder();
+    {
+      var i: Int = 0
+      while ((i < 5)) {
+        sb.append(i).append(',')
+        i += 1
+      }
+    }
+    sb.append("end")
+    java.lang.System.out.println(sb.toString())
+    java.lang.System.out.println(sb.length())
+    var letters: Int = 0
+    var digits: Int = 0
+    var upper: Int = 0
+    for (ch <- "a1B2c3D4!".toCharArray()) {
+      if (java.lang.Character.isLetter(ch)) {
+        letters += 1
+      }
+      if (java.lang.Character.isDigit(ch)) {
+        digits += 1
+      }
+      if (java.lang.Character.isUpperCase(ch)) {
+        upper += 1
+      }
+    }
+    java.lang.System.out.println(("" + letters + "/" + digits + "/" + upper))
+    var big: Long = 123456789012L
+    var first: Char = s.charAt(0)
+    java.lang.System.out.println(("n=" + 42 + " big=" + big + " first=" + first + " ok=" + (if (true) "True" else "False")))
+  }
+}

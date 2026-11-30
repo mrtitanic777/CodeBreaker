@@ -1723,6 +1723,7 @@ public:
   void abortSpacebaseRelative(Funcdata &data);
   void finalInputCheck(void);
   void checkInputTrialUse(Funcdata &data,AliasChecker &aliascheck);
+  bool siblingTakesTrial(Funcdata &data,const ParamTrial &trial,int4 maxancestor);	///< CodeBreaker: does another call of the function pass this trial's register?
   void checkOutputTrialUse(Funcdata &data,vector<Varnode *> &trialvn);
   void buildInputFromTrials(Funcdata &data);
   void buildOutputFromTrials(Funcdata &data,vector<Varnode *> &trialvn);

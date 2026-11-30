@@ -1,0 +1,72 @@
+==== Program.vb
+Option Explicit On
+Option Strict On
+Option Infer On
+Option Compare Binary
+
+Public Structure Pt
+    Public f_X As Integer
+    Public f_Y As Integer
+    Public Sub New(ByVal x As Integer, ByVal y As Integer)
+        Me.f_X = x
+        Me.f_Y = y
+    End Sub
+    Public Sub Move(ByVal dx As Integer)
+        Me.f_X = Me.f_X + dx
+    End Sub
+End Structure
+
+Public Structure Seg
+    Public f_A As Pt
+    Public f_B As Pt
+    Public Function Len() As Integer
+        Return Me.f_B.f_X - Me.f_A.f_X
+    End Function
+End Structure
+
+Public Class Holder
+    Public f_P As Pt
+    Public Sub New()
+    End Sub
+End Class
+
+Public Class Program
+    Private Shared Sub Bump(ByVal p As Pt)
+        p.f_X = p.f_X + 100
+    End Sub
+    Private Shared Sub BumpRef(ByRef p As Pt)
+        p.f_X = p.f_X + 100
+    End Sub
+    Private Shared Function Make(ByVal x As Integer) As Pt
+        Return New Pt(x, x)
+    End Function
+    Public Shared Sub Main()
+        Dim a As Pt = New Pt(1, 2)
+        Dim b As Pt = a
+        b.f_X = 10
+        Call System.Console.WriteLine(CStr(a.f_X) & " " & CStr(b.f_X))
+        Call Program.Bump(a)
+        Call System.Console.WriteLine(a.f_X)
+        Call Program.BumpRef(a)
+        Call System.Console.WriteLine(a.f_X)
+        Dim arr As Pt() = New Pt(3 - 1) {}
+        arr(1).f_X = 7
+        Dim c As Pt = arr(1)
+        c.f_X = 8
+        Call System.Console.WriteLine(CStr(arr(0).f_X) & " " & CStr(arr(1).f_X) & " " & CStr(c.f_X))
+        Dim h As Holder = New Holder()
+        h.f_P.f_X = 5
+        Dim copy As Pt = h.f_P
+        copy.f_X = 6
+        Call System.Console.WriteLine(CStr(h.f_P.f_X) & " " & CStr(copy.f_X))
+        Dim s As Seg = New Seg()
+        s.f_A = New Pt(1, 1)
+        s.f_B = Program.Make(9)
+        Dim t As Seg = s
+        t.f_B.f_X = 20
+        Call System.Console.WriteLine(CStr(s.Len()) & " " & CStr(t.Len()))
+        Call a.Move(1)
+        Call System.Console.WriteLine(a.f_X)
+    End Sub
+End Class
+

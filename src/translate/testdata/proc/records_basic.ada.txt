@@ -1,0 +1,189 @@
+==== app.adb
+--  written by CodeBreaker's Ada back end
+with Ada.Text_IO;
+with Ada.Command_Line;
+with Ada.Strings.Unbounded;
+use Ada.Strings.Unbounded;
+
+procedure App is
+    type Tag_RecordsBasic_Point is (RecordsBasic_Point);
+    type Obj_RecordsBasic_Point;
+    type Ref_RecordsBasic_Point is access Obj_RecordsBasic_Point;
+    type Obj_RecordsBasic_Point is record
+        Cb_Tag : Tag_RecordsBasic_Point;
+        f_RecordsBasic_Point_x : Integer := 0;
+        f_RecordsBasic_Point_y : Integer := 0;
+    end record;
+    type Tag_RecordsBasic_Named is (RecordsBasic_Named);
+    type Obj_RecordsBasic_Named;
+    type Ref_RecordsBasic_Named is access Obj_RecordsBasic_Named;
+    type Obj_RecordsBasic_Named is record
+        Cb_Tag : Tag_RecordsBasic_Named;
+        f_RecordsBasic_Named_name : Unbounded_String := Null_Unbounded_String;
+        f_RecordsBasic_Named_count : Integer := 0;
+    end record;
+    function Img (X : Long_Long_Integer) return String is
+        S : constant String := Long_Long_Integer'Image (X);
+    begin
+        if S (S'First) = ' ' then
+            return S (S'First + 1 .. S'Last);
+        end if;
+        return S;
+    end Img;
+    function Cb_Strhash (S : Unbounded_String) return Integer is 
+        H : Integer := 0;
+        T : constant String := To_String (S);
+    begin
+        for C of T loop
+            H := 31 * H + Character'Pos (C);
+        end loop;
+        return H;
+    end Cb_Strhash;
+    procedure cb_main;
+    procedure RecordsBasic_Point_init0 (Self : Ref_RecordsBasic_Point; x : Integer; y : Integer);
+    function RecordsBasic_Point_new0 (P0 : Integer; P1 : Integer) return Ref_RecordsBasic_Point;
+    function RecordsBasic_Point_sum (Self : Ref_RecordsBasic_Point) return Integer;
+    function RecordsBasic_Point_x (Self : Ref_RecordsBasic_Point) return Integer;
+    function RecordsBasic_Point_y (Self : Ref_RecordsBasic_Point) return Integer;
+    function RecordsBasic_Point_toString (Self : Ref_RecordsBasic_Point) return Unbounded_String;
+    function RecordsBasic_Point_hashCode (Self : Ref_RecordsBasic_Point) return Integer;
+    function RecordsBasic_Point_equals (Self : Ref_RecordsBasic_Point; o : Ref_RecordsBasic_Point) return Boolean;
+    procedure RecordsBasic_Named_init0 (Self : Ref_RecordsBasic_Named; name : Unbounded_String; count : Integer);
+    function RecordsBasic_Named_new0 (P0 : Unbounded_String; P1 : Integer) return Ref_RecordsBasic_Named;
+    function RecordsBasic_Named_name (Self : Ref_RecordsBasic_Named) return Unbounded_String;
+    function RecordsBasic_Named_count (Self : Ref_RecordsBasic_Named) return Integer;
+    function RecordsBasic_Named_toString (Self : Ref_RecordsBasic_Named) return Unbounded_String;
+    function RecordsBasic_Named_hashCode (Self : Ref_RecordsBasic_Named) return Integer;
+    function RecordsBasic_Named_equals (Self : Ref_RecordsBasic_Named; o : Ref_RecordsBasic_Named) return Boolean;
+    function Is_RecordsBasic_Named (O : Ref_RecordsBasic_Named) return Boolean;
+    function Is_RecordsBasic_Point (O : Ref_RecordsBasic_Point) return Boolean;
+    procedure RecordsBasic_Point_init0 (Self : Ref_RecordsBasic_Point; x : Integer; y : Integer) is
+    begin
+        Self.f_RecordsBasic_Point_x := x;
+        Self.f_RecordsBasic_Point_y := y;
+    end RecordsBasic_Point_init0;
+
+    function RecordsBasic_Point_new0 (P0 : Integer; P1 : Integer) return Ref_RecordsBasic_Point is
+        O : constant Ref_RecordsBasic_Point := new Obj_RecordsBasic_Point'(Cb_Tag => RecordsBasic_Point, others => <>);
+    begin
+        RecordsBasic_Point_init0 (O, P0, P1);
+        return O;
+    end RecordsBasic_Point_new0;
+
+    function RecordsBasic_Point_sum (Self : Ref_RecordsBasic_Point) return Integer is
+    begin
+        return Self.f_RecordsBasic_Point_x + Self.f_RecordsBasic_Point_y;
+    end RecordsBasic_Point_sum;
+
+    function RecordsBasic_Point_x (Self : Ref_RecordsBasic_Point) return Integer is
+    begin
+        return Self.f_RecordsBasic_Point_x;
+    end RecordsBasic_Point_x;
+
+    function RecordsBasic_Point_y (Self : Ref_RecordsBasic_Point) return Integer is
+    begin
+        return Self.f_RecordsBasic_Point_y;
+    end RecordsBasic_Point_y;
+
+    function RecordsBasic_Point_toString (Self : Ref_RecordsBasic_Point) return Unbounded_String is
+    begin
+        return To_Unbounded_String ("Point[") & To_Unbounded_String ("x=") & To_Unbounded_String (Img (Long_Long_Integer (Self.f_RecordsBasic_Point_x))) & To_Unbounded_String (", y=") & To_Unbounded_String (Img (Long_Long_Integer (Self.f_RecordsBasic_Point_y))) & To_Unbounded_String ("]");
+    end RecordsBasic_Point_toString;
+
+    function RecordsBasic_Point_hashCode (Self : Ref_RecordsBasic_Point) return Integer is
+        h : Integer;
+    begin
+        h := 0;
+        h := (31 * h) + Self.f_RecordsBasic_Point_x;
+        h := (31 * h) + Self.f_RecordsBasic_Point_y;
+        return h;
+    end RecordsBasic_Point_hashCode;
+
+    function RecordsBasic_Point_equals (Self : Ref_RecordsBasic_Point; o : Ref_RecordsBasic_Point) return Boolean is
+        that : Ref_RecordsBasic_Point;
+    begin
+        if not is_RecordsBasic_Point(o) then
+            return False;
+        end if;
+        that := o;
+        return (Self.f_RecordsBasic_Point_x = that.f_RecordsBasic_Point_x) and then (Self.f_RecordsBasic_Point_y = that.f_RecordsBasic_Point_y);
+    end RecordsBasic_Point_equals;
+
+    procedure RecordsBasic_Named_init0 (Self : Ref_RecordsBasic_Named; name : Unbounded_String; count : Integer) is
+    begin
+        Self.f_RecordsBasic_Named_name := name;
+        Self.f_RecordsBasic_Named_count := count;
+    end RecordsBasic_Named_init0;
+
+    function RecordsBasic_Named_new0 (P0 : Unbounded_String; P1 : Integer) return Ref_RecordsBasic_Named is
+        O : constant Ref_RecordsBasic_Named := new Obj_RecordsBasic_Named'(Cb_Tag => RecordsBasic_Named, others => <>);
+    begin
+        RecordsBasic_Named_init0 (O, P0, P1);
+        return O;
+    end RecordsBasic_Named_new0;
+
+    function RecordsBasic_Named_name (Self : Ref_RecordsBasic_Named) return Unbounded_String is
+    begin
+        return Self.f_RecordsBasic_Named_name;
+    end RecordsBasic_Named_name;
+
+    function RecordsBasic_Named_count (Self : Ref_RecordsBasic_Named) return Integer is
+    begin
+        return Self.f_RecordsBasic_Named_count;
+    end RecordsBasic_Named_count;
+
+    function RecordsBasic_Named_toString (Self : Ref_RecordsBasic_Named) return Unbounded_String is
+    begin
+        return To_Unbounded_String ("Named[") & To_Unbounded_String ("name=") & Self.f_RecordsBasic_Named_name & To_Unbounded_String (", count=") & To_Unbounded_String (Img (Long_Long_Integer (Self.f_RecordsBasic_Named_count))) & To_Unbounded_String ("]");
+    end RecordsBasic_Named_toString;
+
+    function RecordsBasic_Named_hashCode (Self : Ref_RecordsBasic_Named) return Integer is
+        h : Integer;
+    begin
+        h := 0;
+        h := (31 * h) + cb_strhash(Self.f_RecordsBasic_Named_name);
+        h := (31 * h) + Self.f_RecordsBasic_Named_count;
+        return h;
+    end RecordsBasic_Named_hashCode;
+
+    function RecordsBasic_Named_equals (Self : Ref_RecordsBasic_Named; o : Ref_RecordsBasic_Named) return Boolean is
+        that : Ref_RecordsBasic_Named;
+    begin
+        if not is_RecordsBasic_Named(o) then
+            return False;
+        end if;
+        that := o;
+        return (Self.f_RecordsBasic_Named_name = that.f_RecordsBasic_Named_name) and then (Self.f_RecordsBasic_Named_count = that.f_RecordsBasic_Named_count);
+    end RecordsBasic_Named_equals;
+
+    function Is_RecordsBasic_Named (O : Ref_RecordsBasic_Named) return Boolean is
+    begin
+        return O.Cb_Tag in RecordsBasic_Named;
+    end Is_RecordsBasic_Named;
+
+    function Is_RecordsBasic_Point (O : Ref_RecordsBasic_Point) return Boolean is
+    begin
+        return O.Cb_Tag in RecordsBasic_Point;
+    end Is_RecordsBasic_Point;
+
+    procedure cb_main is
+        a : Ref_RecordsBasic_Point;
+        b : Ref_RecordsBasic_Point;
+        c : Ref_RecordsBasic_Point;
+        n : Ref_RecordsBasic_Named;
+    begin
+        a := RecordsBasic_Point_new0(1, 2);
+        b := RecordsBasic_Point_new0(1, 2);
+        c := RecordsBasic_Point_new0(3, 4);
+        Ada.Text_IO.Put_Line (To_String (RecordsBasic_Point_toString(a)));
+        Ada.Text_IO.Put_Line (Img (Long_Long_Integer (RecordsBasic_Point_x(a))) & " " & Img (Long_Long_Integer (RecordsBasic_Point_y(a))) & " " & Img (Long_Long_Integer (RecordsBasic_Point_sum(a))));
+        Ada.Text_IO.Put_Line ((if RecordsBasic_Point_equals(a, b) then "true" else "false") & " " & (if RecordsBasic_Point_equals(a, c) then "true" else "false") & " " & (if a = b then "true" else "false"));
+        Ada.Text_IO.Put_Line ((if RecordsBasic_Point_hashCode(a) = RecordsBasic_Point_hashCode(b) then "true" else "false"));
+        n := RecordsBasic_Named_new0(To_Unbounded_String ("bolt"), 40);
+        Ada.Text_IO.Put_Line (To_String (RecordsBasic_Named_toString(n)));
+        Ada.Text_IO.Put_Line (To_String (RecordsBasic_Named_name(n)) & Img (Long_Long_Integer (RecordsBasic_Named_count(n))));
+    end cb_main;
+
+begin
+    Cb_Main;
+end App;

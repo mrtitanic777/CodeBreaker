@@ -9,6 +9,7 @@
 #include "core/intmath.hpp"
 #include "core/log.hpp"
 #include "decompile/describe_internal.hpp"
+#include "symbols/demangle.hpp"
 
 namespace cb::decompile::describe {
 
@@ -183,6 +184,30 @@ std::optional<std::string> x64_prototype(const std::optional<Declared>& declared
 
 }  // namespace
 
+std::optional<std::string> x64_prototype_of_decorated(std::string_view decorated) {
+    const std::optional<symbols::demangle::Declaration> d = symbols::demangle::parse64(decorated);
+    if (!d || d->kind != symbols::demangle::Kind::Function) return std::nullopt;
+    // (a free function outside the C++ library: operator new and delete, the runtime's own. The library's members and functions are written
+    // as the library's calls by the native C++ route (config/symbols/std_calls.txt), which reads them as the analysis left them: typed
+    // here, std::string's growth in strings_x64_Od's main no longer came back as C++)
+    if (!d->owner.empty() || d->name.starts_with("std::")) return std::nullopt;
+    // C++'s types as the headers' C writes them: a reference is a pointer, `bool` a byte, __int64 the header's name for it (the
+    // header reader drops every `__` word as an annotation)
+    const auto as_c = [](std::string t) {
+        t = text::replace_all(text::replace_all(t, "&", "*"), "unsigned __int64", "ULONGLONG");
+        t = text::replace_all(t, "__int64", "LONGLONG");
+        return text::trim(t) == "bool" ? std::string("unsigned char") : t;
+    };
+    Declared declared;
+    declared.returns = d->returns.empty() ? "void" : as_c(d->returns);
+    if (!d->access.empty() && !d->is_static) declared.parameters.push_back({"void *", "this"});   // (a method's object, in RCX)
+    for (const std::string& p : d->parameters) {
+        if (p == "...") declared.varargs = true;
+        else declared.parameters.push_back({as_c(p), ""});
+    }
+    return x64_prototype(declared);
+}
+
 // Write the description of a PE module for the native program: its processor, where its bytes sit in memory, and the facts
 // about `functions` (addresses) and its imports.
 PeDescription describe32(const std::filesystem::path& module, const formats::pe::Image& image, std::span<const Va> functions,
@@ -243,6 +268,9 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
             if (vsize > size)
                 lines.push_back(std::format("bytes\t{}\t{}\t0\t{}", hx(image_base + sec.virtual_address + size), zeros_file(outdir, vsize - size), hx(vsize - size)));
         }
+        // Control Flow Guard's slots: a call through the dispatch slot is a call of what RAX holds (decompiler.cc, unguardCalls)
+        if (const std::optional<formats::pe::GuardCf> g = image.guard_cf())
+            lines.push_back(std::format("cfg\t{}\t{}", hx(g->check_slot_va), hx(g->dispatch_slot_va)));
     }
     // Functions that take an argument in ECX and nothing else in a register: a C++ member function's object. Read from the code
     // (ECX is used before anything is put in it), and said to the decompiler, which otherwise shows the object as a variable

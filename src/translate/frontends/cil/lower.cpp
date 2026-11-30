@@ -19,8 +19,8 @@ namespace cb::translate::frontends::cil {
 
 namespace cil_lowering {
 
-namespace il = dotnet::decompiler::il;
-namespace ts = dotnet::decompiler::typesystem;
+namespace il = cb::dotnet::decompiler::il;
+namespace ts = cb::dotnet::decompiler::typesystem;
 using ir::Node;
 
 enum class Ctx : std::uint8_t { Stmt, Expr };
@@ -146,7 +146,7 @@ ir::EntityKind member_kind(const ts::IMember* m) {
     }
 }
 
-std::vector<std::pair<std::int64_t, std::int64_t>> ranges_of(const dotnet::decompiler::util::LongSet& set) {
+std::vector<std::pair<std::int64_t, std::int64_t>> ranges_of(const cb::dotnet::decompiler::util::LongSet& set) {
     std::vector<std::pair<std::int64_t, std::int64_t>> out;
     out.reserve(set.intervals().size());
     for (const auto& i : set.intervals()) out.emplace_back(i.start, i.inclusive_end());
@@ -835,7 +835,7 @@ Node* Lowering::State::lower(const il_ns::ILInstruction* inst_ptr, cil_lowering:
             for (const il::TryCatchHandler* h : i.handlers) {
                 ir::Catch c{.sym = variable(h->variable()), .types = {variable(h->variable())->type}, .body = stmt(h->body()), .filter = expr(h->filter())};
                 Node* cn = make(std::move(c), *h);
-                const dotnet::decompiler::util::Interval spec = h->exception_specifier_il_range();
+                const cb::dotnet::decompiler::util::Interval spec = h->exception_specifier_il_range();
                 if (spec.start != 0 || spec.end != 0) cn->info.set("cil.spec_range", std::vector<std::int64_t>{spec.start, spec.end});
                 k.catches.push_back(cn);
             }
@@ -1176,14 +1176,14 @@ Node* Lowering::State::lower(const il_ns::ILInstruction* inst_ptr, cil_lowering:
 Lowering::Lowering(Arena& arena) : s_(std::make_unique<State>(arena)) {}
 Lowering::~Lowering() = default;
 const LoweringStats& Lowering::stats() const { return s_->stats; }
-ir::TypeP Lowering::type(const dotnet::decompiler::typesystem::IType* type) { return s_->type(type); }
-ir::SymP Lowering::new_variable(const dotnet::decompiler::il::ILVariable& variable) {
+ir::TypeP Lowering::type(const cb::dotnet::decompiler::typesystem::IType* type) { return s_->type(type); }
+ir::SymP Lowering::new_variable(const cb::dotnet::decompiler::il::ILVariable& variable) {
     // (a variable made after the transforms is plain: no capture scope or state machine field, which name the original ILAst's objects)
     if (variable.capture_scope != nullptr || variable.state_machine_field != nullptr)
         throw std::logic_error("cil lowering: a new variable with a capture scope or a state machine field");
     return s_->variable(&variable);
 }
-ir::Node* Lowering::expression(const dotnet::decompiler::il::ILInstruction& inst, LiftMap* map) {
+ir::Node* Lowering::expression(const cb::dotnet::decompiler::il::ILInstruction& inst, LiftMap* map) {
     LiftMap* const was = s_->links;
     s_->links = map;
     struct Restore {
@@ -1193,11 +1193,11 @@ ir::Node* Lowering::expression(const dotnet::decompiler::il::ILInstruction& inst
     } restore{s_->links, was};
     return s_->expr(&inst);
 }
-ir::SymP Lowering::symbol_of(const dotnet::decompiler::il::ILVariable& variable) const {
+ir::SymP Lowering::symbol_of(const cb::dotnet::decompiler::il::ILVariable& variable) const {
     const ir::SymP* sym = s_->variables.find(&variable);
     return sym != nullptr ? *sym : nullptr;
 }
-void Lowering::restate(ir::Sym& sym, const dotnet::decompiler::il::ILVariable& variable) {
+void Lowering::restate(ir::Sym& sym, const cb::dotnet::decompiler::il::ILVariable& variable) {
     // what the builders change of a variable: its kind, type and name
     const VarRoleOf role = var_role(variable.kind(), variable.is_this());
     sym.kind = role.role == ir::VarRole::Param || role.role == ir::VarRole::This ? ir::SymKind::Param : ir::SymKind::Local;
@@ -1209,7 +1209,7 @@ void Lowering::restate(ir::Sym& sym, const dotnet::decompiler::il::ILVariable& v
     sym.generated_name = variable.has_generated_name;
 }
 
-ir::Node* Lowering::function(const dotnet::decompiler::il::ILFunction& function, LiftMap* map) {
+ir::Node* Lowering::function(const cb::dotnet::decompiler::il::ILFunction& function, LiftMap* map) {
     s_->links = map;
     s_->functions.clear();
     s_->variables.clear();

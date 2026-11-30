@@ -34,6 +34,7 @@
 
 #include "core/arena.hpp"
 #include "translate/backends/cpp03.hpp"
+#include "translate/backends/go_emit.hpp"
 #include "translate/ir.hpp"
 
 namespace cb::translate::backends::go_java {
@@ -49,6 +50,9 @@ std::filesystem::path default_runtime_dir();
 // go: CB_GO, else the PATH, else C:/Program Files/Go/bin or /usr/local/go/bin; nullopt when there is none.
 std::optional<std::filesystem::path> find_go();
 
+// The program as a Go module: its text, its name and the runtime beside it (go.hpp's `package` for the Java rule set).
+go_emit::Package package(Arena& arena, std::span<ir::Node* const> units, const std::string& main = {}, const std::filesystem::path& runtime_dir = {});
+
 // The Go text of the whole program `units` (Unit nodes of one Java program). The modern forms Go has no word for are lowered first, in the
 // units' own arena. `main` names the class whose main runs (its qualified or simple name); empty: the only class with a main. Throws Decline.
 std::string program(Arena& arena, std::span<ir::Node* const> units, const std::string& main = {});
@@ -61,10 +65,7 @@ struct BuildOptions {
 };
 
 // What building a program gave: the executable, or why not (a decline, or the compiler's first error).
-struct Built {
-    std::optional<std::filesystem::path> exe;
-    std::string why;
-};
+using Built = go_emit::Built;
 
 // Write the program under `out` (program.go, go.mod and jrt/ beside it) and build it into out/program.exe. A decline is a Built with no exe.
 Built build(Arena& arena, std::span<ir::Node* const> units, const std::filesystem::path& out, const BuildOptions& options = {});

@@ -479,6 +479,32 @@ class Image : public LoadImage {
   void adjustVma(long) override {}
 };
 
+// Control Flow Guard: the compiler writes an indirect call as `mov rax, <target>; call [<dispatch slot>]`, and the slot holds a
+// stub that checks RAX and jumps to it. Read as written, the call goes to the stub with the target lost (Sea of Thieves'
+// launcher: 1999 functions called "the slot" with RAX unset, and the C built from them called nothing). As the decompiler sees
+// the code, a call or jump through the dispatch slot is a call or jump through RAX (`call rax` / `jmp rax`, the rest of the
+// instruction NOPs), and a call of the check slot (it checks ECX/RCX and returns, changing nothing the caller keeps) is NOPs.
+void unguardCalls(std::vector<Span>& spans, bool x64, uint64_t check, uint64_t dispatch) {
+  for (Span& s : spans) {
+    std::vector<uint8_t>& b = s.data;
+    for (size_t i = 0; i + 6 <= b.size(); ++i) {
+      if (b[i] != 0xFF || (b[i + 1] != 0x15 && b[i + 1] != 0x25)) continue;
+      const bool call = b[i + 1] == 0x15;
+      const uint32_t disp = (uint32_t)b[i + 2] | (uint32_t)b[i + 3] << 8 | (uint32_t)b[i + 4] << 16 | (uint32_t)b[i + 5] << 24;
+      const uint64_t slot = x64 ? s.va + i + 6 + (uint64_t)(int64_t)(int32_t)disp : (uint64_t)disp;
+      const bool rex = x64 && i > 0 && b[i - 1] == 0x48;   // (`rex.w jmp [rip+d]`, a tail call: the REX byte stays)
+      if (slot == dispatch && dispatch != 0) {
+        b[i + 1] = call ? 0xD0 : 0xE0;
+        for (size_t k = 2; k < 6; ++k) b[i + k] = 0x90;
+        i += 5;
+      } else if (slot == check && check != 0 && call && !rex) {
+        for (size_t k = 0; k < 6; ++k) b[i + k] = 0x90;
+        i += 5;
+      }
+    }
+  }
+}
+
 class Machine : public SleighArchitecture {
   Image* image_;
   void buildLoader(DocumentStorage&) override {
@@ -2485,6 +2511,7 @@ int main(int argc, char** argv) {
   d.path = argv[1];
   {
     auto spans = std::make_shared<std::vector<Span>>();
+    uint64_t guard_check = 0, guard_dispatch = 0;   // (`cfg <check slot> <dispatch slot>`: Control Flow Guard's two pointers)
     std::ifstream in(argv[1]);
     if (!in) { std::fprintf(stderr, "FAIL: cannot read %s\n", argv[1]); return 1; }
     std::string line;
@@ -2518,6 +2545,9 @@ int main(int argc, char** argv) {
         std::string t;
         while (std::getline(ts, t, ',')) if (!t.empty()) j.targets.push_back(strtoull(t.c_str(), nullptr, 16));
         if (!j.targets.empty()) d.jumps.push_back(j);
+      } else if (f.size() >= 3 && f[0] == "cfg") {
+        guard_check = strtoull(f[1].c_str(), nullptr, 16);
+        guard_dispatch = strtoull(f[2].c_str(), nullptr, 16);
       } else if (f.size() >= 2 && f[0] == "R") {
         d.retjumps.push_back(strtoull(f[1].c_str(), nullptr, 16));
       } else if (f[0] == "regtype") {
@@ -2560,6 +2590,7 @@ int main(int argc, char** argv) {
         d.globals.push_back({strtoull(f[1].c_str(), nullptr, 16), f[2], f[3], f.size() > 4 ? f[4] : std::string()});
       }
     }
+    if (guard_check || guard_dispatch) unguardCalls(*spans, d.arch.find(":64:") != std::string::npos, guard_check, guard_dispatch);
     d.spans = spans;
   }
   for (const auto& n : d.typeNames) {              // every structure a type names is defined

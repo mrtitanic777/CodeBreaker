@@ -38,6 +38,11 @@ CB_TEST("build.source_form.free_renames", [] {
     CB_CHECK_EQ(got.at("KERNEL_18"), std::string("GlobalLock"));
     CB_CHECK_EQ(got.at("KERNEL_5"), std::string("_lopen"));
     CB_CHECK(got.contains("sub_1") != got.contains("sub_2"));
+    // a structure's members are no names a local could clash with: p->hf, q.cb, the fields between a struct's braces
+    std::set<std::string> used;
+    sf::identifiers_of("typedef _Packed struct s_0010 { int hf; WORD cbOrig; } s_0010; _lclose(lpMem->hf); n = q . cb;", used);
+    CB_CHECK(!used.contains("hf") && !used.contains("cbOrig") && !used.contains("cb"));
+    CB_CHECK(used.contains("s_0010") && used.contains("lpMem") && used.contains("q") && used.contains("_lclose"));
 });
 
 CB_TEST("build.source_form.written_folder", [] {

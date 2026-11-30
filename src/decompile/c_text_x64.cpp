@@ -6,6 +6,7 @@
 // import slot, and a function that is not rebuilt -- the runtime library's, one the decompiler did not write -- is called where
 // the original has it. Everything the functions share is declared in the one header every function is compiled against.
 #include <algorithm>
+#include <cctype>
 #include <format>
 #include <functional>
 #include <map>
@@ -251,6 +252,8 @@ static uint4 *__cb_cpuid(uint4 leaf) { static uint4 regs[4]; int r[4]; __cpuidex
 // What a C++ program's header adds around the C one: compiled as C++ (a method's file), the C declarations are C's (a function
 // declared without its parameters takes any arguments, as in C), and the classes follow them.
 constexpr std::string_view kCppOpen = R"CBR(#ifdef __cplusplus
+#pragma warning(disable: 4716) /* a function giving a value may run off its end: its C's `return;`, the result register as it is */
+#define bool unsigned char      /* C's bool, the byte the decompiler's C means: C++'s would turn every value but 0 into 1 */
 extern "C" {
 #define CB_ARGS ...
 #else
@@ -350,6 +353,33 @@ std::string address_of_unnamed_fields(const std::string& text) {
         at = static_cast<std::size_t>(it->position() + it->length());
     }
     done.append(t, at, std::string::npos);
+    // (and a part of a structure reached through a whole expression: `(*(S **)p)->field_0x19`, `((S *)p->f_8)->field_0x19`,
+    // `f(x)->field_0x19`: the expression in its brackets, or the call, is the base)
+    static const std::string arrow = ")->field_0x";
+    for (std::size_t at2 = done.find(arrow); at2 != std::string::npos; at2 = done.find(arrow, at2 + 1)) {
+        int depth = 0;
+        std::size_t open = std::string::npos;
+        for (std::size_t k = at2 + 1; k-- > 0;) {
+            if (done[k] == ')') ++depth;
+            else if (done[k] == '(' && --depth == 0) {
+                open = k;
+                break;
+            }
+        }
+        if (open == std::string::npos) continue;
+        std::size_t start = open;
+        while (start > 0 && (std::isalnum(static_cast<unsigned char>(done[start - 1])) || done[start - 1] == '_')) --start;   // (a call's name)
+        std::size_t end = at2 + arrow.size();
+        while (end < done.size() && std::isxdigit(static_cast<unsigned char>(done[end]))) ++end;
+        const std::string offset = done.substr(at2 + arrow.size(), end - at2 - arrow.size());
+        if (offset.empty() || (end < done.size() && (std::isalnum(static_cast<unsigned char>(done[end])) || done[end] == '_'))) continue;
+        const std::string base = done.substr(start, at2 + 1 - start);
+        const bool address = start > 0 && done[start - 1] == '&' && (start < 2 || done[start - 2] != '&');
+        const std::string part = std::format("(xunknown1 *)((uint1 *){} + 0x{})", base, offset);
+        const std::size_t from = address ? start - 1 : start;
+        done.replace(from, end - from, address ? "(" + part + ")" : "(*" + part + ")");
+        at2 = from;
+    }
     return done;
 }
 
@@ -1232,6 +1262,25 @@ std::string system_call_text(const std::string& s, std::uint32_t number) {
     return out;
 }
 
+std::string as_cpp_function(std::string_view name, std::string text) {
+    const std::size_t open = text.find("\n{\n");
+    if (open == std::string::npos) return text;
+    // the signature: the last line before the body that is not blank. Where a function giving a value says `return;`, its C gives
+    // back whatever the result register holds (the original's value on that path: what it last called gave); C++ allows no such
+    // `return;`, but it lets a function run off its end, which Visual C++ compiles the same: the bare returns go to its end
+    const std::string_view before = text::rtrim(std::string_view(text).substr(0, open));
+    const std::size_t sig = before.rfind('\n');
+    const std::string_view signature = before.substr(sig == std::string_view::npos ? 0 : sig + 1);
+    std::string body = text.substr(open + 3);
+    static const std::regex bare_return(R"(\breturn\s*;)");
+    if (!signature.starts_with("void ") && std::regex_search(body, bare_return)) {
+        body = std::regex_replace(body, bare_return, "goto cb_return;");
+        if (const std::size_t close = body.rfind('}'); close != std::string::npos) body.insert(close, "cb_return:;\n");
+    }
+    body = text::replace_all(body, "(*)())", "(*)(...))");   // (a call through a pointer that takes any arguments, as C's `()` does)
+    return text.substr(0, open + 3) + std::string(kCppAlternateName) + std::string(name) + "=\" __FUNCDNAME__)\n" + body;
+}
+
 ModuleX64 compilable_x64(Services& services, const std::filesystem::path& module, const std::filesystem::path& outdir) {
     const formats::pe::Image image = formats::pe::Image::open(module);
     Decompiled got = services.raw(module, {}, outdir);
@@ -1431,12 +1480,14 @@ ModuleX64 compilable_x64(Services& services, const std::filesystem::path& module
             m.outside.emplace(w, static_cast<std::uint64_t>(e->second));
         }
     }
-    // A C++ program (run-time type information names its classes): the functions the evidence makes methods are written as the
-    // classes' members, compiled as C++; the rest stay C.
+    // A C++ program (symbols::cpp_classes::x64::written_in_cpp): every function written as C++ -- the ones the run-time type
+    // information makes methods as the classes' members, the others each as a C++ function (as_cpp_function) -- and the header in
+    // its C++ form: its declarations C's, taking any arguments, as C's do.
     const symbols::cpp_classes::x64::Classes classes = symbols::cpp_classes::x64::find_classes(image);
     cpp_text_x64::Recovered cpp;
     if (!classes.classes.empty()) cpp = cpp_text_x64::recover({&classes, &got.described, &got.by_va, &out, structs});
-    const bool cplusplus = !cpp.methods.empty();
+    const bool cplusplus = symbols::cpp_classes::x64::written_in_cpp(image, classes);
+    m.cplusplus = cplusplus;
     std::map<std::string, std::string> renamed;   // C name -> the member's qualified name
     if (cplusplus) {
         OrderedMap<std::string, std::string> written;
@@ -1445,6 +1496,8 @@ ModuleX64 compilable_x64(Services& services, const std::filesystem::path& module
             if (const auto method = cpp.methods.find(n); method != cpp.methods.end()) {
                 renamed[n] = method->second.qualified;
                 text = cpp.texts.at(n);
+            } else {
+                text = as_cpp_function(n, std::move(text));
             }
             const std::string key = renamed.contains(n) ? renamed.at(n) : n;
             written.insert_or_assign(key, std::move(text));
@@ -1454,7 +1507,8 @@ ModuleX64 compilable_x64(Services& services, const std::filesystem::path& module
         std::set<std::string> novalue;
         for (const std::string& n : m.novalue) novalue.insert(renamed.contains(n) ? renamed.at(n) : n);
         m.novalue = std::move(novalue);
-        for (std::string& d : decls) d = d.substr(0, d.size() - 3) + "(CB_ARGS);";
+        for (std::string& d : decls)   // (C's `f();` takes any arguments: C++'s must say so; a declaration with its parameters stays)
+            if (d.ends_with("();")) d = d.substr(0, d.size() - 3) + "(CB_ARGS);";
         m.classes = cpp.classes;
         m.methods = renamed;
     }

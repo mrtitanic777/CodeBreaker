@@ -213,7 +213,7 @@ bool pshuf(Emu&, Call& c, void*) {
     return true;
 }
 
-// Variable and immediate shifts of a whole lane by a count (PSLLW, PSRAW...): a 64-bit count read from the low half of an XMM or MMX operand, or an immediate byte.
+// Variable and immediate shifts of a whole lane by a count (PSLLW, PSRAW...): a 64-bit count read from the low quadword of an XMM or MMX operand (the upper quadword is ignored, as the processor does), or an immediate byte.
 template <unsigned EW, vec::Shift S>
 bool shiftBy(Emu&, Call& c, void*) {
     if (c.nIn < 2 || c.outSize == 0 || c.inSize[0] != c.outSize) return false;
@@ -223,8 +223,6 @@ bool shiftBy(Emu&, Call& c, void*) {
     } else {
         const std::size_t have = std::min<std::size_t>(c.inSize[1], 16);
         for (std::size_t i = 0; i < have && i < 8; ++i) count |= static_cast<u64>(c.in[1][i]) << (8 * i);
-        for (std::size_t i = 8; i < have; ++i)
-            if (c.in[1][i] != 0) count = ~u64{0};   // (a count of 2^64 or more)
     }
     vec::shiftImm(c.out, c.in[0], c.outSize, EW, S, count, vec::Count::Saturate);
     return true;

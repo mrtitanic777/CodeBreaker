@@ -1066,11 +1066,19 @@ std::optional<std::string> Decompiler::c_from_l2(const std::optional<std::string
     std::string body;
     try {
         Json doc = notes.l2_exact_json ? json::parse(*notes.l2_exact_json) : translate::l2::to_json(*notes.l2);   // (its far pointers: L2's types say which)
-        if (module != nullptr && module->ds_globals) globals16::name(doc, *module->ds_globals);   // (the data segment's globals by name)
+        if (module != nullptr && module->ds_globals) {   // (the data segment's globals by name, a far pointer held to one first its place)
+            globals16::fold_pointers(doc);
+            globals16::name(doc, *module->ds_globals);
+        }
         if (module != nullptr && module->ds_arrays) globals16::name_tables(doc, *module->ds_arrays, module->ds_size);   // (... and its arrays)
         if (module != nullptr && module->path == c_text::ModuleFacts::Path::Win16)   // (far pointers passed as two words: one parameter)
             farptr16::merge_parameters(doc, module->sdk_declared.get(), module->called_inside.get());
         if (module != nullptr && module->pascal_calls) calls16::order(doc, *module->pascal_calls, &module->pascal_misfits, module->constant_names.get(), &module->constants_named);   // (Windows' functions called in the SDK's order)
+        if (module != nullptr && module->ds_globals && module->ds_size > 0 && module->pascal_calls) {   // (a far address of the data segment: its global)
+            std::set<std::string> prototyped;
+            for (const auto& [symbol, sig] : *module->pascal_calls) prototyped.insert(symbol);
+            globals16::name_addresses(doc, *module->ds_globals, module->ds_arrays ? *module->ds_arrays : globals16::Arrays(), module->ds_size, prototyped, module->data_bytes_named);
+        }
         if (module != nullptr && module->path == c_text::ModuleFacts::Path::Win16) farptr16::join(doc);   // (far pointers put together again, as the pointers)
         if (module != nullptr && module->structs && module->import_names)   // (the structures behind the module's tables, by their fields)
             structs16::name(doc, *module->import_names, *module->structs);
@@ -1079,7 +1087,7 @@ std::optional<std::string> Decompiler::c_from_l2(const std::optional<std::string
             const auto& of = *module->result_names;
             calls16::name_results(doc, [&](std::int64_t v) { return of(self, v); }, &module->constants_named);
         }
-        if (module != nullptr && module->import_names) module->local_names = locals16::plan(doc, *module->import_names);   // (its locals by what they hold: for the source form)
+        if (module != nullptr && module->import_names) module->local_names = locals16::plan(doc, *module->import_names, module->param_types.get());   // (its locals by what they hold: for the source form)
         if (module != nullptr && module->shared != nullptr && module->path == c_text::ModuleFacts::Path::Flat32) {
             // (a 32-bit module: its facts written as text, the module-wide parts once; what the back end left in them is read from its answer,
             // which holds every key it wrote -- the facts as given were never read back by apply_left, whose keys the back end writes)
@@ -1091,14 +1099,25 @@ std::optional<std::string> Decompiler::c_from_l2(const std::optional<std::string
             // (`left`, the facts as the back end left them, is read by the 16-bit path's flags() alone; the 32-bit module's facts are
             // every function name and global, and writing them out again for every function was a fifth of the time)
             const bool keep_left = module->path == c_text::ModuleFacts::Path::Win16;
+            // (CB_L2CC_MEASURE=1: the tree written from kept, with what the back end wrote otherwise than it spells it, for a build
+            // that compiles it again through L2 -- build/l2cc/measure.hpp. Nothing written changes.)
+            static const bool keep_written = fs::get_env("CB_L2CC_MEASURE").value_or("") == "1";
+            std::vector<nl2::Handed> handed;
             try {
-                body = lib.function(doc, kMoved, std::nullopt, &facts);
+                body = lib.function(doc, kMoved, std::nullopt, &facts, keep_written && keep_left ? &handed : nullptr);
             } catch (...) {
                 if (keep_left) module->left = json::dump(facts, json::Style::Compact);
                 throw;
             }
             internal::apply_left(*module, facts);
             if (keep_left) module->left = json::dump(facts, json::Style::Compact);
+            if (keep_written && keep_left) {
+                auto written = std::make_shared<nl2::Written>();
+                written->arena = std::make_shared<Arena>();
+                written->tree = translate::l2::from_json(*written->arena, doc);
+                written->handed = std::move(handed);
+                notes.written = std::move(written);
+            }
         } else {
             body = lib.function(doc, kMoved);
         }

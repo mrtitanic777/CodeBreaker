@@ -122,6 +122,25 @@ cb_status from_exception(std::string_view call) noexcept {
     }
 }
 
+cb_status Work::check(std::string_view call, const cb_work* work) {
+    if (work == nullptr || work->struct_size == sizeof(cb_work)) return CB_OK;
+    return fail(CB_ERROR_INVALID_ARGUMENT, call,
+                std::format("work.struct_size is {}, this library takes {}: make the cb_work with CB_WORK_INIT", work->struct_size, sizeof(cb_work)));
+}
+
+bool Work::tell(const char* step, std::uint64_t done, std::uint64_t total) {
+    if (work_ != nullptr && work_->progress != nullptr && !stop_ && work_->progress(work_->user, step, done, total) != 0) stop_ = true;
+    return stopped();
+}
+
+bool Work::stopped() const { return stop_ || (work_ != nullptr && work_->cancel != nullptr && work_->cancel->requested.load()); }
+
+cb_status Work::cancelled(std::string_view call, std::string_view kept) const {
+    return fail(CB_ERROR_CANCELLED, call,
+                std::format("stopped, as its cb_work asked ({}){}", stop_ ? "the progress callback returned nonzero" : "cb_cancel_request",
+                            kept.empty() ? std::string() : std::format("; {}", kept)));
+}
+
 cb_string make_string(std::string_view text) {
     if (text.empty()) return cb_string{nullptr, 0};
     char* data = static_cast<char*>(std::malloc(text.size() + 1));
@@ -153,6 +172,7 @@ const char* cb_status_name(cb_status status) {
         case CB_ERROR_TOOL: return "CB_ERROR_TOOL";
         case CB_ERROR_BUFFER_TOO_SMALL: return "CB_ERROR_BUFFER_TOO_SMALL";
         case CB_ERROR_INTERNAL: return "CB_ERROR_INTERNAL";
+        case CB_ERROR_CANCELLED: return "CB_ERROR_CANCELLED";
     }
     return "CB_ERROR_UNKNOWN";
 }
@@ -219,6 +239,23 @@ void cb_shutdown(void) {
     std::lock_guard hold(r.decompile);   // (a decompile that is still running finishes first)
     last.reset();
 }
+
+cb_status cb_cancel_create(cb_cancel** out) {
+    if (out == nullptr) return fail(CB_ERROR_INVALID_ARGUMENT, "cb_cancel_create", "the out pointer is NULL");
+    *out = nullptr;
+    return guarded("cb_cancel_create", [&]() -> cb_status {
+        *out = new cb_cancel();
+        return CB_OK;
+    });
+}
+
+void cb_cancel_request(cb_cancel* cancel) {
+    if (cancel != nullptr) cancel->requested.store(true);
+}
+
+int cb_cancel_requested(const cb_cancel* cancel) { return cancel != nullptr && cancel->requested.load() ? 1 : 0; }
+
+void cb_cancel_free(cb_cancel* cancel) { delete cancel; }
 
 void cb_string_free(cb_string* string) {
     if (string == nullptr) return;

@@ -16,5 +16,5 @@ Close every handle before the last cb_shutdown; a handle used after it is undefi
 
 **Samples.** [samples/framework/framework.c](../../../../samples/framework/framework.c)
 
-**Tests.** [src/sdk/sdk_test.cpp](../../../../src/sdk/sdk_test.cpp)
+**Tests.** [src/sdk/sdk_engines_test.cpp](../../../../src/sdk/sdk_engines_test.cpp), [src/sdk/sdk_test.cpp](../../../../src/sdk/sdk_test.cpp)
 

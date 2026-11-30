@@ -122,6 +122,7 @@ Judging judge_in(World& world, const stdfs::path& program, const JudgeSteps& ste
         if (c.verdict) f.verdict = store::parse_verdict(*c.verdict);
         f.classification = c.classification();
         f.reason = c.reason;
+        f.detail = c.detail;
         out.functions.push_back(std::move(f));
     }
     out.judged = true;
@@ -149,7 +150,7 @@ cli::Command measure(const Environment& environment) {
             const Judging done = judge_in(world, module, {});
             if (!done.judged) throw UsageError(done.why_not);
             std::vector<verify::measure::Row> rows;
-            for (const JudgedFunction& f : done.functions) rows.push_back({.verdict = f.verdict, .reason = f.reason});
+            for (const JudgedFunction& f : done.functions) rows.push_back({.verdict = f.verdict, .reason = f.reason, .detail = f.detail, .name = f.name});
             return rows;
         };
         return verify::measure::command(std::move(services)).handler(args);

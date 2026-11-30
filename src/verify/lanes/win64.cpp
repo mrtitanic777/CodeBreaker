@@ -957,7 +957,8 @@ store::Judgement Win64Lane::judge_function(const Context& context, const Item& i
     const store::Judgement made = lane_common::judged([&]() -> store::Judgement {
         const std::function<compare::Fingerprint(const Vector&)> original = [&](const Vector& v) {
             std::optional<std::string> key;
-            if (context.sha) key = compare::cache_key_text(std::format("win64 {} {} {:x} {:x} {} | {}", kRev, *context.sha, item.va, item.end, item.novalue, vector_text(v)));
+            // (traced, the original runs again: where it faults is said too)
+            if (context.sha && !fs::get_env("CB_WIN64_TRACE")) key = compare::cache_key_text(std::format("win64 {} {} {:x} {:x} {} | {}", kRev, *context.sha, item.va, item.end, item.novalue, vector_text(v)));
             return lane_common::remembered(context.fingerprints, key, [&] {
                 return fingerprint(context, item.va, v, false, item.novalue, std::pair{item.va, item.end});
             });
@@ -1065,7 +1066,7 @@ Built Win64Lane::build(const Prepared& prepared, const stdfs::path& module_path,
     const OrderedMap<std::string, std::string> written = m.made.texts();
     build::functions::Texts texts;
     for (const auto& [name, text] : written) texts[name] = text;
-    const build::functions::BuiltPowerPc b = services_.builder.build_x64(services_.tools, m.made.header(), texts, p.order, work, base);
+    const build::functions::BuiltPowerPc b = services_.builder.build_x64(services_.tools, m.made.header(), texts, p.order, work, base, std::nullopt, m.cplusplus);
     if (b.dll) ctx->rebuilt = read_image(*b.dll);
     ctx->sha = services_.content_sha ? services_.content_sha(module_path) : std::nullopt;
     ctx->fingerprints = services_.fingerprints;

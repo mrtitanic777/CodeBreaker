@@ -363,7 +363,7 @@ CB_TEST("app.convert.a_32_bit_dll_is_disassembled_and_decompiled", [] {
     CB_CHECK(counted);
 });
 
-CB_TEST("app.convert.a_64_bit_windows_program_becomes_assembly_that_builds_it_again_and_c", [] {
+CB_TEST("app.convert.a_64_bit_windows_program_becomes_its_c_with_no_whole_file_assembly", [] {
     CvFixture f;
     f.input = f.dir.path() / "demo.exe";
     fs::write_file(f.input, formats::xboxone_test::pe(false));   // (an x64 PE32+ without the app-sandbox flag: an ordinary Windows program)
@@ -374,17 +374,90 @@ CB_TEST("app.convert.a_64_bit_windows_program_becomes_assembly_that_builds_it_ag
         return;
     }
     CB_CHECK(done.state == State::Done);
-    const std::vector<State> expected = {State::Identifying, State::Opening, State::Disassembling, State::Decompiling, State::Checking, State::Writing, State::Done};
+    const std::vector<State> expected = {State::Identifying, State::Opening, State::Decompiling, State::Checking, State::Writing, State::Done};
     CB_CHECK(done.stages == expected);
     CB_CHECK(f.percent_never_goes_down());
     // judged as `check` does (the win64 lane), or not judged and why (Visual C++'s x64 compiler is not installed)
     CB_CHECK(done.checked.find("judged in the win64 lane") != std::string::npos || done.checked.starts_with("Not judged."));
-    CB_CHECK(stdfs::exists(done.output / "demo.exe.asm"));
-    CB_CHECK(fs::read_text(done.output / "demo.exe.asm").find("bits 64") != std::string::npos);
-    CB_CHECK(fs::read_file(done.output / "build" / "demo.exe") == fs::read_file(f.input));
-    CB_CHECK(fs::read_text(done.output / "build" / "BUILD.txt").find("It is the original program byte for byte") != std::string::npos);
-    CB_CHECK(stdfs::exists(done.output / "demo.c"));   // its C, as the decompiler gives it
+    CB_CHECK(!stdfs::exists(done.output / "demo.exe.asm"));   // (the whole-file NASM source is `convert --asm`'s)
+    CB_CHECK(!stdfs::exists(done.output / "build" / "demo.exe"));
+    CB_CHECK(stdfs::exists(done.output / "demo.c"));   // its C, as the decompiler gives it (nothing in it says C++)
     CB_CHECK(fs::read_text(done.output / "demo.c").find("Sleep") != std::string::npos);
+});
+
+CB_TEST("app.convert.a_32_bit_program_with_much_code_goes_straight_to_its_c", [] {
+    // lz32.dll as it is: written whole as assembly too. Its last section made 3 MB of code: decompiled only
+    const stdfs::path lz32 = testing::data_path("formats/testdata/lz32.dll");
+    const Plan small = standard_planner()(lz32);
+    CB_CHECK(small.route.has_value());
+    CB_CHECK(std::ranges::find(small.route->stages, State::Disassembling) != small.route->stages.end());
+    CvFixture f;
+    Bytes pe = fs::read_file(lz32);
+    const std::uint32_t lfanew = pe[0x3C] | pe[0x3D] << 8 | pe[0x3E] << 16 | static_cast<std::uint32_t>(pe[0x3F]) << 24;
+    const std::uint32_t sections = pe[lfanew + 6] | pe[lfanew + 7] << 8, optional = pe[lfanew + 20] | pe[lfanew + 21] << 8;
+    const std::size_t last = lfanew + 24 + optional + 40 * (sections - 1);
+    const std::uint32_t raw = 3u << 20;
+    const auto put32 = [&](std::size_t at, std::uint32_t v) {
+        for (int k = 0; k < 4; ++k) pe[at + static_cast<std::size_t>(k)] = static_cast<std::uint8_t>(v >> (8 * k));
+    };
+    put32(last + 16, raw);                                     // raw size
+    put32(last + 20, static_cast<std::uint32_t>(pe.size()));   // raw pointer: the bytes appended
+    put32(last + 36, 0x60000020);                              // code, executable, readable
+    pe.resize(pe.size() + raw, 0x90);
+    f.input = f.dir.path() / "big.dll";
+    fs::write_file(f.input, pe);
+    const Plan big = standard_planner()(f.input);
+    CB_CHECK(big.route.has_value());
+    CB_CHECK_EQ(big.route->name, std::string("pe"));
+    CB_CHECK(std::ranges::find(big.route->stages, State::Disassembling) == big.route->stages.end());
+    CB_CHECK(std::ranges::find(big.route->stages, State::Decompiling) != big.route->stages.end());
+});
+
+CB_TEST("app.convert.a_packed_64_bit_program_is_refused_at_once_and_says_why", [] {
+    namespace xt = formats::xboxone_test;
+    CvFixture f;
+    Bytes pe = xt::pe(false);
+    // a third section, executable: 128 KB of noise (what a packed program's code is on disk); the entry point stays in .text
+    const std::uint32_t raw = 0x20000;
+    xt::put16(pe, 0x86, 3);
+    xt::put32(pe, 0x98 + 56, 0x14000 + raw);   // size of image
+    const std::size_t s = 0x188 + 2 * 40;
+    xt::put_text(pe, s, ".big");
+    xt::put32(pe, s + 8, raw * 4);
+    xt::put32(pe, s + 12, 0x4000);
+    xt::put32(pe, s + 16, raw);
+    xt::put32(pe, s + 20, static_cast<std::uint32_t>(pe.size()));
+    xt::put32(pe, s + 36, 0x60000020);
+    std::uint32_t x = 12345;
+    for (std::uint32_t k = 0; k < raw; ++k) {
+        x = x * 1103515245u + 12345u;
+        pe.push_back(static_cast<std::uint8_t>(x >> 24));
+    }
+    f.input = f.dir.path() / "packed.exe";
+    fs::write_file(f.input, pe);
+    const Outcome done = convert(f.request(), standard_planner(), f.listener(), f.cancel);
+    CB_CHECK_EQ(done.route, "pe64");
+    CB_CHECK(done.state != State::Done);
+    CB_CHECK(done.message.find("packed") != std::string::npos);
+    CB_CHECK(std::ranges::find(done.stages, State::Decompiling) == done.stages.end());   // (refused while opening it)
+});
+
+CB_TEST("app.convert.a_program_packed_by_upx_is_unpacked_then_converted", [] {
+    CvFixture f;
+    f.input = f.dir.path() / "upx_tiny_nrv2b.exe";
+    stdfs::copy_file(testing::data_path("formats/testdata/upx_tiny_nrv2b.exe"), f.input);
+    const Outcome done = convert(f.request(), standard_planner(), f.listener(), f.cancel);
+    CB_CHECK_EQ(done.route, "upx+pe64");
+    CB_CHECK(!done.stages.empty() && done.stages.size() > 1 && done.stages[1] == State::Unpacking);
+    // the program it held, as `upx -d` gives it back, kept beside the source
+    CB_CHECK(stdfs::exists(done.output / "unpacked" / "upx_tiny_nrv2b.exe"));
+    CB_CHECK(fs::read_file(done.output / "unpacked" / "upx_tiny_nrv2b.exe") == fs::read_file(testing::data_path("formats/testdata/upx_tiny_upxd.exe")));
+    if (done.state == State::Failed) {   // (the decompiler program is not set up)
+        CB_CHECK(done.message.find("decompiler") != std::string::npos);
+        return;
+    }
+    CB_CHECK(done.state == State::Done);
+    CB_CHECK(stdfs::exists(done.output / "upx_tiny_nrv2b.c") || stdfs::exists(done.output / "upx_tiny_nrv2b.cpp"));
 });
 
 CB_TEST("app.convert.a_windows_program_for_arm64_is_refused_and_names_the_processor", [] {
@@ -455,10 +528,10 @@ CB_TEST("app.convert.an_unsupported_target_is_refused_before_any_work_and_says_w
     const std::vector<State> expected = {State::Identifying, State::Unsupported};
     CB_CHECK(done.stages == expected);   // no stage of work was entered
     CB_CHECK(!stdfs::exists(f.root));
-    // a pair that has a back end but no path
-    const Outcome java = convert(f.request(), standard_planner("java"), nullptr, f.cancel);
-    CB_CHECK(java.state == State::Unsupported);
-    CB_CHECK(java.message.starts_with("C# to Java is not supported yet."));
+    // a pair that has a back end but no path (C# to Java, Go and Rust have one; C# to Pascal has a rule set but no file path yet)
+    const Outcome pascal = convert(f.request(), standard_planner("pascal"), nullptr, f.cancel);
+    CB_CHECK(pascal.state == State::Unsupported);
+    CB_CHECK(pascal.message.starts_with("C# to Pascal is not supported yet."));
     // an unknown name
     CB_CHECK(convert(f.request(), standard_planner("cobol"), nullptr, f.cancel).state == State::Unsupported);
 });
@@ -477,7 +550,7 @@ CB_TEST("app.convert.a_program_cannot_be_translated_yet_and_original_is_unchange
     f.input = testing::data_path("formats/testdata/lz32.dll");
     const Outcome done = convert(f.request(), standard_planner("java"), f.listener(), f.cancel);
     CB_CHECK(done.state == State::Unsupported);
-    CB_CHECK(done.message.starts_with("C to Java is not supported yet."));
+    CB_CHECK(done.message.starts_with("Translating a decompiled program is not available yet."));   // (C to Java exists for C source since daba9397c; a decompiled program's L2 is not C source)
     CB_CHECK(!stdfs::exists(f.root));
     // the lists the window shows
     const std::vector<cap::Target> list = targets_for(f.input);
@@ -596,3 +669,19 @@ CB_TEST("app.convert.a_retromcp_workspace_folder_is_converted_whole", [] {
 
 }  // namespace
 }  // namespace cb::app::convert
+
+CB_TEST("app.convert.a_program_says_the_language_it_was_written_in_and_what_comes_of_it", [] {
+    const cb::app::convert::Plan cpp = cb::app::convert::standard_planner()(cb::testing::data_path("formats/testdata/language/msvc_cpp_md.exe"));
+    CB_CHECK(cpp.route.has_value());
+    CB_CHECK(cpp.language.find("Written in C++ (MSVC)") == 0);
+    CB_CHECK(cpp.language.find("it comes back as cpp17.") != std::string::npos);   // (it has a class of its own: Shape: the C++ route writes it)
+    // a C++ program with classes of its own (it has run-time type information to read them from) comes back as C++, on x64 and on x86
+    for (const char* zoo : {"zoo_x64_Od.exe", "zoo_x86_Od.exe"}) {
+        const cb::app::convert::Plan classes = cb::app::convert::standard_planner()(cb::testing::data_path(std::string("decompile/testdata/native_cpp/") + zoo));
+        CB_CHECK(classes.language.find("Written in C++ (MSVC)") == 0);
+        CB_CHECK(classes.language.find("it comes back as cpp17.") != std::string::npos);
+    }
+    const cb::app::convert::Plan c = cb::app::convert::standard_planner()(cb::testing::data_path("formats/testdata/language/msvc_c_md.exe"));
+    CB_CHECK(c.language.find("Written in C (MSVC)") == 0);
+    CB_CHECK(c.language.find("it comes back as c.") != std::string::npos);
+});

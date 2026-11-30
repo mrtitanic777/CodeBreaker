@@ -30,6 +30,8 @@ namespace cb::verify::measure {
 struct Row {
     std::optional<store::Verdict> verdict;
     std::string reason; // why the judge said so, or the compiler's message for NoCompile; empty if none
+    std::string detail; // for a divergent function: what differed first (verify::compare::difference_detail); empty if none
+    std::string name;   // the function's, for an example of a cause; empty if unknown
 };
 
 struct Cause {
@@ -52,6 +54,13 @@ Summary summarise(std::span<const Row> rows);
 // is something to say.
 std::string render(const Summary& summary);
 
+// A divergence's detail with what differs from one function to the next folded: numbers (`N`) and function names (`sub_N`), so
+// that one difference met at many addresses counts as one.
+std::string fold_detail(std::string_view detail);
+// For `measure --why`: under each cause of the unverified functions, its most common first differences (folded), at most
+// `per_cause` of them: "  deps-differ 723: 81 call sub_N(N) not made; ..." -- what to fix first, by how many it would move.
+std::string render_why(std::span<const Row> rows, std::size_t per_cause = 6);
+
 // Which way the pipeline runs: the engine (incremental), or the old direct path.
 enum class Engine { Default, On, Off };
 
@@ -63,7 +72,7 @@ struct Services {
 };
 
 // Measure a module and print the tally. NotFoundError if the module is not found. Returns the exit code.
-int run(const Services& services, std::string_view module, Engine engine);
+int run(const Services& services, std::string_view module, Engine engine, bool why = false);
 
 // The declared command (`measure <module> [--no-engine]`).
 cli::Command command(Services services);

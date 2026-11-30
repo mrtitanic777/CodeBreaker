@@ -55,6 +55,9 @@ std::optional<std::string> type_name(std::string_view decorated);
 
 // What a decorated C++ name says; nullopt when it is not one or is not understood.
 std::optional<Declaration> parse(std::string_view name);
+// The same for a name of a 64-bit module, whose pointers and objects say __ptr64 (`PEAX`, `QEAA`): read as a 16-bit name, E
+// would be __far. The module says which it is; the name alone does not.
+std::optional<Declaration> parse64(std::string_view name);
 
 // The declaration a decorated C++ name was made from.
 std::optional<std::string> declaration(std::string_view name);

@@ -1,4 +1,5 @@
-// sdk/binary.cpp -- binary.h over the format readers' one description of a file (formats/inspect).
+// sdk/binary.cpp -- binary.h over the format readers' one description of a file (formats/inspect), and the functions found by reading the
+// code (formats/pe_functions for a PE, decompile/describe for an NE).
 #include <algorithm>
 #include <cstring>
 #include <format>
@@ -8,8 +9,13 @@
 #include <tuple>
 #include <variant>
 
+#include "core/crypto.hpp"
 #include "core/fs.hpp"
+#include "decompile/describe.hpp"
 #include "formats/inspect.hpp"
+#include "formats/ne.hpp"
+#include "formats/pe.hpp"
+#include "formats/pe_functions.hpp"
 #include "sdk/runtime.hpp"
 
 namespace cb::sdk_impl {
@@ -77,6 +83,29 @@ std::string arch_of(const inspect::Description& d) {
 
 const char* text_or_null(const std::optional<std::string>& s) { return s ? s->c_str() : nullptr; }
 
+// A string the binary keeps for a record (one the description does not hold).
+const char* kept(cb_binary& b, std::string text) { return b.texts.emplace_back(std::move(text)).c_str(); }
+
+// The name the decompiler gives a function it finds at `at`: sub_10001000, sub_10_0124 (the segment in decimal, as it writes it).
+std::string found_name(const cb_address& at) {
+    return at.style == CB_ADDRESS_LINEAR ? std::format("sub_{:x}", at.offset) : std::format("sub_{}_{:04x}", at.segment, at.offset);
+}
+
+// Adds a function to the list (kept in address order); one already given out at that address joins it, one listed stays as it is.
+// Returns whether the list grew.
+bool list_function(cb_binary& b, const cb_address& at, std::string name) {
+    for (cb_function* f : b.listed)
+        if (same_address(f->address, at)) return false;
+    cb_function* made = nullptr;
+    for (cb_function& f : b.functions)
+        if (same_address(f.address, at)) made = &f;
+    if (made == nullptr) made = &b.functions.emplace_back(cb_function{&b, std::move(name), at});
+    b.listed.insert(std::upper_bound(b.listed.begin(), b.listed.end(), made,
+                                     [](const cb_function* x, const cb_function* y) { return before(x->address, y->address); }),
+                    made);
+    return true;
+}
+
 // The records of a binary, pointing into its description (which does not move again).
 void fill(cb_binary& b) {
     const inspect::Description& d = b.description;
@@ -93,6 +122,21 @@ void fill(cb_binary& b) {
     b.exports.reserve(d.exports.symbols.size());
     for (const inspect::ExportSymbol& e : d.exports.symbols)
         b.exports.push_back(cb_export{text_or_null(e.name), e.ordinal, to_c(e.address), text_or_null(e.forward)});
+    for (const inspect::ResourceType& t : d.resources.types)
+        for (const inspect::ResourceItem& r : t.items)
+            b.resources.push_back(cb_resource{t.type.c_str(), t.id.value_or(-1), text_or_null(r.name), r.id.value_or(0), r.id ? 1u : 0u, r.language,
+                                              r.offset.value_or(0), r.size, r.offset ? 1u : 0u});
+    // the symbols: exports, imports (at the slot a PE's loader fills), the entry point
+    for (const inspect::ExportSymbol& e : d.exports.symbols)
+        b.symbols.push_back(cb_symbol{e.name ? e.name->c_str() : kept(b, std::format("#{}", e.ordinal)), nullptr, to_c(e.address), CB_SYMBOL_EXPORT});
+    const std::uint64_t base = d.summary ? d.summary->image_base : 0;
+    for (const inspect::ImportModule& m : d.imports)
+        for (const inspect::ImportSymbol& s : m.symbols)
+            b.symbols.push_back(cb_symbol{s.name ? s.name->c_str() : kept(b, std::format("#{}", s.ordinal.value_or(0))), m.module.c_str(),
+                                          s.slot ? cb_address{base + *s.slot, 0, CB_ADDRESS_LINEAR} : cb_address{0, 0, CB_ADDRESS_NONE},
+                                          CB_SYMBOL_IMPORT});
+    if (d.summary && to_c(d.summary->entry).style != CB_ADDRESS_NONE)
+        b.symbols.push_back(cb_symbol{"entry", nullptr, to_c(d.summary->entry), CB_SYMBOL_ENTRY});
     // the functions the file names: its entry point and its exports that are code (a forward is another module's)
     std::vector<cb_function> named;
     for (const inspect::ExportSymbol& e : d.exports.symbols) {
@@ -107,11 +151,53 @@ void fill(cb_binary& b) {
             named.push_back(cb_function{&b, "entry", entry});
     }
     std::stable_sort(named.begin(), named.end(), [](const cb_function& x, const cb_function& y) { return before(x.address, y.address); });
-    for (cb_function& f : named) b.functions.push_back(std::move(f));
-    b.named = b.functions.size();
+    for (cb_function& f : named) b.listed.push_back(&b.functions.emplace_back(std::move(f)));
+}
+
+// The binary's bytes: those it was opened from in memory, else its file read again.
+Bytes bytes_of(const cb_binary& b) { return b.memory ? *b.memory : fs::read_file(b.file); }
+
+// The functions a 32-bit x86 PE's code sweep finds (every call target and standard prologue), at their virtual addresses.
+std::size_t analyze_pe(cb_binary& b) {
+    const formats::pe::Image image = formats::pe::Image::parse(bytes_of(b), b.description.name);
+    std::size_t added = 0;
+    for (const formats::pe_functions::Function& f : formats::pe_functions::function_spans(image)) {
+        const cb_address at{f.start, 0, CB_ADDRESS_LINEAR};
+        added += list_function(b, at, f.name.value_or(found_name(at))) ? 1 : 0;
+    }
+    return added;
+}
+
+// The functions an NE's code is followed to from its entry points and exports, by segment and offset.
+std::size_t analyze_ne(cb_binary& b) {
+    const formats::ne::Module module = formats::ne::Module::open(bytes_of(b));
+    std::size_t added = 0;
+    for (const auto& [where, distance] : decompile::describe::find_functions(module)) {
+        (void)distance;
+        const cb_address at{where.off, where.seg, CB_ADDRESS_NE_SEGMENT};
+        added += list_function(b, at, found_name(at)) ? 1 : 0;
+    }
+    return added;
 }
 
 }  // namespace
+
+const std::filesystem::path& on_disk(cb_binary& b) {
+    if (b.memory && b.file.empty()) {
+        // (under the bytes' digest: the same file opened twice is one file, and the decompiler's cache knows it again)
+        const std::string digest = crypto::to_hex(crypto::sha256(ByteView(*b.memory)));
+        const std::filesystem::path folder = state_dir() / "memory" / digest;
+        const std::filesystem::path file = folder / (b.description.name.empty() ? std::filesystem::path("memory.bin") : fs::from_text(b.description.name));
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(file, ec) || std::filesystem::file_size(file, ec) != b.memory->size()) {
+            std::filesystem::create_directories(folder);
+            fs::write_file(file, ByteView(*b.memory));
+        }
+        b.file = file;
+    }
+    return b.file;
+}
+
 }  // namespace cb::sdk_impl
 
 using namespace cb::sdk_impl;
@@ -155,6 +241,26 @@ cb_status cb_binary_open(const char* path, cb_binary** out) {
     });
 }
 
+cb_status cb_binary_open_memory(const void* data, size_t size, const char* name, cb_binary** out) {
+    if (out != nullptr) *out = nullptr;
+    return guarded("cb_binary_open_memory", [&]() -> cb_status {
+        if (const cb_status s = require_init("cb_binary_open_memory"); s != CB_OK) return s;
+        if (out == nullptr) return fail(CB_ERROR_INVALID_ARGUMENT, "cb_binary_open_memory", "the out pointer is NULL");
+        if (data == nullptr && size != 0)
+            return fail(CB_ERROR_INVALID_ARGUMENT, "cb_binary_open_memory",
+                        std::format("the data is NULL but its size is {} (pass size 0 for an empty file)", size));
+        auto b = std::make_unique<cb_binary>();
+        b->path = name != nullptr ? name : "memory";
+        const auto* first = static_cast<const std::uint8_t*>(data);
+        b->memory = cb::Bytes(first, first + size);
+        b->description = cb::formats::inspect::describe(*b->memory, cb::fs::to_text(cb::fs::from_text(b->path).filename()));
+        b->description.path = b->path;
+        fill(*b);
+        *out = b.release();
+        return CB_OK;
+    });
+}
+
 void cb_binary_close(cb_binary* binary) { delete binary; }
 
 const char* cb_binary_path(const cb_binary* binary) { return binary ? binary->path.c_str() : ""; }
@@ -190,10 +296,45 @@ const cb_export* cb_binary_exports(const cb_binary* binary, size_t* count) {
     return binary && !binary->exports.empty() ? binary->exports.data() : nullptr;
 }
 
-size_t cb_binary_function_count(const cb_binary* binary) { return binary ? binary->named : 0; }
+const cb_resource* cb_binary_resources(const cb_binary* binary, size_t* count) {
+    if (count != nullptr) *count = binary ? binary->resources.size() : 0;
+    return binary && !binary->resources.empty() ? binary->resources.data() : nullptr;
+}
+
+const cb_symbol* cb_binary_symbols(const cb_binary* binary, size_t* count) {
+    if (count != nullptr) *count = binary ? binary->symbols.size() : 0;
+    return binary && !binary->symbols.empty() ? binary->symbols.data() : nullptr;
+}
+
+cb_status cb_binary_analyze(cb_binary* binary, const cb_work* work, size_t* found) {
+    if (found != nullptr) *found = 0;
+    return guarded("cb_binary_analyze", [&]() -> cb_status {
+        if (const cb_status s = require_init("cb_binary_analyze"); s != CB_OK) return s;
+        if (binary == nullptr) return fail(CB_ERROR_INVALID_ARGUMENT, "cb_binary_analyze", "the binary is NULL");
+        if (const cb_status s = Work::check("cb_binary_analyze", work); s != CB_OK) return s;
+        if (binary->analyzed) return CB_OK;
+        Work told(work);
+        if (told.tell("analyze", 0, 1)) return told.cancelled("cb_binary_analyze", "nothing was added");
+        const auto* pe = std::get_if<cb::formats::inspect::PeHeaders>(&binary->description.headers);
+        std::size_t added = 0;
+        if (pe != nullptr && pe->machine_id == 0x014C) added = analyze_pe(*binary);
+        else if (std::holds_alternative<cb::formats::inspect::NeHeaders>(binary->description.headers)) added = analyze_ne(*binary);
+        else
+            return fail(CB_ERROR_UNSUPPORTED, "cb_binary_analyze",
+                        std::format("{} ({} on {}) is not a kind of file this version analyzes (a 32-bit x86 PE, a 16-bit NE): its functions are the "
+                                    "ones it names (cb_binary_function), and cb_binary_function_at takes any other address",
+                                    binary->path, binary->description.format.value_or("not recognised"), binary->arch.empty() ? "no processor" : binary->arch));
+        binary->analyzed = true;
+        if (found != nullptr) *found = added;
+        told.tell("analyze", 1, 1);   // (the work is done and kept: a stop asked for now changes nothing)
+        return CB_OK;
+    });
+}
+
+size_t cb_binary_function_count(const cb_binary* binary) { return binary ? binary->listed.size() : 0; }
 
 const cb_function* cb_binary_function(const cb_binary* binary, size_t index) {
-    return binary && index < binary->named ? &binary->functions[index] : nullptr;
+    return binary && index < binary->listed.size() ? binary->listed[index] : nullptr;
 }
 
 cb_status cb_binary_function_find(const cb_binary* binary, const char* name, const cb_function** out) {
@@ -207,8 +348,8 @@ cb_status cb_binary_function_find(const cb_binary* binary, const char* name, con
                 return CB_OK;
             }
         return fail(CB_ERROR_NOT_FOUND, "cb_binary_function_find",
-                    std::format("{} names no function {} (cb_binary_function lists the {} it names; cb_binary_function_at takes an address)",
-                                binary->path, name, binary->named));
+                    std::format("{} names no function {} (cb_binary_function lists the {} it has{}; cb_binary_function_at takes an address)",
+                                binary->path, name, binary->listed.size(), binary->analyzed ? "" : ", cb_binary_analyze finds more"));
     });
 }
 
@@ -223,11 +364,8 @@ cb_status cb_binary_function_at(cb_binary* binary, cb_address address, const cb_
                 *out = &f;
                 return CB_OK;
             }
-        // (named as the decompiler names a function it finds: sub_10001000, sub_1_0116)
-        const std::string name = address.style == CB_ADDRESS_LINEAR ? std::format("sub_{:x}", address.offset)
-                                                                    : std::format("sub_{:x}_{:04x}", address.segment, address.offset);
-        binary->functions.push_back(cb_function{binary, name, address});
-        *out = &binary->functions.back();
+        // (named as the decompiler names a function it finds: sub_10001000, sub_10_0124)
+        *out = &binary->functions.emplace_back(cb_function{binary, found_name(address), address});
         return CB_OK;
     });
 }

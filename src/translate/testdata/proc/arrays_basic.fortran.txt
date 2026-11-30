@@ -1,0 +1,142 @@
+==== app.f90
+! written by CodeBreaker's Fortran back end
+program app
+    implicit none
+    integer(4), pointer :: table(:) => null()
+    integer(4) :: calls = 0
+    call cb_main()
+contains
+    recursive function sum(a) result(r_)
+        integer(4), pointer :: a(:)
+        integer(4) :: r_
+        integer(4) :: total
+        integer(4) :: cb_k0
+        integer(4) :: x
+        total = 0_4
+        do cb_k0 = lbound(a, 1), ubound(a, 1)
+            x = a(cb_k0)
+            total = total + x
+        end do
+        r_ = total
+        return
+    end function sum
+
+    recursive subroutine sort(a)
+        integer(4), pointer :: a(:)
+        integer(4) :: i
+        integer(4) :: j
+        integer(4) :: t
+        calls = calls + 1
+        i = 0_4
+        do while (i < size(a))
+            j = 0_4
+            do while ((j + 1_4) < (size(a) - i))
+                if (a(j) > a(j + 1_4)) then
+                    t = a(j)
+                    a(j) = a(j + 1_4)
+                    a(j + 1_4) = t
+                end if
+                j = j + 1
+            end do
+            i = i + 1
+        end do
+    end subroutine sort
+
+    recursive function prefix(a) result(r_)
+        integer(4), pointer :: a(:)
+        integer(4), pointer :: r_(:)
+        integer(4), pointer :: p(:)
+        integer(4) :: run
+        integer(4) :: i
+        allocate(p(0:size(a) - 1))
+        p = 0
+        run = 0_4
+        i = 0_4
+        do while (i < size(a))
+            run = run + a(i)
+            p(i) = run
+            i = i + 1
+        end do
+        r_ => p
+        return
+    end function prefix
+
+    recursive function countPrimes(limit) result(r_)
+        integer(4), value :: limit
+        integer(4) :: r_
+        logical, pointer :: composite(:)
+        integer(4) :: count
+        integer(4) :: i
+        integer(4) :: j
+        allocate(composite(0:(limit + 1_4) - 1))
+        composite = .false.
+        count = 0_4
+        i = 2_4
+        do while (i <= limit)
+            if (.not. composite(i)) then
+                count = count + 1
+                j = i * 2_4
+                do while (j <= limit)
+                    composite(j) = .true.
+                    j = j + i
+                end do
+            end if
+            i = i + 1
+        end do
+        r_ = count
+        return
+    end function countPrimes
+
+    recursive subroutine cb_main()
+        integer(4), pointer :: data_(:)
+        integer(4) :: i
+        integer(4), pointer :: p(:)
+        integer(8), pointer :: big(:)
+        integer(4), pointer :: alias(:)
+        allocate(table(0:5))
+        table(0) = 4_4
+        table(1) = 8_4
+        table(2) = 15_4
+        table(3) = 16_4
+        table(4) = 23_4
+        table(5) = 42_4
+        calls = 0_4
+        allocate(data_(0:4))
+        data_(0) = 5_4
+        data_(1) = 3_4
+        data_(2) = 9_4
+        data_(3) = 1_4
+        data_(4) = 7_4
+        call sort(data_)
+        i = 0_4
+        do while (i < size(data_))
+            write(*, '(A)', advance='no') cb_i(int(data_(i), 8)) // ' '
+            i = i + 1
+        end do
+        write(*, '(A)') ''
+        write(*, '(A)') 'sum=' // cb_i(int(sum(data_), 8)) // ' table=' // cb_i(int(sum(table), 8))
+        p => prefix(table)
+        write(*, '(A)') 'last=' // cb_i(int(p(size(p) - 1_4), 8)) // ' first=' // cb_i(int(p(0_4), 8))
+        allocate(big(0:3_4 - 1))
+        big = 0
+        big(0_4) = 1_4
+        i = 1_4
+        do while (i < size(big))
+            big(i) = big(i - 1_4) * 100000_4
+            i = i + 1
+        end do
+        write(*, '(A)') cb_i(int(big(2_4), 8))
+        alias => data_
+        alias(0_4) = 100_4
+        write(*, '(A)') cb_i(int(data_(0_4), 8)) // ' ' // cb_i(int(calls, 8))
+        write(*, '(A)') 'primes=' // cb_i(int(countPrimes(100_4), 8))
+    end subroutine cb_main
+
+    function cb_i(n) result(s)
+        integer(8), value :: n
+        character(len=:), allocatable :: s
+        character(len=24) :: b
+        write(b, '(I0)') n
+        s = trim(b)
+    end function cb_i
+end program app

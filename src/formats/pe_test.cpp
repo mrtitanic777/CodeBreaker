@@ -317,6 +317,24 @@ CB_TEST("formats.pe.synthetic_pe32_plus", [] {
     CB_CHECK_EQ(im.entry_va().value(), std::uint64_t{0x180001200ull});
 });
 
+CB_TEST("formats.pe.guard_cf_pointers_of_the_load_configuration", [] {
+    for (const bool plus : {false, true}) {
+        Bytes f = synthetic_pe(plus);
+        CB_CHECK(!pe::Image::parse(f).guard_cf().has_value());   // no load configuration
+        const std::size_t dd = 0x118 + (plus ? 108 : 92), at = 0x1700 - 0x1000 + 0x400;
+        const std::size_t check = plus ? 0x70 : 0x48, w = plus ? 8 : 4;
+        put(f, dd + 4 + 8 * 10, 0x1700, 4), put(f, dd + 8 + 8 * 10, 0x100, 4);
+        put(f, at, check + 2 * w, 4);
+        put(f, at + check, 0x1111, static_cast<int>(w)), put(f, at + check + w, 0x2222, static_cast<int>(w));
+        const auto g = pe::Image::parse(f).guard_cf();
+        CB_CHECK(g.has_value());
+        CB_CHECK_EQ(g->check_slot_va, std::uint64_t{0x1111});
+        CB_CHECK_EQ(g->dispatch_slot_va, std::uint64_t{0x2222});
+        put(f, at, check + w, 4);   // an older, shorter structure: it does not reach the dispatch pointer
+        CB_CHECK(!pe::Image::parse(f).guard_cf().has_value());
+    }
+});
+
 CB_TEST("formats.pe.not_a_pe_is_an_error", [] {
     CB_CHECK_THROWS_AS(FormatError, pe::Image::parse(Bytes{1, 2, 3, 4}));
     CB_CHECK_THROWS_AS(FormatError, pe::Image::parse(Bytes{'M', 'Z'}));  // too short for e_lfanew

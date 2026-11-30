@@ -16,5 +16,5 @@ void cb_string_free(cb_string* string);
 
 **Thread safety.** Any thread, at any time (cb_init is not needed).
 
-**Tests.** [src/sdk/sdk_test.cpp](../../../../src/sdk/sdk_test.cpp)
+**Tests.** [src/sdk/sdk_engines_test.cpp](../../../../src/sdk/sdk_engines_test.cpp), [src/sdk/sdk_test.cpp](../../../../src/sdk/sdk_test.cpp)
 

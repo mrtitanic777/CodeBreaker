@@ -1,0 +1,119 @@
+==== app.f90
+! written by CodeBreaker's Fortran back end
+program app
+    implicit none
+    integer, parameter :: Tag_Inheritance_Animal = 1
+    integer, parameter :: Tag_Inheritance_Bird = 2
+    integer, parameter :: Tag_Inheritance_Penguin = 3
+    type :: Obj_Inheritance_Animal
+        integer :: cb_tag = 0
+        character(len=:), allocatable :: f_Inheritance_Animal_name
+        integer(4) :: f_Inheritance_Animal_legs = 0
+        logical :: f_Inheritance_Bird_flies = .false.
+    end type Obj_Inheritance_Animal
+    call cb_main()
+contains
+    recursive subroutine Inheritance_Animal_init0(self, name)
+        type(Obj_Inheritance_Animal), pointer :: self
+        character(len=*) :: name
+        self%f_Inheritance_Animal_legs = 4_4
+        self%f_Inheritance_Animal_name = name
+        write(*, '(A)') 'Animal(' // name // ')'
+    end subroutine Inheritance_Animal_init0
+
+    recursive function Inheritance_Animal_new0(p0) result(r_)
+        character(len=*) :: p0
+        type(Obj_Inheritance_Animal), pointer :: r_
+        allocate(r_)
+        r_%cb_tag = Tag_Inheritance_Animal
+        r_%f_Inheritance_Animal_name = ''
+        call Inheritance_Animal_init0(r_, p0)
+    end function Inheritance_Animal_new0
+
+    recursive function Inheritance_Animal_describe(self) result(r_)
+        type(Obj_Inheritance_Animal), pointer :: self
+        character(len=:), allocatable :: r_
+        r_ = self%f_Inheritance_Animal_name // ' has ' // cb_i(int(self%f_Inheritance_Animal_legs, 8)) // ' legs'
+        return
+    end function Inheritance_Animal_describe
+
+    recursive subroutine Inheritance_Bird_init0(self, name, flies)
+        type(Obj_Inheritance_Animal), pointer :: self
+        character(len=*) :: name
+        logical, value :: flies
+        call Inheritance_Animal_init0(self, name)
+        self%f_Inheritance_Animal_legs = 2_4
+        self%f_Inheritance_Bird_flies = flies
+        write(*, '(A)') 'Bird(' // name // ')'
+    end subroutine Inheritance_Bird_init0
+
+    recursive function Inheritance_Bird_new0(p0, p1) result(r_)
+        character(len=*) :: p0
+        logical, value :: p1
+        type(Obj_Inheritance_Animal), pointer :: r_
+        allocate(r_)
+        r_%cb_tag = Tag_Inheritance_Bird
+        r_%f_Inheritance_Animal_name = ''
+        call Inheritance_Bird_init0(r_, p0, p1)
+    end function Inheritance_Bird_new0
+
+    recursive function Inheritance_Bird_describe(self) result(r_)
+        type(Obj_Inheritance_Animal), pointer :: self
+        character(len=:), allocatable :: r_
+        r_ = Inheritance_Animal_describe(self) // merge(' and flies', ' and walks', self%f_Inheritance_Bird_flies)
+        return
+    end function Inheritance_Bird_describe
+
+    recursive subroutine Inheritance_Penguin_init0(self)
+        type(Obj_Inheritance_Animal), pointer :: self
+        call Inheritance_Bird_init0(self, 'penguin', .false.)
+        write(*, '(A)') 'Penguin()'
+    end subroutine Inheritance_Penguin_init0
+
+    recursive function Inheritance_Penguin_new0() result(r_)
+        type(Obj_Inheritance_Animal), pointer :: r_
+        allocate(r_)
+        r_%cb_tag = Tag_Inheritance_Penguin
+        r_%f_Inheritance_Animal_name = ''
+        call Inheritance_Penguin_init0(r_)
+    end function Inheritance_Penguin_new0
+
+    recursive function Dsp_Inheritance_Animal_describe(self) result(r_)
+        type(Obj_Inheritance_Animal), pointer :: self
+        character(len=:), allocatable :: r_
+        select case (self%cb_tag)
+        case (Tag_Inheritance_Animal)
+            r_ = Inheritance_Animal_describe(self)
+        case (Tag_Inheritance_Bird, Tag_Inheritance_Penguin)
+            r_ = Inheritance_Bird_describe(self)
+        end select
+    end function Dsp_Inheritance_Animal_describe
+
+    recursive function is_Inheritance_Bird(o) result(r_)
+        type(Obj_Inheritance_Animal), pointer :: o
+        logical :: r_
+        r_ = (o%cb_tag == Tag_Inheritance_Bird) .or. (o%cb_tag == Tag_Inheritance_Penguin)
+    end function is_Inheritance_Bird
+
+    recursive subroutine cb_main()
+        type(Obj_Inheritance_Animal), pointer :: a
+        type(Obj_Inheritance_Animal), pointer :: b
+        type(Obj_Inheritance_Animal), pointer :: p
+        a => Inheritance_Animal_new0('dog')
+        write(*, '(A)') Dsp_Inheritance_Animal_describe(a)
+        b => Inheritance_Bird_new0('sparrow', .true.)
+        write(*, '(A)') Inheritance_Bird_describe(b)
+        p => Inheritance_Penguin_new0()
+        write(*, '(A)') Dsp_Inheritance_Animal_describe(p)
+        write(*, '(A)') trim(merge('true ', 'false', is_Inheritance_Bird(p)))
+        write(*, '(A)') trim(merge('true ', 'false', is_Inheritance_Bird(a)))
+    end subroutine cb_main
+
+    function cb_i(n) result(s)
+        integer(8), value :: n
+        character(len=:), allocatable :: s
+        character(len=24) :: b
+        write(b, '(I0)') n
+        s = trim(b)
+    end function cb_i
+end program app

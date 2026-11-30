@@ -1,0 +1,6 @@
+Point { X = 1, Y = 2 }
+1 2 3
+True False False
+True
+Named { Name = bolt, Count = 40 }
+bolt40

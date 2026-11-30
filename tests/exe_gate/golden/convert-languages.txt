@@ -7,6 +7,7 @@ The languages for Sieve.cs:
   cpp17     C++17
   csharp    C#
   java      Java  (not available: C# to Java is not supported yet)
+  pascal    Pascal  (not available: C# to Pascal is not supported yet)
   python    Python  (not available: Python output is not supported yet)
 --- files
 --- stderr (not compared)

@@ -1,0 +1,17 @@
+finally 4
+ok 8
+finally -3
+app negative
+finally -9
+very negative -9
+finally 0
+other zero
+inner catch
+outer first
+open a
+open b
+body
+close b
+close a
+index
+divide

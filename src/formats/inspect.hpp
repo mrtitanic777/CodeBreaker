@@ -247,6 +247,9 @@ struct DescribeHooks {
 
 // Everything known about the file at `path`; never throws.
 Description describe(const std::filesystem::path& path, const DescribeHooks& hooks = {});
+// The same of a file that is in memory: `name` is its file name (some formats are known by it; the description's path is it). The hooks,
+// which read a file, are not run. Never throws.
+Description describe(Bytes data, std::string_view name);
 
 // The description as the `info --json` document.
 Json to_json(const Description& d);

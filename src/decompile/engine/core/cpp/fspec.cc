@@ -13,6 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+#include <iostream>
 #include "decompile/engine/core/cpp/fspec.hh"
 #include "decompile/engine/core/cpp/funcdata.hh"
 
@@ -5538,6 +5539,48 @@ void FuncCallSpecs::finalInputCheck(void)
   }
 }
 
+/// \brief CodeBreaker: does another call of the same function pass the register of a trial as an argument?
+///
+/// A register set before a call and also read by something else (a compare of the value) is not "only used by the call", which is
+/// how upstream tells an argument from a leftover. When another direct call of the same function has the same register as an
+/// argument (its value used by that call alone, or its parameter already recovered), this call's register is its argument too.
+/// \param data is the calling function
+/// \param trial is the trial of this call
+/// \param maxancestor is how far back the value is followed
+/// \return \b true if a sibling call passes the same register
+bool FuncCallSpecs::siblingTakesTrial(Funcdata &data,const ParamTrial &trial,int4 maxancestor)
+
+{
+  if (op->code() != CPUI_CALL) return false;
+  for(int4 k=0;k<data.numCalls();++k) {
+    FuncCallSpecs *other = data.getCallSpecs(k);
+    if (other == this) continue;
+    if (other->getOp()->code() != CPUI_CALL || other->getOp()->isDead()) continue;
+    if (!(other->getEntryAddress() == entryaddress)) continue;
+    if (other->isInputActive()) {
+      ParamActive *oa = other->getActiveInput();
+      for(int4 j=0;j<oa->getNumTrials();++j) {
+	ParamTrial &t2(oa->getTrial(j));
+	if (!(t2.getAddress() == trial.getAddress()) || t2.getSize() != trial.getSize()) continue;
+	if (t2.isChecked()) {
+	  if (t2.isActive()) return true;
+	  continue;
+	}
+	Varnode *vn2 = other->getOp()->getIn(t2.getSlot());
+	if (vn2 != (Varnode *)0 && data.ancestorOpUse(maxancestor,vn2,other->getOp(),t2,0,0))
+	  return true;
+      }
+    }
+    else {
+      for(int4 j=0;j<other->numParams();++j) {
+	const ProtoParameter *pp = other->getParam(j);
+	if (pp->getAddress() == trial.getAddress() && pp->getSize() == trial.getSize()) return true;
+      }
+    }
+  }
+  return false;
+}
+
 /// \brief Mark if input trials are being actively used
 ///
 /// Run through each input trial and try to make a determination if the trial is \e active or not,
@@ -5614,6 +5657,11 @@ void FuncCallSpecs::checkInputTrialUse(Funcdata &data,AliasChecker &aliascheck)
 	  trial.markActive();
 	  if (trial.hasCondExeEffect())
 	    activeinput.markNeedsFinalCheck();
+	}
+	else if (siblingTakesTrial(data,trial,maxancestor)) {
+	  // CodeBreaker: the register is also read elsewhere (a test of the value before the call), which
+	  // upstream takes for a leftover; another call of the same function passes it as an argument, so it is one
+	  trial.markActive();
 	}
 	else
 	  trial.markInactive();

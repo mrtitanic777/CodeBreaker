@@ -181,6 +181,8 @@ bool layout_holds(ByteView omf_object, const Data& d);
 struct Relocated {
     std::string text;
     std::vector<std::uint64_t> lost; // addresses that are in no carried section, in order met
+    // each constant rewritten, as it was spelled (`0x4031a0`, `-0x10`), and what was written in its place (relocate_text)
+    std::map<std::string, std::string, std::less<>> words;
 };
 // A constant of more than 64 bits is left alone and not listed (no real header has one).
 Relocated relocate_header(std::string_view header, const Data& d);

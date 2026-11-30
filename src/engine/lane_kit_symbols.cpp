@@ -375,6 +375,11 @@ std::map<decompile::decompiler::Va, decompile::decompiler::LibraryFunction> KitE
     std::map<decompile::decompiler::Va, decompile::decompiler::LibraryFunction> out;
     try {
         const formats::pe::Image image = formats::pe::Image::open(module);
+        if (image.header().machine == formats::pe::kMachineI386) {   // (a 32-bit module: the carve's functions, by signature)
+            for (const auto& [key, found] : identify(module))
+                if (const auto va = text::parse_int<std::uint64_t>(key, 16)) out[static_cast<decompile::decompiler::Va>(*va)] = {found.first, found.second, 0};
+            return out;
+        }
         if (image.header().machine != formats::pe::kMachineX64) return out;
         std::lock_guard hold(impl_->lock);
         if (!impl_->signatures64) impl_->signatures64 = symbols::runtime_library::SignatureTable::from_rows(impl_->kb.signatures("win64"));
@@ -433,6 +438,7 @@ std::map<std::string, std::pair<std::string, std::string>> KitEnvironment::ident
         for (const auto& [va, function] : carve.functions()) m.function_starts.push_back(static_cast<std::uint64_t>(va));
         for (const formats::pe::ExportSymbol& e : carve.image().export_table().symbols) m.exports.push_back({static_cast<std::uint32_t>(e.ordinal), e.name, e.rva});
         m.flat_thunk = build::flat_thunk::classify(module).subtype == build::flat_thunk::Subtype::FlatThunk;
+        for (const formats::pe::Import& imported : carve.image().imports()) m.import_slots[imported.slot_va] = imported.name;
         std::lock_guard hold(impl_->lock);
         if (!impl_->signatures) impl_->signatures = symbols::runtime_library::SignatureTable::from_rows(impl_->kb.signatures("win32"));
         platforms::DecoderSet decoders;

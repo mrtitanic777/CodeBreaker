@@ -66,22 +66,43 @@ CB_TEST("translate.registry.the_standard_registry_holds_every_front_end_and_back
     CB_CHECK(has("java", "c", "backends/c_java"));
     CB_CHECK(has("java", "csharp", "dotnet/decompiler/csharp/l2_syntax_builder"));
     CB_CHECK(has("c", "java", "backends/java"));
+    CB_CHECK(has("csharp", "java", "backends/java_l2 with rules/csharp_java"));
+    CB_CHECK(has("c", "csharp", "dotnet/decompiler/csharp/l2_syntax_builder"));
+    CB_CHECK(has("csharp", "c", "backends/c_java with rules/csharp_java"));
     CB_CHECK(has("python", "cpp17", "l2 core cpp17"));
 });
 
 CB_TEST("translate.registry.the_published_paths_are_the_table_written_by_hand_before", [] {
     const std::vector<cap::Path>& paths = cap::paths();
-    CB_CHECK_EQ(paths.size(), std::size_t{8});   // (with java to go and java to rust, which sort after java to csharp)
-    CB_CHECK(paths[0].from == "csharp" && paths[0].to == "cpp17" && paths[0].judge == "judge-cs-cpp");
-    CB_CHECK_EQ(paths[0].proof,
+    CB_CHECK_EQ(paths.size(), std::size_t{18});   // (with Python to Java and to C through the rule set python, C to Java through the Java back end for C, with java to go and java to rust, C# to C and to Java through the rule set csharp, and C to C# through the rule set c)
+    const cap::Path* c_go = cap::find_path("c", "go");
+    const cap::Path* c_rust = cap::find_path("c", "rust");
+    CB_CHECK(c_rust != nullptr && c_rust->judge == "translate_file" && (c_rust->needs == std::vector<std::string>{"clang", "rustc"}));
+    const cap::Path* c_csharp_go = cap::find_path("csharp", "go");   // (c_csharp_go: C# to Go and to Rust, through the rule set csharp)
+    const cap::Path* cs_rust = cap::find_path("csharp", "rust");
+    CB_CHECK(c_csharp_go != nullptr && c_csharp_go->judge == "translate_file" && (c_csharp_go->needs == std::vector<std::string>{"dotnet", "go"}));
+    CB_CHECK(cs_rust != nullptr && cs_rust->judge == "translate_file" && (cs_rust->needs == std::vector<std::string>{"dotnet", "rustc"}));
+    CB_CHECK(c_go != nullptr && c_go->judge == "translate_file" && (c_go->needs == std::vector<std::string>{"clang", "go"}));
+    const auto path_of = [&](const char* from, const char* to) { return cap::find_path(from, to); };
+    const cap::Path* cs_cpp17 = path_of("csharp", "cpp17");
+    CB_CHECK(cs_cpp17 != nullptr && cs_cpp17->judge == "judge-cs-cpp");
+    CB_CHECK_EQ(cs_cpp17->proof,
                 "builds the C++17 translation, runs it beside the C# program (csc and the installed .NET), and compares what they print and their exit code");
-    CB_CHECK((paths[0].needs == std::vector<std::string>{"dotnet", "cxx"}));
-    CB_CHECK(paths[1].from == "csharp" && paths[1].to == "csharp" && paths[1].judge == "judge-cs-cpp");
-    CB_CHECK_EQ(paths[1].proof, "writes the program as C# again, runs both (csc and the installed .NET), and compares what they print and their exit code");
-    CB_CHECK((paths[1].needs == std::vector<std::string>{"dotnet"}));
-    CB_CHECK(paths[2].from == "java" && paths[2].to == "c" && paths[2].judge == "translate_file");
-    CB_CHECK_EQ(paths[2].proof, "builds the C translation, runs it beside the Java program (javac and the JVM), and compares what they print and their exit code");
-    CB_CHECK((paths[2].needs == std::vector<std::string>{"jdk", "cc"}));
+    CB_CHECK((cs_cpp17->needs == std::vector<std::string>{"dotnet", "cxx"}));
+    const cap::Path* cs_cs = path_of("csharp", "csharp");
+    CB_CHECK(cs_cs != nullptr && cs_cs->judge == "judge-cs-cpp");
+    CB_CHECK_EQ(cs_cs->proof, "writes the program as C# again, runs both (csc and the installed .NET), and compares what they print and their exit code");
+    CB_CHECK((cs_cs->needs == std::vector<std::string>{"dotnet"}));
+    const cap::Path* java_c = path_of("java", "c");
+    CB_CHECK(java_c != nullptr && java_c->judge == "translate_file");
+    CB_CHECK_EQ(java_c->proof, "builds the C translation, runs it beside the Java program (javac and the JVM), and compares what they print and their exit code");
+    CB_CHECK((java_c->needs == std::vector<std::string>{"jdk", "cc"}));
+    const cap::Path* cs_java = path_of("csharp", "java");
+    CB_CHECK(cs_java != nullptr && cs_java->judge == "translate_file");
+    CB_CHECK((cs_java->needs == std::vector<std::string>{"dotnet", "jdk"}));
+    const cap::Path* cs_c = path_of("csharp", "c");
+    CB_CHECK(cs_c != nullptr && cs_c->judge == "translate_file");
+    CB_CHECK((cs_c->needs == std::vector<std::string>{"dotnet", "cc"}));
     CB_CHECK(cap::find_path("java", "cpp17") != nullptr && cap::find_path("java", "cpp17")->judge == "translate_file");
     CB_CHECK(cap::find_path("java", "csharp") != nullptr && cap::find_path("java", "csharp")->judge == "translate_file");
     const cap::Path* python = cap::find_path("python", "cpp17");
@@ -92,12 +113,12 @@ CB_TEST("translate.registry.the_published_paths_are_the_table_written_by_hand_be
 
 CB_TEST("translate.registry.the_published_languages_are_the_table_written_by_hand_before", [] {
     const std::vector<cap::Language>& langs = cap::languages();
-    CB_CHECK_EQ(langs.size(), std::size_t{8});
-    const char* ids[] = {"c", "cpp03", "cpp17", "csharp", "go", "java", "python", "rust"};
-    const char* names[] = {"C", "C++03", "C++17", "C#", "Go", "Java", "Python", "Rust"};
-    const bool back[] = {true, true, true, true, true, true, false, true};
-    const std::vector<std::string> ext[] = {{".c", ".h"}, {}, {}, {".cs"}, {}, {".java"}, {".py"}, {}};
-    for (std::size_t i = 0; i < 8; ++i) {
+    CB_CHECK_EQ(langs.size(), std::size_t{20});
+    const char* ids[] = {"c", "cpp03", "cpp17", "csharp", "fsharp", "go", "java", "kotlin", "pascal", "python", "rust", "scala", "vbnet", "vb6", "objc", "swift", "d", "fortran", "ada", "zig"};
+    const char* names[] = {"C", "C++03", "C++17", "C#", "F#", "Go", "Java", "Kotlin", "Pascal", "Python", "Rust", "Scala", "VB.NET", "Visual Basic 6", "Objective-C", "Swift", "D", "Fortran", "Ada", "Zig"};
+    const bool back[] = {true, true, true, true, true, true, true, true, true, false, true, true, true, true, true, true, true, true, true, true};
+    const std::vector<std::string> ext[] = {{".c", ".h"}, {}, {}, {".cs"}, {}, {}, {".java"}, {}, {}, {".py"}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}};
+    for (std::size_t i = 0; i < 20; ++i) {
         CB_CHECK_EQ(langs[i].id, ids[i]);
         CB_CHECK_EQ(langs[i].name, names[i]);
         CB_CHECK_EQ(langs[i].back_end, back[i]);

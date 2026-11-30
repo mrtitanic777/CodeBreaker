@@ -1,0 +1,6 @@
+hello, world 42
+ab...|5
+true false
+01234 5
+odd even
+hello! false

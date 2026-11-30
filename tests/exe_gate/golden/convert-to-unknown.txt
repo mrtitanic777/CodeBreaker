@@ -7,6 +7,7 @@ convert: unknown language "cobol". The choices for this file:
   cpp17     C++17
   csharp    C#
   java      Java  (not available: C# to Java is not supported yet)
+  pascal    Pascal  (not available: C# to Pascal is not supported yet)
   python    Python  (not available: Python output is not supported yet)
 usage: codebreaker convert FILE [--to LANG] [--out DIR] [--languages]
 --- files

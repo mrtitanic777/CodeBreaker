@@ -44,8 +44,16 @@ Per description `F`, in `namespace cb::formats::gen::F`:
     differ in sign or width) is one member; a name that is a number in one branch and a structure in the other is one
     member per type, `name_Type`.
   * every struct has `_offset` and `_size` (the bytes it covers, as the engine's node).
-* `struct Parts` (a `bool` per `part NAME`), `struct Vars` (an `std::int64_t` per `$name`), `struct Options { Parts
-  parts; bool all_parts; Vars vars; }`.
+* `struct Parts` (a `bool` per `part NAME`), `struct Vars` (an `std::int64_t` per `$name`), `struct Each` (below),
+  `struct Options { Parts parts; bool all_parts; Vars vars; Each each; }`.
+* `struct Each`: a `std::function<void(const T&)>` per array no expression of the description (or of what it `use`s)
+  names, `Struct_member` (iso9660's `Directory_slots`, orbis's `Tables_symbols`). An array given a function there is
+  streamed: each element is read into a value of its own and handed to the function as it is read, in order, and none
+  is kept (the member is there and empty). The elements handed over are the ones the array would keep: a `try` array's
+  up to the one that fails, an `until`'s up to and including the one that ends it (the condition sees the element just
+  read). A reader that walks a table once (a directory's records, a symbol table, the records of an object) builds
+  nothing it does not keep. What the function throws comes out of the read as it was thrown, even from under a `try`
+  (which leaves out what the data does not hold, never what the reader says of it).
 * `File read(ByteView data, const Options& = {})` (the root struct at 0) and `T read_T(ByteView data, std::uint64_t at,
   const Options& = {})` for every struct (the engine's `ReadOptions::root` and `::at`).
 * `values(data)`: what `read()` gives as (path, value) pairs in the engine tree's terms (a number its value, a str, bytes or
@@ -107,3 +115,27 @@ Then the hand parsing is deleted: the reader keeps what the format means (a text
 end, which table is which), the layout is the description's.
 
 Order: xpr, xur, xzp, xdbf, mz; then iso, pck, cab, xbe, the ELF family, nro, ps3, vita, orbis; then OMF.
+
+## Hand-over (2026-11-29, after orbis)
+
+Streaming (63d62418d) and orbis (67ee79f86) are on master. What is left of the order above, measured:
+
+* orbis, bench in thread cycles (`QueryThreadCycleTime`: the wall clock moves with every other session's build on this
+  machine, the cycles stay within about 3%), hand against generated, 8 and 12 rounds alternating: min 103%, median 100-104%
+  (110 Mcycles a pass over the PS4/PS5 samples; the controls mz and xur 100-102%). The generated part is a few cycles an
+  element (a `std::function` call and the element's `_offset`/`_size`); make_symbol is nearly all of the rest. Tried
+  without a gain that holds: a user-provided default constructor on the generated structs (no zero-fill), and
+  `rt::load` as one `memcpy` (+ a byte swap) for 2, 4 and 8 bytes: ps3, xbe, mz 4% faster, vita and ppc_elf 3% slower,
+  inside the 3% a rebuilt binary moves by on its own, so not committed.
+* OMF stays hand-written (`read()` and `records()`): `gen::omf` read() and records() as in work/unify-fmt/wip2.patch give
+  the same `--readers` digest over the main corpus (27,784), the OMF objects and libraries (275,573), but cost 114-117%
+  of the hand reader (60 MB of objects and libraries, 783,000 records: hand 600 Mcycles, generated 670-700) and a bare
+  record split 138%. Measured with work/unify-fmt/exp/drv.cpp (the generated read_Module over the modules, a handler
+  that does nothing): with the bodies not read the loop costs 53 Mcycles (a hand walk: 18); the bodies add 105, of which
+  50 are the vectors a record's arrays build (streaming every array of `Body` takes them off: 165 -> 108), the rest is
+  `Body` (720 bytes, a member for every kind of record) built and destroyed for each of the records. To get under the
+  hand reader the generator would have to read a record's body without a struct of every branch (one `std::variant`-like
+  member per branch) and the streamed arrays would have to know their encloser (PUBDEF's segment, LIDATA's offset).
+* iso and nro: the generated ones were slower; they stay hand.
+
+A reader moves only if it is no slower.

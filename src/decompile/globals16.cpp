@@ -4,6 +4,7 @@
 #include <format>
 #include <functional>
 #include <optional>
+#include <set>
 
 #include <nlohmann/json.hpp>
 
@@ -81,8 +82,119 @@ void g16_walk(Json& n, const std::function<bool(Json&)>& visit) {
 
 }  // namespace
 
+// ---- a far pointer local held to one address of the data segment: its reads and writes are the place ---------------------------------
+
+int fold_pointers(Json& doc) {
+    // (the function's every use of each local: dereferenced, assigned as a statement of its own, or anything else)
+    struct Held {
+        std::set<std::int64_t> values;   // the addresses assigned
+        bool other = false;              // a use that is not `*p`, or an assignment of anything but a DS address
+        int derefs = 0;
+    };
+    std::map<std::string, Held> held;
+    bool ds_assigned = false;
+    std::set<std::string> plain_locals;   // (declared with nothing more than a name and a type: no frame slot of the build's)
+    const auto local_of = [](const Json& n) -> std::string {
+        if (!n.is_object() || n.value("node", "") != "Name" || !n.contains("sym") || !n["sym"].is_object() || n["sym"].value("kind", "") != "local") return {};
+        return n["sym"].value("name", "");
+    };
+    const auto far_to = [](const Json& n) -> const Json* {
+        if (!n.contains("type") || !n["type"].is_object() || n["type"].value("kind", "") != "ptr" || n["type"].value("space", "") != "far" ||
+            !n["type"].contains("to") || !n["type"]["to"].is_object())
+            return nullptr;
+        return &n["type"]["to"];
+    };
+    // `(T near DS *)k` through any cast: k
+    const auto ds_address = [](const Json& v) -> std::optional<std::int64_t> {
+        const Json* x = &v;
+        while (x->is_object() && x->value("node", "") == "Cast" && x->contains("x")) x = &(*x)["x"];
+        if (!x->is_object() || x->value("node", "") != "Lit" || !x->contains("value") || !(*x)["value"].is_number_integer() || !x->contains("type")) return std::nullopt;
+        const Json& t = (*x)["type"];
+        if (!t.is_object() || t.value("kind", "") != "ptr" || t.value("space", "") != "near" || t.value("seg", "") != "ds") return std::nullopt;
+        const std::int64_t k = (*x)["value"].get<std::int64_t>();
+        if (k <= 0 || k > 0xFFFF) return std::nullopt;
+        return k;
+    };
+    const auto plain_assign = [](const Json& st) -> const Json* {
+        if (!st.is_object() || st.value("node", "") != "ExprStmt" || !st.contains("expr") || !st["expr"].is_object()) return nullptr;
+        const Json& a = st["expr"];
+        if (a.value("node", "") != "Assign" || !a.contains("target") || !a.contains("value")) return nullptr;
+        if (a.contains("op") && a["op"].is_string() && !a["op"].get<std::string>().empty() && a["op"] != "=") return nullptr;
+        return &a;
+    };
+    std::function<void(const Json&)> scan = [&](const Json& n) {
+        if (n.is_array()) {
+            for (const Json& v : n) scan(v);
+            return;
+        }
+        if (!n.is_object()) return;
+        const std::string node = n.value("node", "");
+        if (node == "Local" && n.contains("sym") && n["sym"].is_object()) {
+            bool plain = true;
+            for (const auto& [k, v] : n.items()) plain = plain && (k == "node" || k == "sym" || k == "type" || k == "origin");
+            if (plain) plain_locals.insert(n["sym"].value("name", ""));
+            return;
+        }
+        if (const Json* a = plain_assign(n)) {
+            if (const std::string p = local_of((*a)["target"]); !p.empty()) {
+                if (const auto k = ds_address((*a)["value"]); k && far_to((*a)["target"]) != nullptr) held[p].values.insert(*k);
+                else held[p].other = true;
+                if (p == "unaff_DS") ds_assigned = true;
+                scan((*a)["value"]);
+                return;
+            }
+        }
+        if (node == "Assign" && n.contains("target") && local_of(n["target"]) == "unaff_DS") ds_assigned = true;
+        if (node == "Unary" && n.value("op", "") == "*" && !n.value("postfix", false) && n.contains("x"))
+            if (const std::string p = local_of(n["x"]); !p.empty() && far_to(n["x"]) != nullptr) {
+                ++held[p].derefs;
+                return;
+            }
+        if (const std::string p = local_of(n); !p.empty()) held[p].other = true;
+        for (const auto& [k, v] : n.items()) scan(v);
+    };
+    scan(doc);
+    if (ds_assigned) return 0;   // (the address was made far with DS as it was then: one segment only if DS never changes)
+    std::map<std::string, std::int64_t> fold;
+    for (const auto& [p, h] : held)
+        if (!h.other && h.values.size() == 1 && h.derefs > 0 && plain_locals.contains(p)) fold[p] = *h.values.begin();
+    if (fold.empty()) return 0;
+    int folded = 0;
+    // `*p` -> `*(T near DS *)k`; the assignments and the declaration go
+    std::function<void(Json&)> rewrite = [&](Json& n) {
+        if (n.is_array()) {
+            for (auto it = n.begin(); it != n.end();) {
+                bool gone = false;
+                if (const Json* a = plain_assign(*it)) gone = fold.contains(local_of((*a)["target"]));
+                if (it->is_object() && it->value("node", "") == "Local" && it->contains("sym") && (*it)["sym"].is_object())
+                    gone = gone || fold.contains((*it)["sym"].value("name", ""));
+                if (gone) {
+                    it = n.erase(it);
+                } else {
+                    rewrite(*it);
+                    ++it;
+                }
+            }
+            return;
+        }
+        if (!n.is_object()) return;
+        if (n.value("node", "") == "Unary" && n.value("op", "") == "*" && n.contains("x"))
+            if (const auto f = fold.find(local_of(n["x"])); f != fold.end()) {
+                const Json near = {{"kind", "ptr"}, {"space", "near"}, {"to", *far_to(n["x"])}, {"seg", "ds"}};
+                n["x"] = {{"node", "Cast"}, {"type", near},
+                          {"x", {{"node", "Lit"}, {"type", near}, {"value", f->second}, {"text", std::format("0x{:x}", f->second)}}}};
+                ++folded;
+                return;
+            }
+        for (auto& [k, v] : n.items()) rewrite(v);
+    };
+    rewrite(doc);
+    return folded;
+}
+
 void collect(const Json& doc, Uses& uses) {
     Json copy = doc;   // (the walk takes a mutable tree; nothing is changed)
+    fold_pointers(copy);   // (as the function will be written: a far pointer held to a global's address is the global)
     g16_walk(copy, [&](Json& n) {
         if (const auto p = g16_place(n)) ++uses[p->first][json::dump(*p->second, json::Style::Compact)];
         return false;
@@ -318,6 +430,90 @@ int name_tables(Json& doc, const Arrays& arrays, std::int64_t data_size) {
         ++named;
         return true;
     });
+    return named;
+}
+
+
+// ---- the data segment's addresses: MK_FP(DS, k) is the global at k ------------------------------------------------------------------
+
+int name_addresses(Json& doc, const Table& globals, const Arrays& arrays, std::int64_t data_size, const std::set<std::string>& prototyped,
+                   std::set<std::int64_t>& bytes) {
+    // (DS: the register on entry, unaff_DS, never assigned in the function -- the module's data segment)
+    bool ds_assigned = false, ss_assigned = false;
+    std::set<std::string> arrays_local;   // (the function's locals that are arrays)
+    std::function<void(const Json&)> scan = [&](const Json& n) {
+        if (n.is_object()) {
+            if (n.value("node", "") == "Assign" && n.contains("target") && n["target"].value("node", "") == "Name" &&
+                n["target"].value("sym", Json::object()).value("name", "") == "unaff_DS")
+                ds_assigned = true;
+            if (n.value("node", "") == "Assign" && n.contains("target") && n["target"].value("node", "") == "Name" &&
+                n["target"].value("sym", Json::object()).value("name", "") == "unaff_SS")
+                ss_assigned = true;
+            if (n.value("node", "") == "Local" && n.contains("type") && n["type"].value("kind", "") == "array")
+                arrays_local.insert(n.value("sym", Json::object()).value("name", ""));
+            for (const auto& [k, v] : n.items()) scan(v);
+        } else if (n.is_array()) {
+            for (const Json& v : n) scan(v);
+        }
+    };
+    scan(doc);
+    const auto is_reg = [](const Json& n, const char* reg) {
+        const Json* v = &n;
+        while (v->is_object() && v->value("node", "") == "Cast" && v->contains("x")) v = &(*v)["x"];
+        return v->is_object() && v->value("node", "") == "Name" && v->value("sym", Json::object()).value("kind", "") == "local" &&
+               v->value("sym", Json::object()).value("name", "") == reg;
+    };
+    const auto is_ds = [&](const Json& n) { return !ds_assigned && is_reg(n, "unaff_DS"); };
+    const auto is_ss = [&](const Json& n) { return !ss_assigned && is_reg(n, "unaff_SS"); };
+    const auto number = [](const Json& n) -> std::optional<std::int64_t> {
+        const Json* v = &n;
+        while (v->is_object() && v->value("node", "") == "Cast" && v->contains("x")) v = &(*v)["x"];
+        if (!v->is_object() || v->value("node", "") != "Lit" || !v->contains("value") || !(*v)["value"].is_number_integer()) return std::nullopt;
+        return (*v)["value"].get<std::int64_t>();
+    };
+    int named = 0;
+    // (only an argument of an import called by its prototype: the prototype's far pointer makes the near address far, with DS)
+    const auto mk_fp = [&](const Json& n) {
+        return n.is_object() && n.value("node", "") == "Call" && n.value("target", Json::object()).value("sym", Json::object()).value("name", "") == "MK_FP" &&
+               n.contains("args") && n["args"].is_array() && n["args"].size() == 2 && (is_ds(n["args"][0]) || is_ss(n["args"][0]));
+    };
+    std::function<void(Json&)> walk;
+    const auto address = [&](Json& n) {
+        if (is_ss(n["args"][0])) {   // MK_FP(SS, (int)a) -> a, the local array (or &x, a local's address): on the stack, which is SS
+            const Json& off = n["args"][1];
+            const Json* x = off.value("node", "") == "Cast" && off.contains("x") ? &off["x"] : &off;
+            const bool array = x->value("node", "") == "Name" && x->value("sym", Json::object()).value("kind", "") == "local" &&
+                               arrays_local.contains(x->value("sym", Json::object()).value("name", ""));
+            const bool addr = x->value("node", "") == "Unary" && x->value("op", "") == "&" && x->contains("x") && (*x)["x"].value("node", "") == "Name" &&
+                              (*x)["x"].value("sym", Json::object()).value("kind", "") == "local";
+            if (!array && !addr) return;
+            Json local = *x;
+            n = std::move(local);
+            ++named;
+            return;
+        }
+        const auto k = number(n["args"][1]);
+        if (!k || *k <= 0 || *k >= data_size) return;
+        // (a global or an array there keeps the MK_FP: its name is a near place, whose far conversion Watcom folds as a number -- 0:k)
+        if (globals.contains(*k) || arrays.contains(*k)) return;
+        bytes.insert(*k);
+        n = Json({{"node", "Name"}, {"type", {{"kind", "ptr"}, {"space", "far"}, {"to", {{"kind", "u8"}}}}},
+                  {"sym", {{"kind", "global"}, {"name", std::format("g_{:04x}", *k)}}}});
+        ++named;
+    };
+    walk = [&](Json& n) {
+        if (n.is_array()) {
+            for (Json& v : n) walk(v);
+            return;
+        }
+        if (!n.is_object()) return;
+        for (auto& [k, v] : n.items()) walk(v);
+        if (n.value("node", "") == "Call" && n.contains("args") && n["args"].is_array() &&
+            prototyped.contains(n.value("target", Json::object()).value("sym", Json::object()).value("name", "")))
+            for (Json& arg : n["args"])
+                if (mk_fp(arg)) address(arg);
+    };
+    walk(doc);
     return named;
 }
 

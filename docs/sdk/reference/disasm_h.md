@@ -62,7 +62,7 @@ const cb_arch* cb_arch_list(size_t* count);
 
 **Samples.** [samples/DisasmAnyCpu/main.c](../../../samples/DisasmAnyCpu/main.c)
 
-**Tests.** [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
+**Tests.** [src/sdk/sdk_engines_test.cpp](../../../src/sdk/sdk_engines_test.cpp), [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
 
 [The page of cb_arch_list](functions/cb_arch_list.md)
 
@@ -161,7 +161,7 @@ cb_status cb_disasm(const char* arch, const void* code, size_t size, uint64_t ad
 
 **Thread safety.** Any thread; calls for the same processor from several threads run side by side.
 
-**Samples.** [samples/DisasmAnyCpu/main.c](../../../samples/DisasmAnyCpu/main.c)
+**Samples.** [samples/DisasmAnyCpu/main.c](../../../samples/DisasmAnyCpu/main.c), [samples/Emulate/main.c](../../../samples/Emulate/main.c)
 
 **Tests.** [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
 
@@ -184,7 +184,7 @@ const cb_instruction* cb_instructions_data(const cb_instructions* instructions, 
 
 **Returns.** the first of count records the list owns, valid until cb_instructions_free; NULL when there are none.
 
-**Samples.** [samples/DisasmAnyCpu/main.c](../../../samples/DisasmAnyCpu/main.c)
+**Samples.** [samples/DisasmAnyCpu/main.c](../../../samples/DisasmAnyCpu/main.c), [samples/Emulate/main.c](../../../samples/Emulate/main.c)
 
 **Tests.** [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
 
@@ -206,7 +206,7 @@ void cb_instructions_free(cb_instructions* instructions);
 
 **Thread safety.** Any thread.
 
-**Samples.** [samples/DisasmAnyCpu/main.c](../../../samples/DisasmAnyCpu/main.c)
+**Samples.** [samples/DisasmAnyCpu/main.c](../../../samples/DisasmAnyCpu/main.c), [samples/Emulate/main.c](../../../samples/Emulate/main.c)
 
 **Tests.** [src/sdk/sdk_test.cpp](../../../src/sdk/sdk_test.cpp)
 

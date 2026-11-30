@@ -78,7 +78,7 @@ CB_TEST("translate.go_java.java_to_go_is_a_path_with_go_as_its_tool", [] {
     CB_CHECK(path != nullptr && tf::can_run(*path));
     CB_CHECK(path != nullptr && std::find(path->needs.begin(), path->needs.end(), "go") != path->needs.end());
     CB_CHECK(cap::find_language("go") != nullptr && cap::find_language("go")->back_end);
-    CB_CHECK(cap::find_path("csharp", "go") == nullptr);
+    CB_CHECK(cap::find_path("csharp", "go") != nullptr);   // (through the rule set csharp)
 });
 
 CB_TEST("translate.go_java.hello_and_static_methods", [] { gj_translates("Hello"); });

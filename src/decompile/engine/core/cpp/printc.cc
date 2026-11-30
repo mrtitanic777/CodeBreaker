@@ -1552,7 +1552,10 @@ void PrintC::push_integer(uintb val,int4 sz,bool sign,tagtype tag,
   }
   if (force_unsigned_token)
     t << 'U';			// Force unsignedness explicitly
-  if (force_sized_token)
+  // (an unsigned constant wider than an int is sized too: `x - 8U` with a 64-bit signed x is signed in C -- 8U is an unsigned
+  // int, converted to long long -- where the code compared unsigned; `8ULL` keeps the operation the 64-bit unsigned one it is)
+  // (8 bytes only for now: the 16-bit lanes' 4-byte unsigned constants are the same case, kept as they are until their gate runs)
+  if (force_sized_token || (force_unsigned_token && sz > 4 && sz > glb->types->getSizeOfInt()))
     t << sizeSuffix;
 
   pushAtom(Atom(t.str(),tag,EmitMarkup::const_color,op,vn,val));

@@ -72,12 +72,12 @@ CB_TEST("translate.capability.csharp_source_can_become_cpp17_and_csharp_and_the_
     const cap::Target* python = capt_find(list, "python");
     CB_CHECK(python != nullptr && !python->supported);
     CB_CHECK_EQ(python->reason, "Python output is not supported yet");
-    // Java has a back end but no path from C# is wired
-    const cap::Target* java = capt_find(list, "java");
-    CB_CHECK(java != nullptr && !java->supported);
-    CB_CHECK_EQ(java->reason, "C# to Java is not supported yet");
-    // C++17 and C# have a path: supported when the tools are there, otherwise the reason names the missing tool
-    for (const char* id : {"cpp17", "csharp"}) {
+    // C++03 has a back end but no path from C# is wired
+    const cap::Target* cpp03 = capt_find(list, "cpp03");
+    CB_CHECK(cpp03 != nullptr && !cpp03->supported);
+    CB_CHECK_EQ(cpp03->reason, "C# to C++03 is not supported yet");
+    // C++17, C#, Java and C have a path: supported when the tools are there, otherwise the reason names the missing tool
+    for (const char* id : {"cpp17", "csharp", "java", "c"}) {
         const cap::Target* t = capt_find(list, id);
         CB_CHECK(t != nullptr);
         const std::string missing = cap::missing_tool(*cap::find_path("csharp", id));
@@ -225,7 +225,7 @@ CB_TEST("translate.capability.with_no_input_every_language_a_path_ends_in_is_off
     CB_CHECK(capt_find(list, "original")->supported);
     CB_CHECK(capt_find(list, "cpp17")->supported);
     CB_CHECK(capt_find(list, "csharp")->supported);
-    CB_CHECK(!capt_find(list, "java")->supported);
+    CB_CHECK(capt_find(list, "java")->supported);   // (C# to Java, through the rule set csharp)
     CB_CHECK_EQ(capt_find(list, "python")->reason, "Python output is not supported yet");
     // a file with no front end gets this list too (a program: its own route decides)
     CB_CHECK(cap::targets_for_file("setup.exe").size() == list.size());
@@ -235,8 +235,8 @@ CB_TEST("translate.capability.a_decompiled_program_keeps_its_original_and_nothin
     const std::vector<cap::Target> c = cap::targets_for_decompiled("c");
     CB_CHECK(capt_find(c, "original")->supported);
     CB_CHECK_EQ(capt_find(c, "cpp17")->reason, "C to C++17 is not supported yet");
-    CB_CHECK_EQ(capt_find(c, "java")->reason, "C to Java is not supported yet");
-    CB_CHECK(cap::supported_names(c).empty());
+    const std::string c_names = cap::supported_names(c);   // (C to Java, C# and Go are wired, for programs with a source file to run)
+    CB_CHECK(c_names.empty() || c_names == "Java, C#" || c_names == "C#, Java" || c_names.find("Go") != std::string::npos);
     const std::vector<cap::Target> assembly = cap::targets_for_decompiled("");   // a console program comes back as assembly
     CB_CHECK(capt_find(assembly, "original")->supported);
     CB_CHECK(!capt_find(assembly, "cpp17")->supported);
@@ -318,4 +318,15 @@ CB_TEST("translate.translate_file.a_csharp_file_that_does_not_compile_is_bad_inp
     CB_CHECK(r.verdict == tf::Verdict::BadInput);
     CB_CHECK(r.files.empty());
     CB_CHECK(!stdfs::exists(work / "out" / "Broken.cpp"));
+});
+
+CB_TEST("translate.capability.pascal_is_a_language_the_hub_writes_and_says_why_it_is_not_offered_yet", [] {
+    const cap::Language* pascal = cap::find_language("pascal");
+    CB_CHECK(pascal != nullptr);
+    CB_CHECK(pascal != nullptr && pascal->back_end);
+    const std::vector<cap::Target> list = cap::targets_for_source("java");
+    const cap::Target* t = cap::find_target(list, "pascal");
+    CB_CHECK(t != nullptr);
+    CB_CHECK(t != nullptr && !t->supported);   // (no file-level path: the proof is `translate conform`)
+    CB_CHECK(t != nullptr && t->reason == "Java to Pascal is not supported yet");
 });

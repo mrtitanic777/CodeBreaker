@@ -1,0 +1,111 @@
+==== app.f90
+! written by CodeBreaker's Fortran back end
+program app
+    implicit none
+    integer, parameter :: Tag_InterfaceDefaultBasic_Square = 1
+    integer, parameter :: Tag_InterfaceDefaultBasic_Circle = 2
+    type :: Obj_InterfaceDefaultBasic_Shape
+        integer :: cb_tag = 0
+        integer(4) :: f_InterfaceDefaultBasic_Square_side = 0
+    end type Obj_InterfaceDefaultBasic_Shape
+    call cb_main()
+contains
+    recursive function InterfaceDefaultBasic_Shape_describe(self) result(r_)
+        type(Obj_InterfaceDefaultBasic_Shape), pointer :: self
+        character(len=:), allocatable :: r_
+        r_ = 'shape of area ' // cb_i(int(Dsp_InterfaceDefaultBasic_Shape_area(self), 8))
+        return
+    end function InterfaceDefaultBasic_Shape_describe
+
+    recursive subroutine InterfaceDefaultBasic_Square_init0(self, side)
+        type(Obj_InterfaceDefaultBasic_Shape), pointer :: self
+        integer(4), value :: side
+        self%f_InterfaceDefaultBasic_Square_side = side
+    end subroutine InterfaceDefaultBasic_Square_init0
+
+    recursive function InterfaceDefaultBasic_Square_new0(p0) result(r_)
+        integer(4), value :: p0
+        type(Obj_InterfaceDefaultBasic_Shape), pointer :: r_
+        allocate(r_)
+        r_%cb_tag = Tag_InterfaceDefaultBasic_Square
+        call InterfaceDefaultBasic_Square_init0(r_, p0)
+    end function InterfaceDefaultBasic_Square_new0
+
+    recursive function InterfaceDefaultBasic_Square_area(self) result(r_)
+        type(Obj_InterfaceDefaultBasic_Shape), pointer :: self
+        integer(4) :: r_
+        r_ = self%f_InterfaceDefaultBasic_Square_side * self%f_InterfaceDefaultBasic_Square_side
+        return
+    end function InterfaceDefaultBasic_Square_area
+
+    recursive subroutine InterfaceDefaultBasic_Circle_init0(self)
+        type(Obj_InterfaceDefaultBasic_Shape), pointer :: self
+    end subroutine InterfaceDefaultBasic_Circle_init0
+
+    recursive function InterfaceDefaultBasic_Circle_new0() result(r_)
+        type(Obj_InterfaceDefaultBasic_Shape), pointer :: r_
+        allocate(r_)
+        r_%cb_tag = Tag_InterfaceDefaultBasic_Circle
+        call InterfaceDefaultBasic_Circle_init0(r_)
+    end function InterfaceDefaultBasic_Circle_new0
+
+    recursive function InterfaceDefaultBasic_Circle_area(self) result(r_)
+        type(Obj_InterfaceDefaultBasic_Shape), pointer :: self
+        integer(4) :: r_
+        r_ = 3_4
+        return
+    end function InterfaceDefaultBasic_Circle_area
+
+    recursive function InterfaceDefaultBasic_Circle_describe(self) result(r_)
+        type(Obj_InterfaceDefaultBasic_Shape), pointer :: self
+        character(len=:), allocatable :: r_
+        r_ = 'circle'
+        return
+    end function InterfaceDefaultBasic_Circle_describe
+
+    recursive function Dsp_InterfaceDefaultBasic_Shape_area(self) result(r_)
+        type(Obj_InterfaceDefaultBasic_Shape), pointer :: self
+        integer(4) :: r_
+        select case (self%cb_tag)
+        case (Tag_InterfaceDefaultBasic_Circle)
+            r_ = InterfaceDefaultBasic_Circle_area(self)
+        case (Tag_InterfaceDefaultBasic_Square)
+            r_ = InterfaceDefaultBasic_Square_area(self)
+        end select
+    end function Dsp_InterfaceDefaultBasic_Shape_area
+
+    recursive function Dsp_InterfaceDefaultBasic_Shape_describe(self) result(r_)
+        type(Obj_InterfaceDefaultBasic_Shape), pointer :: self
+        character(len=:), allocatable :: r_
+        select case (self%cb_tag)
+        case (Tag_InterfaceDefaultBasic_Circle)
+            r_ = InterfaceDefaultBasic_Circle_describe(self)
+        case (Tag_InterfaceDefaultBasic_Square)
+            r_ = InterfaceDefaultBasic_Shape_describe(self)
+        end select
+    end function Dsp_InterfaceDefaultBasic_Shape_describe
+
+    recursive function unit() result(r_)
+        type(Obj_InterfaceDefaultBasic_Shape), pointer :: r_
+        r_ => InterfaceDefaultBasic_Square_new0(1_4)
+        return
+    end function unit
+
+    recursive subroutine cb_main()
+        type(Obj_InterfaceDefaultBasic_Shape), pointer :: a
+        type(Obj_InterfaceDefaultBasic_Shape), pointer :: b
+        a => InterfaceDefaultBasic_Square_new0(3_4)
+        b => InterfaceDefaultBasic_Circle_new0()
+        write(*, '(A)') Dsp_InterfaceDefaultBasic_Shape_describe(a)
+        write(*, '(A)') Dsp_InterfaceDefaultBasic_Shape_describe(b)
+        write(*, '(A)') Dsp_InterfaceDefaultBasic_Shape_describe(unit())
+    end subroutine cb_main
+
+    function cb_i(n) result(s)
+        integer(8), value :: n
+        character(len=:), allocatable :: s
+        character(len=24) :: b
+        write(b, '(I0)') n
+        s = trim(b)
+    end function cb_i
+end program app

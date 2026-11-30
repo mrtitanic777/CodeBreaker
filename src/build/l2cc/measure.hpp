@@ -17,6 +17,7 @@
 
 #include "build/x86cc/x86cc.hpp"
 #include "translate/ir.hpp"
+#include "translate/native_l2.hpp"
 
 namespace cb::build::l2cc {
 
@@ -27,6 +28,12 @@ struct BuiltFunction {
     std::string passed_text;                     // ... with the module's passes, as the back end wrote it for the build
     std::string text;                            // what the build compiled (after its own text passes), without the header's include
     std::vector<std::string> flags;              // the compiler's options for it (the file's name is added)
+    // What the C back end's passes wrote otherwise than the tree spells it (l2cc::Unit::handed), when the build kept it.
+    const std::vector<translate::native_l2::Handed>* handed = nullptr;
+    // What the build's own text passes wrote in place of a word of the function's text (l2cc::Unit::words): calls by address
+    // named, the unspecified AX result, addresses relocated.
+    std::map<std::string, std::string, std::less<>> words;
+    bool stand_in = false;   // the build's text did not compile and it compiled a stand-in instead: not the tree's, not tried
 };
 
 struct Spelling {
@@ -38,10 +45,13 @@ struct Measured {
     std::map<std::string, std::size_t> declined;    // what the lowering declined, how many
     std::map<std::string, std::size_t> rewritten;   // what made the final text other than the tree's, how many
     std::vector<std::string> differing;
+    std::map<std::string, std::vector<std::string>> functions;   // the functions declined or rewritten, by what
     double l2_ms = 0, text_ms = 0;                  // the compiles of those that are the same, each way
     std::size_t types_made = 0, types_read = 0;
     std::size_t same_rewritten = 0;   // of the same: statements the passes wrote otherwise, compiling to the same code as the tree's
     std::size_t own_heads = 0;   // of the same: with the head and locals of the build's text, not the tree's (the statements the same)
+    std::size_t with_handed = 0, handed = 0;   // of the same: built with nodes as the C back end's passes wrote them, and how many
+    std::size_t with_words = 0;   // of the same: built with words as the build's own text passes wrote them (BuiltFunction::words)
 };
 
 // The functions compiled both ways in `folder` (each in its own subfolder, removed after), each from a file of the same name and

@@ -84,6 +84,7 @@ struct Described {
     std::string found, platform;
     std::optional<std::string> lane;   // the platform's name when it has a lane
     std::string family;                // "gap" for a platform CodeBreaker has no lane for
+    std::string language;              // the source language of a native program, with its confidence (formats/language.hpp); empty when there is no program or nothing is established
 };
 
 // (title, cpu) of a program of a platform CodeBreaker has no lane for, told by its first 0x200 bytes and its extension.

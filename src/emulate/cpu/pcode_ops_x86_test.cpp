@@ -125,6 +125,29 @@ CB_TEST("emulate.pcode_ops_x86.pclmulqdq_multiplies_without_carries", [] {
     CB_CHECK_EQ(static_cast<unsigned>(out[8]), 1u);   // bit 64
 });
 
+// A shift by a count held in a register reads the lower quadword only: the upper quadword of an XMM count is not part of the count.
+CB_TEST("emulate.pcode_ops_x86.a_vector_shift_count_is_the_lower_quadword", [] {
+    Rig rig;
+    Octets a(16, 0), count(16, 0);
+    a[0] = 0x01;
+    a[8] = 0x03;
+    count[0] = 4;
+    count[8] = 0xff;   // not part of the count
+    count[15] = 0x80;
+    Octets out = rig.call("psllq", {a, count}, 16);
+    CB_CHECK_EQ(out.size(), 16u);
+    if (out.size() != 16) return;
+    CB_CHECK_EQ(static_cast<unsigned>(out[0]), 0x10u);
+    CB_CHECK_EQ(static_cast<unsigned>(out[8]), 0x30u);
+    count.assign(16, 0);
+    count[1] = 1;   // 256: past the lane, every lane clears
+    count[8] = 0x01;
+    out = rig.call("psllq", {a, count}, 16);
+    CB_CHECK_EQ(out.size(), 16u);
+    if (out.size() != 16) return;
+    for (const auto b : out) CB_CHECK_EQ(static_cast<unsigned>(b), 0u);
+});
+
 // Intel's string compares (SDM, PCMPISTRI): the immediate's fields and the flags.
 CB_TEST("emulate.pcode_ops_x86.string_compares_find_what_the_manual_says", [] {
     Rig rig;

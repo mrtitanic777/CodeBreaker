@@ -34,6 +34,7 @@
 #include <optional>
 #include <set>
 #include <span>
+#include <utility>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -215,7 +216,18 @@ struct MsvcBuild {
     std::vector<std::string> cflags;
     std::vector<std::string> link_flags;
     std::string key;
+    // A C++ program: every function compiled as C++ (each text binds its C name to itself: decompile/c_text as_cpp_function); a
+    // function the compiler rejects is repaired where it names the type it wanted (cpp_repair) and compiled again, and one it
+    // still rejects is compiled as the C it was. Otherwise only a method (`Class::member`) is C++.
+    bool cplusplus = false;
 };
+
+// A C++ function's text with a cast where the compiler said a value could not be given as the type it wanted: `{line, "C2440:
+// '=': cannot convert from 'A' to 'T'"}` (or 'initializing', 'return') makes that line's statement `lhs = (T)(rhs);` (`return
+// (T)(value);`). Nothing when no error is one it can repair.
+std::optional<std::string> cpp_repair(std::string_view text, std::span<const std::pair<std::size_t, std::string>> errors);
+// The C a C++ function's text was (as_cpp_function undone): its C name not bound, `(*)(...)` back to `(*)()`.
+std::string cpp_as_c(std::string_view text);
 
 struct Import16 {
     std::string module;
@@ -362,8 +374,10 @@ public:
                                std::span<const std::string> order, std::span<const std::string> externs,
                                const std::filesystem::path& outdir, std::uint64_t base, std::optional<int> jobs = std::nullopt);
     // An x64 module's functions, one object each, linked into one DLL at `base` (fixed there: it is run beside the original).
+    // `cplusplus`: the program was written in C++ (MsvcBuild::cplusplus).
     BuiltPowerPc build_x64(const X64Tools& tools, std::string_view header, const Texts& texts, std::span<const std::string> order,
-                           const std::filesystem::path& outdir, std::uint64_t base, std::optional<int> jobs = std::nullopt);
+                           const std::filesystem::path& outdir, std::uint64_t base, std::optional<int> jobs = std::nullopt,
+                           bool cplusplus = false);
     // What both are: every function compiled on its own by a Microsoft compiler, the rejected ones replaced by stand-ins, `externs`
     // each a function of its own that does nothing, and one DLL linked at `base`.
     BuiltPowerPc build_msvc(const MsvcBuild& tools, std::string_view header, const Texts& texts, std::span<const std::string> order,

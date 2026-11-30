@@ -395,7 +395,10 @@ void Writer::try_stmt(const ir::Try& t) {
             const auto* cls = class_of(ct->types[0]);
             if (cls == nullptr) decline("catch", "a catch of a type that is not a class");
             const std::string var = ct->sym ? ident(ct->sym->name) : "cs_e" + std::to_string(temp_++);
-            line(prefix + " (auto " + var + " = cs::catch_as<" + class_text(*cls) + ">(" + thrown + ")) {");
+            const std::string caught = "auto " + var + " = cs::catch_as<" + class_text(*cls) + ">(" + thrown + ")";
+            // `catch ... when (cond)`: the clause takes the exception only when the filter holds, else the next clause is tried
+            if (ct->filter != nullptr) line(prefix + " (" + caught + "; " + var + " && " + expr(ct->filter) + ") {");
+            else line(prefix + " (" + caught + ") {");
             ++indent_;
             body(ir::Suite{ct->body});
             --indent_;

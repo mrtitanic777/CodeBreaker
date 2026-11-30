@@ -1,0 +1,8 @@
+0: other four
+1: one two
+2: two
+3: three other four
+4: four
+5: other four
+1 2 -1
+vowel consonant space

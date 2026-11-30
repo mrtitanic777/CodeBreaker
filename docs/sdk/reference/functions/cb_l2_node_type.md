@@ -1,0 +1,24 @@
+[The reference](../README.md) · [l2.h](../l2_h.md)
+
+# cb_l2_node_type
+
+`l2.h` · function · since 0.3
+
+The type of an expression (or of what a declaration declares, where L2 keeps one on the node), as L2 writes it
+
+```c
+const char* cb_l2_node_type(const cb_l2_node* node);
+```
+
+("i32", "u8*", "void").
+
+| Parameter | |
+|---|---|
+| `node` | the node. |
+
+**Returns.** a string the document owns; "" when the node has no type, or for a NULL node.
+
+**Thread safety.** The document's thread.
+
+**Tests.** [src/sdk/sdk_engines_test.cpp](../../../../src/sdk/sdk_engines_test.cpp)
+

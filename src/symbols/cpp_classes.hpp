@@ -181,6 +181,26 @@ using cpp_classes::BaseClass;
 // Read the classes an x64 image's run-time type information holds. Empty for an image that is not x64 or has none.
 Classes find_classes(const formats::pe::Image& image);
 
+// Was the program written in C++? What Visual C++ leaves only in C++: run-time type information (`classes`), the C++ standard
+// library (MSVCP*.dll), C++ exception handling (__CxxFrameHandler*, _CxxThrowException), a decorated C++ name (`?name@...`)
+// imported or exported. A game built without RTTI (Unreal Engine's default) still has the others.
+bool written_in_cpp(const formats::pe::Image& image, const Classes& classes);
+
 }  // namespace x64
+
+// ---- an x86 (32-bit) Windows program -----------------------------------------------------------------------------------------
+
+namespace x86 {
+
+using VTable = BasicVTable<std::uint32_t>;
+using Class = BasicClass<std::uint32_t>;
+using Classes = BasicClasses<std::uint32_t>;
+using cpp_classes::BaseClass;
+
+// Read the classes a 32-bit x86 image's run-time type information holds (the records' refs are addresses, not RVAs; a table's
+// locator pointer is the word before it). Empty for an image that is not x86 or has none.
+Classes find_classes(const formats::pe::Image& image);
+
+}  // namespace x86
 
 }  // namespace cb::symbols::cpp_classes

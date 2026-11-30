@@ -603,6 +603,8 @@ void describe_other(const std::filesystem::path& path, const DescribeHooks& hook
     d.ok = true;
 }
 
+void describe_executable(Bytes data, Description& d);
+
 }  // namespace
 
 // ---- the vocabulary ------------------------------------------------------------------------------------------------
@@ -688,13 +690,47 @@ Description describe(const std::filesystem::path& path, const DescribeHooks& hoo
         d.notes.push_back(std::format("cannot be read: {}", e.what()));
         return d;
     }
-    const std::optional<detect::NewHeader> sig = detect::new_header(ByteView(data));
-    if (!sig) {  // not an executable: what it is, from its header
+    if (!detect::new_header(ByteView(data))) {  // not an executable: what it is, from its header
         data.clear();
         data.shrink_to_fit();
         describe_other(path, hooks, d);
         return d;
     }
+    describe_executable(std::move(data), d);
+    return d;
+}
+
+Description describe(Bytes data, std::string_view name) {
+    Description d;
+    d.path = std::string(name);
+    d.name = text::lower(name);
+    if (detect::new_header(ByteView(data))) {
+        describe_executable(std::move(data), d);
+        return d;
+    }
+    // not an executable: what it is, from its bytes and its name (as describe_other, without the hooks that read a file)
+    d.size = data.size();
+    const std::vector<detect::Detected> found = detect::identify(ByteView(data), d.name);
+    if (found.empty()) {
+        d.notes.emplace_back("not a format CodeBreaker recognises");
+        return d;
+    }
+    const detect::Detected& m = found.front();
+    d.format = m.format;
+    d.kind = m.family;
+    d.facts = {{"format", m.format},
+               {"type", m.detail},
+               {"family", m.family},
+               {"read with", m.command.empty() ? "(nothing yet)" : "codebreaker " + m.command}};
+    d.ok = true;
+    return d;
+}
+
+namespace {
+
+// An MZ-family executable, read whole into `d` (whose path and name are set).
+void describe_executable(Bytes data, Description& d) {
+    const std::optional<detect::NewHeader> sig = detect::new_header(ByteView(data));
     d.size = data.size();
     d.format = *sig == detect::NewHeader::None ? "MZ" : detect::signature_text(*sig);
     d.kind = detect::lane_name(detect::lane_of(*sig));
@@ -713,8 +749,9 @@ Description describe(const std::filesystem::path& path, const DescribeHooks& hoo
     } catch (const std::exception& e) {  // the header itself is damaged
         d.notes.push_back(std::string(e.what()).substr(0, 120));
     }
-    return d;
 }
+
+}  // namespace
 
 // ---- the document ----------------------------------------------------------------------------------------------------
 namespace {

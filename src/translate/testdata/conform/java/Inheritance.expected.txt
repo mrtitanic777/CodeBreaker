@@ -1,0 +1,11 @@
+Animal(dog)
+dog has 4 legs
+Animal(sparrow)
+Bird(sparrow)
+sparrow has 2 legs and flies
+Animal(penguin)
+Bird(penguin)
+Penguin()
+penguin has 2 legs and walks
+true
+false

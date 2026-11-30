@@ -162,6 +162,11 @@ V dispatch(const std::string& fn, const V& args, V& facts_seen, Docs& docs) {
     if (fn == "function") {
         facts_seen = arg(args, 3);
         const X doc = docs.node(arg(args, 0));
+        if (py::truthy(arg(args, 4))) {   // (and what the writer wrote otherwise than the tree spells it)
+            V handed;
+            std::string text = function(doc, arg(args, 1), arg(args, 2), facts_seen, &handed);
+            return V::tuple({V(text), facts_out(facts_seen), handed});
+        }
         std::string text = function(doc, arg(args, 1), arg(args, 2), facts_seen);
         return V::tuple({V(text), facts_out(facts_seen)});
     }

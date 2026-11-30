@@ -131,6 +131,7 @@ void Writer::write_members_in_class(const ClassInfo& c, const std::string& self)
                     line(c.cname + "(" + params_text(md->params, md->sym) + ");");
                 } else if (kind == "static_init") {
                     line("static void cs_static_init();");
+                    line("static void cs_ensure_static() { static bool cs_done = false; if (cs_done) return; cs_done = true; cs_static_init(); }");
                 } else if (kind == "method") {
                     const bool is_static = cc_static(md->mods, md->sym);
                     const bool virt = !is_static && !value_class && (c.is_interface || cc_has(md->mods, "virtual") || cc_has(md->mods, "abstract") || cc_has(md->mods, "override"));
@@ -163,6 +164,15 @@ void Writer::write_members_in_class(const ClassInfo& c, const std::string& self)
     if (!c.is_struct && !c.is_interface) {
         std::string q = d.qname.value_or(c.cname);
         line("std::u16string cs_type_name() const override { return " + u16_literal_text(q) + "; }");
+    }
+    if (c.is_struct) {   // a struct that overloads == is compared by it where C++ asks (a boxed one's Equals)
+        for (Node* m : d.members) {
+            const auto* md = ir::get<ir::MethodDecl>(m);
+            if (md != nullptr && md->name.value_or("") == "op_Equality" && md->params.size() == 2) {
+                line("friend bool operator==(const " + self + "& a, const " + self + "& b) { return " + self + "::op_Equality(a, b); }");
+                break;
+            }
+        }
     }
     if (cc_has_field_inits(d)) line("void cs_init_fields();");
     if (!cc_has_ctor(d) && !c.is_interface && cc_has_field_inits(d)) line(c.cname + "();");
@@ -256,6 +266,7 @@ void Writer::write_method_body(const ClassInfo& c, const ir::MethodDecl& m, cons
         std::string head = template_head(c, m.typeparams);
         head += (is_static_init ? "void" : type(m.ret)) + " " + self + "::" + (is_static_init ? "cs_static_init" : ident(m.name.value())) + "(" + params_text(m.params, m.sym) + ")";
         open(head);
+        if (m.kind.value_or("") == "method" && m.sym && m.sym->is_static && cc_has_static_ctor(*c.decl)) line("cs_ensure_static();");   // the first use of the class runs its static constructor
         // An iterator or async method returns at once with an object that holds its body, which runs on a coroutine (csrt.hpp, cs::Coroutine) as
         // far as the consumer or the awaited task lets it: the body is a lambda that has copies of the parameters and the object.
         const bool iterator = std::ranges::find(m.mods, "iterator") != m.mods.end();
@@ -334,6 +345,7 @@ void Writer::write_ctor_body(const ClassInfo& c, const ir::MethodDecl& m) {
         }
         const std::string head = template_head(c) + self + "::" + c.cname + "(" + params_text(m.params, m.sym) + ")" + init;
         open(head);
+        if (cc_has_static_ctor(*c.decl)) line("cs_ensure_static();");
         for (Node* p : m.params) {
             const auto* pa = ir::get<ir::Param>(p);
             if (boxed_.contains(sym_key(*pa->sym))) line("auto " + ident(pa->sym->name) + " = std::make_shared<" + type(pa->type) + ">(std::move(" + ident(pa->sym->name) + "__in));");

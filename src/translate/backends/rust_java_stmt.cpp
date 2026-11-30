@@ -248,7 +248,7 @@ void Writer::looped(Target t, const ir::Suite& body, std::string_view header, bo
     t.kind = Target::Kind::Loop;
     t.tries = tries_;
     t.label = "l" + std::to_string(++labels_);
-    if (t.java) t.label = *t.java;
+    if (t.java) t.label = rust_emit::label(*t.java);   // (a Java label may be a Rust keyword: loop, block, static)
     t.has_cont = wrap_cont;
     t.cont = "c" + std::to_string(labels_);
     t.labeled_block = false;

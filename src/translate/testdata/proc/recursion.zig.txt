@@ -1,0 +1,47 @@
+==== app.zig
+// written by CodeBreaker's Zig back end
+const std = @import("std");
+
+fn fact(n: i32) i64 {
+    return (if (n <= 1) 1 else @as(i64, n) *% fact(n -% 1));
+}
+
+fn fib(n: i32) i32 {
+    return (if (n < 2) n else fib(n -% 1) +% fib(n -% 2));
+}
+
+fn even(n: i32) bool {
+    return (n == 0) or odd(n -% 1);
+}
+
+fn odd(n: i32) bool {
+    return (n != 0) and even(n -% 1);
+}
+
+fn hanoi(n: i32, from: u16, to: u16, via: u16) i32 {
+    if (n == 0) {
+        return 0;
+    }
+    return (hanoi(n -% 1, from, via, to) +% 1) +% hanoi(n -% 1, via, to, from);
+}
+
+fn sum(a: []i32, i: i32) i32 {
+    return (if (i == @as(i32, @intCast(a.len))) 0 else a[@as(usize, @intCast(i))] +% sum(a, i +% 1));
+}
+
+fn depth(n: i32) i32 {
+    return (if (n == 0) 0 else 1 +% depth(n -% 1));
+}
+
+fn cb_main() void {
+    std.debug.print("{d}\n", .{fact(20)});
+    std.debug.print("{d}\n", .{fib(20)});
+    std.debug.print("{s} {s} {s}\n", .{if (even(10)) "true" else "false", if (odd(7)) "true" else "false", if (even(7)) "true" else "false"});
+    std.debug.print("{d}\n", .{hanoi(10, 97, 99, 98)});
+    std.debug.print("{d}\n", .{sum(blk0: { const t = std.heap.page_allocator.alloc(i32, 5) catch unreachable; t[0] = 1; t[1] = 2; t[2] = 3; t[3] = 4; t[4] = 5; break :blk0 t; }, 0)});
+    std.debug.print("{d}\n", .{depth(3000)});
+}
+
+pub fn main() void {
+    cb_main();
+}

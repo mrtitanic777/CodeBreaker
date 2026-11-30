@@ -3,6 +3,7 @@
 #include "build/source_form.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <format>
 
 #include "core/fs.hpp"
@@ -110,6 +111,8 @@ std::string rename_identifiers(std::string_view text, const std::map<std::string
     return out;
 }
 
+// The identifiers a text uses, but a structure's members (after `.` or `->`, or between a struct's braces): those are a name space of
+// their own, and a local may have a member's name (lpMem->hf beside a local hf).
 void identifiers_of(std::string_view text, std::set<std::string>& out) {
     std::size_t i = 0;
     while (i < text.size()) {
@@ -119,7 +122,30 @@ void identifiers_of(std::string_view text, std::set<std::string>& out) {
         }
         std::size_t e = i + 1;
         while (e < text.size() && sf_ident_char(text[e])) ++e;
-        out.emplace(text.substr(i, e - i));
+        const std::string_view word = text.substr(i, e - i);
+        std::size_t b = i;
+        while (b > 0 && (text[b - 1] == ' ' || text[b - 1] == '	')) --b;
+        const bool member = (b > 0 && text[b - 1] == '.') || (b > 1 && text[b - 1] == '>' && text[b - 2] == '-');
+        if (!member) out.emplace(word);
+        if (word == "struct") {   // struct [name] { members }: the name, not its members
+            std::size_t k = e;
+            while (k < text.size() && std::isspace(static_cast<unsigned char>(text[k]))) ++k;
+            if (k < text.size() && sf_ident_start(text[k])) {
+                std::size_t ke = k + 1;
+                while (ke < text.size() && sf_ident_char(text[ke])) ++ke;
+                out.emplace(text.substr(k, ke - k));
+                k = ke;
+                while (k < text.size() && std::isspace(static_cast<unsigned char>(text[k]))) ++k;
+            }
+            if (k < text.size() && text[k] == '{') {
+                int depth = 0;
+                for (; k < text.size(); ++k) {
+                    if (text[k] == '{') ++depth;
+                    else if (text[k] == '}' && --depth == 0) break;
+                }
+                e = k < text.size() ? k + 1 : k;
+            }
+        }
         i = e;
     }
 }
@@ -297,17 +323,7 @@ SourceForm write(const Input& in) {
         const bool c = p.made->source.ends_with(".c");
         const std::string source = written + (c ? ".c" : ".asm");
         std::string body = rename_identifiers(p.made->text, form.renamed);
-        // its locals by what they hold (in its text alone: they are its own)
-        if (const auto fn = in.stem_function.find(p.stem); c && fn != in.stem_function.end()) {
-            if (const auto planned = in.locals.find(fn->second); planned != in.locals.end()) {
-                std::set<std::string> here = taken;
-                identifiers_of(body, here);
-                const std::map<std::string, std::string> locals = free_renames(planned->second, here);
-                body = rename_identifiers(body, locals);
-                form.named_locals += locals.size();
-            }
-        }
-        // an export's parameters by the SDK's names (in its text alone: they are its own)
+        // an export's parameters by the SDK's names (in its text alone: they are its own; first, as they are read as the decompiler's a<N>)
         if (const auto fn = in.stem_function.find(p.stem); c && fn != in.stem_function.end()) {
             if (const auto declared = in.parameters.find(fn->second); declared != in.parameters.end()) {
                 const auto renamed = form.renamed.find(fn->second);
@@ -318,6 +334,16 @@ SourceForm write(const Input& in) {
                 body = rename_identifiers(body, params);
                 form.named_parameters += params.size();
                 if (!params.empty()) form.parameters_named[fn->second] = params;
+            }
+        }
+        // its locals and the parameters the SDK's header does not name, by what they hold or are passed as (in its text alone)
+        if (const auto fn = in.stem_function.find(p.stem); c && fn != in.stem_function.end()) {
+            if (const auto planned = in.locals.find(fn->second); planned != in.locals.end()) {
+                std::set<std::string> here = taken;
+                identifiers_of(body, here);
+                const std::map<std::string, std::string> locals = free_renames(planned->second, here);
+                body = rename_identifiers(body, locals);
+                form.named_locals += locals.size();
             }
         }
         fs::write_text(form.folder / source, body);

@@ -45,6 +45,9 @@ struct Function {
     // the opcode and registers are still compared).
     std::vector<std::uint32_t> ignore;
     std::uint32_t at = 0;              // where it starts in its section (nonzero: it is entered by falling into it)
+    // x86 (32 and 64 bit): the fields a relocation fills with the address of a symbol, relative to the next instruction (a call or a jump): where in
+    // `code` the four bytes are, and the symbol's name as the object spells it. What a thin wrapper calls is what tells it from another one's.
+    std::vector<std::pair<std::uint32_t, std::string>> calls;
     friend bool operator==(const Function&, const Function&) = default;
 };
 

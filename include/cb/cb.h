@@ -12,8 +12,12 @@
  * into the library's own structures (valid while the handle that gave them is open), and cb_string values the caller frees with
  * cb_string_free. Text is UTF-8 everywhere, paths included. cb.hpp wraps it for C++ (RAII handles, std::string_view, std::span).
  *
+ * A call that may take long takes a cb_work: a progress callback and a cb_cancel token, both optional.
+ *
  * The other headers: binary.h (open any file), disasm.h (instructions of any described CPU), decompile.h (a function or a module
- * as C). Include them one by one, or include cb.hpp for all of them.
+ * as C), judge.h (a function's verdict: the rebuilt function run beside the original), l2.h (a function as an L2 document, walked),
+ * translate.h (a source file to another language), emulate.h (a CPU from its description: memory, registers, run, trace). Include
+ * them one by one, or include cb.hpp for all of them.
  */
 #ifndef CB_CB_H
 #define CB_CB_H
@@ -50,7 +54,8 @@ typedef enum cb_status {
     CB_ERROR_UNSUPPORTED = 6,      /* the input is understood, but this does not do that with it yet */
     CB_ERROR_TOOL = 7,             /* a program CodeBreaker runs (the native decompiler) failed */
     CB_ERROR_BUFFER_TOO_SMALL = 8, /* a caller-owned buffer is too small; the call said how much is needed */
-    CB_ERROR_INTERNAL = 9          /* a bug in CodeBreaker: please report it with the message */
+    CB_ERROR_INTERNAL = 9,         /* a bug in CodeBreaker: please report it with the message */
+    CB_ERROR_CANCELLED = 10        /* the call stopped early because its cb_work said to (since 0.2) */
 } cb_status;
 
 /** cb_version: the version of the library that is loaded, as CB_SDK_MAKE_VERSION makes it.
@@ -140,6 +145,69 @@ typedef struct cb_string {
  * @since 0.1
  */
 CB_API void cb_string_free(cb_string* string);
+
+/** cb_cancel: a token that asks long calls to stop. Opaque; cb_cancel_create makes one, cb_cancel_free frees it.
+ * @since 0.2
+ */
+typedef struct cb_cancel cb_cancel;
+
+/** cb_cancel_create: a new token, not yet asking anything to stop.
+ * @param out receives the token; free it with cb_cancel_free. Left NULL when the call fails.
+ * @return CB_OK; CB_ERROR_INVALID_ARGUMENT for a NULL out.
+ * @ownership The caller owns the token, and keeps it until no call that was given it is running.
+ * @threads Any thread, at any time (cb_init is not needed).
+ * @since 0.2
+ */
+CB_API cb_status cb_cancel_create(cb_cancel** out);
+
+/** cb_cancel_request: ask every call that was given this token to stop. A call sees it at its next step and returns
+ * CB_ERROR_CANCELLED; what it finished before is kept (the decompiler's and the judge's results stay in the state folder, so asking
+ * again goes on from there). The token stays cancelled.
+ * @param cancel NULL (nothing happens), or a token.
+ * @threads Any thread, at any time, also while calls are using the token.
+ * @since 0.2
+ */
+CB_API void cb_cancel_request(cb_cancel* cancel);
+
+/** cb_cancel_requested: whether cb_cancel_request was called on the token.
+ * @return 1 when it was, else 0 (also for a NULL token).
+ * @threads Any thread, at any time.
+ * @since 0.2
+ */
+CB_API int cb_cancel_requested(const cb_cancel* cancel);
+
+/** cb_cancel_free: free a token.
+ * @param cancel NULL (nothing happens), or a token no running call is using.
+ * @threads Any thread.
+ * @since 0.2
+ */
+CB_API void cb_cancel_free(cb_cancel* cancel);
+
+/** cb_progress_fn: told how far a long call is. `step` names what it is doing ("decompile", "build", "judge", "analyze"); `done` of
+ * `total` are counted in that step's own units (functions, files); total is 0 when it is not known. Return 0 to go on, anything else
+ * to stop the call as cb_cancel_request would.
+ * @since 0.2
+ */
+typedef int (*cb_progress_fn)(void* user, const char* step, uint64_t done, uint64_t total);
+
+/** cb_work: how a long call reports and stops. Make one with CB_WORK_INIT and set what you need.
+ * @field struct_size sizeof(cb_work).
+ * @field progress NULL, or called from the thread that made the call, at its start, about once a second while it works, and at its end.
+ * @field user handed to progress.
+ * @field cancel NULL, or a token that stops the call.
+ * @since 0.2
+ */
+typedef struct cb_work {
+    uint32_t struct_size;
+    cb_progress_fn progress;
+    void* user;
+    cb_cancel* cancel;
+} cb_work;
+
+/** CB_WORK_INIT: the defaults of cb_work (no progress, no token).
+ * @since 0.2
+ */
+#define CB_WORK_INIT {sizeof(cb_work), NULL, NULL, NULL}
 
 /** cb_binary: an open file of any format CodeBreaker reads (binary.h). Opaque; cb_binary_open makes one, cb_binary_close frees it.
  * @since 0.1

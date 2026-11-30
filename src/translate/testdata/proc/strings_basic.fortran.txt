@@ -1,0 +1,73 @@
+==== app.f90
+! written by CodeBreaker's Fortran back end
+program app
+    implicit none
+    character(len=:), allocatable :: greeting
+    call cb_main()
+contains
+    recursive function pad(s, n) result(r_)
+        character(len=*) :: s
+        integer(4), value :: n
+        character(len=:), allocatable :: r_
+        character(len=:), allocatable :: r
+        integer(4) :: i
+        r = s
+        i = len(s)
+        do while (i < n)
+            r = r // '.'
+            i = i + 1
+        end do
+        r_ = r
+        return
+    end function pad
+
+    recursive function describe(n) result(r_)
+        integer(4), value :: n
+        character(len=:), allocatable :: r_
+        if (mod(n, 2_4) == 0_4) then
+            r_ = 'even'
+            return
+        end if
+        r_ = 'odd'
+        return
+    end function describe
+
+    recursive function same(a, b) result(r_)
+        character(len=*) :: a
+        character(len=*) :: b
+        logical :: r_
+        r_ = (a == b)
+        return
+    end function same
+
+    recursive subroutine cb_main()
+        character(len=:), allocatable :: s
+        character(len=:), allocatable :: acc
+        integer(4) :: i
+        character(len=:), allocatable :: t
+        greeting = 'hello'
+        write(*, '(A)') greeting // ', world ' // cb_i(int(42_4, 8))
+        s = pad('ab', 5_4)
+        write(*, '(A)') s // '|' // cb_i(int(len(s), 8))
+        write(*, '(A)') trim(merge('true ', 'false', same('x', 'x'))) // ' ' // trim(merge('true ', 'false', same('x', 'y')))
+        acc = ''
+        i = 0_4
+        do while (i < 5_4)
+            acc = acc // cb_i(int(i, 8))
+            i = i + 1
+        end do
+        write(*, '(A)') acc // ' ' // cb_i(int(len(acc), 8))
+        write(*, '(A)') describe(7_4) // ' ' // describe(10_4)
+        t = greeting
+        t = t // '!'
+        write(*, '(A)') t // ' ' // trim(merge('true ', 'false', (t == greeting)))
+    end subroutine cb_main
+
+    function cb_i(n) result(s)
+        integer(8), value :: n
+        character(len=:), allocatable :: s
+        character(len=24) :: b
+        write(b, '(I0)') n
+        s = trim(b)
+    end function cb_i
+end program app

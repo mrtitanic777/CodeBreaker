@@ -175,6 +175,7 @@ struct Item16 {
     std::shared_ptr<const globals16::Table> ds_globals;   // the module's data-segment globals by name
     std::shared_ptr<const globals16::Arrays> ds_arrays;   // ... and its arrays
     std::shared_ptr<const structs16::Structs> structs;    // ... and the structures behind its tables
+    std::shared_ptr<const structs16::ParamTypes> param_types;   // the SDK's parameter types of the imports called by prototype
     std::int64_t ds_size = 0;
     std::shared_ptr<const std::map<std::string, std::string>> import_names;   // {import symbol: its real name}
     std::shared_ptr<const calls16::Signatures> pascal_calls;                  // the imports called in the SDK's order
@@ -212,6 +213,7 @@ Written16 w16_write(Services& services, const SegmentImages& images, const std::
     facts.ds_globals = item.ds_globals;
     facts.ds_arrays = item.ds_arrays;
     facts.structs = item.structs;
+    facts.param_types = item.param_types;
     facts.ds_size = item.ds_size;
     facts.import_names = item.import_names;
     facts.pascal_calls = item.pascal_calls;
@@ -388,18 +390,35 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         sdk_declared = std::make_shared<const calls16::Signatures>(known);
         pascal_calls = std::make_shared<const calls16::Signatures>(calls16::decide(known, uses));
     }
+    // (the prototypes' parameter types of the imports called the SDK's way, which the calls are then in the order of)
+    std::shared_ptr<const structs16::ParamTypes> param_types;
+    if (pascal_calls) {
+        structs16::ParamTypes params;
+        for (const auto& [symbol, sig] : *pascal_calls)
+            if (const auto declared_at = d.import_declared.find(symbol); declared_at != d.import_declared.end()) {
+                std::vector<std::string> types;
+                for (const auto& [type, pname] : declared_at->second.parameters) types.push_back(type);
+                params.emplace(symbol, std::move(types));
+            }
+        param_types = std::make_shared<const structs16::ParamTypes>(std::move(params));
+    }
     // the structures behind the data segment's tables of handles, from each function as it will be written up to them (structs16)
     std::shared_ptr<const structs16::Structs> structs;
     if (ds_arrays && !ds_arrays->empty()) {
         structs16::Uses fields;
+        const structs16::ParamTypes params = param_types ? *param_types : structs16::ParamTypes();
         for (const auto& [va, name] : by_va)
             if (const auto it = d.notes.find(name); it != d.notes.end() && it->second.l2 != nullptr) {
                 Json doc = translate::l2::to_json(*it->second.l2);
-                if (ds_globals) globals16::name(doc, *ds_globals);
+                if (ds_globals) {
+                    globals16::fold_pointers(doc);
+                    globals16::name(doc, *ds_globals);
+                }
                 globals16::name_tables(doc, *ds_arrays, ds_size);
                 farptr16::merge_parameters(doc, sdk_declared.get(), called_inside.get());
+                calls16::order(doc, *pascal_calls);   // (as the function will be written: the calls in the SDK's order)
                 farptr16::join(doc);
-                structs16::collect(doc, d.import_names, fields);
+                structs16::collect(doc, d.import_names, fields, &params);
             }
         structs = std::make_shared<const structs16::Structs>(structs16::decide(fields));
     }
@@ -425,6 +444,7 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         item.ds_globals = ds_globals;
         item.ds_arrays = ds_arrays;
         item.structs = structs;
+        item.param_types = param_types;
         item.ds_size = ds_size;
         item.import_names = import_names;
         item.pascal_calls = pascal_calls;
@@ -445,6 +465,12 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
             for (const std::string& s : misfits) fewer.erase(s);
             pascal_calls = std::make_shared<const calls16::Signatures>(std::move(fewer));
             for (Item16& item : items) item.pascal_calls = pascal_calls;
+            if (param_types) {   // (and their parameters' types are no more the order the calls are written in)
+                structs16::ParamTypes fewer_types = *param_types;
+                for (const std::string& s : misfits) fewer_types.erase(s);
+                param_types = std::make_shared<const structs16::ParamTypes>(std::move(fewer_types));
+                for (Item16& item : items) item.param_types = param_types;
+            }
             parallel::parallel_for(items.size(), [&](std::size_t i) { written[i] = w16_write(services, images, asm_images, items[i]); });
         }
     }
@@ -602,6 +628,7 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         for (const auto& [va, name] : by_va) v.push_back(va);
         return v;
     }();
+    std::set<std::int64_t> data_bytes;   // (the data segment's bytes a far address was written as: g_01e0)
     for (const Va va : final_vas) {
         const std::string& name = by_va.at(va);
         const std::string body(text::trim(texts.at(name)));
@@ -626,6 +653,7 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         selector_structs.insert(selector_structs.end(), found.selector_decls.begin(), found.selector_decls.end());
         m.made.add(name, body, static_cast<std::uint64_t>(va));
         if (!found.local_names.empty()) m.local_names[name] = found.local_names;
+        data_bytes.insert(found.data_bytes_named.begin(), found.data_bytes_named.end());
         for (const std::string& c : found.constants_named)
             if (const auto v = d.constant_value ? d.constant_value(c) : std::nullopt) m.constants[c] = *v;
         // (an import's value used bare is the import: backends/c._selector_imports)
@@ -661,6 +689,9 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
     if (ds_arrays)
         for (const auto& [offset, a] : *ds_arrays)   // (an array: the place it starts, indexed)
             macros.push_back("#define " + a.name + " ((" + globals16::c_type(json::parse(a.elem)) + " *)0x" + w16_hex(offset) + ")");
+    for (const std::int64_t offset : data_bytes)   // (bytes of it a far address points at: the place they start)
+        if (!(ds_globals && ds_globals->contains(offset)) && !(ds_arrays && ds_arrays->contains(offset)))
+            macros.push_back(std::format("#define g_{:04x} ((uint1 __far *)MK_FP(codebreaker_ds(), 0x{}))", offset, w16_hex(offset)));
     for (const std::int64_t seg : other_data) {   // (a segment's selector used as a value)
         if (std::any_of(used.begin(), used.end(), [&](const NamesUsed& u) { return u.segments.contains(seg); })) m.segments[seg] = d.images.at(seg);
     }
@@ -791,7 +822,46 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
     if (!selector_structs.empty()) intrinsics.push_back(std::string(seg_ptr()));
     std::vector<std::string> all = intrinsics;
     all.insert(all.end(), macros.begin(), macros.end());
-    for (const std::string& x : internal::struct_decls(struct_notes, header16(), true)) all.push_back(x);
+    {
+        // the decompiler's records that something written still names (a function's record its fields were folded out of -- LZSeek's
+        // s_LZSEEK_iVar5 once structs16 made its pointer the module's structure -- is named by nothing)
+        std::set<std::string> named;
+        const auto names_in = [&](std::string_view text) {
+            for (std::size_t i = 0; i < text.size();) {
+                const auto word = [&](char c) { return c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+                if (!word(text[i])) {
+                    ++i;
+                    continue;
+                }
+                std::size_t j = i;
+                while (j < text.size() && word(text[j])) ++j;
+                named.emplace(text.substr(i, j - i));
+                i = j;
+            }
+        };
+        for (const auto& [n, body] : m.made.texts()) names_in(body);
+        for (const std::vector<std::string>* part : {&intrinsics, &macros, &selector_structs, &cd.decls, &decls})
+            for (const std::string& x : *part) names_in(x);
+        std::vector<StructNote> kept;
+        for (const StructNote& s : struct_notes)
+            if (named.contains(s.name)) kept.push_back(s);
+        // (and a record another kept one is declared with: its fields' types)
+        for (bool more = true; more;) {
+            more = false;
+            for (const StructNote& s : kept)
+                for (const core16::StructField& f : s.fields) names_in(f.type);
+            for (const StructNote& s : struct_notes)
+                if (named.contains(s.name) && std::none_of(kept.begin(), kept.end(), [&](const StructNote& k) { return k.name == s.name; })) {
+                    kept.push_back(s);
+                    more = true;
+                }
+        }
+        // (in the order the decompiler found them)
+        std::vector<StructNote> ordered;
+        for (const StructNote& s : struct_notes)
+            if (named.contains(s.name)) ordered.push_back(s);
+        for (const std::string& x : internal::struct_decls(ordered, header16(), true)) all.push_back(x);
+    }
     all.insert(all.end(), selector_structs.begin(), selector_structs.end());
     all.insert(all.end(), cd.decls.begin(), cd.decls.end());
     all.insert(all.end(), decls.begin(), decls.end());

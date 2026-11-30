@@ -56,8 +56,8 @@ void ll_erase(cb::Json& type) {
 
 // What only the text or only the bytecode has, taken out: positions, spans, javac's parentheses (a Paren is its expression), javac's mark of
 // a default constructor (set only where javac's position for it is the class's). And what neither has the same: a library member's declared
-// generic types, owner and varargs (javac reads them from the JDK; the decompiler has the erased descriptor and the class the bytecode names),
-// so every type is compared as its erasure (the decompiler's text is raw: what generics javac sees in it come from the JDK), and an enum
+// generic types (javac reads them from the JDK's signatures; the decompiler has the erased descriptor; a JDK member's owner and varargs both
+// read from the JDK's class headers, so they are compared), so every type is compared as its erasure (the decompiler's text is raw: what generics javac sees in it come from the JDK), and an enum
 // constant's owner (javac's dump leaves it out).
 void ll_normalise(cb::Json& doc) {
     if (doc.is_object()) {
@@ -76,14 +76,6 @@ void ll_normalise(cb::Json& doc) {
         if (doc.contains("sym") && doc["sym"].is_object()) {
             for (const char* key : {"params", "ret", "type"})
                 if (doc["sym"].contains(key)) ll_erase(doc["sym"][key]);
-            // a JDK member's owner: javac's is the class that declares it, the decompiler's the class the bytecode names (it reads no JDK)
-            if (doc["sym"].contains("owner") && doc["sym"]["owner"].is_string()) {
-                const std::string owner = doc["sym"]["owner"].get<std::string>();
-                if (owner.starts_with("java.") || owner.starts_with("javax.")) {
-                    doc["sym"].erase("owner");
-                    doc["sym"].erase("varargs");
-                }
-            }
         }
         if (doc.contains("mods") && doc["mods"].is_array()) {
             cb::Json kept = cb::Json::array();
@@ -142,7 +134,12 @@ std::size_t ll_compare(const LlJdk& jdk, const std::string& name, const std::vec
     cb::Arena arena;
     cb::java::decompiler::DecompileRequest request;
     request.sources = {classes};
-    const ll::Lowered lowered = ll::decompile(request, arena);
+    const ll::Lowered lowered = ll::decompile(request, arena, {.jdk = jdk.java.parent_path().parent_path()});   // (javac's JDK names its members)
+    const std::vector<std::string>& log = lowered.text.log;
+    for (std::size_t i = 0; i < log.size(); ++i) {   // (a method Fernflower could not decompile, and why: the line after it)
+        if (log[i].find("couldn't") == std::string::npos && log[i].find("ERROR") == std::string::npos) continue;
+        std::fprintf(stderr, "%s: %s%s%s\n", name.c_str(), log[i].c_str(), i + 1 < log.size() ? " -- " : "", i + 1 < log.size() ? log[i + 1].c_str() : "");
+    }
     const stdfs::path text_dir = dir.path() / "text";
     for (const auto& [path, text] : lowered.text.java_texts()) {
         const stdfs::path file = text_dir / cb::fs::from_text(path.substr(path.find("!/") == std::string::npos ? 0 : path.find("!/") + 2));

@@ -243,18 +243,29 @@ Opt pointer_cast(const X& n) {
     return std::nullopt;
 }
 
+// `&x`, typed a pointer to x's type: that type (MK_FP(seg, &p->f) points at f, of f's size).
+Opt address_of(const X& n) {
+    if (n.get("node") != "Unary" || n.get("op") != "&" || in_whole(n)) return std::nullopt;
+    std::string ty = py::strip(type_text(n.get("type")));
+    if (py::endswith(ty, "*") && py::count(ty, "*") == 1) return py::strip(ty.substr(0, ty.size() - 1));
+    return std::nullopt;
+}
+
 std::string shape(const X& e);
 
 std::pair<std::string, X> far_target(const X& off) {
     X first = leftmost(off);
     std::string target;
     X offset;
-    Opt pc = pointer_cast(off), pf;
+    Opt pc = pointer_cast(off), pf, pa;
     if (pc) {
         target = *pc;
         offset = at(off, "x");
     } else if ((pf = pointer_cast(first))) {
         target = *pf;
+        offset = off;
+    } else if ((pa = address_of(off))) {
+        target = *pa;
         offset = off;
     } else {
         Opt n;
