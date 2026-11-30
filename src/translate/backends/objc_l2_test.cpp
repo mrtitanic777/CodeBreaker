@@ -146,3 +146,18 @@ CB_TEST("translate.objc_l2.the_sample_type_checks_with_clang", [] {
     if (r.exit_code != 0) cb::testing::record_failure(__FILE__, __LINE__, std::string("clang: ") + std::string(cb::as_text(r.out)));
     stdfs::remove_all(dir);
 });
+
+// What `translate conform --backend objc` proves by running: one-dimensional arrays of the primitive types (a reference to a length and the elements) and, for the recursion program, characters.
+CB_TEST("translate.objc_l2.arrays_and_characters_are_written", [] {
+    struct Case {
+        const char* lang;
+        const char* name;
+        const char* marker;
+    };
+    const Case cases[] = {{"java", "ArrayLoops", "CBArr_int"}, {"java", "Recursion", "->data["}};
+    for (const Case& c : cases) {
+        const Written w = write(c.lang, c.name);
+        if (!w.ok || w.text.find(c.marker) == std::string::npos)
+            cb::testing::record_failure(__FILE__, __LINE__, std::string(c.name) + ": expected a program with '" + c.marker + "', got " + (w.ok ? "one without" : "'" + w.why + "'"));
+    }
+});

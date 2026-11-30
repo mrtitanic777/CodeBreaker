@@ -98,7 +98,8 @@ public:
             }
             if (!entry.empty()) break;
         }
-        out += forward + "\n" + structs + (structs.empty() ? "" : "\n") + statics + (statics.empty() ? "" : "\n") + interfaces + impls + entry;
+        const std::string helpers = array_helpers();
+        out += forward + "\n" + helpers + structs + (structs.empty() ? "" : "\n") + statics + (statics.empty() ? "" : "\n") + array_inits_ + (array_inits_.empty() ? "" : "\n") + interfaces + impls + entry;
         return {{"Program.m", out}};
     }
 
@@ -178,10 +179,31 @@ private:
             decline("the library type " + c->name + " has no Objective-C form here (" + where_ + ")");
         }
         if (const auto* arr = std::get_if<ir::ArrayType>(&t->body); arr != nullptr && arr->rank == 1 && is_string(arr->elem)) return "const char **";   // (main's arguments: never indexed here)
-        if (std::holds_alternative<ir::ArrayType>(t->body)) decline("an array (" + where_ + "): C has no array length and NSArray needs Foundation");
+        if (const auto* arr = std::get_if<ir::ArrayType>(&t->body)) {
+            if (arr->rank != 1 || arr->count) decline("a multi-dimensional or fixed-size array (" + where_ + ")");
+            if (prim_of(arr->elem) == nullptr) decline("an array of objects, strings or arrays (" + where_ + ")");
+            return "CBArr_" + array_name(arr->elem) + " *";   // (a reference, as the sources' arrays are: a length and the elements in one allocation)
+        }
         decline("the type " + ir::to_text(*t) + " has no Objective-C form");
     }
     static std::string field_name(const std::string& n) { return "f_" + n; }
+    std::string array_name(const ir::TypeP& elem) {
+        std::string c = ty(elem), n;
+        for (const char ch : c) n += std::isalnum(static_cast<unsigned char>(ch)) ? ch : '_';
+        arr_types_[n] = c;
+        return n;
+    }
+    std::string array_helpers() const {
+        std::string out;
+        for (const auto& [n, c] : arr_types_) {
+            out += "typedef struct { int length; " + c + " data[]; } CBArr_" + n + ";" + "\n" + "static CBArr_" + n + " *cb_new_" + n + "(int n) {" + "\n" + "    CBArr_" + n + " *a = calloc(1, sizeof(CBArr_" + n + ") + sizeof(" + c + ") * (size_t)n);" + "\n" +
+                   "    a->length = n;" + "\n" + "    return a;" + "\n" + "}" + "\n" + "static CBArr_" + n + " *cb_lit_" + n + "(int n, const " + c + " *v) {" + "\n" + "    CBArr_" + n + " *a = cb_new_" + n + "(n);" + "\n" +
+                   "    for (int i = 0; i < n; i++) a->data[i] = v[i];" + "\n" + "    return a;" + "\n" + "}" + "\n" + "\n";
+        }
+        return out;
+    }
+    std::map<std::string, std::string> arr_types_;   // the element types arrays were made of: name, C type
+    std::string array_inits_;                        // constructors that set the static arrays before main runs
 
     // ---- selectors
     static std::string label(std::size_t i) { return "arg" + std::to_string(i); }
@@ -285,8 +307,20 @@ private:
         const std::string sep = k != nullptr && k->kind == "struct" ? "." : "->";
         return {expr(s.obj).at(kPost) + sep + field_name(s.sym->name), kPost};
     }
-    Ex expr_of(ir::Node*, const ir::Index&) { decline("an array index (" + where_ + "): arrays are not written"); }
-    Ex expr_of(ir::Node*, const ir::Length&) { decline("an array length (" + where_ + "): arrays are not written"); }
+    Ex expr_of(ir::Node*, const ir::Index& i) {
+        const auto* one = std::get_if<ir::Node*>(&i.index);
+        if (one == nullptr || i.sym || !i.arr->type || !std::holds_alternative<ir::ArrayType>(i.arr->type->body)) decline("an index of a kind with no Objective-C form (" + where_ + ")");
+        return {expr(i.arr).at(kPost) + "->data[" + expr(*one).code + "]", kPost};
+    }
+    Ex expr_of(ir::Node*, const ir::Length& l) { return {expr(l.arr).at(kPost) + "->length", kPost}; }
+    Ex expr_of(ir::Node*, const ir::NewArray& na) {
+        if (na.dims.size() > 1 || prim_of(na.elem) == nullptr) decline("an array of several dimensions or of objects (" + where_ + ")");
+        const std::string n = array_name(na.elem), c = ty(na.elem);
+        if (na.init.empty()) return {"cb_new_" + n + "(" + expr(na.dims.at(0)).code + ")", kPost};
+        std::string items;
+        for (std::size_t k = 0; k < na.init.size(); ++k) items += (k ? ", " : "") + expr(na.init[k]).at(kAssign);
+        return {"cb_lit_" + n + "(" + std::to_string(na.init.size()) + ", (" + c + "[]){" + items + "})", kPost};
+    }
     Ex expr_of(ir::Node* n, const ir::Unary& u) {
         const Ex x = expr(u.x);
         if (u.op == "++" || u.op == "--") return u.postfix ? Ex{x.at(kPost) + u.op, kPost} : Ex{u.op + x.at(kUnary), kUnary};
@@ -450,6 +484,23 @@ private:
         line(type + (type.back() == '*' ? "" : " ") + ident(l.sym->name) + (l.init != nullptr ? " = " + expr(l.init).at(kAssign) : "") + ";");
     }
     void stmt_of(ir::Node*, const ir::ExprStmt& e) { line(expr(e.expr).code + ";"); }
+    void stmt_of(ir::Node*, const ir::ForEach& f) {
+        const auto* v = ir::get<ir::Local>(f.var);
+        if (v == nullptr || !f.iterable->type || !std::holds_alternative<ir::ArrayType>(f.iterable->type->body)) decline("a for-each over something that is not an array (" + where_ + ")");
+        const std::string a = "cb_a" + std::to_string(depth_), k = "cb_k" + std::to_string(depth_);
+        const std::string type = ty(v->type ? v->type : v->sym->type);
+        line("{");
+        ++depth_;
+        line(ty(f.iterable->type) + a + " = " + expr(f.iterable).at(kAssign) + ";");
+        line("for (int " + k + " = 0; " + k + " < " + a + "->length; " + k + "++) {");
+        ++depth_;
+        line(type + " " + ident(v->sym->name) + " = " + a + "->data[" + k + "];");
+        --depth_;
+        braced(f.body);
+        line("}");
+        --depth_;
+        line("}");
+    }
     void stmt_of(ir::Node*, const ir::If& i) {
         line("if (" + expr(i.cond).code + ") {");
         braced(i.then);
@@ -539,7 +590,12 @@ private:
             where_ = k.qname + "." + f->sym->name;
             const std::string type = ty(f->type ? f->type : f->sym->type);
             out += "static " + type + (type.back() == '*' ? "" : " ") + k.cname + "_" + field_name(f->sym->name);
-            if (f->init != nullptr) out += " = " + expr(f->init).at(kAssign);
+            if (f->init != nullptr && std::holds_alternative<ir::ArrayType>((f->type ? f->type : f->sym->type)->body)) {
+                const std::string name = k.cname + "_" + field_name(f->sym->name);
+                array_inits_ += "__attribute__((constructor)) static void cb_init_" + name + "(void) { " + name + " = " + expr(f->init).at(kAssign) + "; }" + "\n";
+            } else if (f->init != nullptr) {
+                out += " = " + expr(f->init).at(kAssign);
+            }
             out += ";\n";
         }
         return out;

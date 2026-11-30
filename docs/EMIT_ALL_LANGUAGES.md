@@ -213,7 +213,8 @@ the emitter writes agree with the reference (`integer_overflow.c` and both `proc
 for a narrowing cast, a default value for every stored property, `override`, `inout`/`&` for ByRef, unlabelled parameters, `Foo!` for references so `nil` has a place, `default: break` on a switch, `print` with interpolation. Rule sets: csharp, java, c.
 **Proved by running**: Swift for Windows 6.4.3 (the official swift.org installer, unpacked without admin into `toolchains/swift`: the WiX bundle's CABs carved out and extracted with 7-Zip and `msiexec /a`) builds the output with
 `swiftc -sdk ... -Onone` under Visual Studio's linker environment, and the adapters run it. `integer_overflow.c` and both `procedural` programs agree (a parameter the body assigns is shadowed by a `var`; a literal under `~` needed its type written: `~UInt32(0)`; Swift would read `~0` as an `Int`).
-Both decline, each with its reason: exceptions, arrays, characters, floating point in text, interfaces/protocols, generics, lambdas, delegates, properties, enumerations, labelled jumps, library members outside the table; Swift also
+Both write one-dimensional arrays of the primitive types as a reference (they are references in the sources: aliasing, passing and returning): Swift `final class CBArray<T> { var a: [T] }` (`arr.a[Int(i)]`, `Int32(arr.a.count)`, `for x in arr.a`), Objective-C a length and the elements in one allocation (`typedef struct { int length; T data[]; } CBArr_T` with `cb_new_T(n)` and `cb_lit_T(n, (T[]){...})`; a static array is set by a constructor function before `main`). Swift also holds a character as a `UInt16` (a literal is its code; text writes `Character(UnicodeScalar(UInt8(truncatingIfNeeded: c)))`), writes `a.equals(b)` as `==` and `s += n` as `s += String(n)`. Proved by running: `recursion` and `arrays_basic` (Java) agree in both, `strings_basic` in Swift.
+Both decline, each with its reason: exceptions, arrays of objects and of arrays, floating point in text, interfaces/protocols, generics, lambdas, delegates, properties, enumerations, labelled jumps, library members outside the table; Swift also
 a method that hides its base's (C#'s `new`), a `for` that continues, a switch that falls through, an assignment or increment whose value is used; Objective-C strings other than literals.
 A Swift or Objective-C program the detector finds names the `swift`/`objc` back end (still "not wired yet" for binaries).
 
@@ -341,8 +342,8 @@ registry lists. "Wired" is the programs whose source language the back end takes
 | Fortran | yes: the static part of Java, C# and C | Java, C#, C | 63 | 5 / 58 / 0 | 0 |
 | Ada | yes: the static part of Java, C# and C | Java, C#, C | 63 | 5 / 58 / 0 | 0 |
 | Zig | yes: the static part of Java, C# and C | Java, C#, C | 63 | 7 / 56 / 0 | 0 |
-| Objective-C | yes: Java, C# and C (clang with libobjc2) | Java, C#, C | 49 | 3 / 46 / 0 | 0 |
-| Swift | yes: Java, C# and C (swiftc) | Java, C#, C | 49 | 3 / 46 / 0 | 0 |
+| Objective-C | yes: Java, C# and C (clang with libobjc2) | Java, C#, C | 63 | 5 / 58 / 0 | 0 |
+| Swift | yes: Java, C# and C (swiftc) | Java, C#, C | 63 | 6 / 57 / 0 | 0 |
 | F# | no: C# and C (the .NET SDK's fsc) | C#, C | 26 | 4 / 22 / 0 | 0 |
 | Kotlin | no: Java and C# (rule set csharp) | Java, C# | 34 | 11 / 23 / 0 | 0 |
 | Scala | no: Java and C# (rule set csharp) | Java, C# | 34 | 13 / 21 / 0 | 0 |

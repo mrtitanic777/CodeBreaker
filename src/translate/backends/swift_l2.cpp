@@ -87,6 +87,7 @@ public:
             class_decl(k);
             out_ += "\n";
         }
+        if (arrays_) out += "final class CBArray<T> {\n    var a: [T]\n    init(_ a: [T]) { self.a = a }\n}\n\n";
         out += out_;
         for (const std::string& q : order) {
             const Cls& k = classes_.at(q);
@@ -114,6 +115,7 @@ private:
     std::string where_;
     std::string out_;
     int depth_ = 0;
+    bool arrays_ = false;
 
     void line(const std::string& s) {
         out_.append(static_cast<std::size_t>(depth_) * 4, ' ');
@@ -165,7 +167,6 @@ private:
     std::string ty(const ir::TypeP& t) {
         if (!t) decline("a value of no type");
         if (const auto* p = prim_of(t)) {
-            if (p->prim == ir::Prim::U16 && (p->encoding || lang_ == "java")) decline("a character (" + where_ + "): Swift's Character is not an integer");
             switch (p->prim) {
                 case ir::Prim::Bool: return "Bool";
                 case ir::Prim::I8: return "Int8";
@@ -189,7 +190,12 @@ private:
             decline("the library type " + c->name + " has no Swift form here (" + where_ + ")");
         }
         if (const auto* arr = std::get_if<ir::ArrayType>(&t->body); arr != nullptr && arr->rank == 1 && is_string(arr->elem)) return "[String]";   // (main's arguments: never indexed here)
-        if (std::holds_alternative<ir::ArrayType>(t->body)) decline("an array (" + where_ + "): not written yet");
+        if (const auto* arr = std::get_if<ir::ArrayType>(&t->body)) {
+            if (arr->rank != 1 || arr->count) decline("a multi-dimensional or fixed-size array (" + where_ + ")");
+            if (prim_of(arr->elem) == nullptr) decline("an array of objects, strings or arrays (" + where_ + ")");
+            arrays_ = true;
+            return "CBArray<" + ty(arr->elem) + ">!";   // (a reference, as the sources' arrays are: a class holding the Swift array)
+        }
         decline("the type " + ir::to_text(*t) + " has no Swift form");
     }
     std::string default_value(const ir::TypeP& t) {
@@ -241,7 +247,6 @@ private:
         if (const auto* b = std::get_if<bool>(&l.value)) return {*b ? "true" : "false", kAtom};
         const auto* p = prim_of(n->type);
         if (const auto* i = std::get_if<std::int64_t>(&l.value)) {
-            if (p != nullptr && p->prim == ir::Prim::U16) decline("a character literal (" + where_ + ")");
             if (p != nullptr && (p->prim == ir::Prim::F32 || p->prim == ir::Prim::F64)) return {std::to_string(*i) + ".0", *i < 0 ? kUnary : kAtom};
             if (p != nullptr && *i == std::numeric_limits<std::int64_t>::min()) return {"Int64.min", kAtom};
             return {std::to_string(*i), *i < 0 ? kUnary : kAtom};
@@ -254,7 +259,10 @@ private:
             return {s, *d < 0 ? kUnary : kAtom};
         }
         if (const auto* s = std::get_if<std::string>(&l.value)) {
-            if (p != nullptr && p->prim == ir::Prim::U16) decline("a character literal (" + where_ + ")");
+            if (p != nullptr && p->prim == ir::Prim::U16) {   // (a character written as text: its code, held in a UInt16)
+                if (s->size() != 1 || static_cast<unsigned char>((*s)[0]) >= 0x80) decline("a character that is not ASCII (" + where_ + ")");
+                return {std::to_string(static_cast<unsigned char>((*s)[0])), kAtom};
+            }
             return {string_literal(*s), kAtom};
         }
         decline("a literal of a kind with no Swift form");
@@ -269,7 +277,7 @@ private:
     }
     Ex expr_of(ir::Node*, const ir::Select& s) {
         const std::string owner = s.sym->owner.value_or("");
-        if (owner == "System.String" && s.sym->name == "Length") return {expr(s.obj).at(kPost) + ".count", kPost};
+        if (owner == "System.String" && s.sym->name == "Length") return {"Int32(" + expr(s.obj).at(kPost) + ".count)", kAtom};
         if (s.sym->is_static || ir::is<ir::TypeName>(s.obj)) {
             const Cls* k = find_class(owner);
             if (k == nullptr) decline("the library member " + owner + "." + s.sym->name + " has no Swift form here (" + where_ + ")");
@@ -277,8 +285,22 @@ private:
         }
         return {expr(s.obj).at(kPost) + "." + field_name(s.sym->name), kPost};
     }
-    Ex expr_of(ir::Node*, const ir::Length&) { decline("an array length (" + where_ + "): arrays are not written"); }
-    Ex expr_of(ir::Node*, const ir::Index&) { decline("an array index (" + where_ + "): arrays are not written"); }
+    Ex expr_of(ir::Node*, const ir::Length& l) { return {"Int32(" + expr(l.arr).at(kPost) + ".a.count)", kAtom}; }
+    Ex expr_of(ir::Node*, const ir::Index& i) {
+        const auto* one = std::get_if<ir::Node*>(&i.index);
+        if (one == nullptr || i.sym || !std::holds_alternative<ir::ArrayType>(i.arr->type->body)) decline("an index of a kind with no Swift form (" + where_ + ")");
+        return {expr(i.arr).at(kPost) + ".a[" + (is_literal(*one) ? expr(*one).code : "Int(" + expr(*one).code + ")") + "]", kPost};
+    }
+    Ex expr_of(ir::Node* n, const ir::NewArray& na) {
+        if (na.dims.size() > 1 || prim_of(na.elem) == nullptr) decline("an array of several dimensions or of objects (" + where_ + ")");
+        arrays_ = true;
+        const std::string e = ty(na.elem);
+        (void)n;
+        if (na.init.empty()) return {"CBArray<" + e + ">([" + e + "](repeating: " + default_value(na.elem) + ", count: Int(" + expr(na.dims.at(0)).code + ")))", kAtom};
+        std::string items;
+        for (std::size_t k = 0; k < na.init.size(); ++k) items += (k ? ", " : "") + coerce(na.init[k], na.elem).code;
+        return {"CBArray<" + e + ">([" + items + "] as [" + e + "])", kAtom};
+    }
     Ex expr_of(ir::Node* n, const ir::Unary& u) {
         if (u.op == "++" || u.op == "--") decline("an increment whose value is used (" + where_ + ")");
         const Ex x = expr(u.x);
@@ -405,7 +427,10 @@ private:
             }
             const auto* pp = prim_of(p->type);
             if (pp != nullptr && (pp->prim == ir::Prim::F32 || pp->prim == ir::Prim::F64)) decline("a floating-point number in text (" + where_ + "): Swift writes it its own way");
-            if (pp != nullptr && pp->prim == ir::Prim::U16 && (pp->encoding || lang_ == "java")) decline("a character in text (" + where_ + ")");
+            if (pp != nullptr && pp->prim == ir::Prim::U16 && (pp->encoding || lang_ == "java")) {   // (a character is held as its code and written as the character)
+                body += "\\(Character(UnicodeScalar(UInt8(truncatingIfNeeded: " + expr(p).code + "))))";
+                continue;
+            }
             if (pp != nullptr && pp->prim == ir::Prim::Bool && lang_ == "csharp") {
                 body += "\\(" + expr(p).at(kOr) + " ? \"True\" : \"False\")";
                 continue;
@@ -425,7 +450,9 @@ private:
             const std::string text = c.args.empty() ? "\"\"" : text_of(c.args[0]);
             return {"print(" + text + (nl ? "" : ", terminator: \"\"") + ")", kAtom};
         }
-        if (owner == "java.lang.String" && name == "length") return {expr(c.target).at(kPost) + ".count", kPost};
+        if (owner == "java.lang.String" && name == "length") return {"Int32(" + expr(c.target).at(kPost) + ".count)", kAtom};
+        if ((owner == "java.lang.String" || owner == "System.String") && c.target != nullptr && (name == "equals" || name == "Equals") && c.args.size() == 1 && is_string(c.args[0]->type))
+            return {expr(c.target).at(kRel + 1) + " == " + expr(c.args[0]).at(kRel + 1), kEq};
         if ((owner == "java.lang.Math" || owner == "System.Math") && (name == "abs" || name == "Abs") && prim_of(c.args.at(0)->type) != nullptr && integral(prim_of(c.args[0]->type)->prim))
             return {"abs(" + expr(c.args[0]).code + ")", kAtom};
         const Cls* ok = find_class(owner);
@@ -475,7 +502,13 @@ private:
         const auto* tp = prim_of(a.target->type);
         const std::string op = *a.op;
         if (op == ">>>") decline("an unsigned shift to the right (" + where_ + ")");
-        if (is_string(a.target->type) && op == "+") return target.code + " += " + expr(a.value).code;
+        if (is_string(a.target->type) && op == "+") {
+            const auto* vp = prim_of(a.value->type);
+            if (vp != nullptr && vp->prim == ir::Prim::Bool) return target.code + " += " + expr(a.value).at(kOr) + (lang_ == "csharp" ? " ? \"True\" : \"False\"" : " ? \"true\" : \"false\"");
+            if (vp != nullptr && vp->prim == ir::Prim::U16 && (vp->encoding || lang_ == "java")) return target.code + " += String(Character(UnicodeScalar(UInt8(truncatingIfNeeded: " + expr(a.value).code + "))))";
+            if (vp != nullptr && (vp->prim == ir::Prim::F32 || vp->prim == ir::Prim::F64)) decline("a floating-point number in text (" + where_ + "): Swift writes it its own way");
+            return target.code + " += " + (vp != nullptr ? "String(" + expr(a.value).code + ")" : expr(a.value).code);
+        }
         const bool wrap = tp != nullptr && integral(tp->prim) && (op == "+" || op == "-" || op == "*");
         const bool shift = op == "<<" || op == ">>";
         return target.code + " " + (wrap ? "&" : "") + op + "= " + (shift ? expr(a.value).code : coerce(a.value, a.target->type).code);
@@ -503,6 +536,13 @@ private:
             line("} else {");
             braced(i.orelse);
         }
+        line("}");
+    }
+    void stmt_of(ir::Node*, const ir::ForEach& f) {
+        const auto* v = ir::get<ir::Local>(f.var);
+        if (v == nullptr || !f.iterable->type || !std::holds_alternative<ir::ArrayType>(f.iterable->type->body)) decline("a for-each over something that is not an array (" + where_ + ")");
+        line("for " + ident(v->sym->name) + " in " + expr(f.iterable).at(kPost) + ".a {");
+        braced(f.body);
         line("}");
     }
     void stmt_of(ir::Node*, const ir::While& w) {

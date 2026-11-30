@@ -123,3 +123,18 @@ CB_TEST("translate.swift_l2.a_procedural_program_is_written_and_held_to_golden_t
     const std::string text = sample_text();
     CB_CHECK_EQ(text, cb::fs::read_text(cb::testing::data_path("translate/testdata/swift/Sample.swift.txt")));
 });
+
+// What `translate conform --backend swift` proves by running: one-dimensional arrays of the primitive types (a reference to a length and the elements) and, for the recursion program, characters.
+CB_TEST("translate.swift_l2.arrays_and_characters_are_written", [] {
+    struct Case {
+        const char* lang;
+        const char* name;
+        const char* marker;
+    };
+    const Case cases[] = {{"java", "ArrayLoops", "CBArray<Int32>"}, {"java", "Recursion", "UInt16"}};
+    for (const Case& c : cases) {
+        const Written w = write(c.lang, c.name);
+        if (!w.ok || w.text.find(c.marker) == std::string::npos)
+            cb::testing::record_failure(__FILE__, __LINE__, std::string(c.name) + ": expected a program with '" + c.marker + "', got " + (w.ok ? "one without" : "'" + w.why + "'"));
+    }
+});
