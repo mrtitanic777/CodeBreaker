@@ -1,0 +1,119 @@
+// ==== Corpus/Shapes/IShape.scala ====
+package Corpus.Shapes
+
+trait IShape {
+  def getName(): String
+  def Area(): Int
+}
+// ==== Corpus/Shapes/Shape.scala ====
+package Corpus.Shapes
+
+abstract class Shape() extends Corpus.Shapes.IShape {
+  private var _Id: Int = 0
+  def getId(): Int = {
+    return this._Id
+  }
+  private def setId(value: Int): Unit = {
+    this._Id = value
+  }
+  override def getName(): String
+  override def Area(): Int
+  def Describe(): String = {
+    return (this.getName() + "#" + this.getId() + " area=" + Area())
+  }
+  Corpus.Shapes.Shape.made += 1
+  this.setId(Corpus.Shapes.Shape.made)
+}
+
+object Shape {
+  private var made: Int = 0
+  def getMade(): Int = {
+    return Corpus.Shapes.Shape.made
+  }
+}
+// ==== Corpus/Shapes/Rect.scala ====
+package Corpus.Shapes
+
+open class Rect(_w: Int, _h: Int) extends Corpus.Shapes.Shape() {
+  private var _W: Int = 0
+  def getW(): Int = {
+    return this._W
+  }
+  def setW(value: Int): Unit = {
+    this._W = value
+  }
+  private var _H: Int = 0
+  def getH(): Int = {
+    return this._H
+  }
+  def setH(value: Int): Unit = {
+    this._H = value
+  }
+  override def getName(): String = {
+    return "rect"
+  }
+  override def Area(): Int = {
+    return (this.getW() * this.getH())
+  }
+  this.setW(_w)
+  this.setH(_h)
+}
+// ==== Corpus/Shapes/Square.scala ====
+package Corpus.Shapes
+
+open class Square(_side: Int) extends Corpus.Shapes.Rect(_side, _side) {
+  override def getName(): String = {
+    return "square"
+  }
+  override def Describe(): String = {
+    return ("[" + super.Describe() + "]")
+  }
+}
+// ==== Corpus/Shapes/Tri.scala ====
+package Corpus.Shapes
+
+open class Tri(_b: Int, _h: Int) extends Corpus.Shapes.Shape() {
+  private var b: Int = 0
+  private var h: Int = 0
+  override def getName(): String = {
+    return "tri"
+  }
+  override def Area(): Int = {
+    return ((this.b * this.h) / 2)
+  }
+  this.b = _b
+  this.h = _h
+}
+// ==== Corpus/Shapes/Program.scala ====
+package Corpus.Shapes
+
+class Program {
+}
+
+object Program {
+  def Total(shapes: java.util.List[Corpus.Shapes.IShape]): Int = {
+    var t: Int = 0
+    for (s <- scala.jdk.CollectionConverters.IterableHasAsScala(shapes).asScala) {
+      t = (t + s.Area())
+    }
+    return t
+  }
+  def main(args: Array[String]): Unit = {
+    var shapes: java.util.List[Corpus.Shapes.IShape] = new java.util.ArrayList[Corpus.Shapes.IShape]()
+    shapes.add(new Corpus.Shapes.Rect(3, 4))
+    shapes.add(new Corpus.Shapes.Square(5))
+    shapes.add(new Corpus.Shapes.Tri(7, 3));
+    {
+      var i: Int = 0
+      while ((i < shapes.size())) {
+        var s: Corpus.Shapes.Shape = (shapes.get(i).asInstanceOf[Corpus.Shapes.Shape])
+        java.lang.System.out.println(s.Describe())
+        i += 1
+      }
+    }
+    var r: Corpus.Shapes.Rect = (shapes.get(0).asInstanceOf[Corpus.Shapes.Rect])
+    r.setW(10)
+    java.lang.System.out.println(("after resize: " + r.Describe() + " total=" + Corpus.Shapes.Program.Total(shapes)))
+    java.lang.System.out.println(("made " + Corpus.Shapes.Shape.getMade() + " shapes"))
+  }
+}

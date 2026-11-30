@@ -1,0 +1,82 @@
+// ==== Corpus/Errors/InsufficientFunds.scala ====
+package Corpus.Errors
+
+open class InsufficientFunds(_message: String, _shortBy: Int) extends java.lang.RuntimeException(_message) {
+  private var _Short: Int = 0
+  def getShort(): Int = {
+    return this._Short
+  }
+  private def setShort(value: Int): Unit = {
+    this._Short = value
+  }
+  this.setShort(_shortBy)
+}
+// ==== Corpus/Errors/Account.scala ====
+package Corpus.Errors
+
+open class Account(_opening: Int) {
+  private var balance: Int = 0
+  def getBalance(): Int = {
+    return this.balance
+  }
+  def Withdraw(amount: Int): Unit = {
+    if ((amount > this.balance)) {
+      throw new Corpus.Errors.InsufficientFunds("need more", (amount - this.balance))
+    }
+    this.balance = (this.balance - amount)
+  }
+  this.balance = _opening
+}
+// ==== Corpus/Errors/Program.scala ====
+package Corpus.Errors
+
+class Program {
+}
+
+object Program {
+  def Guarded(a: Corpus.Errors.Account, amount: Int): Int = {
+    try {
+      a.Withdraw(amount)
+      return 1
+    } catch {
+      case e: Corpus.Errors.InsufficientFunds =>
+        java.lang.System.out.println(("caught " + e.getMessage() + " by " + e.getShort()))
+        return 0
+    } finally {
+      java.lang.System.out.println(("finally " + amount))
+    }
+  }
+  def main(args: Array[String]): Unit = {
+    var a: Corpus.Errors.Account = new Corpus.Errors.Account(100)
+    java.lang.System.out.println(Corpus.Errors.Program.Guarded(a, 30))
+    java.lang.System.out.println(Corpus.Errors.Program.Guarded(a, 500))
+    java.lang.System.out.println(a.getBalance())
+    try {
+      try {
+        throw new java.lang.IllegalStateException("inner")
+      } finally {
+        java.lang.System.out.println("inner finally")
+      }
+    } catch {
+      case ignored1: java.lang.IllegalStateException =>
+        java.lang.System.out.println("outer caught")
+        ()
+    }
+    var data: Array[Int] = Array.ofDim[Int](2)
+    try {
+      data(5) = 1
+    } catch {
+      case ignored2: java.lang.ArrayIndexOutOfBoundsException =>
+        java.lang.System.out.println("index")
+        ()
+    }
+    try {
+      var zero: Int = data(0)
+      java.lang.System.out.println((10 / zero))
+    } catch {
+      case ignored3: java.lang.ArithmeticException =>
+        java.lang.System.out.println("divide")
+        ()
+    }
+  }
+}

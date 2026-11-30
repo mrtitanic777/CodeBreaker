@@ -221,6 +221,18 @@ folder upwards; `CB_KOTLINC` or the PATH override it) builds the files with `-in
 back end). `translate.kotlin_l2.*`: golden text of the corpus (control, numbers, text, errors, shapes, calc, mix, names, zoo, bank) and the conformance rows. **Run**: `codebreaker translate conform --backend kotlin
 [--details]`; `CB_KEEP_SRC=<folder>` keeps the Kotlin written. **Detector**: a class file with `Lkotlin/Metadata;` or `kotlin/jvm/internal/Intrinsics` names the `kotlin` back end (`signatures.txt`).
 
+**Scala** (`translate/backends/scala_l2`). Java programs, and C# ones through `rules/csharp_java`, written as Scala 3 for the JVM, one `Name.scala` for each top-level class. A class has one primary constructor (a class with several is
+refused) whose parameters are named apart from the fields (`_x`) and whose body statements follow the field declarations; an interface is a `trait`; statics and nested classes live in the companion `object`
+(`Outer.Inner`); `x++` is `x += 1`; a char is a number only through `.toInt`; `==` on references is `eq`; do-while is `while ({ body; cond }) ()`, a loop with a `break` or a `continue` is wrapped in
+`scala.util.boundary` (both together are refused); a switch is `match`; a parameter the body assigns is copied into a `var`; an array passed to a vararg is spread (`a*`); a bare block after a call is
+closed with `;` so Scala does not read it as an anonymous class body. **Refusals**: anonymous and inner classes, try-with-resources, synchronized, a falling-through switch, an assignment used as a value,
+several constructors, generics, lambdas with statements, labelled break/continue, a class named like a Scala type (`Unit`, `Int` ...), and the library members the rule set has no word for (`String.Compare`).
+**Proved by running**: Scala 3.10.1 (the project's `toolchains/scala`; `CB_SCALAC` or the PATH override it; `-color:never`) compiles the files and the JVM runs the main object beside the Scala library jar.
+`translate conform --backend scala`: 11 agree (`inheritance`, `exceptions`, `integer_widths`, `integer_overflow`, `floating_point`, `strings`, `arrays_dynamic`, `arrays_multidim`, `varargs`, `recursion`,
+`procedural`, all from Java), 23 are refused, none wrong, none fail to compile; the C# programs are proved as golden text only (`translate.scala_l2.*`: the corpus written, or the reason it is declined). **Run**:
+`codebreaker translate conform --backend scala [--details]`; `CB_KEEP_SRC=<folder>` keeps the Scala written. **Detector**: a class file with `scala/reflect/ScalaSignature` (or `scala/Predef$`,
+`ScalaInlineInfo`) names the `scala` back end (`signatures.txt`).
+
 ## 4.6 F# (2026-11-29)
 
 **State.** `translate/backends/fsharp_l2` writes C# programs (and C ones through `rules/c_csharp`) as F# source, one `Program.fs`. F# runs on the .NET the C# does, so the library is the same
@@ -290,6 +302,7 @@ registry lists. "Wired" is the programs whose source language the back end takes
 | Swift | yes: Java, C# and C (swiftc) | Java, C#, C | 47 | 3 / 44 / 0 | 0 |
 | F# | no: C# and C (the .NET SDK's fsc) | C#, C | 26 | 4 / 22 / 0 | 0 |
 | Kotlin | no: Java and C# (rule set csharp) | Java, C# | 34 | 9 / 25 / 0 | 0 |
+| Scala | no: Java and C# (rule set csharp) | Java, C# | 34 | 11 / 23 / 0 | 0 |
 
 Fixed since the first run (each is a conform case that turned to agrees, and `translate.conform.the_fixed_miscompiles_agree` keeps them there):
 

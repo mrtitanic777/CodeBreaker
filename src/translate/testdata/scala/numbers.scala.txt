@@ -1,0 +1,51 @@
+// ==== Corpus/Numbers/Program.scala ====
+package Corpus.Numbers
+
+class Program {
+}
+
+object Program {
+  def main(args: Array[String]): Unit = {
+    var big: Int = 2147483647
+    big = (big + 1)
+    java.lang.System.out.println(big)
+    var wide: Long = 9223372036854775807L
+    wide += 1
+    java.lang.System.out.println(wide)
+    java.lang.System.out.println((1 << 33))
+    java.lang.System.out.println(((-17) >> 2))
+    java.lang.System.out.println(((-17) / 5))
+    java.lang.System.out.println(((-17) % 5))
+    var c: Char = 'a'
+    c = ((c + ((2).toChar).toInt)).toChar
+    java.lang.System.out.println(c)
+    java.lang.System.out.println(((c).toInt + 1))
+    java.lang.System.out.println(((((c).toInt + 1))).toChar)
+    var s: Short = (32767).toShort
+    s = (s + 1).toShort
+    java.lang.System.out.println((s).toInt)
+    var b: Byte = (127).toByte
+    b = (b + 1).toByte
+    java.lang.System.out.println((b).toInt)
+    var x: Int = 7
+    x = (x * 3)
+    x = (x - 4)
+    x = (x / 2)
+    x = (x % 5)
+    x = (x << 4)
+    x = (x ^ 85)
+    java.lang.System.out.println(x)
+    var big2: Long = 3000000000L
+    java.lang.System.out.println((big2).toInt)
+    java.lang.System.out.println(((java.lang.Math.abs((-12)) + java.lang.Math.max(3, 9)) + java.lang.Math.min(4, 2)))
+    var h: Int = 17
+    {
+      var i: Int = 0
+      while ((i < 10)) {
+        h = ((h * 31) + i)
+        i += 1
+      }
+    }
+    java.lang.System.out.println(h)
+  }
+}

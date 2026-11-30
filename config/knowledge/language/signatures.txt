@@ -113,6 +113,7 @@ backend | c | * | c
 backend | cpp | * | cpp17
 backend | csharp | * | csharp
 backend | pascal | * | pascal
+backend | scala | * | scala
 backend | kotlin | * | kotlin
 backend | fsharp | * | fsharp
 backend | vbnet | * | vbnet

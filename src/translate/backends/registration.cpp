@@ -152,6 +152,14 @@ void register_kotlin_back_end(Registry& r) {
                    {"csharp", "translate conform", "writes the program as Kotlin (through the rule set csharp), builds it with kotlinc and compares what it prints with the reference", {"dotnet", "kotlinc"}, false}}});
 }
 
+// Java and C# (through rules/csharp_java) as Scala 3 (backends/scala_l2): the same JVM and library as Java. Built with scalac (toolchains/scala, CB_SCALAC or the PATH).
+void register_scala_back_end(Registry& r) {
+    r.add(BackEnd{"scala",
+                  "backends/scala_l2",
+                  {{"java", "translate conform", "writes the program as Scala, builds it with scalac and compares what it prints with the reference", {"jdk", "scalac"}, false},
+                   {"csharp", "translate conform", "writes the program as Scala (through the rule set csharp), builds it with scalac and compares what it prints with the reference", {"dotnet", "scalac"}, false}}});
+}
+
 // Java, C# and C as Objective-C (backends/objc_l2) and as Swift (backends/swift_l2). Objective-C is built with clang against a stand-in for Foundation and GNUstep's libobjc2 (the
 // project's toolchains/msys2) and run; Swift is built with swiftc (toolchains/swift) under Visual Studio's linker and run. The proof is `translate conform`.
 void register_objc_back_end(Registry& r) {

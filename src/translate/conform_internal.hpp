@@ -84,6 +84,10 @@ Outcome ca_java_swift(Job& job);
 Outcome ca_csharp_swift(Job& job);
 Outcome ca_c_swift(Job& job);
 
+// Java and C# programs written as Scala 3 and built with scalac (conform_adapters_scala.cpp).
+Outcome ca_java_scala(Job& job);
+Outcome ca_csharp_scala(Job& job);
+
 // Java and C# programs written as Kotlin and built with kotlinc (conform_adapters_kotlin.cpp).
 Outcome ca_java_kotlin(Job& job);
 Outcome ca_csharp_kotlin(Job& job);

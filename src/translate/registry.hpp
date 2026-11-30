@@ -110,6 +110,7 @@ void register_vbnet_back_end(Registry&);      // backends/vbnet_l2: Java, C# and
 void register_vb6_back_end(Registry&);        // backends/vb6_l2: C and C# (the procedural subset) as Visual Basic 6
 void register_objc_back_end(Registry&);       // backends/objc_l2: Java, C# and C as Objective-C
 void register_swift_back_end(Registry&);      // backends/swift_l2: Java, C# and C as Swift
+void register_scala_back_end(Registry&);      // backends/scala_l2: Java-shaped programs (Java, C#) as Scala 3
 void register_kotlin_back_end(Registry&);     // backends/kotlin_l2: Java-shaped programs (Java, C#) as Kotlin
 void register_fsharp_back_end(Registry&);     // backends/fsharp_l2: C# and C as F#
 void register_d_back_end(Registry&);          // backends/d_l2: Java, C# and C as D

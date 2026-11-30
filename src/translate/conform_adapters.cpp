@@ -25,6 +25,7 @@
 #include "translate/backends/csharp_cpp17.hpp"
 #include "translate/backends/go_java.hpp"
 #include "translate/backends/java.hpp"
+#include "translate/backends/scala_l2.hpp"
 #include "translate/backends/kotlin_l2.hpp"
 #include "translate/backends/pascal_l2.hpp"
 #include "translate/backends/vb6_l2.hpp"
@@ -80,6 +81,7 @@ std::string ca_check(const std::string& tool) {
     if (tool == "cxx") return judge_cs_cpp::find_cxx("") ? "" : "a C++17 compiler (g++, clang++ or Visual Studio's cl)";
     if (tool == "cc") return ca_file(fs::from_text(backends::c_java::kClang)) || ca_on_path("clang.exe") || ca_on_path("gcc.exe") ? "" : "a C compiler (clang or gcc)";
     if (tool == "kotlinc") return backends::kotlin_l2::find_kotlinc() ? "" : "the Kotlin compiler (kotlinc, CB_KOTLINC)";
+    if (tool == "scalac") return backends::scala_l2::find_scalac() ? "" : "the Scala compiler (scalac, CB_SCALAC)";
     if (tool == "go") return backends::go_java::find_go() ? "" : "Go (go.exe)";
     if (tool == "rustc") return backends::rust_java::find_rustc() ? "" : "Rust (rustc.exe)";
     if (tool == "fpc") return backends::pascal_l2::find_fpc() ? "" : "Free Pascal (fpc.exe)";
@@ -407,6 +409,8 @@ const std::vector<Adapter>& adapters() {
         {"swift", "java", {"swiftc"}, ca_java_swift},
         {"swift", "csharp", {"swiftc"}, ca_csharp_swift},
         {"swift", "c", {"swiftc"}, ca_c_swift},
+        {"scala", "java", {"jdk", "scalac"}, ca_java_scala},
+        {"scala", "csharp", {"dotnet", "scalac"}, ca_csharp_scala},
         {"kotlin", "java", {"jdk", "kotlinc"}, ca_java_kotlin},
         {"kotlin", "csharp", {"dotnet", "kotlinc"}, ca_csharp_kotlin},
         {"fsharp", "csharp", {"dotnet"}, ca_csharp_fsharp},
