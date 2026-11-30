@@ -1,7 +1,7 @@
 /** Interfaces with default and static methods, one feature: a default method used as it is and overridden, a static method on the interface. */
 public class InterfaceDefaultBasic {
     interface Shape {
-        double area();
+        int area();
         default String describe() { return "shape of area " + area(); }
         static Shape unit() { return new Square(1); }
     }
@@ -9,11 +9,11 @@ public class InterfaceDefaultBasic {
     static class Square implements Shape {
         final int side;
         Square(int side) { this.side = side; }
-        public double area() { return side * side; }
+        public int area() { return side * side; }
     }
 
     static class Circle implements Shape {
-        public double area() { return 3; }
+        public int area() { return 3; }
         public String describe() { return "circle"; }
     }
 
