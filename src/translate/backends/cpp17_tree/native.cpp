@@ -599,6 +599,13 @@ bool Writer::write_function_body(Node* node, bool want_head) {
         if (used_end_label_) line("result_as_it_is_:;");
         --depth_;
         line("}");
+        if (c_mode_) {   // (the allocator's names in C)
+            std::string body_text = out_.substr(mark);
+            for (const auto& [from, to] : {std::pair<std::string, std::string>{"operator new[]", "malloc"}, {"operator new", "malloc"}, {"operator delete[]", "free"}, {"operator delete", "free"}})
+                for (std::size_t at = body_text.find(from); at != std::string::npos; at = body_text.find(from, at + to.size())) body_text.replace(at, from.size(), to);
+            out_.resize(mark);
+            out_ += body_text;
+        }
         if (c_mode_) {   // (what C does not have words for: left to the engine's own text)
             static const char* const kNotC[] = {"cb_", "static_cast<", "reinterpret_cast<", "dynamic_cast<", "nullptr", "std::", "decltype", "template", "::", "new "};
             std::string code(std::string_view(out_).substr(mark));   // (what is written, not the text the program holds: the contents of string literals are blanked)
@@ -1017,6 +1024,10 @@ std::string Writer::expr_inner(Node* e, int& prec) {
         prec = kPostfix;
         std::vector<Node*> idx = ir::statements(i->index);
         std::string text = expr(i->arr, kPostfix);
+        if (const TypeP held = type_of(i->arr); held && (is_prim(held) || is_scalar_class(held)) && !is_ptr(held)) {   // (an element of what a number addresses: through the pointer it is)
+            const TypeP at = e->type && !std::holds_alternative<ir::VoidType>(e->type->body) ? e->type : TypeP();
+            text = "(" + mk_cast((at ? type_text(at) : strip_std(word_)) + " *", expr(i->arr)) + ")";
+        }
         for (Node* x : idx) text += "[" + expr(x) + "]";
         return text;
     }
@@ -1081,6 +1092,11 @@ std::string Writer::expr_inner(Node* e, int& prec) {
     }
     if (const auto* a = ir::get<ir::Assign>(e)) {
         prec = kAssign;
+        Node* place = a->target;   // (what is assigned to is the place, not a conversion of it)
+        while (const auto* cs = ir::get<ir::Cast>(place)) {
+            if (!(ir::is<ir::Name>(cs->x) || ir::is<ir::Select>(cs->x) || ir::is<ir::Index>(cs->x) || ir::is<ir::Unary>(cs->x) || ir::is<ir::Cast>(cs->x) || ir::is<ir::Paren>(cs->x))) break;
+            place = cs->x;
+        }
         if (const auto* part = ir::get<ir::Select>(a->target); part != nullptr && !a->op && part->sym && part->obj != nullptr) {   // (a store into bytes of a variable: `x._0_1_ = v`)
             const std::string& field = part->sym->name;
             const std::size_t mid = field.size() >= 5 && field[0] == '_' && field.back() == '_' && field.find_first_not_of("0123456789_") == std::string::npos ? field.find('_', 1) : std::string::npos;
@@ -1101,7 +1117,7 @@ std::string Writer::expr_inner(Node* e, int& prec) {
             const bool address = ir::is<ir::AddressOf>(v) || (amp != nullptr && amp->op == "&" && !amp->postfix);
             const bool number = ir::is<ir::Lit>(v) && !is_zero_lit(const_cast<Node*>(v)) && !std::holds_alternative<std::string>(ir::get<ir::Lit>(v)->value);
             const TypeP want = type_of(a->target);
-            if (address || (number && (!want || is_ptr(want)))) return expr(a->target, kUnary) + " = " + (c_mode_ ? expr(a->value) : "cb_cast<std::remove_reference_t<decltype(" + expr(a->target) + ")>>(" + expr(a->value, kAssign + 1) + ")");
+            if (address || (number && (!want || is_ptr(want)))) return expr(place, kUnary) + " = " + (c_mode_ ? expr(a->value) : "cb_cast<std::remove_reference_t<decltype(" + expr(place) + ")>>(" + expr(a->value, kAssign + 1) + ")");
         }
         if (!a->op && !c_mode_) {   // (what the program says is a pointer where a number is, or the other way, or one whose kind is not known here: converted to what the target is)
             const TypeP want = type_of(a->target), have = type_of(a->value);
@@ -1109,10 +1125,10 @@ std::string Writer::expr_inner(Node* e, int& prec) {
             const bool scalar_want = want && (is_prim(want) || is_scalar_class(want) || is_ptr(want) || is_fnptr(want));
             if (!ir::is<ir::Lit>(a->value) && (!want || !have || addressy(want) != addressy(have) || (addressy(want) && !(*want == *have))) && (!want || scalar_want) && !(want && have && std::holds_alternative<ir::VoidType>(have->body))) {
                 if (!(have && std::holds_alternative<ir::RecordType>(have->body)))
-                    return expr(a->target, kUnary) + " = cb_cast<std::remove_reference_t<decltype(" + expr(a->target) + ")>>(" + expr(a->value, kAssign + 1) + ")";
+                    return expr(place, kUnary) + " = cb_cast<std::remove_reference_t<decltype(" + expr(place) + ")>>(" + expr(a->value, kAssign + 1) + ")";
             }
         }
-        return expr(a->target, kUnary) + " " + a->op.value_or("") + "= " + (a->op ? expr(a->value, kAssign) : coerced(a->value, type_of(a->target), kAssign));
+        return expr(place, kUnary) + " " + a->op.value_or("") + "= " + (a->op ? expr(a->value, kAssign) : coerced(a->value, type_of(a->target), kAssign));
     }
     if (const auto* c = ir::get<ir::Cond>(e)) {
         prec = kCond;
