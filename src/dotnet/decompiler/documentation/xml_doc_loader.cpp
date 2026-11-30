@@ -11,6 +11,7 @@
 #include <windows.h>
 #endif
 
+#include "core/fs.hpp"
 #include "dotnet/decompiler/metadata/universal_assembly_resolver.hpp"
 #include "dotnet/decompiler/util/dotnet_path.hpp"
 #include "dotnet/decompiler/util/platform.hpp"
@@ -25,14 +26,7 @@ namespace path = util::path;
 // An environment variable's value ("" when it is not set).
 std::string get_environment_variable(const char* name) {
     std::string result;
-#ifdef _WIN32
-    char* value = nullptr;
-    std::size_t length = 0;
-    if (_dupenv_s(&value, &length, name) == 0 && value != nullptr) result = value;
-    std::free(value);
-#else
-    if (const char* value = std::getenv(name)) result = value;
-#endif
+    if (const auto value = fs::get_env(name)) result = *value;
     return result;
 }
 
