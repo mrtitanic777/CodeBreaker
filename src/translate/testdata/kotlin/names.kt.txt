@@ -1,1 +1,26 @@
-declined: an expression of kind Lambda
+// ==== Names.kt ====
+open class Names {
+    constructor() {
+    }
+
+    companion object {
+        @JvmStatic
+        fun sizeof(auto: Int): Int {
+            return (auto * 2)
+        }
+        @JvmStatic
+        fun main(args: Array<String>) {
+            var register: Int = 7
+            var self: Int = 3
+            var a$b: Int = 5
+            var sr: java.util.function.Supplier<Int> = java.util.function.Supplier<Int> { ((register + self) + a$b) }
+            var twice: java.util.function.IntUnaryOperator = java.util.function.IntUnaryOperator { x -> (x + register) }
+            var s: String = "\u00E9\uD83D\uDE00x\t1"
+            System.out.println(("" + sr.`get`() + " " + twice.applyAsInt(1) + " " + Names.sizeof(4) + " " + s.length + " " + s[1].code))
+        }
+    }
+}
+// ==== Main.kt ====
+fun main(args: Array<String>) {
+    Names.main(args)
+}

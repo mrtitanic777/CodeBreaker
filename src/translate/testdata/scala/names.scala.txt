@@ -1,1 +1,18 @@
-declined: an expression of kind Lambda
+// ==== Names.scala ====
+open class Names() {
+}
+
+object Names {
+  def sizeof(auto: Int): Int = {
+    return (auto * 2)
+  }
+  def main(args: Array[String]): Unit = {
+    var register: Int = 7
+    var self: Int = 3
+    var a$b: Int = 5
+    var sr: java.util.function.Supplier[java.lang.Integer] = (() => ((register + self) + a$b))
+    var twice: java.util.function.IntUnaryOperator = ((x) => (x + register))
+    var s: String = "\u00E9\uD83D\uDE00x\t1"
+    java.lang.System.out.println(("" + sr.get() + " " + twice.applyAsInt(1) + " " + Names.sizeof(4) + " " + s.length() + " " + (s.charAt(1)).toInt))
+  }
+}

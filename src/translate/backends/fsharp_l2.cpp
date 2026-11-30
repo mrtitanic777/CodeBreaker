@@ -125,6 +125,7 @@ public:
 private:
     std::span<ir::Node* const> units_;
     std::map<std::string, const ir::ClassDecl*> classes_;
+    std::set<std::string> captured_locals_;
     // an enum is a value type: it is compared with `=` and converted to its number with the number's name
     bool is_enum(const ir::TypeP& t) const {
         const auto* c = class_of(t);
@@ -603,6 +604,21 @@ private:
         if (stmts.size() == 1)
             if (const auto* b = ir::get<ir::Block>(stmts[0])) stmts = b->stmts;
         loops_.clear();
+        // a local a lambda uses is captured by the closure: F# does not let a closure capture a `let mutable`, so such a local is a plain `let` (and may not be assigned)
+        captured_locals_.clear();
+        std::set<std::string> assigned_names;
+        for (ir::Node* st : stmts)
+            for (ir::Node* x : ir::walk(st)) {
+                if (const auto* lam = ir::get<ir::Lambda>(x))
+                    for (ir::Node* y : ir::walk(lam->body))
+                        if (const auto* nm = ir::get<ir::Name>(y); nm != nullptr && nm->sym && nm->sym->kind == ir::SymKind::Local) captured_locals_.insert(nm->sym->name);
+                ir::Node* target = nullptr;
+                if (const auto* a = ir::get<ir::Assign>(x)) target = a->target;
+                else if (const auto* u = ir::get<ir::Unary>(x); u != nullptr && (u->op == "++" || u->op == "--")) target = u->x;
+                if (const auto* nm = target != nullptr ? ir::get<ir::Name>(target) : nullptr; nm != nullptr && nm->sym) assigned_names.insert(nm->sym->name);
+            }
+        for (const std::string& n : captured_locals_)
+            if (assigned_names.count(n)) decline("a variable a lambda captures and the program assigns (F# would need a reference cell)");
         // F# parameters are immutable: one the body assigns (or steps) is copied into a mutable of the same name first
         for (ir::Node* pn : d.params) {
             const auto* p = ir::get<ir::Param>(pn);
@@ -732,7 +748,7 @@ private:
             statements(b->stmts, false);
         } else if (const auto* l = ir::get<ir::Local>(s)) {
             if (!l->mods.empty()) decline("a local with a modifier");
-            line("let mutable " + ident(l->sym->name) + ": " + type_text(l->type) + " = " + (l->init != nullptr ? convert(l->init, l->type) : default_text(l->type)));
+            line(std::string(captured_locals_.count(l->sym->name) ? "let " : "let mutable ") + ident(l->sym->name) + ": " + type_text(l->type) + " = " + (l->init != nullptr ? convert(l->init, l->type) : default_text(l->type)));
             last_is_declaration_ = true;
         } else if (const auto* e = ir::get<ir::ExprStmt>(s)) {
             expr_statement(e->expr);
@@ -1194,6 +1210,29 @@ private:
         if (n == nullptr) return "()";
         if (const auto* l = ir::get<ir::Lit>(n)) return literal_for(n, n->type);
         if (const auto* nm = ir::get<ir::Name>(n)) return ident(nm->sym->name);
+        if (const auto* lam = ir::get<ir::Lambda>(n)) {
+            ir::Node* value = lam->body;
+            if (const auto* b = ir::get<ir::Block>(value)) {   // one statement: its value
+                std::vector<ir::Node*> st = b->stmts;
+                if (st.size() == 2)
+                    if (const auto* r = ir::get<ir::Return>(st[1]); r != nullptr && r->expr == nullptr) st.pop_back();   // (the return of a void lambda)
+                if (st.size() != 1) decline("a lambda with a block body of several statements");
+                if (const auto* r = ir::get<ir::Return>(st[0]); r != nullptr && r->expr != nullptr) value = r->expr;
+                else if (const auto* es = ir::get<ir::ExprStmt>(st[0])) value = es->expr;
+                else decline("a lambda with a block body");
+            }
+            std::string ps;
+            for (const ir::Node* pn : lam->params) {
+                const auto* p = ir::get<ir::Param>(pn);
+                ps += std::string(ps.empty() ? "" : " ") + "(" + ident(p->sym->name) + ": " + type_text(p->type) + ")";
+            }
+            return type_text(n->type) + "(fun " + (ps.empty() ? std::string("()") : ps) + " -> " + expr(value) + ")";
+        }
+        if (const auto* mr = ir::get<ir::MethodRef>(n)) {   // a method group: the delegate is made from the method
+            if (!mr->sym || mr->mode.value_or("invoke") != "invoke") decline("a method group that is not a plain method");
+            const std::string owner = mr->sym->is_static || mr->target == nullptr || ir::is<ir::TypeName>(mr->target) ? type_text(mr->target ? mr->target->type : ir::TypeP()) : expr(mr->target);
+            return type_text(n->type) + "(" + owner + "." + ident(mr->sym->name) + ")";
+        }
         if (ir::is<ir::This>(n)) return "this";
         if (const auto* cl = ir::get<ir::ClassLit>(n)) return "typeof<" + type_text(cl->of) + ">";
         if (ir::is<ir::Super>(n)) return "base";

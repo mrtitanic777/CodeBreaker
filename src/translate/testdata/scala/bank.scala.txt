@@ -1,1 +1,171 @@
-declined: an expression of kind MethodRef
+// ==== Bank.scala ====
+open class Bank() {
+}
+
+object Bank {
+  def simulate(seed: Int): Long = {
+    var x: Long = (seed).toLong
+    var c: Bank.Checking = new Bank.Checking(("c" + seed), 500L)
+    var s: Bank.Savings = new Bank.Savings(("s" + seed), 2000L, 15)
+    var failures: Long = 0L
+    {
+      var i: Int = 0
+      while ((i < 25)) {
+        x = (((x * 6364136223846793005L) + 1442695040888963407L))
+        var amt: Long = (((x >>> 33)) % (700).toLong)
+        try {
+          if (((((x & (1).toLong)) == (0).toLong))) {
+            c.withdraw(amt)
+          } else {
+            s.withdraw(amt)
+          }
+        } catch {
+          case e: Bank.InsufficientFunds =>
+            failures = (failures + (e.shortBy).toLong)
+            ()
+        } finally {
+          s.accrue()
+        }
+        if ((((i % 5) == 0))) {
+          c.deposit((amt + (1).toLong))
+        }
+        i += 1
+      }
+    }
+    return (((c.balance * (31).toLong) + s.balance) + (failures * (7).toLong))
+  }
+  def wordFreq(text: String): String = {
+    var counts: java.util.Map[String, java.lang.Integer] = new java.util.HashMap[String, java.lang.Integer]()
+    for (w <- text.split(" ")) {
+      scala.util.boundary {
+        if ((w.isEmpty())) {
+          scala.util.boundary.break()
+        }
+        counts.merge(w, 1, ((a0, a1) => java.lang.Integer.sum(a0, a1)))
+      }
+    }
+    var sb: java.lang.StringBuilder = new java.lang.StringBuilder()
+    for (e <- scala.jdk.CollectionConverters.IterableHasAsScala(counts.entrySet()).asScala) {
+      sb.append(e.getKey()).append('=').append(e.getValue()).append(' ')
+    }
+    return sb.toString().trim()
+  }
+  def ordered(n: Int): String = {
+    var lm: java.util.Map[java.lang.Integer, String] = new java.util.LinkedHashMap[java.lang.Integer, String]()
+    var tm: java.util.Map[java.lang.Integer, String] = new java.util.TreeMap[java.lang.Integer, String]();
+    {
+      var i: Int = 0
+      while ((i < (n % 10))) {
+        var k: Int = ((((i * 7) + 3)) % 11)
+        lm.put(k, ("v" + i))
+        tm.put(k, ("v" + i))
+        i += 1
+      }
+    }
+    return ("" + lm.keySet() + "|" + tm.values())
+  }
+  def hashOrder(n: Int): Int = {
+    var m: java.util.Map[String, java.lang.Integer] = new java.util.HashMap[String, java.lang.Integer]();
+    {
+      var i: Int = 0
+      while ((i < (n % 40))) {
+        m.put(("key" + (((i * 13) % 17))), i)
+        i += 1
+      }
+    }
+    var h: Int = 0
+    for (k <- scala.jdk.CollectionConverters.IterableHasAsScala(m.keySet()).asScala) {
+      h = ((h * 31) + k.hashCode())
+    }
+    return h
+  }
+  def main(args: Array[String]): Unit = {
+    var c: Bank.Checking = new Bank.Checking("A1", 100L)
+    var s: Bank.Savings = new Bank.Savings("B2", 5000L, 20)
+    java.lang.System.out.println(("" + c + " " + s + " opened=" + Bank.Account.opened))
+    try {
+      c.withdraw(50L)
+      c.withdraw(80L)
+    } catch {
+      case e: Bank.InsufficientFunds =>
+        java.lang.System.out.println(("failed: " + e.getMessage() + " by " + e.shortBy))
+        ()
+    } finally {
+      java.lang.System.out.println(("after: " + c))
+    }
+    try {
+      s.deposit((-5L))
+    } catch {
+      case e: java.lang.IllegalArgumentException =>
+        java.lang.System.out.println(("rejected " + e.getMessage()))
+        ()
+    }
+    s.accrue()
+    java.lang.System.out.println(("" + s + " " + c.log + " " + s.log))
+    java.lang.System.out.println(("" + Bank.simulate(42) + " " + Bank.simulate(7)))
+    java.lang.System.out.println(Bank.wordFreq("to be or not to be that is the question to be"))
+    java.lang.System.out.println((Bank.ordered(9) + " " + Bank.hashOrder(33)))
+  }
+
+  open class InsufficientFunds(_msg: String, _shortBy: Int) extends java.lang.Exception(_msg) {
+    var shortBy: Int = 0
+    this.shortBy = _shortBy
+  }
+
+  abstract class Account(_id: String, _initial: Long) {
+    protected var id: String = null
+    protected var balance: Long = 0L
+    protected val log: java.util.List[String] = new java.util.ArrayList[String]()
+    def kind(): String
+    def fee(amount: Long): Long
+    def withdraw(amount: Long): Unit = {
+      var total: Long = (amount + fee(amount))
+      if (((total > this.balance))) {
+        throw new Bank.InsufficientFunds(("account " + this.id + " short"), (((total - this.balance))).toInt)
+      }
+      this.balance = (this.balance - total)
+      this.log.add(("w:" + amount))
+    }
+    def deposit(amount: Long): Unit = {
+      if (((amount <= (0).toLong))) {
+        throw new java.lang.IllegalArgumentException(("bad amount " + amount))
+      }
+      this.balance = (this.balance + amount)
+      this.log.add(("d:" + amount))
+    }
+    override def toString(): String = {
+      return java.lang.String.format("%s[%s] %d", kind(), this.id, this.balance)
+    }
+    this.id = _id
+    this.balance = _initial
+    Bank.Account.opened += 1
+    this.log.add(("open:" + kind()))
+  }
+
+  object Account {
+    var opened: Int = 0
+  }
+
+  open class Checking(_id: String, _initial: Long) extends Bank.Account(_id, _initial) {
+    override def kind(): String = {
+      return "checking"
+    }
+    override def fee(amount: Long): Long = {
+      return ((if ((amount > (1000).toLong)) 2 else 1)).toLong
+    }
+  }
+
+  open class Savings(_id: String, _initial: Long, _rate: Int) extends Bank.Account(_id, _initial) {
+    private var rate: Int = 0
+    override def kind(): String = {
+      return "savings"
+    }
+    override def fee(amount: Long): Long = {
+      return (amount / (100).toLong)
+    }
+    def accrue(): Unit = {
+      this.balance = (this.balance + ((this.balance * (this.rate).toLong) / (1000).toLong))
+    }
+    this.rate = _rate
+  }
+}

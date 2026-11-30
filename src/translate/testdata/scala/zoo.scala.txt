@@ -1,1 +1,1 @@
-declined: an expression of kind Lambda
+declined: a record

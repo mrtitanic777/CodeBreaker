@@ -866,6 +866,75 @@ private:
         return "new " + type_text(ac->extends ? ac->extends : n->type) + (interface_base ? std::string() : "(" + args + ")") + " {\n" + members + std::string(static_cast<std::size_t>(depth_) * 2, ' ') + "}";
     }
 
+
+    // the statements of a lambda's block, one level in, as a text; the value of its last `return` is the last line
+    std::string lambda_lines(const ir::Lambda& lam, std::string& value) {
+        std::vector<ir::Node*> stmts;
+        if (const auto* b = ir::get<ir::Block>(lam.body)) stmts = b->stmts;
+        else stmts.push_back(lam.body);
+        for (std::size_t i = 0; i < stmts.size(); ++i)
+            for (ir::Node* x : ir::walk(stmts[i]))
+                if (ir::is<ir::Return>(x) && !(i + 1 == stmts.size() && x == stmts[i])) decline("a return that is not the last statement of a lambda");
+        std::string saved_out;
+        saved_out.swap(out_);
+        const int saved_depth = depth_;
+        ++depth_;
+        const ir::TypeP saved_ret = ret_type_;
+        for (std::size_t i = 0; i < stmts.size(); ++i) {
+            if (const auto* r = ir::get<ir::Return>(stmts[i])) {
+                if (r->expr != nullptr) value = expr(r->expr);
+            } else {
+                statement(stmts[i]);
+            }
+        }
+        ret_type_ = saved_ret;
+        depth_ = saved_depth;
+        std::string lines;
+        lines.swap(out_);
+        out_.swap(saved_out);
+        return lines;
+    }
+
+    // the call a method reference makes: a static method, a method of a value, or a method of the first argument
+    struct RefCall {
+        std::string params;
+        std::string call;
+    };
+    RefCall method_ref_call(const ir::MethodRef& m) {
+        if (m.mode.value_or("invoke") != "invoke" || !m.sym) decline("a method reference that is not a plain call");
+        const bool is_static = m.sym->is_static;
+        const bool unbound = !is_static && (m.target == nullptr || ir::is<ir::TypeName>(m.target));
+        const std::size_t arity = m.sym->params.size() + (unbound ? 1 : 0);
+        std::string ps, args;
+        for (std::size_t i = 0; i < arity; ++i) {
+            const std::string a = "a" + std::to_string(i);
+            ps += std::string(i ? ", " : "") + a;
+            if (!(unbound && i == 0)) args += std::string(args.empty() ? "" : ", ") + a;
+        }
+        std::string call;
+        if (is_static) call = type_text(m.target->type) + "." + ident(m.sym->name) + "(" + args + ")";
+        else if (unbound) call = "a0." + ident(m.sym->name) + "(" + args + ")";
+        else call = expr(m.target) + "." + ident(m.sym->name) + "(" + args + ")";
+        return {ps, call};
+    }
+
+    std::string lambda(ir::Node* n, const ir::Lambda& lam) {
+        (void)n;
+        std::string ps;
+        for (const ir::Node* pn : lam.params) ps += std::string(ps.empty() ? "" : ", ") + ident(ir::get<ir::Param>(pn)->sym->name);
+        const std::string head = "((" + ps + ") => ";
+        if (!ir::is<ir::Block>(lam.body)) return head + expr(lam.body) + ")";
+        std::string value;
+        const std::string lines = lambda_lines(lam, value);
+        return head + "{\n" + lines + (value.empty() ? std::string() : std::string(static_cast<std::size_t>(depth_ + 1) * 2, ' ') + value + "\n") + std::string(static_cast<std::size_t>(depth_) * 2, ' ') + "})";
+    }
+
+    std::string method_ref(ir::Node* n, const ir::MethodRef& m) {
+        (void)n;
+        const RefCall r = method_ref_call(m);
+        return "((" + r.params + ") => " + r.call + ")";
+    }
+
     std::string args_text(const std::vector<ir::Node*>& args, const ir::SymP& sym) {
         std::string out;
         for (std::size_t i = 0; i < args.size(); ++i) {
@@ -893,6 +962,8 @@ private:
         }
         if (const auto* p = ir::get<ir::Paren>(n)) return "(" + expr(p->x) + ")";
         if (const auto* c = ir::get<ir::Call>(n)) return call(n, *c);
+        if (const auto* lam = ir::get<ir::Lambda>(n)) return lambda(n, *lam);
+        if (const auto* mr = ir::get<ir::MethodRef>(n)) return method_ref(n, *mr);
         if (const auto* nw = ir::get<ir::New>(n)) {
             if (nw->body != nullptr) return anonymous_class(n, *nw);
             if (nw->outer != nullptr) decline("an inner class made from its outer instance");
