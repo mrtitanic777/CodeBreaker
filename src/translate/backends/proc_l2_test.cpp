@@ -132,9 +132,9 @@ CB_TEST("translate.proc_l2.a_procedural_program_is_written_and_held_to_golden_te
         }
 });
 
-// Floating-point numbers in Zig (Java's layout, through a helper) and arrays of objects.
+// Floating-point numbers in Zig, Ada and Fortran (Java's layout, through a helper) and arrays of objects.
 CB_TEST("translate.proc_l2.floating_point_text_and_arrays_of_objects", [] {
-    for (const auto& [d, f, a] : {std::tuple{pl::Dialect::Zig, "cb_jfloat(", "[]*Obj_"}, std::tuple{pl::Dialect::Ada, "Cb_Jfloat (", "Arr_Ref_"}}) {
+    for (const auto& [d, f, a] : {std::tuple{pl::Dialect::Zig, "cb_jfloat(", "[]*Obj_"}, std::tuple{pl::Dialect::Ada, "Cb_Jfloat (", "Arr_Ref_"}, std::tuple{pl::Dialect::Fortran, "cb_jfloat(", "type(Ref_Obj_"}}) {
         const Written w = write(d, "java", "VirtualDispatch");
         if (!w.ok || w.text.find(f) == std::string::npos || w.text.find(a) == std::string::npos)
             cb::testing::record_failure(__FILE__, __LINE__, w.ok ? std::string(dialect_name(d)) + ": VirtualDispatch: no float helper or no array of objects" : std::string(dialect_name(d)) + ": VirtualDispatch: declined: " + w.why);
@@ -148,4 +148,13 @@ CB_TEST("translate.proc_l2.zig_writes_structs_by_value_and_ref_parameters", [] {
     if (!a.ok || a.text.find("const Program_Point = struct") == std::string::npos && a.text.find("= struct {") == std::string::npos)
         cb::testing::record_failure(__FILE__, __LINE__, a.ok ? "StructsBasic: no struct" : "StructsBasic: declined: " + a.why);
     if (!b.ok || b.text.find(": *") == std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, b.ok ? "StructsByValue: no pointer parameter" : "StructsByValue: declined: " + b.why);
+});
+
+// C# structs and `ref` parameters in Ada: a struct is a record (Ada copies it on assignment); a method and a ref parameter take it `in out`.
+CB_TEST("translate.proc_l2.ada_writes_structs_by_value_and_ref_parameters", [] {
+    const Written a = write(pl::Dialect::Ada, "csharp", "StructsBasic");
+    const Written b = write(pl::Dialect::Ada, "csharp", "StructsByValue");
+    if (!a.ok || a.text.find(" is record") == std::string::npos || a.text.find("Self : in out Point") == std::string::npos)
+        cb::testing::record_failure(__FILE__, __LINE__, a.ok ? "StructsBasic: no record or no in out receiver" : "StructsBasic: declined: " + a.why);
+    if (!b.ok || b.text.find("p : in out Pt") == std::string::npos) cb::testing::record_failure(__FILE__, __LINE__, b.ok ? "StructsByValue: no in out parameter" : "StructsByValue: declined: " + b.why);
 });
