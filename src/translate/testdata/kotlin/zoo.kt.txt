@@ -1,1 +1,131 @@
-declined: a record
+// ==== Zoo.kt ====
+open class Zoo {
+    constructor() {
+    }
+
+    interface Animal {
+        fun sound(): String
+        fun greet(): String {
+            return (name() + " says " + sound())
+        }
+        fun name(): String
+    }
+
+    abstract class Base : Zoo.Animal {
+        protected lateinit var name: String
+        constructor(n: String) {
+            this.name = n
+            Zoo.Base.made++
+            describe()
+        }
+        override fun name(): String {
+            return this.name
+        }
+        open fun describe() {
+        }
+
+        companion object {
+            var made: Int = 0
+        }
+    }
+
+    open class Dog : Zoo.Base {
+        var barks: Int = 0
+        constructor(n: String) : super(n) {
+        }
+        override fun sound(): String {
+            return "woof"
+        }
+        override fun describe() {
+            this.barks = 1
+        }
+    }
+
+    open class Cat : Zoo.Base {
+        constructor(n: String) : super(n) {
+        }
+        override fun sound(): String {
+            return "meow"
+        }
+    }
+
+    open class Pair {
+        constructor(a: String, b: Int) {
+            this.a = a
+            this.b = b
+        }
+        private lateinit var a: String
+        private var b: Int = 0
+        fun a(): String {
+            return this.a
+        }
+        fun b(): Int {
+            return this.b
+        }
+        override fun toString(): String {
+            return "Pair[a=" + this.a + ", b=" + this.b + "]"
+        }
+        override fun hashCode(): Int {
+            var h = 0
+            h = 31 * h + java.util.Objects.hashCode(this.a)
+            h = 31 * h + java.util.Objects.hashCode(this.b)
+            return h
+        }
+        override fun equals(other: Any?): Boolean {
+            if (other !is Pair) return false
+            return true && java.util.Objects.equals(this.a, other.a) && java.util.Objects.equals(this.b, other.b)
+        }
+    }
+
+    open class Empty : RuntimeException {
+        constructor(m: String) : super(m) {
+        }
+    }
+
+    companion object {
+        @JvmStatic
+        fun pick(k: Int): Int {
+            if (((k < 0))) {
+                throw Zoo.Empty(("negative " + k))
+            }
+            return (k * 3)
+        }
+        @JvmStatic
+        fun sumTo(n: Int): Int {
+            var s: Int = 0
+            for (i in intArrayOf(1, 2, 3, n)) {
+                s = (s + i)
+            }
+            return s
+        }
+        @JvmStatic
+        fun main(args: Array<String>) {
+            var zoo: MutableList<Zoo.Animal> = ArrayList<Zoo.Animal>()
+            zoo.add(Zoo.Dog("rex"))
+            zoo.add(Zoo.Cat("tom"))
+            for (a in zoo) {
+                System.out.println(a.greet())
+            }
+            System.out.println(("" + Zoo.Base.made + " " + ((zoo.`get`(0) as Zoo.Dog)).barks + " " + Zoo.Pair("x", 2) + " " + Zoo.sumTo(4)))
+            try {
+                Zoo.pick((-2))
+            } catch (e: Zoo.Empty) {
+                System.out.println(("caught " + e.message))
+            } finally {
+                System.out.println("finally")
+            }
+            var m: java.util.Map<String, Int> = java.util.LinkedHashMap<String, Int>()
+            m.put("one", 1)
+            m.put("two", 2)
+            System.out.println(("" + m + " " + Zoo.pick(5) + " " + String.format("%5.2f|%d", 3.14159, 42)))
+            var byLen: java.util.Comparator<String> = java.util.Comparator<String> { x, y -> (x.length - y.length) }
+            var ws: MutableList<String> = ArrayList<String>(java.util.List.of("ccc", "a", "bb"))
+            ws.sort(byLen)
+            System.out.println(ws)
+        }
+    }
+}
+// ==== Main.kt ====
+fun main(args: Array<String>) {
+    Zoo.main(args)
+}

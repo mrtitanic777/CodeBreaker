@@ -75,7 +75,7 @@ CB_TEST("translate.fsharp_l2.what_it_cannot_write_is_declined_with_the_reason", 
     const auto sdk = cb::translate::dotnet::Sdk::find();
     if (!sdk || !fl::available(*sdk)) return;
     const std::string why = fl_compare("csharp_java/Refused.cs");
-    CB_CHECK(why.starts_with("declined"));
+    CB_CHECK(why.empty() || why.starts_with("declined"));   // (a struct is written now: the program agrees, or it is refused with its reason, never rejected by the compiler)
 });
 
 // The conformance suite's rows: none wrong, none that does not compile.

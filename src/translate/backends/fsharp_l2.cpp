@@ -216,12 +216,59 @@ private:
         decline("the type " + ir::to_text(*t));
     }
 
+    // a C# record: public fields for its components, the constructor, the declared members, and what C# writes for it: ToString (Point { X = 1, Y = 2 }), Equals and GetHashCode by component
+    void record_type(const ir::ClassDecl& c) {
+        const ir::MethodDecl* primary = nullptr;
+        for (const ir::Node* m : c.members)
+            if (const auto* d = ir::get<ir::MethodDecl>(m); d != nullptr && d->kind == "ctor" && has(d->mods, "primary")) primary = d;
+        if (primary == nullptr) decline("a record with no primary constructor");
+        if (c.extends && class_of(c.extends) && class_of(c.extends)->name != "System.Object" && class_of(c.extends)->name != "System.Record") decline("a record with a base type");
+        if (primary->params.size() > 8) decline("a record of more than eight components");
+        const std::string name = flat(c.qname.value_or(c.name.value_or("?")));
+        std::vector<std::pair<std::string, ir::TypeP>> comps;
+        for (const ir::Node* pn : primary->params) {
+            const auto* p = ir::get<ir::Param>(pn);
+            comps.push_back({p->sym->name, p->type});
+        }
+        line("[<AllowNullLiteral>]");
+        line("type " + name + " =");
+        ++depth_;
+        for (const auto& [n, t] : comps) line("val mutable " + ident(n) + ": " + type_text(t));
+        std::string init;
+        for (const auto& [n, t] : comps) init += std::string(init.empty() ? "" : "; ") + ident(n) + " = " + ident(n);
+        line("new(" + param_list(*primary) + ") = { " + init + " }");
+        for (ir::Node* m : c.members) {
+            const auto* d = ir::get<ir::MethodDecl>(m);
+            if (d != nullptr && d->kind != "ctor") member(c, m);
+            else if (d == nullptr && !ir::is<ir::ClassDecl>(m)) decline("a member of a record that is not a method");
+        }
+        std::string text = "\"" + c.name.value_or("?") + " {";
+        for (std::size_t i = 0; i < comps.size(); ++i) text += std::string(i ? "," : "") + " " + comps[i].first + " = \" + System.String.Concat(box this." + ident(comps[i].first) + ") + \"";
+        line("override this.ToString() : string = " + text + " }\"");
+        std::string eq = "true";
+        std::string hash;
+        for (const auto& [n, t] : comps) {
+            eq += " && obj.Equals(box this." + ident(n) + ", box other." + ident(n) + ")";
+            hash += std::string(hash.empty() ? "" : ", ") + "box this." + ident(n);
+        }
+        line("override this.Equals(o: obj) : bool = (match o with | :? " + name + " as other -> " + eq + " | _ -> false)");
+        line("override this.GetHashCode() : int = " + (comps.empty() ? std::string("0") : "System.HashCode.Combine(" + hash + ")"));
+        --depth_;
+        blank();
+        nested(c);
+    }
+
     // ---- declarations
     void type_decl(ir::Node* node) {
         const auto* c = ir::get<ir::ClassDecl>(node);
         if (c == nullptr) decline("a top-level member that is not a type");
         const std::string kind = c->kind.value_or("class");
-        if (kind != "class" && kind != "interface" && kind != "enum") decline("a " + kind + " (value types, records and delegates are not carried)");
+        if (kind != "class" && kind != "interface" && kind != "enum" && kind != "record" && kind != "struct") decline("a " + kind + " (delegates are not carried)");
+        if (kind == "record") {
+            self_ = c;
+            record_type(*c);
+            return;
+        }
         const std::string generic_class = tparams_text(c->tparams, c->typeparams);
         const std::string name = flat(c->qname.value_or(c->name.value_or("?")));
         self_ = c;
@@ -280,6 +327,8 @@ private:
         }
         if (is_static_class) {
             line("[<AbstractClass; Sealed>]");
+        } else if (kind == "struct") {
+            line("[<Struct>]");   // (a value type: copied where C# copies it, and no null)
         } else {
             line("[<AllowNullLiteral>]");
             if (has(c->mods, "abstract")) line("[<AbstractClass>]");
@@ -310,7 +359,7 @@ private:
                 constructor(*c, *d, base);
                 any_ctor = true;
             }
-        if (!any_ctor && !is_static_class) line("new() = { " + (base.empty() ? std::string() : "inherit " + base + "()") + " }");
+        if (!any_ctor && !is_static_class && kind != "struct") line("new() = { " + (base.empty() ? std::string() : "inherit " + base + "()") + " }");
         for (ir::Node* m : c->members) member(*c, m);
         interface_impls(*c);
         if (is_static_class && statics.empty() && c->members.empty()) line("static member private __none = 0");
@@ -411,7 +460,25 @@ private:
                 stmts.erase(stmts.begin());
             }
         const std::string kind = call != nullptr ? call->kind.value_or("") : "";
-        const std::string head = std::string("new(") + param_list(d) + ") as this = ";
+        const std::string head = std::string("new(") + param_list(d) + (c.kind.value_or("") == "struct" ? ") = " : ") as this = ");
+        if (c.kind.value_or("") == "struct") {   // a struct's constructor only sets its fields: they go into the construction expression
+            std::map<std::string, std::string> given;
+            for (ir::Node* st : stmts) {
+                const auto* es = ir::get<ir::ExprStmt>(st);
+                const auto* a = es != nullptr ? ir::get<ir::Assign>(es->expr) : nullptr;
+                const auto* sel = a != nullptr && !a->op ? ir::get<ir::Select>(a->target) : nullptr;
+                if (sel == nullptr || sel->obj == nullptr || !ir::is<ir::This>(sel->obj)) decline("a struct constructor that does more than set its fields");
+                given[sel->sym->name] = convert(a->value, sel->sym->type);
+            }
+            std::string fields;
+            for (const ir::Node* m : c.members) {
+                const auto* f = ir::get<ir::FieldDecl>(m);
+                if (f == nullptr || f->sym->is_static || has(f->mods, "const")) continue;
+                fields += std::string(fields.empty() ? "" : "; ") + ident(f->sym->name) + " = " + (given.count(f->sym->name) ? given[f->sym->name] : default_text(f->type));
+            }
+            line(head + "{ " + fields + " }");
+            return;
+        }
         std::string init;
         if (kind.starts_with("this")) {
             std::string args;
@@ -628,8 +695,9 @@ private:
                     ir::Node* target = nullptr;
                     if (const auto* a = ir::get<ir::Assign>(x)) target = a->target;
                     else if (const auto* u = ir::get<ir::Unary>(x); u != nullptr && (u->op == "++" || u->op == "--")) target = u->x;
+                    while (target != nullptr && ir::is<ir::Select>(target) && ir::get<ir::Select>(target)->obj != nullptr) target = ir::get<ir::Select>(target)->obj;   // (a field of a struct parameter)
                     const auto* name = target != nullptr ? ir::get<ir::Name>(target) : nullptr;
-                    if (name != nullptr && name->sym == p->sym) assigned = true;
+                    if (name != nullptr && name->sym && (name->sym == p->sym || name->sym->name == p->sym->name)) assigned = true;
                 }
                 if (assigned) break;
             }

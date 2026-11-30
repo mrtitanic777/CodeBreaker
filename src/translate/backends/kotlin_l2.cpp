@@ -185,7 +185,7 @@ private:
         const auto* c = ir::get<ir::ClassDecl>(node);
         if (c == nullptr) decline("a member that is not a class");
         const std::string kind = c->kind.value_or("class");
-        if (kind != "class" && kind != "interface" && kind != "enum") decline("a " + kind);
+        if (kind != "class" && kind != "interface" && kind != "enum" && kind != "record") decline("a " + kind);
         if (c->name.value_or("").empty()) decline("an anonymous class");
         if (!c->tparams.empty() || !c->typeparams.empty()) no_calls_on_type_variables(node);
         const ir::ClassDecl* saved = self_;
@@ -242,6 +242,7 @@ private:
                 else if (d->kind == "ctor") constructor(*c, *d);
                 else if (d->kind == "init") decline("an instance initialiser block");
                 else if (d->kind == "static_init") statics.push_back(m);
+                else if (has(d->mods, "GENERATED")) generated_method(*c, *d);
                 else method(*c, *d);
             }
         }
@@ -322,6 +323,46 @@ private:
             if (const auto* c = ir::get<ir::Call>(x); c != nullptr && c->target != nullptr && c->target->type && std::holds_alternative<ir::TypeVarType>(c->target->type->body) && c->sym &&
                                                          c->sym->name != "toString" && c->sym->name != "equals" && c->sym->name != "hashCode")
                 decline("a call on a value of a type parameter (its bound is not carried)");
+    }
+
+    // the methods javac makes for a record: accessors, toString (Point[x=1, y=2]), hashCode and equals by component
+    void generated_method(const ir::ClassDecl& c, const ir::MethodDecl& d) {
+        std::vector<const ir::FieldDecl*> comps;
+        for (const ir::Node* m : c.members)
+            if (const auto* f = ir::get<ir::FieldDecl>(m); f != nullptr && !f->sym->is_static) comps.push_back(f);
+        const std::string name = d.name.value_or("");
+        const std::string self = ident(c.name.value_or("?"));
+        if (name == "toString" && d.params.empty()) {
+            std::string text = "\"" + c.name.value_or("?") + "[";
+            for (std::size_t i = 0; i < comps.size(); ++i) text += std::string(i ? ", " : "") + comps[i]->sym->name + "=\" + this." + ident(comps[i]->sym->name) + " + \"";
+            line("override fun toString(): String {");
+            line("    return " + text + "]\"");
+            line("}");
+        } else if (name == "hashCode" && d.params.empty()) {
+            line("override fun hashCode(): Int {");
+            line("    var h = 0");
+            for (const ir::FieldDecl* f : comps) line("    h = 31 * h + java.util.Objects.hashCode(this." + ident(f->sym->name) + ")");
+            line("    return h");
+            line("}");
+        } else if (name == "equals" && d.params.size() == 1) {
+            line("override fun equals(other: Any?): Boolean {");
+            line("    if (other !is " + self + ") return false");
+            std::string all = "true";
+            for (const ir::FieldDecl* f : comps) all += " && java.util.Objects.equals(this." + ident(f->sym->name) + ", other." + ident(f->sym->name) + ")";
+            line("    return " + all);
+            line("}");
+        } else if (d.params.empty()) {
+            for (const ir::FieldDecl* f : comps)
+                if (f->sym->name == name) {
+                    line("fun " + ident(name) + "(): " + type_text(f->type) + " {");
+                    line("    return this." + ident(name));
+                    line("}");
+                    return;
+                }
+            decline("a generated method " + name);
+        } else {
+            decline("a generated method " + name);
+        }
     }
 
     void field(const ir::FieldDecl& f) {

@@ -1,1 +1,115 @@
-declined: a record
+// ==== Zoo.scala ====
+open class Zoo() {
+}
+
+object Zoo {
+  def pick(k: Int): Int = {
+    if (((k < 0))) {
+      throw new Zoo.Empty(("negative " + k))
+    }
+    return (k * 3)
+  }
+  def sumTo(n: Int): Int = {
+    var s: Int = 0
+    for (i <- Array[Int](1, 2, 3, n)) {
+      s = (s + i)
+    }
+    return s
+  }
+  def main(args: Array[String]): Unit = {
+    var zoo: java.util.List[Zoo.Animal] = new java.util.ArrayList[Zoo.Animal]()
+    zoo.add(new Zoo.Dog("rex"))
+    zoo.add(new Zoo.Cat("tom"))
+    for (a <- scala.jdk.CollectionConverters.IterableHasAsScala(zoo).asScala) {
+      java.lang.System.out.println(a.greet())
+    }
+    java.lang.System.out.println(("" + Zoo.Base.made + " " + ((zoo.get(0).asInstanceOf[Zoo.Dog])).barks + " " + new Zoo.Pair("x", 2) + " " + Zoo.sumTo(4)))
+    try {
+      Zoo.pick((-2))
+    } catch {
+      case e: Zoo.Empty =>
+        java.lang.System.out.println(("caught " + e.getMessage()))
+        ()
+    } finally {
+      java.lang.System.out.println("finally")
+    }
+    var m: java.util.Map[String, java.lang.Integer] = new java.util.LinkedHashMap[String, java.lang.Integer]()
+    m.put("one", 1)
+    m.put("two", 2)
+    java.lang.System.out.println(("" + m + " " + Zoo.pick(5) + " " + java.lang.String.format("%5.2f|%d", 3.14159, 42)))
+    var byLen: java.util.Comparator[String] = ((x, y) => (x.length() - y.length()))
+    var ws: java.util.List[String] = new java.util.ArrayList[String](java.util.List.of("ccc", "a", "bb"))
+    ws.sort(byLen)
+    java.lang.System.out.println(ws)
+  }
+
+  trait Animal {
+    def sound(): String
+    def greet(): String = {
+      return (name() + " says " + sound())
+    }
+    def name(): String
+  }
+
+  abstract class Base(_n: String) extends Zoo.Animal {
+    protected var f_name: String = null
+    override def name(): String = {
+      return this.f_name
+    }
+    def describe(): Unit = {
+    }
+    this.f_name = _n
+    Zoo.Base.made += 1
+    describe()
+  }
+
+  object Base {
+    var made: Int = 0
+  }
+
+  open class Dog(_n: String) extends Zoo.Base(_n) {
+    var barks: Int = 0
+    override def sound(): String = {
+      return "woof"
+    }
+    override def describe(): Unit = {
+      this.barks = 1
+    }
+  }
+
+  open class Cat(_n: String) extends Zoo.Base(_n) {
+    override def sound(): String = {
+      return "meow"
+    }
+  }
+
+  open class Pair(_a: String, _b: Int) {
+    private var f_a: String = null
+    private var f_b: Int = 0
+    def a(): String = {
+      return this.f_a
+    }
+    def b(): Int = {
+      return this.f_b
+    }
+    override def toString(): String = {
+      return "Pair[a=" + this.f_a + ", b=" + this.f_b + "]"
+    }
+    override def hashCode(): Int = {
+      var h = 0
+      h = 31 * h + java.util.Objects.hashCode(this.f_a)
+      h = 31 * h + java.util.Objects.hashCode(this.f_b)
+      return h
+    }
+    override def equals(other: Any): Boolean = {
+      if (!other.isInstanceOf[Pair]) return false
+      val o = other.asInstanceOf[Pair]
+      return true && java.util.Objects.equals(this.f_a, o.f_a) && java.util.Objects.equals(this.f_b, o.f_b)
+    }
+    this.f_a = _a
+    this.f_b = _b
+  }
+
+  open class Empty(_m: String) extends java.lang.RuntimeException(_m) {
+  }
+}
