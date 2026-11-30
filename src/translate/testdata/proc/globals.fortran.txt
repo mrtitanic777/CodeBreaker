@@ -1,0 +1,147 @@
+==== app.f90
+! written by CodeBreaker's Fortran back end
+program app
+    implicit none
+    integer(4) :: a = 0
+    integer(4) :: b = 0
+    character(len=:), allocatable :: label
+    integer(8) :: LIMIT = 0
+    real(8) :: ratio = 0
+    logical :: ready = .false.
+    integer(4), pointer :: log(:) => null()
+    integer(4) :: top = 0
+    call cb_main()
+contains
+    recursive subroutine push(v)
+        integer(4), value :: v
+        integer(4) :: cb_t0
+        cb_t0 = top
+        top = top + 1
+        log(cb_t0) = v
+    end subroutine push
+
+    recursive subroutine bump()
+        a = a + 1
+        b = b + a
+        ready = a > 5_4
+    end subroutine bump
+
+    recursive subroutine cb_main()
+        a = 5_4
+        b = a * 2_4
+        label = 'g' // cb_i(int(b, 8))
+        LIMIT = shiftl(1_8, 35)
+        allocate(log(0:3_4 - 1))
+        log = 0
+        write(*, '(A)') cb_i(int(a, 8)) // ' ' // cb_i(int(b, 8)) // ' ' // label // ' ' // cb_i(int(LIMIT, 8))
+        write(*, '(A)') cb_jfloat(real(ratio, 8), .false.) // ' ' // trim(merge('true ', 'false', ready)) // ' ' // cb_i(int(top, 8))
+        call bump()
+        call bump()
+        call push(a)
+        call push(b)
+        write(*, '(A)') cb_i(int(a, 8)) // ' ' // cb_i(int(b, 8)) // ' ' // trim(merge('true ', 'false', ready)) // ' ' // cb_i(int(top, 8)) // ' ' // cb_i(int(log(0_4), 8)) // ' ' // cb_i(int(log(1_4), 8)) // ' ' // cb_i(int(log(2_4), 8))
+    end subroutine cb_main
+
+    function cb_i(n) result(s)
+        integer(8), value :: n
+        character(len=:), allocatable :: s
+        character(len=24) :: b
+        write(b, '(I0)') n
+        s = trim(b)
+    end function cb_i
+
+    function cb_jfloat(v, fl) result(s)
+        real(8), value :: v
+        logical, value :: fl
+        character(len=:), allocatable :: s
+        character(len=64) :: b, f
+        character(len=24) :: d
+        integer :: n, p, q, e10, k
+        real(8) :: w8
+        real(4) :: w4
+        s = ''
+        if (v /= v) then
+            s = 'NaN'
+            return
+        end if
+        if (v > huge(v)) then
+            s = 'Infinity'
+            return
+        end if
+        if (v < -huge(v)) then
+            s = '-Infinity'
+            return
+        end if
+        if (v == 0.0_8) then
+            if (sign(1.0_8, v) < 0.0_8) then
+                s = '-0.0'
+            else
+                s = '0.0'
+            end if
+            return
+        end if
+        p = 1
+        do
+            write(f, '(A,I0,A)') '(ES40.', p - 1, 'E3)'
+            write(b, f) v
+            if (p == 17) exit
+            if (fl) then
+                read(b, *) w4
+                if (w4 == real(v, 4)) exit
+            else
+                read(b, *) w8
+                if (w8 == v) exit
+            end if
+            p = p + 1
+        end do
+        q = 1
+        do while (b(q:q) == ' ' .or. b(q:q) == '-')
+            q = q + 1
+        end do
+        n = 0
+        do while (b(q:q) /= 'E')
+            if (b(q:q) /= '.') then
+                n = n + 1
+                d(n:n) = b(q:q)
+            end if
+            q = q + 1
+        end do
+        read(b(q+1:), *) e10
+        do while (n > 1)
+            if (d(n:n) /= '0') exit
+            n = n - 1
+        end do
+        if (v < 0.0_8) s = '-'
+        if (e10 >= -3 .and. e10 < 7) then
+            if (e10 >= 0) then
+                do k = 1, e10 + 1
+                    if (k <= n) then
+                        s = s // d(k:k)
+                    else
+                        s = s // '0'
+                    end if
+                end do
+                s = s // '.'
+                if (n > e10 + 1) then
+                    s = s // d(e10+2:n)
+                else
+                    s = s // '0'
+                end if
+            else
+                s = s // '0.'
+                do k = 1, -e10 - 1
+                    s = s // '0'
+                end do
+                s = s // d(1:n)
+            end if
+        else
+            s = s // d(1:1) // '.'
+            if (n > 1) then
+                s = s // d(2:n)
+            else
+                s = s // '0'
+            end if
+            s = s // 'E' // cb_i(int(e10, 8))
+        end if
+    end function cb_jfloat
+end program app

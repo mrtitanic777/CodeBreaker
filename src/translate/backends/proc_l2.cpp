@@ -142,6 +142,7 @@ private:
         const auto* p = prim_of(t);
         return p != nullptr && (p->prim == ir::Prim::F32 || p->prim == ir::Prim::F64);
     }
+    bool hoist_ok_ = false;   // an increment inside the assignment being written may be done before it
     bool zig_float_text_ = false, zig_d2_ = false, strhash_ = false;
     mutable bool ada_float_ = false;
     static std::string ada_float_text() {
@@ -256,54 +257,54 @@ private:
     }
     static std::string zig_float_helpers() {
         return R"CBZ(// Double.toString and Float.toString of Java: the shortest digits that read back, in Java's layout
-fn cb_jfloat(v: anytype) []const u8 {
-    const a = std.heap.page_allocator;
-    if (v != v) return "NaN";
-    if (v == std.math.inf(@TypeOf(v))) return "Infinity";
-    if (v == -std.math.inf(@TypeOf(v))) return "-Infinity";
-    if (v == 0) return if (std.math.signbit(v)) "-0.0" else "0.0";
-    const sci = std.fmt.allocPrint(a, "{e}", .{@abs(v)}) catch unreachable;
-    const at = std.mem.indexOfScalar(u8, sci, 'e').?;
-    const e10 = std.fmt.parseInt(i32, sci[at + 1 ..], 10) catch unreachable;
-    var digits: [32]u8 = undefined;
-    var n: usize = 0;
-    for (sci[0..at]) |ch| {
-        if (ch != '.') {
-            digits[n] = ch;
-            n += 1;
+fn cb_jfloat(cb_v: anytype) []const u8 {
+    const cb_a = std.heap.page_allocator;
+    if (cb_v != cb_v) return "NaN";
+    if (cb_v == std.math.inf(@TypeOf(cb_v))) return "Infinity";
+    if (cb_v == -std.math.inf(@TypeOf(cb_v))) return "-Infinity";
+    if (cb_v == 0) return if (std.math.signbit(cb_v)) "-0.0" else "0.0";
+    const cb_sci = std.fmt.allocPrint(cb_a, "{e}", .{@abs(cb_v)}) catch unreachable;
+    const cb_at = std.mem.indexOfScalar(u8, cb_sci, 'e').?;
+    const cb_e10 = std.fmt.parseInt(i32, cb_sci[cb_at + 1 ..], 10) catch unreachable;
+    var cb_digits: [32]u8 = undefined;
+    var cb_n: usize = 0;
+    for (cb_sci[0..cb_at]) |cb_ch| {
+        if (cb_ch != '.') {
+            cb_digits[cb_n] = cb_ch;
+            cb_n += 1;
         }
     }
-    var out = std.ArrayList(u8).empty;
-    if (v < 0) out.append(a, '-') catch unreachable;
-    if (e10 >= -3 and e10 < 7) {
-        if (e10 >= 0) {
-            const ip: usize = @intCast(e10 + 1);
-            var k: usize = 0;
-            while (k < ip) : (k += 1) out.append(a, if (k < n) digits[k] else '0') catch unreachable;
-            out.append(a, '.') catch unreachable;
-            if (n > ip) {
-                out.appendSlice(a, digits[ip..n]) catch unreachable;
+    var cb_out = std.ArrayList(u8).empty;
+    if (cb_v < 0) cb_out.append(cb_a, '-') catch unreachable;
+    if (cb_e10 >= -3 and cb_e10 < 7) {
+        if (cb_e10 >= 0) {
+            const cb_ip: usize = @intCast(cb_e10 + 1);
+            var cb_k: usize = 0;
+            while (cb_k < cb_ip) : (cb_k += 1) cb_out.append(cb_a, if (cb_k < cb_n) cb_digits[cb_k] else '0') catch unreachable;
+            cb_out.append(cb_a, '.') catch unreachable;
+            if (cb_n > cb_ip) {
+                cb_out.appendSlice(cb_a, cb_digits[cb_ip..cb_n]) catch unreachable;
             } else {
-                out.append(a, '0') catch unreachable;
+                cb_out.append(cb_a, '0') catch unreachable;
             }
         } else {
-            out.appendSlice(a, "0.") catch unreachable;
-            var z: i32 = -e10 - 1;
-            while (z > 0) : (z -= 1) out.append(a, '0') catch unreachable;
-            out.appendSlice(a, digits[0..n]) catch unreachable;
+            cb_out.appendSlice(cb_a, "0.") catch unreachable;
+            var cb_z: i32 = -cb_e10 - 1;
+            while (cb_z > 0) : (cb_z -= 1) cb_out.append(cb_a, '0') catch unreachable;
+            cb_out.appendSlice(cb_a, cb_digits[0..cb_n]) catch unreachable;
         }
     } else {
-        out.append(a, digits[0]) catch unreachable;
-        out.append(a, '.') catch unreachable;
-        if (n > 1) {
-            out.appendSlice(a, digits[1..n]) catch unreachable;
+        cb_out.append(cb_a, cb_digits[0]) catch unreachable;
+        cb_out.append(cb_a, '.') catch unreachable;
+        if (cb_n > 1) {
+            cb_out.appendSlice(cb_a, cb_digits[1..cb_n]) catch unreachable;
         } else {
-            out.append(a, '0') catch unreachable;
+            cb_out.append(cb_a, '0') catch unreachable;
         }
-        out.append(a, 'E') catch unreachable;
-        out.appendSlice(a, std.fmt.allocPrint(a, "{d}", .{e10}) catch unreachable) catch unreachable;
+        cb_out.append(cb_a, 'E') catch unreachable;
+        cb_out.appendSlice(cb_a, std.fmt.allocPrint(cb_a, "{d}", .{cb_e10}) catch unreachable) catch unreachable;
     }
-    return out.items;
+    return cb_out.items;
 }
 
 )CBZ";
@@ -1089,7 +1090,23 @@ fn cb_jfloat(v: anytype) []const u8 {
         return {body + "break :" + label + " t; }", true};
     }
     Ex expr_of(ir::Node*, const ir::Unary& u) {
-        if (u.op == "++" || u.op == "--") decline("an increment whose value is used (" + where_ + ")");
+        if (u.op == "++" || u.op == "--") {
+            // an increment used as a value, inside an assignment statement (`log[top++] = v`): done before the statement, its old (or new) value is what is used
+            if (!hoist_ok_ || !pure(u.x)) decline("an increment whose value is used (" + where_ + ")");
+            const Ex t = expr(u.x);
+            const std::string v = arith(u.op == "++" ? "+" : "-", t, Ex{"1", true}, false).code;
+            std::string tmp = t.code;
+            if (u.postfix) {
+                tmp = "cb_t" + std::to_string(blocks_++);
+                if (zig()) line("const " + tmp + " = " + t.code + ";");
+                else {
+                    decls_.push_back(fortran() ? ty(u.x->type) + " :: " + tmp : tmp + " : " + ty(u.x->type));
+                    emit(tmp + (fortran() ? " = " : " := ") + t.code + (fortran() ? "" : ";"));
+                }
+            }
+            emit(t.code + (fortran() || zig() ? " = " : " := ") + v + (fortran() ? "" : ";"));
+            return {tmp, true};
+        }
         const Ex x = (u.op == "~" || u.op == "-") ? typed_literal(u.x, expr(u.x)) : expr(u.x);
         const auto* p = prim_of(u.x->type);
         const bool boolean = p != nullptr && p->prim == ir::Prim::Bool;
@@ -1157,7 +1174,19 @@ fn cb_jfloat(v: anytype) []const u8 {
     Ex shift(const ir::Binary& b) {
         const auto* lp = prim_of(b.left->type);
         if (lp == nullptr || bits_of(lp->prim) == 0) decline("a shift of that type (" + where_ + ")");
-        if (ada()) decline("a shift (" + where_ + "): Ada has them on modular types only");
+        if (ada()) {
+            const auto* ll = ir::get<ir::Lit>(b.left);
+            const auto* rl = ir::get<ir::Lit>(b.right);
+            const auto* lv = ll != nullptr ? std::get_if<std::int64_t>(&ll->value) : nullptr;
+            const auto* rv = rl != nullptr ? std::get_if<std::int64_t>(&rl->value) : nullptr;
+            if (lv != nullptr && rv != nullptr && (b.op == "<<" || b.op == ">>") && bits_of(lp->prim) >= 32) {   // (a constant: its value, as the source's arithmetic gives it)
+                const int width = bits_of(lp->prim), cnt = static_cast<int>(*rv & (width - 1));
+                std::int64_t v = b.op == "<<" ? static_cast<std::int64_t>(static_cast<std::uint64_t>(*lv) << cnt) : *lv >> cnt;
+                if (width == 32) v = static_cast<std::int32_t>(v);
+                return {v < 0 ? "(" + std::to_string(v) + ")" : std::to_string(v), true};
+            }
+            decline("a shift (" + where_ + "): Ada has them on modular types only");
+        }
         const int bits = bits_of(lp->prim) == 64 ? 64 : (bits_of(lp->prim) < 32 ? 32 : bits_of(lp->prim));
         if (bits_of(lp->prim) < 32) decline("a shift of a value narrower than 32 bits (" + where_ + ")");
         const int mask = bits - 1;
@@ -2204,7 +2233,10 @@ fn cb_jfloat(v: anytype) []const u8 {
                 return;
             }
         if (const auto* a = ir::get<ir::Assign>(x)) {
-            emit(assign_text(*a));
+            hoist_ok_ = true;
+            const std::string text = assign_text(*a);
+            hoist_ok_ = false;
+            emit(text);
             return;
         }
         if (const auto* u = ir::get<ir::Unary>(x); u != nullptr && (u->op == "++" || u->op == "--")) {

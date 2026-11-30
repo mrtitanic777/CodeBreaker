@@ -131,7 +131,7 @@ CB_TEST("translate.swift_l2.arrays_and_characters_are_written", [] {
         const char* name;
         const char* marker;
     };
-    const Case cases[] = {{"java", "ArrayLoops", "CBArray<Int32>"}, {"java", "Recursion", "UInt16"}, {"csharp", "StructsBasic", "init() {}"}, {"csharp", "StructsByValue", "CBArray<"}, {"java", "RecordsBasic", "cb_strhash("}, {"java", "InterfaceDefaultBasic", "protocol InterfaceDefaultBasic"}, {"csharp", "EnumsBasic", "cb_values"}, {"java", "Inheritance", "has \\("}};
+    const Case cases[] = {{"java", "ArrayLoops", "CBArray<Int32>"}, {"java", "Recursion", "UInt16"}, {"csharp", "StructsBasic", "init() {}"}, {"csharp", "StructsByValue", "CBArray<"}, {"java", "RecordsBasic", "cb_strhash("}, {"java", "Globals", "let cb_t"}, {"java", "OverflowDivision", "cb_div("}, {"java", "InterfaceDefaultBasic", "protocol InterfaceDefaultBasic"}, {"csharp", "EnumsBasic", "cb_values"}, {"java", "Inheritance", "has \\("}};
     for (const Case& c : cases) {
         const Written w = write(c.lang, c.name);
         if (!w.ok || w.text.find(c.marker) == std::string::npos)

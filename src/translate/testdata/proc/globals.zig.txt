@@ -1,0 +1,94 @@
+==== app.zig
+// written by CodeBreaker's Zig back end
+const std = @import("std");
+
+// Double.toString and Float.toString of Java: the shortest digits that read back, in Java's layout
+fn cb_jfloat(cb_v: anytype) []const u8 {
+    const cb_a = std.heap.page_allocator;
+    if (cb_v != cb_v) return "NaN";
+    if (cb_v == std.math.inf(@TypeOf(cb_v))) return "Infinity";
+    if (cb_v == -std.math.inf(@TypeOf(cb_v))) return "-Infinity";
+    if (cb_v == 0) return if (std.math.signbit(cb_v)) "-0.0" else "0.0";
+    const cb_sci = std.fmt.allocPrint(cb_a, "{e}", .{@abs(cb_v)}) catch unreachable;
+    const cb_at = std.mem.indexOfScalar(u8, cb_sci, 'e').?;
+    const cb_e10 = std.fmt.parseInt(i32, cb_sci[cb_at + 1 ..], 10) catch unreachable;
+    var cb_digits: [32]u8 = undefined;
+    var cb_n: usize = 0;
+    for (cb_sci[0..cb_at]) |cb_ch| {
+        if (cb_ch != '.') {
+            cb_digits[cb_n] = cb_ch;
+            cb_n += 1;
+        }
+    }
+    var cb_out = std.ArrayList(u8).empty;
+    if (cb_v < 0) cb_out.append(cb_a, '-') catch unreachable;
+    if (cb_e10 >= -3 and cb_e10 < 7) {
+        if (cb_e10 >= 0) {
+            const cb_ip: usize = @intCast(cb_e10 + 1);
+            var cb_k: usize = 0;
+            while (cb_k < cb_ip) : (cb_k += 1) cb_out.append(cb_a, if (cb_k < cb_n) cb_digits[cb_k] else '0') catch unreachable;
+            cb_out.append(cb_a, '.') catch unreachable;
+            if (cb_n > cb_ip) {
+                cb_out.appendSlice(cb_a, cb_digits[cb_ip..cb_n]) catch unreachable;
+            } else {
+                cb_out.append(cb_a, '0') catch unreachable;
+            }
+        } else {
+            cb_out.appendSlice(cb_a, "0.") catch unreachable;
+            var cb_z: i32 = -cb_e10 - 1;
+            while (cb_z > 0) : (cb_z -= 1) cb_out.append(cb_a, '0') catch unreachable;
+            cb_out.appendSlice(cb_a, cb_digits[0..cb_n]) catch unreachable;
+        }
+    } else {
+        cb_out.append(cb_a, cb_digits[0]) catch unreachable;
+        cb_out.append(cb_a, '.') catch unreachable;
+        if (cb_n > 1) {
+            cb_out.appendSlice(cb_a, cb_digits[1..cb_n]) catch unreachable;
+        } else {
+            cb_out.append(cb_a, '0') catch unreachable;
+        }
+        cb_out.append(cb_a, 'E') catch unreachable;
+        cb_out.appendSlice(cb_a, std.fmt.allocPrint(cb_a, "{d}", .{cb_e10}) catch unreachable) catch unreachable;
+    }
+    return cb_out.items;
+}
+
+var a: i32 = 0;
+var b: i32 = 0;
+var label: []const u8 = "";
+var LIMIT: i64 = 0;
+var ratio: f64 = 0;
+var ready: bool = false;
+var log: []i32 = undefined;
+var top: i32 = 0;
+
+fn push(v: i32) void {
+    const cb_t0 = top;
+    top = top +% 1;
+    log[@as(usize, @intCast(cb_t0))] = v;
+}
+
+fn bump() void {
+    a = a +% 1;
+    b = b +% a;
+    ready = a > 5;
+}
+
+fn cb_main() void {
+    a = 5;
+    b = a *% 2;
+    label = (std.fmt.allocPrint(std.heap.page_allocator, "g{d}", .{b}) catch unreachable);
+    LIMIT = std.math.shl(i64, @as(i64, 1), 35);
+    log = blk1: { const t = std.heap.page_allocator.alloc(i32, @as(usize, @intCast(3))) catch unreachable; @memset(t, 0); break :blk1 t; };
+    std.debug.print("{d} {d} {s} {d}\n", .{a, b, label, LIMIT});
+    std.debug.print("{s} {s} {d}\n", .{cb_jfloat(ratio), if (ready) "true" else "false", top});
+    bump();
+    bump();
+    push(a);
+    push(b);
+    std.debug.print("{d} {d} {s} {d} {d} {d} {d}\n", .{a, b, if (ready) "true" else "false", top, log[0], log[1], log[2]});
+}
+
+pub fn main() void {
+    cb_main();
+}

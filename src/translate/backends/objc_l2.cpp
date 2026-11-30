@@ -47,9 +47,32 @@ std::string simple_of(const std::string& q) {
     return d == std::string::npos ? q : q.substr(d + 1);
 }
 
+// the library's exceptions, each with the one it extends: written as classes of their own so that a catch tells them apart
+const std::vector<std::pair<std::string, std::string>>& library_exceptions() {
+    static const std::vector<std::pair<std::string, std::string>> table = {
+        {"java.lang.Throwable", ""},
+        {"java.lang.Exception", "java.lang.Throwable"},
+        {"java.lang.RuntimeException", "java.lang.Exception"},
+        {"java.lang.IllegalArgumentException", "java.lang.RuntimeException"},
+        {"java.lang.IllegalStateException", "java.lang.RuntimeException"},
+        {"java.lang.ArithmeticException", "java.lang.RuntimeException"},
+        {"java.lang.UnsupportedOperationException", "java.lang.RuntimeException"},
+        {"System.Exception", ""},
+        {"System.InvalidOperationException", "System.Exception"},
+        {"System.ArgumentException", "System.Exception"}};
+    return table;
+}
+bool is_exception_name(const std::string& n) {
+    for (const auto& [name, parent] : library_exceptions())
+        if (name == n) return true;
+    return false;
+}
+std::string exception_class(const std::string& n) { return std::string(n.starts_with("System.") ? "Cb_S" : "Cb_") + n.substr(n.rfind('.') + 1); }
+
 struct Cls {
     const ir::ClassDecl* decl = nullptr;
     std::string qname, cname, lang, kind, base_q;
+    std::string exc_base;              // the library exception it extends
     std::vector<std::string> ifaces;   // the interfaces (protocols) of the program it implements (an interface: those it extends)
 };
 
@@ -100,7 +123,7 @@ public:
             }
             if (!entry.empty()) break;
         }
-        const std::string helpers = (sprintf_ ? sprintf_text() : std::string()) + (jfloat_ ? jfloat_text() : std::string()) + (d2_ ? d2_text() : std::string()) + (strhash_ ? std::string("static int cb_strhash(const char *s) {\n    int h = 0;\n    for (; *s; s++) h = (int)(31u * (unsigned)h + (unsigned char)*s);\n    return h;\n}\n\n") : std::string()) + array_helpers();
+        const std::string helpers = (sprintf_ ? sprintf_text() : std::string()) + (exceptions_ ? exception_text() : std::string()) + (jfloat_ ? jfloat_text() : std::string()) + (d2_ ? d2_text() : std::string()) + (divide_ ? std::string("#define cb_div(a, b) ({ __typeof__(a) cb_a = (a); __typeof__(b) cb_b = (b); cb_b == -1 ? (__typeof__(a))(0 - (unsigned long long)cb_a) : cb_a / cb_b; })\n#define cb_rem(a, b) ({ __typeof__(a) cb_a = (a); __typeof__(b) cb_b = (b); cb_b == -1 ? (__typeof__(a))0 : cb_a % cb_b; })\n\n") : std::string()) + (strhash_ ? std::string("static int cb_strhash(const char *s) {\n    int h = 0;\n    for (; *s; s++) h = (int)(31u * (unsigned)h + (unsigned char)*s);\n    return h;\n}\n\n") : std::string()) + array_helpers();
         out += forward + "\n" + helpers + structs + (structs.empty() ? "" : "\n") + statics + (statics.empty() ? "" : "\n") + array_inits_ + (array_inits_.empty() ? "" : "\n") + interfaces + impls + enum_inits_ + entry;
         return {{"Program.m", out}};
     }
@@ -146,7 +169,10 @@ private:
             if (k.kind == "enum") {   // (an enum is a class of the program whose constants are made before main)
             } else if (e != nullptr && classes_.contains(e->name) && k.kind == "interface") k.ifaces.push_back(e->name);
             else if (e != nullptr && classes_.contains(e->name)) k.base_q = e->name;
-            else if (e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object" && e->name != "System.ValueType" && e->name != "java.lang.Record")
+            else if (e != nullptr && is_exception_name(e->name)) {
+                k.exc_base = exception_class(e->name);
+                exceptions_ = true;
+            } else if (e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object" && e->name != "System.ValueType" && e->name != "java.lang.Record")
                 decline("the class " + q + " extends the library class " + e->name);
             for (const ir::TypeP& i : k.decl->implements) {
                 const auto* ic = class_type_of(i);
@@ -185,6 +211,10 @@ private:
         if (const auto* c = class_type_of(t)) {
             if (!c->args.empty()) decline("the generic type " + c->name);
             if (c->name == "java.lang.Object" || c->name == "System.Object") return "id";
+            if (is_exception_name(c->name)) {
+                exceptions_ = true;
+                return exception_class(c->name) + " *";
+            }
             if (const Cls* k = find_class(c->name)) return k->kind == "struct" ? k->cname : k->kind == "interface" ? "id<" + k->cname + ">" : k->cname + " *";
             decline("the library type " + c->name + " has no Objective-C form here (" + where_ + ")");
         }
@@ -241,7 +271,7 @@ private:
         }
         return out;
     }
-    bool jfloat_ = false, d2_ = false, sprintf_ = false, strhash_ = false;
+    bool jfloat_ = false, d2_ = false, sprintf_ = false, strhash_ = false, divide_ = false;
     bool has_to_string(const Cls& k) const {
         for (const Cls* c = &k;; c = &classes_.at(c->base_q)) {
             if (declares(*c, "toString")) return true;
@@ -411,6 +441,15 @@ static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
     }
     Ex expr_of(ir::Node*, const ir::Select& s) {
         const std::string owner = s.sym->owner.value_or("");
+        {
+            static const std::map<std::pair<std::string, std::string>, std::string> constants = {
+                {{"java.lang.Integer", "MAX_VALUE"}, "2147483647"}, {{"java.lang.Integer", "MIN_VALUE"}, "(-2147483647 - 1)"}, {{"java.lang.Long", "MAX_VALUE"}, "9223372036854775807LL"},
+                {{"java.lang.Long", "MIN_VALUE"}, "(-9223372036854775807LL - 1)"}, {{"java.lang.Short", "MAX_VALUE"}, "32767"}, {{"java.lang.Short", "MIN_VALUE"}, "(-32768)"},
+                {{"java.lang.Byte", "MAX_VALUE"}, "127"}, {{"java.lang.Byte", "MIN_VALUE"}, "(-128)"}, {{"System.Int32", "MaxValue"}, "2147483647"},
+                {{"System.Int32", "MinValue"}, "(-2147483647 - 1)"}, {{"System.Int64", "MaxValue"}, "9223372036854775807LL"}, {{"System.Int64", "MinValue"}, "(-9223372036854775807LL - 1)"},
+                {{"System.UInt32", "MaxValue"}, "4294967295u"}, {{"System.UInt64", "MaxValue"}, "18446744073709551615ULL"}, {{"System.Byte", "MaxValue"}, "255"}};
+            if (const auto it = constants.find({owner, s.sym->name}); it != constants.end()) return {it->second, kAtom};
+        }
         if (s.sym->is_static || ir::is<ir::TypeName>(s.obj)) {
             const Cls* k = find_class(owner);
             if (k == nullptr) decline("the library member " + owner + "." + s.sym->name + " has no Objective-C form here (" + where_ + ")");
@@ -447,7 +486,25 @@ static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
         if (b.overflow && *b.overflow == ir::Overflow::Trap) decline("checked arithmetic (" + where_ + ")");
         if (b.lift != ir::Lift::None || b.coalesce) decline("a null-propagating operator (" + where_ + ")");
         if (is_string(n->type) && b.op == "+") return sprintf_value(n, "", "");
-        if (b.op == ">>>") decline("an unsigned shift to the right (" + where_ + ")");
+        const auto* rp = prim_of(n->type);
+        const bool integral_result = rp != nullptr && rp->prim != ir::Prim::Bool && rp->prim != ir::Prim::F32 && rp->prim != ir::Prim::F64;
+        if (b.op == ">>>") {   // (an unsigned shift: the bits of the left side as an unsigned number, the count taken modulo the width)
+            if (!integral_result) decline("an unsigned shift to the right (" + where_ + ")");
+            const bool wide = rp->prim == ir::Prim::I64 || rp->prim == ir::Prim::U64;
+            return {"(" + ty(n->type) + ")((" + (wide ? "unsigned long long" : "unsigned int") + ")" + expr(b.left).at(kUnary) + " >> (" + expr(b.right).at(kAnd) + " & " + (wide ? "63" : "31") + "))", kUnary};
+        }
+        if ((b.op == "<<" || b.op == ">>") && integral_result) {   // (the count is taken modulo the width, as in the sources)
+            const bool wide = rp->prim == ir::Prim::I64 || rp->prim == ir::Prim::U64;
+            return {expr(b.left).at(kShift) + " " + b.op + " (" + expr(b.right).at(kAnd) + " & " + (wide ? "63" : "31") + ")", kShift};
+        }
+        if ((b.op == "/" || b.op == "%") && integral_result && rp->prim != ir::Prim::U8 && rp->prim != ir::Prim::U16 && rp->prim != ir::Prim::U32 && rp->prim != ir::Prim::U64) {
+            const auto* d = ir::get<ir::Lit>(b.right);
+            const auto* v = d != nullptr ? std::get_if<std::int64_t>(&d->value) : nullptr;
+            if (v == nullptr || *v == -1 || *v == 0) {   // (the processor traps on the smallest value over -1: the sources define it)
+                divide_ = true;
+                return {std::string(b.op == "/" ? "cb_div(" : "cb_rem(") + expr(b.left).code + ", " + expr(b.right).code + ")", kPost};
+            }
+        }
         if ((b.op == "==" || b.op == "!=") && (is_string(b.left->type) || is_string(b.right->type))) decline("a comparison of strings (" + where_ + "): they are C pointers here");
         static const std::map<std::string, int> level = {{"*", kMul}, {"/", kMul}, {"%", kMul}, {"+", kAdd}, {"-", kAdd}, {"<<", kShift}, {">>", kShift}, {"<", kRel}, {"<=", kRel}, {">", kRel}, {">=", kRel},
                                                          {"==", kEq}, {"!=", kEq}, {"&", kBitAnd}, {"^", kXor}, {"|", kBitOr}, {"&&", kAnd}, {"||", kOr}};
@@ -491,6 +548,10 @@ static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
     Ex expr_of(ir::Node* n, const ir::New& nw) {
         if (nw.body != nullptr) decline("an anonymous class (" + where_ + ")");
         const auto* c = class_type_of(n->type);
+        if (c != nullptr && is_exception_name(c->name)) {
+            exceptions_ = true;
+            return {"[[" + exception_class(c->name) + " alloc] " + (nw.args.empty() ? std::string("init") : "initWithArg0:" + expr(nw.args[0]).code) + "]", kAtom};
+        }
         const Cls* k = c ? find_class(c->name) : nullptr;
         if (k == nullptr) decline("new of a library class (" + where_ + ")");
         if (k->kind == "struct") {
@@ -616,6 +677,11 @@ static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
             if (prim_of(t) != nullptr) return {"(" + expr(c.args[0]).at(kEq) + " == " + expr(c.args[1]).at(kEq + 1) + ")", kAtom};
             if (ok2 != nullptr && declares(*ok2, "equals", 1)) return {"(" + expr(c.args[0]).at(kPost) + " == nil ? " + expr(c.args[1]).at(kEq + 1) + " == nil : [" + expr(c.args[0]).code + " equals:" + expr(c.args[1]).code + "])", kAtom};
         }
+        if ((owner == "java.lang.String" || owner == "System.String") && c.target != nullptr) {   // (a string is a `const char *`)
+            if (name == "length" && c.args.empty()) return {"(int) strlen(" + expr(c.target).code + ")", kUnary};
+            if ((name == "equals" || name == "Equals") && c.args.size() == 1 && is_string(c.args[0]->type)) return {"(strcmp(" + expr(c.target).code + ", " + expr(c.args[0]).code + ") == 0)", kAtom};
+        }
+        if (name == "getMessage" && (owner == "java.lang.Throwable" || is_exception_name(owner)) && c.target != nullptr) return {"[" + expr(c.target).code + " getMessage]", kAtom};
         const Cls* ok = find_class(owner);
         if (ok == nullptr) decline("the library member " + owner + "." + name + " has no Objective-C form here (" + where_ + ")");
         if (c.sym->varargs) decline("a method with a variable number of arguments (" + where_ + ")");
@@ -652,6 +718,31 @@ static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
         for (ir::Node* x : b.stmts) stmt(x);
     }
     void stmt_of(ir::Node*, const ir::Empty&) {}
+    void stmt_of(ir::Node*, const ir::Throw& t) { line("@throw " + expr(t.expr).code + ";"); }
+    void stmt_of(ir::Node*, const ir::Try& t) {
+        if (!t.resources.empty() || t.fault_body != nullptr) decline("a try with resources or a fault block (" + where_ + ")");
+        line("@try {");
+        ++depth_;
+        stmt(t.body);
+        --depth_;
+        for (const ir::Node* cn : t.catches) {
+            const auto* ca = ir::get<ir::Catch>(cn);
+            if (ca->filter != nullptr) decline("a catch with a filter (" + where_ + ")");
+            for (const ir::TypeP& type : ca->types) {
+                line("} @catch (" + ty(type) + (ca->sym ? ident(ca->sym->name) : "ex_") + ") {");
+                ++depth_;
+                stmt(ca->body);
+                --depth_;
+            }
+        }
+        if (t.finally_body != nullptr) {
+            line("} @finally {");
+            ++depth_;
+            stmt(t.finally_body);
+            --depth_;
+        }
+        line("}");
+    }
     void stmt_of(ir::Node*, const ir::Comment& c) {
         if (c.text && c.text->find('\n') == std::string::npos) line("// " + *c.text);
     }
@@ -799,7 +890,17 @@ static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
         }
         return out;
     }
-    std::string base_name(const Cls& k) const { return k.base_q.empty() ? "NSObject" : classes_.at(k.base_q).cname; }
+    std::string base_name(const Cls& k) const { return !k.base_q.empty() ? classes_.at(k.base_q).cname : !k.exc_base.empty() ? k.exc_base : "NSObject"; }
+    bool exceptions_ = false;
+    static std::string exception_text() {
+        std::string out = "// the library's exceptions: one class each, so that a catch tells them apart\n";
+        for (const auto& [name, parent] : library_exceptions()) {
+            const std::string c = exception_class(name);
+            if (parent.empty()) out += "@interface " + c + " : NSObject {\n@public\n    const char *cb_msg;\n}\n- (instancetype)initWithArg0:(const char *)m;\n- (const char *)getMessage;\n@end\n@implementation " + c + "\n- (instancetype)initWithArg0:(const char *)m {\n    self = [super init];\n    if (self) cb_msg = m;\n    return self;\n}\n- (const char *)getMessage {\n    return cb_msg;\n}\n@end\n\n";
+            else out += "@interface " + c + " : " + exception_class(parent) + "\n@end\n@implementation " + c + "\n@end\n\n";
+        }
+        return out;
+    }
 
     // the interfaces a class implements, those they extend included
     void all_ifaces(const std::string& q, std::set<std::string>& out) const {
@@ -932,6 +1033,7 @@ static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
             }
             const std::string name = md->name.value_or("");
             where_ = k.qname + "." + name;
+            if (kind == "method" && has_mod(md->mods, "new") && !k.base_q.empty()) decline("the method " + k.qname + "." + name + " hides one of its base class (a message is sent to the object's own class)");
             out_.clear();
             depth_ = 1;
             const bool ctor = kind == "ctor";
@@ -957,7 +1059,7 @@ static const char *cb_jfloat32(float v) { return cb_jlayout(v, 1); }
                         const std::string ck = cc->kind.value_or("");
                         chained = ck.starts_with("this");
                         super_call = "[" + std::string(chained ? "self" : "super") + " " + call_sel("", args.size(), true, args) + "]";
-                        if (!chained && !k.base_q.empty() == false) super_call = args.empty() ? "[super init]" : "[super init]";
+                        if (!chained && k.base_q.empty() && k.exc_base.empty()) super_call = "[super init]";
                     }
                 }
                 line("self = " + super_call + ";");

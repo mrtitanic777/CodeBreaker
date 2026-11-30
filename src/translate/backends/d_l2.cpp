@@ -40,14 +40,34 @@ std::string sanitized(const std::string& q) {
     for (const char c : q) out += (std::isalnum(static_cast<unsigned char>(c)) || c == '_') ? c : '_';
     return out;
 }
-bool is_exception_name(const std::string& n) {
-    return n == "java.lang.Exception" || n == "java.lang.RuntimeException" || n == "java.lang.Throwable" || n == "System.Exception";
+// the library's exceptions, each with the one it extends: written as classes of their own so that a catch tells them apart
+const std::vector<std::pair<std::string, std::string>>& library_exceptions() {
+    static const std::vector<std::pair<std::string, std::string>> table = {
+        {"java.lang.Throwable", ""},
+        {"java.lang.Exception", "java.lang.Throwable"},
+        {"java.lang.RuntimeException", "java.lang.Exception"},
+        {"java.lang.IllegalArgumentException", "java.lang.RuntimeException"},
+        {"java.lang.IllegalStateException", "java.lang.RuntimeException"},
+        {"java.lang.ArithmeticException", "java.lang.RuntimeException"},
+        {"java.lang.UnsupportedOperationException", "java.lang.RuntimeException"},
+        {"System.Exception", ""},
+        {"System.InvalidOperationException", "System.Exception"},
+        {"System.ArgumentException", "System.Exception"}};
+    return table;
 }
+bool is_exception_name(const std::string& n) {
+    for (const auto& [name, parent] : library_exceptions())
+        if (name == n) return true;
+    return false;
+}
+// the D class that stands for a library exception
+std::string exception_class(const std::string& n) { return std::string(n.starts_with("System.") ? "Cb_S" : "Cb_") + n.substr(n.rfind('.') + 1); }
 
 struct Cls {
     const ir::ClassDecl* decl = nullptr;
     std::string qname, dname, lang, kind, base_q;
     bool exception = false;
+    std::string exc_base;   // the library exception it extends
     std::vector<std::string> ifaces;
 };
 
@@ -89,7 +109,7 @@ public:
             }
             if (!entry.empty()) break;
         }
-        return {{"app.d", "// written by CodeBreaker's D back end\nimport std.stdio;\nimport std.conv;\nimport std.string;\nimport std.uni;\n\n" + (helpers_ ? helper_text() : std::string()) + (floats_ ? float_text() : std::string()) + out_ + entry}};
+        return {{"app.d", "// written by CodeBreaker's D back end\nimport std.stdio;\nimport std.conv;\nimport std.string;\nimport std.uni;\n\n" + (exceptions_ ? exception_text() : std::string()) + (helpers_ ? helper_text() : std::string()) + (floats_ ? float_text() : std::string()) + out_ + entry}};
     }
 
     static std::string floats() { return float_text(); }
@@ -182,6 +202,15 @@ string cb_cfloat(T)(T v)
 
 )CBD";
     }
+    bool exceptions_ = false;
+    static std::string exception_text() {
+        std::string out = "// the library's exceptions: one class each, so that a catch tells them apart\n";
+        for (const auto& [name, parent] : library_exceptions()) {
+            if (name == "java.lang.Throwable" || name == "System.Exception") out += "class " + exception_class(name) + " : Exception {\n    this(string m = \"\") { super(m); }\n}\n";
+            else out += "class " + exception_class(name) + " : " + exception_class(parent) + " {\n    this(string m = \"\") { super(m); }\n}\n";
+        }
+        return out + "\n";
+    }
     static std::string helper_text() {
         return "// division as the source defines it: the smallest value over -1 is itself, and its remainder 0 (the processor traps)\n"
                "int cb_strhash(string s) { int h = 0; foreach (char c; s) h = 31 * h + c; return h; }\n"
@@ -231,6 +260,8 @@ string cb_cfloat(T)(T v)
                 else k.base_q = e->name;
             } else if (e != nullptr && is_exception_name(e->name)) {
                 k.exception = true;
+                k.exc_base = exception_class(e->name);
+                exceptions_ = true;
             } else if (k.kind == "enum") {   // (an enum is a final class of the program that starts with its constants made)
             } else if (e != nullptr && e->name != "java.lang.Object" && e->name != "System.Object" && e->name != "System.ValueType" && e->name != "java.lang.Record") {
                 decline("the class " + q + " extends the library class " + e->name);
@@ -278,7 +309,10 @@ string cb_cfloat(T)(T v)
         if (is_string(t)) return "string";
         if (const auto* c = class_type_of(t)) {
             if (!c->args.empty()) decline("the generic type " + c->name);
-            if (is_exception_name(c->name)) return "Exception";
+            if (is_exception_name(c->name)) {
+                exceptions_ = true;
+                return exception_class(c->name);
+            }
             if (c->name == "java.lang.Object" || c->name == "System.Object") return "Object";
             if (const Cls* k = find_class(c->name)) return k->dname;
             decline("the library type " + c->name + " has no D form here (" + where_ + ")");
@@ -472,7 +506,7 @@ string cb_cfloat(T)(T v)
     Ex expr_of(ir::Node* n, const ir::New& nw) {
         if (nw.body != nullptr) decline("an anonymous class (" + where_ + ")");
         const auto* c = class_type_of(n->type);
-        if (c != nullptr && is_exception_name(c->name)) return {"new Exception(" + (nw.args.empty() ? std::string("\"\"") : text_of(nw.args[0]).code) + ")", kAtom};
+        if (c != nullptr && is_exception_name(c->name)) return {"new " + exception_class(c->name) + "(" + (nw.args.empty() ? std::string("\"\"") : text_of(nw.args[0]).code) + ")", kAtom};
         const Cls* k = c ? find_class(c->name) : nullptr;
         if (k == nullptr) decline("new of a library class (" + where_ + ")");
         if (k->kind == "struct") {
@@ -655,7 +689,24 @@ string cb_cfloat(T)(T v)
         braced(w.body);
         line("} while (" + expr(w.cond).code + ");");
     }
+    std::string loop_label_;   // the label of the loop about to be written (a labelled break or continue names it)
     void stmt_of(ir::Node*, const ir::For& f) {
+        if (!loop_label_.empty()) {   // (a labelled loop: D's own `label: for (...)`, the one declaration inside it)
+            const std::string lab = loop_label_;
+            loop_label_.clear();
+            if (f.init.size() > 1) decline("a labelled loop with several initialisers (" + where_ + ")");
+            std::string init;
+            if (f.init.size() == 1) {
+                const auto* l = ir::get<ir::Local>(f.init[0]);
+                init = l != nullptr ? ty(l->type ? l->type : l->sym->type) + " " + ident(l->sym->name) + (l->init != nullptr ? " = " + expr(l->init).at(kAssign) : "") : expr(f.init[0]).code;
+            }
+            std::string update;
+            for (std::size_t k = 0; k < f.update.size(); ++k) update += (k ? ", " : "") + expr(f.update[k]).code;
+            line(lab + ": for (" + init + "; " + (f.cond ? expr(f.cond).code : std::string()) + "; " + update + ") {");
+            braced(f.body);
+            line("}");
+            return;
+        }
         line("{");
         ++depth_;
         for (ir::Node* i : f.init) {
@@ -680,19 +731,36 @@ string cb_cfloat(T)(T v)
         line("}");
     }
     void stmt_of(ir::Node*, const ir::Break& b) {
-        if (b.label || b.value != nullptr) decline("a labelled break (" + where_ + ")");
-        line("break;");
+        if (b.value != nullptr) decline("a break with a value (" + where_ + ")");
+        line(b.label ? "break " + ident(*b.label) + ";" : "break;");
     }
     void stmt_of(ir::Node*, const ir::Continue& c) {
-        if (c.label) decline("a labelled continue (" + where_ + ")");
-        line("continue;");
+        line(c.label ? "continue " + ident(*c.label) + ";" : "continue;");
     }
     void stmt_of(ir::Node*, const ir::Return& r) { line(r.expr ? "return " + expr(r.expr).code + ";" : "return;"); }
     void stmt_of(ir::Node*, const ir::Throw& t) { line(t.expr ? "throw " + expr(t.expr).code + ";" : "throw;"); }
     void stmt_of(ir::Node*, const ir::Goto& g) { line("goto " + ident(g.label.value_or("L")) + ";"); }
     void stmt_of(ir::Node*, const ir::Labeled& l) {
-        line(ident(l.label.value_or("L")) + ":");
+        const std::string lab = ident(l.label.value_or("L"));
+        const ir::Node* one = std::holds_alternative<ir::Node*>(l.body) ? std::get<ir::Node*>(l.body) : nullptr;
+        if (one != nullptr && (ir::is<ir::For>(one) || ir::is<ir::While>(one) || ir::is<ir::DoWhile>(one))) {
+            if (ir::is<ir::For>(one)) loop_label_ = lab;
+            else line(lab + ":");
+            suite(l.body);
+            loop_label_.clear();
+            return;
+        }
+        const std::size_t at = out_.size();
+        line(lab + ":");
         suite(l.body);
+        const std::size_t end = out_.size();
+        if (out_.find("break " + lab + ";", at) != std::string::npos) {   // (a labelled block that is left with a break: a loop that runs once)
+            const std::string body = out_.substr(at, end - at);
+            out_.erase(at);
+            line(lab + ": do {");
+            out_ += body.substr(body.find('\n') + 1);
+            line("} while (false);");
+        }
     }
     void stmt_of(ir::Node*, const ir::Try& t) {
         if (!t.resources.empty() || t.fault_body != nullptr) decline("a try with resources or a fault block (" + where_ + ")");
@@ -813,7 +881,7 @@ string cb_cfloat(T)(T v)
             head = std::string(has_mod(c.mods, "abstract") ? "abstract " : k.kind == "enum" ? "final " : "") + "class " + k.dname;
             std::vector<std::string> supers;
             if (!k.base_q.empty()) supers.push_back(classes_.at(k.base_q).dname);
-            else if (k.exception) supers.push_back("Exception");
+            else if (k.exception) supers.push_back(k.exc_base.empty() ? "Cb_Exception" : k.exc_base);
             for (const std::string& i : k.ifaces) supers.push_back(classes_.at(i).dname);
             if (!supers.empty()) head += " : " + text::join(supers, ", ");
         }

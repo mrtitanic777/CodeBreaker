@@ -37,7 +37,7 @@ Outcome co_run(Job& job, std::span<ir::Node* const> units) {
     process::ProcessSpec spec;
     spec.argv = {fs::to_text(*clang), "-x", "objective-c", "-fwrapv", "-w", "-fobjc-runtime=gnustep-2.0", "-I" + fs::to_text(folder)};
     if (runtime) {
-        spec.argv.insert(spec.argv.end(), {"-fuse-ld=lld", "-I" + fs::to_text(*runtime / "include"), fs::to_text(folder / "Program.m"), "-o", fs::to_text(folder / "Program.exe"), "-L" + fs::to_text(*runtime / "lib"), "-lobjc"});
+        spec.argv.insert(spec.argv.end(), {"-fuse-ld=lld", "-I" + fs::to_text(*runtime / "include"), fs::to_text(folder / "Program.m"), "-o", fs::to_text(folder / "Program.exe"), "-L" + fs::to_text(*runtime / "lib"), "-lobjc", "-lstdc++"});
         spec.env["PATH"] = path_with_runtime;
     } else {
         spec.argv.insert(spec.argv.end(), {"-fsyntax-only", fs::to_text(folder / "Program.m")});

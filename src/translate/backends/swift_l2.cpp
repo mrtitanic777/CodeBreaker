@@ -91,6 +91,7 @@ public:
         if (arrays_) out += "final class CBArray<T> {\n    var a: [T]\n    init(_ a: [T]) { self.a = a }\n}\n\n";
         if (jfloat_) out += jfloat_text();
         if (d2_) out += d2_text();
+        if (divide_) out += "func cb_div<T: FixedWidthInteger>(_ a: T, _ b: T) -> T {\n    return b == -1 ? 0 &- a : a / b\n}\nfunc cb_rem<T: FixedWidthInteger>(_ a: T, _ b: T) -> T {\n    return b == -1 ? 0 : a % b\n}\n\n";
         if (strhash_) out += "func cb_strhash(_ s: String) -> Int32 {\n    var h: Int32 = 0\n    for u in s.utf16 { h = 31 &* h &+ Int32(u) }\n    return h\n}\n\n";
         out += out_;
         for (const std::string& q : order) {
@@ -119,7 +120,10 @@ private:
     std::string where_;
     std::string out_;
     int depth_ = 0;
-    bool arrays_ = false, jfloat_ = false, d2_ = false, strhash_ = false;
+    bool hoist_ok_ = false;   // an increment inside the assignment being written may be done before it
+    int temps_ = 0;
+    bool arrays_ = false, jfloat_ = false, d2_ = false, strhash_ = false, divide_ = false;
+    static bool is_unsigned_prim(ir::Prim p) { return p == ir::Prim::U8 || p == ir::Prim::U16 || p == ir::Prim::U32 || p == ir::Prim::U64; }
     static inline const std::string BS = std::string(1, char(92));
     static std::string static_home(const Cls& k) { return k.kind == "interface" ? k.sname + "_cb_static" : k.sname; }   // (a protocol holds no static method with a body: they are in a class beside it)
     bool has_to_string(const Cls& k) const {
@@ -394,6 +398,15 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
     Ex expr_of(ir::Node*, const ir::Select& s) {
         const std::string owner = s.sym->owner.value_or("");
         if (owner == "System.String" && s.sym->name == "Length") return {"Int32(" + expr(s.obj).at(kPost) + ".count)", kAtom};
+        {
+            static const std::map<std::pair<std::string, std::string>, std::string> constants = {
+                {{"java.lang.Integer", "MAX_VALUE"}, "Int32.max"}, {{"java.lang.Integer", "MIN_VALUE"}, "Int32.min"}, {{"java.lang.Long", "MAX_VALUE"}, "Int64.max"},
+                {{"java.lang.Long", "MIN_VALUE"}, "Int64.min"}, {{"java.lang.Short", "MAX_VALUE"}, "Int16.max"}, {{"java.lang.Short", "MIN_VALUE"}, "Int16.min"},
+                {{"java.lang.Byte", "MAX_VALUE"}, "Int8.max"}, {{"java.lang.Byte", "MIN_VALUE"}, "Int8.min"}, {{"System.Int32", "MaxValue"}, "Int32.max"},
+                {{"System.Int32", "MinValue"}, "Int32.min"}, {{"System.Int64", "MaxValue"}, "Int64.max"}, {{"System.Int64", "MinValue"}, "Int64.min"},
+                {{"System.UInt32", "MaxValue"}, "UInt32.max"}, {{"System.UInt64", "MaxValue"}, "UInt64.max"}, {{"System.Byte", "MaxValue"}, "UInt8.max"}};
+            if (const auto it = constants.find({owner, s.sym->name}); it != constants.end()) return {it->second, kPost};
+        }
         if (s.sym->is_static || ir::is<ir::TypeName>(s.obj)) {
             const Cls* k = find_class(owner);
             if (k == nullptr) decline("the library member " + owner + "." + s.sym->name + " has no Swift form here (" + where_ + ")");
@@ -420,7 +433,18 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
         return {"CBArray<" + e + ">([" + items + "] as [" + e + "])", kAtom};
     }
     Ex expr_of(ir::Node* n, const ir::Unary& u) {
-        if (u.op == "++" || u.op == "--") decline("an increment whose value is used (" + where_ + ")");
+        if (u.op == "++" || u.op == "--") {   // an increment used as a value inside an assignment statement (`log[top++] = v`): done before the statement
+            const auto* tp = prim_of(u.x->type);
+            if (!hoist_ok_ || tp == nullptr || !integral(tp->prim) || !(ir::is<ir::Name>(u.x) || ir::is<ir::Select>(u.x))) decline("an increment whose value is used (" + where_ + ")");
+            const Ex t = expr(u.x);
+            std::string tmp = t.code;
+            if (u.postfix) {
+                tmp = "cb_t" + std::to_string(temps_++);
+                line("let " + tmp + " = " + t.code);
+            }
+            line(t.code + (u.op == "++" ? " &+= 1" : " &-= 1"));
+            return {tmp, kAtom};
+        }
         const Ex x = expr(u.x);
         if (u.op == "!") return {"!" + x.at(kUnary), kUnary};
         if (u.op == "~") {
@@ -437,8 +461,29 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
         decline("the unary operator " + u.op + " (" + where_ + ")");
     }
 
+    static std::string unsigned_of(ir::Prim p) {
+        switch (p) {
+            case ir::Prim::I8: case ir::Prim::U8: return "UInt8";
+            case ir::Prim::I16: case ir::Prim::U16: return "UInt16";
+            case ir::Prim::I64: case ir::Prim::U64: return "UInt64";
+            default: return "UInt32";
+        }
+    }
     Ex binary(const std::string& op, ir::Node* l, ir::Node* r, const ir::TypeP& result) {
-        if (op == ">>>") decline("an unsigned shift to the right (" + where_ + ")");
+        if (op == ">>>") {   // (an unsigned shift: the bits of the left side as an unsigned number, the count taken modulo the width)
+            const auto* lp = prim_of(result);
+            if (lp == nullptr || !integral(lp->prim)) decline("an unsigned shift to the right (" + where_ + ")");
+            const std::string u = unsigned_of(lp->prim);
+            return {ty(result) + "(truncatingIfNeeded: " + u + "(truncatingIfNeeded: " + coerce(l, result).code + ") &>> " + u + "(truncatingIfNeeded: " + expr(r).code + "))", kAtom};
+        }
+        if ((op == "/" || op == "%") && prim_of(result) != nullptr && integral(prim_of(result)->prim) && !is_unsigned_prim(prim_of(result)->prim)) {
+            const auto* d = ir::get<ir::Lit>(r);
+            const auto* v = d != nullptr ? std::get_if<std::int64_t>(&d->value) : nullptr;
+            if (v == nullptr || *v == -1 || *v == 0) {   // (the processor traps on the smallest value over -1: the sources define it)
+                divide_ = true;
+                return {std::string(op == "/" ? "cb_div(" : "cb_rem(") + coerce(l, result).code + ", " + coerce(r, result).code + ")", kAtom};
+            }
+        }
         if (op == "&&" || op == "||") return {expr(l).at(op == "&&" ? kAnd : kOr) + " " + op + " " + expr(r).at(op == "&&" ? kAnd + 1 : kOr + 1), op == "&&" ? kAnd : kOr};
         const auto* rp = prim_of(result);
         if (op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=") {
@@ -453,7 +498,7 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
             return {coerce(l, common).at(level + 1) + " " + op + " " + coerce(r, common).at(level + 1), level};
         }
         if (is_string(result) && op == "+") return {expr(l).at(kAdd) + " + " + expr(r).at(kAdd + 1), kAdd};
-        if (op == "<<" || op == ">>") return {coerce(l, result).at(kShift) + " " + op + " " + expr(r).at(kShift + 1), kShift};
+        if (op == "<<" || op == ">>") return {coerce(l, result).at(kShift) + " &" + op + " " + expr(r).at(kShift + 1), kShift};   // (the masking shifts: the count is taken modulo the width, as in the sources)
         const bool bit = op == "&" || op == "|" || op == "^";
         const Ex a = coerce(l, result), b = coerce(r, result);
         const bool wrap = rp != nullptr && integral(rp->prim) && !bit;
@@ -613,6 +658,8 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
             if (is_string(t) || prim_of(t) != nullptr) return {expr(c.args[0]).at(kEq) + " == " + expr(c.args[1]).at(kEq + 1), kEq};
             if (ok != nullptr && declares(*ok, "equals", 1)) return {"(" + expr(c.args[0]).at(kPost) + " == nil ? " + expr(c.args[1]).at(kEq + 1) + " == nil : " + expr(c.args[0]).at(kPost) + ".equals(" + expr(c.args[1]).code + "))", kAtom};
         }
+        if ((owner == "java.lang.String" || owner == "System.String") && c.target != nullptr && (name == "trim" || name == "Trim") && c.args.empty())   // (Java's trim removes every character up to the space)
+            return {expr(c.target).at(kPost) + ".trimmingCharacters(in: CharacterSet(charactersIn: UnicodeScalar(0)...UnicodeScalar(32)))", kPost};
         if (owner == "java.lang.String" && name == "length") return {"Int32(" + expr(c.target).at(kPost) + ".count)", kAtom};
         if ((owner == "java.lang.String" || owner == "System.String") && c.target != nullptr && (name == "equals" || name == "Equals") && c.args.size() == 1 && is_string(c.args[0]->type))
             return {expr(c.target).at(kRel + 1) + " == " + expr(c.args[0]).at(kRel + 1), kEq};
@@ -686,7 +733,10 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
     void stmt_of(ir::Node*, const ir::ExprStmt& e) {
         ir::Node* x = e.expr;
         if (const auto* a = ir::get<ir::Assign>(x)) {
-            line(assign_text(*a));
+            hoist_ok_ = true;
+            const std::string text = assign_text(*a);
+            hoist_ok_ = false;
+            line(text);
             return;
         }
         if (const auto* u = ir::get<ir::Unary>(x); u != nullptr && (u->op == "++" || u->op == "--")) {
@@ -791,19 +841,21 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
         return false;
     }
     void stmt_of(ir::Node*, const ir::Switch& sw) {
-        if (sw.lifted || is_string(sw.expr->type)) decline("a switch on strings or a nullable (" + where_ + ")");
+        if (sw.lifted) decline("a switch on a nullable (" + where_ + ")");
         const Cls* en = enum_of(sw.expr->type);
         line("switch " + (en != nullptr ? expr(sw.expr).at(kPost) + ".cb_ordinal" : expr(sw.expr).code) + " {");
         bool has_default = false;
         std::vector<std::string> labels;
         bool pending_default = false;
+        for (std::size_t ci = 0; ci + 1 < sw.cases.size(); ++ci)
+            if (ir::get<ir::Case>(sw.cases[ci])->is_default) decline("a default that is not the last case (" + where_ + ")");   // (Swift's default is last)
         for (std::size_t ci = 0; ci < sw.cases.size(); ++ci) {
             const auto* c = ir::get<ir::Case>(sw.cases[ci]);
             for (ir::Node* l : c->labels) labels.push_back(en != nullptr ? std::to_string(enum_ordinal(*en, l)) : expr(l).code);
             for (const auto& [lo, hi] : c->ranges) labels.push_back(std::to_string(lo) + "..." + std::to_string(hi));
             if (c->is_default) pending_default = true;
             if (c->body.empty()) continue;
-            if (!terminates(c->body.back()) && ci + 1 != sw.cases.size()) decline("a switch whose case falls through (" + where_ + ")");
+            const bool falls = !terminates(c->body.back()) && ci + 1 != sw.cases.size();   // (Swift's `fallthrough` goes to the next case's body)
             if (pending_default) {
                 if (!labels.empty()) decline("a default shared with other cases (" + where_ + ")");
                 line("default:");
@@ -813,6 +865,7 @@ func cb_jfloat<T: BinaryFloatingPoint & CustomStringConvertible>(_ v: T) -> Stri
             }
             ++depth_;
             for (ir::Node* x : c->body) stmt(x);
+            if (falls) line("fallthrough");
             --depth_;
             labels.clear();
             pending_default = false;
