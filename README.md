@@ -9,7 +9,7 @@
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-2ea8e6)](CONTRIBUTING.md)
 [![Apache 2.0 license](https://img.shields.io/badge/license-Apache%202.0-2ea8e6)](LICENSE)
 
-[**Download**](https://github.com/mrtitanic777/CodeBreaker/releases/latest) ·
+[**Download**](#download) ·
 [Get started](#get-started) ·
 [What it can open](#what-it-can-open) ·
 [How it works](#how-it-works) ·
@@ -220,7 +220,9 @@ support different amounts of code. VB6 can be written too, but there's no compil
 
 ### Download
 
-1. Download the latest ZIP from [**Releases**](https://github.com/mrtitanic777/CodeBreaker/releases/latest) and unzip it.
+> **No download is available right now.** A new release is on the way. Once it's out, follow these steps:
+
+1. Download its ZIP from [**Releases**](https://github.com/mrtitanic777/CodeBreaker/releases) and unzip it.
    You need 64-bit Windows 10 or 11.
 2. Open `bin\codebreaker.exe` to start the app.
 3. To use the command line, open PowerShell in the unzipped folder:
