@@ -1,0 +1,77 @@
+==== app.adb
+--  written by CodeBreaker's Ada back end
+with Ada.Text_IO;
+with Ada.Command_Line;
+with Ada.Strings.Unbounded;
+use Ada.Strings.Unbounded;
+
+procedure App is
+    type Arr_Integer is array (Natural range <>) of Integer;
+    type Ref_Integer is access Arr_Integer;
+    function Img (X : Long_Long_Integer) return String is
+        S : constant String := Long_Long_Integer'Image (X);
+    begin
+        if S (S'First) = ' ' then
+            return S (S'First + 1 .. S'Last);
+        end if;
+        return S;
+    end Img;
+    function fact (n : Integer) return Long_Long_Integer;
+    function fib (n : Integer) return Integer;
+    function even (n : Integer) return Boolean;
+    function odd (n : Integer) return Boolean;
+    function hanoi (n : Integer; from : Integer; to : Integer; via : Integer) return Integer;
+    function sum (a : Ref_Integer; i : Integer) return Integer;
+    function depth (n : Integer) return Integer;
+    procedure cb_main;
+    function fact (n : Integer) return Long_Long_Integer is
+    begin
+        return (if n <= 1 then 1 else Long_Long_Integer (n) * fact(n - 1));
+    end fact;
+
+    function fib (n : Integer) return Integer is
+    begin
+        return (if n < 2 then n else fib(n - 1) + fib(n - 2));
+    end fib;
+
+    function even (n : Integer) return Boolean is
+    begin
+        return (n = 0) or else odd(n - 1);
+    end even;
+
+    function odd (n : Integer) return Boolean is
+    begin
+        return (n /= 0) and then even(n - 1);
+    end odd;
+
+    function hanoi (n : Integer; from : Integer; to : Integer; via : Integer) return Integer is
+    begin
+        if n = 0 then
+            return 0;
+        end if;
+        return (hanoi(n - 1, from, via, to) + 1) + hanoi(n - 1, via, to, from);
+    end hanoi;
+
+    function sum (a : Ref_Integer; i : Integer) return Integer is
+    begin
+        return (if i = Integer (a'Length) then 0 else a(i) + sum(a, i + 1));
+    end sum;
+
+    function depth (n : Integer) return Integer is
+    begin
+        return (if n = 0 then 0 else 1 + depth(n - 1));
+    end depth;
+
+    procedure cb_main is
+    begin
+        Ada.Text_IO.Put_Line (Img (Long_Long_Integer (fact(20))));
+        Ada.Text_IO.Put_Line (Img (Long_Long_Integer (fib(20))));
+        Ada.Text_IO.Put_Line ((if even(10) then "true" else "false") & " " & (if odd(7) then "true" else "false") & " " & (if even(7) then "true" else "false"));
+        Ada.Text_IO.Put_Line (Img (Long_Long_Integer (hanoi(10, 97, 99, 98))));
+        Ada.Text_IO.Put_Line (Img (Long_Long_Integer (sum(new Arr_Integer'(0 => 1, 1 => 2, 2 => 3, 3 => 4, 4 => 5), 0))));
+        Ada.Text_IO.Put_Line (Img (Long_Long_Integer (depth(3000))));
+    end cb_main;
+
+begin
+    Cb_Main;
+end App;

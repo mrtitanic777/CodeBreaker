@@ -40,6 +40,10 @@ int bits_of(ir::Prim p) {
         default: return 0;
     }
 }
+bool is_char_type(const ir::TypeP& t, const std::string& lang) {   // a Java or C# `char`: a 16-bit code unit
+    const auto* p = prim_of(t);
+    return p != nullptr && p->prim == ir::Prim::U16 && (p->encoding || lang == "java");
+}
 bool is_unsigned(ir::Prim p) { return p == ir::Prim::U8 || p == ir::Prim::U16 || p == ir::Prim::U32 || p == ir::Prim::U64; }
 
 class Emitter {
@@ -232,7 +236,7 @@ private:
     std::string ty(const ir::TypeP& t) const {
         if (!t) decline("a value of no type");
         if (const auto* p = prim_of(t)) {
-            if (p->prim == ir::Prim::U16 && (p->encoding || lang_ == "java")) decline("a character (" + where_ + ")");
+            if (is_char_type(t, lang_)) return fortran() ? "integer(4)" : ada() ? "Integer" : "u16";   // (Fortran and Ada hold a character's code in an Integer: it is written as text only where the source's type says character)
             if (p->prim == ir::Prim::F32 || p->prim == ir::Prim::F64) decline("a floating-point number (" + where_ + ")");
             if (p->prim == ir::Prim::Bool) return fortran() ? "logical" : ada() ? "Boolean" : "bool";
             const int bits = bits_of(p->prim);
@@ -278,6 +282,18 @@ private:
         return false;
     }
 
+    // a value the compiler can fold: literals, the library's limits, and operators over them
+    static bool constant(ir::Node* n) {
+        if (n == nullptr) return false;
+        if (ir::is<ir::Lit>(n)) return true;
+        if (const auto* s = ir::get<ir::Select>(n)) return ir::is<ir::TypeName>(s->obj) && s->sym && s->sym->is_static && (s->sym->owner.value_or("").starts_with("java.") || s->sym->owner.value_or("").starts_with("System."));
+        if (const auto* p = ir::get<ir::Paren>(n)) return constant(p->x);
+        if (const auto* u = ir::get<ir::Unary>(n)) return u->op != "++" && u->op != "--" && constant(u->x);
+        if (const auto* b = ir::get<ir::Binary>(n)) return constant(b->left) && constant(b->right);
+        if (const auto* c = ir::get<ir::Cast>(n)) return constant(c->x);
+        return false;
+    }
+
     Ex expr(ir::Node* n) {
         if (n == nullptr) decline("a missing expression");
         return ir::visit(*n, [&](const auto& k) -> Ex { return expr_of(n, k); });
@@ -289,7 +305,7 @@ private:
         if (const auto* i = std::get_if<std::int64_t>(&l.value)) {
             const auto* p = prim_of(n->type);
             if (p != nullptr && (p->prim == ir::Prim::F32 || p->prim == ir::Prim::F64)) decline("a floating-point number (" + where_ + ")");
-            if (p != nullptr && p->prim == ir::Prim::U16 && (p->encoding || lang_ == "java")) decline("a character literal (" + where_ + ")");
+            if (is_char_type(n->type, lang_)) return {std::to_string(*i), true};
             if (*i < -2147483647 && !(p != nullptr && p->prim == ir::Prim::I64)) decline("the smallest 32-bit integer written as a literal (" + where_ + ")");
             if (*i == std::numeric_limits<std::int64_t>::min()) decline("the smallest 64-bit integer written as a literal (" + where_ + ")");
             std::string s = std::to_string(*i);
@@ -302,6 +318,10 @@ private:
         }
         if (std::holds_alternative<double>(l.value)) decline("a floating-point number (" + where_ + ")");
         if (const auto* text = std::get_if<std::string>(&l.value)) {
+            if (is_char_type(n->type, lang_)) {   // (a character written as text: its code)
+                if (text->size() != 1 || static_cast<unsigned char>((*text)[0]) >= 0x80) decline("a character that is not ASCII (" + where_ + ")");
+                return {std::to_string(static_cast<unsigned char>((*text)[0])), true};
+            }
             std::vector<Piece> one(1);
             one[0].lit = true;
             one[0].text = *text;
@@ -357,7 +377,12 @@ private:
     // `new T[n]` and `new T[] {a, b}`: Fortran can only make one as the whole of an assignment (see make_array)
     Ex expr_of(ir::Node* n, const ir::NewArray& na) {
         if (na.dims.size() > 1 || prim_of(na.elem) == nullptr) decline("an array of several dimensions or of objects (" + where_ + ")");
-        if (fortran()) decline("an array made inside an expression (" + where_ + "): Fortran allocates it in a statement");
+        if (fortran()) {   // Fortran allocates in a statement: a temporary made just before the one that uses it
+            const std::string tmp = "cb_a" + std::to_string(blocks_++);
+            decls_.push_back(ty(ir::array_of(na.elem)) + " :: " + tmp + "(:)");
+            make_array(tmp, na);
+            return {tmp, true};
+        }
         const std::string e = ty(na.elem);
         const bool boolean = prim_of(na.elem)->prim == ir::Prim::Bool;
         if (ada()) {
@@ -418,8 +443,9 @@ private:
         const auto* fp = prim_of(from);
         const auto* tp = prim_of(to);
         if (fp == nullptr || tp == nullptr || fortran()) return x;
-        const int fb = bits_of(fp->prim), tb = bits_of(tp->prim);
-        if (fb == 0 || tb == 0 || fb >= tb || is_unsigned(fp->prim) != is_unsigned(tp->prim)) return x;
+        const bool as_int = ada() && is_char_type(from, lang_);   // (Ada holds a character's code in an Integer)
+        const int fb = as_int ? 32 : bits_of(fp->prim), tb = bits_of(tp->prim);
+        if (fb == 0 || tb == 0 || fb >= tb || (!as_int && is_unsigned(fp->prim) != is_unsigned(tp->prim))) return x;
         return ada() ? Ex{ty(to) + " (" + x.code + ")", true} : Ex{"@as(" + ty(to) + ", " + x.code + ")", true};
     }
     ir::TypeP wider(const ir::TypeP& a, const ir::TypeP& b) const {
@@ -464,6 +490,8 @@ private:
         if (b.overflow && *b.overflow == ir::Overflow::Trap) decline("checked arithmetic (" + where_ + ")");
         if (b.lift != ir::Lift::None || b.coalesce) decline("a null-propagating operator (" + where_ + ")");
         if (b.op == "<<" || b.op == ">>" || b.op == ">>>") return shift(b);
+        if (fortran() && (b.op == "+" || b.op == "-" || b.op == "*") && constant(b.left) && constant(b.right))
+            decline("arithmetic on two constants (" + where_ + "): gfortran folds it in a wider type, so a result that wraps would not");
         if (is_string(b.left->type) || is_string(b.right->type)) {
             if (b.op == "+" && is_string(n->type)) {
                 std::vector<Piece> ps;
@@ -578,6 +606,7 @@ private:
         Ex ex;
         bool boolean = false;
         bool wide = false;
+        bool chr = false;   // a character: its code is written as the character
         bool str = false;   // a string value (a variable, a call), not a literal
     };
     void pieces(ir::Node* n, std::vector<Piece>& out) {
@@ -610,9 +639,10 @@ private:
         const auto* pr = prim_of(n->type);
         if (pr == nullptr) decline("a value of that type in text (" + where_ + ")");
         if (pr->prim == ir::Prim::F32 || pr->prim == ir::Prim::F64) decline("a floating-point number in text (" + where_ + ")");
-        if (pr->prim == ir::Prim::U16 && (pr->encoding || lang_ == "java")) decline("a character in text (" + where_ + ")");
-        if (is_unsigned(pr->prim) && !zig()) decline("an unsigned integer (" + where_ + ")");
+        const bool chr = is_char_type(n->type, lang_);
+        if (is_unsigned(pr->prim) && !zig() && !chr) decline("an unsigned integer (" + where_ + ")");
         Piece p;
+        p.chr = chr;
         p.ex = expr(n);
         p.boolean = pr->prim == ir::Prim::Bool;
         p.wide = bits_of(pr->prim) == 64;
@@ -644,6 +674,7 @@ private:
                 std::string item;
                 if (p.lit) item = quoted(p.text, '\'');
                 else if (p.str) item = p.ex.code;
+                else if (p.chr) item = "achar(" + p.ex.code + ")";
                 else if (p.boolean) item = lang_ == "csharp" ? "trim(merge('True ', 'False', " + p.ex.code + "))" : "trim(merge('true ', 'false', " + p.ex.code + "))";
                 else item = "cb_i(int(" + p.ex.code + ", 8))";
                 t += (t.empty() ? "" : " // ") + item;
@@ -657,6 +688,7 @@ private:
                 std::string item;
                 if (p.lit) item = quoted(p.text, '"');
                 else if (p.str) item = "To_String (" + p.ex.code + ")";
+                else if (p.chr) item = "Character'Val (" + p.ex.code + ")";
                 else if (p.boolean) item = std::string("(if ") + p.ex.code + (lang_ == "csharp" ? " then \"True\" else \"False\")" : " then \"true\" else \"false\")");
                 else item = "Img (Long_Long_Integer (" + p.ex.code + "))";
                 t += (t.empty() ? "" : " & ") + item;
@@ -681,6 +713,9 @@ private:
             } else if (p.str) {
                 fmt += "{s}";
                 args += (args.empty() ? "" : ", ") + p.ex.code;
+            } else if (p.chr) {
+                fmt += "{u}";
+                args += (args.empty() ? "" : ", ") + std::string("@as(u21, ") + p.ex.code + ")";
             } else if (p.boolean) {
                 fmt += "{s}";
                 args += (args.empty() ? "" : ", ") + std::string("if (") + p.ex.code + (lang_ == "csharp" ? ") \"True\" else \"False\"" : ") \"true\" else \"false\"");
@@ -700,6 +735,7 @@ private:
                 std::string item;
                 if (p.lit) item = quoted(p.text, '\'');
                 else if (p.str) item = p.ex.code;
+                else if (p.chr) item = "achar(" + p.ex.code + ")";
                 else if (p.boolean) item = lang_ == "csharp" ? "trim(merge('True ', 'False', " + p.ex.code + "))" : "trim(merge('true ', 'false', " + p.ex.code + "))";
                 else item = "cb_i(int(" + p.ex.code + ", 8))";
                 t += (t.empty() ? "" : " // ") + item;
@@ -712,6 +748,7 @@ private:
                 std::string item;
                 if (p.lit) item = "To_Unbounded_String (" + quoted(p.text, '"') + ")";
                 else if (p.str) item = p.ex.code;
+                else if (p.chr) item = "To_Unbounded_String (String'(1 => Character'Val (" + p.ex.code + ")))";
                 else if (p.boolean) item = std::string("To_Unbounded_String (if ") + p.ex.code + (lang_ == "csharp" ? " then \"True\" else \"False\")" : " then \"true\" else \"false\")");
                 else item = "To_Unbounded_String (Img (Long_Long_Integer (" + p.ex.code + ")))";
                 t += (t.empty() ? "" : " & ") + item;
@@ -1029,6 +1066,20 @@ private:
                 line("    return");
                 line("end if");
                 line("r_ = " + expr(c->orelse).code);
+                line("return");
+                return;
+            }
+        }
+        if (fortran()) {   // `return a || b` and `return a && b` where b has effects: Fortran evaluates both operands, so the first decides in an if
+            const ir::Node* in = r.expr;
+            while (const auto* pp = ir::get<ir::Paren>(in)) in = pp->x;
+            if (const auto* b = ir::get<ir::Binary>(in); b != nullptr && (b->op == "&&" || b->op == "||") && !b->sym && !pure(b->right)) {
+                const bool is_or = b->op == "||";
+                line("if (" + std::string(is_or ? "" : ".not. ") + expr(b->left).at() + ") then");
+                line(std::string("    r_ = ") + (is_or ? ".true." : ".false."));
+                line("    return");
+                line("end if");
+                line("r_ = " + expr(b->right).code);
                 line("return");
                 return;
             }
