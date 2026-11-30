@@ -288,6 +288,19 @@ private:
         decline("the name " + n.sym->name + " has no form here (" + where_ + ")");
     }
     Ex expr_of(ir::Node*, const ir::Select& s) {
+        {
+            static const std::map<std::pair<std::string, std::string>, std::pair<std::string, int>> limits = {   // (type, 1 maximum / 0 minimum) of the library's constants
+                {{"java.lang.Integer", "MAX_VALUE"}, {"i32", 1}}, {{"java.lang.Integer", "MIN_VALUE"}, {"i32", 0}}, {{"java.lang.Long", "MAX_VALUE"}, {"i64", 1}},
+                {{"java.lang.Long", "MIN_VALUE"}, {"i64", 0}}, {{"System.Int32", "MaxValue"}, {"i32", 1}}, {{"System.Int32", "MinValue"}, {"i32", 0}},
+                {{"System.Int64", "MaxValue"}, {"i64", 1}}, {{"System.Int64", "MinValue"}, {"i64", 0}}};
+            if (const auto it = limits.find({s.sym->owner.value_or(""), s.sym->name}); it != limits.end()) {
+                const bool big = it->second.first == "i64", max = it->second.second == 1;
+                const std::string v = big ? (max ? "9223372036854775807" : "9223372036854775808") : (max ? "2147483647" : "2147483648");
+                if (zig()) return {std::string("std.math.") + (max ? "maxInt(" : "minInt(") + it->second.first + ")", true};
+                if (ada()) return {std::string(big ? "Long_Long_Integer'" : "Integer'") + (max ? "Last" : "First"), true};
+                return {std::string(max ? "huge(0_" : "-huge(0_") + (big ? "8" : "4") + ")" + (max ? "" : " - 1_" + std::string(big ? "8" : "4")), max};
+            }
+        }
         if (ir::is<ir::TypeName>(s.obj) && s.sym->is_static) return {mangle(s.sym->name), true};
         decline("the member " + s.sym->name + " has no form here (" + where_ + ")");
     }
@@ -344,11 +357,35 @@ private:
         if (ap == nullptr || bp == nullptr) return a;
         return bits_of(bp->prim) > bits_of(ap->prim) ? b : a;
     }
+    // Java and C# take a shift's count modulo the width. Zig: std.math.shl/shr (arithmetic for a signed value); Fortran: shiftl, shifta (arithmetic), shiftr (logical).
+    Ex shift(const ir::Binary& b) {
+        const auto* lp = prim_of(b.left->type);
+        if (lp == nullptr || bits_of(lp->prim) == 0) decline("a shift of that type (" + where_ + ")");
+        if (ada()) decline("a shift (" + where_ + "): Ada has them on modular types only");
+        const int bits = bits_of(lp->prim) == 64 ? 64 : (bits_of(lp->prim) < 32 ? 32 : bits_of(lp->prim));
+        if (bits_of(lp->prim) < 32) decline("a shift of a value narrower than 32 bits (" + where_ + ")");
+        const int mask = bits - 1;
+        const Ex x = expr(b.left);
+        std::string c;
+        if (const auto* l = ir::get<ir::Lit>(b.right); l != nullptr && std::holds_alternative<std::int64_t>(l->value)) c = std::to_string(std::get<std::int64_t>(l->value) & mask);
+        else c = (fortran() ? "iand(" + expr(b.right).code + ", " + std::to_string(mask) + ")" : "(" + expr(b.right).at() + " & " + std::to_string(mask) + ")");
+        const bool uns = is_unsigned(lp->prim);
+        if (fortran()) {
+            if (uns) decline("an unsigned shift (" + where_ + ")");
+            const char* f = b.op == "<<" ? "shiftl" : b.op == ">>" ? "shifta" : "shiftr";
+            return {std::string(f) + "(" + x.code + ", " + c + ")", true};
+        }
+        const std::string t = ty(b.left->type);
+        if (b.op == "<<") return {"std.math.shl(" + t + ", " + x.code + ", " + c + ")", true};
+        if (b.op == ">>" || uns) return {"std.math.shr(" + t + ", " + x.code + ", " + c + ")", true};
+        const std::string u = "u" + t.substr(1);
+        return {"@as(" + t + ", @bitCast(std.math.shr(" + u + ", @as(" + u + ", @bitCast(" + x.code + ")), " + c + ")))", true};
+    }
     Ex expr_of(ir::Node*, const ir::Binary& b) {
         if (b.sym) decline("an operator the program defines (" + where_ + ")");
         if (b.overflow && *b.overflow == ir::Overflow::Trap) decline("checked arithmetic (" + where_ + ")");
         if (b.lift != ir::Lift::None || b.coalesce) decline("a null-propagating operator (" + where_ + ")");
-        if (b.op == "<<" || b.op == ">>" || b.op == ">>>") decline("a shift (" + where_ + ")");
+        if (b.op == "<<" || b.op == ">>" || b.op == ">>>") return shift(b);
         if (is_string(b.left->type) || is_string(b.right->type)) decline("a string operation outside a print (" + where_ + ")");
         if ((b.op == "&&" || b.op == "||") && fortran() && !pure(b.right)) decline("a " + b.op + " whose right side has effects (" + where_ + "): Fortran does not short-circuit");
         const auto* lp = prim_of(b.left->type);
@@ -376,6 +413,21 @@ private:
         if (tp->prim == fp->prim) return expr(c.x);
         const int tb = bits_of(tp->prim), fb = bits_of(fp->prim);
         if (tb == 0 || fb == 0) decline("a conversion between booleans and integers (" + where_ + ")");
+        if (const auto* l = ir::get<ir::Lit>(c.x); l != nullptr && std::holds_alternative<std::int64_t>(l->value)) {   // (a constant converts when written)
+            std::int64_t v = std::get<std::int64_t>(l->value);
+            if (tb < 64) {
+                const std::uint64_t m = (std::uint64_t{1} << tb) - 1;
+                std::uint64_t u = static_cast<std::uint64_t>(v) & m;
+                if (!is_unsigned(tp->prim) && (u >> (tb - 1)) != 0) v = static_cast<std::int64_t>(u) - static_cast<std::int64_t>(std::uint64_t{1} << tb);
+                else v = static_cast<std::int64_t>(u);
+            }
+            if (!is_unsigned(tp->prim) || v >= 0) {
+                if (v == std::numeric_limits<std::int64_t>::min()) decline("the smallest 64-bit integer written as a literal (" + where_ + ")");
+                const std::string t = std::to_string(v);
+                if (fortran()) return {v < 0 ? "(" + t + "_" + std::to_string(tb / 8) + ")" : t + "_" + std::to_string(tb / 8), true};
+                return {zig() ? (v < 0 ? "@as(" + ty(n->type) + ", " + t + ")" : "@as(" + ty(n->type) + ", " + t + ")") : (v < 0 ? "(" + t + ")" : t), true};
+            }
+        }
         const Ex x = expr(c.x);
         const std::string to = ty(n->type);
         const bool widening = tb > fb && (is_unsigned(tp->prim) == is_unsigned(fp->prim) || (!is_unsigned(tp->prim) && is_unsigned(fp->prim)));
@@ -383,7 +435,14 @@ private:
         if (!zig()) decline("a narrowing or sign-changing conversion (" + where_ + "): " + std::string(fortran() ? "Fortran" : "Ada") + " does not wrap it");
         if (tb == fb) return {"@as(" + to + ", @bitCast(" + x.code + "))", true};
         if (is_unsigned(tp->prim) == is_unsigned(fp->prim)) return {"@as(" + to + ", @truncate(" + x.code + "))", true};
-        decline("a conversion that narrows and changes the sign (" + where_ + ")");
+        if (tb > fb) {   // signed to a wider unsigned: sign-extend, then reinterpret
+            const std::string wide = std::string(is_unsigned(fp->prim) ? "u" : "i") + std::to_string(tb);
+            return {"@as(" + to + ", @bitCast(@as(" + wide + ", " + x.code + ")))", true};
+        }
+        {   // (reinterpret at the source's width in the target's signedness, then truncate)
+            const std::string via = std::string(is_unsigned(tp->prim) ? "u" : "i") + std::to_string(fb);
+            return {"@as(" + to + ", @truncate(@as(" + via + ", @bitCast(" + x.code + "))))", true};
+        }
     }
     Ex expr_of(ir::Node*, const ir::Call& c) {
         if (!c.sym) decline("a call with no symbol");

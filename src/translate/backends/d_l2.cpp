@@ -89,7 +89,7 @@ public:
             }
             if (!entry.empty()) break;
         }
-        return {{"app.d", "// written by CodeBreaker's D back end\nimport std.stdio;\nimport std.conv;\n\n" + out_ + entry}};
+        return {{"app.d", "// written by CodeBreaker's D back end\nimport std.stdio;\nimport std.conv;\n\n" + (helpers_ ? helper_text() : std::string()) + out_ + entry}};
     }
 
 private:
@@ -100,7 +100,14 @@ private:
     std::string where_;
     std::string out_;
     int depth_ = 0;
+    bool helpers_ = false;
+    static bool is_unsigned_prim(ir::Prim p) { return p == ir::Prim::U8 || p == ir::Prim::U16 || p == ir::Prim::U32 || p == ir::Prim::U64; }
 
+    static std::string helper_text() {
+        return "// division as the source defines it: the smallest value over -1 is itself, and its remainder 0 (the processor traps)\n"
+               "T cb_div(T)(T a, T b) { return b == -1 ? cast(T)(-a) : a / b; }\n"
+               "T cb_rem(T)(T a, T b) { return b == -1 ? 0 : a % b; }\n\n";
+    }
     void line(const std::string& s) {
         out_.append(static_cast<std::size_t>(depth_) * 4, ' ');
         out_ += s;
@@ -262,6 +269,13 @@ private:
         const std::string owner = s.sym->owner.value_or("");
         if (owner == "System.String" && s.sym->name == "Length") return {expr(s.obj).at(kPost) + ".length", kPost};
         if ((owner == "System.Exception" || owner == "java.lang.Throwable") && s.sym->name == "Message") return {expr(s.obj).at(kPost) + ".msg", kPost};
+        static const std::map<std::pair<std::string, std::string>, std::string> constants = {
+            {{"java.lang.Integer", "MAX_VALUE"}, "int.max"}, {{"java.lang.Integer", "MIN_VALUE"}, "int.min"}, {{"java.lang.Long", "MAX_VALUE"}, "long.max"},
+            {{"java.lang.Long", "MIN_VALUE"}, "long.min"}, {{"java.lang.Short", "MAX_VALUE"}, "short.max"}, {{"java.lang.Short", "MIN_VALUE"}, "short.min"},
+            {{"java.lang.Byte", "MAX_VALUE"}, "byte.max"}, {{"java.lang.Byte", "MIN_VALUE"}, "byte.min"}, {{"System.Int32", "MaxValue"}, "int.max"},
+            {{"System.Int32", "MinValue"}, "int.min"}, {{"System.Int64", "MaxValue"}, "long.max"}, {{"System.Int64", "MinValue"}, "long.min"},
+            {{"System.UInt32", "MaxValue"}, "uint.max"}, {{"System.UInt64", "MaxValue"}, "ulong.max"}, {{"System.Byte", "MaxValue"}, "ubyte.max"}};
+        if (const auto it = constants.find({owner, s.sym->name}); it != constants.end()) return {it->second, kPost};
         if (s.sym->is_static || ir::is<ir::TypeName>(s.obj)) {
             const Cls* k = find_class(owner);
             if (k == nullptr) decline("the library member " + owner + "." + s.sym->name + " has no D form here (" + where_ + ")");
@@ -304,7 +318,33 @@ private:
         if (it == level.end()) decline("the operator " + b.op + " (" + where_ + ")");
         const bool refs = (b.op == "==" || b.op == "!=") && !is_string(b.left->type) && prim_of(b.left->type) == nullptr && prim_of(b.right->type) == nullptr;
         const std::string op = refs ? (b.op == "==" ? "is" : "!is") : b.op;
+        if ((b.op == "/" || b.op == "%") && prim_of(n->type) != nullptr && !is_unsigned_prim(prim_of(n->type)->prim) && prim_of(n->type)->prim != ir::Prim::F32 && prim_of(n->type)->prim != ir::Prim::F64) {
+            const auto* d = ir::get<ir::Lit>(b.right);
+            const auto* v = d != nullptr ? std::get_if<std::int64_t>(&d->value) : nullptr;
+            if (v == nullptr || *v == -1 || *v == 0) {   // (the x86 trap on MIN / -1: Java and C# define it)
+                helpers_ = true;
+                return {std::string(b.op == "/" ? "cb_div(" : "cb_rem(") + expr(b.left).code + ", " + expr(b.right).code + ")", kAtom};
+            }
+        }
+        if (it->second == kShift) {   // (Java and C# take the count modulo the width; D rejects a constant count that is too big)
+            const auto* lp = prim_of(b.left->type);
+            const int mask = lp != nullptr && (lp->prim == ir::Prim::I64 || lp->prim == ir::Prim::U64) ? 63 : 31;
+            std::string count;
+            if (const auto* l = ir::get<ir::Lit>(b.right); l != nullptr && std::holds_alternative<std::int64_t>(l->value)) count = std::to_string(std::get<std::int64_t>(l->value) & mask);
+            else count = "(" + expr(b.right).at(kBitAnd) + " & " + std::to_string(mask) + ")";
+            return {expr(b.left).at(kShift) + " " + op + " " + count, kShift};
+        }
         return {expr(b.left).at(it->second) + " " + op + " " + expr(b.right).at(it->second + 1), it->second};
+    }
+    // The name a method is written under: a C# method that hides its base's (`new`) is renamed, D would call that overriding a final function.
+    std::string mname(const std::string& owner, const std::string& name) const {
+        const Cls* k = find_class(owner);
+        if (k != nullptr && k->lang == "csharp")
+            for (const ir::Node* m : k->decl->members) {
+                const auto* md = ir::get<ir::MethodDecl>(m);
+                if (md != nullptr && md->kind != "ctor" && md->name.value_or("") == name && has_mod(md->mods, "new") && overrides(*k, name, md->params.size())) return ident(name) + "_" + k->dname;
+            }
+        return ident(name);
     }
     Ex expr_of(ir::Node*, const ir::Cond& c) { return {expr(c.cond).at(kOr) + " ? " + expr(c.then).at(kCond) + " : " + expr(c.orelse).at(kCond), kCond}; }
     Ex expr_of(ir::Node* n, const ir::Cast& c) {
@@ -333,7 +373,7 @@ private:
         const Cls* k = c ? find_class(c->name) : nullptr;
         if (k == nullptr) decline("new of a library class (" + where_ + ")");
         if (k->kind == "struct") {
-            if (!nw.args.empty()) decline("a struct made with arguments (" + where_ + ")");
+            if (!nw.args.empty()) return {k->dname + args_text(nw.args), kPost};
             return {k->dname + ".init", kPost};
         }
         return {"new " + k->dname + args_text(nw.args), kAtom};
@@ -380,10 +420,10 @@ private:
         if (ok == nullptr) decline("the library member " + owner + "." + name + " has no D form here (" + where_ + ")");
         if (c.sym->varargs) decline("a method with a variable number of arguments (" + where_ + ")");
         const std::string args = args_text(c.args);
-        if (ir::is<ir::Super>(c.target)) return {"super." + ident(name) + args, kPost};
-        if (c.target == nullptr) return {(c.sym->is_static ? ok->dname + "." : std::string("this.")) + ident(name) + args, kPost};
-        if (ir::is<ir::TypeName>(c.target)) return {ok->dname + "." + ident(name) + args, kPost};
-        return {expr(c.target).at(kPost) + "." + ident(name) + args, kPost};
+        if (ir::is<ir::Super>(c.target)) return {"super." + mname(owner, name) + args, kPost};
+        if (c.target == nullptr) return {(c.sym->is_static ? ok->dname + "." : std::string("this.")) + mname(owner, name) + args, kPost};
+        if (ir::is<ir::TypeName>(c.target)) return {ok->dname + "." + mname(owner, name) + args, kPost};
+        return {expr(c.target).at(kPost) + "." + mname(owner, name) + args, kPost};
     }
 
     // ---- statements
@@ -450,6 +490,15 @@ private:
         --depth_;
         line("}");
     }
+    void stmt_of(ir::Node*, const ir::ForEach& f) {
+        const auto* v = ir::get<ir::Local>(f.var);
+        if (v == nullptr) decline("a for-each over something that is not a variable (" + where_ + ")");
+        line("foreach (" + ty(v->type ? v->type : v->sym->type) + " " + ident(v->sym->name) + "; " + expr(f.iterable).code + ") {");
+        ++depth_;
+        stmt(f.body);
+        --depth_;
+        line("}");
+    }
     void stmt_of(ir::Node*, const ir::Break& b) {
         if (b.label || b.value != nullptr) decline("a labelled break (" + where_ + ")");
         line("break;");
@@ -506,7 +555,6 @@ private:
             for (const auto& [lo, hi] : c->ranges) labels.push_back(std::to_string(lo) + ": .. case " + std::to_string(hi));
             if (c->is_default) pending_default = true;
             if (c->body.empty()) continue;
-            if (!ends(c->body.back()) && ci + 1 != sw.cases.size()) decline("a switch whose case falls through (" + where_ + ")");
             if (pending_default) {
                 if (!labels.empty()) decline("a default shared with other cases (" + where_ + ")");
                 line("default:");
@@ -516,7 +564,7 @@ private:
             }
             ++depth_;
             for (ir::Node* x : c->body) stmt(x);
-            if (!ends(c->body.back())) line("break;");
+            if (!ends(c->body.back())) line(ci + 1 != sw.cases.size() ? "goto case;" : "break;");   // (a case that falls through: D says so)
             --depth_;
             labels.clear();
             pending_default = false;
@@ -601,10 +649,7 @@ private:
                 continue;
             }
             if (kind == "ctor") {
-                if (k.kind == "struct") {
-                    if (md->params.empty()) continue;
-                    decline("a constructor of the struct " + k.qname + " (D's struct constructors are not written yet)");
-                }
+                if (k.kind == "struct" && md->params.empty()) continue;
                 if (k.kind == "interface") continue;
                 std::size_t from = 0;
                 std::string first;
@@ -632,7 +677,7 @@ private:
                 else if (k.lang == "csharp" && !has_mod(md->mods, "virtual") && !has_mod(md->mods, "abstract")) mods += "final ";
                 if (has_mod(md->mods, "abstract")) mods += "abstract ";
             }
-            const std::string sig = mods + (is_void(md->ret) ? "void" : ty(md->ret)) + " " + ident(name) + params_text(*md);
+            const std::string sig = mods + (is_void(md->ret) ? "void" : ty(md->ret)) + " " + mname(k.qname, name) + params_text(*md);
             if (k.kind == "interface") {
                 if (!stmts.empty() || is_static) decline("the interface " + k.qname + " has a default or static method " + name);
                 line(sig + ";");

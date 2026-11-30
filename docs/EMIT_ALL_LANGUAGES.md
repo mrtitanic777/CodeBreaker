@@ -187,12 +187,12 @@ what Objective-C adds: `@interface`/`@implementation` with public instance varia
 Signed overflow wraps as the source's does under `-fwrapv`. Rule sets: csharp, java, c (through `rules/c_csharp`).
 **Proved by running**: clang from the project's `toolchains/msys2` (MinGW clang with GNUstep's libobjc2) builds the output (`-fobjc-runtime=gnustep-2.0 -fuse-ld=lld -lobjc`) against a stand-in for `<Foundation/Foundation.h>` that gives
 the root class `NSObject` (libobjc2 has none of its own; gnustep-base's did not start here), and the adapters run it. Where libobjc2 is absent the adapters type-check with `clang -fsyntax-only` and report `skipped`. The corpus programs
-the emitter writes agree with the reference (`integer_overflow.c` today); the rest are refused with their reasons below.
+the emitter writes agree with the reference (`integer_overflow.c` and both `procedural` programs); the rest are refused with their reasons below.
 
 **Swift** (`translate/backends/swift_l2`). Swift is stricter than its sources, so the emitter writes out what they leave implicit: wrapping operators (`&+ &- &*`), `Int64(x)` where the source widens by itself, `T(truncatingIfNeeded:)`
 for a narrowing cast, a default value for every stored property, `override`, `inout`/`&` for ByRef, unlabelled parameters, `Foo!` for references so `nil` has a place, `default: break` on a switch, `print` with interpolation. Rule sets: csharp, java, c.
 **Proved by running**: Swift for Windows 6.4.3 (the official swift.org installer, unpacked without admin into `toolchains/swift`: the WiX bundle's CABs carved out and extracted with 7-Zip and `msiexec /a`) builds the output with
-`swiftc -sdk ... -Onone` under Visual Studio's linker environment, and the adapters run it. `integer_overflow.c` agrees (a literal under `~` needed its type written: `~UInt32(0)`; Swift would read `~0` as an `Int`).
+`swiftc -sdk ... -Onone` under Visual Studio's linker environment, and the adapters run it. `integer_overflow.c` and both `procedural` programs agree (a parameter the body assigns is shadowed by a `var`; a literal under `~` needed its type written: `~UInt32(0)`; Swift would read `~0` as an `Int`).
 Both decline, each with its reason: exceptions, arrays, characters, floating point in text, interfaces/protocols, generics, lambdas, delegates, properties, enumerations, labelled jumps, library members outside the table; Swift also
 a method that hides its base's (C#'s `new`), a `for` that continues, a switch that falls through, an assignment or increment whose value is used; Objective-C strings other than literals.
 A Swift or Objective-C program the detector finds names the `swift`/`objc` back end (still "not wired yet" for binaries).
@@ -210,7 +210,8 @@ through `std.debug.print` with a format string built from the parts (Zig 0.17 wr
 All decline, each with its reason: classes, structs, arrays and strings held in variables (proc_l2), characters, floating point, enumerations, generics, lambdas, shifts, `goto`, unsigned integers (Fortran, Ada), a narrowing conversion (Fortran, Ada), a `continue` the dialect cannot say
 (Ada has none; Fortran and Ada skip a `for`'s update), library members outside a small table.
 **Proved by running** (the toolchains are the project's own, no admin, nothing outside `toolchains/`): LDC 1.4x (toolchains/ldc, linked with Visual Studio's linker), gfortran 15 and GNAT 15 (MSYS2 packages unpacked into toolchains/msys2 with pacman `--root`), Zig 0.17 (toolchains/zig). Agreeing with
-the reference: D on `inheritance.java`, `integer_overflow.c`, and the new `procedural` programs (`procedural.c`, `Procedural.java`: static functions and variables, recursion, loops with `break`, a `switch`, int and long); Fortran, Ada and Zig on both `procedural` programs.
+the reference: D on `inheritance`, `virtual_dispatch` (C#, with `new` hiding), `structs_by_value`, `goto`, `integer_overflow` (Java and C) and the new `procedural` programs (static functions and variables, recursion, loops with `break`, a `switch`, int and long); Fortran, Ada and Zig on both `procedural` programs.
+D also writes `foreach`, `goto case;` for a case that falls through, struct constructors (`Foo(args)`), `int.max` and the other limits, shift counts masked to the width (Java and C# take them modulo it), and `cb_div`/`cb_rem` where a divisor may be -1 (the processor traps on the smallest value over -1; the sources define it). Fortran and Zig write shifts (`shifta`/`shiftr`, `std.math.shl`/`shr`), a constant conversion written as its value, and Zig a sign-changing narrowing (`@truncate` of a `@bitCast`).
 The corpus's other programs use arrays, strings, structs, floating point or pointers; the matrix says which (refused, with the reason).
 Frozen with `CB_PROC_FREEZE=procedural cb_tests_translate --filter translate.proc_l2.freeze`; goldens: `testdata/proc/procedural.<dialect>.txt`, `testdata/d/Sample.d.txt`.
 
@@ -236,6 +237,12 @@ registry lists. "Wired" is the programs whose source language the back end takes
 | Go | yes: Java, C and C# (rule sets java, c, csharp) | Java, C, C# | 45 | 18 / 27 / 0 | 0 |
 | Rust | yes: Java, C and C# (rule sets java, c, csharp) | Java, C, C# | 45 | 23 / 22 / 0 | 0 |
 | Pascal | no: Java, C# and C | Java, C#, C | 45 | skipped (no Free Pascal here) | |
+| D | yes: Java, C# and C (rule sets java, csharp, c) | Java, C#, C | 47 | 8 / 39 / 0 | 0 |
+| Fortran | yes: the static part of Java, C# and C | Java, C#, C | 47 | 2 / 44 / 0 | 1 |
+| Ada | yes: the static part of Java, C# and C | Java, C#, C | 47 | 2 / 45 / 0 | 0 |
+| Zig | yes: the static part of Java, C# and C | Java, C#, C | 47 | 2 / 43 / 0 | 2 |
+| Objective-C | yes: Java, C# and C (clang with libobjc2) | Java, C#, C | 47 | 3 / 44 / 0 | 0 |
+| Swift | yes: Java, C# and C (swiftc) | Java, C#, C | 47 | 3 / 44 / 0 | 0 |
 
 Fixed since the first run (each is a conform case that turned to agrees, and `translate.conform.the_fixed_miscompiles_agree` keeps them there):
 

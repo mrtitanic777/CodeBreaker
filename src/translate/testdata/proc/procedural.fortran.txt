@@ -35,7 +35,7 @@ contains
         integer(4), value :: n
         integer(8) :: r_
         if (n <= 1_4) then
-            r_ = int(1_4, 8)
+            r_ = 1_8
             return
         end if
         r_ = int(n, 8) * fact(n - 1_4)
@@ -126,7 +126,7 @@ contains
         integer(4) :: i_2
         integer(4) :: k
         counter = 5_4
-        total = int(0_4, 8)
+        total = 0_8
         write(*, '(A)', advance='no') 'gcd=' // cb_i(int(gcd(84_4, 36_4), 8)) // ' fib=' // cb_i(int(fib(15_4), 8)) // ' fact=' // cb_i(int(fact(20_4), 8)) // achar(10)
         write(*, '(A)', advance='no') 'collatz(27)=' // cb_i(int(collatz(27_4), 8)) // achar(10)
         i = 0_4

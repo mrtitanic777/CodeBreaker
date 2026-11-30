@@ -624,6 +624,24 @@ private:
         }
         return false;
     }
+    // A Swift parameter is a constant: one the body assigns is shadowed by a variable of the same name.
+    void copy_assigned_params(const ir::MethodDecl& md, const std::vector<ir::Node*>& stmts) {
+        std::set<std::string> assigned;
+        for (ir::Node* r : stmts)
+            if (r != nullptr)
+                for (ir::Node* n : ir::walk(r)) {
+                    ir::Node* target = nullptr;
+                    if (const auto* a = ir::get<ir::Assign>(n)) target = a->target;
+                    else if (const auto* u = ir::get<ir::Unary>(n); u != nullptr && (u->op == "++" || u->op == "--")) target = u->x;
+                    if (const auto* nm = target != nullptr ? ir::get<ir::Name>(target) : nullptr)
+                        if (nm->sym->kind == ir::SymKind::Param) assigned.insert(nm->sym->name);
+                }
+        for (std::size_t i = 0; i < md.params.size(); ++i) {
+            const auto* p = ir::get<ir::Param>(md.params[i]);
+            const bool by_ref = md.sym && i < md.sym->refs.size() && md.sym->refs[i] != ir::PassMode::ByValue;
+            if (!by_ref && assigned.contains(p->sym->name)) line("var " + ident(p->sym->name) + " = " + ident(p->sym->name));
+        }
+    }
     std::string params_text(const ir::MethodDecl& md) {
         std::string out;
         for (std::size_t i = 0; i < md.params.size(); ++i) {
@@ -687,6 +705,7 @@ private:
                 line(std::string(convenience ? "convenience " : "") + (k.base_q.empty() || convenience ? "" : "") + "init" + params_text(*md) + " {");
                 ++depth_;
                 if (!first.empty()) line(first);
+                copy_assigned_params(*md, stmts);
                 for (std::size_t i = from; i < stmts.size(); ++i) stmt(stmts[i]);
                 --depth_;
                 line("}");
@@ -703,6 +722,7 @@ private:
             line(mhead + "func " + ident(name) + params_text(*md) + (fn ? " -> " + ty(md->ret) : "") + " {");
             ++depth_;
             if (has_mod(md->mods, "abstract") && stmts.empty()) line("fatalError(\"abstract\")");
+            copy_assigned_params(*md, stmts);
             for (ir::Node* s : stmts) stmt(s);
             --depth_;
             line("}");
