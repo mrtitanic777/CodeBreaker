@@ -523,8 +523,15 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
     // xex <command> <file.xex> [args]: the xex engine's command line, in-process
     formats::xex::Tools xex_tools;
     xex_tools.unpacked_dir = config.state() / "unpacked" / "xex";
-    table.set("xex", [](std::span<const std::string> args) -> int {
+    table.set("xex", [keys = config.path("xbox360_keys")](std::span<const std::string> args) -> int {
         flush_out();
+        if (keys) {
+            try {
+                (void)formats::xex::use_signing_key(*keys);
+            } catch (const Error& e) {   // only signing needs the key
+                log::warn(std::string("devkit files will not be signed: ") + e.what());
+            }
+        }
         return formats::xex::run(std::vector<std::string>(args.begin(), args.end()));
     });
 

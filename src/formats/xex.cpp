@@ -14,6 +14,7 @@
 #include "core/text.hpp"
 #include "formats/probe.hpp"
 #include "formats/xex/src/command.h"    // formats/xex/src: the xex engine's command line
+#include "formats/xex/src/crypto/xex_sign.h"   // formats/xex/src: devkit signing
 #include "formats/xex/src/extract.h"    // formats/xex/src: the basefile writer
 #include "formats/xex/src/xex_file.h"   // formats/xex/src: CodeBreaker's one XEX parser
 
@@ -208,6 +209,16 @@ std::optional<std::vector<std::string>> import_libraries(const std::filesystem::
         out.push_back(name.get<std::string>());
     }
     return out;
+}
+
+bool use_signing_key(const std::filesystem::path& keys_folder) {
+    const std::filesystem::path file = keys_folder / "XEX_devkit_prv.bin";
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(file, ec)) return false;
+    const Bytes d = fs::read_file(file);
+    if (!::xex::crypto::set_devkit_private_key(std::vector<std::uint8_t>(d.begin(), d.end())))
+        throw FormatError(kReader, 0, fs::to_text(file) + " is not the Xbox 360 devkit private key");
+    return true;
 }
 
 int run(const std::vector<std::string>& args) {

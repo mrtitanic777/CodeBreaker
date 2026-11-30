@@ -8,6 +8,7 @@
 #include "formats/xex/src/compress/lzx.h"
 #include <cstring>
 #include <algorithm>
+#include <stdexcept>
 
 namespace xex {
 namespace {
@@ -305,6 +306,13 @@ HeaderBuild build_header(const XexFile& x, std::vector<HeaderEntry> ents, bool r
 }
 
 std::vector<uint8_t> convert_machine(const XexFile& x, bool to_devkit) {
+    // A devkit file is known by its signature, so one cannot be made from a retail file without the key.
+    if (to_devkit && !crypto::can_sign_devkit()) {
+        const size_t sig = size_t(x.sec_info_offset()) + 8;
+        if (sig + 256 > x.raw().size() || !crypto::verify_devkit_sig(&x.raw()[sig]))
+            throw std::runtime_error("making a devkit file needs the devkit private key: put XEX_devkit_prv.bin in the folder of "
+                                     "the setting xbox360_keys (docs/XEX.md)");
+    }
     // -m RE-SERIALIZES the basefile through the same rebuild path as -c, then
     // re-keys and re-signs. It is NOT a header-only transform: on an
     // MS-compressed file like xam.xex, `-m d` is byte-identical to `-c c` (both

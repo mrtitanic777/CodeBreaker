@@ -110,6 +110,11 @@ void write_basic(const Tools& tools, const std::filesystem::path& xex, const std
 // that did not come from a .xex.
 std::optional<std::vector<std::string>> import_libraries(const std::filesystem::path& image);
 
+// Let the engine sign devkit files with the user's own key: XEX_devkit_prv.bin (the private exponent, 256 bytes
+// big-endian) in `keys_folder`. CodeBreaker holds no private key. False when there is no such file; FormatError when it
+// is not the devkit key. Call it before any other thread uses the engine.
+bool use_signing_key(const std::filesystem::path& keys_folder);
+
 // Run the engine's command line in-process, `xex <args>`, writing to this process's stdout and stderr (info, list,
 // extract, resources, xml, idc, compress, decompress, binary, encrypt, decrypt, machine, remove-limits, bounding-path,
 // patch, selftest); returns its exit code.

@@ -49,7 +49,7 @@ the repository (`src/formats/xex/_re/`, gitignored).
 | `compress <file> <out> [enc\|unenc]` | LZX-compress |
 | `decompress`, `binary` | uncompressed basic, flat binary basic |
 | `encrypt`, `decrypt` | toggle encryption |
-| `machine <file> <d\|r> <out>` | force devkit or retail |
+| `machine <file> <d\|r> <out>` | force devkit or retail (turning a retail file into a devkit one needs the private key, see below) |
 | `remove-limits <file> <opts> <out>` | a=all m=media r=region z=media id b=bound path d=device id l=min library |
 | `bounding-path <file> <path> <out>` | add a bounding path |
 | `patch <base> <patch.xexp> <out>` | apply a delta patch |
@@ -85,6 +85,10 @@ Recorded nowhere else:
   to a whole granule after encryption.
 - **Devkit signing.** `sig = (PSS · R²)^d mod N` (R = 2^2048, e = 3), every bignum qword-reversed;
   the PSS DB mask is an RC4 keystream keyed by H, not MGF1.
+  CodeBreaker has only the public key, which is all that reading a XEX needs. To sign devkit files, put the private
+  exponent *d* (256 bytes, big-endian) in `XEX_devkit_prv.bin`, in the folder of the setting `xbox360_keys`. It is checked
+  against the public key before it is used. Without it, changing a devkit file leaves its old signature, which no longer
+  matches (the command says so), and `machine` does not turn a retail file into a devkit one.
 - **`machine`** re-wraps the stored title key whether or not the payload is encrypted (guarding
   it on encryption left the key wrapped under the source machine's key, at `sec+0x150`).
 - **`patch`** reads the base header up to `baseHeaderSize`, not `headerTargetSize`, and in the

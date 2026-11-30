@@ -13,6 +13,7 @@
 #include "formats/xex/src/special.h"
 #include "formats/xex/src/convert.h"
 #include "formats/xex/src/patch.h"
+#include "formats/xex/src/crypto/xex_sign.h"
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -202,5 +203,8 @@ int xex_command(int argc, char** argv) {
         std::fprintf(stderr, "error: %s\n", e.what());
         return 1;
     }
+    if (xex::crypto::take_kept_signature())
+        std::fprintf(stderr, "note: this devkit file was changed but not signed again (its old signature is kept, and no longer matches):\n"
+                             "      signing needs XEX_devkit_prv.bin in the folder of the setting xbox360_keys (docs/XEX.md)\n");
     return 0;
 }

@@ -1,8 +1,11 @@
 #include "formats/xex.hpp"
 
+#include <algorithm>
+
 #include "core/fs.hpp"
 #include "core/io.hpp"
 #include "core/testing.hpp"
+#include "formats/xex/src/crypto/xex_sign.h"
 
 namespace cb::formats::xex {
 namespace {
@@ -207,6 +210,51 @@ CB_TEST("formats.xex.write_basic_errors", [] {
     bare[11] = 0x20;     // data offset
     fs::write_file(dir.path() / "bare.xex", bare);
     CB_CHECK_THROWS_AS(FormatError, write_basic(tools, dir.path() / "bare.xex", dir.path() / "o.xex"));
+});
+
+// CodeBreaker holds no private key, so these tests use none.
+CB_TEST("formats.xex.without_the_private_key_a_devkit_signature_is_kept", [] {
+    if (::xex::crypto::can_sign_devkit()) return;   // a key was given to this process
+    constexpr std::size_t kSection = 0x120, kSignature = kSection + 8, kHash = 0x284;
+    std::vector<std::uint8_t> header(0x1000, 0xA5);
+    const std::vector<std::uint8_t> before = header;
+    (void)::xex::crypto::take_kept_signature();
+    ::xex::crypto::devkit_sign(header, 0x1000, true, kSection);
+    CB_CHECK(std::equal(header.begin() + kSignature, header.begin() + kSignature + 256, before.begin() + kSignature));
+    CB_CHECK(!std::equal(header.begin() + kHash, header.begin() + kHash + 20, before.begin() + kHash));   // the hash is still made
+    CB_CHECK(::xex::crypto::take_kept_signature());    // it says so once
+    CB_CHECK(!::xex::crypto::take_kept_signature());
+});
+
+CB_TEST("formats.xex.a_retail_signature_is_cleared", [] {
+    std::vector<std::uint8_t> header(0x1000, 0xA5);
+    (void)::xex::crypto::take_kept_signature();
+    ::xex::crypto::devkit_sign(header, 0x1000, false, 0x120);
+    CB_CHECK(std::all_of(header.begin() + 0x128, header.begin() + 0x228, [](std::uint8_t b) { return b == 0; }));
+    CB_CHECK(!::xex::crypto::take_kept_signature());
+});
+
+CB_TEST("formats.xex.a_wrong_private_key_is_refused", [] {
+    const bool could = ::xex::crypto::can_sign_devkit();
+    CB_CHECK(!::xex::crypto::set_devkit_private_key({}));
+    CB_CHECK(!::xex::crypto::set_devkit_private_key(std::vector<std::uint8_t>(255, 1)));
+    CB_CHECK(!::xex::crypto::set_devkit_private_key(std::vector<std::uint8_t>(256, 0)));
+    CB_CHECK(!::xex::crypto::set_devkit_private_key(std::vector<std::uint8_t>(256, 1)));
+    CB_CHECK(!::xex::crypto::set_devkit_private_key(std::vector<std::uint8_t>(256, 0xFF)));   // larger than the modulus
+    CB_CHECK_EQ(::xex::crypto::can_sign_devkit(), could);
+    fs::ScopedTempDir dir("xex-key-test");
+    CB_CHECK(!use_signing_key(dir.path()));
+    fs::write_file(dir.path() / "XEX_devkit_prv.bin", Bytes(256, 1));
+    CB_CHECK_THROWS_AS(FormatError, (void)use_signing_key(dir.path()));
+});
+
+CB_TEST("formats.xex.a_retail_file_becomes_a_devkit_one_only_with_the_private_key", [] {
+    if (::xex::crypto::can_sign_devkit()) return;
+    fs::ScopedTempDir dir("xex-machine-test");
+    fs::write_file(dir.path() / "a.xex", pacman_header());
+    const std::filesystem::path out = dir.path() / "out.xex";
+    CB_CHECK_EQ(run({"machine", fs::to_text(dir.path() / "a.xex"), "d", fs::to_text(out)}), 1);
+    CB_CHECK(!std::filesystem::exists(out));
 });
 
 CB_TEST("formats.xex.run_is_the_engines_command_line", [] {
