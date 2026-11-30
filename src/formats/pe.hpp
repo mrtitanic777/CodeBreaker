@@ -132,6 +132,12 @@ struct RelocBlock {
 struct Tls {
     std::uint64_t start_va = 0, end_va = 0, index_va = 0, callbacks_va = 0;
 };
+// Control Flow Guard's two pointers (the load configuration's GuardCFCheckFunctionPointer and GuardCFDispatchFunctionPointer):
+// the addresses of the slots an indirect call goes through. A call through the dispatch slot calls what RAX holds; a call through
+// the check slot checks ECX/RCX and returns. 0 when the image has none.
+struct GuardCf {
+    std::uint64_t check_slot_va = 0, dispatch_slot_va = 0;
+};
 struct DebugEntry {
     std::uint32_t type = 0, timestamp = 0, size = 0, offset = 0;
 };
@@ -211,6 +217,7 @@ public:
     std::vector<ResourceType> resource_tree() const;
     std::vector<RelocBlock> reloc_blocks() const;
     std::optional<Tls> tls() const;
+    std::optional<GuardCf> guard_cf() const;   // nullopt when the load configuration does not reach the two pointers
     std::vector<DebugEntry> debug_entries() const;
     std::vector<Certificate> certificates() const;
     std::optional<Clr> clr() const;

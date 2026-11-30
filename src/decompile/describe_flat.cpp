@@ -243,6 +243,9 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
             if (vsize > size)
                 lines.push_back(std::format("bytes\t{}\t{}\t0\t{}", hx(image_base + sec.virtual_address + size), zeros_file(outdir, vsize - size), hx(vsize - size)));
         }
+        // Control Flow Guard's slots: a call through the dispatch slot is a call of what RAX holds (decompiler.cc, unguardCalls)
+        if (const std::optional<formats::pe::GuardCf> g = image.guard_cf())
+            lines.push_back(std::format("cfg\t{}\t{}", hx(g->check_slot_va), hx(g->dispatch_slot_va)));
     }
     // Functions that take an argument in ECX and nothing else in a register: a C++ member function's object. Read from the code
     // (ECX is used before anything is put in it), and said to the decompiler, which otherwise shows the object as a variable
