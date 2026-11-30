@@ -5,34 +5,80 @@ release is made. Each entry lists what a user notices: new commands and lanes, f
 
 ## Unreleased
 
-## 3.0.0 — 2026-11-28 (refreshed 2026-11-29)
+## 3.0.0 — 2026-11-28 (refreshed 2026-11-29 and 2026-11-30)
 
 A major release: existing commands write different output (the 16-bit C in the period's own spellings, a 32-bit
 program's C++ classes as their own files, C# from one new writer, C and C++17 translations as one file pair per Java
 class, console programs from one writer), and several older engines are gone.
 
+### Since the 2026-11-29 build (2026-11-30)
+
+This is the same 3.0.0 release, refreshed again. It replaces the earlier downloads, which were withdrawn because they held a
+private signing key. Some claims in the notes below were wrong or too broad, and are corrected.
+
+#### Security
+
+- **The Xbox 360 devkit private signing key is out of CodeBreaker and its programs.** Reading XEX files never needed it. To sign
+  devkit files, put your own key in `keys\devkit_private.key`, beside the download's `bin` folder; it is checked before use.
+  Without one, changing a devkit file keeps its old signature (the command says it no longer matches), and `xex machine`
+  does not turn a retail file into a devkit one. The keys that open encrypted XEX files stay.
+- **Xbox 360 games built by an earlier version can hold that key too.** Convert and build them again before sharing them.
+
+#### Changed
+
+- **The Xbox 360 runtime is not in the download.** A title is still converted to C++; building the program needs the
+  runtime, in the folder the setting `xbox360_runtime` names. Without it, `recompile-project --build` and `--check` say what
+  is missing.
+- **`recompile` uses the p-code translator.** It finds exactly the functions XenonRecomp finds. `--all -o` names a folder,
+  because the program is several files; `--runtime FOLDER` writes the headers; `--check` needs clang-cl.
+- The index of Microsoft's Xbox 360 SDK help is not included.
+
+#### Removed
+
+- `recompile-project --runtime rexglue`, with the rexglue SDK's kernel core and CodeBreaker's older PowerPC translator (1,168
+  files, 17.4 MB). No title ran on them.
+
+#### Fixed
+
+- **A Java program written as C could crash when Windows GCC built it**, at its first caught exception. The crash came and went
+  from run to run. In the test program 72 of 720 runs crashed before the fix, across clang and two GCC versions at four
+  optimisation levels (all 72 with GCC at `-O1`, the level CodeBreaker uses), and none after it.
+- **CodeBreaker builds with clang-cl and MinGW GCC again**, as well as MSVC.
+- **The ARM and SH-4 emulators give the same floating-point results with each compiler** (fused multiply-add, which NaN an
+  operation returns, and the sign of zero in max and min).
+
+#### Known problems
+
+- **CodeBreaker's own unit tests crashed once on GitHub** (an access violation) and once on the development machine. Neither
+  has happened again, and the cause is not known. No crash of the released program is known, but the same cause has not been
+  ruled out there.
+- **The Java-to-C writer finds clang only in Visual Studio Community's usual folder** and otherwise uses gcc. Some other
+  back ends look for Visual Studio in fixed folders too.
+- **Java programs compiled for Java 9 or later:** methods that join text with `+` may not be recovered. They are marked
+  `Couldn't be decompiled`, but `java fernflower` still exits with 0. `convert` does not take `.class` or `.jar` files.
+
 ### Since the first 3.0.0 build (2026-11-29)
 
-This is the same 3.0.0 release, refreshed. The repository's history was rewritten to remove a product key and AI
+The release was refreshed on 2026-11-29. The repository's history was rewritten to remove a product key and AI
 attribution lines from old commits, so every commit id changed: old clones should re-clone.
 
 #### Added
 
-- **64-bit Windows programs judge better** (measured on Sea of Thieves' launcher): verified functions 981 to 1,120,
-  functions that do not compile 85 to 67. A program written in C++ (run-time type information, the MSVCP/C++ runtime
-  imports, decorated names) is rebuilt and judged as C++: compiled `/TP`, with C++ conversion errors repaired, so 96% of
-  the launcher's functions are judged as C++. The demangler reads 64-bit (`__ptr64`) names, and runtime-library
+- **64-bit Windows programs judge better** (measured on Sea of Thieves' launcher, 6,009 functions): verified functions 981 to
+  1,119, functions that do not compile 85 to 67. 3,168 are verified weakly and 1,217 are not verified. A program written in C++ (run-time type information, the MSVCP/C++ runtime
+  imports, decorated names) is rebuilt and judged as C++: compiled `/TP`, with C++ conversion errors repaired. The demangler reads 64-bit (`__ptr64`) names, and runtime-library
   `operator new`/`delete` get their exact prototypes from them. 64-bit unsigned constants are written `8ULL`, so unsigned
   comparisons stay unsigned. A packed program is recognised by its entropy and said so, not decompiled as noise.
 - **Test aids:** `CB_WIN64_TRACE` shows where each side of a win64 judgement faults; the native C++ test prints the
   compiler's first errors, and `CB_NATIVE_CPP_KEEP=<dir>` keeps the C++ it wrote.
 
-- **Every typed language can be written from L2** (docs/EMIT_ALL_LANGUAGES.md). One back end per language, fed by any
-  front end that reaches L2: C, C++03, C++17, C#, Java, Go, Rust, Object Pascal (Delphi mode), VB.NET, VB6, Objective-C,
+- **A back end for each of these languages, written from L2** (docs/EMIT_ALL_LANGUAGES.md). Each writes part of its language
+  and refuses what it cannot write: C, C++03, C++17, C#, Java, Go, Rust, Object Pascal (Delphi mode), VB.NET, VB6, Objective-C,
   Swift, D, Fortran, Ada, Zig, F#, Kotlin and Scala. Go, Rust, Pascal, D, Swift, Objective-C, Fortran, Ada and Zig take
   Java, C# and C; Kotlin and Scala take Java and C#; F# takes C# and C; C# also takes C (with pointers, as unsafe code);
-  Java takes C and C#; C++17 takes Python as well. Each is proved by compiling and running the output with the real
-  compiler and comparing what it prints. VB6 is the exception: it is written and held by golden text, but no VB6 compiler
+  Java takes C and C#; C++17 takes Python as well. What each writes is checked by
+  compiling and running the output with the real compiler and comparing what it prints; the scoreboard below says how much of
+  the suite each one passes. `convert --to` offers 18 pairs of languages. VB6 is the exception: it is written and held by golden text, but no VB6 compiler
   is available to prove it, and the suite skips it until `VB6.EXE` is found.
 - **Refusals say why.** A back end declines a construct it cannot write faithfully (a lambda in Go, generics in Rust,
   a `goto` that does not nest in Java ...) and prints the reason instead of writing wrong code.
@@ -41,27 +87,33 @@ attribution lines from old commits, so every commit id changed: old clones shoul
   interface methods, enums, structs), each frozen with the output the original prints. The suite writes every program
   through every back end that takes its language, builds it with that language's toolchain, runs it and reports `agrees`,
   `refused`, `wrong`, `no-compile` or `skipped`. Results are cached; `--backend`, `--construct`, `--details`, `--report`,
-  `--list` and `--freeze` narrow or record a run. Scoreboard of agreeing programs (63 wired for the last six; none wrong,
-  none that does not compile): D 28, Swift 22, Objective-C 17, Zig 17, Ada 15, Fortran 13. Earlier rows: C++17 41 of 43,
-  C# 31 of 33, Scala 26 and Kotlin 24 of 50, Rust 23 and Go 18 of 45, F# 10 of 33. The only wrong results are three
-  C++03 programs, which are the old Java lane's own findings.
+  `--list` and `--freeze` narrow or record a run. Scoreboard of a full run
+  of the 2026-11-29 build (agrees / refused / wrong, then those that do not compile): C 33/17/0, C++03 8/0/6 and 16,
+  C++17 56/3/0 and 1, C# 48/2/0, Java 15/18/0, Go 26/37/0, Rust 30/33/0, Pascal 8/55/0, VB.NET 12/49/0 and 2, F# 10/23/0,
+  Kotlin 24/26/0, Scala 26/24/0, Objective-C 17/46/0, Swift 22/41/0, D 28/35/0, Fortran 13/50/0, Ada 15/48/0, Zig 17/46/0.
+  VB6's 33 programs are skipped: there is no compiler for them here. The back ends have not been measured again since.
 - **Toolchains under `toolchains/`**, found by the suite from any folder above the working directory (or `CB_TOOLCHAINS`):
   Free Pascal 3.2.2, Swift for Windows 6.4.3, LDC (D), Zig, Kotlin 2.4.21, Scala 3.10.1, and MSYS2 with gfortran, GNAT
   and clang with GNUstep's libobjc2. A test that needs a tool reports `skipped` where it is missing.
-- **A native program comes back in its original language.** `formats/language` detects what a program was written in
+- **CodeBreaker detects the language a program was written in.** Of the native languages, only C++ comes back in its own
+  language besides C. The others are named, but still come back as C for now. `formats/language` detects what a program was written in
   from the marks its compiler and runtime leave: MSVC, clang-cl and MinGW/GCC C and C++, Watcom, Borland, Delphi and Free
   Pascal, VB5/6, Go, Rust, Swift, Objective-C, D, Fortran, Ada, Nim, Zig, .NET (C#, F#, VB.NET, C++/CLI), the JVM
   (Kotlin, Scala, Groovy, Clojure), Xbox and Xbox 360, bundled Python. `describe`, `triage` and convert print the language
   and the evidence.
-- **A C++ program comes back as C++, with every function.** Classes, bases and virtual tables come from Visual C++'s
+- **A C++ program can come back as C++ with its classes.** Classes, bases and virtual tables come from Visual C++'s
   run-time type information (x64 and x86); `try` and `catch` come from the exception tables (`__CxxFrameHandler3` and 4,
   /Od and /O2); `std::string` and `std::vector` are identified by signature and written as the library's own calls; the
-  processor's vector instructions are written as C++ intrinsics (`cb_bytes<N>`). Every function is kept: typed C++ where
-  the writer can, otherwise the decompiler's C in a companion unit, never an `abort` stub. A program is C++ by one decision
-  shared by convert and the lane, and the win64 lane compiles it as C++. Sea of Thieves' launcher (6,312 functions):
-  functions kept as the decompiler's raw text 335 to 0, kept as C 478 to 13 (convert prints "N written as C++, M of them
-  kept as C, K raw"); `msvc2017_mixed` raw 49 to 0, kept as C 55 to 3. The zoo, catches and strings test programs
-  compile as C++ and print what the originals print.
+  processor's vector instructions are written as C++ intrinsics (`cb_bytes<N>`). Functions are typed C++
+  where the writer can, otherwise the decompiler's C in a companion unit. Some are missing: two functions of Sea of Thieves'
+  launcher (`sub_0F2A70` and `sub_184480`) are used but not defined, and four more names have not been checked. A name
+  that cannot be resolved falls back to `cb_raw_missing`, which stops the program if it is called; the launcher's output has
+  618 such fallbacks, 352 of them Windows imports. A program is C++ by one decision shared by convert and the lane, and the
+  win64 lane compiles it as C++. In the launcher, 35 functions are kept as C and none as the decompiler's raw text;
+  before this work 599 were kept as C, 335 of them raw. In `msvc2017_mixed`, 3 and none (77 before, 49 of them raw). The
+  launcher's C++ has only been compiled, never linked or run. The zoo, catches and strings test programs, built without
+  optimisation, compile as C++ and print what the originals print. Optimised C++ that uses `std::string` and
+  `std::vector`, and classes without virtual functions, are not finished.
 - **The C runtime is identified, not decompiled, on x86.** 3,489 signatures learned from Visual C++ 14.16's libvcruntime,
   libcmt, msvcrt and the Universal CRT (9,142 32-bit rows, was 5,653; the 64-bit set is 10,418). `identify --learn-function
   "WHAT;FILE;RVA;SIZE;NAME"` makes a signature from one function of a linked program, for library code whose library file
@@ -88,7 +140,7 @@ attribution lines from old commits, so every commit id changed: old clones shoul
   the program exited.
 - **`build_msvc` compiles up to 32 functions per `cl.exe`**, one batch per worker, instead of one process per function.
 - **Control Flow Guard's indirect calls are read as calls of what RAX holds**, so about 1,999 launcher functions that
-  seemed to call nothing now call what they call (part of the launcher's verified 981 to 1,120).
+  seemed to call nothing now call what they call (part of the launcher's verified 981 to 1,119).
 - **Compiler middle on L2**: LZEXPAND's real build comes out the same in 45 of 46 functions (was 43), lz32's 39 of 39.
 - **Track 1, LZEXPAND (16-bit)**: far pointers held in locals or as two words are one pointer; data-segment tables are
   arrays and the module's structure is declared once; Windows calls use the SDK's argument order, handle types and
