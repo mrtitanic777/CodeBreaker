@@ -6,6 +6,7 @@
 // import slot, and a function that is not rebuilt -- the runtime library's, one the decompiler did not write -- is called where
 // the original has it. Everything the functions share is declared in the one header every function is compiled against.
 #include <algorithm>
+#include <cctype>
 #include <format>
 #include <functional>
 #include <map>
@@ -352,6 +353,33 @@ std::string address_of_unnamed_fields(const std::string& text) {
         at = static_cast<std::size_t>(it->position() + it->length());
     }
     done.append(t, at, std::string::npos);
+    // (and a part of a structure reached through a whole expression: `(*(S **)p)->field_0x19`, `((S *)p->f_8)->field_0x19`,
+    // `f(x)->field_0x19`: the expression in its brackets, or the call, is the base)
+    static const std::string arrow = ")->field_0x";
+    for (std::size_t at2 = done.find(arrow); at2 != std::string::npos; at2 = done.find(arrow, at2 + 1)) {
+        int depth = 0;
+        std::size_t open = std::string::npos;
+        for (std::size_t k = at2 + 1; k-- > 0;) {
+            if (done[k] == ')') ++depth;
+            else if (done[k] == '(' && --depth == 0) {
+                open = k;
+                break;
+            }
+        }
+        if (open == std::string::npos) continue;
+        std::size_t start = open;
+        while (start > 0 && (std::isalnum(static_cast<unsigned char>(done[start - 1])) || done[start - 1] == '_')) --start;   // (a call's name)
+        std::size_t end = at2 + arrow.size();
+        while (end < done.size() && std::isxdigit(static_cast<unsigned char>(done[end]))) ++end;
+        const std::string offset = done.substr(at2 + arrow.size(), end - at2 - arrow.size());
+        if (offset.empty() || (end < done.size() && (std::isalnum(static_cast<unsigned char>(done[end])) || done[end] == '_'))) continue;
+        const std::string base = done.substr(start, at2 + 1 - start);
+        const bool address = start > 0 && done[start - 1] == '&' && (start < 2 || done[start - 2] != '&');
+        const std::string part = std::format("(xunknown1 *)((uint1 *){} + 0x{})", base, offset);
+        const std::size_t from = address ? start - 1 : start;
+        done.replace(from, end - from, address ? "(" + part + ")" : "(*" + part + ")");
+        at2 = from;
+    }
     return done;
 }
 

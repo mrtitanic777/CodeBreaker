@@ -247,6 +247,17 @@ CB_TEST("decompile.c_text_x64.user32s_stack_pieces_of_chars_and_an_array_in_a_st
     CB_CHECK(x64_has(array, "__cb_frame_axStack_48 = (unkuint6)(*(uint4 *)((uint1 *)&__cb_frame_axStack_48 + 0));"));
 });
 
+CB_TEST("decompile.c_text_x64.an_unnamed_field_through_an_expression_is_the_byte_there", [] {
+    // (Sea of Thieves' launcher: 17 functions did not compile on `->field_0x19` reached through a dereference or a cast of a member)
+    const std::string got = ct::x64_function_text(
+        "uint8 f(s_f_p *p,s_f_q *q)\n\n{\n  char c;\n  \n  c = (*(s_f_r **)p)->field_0x19;\n  c = ((s_f_r *)q->f_8)->field_0x19;\n"
+        "  return &((s_f_r *)q->f_8)->field_0x4 == 0;\n}");
+    CB_CHECK(x64_has(got, "c = (*(xunknown1 *)((uint1 *)(*(s_f_r **)p) + 0x19));"));
+    CB_CHECK(x64_has(got, "c = (*(xunknown1 *)((uint1 *)((s_f_r *)q->f_8) + 0x19));"));
+    CB_CHECK(x64_has(got, "return ((xunknown1 *)((uint1 *)((s_f_r *)q->f_8) + 0x4)) == 0;"));
+    CB_CHECK(!x64_has(got, "field_0x"));
+});
+
 CB_TEST("decompile.c_text_x64.a_cpp_programs_function_is_written_as_cpp", [] {
     const std::string c = "/* sub_10 */\nuint8 sub_10(uint8 param_1)\n\n{\n  if (param_1 == 0) return;\n  ((uint8 (*)())param_1)(1, 2);\n  return 4;\n}";
     const std::string cpp = cb::decompile::c_text::as_cpp_function("sub_10", c);
