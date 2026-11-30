@@ -187,6 +187,10 @@ std::optional<std::string> x64_prototype(const std::optional<Declared>& declared
 std::optional<std::string> x64_prototype_of_decorated(std::string_view decorated) {
     const std::optional<symbols::demangle::Declaration> d = symbols::demangle::parse64(decorated);
     if (!d || d->kind != symbols::demangle::Kind::Function) return std::nullopt;
+    // (a free function outside the C++ library: operator new and delete, the runtime's own. The library's members and functions are written
+    // as the library's calls by the native C++ route (config/symbols/std_calls.txt), which reads them as the analysis left them: typed
+    // here, std::string's growth in strings_x64_Od's main no longer came back as C++)
+    if (!d->owner.empty() || d->name.starts_with("std::")) return std::nullopt;
     // C++'s types as the headers' C writes them: a reference is a pointer, `bool` a byte, __int64 the header's name for it (the
     // header reader drops every `__` word as an annotation)
     const auto as_c = [](std::string t) {

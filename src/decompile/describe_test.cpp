@@ -532,11 +532,12 @@ CB_TEST("decompile.describe.a_64_bit_module_is_x64_and_its_imports_are_typed_fro
 });
 
 CB_TEST("decompile.describe.a_decorated_name_says_the_prototype_of_an_x64_function", [] {
-    // operator new (size_t), operator delete (void *, size_t), a method (its object first), a reference, bool
+    // operator new (size_t), operator delete (void *, size_t), a reference; a member or a function of std:: is not given one
     CB_CHECK_EQ(dsc::x64_prototype_of_decorated("??2@YAPEAX_K@Z").value_or("-"), string("8p\t8u"));
     CB_CHECK_EQ(dsc::x64_prototype_of_decorated("??3@YAXPEAX_K@Z").value_or("-"), string("void\t8p,8u"));
-    CB_CHECK_EQ(dsc::x64_prototype_of_decorated("?f@C@@QEAAH_N@Z").value_or("-"), string("4i\t8p:this,1u"));
+    CB_CHECK(!dsc::x64_prototype_of_decorated("?f@C@@QEAAH_N@Z").has_value());   // a member: the native C++ route types it
     CB_CHECK_EQ(dsc::x64_prototype_of_decorated("?g@@YAXAEBH@Z").value_or("-"), string("void\t8p"));
     CB_CHECK(!dsc::x64_prototype_of_decorated("?h@@YAXVFoo@@@Z").has_value());   // a class by value: left to the analysis
+    CB_CHECK(!dsc::x64_prototype_of_decorated("?_Xlen_string@std@@YAXXZ").has_value());
     CB_CHECK(!dsc::x64_prototype_of_decorated("memcpy").has_value());
 });
