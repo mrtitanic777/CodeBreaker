@@ -1171,10 +1171,23 @@ std::string Writer::expr_inner(Node* e, int& prec) {
                     }
                     return nm->sym->name + "(" + adapted + ")";
                 }
-                if ((nm->sym->name == "memcpy" || nm->sym->name == "memmove" || nm->sym->name == "memset") && !c->args.empty()) {
+                // (a function of the C library the program calls by name: an argument that is a pointer is given as the address it is, whatever kind of number or pointer the engine kept it as;
+                // an argument the engine saw no register for is 0)
+                static const std::map<std::string, std::string> library_arguments = {   // p an address, s a string, n a number
+                    {"memcpy", "ppn"}, {"memmove", "ppn"}, {"memset", "pnn"}, {"memcmp", "ppn"}, {"memchr", "pnn"}, {"strlen", "s"}, {"strcpy", "ss"}, {"strncpy", "ssn"}, {"strcmp", "ss"},
+                    {"strncmp", "ssn"}, {"strcat", "ss"}, {"strncat", "ssn"}, {"strchr", "sn"}, {"strrchr", "sn"}, {"strstr", "ss"}, {"puts", "s"}, {"fputs", "sp"}, {"fputc", "np"},
+                    {"fflush", "p"}, {"fclose", "p"}, {"fopen", "ss"}, {"fread", "pnnp"}, {"fwrite", "pnnp"}, {"free", "p"}, {"realloc", "pn"}, {"atoi", "s"}, {"atol", "s"}, {"strtol", "spn"},
+                    {"strtoul", "spn"}, {"qsort", "pnnp"}, {"bsearch", "ppnnp"}, {"getenv", "s"}, {"system", "s"}};
+                if (const auto lib = library_arguments.find(nm->sym->name); lib != library_arguments.end() && !c->args.empty()) {
                     std::string adapted;
-                    for (std::size_t i = 0; i < c->args.size(); ++i)
-                        adapted += (i ? ", " : "") + (i == 0 || (i == 1 && nm->sym->name != "memset") ? (c_mode_ ? expr(c->args[i], kAssign + 1) : "cb_ptr(" + expr(c->args[i]) + ")") : expr(c->args[i], kAssign + 1));
+                    const std::string& kinds = lib->second;
+                    for (std::size_t i = 0; i < std::max(c->args.size(), kinds.size()); ++i) {
+                        std::string one;
+                        if (i >= c->args.size()) one = "0";
+                        else if (i < kinds.size() && (kinds[i] == 'p' || kinds[i] == 's') && !c_mode_) one = (kinds[i] == 's' ? "static_cast<char *>(cb_ptr(" : "cb_ptr(") + expr(c->args[i]) + (kinds[i] == 's' ? "))" : ")");
+                        else one = expr(c->args[i], kAssign + 1);
+                        adapted += (i ? ", " : "") + one;
+                    }
                     return nm->sym->name + "(" + adapted + ")";
                 }
                 if (pseudo_.contains(nm->sym->name)) decline("a processor instruction: " + nm->sym->name);
@@ -1601,6 +1614,38 @@ Output Writer::run() {
     if (library) {
         line("#include <string>");
         line("#include <vector>");
+    }
+    {   // (the library's types the program throws and catches: the header that declares each)
+        std::set<std::string> headers;
+        const auto scan = [&](const TypeP& t) {
+            if (!t) return;
+            if (const auto* c = std::get_if<ir::ClassType>(&t->body)) {
+                const std::size_t at = c->name.find("std::");
+                if (at == std::string::npos) return;
+                const std::string leaf = c->name.substr(at + 5);
+                const auto starts = [&](const char* p) { return leaf.starts_with(p); };
+                if (starts("ios_base") || starts("basic_ios") || starts("basic_streambuf")) headers.insert("ios");
+                else if (starts("system_error") || starts("error_code") || starts("error_category") || starts("error_condition")) headers.insert("system_error");
+                else if (starts("type_info") || starts("bad_cast") || starts("bad_typeid")) headers.insert("typeinfo");
+                else if (starts("exception") || starts("bad_exception") || starts("nested_exception")) headers.insert("exception");
+                else if (starts("bad_function_call")) headers.insert("functional");
+                else if (starts("future_error")) headers.insert("future");
+                else if (starts("regex_error")) headers.insert("regex");
+                else if (starts("bad_variant_access")) headers.insert("variant");
+                else if (starts("bad_optional_access")) headers.insert("optional");
+            }
+        };
+        const auto each = [&](Node* root) {
+            for (Node* x : ir::walk(root)) {
+                scan(x->type);
+                if (const auto* cs = ir::get<ir::Cast>(x)) scan(cs->x ? cs->x->type : TypeP());
+                if (const auto* ca = ir::get<ir::Catch>(x))
+                    for (const TypeP& ct : ca->types) scan(ct);
+            }
+        };
+        for (Node* n : functions_) each(n);
+        for (Node* n : classes_) each(n);
+        for (const std::string& h : headers) line("#include <" + h + ">");
     }
     blank();
     line("// a number from a pointer or from a number: the cast that fits the operand (reinterpret_cast refuses a number from a number)");

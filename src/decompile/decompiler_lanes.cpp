@@ -890,7 +890,19 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
                    // The identified functions a call of which std_calls.txt says how to write are called by name, not written. If the program's own code reaches a
                    // function of the library that is not among them, the library's code stays in the program as it was decompiled.
                    std::vector<std::string> by_name_erased;   // (the library's functions an attempt leaves to be called by name)
-                   const auto attempt = [&](bool by_name) {
+                   // The C runtime the compiler's own libraries carried into the program (the Universal CRT, vcruntime, the start-up code) is not the program's source:
+                   // an identified function of it is named as the library names it and called by name, not decompiled. (The helpers whose convention is the compiler's own,
+                   // _allmul and the like, stay: their bodies are written and behave as they did.)
+                   std::set<Va> library_c;
+                   for (const auto& [va, what] : identified) {
+                       static const std::set<std::string> compiler_helpers = {"_allmul", "_alldiv", "_allrem", "_allshl", "_allshr", "_aullrem", "_aulldiv", "_aullshr", "_alldvrm", "_aulldvrm", "_chkstk", "_alloca_probe", "_ftol2", "_ftol2_sse", "_ftol", "_CIpow", "_CIsqrt", "_CIsin", "_CIcos", "_CIexp", "_CIlog", "_CIatan", "_CIatan2", "_CIfmod"};
+                       const bool family = what.library.starts_with("Universal CRT") || what.library.starts_with("Visual C++ 14") || what.library.find(": C runtime") != std::string::npos;
+                       if (!family || what.library.find("C++ library") != std::string::npos || what.name.empty() || what.name[0] == '?' || compiler_helpers.contains(what.name) || what.name.find("@std@@") != std::string::npos) continue;
+                       library_c.insert(va);
+                       if (const auto at = raw_out.by_va.find(va + 2); at != raw_out.by_va.end())   // (`mov edi, edi` before the frame: the carve starts a second function there)
+                           if (const auto code = image.read_rva(static_cast<std::uint64_t>(va) - image.header().image_base, 2); code && (*code)[0] == 0x8B && (*code)[1] == 0xFF) library_c.insert(va + 2);
+                   }
+                   const auto attempt = [&](bool by_name, bool c_library) {
                        by_name_erased.clear();
                        std::map<std::string, translate::ir::Node*> kept = trees;
                        std::map<Va, std::string> names = raw_out.by_va;
@@ -900,12 +912,20 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
                                    if (const auto at = raw_out.by_va.find(va); at != raw_out.by_va.end()) kept.erase(at->second), by_name_erased.push_back(at->second);
                                    names[va] = text::sanitize_identifier(what.name);
                                }
+                       if (c_library)
+                           for (const Va va : library_c)
+                               if (const auto at = raw_out.by_va.find(va); at != raw_out.by_va.end()) {
+                                   kept.erase(at->second);
+                                   by_name_erased.push_back(at->second);
+                                   const auto named = identified.find(va);
+                                   names[va] = text::sanitize_identifier(named != identified.end() ? named->second.name : identified.at(va - 2).name);
+                               }
                        return cpp_l2::recover({nullptr, &classes, &image, &names, &raw_out.by_va, &kept, by_name ? &std_calls : nullptr, arena_.get(), stem, &c_texts, true});
                    };
-                   cpp_l2::Recovered l2 = attempt(uses_std);
+                   cpp_l2::Recovered l2 = attempt(uses_std, !library_c.empty());
                    if (uses_std && l2.stats.std_unwritten > 0) {
                        uses_std = false;
-                       l2 = attempt(false);
+                       l2 = attempt(false, !library_c.empty());
                    }
                    if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "6") std::fprintf(stderr, "lanes: x86 unit %d methods %zu std_calls %zu unwritten %zu\n", l2.unit != nullptr ? 1 : 0, static_cast<std::size_t>(l2.stats.methods), static_cast<std::size_t>(l2.stats.std_calls), static_cast<std::size_t>(l2.stats.std_unwritten));
                    if (l2.unit == nullptr) return false;
