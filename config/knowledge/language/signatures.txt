@@ -113,6 +113,7 @@ backend | c | * | c
 backend | cpp | * | cpp17
 backend | csharp | * | csharp
 backend | pascal | * | pascal
+backend | fsharp | * | fsharp
 backend | vbnet | * | vbnet
 backend | vb6 | * | vb6
 backend | objc | * | objc

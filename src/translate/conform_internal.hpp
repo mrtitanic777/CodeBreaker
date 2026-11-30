@@ -84,6 +84,10 @@ Outcome ca_java_swift(Job& job);
 Outcome ca_csharp_swift(Job& job);
 Outcome ca_c_swift(Job& job);
 
+// C# and C programs written as F# and built with the SDK's fsc (conform_adapters_fsharp.cpp).
+Outcome ca_csharp_fsharp(Job& job);
+Outcome ca_c_fsharp(Job& job);
+
 // Java, C# and C programs written as D, Fortran, Ada and Zig (conform_adapters_proc.cpp).
 Outcome ca_java_d(Job& job);
 Outcome ca_csharp_d(Job& job);

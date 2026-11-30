@@ -134,6 +134,16 @@ void register_vb6_back_end(Registry& r) {
                    {"c", "translate conform", "writes the pointer-free C program as VB6 (through the rule set c), builds it with VB6.EXE and compares what it prints with the reference", {"vb6"}, false}}});
 }
 
+// C# and C (through rules/c_csharp) as F# (backends/fsharp_l2): the same .NET, so a C# program's library is written as it is. Built with the SDK's own fsc.dll and run on the
+// installed runtime; the proof is `translate conform`.
+void register_fsharp_back_end(Registry& r) {
+    r.add(BackEnd{"fsharp",
+                  "backends/fsharp_l2",
+                  {{"csharp", "translate conform", "writes the program as F#, builds it with the SDK's fsc and compares what it prints with the reference", {"dotnet"}, false},
+                   {"c", "translate conform", "writes the pointer-free C program as F# (through the rule set c), builds it with the SDK's fsc and compares what it prints with the reference",
+                    {"dotnet"}, false}}});
+}
+
 // Java, C# and C as Objective-C (backends/objc_l2) and as Swift (backends/swift_l2). Objective-C is built with clang against a stand-in for Foundation and GNUstep's libobjc2 (the
 // project's toolchains/msys2) and run; Swift is built with swiftc (toolchains/swift) under Visual Studio's linker and run. The proof is `translate conform`.
 void register_objc_back_end(Registry& r) {

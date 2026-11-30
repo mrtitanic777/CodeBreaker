@@ -212,6 +212,13 @@ CB_TEST("formats.language.the_back_end_is_said_plainly", [] {
         CB_CHECK(b.note.find("vbnet back end for native programs is not wired yet") != std::string::npos);
         CB_CHECK_EQ(lang::back_end(of("dotnet_vb.dll"), t, all).target, "vbnet");
     }
+    if (std::filesystem::exists(data("dotnet_fs.dll"))) {   // an F# assembly names the fsharp back end
+        b = lang::back_end(of("dotnet_fs.dll"), t, none);
+        CB_CHECK_EQ(b.language, "F#");
+        CB_CHECK(b.target.empty());
+        CB_CHECK(b.note.find("fsharp back end for native programs is not wired yet") != std::string::npos);
+        CB_CHECK_EQ(lang::back_end(of("dotnet_fs.dll"), t, all).target, "fsharp");
+    }
     CB_CHECK(lang::back_end(lang::Verdict{}, t, all).note.find("not established") != std::string::npos);
 });
 

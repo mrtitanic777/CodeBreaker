@@ -405,6 +405,8 @@ const std::vector<Adapter>& adapters() {
         {"swift", "java", {"swiftc"}, ca_java_swift},
         {"swift", "csharp", {"swiftc"}, ca_csharp_swift},
         {"swift", "c", {"swiftc"}, ca_c_swift},
+        {"fsharp", "csharp", {"dotnet"}, ca_csharp_fsharp},
+        {"fsharp", "c", {"dotnet"}, ca_c_fsharp},
         {"d", "java", {"ldc2"}, ca_java_d},
         {"d", "csharp", {"ldc2"}, ca_csharp_d},
         {"d", "c", {"ldc2"}, ca_c_d},

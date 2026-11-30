@@ -197,6 +197,27 @@ Both decline, each with its reason: exceptions, arrays, characters, floating poi
 a method that hides its base's (C#'s `new`), a `for` that continues, a switch that falls through, an assignment or increment whose value is used; Objective-C strings other than literals.
 A Swift or Objective-C program the detector finds names the `swift`/`objc` back end (still "not wired yet" for binaries).
 
+## 4.6 F# (2026-11-29)
+
+**State.** `translate/backends/fsharp_l2` writes C# programs (and C ones through `rules/c_csharp`) as F# source, one `Program.fs`. F# runs on the .NET the C# does, so the library is the same
+(`System.Console.WriteLine`, `List<T>.Add`, `s.ToUpper()`) and is written as it is. What F# does differently the emitter writes out: a `namespace rec`; classes with explicit constructors and
+`val mutable` fields; statics in a companion type; `[<AllowNullLiteral>]` so null means what it does in C#; interface members through an `interface I with` that calls the public member; imperative
+statements (`let mutable`, `<-`, `while`, `for ... in`, `match`, `try ... with`) with the jumps F# has no statement for (`return` that is not last, `break`, `continue`) carried by flags; every number
+converted to the type C# gave it (F# never converts by itself); a parameter the body assigns copied into a `let mutable` of the same name first.
+
+**Refusals** (each with its reason): structs, records, delegates and lambdas, events, operators, indexers, iterators and async, generics, `using`, goto and labels, a switch section that falls through,
+checked arithmetic, pattern variables, library interfaces a class implements, an increment used as a value, ref/out/params; for C also unions, function pointers, goto, varargs, library functions with
+no counterpart (`strlen`, `toupper`) and printf conversions with a width, a precision or a floating-point conversion.
+
+**Proved by running.** The program is built with the SDK's own F# compiler (`dotnet <sdk>/FSharp/fsc.dll`, `FSharp.Core.dll`, the targeting pack's references: no project, no restore) and run on the installed
+runtime (`backends/fsharp_build`). `translate conform --backend fsharp`: 4 agree (`virtual_dispatch` and `strings` from C#, `integer_overflow` and `procedural` from C), 22 are refused, none wrong, none
+fail to compile. `translate.fsharp_l2.*` (control, numbers, text, errors, shapes built and run beside the C# program; the refusal; the suite's rows).
+
+**Detector.** An F# assembly (`FSharp.Core`, the F# signature data) names the `fsharp` back end (`config/knowledge/language/signatures.txt`, `formats.language.the_back_end_is_said_plainly`); it is still
+"not wired yet" for binaries.
+
+**Run.** `codebreaker translate conform --backend fsharp [--details]`; `CB_FSHARP_KEEP=<folder>` keeps the F# written for each program. Toolchain: the .NET SDK already installed (nothing downloaded).
+
 ## 4.7 D, Fortran, Ada and Zig (2026-11-29)
 
 **D** (`translate/backends/d_l2`). D is the closest of the four to Java and C#: classes with single inheritance, interfaces, `override`, `this(...)` with `super(...)`, structs, `try`/`catch`/`finally`, `switch` with `case a, b:`, `~` for
@@ -243,6 +264,7 @@ registry lists. "Wired" is the programs whose source language the back end takes
 | Zig | yes: the static part of Java, C# and C | Java, C#, C | 47 | 2 / 43 / 0 | 2 |
 | Objective-C | yes: Java, C# and C (clang with libobjc2) | Java, C#, C | 47 | 3 / 44 / 0 | 0 |
 | Swift | yes: Java, C# and C (swiftc) | Java, C#, C | 47 | 3 / 44 / 0 | 0 |
+| F# | no: C# and C (the .NET SDK's fsc) | C#, C | 26 | 4 / 22 / 0 | 0 |
 
 Fixed since the first run (each is a conform case that turned to agrees, and `translate.conform.the_fixed_miscompiles_agree` keeps them there):
 
