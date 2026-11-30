@@ -74,9 +74,9 @@ public:
             case Dialect::Ada: {
                 std::string array_types;
                 for (const std::string& e : ada_arrays_) array_types += "    type Arr_" + e + " is array (Natural range <>) of " + e + ";\n    type Ref_" + e + " is access Arr_" + e + ";\n";
-                std::string t = "--  written by CodeBreaker's Ada back end\nwith Ada.Text_IO;\nwith Ada.Command_Line;\nwith Ada.Strings.Unbounded;\nuse Ada.Strings.Unbounded;\n\nprocedure App is\n" + array_types + class_types_ + globals +
+                std::string t = "--  written by CodeBreaker's Ada back end\nwith Ada.Text_IO;\nwith Ada.Command_Line;\nwith Ada.Strings.Unbounded;\nuse Ada.Strings.Unbounded;\n\nprocedure App is\n" + class_types_ + array_types + globals +
                                 "    function Img (X : Long_Long_Integer) return String is\n        S : constant String := Long_Long_Integer'Image (X);\n    begin\n"
-                                "        if S (S'First) = ' ' then\n            return S (S'First + 1 .. S'Last);\n        end if;\n        return S;\n    end Img;\n" +
+                                "        if S (S'First) = ' ' then\n            return S (S'First + 1 .. S'Last);\n        end if;\n        return S;\n    end Img;\n" + (ada_float_ ? ada_float_text() : std::string()) +
                                 specs + classes + code + "begin\n" +
                                 (coded ? "    Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Exit_Status (Cb_Main));\n" : "    Cb_Main;\n") + "end App;\n";
                 return {{"app.adb", t}};
@@ -120,12 +120,129 @@ private:
     std::string vn(const ir::TypeP& t, const std::string& n) const { return fortran() && is_array(t) ? n + "(:)" : n; }
     std::vector<std::string> specs_;       // Ada: each subprogram's specification, as its body has it
 
-    bool floats_ok() const { return zig() && lang_ == "java"; }   // (Java's Double.toString is the one layout written so far)
+    // an argument as the parameter's type (an int given to a double parameter is converted: Ada and Fortran would not)
+    Ex arg_value(ir::Node* a, const ir::SymP& sym, std::size_t i) {
+        const Ex x = expr(a);
+        if (sym && i < sym->params.size() && sym->params[i] && a->type && is_float(sym->params[i])) return coerce(x, a->type, sym->params[i]);
+        return x;
+    }
+    bool floats_ok() const { return (zig() || ada()) && lang_ == "java"; }   // (Java's Double.toString is the one layout written so far)
     static bool is_float(const ir::TypeP& t) {
         const auto* p = prim_of(t);
         return p != nullptr && (p->prim == ir::Prim::F32 || p->prim == ir::Prim::F64);
     }
     bool zig_float_text_ = false, zig_d2_ = false;
+    mutable bool ada_float_ = false;
+    static std::string ada_float_text() {
+        return R"CBA(    package LF_IO is new Ada.Text_IO.Float_IO (Long_Float);
+    function Cb_Jfloat (V : Long_Float; Fl : Boolean) return String is
+        S : String (1 .. 40);
+        D : String (1 .. 24);
+        N : Natural := 0;
+        P : Positive := 1;
+        Q : Positive;
+        E10 : Integer;
+        Neg : constant Boolean := V < 0.0;
+        R : Unbounded_String;
+    begin
+        if V /= V then
+            return "NaN";
+        end if;
+        if V > Long_Float'Last then
+            return "Infinity";
+        end if;
+        if V < -Long_Float'Last then
+            return "-Infinity";
+        end if;
+        if V = 0.0 then
+            return "0.0";
+        end if;
+        loop
+            LF_IO.Put (S, V, Aft => P, Exp => 2);
+            exit when P = 16 or else (if Fl then Float (Long_Float'Value (S)) = Float (V) else Long_Float'Value (S) = V);
+            P := P + 1;
+        end loop;
+        Q := 1;
+        while S (Q) = ' ' or else S (Q) = '-' loop
+            Q := Q + 1;
+        end loop;
+        while S (Q) /= 'E' loop
+            if S (Q) /= '.' then
+                N := N + 1;
+                D (N) := S (Q);
+            end if;
+            Q := Q + 1;
+        end loop;
+        E10 := Integer'Value (S (Q + 1 .. 40));
+        while N > 1 and then D (N) = '0' loop
+            N := N - 1;
+        end loop;
+        if Neg then
+            Append (R, '-');
+        end if;
+        if E10 >= -3 and then E10 < 7 then
+            if E10 >= 0 then
+                for K in 1 .. E10 + 1 loop
+                    if K <= N then
+                        Append (R, D (K));
+                    else
+                        Append (R, '0');
+                    end if;
+                end loop;
+                Append (R, '.');
+                if N > E10 + 1 then
+                    Append (R, D (E10 + 2 .. N));
+                else
+                    Append (R, '0');
+                end if;
+            else
+                Append (R, "0.");
+                for K in 1 .. -E10 - 1 loop
+                    Append (R, '0');
+                end loop;
+                Append (R, D (1 .. N));
+            end if;
+        else
+            Append (R, D (1));
+            Append (R, '.');
+            if N > 1 then
+                Append (R, D (2 .. N));
+            else
+                Append (R, '0');
+            end if;
+            Append (R, 'E');
+            Append (R, Img (Long_Long_Integer (E10)));
+        end if;
+        return To_String (R);
+    end Cb_Jfloat;
+    function Cb_D2I (X : Long_Float) return Integer is
+    begin
+        if X /= X then
+            return 0;
+        end if;
+        if X >= 2147483647.0 then
+            return 2147483647;
+        end if;
+        if X <= -2147483648.0 then
+            return -2147483647 - 1;
+        end if;
+        return Integer (Long_Float'Truncation (X));
+    end Cb_D2I;
+    function Cb_D2L (X : Long_Float) return Long_Long_Integer is
+    begin
+        if X /= X then
+            return 0;
+        end if;
+        if X >= 9.223372036854775807E18 then
+            return Long_Long_Integer'Last;
+        end if;
+        if X <= -9.223372036854775808E18 then
+            return Long_Long_Integer'First;
+        end if;
+        return Long_Long_Integer (Long_Float'Truncation (X));
+    end Cb_D2L;
+)CBA";
+    }
     static std::string zig_float_helpers() {
         return R"CBZ(// Double.toString and Float.toString of Java: the shortest digits that read back, in Java's layout
 fn cb_jfloat(v: anytype) []const u8 {
@@ -395,6 +512,10 @@ fn cb_jfloat(v: anytype) []const u8 {
             if (is_char_type(t, lang_)) return fortran() ? "integer(4)" : ada() ? "Integer" : "u16";   // (Fortran and Ada hold a character's code in an Integer: it is written as text only where the source's type says character)
             if (p->prim == ir::Prim::F32 || p->prim == ir::Prim::F64) {
                 if (!floats_ok()) decline("a floating-point number (" + where_ + ")");
+                if (ada()) {
+                    ada_float_ = true;
+                    return p->prim == ir::Prim::F32 ? "Float" : "Long_Float";
+                }
                 return p->prim == ir::Prim::F32 ? "f32" : "f64";
             }
             if (p->prim == ir::Prim::Bool) return fortran() ? "logical" : ada() ? "Boolean" : "bool";
@@ -408,7 +529,7 @@ fn cb_jfloat(v: anytype) []const u8 {
         if (is_string(t)) return fortran() ? "character(len=:), allocatable" : ada() ? "Unbounded_String" : "[]const u8";
         if (const auto* arr = std::get_if<ir::ArrayType>(&t->body)) {
             if (arr->rank != 1 || arr->count) decline("a multi-dimensional or fixed-size array (" + where_ + ")");
-            if (prim_of(arr->elem) == nullptr && !(zig() && cls_of_type(arr->elem) != nullptr)) decline("an array of objects, strings or arrays (" + where_ + ")");
+            if (prim_of(arr->elem) == nullptr && !((zig() || ada()) && cls_of_type(arr->elem) != nullptr)) decline("an array of objects, strings or arrays (" + where_ + ")");
             const std::string e = ty(arr->elem);
             if (fortran()) return e + ", pointer";
             if (ada()) {
@@ -483,6 +604,7 @@ fn cb_jfloat(v: anytype) []const u8 {
             if (!floats_ok() || std::isnan(*d) || std::isinf(*d)) decline("a floating-point number (" + where_ + ")");
             std::string t = std::format("{}", *d);
             if (t.find_first_of(".eE") == std::string::npos) t += ".0";
+            if (const auto e = t.find('e'); e != std::string::npos && t.substr(0, e).find('.') == std::string::npos) t.insert(e, ".0");   // (Ada wants the point in a mantissa)
             return {t, *d >= 0};
         }
         if (const auto* text = std::get_if<std::string>(&l.value)) {
@@ -533,7 +655,7 @@ fn cb_jfloat(v: anytype) []const u8 {
         if (c == nullptr || nw.body != nullptr || nw.outer != nullptr) decline("new of a class with no form here (" + where_ + ")");
         const std::size_t k = ctor_index(*c, nw.args.size());
         std::string args;
-        for (std::size_t i = 0; i < nw.args.size(); ++i) args += (i ? ", " : "") + expr(nw.args[i]).code;
+        for (std::size_t i = 0; i < nw.args.size(); ++i) args += (i ? ", " : "") + arg_value(nw.args[i], nw.sym, i).code;
         if (ada() && nw.args.empty()) return {c->san + "_new" + std::to_string(k), true};
         return {c->san + "_new" + std::to_string(k) + "(" + args + ")", true};
     }
@@ -588,7 +710,7 @@ fn cb_jfloat(v: anytype) []const u8 {
     }
     // `new T[n]` and `new T[] {a, b}`: Fortran can only make one as the whole of an assignment (see make_array)
     Ex expr_of(ir::Node* n, const ir::NewArray& na) {
-        if (na.dims.size() > 1 || (prim_of(na.elem) == nullptr && !(zig() && cls_of_type(na.elem) != nullptr && !na.init.empty()))) decline("an array of several dimensions or of objects (" + where_ + ")");
+        if (na.dims.size() > 1 || (prim_of(na.elem) == nullptr && !((zig() || ada()) && cls_of_type(na.elem) != nullptr && !na.init.empty()))) decline("an array of several dimensions or of objects (" + where_ + ")");
         if (fortran()) {   // Fortran allocates in a statement: a temporary made just before the one that uses it
             const std::string tmp = "cb_a" + std::to_string(blocks_++);
             decls_.push_back(ty(ir::array_of(na.elem)) + " :: " + tmp + "(:)");
@@ -654,8 +776,8 @@ fn cb_jfloat(v: anytype) []const u8 {
     Ex coerce(const Ex& x, const ir::TypeP& from, const ir::TypeP& to) {
         const auto* fp = prim_of(from);
         const auto* tp = prim_of(to);
-        if (fp != nullptr && tp != nullptr && floats_ok() && is_float(to) && bits_of(fp->prim) != 0) return {"@as(" + ty(to) + ", @floatFromInt(" + x.code + "))", true};
-        if (fp != nullptr && tp != nullptr && floats_ok() && is_float(to) && is_float(from) && fp->prim == ir::Prim::F32 && tp->prim == ir::Prim::F64) return {"@as(f64, " + x.code + ")", true};
+        if (fp != nullptr && tp != nullptr && floats_ok() && is_float(to) && bits_of(fp->prim) != 0) return ada() ? Ex{ty(to) + " (" + x.code + ")", true} : Ex{"@as(" + ty(to) + ", @floatFromInt(" + x.code + "))", true};
+        if (fp != nullptr && tp != nullptr && floats_ok() && is_float(to) && is_float(from) && fp->prim == ir::Prim::F32 && tp->prim == ir::Prim::F64) return ada() ? Ex{"Long_Float (" + x.code + ")", true} : Ex{"@as(f64, " + x.code + ")", true};
         if (fp == nullptr || tp == nullptr || fortran()) return x;
         const bool as_int = ada() && is_char_type(from, lang_);   // (Ada holds a character's code in an Integer)
         const int fb = as_int ? 32 : bits_of(fp->prim), tb = bits_of(tp->prim);
@@ -727,7 +849,7 @@ fn cb_jfloat(v: anytype) []const u8 {
             const ir::TypeP w = is_float(b.left->type) && is_float(b.right->type) ? wider_float(b.left->type, b.right->type) : is_float(b.left->type) ? b.left->type : b.right->type;
             const Ex l = coerce(expr(b.left), b.left->type, w), r = coerce(expr(b.right), b.right->type, w);
             const bool cmp = b.op == "==" || b.op == "!=" || b.op == "<" || b.op == "<=" || b.op == ">" || b.op == ">=";
-            if (cmp || b.op == "+" || b.op == "-" || b.op == "*" || b.op == "/") return {l.at() + " " + b.op + " " + r.at(), false};
+            if (cmp || b.op == "+" || b.op == "-" || b.op == "*" || b.op == "/") return {l.at() + " " + (ada() ? (b.op == "==" ? "=" : b.op == "!=" ? "/=" : b.op) : b.op) + " " + r.at(), false};
             decline("the operator " + b.op + " on floating-point numbers (" + where_ + ")");
         }
         const auto* lp = prim_of(b.left->type);
@@ -770,10 +892,12 @@ fn cb_jfloat(v: anytype) []const u8 {
         if (tp == nullptr || fp == nullptr) decline("a conversion with no form here (" + where_ + ")");
         if (floats_ok() && (is_float(n->type) || is_float(c.x->type))) {
             if (is_float(n->type)) {
+                if (ada()) return {ty(n->type) + " (" + expr(c.x).code + ")", true};
                 if (is_float(c.x->type)) return {"@as(" + ty(n->type) + ", @floatCast(" + expr(c.x).code + "))", true};
                 return {"@as(" + ty(n->type) + ", @floatFromInt(" + expr(c.x).code + "))", true};
             }
             if (tp->prim != ir::Prim::I32 && tp->prim != ir::Prim::I64) decline("a conversion of a floating-point number to that type (" + where_ + ")");
+            if (ada()) return {std::string(tp->prim == ir::Prim::I32 ? "Cb_D2I (Long_Float (" : "Cb_D2L (Long_Float (") + expr(c.x).code + "))", true};
             zig_d2_ = true;
             return {std::string(tp->prim == ir::Prim::I32 ? "cb_d2i(" : "cb_d2l(") + expr(c.x).code + ")", true};
         }
@@ -828,7 +952,7 @@ fn cb_jfloat(v: anytype) []const u8 {
         if (!c.sym->is_static && cls_of(owner) != nullptr) return method_call(c, owner, name);
         if (c.target != nullptr && !ir::is<ir::TypeName>(c.target)) decline("a call on an object (" + where_ + ")");
         std::string args;
-        for (std::size_t i = 0; i < c.args.size(); ++i) args += (i ? ", " : "") + expr(c.args[i]).code;
+        for (std::size_t i = 0; i < c.args.size(); ++i) args += (i ? ", " : "") + arg_value(c.args[i], c.sym, i).code;
         if (ada() && c.args.empty()) return {fn_name(name), true};
         return {fn_name(name) + "(" + args + ")", true};
     }
@@ -1121,7 +1245,7 @@ fn cb_jfloat(v: anytype) []const u8 {
                 for (const ir::FieldDecl* f : k->fields) {
                     where_ = k->q + "." + f->sym->name;
                     const ir::TypeP type = f->type ? f->type : f->sym->type;
-                    const std::string dflt = is_string(type) ? "Null_Unbounded_String" : is_array(type) || cls_of_type(type) != nullptr ? "null" : prim_of(type)->prim == ir::Prim::Bool ? "False" : "0";
+                    const std::string dflt = is_string(type) ? "Null_Unbounded_String" : is_array(type) || cls_of_type(type) != nullptr ? "null" : prim_of(type)->prim == ir::Prim::Bool ? "False" : is_float(type) ? "0.0" : "0";
                     class_types_ += "        " + field_member(k->q, f->sym->name) + " : " + ty(type) + " := " + dflt + ";\n";
                 }
             class_types_ += "    end record;\n";
@@ -1236,7 +1360,7 @@ fn cb_jfloat(v: anytype) []const u8 {
         if (recv_class == nullptr) decline("a call on an object of a type with no form here (" + where_ + ")");
         (void)owner;
         std::string args = recv;
-        for (std::size_t i = 0; i < c.args.size(); ++i) args += ", " + expr(c.args[i]).code;
+        for (std::size_t i = 0; i < c.args.size(); ++i) args += ", " + arg_value(c.args[i], c.sym, i).code;
         const Cls* impl_owner = nullptr;
         if (super) {
             const Cls* base = &classes_.at(recv_class->base.empty() ? recv_class->q : recv_class->base);
@@ -1266,6 +1390,7 @@ fn cb_jfloat(v: anytype) []const u8 {
         Ex ex;
         bool boolean = false;
         bool wide = false;
+        bool flt = false;   // a floating-point number already written as text (Ada: a String)
         bool chr = false;   // a character: its code is written as the character
         bool str = false;   // a string value (a variable, a call), not a literal
     };
@@ -1302,6 +1427,13 @@ fn cb_jfloat(v: anytype) []const u8 {
         if (pr->prim == ir::Prim::F32 || pr->prim == ir::Prim::F64) {
             zig_float_text_ = true;
             Piece fp;
+            if (ada()) {
+                ada_float_ = true;
+                fp.flt = true;
+                fp.ex = {"Cb_Jfloat (Long_Float (" + expr(n).code + "), " + (pr->prim == ir::Prim::F32 ? "True" : "False") + ")", true};
+                out.push_back(fp);
+                return;
+            }
             fp.str = true;
             fp.ex = {"cb_jfloat(" + expr(n).code + ")", true};
             out.push_back(fp);
@@ -1356,6 +1488,7 @@ fn cb_jfloat(v: anytype) []const u8 {
                 std::string item;
                 if (p.lit) item = quoted(p.text, '"');
                 else if (p.str) item = "To_String (" + p.ex.code + ")";
+                else if (p.flt) item = p.ex.code;
                 else if (p.chr) item = "Character'Val (" + p.ex.code + ")";
                 else if (p.boolean) item = std::string("(if ") + p.ex.code + (lang_ == "csharp" ? " then \"True\" else \"False\")" : " then \"true\" else \"false\")");
                 else item = "Img (Long_Long_Integer (" + p.ex.code + "))";
@@ -1416,6 +1549,7 @@ fn cb_jfloat(v: anytype) []const u8 {
                 std::string item;
                 if (p.lit) item = "To_Unbounded_String (" + quoted(p.text, '"') + ")";
                 else if (p.str) item = p.ex.code;
+                else if (p.flt) item = "To_Unbounded_String (" + p.ex.code + ")";
                 else if (p.chr) item = "To_Unbounded_String (String'(1 => Character'Val (" + p.ex.code + ")))";
                 else if (p.boolean) item = std::string("To_Unbounded_String (if ") + p.ex.code + (lang_ == "csharp" ? " then \"True\" else \"False\")" : " then \"true\" else \"false\")");
                 else item = "To_Unbounded_String (Img (Long_Long_Integer (" + p.ex.code + ")))";
@@ -1481,7 +1615,7 @@ fn cb_jfloat(v: anytype) []const u8 {
             if (floats_ok() && is_float(a.target->type)) {
                 if (op != "+" && op != "-" && op != "*" && op != "/") decline("the operator " + op + "= on a floating-point number (" + where_ + ")");
                 value = {target.code + " " + op + " " + coerce(value, a.value->type, a.target->type).at(), false};
-                return target.code + " = " + value.code + ";";
+                return target.code + (ada() ? " := " : " = ") + value.code + ";";
             }
             value = bl ? arith(op, target, value, true) : arith(op, target, coerce(value, a.value->type, a.target->type), false);
         } else {
@@ -1775,7 +1909,7 @@ fn cb_jfloat(v: anytype) []const u8 {
         const Cls* target = cls_of(cc.sym ? cc.sym->owner.value_or("") : "");
         if (target == nullptr) return;   // (Object's)
         std::string args = ada() ? "Self" : "self";
-        for (ir::Node* a : cc.args) args += ", " + expr(a).code;
+        for (std::size_t i = 0; i < cc.args.size(); ++i) args += ", " + arg_value(cc.args[i], cc.sym, i).code;
         self_used_ = true;
         emit(call_stmt(fortran(), target->san + "_init" + std::to_string(ctor_index(*target, cc.args.size())) + "(" + args + ")"));
     }
@@ -1890,7 +2024,7 @@ fn cb_jfloat(v: anytype) []const u8 {
         }
         const bool boolean = prim_of(type)->prim == ir::Prim::Bool;
         if (fortran()) return "    " + t + " :: " + n + " = " + (boolean ? ".false." : "0") + "\n";
-        if (ada()) return "    " + n + " : " + t + " := " + (boolean ? "False" : "0") + ";\n";
+        if (ada()) return "    " + n + " : " + t + " := " + (boolean ? "False" : is_float(type) ? "0.0" : "0") + ";\n";
         return "var " + n + ": " + t + " = " + (boolean ? "false" : "0") + ";\n";
     }
 
@@ -1995,7 +2129,7 @@ fn cb_jfloat(v: anytype) []const u8 {
         } else if (ada()) {
             text += pad + sig + " is\n";
             for (const std::string& d : decls_) text += pad + "    " + d + ";\n";
-            text += pad + "begin\n" + out_ + pad + "end " + (name_override_.empty() ? fn_name(md.name.value_or("")) : name_override_) + ";\n\n";
+            text += pad + "begin\n" + (out_.empty() ? pad + "    null;\n" : out_) + pad + "end " + (name_override_.empty() ? fn_name(md.name.value_or("")) : name_override_) + ";\n\n";
         } else {
             text += "fn " + sig + " " + (fn ? ty(md.ret) : "void") + " {\n" + out_ + "}\n\n";
         }

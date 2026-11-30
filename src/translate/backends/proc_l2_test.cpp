@@ -133,8 +133,10 @@ CB_TEST("translate.proc_l2.a_procedural_program_is_written_and_held_to_golden_te
 });
 
 // Floating-point numbers in Zig (Java's layout, through a helper) and arrays of objects.
-CB_TEST("translate.proc_l2.zig_writes_floating_point_text_and_arrays_of_objects", [] {
-    const Written w = write(pl::Dialect::Zig, "java", "VirtualDispatch");
-    if (!w.ok || w.text.find("cb_jfloat(") == std::string::npos || w.text.find("[]*Obj_") == std::string::npos)
-        cb::testing::record_failure(__FILE__, __LINE__, w.ok ? "VirtualDispatch: no cb_jfloat or no array of objects" : "VirtualDispatch: declined: " + w.why);
+CB_TEST("translate.proc_l2.floating_point_text_and_arrays_of_objects", [] {
+    for (const auto& [d, f, a] : {std::tuple{pl::Dialect::Zig, "cb_jfloat(", "[]*Obj_"}, std::tuple{pl::Dialect::Ada, "Cb_Jfloat (", "Arr_Ref_"}}) {
+        const Written w = write(d, "java", "VirtualDispatch");
+        if (!w.ok || w.text.find(f) == std::string::npos || w.text.find(a) == std::string::npos)
+            cb::testing::record_failure(__FILE__, __LINE__, w.ok ? std::string(dialect_name(d)) + ": VirtualDispatch: no float helper or no array of objects" : std::string(dialect_name(d)) + ": VirtualDispatch: declined: " + w.why);
+    }
 });
