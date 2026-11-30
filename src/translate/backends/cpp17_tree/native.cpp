@@ -1016,7 +1016,7 @@ Node* Writer::fold_piece(Node* object, long& extra) {
 }
 
 TypeP Writer::element_of(const ir::Index& ix) {
-    TypeP at = ir::is<ir::Name>(ix.arr) ? type_of(ix.arr) : TypeP();   // (a variable is indexed as what it is declared)
+    TypeP at = ir::is<ir::Name>(ix.arr) || ir::is<ir::Index>(ix.arr) ? type_of(ix.arr) : TypeP();   // (a variable is indexed as what it is declared; an element as what it is)
     if (!at) at = ix.arr ? ix.arr->type : TypeP();
     if (!at) at = type_of(ix.arr);
     if (at) {
