@@ -4,7 +4,7 @@
 //     import_symbol("xbdm.xex", 7)         -> "__imp__xbdm_Ordinal_7"
 //
 // The names are Xenia's export tables for xam.xex and xboxkrnl.exe (src/recompile/xenonrecomp/XenonUtils/xbox/*_table.inc), the ones
-// the runtime (src/recompile/x360) implements its exports by; an ordinal they do not name, and every ordinal of another library, is
+// the Xbox 360 runtime implements its exports by; an ordinal they do not name, and every ordinal of another library, is
 // `__imp__<library stem>_Ordinal_<n>`, which the runtime reports when it is called.
 #pragma once
 

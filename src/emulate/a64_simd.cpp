@@ -9,6 +9,8 @@
 #include <format>
 #include <limits>
 
+#include "emulate/fp_host.hpp"
+#include "emulate/fused_multiply_add.hpp"
 #include "decompile/a64.hpp"
 #include "emulate/a64.hpp"
 
@@ -364,23 +366,23 @@ std::optional<std::string> run_simd(Registers& R, Memory& mem, const da::Insn& i
                         T v;
                         const unsigned key = (u << 6) | (a << 5) | opcode;
                         switch (key) {
-                            case (0u << 6) | (0u << 5) | 24: v = std::isnan(x) ? y : std::isnan(y) ? x : std::fmax(x, y); break;   // fmaxnm
-                            case (0u << 6) | (1u << 5) | 24: v = std::isnan(x) ? y : std::isnan(y) ? x : std::fmin(x, y); break;   // fminnm
-                            case (0u << 6) | (0u << 5) | 25: v = std::fma(x, y, acc); break;                                          // fmla
-                            case (0u << 6) | (1u << 5) | 25: v = std::fma(-x, y, acc); break;                                         // fmls
-                            case (0u << 6) | (0u << 5) | 26: v = x + y; break;
-                            case (0u << 6) | (1u << 5) | 26: v = x - y; break;
+                            case (0u << 6) | (0u << 5) | 24: v = std::isnan(x) ? y : std::isnan(y) ? x : fp_max(x, y); break;   // fmaxnm
+                            case (0u << 6) | (1u << 5) | 24: v = std::isnan(x) ? y : std::isnan(y) ? x : fp_min(x, y); break;   // fminnm
+                            case (0u << 6) | (0u << 5) | 25: v = fused_multiply_add(x, y, acc); break;                                          // fmla
+                            case (0u << 6) | (1u << 5) | 25: v = fused_multiply_add(-x, y, acc); break;                                         // fmls
+                            case (0u << 6) | (0u << 5) | 26: v = fp_add(x, y); break;
+                            case (0u << 6) | (1u << 5) | 26: v = fp_sub(x, y); break;
                             case (0u << 6) | (0u << 5) | 27: v = fmulx_lane<T>(x, y, (R.fpcr >> 25) & 1); break;                         // fmulx
-                            case (1u << 6) | (0u << 5) | 27: v = x * y; break;
-                            case (1u << 6) | (0u << 5) | 26: v = x + y; break;                                                         // faddp
-                            case (1u << 6) | (0u << 5) | 31: v = x / y; break;
-                            case (1u << 6) | (1u << 5) | 26: v = std::fabs(x - y); break;                                              // fabd
-                            case (0u << 6) | (0u << 5) | 30: v = std::isnan(x) || std::isnan(y) ? std::numeric_limits<T>::quiet_NaN() : std::fmax(x, y); break;
-                            case (0u << 6) | (1u << 5) | 30: v = std::isnan(x) || std::isnan(y) ? std::numeric_limits<T>::quiet_NaN() : std::fmin(x, y); break;
-                            case (1u << 6) | (0u << 5) | 30: v = std::isnan(x) || std::isnan(y) ? std::numeric_limits<T>::quiet_NaN() : std::fmax(x, y); break;
-                            case (1u << 6) | (1u << 5) | 30: v = std::isnan(x) || std::isnan(y) ? std::numeric_limits<T>::quiet_NaN() : std::fmin(x, y); break;
-                            case (1u << 6) | (0u << 5) | 24: v = std::fmax(x, y); break;
-                            case (1u << 6) | (1u << 5) | 24: v = std::fmin(x, y); break;
+                            case (1u << 6) | (0u << 5) | 27: v = fp_mul(x, y); break;
+                            case (1u << 6) | (0u << 5) | 26: v = fp_add(x, y); break;                                                         // faddp
+                            case (1u << 6) | (0u << 5) | 31: v = fp_div(x, y); break;
+                            case (1u << 6) | (1u << 5) | 26: v = std::fabs(fp_sub(x, y)); break;                                              // fabd
+                            case (0u << 6) | (0u << 5) | 30: v = std::isnan(x) || std::isnan(y) ? std::numeric_limits<T>::quiet_NaN() : fp_max(x, y); break;
+                            case (0u << 6) | (1u << 5) | 30: v = std::isnan(x) || std::isnan(y) ? std::numeric_limits<T>::quiet_NaN() : fp_min(x, y); break;
+                            case (1u << 6) | (0u << 5) | 30: v = std::isnan(x) || std::isnan(y) ? std::numeric_limits<T>::quiet_NaN() : fp_max(x, y); break;
+                            case (1u << 6) | (1u << 5) | 30: v = std::isnan(x) || std::isnan(y) ? std::numeric_limits<T>::quiet_NaN() : fp_min(x, y); break;
+                            case (1u << 6) | (0u << 5) | 24: v = fp_max(x, y); break;
+                            case (1u << 6) | (1u << 5) | 24: v = fp_min(x, y); break;
                             default: {
                                 bool t = false;
                                 switch (key) {
@@ -758,7 +760,7 @@ std::optional<std::string> run_simd(Registers& R, Memory& mem, const da::Insn& i
                 float r = std::bit_cast<float>(static_cast<u32>(get(n, 4, 0)));
                 for (unsigned i = 1; i < 4; ++i) {
                     const float x = std::bit_cast<float>(static_cast<u32>(get(n, 4, i)));
-                    r = minimum ? std::fmin(r, x) : std::fmax(r, x);
+                    r = minimum ? fp_min(r, x) : fp_max(r, x);
                 }
                 R.v[rd] = {std::bit_cast<u32>(r), 0};
                 return std::nullopt;
@@ -931,12 +933,12 @@ std::optional<std::string> run_simd(Registers& R, Memory& mem, const da::Insn& i
                 for (unsigned i = 0; i < count; ++i) {
                     if (dbl) {
                         const double a = std::bit_cast<double>(get(n, 8, i)), b = std::bit_cast<double>(get(e, 8, idx)), acc = std::bit_cast<double>(get(d, 8, i));
-                        const double r = opcode == 1 ? std::fma(a, b, acc) : opcode == 5 ? std::fma(-a, b, acc) : u ? fmulx_lane<double>(a, b, (R.fpcr >> 25) & 1) : a * b;
+                        const double r = opcode == 1 ? fused_multiply_add(a, b, acc) : opcode == 5 ? fused_multiply_add(-a, b, acc) : u ? fmulx_lane<double>(a, b, (R.fpcr >> 25) & 1) : fp_mul(a, b);
                         put(out, 8, i, std::bit_cast<u64>(r));
                     } else {
                         const float a = std::bit_cast<float>(static_cast<u32>(get(n, 4, i))), b = std::bit_cast<float>(static_cast<u32>(get(e, 4, idx))),
                                     acc = std::bit_cast<float>(static_cast<u32>(get(d, 4, i)));
-                        const float r = opcode == 1 ? std::fma(a, b, acc) : opcode == 5 ? std::fma(-a, b, acc) : u ? fmulx_lane<float>(a, b, (R.fpcr >> 25) & 1) : a * b;
+                        const float r = opcode == 1 ? fused_multiply_add(a, b, acc) : opcode == 5 ? fused_multiply_add(-a, b, acc) : u ? fmulx_lane<float>(a, b, (R.fpcr >> 25) & 1) : fp_mul(a, b);
                         put(out, 4, i, std::bit_cast<u32>(r));
                     }
                 }
@@ -1005,7 +1007,7 @@ std::optional<std::string> run_simd(Registers& R, Memory& mem, const da::Insn& i
                 double v = 0;
                 bool value = false;
                 switch (key) {
-                    case (1u << 6) | (1u << 5) | 26: v = std::fabs(x - y); value = true; break;
+                    case (1u << 6) | (1u << 5) | 26: v = std::fabs(fp_sub(x, y)); value = true; break;
                     case 28: t = x == y; break;
                     case (1u << 6) | 28: t = x >= y; break;
                     case (1u << 6) | (1u << 5) | 28: t = x > y; break;

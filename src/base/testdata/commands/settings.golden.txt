@@ -34,6 +34,7 @@ settings: <ROOT>/settings.json
   -- work_folder      (not set)
   -- xbox360_crypto_bin (not set)
   -- xbox360_keys     (not set)
+  -- xbox360_runtime  (not set)
   -- xbox360_sdk      (not set)
   -- xenix_c          (not set)
   -- xna_overlays     (not set)

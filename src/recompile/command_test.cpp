@@ -2,16 +2,16 @@
 // C:/Nexia360/Games: each test is skipped when it, the xex program, or -- for the Xbox 360 runtime -- the built XenonRecomp is not on this
 // machine), against the recorded output on the same program (testdata/command/):
 //
-//   recompile --at 0x82060088 --size 0x100        at_82060088.cpp
-//   recompile --all --limit 20                    all20.cpp (a5c4cd03...) and all20_init.cpp (52460ece...), by SHA-1
-//   recompile-project --runtime rexglue           rex_manifest.txt: every file of the project less the copied rexglue sources
+//   recompile --at 0x82060088 --size 0x100        at_82060088.cpp: the p-code translator's function
+//   recompile --all --limit 20                    the 20 functions' files (ppc_config.h, ppc_context.h, ppc_recomp_shared.h,
+//                                                 ppc_func_mapping.cpp, ppc_recomp.0.cpp), by SHA-1
 //   recompile-project (the Xbox 360 runtime)      x360_manifest.txt: every file of the project less the machine's paths (the Build script and
 //                                                 the CMakeLists name folders of this machine) and the XenonRecomp log
 //   xenon-recompile <config.toml>                 "38 files generated ... 12 warning lines" of the same configuration
 //
-// Whole-program output was also compared file by file with the reference run (the 8561 functions of `recompile --all`, the 1163 files of the rexglue
-// project, the 47 of the Xbox 360 one): identical but for the line ends (LF here) and the provenance comment line
-// of three files (CMakeLists.txt, src/logan.toml, src/module_info.cpp name the module that wrote them).
+// The default path's project was also compared file by file with the reference run (the 47 files of the Xbox 360 one): identical but for the
+// line ends (LF here) and the provenance comment line of three files (CMakeLists.txt, src/logan.toml, src/module_info.cpp name the module that
+// wrote them). `recompile` writes what `recompile-project --translator pcode` writes (docs/XBOX360_ENGINE.md, step 1).
 //
 // `--at` with an address outside the code is a usage error.
 #include "recompile/command.hpp"
@@ -46,7 +46,6 @@ std::string rc_manifest(const std::filesystem::path& folder, const std::vector<s
     return out;
 }
 
-std::string rc_sha1(const std::filesystem::path& file) { return crypto::to_hex(crypto::sha1(fs::read_file(file))); }
 
 // The environment of a test: a state folder and a Converted folder of its own.
 struct RcSetup {
@@ -88,19 +87,18 @@ CB_TEST("recompile.command.one_function_matches_the_golden", [] {
     const std::string out = fs::to_text(setup.dir.path()) + "/at.cpp";
     const RcRun r = rc_run(rcmd::recompile, setup.environment, {fs::to_text(*setup.program), "--at", "0x82060088", "--size", "0x100", "-o", out});
     CB_CHECK_EQ(r.code, 0);
-    CB_CHECK_EQ(r.out, "sub_82060088: 63/64 instructions translated, 1 not, 1 labels, 3 calls\n");
+    CB_CHECK_EQ(r.out, "sub_82060088: 63/63 instructions translated, 0 not, 1 labels, 3 calls\n");
     CB_CHECK_EQ(fs::read_text(fs::from_text(out)), rc_golden("at_82060088.cpp"));
 });
 
 CB_TEST("recompile.command.the_first_functions_match_the_golden", [] {
     RcSetup setup;
     if (!setup.ok) return;
-    const std::string out = fs::to_text(setup.dir.path()) + "/all20.cpp";
-    const RcRun r = rc_run(rcmd::recompile, setup.environment, {fs::to_text(*setup.program), "--all", "--limit", "20", "-o", out});
+    const std::filesystem::path out = setup.dir.path() / "all20";
+    const RcRun r = rc_run(rcmd::recompile, setup.environment, {fs::to_text(*setup.program), "--all", "--limit", "20", "-o", fs::to_text(out)});
     CB_CHECK_EQ(r.code, 0);
-    CB_CHECK_EQ(r.out, "20 functions (5492 found, 0 tail-jump entries), 1747/1749 instructions translated (99.9%), 2 not\nwrote " + out + " and its mapping table\n");
-    CB_CHECK_EQ(rc_sha1(fs::from_text(out)), "a5c4cd034b4b7e67a476fdaae266c00d657d4584");
-    CB_CHECK_EQ(rc_sha1(fs::from_text(fs::to_text(setup.dir.path()) + "/all20_init.cpp")), "52460ece25194143a103da130eadf9db81492c43");
+    CB_CHECK_EQ(r.out, "20 functions, 1714/1714 instructions translated (100.0%), 0 not\nwrote 5 files to " + fs::to_text(out) + "\n");
+    CB_CHECK_EQ(rc_manifest(out, {}), rc_golden("all20_manifest.txt"));
 });
 
 CB_TEST("recompile.command.without_an_output_the_project_folder_is_used", [] {
@@ -112,11 +110,22 @@ CB_TEST("recompile.command.without_an_output_the_project_folder_is_used", [] {
     std::size_t written = 0;
     for (const auto& entry : std::filesystem::recursive_directory_iterator(root))
         if (entry.is_regular_file() && entry.path().extension() == ".cpp") ++written;
-    CB_CHECK_EQ(written, std::size_t{2});   // the code and its mapping table, in the project's src/
+    CB_CHECK_EQ(written, std::size_t{2});   // the function table and the one file of functions, in the project's src/recompile/
     bool recorded = false;
     for (const auto& entry : std::filesystem::recursive_directory_iterator(root))
         if (entry.path().filename() == "project.json") recorded = fs::read_text(entry.path()).find("\"recompile\"") != std::string::npos;
     CB_CHECK(recorded);
+});
+
+CB_TEST("recompile.command.the_runtimes_headers_are_written_beside", [] {
+    RcSetup setup;
+    if (!setup.ok) return;
+    const std::filesystem::path out = setup.dir.path() / "runtime";
+    const RcRun r = rc_run(rcmd::recompile, setup.environment, {"--runtime", fs::to_text(out)});
+    CB_CHECK_EQ(r.code, 0);
+    CB_CHECK(std::filesystem::is_regular_file(out / "ppc_config.h"));
+    CB_CHECK(std::filesystem::is_regular_file(out / "ppc_context.h"));
+    CB_CHECK(std::filesystem::is_regular_file(out / "ppc_recomp_shared.h"));
 });
 
 CB_TEST("recompile.command.misuse", [] {
@@ -130,20 +139,6 @@ CB_TEST("recompile.command.misuse", [] {
     fs::write_file(junk, Bytes(64, 0x41));
     CB_CHECK_THROWS_AS(FormatError, rc_run(rcmd::recompile, setup.environment, {fs::to_text(junk), "--all"}));
     CB_CHECK_THROWS_AS(NotFoundError, rc_run(rcmd::recompile, setup.environment, {fs::to_text(setup.dir.path() / "missing.xex"), "--all"}));
-});
-
-CB_TEST("recompile.command.the_rexglue_project_matches_the_golden", [] {
-    RcSetup setup;
-    if (!setup.ok) return;
-    const std::filesystem::path out = setup.dir.path() / "project";
-    const RcRun r = rc_run(rcmd::recompile_project, setup.environment, {fs::to_text(*setup.program), "-o", fs::to_text(out), "--runtime", "rexglue", "-j", "4"});
-    CB_CHECK_EQ(r.code, 0);
-    std::filesystem::path preferred = out;
-    const std::string dir = preferred.make_preferred().string();   // (the command writes paths as the platform does)
-    CB_CHECK_EQ(r.out, "LoganMinecraftTest: 8561 functions in 33 source files, 99.9% of 749758 instructions translated, 110 imports\n  -> " + dir +
-                           std::format("\n  build: cmake -S \"{0}\" -B \"{0}/build\" && cmake --build \"{0}/build\"\n", dir));
-    // every file of the project, less the rexglue sources it carries a copy of
-    CB_CHECK_EQ(rc_manifest(out, {"kernel/rex_kernel", "graphics/rex_dxbc"}), rc_golden("rex_manifest.txt"));
 });
 
 CB_TEST("recompile.command.the_xbox_360_project_matches_the_golden", [] {

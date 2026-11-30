@@ -86,14 +86,20 @@ extern const modules::RecompiledModule @VARIABLE@ = {
     return text::replace_first(text, "@ADDRESS@", std::format("0x{:08X}", savegprlr_14));
 }
 
-std::string cmake_source(std::string_view name, const stdfs::path& runtime_cmake) {
+// The runtime's folder is checked again when the project is configured: it can have moved since the project was written.
+std::string cmake_source(std::string_view name, const stdfs::path& runtime, const stdfs::path& codebreaker) {
     return std::format(R"(# Written by CodeBreaker (cb/recompile/x360project.cpp).
 cmake_minimum_required(VERSION 3.20)
 project({0} CXX)
-include("{1}")
+set(X360_RUNTIME_DIR "{1}")
+set(X360_CODEBREAKER "{2}")
+if (NOT EXISTS "${{X360_RUNTIME_DIR}}/x360.cmake")
+    message(FATAL_ERROR "This game needs the Xbox 360 runtime to build, and it is not at \"${{X360_RUNTIME_DIR}}\". Set xbox360_runtime in CodeBreaker's settings to the folder with x360.cmake, then convert the game again.")
+endif()
+include("${{X360_RUNTIME_DIR}}/x360.cmake")
 x360_title({0} "${{CMAKE_CURRENT_SOURCE_DIR}}/src/ppc" "${{CMAKE_CURRENT_SOURCE_DIR}}/src/module_info.cpp")
 )",
-                       name, runtime_cmake.generic_string());
+                       name, runtime.generic_string(), codebreaker.generic_string());
 }
 
 std::string build_script(std::string_view name, const stdfs::path& visual_studio) {
@@ -316,7 +322,7 @@ ScaffoldInfo scaffold(const Recompiler& rc, const stdfs::path& xex_path, const s
 
     const Translated main = translate(rc, basic, recomp, name, "", reports / "recompile.log");
 
-    fs::write_text(out_dir / "CMakeLists.txt", cmake_source(name, rc.runtime_cmake));
+    fs::write_text(out_dir / "CMakeLists.txt", cmake_source(name, rc.runtime, rc.codebreaker));
     fs::write_text(out_dir / ("Build-" + name + ".bat"), build_script(name, rc.visual_studio));
     fs::write_text(out_dir / ("Play-" + name + ".bat"), play_script(name));
 
@@ -337,6 +343,16 @@ ScaffoldInfo scaffold(const Recompiler& rc, const stdfs::path& xex_path, const s
     if (!report.empty()) fs::write_text(reports / "modules.txt", report);
     fs::write_text(recomp / "module_info.cpp", module_info_source(rc.savegprlr_14_address(basic), "default.xex", "g_titleModule", "", "", extras));
     return {name, out_dir, main.functions, main.switches, main.unimplemented, extras.size()};
+}
+
+std::optional<std::string> runtime_problem(const stdfs::path& runtime) {
+    constexpr std::string_view kFix = "Set xbox360_runtime in CodeBreaker's settings to the folder with x360.cmake, then run this command again.";
+    if (runtime.empty()) return std::format("The game was converted, but building it needs the Xbox 360 runtime, which is not set. {}", kFix);
+    std::error_code ec;
+    if (!stdfs::is_regular_file(runtime / "x360.cmake", ec))
+        return std::format("The game was converted, but building it needs the Xbox 360 runtime, and {} has no x360.cmake. {}",
+                           fs::to_text(runtime), kFix);
+    return std::nullopt;
 }
 
 BuildResult build(const stdfs::path& out_dir, std::string_view name, unsigned jobs) {

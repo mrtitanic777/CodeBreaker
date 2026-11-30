@@ -140,7 +140,6 @@ list(APPEND CB_UNITY_ALONE
   port/old_c_text_test.cpp
   port/real_program_test.cpp
   port/sanitize_run_test.cpp
-  recompile/builders/memory_test.cpp
   recompile/config_test.cpp
   source/ne_asm/segdiff_test.cpp
   source/placement_test.cpp
@@ -207,7 +206,7 @@ set_property(GLOBAL PROPERTY CB_AREAS "")
 # area's library never takes their sources; each is added below with add_subdirectory or compiled by its own rules.
 set(CB_ENGINE_DIRS
   decompile/engine exact/emu/dosexec translate/support translate/frontends/python/pyfront formats/xex
-  recompile/x360 recompile/xenonrecomp recompile/rexglue app/memcap third_party build/x86link build/x86cc)
+  recompile/x360 recompile/xenonrecomp app/memcap third_party build/x86link build/x86cc)
 function(cb_area dir)
   file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/${dir}/*.cpp")
   file(GLOB_RECURSE tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/${dir}/*_test.cpp")
@@ -402,7 +401,7 @@ cb_area(recompile)
 target_link_libraries(cb_recompile PRIVATE LibXenonRecomp LibXenonAnalyseMain)
 target_link_libraries(cb_recompile PUBLIC cb_core cb_base cb_platforms cb_formats cb_decompile)   # (cb_base: the converted projects of the recompile-project command)
 
-# The recompiler's own pieces (builders, disassembler, the title project) and the source writers (placement, assembly,
+# The recompiler's own pieces (the p-code translator, disassembler, the title project) and the source writers (placement, assembly,
 # the NE assembly tools).
 cb_area(source)
 target_link_libraries(cb_source PUBLIC cb_core cb_base cb_formats cb_decompiler cb_naming cb_toolchain)   # (cb_decompiler: the SLEIGH reader of source/processors)

@@ -8,19 +8,20 @@
 #include <nlohmann/json.hpp>
 
 #include "store/converted.hpp"
+#include "core/cli.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/log.hpp"
+#include "core/parallel.hpp"
 #include "core/text.hpp"
 #include "decompile/vmx128.hpp"
 #include "formats/xex.hpp"
-#include "knowledge/package.hpp"
-#include "knowledge/reads.hpp"
 #include "formats/xex_imports.hpp"
 #include "recompile/disassemble.hpp"
 #include "recompile/driver.hpp"
 #include "recompile/import_names.hpp"
+#include "recompile/standalone.hpp"
 #include "recompile/title.hpp"
 #include "recompile/xenon.hpp"
 
@@ -48,38 +49,6 @@ xenon::Config xenon_config(const cb::config::Config& config) {
     c.ppc_binutils = config.path("ppc_binutils");
     return c;
 }
-
-// The console's ordinal names: the knowledge base's xbox360 ordinals (config/knowledge/xbox360/ordinals.json).
-project::ImportNames ordinal_names(const cb::config::Config&) {
-    return [](std::string_view library, std::uint32_t ordinal) -> std::string {
-        return knowledge::standard().export_name("xbox360", library, ordinal).value_or(std::string());
-    };
-}
-
-// The title image the scaffold reads: the image as the recompiler reads it, and what an .xex header says of its imports.
-project::TitleImage read_title(const stdfs::path& file, const Environment& environment) {
-    project::TitleImage title;
-    const pi::Image image = read_image(file, environment);
-    title.is_xex = formats::xex::probe(file);
-    if (title.is_xex) {
-        const formats::xex::Header header = formats::xex::read_header(file);
-        title.image_name = header.name;
-        title.libraries = header.imports;
-    }
-    // an import stub is named `import<library>_ord_<n>`
-    for (const auto& [address, symbol] : image.imports()) {
-        const std::string_view name = symbol;
-        const std::size_t sep = name.find("_ord_");
-        if (!name.starts_with("import") || sep == std::string_view::npos) continue;
-        const auto library = text::parse_int<std::size_t>(name.substr(6, sep - 6));
-        const auto ordinal = text::parse_int<std::uint32_t>(name.substr(sep + 5));
-        if (library && ordinal) title.imports.push_back({address, *library, *ordinal});
-    }
-    title.loaded = loaded_image(image);
-    return title;
-}
-
-stdfs::path rexglue_root(const cb::config::Config& config) { return config.checkout_root() / "src" / "recompile" / "rexglue"; }
 
 // The functions a module exports (its XEX security info's export table: {+0x20 high half of the addresses, +0x24 count, +0x28
 // ordinal base, +0x2C offsets}, an address being (high << 16) + offset, 0 for none). Other modules call them through pointers the
@@ -117,7 +86,8 @@ x360project::Recompiler make_recompiler(const Environment& environment, xenon::X
         r.visual_studio = tool.visual_studio();
     } catch (const ToolError&) {   // the Build script names it; a title can still be recompiled without
     }
-    r.runtime_cmake = config.checkout_root() / "src" / "recompile" / "x360" / "x360.cmake";
+    r.runtime = config.path("xbox360_runtime").value_or(stdfs::path());
+    r.codebreaker = config.checkout_root();
     r.write_basic = [&environment](const stdfs::path& xex, const stdfs::path& out) {
         formats::xex::write_basic(xex_tools(environment.config), xex, out);
     };
@@ -190,22 +160,6 @@ discover::Image discovery_image(const pi::Image& image) {
     for (const auto& [start, extent] : image.extents()) out.extents[start] = extent.size;
     for (const auto& [address, name] : image.imports()) out.imports.insert(address);
     return out;
-}
-
-powerpc::LoadedImage loaded_image(const pi::Image& image) {
-    powerpc::LoadedImage loaded;
-    loaded.image = discovery_image(image);
-    disassemble::ImageFacts& facts = loaded.facts;
-    const ByteView file = image.file();
-    facts.data.assign(file.begin(), file.end());
-    facts.base = image.base();
-    facts.entry = image.entry();
-    facts.code_begin = image.code_begin();
-    facts.code_end = image.code_end();
-    for (const pi::Span& span : image.spans())
-        facts.chunks.push_back({span.va, static_cast<std::uint32_t>(span.file_offset), static_cast<std::uint32_t>(span.size)});
-    for (const pi::Section& s : image.sections()) facts.sections.push_back({s.name, s.va, s.size, s.characteristics});
-    return loaded;
 }
 
 switches::CodeImage code_image(const pi::Image& image) {
@@ -289,32 +243,158 @@ disassemble::VectorDecoder vector_decoder() {
     };
 }
 
+namespace {
+
+// What `recompile` needs of the one recompiler besides the image: the Xenon's SLEIGH description, and the runtime's context header
+// (XenonRecomp's ppc_context.h) the output is written against and checked with.
+struct PcodeKit {
+    stdfs::path sla;
+    stdfs::path context_header;
+};
+
+PcodeKit pcode_kit(const cb::config::Config& config, const xenon::Xenon& tool) {
+    PcodeKit kit;
+    kit.sla = config.checkout_root() / "src" / "decompile" / "engine" / "languages" / "ppc_64_xenonexact_be.sla";
+    kit.context_header = tool.context_header();
+    return kit;
+}
+
+// The runtime's context header as the program's own copy has it (LF, as a text-mode read gives it).
+std::string context_header_text(const PcodeKit& kit) { return text::replace_all(fs::read_text(kit.context_header), "\r\n", "\n"); }
+
+// Whether the files of `folder` compile with clang-cl, as the runtime's projects do (the Visual Studio install, its environment).
+standalone::CompileCheck compile_check(xenon::Xenon& tool, const stdfs::path& folder, std::span<const std::string> files, unsigned jobs) {
+    try {
+        const standalone::Compiler compiler{tool.clang_cl(), tool.msvc_env(), tool.source_dir() / "thirdparty" / "simde"};
+        return standalone::check_compiles(folder, files, compiler, jobs);
+    } catch (const ToolError& e) {   // (no Visual Studio, or no clang-cl in it: nothing to check with)
+        return {std::nullopt, e.what()};
+    }
+}
+
+// `--check`'s report; the exit code (0: it compiles, 1: it does not or there is nothing to say).
+int report_check(const standalone::CompileCheck& check) {
+    if (check.compiles.value_or(false)) out("compiles\n");
+    else if (check.compiles) out("does not compile:\n{}\n", check.message);
+    else out("{}\n", check.message);
+    return check.compiles.value_or(false) ? 0 : 1;
+}
+
+// `codebreaker recompile --runtime FOLDER`
+int write_runtime(const std::string& folder, const PcodeKit& kit) {
+    for (const emit::File& f : standalone::runtime_files(context_header_text(kit))) fs::write_text(fs::from_text(folder) / fs::from_text(f.name), f.text);
+    out("wrote the runtime's headers to {}\n", folder);
+    return 0;
+}
+
+// `codebreaker recompile <image> --at ADDR`: one function, as a file of its own.
+int recompile_function(const cli::Args& a, const pi::Image& image, const PcodeKit& kit, xenon::Xenon& tool, const std::optional<stdfs::path>& file) {
+    const std::uint32_t at = *a.integer<std::uint32_t>("--at");
+    const std::uint32_t size = a.integer<std::uint32_t>("--size").value_or(0x100);
+    if (at < image.code_begin() || at - image.code_begin() > image.code_end() - image.code_begin()) throw UsageError(std::format("0x{:08X} is not in the code", at));
+    const std::uint32_t room = image.code_end() - at;
+    const ByteView code = image.bytes_at(at, std::min<std::uint64_t>(std::uint64_t{size} + 4, room));   // (a word more: the one after the function)
+    const pcode_emit::Translator translator(kit.sla);
+    const driver::WordDecoder decode = driver::sleigh_words(translator);
+    const auto counts = std::make_shared<standalone::Counts>();
+    const standalone::One one = standalone::write_one(
+        at, code, size, standalone::trapping(xenon::pcode_translator(translator, std::make_shared<xenon::Translation>()), decode, counts), decode);
+    if (file) fs::write_text(*file, one.text);
+    out("sub_{:08X}: {}/{} instructions translated, {} not, {} labels, {} calls\n", at, counts->translated, counts->instructions, counts->declined, one.labels,
+        one.called.size());
+    if (!a.flag("--check")) return 0;
+    fs::ScopedTempDir dir("cb-recompile");
+    for (const emit::File& f : standalone::runtime_files(context_header_text(kit))) fs::write_text(dir.path() / fs::from_text(f.name), f.text);
+    fs::write_text(dir.path() / "f.cpp", one.text);
+    return report_check(compile_check(tool, dir.path(), std::vector<std::string>{"f.cpp"}, 1));
+}
+
+// `codebreaker recompile <image> --all`: the program, as `recompile-project --translator pcode` writes it (recompile/driver).
+int recompile_program(const cli::Args& a, const stdfs::path& binary, const pi::Image& image, const Environment& environment, const PcodeKit& kit,
+                      xenon::Xenon& tool, const std::optional<stdfs::path>& folder) {
+    const cb::config::Config& config = environment.config;
+    const rcfg::Title title = driver_title(binary, image);
+    driver::Options options;
+    const switches::Found found = switches::find(code_image(image));
+    options.switches = rcfg::parse_switch_entries(switches::format_file(found.tables), "the switch tables");
+    options.context_header = context_header_text(kit);
+    if (const auto limit = a.integer<std::size_t>("--limit")) options.limit = *limit;
+    const pcode_emit::Translator translator(kit.sla);
+    const driver::WordDecoder decode = driver::sleigh_words(translator);
+    const auto counts = std::make_shared<standalone::Counts>();
+    disassemble::Disassembler dis(vector_decoder());
+    const driver::Written written = driver::write_program(
+        title, dis, options, standalone::trapping(xenon::pcode_translator(translator, std::make_shared<xenon::Translation>()), decode, counts), decode);
+    out("{} functions, {}/{} instructions translated ({:.1f}%), {} not\n", written.functions, counts->translated, counts->instructions,
+        100.0 * static_cast<double>(counts->translated) / static_cast<double>(std::max<std::size_t>(1, counts->instructions)), counts->declined);
+
+    // -o names the folder; without it the program goes into the binary's project folder
+    store::converted::Store store(converted_root(config));
+    std::optional<store::converted::Project> project;
+    stdfs::path target;
+    if (folder) {
+        target = *folder;
+    } else {
+        project = store.project(binary);
+        target = project->src() / "recompile";
+    }
+    fs::make_dirs(target);
+    std::vector<std::string> sources;
+    for (const emit::File& f : written.files) {
+        fs::write_text(target / fs::from_text(f.name), f.text);
+        if (f.name.ends_with(".cpp")) sources.push_back(f.name);
+    }
+    if (project) project->record("recompile", {target}, "every function as C++ on the Xbox 360 runtime's context (the p-code translator), with its headers and function table");
+    out("wrote {} files to {}\n", written.files.size(), fs::to_text(target));
+    if (!a.flag("--check")) return 0;
+    const unsigned jobs = a.integer<unsigned>("--jobs").value_or(static_cast<unsigned>(parallel::workers()));
+    return report_check(compile_check(tool, target, sources, jobs));
+}
+
+}  // namespace
+
 int recompile(std::span<const std::string> args, const Environment& environment) {
     const cb::config::Config& config = environment.config;
-    store::converted::Store store(converted_root(config));
-    powerpc::Hooks hooks;
-    hooks.load_image = [&environment](const stdfs::path& file) { return loaded_image(read_image(file, environment)); };
-    hooks.vector = vector_decoder();
-    hooks.compiler.checkout_root = config.checkout_root();
-    if (const std::string gpp = config.text("gpp"); !gpp.empty()) hooks.compiler.gpp = fs::from_text(gpp);
-    hooks.project_output = [&store](const stdfs::path& binary) {
-        const store::converted::Project project = store.project(binary);
-        return project.src() / (text::lower(project.name()) + ".cpp");
-    };
-    hooks.record = [&store](const stdfs::path& binary, const std::vector<stdfs::path>& written, std::string_view notes) {
-        store.project(binary).record("recompile", written, notes);
-    };
-    return powerpc::main(hooks, args);
+    xenon::Xenon tool(xenon_config(config));
+    const PcodeKit kit = pcode_kit(config, tool);
+    const cli::Command command{
+        "recompile",
+        "Xbox 360 PowerPC recompiled to C++ that runs on a PC (the p-code translator)",
+        {cli::Positional{"image", "a PowerPC image or an .xex (not needed with --runtime)", /*required=*/false},
+         cli::Option{"--all", "", "recompile every function"},
+         cli::Option{"--at", "", "recompile the function at this address", cli::Arg::Value, "ADDR"},
+         cli::Option{"--size", "", "its size", cli::Arg::Value, "N", "0x100"},
+         cli::Option{"--out", "-o", "--all: write the program's files into this folder (without it: the binary's project folder); --at: write the C++ to this file", cli::Arg::Value, "PATH"},
+         cli::Option{"--limit", "", "--all: only the first N functions", cli::Arg::Value, "N"},
+         cli::Option{"--jobs", "-j", "--check: compile this many files at a time", cli::Arg::Value, "N"},
+         cli::Option{"--check", "", "compile the output with clang-cl against the runtime's ppc_context.h (exit 1 when it does not)"},
+         cli::Option{"--runtime", "", "write the runtime's headers (ppc_config.h, ppc_context.h, ppc_recomp_shared.h) into this folder and stop", cli::Arg::Value, "FOLDER"}},
+        [&](const cli::Args& a) -> int {
+            if (const std::optional<std::string> folder = a.value("--runtime")) return write_runtime(*folder, kit);
+            const std::optional<std::string> image_arg = a.value("image");
+            if (!image_arg) throw UsageError("an image is needed (or --runtime)");
+            const stdfs::path binary = fs::from_text(*image_arg);
+            const std::optional<stdfs::path> out_path = a.value("--out") ? std::optional<stdfs::path>(fs::from_text(*a.value("--out"))) : std::nullopt;
+            if (!a.flag("--all") && !a.value("--at")) throw UsageError("--all, or --at ADDR, says what to recompile");
+            const pi::Image image = read_image(binary, environment);
+            return a.flag("--all") ? recompile_program(a, binary, image, environment, kit, tool, out_path) : recompile_function(a, image, kit, tool, out_path);
+        },
+        {}, {}, {}};
+    const cli::Cli program("codebreaker", {command});
+    std::vector<std::string> line = {"recompile"};
+    line.insert(line.end(), args.begin(), args.end());
+    try {
+        return program.run(line);
+    } catch (const UsageError& e) {   // (the command was misused: say so, exit 2)
+        cb::err("{}\n", e.what());
+        return 2;
+    }
 }
 
 int recompile_project(std::span<const std::string> args, const Environment& environment) {
     const cb::config::Config& config = environment.config;
     xenon::Xenon tool(xenon_config(config));
-    project::CommandHooks hooks{.env = {}, .recompiler = {}, .locate_title = {}, .store = store::converted::Store(converted_root(config))};
-    hooks.env.read_title = [&environment](const stdfs::path& file) { return read_title(file, environment); };
-    hooks.env.vector = vector_decoder();
-    hooks.env.import_names = ordinal_names(config);
-    hooks.env.rexglue = rexglue_root(config);
+    project::CommandHooks hooks{.recompiler = {}, .locate_title = {}, .store = store::converted::Store(converted_root(config))};
     hooks.recompiler = make_recompiler(environment, tool);
     hooks.pcode_sla = config.checkout_root() / "src" / "decompile" / "engine" / "languages" / "ppc_64_xenonexact_be.sla";
     hooks.pcode_program = [&environment, sla = hooks.pcode_sla, header = tool.context_header()](std::shared_ptr<xenon::Translation> counted) {

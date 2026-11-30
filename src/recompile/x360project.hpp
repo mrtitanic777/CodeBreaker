@@ -8,7 +8,7 @@
 // The folder is the binary's project folder (Converted/<name>/) unless -o names another:
 //
 //     <folder>/
-//       CMakeLists.txt        x360_title(<name> ...) from src/recompile/x360/x360.cmake
+//       CMakeLists.txt        x360_title(<name> ...) from the runtime's x360.cmake (the setting xbox360_runtime)
 //       src/                  the title's XenonRecomp configuration, its switch tables (the finder's, with XenonAnalyse's),
 //                             and default.xex in basic form; with --translator pcode no configuration, and the finder's tables
 //                             alone (the one recompiler, recompile/driver, reads the title itself)
@@ -25,7 +25,7 @@
 //       Build-<name>.bat      configures and builds with clang-cl and Ninja
 //       Play-<name>.bat       runs it
 //
-// The program is src/recompile/x360's runtime with the title linked in; run it as `build/<name>.exe assets` (or from assets/).
+// The program is the Xbox 360 runtime with the title linked in; run it as `build/<name>.exe assets` (or from assets/).
 //
 // What XenonRecomp's tool chain does (finding it, building it, the configuration it reads, the switch tables) is given as a
 // `Recompiler`: recompile/xenon, config and discover own that knowledge.
@@ -51,7 +51,8 @@ struct Recompiler {
     xenon_engine::Tool recomp = xenon_engine::recomp;     // XenonRecomp, in-process
     std::filesystem::path source;           // XenonRecomp's source folder (XenonUtils/ppc_context.h is read from it)
     std::filesystem::path visual_studio;    // the Visual Studio folder the Build script loads vcvars64 from
-    std::filesystem::path runtime_cmake;    // src/recompile/x360/x360.cmake
+    std::filesystem::path runtime;          // the Xbox 360 runtime's folder (the setting xbox360_runtime); empty when it is not set
+    std::filesystem::path codebreaker;      // CodeBreaker's folder: the runtime builds its XEX reader and XenonRecomp's headers
 
     // `xex` as an unencrypted XEX with basic compression, the form XenonRecomp reads.
     std::function<void(const std::filesystem::path& xex, const std::filesystem::path& out)> write_basic;
@@ -103,6 +104,9 @@ struct ScaffoldInfo {
 // XenonRecomp fails or leaves no function mapping (its output is in reports/recompile.log).
 ScaffoldInfo scaffold(const Recompiler& recompiler, const std::filesystem::path& xex_path, const std::filesystem::path& out_dir,
                       const std::string& name = {}, const std::optional<std::filesystem::path>& title_files = std::nullopt);
+
+// Why a project cannot be built with the runtime in `runtime`: it is not set, or the folder has no x360.cmake. Empty when it can be.
+std::optional<std::string> runtime_problem(const std::filesystem::path& runtime);
 
 struct BuildResult {
     bool ok = false;

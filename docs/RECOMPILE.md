@@ -51,10 +51,11 @@ Two tools were merged, each giving what it does best:
   - The register settings: which registers are locals of each function. The non-volatile ones
     stay in the context: a compiler-generated `__finally` block is called with `bl` and reads its
     parent's `r30`/`r31`.
-- **The runtime** (`src/recompile/x360`, CodeBreaker's Xbox 360 runtime, from the Xbox 360 ports) runs
+- **The runtime** is not in CodeBreaker's downloads. The setting `xbox360_runtime` names its folder (the one with
+  `x360.cmake`). Without it, a title is still converted, and `--build` and `--check` say what is missing. It runs
   the result: the kernel and XAM reimplemented export by export, the Xenos GPU on Direct3D 12,
   XMA audio, input, the file system (the title's folder is `game:`), the system UI.
-  `x360.cmake` builds a title's program; `src/recompile/x360/README.md` lists its switches.
+  `x360.cmake` builds a title's program; the README in the same folder lists its switches.
 - **Hooks**: XenonRecomp emits every function as `__imp__sub_X` plus a weak `sub_X`, so a host
   function defined as `sub_X` replaces it; `midasm_hook` tables in a title's configuration put
   host code at single instructions.
@@ -66,10 +67,10 @@ Two tools were merged, each giving what it does best:
   XEX reader (`src/formats/xex/reader.cmake`); XenonRecomp reads only unencrypted, basic-compressed
   files, and `codebreaker xex` (src/formats/xex.cpp) rewrites any XEX that way.
 
-The rexglue SDK's kernel core (`src/recompile/rexglue`) and CodeBreaker's own per-instruction
-translator (`powerpc.cpp`, its builders derived from rexglue's code generator) remain:
-`recompile` translates functions on their own (and the `src/recompile` unit tests run them), and
-`recompile-project --runtime rexglue` still makes the earlier project form.
+The rexglue SDK's kernel core, CodeBreaker's older per-instruction translator (`powerpc.cpp` and its builders, derived from
+rexglue's code generator) and the `--runtime rexglue` project form were removed (docs/XBOX360_ENGINE.md, step 1). `recompile`
+translates a function on its own, or the whole program, with the p-code translator (`standalone.cpp`, `driver.cpp`), and
+`--check` compiles the output with clang-cl against the runtime's `ppc_context.h`.
 
 ## Checking the translation
 
