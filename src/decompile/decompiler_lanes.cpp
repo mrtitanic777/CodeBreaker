@@ -309,7 +309,7 @@ NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::fil
         }
     }
     const bool trace = fs::get_env("CB_CPP_CHECK_TRACE").has_value();
-    std::map<std::string, std::string> why_raw;
+    std::map<std::string, std::string> why_raw, why_moved;   // (why each function left C++: what Visual C++ said of its first error)
     // (what the writer cannot write as C++ is the companion's already: the first writing took it)
     if (check_on) {
         for (int round = 0; round < 40; ++round) {
@@ -338,7 +338,14 @@ NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::fil
                 const auto it = std::find_if(out.spans.begin(), out.spans.end(), [&](const native::Span& sp) { return sp.first <= line && line <= sp.last; });
                 if (it == out.spans.end()) continue;
                 if (it->name.find("::") != std::string::npos) failing_members.insert(it->name);   // (a member: the companion cannot take it)
-                else if (options.as_c.insert(it->name).second) more = true;
+                else if (options.as_c.insert(it->name).second) {
+                    more = true;
+                    for (const auto& [at, message] : cv.messages)
+                        if (at == line) {
+                            why_moved[it->name] = message;
+                            break;
+                        }
+                }
             }
             for (const std::size_t line : cc.error_lines) {
                 const auto it = std::find_if(out.c_spans.begin(), out.c_spans.end(), [&](const native::Span& sp) { return sp.first <= line && line <= sp.last; });
@@ -361,6 +368,9 @@ NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::fil
         for (const std::string& d : out.declined) reasons += d + "\n";
         for (const auto& [name, message] : why_raw) reasons += name + ": " + message + "\n";
         fs::write_text(fs::from_text(*keep) / "raw_reasons.txt", reasons);
+        std::string moved;
+        for (const auto& [name, message] : why_moved) moved += name + ": " + message + "\n";
+        fs::write_text(fs::from_text(*keep) / "moved_reasons.txt", moved);   // (the functions that are not C++: the compiler's word on each)
     }
     if (const auto keep = fs::get_env("CB_CPP_CHECK_KEEP")) {   // (what the companion would be if C took every function the C++ did not: for whoever studies why it does not)
         native::Options all = options;

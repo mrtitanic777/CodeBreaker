@@ -194,6 +194,7 @@ CB_TEST("engine.native_cpp.every_function_of_the_program_is_in_the_c_plus_plus",
         CB_CHECK(c.text.find("A C++ program recovered") != std::string::npos);   // (C++: a .cpp, whatever the program holds)
         CB_CHECK(c.written > 0);
         CB_CHECK_EQ(unaccounted, std::size_t{0});
+        if (std::string(p.name) == "msvc2017_mixed") CB_CHECK(c.kept_raw <= 1);   // (the C runtime is identified, the register values and instructions are written: one x87 helper of the library, unidentified, stays the decompiler's text)
     }
 });
 

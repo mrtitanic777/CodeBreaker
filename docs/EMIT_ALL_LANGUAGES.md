@@ -146,19 +146,39 @@ A program written in C++ comes back as a `.cpp` whatever its size, with every fu
 
 Measured (the snapshot build; "kept as C" = the companion's functions, of which "raw" are tier 3): zoo, catches and strings (x64 and x86; zoo and catches at /O2 too; strings at /Od) compile with the companion linked
 beside the C++ and behave the same as the originals (`engine.native_cpp.*`). Functions written / kept as C / raw: zoo x64 /Od 58 / 0 / 0, zoo x86 /O2 63 / 4 / 3, strings x64 /Od 55 / 0 / 0, strings x86 /Od 61 / 5 / 4,
-msvc2017_mixed (x86, 1,406 functions) 1,400 / 55 / 18 (3.9% in the companion, 1.3% raw; was 77 / 49), Sea of Thieves' launcher (6,312 functions) 6,265 / 478 / 131 (7.6% in the companion, 2.1% raw; was 599 / 335; the C++
-and the companion both compile with Visual C++ `/Zs`; 5 rounds, 2 min 37 s with the engine's decompile cached). What took them down: a member read through the structure the program writes (a name's first version is the one
-printed, so the expression's own record is no guide), an implicit conversion between a number and a pointer written out, `true` and `false` in C, a math or string function of the library no longer taken for an instruction.
-What is left raw, from `CB_CPP_CHECK_KEEP=<dir>` (`raw_reasons.txt`): of the launcher's 131, 60 call a vector or x87 operation (`psllw`, `psraw`, `pshuflw`, `packssdw`, `maxps`, `pmulld`, `cpuid`), the rest are small classes of 3 to 11 each (an assignment to a conversion, a call with fewer arguments than a library function takes, a cast to an array type, a `try`, the library's exception types in a `throw`, a pointer difference of unlike pointers); of of msvc2017_mixed's 19, 14 call a vector or x87 operation the engine names as a function (`pshuflw`, `vpcmpeqb_avx2`, `f2xm1`, `fscale`, `roundsd`,
-`cpuid_basic_info`) -- the C runtime's own SIMD variants of `memchr` and `strlen`, which are the library's to identify by signature, not to write -- and 5 hold a cast to an array type, an array assignment or a `try`. errors.cpp (classes without virtuals) compiles and does not behave the same yet (open item 3).
+msvc2017_mixed (x86, 1,406 functions) 917 written / 22 kept as C / 1 raw (was 1,400 / 55 / 18: the C runtime's 489 functions are identified by signature and called by name, they are no longer written), Sea of Thieves'
+launcher (6,312 functions) 140 in the companion and 45 raw (was 347 and 131; 185 kept as C of 478; the C++ and the companion both compile with Visual C++ `/Zs`; 4 rounds, 1 min 23 s with the engine's decompile cached).
+What took them down: a member read through the structure the program writes (a name's first version is the one printed, so the expression's own record is no guide), an implicit conversion between a number and a pointer
+written out, `true` and `false` in C, a math or string function of the library no longer taken for an instruction; then (third session) the C runtime of an x86 program identified, not decompiled
+(`identify --learn` of Visual C++ 14.16's libvcruntime, libcmt, msvcrt and the Universal CRT's libucrt for x86: 3,489 rows; an identified function of those libraries is named as the library names it and called by name; the compiler's
+own helpers, `_allmul` and the like, stay written), a call of a C library function by name (strchr, memchr, memcmp, atexit ...) giving each argument the kind it is (an address, a string, a function) and the ones the engine saw no
+register for as 0, the headers of the library types a program throws and catches, the processor's vector registers (below), globals as their declaration says, a null pointer against a number is that number's 0, a pointer taken
+from a number or from a pointer of another kind is the difference of the addresses, `INFINITY`, and the pieces of a structure or a floating-point number (`x._0_4_`) read and stored by their bytes.
+
+The processor's vector registers and instructions (`translate/backends/cpp17_tree/native_vector.*`): a 16- or 32-byte array of unknown bytes is `cb_bytes<N>` (a value: copied, passed, returned; whole-value
+shifts, bit operations, `+ - *` as one number; its pieces; a constant of the image such as `axRam...` is a global of that type with all its bytes, `cb_bytes_of<16>(lo, hi)`), 9- to 64-byte unknown values
+are `cb_bytes<N>` too (an 80-bit x87 number converts to and from a double by its format), the engine's `SUBnm`, `ZEXTnm`, `SEXTnm` and `CONCATnm` of more than 8 bytes are written over them, and each instruction the engine names as a
+function (336 forms: the SSE to SSE4.2, SSSE3 and AVX/AVX2 integer and floating-point operations, `pshuflw`, `psllw`, `packssdw`, `pcmpistri` ...; `cpuid*` returns the address of four words in the order the description reads them,
+`rdtsc`) is an inline function over the `<immintrin.h>` intrinsic, an immediate a template argument (`pshuflw<0x1b>(a, b)`). `engine.native_vector.*` compiles all of them in one probe program, calls each on random registers
+and compares the bytes with the emulator's implementation of the same instruction (`emulate/cpu/pcode_ops_x86`, which is held to Unicorn's): 2,860 calls, none differs; the estimates (`rcpps`, `rsqrtps`) are not compared
+(the processors differ in their low bits). The emulator reads a shift count of 16 bytes whose upper quadword is not zero as a count of 2^64 (the processor reads the lower quadword only); the test gives it counts of the lower
+quadword. A 16/32-byte array is the register everywhere in C++; one of another size (8, 64: the engine's `xunknown1 [8]` for a value) stays an array, the program takes the address of such buffers (a `std::string`'s storage)
+and a struct would not decay.
+`CB_CPP_CHECK_KEEP=<dir>` writes `raw_reasons.txt` (why a function is kept as the decompiler's text) and `moved_reasons.txt` (what Visual C++ said of the first error of each function that left C++).
+What is left raw: of the launcher's 45, 7 hold a register's bytes in C (the C++ fails on them for a reason the list names), 8 an instruction in C (`vblendvpd`, `vpsubq`, `pshufb` ... in functions the C++ refused), 5 a cast to an array type,
+4 a pointer difference, 3 a cast of a number to a structure pointer, 3 an assignment to a conversion, 2 a `try` in C, the rest single causes; msvc2017_mixed's one is an x87 helper of the Universal CRT (`fscale`, `f2xm1`) of a version older than the
+two learned (10.0.22621 and 10.0.26100: the SDK the program was built with is not on the machine), which the signatures do not name. errors.cpp (classes without virtuals) compiles and does not behave the same yet (open item 3).
 
 ### Hand-over: native C++ (2026-11-29)
 
 Open, in this order:
-1. Bring "kept raw" to zero (2.6% of the launcher). The Sea of Thieves session's `c_text_x64` machinery (`as_cpp_function`, the C++ header of `compilable_x64`) was looked at and not wired in: its header reads globals and
-   imports at the original image's absolute addresses (it builds beside the original), so a standalone program built from it would read the wrong memory, silently. What is left: the SIMD and x87 functions (identify the
-   C runtime's variants by signature in `config/symbols/runtime_signatures.json`, or give 16- and 32-byte values a struct type with the instructions as `<immintrin.h>` calls), array casts and assignments (a struct
-   wrapper), `try` in C (stays C++), a member called from C (an `extern "C"` shim per member).
+1. Bring "kept raw" to zero (launcher 45, msvc2017_mixed 1; was 131 and 18), and the functions kept as C down (launcher 185, was 478; msvc2017_mixed 23, was 55). The Sea of Thieves session's `c_text_x64` machinery (`as_cpp_function`,
+   the C++ header of `compilable_x64`) was looked at and not wired in: its header reads globals and imports at the original image's absolute addresses (it builds beside the original), so a standalone program built from it would read
+   the wrong memory, silently. Done: the x86 C runtime by signature, the vector registers and instructions as intrinsics (above), the small classes that were 71 of the launcher's raw ones. What is left, from `raw_reasons.txt` and
+   `moved_reasons.txt` of a `CB_CPP_CHECK_KEEP` run (a tool to see each function's C++ errors alone: compile `round0.cpp`'s header and the function in its own file with `cl /Zs`): arrays of unknown bytes of 8, 64 ... as values (a per-variable
+   decision: a buffer whose address is taken stays an array), an array cast or assignment (`(uint8_t [8])x`), a `try` in C (stays C++: find why the C++ refuses them), a `goto` into a `try` scope, a number stored into a pointer
+   member through several levels, `static_cast` of a pointer element to a number, a global that is read as an array (`(&g)[i]`), members called from C (an `extern "C"` shim per member), the 16/32-byte instructions of functions that
+   stayed C for another reason (once that is gone the instruction is C++). Unidentified x87 helpers of a UCRT of another version (`sub_01057D` of msvc2017_mixed): the signatures of that SDK's libucrt are the way.
 2. /O2: the string/vector members are inlined (the /O2 probe `probe/build_probe_o2.cmd` identifies 4-6 functions only; do not commit its rows, knowledge.* pins the counts). strings_x64_O2 compiles
    but does not behave the same: stack and return-address tricks of raw /O2 code. Needs an idiom pass in L2 that rewrites the small-string and growth sequences to std:: calls.
 3. Classes without virtuals (no RTTI): group by the `this` register; then errors.cpp end to end on four builds (it compiles on x64 /Od and does not behave the same).

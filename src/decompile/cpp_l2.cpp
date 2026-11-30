@@ -807,6 +807,36 @@ Node* Recoverer::global_for(const std::string& name, const TypeP& type) {
     if (!va) return nullptr;
     const std::string key = std::format("g{:x}", *va);
     if (const auto it = global_syms_.find(key); it != global_syms_.end()) return mk_.name(it->second, it->second->type);
+    if (const auto* vec = type ? std::get_if<ir::ArrayType>(&type->body) : nullptr; vec != nullptr && vec->count && (*vec->count == 16 || *vec->count == 32) && vec->elem) {   // (a constant of a vector register: its bytes, all of them)
+        const std::uint64_t n = *vec->count;
+        std::vector<std::uint8_t> raw(n, 0);
+        if (in_.image != nullptr && *va >= base_) {
+            const std::uint64_t rva = *va - base_;
+            for (const formats::pe::Section& s : in_.image->sections()) {
+                if (s.is_code() || rva < s.virtual_address || rva >= std::uint64_t{s.virtual_address} + s.virtual_size) continue;
+                const ByteView d = in_.image->section_data(s);
+                const std::size_t off = static_cast<std::size_t>(rva - s.virtual_address);
+                for (std::size_t k = 0; k < n && off + k < d.size(); ++k) raw[k] = d[off + k];
+            }
+        }
+        ir::SymP sym = ir::make_sym(ir::SymKind::Global, key, std::nullopt, true, type);
+        global_syms_[key] = sym;
+        ir::FieldDecl f;
+        f.sym = sym;
+        f.type = type;
+        ir::NewArray words;   // (as 8-byte words, the first the lowest)
+        words.elem = ir::class_type("uint8");
+        for (std::size_t w = 0; w < n / 8; ++w) {
+            std::uint64_t v = 0;
+            for (std::size_t k = 0; k < 8; ++k) v |= std::uint64_t{raw[w * 8 + k]} << (8 * k);
+            ir::Lit l;
+            l.value = static_cast<std::int64_t>(v);
+            words.init.push_back(mk_.make(std::move(l), ir::class_type("uint8")));
+        }
+        f.init = mk_.make(std::move(words), type);
+        global_order_.push_back(mk_.make(std::move(f)));
+        return mk_.name(sym, type);
+    }
     const std::int64_t bytes = std::max<std::int64_t>(1, scalar_bytes(type) == 0 ? pointer_ : scalar_bytes(type));
     // the value the image starts it with
     std::uint64_t value = 0;
