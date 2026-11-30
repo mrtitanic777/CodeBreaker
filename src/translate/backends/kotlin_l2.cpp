@@ -829,6 +829,42 @@ private:
         return out + "\"";
     }
 
+    // `new T(args) { members }`: the members are written one level in, into a text that goes where the expression does
+    std::string anonymous_class(ir::Node* n, const ir::New& nw) {
+        const auto* ac = ir::get<ir::ClassDecl>(nw.body);
+        if (ac == nullptr) decline("an anonymous class that is not a class");
+        const auto* base = class_of(ac->extends ? ac->extends : n->type);
+        if (base == nullptr) decline("an anonymous class of no base type");
+        const auto known = classes_.find(base->name);
+        const bool interface_base = known != classes_.end() ? known->second->kind.value_or("") == "interface" : !ac->extends || !ac->implements.empty();
+        std::string saved_out;
+        saved_out.swap(out_);
+        const ir::TypeP saved_ret = ret_type_;
+        const ir::ClassDecl* saved_self = self_;
+        self_ = ac;
+        const int saved_depth = depth_;
+        ++depth_;
+        for (ir::Node* m : ac->members) {
+            if (const auto* f = ir::get<ir::FieldDecl>(m)) {
+                field(*f);
+            } else if (const auto* d = ir::get<ir::MethodDecl>(m)) {
+                if (d->kind == "ctor") continue;
+                if (d->sym && d->sym->is_static) decline("a static member of an anonymous class");
+                method(*ac, *d);
+            } else {
+                decline("a member of an anonymous class that is not a field or a method");
+            }
+        }
+        depth_ = saved_depth;
+        std::string members;
+        members.swap(out_);
+        out_.swap(saved_out);
+        ret_type_ = saved_ret;
+        self_ = saved_self;
+        const std::string args = args_text(nw.args, nw.sym);
+        return "object : " + type_text(ac->extends ? ac->extends : n->type) + (interface_base ? std::string() : "(" + args + ")") + " {\n" + members + std::string(static_cast<std::size_t>(depth_) * 2, ' ') + "}";
+    }
+
     std::string args_text(const std::vector<ir::Node*>& args, const ir::SymP& sym) {
         std::string out;
         for (std::size_t i = 0; i < args.size(); ++i) {
@@ -861,7 +897,7 @@ private:
         if (const auto* p = ir::get<ir::Paren>(n)) return "(" + expr(p->x) + ")";
         if (const auto* c = ir::get<ir::Call>(n)) return call(n, *c);
         if (const auto* nw = ir::get<ir::New>(n)) {
-            if (nw->body != nullptr) decline("an anonymous class");
+            if (nw->body != nullptr) return anonymous_class(n, *nw);
             if (nw->outer != nullptr) decline("an inner class made from its outer instance");
             const auto* k = class_of(n->type);
             if (k == nullptr) decline("a new of something that is not a class");
