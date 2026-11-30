@@ -1065,7 +1065,7 @@ Built Win64Lane::build(const Prepared& prepared, const stdfs::path& module_path,
     const OrderedMap<std::string, std::string> written = m.made.texts();
     build::functions::Texts texts;
     for (const auto& [name, text] : written) texts[name] = text;
-    const build::functions::BuiltPowerPc b = services_.builder.build_x64(services_.tools, m.made.header(), texts, p.order, work, base);
+    const build::functions::BuiltPowerPc b = services_.builder.build_x64(services_.tools, m.made.header(), texts, p.order, work, base, std::nullopt, m.cplusplus);
     if (b.dll) ctx->rebuilt = read_image(*b.dll);
     ctx->sha = services_.content_sha ? services_.content_sha(module_path) : std::nullopt;
     ctx->fingerprints = services_.fingerprints;

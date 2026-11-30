@@ -4,26 +4,29 @@
 
 ## Where it stands
 
-- **What exists.**
-  - `symbols/cpp_classes` reads MSVC run-time type information (RTTI), for x64 and PowerPC.
-  - `decompile/cpp_text_x64` declares those classes and writes the functions the RTTI ties to them as members.
-  - The win64 check lane compiles those members with `/TP`.
-  - `as_c` writes a `.cpp` only when at least one member was recovered. Everything else comes out as C.
-- **What decides C++ today.** Only RTTI does. A program built without it gets C, even when its imports say C++.
-  - Unreal Engine games turn RTTI off by default. Sea of Thieves' game exe has no RTTI names, yet it imports `MSVCP140`, `__CxxFrameHandler4` and 454 decorated `?name@@` symbols.
-- **The test that failed (2026-11-29).** I compiled every function of a C++ program as C++. On Sea of Thieves' launcher, verified functions fell from 981 of 6,009 to 0, and all 5,576 stopped compiling. The change was reverted. The decompiler's text is C, and C++ rejects three things it does:
-  1. Integer-to-pointer and pointer-to-integer assignments without a cast (`int4 *p = xVar;`, `xVar = &local;`). This is C2440, by far the most common.
-  2. Calls through `code`, which is `typedef uint8 code();`. In C that takes any arguments; in C++ it takes none (C2197). The member path already declares `code(...)` under `__cplusplus`.
-  3. `void *` to `T *` without a cast, and names that are C++ keywords (`this`, `new`, `class`, `delete`, `template`, `operator`).
+- **Two halves, two owners.**
+  - *What `convert` writes* (the deliverable) goes through L2 and the C++17 back end's native rule set: `decompile/cpp_l2` and `cpp17tree::native`, owned by the coordination session's native-C++ agent. Its next fix writes every function into the `.cpp`.
+  - *What the win64 check lane compiles and judges* is `decompile/c_text_x64`'s text with `build/functions` (this document's steps 1 and 2, below).
+- **What decides C++.** `symbols::cpp_classes::x64::written_in_cpp`: any of RTTI, the C++ standard library (`MSVCP*.dll`), C++ exception handling (`__CxxFrameHandler*`, `_CxxThrowException`), or a decorated name imported or exported. Sea of Thieves' game exe has no RTTI names but imports `MSVCP140`, `__CxxFrameHandler4` and 454 decorated names; its launcher has all four.
+- **Measured on the launcher (2026-11-29).** Its 5,576 functions compiled as C++ the plain way failed 5,199 times, for four reasons:
+  1. The header itself: `typedef unsigned char bool;` is illegal in C++. This failed every function, out of sight of a count of errors by function file.
+  2. Calls through `code` (`typedef uint8 code();`, any arguments in C, none in C++: C2197, 3,664 functions) and to functions declared `uint8 sub_X();` (C2660, 3,161).
+  3. `return;` in a function declared to give a value (C2561, 3,079).
+  4. Integer/pointer and pointer/pointer assignments without a cast (C2440, 549 functions once the others are gone).
+
+  With the header in its C++ form and variadic declarations, 4,988 of 5,576 compile; the compiler-guided casts and the rest below bring it to 5,354 (96%).
 
 ## The steps, each with its gate
 
-1. **C++-valid text.** Give the C writer a C++ dialect that casts at every integer/pointer boundary. At each assignment, argument and return, the decompiler knows both types, so it can write `(T)`. Make `code` variadic, cast `void *`, and rename identifiers that are keywords.
-   - **Gate:** the launcher, compiled entirely as `/TP`, keeps all 981 verified functions, and none of its 5,492 compiling functions stops compiling.
-   - **Open decision:** this could be the C writer's own dialect, or it could go through the L2 hub's C++17 back end (`convert --to cpp17`, which is already proved by running both versions). Under the one-engine-per-role rule, it should be whichever of the two is the C++ printer going forward.
-2. **Decide C++ from evidence, not from RTTI alone.** The program counts as C++ when it has any of these: RTTI; the C++ standard library (`MSVCP*.dll`); C++ exception handling (`__CxxFrameHandler*`, `_CxxThrowException`); or a decorated name it imports or exports.
-   - Then write `<name>.cpp`, and have the check lane compile every function `/TP`. This is the change that was reverted; it lands again only after step 1 passes its gate.
-   - **Gate:** step 1's numbers hold, and a C program is still detected as C (lz32, and the C corpus).
+1. **C++-valid text, in the check lane — done (2026-11-29).** For a C++ program:
+   - **The header in its C++ form:** declarations C's, taking any arguments; `code` variadic; C4716 off; `bool` as C's byte. C++'s `bool` turns every value but 0 into 1, which changed `(bool)param_3` comparisons.
+   - **Each function written as C++** (`c_text::as_cpp_function`):
+     - its body binds its C name to the C++ function (`/ALTERNATENAME`, as the methods do), so C-style callers link;
+     - `return;` in a function giving a value runs off its end, which Visual C++ compiles to C's `return;`, the result register as it is (`return 0;` changed six functions' verdicts);
+     - `(*)()` becomes `(*)(...)`.
+   - **Compiler-guided repair:** `build::functions::cpp_repair` adds the cast the compiler named, for `'='`, `'initializing'` or `'return'` (C2440), over up to six rounds. A function still rejected is compiled as the C it was (`cpp_as_c`).
+   - **Gate, measured:** the launcher, 5,354 of 5,576 functions as C++, gives **981 verified** (C: 981). Nothing that compiled as C stops compiling, except `sub_057160`, whose verdict varies between two C runs too. Three functions go from weak to unverified (`sub_05BEC0`, `sub_0D50E0`, `sub_0DCFD0`); their own code is the same instructions in both builds, so the change is in what they reach, not yet found. One goes from unverified to weak.
+2. **Decide C++ from evidence — done for the check lane:** `written_in_cpp` above. The deliverable takes it up in the native-C++ agent's fix.
 3. **Classes without RTTI.** Sources of evidence:
    - Decorated names (imports, exports, and a PDB when one is beside the program).
    - Virtual tables found by their stores: a constructor writes a table's address into `[rcx]`.

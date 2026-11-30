@@ -949,3 +949,28 @@ CB_TEST("build.functions.a_cache_is_not_needed_to_build", [] {
     CB_CHECK_EQ(b.where.size(), 1u);
     CB_CHECK(b.dropped.empty());
 });
+
+// ---- a C++ program's functions: the casts the compiler asks for, and the C a function falls back to -------------------------
+
+CB_TEST("build.functions.cpp_repair_casts_where_the_compiler_named_the_type_it_wanted", [] {
+    const std::string text = "uint8 sub_1(int4 *p)\n\n{\n  int4 *a;\n  a = p + 1;\n  b = (c == d);\n  return a;\n}";
+    const std::vector<std::pair<std::size_t, std::string>> errors = {
+        {5, "C2440: '=': cannot convert from 'xunknown8 *' to 'int4 *'"},
+        {6, "C2440: '=': cannot convert from 'bool' to 'xunknown8 *'"},
+        {7, "C2440: 'return': cannot convert from 'int4 *' to 'uint8'"},
+        {3, "C2065: 'x': undeclared identifier"}};   // (not one it repairs)
+    const std::optional<std::string> fixed = cpp_repair(text, errors);
+    CB_CHECK(fixed.has_value());
+    const std::vector<std::string_view> lines = text::split(*fixed, '\n');
+    CB_CHECK_EQ(lines[4], std::string_view("  a = (int4 *)(p + 1);"));
+    CB_CHECK_EQ(lines[5], std::string_view("  b = (xunknown8 *)((c == d));"));   // (the `==` inside is not the assignment)
+    CB_CHECK_EQ(lines[6], std::string_view("  return (uint8)(a);"));
+    CB_CHECK(!cpp_repair(text, std::vector<std::pair<std::size_t, std::string>>{{3, "C2065: 'x': undeclared identifier"}}).has_value());
+    // a compound assignment or a comparison is not an `=` to cast
+    CB_CHECK(!cpp_repair("  a += b;", std::vector<std::pair<std::size_t, std::string>>{{1, "C2440: '=': cannot convert from 'A' to 'B'"}}).has_value());
+});
+
+CB_TEST("build.functions.cpp_as_c_undoes_what_makes_a_function_cpp", [] {
+    const std::string cpp = "uint8 sub_2(void)\n\n{\n#pragma comment(linker, \"/ALTERNATENAME:sub_2=\" __FUNCDNAME__)\n  ((uint8 (*)(...))p)(1);\n  return 0;\n}";
+    CB_CHECK_EQ(cpp_as_c(cpp), std::string("uint8 sub_2(void)\n\n{\n  ((uint8 (*)())p)(1);\n  return 0;\n}"));
+});

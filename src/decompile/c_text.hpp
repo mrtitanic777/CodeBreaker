@@ -373,7 +373,15 @@ struct ModuleX64 {
     // {the function's C name: the member it is written as} for its methods, whose texts are C++ (by the member's name).
     std::size_t classes = 0;
     std::map<std::string, std::string> methods;
+    bool cplusplus = false;                           // written in C++: every function's text is C++ (as_cpp_function, or a method's)
 };
+// What a C++ function's text begins with after its brace: its C name bound to the C++ function (the line ends `=" __FUNCDNAME__)`),
+// so that C that calls it by that name, taking any arguments, links to it.
+inline constexpr std::string_view kCppAlternateName = "#pragma comment(linker, \"/ALTERNATENAME:";
+// A C++ program's function `name`, its decompiled C written as C++: `return;` in a function giving a value goes to its end
+// (`goto cb_return;`), where it runs off as C's `return;` does (the result register as it is), a call
+// through a pointer `(*)()` takes any arguments `(*)(...)`, and the body begins by binding the C name to the C++ function.
+std::string as_cpp_function(std::string_view name, std::string text);
 ModuleX64 compilable_x64(Services& services, const std::filesystem::path& module, const std::filesystem::path& outdir);
 // One function's text as compilable_x64 writes it, of the rewrites a text needs on its own: the decompiler's names for parts of
 // variables, unnamed fields, 128-bit products, whole-array assignments, labels at a block's end, locals it reaches as pointers.

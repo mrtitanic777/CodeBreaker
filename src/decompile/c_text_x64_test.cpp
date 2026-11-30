@@ -246,3 +246,17 @@ CB_TEST("decompile.c_text_x64.user32s_stack_pieces_of_chars_and_an_array_in_a_st
     CB_CHECK(x64_has(array, "__movsb((uint1 *)&(*(xunknown1 (*) [4])(param_3 + 0x16)), (uint1 *)&((*(xunknown1 (*)[4])((uint1 *)&__cb_frame_axStack_48 + 0))), 4);"));
     CB_CHECK(x64_has(array, "__cb_frame_axStack_48 = (unkuint6)(*(uint4 *)((uint1 *)&__cb_frame_axStack_48 + 0));"));
 });
+
+CB_TEST("decompile.c_text_x64.a_cpp_programs_function_is_written_as_cpp", [] {
+    const std::string c = "/* sub_10 */\nuint8 sub_10(uint8 param_1)\n\n{\n  if (param_1 == 0) return;\n  ((uint8 (*)())param_1)(1, 2);\n  return 4;\n}";
+    const std::string cpp = cb::decompile::c_text::as_cpp_function("sub_10", c);
+    CB_CHECK(cpp.find("{\n#pragma comment(linker, \"/ALTERNATENAME:sub_10=\" __FUNCDNAME__)\n") != std::string::npos);
+    // (it gives a value: `return;` runs off its end, the result register as it is, as the C does)
+    CB_CHECK(cpp.find("if (param_1 == 0) goto cb_return;") != std::string::npos);
+    CB_CHECK(cpp.find("cb_return:;\n}") != std::string::npos);
+    CB_CHECK(cpp.find("((uint8 (*)(...))param_1)(1, 2);") != std::string::npos);
+    CB_CHECK(cpp.find("return 4;") != std::string::npos);
+    // a function giving nothing keeps its bare `return;`
+    const std::string v = cb::decompile::c_text::as_cpp_function("sub_11", "void sub_11(void)\n\n{\n  return;\n}");
+    CB_CHECK(v.find("  return;\n") != std::string::npos);
+});

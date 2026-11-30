@@ -26,6 +26,7 @@ namespace {
 
 constexpr std::size_t kMaxReason = 100;           // how much of a compiler's message is kept
 constexpr std::size_t kClBatch = 32;              // texts to one cl.exe at most (build_msvc)
+constexpr int kCppRepairRounds = 6;               // a C++ function's rounds of casts the compiler asked for (build_msvc)
 constexpr std::size_t kMaxSourceLine = 200;       // and of the source line it is about
 constexpr std::size_t kMaxLinkReason = 200;
 constexpr std::size_t kMaxLinkLogTail = 160;
@@ -268,6 +269,56 @@ std::string stand_in_member(std::string_view text) {
     if (brace == std::string::npos) return out;
     const std::string_view line = text.substr(pragma, text.find('\n', pragma) - pragma);
     return out.insert(brace + 3, std::string(line) + "\n");
+}
+
+std::optional<std::string> cpp_repair(std::string_view text, std::span<const std::pair<std::size_t, std::string>> errors) {
+    static const Regex wanted(R"(^C2440: '(=|initializing|return)': cannot convert from '.*' to '(.*)'$)");
+    std::vector<std::string> lines;
+    for (const std::string_view l : text::split(text, '\n')) lines.emplace_back(l);
+    std::set<std::size_t> touched;
+    for (const auto& [line, message] : errors) {
+        const auto m = wanted.match(message);
+        if (!m || line == 0 || line > lines.size() || touched.contains(line)) continue;
+        const std::string op(m->group(1)), type(m->group(2));
+        std::string& l = lines[line - 1];
+        const std::size_t end = l.rfind(';');
+        if (end == std::string::npos || text::trim(l.substr(end + 1)) != "") continue;
+        if (op == "return") {
+            const std::size_t at = l.find("return ");
+            if (at == std::string::npos || text::trim(l.substr(0, at)) != "") continue;
+            l = l.substr(0, at) + "return (" + type + ")(" + std::string(text::trim(l.substr(at + 7, end - at - 7))) + ");";
+            touched.insert(line);
+            continue;
+        }
+        // the statement's assignment: the first `=` outside brackets that is not part of ==, !=, <=, >= or a compound operator
+        int depth = 0;
+        std::size_t eq = std::string::npos;
+        for (std::size_t k = 0; k < end; ++k) {
+            const char c = l[k];
+            if (c == '(' || c == '[') ++depth;
+            else if (c == ')' || c == ']') --depth;
+            else if (c == '=' && depth == 0) {
+                const char before = k > 0 ? l[k - 1] : ' ', after = k + 1 < l.size() ? l[k + 1] : ' ';
+                if (after == '=' || std::string_view("=!<>+-*/%&|^").find(before) != std::string_view::npos) continue;
+                eq = k;
+                break;
+            }
+        }
+        if (eq == std::string::npos || depth != 0) continue;
+        const std::string rhs(text::trim(l.substr(eq + 1, end - eq - 1)));
+        if (rhs.empty()) continue;
+        l = l.substr(0, eq + 1) + " (" + type + ")(" + rhs + ");";
+        touched.insert(line);
+    }
+    if (touched.empty()) return std::nullopt;
+    return text::join(lines, "\n");
+}
+
+std::string cpp_as_c(std::string_view text) {
+    std::vector<std::string> kept;
+    for (const std::string_view l : text::split(text, '\n'))
+        if (!l.starts_with("#pragma comment(linker, \"/ALTERNATENAME:")) kept.emplace_back(l);
+    return text::replace_all(text::join(kept, "\n"), "(*)(...))", "(*)())");
 }
 
 std::string plain_symbol(std::string_view symbol) {
@@ -1129,8 +1180,9 @@ BuiltPowerPc FunctionBuilder::build_powerpc(const PowerPcTools& tools, std::stri
 }
 
 BuiltPowerPc FunctionBuilder::build_x64(const X64Tools& tools, std::string_view header, const Texts& texts, std::span<const std::string> order,
-                                        const stdfs::path& outdir, std::uint64_t base, std::optional<int> jobs) {
-    return build_msvc({tools.cl, tools.link, {}, cflags_x64(), {"/MACHINE:X64"}, "cl-x64-object"}, header, texts, order, {}, outdir, base, jobs);
+                                        const stdfs::path& outdir, std::uint64_t base, std::optional<int> jobs, bool cplusplus) {
+    return build_msvc({tools.cl, tools.link, {}, cflags_x64(), {"/MACHINE:X64"}, "cl-x64-object", cplusplus}, header, texts, order, {}, outdir,
+                      base, jobs);
 }
 
 BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_view header, const Texts& texts,
@@ -1147,7 +1199,8 @@ BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_vie
     std::vector<std::string> cppflags = tools.cflags;
     for (std::string& f : cppflags)
         if (f == "/TC") f = "/TP";
-    const auto compile_ppc = [&](std::string_view stem, std::string_view text, bool cpp = false) -> std::string {
+    using Errors = std::vector<std::pair<std::size_t, std::string>>;   // {line, "Cnnnn: what"}, every error the compiler gave
+    const auto compile_ppc = [&](std::string_view stem, std::string_view text, bool cpp = false, bool fresh = false, Errors* all = nullptr) -> std::string {
         const std::vector<std::string>& cflags = cpp ? cppflags : tools.cflags;
         // (the key, every input of the object: the compiler by its bytes and its folder, the INCLUDE headers and CL
         // variable it reads, the options, the header, the stem the object and an error name, and the text)
@@ -1159,9 +1212,12 @@ BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_vie
         const stdfs::path object = outdir / (std::string(stem) + ".obj");
         if (key) {
             if (const auto had = cache->get("objects", *key); had && had->size() >= 2) {
-                if ((*had)[0] == 'E' && (*had)[1] == 'R') return message_here(ByteView(had->data() + 2, had->size() - 2), outdir);
-                fs::write_file(object, Bytes(had->begin() + 2, had->end()));
-                return "";
+                const bool error = (*had)[0] == 'E' && (*had)[1] == 'R';
+                if (error && !fresh) return message_here(ByteView(had->data() + 2, had->size() - 2), outdir);
+                if (!error) {
+                    fs::write_file(object, Bytes(had->begin() + 2, had->end()));
+                    return "";
+                }
             }
         }
         const std::string source = std::string(stem) + (cpp ? ".cpp" : ".c");
@@ -1183,6 +1239,11 @@ BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_vie
         }
         if (r.timed_out) return "the compiler ran past its time limit and was stopped";
         const std::string log = log_of(r);
+        if (all != nullptr)
+            cl_error.for_each_match(log, [&](const RegexMatch& e) {
+                if (const auto line = text::parse_int<std::size_t>(e.group(1))) all->emplace_back(*line, std::string(e.group(2)));
+                return true;
+            });
         const auto m = cl_error.search(log);
         std::string why;
         if (m) {
@@ -1209,8 +1270,10 @@ BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_vie
     struct Unit {
         std::string stem, text;
         bool cpp = false;
+        bool fresh = false;   // a cached rejection is not taken: the compiler is run again, for every error with its line
         std::optional<std::string> key;
         std::string why;
+        Errors errors;
         bool done = false;
     };
     const auto compile_units = [&](std::vector<Unit>& units) {
@@ -1224,10 +1287,13 @@ BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_vie
             }
             if (u.key) {
                 if (const auto had = cache->get("objects", *u.key); had && had->size() >= 2) {
-                    if ((*had)[0] == 'E' && (*had)[1] == 'R') u.why = message_here(ByteView(had->data() + 2, had->size() - 2), outdir);
-                    else fs::write_file(outdir / (u.stem + ".obj"), Bytes(had->begin() + 2, had->end()));
-                    u.done = true;
-                    continue;
+                    const bool error = (*had)[0] == 'E' && (*had)[1] == 'R';
+                    if (!(error && u.fresh)) {
+                        if (error) u.why = message_here(ByteView(had->data() + 2, had->size() - 2), outdir);
+                        else fs::write_file(outdir / (u.stem + ".obj"), Bytes(had->begin() + 2, had->end()));
+                        u.done = true;
+                        continue;
+                    }
                 }
             }
             write_source(outdir / (u.stem + (u.cpp ? ".cpp" : ".c")), u.text + "\n");
@@ -1253,9 +1319,11 @@ BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_vie
             const process::ProcessResult r = run_tool(tools.cl, args, outdir, {}, std::chrono::minutes(10));
             if (r.timed_out) return;   // (each alone, below)
             std::map<std::string, std::string> first_error;   // file name, lowercase -> its first error
+            std::map<std::string, Errors> every_error;        // file name, lowercase -> each error with its line
             const std::string log = log_of(r);
             file_error.for_each_match(log, [&](const RegexMatch& m) {
                 std::string file = text::lower(fs::to_text(stdfs::path(std::string(text::trim(m.group(1)))).filename()));
+                if (const auto line = text::parse_int<std::size_t>(m.group(2))) every_error[file].emplace_back(*line, std::string(m.group(3)));
                 first_error.try_emplace(std::move(file), std::string(m.group(3)));
                 return true;
             });
@@ -1268,6 +1336,7 @@ BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_vie
                 if (e != first_error.end()) {
                     remove_quietly(outdir / (u.stem + ".obj"));
                     u.why = head_of(e->second, kMaxReason);
+                    if (const auto all = every_error.find(text::lower(source)); all != every_error.end()) u.errors = all->second;
                     if (u.key) {
                         Bytes value = {'E', 'R'};
                         const Bytes message = message_kept(u.why, outdir);
@@ -1292,7 +1361,7 @@ BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_vie
         parallel::ThreadPool single(std::min(workers, std::max<std::size_t>(1, alone.size())));
         parallel::parallel_for(single, alone.size(), [&](std::size_t k) {
             Unit& u = units[alone[k]];
-            u.why = compile_ppc(u.stem, u.text, u.cpp);
+            u.why = compile_ppc(u.stem, u.text, u.cpp, u.fresh, &u.errors);
         });
     };
 
@@ -1304,9 +1373,48 @@ BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_vie
     for (std::size_t i = 0; i < order.size(); ++i) {
         units[i].stem = stems.at(order[i]);
         units[i].text = texts.at(order[i]);
-        units[i].cpp = is_member_name(order[i]);
+        units[i].cpp = tools.cplusplus || is_member_name(order[i]);
     }
     compile_units(units);
+    if (tools.cplusplus) {
+        // a C++ function the compiler rejected: given the casts it asked for, round after round; one it still rejects, its C
+        for (int round = 0; round < kCppRepairRounds; ++round) {
+            std::vector<Unit> again;
+            std::vector<std::size_t> which;
+            for (std::size_t i = 0; i < order.size(); ++i) {
+                const Unit& u = units[i];
+                if (u.why.empty() || !u.cpp || is_member_name(order[i])) continue;
+                Unit next;
+                next.stem = u.stem;
+                next.cpp = true;
+                if (u.errors.empty()) {   // (a cached rejection: its lines are not known)
+                    next.text = u.text;
+                    next.fresh = true;
+                } else if (std::optional<std::string> fixed = cpp_repair(u.text, u.errors)) {
+                    next.text = std::move(*fixed);
+                } else {
+                    continue;
+                }
+                again.push_back(std::move(next));
+                which.push_back(i);
+            }
+            if (again.empty()) break;
+            compile_units(again);
+            for (std::size_t k = 0; k < again.size(); ++k) units[which[k]] = std::move(again[k]);
+        }
+        std::vector<Unit> as_c;
+        std::vector<std::size_t> which;
+        for (std::size_t i = 0; i < order.size(); ++i) {
+            if (units[i].why.empty() || !units[i].cpp || is_member_name(order[i])) continue;
+            Unit u;
+            u.stem = units[i].stem;
+            u.text = cpp_as_c(texts.at(order[i]));
+            as_c.push_back(std::move(u));
+            which.push_back(i);
+        }
+        compile_units(as_c);
+        for (std::size_t k = 0; k < as_c.size(); ++k) units[which[k]] = std::move(as_c[k]);
+    }
     Reasons dropped;
     for (std::size_t i = 0; i < order.size(); ++i)
         if (!units[i].why.empty()) dropped.insert_or_assign(order[i], units[i].why);
@@ -1371,6 +1479,7 @@ BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_vie
     std::map<std::string, std::string> members;   // a method's decorated-name prefix -> its name
     for (const std::string& n : order)
         if (is_member_name(n)) members.emplace(member_symbol_prefix(n), n);
+        else if (tools.cplusplus) members.emplace("?" + n + "@@", n);   // (a function compiled as C++: its decorated name)
     map_symbol.for_each_match(map_text, [&](const RegexMatch& m) {
         const std::string name(m.group(1));
         std::string wanted;
