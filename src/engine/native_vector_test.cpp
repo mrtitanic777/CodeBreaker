@@ -98,7 +98,7 @@ CB_TEST("engine.native_vector.each_instruction_does_what_the_emulator_does", [] 
                             c.in.push_back(std::move(bytes));
                         }
                         // (the count of a shift: its low word holds a number, now and again a small one)
-                        if (shift) c.in[1].assign(c.in[1].size(), 0), c.in[1][0] = static_cast<std::uint8_t>(k * 5 + 1);   // (the count is the low quadword; the emulator reads a nonzero upper one as a count of 2^64, which the processor does not)
+                        if (shift) { for (std::size_t i = 1; i < 8; ++i) c.in[1][i] = 0; c.in[1][0] = static_cast<std::uint8_t>(k * 5 + 1); }   // (the count is the lower quadword; the upper one is random: the processor ignores it)
                         cases.push_back(std::move(c));
                     }
     }
