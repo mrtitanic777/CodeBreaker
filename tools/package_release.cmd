@@ -16,7 +16,7 @@ set NAME=CodeBreaker-%V%-win64
 set REL=%ROOT%\build\release
 set OUT=%REL%\%NAME%
 set EXE=%ROOT%\build
-rem Windows' own tar: another one on PATH (Git's) takes the C: of a path for a remote host
+rem Windows' own tar and sort: others on PATH (Git's) take the C: of a path for a remote host, and /r for a file
 set TAR=%SystemRoot%\System32\tar.exe
 if not exist "%EXE%\codebreaker.exe" (echo the program is not built: run tools\build_codebreaker_exe.cmd& exit /b 1)
 if exist "%OUT%" rmdir /s /q "%OUT%"
@@ -35,7 +35,7 @@ if not exist "%OUT%\src\CMakeLists.txt" (echo the package has no source& exit /b
 for %%D in (src\recompile\x360 docs\x360) do if exist "%OUT%\%%D\*" (dir /a-d /b /s "%OUT%\%%D" >nul 2>&1 && (echo %%D must not be in the package& exit /b 1))
 
 rem the folders the archive left empty (testdata\ and tests\ whose files were all left out)
-for /f "delims=" %%D in ('dir /ad /b /s "%OUT%" ^| sort /r') do rd "%%D" 2>nul
+for /f "delims=" %%D in ('dir /ad /b /s "%OUT%" ^| %SystemRoot%\System32\sort.exe /r') do rd "%%D" 2>nul
 if not exist "%OUT%\keys\README.txt" (echo the package has no keys folder& exit /b 1)
 "%OUT%\bin\codebreaker.exe" help >nul 2>&1 || (echo the packaged program does not start& exit /b 1)
 rem the start-up check made the program's work folder and its knowledge base; neither is part of the package
