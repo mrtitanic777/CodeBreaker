@@ -2,6 +2,8 @@
 --  written by CodeBreaker's Ada back end
 with Ada.Text_IO;
 with Ada.Command_Line;
+with Ada.Strings.Unbounded;
+use Ada.Strings.Unbounded;
 
 procedure App is
     counter : Integer := 0;

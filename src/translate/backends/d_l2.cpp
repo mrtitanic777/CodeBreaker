@@ -92,6 +92,8 @@ public:
         return {{"app.d", "// written by CodeBreaker's D back end\nimport std.stdio;\nimport std.conv;\nimport std.string;\nimport std.uni;\n\n" + (helpers_ ? helper_text() : std::string()) + (floats_ ? float_text() : std::string()) + out_ + entry}};
     }
 
+    static std::string floats() { return float_text(); }
+
 private:
     std::span<ir::Node* const> units_;
     std::map<std::string, Cls> classes_;
@@ -119,7 +121,7 @@ string cb_digits(T)(T v, out int e10)
     foreach (p; 1 .. (is(T == float) ? 10 : 18))
     {
         string s = format("%.*e", p - 1, v);
-        if (to!T(s) == v)
+        if (cast(T) to!double(s) == v)
         {
             auto k = s.indexOf('e');
             e10 = to!int(s[k + 1 .. $]);
@@ -162,7 +164,7 @@ string cb_cfloat(T)(T v)
     string sign = v < 0 ? "-" : "";
     int e;
     string d = cb_digits!T(v < 0 ? -v : v, e);
-    if (e >= -5 && e < 15)
+    if (e >= -4 && e < 15)
     {
         if (e >= 0)
         {
@@ -347,7 +349,7 @@ string cb_cfloat(T)(T v)
     }
     Ex expr_of(ir::Node*, const ir::Select& s) {
         const std::string owner = s.sym->owner.value_or("");
-        if (owner == "System.String" && s.sym->name == "Length") return {expr(s.obj).at(kPost) + ".length", kPost};
+        if (owner == "System.String" && s.sym->name == "Length") return {"cast(int) " + expr(s.obj).at(kPost) + ".length", kUnary};
         if ((owner == "System.Exception" || owner == "java.lang.Throwable") && s.sym->name == "Message") return {expr(s.obj).at(kPost) + ".msg", kPost};
         static const std::map<std::pair<std::string, std::string>, std::string> constants = {
             {{"java.lang.Integer", "MAX_VALUE"}, "int.max"}, {{"java.lang.Integer", "MIN_VALUE"}, "int.min"}, {{"java.lang.Long", "MAX_VALUE"}, "long.max"},
@@ -496,7 +498,7 @@ string cb_cfloat(T)(T v)
         }
         if ((owner == "java.lang.String" || owner == "System.String") && c.target != nullptr) {
             const std::string o = expr(c.target).at(kPost);
-            if (name == "length") return {o + ".length", kPost};
+            if (name == "length") return {"cast(int) " + o + ".length", kUnary};
             if (name == "charAt" || name == "get_Chars") return {"cast(wchar) " + o + "[" + expr(c.args.at(0)).code + "]", kUnary};
             if (name == "isEmpty") return {"(" + o + ".length == 0)", kAtom};
             if (name == "trim" || name == "Trim") return {"strip(" + o + ")", kAtom};
@@ -805,6 +807,8 @@ std::vector<File> files(std::span<ir::Node* const> units) {
     Emitter emitter(units);
     return emitter.run();
 }
+
+std::string float_helpers() { return Emitter::floats(); }
 
 std::optional<std::filesystem::path> find_ldc() {
     namespace stdfs = std::filesystem;

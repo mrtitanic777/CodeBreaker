@@ -1,0 +1,74 @@
+==== app.adb
+--  written by CodeBreaker's Ada back end
+with Ada.Text_IO;
+with Ada.Command_Line;
+with Ada.Strings.Unbounded;
+use Ada.Strings.Unbounded;
+
+procedure App is
+    greeting : Unbounded_String := Null_Unbounded_String;
+    function Img (X : Long_Long_Integer) return String is
+        S : constant String := Long_Long_Integer'Image (X);
+    begin
+        if S (S'First) = ' ' then
+            return S (S'First + 1 .. S'Last);
+        end if;
+        return S;
+    end Img;
+    function pad (s : Unbounded_String; n : Integer) return Unbounded_String;
+    function describe (n : Integer) return Unbounded_String;
+    function same (a : Unbounded_String; b : Unbounded_String) return Boolean;
+    procedure cb_main;
+    function pad (s : Unbounded_String; n : Integer) return Unbounded_String is
+        r : Unbounded_String;
+        i : Integer;
+    begin
+        r := s;
+        i := Length (s);
+        while i < n loop
+            r := r & To_Unbounded_String (".");
+            i := i + 1;
+        end loop;
+        return r;
+    end pad;
+
+    function describe (n : Integer) return Unbounded_String is
+    begin
+        if (n rem 2) = 0 then
+            return To_Unbounded_String ("even");
+        end if;
+        return To_Unbounded_String ("odd");
+    end describe;
+
+    function same (a : Unbounded_String; b : Unbounded_String) return Boolean is
+    begin
+        return (a = b);
+    end same;
+
+    procedure cb_main is
+        s : Unbounded_String;
+        acc : Unbounded_String;
+        i : Integer;
+        t : Unbounded_String;
+    begin
+        greeting := To_Unbounded_String ("hello");
+        Ada.Text_IO.Put_Line (To_String (greeting) & ", world " & Img (Long_Long_Integer (42)));
+        s := pad(To_Unbounded_String ("ab"), 5);
+        Ada.Text_IO.Put_Line (To_String (s) & "|" & Img (Long_Long_Integer (Length (s))));
+        Ada.Text_IO.Put_Line ((if same(To_Unbounded_String ("x"), To_Unbounded_String ("x")) then "true" else "false") & " " & (if same(To_Unbounded_String ("x"), To_Unbounded_String ("y")) then "true" else "false"));
+        acc := To_Unbounded_String ("");
+        i := 0;
+        while i < 5 loop
+            acc := acc & To_Unbounded_String (Img (Long_Long_Integer (i)));
+            i := i + 1;
+        end loop;
+        Ada.Text_IO.Put_Line (To_String (acc) & " " & Img (Long_Long_Integer (Length (acc))));
+        Ada.Text_IO.Put_Line (To_String (describe(7)) & " " & To_String (describe(10)));
+        t := greeting;
+        t := t & To_Unbounded_String ("!");
+        Ada.Text_IO.Put_Line (To_String (t) & " " & (if (t = greeting) then "true" else "false"));
+    end cb_main;
+
+begin
+    Cb_Main;
+end App;

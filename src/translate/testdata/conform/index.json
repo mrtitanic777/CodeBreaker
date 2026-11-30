@@ -397,5 +397,19 @@
   "lang": "java",
   "name": "Procedural",
   "main": "Procedural"
+ },
+ {
+  "construct": "arrays_basic",
+  "title": "One-dimensional arrays of int, long and boolean: made with a size and with values, indexed, measured, passed and returned, a static array, for-each, sorted in place.",
+  "lang": "java",
+  "name": "ArrayLoops",
+  "main": "ArrayLoops"
+ },
+ {
+  "construct": "strings_basic",
+  "title": "Strings in variables, parameters, returns and a static field: concatenation with numbers and booleans, +=, length, equals.",
+  "lang": "java",
+  "name": "StringsBasic",
+  "main": "StringsBasic"
  }
 ]

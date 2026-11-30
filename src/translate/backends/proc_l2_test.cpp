@@ -114,14 +114,20 @@ CB_TEST("translate.proc_l2.freeze_a_program", [] {
         if (c.construct == *construct) std::cout << c.id << ": " << cf::freeze(environment(), corpus, c) << "\n";
 });
 
-// The procedural C program of the corpus (static functions and variables, recursion, loops with break, a switch, int and long) written in each dialect, held to golden text.
+// The procedural C program of the corpus (static functions and variables, recursion, loops with break, a switch, int and long) and the Java one with arrays, written in each dialect, held to golden text.
 CB_TEST("translate.proc_l2.a_procedural_program_is_written_and_held_to_golden_text", [] {
-    for (const pl::Dialect d : {pl::Dialect::Fortran, pl::Dialect::Ada, pl::Dialect::Zig}) {
-        const Written w = write(d, "c", "procedural");
-        if (!w.ok) {
-            cb::testing::record_failure(__FILE__, __LINE__, std::string(dialect_name(d)) + ": declined: " + w.why);
-            continue;
+    struct Program {
+        const char* lang;
+        const char* name;
+        const char* golden;
+    };
+    for (const Program& pr : {Program{"c", "procedural", "procedural"}, Program{"java", "ArrayLoops", "arrays_basic"}, Program{"java", "StringsBasic", "strings_basic"}})
+        for (const pl::Dialect d : {pl::Dialect::Fortran, pl::Dialect::Ada, pl::Dialect::Zig}) {
+            const Written w = write(d, pr.lang, pr.name);
+            if (!w.ok) {
+                cb::testing::record_failure(__FILE__, __LINE__, std::string(dialect_name(d)) + ": declined: " + w.why);
+                continue;
+            }
+            CB_CHECK_EQ(w.text, cb::fs::read_text(cb::testing::data_path(std::string("translate/testdata/proc/") + pr.golden + "." + dialect_name(d) + ".txt")));
         }
-        CB_CHECK_EQ(w.text, cb::fs::read_text(cb::testing::data_path(std::string("translate/testdata/proc/procedural.") + dialect_name(d) + ".txt")));
-    }
 });

@@ -268,6 +268,7 @@ an `Img` helper for `Put_Line`; `in` parameters the body assigns are copied. Zig
 through `std.debug.print` with a format string built from the parts (Zig 0.17 writes it to the error stream; the adapter reads it from there).
 All decline, each with its reason: classes, structs, arrays and strings held in variables (proc_l2), characters, floating point, enumerations, generics, lambdas, shifts, `goto`, unsigned integers (Fortran, Ada), a narrowing conversion (Fortran, Ada), a `continue` the dialect cannot say
 (Ada has none; Fortran and Ada skip a `for`'s update), library members outside a small table.
+Fortran, Ada and Zig also write one-dimensional arrays of the integer and boolean types (`new T[n]`, `{a, b}`, indexing, `.length`, for-each, passing and returning them, aliasing; Fortran with `pointer` arrays and `allocate`, Ada with an access-to-array type per element type, Zig with slices from the page allocator) and strings in variables, parameters, returns and fields (concatenation with numbers and booleans, `+=`, `length`, `equals`, `==`: Fortran `character(len=:), allocatable`, Ada `Unbounded_String`, Zig `[]const u8` with `std.fmt.allocPrint`). Their proof programs are the corpus programs `arrays_basic` (ArrayLoops.java) and `strings_basic` (StringsBasic.java), which Fortran, Ada, Zig and D all agree on.
 **Proved by running** (the toolchains are the project's own, no admin, nothing outside `toolchains/`): LDC 1.4x (toolchains/ldc, linked with Visual Studio's linker), gfortran 15 and GNAT 15 (MSYS2 packages unpacked into toolchains/msys2 with pacman `--root`), Zig 0.17 (toolchains/zig). Agreeing with
 the reference: D on `inheritance`, `virtual_dispatch` (Java, and C# with `new` hiding), `structs_by_value`, `goto`, `globals`, `integer_overflow` (Java and C) and the new `procedural` programs (static functions and variables, recursion, loops with `break`, a `switch`, int and long); Fortran, Ada and Zig on both `procedural` programs.
 D also writes `foreach`, `goto case;` for a case that falls through, struct constructors (`Foo(args)`), `int.max` and the other limits, shift counts masked to the width (Java and C# take them modulo it), and `cb_div`/`cb_rem` where a divisor may be -1 (the processor traps on the smallest value over -1; the sources define it). D also writes characters (`wchar`), string methods (`charAt`, `substring`, `trim`, `equals` ...), floating-point text through helpers that reproduce Java's `Double.toString` and C#'s `ToString()` (shortest digits that read back, the source's layout), a static initialiser that is not a constant in a `static this()`, and a zero start for floating-point fields (D starts them at NaN). Fortran and Zig write shifts (`shifta`/`shiftr`, `std.math.shl`/`shr`), a constant conversion written as its value, and Zig a sign-changing narrowing (`@truncate` of a `@bitCast`), two bare literals typed (`comptime_int` does not wrap) and `cb_div`/`cb_rem` for a divisor that can be -1 (Zig's safety check panics on the smallest value over -1); Zig agrees on `integer_overflow` (C and Java) and both `procedural` programs. Fortran's `integer_overflow.java` is wrong: gfortran folds `Integer.MIN_VALUE - 1` in a wider type under `-fno-range-check`.
@@ -296,12 +297,12 @@ registry lists. "Wired" is the programs whose source language the back end takes
 | Go | yes: Java, C and C# (rule sets java, c, csharp) | Java, C, C# | 45 | 18 / 27 / 0 | 0 |
 | Rust | yes: Java, C and C# (rule sets java, c, csharp) | Java, C, C# | 45 | 23 / 22 / 0 | 0 |
 | Pascal | no: Java, C# and C | Java, C#, C | 45 | skipped (no Free Pascal here) | |
-| D | yes: Java, C# and C (rule sets java, csharp, c) | Java, C#, C | 47 | 10 / 37 / 0 | 0 |
-| Fortran | yes: the static part of Java, C# and C | Java, C#, C | 47 | 2 / 44 / 1 | 0 |
-| Ada | yes: the static part of Java, C# and C | Java, C#, C | 47 | 2 / 45 / 0 | 0 |
-| Zig | yes: the static part of Java, C# and C | Java, C#, C | 47 | 3 / 44 / 0 | 0 |
-| Objective-C | yes: Java, C# and C (clang with libobjc2) | Java, C#, C | 47 | 3 / 44 / 0 | 0 |
-| Swift | yes: Java, C# and C (swiftc) | Java, C#, C | 47 | 3 / 44 / 0 | 0 |
+| D | yes: Java, C# and C (rule sets java, csharp, c) | Java, C#, C | 49 | 12 / 37 / 0 | 0 |
+| Fortran | yes: the static part of Java, C# and C | Java, C#, C | 49 | 4 / 44 / 1 | 0 |
+| Ada | yes: the static part of Java, C# and C | Java, C#, C | 49 | 4 / 45 / 0 | 0 |
+| Zig | yes: the static part of Java, C# and C | Java, C#, C | 49 | 6 / 43 / 0 | 0 |
+| Objective-C | yes: Java, C# and C (clang with libobjc2) | Java, C#, C | 49 | 3 / 46 / 0 | 0 |
+| Swift | yes: Java, C# and C (swiftc) | Java, C#, C | 49 | 3 / 46 / 0 | 0 |
 | F# | no: C# and C (the .NET SDK's fsc) | C#, C | 26 | 4 / 22 / 0 | 0 |
 | Kotlin | no: Java and C# (rule set csharp) | Java, C# | 34 | 9 / 25 / 0 | 0 |
 | Scala | no: Java and C# (rule set csharp) | Java, C# | 34 | 11 / 23 / 0 | 0 |

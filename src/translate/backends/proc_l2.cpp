@@ -67,7 +67,9 @@ public:
                 return {{"app.f90", t}};
             }
             case Dialect::Ada: {
-                std::string t = "--  written by CodeBreaker's Ada back end\nwith Ada.Text_IO;\nwith Ada.Command_Line;\n\nprocedure App is\n" + globals +
+                std::string array_types;
+                for (const std::string& e : ada_arrays_) array_types += "    type Arr_" + e + " is array (Natural range <>) of " + e + ";\n    type Ref_" + e + " is access Arr_" + e + ";\n";
+                std::string t = "--  written by CodeBreaker's Ada back end\nwith Ada.Text_IO;\nwith Ada.Command_Line;\nwith Ada.Strings.Unbounded;\nuse Ada.Strings.Unbounded;\n\nprocedure App is\n" + array_types + globals +
                                 "    function Img (X : Long_Long_Integer) return String is\n        S : constant String := Long_Long_Integer'Image (X);\n    begin\n"
                                 "        if S (S'First) = ' ' then\n            return S (S'First + 1 .. S'Last);\n        end if;\n        return S;\n    end Img;\n" +
                                 specs + code + "begin\n" +
@@ -106,6 +108,11 @@ private:
     ir::TypeP ret_;
     bool dummy_ = false;
     bool zig_div_ = false;
+    mutable std::set<std::string> ada_arrays_;   // Ada: the element types that arrays were made of (each has an array type and an access type)
+    int blocks_ = 0;
+    static bool is_array(const ir::TypeP& t) { return t && std::holds_alternative<ir::ArrayType>(t->body); }
+    // Fortran writes the shape after the name
+    std::string vn(const ir::TypeP& t, const std::string& n) const { return fortran() && is_array(t) ? n + "(:)" : n; }
     std::vector<std::string> specs_;       // Ada: each subprogram's specification, as its body has it
 
     static std::string zig_div_text() {
@@ -137,7 +144,7 @@ private:
             "abort", "abs", "abstract", "accept", "access", "aliased", "all", "array", "at", "begin", "body", "constant", "declare", "delay", "delta", "digits", "entry", "exception",
             "for", "generic", "in", "interface", "is", "limited", "loop", "new", "null", "of", "others", "out", "overriding", "package", "pragma", "private", "procedure", "protected",
             "raise", "range", "record", "rem", "renames", "requeue", "reverse", "separate", "some", "subtype", "synchronized", "tagged", "task", "terminate", "type", "until", "when",
-            "with", "xor", "img", "text_io", "put_line", "put", "boolean", "string", "character", "long_long_integer", "short_integer", "short_short_integer", "ada", "command_line",
+            "with", "xor", "img", "text_io", "put_line", "put", "boolean", "string", "character", "long_long_integer", "unbounded_string", "to_unbounded_string", "to_string", "length", "element", "slice", "append", "short_integer", "short_short_integer", "ada", "command_line",
             // Zig
             "addrspace", "align", "allowzero", "anyframe", "anytype", "asm", "async", "await", "break", "callconv", "catch", "comptime", "defer", "enum", "errdefer", "error", "export",
             "extern", "fn", "inline", "linksection", "noalias", "nosuspend", "opaque", "orelse", "packed", "pub", "resume", "struct", "suspend", "switch", "test", "threadlocal", "try",
@@ -235,8 +242,18 @@ private:
             if (ada()) return bits == 8 ? "Short_Short_Integer" : bits == 16 ? "Short_Integer" : bits == 32 ? "Integer" : "Long_Long_Integer";
             return std::string(is_unsigned(p->prim) ? "u" : "i") + std::to_string(bits);
         }
-        if (is_string(t)) decline("a string held in a variable or passed (" + where_ + "): text is written only by print");
-        if (std::holds_alternative<ir::ArrayType>(t->body)) decline("an array (" + where_ + "): not written");
+        if (is_string(t)) return fortran() ? "character(len=:), allocatable" : ada() ? "Unbounded_String" : "[]const u8";
+        if (const auto* arr = std::get_if<ir::ArrayType>(&t->body)) {
+            if (arr->rank != 1 || arr->count) decline("a multi-dimensional or fixed-size array (" + where_ + ")");
+            if (prim_of(arr->elem) == nullptr) decline("an array of objects, strings or arrays (" + where_ + ")");
+            const std::string e = ty(arr->elem);
+            if (fortran()) return e + ", pointer";
+            if (ada()) {
+                ada_arrays_.insert(e);
+                return "Ref_" + e;
+            }
+            return "[]" + e;
+        }
         if (class_type_of(t) != nullptr) decline("the type " + class_type_of(t)->name + " (" + where_ + ")");
         decline("the type " + ir::to_text(*t) + " has no form here");
     }
@@ -284,7 +301,12 @@ private:
             return {std::to_string(*u), true};
         }
         if (std::holds_alternative<double>(l.value)) decline("a floating-point number (" + where_ + ")");
-        if (std::holds_alternative<std::string>(l.value)) decline("text outside a print (" + where_ + ")");
+        if (const auto* text = std::get_if<std::string>(&l.value)) {
+            std::vector<Piece> one(1);
+            one[0].lit = true;
+            one[0].text = *text;
+            return string_value(one);
+        }
         decline("a literal of a kind with no form here (" + where_ + ")");
     }
     Ex expr_of(ir::Node*, const ir::Paren& p) { return expr(p.x); }
@@ -297,6 +319,7 @@ private:
         decline("the name " + n.sym->name + " has no form here (" + where_ + ")");
     }
     Ex expr_of(ir::Node*, const ir::Select& s) {
+        if (s.sym->owner.value_or("") == "System.String" && s.sym->name == "Length") return string_length(expr(s.obj));
         {
             static const std::map<std::pair<std::string, std::string>, std::pair<std::string, int>> limits = {   // (type, 1 maximum / 0 minimum) of the library's constants
                 {{"java.lang.Integer", "MAX_VALUE"}, {"i32", 1}}, {{"java.lang.Integer", "MIN_VALUE"}, {"i32", 0}}, {{"java.lang.Long", "MAX_VALUE"}, {"i64", 1}},
@@ -312,6 +335,45 @@ private:
         }
         if (ir::is<ir::TypeName>(s.obj) && s.sym->is_static) return {mangle(s.sym->name), true};
         decline("the member " + s.sym->name + " has no form here (" + where_ + ")");
+    }
+    Ex string_length(const Ex& o) const {
+        if (zig()) return {"@as(i32, @intCast(" + o.at() + ".len))", true};
+        if (ada()) return {"Length (" + o.code + ")", true};
+        return {"len(" + o.code + ")", true};
+    }
+    Ex expr_of(ir::Node*, const ir::Index& i) {
+        const auto* one = std::get_if<ir::Node*>(&i.index);
+        if (one == nullptr || i.sym || !is_array(i.arr->type)) decline("an index of a kind with no form here (" + where_ + ")");
+        const Ex a = expr(i.arr), k = expr(*one);
+        if (zig()) return {a.at() + "[" + (ir::is<ir::Lit>(*one) ? k.code : "@as(usize, @intCast(" + k.code + "))") + "]", true};
+        return {a.at() + "(" + k.code + ")", true};
+    }
+    Ex expr_of(ir::Node*, const ir::Length& l) {
+        const Ex a = expr(l.arr);
+        if (zig()) return {"@as(i32, @intCast(" + a.at() + ".len))", true};
+        if (ada()) return {"Integer (" + a.at() + "'Length)", true};
+        return {"size(" + a.code + ")", true};
+    }
+    // `new T[n]` and `new T[] {a, b}`: Fortran can only make one as the whole of an assignment (see make_array)
+    Ex expr_of(ir::Node* n, const ir::NewArray& na) {
+        if (na.dims.size() > 1 || prim_of(na.elem) == nullptr) decline("an array of several dimensions or of objects (" + where_ + ")");
+        if (fortran()) decline("an array made inside an expression (" + where_ + "): Fortran allocates it in a statement");
+        const std::string e = ty(na.elem);
+        const bool boolean = prim_of(na.elem)->prim == ir::Prim::Bool;
+        if (ada()) {
+            if (na.init.empty() && !na.dims.empty()) return {"new Arr_" + e + "'(0 .. " + arith("-", expr(na.dims[0]), Ex{"1", true}, false).code + " => " + (boolean ? "False" : "0") + ")", true};
+            std::string items;
+            for (std::size_t k = 0; k < na.init.size(); ++k) items += (k ? ", " : "") + std::to_string(k) + " => " + coerce(expr(na.init[k]), na.init[k]->type, na.elem).code;
+            if (na.init.empty()) return {"new Arr_" + e + "'(1 .. 0 => " + (boolean ? "False" : "0") + ")", true};
+            return {"new Arr_" + e + "'(" + items + ")", true};
+        }
+        const std::string label = "blk" + std::to_string(blocks_++);
+        std::string count = na.init.empty() ? "@as(usize, @intCast(" + expr(na.dims.at(0)).code + "))" : std::to_string(na.init.size());
+        std::string body = label + ": { const t = std.heap.page_allocator.alloc(" + e + ", " + count + ") catch unreachable; ";
+        if (na.init.empty()) body += std::string("@memset(t, ") + (boolean ? "false" : "0") + "); ";
+        for (std::size_t k = 0; k < na.init.size(); ++k) body += "t[" + std::to_string(k) + "] = " + coerce(expr(na.init[k]), na.init[k]->type, na.elem).code + "; ";
+        (void)n;
+        return {body + "break :" + label + " t; }", true};
     }
     Ex expr_of(ir::Node*, const ir::Unary& u) {
         if (u.op == "++" || u.op == "--") decline("an increment whose value is used (" + where_ + ")");
@@ -397,12 +459,25 @@ private:
         const std::string u = "u" + t.substr(1);
         return {"@as(" + t + ", @bitCast(std.math.shr(" + u + ", @as(" + u + ", @bitCast(" + x.code + ")), " + c + ")))", true};
     }
-    Ex expr_of(ir::Node*, const ir::Binary& b) {
+    Ex expr_of(ir::Node* n, const ir::Binary& b) {
         if (b.sym) decline("an operator the program defines (" + where_ + ")");
         if (b.overflow && *b.overflow == ir::Overflow::Trap) decline("checked arithmetic (" + where_ + ")");
         if (b.lift != ir::Lift::None || b.coalesce) decline("a null-propagating operator (" + where_ + ")");
         if (b.op == "<<" || b.op == ">>" || b.op == ">>>") return shift(b);
-        if (is_string(b.left->type) || is_string(b.right->type)) decline("a string operation outside a print (" + where_ + ")");
+        if (is_string(b.left->type) || is_string(b.right->type)) {
+            if (b.op == "+" && is_string(n->type)) {
+                std::vector<Piece> ps;
+                pieces(n, ps);
+                return string_value(ps);
+            }
+            if ((b.op == "==" || b.op == "!=") && is_string(b.left->type) && is_string(b.right->type)) {
+                const Ex l = expr(b.left), r = expr(b.right);
+                const bool eq = b.op == "==";
+                if (zig()) return {std::string(eq ? "" : "!") + "std.mem.eql(u8, " + l.code + ", " + r.code + ")", eq};
+                return {l.at() + (fortran() ? (eq ? " == " : " /= ") : (eq ? " = " : " /= ")) + r.at(), false};
+            }
+            decline("a string operation with no form here (" + where_ + ")");
+        }
         if ((b.op == "&&" || b.op == "||") && fortran() && !pure(b.right)) decline("a " + b.op + " whose right side has effects (" + where_ + "): Fortran does not short-circuit");
         const auto* lp = prim_of(b.left->type);
         const bool boolean = lp != nullptr && lp->prim == ir::Prim::Bool;
@@ -479,6 +554,15 @@ private:
         if (!c.sym) decline("a call with no symbol");
         const std::string owner = c.sym->owner.value_or(""), name = c.sym->name;
         if (owner == "java.io.PrintStream" || owner == "System.Console") decline("a write used as a value (" + where_ + ")");
+        if ((owner == "java.lang.String" || owner == "System.String") && c.target != nullptr) {
+            const Ex o = expr(c.target);
+            if (name == "length") return string_length(o);
+            if (name == "equals" || name == "Equals") {
+                const Ex r = expr(c.args.at(0));
+                if (zig()) return {"std.mem.eql(u8, " + o.code + ", " + r.code + ")", true};
+                return {"(" + o.at() + (fortran() ? " == " : " = ") + r.at() + ")", true};
+            }
+        }
         if (owner.starts_with("System.") || owner.starts_with("java.")) decline("the library member " + owner + "." + name + " has no form here (" + where_ + ")");
         if (c.target != nullptr && !ir::is<ir::TypeName>(c.target)) decline("a call on an object (" + where_ + ")");
         std::string args;
@@ -494,6 +578,7 @@ private:
         Ex ex;
         bool boolean = false;
         bool wide = false;
+        bool str = false;   // a string value (a variable, a call), not a literal
     };
     void pieces(ir::Node* n, std::vector<Piece>& out) {
         if (const auto* p = ir::get<ir::Paren>(n)) return pieces(p->x, out);
@@ -515,8 +600,15 @@ private:
             out.push_back(p);
             return;
         }
+        if (is_string(n->type)) {
+            Piece sp;
+            sp.str = true;
+            sp.ex = expr(n);
+            out.push_back(sp);
+            return;
+        }
         const auto* pr = prim_of(n->type);
-        if (pr == nullptr || is_string(n->type)) decline("a value of that type in text (" + where_ + ")");
+        if (pr == nullptr) decline("a value of that type in text (" + where_ + ")");
         if (pr->prim == ir::Prim::F32 || pr->prim == ir::Prim::F64) decline("a floating-point number in text (" + where_ + ")");
         if (pr->prim == ir::Prim::U16 && (pr->encoding || lang_ == "java")) decline("a character in text (" + where_ + ")");
         if (is_unsigned(pr->prim) && !zig()) decline("an unsigned integer (" + where_ + ")");
@@ -551,6 +643,7 @@ private:
             for (const Piece& p : ps) {
                 std::string item;
                 if (p.lit) item = quoted(p.text, '\'');
+                else if (p.str) item = p.ex.code;
                 else if (p.boolean) item = lang_ == "csharp" ? "trim(merge('True ', 'False', " + p.ex.code + "))" : "trim(merge('true ', 'false', " + p.ex.code + "))";
                 else item = "cb_i(int(" + p.ex.code + ", 8))";
                 t += (t.empty() ? "" : " // ") + item;
@@ -563,6 +656,7 @@ private:
             for (const Piece& p : ps) {
                 std::string item;
                 if (p.lit) item = quoted(p.text, '"');
+                else if (p.str) item = "To_String (" + p.ex.code + ")";
                 else if (p.boolean) item = std::string("(if ") + p.ex.code + (lang_ == "csharp" ? " then \"True\" else \"False\")" : " then \"true\" else \"false\")");
                 else item = "Img (Long_Long_Integer (" + p.ex.code + "))";
                 t += (t.empty() ? "" : " & ") + item;
@@ -584,6 +678,9 @@ private:
                     else if (c >= 0x20 && c != 0x7f) fmt += static_cast<char>(c);
                     else fmt += std::format("\\x{:02x}", c);
                 }
+            } else if (p.str) {
+                fmt += "{s}";
+                args += (args.empty() ? "" : ", ") + p.ex.code;
             } else if (p.boolean) {
                 fmt += "{s}";
                 args += (args.empty() ? "" : ", ") + std::string("if (") + p.ex.code + (lang_ == "csharp" ? ") \"True\" else \"False\"" : ") \"true\" else \"false\"");
@@ -594,6 +691,44 @@ private:
         }
         if (newline) fmt += "\\n";
         return "std.debug.print(\"" + fmt + "\", .{" + args + "});";
+    }
+    // The pieces as one string value: Fortran joins with //, Ada makes an Unbounded_String, Zig formats into an allocation.
+    Ex string_value(const std::vector<Piece>& ps) {
+        if (fortran()) {
+            std::string t;
+            for (const Piece& p : ps) {
+                std::string item;
+                if (p.lit) item = quoted(p.text, '\'');
+                else if (p.str) item = p.ex.code;
+                else if (p.boolean) item = lang_ == "csharp" ? "trim(merge('True ', 'False', " + p.ex.code + "))" : "trim(merge('true ', 'false', " + p.ex.code + "))";
+                else item = "cb_i(int(" + p.ex.code + ", 8))";
+                t += (t.empty() ? "" : " // ") + item;
+            }
+            return {t.empty() ? "''" : t, ps.size() == 1};
+        }
+        if (ada()) {
+            std::string t;
+            for (const Piece& p : ps) {
+                std::string item;
+                if (p.lit) item = "To_Unbounded_String (" + quoted(p.text, '"') + ")";
+                else if (p.str) item = p.ex.code;
+                else if (p.boolean) item = std::string("To_Unbounded_String (if ") + p.ex.code + (lang_ == "csharp" ? " then \"True\" else \"False\")" : " then \"true\" else \"false\")");
+                else item = "To_Unbounded_String (Img (Long_Long_Integer (" + p.ex.code + ")))";
+                t += (t.empty() ? "" : " & ") + item;
+            }
+            return {t.empty() ? "Null_Unbounded_String" : t, ps.size() == 1};
+        }
+        std::string text = print_text(ps, false);   // std.debug.print("fmt", .{args});
+        const std::size_t open = text.find('"'), close = text.rfind("\", .{");
+        const std::string fmt = text.substr(open, close - open + 1);
+        std::string args = text.substr(close + 5);
+        args = args.substr(0, args.rfind("});"));
+        return {"(std.fmt.allocPrint(std.heap.page_allocator, " + fmt + ", .{" + args + "}) catch unreachable)", true};
+    }
+    Ex expr_of(ir::Node* n, const ir::Concat&) {
+        std::vector<Piece> ps;
+        pieces(n, ps);
+        return string_value(ps);
     }
     bool print_call(ir::Node* x) {
         const auto* c = ir::get<ir::Call>(x);
@@ -614,8 +749,23 @@ private:
     std::string assign_text(const ir::Assign& a) {
         if (a.sym) decline("an operator the program defines (" + where_ + ")");
         if (a.overflow && *a.overflow == ir::Overflow::Trap) decline("checked arithmetic (" + where_ + ")");
-        if (!ir::is<ir::Name>(a.target) && !ir::is<ir::Select>(a.target)) decline("an assignment to something that is not a variable (" + where_ + ")");
-        if (ir::is<ir::NewArray>(a.value) || is_string(a.target->type)) decline("an array or string assigned (" + where_ + ")");
+        if (!ir::is<ir::Name>(a.target) && !ir::is<ir::Select>(a.target) && !ir::is<ir::Index>(a.target)) decline("an assignment to something that is not a variable (" + where_ + ")");
+        if (is_string(a.target->type)) {
+            if (a.op && *a.op != "+") decline("a string operator (" + where_ + ")");
+            const Ex target = expr(a.target);
+            Ex value;
+            if (a.op) {
+                std::vector<Piece> ps(1);
+                ps[0].str = true;
+                ps[0].ex = target;
+                pieces(a.value, ps);
+                value = string_value(ps);
+            } else {
+                value = expr(a.value);
+            }
+            return target.code + (zig() || fortran() ? " = " : " := ") + value.code + ";";
+        }
+        if (is_array(a.target->type) && fortran()) return expr(a.target).code + " => " + expr(a.value).code;
         const Ex target = expr(a.target);
         Ex value = expr(a.value);
         if (a.op) {
@@ -660,9 +810,16 @@ private:
         const std::string n = local(l.sym->name);
         const ir::TypeP type = l.type ? l.type : l.sym->type;
         const std::string t = ty(type);
+        if (fortran() && is_array(type)) {
+            const std::string decl = t + " :: " + vn(type, n);
+            if (std::find(decls_.begin(), decls_.end(), decl) == decls_.end()) decls_.push_back(decl);
+            if (const auto* na = l.init != nullptr ? ir::get<ir::NewArray>(l.init) : nullptr) make_array(n, *na);
+            else if (l.init != nullptr) line(n + " => " + expr(l.init).code);
+            return;
+        }
         const std::string init = l.init != nullptr ? coerce(expr(l.init), l.init->type, type).code : "";
         if (zig()) {
-            line("var " + n + ": " + t + " = " + (l.init != nullptr ? init : prim_of(type)->prim == ir::Prim::Bool ? "false" : "0") + ";");
+            line("var " + n + ": " + t + " = " + (l.init != nullptr ? init : is_string(type) ? "\"\"" : is_array(type) ? "undefined" : prim_of(type)->prim == ir::Prim::Bool ? "false" : "0") + ";");
             line("_ = &" + n + ";");
             return;
         }
@@ -670,8 +827,60 @@ private:
         if (std::find(decls_.begin(), decls_.end(), decl) == decls_.end()) decls_.push_back(decl);
         if (l.init != nullptr) line(n + (fortran() ? " = " : " := ") + init + (fortran() ? "" : ";"));
     }
+    // Fortran: `allocate(a(0:n-1))` then the values, for `a = new T[n]` or `a = new T[] {...}`
+    void make_array(const std::string& target, const ir::NewArray& na) {
+        if (na.dims.size() > 1 || prim_of(na.elem) == nullptr) decline("an array of several dimensions or of objects (" + where_ + ")");
+        const bool boolean = prim_of(na.elem)->prim == ir::Prim::Bool;
+        if (na.init.empty()) {
+            line("allocate(" + target + "(0:" + arith("-", expr(na.dims.at(0)), Ex{"1", true}, false).code + "))");
+            line(target + " = " + (boolean ? ".false." : "0"));
+            return;
+        }
+        line("allocate(" + target + "(0:" + std::to_string(na.init.size() - 1) + "))");
+        for (std::size_t k = 0; k < na.init.size(); ++k) line(target + "(" + std::to_string(k) + ") = " + coerce(expr(na.init[k]), na.init[k]->type, na.elem).code);
+    }
+    void stmt_of(ir::Node*, const ir::ForEach& f) {
+        const auto* v = ir::get<ir::Local>(f.var);
+        if (v == nullptr || !is_array(f.iterable->type)) decline("a for-each over something that is not an array (" + where_ + ")");
+        const std::string n = local(v->sym->name);
+        const ir::TypeP et = v->type ? v->type : v->sym->type;
+        const Ex a = expr(f.iterable);
+        if (zig()) {
+            line("for (" + a.code + ") |" + n + "| {");
+            loops_.push_back({false, true});
+            body(f.body);
+            loops_.pop_back();
+            line("}");
+            return;
+        }
+        if (ada()) {
+            line("for " + n + " of " + a.at() + ".all loop");
+            loops_.push_back({false, false});
+            body(f.body);
+            loops_.pop_back();
+            line("end loop;");
+            return;
+        }
+        const std::string k = "cb_k" + std::to_string(blocks_++);
+        decls_.push_back("integer(4) :: " + k);
+        const std::string decl = ty(et) + " :: " + n;
+        if (std::find(decls_.begin(), decls_.end(), decl) == decls_.end()) decls_.push_back(decl);
+        line("do " + k + " = lbound(" + a.code + ", 1), ubound(" + a.code + ", 1)");
+        ++depth_;
+        line(n + " = " + a.code + "(" + k + ")");
+        --depth_;
+        loops_.push_back({false, true});
+        body(f.body);
+        loops_.pop_back();
+        line("end do");
+    }
     void stmt_of(ir::Node*, const ir::ExprStmt& e) {
         ir::Node* x = e.expr;
+        if (const auto* a = ir::get<ir::Assign>(x); a != nullptr && fortran() && !a->op)
+            if (const auto* na = ir::get<ir::NewArray>(a->value)) {
+                make_array(expr(a->target).code, *na);
+                return;
+            }
         if (const auto* a = ir::get<ir::Assign>(x)) {
             emit(assign_text(*a));
             return;
@@ -826,7 +1035,7 @@ private:
         }
         const std::string v = coerce(expr(r.expr), r.expr->type, ret_).code;
         if (fortran()) {
-            line("r_ = " + v);
+            line(is_array(ret_) ? "r_ => " + v : "r_ = " + v);
             line("return");
         } else {
             line("return " + v + ";");
@@ -930,6 +1139,16 @@ private:
         const std::string n = mangle(f.sym->name);
         const ir::TypeP type = f.type ? f.type : f.sym->type;
         const std::string t = ty(type);
+        if (is_string(type)) {
+            if (fortran()) return "    " + t + " :: " + n + "\n";
+            if (ada()) return "    " + n + " : " + t + " := Null_Unbounded_String;\n";
+            return "var " + n + ": " + t + " = \"\";\n";
+        }
+        if (is_array(type)) {
+            if (fortran()) return "    " + t + " :: " + n + "(:) => null()\n";
+            if (ada()) return "    " + n + " : " + t + " := null;\n";
+            return "var " + n + ": " + t + " = undefined;\n";
+        }
         const bool boolean = prim_of(type)->prim == ir::Prim::Bool;
         if (fortran()) return "    " + t + " :: " + n + " = " + (boolean ? ".false." : "0") + "\n";
         if (ada()) return "    " + n + " : " + t + " := " + (boolean ? "False" : "0") + ";\n";
@@ -971,7 +1190,7 @@ private:
             const ir::TypeP type = p->type ? p->type : p->sym->type;
             const bool copy = mutated_.contains(p->sym->name) && !fortran();
             const std::string n = local(p->sym->name);
-            if (fortran()) pdecl.push_back(ty(type) + ", value :: " + n);
+            if (fortran()) pdecl.push_back(is_array(type) ? ty(type) + " :: " + vn(type, n) : is_string(type) ? "character(len=*) :: " + n : ty(type) + ", value :: " + n);
             if (copy) copies.push_back(n);
             if (copy && ada()) decls_.push_back(n + " : " + ty(type) + " := in_" + n);
             if (copy && zig()) {
@@ -984,6 +1203,11 @@ private:
             for (const ir::FieldDecl* f : fields_) {
                 if (f->init == nullptr) continue;
                 where_ = f->sym->name;
+                if (fortran() && is_array(f->type ? f->type : f->sym->type)) {
+                    if (const auto* na = ir::get<ir::NewArray>(f->init)) make_array(mangle(f->sym->name), *na);
+                    else line(mangle(f->sym->name) + " => " + expr(f->init).code);
+                    continue;
+                }
                 line(mangle(f->sym->name) + (fortran() || zig() ? " = " : " := ") + expr(f->init).code + (fortran() ? "" : ";"));
             }
         }
@@ -1004,7 +1228,7 @@ private:
             const std::string name = fn_name(md.name.value_or(""));
             text += pad + "recursive " + (fn ? "function " : "subroutine ") + sig + (fn ? " result(r_)" : "") + "\n";
             for (const std::string& d : pdecl) text += pad + "    " + d + "\n";
-            if (fn) text += pad + "    " + ty(md.ret) + " :: r_\n";
+            if (fn) text += pad + "    " + ty(md.ret) + " :: " + vn(md.ret, "r_") + "\n";
             for (const std::string& d : decls_) text += pad + "    " + d + "\n";
             text += out_ + pad + "end " + (fn ? "function " : "subroutine ") + name + "\n\n";
         } else if (ada()) {

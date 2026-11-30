@@ -6,11 +6,14 @@
 // CB_D_CONFORM=1 runs the whole corpus through the adapters and prints each verdict.
 #include "translate/backends/d_l2.hpp"
 
+#include <algorithm>
 #include <iostream>
 
 #include "base/config.hpp"
 #include "core/arena.hpp"
 #include "core/fs.hpp"
+#include "core/process.hpp"
+#include "translate/backends/toolfind.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
@@ -122,4 +125,50 @@ CB_TEST("translate.d_l2.what_has_no_faithful_form_is_declined_with_its_reason", 
 CB_TEST("translate.d_l2.a_procedural_program_is_written_and_held_to_golden_text", [] {
     const std::string text = sample_text();
     CB_CHECK_EQ(text, cb::fs::read_text(cb::testing::data_path("translate/testdata/d/Sample.d.txt")));
+});
+
+
+// The float-to-text rules: Java's Double.toString and Float.toString and C#'s ToString(), as the helpers the back end writes give them, run with LDC (skipped where it is absent).
+CB_TEST("translate.d_l2.floating_point_text_follows_the_sources_rules", [] {
+    const auto ldc = vl::find_ldc();
+    if (!ldc) return;
+    struct Row {
+        const char* call;
+        const char* expected;
+    };
+    const Row rows[] = {
+        {"cb_jfloat(1.0)", "1.0"}, {"cb_jfloat(0.1)", "0.1"}, {"cb_jfloat(100.0)", "100.0"}, {"cb_jfloat(123456.789)", "123456.789"}, {"cb_jfloat(1.0e7)", "1.0E7"}, {"cb_jfloat(9999999.0)", "9999999.0"},
+        {"cb_jfloat(0.001)", "0.001"}, {"cb_jfloat(0.0001)", "1.0E-4"}, {"cb_jfloat(-2.5)", "-2.5"}, {"cb_jfloat(-0.0)", "-0.0"}, {"cb_jfloat(0.0)", "0.0"}, {"cb_jfloat(1.5e300)", "1.5E300"},
+        {"cb_jfloat(double.nan)", "NaN"}, {"cb_jfloat(double.infinity)", "Infinity"}, {"cb_jfloat(0.1f)", "0.1"}, {"cb_jfloat(3.4028235e38f)", "3.4028235E38"}, {"cb_jfloat(16777216.0f)", "1.6777216E7"},
+        {"cb_cfloat(1.0)", "1"}, {"cb_cfloat(0.1)", "0.1"}, {"cb_cfloat(123456.789)", "123456.789"}, {"cb_cfloat(1.0e15)", "1E+15"}, {"cb_cfloat(123456789012345.0)", "123456789012345"},
+        {"cb_cfloat(0.0001)", "0.0001"}, {"cb_cfloat(0.00001)", "1E-05"}, {"cb_cfloat(-2.5)", "-2.5"}, {"cb_cfloat(1.5e300)", "1.5E+300"}, {"cb_cfloat(double.nan)", "NaN"}, {"cb_cfloat(0.1f)", "0.1"}};
+    const std::string nl = "\n", cr = "\r";
+    std::string body, expected;
+    for (const Row& r : rows) {
+        body += std::string("    writeln(") + r.call + ");" + nl;
+        expected += std::string(r.expected) + nl;
+    }
+    const stdfs::path dir = cb::testing::data_path("../work/d-float-test");
+    stdfs::remove_all(dir);
+    cb::fs::make_dirs(dir);
+    cb::fs::write_text(dir / "app.d", "import std.stdio;" + nl + "import std.conv;" + nl + "import std.string;" + nl + nl + vl::float_helpers() + "void main() {" + nl + body + "}" + nl);
+    cb::fs::write_text(dir / "build.cmd", "@echo off" + cr + nl + "call \"" + cb::fs::to_text(cb::translate::backends::toolfind::vcvars()) + "\" >nul 2>&1" + cr + nl + "\"" + cb::fs::to_text(*ldc) +
+                                              "\" -O0 -of=app.exe app.d" + cr + nl);
+    cb::process::ProcessSpec build;
+    build.argv = {"cmd.exe", "/c", cb::fs::to_text(dir / "build.cmd")};
+    build.cwd = dir;
+    build.err = cb::process::Capture::Merge;
+    const cb::process::ProcessResult b = cb::process::run(build);
+    if (!stdfs::exists(dir / "app.exe")) {
+        cb::testing::record_failure(__FILE__, __LINE__, std::string("ldc2: ") + std::string(cb::as_text(b.out)));
+        return;
+    }
+    cb::process::ProcessSpec go;
+    go.argv = {cb::fs::to_text(dir / "app.exe")};
+    go.env["PATH"] = cb::fs::to_text(ldc->parent_path()) + ";" + cb::fs::get_env("PATH").value_or("");
+    const cb::process::ProcessResult ran = cb::process::run(go);
+    std::string out(cb::as_text(ran.out));
+    out.erase(std::remove(out.begin(), out.end(), '\r'), out.end());
+    CB_CHECK_EQ(out, expected);
+    stdfs::remove_all(dir);
 });
