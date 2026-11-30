@@ -213,11 +213,10 @@ A Swift or Objective-C program the detector finds names the `swift`/`objc` back 
 the program's (or `toString`, `equals`, `hashCode`) is `override`, statics live in a `companion object` (`@JvmStatic`), `new T(a)` is `T(a)`, `==` on references is `===`, the bit operators are `shl`, `shr`, `ushr`,
 `and`, `or`, `xor`, `inv()`; no number is converted by Kotlin itself (an operand, argument, assigned or returned value is converted to the type Java gave it, a char is a number only through `.code`); a counted
 `for` that does not assign its variable is `for (i in a until b)`, any other is a `while`; a parameter the body assigns is copied into a `var` of its name; a call that passes an array to a vararg is spread (`*a`).
-**Refusals**: a null where Kotlin's types forbid it, anonymous and local classes, inner classes that reach their outer instance, try-with-resources, synchronized, a switch that falls through, an assignment or
-increment used as a value, a `continue` in a `for` that has an update, a labelled block that is not a loop, generics of the program, lambdas with statements, `String.split`, `String.indexOf` of a character code,
+**Refusals**: a null where Kotlin's types forbid it, anonymous and local classes, inner classes that reach their outer instance, try-with-resources, synchronized, a switch that falls through, an assignment used as a value (an increment is written: Kotlin's own `x++` and `++x`), a `continue` in a `for` that has an update, a labelled block that is not a loop, generics of the program, lambdas with statements, `String.split`, `String.indexOf` of a character code,
 records and the C# the rule set does not carry (structs, delegates, `using`, unsigned integers, `String.Join`/`Compare`). **Proved by running**: kotlinc 2.4.21 (the project's `toolchains/kotlin`, found from the working
-folder upwards; `CB_KOTLINC` or the PATH override it) builds the files with `-include-runtime` and the JVM runs `MainKt`. `translate conform --backend kotlin`: 9 agree (`inheritance`, `virtual_dispatch`,
-`exceptions`, `integer_widths`, `integer_overflow`, `floating_point`, `varargs`, `recursion`, `procedural`, all from Java), 25 are refused, none wrong, none fail to compile (the C# programs of the conformance corpus are all refused by the rule set or the
+folder upwards; `CB_KOTLINC` or the PATH override it) builds the files with `-include-runtime` and the JVM runs `MainKt`. `translate conform --backend kotlin`: 11 agree (`inheritance`, `virtual_dispatch`,
+`exceptions`, `integer_widths`, `integer_overflow`, `floating_point`, `varargs`, `globals`, `recursion`, `procedural` from Java, `nested_static` from C#), 23 are refused, none wrong, none fail to compile (the C# programs of the conformance corpus are all refused by the rule set or the
 back end). `translate.kotlin_l2.*`: golden text (control, numbers, text, errors, shapes, calc, mix, names, zoo, bank), the conformance rows, and the C# programs of `tests/translate/corpus` built
 with kotlinc and run beside the C# run (`the_csharp_programs_are_built_with_kotlinc_and_agree`: numbers, text, errors and shapes agree; control is refused: an array of objects made by size). **Run**: `codebreaker translate conform --backend kotlin
 [--details]`; `CB_KEEP_SRC=<folder>` keeps the Kotlin written. **Detector**: a class file with `Lkotlin/Metadata;` or `kotlin/jvm/internal/Intrinsics` names the `kotlin` back end (`signatures.txt`).
@@ -226,11 +225,11 @@ with kotlinc and run beside the C# run (`the_csharp_programs_are_built_with_kotl
 refused) whose parameters are named apart from the fields (`_x`) and whose body statements follow the field declarations; an interface is a `trait`; statics and nested classes live in the companion `object`
 (`Outer.Inner`); `x++` is `x += 1`; a char is a number only through `.toInt`; `==` on references is `eq`; do-while is `while ({ body; cond }) ()`, a loop with a `break` or a `continue` is wrapped in
 `scala.util.boundary` (both together are refused); a switch is `match`; a parameter the body assigns is copied into a `var`; an array passed to a vararg is spread (`a*`); a bare block after a call is
-closed with `;` so Scala does not read it as an anonymous class body. **Refusals**: anonymous and inner classes, try-with-resources, synchronized, a falling-through switch, an assignment used as a value,
+closed with `;` so Scala does not read it as an anonymous class body. **Refusals**: anonymous and inner classes, try-with-resources, synchronized, a falling-through switch, an assignment used as a value (an increment of a variable or field is a block that steps it and gives the old or new value),
 several constructors, generics, lambdas with statements, labelled break/continue, a class named like a Scala type (`Unit`, `Int` ...), and the library members the rule set has no word for (`String.Compare`).
 **Proved by running**: Scala 3.10.1 (the project's `toolchains/scala`; `CB_SCALAC` or the PATH override it; `-color:never`) compiles the files and the JVM runs the main object beside the Scala library jar.
-`translate conform --backend scala`: 11 agree (`inheritance`, `exceptions`, `integer_widths`, `integer_overflow`, `floating_point`, `strings`, `arrays_dynamic`, `arrays_multidim`, `varargs`, `recursion`,
-`procedural`, all from Java), 23 are refused, none wrong, none fail to compile; `translate.scala_l2.*`: golden text and the C# programs of `tests/translate/corpus` built with scalac and run beside the C# run (`the_csharp_programs_are_built_with_scalac_and_agree`: numbers, text, errors
+`translate conform --backend scala`: 13 agree (`inheritance`, `exceptions`, `integer_widths`, `integer_overflow`, `floating_point`, `strings`, `arrays_dynamic`, `arrays_multidim`, `varargs`, `globals`, `recursion`,
+`procedural` from Java, `nested_static` from C#), 21 are refused, none wrong, none fail to compile; `translate.scala_l2.*`: golden text and the C# programs of `tests/translate/corpus` built with scalac and run beside the C# run (`the_csharp_programs_are_built_with_scalac_and_agree`: numbers, text, errors
 and shapes agree; control is refused: a for with both a break and a continue). **Run**:
 `codebreaker translate conform --backend scala [--details]`; `CB_KEEP_SRC=<folder>` keeps the Scala written. **Detector**: a class file with `scala/reflect/ScalaSignature` (or `scala/Predef$`,
 `ScalaInlineInfo`) names the `scala` back end (`signatures.txt`).
@@ -314,8 +313,8 @@ registry lists. "Wired" is the programs whose source language the back end takes
 | Objective-C | yes: Java, C# and C (clang with libobjc2) | Java, C#, C | 49 | 3 / 46 / 0 | 0 |
 | Swift | yes: Java, C# and C (swiftc) | Java, C#, C | 49 | 3 / 46 / 0 | 0 |
 | F# | no: C# and C (the .NET SDK's fsc) | C#, C | 26 | 4 / 22 / 0 | 0 |
-| Kotlin | no: Java and C# (rule set csharp) | Java, C# | 34 | 9 / 25 / 0 | 0 |
-| Scala | no: Java and C# (rule set csharp) | Java, C# | 34 | 11 / 23 / 0 | 0 |
+| Kotlin | no: Java and C# (rule set csharp) | Java, C# | 34 | 11 / 23 / 0 | 0 |
+| Scala | no: Java and C# (rule set csharp) | Java, C# | 34 | 13 / 21 / 0 | 0 |
 
 Fixed since the first run (each is a conform case that turned to agrees, and `translate.conform.the_fixed_miscompiles_agree` keeps them there):
 

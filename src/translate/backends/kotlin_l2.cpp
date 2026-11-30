@@ -924,7 +924,11 @@ private:
     }
 
     std::string unary(ir::Node* n, const ir::Unary& u) {
-        if (u.op == "++" || u.op == "--") decline("an increment used as a value");
+        if (u.op == "++" || u.op == "--") {   // Kotlin has both forms as expressions, on a variable, a field or an element
+            ir::Node* place = strip(u.x);
+            if (!ir::is<ir::Name>(place) && !ir::is<ir::Select>(place) && !ir::is<ir::Index>(place)) decline("an increment of something that is not a variable, a field or an element");
+            return "(" + (u.postfix ? expr(u.x) + u.op : u.op + expr(u.x)) + ")";
+        }
         const std::string x = expr(u.x);
         if (u.op == "!") return "(!" + x + ")";
         if (u.op == "~") return "(" + conv(x, strip(u.x)->type, n->type) + ").inv()";

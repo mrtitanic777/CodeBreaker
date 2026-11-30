@@ -16,12 +16,12 @@ abstract class Shape : Corpus.Shapes.IShape {
     private fun setId(`value`: Int) {
         this._Id = `value`
     }
-    abstract fun getName(): String
+    abstract override fun getName(): String
     protected constructor() {
         Corpus.Shapes.Shape.made++
         this.setId(Corpus.Shapes.Shape.made)
     }
-    abstract fun Area(): Int
+    abstract override fun Area(): Int
     open fun Describe(): String {
         return (this.getName() + "#" + this.getId() + " area=" + Area())
     }

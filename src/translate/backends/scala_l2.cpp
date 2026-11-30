@@ -862,7 +862,20 @@ private:
     }
 
     std::string unary(ir::Node* n, const ir::Unary& u) {
-        if (u.op == "++" || u.op == "--") decline("an increment used as a value");
+        if (u.op == "++" || u.op == "--") {   // Scala has neither form: a block steps the variable and gives the old or the new value
+            ir::Node* place = strip(u.x);
+            const auto* sel = ir::get<ir::Select>(place);
+            const bool simple = ir::is<ir::Name>(place) || (sel != nullptr && (sel->obj == nullptr || ir::is<ir::This>(sel->obj) || ir::is<ir::TypeName>(sel->obj) || ir::is<ir::Name>(sel->obj)));
+            if (!simple) decline("an increment of something that is not a variable or a field");
+            const std::string p = expr(u.x);
+            const ir::TypeP t = place->type;
+            const std::string op = u.op == "++" ? "+" : "-";
+            std::string step;
+            if (is_char(numeric_of(t))) step = p + " = (" + p + " " + op + " 1).toChar";
+            else if (rank_of(t) == 3 && !prim_name_is_int(t)) step = p + " = (" + p + " " + op + " 1)." + conv_name(prim_of(numeric_of(t))->prim);
+            else step = p + " " + op + "= 1";
+            return u.postfix ? "({ val __v = " + p + "; " + step + "; __v })" : "({ " + step + "; " + p + " })";
+        }
         const std::string x = expr(u.x);
         if (u.op == "!") return "(!" + x + ")";
         if (u.op == "~") return "(~" + conv(x, strip(u.x)->type, n->type) + ")";
