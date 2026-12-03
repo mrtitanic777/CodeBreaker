@@ -74,7 +74,7 @@ version and a minor version at least the headers' is compatible.
 
 `cb.h` · function · since 0.1
 
-The version of the library that is loaded, as text ("0.1.0").
+The version of the library that is loaded, as text ("major.minor.patch").
 
 ```c
 const char* cb_version_string(void);
@@ -291,14 +291,14 @@ cb_status cb_cancel_create(cb_cancel** out);
 
 `cb.h` · function · since 0.2
 
-Ask every call that was given this token to stop. A call sees it at its next step and returns
+Ask every call that was given this token to stop.
 
 ```c
 void cb_cancel_request(cb_cancel* cancel);
 ```
 
-CB_ERROR_CANCELLED; what it finished before is kept (the decompiler's and the judge's results stay in the state folder, so asking
-again goes on from there). The token stays cancelled.
+A call sees it at its next step and returns CB_ERROR_CANCELLED; what it finished before is kept (the decompiler's and the
+judge's results stay in the state folder, so asking again goes on from there). The token stays cancelled.
 
 | Parameter | |
 |---|---|
@@ -352,14 +352,14 @@ void cb_cancel_free(cb_cancel* cancel);
 
 `cb.h` · callback · since 0.2
 
-Told how far a long call is. `step` names what it is doing ("decompile", "build", "judge", "analyze"); `done` of
+Told how far a long call is.
 
 ```c
 typedef int (*cb_progress_fn)(void* user, const char* step, uint64_t done, uint64_t total);
 ```
 
-`total` are counted in that step's own units (functions, files); total is 0 when it is not known. Return 0 to go on, anything else
-to stop the call as cb_cancel_request would.
+`step` names what it is doing ("decompile", "build", "judge", "analyze"); `done` of `total` are counted in that step's own units
+(functions, files); total is 0 when it is not known. Return 0 to go on, anything else to stop the call as cb_cancel_request would.
 
 ## cb_work
 

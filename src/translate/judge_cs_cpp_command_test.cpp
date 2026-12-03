@@ -151,7 +151,7 @@ CB_TEST("translate.judge_cs_cpp.a_program_that_throws_and_catches_agrees", [] {
 });
 
 // Every program of the C# corpus (and the two written for this back end: tests/translate/corpus/csharp_cpp) lowers, writes, compiles and agrees;
-// the scoreboard in docs/TRANSLATOR_DESIGN.md lists each one's row.
+// docs/design/translator.md, "C# to C++17" says what each program exercises.
 CB_TEST("translate.judge_cs_cpp.the_corpus_programs_agree", [] {
     const JcctTools tools = jcct_tools();
     if (!tools.ok()) return;

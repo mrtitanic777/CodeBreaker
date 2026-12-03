@@ -5,7 +5,7 @@
 //
 // One-shot functions take a ByteView and return the digest as a fixed-size array; Hasher streams big inputs.
 // `to_hex` renders any byte range as lowercase hex. Modular exponentiation for the Xbox formats is NOT here:
-// it lives in cb::crypto::bignum inside formats/xbox (docs/CPP_DESIGN.md 3.4).
+// it lives in cb::crypto::bignum inside formats/xbox (docs/development/cpp-guide.md, section 4).
 #pragma once
 
 #include <array>

@@ -1,5 +1,5 @@
 # cb_wcc_i86, cb_wcc_386: OpenWatcom's C compilers, wcc (16-bit x86 code) and wcc386 (32-bit), built from their own source as
-# libraries of codebreaker.exe (docs/BUILTIN_ENGINES_PLAN.md item 5, the route x86link took: the source first, identical by
+# libraries of codebreaker.exe (docs/design/engines.md, "Built-in engines", the route x86link took: the source first, identical by
 # construction, then made CodeBreaker's over time). work/x86cc/vendor_cc.py copied the files (each at its path under OpenWatcom's
 # bld/: the objects of wccd.dll / wccd386.dll, from their link maps) and each target's generated headers into generated/<t>/,
 # with cbnames.h: every global of that compiler renamed wcci86_* / wcc386_*, force-included, so both compilers and wlink link

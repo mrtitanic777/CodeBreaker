@@ -102,8 +102,8 @@ CB_API void cb_binary_close(cb_binary* binary);
  */
 CB_API const char* cb_binary_path(const cb_binary* binary);
 
-/** cb_binary_format: what the file is: "PE", "NE", "LE", "LX", "W3", "MZ" for an executable, else the format line of what it was
- * identified as ("NES ROM", "Xbox 360 XEX" ...).
+/** cb_binary_format: what the file is: "PE", "NE", "LE", "LX", "W3" or "MZ" for an executable.
+ * Any other file CodeBreaker identified gives the format line of what it was ("NES ROM", "Xbox 360 XEX" ...).
  * @return a string the binary owns; "" when the file is not one CodeBreaker knows, or for a NULL binary.
  * @since 0.1
  */
@@ -254,7 +254,7 @@ typedef enum cb_symbol_kind {
 } cb_symbol_kind;
 
 /** cb_symbol: a name the file gives a place: what a disassembly or a debugger shows for an address.
- * @field name the name ("LZCopy", "GetProcAddress", "entry"); an import or export by ordinal only is "#<ordinal>".
+ * @field name the name ("LZCopy", "GetProcAddress", "entry"); an import or export by ordinal only is `#<ordinal>`.
  * @field module the module an import comes from ("KERNEL32.dll"); NULL for the others.
  * @field address the place; style CB_ADDRESS_NONE when it has none.
  * @field kind a cb_symbol_kind.
@@ -290,8 +290,8 @@ CB_API const cb_symbol* cb_binary_symbols(const cb_binary* binary, size_t* count
  */
 CB_API cb_status cb_binary_analyze(cb_binary* binary, const cb_work* work, size_t* found);
 
-/** cb_binary_function_count: how many functions the binary lists: its entry point and the exports that are code, and after
- * cb_binary_analyze the functions it found.
+/** cb_binary_function_count: how many functions the binary lists.
+ * Its entry point and the exports that are code, and after cb_binary_analyze the functions it found.
  * @return the count; 0 for a NULL binary.
  * @since 0.1
  */
@@ -314,8 +314,9 @@ CB_API const cb_function* cb_binary_function(const cb_binary* binary, size_t ind
  */
 CB_API cb_status cb_binary_function_find(const cb_binary* binary, const char* name, const cb_function** out);
 
-/** cb_binary_function_at: the function that starts at an address: one the binary lists, else a new one named sub_<address>, added to
- * the binary (it is not counted by cb_binary_function_count until cb_binary_analyze finds it).
+/** cb_binary_function_at: the function that starts at an address.
+ * One the binary lists, else a new one named `sub_<address>`, added to the binary (it is not counted by cb_binary_function_count
+ * until cb_binary_analyze finds it).
  * @param binary the binary.
  * @param address where the function starts.
  * @param out receives the function (owned by the binary).

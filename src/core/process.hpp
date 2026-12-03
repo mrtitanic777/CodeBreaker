@@ -13,7 +13,7 @@
 //                                     .err = Capture::Merge, .timeout = std::chrono::minutes(5)});
 //     std::string log = text::from_latin1(r.out);
 //
-// See docs/CPP_DESIGN.md 3.10.
+// See docs/development/cpp-guide.md, section 10.
 #pragma once
 
 #include <chrono>

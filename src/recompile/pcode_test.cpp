@@ -1,6 +1,6 @@
 // cb-unity: alone (file-local names that other files in a batch also use)
 // The recompiler's input: an Xbox 360 instruction's p-code, as data, from the description the decompiler lifts and the emulator runs
-// (ppc_64_xenon_be.sla), through sleigh::Reader::pcode. Step 1 of docs/RECOMPILER.md: the one translator writes C++ from these
+// (ppc_64_xenon_be.sla), through sleigh::Reader::pcode. Step 1 of docs/xbox360/recompiler.md: the one translator writes C++ from these
 // operations, so what they say for each kind of instruction (arithmetic, a load, a store with update, a compare, the branches and calls,
 // a VMX128 operation) is checked here, and each is checked against the emulator running the same word.
 #include <cstdint>

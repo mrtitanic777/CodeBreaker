@@ -1,6 +1,6 @@
 # The CodeBreaker SDK reference
 
-Made from the comments of `include/cb` by `tools\sdk\reference.cmd` (src/sdk/reference.cpp); do not edit these pages, edit the headers. The design is [docs/SDK_DESIGN.md](../../SDK_DESIGN.md); the samples are in [samples/](../../../samples/).
+Made from the comments of `include/cb` by `tools\sdk\reference.cmd` (src/sdk/reference.cpp); do not edit these pages, edit the headers. The guide and the rules are in [docs/sdk/README.md](../README.md); the samples are in [samples/](../../../samples/).
 
 ## Headers
 
@@ -43,10 +43,10 @@ Made from the comments of `include/cb` by `tools\sdk\reference.cmd` (src/sdk/ref
 | [cb_binary_close](functions/cb_binary_close.md) | function | binary.h | 0.1 | Free a binary, its functions and every record and string it gave. |
 | [cb_binary_entry](functions/cb_binary_entry.md) | function | binary.h | 0.1 | Where the program starts. |
 | [cb_binary_exports](functions/cb_binary_exports.md) | function | binary.h | 0.1 | Everything the binary exports, in the order of its export table. |
-| [cb_binary_format](functions/cb_binary_format.md) | function | binary.h | 0.1 | What the file is: "PE", "NE", "LE", "LX", "W3", "MZ" for an executable, else the format line of what it was |
+| [cb_binary_format](functions/cb_binary_format.md) | function | binary.h | 0.1 | What the file is: "PE", "NE", "LE", "LX", "W3" or "MZ" for an executable. |
 | [cb_binary_function](functions/cb_binary_function.md) | function | binary.h | 0.1 | One of the binary's functions, in address order. |
-| [cb_binary_function_at](functions/cb_binary_function_at.md) | function | binary.h | 0.1 | The function that starts at an address: one the binary lists, else a new one named sub_<address>, added to |
-| [cb_binary_function_count](functions/cb_binary_function_count.md) | function | binary.h | 0.1 | How many functions the binary lists: its entry point and the exports that are code, and after |
+| [cb_binary_function_at](functions/cb_binary_function_at.md) | function | binary.h | 0.1 | The function that starts at an address. |
+| [cb_binary_function_count](functions/cb_binary_function_count.md) | function | binary.h | 0.1 | How many functions the binary lists. |
 | [cb_binary_function_find](functions/cb_binary_function_find.md) | function | binary.h | 0.1 | The function with this name (an export's name, "entry"), compared exactly. |
 | [cb_binary_image_base](functions/cb_binary_image_base.md) | function | binary.h | 0.1 | Where the executable asks to be loaded (a PE's image base); 0 for a format without one. |
 | [cb_binary_imports](functions/cb_binary_imports.md) | function | binary.h | 0.1 | Every function the binary imports, module by module, in the order the file lists them. |
@@ -61,7 +61,7 @@ Made from the comments of `include/cb` by `tools\sdk\reference.cmd` (src/sdk/ref
 | [cb_cancel](cb_h.md#cb_cancel) | type | cb.h | 0.2 | A token that asks long calls to stop. Opaque; cb_cancel_create makes one, cb_cancel_free frees it. |
 | [cb_cancel_create](functions/cb_cancel_create.md) | function | cb.h | 0.2 | A new token, not yet asking anything to stop. |
 | [cb_cancel_free](functions/cb_cancel_free.md) | function | cb.h | 0.2 | Free a token. |
-| [cb_cancel_request](functions/cb_cancel_request.md) | function | cb.h | 0.2 | Ask every call that was given this token to stop. A call sees it at its next step and returns |
+| [cb_cancel_request](functions/cb_cancel_request.md) | function | cb.h | 0.2 | Ask every call that was given this token to stop. |
 | [cb_cancel_requested](functions/cb_cancel_requested.md) | function | cb.h | 0.2 | Whether cb_cancel_request was called on the token. |
 | [cb_cpu](emulate_h.md#cb_cpu) | type | emulate.h | 0.3 | One emulated processor with its memory. Opaque; cb_cpu_create makes one, cb_cpu_free frees it. |
 | [cb_cpu_arch](functions/cb_cpu_arch.md) | function | emulate.h | 0.3 | The name of the processor the CPU is. |
@@ -82,7 +82,7 @@ Made from the comments of `include/cb` by `tools\sdk\reference.cmd` (src/sdk/ref
 | [cb_cpu_trace](functions/cb_cpu_trace.md) | function | emulate.h | 0.3 | Be told of each instruction as it runs. A trace makes a run go one instruction at a time (slower). |
 | [cb_cpu_trace_fn](emulate_h.md#cb_cpu_trace_fn) | callback | emulate.h | 0.3 | Told after each instruction runs, with its address (cb_cpu_pc is then the next one's). |
 | [cb_cpu_watch_writes](functions/cb_cpu_watch_writes.md) | function | emulate.h | 0.3 | Be told of each write to memory (an I/O port, a screen, a variable). The write still goes to memory. |
-| [cb_cpu_write_fn](emulate_h.md#cb_cpu_write_fn) | callback | emulate.h | 0.3 | Told of each write an instruction makes to memory: the space as the description names it ("RAM", "ram", |
+| [cb_cpu_write_fn](emulate_h.md#cb_cpu_write_fn) | callback | emulate.h | 0.3 | Told of each write an instruction makes to memory. |
 | [cb_decompile_options](decompile_h.md#cb_decompile_options) | type | decompile.h | 0.1 | How a decompile call works. Make one with CB_DECOMPILE_OPTIONS_INIT. |
 | [cb_decompiler_check](functions/cb_decompiler_check.md) | function | decompile.h | 0.1 | Whether the decompiler can run: its program and its processor descriptions are where the data root says. |
 | [cb_disasm](functions/cb_disasm.md) | function | disasm.h | 0.1 | Read instructions from bytes. |
@@ -114,7 +114,7 @@ Made from the comments of `include/cb` by `tools\sdk\reference.cmd` (src/sdk/ref
 | [cb_l2_node_kind](functions/cb_l2_node_kind.md) | function | l2.h | 0.3 | The node's kind as L2 spells it ("MethodDecl", "Block", "If", "Binary", "Call", "Name", "Literal" ...). |
 | [cb_l2_node_line](functions/cb_l2_node_line.md) | function | l2.h | 0.3 | The line of the source the node is on (a front end that reads source), or 0 when it has none (a decompiled function). |
 | [cb_l2_node_name](functions/cb_l2_node_name.md) | function | l2.h | 0.3 | The name the node declares or uses: a function's, a parameter's, a local's, a called function's, a field's. |
-| [cb_l2_node_type](functions/cb_l2_node_type.md) | function | l2.h | 0.3 | The type of an expression (or of what a declaration declares, where L2 keeps one on the node), as L2 writes it |
+| [cb_l2_node_type](functions/cb_l2_node_type.md) | function | l2.h | 0.3 | The type of an expression, as L2 writes it ("i32", "u8*", "void"). |
 | [cb_l2_open_function](functions/cb_l2_open_function.md) | function | l2.h | 0.3 | The L2 document the decompiler made of one function: the tree its C is written from. |
 | [cb_l2_read](functions/cb_l2_read.md) | function | l2.h | 0.3 | An L2 document from its JSON text (what cb_l2_write gives, or any front end of CodeBreaker writes). |
 | [cb_l2_root](functions/cb_l2_root.md) | function | l2.h | 0.3 | The document's root node (for a decompiled function, its declaration). |
@@ -125,7 +125,7 @@ Made from the comments of `include/cb` by `tools\sdk\reference.cmd` (src/sdk/ref
 | [cb_module_decompile](functions/cb_module_decompile.md) | function | decompile.h | 0.1 | Every function of a binary as the text of one .c file. |
 | [cb_module_info](decompile_h.md#cb_module_info) | type | decompile.h | 0.1 | What cb_module_decompile made. |
 | [cb_module_judge](functions/cb_module_judge.md) | function | judge.h | 0.3 | Judge every function of a binary, or read what the store kept of an earlier run. |
-| [cb_progress_fn](cb_h.md#cb_progress_fn) | callback | cb.h | 0.2 | Told how far a long call is. `step` names what it is doing ("decompile", "build", "judge", "analyze"); `done` of |
+| [cb_progress_fn](cb_h.md#cb_progress_fn) | callback | cb.h | 0.2 | Told how far a long call is. |
 | [cb_register](emulate_h.md#cb_register) | type | emulate.h | 0.3 | One register of a CPU. |
 | [cb_resource](binary_h.md#cb_resource) | type | binary.h | 0.2 | One resource of a PE or an NE (a dialog, an icon, the version information ...). |
 | [cb_section](binary_h.md#cb_section) | type | binary.h | 0.1 | A section of a PE, a segment of an NE, an object of an LE, the program of a DOS file. |
@@ -149,5 +149,5 @@ Made from the comments of `include/cb` by `tools\sdk\reference.cmd` (src/sdk/ref
 | [cb_verdict](judge_h.md#cb_verdict) | type | judge.h | 0.3 | What the judge said of one function. |
 | [cb_verdict_class](judge_h.md#cb_verdict_class) | enum | judge.h | 0.3 | What the judge found of a function, best first. |
 | [cb_version](functions/cb_version.md) | function | cb.h | 0.1 | The version of the library that is loaded, as CB_SDK_MAKE_VERSION makes it. |
-| [cb_version_string](functions/cb_version_string.md) | function | cb.h | 0.1 | The version of the library that is loaded, as text ("0.1.0"). |
+| [cb_version_string](functions/cb_version_string.md) | function | cb.h | 0.1 | The version of the library that is loaded, as text ("major.minor.patch"). |
 | [cb_work](cb_h.md#cb_work) | type | cb.h | 0.2 | How a long call reports and stops. Make one with CB_WORK_INIT and set what you need. |

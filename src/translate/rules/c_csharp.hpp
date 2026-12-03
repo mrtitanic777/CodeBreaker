@@ -1,4 +1,4 @@
-// translate/rules/c_csharp.hpp -- the rule set c of the C# back end (docs/EMIT_ALL_LANGUAGES.md, part 1): the units the clang front end makes of a C program
+// translate/rules/c_csharp.hpp -- the rule set c of the C# back end (docs/design/languages.md, part 1): the units the clang front end makes of a C program
 // restated as C#-shaped L2, which the back end's plain lowering (dotnet/decompiler/csharp/l2_syntax_builder) writes.
 //
 //     Arena arena;

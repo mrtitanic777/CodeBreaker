@@ -7,7 +7,7 @@
 //
 // The judge's path explorer follows what an instruction does to the values made from a function's inputs. What an
 // instruction does is already written down once, and checked against the processor instruction by instruction
-// (docs/SLEIGH_VERIFY.md): the specification the decompiler lifts with. So the explorer asks for the same p-code --
+// (docs/design/decompiler.md, "Checking the SLEIGH descriptions"): the specification the decompiler lifts with. So the explorer asks for the same p-code --
 // decompile/engine/pcodecheck.cc in its lift mode, one long-running process per Lifter, every instruction lifted
 // once (kept by its bytes and offset).
 //

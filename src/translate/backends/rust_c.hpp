@@ -1,4 +1,4 @@
-// translate/backends/rust_c.hpp -- the Rust back end's rule set for C (docs/EMIT_ALL_LANGUAGES.md; rust.hpp picks it for a unit of the C front end).
+// translate/backends/rust_c.hpp -- the Rust back end's rule set for C (docs/design/languages.md, part 1; rust.hpp picks it for a unit of the C front end).
 //
 // A whole C program from L2 -- what the clang front end lowers, or the decompiler's L2, which is C-like: fixed-width integers, structs, unions, arrays,
 // pointers, gotos -- as one Rust source file on the runtime config/translate/runtime/rust_c/crt.rs (which the program includes by path), in the faithful tier

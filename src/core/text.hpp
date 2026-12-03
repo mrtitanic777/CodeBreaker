@@ -5,7 +5,7 @@
 // know about code points are display_width and utf8_prefix (terminal columns, truncating a display string).
 // Text that came out of a binary is decoded once, at the reader, with from_latin1 / from_cp437 / from_cp1252 /
 // from_utf16le, and re-encoded by the matching to_* only where bytes are written back to a binary.
-// See docs/CPP_DESIGN.md 3.2.
+// See docs/development/cpp-guide.md, section 2.
 #pragma once
 
 #include <charconv>

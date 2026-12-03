@@ -4,7 +4,7 @@
 //     for (const emit::File& f : w.files) ...     // ppc_config.h, ppc_context.h, ppc_recomp_shared.h, ppc_func_mapping.cpp, ppc_recomp.N.cpp
 //
 // What XenonRecomp did with the TOML configuration recompile/config wrote for it, the driver does with config::Title itself
-// (docs/RECOMPILER.md, step 4): the image as the program loads it (its import thunks as the runtime calls them), the configuration's
+// (docs/xbox360/recompiler.md, step 4): the image as the program loads it (its import thunks as the runtime calls them), the configuration's
 // facts (config::configure: the save/restore helpers, setjmp/longjmp, the functions .pdata leaves out) and the register settings
 // (config::kRegisterSettings), the function list (recompile/discover's port of XenonRecomp's analysis), then each function by the
 // function writer (recompile/emit) and the instruction translator it is handed, and the program's files.

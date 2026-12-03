@@ -1,4 +1,4 @@
-// formats/format_gen_runtime.hpp -- what the generated readers share (docs/FORMAT_CODEGEN.md): the data a read goes over,
+// formats/format_gen_runtime.hpp -- what the generated readers share (docs/development/format-readers.md): the data a read goes over,
 // its errors (the engine's: TruncatedError for a field cut short, FormatError for the rest) and the engine's built-in
 // functions and arithmetic, each as the engine evaluates it. Included by the code format_gen writes, not by readers.
 #pragma once

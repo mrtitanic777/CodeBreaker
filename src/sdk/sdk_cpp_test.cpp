@@ -23,7 +23,7 @@ namespace {
 
 namespace stdfs = std::filesystem;
 
-std::string cpp_testdata(std::string_view name) { return cb::fs::to_text(stdfs::path(CB_SOURCE_DIR) / "formats" / "testdata" / name); }
+std::string cpp_testdata(std::string_view name) { return cb::fs::to_text(cb::testing::data_path("formats/testdata/" + std::string(name))); }
 
 // cb::sdk::Session over the checkout, the process's settings put back afterwards (sdk_test.cpp's SdkSession, for the wrapper).
 struct CppSession {

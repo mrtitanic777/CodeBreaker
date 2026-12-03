@@ -303,7 +303,7 @@ CB_TEST("translate.native_l2.module_entries", [] {
 
 // A recording of the library's calls (CB_L2_RECORD's files, in the folder CB_L2_REPLAY names) asked again: every answer is the one
 // recorded. Run before a back end moves, it says the recording is an oracle (the library answers the same thing twice); run after, it
-// holds the moved back end to it (docs/ENGINE_UNIFICATION.md item 1). Without CB_L2_REPLAY there is nothing to replay.
+// holds the moved back end to it (docs/design/engines.md, item 1). Without CB_L2_REPLAY there is nothing to replay.
 CB_TEST("translate.native_l2.a_recording_replays_answer_for_answer", [] {
     const std::optional<std::string> folder = cb::fs::get_env("CB_L2_REPLAY");
     if (!folder || folder->empty()) return;

@@ -1,7 +1,7 @@
 // translate/dotnet/cs2cpp.hpp -- C# into the C++03 back end: the C# kit's L2 written by backends/cpp03.
 //
 // The C++03 back end (the Xbox 360 path) is L2-driven for bodies only. Three things about it are still Java's, and this module is what a
-// C# source has to cross to reach it (docs/TRANSLATOR_DESIGN.md, wave 3: "checks the IR is not Java-shaped"):
+// C# source has to cross to reach it (docs/design/translator.md, "The language kit" (C# checks that the IR is not Java-shaped)):
 //
 //   1. its declarations come from Java source text: the converter (cb/java) parses .java files for classes, fields and signatures, and
 //      asks the back end only for bodies. So a C# program is given a Java declaration skeleton, written here from its L2 (signatures, no

@@ -32,6 +32,7 @@ struct Surrounding {
 }  // namespace
 
 CB_TEST("app.reach_command.what_a_folder_of_programs_comes_to", [] {
+    for (const char* f : {"win98/thinkjet.drv", "win98/ti850.drv", "win98/tracert.exe"}) (void)data(f);   // (kept outside the repository)
     Surrounding s;
     testing::CapturedStd cap;
     CB_CHECK_EQ(s.cli.run({"reach", fs::to_text(data("win98")), "--name", "t"}), 0);

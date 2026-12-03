@@ -1,4 +1,4 @@
-// translate/judge_native_jvm.hpp -- the judge for C/C++ -> Java (docs/TRANSLATOR_DESIGN.md, "The judge, for every pair").
+// translate/judge_native_jvm.hpp -- the judge for C/C++ -> Java (docs/design/translator.md, "The judge for every pair").
 //
 // The original runs natively: clang compiles the C or C++ program (-O0, the front end's own target) and it runs. The translation runs on the
 // JVM: the clang front end lowers each file to L2, the Java back end writes the program as Java, javac compiles it beside the C runtime (crt),

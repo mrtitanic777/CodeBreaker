@@ -7,13 +7,15 @@ src/decompile/c_text_consts.inc text eol=lf
 src/**/testdata/** -text
 config/translate/judge_c_java/** text eol=lf
 
-# What a release's source archive leaves out: the tests and their data, and the project's history notes.
+# What a release's source archive leaves out: the tests and their data, and the one-time scripts that made x86asm's tables
+# and the first Windows 95 experiment.
 tests/** export-ignore
 src/**/testdata/** export-ignore
 src/**/*_test.cpp export-ignore
 src/**/*_test.cc export-ignore
 src/**/tests/** export-ignore
-docs/history/** export-ignore
-# The Xbox 360 runtime, its LIVE server and its documents are kept apart from CodeBreaker (docs/XBOX360_ENGINE.md, step 7).
+tools/x86asm-generators/** export-ignore
+docs/windows95/premise-proof/** export-ignore
+# The Xbox 360 runtime, its LIVE server and its documents are kept apart from CodeBreaker (docs/xbox360/README.md, step 7).
 src/recompile/x360/** export-ignore
 docs/x360/** export-ignore

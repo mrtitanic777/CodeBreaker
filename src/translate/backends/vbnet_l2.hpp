@@ -1,5 +1,5 @@
 // translate/backends/vbnet_l2.hpp -- the VB.NET back end for class-shaped L2: a C# program, a Java one, or (through the rule set c) a C one, written as Visual Basic
-// source (docs/EMIT_ALL_LANGUAGES.md, part 4.3).
+// source (docs/design/languages.md, part 4.3).
 //
 //     Arena arena;  std::vector<ir::Node*> units = ...;                    // Unit nodes (lang "csharp" or "java")
 //     std::vector<vbnet_l2::File> out = vbnet_l2::files(units);            // Program.vb; throws Decline

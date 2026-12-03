@@ -1,5 +1,5 @@
 // cb-unity: alone
-// The Intellivision lane over a real program: open-source homebrew (docs/TESTED_SOFTWARE.md), kept outside the repository in GitHub/homebrew-samples (or where
+// The Intellivision lane over a real program: open-source homebrew (docs/guides/tested-software.md), kept outside the repository in GitHub/homebrew-samples (or where
 // CB_HOMEBREW_SAMPLES says). It is written as source and built again, the file must come back byte for byte, and its functions are judged: each agrees with itself, and with
 // the low byte of its first word changed some function does something else. A program that is not on this machine is skipped.
 #include <iostream>

@@ -58,7 +58,7 @@ Stages standard_stages(const linkwhole::DosHost* dos) {
 }
 
 std::string usage() {
-    return "exact: a compiled program rebuilt byte for byte from its source (docs/EXACT.md).\n\n"
+    return "exact: a compiled program rebuilt byte for byte from its source (docs/guides/exact-rebuilds.md).\n\n"
            "    codebreaker exact PROJECT STAGE [options]\n"
            "    codebreaker exact --toolchains             the toolchain profiles there are\n"
            "    codebreaker exact --compile PROFILE[:VARIANT] FILE.c [switches]\n"

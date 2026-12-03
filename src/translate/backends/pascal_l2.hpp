@@ -1,5 +1,5 @@
 // translate/backends/pascal_l2.hpp -- the Object Pascal back end for class-shaped L2: a Java or C# program (and, through the rule set c, a C program)
-// written as Delphi-mode Object Pascal source (docs/EMIT_ALL_LANGUAGES.md, part 4.2).
+// written as Delphi-mode Object Pascal source (docs/design/languages.md, part 4.2).
 //
 //     Arena arena;  std::vector<ir::Node*> units = ...;                    // Unit nodes (lang "java" or "csharp")
 //     std::vector<pascal_l2::File> out = pascal_l2::files(units);          // Prog.pas (one unit) and Main.lpr (the program); throws Decline

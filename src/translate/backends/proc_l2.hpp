@@ -1,4 +1,4 @@
-// translate/backends/proc_l2.hpp -- the procedural back ends of docs/EMIT_ALL_LANGUAGES.md part 4.7: Fortran, Ada and Zig, written from the static, class-free
+// translate/backends/proc_l2.hpp -- the procedural back ends of docs/design/languages.md part 4.7: Fortran, Ada and Zig, written from the static, class-free
 // part of L2 (the program a C file lowers to through rules/c_csharp, or a Java/C# class that holds only static members).
 //
 //     std::vector<proc_l2::File> out = proc_l2::files(units, proc_l2::Dialect::Zig);      // app.f90, app.adb or app.zig; throws Decline

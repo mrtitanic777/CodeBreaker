@@ -1,5 +1,5 @@
 // cb-unity: alone (file-local names that other files in a batch also use)
-// The Nintendo 64 lane over real programs: open-source homebrew with published source (docs/TESTED_SOFTWARE.md), kept outside the repository in
+// The Nintendo 64 lane over real programs: open-source homebrew with published source (docs/guides/tested-software.md), kept outside the repository in
 // GitHub/homebrew-samples/n64 (or where CB_HOMEBREW_SAMPLES says). Each is written as source and built again (what comes out must be the original,
 // byte for byte), and every function is run in the interpreter, in the original and in the rebuilt ROM, from each state of the lane: the two must
 // show the same. A program that is not on this machine is skipped. CB_N64_KEEP names a folder the source is copied to; CB_N64_ALL runs every

@@ -7,7 +7,7 @@
 // backing makes input work. Lives in the Xbox project against the XDK's XInput (xinput.h via xtl.h);
 // it is NOT compiled by the CodeBreaker build (which only syntax-checks the no-op stubs). Grounded in the OLD
 // port's proven inline XInput mapping (Minecraft.cpp:847-884, EntityPlayerSP.cpp:132-152,
-// GuiScreen.cpp:114-172) and docs/platform/03-input-and-audio.md.
+// GuiScreen.cpp:114-172) and docs/xbox360/java-ports.md, "Input".
 //
 // Design: ONE XInput poll per render frame. The platform layer calls Input::poll() once at the top of
 // the game loop body (Minecraft::run, before runTick()). poll() reads XINPUT_STATE(user 0) once, then

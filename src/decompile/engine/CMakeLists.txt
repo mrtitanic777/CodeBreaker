@@ -1,5 +1,5 @@
 # cb/decompile/engine: CodeBreaker's decompiler engine -- decompiler.cc and pcodecheck.cc (ours) around the decompiler core
-# in core/ (C++, Apache-2.0 -- see core/LICENSE and core/NOTICE; CodeBreaker's fork, docs/GHIDRA_FORK.md), and the
+# in core/ (C++, Apache-2.0 -- see core/LICENSE and core/NOTICE; CodeBreaker's fork, docs/design/decompiler-fork.md), and the
 # language files in languages/. Part of src's one build (included from cb/CMakeLists.txt):
 #
 #   cb_decompiler      the core, a static library

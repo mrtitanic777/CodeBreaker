@@ -6,7 +6,7 @@
 // C++ allocation (objects, container storage, strings, boxes, array blocks) comes from its heap, and a block that nothing
 // reaches is reused. Conservative (any word that looks like a pointer into a block keeps it, interior pointers included),
 // non-moving, mark-sweep, stop-the-world. Cycles are collected like anything else. Explicit deletes still free at once.
-// The design, the alternatives and the measurements: docs/java/RUNTIME_MEMORY.md.
+// The design, the alternatives and the measurements: docs/design/java-runtime.md.
 //
 // Roots: the program image's writable sections (statics), and the registers and stack of every attached thread. A thread
 // attaches on its first allocation, when a Thread starts it, or through the attach hook (JArray.h's j2xHeapHooks); it is

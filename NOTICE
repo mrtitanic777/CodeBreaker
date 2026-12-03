@@ -8,14 +8,18 @@ Licensed under the Apache License, Version 2.0 (see LICENSE).
 CodeBreaker is a reverse-engineering toolkit. It contains no proprietary
 binaries, game code, game assets or platform-SDK content: it operates only on
 inputs that the user supplies, kept outside version control (binaries/, see
-docs/NOT_IN_REPO.md). See DISCLAIMER in README.md.
+docs/development/not-in-repo.md).
 
 Third-party open-source code in this repository, each under its own license:
   - src/decompile/engine/core
                                the Ghidra decompiler core (Apache-2.0; its LICENSE
                                and NOTICE beside it), with zlib (zlib license; src/third_party/zlib)
-  - native/nasm                NASM's assembler engine, with CodeBreaker's MASM-compatibility
-                               changes (BSD-2-Clause; native/nasm/LICENSE, AUTHORS)
+  - src/build/x86asm           NASM's assembler engine, with CodeBreaker's MASM-compatibility
+                               changes, ported to C++ (BSD-2-Clause, the NASM Authors;
+                               src/build/x86asm/LICENSE.txt)
+  - src/dotnet/decompiler      ILSpy's decompiler engine, ported to C++ (MIT; src/dotnet/decompiler/NOTICE)
+  - src/dotnet/metadata        a metadata reader that follows System.Reflection.Metadata (MIT;
+                               src/dotnet/metadata/NOTICE)
   - src/java/decompiler        Fernflower (JetBrains; Lassebq's build), ported to C++ (Apache-2.0;
                                src/java/decompiler/NOTICE)
   - src/java/projects/minecraft/prep
@@ -29,25 +33,33 @@ Third-party open-source code in this repository, each under its own license:
                                XenonRecomp by hedge-dev and contributors, with the changes the Xbox 360
                                ports made to it (MIT; src/recompile/xenonrecomp/LICENSE.md), with what it
                                carries: the PowerPC disassembler from GNU binutils' libopcodes
-                               (thirdparty/disasm, GPL-3.0-or-later), fmt (MIT), libmspack
+                               (thirdparty/disasm; ppc-dis.c is GPL-2.0-or-later), fmt (MIT), libmspack
                                (LGPL-2.1), SIMDe (MIT), tiny-AES-c (Unlicense), toml++ (MIT), xxHash
                                (BSD-2-Clause, Yann Collet), TinySHA1 (Saurav Mohapatra);
                                src/recompile/xenonrecomp/ppc_tests/xenia: Xenia's PowerPC instruction tests
                                (BSD-3-Clause, Ben Vanik and the Xenia contributors)
   - src/recompile/switches.cpp  the switch-table scanner of the Xbox 360 ports (by the
                                same author as src/recompile/x360)
-  - src/build/x86link/wlink      OpenWatcom's linker (wlink) and the parts of its support libraries it uses (orl, wres,
+  - src/build/x86link          OpenWatcom's linker (wlink) and the parts of its support libraries it uses (orl, wres,
                                dwarf, rc, lib_misc, watcom), from the OpenWatcom fork (Sybase Open Watcom Public License
-                               1.0; src/build/x86link/wlink/LICENSE.txt)
+                               1.0; src/build/x86link/LICENSE.txt)
+  - src/build/x86cc            OpenWatcom's C compilers (wcc, wcc386), from the OpenWatcom fork (Sybase Open Watcom
+                               Public License 1.0; src/build/x86cc/LICENSE.txt)
+  - src/formats/xbox/crypto    Xbox 360 cryptography tools by GoobyCorp, ported to C++ (BSD-3-Clause;
+                               src/formats/xbox/crypto/LICENSE, ATTRIBUTION.md)
   - src/recompile/x360 (not in the release ZIPs)
                                CodeBreaker's Xbox 360 runtime, from the Xbox 360 ports' runtime,
                                with WMA Pro tables from FFmpeg
                                (runtime/src/audio/wmapro_tables.inc, LGPL-2.1-or-later)
   - src/third_party/nlohmann
                                nlohmann/json (MIT)
+  - src/third_party/sqlite     SQLite (public domain)
 
-Third-party runtime dependency (not distributed here; installed separately):
-  - Capstone disassembly framework (BSD-3-Clause) — https://www.capstone-engine.org
+Third-party libraries included as separate DLLs (src/third_party/bin, and beside the program in the downloads). Versions and
+hashes are in src/third_party/README.md:
+  - Capstone 5.0.7 (BSD-3-Clause; src/third_party/bin/capstone-LICENSE.txt) — https://www.capstone-engine.org
+  - Unicorn 2.1.4 (GPL-2.0, as its project says; its C headers say LGPL-2) — https://github.com/unicorn-engine/unicorn
+  - Z3 5.3.2 (MIT) — https://github.com/Z3Prover/z3
 
 By the same author, under the MIT License:
   - src/java     the Java transpiler (config/java/LICENSE)

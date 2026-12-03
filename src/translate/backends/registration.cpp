@@ -178,7 +178,7 @@ void register_swift_back_end(Registry& r) {
                    {"c", "translate conform", "writes the pointer-free C program as Swift (through the rule set c), builds it with swiftc and compares what it prints with the reference", {"swiftc"}, false}}});
 }
 
-// D (backends/d_l2: classes, interfaces, structs) and Fortran, Ada and Zig (backends/proc_l2: the static, pointer-free part) from Java, C# and C (docs/EMIT_ALL_LANGUAGES.md
+// D (backends/d_l2: classes, interfaces, structs) and Fortran, Ada and Zig (backends/proc_l2: the static, pointer-free part) from Java, C# and C (docs/design/languages.md
 // part 4.7). Each is built with its compiler from the project's toolchains folder and run; the proof is `translate conform`.
 
 void register_d_back_end(Registry& r) {

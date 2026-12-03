@@ -1,4 +1,4 @@
-// port/pre_ansi_types.hpp -- the records the port of pre-ANSI C shares (docs/CPP_DESIGN.md 3.5: a struct with
+// port/pre_ansi_types.hpp -- the records the port of pre-ANSI C shares (docs/development/cpp-guide.md, section 5: a struct with
 // named, typed members, not a tuple or a dict).
 //
 // The port rewrites C of before the standard (the old MS C compilers' own sources) into C a compiler of today takes,

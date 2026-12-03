@@ -1,4 +1,4 @@
-// app/layers_test.cpp -- the layering check of docs/SDK_DESIGN.md (rule 3: layers point one way), run with every gate.
+// app/layers_test.cpp -- the layering check of docs/sdk/README.md, "The rules" (rule 3: layers point one way), run with every gate.
 //
 // Every #include in product code under src/ whose target lives in a higher layer than the includer is an upward include. The ones
 // still in the tree are listed in tools/sdk/layer_baseline.txt. The test fails on an upward include not in the list (a new one: move
@@ -29,7 +29,7 @@ namespace {
 
 namespace stdfs = std::filesystem;
 
-// Lowest first: "The corrected layering" of docs/SDK_DESIGN.md. An area not listed is not checked.
+// Lowest first: rule 3 of docs/sdk/README.md. An area not listed is not checked.
 const std::vector<std::vector<std::string_view>>& layers() {
     static const std::vector<std::vector<std::string_view>> l = {
         {"core", "base"},
@@ -140,7 +140,7 @@ CB_TEST("app.layers.includes_point_down_except_the_listed_ones", [] {
     const std::set<std::string> now = upward_includes(src);
     if (cb::fs::get_env("CB_LAYERS_UPDATE").value_or("") == "1") {
         std::ofstream out(baseline, std::ios::binary);
-        out << "# Upward includes still in the tree (app.layers test, docs/SDK_DESIGN.md rule 3). This list only shrinks.\n";
+        out << "# Upward includes still in the tree (app.layers test, docs/sdk/README.md rule 3). This list only shrinks.\n";
         for (const std::string& line : now) out << line << "\n";
         return;
     }

@@ -1,4 +1,4 @@
-// The Nintendo Switch lane over real programs: open-source homebrew with published source (docs/TESTED_SOFTWARE.md), kept outside the repository in
+// The Nintendo Switch lane over real programs: open-source homebrew with published source (docs/guides/tested-software.md), kept outside the repository in
 // GitHub/homebrew-samples/switch (or where CB_HOMEBREW_SAMPLES says). Each is written as source and built again (what comes out must be the original, byte for byte), and
 // functions are run in the interpreter, in the original and in the rebuilt file, from two states of the lane: the two must show the same.
 // A program that is not on this machine is skipped. CB_SWITCH_KEEP names a folder the source is copied to.

@@ -58,7 +58,7 @@ struct Config {
     ToolRunner runner;                               // empty: cb::process::run
     xenon_engine::Tool recomp = xenon_engine::recomp;   // XenonRecomp (a test hands its own)
     // The p-code translator (recompile/pcode_emit, on this description: ppc_64_xenon_be.sla) writes every instruction it can, and
-    // XenonRecomp the rest (docs/RECOMPILER.md, step 2). Unset: XenonRecomp writes them all.
+    // XenonRecomp the rest (docs/xbox360/recompiler.md, step 2). Unset: XenonRecomp writes them all.
     std::optional<stdfs::path> pcode_sla;
 };
 

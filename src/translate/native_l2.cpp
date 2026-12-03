@@ -175,7 +175,7 @@ std::pair<int, std::string> Library::call_raw(std::string_view name, std::string
 
 // With CB_L2_RECORD naming a folder, every call and its answer is kept there as a line of JSON ({"fn", "args", "status", "answer"}, the
 // arguments and the answer as the text that crossed), one file per process: what the entries answer on a corpus, for a new back end
-// to be held to (docs/ENGINE_UNIFICATION.md item 1).
+// to be held to (docs/design/engines.md, item 1).
 void Library::record(std::string_view fn, std::string_view arguments, int status, std::string_view answer) {
     static const std::optional<std::string> folder = [] {
         const std::optional<std::string> v = fs::get_env("CB_L2_RECORD");

@@ -1,7 +1,7 @@
 // verify/teeth.cpp -- see teeth.hpp.
 //
-// The five breaks read the function's C text with small scanners instead of regular expressions (docs/CPP_DESIGN.md
-// 3.7: an idiom is code). Each looks for the FIRST place its pattern fits, in the text with strings, character
+// The five breaks read the function's C text with small scanners instead of regular expressions (docs/development/cpp-guide.md
+// section 7: an idiom is code). Each looks for the FIRST place its pattern fits, in the text with strings, character
 // constants and comments blanked, and edits the same place in the real text (blanking keeps every offset).
 
 #include "verify/teeth.hpp"

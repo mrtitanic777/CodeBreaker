@@ -4,7 +4,7 @@
 // The effects in tests/data/xbox_effects are our own HLSL, each with the Xbox 360 SDK's fxc output beside it (<name>.fxo). The .fxo is
 // recovered as HLSL (decompile/xbox_effect); the original .fx and the recovered one are both compiled by MonoGame's mgfxc and drawn by
 // config/xna/shadercheck with the same vertices, parameters and texture; every technique draws something and every pixel agrees within one
-// step. A machine without mgfxc or dotnet skips the test (neither is ours to install: NOT_IN_REPO.md); a shadercheck that is built is
+// step. A machine without mgfxc or dotnet skips the test (neither is ours to install: docs/development/not-in-repo.md); a shadercheck that is built is
 // kept in build/xna/shadercheck and rebuilt only when its sources are newer.
 #include <algorithm>
 #include <chrono>

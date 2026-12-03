@@ -1,5 +1,5 @@
 // translate/backends/go.hpp -- the translator's Go back end: ONE emitter for every source language, the source language's rules chosen by the unit's
-// language (Unit.lang), as the C++17 back end's are (docs/TRANSLATOR_DESIGN.md "Back ends"; docs/EMIT_ALL_LANGUAGES.md).
+// language (Unit.lang), as the C++17 back end's are (docs/design/translator.md "Back ends"; docs/design/languages.md, part 1).
 //
 // The emitter is go_emit.hpp: the forms of Go (names, literals, precedence) and its toolchain (go.mod, the runtime package beside the program, gofmt,
 // `go build`). A rule set says what one source language's semantics are in Go, writes the program's text with the emitter and names the runtime it needs:

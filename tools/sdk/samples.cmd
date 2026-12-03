@@ -86,6 +86,8 @@ set ARGS=%ARGS% %1
 shift
 goto pycase_args
 :pycase_run
+rem a case whose input is a file of Microsoft's that this machine does not have (tests\kept_outside.txt) is skipped
+for %%A in (%ARGS%) do if not exist "%%~A" if /i "%%~xA"==".dll" (echo   %NAME%: skipped, it needs %%~A, which is kept outside the repository& exit /b 0)
 python -I "%ROOT%\samples\%NAME%\main.py" --sdk "%PREFIX%" --state "%RUN%\state"%ARGS% > "%RUN%\out\%NAME%.txt" 2> "%RUN%\out\%NAME%.err"
 goto case_check
 
@@ -102,6 +104,8 @@ set ARGS=%ARGS% %1
 shift
 goto case_args
 :case_run
+rem a case whose input is a file of Microsoft's that this machine does not have (tests\kept_outside.txt) is skipped
+for %%A in (%ARGS%) do if not exist "%%~A" if /i "%%~xA"==".dll" (echo   %NAME%: skipped, it needs %%~A, which is kept outside the repository& exit /b 0)
 "%SB%\%EXE%" --state "%RUN%\state"%ARGS% > "%RUN%\out\%NAME%.txt" 2> "%RUN%\out\%NAME%.err"
 :case_check
 if errorlevel 1 (

@@ -6,7 +6,7 @@ that needs each piece, its version and its licence:
 | Piece | Where | Version | Licence | Used by |
 |---|---|---|---|---|
 | nlohmann/json | `nlohmann/json.hpp` | 3.10.5 | MIT | `cb/core/json` (the one JSON library; `cb::Json` = `ordered_json`). Moved here from `native/x360/system/live/third_party` (now `src/recompile/x360/system/live`) on 2026-11-11; the x360 live client reads it from here. |
-| Unicorn (prebuilt DLL) | `bin/unicorn.dll`, headers `include/unicorn/` | 2.1.4 (library reports 2.1) | LGPL-2.0 (headers say "released under LGPL2") | `cb/core/unicorn_api` -> `cb/emulate` |
+| Unicorn (prebuilt DLL) | `bin/unicorn.dll`, headers `include/unicorn/` | 2.1.4 (library reports 2.1) | GPL-2.0 (the project's README and `COPYING` at tag 2.1.4; the C headers say LGPL-2) | `cb/core/unicorn_api` -> `cb/emulate` |
 | Capstone (prebuilt DLL) | `bin/capstone.dll`, headers `include/capstone/` | 5.0.7 | BSD-3-Clause (`bin/capstone-LICENSE.txt`) | `cb/core/capstone_api` -> `cb/decompile`, `cb/analyze` |
 | Z3 (prebuilt DLL) | `bin/libz3.dll`, headers `include/z3/` (the C headers only, not `z3++.h`) | 5.3.2 | MIT | `cb/core/z3_api` -> `cb/verify` |
 
@@ -14,7 +14,7 @@ that needs each piece, its version and its licence:
 
 `unicorn.dll`, `capstone.dll` and `libz3.dll` were copied on 2026-11-11 from the folders of the Python packages
 already installed on the build machine (`unicorn 2.1.4`, `capstone 5.0.7`, `z3-solver 5.3.2.0`; local copy, no
-download). They are the official release builds the wheels carry. The decision (docs/CPP_DESIGN.md section 9,
+download). They are the official release builds the wheels carry. The decision (docs/development/cpp-guide.md, section 16,
 items 1 and 2) is that the program ships them next to `codebreaker.exe` and loads them through `cb::DynLib`
 (`cb/core/dynlib.hpp`); nothing is ever read from Python's `site-packages` again. The CMake build copies them
 beside every executable that loads them (`cb_copy_prebuilt_dlls`).
@@ -30,8 +30,9 @@ Notes:
 * **Capstone's version changed.** The old native decompiler (WT_CAPSTONE) was written against Capstone 4.0.2; the
   DLL here is 5.0.7, and the headers in `include/capstone/` are the 5.0.7 ones, so `cs_insn` and the per-arch detail
   structs are the version-5 layout. Code ported from the 4.x era must be checked against these headers.
-* **Unicorn is LGPL-2.** It is used only as a separate DLL that the user can replace (loaded with `LoadLibrary`),
-  which is how the licence's relinking condition is met. Do not link it statically.
+* **Unicorn is GPL-2.0.** Its README and `COPYING` at tag 2.1.4 say so; only its C headers say LGPL-2. An earlier version of this
+  page called the DLL LGPL-2, which was wrong. CodeBreaker loads it as a separate DLL. What the GPL asks of a download that
+  includes it is still to be settled. Do not link it statically.
 * **Z3 needs the Visual C++ runtime** (`msvcp140*.dll`, `vcomp140.dll`); the wheel carries its own copies beside
   `libz3.dll`, but any machine with the VC++ redistributable has them. If the shipped folder must stand alone, copy
   those DLLs beside the exe as well (not done: the build machine has them).

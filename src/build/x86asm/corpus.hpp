@@ -1,4 +1,4 @@
-// build/x86asm/corpus.hpp -- x86asm's acceptance (docs/X86ASM_DESIGN.md): the captured NASM runs, replayed through x86asm.
+// build/x86asm/corpus.hpp -- x86asm's acceptance (docs/design/compiler-tools.md, "x86asm: the assembler"): the captured NASM runs, replayed through x86asm.
 //
 // A case (a folder: case.json, in/, out/) was captured from the reference nasm.exe, while it still existed, and holds a run's arguments, the files it read under the paths it read them by, and what the
 // reference nasm.exe wrote. The replay hands x86asm the same arguments and the same files under the same names -- no path

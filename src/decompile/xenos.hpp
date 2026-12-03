@@ -5,7 +5,7 @@
 // The console's second instruction set: what the SDK's shader compiler (fxc) makes of HLSL. An ALU instruction
 // is three words (96 bits) that issue a vector and a scalar operation together; control flow (CF) instructions
 // are 48 bits, two to three words; fetch instructions read vertices and textures. The encodings are the ones
-// docs/XBOX360_TOOLCHAIN.md's study recovered from the SDK's microcode assembler.
+// docs/xbox360/toolchain.md's study recovered from the SDK's microcode assembler.
 //
 // What is checked (xenos_test.cpp), against the shader compiler's own listing of the same
 // microcode (`fxc /T ps_3_0 /XuFormatRaw /Fh`): the ALU word's fields -- vector and scalar opcode, destination,

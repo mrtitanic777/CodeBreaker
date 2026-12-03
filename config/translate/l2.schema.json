@@ -1,8 +1,8 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "$id": "codebreaker/l2.schema.json",
- "title": "L2: the translator hub IR (docs/TRANSLATOR_DESIGN.md, IR_UNIFICATION.md, L2_BINARY_TYPES.md)",
- "description": "One typed tree for every source language and for decompiled binaries. ir.py implements it in Python; the Rust core implements the same schema (serde). A document is a Node, usually a Module or a Unit. A lane that lowers a bytecode or binary also states stk/fl/info on nodes, entities and variables in tables at the root (docs: work/ilspy-port/l2/ILAST_TO_L2.md).",
+ "title": "L2: the translator hub IR (docs/design/translator.md, docs/design/l2.md)",
+ "description": "One typed tree for every source language and for decompiled binaries. ir.py implements it in Python; the Rust core implements the same schema (serde). A document is a Node, usually a Module or a Unit. A lane that lowers a bytecode or binary also states stk/fl/info on nodes, entities and variables in tables at the root (docs: docs/design/dotnet.md (section The ILAst in L2)).",
  "$ref": "#/$defs/Node",
  "$defs": {
   "Prim": {
@@ -3992,7 +3992,7 @@
     }
    },
    "additionalProperties": false,
-   "description": "what stays assembly (L2_BINARY_TYPES.md section 7) -- a statement, a member or a whole function: where it came from, its length in bytes, why (hand-written, register-arguments, ...), its text"
+   "description": "what stays assembly (docs/design/l2.md section 7) -- a statement, a member or a whole function: where it came from, its length in bytes, why (hand-written, register-arguments, ...), its text"
   },
   "MethodDecl": {
    "type": "object",

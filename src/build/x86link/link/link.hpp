@@ -1,6 +1,6 @@
 // cb/link.hpp -- the state of one link: what wlink kept in global variables, one Link per run of the linker
 // (cb_wlink::RunState::begin_run makes it) and every function that reads or changes it is given it, `Link& link`
-// (docs/X86LINK_DESIGN.md phase 4b, wave 7). Each
+// (docs/design/compiler-tools.md, "x86link: the linker", phase 4b, wave 7). Each
 // member is a global it was, with the global's name, type and initial value.
 #pragma once
 

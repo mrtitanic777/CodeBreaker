@@ -177,7 +177,7 @@ const Json& record_of(const Case& c, const std::string& tag) {
     throw InternalError("no golden record " + tag);
 }
 
-// (CB_P2_TIME set: the time the passes took on each case, to stderr -- the speed record of docs/TYPED_CPP_SPEED.md)
+// (CB_P2_TIME set: the time the passes took on each case, to stderr -- the speed record of docs/development/speed.md, "How speed is measured")
 double timed(const std::function<void()>& f) {
     const auto start = std::chrono::steady_clock::now();
     f();

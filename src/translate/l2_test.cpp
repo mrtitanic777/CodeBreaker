@@ -449,7 +449,7 @@ std::string first_difference(const Json& a, const Json& b, const std::string& at
 }  // namespace
 
 // The decompiler's own documents (lz32.dll's 93 functions and the 16-bit lzexpand.dll's 46, as the engine writes them with CB_L2=1) read into the typed tree and
-// written back lose nothing: the typed tree can stand for the document wherever the document is used (docs/ENGINE_UNIFICATION.md
+// written back lose nothing: the typed tree can stand for the document wherever the document is used (docs/design/engines.md
 // item 1, step 1).
 CB_TEST("translate.l2.decompiler_documents_lose_nothing", [] {
     const std::string all = cb::fs::read_text(cb::testing::data_path("translate/testdata/l2_decompiler_lz32.jsonl")) +
@@ -523,7 +523,7 @@ CB_TEST("translate.l2.slots_by_name", [] {
     CB_CHECK(looked > 50);
 });
 
-// ---- what a lowered bytecode states, in the document (docs: work/ilspy-port/l2/ILAST_TO_L2.md) -----------------------------------
+// ---- what a lowered bytecode states, in the document (docs: docs/design/dotnet.md, "The ILAst in L2") -----------------------------------
 //
 // A tree that carries stack kinds, prefix flags, info, entities and variables writes a document, reads back as the same tree, and writes
 // the same document: byte for byte. Everything the lane may state is in the schema; what is not is refused.

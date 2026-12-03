@@ -12,7 +12,7 @@
 // `--` ends options (everything after it is positional), a repeated option collects a list, `-` alone is a positional (stdin), `-5` is a positional
 // when no option claims it. Commands may nest (`codebreaker <command> <sub> ...`). `--help`/`-h` is built in.
 // Misuse is a UsageError (message and usage on stderr, exit code 2). argparse's abbreviation matching,
-// %(default)s expansion and error wording are not reproduced. See docs/CPP_DESIGN.md 3.12.
+// %(default)s expansion and error wording are not reproduced. See docs/development/cpp-guide.md, section 12.
 #pragma once
 
 #include <functional>

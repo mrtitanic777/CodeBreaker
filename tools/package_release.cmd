@@ -2,7 +2,8 @@
 rem package_release.cmd VERSION -- the release package, build\release\CodeBreaker-VERSION-win64.zip:
 rem
 rem     the committed source without its tests (git archive honours .gitattributes' export-ignore: tests\, every
-rem     testdata\ folder and *_test.cpp, docs\history\, and the Xbox 360 runtime with docs\x360\), plus what runs it:
+rem     testdata\ folder and *_test.cpp, tools\x86asm-generators\, docs\windows95\premise-proof\, and the Xbox 360
+rem     runtime with docs\x360\), plus what runs it:
 rem       bin\               codebreaker.exe, the DLLs it loads and the programs it starts (decompiler.exe, pcodecheck.exe)
 rem       src\third_party\bin
 rem

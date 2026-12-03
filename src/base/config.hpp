@@ -1,5 +1,5 @@
 // base/config.hpp -- the application's configuration: settings.json, the defaults, and the CB_<KEY> overrides
-// (docs/CPP_DESIGN.md 3.8). Loaded once; the modules below never read settings themselves -- they take plain
+// (docs/development/cpp-guide.md, section 8). Loaded once; the modules below never read settings themselves -- they take plain
 // values, and this is where those values come from (the state folder, the corpus's products, the worker policy...).
 //
 //     const cb::config::Config& c = cb::config::current();     // the checkout this program runs from

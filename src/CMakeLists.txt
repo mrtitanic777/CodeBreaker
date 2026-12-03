@@ -1,4 +1,4 @@
-# CodeBreaker in C++ (docs/CPP_DESIGN.md section 8): one tree, `src/`, one build. Each area is a static library
+# CodeBreaker in C++ (docs/development/cpp-guide.md, section 15): one tree, `src/`, one build. Each area is a static library
 # (cb_core, cb_formats, cb_analyze ...), and each engine inside an area is one too (cb_xex, cb_pysupport, cb_dosexec,
 # cb_pyfront, cb_decompiler ...); they link into the one executable `codebreaker` and the test executable `cb_tests`,
 # which runs every module's `_test.cpp`. The decompiler engine's programs (decompiler.exe, pcodecheck.exe) are built
@@ -25,7 +25,7 @@ if(NOT WIN32)
   set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 endif()
 
-# src: CodeBreaker's idiomatic C++ tree (docs/CPP_DESIGN.md). One static library per area, one test
+# src: CodeBreaker's idiomatic C++ tree (docs/development/cpp-guide.md). One static library per area, one test
 # executable for all of them. Adding an area = one `cb_area(<dir>)` line below; its `*_test.cpp` files join
 # cb_tests automatically.
 cmake_minimum_required(VERSION 3.20)
@@ -47,7 +47,7 @@ else()
   set(CB_MANIFEST "")
   set(CB_PREBUILT_LIBS "")
   # The engine libraries the executables load from beside themselves: libraries built for this machine in CB_LINUX_DEPS (Capstone 5,
-  # whose records the headers in third_party/include follow, is not a distribution package: docs/LINUX.md), else third_party/bin.
+  # whose records the headers in third_party/include follow, is not a distribution package: docs/guides/linux.md), else third_party/bin.
   set(CB_LINUX_DEPS "${CB_NATIVE_ROOT}/../work/linux-deps/prefix/lib" CACHE PATH "Where libcapstone.so (5.0.x) and the like were built to")
   foreach(lib libunicorn.so libcapstone.so libz3.so)
     foreach(dir "${CB_LINUX_DEPS}" "${CB_THIRD_PARTY}/bin")
@@ -59,7 +59,7 @@ else()
   endforeach()
 endif()
 
-# Compiler flags per compiler family (docs/CPP_DESIGN.md 3.1). MSVC and clang-cl take cl's flags, GCC and Clang the GNU
+# Compiler flags per compiler family (docs/development/cpp-guide.md, section 1). MSVC and clang-cl take cl's flags, GCC and Clang the GNU
 # ones. Warnings are errors only under MSVC, the compiler whose warnings the code is held to; the others show theirs.
 if(MSVC)
   set(CB_FLAGS_STRICT /permissive- /utf-8 /EHsc /W4 /Zc:__cplusplus /Zc:char8_t- /bigobj)
@@ -78,7 +78,7 @@ else()
   endif()
 endif()
 
-# The flags of docs/CPP_DESIGN.md 3.1, applied to every cb_* target.
+# The flags of docs/development/cpp-guide.md, section 1, applied to every cb_* target.
 function(cb_apply_flags target)
   target_compile_features(${target} PUBLIC cxx_std_20)
   set_target_properties(${target} PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
@@ -272,7 +272,7 @@ target_compile_definitions(cb_sqlite3 PRIVATE SQLITE_THREADSAFE=1 _CRT_SECURE_NO
 target_compile_options(cb_sqlite3 PRIVATE ${CB_FLAGS_QUIET})
 set_target_properties(cb_sqlite3 PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-# The toolchain drivers (docs/SDK_DESIGN.md, layer 1): where each compiler and assembler is and how it runs (OpenWatcom,
+# The toolchain drivers (docs/sdk/README.md, rule 3, layer 1): where each compiler and assembler is and how it runs (OpenWatcom,
 # Microsoft C 6), and the DOS hosting that runs the period tools (the native DOS runner).
 cb_area(toolchain)
 target_link_libraries(cb_toolchain PUBLIC cb_core cb_base cb_formats cb_symbols)
@@ -355,7 +355,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/formats/embed_formats.cmake")   # config/form
 target_sources(cb_formats PRIVATE "${CMAKE_BINARY_DIR}/formats_embedded.cpp")
 include("${CMAKE_CURRENT_LIST_DIR}/formats/embed_language.cmake")   # config/knowledge/language/signatures.txt built into the program (formats/language)
 target_sources(cb_formats PRIVATE "${CMAKE_BINARY_DIR}/language_embedded.cpp")
-include("${CMAKE_CURRENT_LIST_DIR}/formats/generate_formats.cmake")   # the descriptions as typed C++ readers (format_gen; docs/FORMAT_CODEGEN.md)
+include("${CMAKE_CURRENT_LIST_DIR}/formats/generate_formats.cmake")   # the descriptions as typed C++ readers (format_gen; docs/development/format-readers.md)
 include("${CMAKE_CURRENT_LIST_DIR}/formats/embed_nids.cmake")   # config/nids/*.nids built into the program (formats/nid_data: the consoles' function-ID tables)
 target_sources(cb_formats PRIVATE "${CMAKE_BINARY_DIR}/nids_embedded.cpp")
 add_executable(format_check EXCLUDE_FROM_ALL formats/format_check_main.cpp)   # the format engine's tree of a file, diffed against the hand-written reader
@@ -419,7 +419,7 @@ endif()
 cb_area(symbols)
 target_link_libraries(cb_symbols PUBLIC cb_core cb_base cb_formats cb_knowledge cb_compare cb_platforms cb_store)
 
-# The naming pipeline (docs/SDK_DESIGN.md, layer 3): the namer that puts a function's names together, identify, the workbench,
+# The naming pipeline (docs/sdk/README.md, rule 3, layer 3): the namer that puts a function's names together, identify, the workbench,
 # the debug build and its estimate, the proposals. The names as data stay in symbols (symbols/name_data.hpp).
 cb_area(naming)
 target_link_libraries(cb_naming PUBLIC cb_core cb_base cb_formats cb_platforms cb_knowledge cb_store cb_symbols cb_compare cb_decompile cb_analyze cb_build cb_source cb_toolchain)
@@ -428,12 +428,12 @@ cb_area(xna)
 target_link_libraries(cb_xna PUBLIC cb_core cb_base cb_formats cb_java cb_decompile cb_dotnet)   # (cb_base: the Converted project; cb_formats: PE and media images; cb_java: the PNG codec of the content converters; cb_decompile: the Xbox effect as HLSL -- static libraries may be cyclic)
 
 # .NET: the ECMA-335 metadata reader (dotnet/metadata) and the decompiler ported from ILSpy (dotnet/decompiler):
-# docs/DOTNET_DECOMPILER_PLAN.md.
+# docs/design/dotnet.md.
 cb_area(dotnet)
 target_link_libraries(cb_dotnet PUBLIC cb_core cb_formats cb_translate)   # (cb_translate: the C# builders read a method body as L2, csharp/l2_body, through the CIL lane translate/frontends/cil, which links cb_dotnet back: static libraries may be cyclic)
 
 # The translator's back ends, front ends and the whole-program judge; the interface's helpers (the window is
-# app/window_*: docs/CPP_DESIGN.md section 9).
+# app/window_*: docs/development/cpp-guide.md, section 16).
 # pyfront: the Python parser the translator's Python front end reads programs with (translate/frontends/python/pyfront).
 include("${CMAKE_CURRENT_LIST_DIR}/translate/frontends/python/pyfront/CMakeLists.txt")
 # pysupport: Python's value semantics (py::V, str, json, re) and the L2 schema check, which the back ends on the typed tree use (translate/support).
@@ -480,7 +480,7 @@ function(cb_copy_prebuilt_dlls target)
     COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CB_PREBUILT_LIBS} "$<TARGET_FILE_DIR:${target}>")
 endfunction()
 
-# The SDK (docs/SDK_DESIGN.md): include/cb implemented in src/sdk (the area cb_sdk), cbsdk.dll, its install layout and find_package config.
+# The SDK (docs/sdk/README.md): include/cb implemented in src/sdk (the area cb_sdk), cbsdk.dll, its install layout and find_package config.
 cb_area(sdk)
 include("${CMAKE_CURRENT_LIST_DIR}/sdk/sdk.cmake")
 

@@ -1,4 +1,4 @@
-// build/x86link/directives/reader.hpp -- the reader of wlink's directive language (docs/X86LINK_DESIGN.md phase 4b): the
+// build/x86link/directives/reader.hpp -- the reader of wlink's directive language (docs/design/compiler-tools.md, "x86link: the linker", phase 4b): the
 // sources a link's directives come from and the token read from them, as wlink reads them (it ports wlink's cmdutils:
 // GetTokenEx's state machine, MakeToken, the sources' stack).
 //

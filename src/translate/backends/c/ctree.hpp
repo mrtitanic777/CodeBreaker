@@ -1,5 +1,5 @@
 // translate/backends/c/ctree.hpp -- the C back end on the typed tree: an L2 function, held as translate::ir nodes, written as C in
-// the decompiler's own dialect, laid out as PrintC lays it out, with c_text's passes done on the tree (docs/ENGINE_UNIFICATION.md
+// the decompiler's own dialect, laid out as PrintC lays it out, with c_text's passes done on the tree (docs/design/engines.md
 // item 1). A port line by line of the former L2 core library's C back end (translate/l2/src/cback*, cpasses*, cmodule; deleted 2026-11-27), itself a port of
 // the Python reference: the same names, the same order of work, the same text. What moved is the tree it reads: the nodes are
 // translate::ir's, read by the names their documents give their slots (l2::slot), the types and symbols ir's structs; what the
@@ -401,7 +401,7 @@ struct Now {
 extern thread_local Now* now;                      // the function being written (one per thread)
 
 // What the writer wrote otherwise than the tree spells it, by node: asked by a caller that compiles the tree itself (build/l2cc,
-// docs/L2_COMPILER.md), which builds those nodes from the text the passes gave them. The passes mark nodes and give them text
+// docs/design/compiler-tools.md, "Compiling from L2"), which builds those nodes from the text the passes gave them. The passes mark nodes and give them text
 // rather than change the tree; this hands the marks over beside it. Kept while a function is written, when asked.
 struct Handover {
     std::unordered_map<Id, std::string> whole;       // an expression written as this text

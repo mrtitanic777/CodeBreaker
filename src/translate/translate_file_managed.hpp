@@ -1,5 +1,5 @@
 // translate/translate_file_managed.hpp -- translate_file's paths whose source is a managed language other than Java and whose target is written from
-// Java-shaped L2: C# to Java and C# to C (docs/EMIT_ALL_LANGUAGES.md, part 1). The C# program is lowered, restated as Java-shaped L2 by the rule set csharp
+// Java-shaped L2: C# to Java and C# to C (docs/design/languages.md, part 1). The C# program is lowered, restated as Java-shaped L2 by the rule set csharp
 // (translate/rules/csharp_java), written by the Java back end (backends/java_l2) or the C back end (backends/c_java), and the original and the translation
 // are both run and compared, as translate_file.hpp does for every path.
 #pragma once

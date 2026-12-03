@@ -1,4 +1,4 @@
-// translate/backends/c_java.hpp -- C out for Java programs (docs/TRANSLATOR_DESIGN.md, phase 6), beside backends/c (which writes
+// translate/backends/c_java.hpp -- C out for Java programs (docs/design/translator.md, "Java as C"), beside backends/c (which writes
 // the decompiler's C).
 //
 // A whole Java program from L2 as C11 on the runtime codebreaker/translate/runtime/c (jrt.h, jrt.c), in the faithful tier of the

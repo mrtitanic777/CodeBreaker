@@ -1,7 +1,7 @@
 // translate/backends/module_file.hpp -- L2 to the source file people read: a module's functions, each under its
 // status, with the status of the whole at the head.
 //
-// The back end source/module_writer writes through. A module is one L2 tree (docs/IR_UNIFICATION.md): for C, a Module
+// The back end source/module_writer writes through. A module is one L2 tree (docs/design/l2.md, "One tree for a whole module"): for C, a Module
 // whose units are its functions in address order --
 //
 //     MethodDecl      a function with a reconstruction: `text` its C, `comments` [its status line]

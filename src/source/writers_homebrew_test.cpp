@@ -1,4 +1,4 @@
-// The console writers over real programs: open-source homebrew with published source (docs/TESTED_SOFTWARE.md), kept outside the repository
+// The console writers over real programs: open-source homebrew with published source (docs/guides/tested-software.md), kept outside the repository
 // in test-inputs/homebrew-samples (or where CB_HOMEBREW_SAMPLES says). Each is written as source and built again; the rebuilt cartridge must be
 // the original, byte for byte. A program that is not on this machine is skipped.
 

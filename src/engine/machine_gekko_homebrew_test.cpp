@@ -1,5 +1,5 @@
 // cb-unity: alone (file-local names that other files in a batch also use)
-// The GameCube, Wii and Wii U lanes over real programs: open-source homebrew with published source (docs/TESTED_SOFTWARE.md), kept outside the
+// The GameCube, Wii and Wii U lanes over real programs: open-source homebrew with published source (docs/guides/tested-software.md), kept outside the
 // repository in GitHub/homebrew-samples/{gamecube,wii,wiiu} (or where CB_HOMEBREW_SAMPLES says). Each is written as source and built again (what
 // comes out must be the original, byte for byte), and its functions are run in the interpreter, in the original and in the rebuilt program, from
 // two states of the lane: the two must show the same. A program that is not on this machine is skipped. CB_GEKKO_KEEP names a folder the source is

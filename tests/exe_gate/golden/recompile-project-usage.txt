@@ -11,6 +11,6 @@ folder (the one with x360.cmake). Without it the title is still converted.
 --build builds the program (4 compiles at a time); --check builds it and runs it headless for
 the seconds given (default 60), reporting frames presented, unimplemented imports and any stop.
 --translator pcode: every instruction the p-code translator can write (recompile/pcode_emit, from the
-Xenon's SLEIGH description) is its, the rest XenonRecomp's (docs/RECOMPILER.md, step 3).
+Xenon's SLEIGH description) is its, the rest XenonRecomp's (docs/xbox360/recompiler.md, step 3).
 --- files
 --- stderr (not compared)

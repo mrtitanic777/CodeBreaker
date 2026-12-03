@@ -43,7 +43,7 @@ proposed, accepted or rejected ones.)DOC", Kind::Reading,
          {{"module", ParamType::String, std::nullopt}}},
         {"demangle", "demangle", R"DOC(Decorated linker names (Microsoft C++ ?Foo@@..., _Bar@8) as readable declarations.)DOC", Kind::Reading,
          {{"decorated", ParamType::StringList, std::nullopt}}},
-        {"commands", "commands", R"DOC(Every command of `python -m codebreaker` with its one-line usage (any of them can be run as
+        {"commands", "commands", R"DOC(Every command of `codebreaker` with its one-line usage (any of them can be run as
 a job through run_command, except the interfaces and servers).)DOC", Kind::Reading,
          {}},
         {"command_help", "command_help", R"DOC(The full description of one command: its module's text (arguments, options, what it writes).)DOC", Kind::Reading,
@@ -102,7 +102,7 @@ alone, or MODULE!#ordinal: then the code that calls it, directly or through a th
 store stands (counts, and each unverified function with its verdict's detail), the functions
 a tool or runtime library made, and where its authored source lives. What to look at next.)DOC", Kind::Reading,
          {{"module", ParamType::String, std::nullopt}}},
-        {"run_command", "run_command", R"DOC(Start `python -m codebreaker <command> <args...>` as a background job; returns at once with
+        {"run_command", "run_command", R"DOC(Start `codebreaker <command> <args...>` as a background job; returns at once with
 a job id (follow it with `job`). For anything that takes more than a few seconds: decompile,
 measure, reach --judge, pe-source, recompile-project, xna, java, ... At most two jobs run at a
 time and only one measure.)DOC", Kind::Job,

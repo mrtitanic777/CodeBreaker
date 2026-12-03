@@ -1,4 +1,4 @@
-// The PC Engine and Super Nintendo lanes over real programs: open-source homebrew with published source (docs/TESTED_SOFTWARE.md), kept outside the repository
+// The PC Engine and Super Nintendo lanes over real programs: open-source homebrew with published source (docs/guides/tested-software.md), kept outside the repository
 // in GitHub/homebrew-samples (or where CB_HOMEBREW_SAMPLES says). Each is written as source and built again, the file must come back byte for byte, and its
 // functions are judged: each agrees with itself, and with its first byte turned over some function of the first few does something else. A program that
 // is not on this machine is skipped.

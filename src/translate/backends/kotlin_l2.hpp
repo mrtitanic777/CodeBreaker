@@ -1,5 +1,5 @@
 // translate/backends/kotlin_l2.hpp -- the Kotlin back end for class-shaped L2: a Java program, or any managed program a rule set has restated as one (rules/csharp_java,
-// rules/python_java), written as Kotlin source for the JVM (docs/EMIT_ALL_LANGUAGES.md, part 4.5).
+// rules/python_java), written as Kotlin source for the JVM (docs/design/languages.md, part 4.5).
 //
 //     Arena arena;  std::vector<ir::Node*> units = ...;                 // Unit nodes of Java-shaped L2
 //     std::vector<kotlin_l2::File> out = kotlin_l2::files(units);       // one Name.kt for each top-level class, and Main.kt; throws Decline

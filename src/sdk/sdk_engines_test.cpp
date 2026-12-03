@@ -29,7 +29,7 @@ namespace {
 
 namespace stdfs = std::filesystem;
 
-std::string eng_testdata(std::string_view name) { return cb::fs::to_text(stdfs::path(CB_SOURCE_DIR) / "formats" / "testdata" / name); }
+std::string eng_testdata(std::string_view name) { return cb::fs::to_text(cb::testing::data_path("formats/testdata/" + std::string(name))); }
 bool eng_says(std::string_view words) { return std::string_view(cb_last_error()).find(words) != std::string_view::npos; }
 
 // cb_init over the checkout with a state folder of its own, the process's settings put back afterwards (sdk_test.cpp's SdkSession).

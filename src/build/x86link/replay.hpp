@@ -1,4 +1,4 @@
-// build/x86link/replay.hpp -- the proof of x86link (docs/X86LINK_DESIGN.md): every wlink run CodeBreaker made, as
+// build/x86link/replay.hpp -- the proof of x86link (docs/design/compiler-tools.md, "x86link: the linker"): every wlink run CodeBreaker made, as
 // core/wlink_capture saved it (<corpus>/<id>/case.json, out/, <corpus>/blobs/<sha1>), linked again in-process and
 // compared with what wlink.exe wrote.
 //

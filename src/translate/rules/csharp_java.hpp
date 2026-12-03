@@ -1,4 +1,4 @@
-// translate/rules/csharp_java.hpp -- the rule set csharp of the Java-shaped back ends (docs/EMIT_ALL_LANGUAGES.md, part 1): C# units restated as Java-shaped
+// translate/rules/csharp_java.hpp -- the rule set csharp of the Java-shaped back ends (docs/design/languages.md, part 1): C# units restated as Java-shaped
 // L2, which the Java back end (backends/java_l2) and the C back end (backends/c_java) write.
 //
 //     Arena arena;

@@ -1,5 +1,5 @@
 // cb-unity: alone (file-local names that other files in a batch also use)
-// The console-lane source writers' speed and sameness, on programs of any size (docs/SPEED.md). Nothing runs unless CB_WRITER_SPEED_FILES names files (separated
+// The console-lane source writers' speed and sameness, on programs of any size (docs/development/speed.md, "How speed is measured"). Nothing runs unless CB_WRITER_SPEED_FILES names files (separated
 // by ';'): each is written as source and built again in CB_WRITER_SPEED_OUT (a folder), and one line says its writer's wall seconds, whether it rebuilt as the
 // original, and the SHA-256 of the source and of the rebuilt file, so that a run before a change and a run after can be compared line by line. With CB_PROFILE set
 // the writers' stages are printed when the process ends.

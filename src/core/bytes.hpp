@@ -1,7 +1,7 @@
 // core/bytes.hpp -- the byte vocabulary: owning buffer, read-only view, writable span, real-mode far pointer.
 //
 // Binary data is never a std::string and never a vector<char>. A function that reads takes a ByteView; one that
-// edits in place takes a ByteSpan; one that returns a new buffer returns Bytes. See docs/CPP_DESIGN.md 3.3.
+// edits in place takes a ByteSpan; one that returns a new buffer returns Bytes. See docs/development/cpp-guide.md, section 3.
 #pragma once
 
 #include <algorithm>

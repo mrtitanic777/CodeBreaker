@@ -59,6 +59,8 @@ CB_TEST("sdk.reference.every_function_is_documented_and_called", [] {
     for (const ref::Header& h : headers)
         for (const ref::Entry& e : h.entries) {
             CB_CHECK(!e.summary.empty());
+            const char last = e.summary.empty() ? '.' : e.summary.back();   // a summary is whole: its first line is all the index shows
+            CB_CHECK(last != ',' && !(last >= 'a' && last <= 'z') && !(last >= 'A' && last <= 'Z'));
             if (e.kind != "function") continue;
             ++functions;
             CB_CHECK(!e.returns.empty() || e.declaration.starts_with("void"));
@@ -112,7 +114,7 @@ CB_TEST("sdk.abi.no_name_of_a_release_is_gone", [] {
 });
 
 CB_TEST("sdk.includes.only_public_faces", [] {
-    // src/sdk is a thin layer: what it may include of the engines (docs/SDK_DESIGN.md, phases 2 and 3)
+    // src/sdk is a thin layer: what it may include of the engines (docs/sdk/README.md, "Status")
     const std::set<std::string> faces = {"base/config.hpp",          "formats/inspect.hpp", "formats/pe.hpp",         "formats/ne.hpp",
                                          "formats/pe_functions.hpp", "source/processors.hpp", "decompile/decompiler.hpp", "decompile/describe.hpp",
                                          "engine/lane_kit.hpp",      "engine/pipeline.hpp", "store/verdicts.hpp",    "verify/reconstruct.hpp",

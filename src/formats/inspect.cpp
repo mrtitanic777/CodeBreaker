@@ -111,7 +111,7 @@ Preview preview_of(std::int32_t type_id) {
 }
 
 // A part that fails to read is noted, not thrown: a damaged table must not hide the rest. This is the isolation
-// boundary (docs/CPP_DESIGN.md 3.6); the readers' strict errors stop here.
+// boundary (docs/development/cpp-guide.md, section 6); the readers' strict errors stop here.
 template <class F>
 bool part(std::vector<std::string>& notes, std::string_view key, F&& make) {
     try {

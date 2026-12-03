@@ -1,4 +1,4 @@
-// translate/frontends/cil/lower.cpp -- the ILAst into L2 (see cil.hpp; the mapping is ILAST_TO_L2.md section 1).
+// translate/frontends/cil/lower.cpp -- the ILAst into L2 (see cil.hpp; the mapping is docs/design/dotnet.md, "The ILAst in L2", section 1).
 #include <algorithm>
 #include <bit>
 #include <cmath>

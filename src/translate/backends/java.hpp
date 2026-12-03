@@ -1,6 +1,6 @@
 // translate/backends/java.hpp -- the translator's Java back end: a C or C++ program (L2 from the clang front end) as Java 17.
 //
-// docs/TRANSLATOR_DESIGN.md, phase 5. The output comes in the design's two tiers, chosen per program by a pointer analysis
+// docs/design/translator.md, "C and C++ as Java". The output comes in the design's two tiers, chosen per program by a pointer analysis
 // (`Analysis`):
 //
 //   * idiomatic -- when every pointer is disciplined (it only ever names a whole struct, or an array it indexes; no pointer

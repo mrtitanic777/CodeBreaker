@@ -1,4 +1,4 @@
-// Tests of dotnet/decompiler's type system (stage 3 of docs/DOTNET_DECOMPILER_PLAN.md): the test assemblies' type systems as ILSpy's own
+// Tests of dotnet/decompiler's type system (stage 3 of docs/design/dotnet.md, "Stages of the port"): the test assemblies' type systems as ILSpy's own
 // builds them (testdata/oracle/TypeSystemDump, with no references resolved, so the golden does not depend on the .NET installed), and
 // the parsers under it (System.Reflection.Metadata's TypeName, target framework names, System.Decimal's digits).
 #include "dotnet/decompiler/typesystem/type_system_dump.hpp"

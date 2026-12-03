@@ -1,5 +1,5 @@
 // translate/backends/java_l2.hpp -- the Java back end for class-shaped L2: a Java program (or any managed program a rule set has restated as one)
-// written as Java source (docs/EMIT_ALL_LANGUAGES.md, part 1).
+// written as Java source (docs/design/languages.md, part 1).
 //
 // backends/java is the C and C++ source's rules (emulated memory, C's arithmetic); this is the other half of "one back end per language": the emitter
 // that writes Java's own forms -- classes, interfaces, enums, records, generics, lambdas, method references, anonymous and local classes, try-with-resources,

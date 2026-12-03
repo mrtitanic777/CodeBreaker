@@ -5,7 +5,7 @@
 //     codebreaker names --shared                             how many bodies the indexed modules share
 //     codebreaker names --ordinals FILE...                   remake the table of names for numbered exports
 //     codebreaker names lz32.dll --propose | --packets | --proposals | --accept ADDR | --reject ADDR | --suggest ADDR NAME
-//                                                            proposed names, kept apart from names until accepted (proposals.hpp, docs/NAMING.md)
+//                                                            proposed names, kept apart from names until accepted (proposals.hpp, docs/guides/naming.md)
 //
 //     Namer namer(services);
 //     ModuleNames n = namer.of_module(path);                 {functions: [address, key, name, source], imports: [module, ordinal, name, source]}

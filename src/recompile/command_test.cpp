@@ -11,7 +11,7 @@
 //
 // The default path's project was also compared file by file with the reference run (the 47 files of the Xbox 360 one): identical but for the
 // line ends (LF here) and the provenance comment line of three files (CMakeLists.txt, src/logan.toml, src/module_info.cpp name the module that
-// wrote them). `recompile` writes what `recompile-project --translator pcode` writes (docs/XBOX360_ENGINE.md, step 1).
+// wrote them). `recompile` writes what `recompile-project --translator pcode` writes (docs/xbox360/README.md, step 1).
 //
 // `--at` with an address outside the code is a usage error.
 #include "recompile/command.hpp"

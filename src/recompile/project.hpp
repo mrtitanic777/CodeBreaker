@@ -6,7 +6,7 @@
 // `run_command` hands a title to recompile/x360project (C++ on CodeBreaker's Xbox 360 runtime), unpacking a package, disc image or
 // folder first. XenonRecomp writes the C++ unless `--translator pcode` asks for the one recompiler (recompile/driver). What lies
 // outside this module -- finding a title in a package or disc, the toolchain, the one recompiler's program writer -- is given as
-// `CommandHooks`. (The rexglue project form this module also made was removed: docs/XBOX360_ENGINE.md, step 1.)
+// `CommandHooks`. (The rexglue project form this module also made was removed: docs/xbox360/README.md, step 1.)
 #pragma once
 
 #include <cstddef>

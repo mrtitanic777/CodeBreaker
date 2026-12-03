@@ -4,7 +4,7 @@
 // Paths are std::filesystem::path internally and joined with `/`. Text crosses to and from paths with
 // to_text / from_text (UTF-8). Every file error is a cb::IoError (NotFoundError / AccessError for the two
 // common cases); nothing outside this file and process.cpp touches FILE* or ifstream.
-// See docs/CPP_DESIGN.md 3.9.
+// See docs/development/cpp-guide.md, section 9.
 #pragma once
 
 #include <chrono>

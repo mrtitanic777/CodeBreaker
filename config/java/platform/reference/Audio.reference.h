@@ -11,7 +11,7 @@
 // Lives in the Xbox project against the XDK's <xact3.h> + the platform layer (XactAudio.h). It is
 // NOT compiled by the CodeBreaker build (which only syntax-checks the no-op stub). Grounded in the old
 // port's XactAudio.cpp + SoundManager.cpp (the proven 360 audio path) and
-// docs/platform/03-input-and-audio.md (AUDIO section = the spec for this file).
+// docs/xbox360/java-ports.md, "Audio" (AUDIO section = the spec for this file).
 //
 // WHY THE BRIDGE MOVED (vs old port):
 //   OLD: SoundManager.cpp was a hand override -> toCue(name) -> XaPlayCue().  SoundSystem unused.
