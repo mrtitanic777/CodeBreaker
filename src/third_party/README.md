@@ -6,9 +6,9 @@ that needs each piece, its version and its licence:
 | Piece | Where | Version | Licence | Used by |
 |---|---|---|---|---|
 | nlohmann/json | `nlohmann/json.hpp` | 3.10.5 | MIT | `cb/core/json` (the one JSON library; `cb::Json` = `ordered_json`). Moved here from `native/x360/system/live/third_party` (now `src/recompile/x360/system/live`) on 2026-11-11; the x360 live client reads it from here. |
-| Unicorn (prebuilt DLL) | `bin/unicorn.dll`, headers `include/unicorn/` | 2.1.4 (library reports 2.1) | GPL-2.0 (the project's README and `COPYING` at tag 2.1.4; the C headers say LGPL-2) | `cb/core/unicorn_api` -> `cb/emulate` |
-| Capstone (prebuilt DLL) | `bin/capstone.dll`, headers `include/capstone/` | 5.0.7 | BSD-3-Clause (`bin/capstone-LICENSE.txt`) | `cb/core/capstone_api` -> `cb/decompile`, `cb/analyze` |
-| Z3 (prebuilt DLL) | `bin/libz3.dll`, headers `include/z3/` (the C headers only, not `z3++.h`) | 5.3.2 | MIT | `cb/core/z3_api` -> `cb/verify` |
+| Unicorn (prebuilt DLL) | `bin/unicorn.dll`, headers `include/unicorn/` | 2.1.4 (library reports 2.1) | GPL-2.0 (the project's `COPYING` at tag 2.1.4; the C headers say LGPL-2). Licence files, authors, source and written offer: `unicorn/` | `cb/core/unicorn_api` -> `cb/emulate` |
+| Capstone (prebuilt DLL) | `bin/capstone.dll`, headers `include/capstone/` | 5.0.7 | BSD-3-Clause, with code under the LLVM Release License (`bin/capstone-LICENSE.txt`, `bin/capstone-LICENSE_LLVM.txt`, `bin/capstone-CREDITS.txt`) | `cb/core/capstone_api` -> `cb/decompile`, `cb/analyze` |
+| Z3 (prebuilt DLL) | `bin/libz3.dll`, headers `include/z3/` (the C headers only, not `z3++.h`) | 5.3.2 | MIT, Microsoft Corporation (`bin/z3-LICENSE.txt`) | `cb/core/z3_api` -> `cb/verify` |
 
 ## The prebuilt DLLs
 
@@ -31,8 +31,10 @@ Notes:
   DLL here is 5.0.7, and the headers in `include/capstone/` are the 5.0.7 ones, so `cs_insn` and the per-arch detail
   structs are the version-5 layout. Code ported from the 4.x era must be checked against these headers.
 * **Unicorn is GPL-2.0.** Its README and `COPYING` at tag 2.1.4 say so; only its C headers say LGPL-2. An earlier version of this
-  page called the DLL LGPL-2, which was wrong. CodeBreaker loads it as a separate DLL. What the GPL asks of a download that
-  includes it is still to be settled. Do not link it statically.
+  page called the DLL LGPL-2, which was wrong. CodeBreaker loads it as a separate DLL. It is shipped unmodified, with its licence
+  beside it (`bin/unicorn-LICENSE.txt`) and its complete source, licence files and a written offer in `unicorn/`
+  (`unicorn-2.1.4-source.zip`, the `git archive` of tag 2.1.4); both go into every download. Do not link it statically.
+  If the DLL is ever replaced, replace the source archive and the README in `unicorn/` with the new version's.
 * **Z3 needs the Visual C++ runtime** (`msvcp140*.dll`, `vcomp140.dll`); the wheel carries its own copies beside
   `libz3.dll`, but any machine with the VC++ redistributable has them. If the shipped folder must stand alone, copy
   those DLLs beside the exe as well (not done: the build machine has them).

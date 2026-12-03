@@ -30,6 +30,9 @@ del /q "%REL%\%NAME%.tar"
 
 mkdir "%OUT%\bin"
 for %%F in (codebreaker.exe cb_lane_worker.exe cb_observe_worker.exe decompiler.exe pcodecheck.exe unicorn.dll capstone.dll libz3.dll) do copy /y "%EXE%\%%F" "%OUT%\bin\" >nul || exit /b 1
+rem the DLLs' licence texts go beside them (Unicorn's GPL-2.0, Capstone's BSD and LLVM texts, Z3's MIT), and NOTICE
+copy /y "%ROOT%\src\third_party\bin\*.txt" "%OUT%\bin\" >nul || exit /b 1
+copy /y "%ROOT%\NOTICE" "%OUT%\bin\NOTICE.txt" >nul || exit /b 1
 mkdir "%OUT%\src\third_party\bin" 2>nul
 copy /y "%ROOT%\src\third_party\bin\*" "%OUT%\src\third_party\bin\" >nul || exit /b 1
 if not exist "%OUT%\src\CMakeLists.txt" (echo the package has no source& exit /b 1)

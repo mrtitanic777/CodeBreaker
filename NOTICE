@@ -2,65 +2,104 @@ CodeBreaker
 Copyright 2026 The CodeBreaker Authors
 
 This product includes software developed by the CodeBreaker project.
-Licensed under the Apache License, Version 2.0 (see LICENSE).
+CodeBreaker's own code is licensed under the Apache License, Version 2.0 (see LICENSE).
+The third-party code listed below stays under its own licence; nothing here changes those licences.
 
 --------------------------------------------------------------------------------
-CodeBreaker is a reverse-engineering toolkit. It contains no proprietary
-binaries, game code, game assets or platform-SDK content: it operates only on
-inputs that the user supplies, kept outside version control (binaries/, see
-docs/development/not-in-repo.md).
+CodeBreaker is a reverse-engineering toolkit. It works on inputs that the user supplies, kept outside version
+control (see docs/development/not-in-repo.md). The downloads contain no test data. The Microsoft programs some
+tests read are not in the repository either: tests/kept_outside.txt lists them, and the tests skip them when they
+are missing.
 
-Third-party open-source code in this repository, each under its own license:
+Third-party code compiled into CodeBreaker's programs, each under its own licence:
   - src/decompile/engine/core
-                               the Ghidra decompiler core (Apache-2.0; its LICENSE
-                               and NOTICE beside it), with zlib (zlib license; src/third_party/zlib)
-  - src/build/x86asm           NASM's assembler engine, with CodeBreaker's MASM-compatibility
-                               changes, ported to C++ (BSD-2-Clause, the NASM Authors;
-                               src/build/x86asm/LICENSE.txt)
+                               the Ghidra decompiler core (Apache-2.0; its LICENSE and NOTICE beside it), with
+                               zlib (zlib licence; src/third_party/zlib)
+  - src/build/x86asm           NASM's assembler engine, with CodeBreaker's MASM-compatibility changes, ported to
+                               C++ (BSD-2-Clause, the NASM Authors; src/build/x86asm/LICENSE.txt)
+  - src/build/x86cc            Open Watcom's C compilers (wcc, wcc386), from the Open Watcom fork
+  - src/build/x86link          Open Watcom's linker (wlink) and the parts of its support libraries it uses (orl,
+                               wres, dwarf, rc, lib_misc, watcom), from the Open Watcom fork
+                               Both are under the Sybase Open Watcom Public License 1.0 (LICENSE.txt in each
+                               folder). They are present in object form in codebreaker.exe, cb_lane_worker.exe,
+                               cb_observe_worker.exe and cbsdk.dll. Their complete source, with CodeBreaker's
+                               changes, is in those folders (in the repository and in every download) and at
+                               https://github.com/mrtitanic777/open-watcom-v2 (branch codebreaker). What was
+                               changed and when: OPEN_WATCOM.md in each folder.
   - src/dotnet/decompiler      ILSpy's decompiler engine, ported to C++ (MIT; src/dotnet/decompiler/NOTICE)
   - src/dotnet/metadata        a metadata reader that follows System.Reflection.Metadata (MIT;
                                src/dotnet/metadata/NOTICE)
   - src/java/decompiler        Fernflower (JetBrains; Lassebq's build), ported to C++ (Apache-2.0;
-                               src/java/decompiler/NOTICE)
+                               src/java/decompiler/NOTICE and LICENSE)
   - src/java/projects/minecraft/prep
-                               the Minecraft preparation of RetroMCP and its RDI library (MCPHackers)
-                               and the patch application of DiffPatch, ported to C++ (MIT;
-                               LICENSE-RetroMCP, MCP-CREDITS.TXT and LICENSE-DiffPatch beside it)
-  - src/formats/xbox     the empty LIVE header template from iso2god-rs (Ilia
-                               Pozdnyakov) and the ZArchive reader adapted from xVerter
-                               (MIT; src/formats/xbox/THIRD_PARTY.txt)
-  - src/recompile/xenonrecomp
-                               XenonRecomp by hedge-dev and contributors, with the changes the Xbox 360
-                               ports made to it (MIT; src/recompile/xenonrecomp/LICENSE.md), with what it
-                               carries: the PowerPC disassembler from GNU binutils' libopcodes
-                               (thirdparty/disasm; ppc-dis.c is GPL-2.0-or-later), fmt (MIT), libmspack
-                               (LGPL-2.1), SIMDe (MIT), tiny-AES-c (Unlicense), toml++ (MIT), xxHash
-                               (BSD-2-Clause, Yann Collet), TinySHA1 (Saurav Mohapatra);
-                               src/recompile/xenonrecomp/ppc_tests/xenia: Xenia's PowerPC instruction tests
-                               (BSD-3-Clause, Ben Vanik and the Xenia contributors)
-  - src/recompile/switches.cpp  the switch-table scanner of the Xbox 360 ports (by the
-                               same author as src/recompile/x360)
-  - src/build/x86link          OpenWatcom's linker (wlink) and the parts of its support libraries it uses (orl, wres,
-                               dwarf, rc, lib_misc, watcom), from the OpenWatcom fork (Sybase Open Watcom Public License
-                               1.0; src/build/x86link/LICENSE.txt)
-  - src/build/x86cc            OpenWatcom's C compilers (wcc, wcc386), from the OpenWatcom fork (Sybase Open Watcom
-                               Public License 1.0; src/build/x86cc/LICENSE.txt)
+                               the Minecraft preparation of RetroMCP and its RDI library (MCPHackers) and the
+                               patch application of DiffPatch, ported to C++ (MIT; LICENSE-RetroMCP,
+                               MCP-CREDITS.TXT and LICENSE-DiffPatch beside it)
+  - src/formats/xbox           the empty LIVE header template from iso2god-rs (Ilia Pozdnyakov) and the ZArchive
+                               reader adapted from xVerter (MIT; src/formats/xbox/THIRD_PARTY.txt)
   - src/formats/xbox/crypto    Xbox 360 cryptography tools by GoobyCorp, ported to C++ (BSD-3-Clause;
                                src/formats/xbox/crypto/LICENSE, ATTRIBUTION.md)
-  - src/recompile/x360 (not in the release ZIPs)
-                               CodeBreaker's Xbox 360 runtime, from the Xbox 360 ports' runtime,
-                               with WMA Pro tables from FFmpeg
-                               (runtime/src/audio/wmapro_tables.inc, LGPL-2.1-or-later)
-  - src/third_party/nlohmann
-                               nlohmann/json (MIT)
+  - src/formats/xex/src/patch.cpp
+                               the XEX delta-patch algorithm as documented by Xenia (BSD-3-Clause, Ben Vanik;
+                               src/formats/xex/LICENSE-Xenia.txt)
+  - src/recompile/xenonrecomp
+                               XenonRecomp by hedge-dev and contributors, with the changes the Xbox 360 ports made
+                               to it (MIT; src/recompile/xenonrecomp/LICENSE.md), with what it carries:
+                               - thirdparty/disasm: the PowerPC disassembler from GNU binutils' libopcodes
+                                 (GPL-2.0-or-later, the Free Software Foundation; thirdparty/disasm/COPYING). It is
+                                 statically linked into codebreaker.exe, cb_lane_worker.exe, cb_observe_worker.exe
+                                 and cbsdk.dll; its complete source is that folder.
+                               - thirdparty/libmspack: libmspack's LZX decoder, mspack/lzxd.c, the only libmspack
+                                 file compiled (LGPL-2.1, Stuart Caie; thirdparty/libmspack/libmspack/COPYING.LIB).
+                                 It is statically linked into the same four programs. Its source and the whole
+                                 build (CMake) are in every download, so the library can be changed and the
+                                 programs relinked with it.
+                                 thirdparty/libmspack/cabextract is source only and is not built (GPL-2.0-or-later;
+                                 its COPYING).
+                               - XenonUtils/xex_patcher.cpp: code from Xenia (BSD-3-Clause, Ben Vanik;
+                                 XenonUtils/LICENSE-Xenia.txt); XenonUtils/elf.h from Linux (GPL-2.0 WITH
+                                 Linux-syscall-note, a header)
+                               - fmt (MIT), SIMDe (MIT), tiny-AES-c (Unlicense), toml++ (MIT; not in the shipped
+                                 programs), TinySHA1 (Saurav Mohapatra; licence in its header), xxHash
+                                 (BSD-2-Clause, Yann Collet). xxHash's cli/ folder is source only and is not built
+                                 (GPL-2.0-or-later; cli/COPYING).
+                               - ppc_tests/xenia: Xenia's PowerPC instruction tests (BSD-3-Clause, Ben Vanik and
+                                 the Xenia contributors; ppc_tests/xenia/LICENSE)
+  - src/recompile/switches.cpp the switch-table scanner of the Xbox 360 ports (by the same author as
+                               src/recompile/x360)
+  - src/recompile/x360 (not in the downloads)
+                               CodeBreaker's Xbox 360 runtime, from the Xbox 360 ports' runtime, with WMA Pro
+                               tables from FFmpeg (runtime/src/audio/wmapro_tables.inc, LGPL-2.1-or-later;
+                               runtime/src/audio/COPYING.LGPL-2.1). Its GPU translators were written with Xenia
+                               (BSD-3-Clause) as a reference.
+  - src/translate/support/pyre.cc
+                               error messages and checks that follow CPython's Lib/re/_parser.py (Python Software
+                               Foundation License 2; src/translate/support/LICENSE-CPython.txt)
+  - src/third_party/nlohmann   nlohmann/json (MIT, in its header)
   - src/third_party/sqlite     SQLite (public domain)
 
-Third-party libraries included as separate DLLs (src/third_party/bin, and beside the program in the downloads). Versions and
-hashes are in src/third_party/README.md:
-  - Capstone 5.0.7 (BSD-3-Clause; src/third_party/bin/capstone-LICENSE.txt) — https://www.capstone-engine.org
-  - Unicorn 2.1.4 (GPL-2.0, as its project says; its C headers say LGPL-2) — https://github.com/unicorn-engine/unicorn
-  - Z3 5.3.2 (MIT) — https://github.com/Z3Prover/z3
+Data shipped in config/:
+  - config/nids/vita.nids      from VitaSDK's vita-headers database (MIT, Copyright 2017 vitasdk;
+                               config/nids/LICENSE-vitasdk.txt)
+  - config/nids/ps3.nids       from PSL1GHT's headers (MIT, Copyright (c) 2011 PSL1GHT Development Team;
+                               config/nids/LICENSE-PSL1GHT.txt)
+  - config/nids/psp.nids, orbis.nids
+                               function names from pspsdk's export lists and from OpenOrbis's and the PS5 payload
+                               SDK's headers, with NIDs computed from them
+  - config/translate/runtime/cpp17/py_unicode*.hpp
+                               tables made from the Unicode Character Database 16.0.0 (Unicode License v3;
+                               config/translate/runtime/cpp17/LICENSE-Unicode.txt), as CPython 3.14.0's
+                               unicodedata has them (src/translate/support/LICENSE-CPython.txt)
+
+Third-party libraries included as separate DLLs, unmodified (src/third_party/bin, and bin\ in the downloads; their
+licence texts are beside them). Versions and hashes are in src/third_party/README.md:
+  - Capstone 5.0.7 (BSD-3-Clause, with code under the LLVM Release License; capstone-LICENSE.txt,
+    capstone-LICENSE_LLVM.txt, capstone-CREDITS.txt) - https://www.capstone-engine.org
+  - Unicorn 2.1.4 (GPL-2.0; parts LGPL-2.0, LGPL-2.1 and QEMU's per-file licences; unicorn-LICENSE.txt). Its
+    complete source, its licence files, its authors and a written offer are in src/third_party/unicorn
+    (unicorn-2.1.4-source.zip, in the repository and in every download) - https://github.com/unicorn-engine/unicorn
+  - Z3 5.3.2 (MIT, Microsoft Corporation; z3-LICENSE.txt) - https://github.com/Z3Prover/z3
 
 By the same author, under the MIT License:
-  - src/java     the Java transpiler (config/java/LICENSE)
-  - src/formats/xex        the XEX engine (src/formats/xex/LICENSE)
+  - src/java                   the Java transpiler (config/java/LICENSE)
+  - src/formats/xex            the XEX engine (src/formats/xex/LICENSE)
