@@ -892,6 +892,13 @@ Unpacked unpack(ByteView file) {
     out.insert(out.end(), osection_raw.begin(), osection_raw.end());
     unsigned first = 0;
     while (first < objs && osection[first].rawptr == 0) ++first;
+    {   // the offsets and sizes are the packed file's record of the original's headers: what they add up to is checked before it is made
+        std::uint64_t total = out.size() + overlay;
+        if (first < objs) total = std::max<std::uint64_t>(total, std::uint64_t{osection[first].rawptr} + overlay);
+        for (const Section& s : osection)
+            if (s.rawptr != 0) total += align_up(s.size, filealign);   // (as the copy below counts them)
+        formats::claimed_size(total, file.size(), 0, kReader, isec_at);
+    }
     if (first < objs && osection[first].rawptr > out.size()) out.resize(osection[first].rawptr, 0);
     for (const Section& s : osection) {
         if (s.rawptr == 0) continue;
