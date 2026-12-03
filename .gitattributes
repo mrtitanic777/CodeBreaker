@@ -16,6 +16,3 @@ src/**/*_test.cc export-ignore
 src/**/tests/** export-ignore
 tools/x86asm-generators/** export-ignore
 docs/windows95/premise-proof/** export-ignore
-# The Xbox 360 runtime, its LIVE server and its documents are kept apart from CodeBreaker (docs/xbox360/README.md, step 7).
-src/recompile/x360/** export-ignore
-docs/x360/** export-ignore
