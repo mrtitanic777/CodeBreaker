@@ -296,11 +296,17 @@ std::vector<stdfs::path> unpack_volumes(std::vector<std::unique_ptr<formats::med
     const stdfs::path root = reach_dir(services) / "unpacked" / key.substr(0, 12);
     std::vector<stdfs::path> result;
     for (std::size_t i = 0; i < entries.size() && i < limit; ++i) {
-        stdfs::path dest = root;
-        std::string normal = text::replace_all(entries[i].entry->path, "\\", "/");
+        // "." and ".." parts are dropped (a name that climbs stays inside the folder); a drive or stream name is left out
+        const std::string normal = text::replace_all(entries[i].entry->path, "\\", "/");
+        std::string relative;
         for (const std::string_view part : text::split(normal, '/')) {
-            if (!part.empty() && part != "." && part != "..") dest /= fs::from_text(part);
+            if (part.empty() || part == "." || part == "..") continue;
+            if (!relative.empty()) relative += '/';
+            relative += part;
         }
+        std::optional<stdfs::path> joined = fs::safe_join(root, relative);
+        if (!joined) continue;
+        stdfs::path dest = std::move(*joined);
         if (!stdfs::is_regular_file(dest)) {
             try {
                 const Bytes data = entries[i].volume->read(*entries[i].entry);

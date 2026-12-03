@@ -15,6 +15,31 @@ std::string unique_suffix() {
     return std::format("{:x}-{:x}-{:x}", process_id(), monotonic_ticks() & 0xFFFFFFFFu, counter.fetch_add(1));
 }
 
+bool is_plain_name(std::string_view name) {
+    if (name.empty() || name == "." || name == "..") return false;
+    return name.find_first_of(std::string_view("/\\:\0", 4)) == std::string_view::npos;
+}
+
+std::optional<stdfs::path> safe_join(const stdfs::path& root, std::string_view relative) {
+    if (relative.find('\0') != std::string_view::npos) return std::nullopt;
+    if (!relative.empty() && (relative.front() == '/' || relative.front() == '\\')) return std::nullopt;   // rooted
+    stdfs::path out = root;
+    bool any = false;
+    std::size_t start = 0;
+    while (start <= relative.size()) {
+        std::size_t end = relative.find_first_of("/\\", start);
+        if (end == std::string_view::npos) end = relative.size();
+        const std::string_view part = relative.substr(start, end - start);
+        start = end + 1;
+        if (part.empty() || part == ".") continue;
+        if (part == ".." || part.find(':') != std::string_view::npos) return std::nullopt;
+        out /= from_text(part);
+        any = true;
+    }
+    if (!any) return std::nullopt;
+    return out;
+}
+
 std::string read_text(const stdfs::path& p) {
     Bytes b = read_file(p);
     return std::string(as_text(b));

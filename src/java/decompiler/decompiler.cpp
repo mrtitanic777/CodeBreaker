@@ -307,7 +307,9 @@ int save_into_folder(const DecompileResult& result, const std::filesystem::path&
     for (const OutputFile& f : result.files) {
         const bool first_of_archive = !f.container.empty() && containers.insert(f.container).second;
         if (first_of_archive && !f.is_class && f.path == "META-INF/MANIFEST.MF") continue;   // (createArchive's manifest)
-        const std::filesystem::path p = folder / fs::from_text(f.path);
+        const std::optional<std::filesystem::path> joined = fs::safe_join(folder, f.path);
+        if (!joined) continue;   // (an entry named to land outside the folder is not written)
+        const std::filesystem::path& p = *joined;
         if (f.is_directory) {
             std::filesystem::create_directories(p);
             continue;
