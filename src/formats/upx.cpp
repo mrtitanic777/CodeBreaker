@@ -13,6 +13,7 @@
 #include "core/crypto.hpp"
 #include "core/error.hpp"
 #include "formats/pe.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats::upx {
 
@@ -20,6 +21,9 @@ namespace {
 
 constexpr std::string_view kReader = "upx";
 constexpr std::size_t kHeaderSize = 32;
+// How much of the claimed output is reserved up front: the packed size times this (typical packers reach 2-5x; the
+// output still grows past it as it is really produced, up to the claimed size, which kMaxClaimedBytes caps).
+constexpr std::uint64_t kReserveRatio = 64;
 
 std::uint32_t le32(ByteView b, std::size_t at) {
     return static_cast<std::uint32_t>(b[at]) | static_cast<std::uint32_t>(b[at + 1]) << 8 | static_cast<std::uint32_t>(b[at + 2]) << 16 |
@@ -281,7 +285,8 @@ Bytes nrv_decompress(ByteView src, std::size_t out_len, std::uint8_t method) {
         throw FormatError(kReader, 0, std::format("UPX method {} is not one of the NRV methods (2, 5, 8)", method));
     const bool b = method == kNrv2bLe32, e = method == kNrv2eLe32;
     Bytes out;
-    out.reserve(out_len);
+    formats::claimed_size(out_len, src.size(), 0, kReader);
+    out.reserve(formats::reserve_hint(out_len, src.size(), kReserveRatio));
     std::size_t in = 0;
     std::uint32_t bb = 0;
     unsigned bc = 0;
@@ -470,7 +475,8 @@ Bytes lzma_decompress(ByteView src, std::size_t out_len) {
         is_rep0_long(12 << 4, 1024), pos_slot(4 * 64, 1024), spec(114, 1024), align(16, 1024), literal(0x300u << (lc + lp), 1024);
     LzmaLength len_coder, rep_len_coder;
     Bytes out;
-    out.reserve(out_len);
+    formats::claimed_size(out_len, src.size(), 0, kReader);
+    out.reserve(formats::reserve_hint(out_len, src.size(), kReserveRatio));
     unsigned state = 0;
     std::uint32_t rep0 = 1, rep1 = 1, rep2 = 1, rep3 = 1;
     std::uint8_t previous = 0;

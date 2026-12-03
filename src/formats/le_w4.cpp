@@ -143,7 +143,9 @@ Bytes expand_page(ByteView compressed, std::size_t size) {
             if (++k > 30) throw FormatError(kReader, 0, "W4 run length is too long");
         const std::uint64_t n = (std::uint64_t{1} << k) + bits.take(k) + 1;
         if (distance == 0 || distance > out.size()) throw FormatError(kReader, 0, "W4 copy reaches before the page");
-        for (std::uint64_t j = 0; j < n; ++j) out.push_back(out[out.size() - distance]);
+        // (a run that reaches past the page's end stops there: its length is 32 bits of the file's choosing)
+        const std::uint64_t copy = std::min<std::uint64_t>(n, size - out.size());
+        for (std::uint64_t j = 0; j < copy; ++j) out.push_back(out[out.size() - distance]);
     }
     return out;
 }

@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <map>
 #include <random>
+#include <string_view>
 
 #include "formats/xex/src/basefile.h"      // formats/xex: the xex engine's own decoder, an independent implementation (the oracle)
 #include "formats/xex/src/crypto/aes.h"
@@ -255,6 +256,16 @@ Bytes sample(std::size_t n, unsigned seed) {
     out.resize(n);
     return out;
 }
+
+CB_TEST("formats.lzx.a_size_the_data_cannot_expand_to_is_refused", [] {
+    // 8 bytes of data claiming a gigabyte: refused up front, not reserved and then run dry
+    try {
+        (void)decompress(Bytes(8, 0), 15, std::size_t{1} << 30);
+        CB_CHECK(false);
+    } catch (const cb::FormatError& e) {
+        CB_CHECK(std::string_view(e.what()).find("can expand to") != std::string_view::npos);
+    }
+});
 
 CB_TEST("formats.lzx.verbatim_blocks", [] {
     for (std::size_t n : {std::size_t{1}, std::size_t{2}, std::size_t{100}, std::size_t{32768}, std::size_t{32769},

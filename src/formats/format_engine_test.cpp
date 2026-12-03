@@ -115,6 +115,26 @@ CB_TEST("formats.format_engine.descriptions_load", [] {
     for (const std::string& name : eng::compared_formats()) CB_CHECK(reg.has(name));
 });
 
+CB_TEST("formats.format_engine.arrays_of_elements_with_no_bytes_end_with_an_error", [] {
+    // an element that reads nothing never moves the cursor: `until` and `size` arrays of them would never end
+    eng::Registry reg;
+    reg.add_text(R"(
+        format zero_until
+        endian be
+        struct File { items : Z[until _.x == 0] }
+        struct Z { let x = 1 }
+    )");
+    reg.add_text(R"(
+        format zero_size
+        endian be
+        struct File { items : Z[size 4] }
+        struct Z { let x = 1 }
+    )");
+    const Bytes data{1, 2, 3, 4};
+    CB_CHECK_THROWS_AS(cb::FormatError, (void)reg.read("zero_until", data));
+    CB_CHECK_THROWS_AS(cb::FormatError, (void)reg.read("zero_size", data));
+});
+
 CB_TEST("formats.format_engine.language", [] {
     eng::Registry reg;
     reg.add_text(R"(

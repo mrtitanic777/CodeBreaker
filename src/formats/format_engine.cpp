@@ -1247,15 +1247,22 @@ private:
                 case Arr::Until:
                     node.kind = Kind::Array;
                     for (std::uint64_t i = 0; c < end; ++i) {
+                        if (i >= (1u << 24)) fail(at, "'" + f.name + "' has more than 16 million elements");
+                        const std::uint64_t before = c;
                         if (!element(i, end)) break;
                         if (cond(f.arr_expr, &node.children.back())) break;
+                        if (c == before) fail(at, "'" + f.name + "' has an element of no bytes, so it would never end");
                     }
                     break;
                 case Arr::Size: {
                     node.kind = Kind::Array;
                     const std::uint64_t limit = at + length(f.arr_expr, cx);
-                    for (std::uint64_t i = 0; c < limit && c < end; ++i)
+                    for (std::uint64_t i = 0; c < limit && c < end; ++i) {
+                        if (i >= (1u << 24)) fail(at, "'" + f.name + "' has more than 16 million elements");
+                        const std::uint64_t before = c;
                         if (!element(i, end)) break;
+                        if (c == before) fail(at, "'" + f.name + "' has an element of no bytes, so it would never end");
+                    }
                     break;
                 }
                 case Arr::While:
