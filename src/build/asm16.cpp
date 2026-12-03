@@ -269,7 +269,7 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
     // immediate and the `mov gs, ax` after it became a near call far past the segment's end. It is written into the
     // 16-bit code class all the same, each instruction as its bytes with its 32-bit spelling beside them: the linker
     // keeps a class's 16- and 32-bit segments apart, and a use32 segment went after all of the original's, renumbering
-    // both (and it sets no 2000h flag in a Windows module either way -- docs/NATIVE.md, the linker's backlog)
+    // both (and it sets no 2000h flag in a Windows module either way -- docs/design/architecture.md, "Limits and open problems")
     bits_ = (s.flags & kSegmentUse32) ? 32 : 16;
     if (s.file_offset != 0) {
         // (a file cut short gives a shorter segment: the range check below says so)

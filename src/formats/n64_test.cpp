@@ -119,7 +119,7 @@ CB_TEST("formats.n64.a_file_is_recognised_by_its_first_word_and_size", [] {
 
 namespace {
 
-// Real homebrew ROMs (docs/TESTED_SOFTWARE.md), kept outside the repository: skipped where they are not.
+// Real homebrew ROMs (docs/guides/tested-software.md), kept outside the repository: skipped where they are not.
 std::optional<std::filesystem::path> homebrew(std::string_view name) {
     std::filesystem::path root = cb::testing::beside_checkout("homebrew-samples");
     if (const auto env = cb::fs::get_env("CB_HOMEBREW_SAMPLES"); env && !env->empty()) root = cb::fs::from_text(*env);

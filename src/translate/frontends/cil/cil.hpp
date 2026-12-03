@@ -6,7 +6,7 @@
 //     ir::Node* decl = lowering.function(*function);       // an ir::MethodDecl (a method, a local function) or an ir::Lambda
 //     il::ILFunction* again = cil::Lifting().function(decl); // the same ILAst, made in the thread's current il::ILArena
 //
-// The design is work/ilspy-port/l2/ILAST_TO_L2.md (reviewed: ILAST_TO_L2_REVIEW.md). What it decides:
+// The design is docs/design/dotnet.md, "The ILAst in L2" (its review's four decisions are in the same section). What it decides:
 //
 //   * one L2 node per ILAst instruction, in the same shape and child order (a few helper nodes: an ExprStmt around an expression in a
 //     statement place, a Yield around a switch expression's arm, the Name of a variable, the Labeled/Block pair of a container's block);

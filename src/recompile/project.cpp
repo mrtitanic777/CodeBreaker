@@ -28,7 +28,7 @@ constexpr std::string_view kUsage =
     "--build builds the program (4 compiles at a time); --check builds it and runs it headless for\n"
     "the seconds given (default 60), reporting frames presented, unimplemented imports and any stop.\n"
     "--translator pcode: every instruction the p-code translator can write (recompile/pcode_emit, from the\n"
-    "Xenon's SLEIGH description) is its, the rest XenonRecomp's (docs/RECOMPILER.md, step 3).";
+    "Xenon's SLEIGH description) is its, the rest XenonRecomp's (docs/xbox360/recompiler.md, step 3).";
 
 // The longest prefix of `s` of at most `limit` bytes that does not cut a UTF-8 character.
 std::string_view clip(std::string_view s, std::size_t limit) {

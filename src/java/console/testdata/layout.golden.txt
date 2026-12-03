@@ -145,7 +145,7 @@ EndGlobal
        retail console they either fail to init or (in an emulator) trip validation asserts like
        "*VdGlobalDevice == NULL". App-level debugging is a SEPARATE axis: J2X_DEBUG turns on our own trace
        log / HeapTrack (see companions/Common.h) with ZERO dependency on Microsoft's _DEBUG libraries.
-       Kept debuggable via Optimization=Disabled + full PDB. See notes/01-architecture-and-lifecycle.md. -->
+       Kept debuggable via Optimization=Disabled + full PDB. See docs/xbox360/java-ports.md, "Build". -->
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Xbox 360'">
     <ClCompile>
       <PrecompiledHeader>Use</PrecompiledHeader>
@@ -356,7 +356,7 @@ EndGlobal
   file Game/stdafx.cpp (1 bytes)
   file Game/stdafx.h (1 bytes)
   file Game/Content/a.png (1 bytes)
-  stdout: vcxproj: 15913 bytes -> 16546 bytes; 3 .cpp, 3 .h listed\nfilters: Game.vcxproj.filters (4 subsystem folders)\n
+  stdout: vcxproj: 15910 bytes -> 16543 bytes; 3 .cpp, 3 .h listed\nfilters: Game.vcxproj.filters (4 subsystem folders)\n
 layout flat-again: name=Game moved=0 guid={3AC54909-BE8D-9388-5187-E1192E8D3ED6}
   file Game.sdf (1 bytes)
   file Game.sln:
@@ -504,7 +504,7 @@ EndGlobal
        retail console they either fail to init or (in an emulator) trip validation asserts like
        "*VdGlobalDevice == NULL". App-level debugging is a SEPARATE axis: J2X_DEBUG turns on our own trace
        log / HeapTrack (see companions/Common.h) with ZERO dependency on Microsoft's _DEBUG libraries.
-       Kept debuggable via Optimization=Disabled + full PDB. See notes/01-architecture-and-lifecycle.md. -->
+       Kept debuggable via Optimization=Disabled + full PDB. See docs/xbox360/java-ports.md, "Build". -->
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Xbox 360'">
     <ClCompile>
       <PrecompiledHeader>Use</PrecompiledHeader>
@@ -930,7 +930,7 @@ EndGlobal
        retail console they either fail to init or (in an emulator) trip validation asserts like
        "*VdGlobalDevice == NULL". App-level debugging is a SEPARATE axis: J2X_DEBUG turns on our own trace
        log / HeapTrack (see companions/Common.h) with ZERO dependency on Microsoft's _DEBUG libraries.
-       Kept debuggable via Optimization=Disabled + full PDB. See notes/01-architecture-and-lifecycle.md. -->
+       Kept debuggable via Optimization=Disabled + full PDB. See docs/xbox360/java-ports.md, "Build". -->
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Xbox 360'">
     <ClCompile>
       <PrecompiledHeader>Use</PrecompiledHeader>
@@ -1114,7 +1114,7 @@ EndGlobal
 
   file Alt/a.cpp (1 bytes)
   file Alt/a.h (1 bytes)
-  stdout: vcxproj: 15913 bytes -> 15669 bytes; 1 .cpp, 1 .h listed\nfilters: Alt.vcxproj.filters (1 subsystem folders)\n
+  stdout: vcxproj: 15910 bytes -> 15666 bytes; 1 .cpp, 1 .h listed\nfilters: Alt.vcxproj.filters (1 subsystem folders)\n
 layout noregen: name=Game moved=8 guid={3AC54909-BE8D-9388-5187-E1192E8D3ED6}
   file Game.sdf (1 bytes)
   file Game.sln:
@@ -1262,7 +1262,7 @@ EndGlobal
        retail console they either fail to init or (in an emulator) trip validation asserts like
        "*VdGlobalDevice == NULL". App-level debugging is a SEPARATE axis: J2X_DEBUG turns on our own trace
        log / HeapTrack (see companions/Common.h) with ZERO dependency on Microsoft's _DEBUG libraries.
-       Kept debuggable via Optimization=Disabled + full PDB. See notes/01-architecture-and-lifecycle.md. -->
+       Kept debuggable via Optimization=Disabled + full PDB. See docs/xbox360/java-ports.md, "Build". -->
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Xbox 360'">
     <ClCompile>
       <PrecompiledHeader>Use</PrecompiledHeader>
@@ -1579,7 +1579,7 @@ EndGlobal
        retail console they either fail to init or (in an emulator) trip validation asserts like
        "*VdGlobalDevice == NULL". App-level debugging is a SEPARATE axis: J2X_DEBUG turns on our own trace
        log / HeapTrack (see companions/Common.h) with ZERO dependency on Microsoft's _DEBUG libraries.
-       Kept debuggable via Optimization=Disabled + full PDB. See notes/01-architecture-and-lifecycle.md. -->
+       Kept debuggable via Optimization=Disabled + full PDB. See docs/xbox360/java-ports.md, "Build". -->
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Xbox 360'">
     <ClCompile>
       <PrecompiledHeader>Use</PrecompiledHeader>
@@ -1754,4 +1754,4 @@ EndGlobal
   </ItemGroup>
 </Project>
 
-  stdout: vcxproj: 15913 bytes -> 15603 bytes; 0 .cpp, 0 .h listed\nfilters: Empty.vcxproj.filters (0 subsystem folders)\n
+  stdout: vcxproj: 15910 bytes -> 15600 bytes; 0 .cpp, 0 .h listed\nfilters: Empty.vcxproj.filters (0 subsystem folders)\n

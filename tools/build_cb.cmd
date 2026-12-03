@@ -1,5 +1,5 @@
 @echo off
-rem build_cb.cmd [asan] [-- cb_tests args] -- build src (docs/CPP_DESIGN.md) and run its tests.
+rem build_cb.cmd [asan] [-- cb_tests args] -- build src (docs/development/cpp-guide.md) and run its tests.
 rem
 rem     tools\build_cb.cmd                       Release build in build, run every test
 rem     tools\build_cb.cmd area exact            only area exact: its library, what it links, its tests (fast)

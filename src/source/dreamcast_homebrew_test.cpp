@@ -1,5 +1,5 @@
 // cb-unity: alone (file-local names that other files in a batch also use)
-// The Dreamcast writer and lane over a real program: open-source homebrew with published source (docs/TESTED_SOFTWARE.md), kept outside the repository in
+// The Dreamcast writer and lane over a real program: open-source homebrew with published source (docs/guides/tested-software.md), kept outside the repository in
 // GitHub/homebrew-samples/dreamcast (or where CB_HOMEBREW_SAMPLES says). The release ships 1ST_READ.BIN without a disc, so the test puts it in a disc of its
 // own (the test IP.BIN of source/dreamcast_test_programs.hpp, the program at $8C010000), writes it as source, builds the source again (it must be the original
 // byte for byte), and judges functions beside a copy with each function's first instruction changed. A program that is not on this machine is skipped.

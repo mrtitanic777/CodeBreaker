@@ -1,5 +1,5 @@
 // build/l2cc/l2cc.hpp -- L2 compiled by x86cc: a C unit's functions, held as translate::ir trees, compiled with their bodies
-// lowered through the front end's own semantic actions rather than written as C and read back (docs/L2_COMPILER.md, seam 1).
+// lowered through the front end's own semantic actions rather than written as C and read back (docs/design/compiler-tools.md, "Compiling from L2", seam 1).
 //
 //     l2cc::Unit unit{.header = "", .functions = {add}};               // `add`: an ir MethodDecl
 //     l2cc::Result r = l2cc::compile(x86cc::Target::i386, unit, "add.c", {"-bt=nt", "-zq"}, folder);

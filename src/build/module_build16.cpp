@@ -1241,7 +1241,7 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         const auto declared = m.declarations.find(fn->second);
         return declared == m.declarations.end() ? std::nullopt : std::optional<std::string>(declared->second);
     }));
-    // the module as one L2 tree, whatever each function came back as (docs/IR_UNIFICATION.md step 4)
+    // the module as one L2 tree, whatever each function came back as (docs/design/l2.md, "One tree for a whole module")
     {
         std::map<std::int64_t, std::int64_t> lengths;
         for (const auto& [n, sg] : c.segs) lengths[n] = sg.length;

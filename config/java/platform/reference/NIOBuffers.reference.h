@@ -14,7 +14,7 @@
 //
 // It is NOT compiled by the CodeBreaker build (which only syntax-checks the no-op stubs). Lives in the Xbox
 // project. Grounded in the old port's GLAllocation.cpp (raw new[] arrays) and the new Tessellator's
-// exact buffer usage. See docs/platform/04-textures-resources-fileio.md and 05b-step5-integration.md.
+// exact buffer usage. See docs/xbox360/java-ports.md, "Files and saves".
 //
 // DESIGN — one backing store, three typed views, byte-granular position:
 //   * A refcounted Backing owns the contiguous bytes (`char* base`, `int cap` in bytes).

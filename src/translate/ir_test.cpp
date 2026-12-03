@@ -513,7 +513,7 @@ CB_TEST("translate.ir.tree.where_a_node_came_from_is_shared_and_optional", [] {
     CB_CHECK(copy->origin != nullptr && *copy->origin == *a->origin);
 });
 
-// ---- what a lowered bytecode states (docs: work/ilspy-port/l2/ILAST_TO_L2.md): stack kinds, prefix flags, entities, info, and the kinds
+// ---- what a lowered bytecode states (docs: docs/design/dotnet.md, "The ILAst in L2"): stack kinds, prefix flags, entities, info, and the kinds
 // the CIL lane needs. Every one is optional: a tree that states none of it is the tree it was.
 
 namespace {

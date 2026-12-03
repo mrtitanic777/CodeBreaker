@@ -4209,7 +4209,7 @@ define pcodeop TLBSynchronize; # Outputs/affect TBD
 
 @ifdef XENON_EXACT
 # CodeBreaker: POWER's attn (primary opcode 0, extended opcode 256), which the Xenon's processor has: it hands the processor to the
-# service processor. A title's code sections hold the word only where data sits among the code. For the recompiler (docs/RECOMPILER.md)
+# service processor. A title's code sections hold the word only where data sits among the code. For the recompiler (docs/xbox360/recompiler.md)
 # it is an instruction that does nothing, as XenonRecomp wrote it; binutils' decoder reads it too, so a function's bounds run past it
 # as they did.
 :attn	is $(NOTVLE) & OP=0 & XOP_1_10=256 & BIT_0=0 { }

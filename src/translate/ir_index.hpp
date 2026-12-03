@@ -1,5 +1,5 @@
 // translate/ir_index.hpp -- the derived state of an L2 tree, for a back end that reads a lowered method the way its own IR is read:
-// each node's parent, each variable's uses, each label's block and jumps (ILAST_TO_L2.md section 2.8). The tree states none of this
+// each node's parent, each variable's uses, each label's block and jumps (docs/design/dotnet.md, "The ILAst in L2", section 2.8). The tree states none of this
 // (a lowering stores only what is declared); a TreeIndex computes it on demand, and keeps it current through its own rewrites.
 //
 //     ir::TreeIndex index(method_body);

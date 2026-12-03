@@ -1,5 +1,5 @@
 // translate/backends/scala_l2.hpp -- the Scala 3 back end for class-shaped L2: a Java program, or any managed program a rule set has restated as one (rules/csharp_java,
-// rules/python_java), written as Scala source for the JVM (docs/EMIT_ALL_LANGUAGES.md, part 4.5).
+// rules/python_java), written as Scala source for the JVM (docs/design/languages.md, part 4.5).
 //
 //     Arena arena;  std::vector<ir::Node*> units = ...;                 // Unit nodes of Java-shaped L2
 //     std::vector<scala_l2::File> out = scala_l2::files(units);         // one Name.scala for each top-level class; throws Decline

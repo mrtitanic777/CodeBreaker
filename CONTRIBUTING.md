@@ -11,17 +11,17 @@ change what the judge decides unless that is the point of the change.
   what you expected).
 
 - Read the [README](README.md) for what CodeBreaker does and how it is laid out, and
-  [docs/ROADMAP.md](docs/ROADMAP.md) for where it is going. If you plan something large, open an issue first so it
+  the [roadmap](docs/development/roadmap.md) for where it is going. If you plan something large, open an issue first so it
   can fit the roadmap.
-- New platforms: [docs/LANES.md](docs/LANES.md) is the lane interface, with worked examples and a checklist; a lane is one registration object
+- New platforms: [Adding a platform](docs/development/adding-a-platform.md) is the lane interface, with worked examples and a checklist; a lane is one registration object
   (`register_lane({...})` in its own `engine/machine_<name>.cpp`) and one line in `engine/lane_list.cpp`.
-- C++ style: [docs/CPP_DESIGN.md](docs/CPP_DESIGN.md).
+- C++ style: the [C++ guide](docs/development/cpp-guide.md). Every other document is in the [documentation index](docs/README.md).
 
 ## Setting up
 
 You need Windows 10 or 11 (x64), Git, CMake and Ninja, and a C++20 compiler: MSVC (Visual Studio 2022 or 2026),
-Clang (`clang-cl`) or GCC (MinGW-w64). The engines' NASM is built with MinGW-w64 GCC (MSYS2). The Java lane needs JDK 21.
-Nothing in CodeBreaker needs Python.
+Clang (`clang-cl`) or GCC (MinGW-w64). The Java lane needs JDK 21.
+The program does not need Python (a few development scripts in `tools` and one SDK sample do).
 
 ```bash
 tools\build_native.cmd
@@ -33,7 +33,7 @@ tools\build_codebreaker_exe.cmd
 
 Copy `settings.example.json` to `settings.json` and point it at your tools; `codebreaker settings` shows what was
 found. Copyrighted inputs (original binaries, period compilers) are never in the repository: see
-[docs/NOT_IN_REPO.md](docs/NOT_IN_REPO.md). Tests that need them look in `test-inputs/` or in checkouts beside
+[what isn't in the repository](docs/development/not-in-repo.md). Tests that need them look in `test-inputs/` or in checkouts beside
 this one, and skip themselves when they are not there.
 
 CodeBreaker's changes to OpenWatcom are on the `codebreaker` branch of
@@ -41,7 +41,7 @@ CodeBreaker's changes to OpenWatcom are on the `codebreaker` branch of
 
 ## Making a change
 
-- **C++ only, idiomatic and typed.** CodeBreaker is C++20 in `src` and has no Python at all (the window is Win32 with Direct2D, in `src/app/window_*`).
+- **C++ only, idiomatic and typed.** CodeBreaker is C++20 in `src`, with no Python in the program (the window is Win32 with Direct2D, in `src/app/window_*`).
   New code uses the portable layer in `src/core` (`cb::fs`, `cb::process`, `cb::dynlib`,
   ...), not the Windows API directly, so it can build on Linux too.
 - **Every compiler.** Code must compile with MSVC (warnings are errors), clang-cl and GCC. CI builds all three.
@@ -75,7 +75,7 @@ message that says what changed and why.
 
 A new platform is proven with real programs: open-source software with published source and a licence that allows it
 (homebrew for consoles), kept outside the repository and listed in
-[docs/TESTED_SOFTWARE.md](docs/TESTED_SOFTWARE.md) with its source and licence. Never add retail games or other
+[tested software](docs/guides/tested-software.md) with its source and licence. Never add retail games or other
 copyrighted binaries to the repository.
 
 ## Licence

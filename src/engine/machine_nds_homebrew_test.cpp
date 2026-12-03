@@ -1,4 +1,4 @@
-// The Nintendo DS lane over real programs: open-source homebrew with published source (docs/TESTED_SOFTWARE.md), kept outside the repository in
+// The Nintendo DS lane over real programs: open-source homebrew with published source (docs/guides/tested-software.md), kept outside the repository in
 // GitHub/homebrew-samples/nds (or where CB_HOMEBREW_SAMPLES says). Each is written as source and built again (what comes out must be the original,
 // byte for byte), and every function of both processors is run in the interpreter, in the original and in the rebuilt ROM, from each state of the
 // lane: the two must show the same. A program that is not on this machine is skipped. CB_NDS_KEEP names a folder the source is copied to.

@@ -4,13 +4,13 @@
 
 `l2.h` · function · since 0.3
 
-The type of an expression (or of what a declaration declares, where L2 keeps one on the node), as L2 writes it
+The type of an expression, as L2 writes it ("i32", "u8*", "void").
 
 ```c
 const char* cb_l2_node_type(const cb_l2_node* node);
 ```
 
-("i32", "u8*", "void").
+Of a declaration, the type of what it declares, where L2 keeps one on the node.
 
 | Parameter | |
 |---|---|

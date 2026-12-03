@@ -1,5 +1,5 @@
 // cb-unity: alone (file-local names that other files in a batch also use)
-// The PlayStation 2 and PSP lanes over real programs: open-source homebrew with published source (docs/TESTED_SOFTWARE.md), kept outside the repository in
+// The PlayStation 2 and PSP lanes over real programs: open-source homebrew with published source (docs/guides/tested-software.md), kept outside the repository in
 // GitHub/homebrew-samples/ps2 and /psp (or where CB_HOMEBREW_SAMPLES says). Each is written as source and built again (what comes out must be the original, byte for
 // byte), and up to CB_PS2_PSP_FUNCTIONS (default 150) of its functions are run in the interpreter, in the original and in the rebuilt file, from two states of the lane:
 // the two must show the same. A program that is not on this machine is skipped. CB_PS2_PSP_KEEP names a folder the source is copied to.

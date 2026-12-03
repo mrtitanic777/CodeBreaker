@@ -101,6 +101,9 @@ CB_TEST("build.disc_image.names_are_cut_to_level_one", [] {
 });
 
 CB_TEST("build.disc_image.the_images_are_the_recorded_ones", [] {
+    // the tree holds files of Microsoft's kept outside the repository: without them the images are not the recorded ones
+    for (const char* f : {"tree/LongFileName.Document.exe", "tree/Setup/Data/lz32.dll", "tree/sub/setver.exe"})
+        (void)testing::data_path(std::string("build/testdata/disc/") + f);
     DiscWorld w;
     CB_CHECK_EQ(w.run({w.w + "/tree", w.w + "/plain.iso"}), disc_case("plain"));
     CB_CHECK_EQ(w.run({w.w + "/tree", w.w + "/vol.iso", "--volume", "My Disc! v1.0"}), disc_case("volume"));
@@ -127,6 +130,9 @@ CB_TEST("build.disc_image.refusals_say_what_is_wrong_and_exit_one", [] {
 });
 
 CB_TEST("build.disc_image.an_image_is_listed_and_extracted_through_the_media_readers", [] {
+    // the tree holds files of Microsoft's kept outside the repository: without them the images are not the recorded ones
+    for (const char* f : {"tree/LongFileName.Document.exe", "tree/Setup/Data/lz32.dll", "tree/sub/setver.exe"})
+        (void)testing::data_path(std::string("build/testdata/disc/") + f);
     DiscWorld w;
     (void)w.run({w.w + "/tree", w.w + "/plain.iso"});
     (void)w.run({w.w + "/tree", w.w + "/bootsm.iso", "--boot", w.w + "/boot_small.img"});

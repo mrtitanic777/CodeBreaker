@@ -12,7 +12,7 @@ namespace cb::ui::mcp_command {
 std::string mcp_setup_text(const std::string& exe) {
     std::string json_exe;   // (the path as a JSON string's content: backslashes doubled)
     for (const char c : exe) json_exe += c == '\\' ? std::string("\\\\") : std::string(1, c);
-    return "Connect an AI assistant to CodeBreaker (docs/MCP.md has the tools). It runs on this computer: no account, key or internet.\n"
+    return "Connect an AI assistant to CodeBreaker (docs/guides/mcp.md has the tools). It runs on this computer: no account, key or internet.\n"
            "\n"
            "Claude Code (once, for every folder):\n"
            "    claude mcp add --scope user codebreaker -- \"" + exe + "\" mcp\n"

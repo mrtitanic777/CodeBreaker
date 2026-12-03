@@ -1,0 +1,22 @@
+# Open Watcom notice (x86link)
+
+This folder holds Open Watcom's linker (wlink) and the parts of its support libraries it uses (orl, wres, dwarf,
+rc, lib_misc, watcom), built as a library of CodeBreaker's programs. They are Covered Code under the Sybase Open
+Watcom Public License version 1.0 (`LICENSE.txt` in this folder). The original files keep their Exhibit A notice
+(the "Copyright (c) 2002-... The Open Watcom Contributors / Portions Copyright (c) 1983-2002 Sybase, Inc." header).
+
+**Where the source is.** The complete source of this linker, with every change CodeBreaker made, is this folder: it
+is in the repository (https://github.com/mrtitanic777/CodeBreaker, `src/build/x86link`) and in every CodeBreaker
+download (`src\build\x86link`). The Open Watcom tree it came from is the fork
+https://github.com/mrtitanic777/open-watcom-v2 (branch `codebreaker`), itself from
+https://github.com/open-watcom/open-watcom-v2. The executables `codebreaker.exe`, `cb_lane_worker.exe`,
+`cb_observe_worker.exe` and `cbsdk.dll` contain this code in object form.
+
+**What was changed, and when.** Changes made by CodeBreaker from 2026-11-20 on: the linker was rewritten into typed
+C++ in module folders (`base`, `directives`, `fixups`, `formats`, `layout`, `link`, `map`, `messages`, `objects` and the
+others), its state passed as one object instead of globals, and it runs in-process instead of as `wlink.exe`; the
+replay files (`replay*`) and the CMake files are CodeBreaker's own. Every individual change, with its date and author,
+is in the Git history of this folder (`git log -- src/build/x86link`) and of the fork.
+
+Open Watcom's licence applies to the Open Watcom files and to the changes made to them; CodeBreaker's licence
+statements do not alter or restrict it (section 2.1(b) of the licence).

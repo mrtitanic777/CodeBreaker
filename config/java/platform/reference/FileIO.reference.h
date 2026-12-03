@@ -23,7 +23,7 @@
 //
 // NOT compiled by the CodeBreaker build (which only syntax-checks the no-op stubs). Lives in the Xbox project
 // against the XDK. Grounded in JavaIO.h, DataInput.h, DataOutput.h, Save360.cpp and
-// docs/platform/04-textures-resources-fileio.md.
+// docs/xbox360/java-ports.md, "Files and saves".
 //
 // !!! BIG-ENDIAN HAZARD (Xbox 360 is big-endian PowerPC) !!!
 // DataInput/DataOutput assemble multi-byte values BYTE-AT-A-TIME so the wire format is identical on

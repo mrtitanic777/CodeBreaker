@@ -1,4 +1,4 @@
-// translate/rules/java_csharp.hpp -- the rule set java of the C# back end (docs/JAVA_TO_CSHARP_L2.md, step 3): Java units restated as
+// translate/rules/java_csharp.hpp -- the rule set java of the C# back end (docs/design/dotnet.md, "Java to C# through the one C# back end", step 3): Java units restated as
 // C#-shaped L2, which the back end's plain lowering (dotnet/decompiler/csharp/l2_syntax_builder) writes.
 //
 //     Arena arena;

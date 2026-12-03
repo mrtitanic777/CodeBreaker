@@ -1,4 +1,4 @@
-// Tests of dotnet/decompiler's ILAst transforms (stages 5 and 6 of docs/DOTNET_DECOMPILER_PLAN.md): every method's ILAst after the
+// Tests of dotnet/decompiler's ILAst transforms (stages 5 and 6 of docs/design/dotnet.md, "Stages of the port"): every method's ILAst after the
 // first N transforms of the pipeline, as ILSpy's own pipeline leaves it (testdata/oracle/DecompilerDump, mode `transforms N`).
 #include <cstdio>
 #include <fstream>

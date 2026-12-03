@@ -267,7 +267,7 @@ std::optional<stdfs::path> ModuleBuilder::build32(Built& b, const stdfs::path& o
         const auto declared = m.declarations.find(fn->second);
         return declared == m.declarations.end() ? std::nullopt : std::optional<std::string>(declared->second);
     }));
-    // the module as one L2 tree, whatever each function came back as (docs/IR_UNIFICATION.md step 4)
+    // the module as one L2 tree, whatever each function came back as (docs/design/l2.md, "One tree for a whole module")
     b.l2_arena = std::make_shared<Arena>();
     b.l2 = module_document32(*b.l2_arena, b.name, m);
     json::save(folder / "module.l2.json", translate::l2::to_json(*b.l2), json::Style::PythonCompatible);

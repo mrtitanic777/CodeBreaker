@@ -1,4 +1,4 @@
-// core/wlink_capture.hpp -- the cases x86link (docs/X86LINK_DESIGN.md) is proven against: every run of OpenWatcom's wlink
+// core/wlink_capture.hpp -- the cases x86link (docs/design/compiler-tools.md, "x86link: the linker") is proven against: every run of OpenWatcom's wlink
 // CodeBreaker makes, saved while CB_WLINK_CAPTURE names a folder.
 //
 //     <folder>/<id>/case.json     the arguments, the working folder, the environment wlink reads (WATCOM, LIB), the exit code

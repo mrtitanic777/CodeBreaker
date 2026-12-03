@@ -193,7 +193,7 @@ CB_TEST("translate.python.package.types_of_names_the_programs_own_types", [] {
     CB_CHECK(pk::types_of(ir::TypeP()).empty());
 });
 
-// A census of real open-source Python (docs/TESTED_SOFTWARE.md, "The universal translator"): a dozen small modules of CPython's own standard
+// A census of real open-source Python (docs/guides/tested-software.md, "The universal translator (C# and Python inputs)"): a dozen small modules of CPython's own standard
 // library (PSF License 2.0, read in place from the installed Python's Lib folder, never copied into the checkout), each through the whole
 // front end alone: how many of its functions lower to L2 and how many are refused, with the reason. It asserts only that every module
 // goes through without an error; the numbers are the report. Where no Python is installed it does nothing.

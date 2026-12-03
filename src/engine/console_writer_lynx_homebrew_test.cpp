@@ -1,5 +1,5 @@
 // cb-unity: alone
-// The Lynx's source (source/console_writer, config/platforms/lynx.json) over real programs: open-source homebrew with published source (docs/TESTED_SOFTWARE.md), kept outside the repository in
+// The Lynx's source (source/console_writer, config/platforms/lynx.json) over real programs: open-source homebrew with published source (docs/guides/tested-software.md), kept outside the repository in
 // GitHub/homebrew-samples/lynx (or where CB_HOMEBREW_SAMPLES says). Each is written as source and built again; what comes out must be the
 // original file, byte for byte. A program that is not on this machine is skipped.
 #include <iostream>

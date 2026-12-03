@@ -1,4 +1,4 @@
-// Tests of the generated readers (formats/gen: format_gen's output, docs/FORMAT_CODEGEN.md): each must say what the engine
+// Tests of the generated readers (formats/gen: format_gen's output, docs/development/format-readers.md): each must say what the engine
 // says reading the same description, on the files here and on cut and damaged copies of them (the try rules, the error
 // classes); and the typed members of a few readers on small images (a name resolved from either encloser, a part, a
 // variable, a field of either type).

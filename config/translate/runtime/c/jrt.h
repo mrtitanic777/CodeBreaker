@@ -1,6 +1,6 @@
 /* jrt.h -- the Java library in C (C11), for whole programs written by codebreaker/translate/backends/c_java.py.
  *
- * The object model (docs/TRANSLATOR_DESIGN.md, phase 6: "classes as structs and function tables"):
+ * The object model (docs/design/translator.md, "Java as C"):
  *   - an object starts with a jobject header pointing at its class (jclass); a class's struct starts with
  *     its superclass's struct, so a pointer to it is a pointer to each of its bases;
  *   - a class's virtual methods are a table (vt) its jclass points at: the slots of the base first, in the

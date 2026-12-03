@@ -16,7 +16,7 @@ namespace cb::recompile::discover {
 //     const FunctionList list = function_list(memory, imports, options);
 //
 // The functions the recompiler writes, each with its size and its name, from the image as the program loads it: XenonRecomp's
-// analysis (its Recompiler::Analyse and XenonAnalyse's Function::Analyze, docs/RECOMPILER.md), here so that the one recompiler needs
+// analysis (its Recompiler::Analyse and XenonAnalyse's Function::Analyze, docs/xbox360/recompiler.md), here so that the one recompiler needs
 // neither. In order:
 //
 //   * the save/restore helpers: one function for each register count, from __savegprlr_14 ... __restvmx_64 (`ListOptions::helpers`);

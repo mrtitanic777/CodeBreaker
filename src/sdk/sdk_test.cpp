@@ -30,7 +30,7 @@ namespace {
 namespace stdfs = std::filesystem;
 
 stdfs::path sdk_checkout() { return stdfs::path(CB_SOURCE_DIR).parent_path(); }
-std::string sdk_testdata(std::string_view name) { return cb::fs::to_text(stdfs::path(CB_SOURCE_DIR) / "formats" / "testdata" / name); }
+std::string sdk_testdata(std::string_view name) { return cb::fs::to_text(cb::testing::data_path("formats/testdata/" + std::string(name))); }
 
 // cb_init over the checkout with a state folder of its own; the settings cb_init sets for the process are put back afterwards, so the
 // tests after this one see the environment they had.

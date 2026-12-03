@@ -1,5 +1,5 @@
 // translate/backends/rust.hpp -- the translator's Rust back end: ONE emitter for every source language, the source language's rules chosen by the unit's
-// language (Unit.lang), as the C++17 and Go back ends' are (docs/TRANSLATOR_DESIGN.md "Back ends"; docs/EMIT_ALL_LANGUAGES.md).
+// language (Unit.lang), as the C++17 and Go back ends' are (docs/design/translator.md "Back ends"; docs/design/languages.md, part 1).
 //
 // The emitter is rust_emit.hpp: the forms of Rust (keywords, labels, literals, indent) and its toolchain (the runtime file beside the program, rustfmt,
 // rustc). A rule set says what one source language's semantics are in Rust, writes the program's text with the emitter and names the runtime it needs:

@@ -58,7 +58,7 @@ CB_TEST("translate.conform.the_corpus_is_whole_and_frozen", [] {
         if (c.lang != "c" && c.lang != "python") CB_CHECK(!c.main.empty());
         constructs.insert(c.construct);
     }
-    // the constructs the plan names (docs/EMIT_ALL_LANGUAGES.md, part 2)
+    // the constructs the plan names (docs/design/languages.md, part 2)
     for (const char* want : {"inheritance", "virtual_dispatch", "interfaces", "generics", "exceptions", "closures", "variants", "pointers", "unions", "enums", "structs_by_value",
                              "integer_widths", "integer_overflow", "floating_point", "strings", "arrays_fixed", "arrays_dynamic", "arrays_multidim", "switch_fallthrough",
                              "labelled_loops", "goto", "varargs", "operator_overloading", "properties", "nested_static", "globals", "recursion", "records"})

@@ -1,9 +1,9 @@
-// dotnet/decompiler/csharp/l2_body.hpp -- a method body as the C# builders read it in stage 14 of docs/DOTNET_DECOMPILER_PLAN.md: the
+// dotnet/decompiler/csharp/l2_body.hpp -- a method body as the C# builders read it in stage 14 of docs/design/dotnet.md, "Stages of the port": the
 // ILAst after the transform pipeline lowered into L2 (translate/frontends/cil), each node linked to the instruction it was lowered from.
 // For the instruction kinds they read from L2 (ExpressionBuilder::translate_from_l2, StatementBuilder::convert_from_l2) the builders
 // read the instruction's node, its facts (instruction_facts.hpp), instead of the instruction; the instructions stay what the C# syntax
 // tree is annotated with, what an operand is translated through and what a pattern of the builders is matched against, and the ILAst
-// is the fallback for every kind not read from L2 yet (ILAST_TO_L2.md section 4). The ILAst is not lifted again from the tree: the
+// is the fallback for every kind not read from L2 yet (docs/design/dotnet.md, "The ILAst in L2", section 4). The ILAst is not lifted again from the tree: the
 // stage 13 round trip proves the lifted ILAst the same as the one lowered (translate.cil.round_trip), so the builders keep the one
 // the transforms made, and the body is held once.
 //

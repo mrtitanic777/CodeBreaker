@@ -1,4 +1,4 @@
-// app/commands.hpp -- the command table of codebreaker.exe and its dispatch (docs/CPP_DESIGN.md 3.12).
+// app/commands.hpp -- the command table of codebreaker.exe and its dispatch (docs/development/cpp-guide.md, section 12).
 //
 //     codebreaker <command> [arguments]
 //     codebreaker                 with no command: the window (`app`)
@@ -13,7 +13,7 @@
 // `--corpus NAME` before or after any command selects another product's files (settings.json: corpora); the
 // option is taken off here and acted on through the Environment, so the command never sees it.
 //
-// The exit codes are the ones of docs/CPP_DESIGN.md 3.6: an exception reaching `main` maps through the Error's own
+// The exit codes are the ones of docs/development/cpp-guide.md, section 6: an exception reaching `main` maps through the Error's own
 // exit code, and anything else is an internal error.
 #pragma once
 

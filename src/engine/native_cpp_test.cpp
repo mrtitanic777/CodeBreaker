@@ -1,4 +1,4 @@
-// Tests of a native C++ program's way back to C++ (decompile/cpp_l2 -> the C++17 back end's "cpp" rules, docs/EMIT_ALL_LANGUAGES.md 4.1) on
+// Tests of a native C++ program's way back to C++ (decompile/cpp_l2 -> the C++17 back end's "cpp" rules, docs/guides/cpp-output.md) on
 // programs with known source: decompile/testdata/native_cpp (zoo.cpp, errors.cpp; each built by Visual C++ for x64 and x86, /O2 and /Od).
 //
 // The proof for a program: the C++ the decompiler writes is compiled with Visual C++ and run, and prints what the original does. Measured

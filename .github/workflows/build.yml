@@ -2,7 +2,7 @@
 # MSVC builds everything (the engines too) and runs the unit tests against them; Clang (clang-cl) and GCC (MinGW-w64)
 # build the program and its tests and run the tests (a test whose engine or input is not there skips itself).
 # The command cases and the milestone regression need the period toolchains and the original binaries
-# (docs/NOT_IN_REPO.md), so they stay on the developer's machine (tools\gate.cmd, codebreaker regress).
+# (docs/development/not-in-repo.md), so they stay on the developer's machine (tools\gate.cmd, codebreaker regress).
 name: build
 
 on:

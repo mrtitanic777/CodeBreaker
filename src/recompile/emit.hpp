@@ -1,4 +1,4 @@
-// recompile/emit.hpp -- one recompiled function of an Xbox 360 title, as C++ on the runtime's PPCContext (docs/RECOMPILER.md, step 4).
+// recompile/emit.hpp -- one recompiled function of an Xbox 360 title, as C++ on the runtime's PPCContext (docs/xbox360/recompiler.md, step 4).
 //
 //     const std::optional<std::string> text = emit::write_function(fn, program);   // nullopt: a word the translator declines
 //

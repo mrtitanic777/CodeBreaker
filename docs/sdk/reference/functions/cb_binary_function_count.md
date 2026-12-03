@@ -4,13 +4,13 @@
 
 `binary.h` · function · since 0.1
 
-How many functions the binary lists: its entry point and the exports that are code, and after
+How many functions the binary lists.
 
 ```c
 size_t cb_binary_function_count(const cb_binary* binary);
 ```
 
-cb_binary_analyze the functions it found.
+Its entry point and the exports that are code, and after cb_binary_analyze the functions it found.
 
 **Returns.** the count; 0 for a NULL binary.
 

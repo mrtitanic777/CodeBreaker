@@ -115,7 +115,7 @@ struct FunctionNotes {
     bool placed = false;                              // the frame, shape and asm-block passes were applied to `l2`
     bool from_l2 = false;                             // the text handed on is the C back end's, written from `l2`
     // The tree the C back end wrote the text from (`l2` after the module's passes on the document) and what it wrote otherwise than
-    // the tree spells it: kept only when asked (CB_L2CC_MEASURE=1), for compiling the tree itself (docs/L2_COMPILER.md).
+    // the tree spells it: kept only when asked (CB_L2CC_MEASURE=1), for compiling the tree itself (docs/design/compiler-tools.md, "Compiling from L2").
     std::shared_ptr<const translate::native_l2::Written> written;
 };
 

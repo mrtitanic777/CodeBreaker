@@ -1,6 +1,6 @@
 // translate/backends/cpp17_tree/python.cpp -- the C++17 back end's Python rules on the typed tree (the L2 core library's
 // cpp17_python.cc, line for line; Unit.lang 'python'): a module the Python front
-// end lowered (codebreaker/translate/frontends/python, docs/history/PYTHON_FRONTEND.md) written whole -- a
+// end lowered (src/translate/frontends/python, docs/history.md, "The Python front end") written whole -- a
 // header (records, classes, functions, the module's names) and a source with every body -- over the
 // support header config/translate/runtime/cpp17/py.hpp.
 //

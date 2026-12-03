@@ -1,5 +1,5 @@
 // dotnet/decompiler/csharp/instruction_facts.hpp -- what the C# builders read of an instruction, as one value per kind (stage 14 of
-// docs/DOTNET_DECOMPILER_PLAN.md). A kind's facts are read from the instruction's L2 node (ExpressionBuilder::translate_from_l2, the
+// docs/design/dotnet.md, "Stages of the port"). A kind's facts are read from the instruction's L2 node (ExpressionBuilder::translate_from_l2, the
 // node's own slots decoded as the lifting decodes them), or from the instruction itself where a body has no L2 (the lowering refused it);
 // the builder's translation of the kind reads the facts only, so both give the same C#. Each mirrors the part of its instruction's
 // interface the translation uses (the same names), with `self` the instruction the result is annotated with; an operand is its

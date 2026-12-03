@@ -6,7 +6,7 @@
 // that says how many things run at once: CB_JOBS, or the `workers` setting, otherwise every processor but two,
 // and never more than kLowLoad when low_load is on. Each Unicorn engine or DOS executive belongs to ONE
 // thread; instances share nothing mutable except through a ShardedCache.
-// See docs/CPP_DESIGN.md 3.11.
+// See docs/development/cpp-guide.md, section 11.
 #pragma once
 
 #include <array>

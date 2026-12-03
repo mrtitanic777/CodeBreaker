@@ -1,5 +1,5 @@
 // pcodecheck -- run single instructions through the SLEIGH specification's p-code, for checking
-// the specification against an emulator of the real processor (tools/sleigh_verify.py).
+// the specification against an emulator of the real processor (docs/design/decompiler.md, "Checking the SLEIGH descriptions").
 //
 //   pcodecheck <file.sla> <mode>        mode: x86-16-real, x86-32-flat, ppc-be-64, 6502
 //   pcodecheck <file.sla> asm            disassemble: one instruction's bytes, in hex, per stdin

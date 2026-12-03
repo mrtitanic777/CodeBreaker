@@ -455,13 +455,14 @@ cb_status cb_cpu_trace(cb_cpu* cpu, cb_cpu_trace_fn trace, void* user);
 
 `emulate.h` · callback · since 0.3
 
-Told of each write an instruction makes to memory: the space as the description names it ("RAM", "ram",
+Told of each write an instruction makes to memory.
 
 ```c
 typedef void (*cb_cpu_write_fn)(void* user, const char* space, uint64_t address, uint32_t size, uint64_t value);
 ```
 
-"io" ...), the address, the size in bytes and the value in the processor's byte order.
+It gets the space as the description names it ("RAM", "ram", "io" ...), the address, the size in bytes and the value in the
+processor's byte order.
 
 ## cb_cpu_watch_writes
 

@@ -1,6 +1,6 @@
 // base/capstone_dll.hpp -- where the Capstone and Unicorn DLLs are, for the decoders that load them by path.
 //
-// CodeBreaker ships capstone.dll and unicorn.dll beside its executable (docs/CPP_DESIGN.md, decision 1); nothing is
+// CodeBreaker ships capstone.dll and unicorn.dll beside its executable (docs/development/cpp-guide.md, section 16, decision 1); nothing is
 // read from Python's site-packages. Code that wants a function table loads them through cb::disasm::capstone::api()
 // / cb::emu::unicorn::api() (cb/core); this is for the callers that need the file's path itself (a decoder that
 // opens the DLL with its own binding, a diagnostic that says which copy it used).

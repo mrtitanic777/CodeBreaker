@@ -1,4 +1,4 @@
-// java/decompiler/lower_l2.hpp -- the decompiler's result as L2 (docs/JAVA_TO_CSHARP_L2.md, step 4): each class Fernflower decompiled,
+// java/decompiler/lower_l2.hpp -- the decompiler's result as L2 (docs/design/dotnet.md, "Java to C# through the one C# back end", step 4): each class Fernflower decompiled,
 // lowered from its final tree (the ClassNode, its wrapper's methods' statements and expressions) into the translator's IR, in the shape the
 // javac front end gives for the same Java text (java/frontend.hpp), so the rule sets and back ends that read javac's units read these the
 // same way, and decompiled Java reaches the C# back end without being printed and parsed again.

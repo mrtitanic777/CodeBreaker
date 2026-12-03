@@ -1,5 +1,5 @@
 // recompile/emit: the function writer, on a made-up function and a translator that writes each word's mnemonic and takes the
-// ways out the writer hands it. That a title's files come out as XenonRecomp wrote them is step 4's proof (docs/RECOMPILER.md).
+// ways out the writer hands it. That a title's files come out as XenonRecomp wrote them is step 4's proof (docs/xbox360/recompiler.md).
 #include "recompile/emit.hpp"
 
 #include <format>

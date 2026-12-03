@@ -48,6 +48,7 @@
 #include <process.h>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -126,6 +127,7 @@ struct Env {
     stdfs::path exe, repo, cases, golden, corpus, games, scratch;
     stdfs::path exe_root;   // the checkout the exe lives in (its settings, its corpus)
     bool have_corpus = false, have_games = false, have_toolchains = false, have_translator_cs = false, have_translator_py = false;
+    std::vector<std::string> kept_outside;   // tests/kept_outside.txt: files of other companies' that this machine does not have
     int jobs = 4;
     bool update = false, keep = false, times = false;
 };
@@ -558,6 +560,14 @@ int main(int argc, char** argv) {
         env.have_corpus = stdfs::exists(env.corpus);
         env.games = env_var("CB_GAMES").empty() ? stdfs::path("C:/Nexia360/Games") : stdfs::path(env_var("CB_GAMES"));
         env.have_games = stdfs::exists(env.games);
+        {   // the files kept outside the repository (tests/kept_outside.txt) that this machine does not have: a case naming one is skipped
+            std::ifstream in(env.repo / "tests" / "kept_outside.txt", std::ios::binary);
+            for (std::string line; std::getline(in, line);) {
+                if (line.empty() || line[0] == '#') continue;
+                const std::string path = line.substr(0, line.find('\t'));
+                if (!stdfs::exists(env.repo / fs::from_text(path))) env.kept_outside.push_back(path);
+            }
+        }
         env.have_toolchains = stdfs::exists(env.exe_root / "toolchains") || stdfs::exists(env.repo / "toolchains");
         env.have_translator_cs = translator_ready(env, "probe.cs");
         env.have_translator_py = translator_ready(env, "probe.py");
@@ -721,7 +731,19 @@ int main(int argc, char** argv) {
             const std::size_t i = t - nunit;
             const Case& c = *picked[i];
             Result& res = results[i];
-            if ((c.needs_corpus && !env.have_corpus) || (c.needs_games && !env.have_games) || (c.needs_toolchains && !env.have_toolchains) ||
+            std::string missing;   // a file kept outside the repository that this case names, or a folder holding one, and this machine lacks
+            for (const std::string& word : c.argv) {
+                std::string w = word;
+                for (const auto& [name, value] : vars) w = text::replace_all(w, "{" + name + "}", value);
+                if (!w.starts_with("{repo}/")) continue;
+                w = w.substr(7);
+                for (const std::string& path : env.kept_outside)
+                    if (path == w || path.starts_with(w + "/")) missing = path;
+            }
+            if (!missing.empty()) {
+                res.verdict = Verdict::Skip;
+                res.detail = "needs " + missing + ", a file of Microsoft's that the repository does not hold (tests/kept_outside.txt)";
+            } else if ((c.needs_corpus && !env.have_corpus) || (c.needs_games && !env.have_games) || (c.needs_toolchains && !env.have_toolchains) ||
                 (c.needs_translator_cs && !env.have_translator_cs) || (c.needs_translator_py && !env.have_translator_py)) {
                 res.verdict = Verdict::Skip;
                 res.detail = (c.needs_translator_cs && !env.have_translator_cs) || (c.needs_translator_py && !env.have_translator_py)

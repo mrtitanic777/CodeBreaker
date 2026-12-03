@@ -1,4 +1,4 @@
-// exact/run.hpp -- exact: a compiled program rebuilt byte for byte from its source (docs/EXACT.md).
+// exact/run.hpp -- exact: a compiled program rebuilt byte for byte from its source (docs/guides/exact-rebuilds.md).
 //
 //     codebreaker exact PROJECT STAGE [options]
 //     codebreaker exact --toolchains             the toolchain profiles there are

@@ -15,7 +15,7 @@
 // `Tools` -- an open extension point, filled as those modules arrive in this tree and wired by the app that owns the
 // command table. A tool nobody provides is an UnsupportedError that names it.
 //
-// Exit codes follow docs/CPP_DESIGN.md 3.6: 0 success, 1 the tool ran and reports a problem (an unmapped symbol, a rewrite whose
+// Exit codes follow docs/development/cpp-guide.md, section 6: 0 success, 1 the tool ran and reports a problem (an unmapped symbol, a rewrite whose
 // anchor was not found), 2 usage (a missing or wrong argument), 3 the SDK gate refused, 4 the decompile backend failed.
 #pragma once
 

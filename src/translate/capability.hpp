@@ -1,5 +1,5 @@
 // translate/capability.hpp -- what the translator can do, asked of the translator: which languages it reads, which it writes, and for an input
-// which targets it supports (docs/TRANSLATOR_DESIGN.md, "Asking the hub what it can do").
+// which targets it supports (docs/design/translator.md, "The capability API").
 //
 //     for (const capability::Target& t : capability::targets_for_file("Bank.cs"))
 //         if (!t.supported) show_disabled(t.name, t.reason);      // "Java output is not supported yet"

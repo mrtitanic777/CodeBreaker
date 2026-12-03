@@ -1,4 +1,4 @@
-// Tests of the CIL lane (translate/frontends/cil): stage 13 of docs/DOTNET_DECOMPILER_PLAN.md, ILAst -> L2 -> ILAst. Every method of the
+// Tests of the CIL lane (translate/frontends/cil): stage 13 of docs/design/dotnet.md, "Stages of the port", ILAst -> L2 -> ILAst. Every method of the
 // test assemblies is read, run through the whole transform pipeline, lowered to L2 and lifted back; the lifted function must write the
 // same ILAst text (with IL ranges and child indices shown) as the original, and agree with it field by field where the text says nothing
 // (use counts, edge and leave counts, prefixes, the variables' and the function's own state).

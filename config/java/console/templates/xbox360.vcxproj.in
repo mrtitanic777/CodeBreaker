@@ -104,7 +104,7 @@
        retail console they either fail to init or (in an emulator) trip validation asserts like
        "*VdGlobalDevice == NULL". App-level debugging is a SEPARATE axis: J2X_DEBUG turns on our own trace
        log / HeapTrack (see companions/Common.h) with ZERO dependency on Microsoft's _DEBUG libraries.
-       Kept debuggable via Optimization=Disabled + full PDB. See notes/01-architecture-and-lifecycle.md. -->
+       Kept debuggable via Optimization=Disabled + full PDB. See docs/xbox360/java-ports.md, "Build". -->
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Xbox 360'">
     <ClCompile>
       <PrecompiledHeader>Use</PrecompiledHeader>

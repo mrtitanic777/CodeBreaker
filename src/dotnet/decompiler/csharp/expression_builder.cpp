@@ -4223,7 +4223,7 @@ TranslatedExpression ExpressionBuilder::error_expression(const std::string& mess
 
 // ---- stage 14: the kinds read from L2 ----------------------------------------------------------------------------------------------
 //
-// Each is the visitor above it reads the ILAst with, reading the same facts from the instruction's L2 node (ILAST_TO_L2.md section 1):
+// Each is the visitor above it reads the ILAst with, reading the same facts from the instruction's L2 node (docs/design/dotnet.md, "The ILAst in L2", section 1):
 //   Lit      ldc.i4 ldc.i8 (an integer of stack I4, I8), ldc.r4 ldc.r8 (a double of stack F4, F8; a NaN's and a negative zero's bits in
 //            the text), ldc.decimal (the text of a System.Decimal), ldstr (a string; Utf8Literal: ldstr.utf8), ldnull (no value)
 //   Default  default.value (the node's type)

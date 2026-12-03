@@ -1,4 +1,4 @@
-// translate/rules/python_java.hpp -- the rule set python of the Java-shaped back ends (docs/EMIT_ALL_LANGUAGES.md, part 1): a Python module's units restated as
+// translate/rules/python_java.hpp -- the rule set python of the Java-shaped back ends (docs/design/languages.md, part 1): a Python module's units restated as
 // Java-shaped L2, which the Java emitter (backends/java_l2) and the C back end (backends/c_java) write.
 //
 //     Arena arena;

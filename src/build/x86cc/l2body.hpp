@@ -1,4 +1,4 @@
-// build/x86cc/l2body.hpp -- function bodies given to x86cc as calls rather than as C text (docs/L2_COMPILER.md, seam 1).
+// build/x86cc/l2body.hpp -- function bodies given to x86cc as calls rather than as C text (docs/design/compiler-tools.md, "Compiling from L2", seam 1).
 //
 // A compile of a C unit whose function bodies are empty (`int add(int a, int b) {}`, or `{` and the declarations of its locals,
 // then `}`) can take a body from its caller: when the front end reaches a body the caller gives, it builds the function's

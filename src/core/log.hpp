@@ -9,7 +9,7 @@
 //
 // The log level comes from --verbose/--quiet (set_level) or the CB_LOG environment variable (error, warn, info,
 // debug; default warn). CB_LOG_TIME=1 adds a timestamp to each line. Both loggers are thread-safe.
-// See docs/CPP_DESIGN.md 3.12.
+// See docs/development/cpp-guide.md, section 12.
 #pragma once
 
 #include <filesystem>

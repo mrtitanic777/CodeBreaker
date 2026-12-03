@@ -1,5 +1,5 @@
 // translate/backends/vb6_l2.hpp -- the Visual Basic 6 back end for L2: a C program (through rules/c_csharp) or a C# one that stays inside what VB6 has, written as VB6
-// source (docs/EMIT_ALL_LANGUAGES.md, part 4.3).
+// source (docs/design/languages.md, part 4.3).
 //
 //     std::vector<vb6_l2::File> out = vb6_l2::files(units);       // Program.vbp, Module1.bas, one Type each in it, CbRt.bas (console output); throws Decline
 //

@@ -1,7 +1,7 @@
 // core/dynlib.hpp -- loading a prebuilt DLL and finding its functions.
 //
-// CodeBreaker ships `unicorn.dll`, `capstone.dll` and `libz3.dll` beside codebreaker.exe (docs/CPP_DESIGN.md
-// section 9, decisions 1 and 2; the files and their licences are listed in src/third_party/README.md).
+// CodeBreaker ships `unicorn.dll`, `capstone.dll` and `libz3.dll` beside codebreaker.exe (docs/development/cpp-guide.md
+// section 16, decisions 1 and 2; the files and their licences are listed in src/third_party/README.md).
 // Nothing is read from an interpreter's package folders. `DynLib` is the loader the three API modules (unicorn_api.hpp,
 // capstone_api.hpp, z3_api.hpp) share: it finds the DLL in a fixed list of places, loads it once, and hands out
 // typed function pointers.

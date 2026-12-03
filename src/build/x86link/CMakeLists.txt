@@ -1,4 +1,4 @@
-# cb_wlink: CodeBreaker's linker for OpenWatcom's object files, a library of codebreaker.exe (docs/X86LINK_DESIGN.md).
+# cb_wlink: CodeBreaker's linker for OpenWatcom's object files, a library of codebreaker.exe (docs/design/compiler-tools.md, "x86link: the linker").
 # It began as OpenWatcom's wlink, built from its own source (toolchains/openwatcom, branch `codebreaker`: the objects
 # wlinkd.dll is linked from) and proven byte-identical to wlink.exe on two corpora; it is now typed C++ in the module
 # folders of the design (phase 5), each module the job of the wlink files it came from:

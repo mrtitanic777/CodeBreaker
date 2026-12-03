@@ -1,5 +1,5 @@
 // cb-unity: alone
-// The PlayStation 4 and 5 lanes over real programs: open-source homebrew (docs/TESTED_SOFTWARE.md), kept outside the repository in GitHub/homebrew-samples (or where
+// The PlayStation 4 and 5 lanes over real programs: open-source homebrew (docs/guides/tested-software.md), kept outside the repository in GitHub/homebrew-samples (or where
 // CB_HOMEBREW_SAMPLES says). Each is written as source and built again, the file must come back byte for byte (the ELF a fake SELF holds, for a SELF), and its functions are
 // judged: each agrees with itself, and with its first byte turned over some function does something else. A program that is not on this machine is skipped.
 // Nothing here runs a program on the console or the host: the lane's functions run in an emulator over memory the lane lays out.

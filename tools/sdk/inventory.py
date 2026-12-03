@@ -1,4 +1,4 @@
-# SDK phase 0 (docs/SDK_DESIGN.md): what each area of src/ is actually used for by the others.
+# SDK phase 0 (docs/sdk/README.md, "Status"): what each area of src/ is actually used for by the others.
 # Reads every source file's #include "..." lines, maps files to areas (src/<area>/...), and writes the raw facts as JSON for report.py.
 import json, os, re, sys
 from collections import defaultdict

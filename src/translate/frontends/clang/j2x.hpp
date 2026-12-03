@@ -1,5 +1,5 @@
 // translate/frontends/clang/j2x.hpp -- C++ written by the Java lane read back as the Java it came from: the library half of the
-// Java -> C++ -> Java round trip (docs/TRANSLATOR_DESIGN.md, phase 5 exit check).
+// Java -> C++ -> Java round trip (docs/design/translator.md, "C and C++ as Java" (the round trip)).
 //
 // The clang front end lowers that C++ like any other; what it cannot know is that `JavaString`, `JArray<T>`, `JCat() + "x" + n`,
 // `System::out.println(...)` and `j2xToInt(d)` are the Java runtime written in C++. This pass maps them back onto Java's own library in

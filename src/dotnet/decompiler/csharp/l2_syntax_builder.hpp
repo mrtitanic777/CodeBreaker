@@ -1,4 +1,4 @@
-// dotnet/decompiler/csharp/l2_syntax_builder.hpp -- the C# back end's plain lowering (docs/JAVA_TO_CSHARP_L2.md): L2 units of any front end
+// dotnet/decompiler/csharp/l2_syntax_builder.hpp -- the C# back end's plain lowering (docs/design/dotnet.md, "Java to C# through the one C# back end"): L2 units of any front end
 // with no IL facts lowered into ILSpy's C# syntax tree, which ILSpy's output visitor writes. The CIL lane's units go through ILSpy's
 // builders, which read L2 with the IL facts (l2_body.hpp); every other front end's go through this.
 //

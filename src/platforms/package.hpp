@@ -9,7 +9,7 @@
 // A platform is what a program was made for: the processor its code is for (the decompiler's language for it), the
 // container the code comes in, the language its functions come back as, the lane that reconstructs and judges it, and
 // what runs its code beside the original's. A platform is five records -- loader, cpu, convention, emulator, compiler
-// -- and a new platform adds a descriptor, not branches in every stage (docs/PLATFORM_DESCRIPTOR.md). `name` is what
+// -- and a new platform adds a descriptor, not branches in every stage (docs/development/adding-a-platform.md, "The platform description"). `name` is what
 // results are filed under in the function store, so it keeps the name each lane has always had ("pe" is 32-bit
 // Windows); `id` says which descriptor it is (win16, win32, vxd ...), which the engine's steps are filed under.
 // Platforms are tried in kOrder: the first that recognises a file is its platform. A console or home computer is not in the enum: its lane registers

@@ -1,4 +1,4 @@
-// The acceptance of x86link (docs/X86LINK_DESIGN.md): every captured wlink run (test-inputs/x86link/gate, git-ignored:
+// The acceptance of x86link (docs/design/compiler-tools.md, "x86link: the linker"): every captured wlink run (test-inputs/x86link/gate, git-ignored:
 // skipped where it is not) linked again in-process gives the same files, messages and exit code.
 #include "build/x86link/replay.hpp"
 #include "build/x86link/x86link.hpp"

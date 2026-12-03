@@ -1,5 +1,5 @@
 // formats/format_desc.hpp -- a parsed format description (config/formats/<name>.fmt) as data: what the engine
-// (format_engine.cpp) reads files through and what the reader generator (format_gen_main.cpp, docs/FORMAT_CODEGEN.md)
+// (format_engine.cpp) reads files through and what the reader generator (format_gen_main.cpp, docs/development/format-readers.md)
 // turns into typed C++ readers. parse_description() is the engine's own parser.
 #pragma once
 

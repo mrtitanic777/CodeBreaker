@@ -110,8 +110,29 @@ std::string CapturedStd::out() {
 
 std::string CapturedStd::err() { return fs::read_text(dir_ / "err.txt"); }
 
+bool kept_outside(std::string_view relative) {
+    // tests/kept_outside.txt: "src/<path>\t<sha-256>" per line, read once
+    static const std::set<std::string> kept = [] {
+        std::set<std::string> out;
+        std::ifstream in(std::filesystem::path(CB_SOURCE_DIR).parent_path() / "tests" / "kept_outside.txt", std::ios::binary);
+        for (std::string line; std::getline(in, line);) {
+            if (line.empty() || line[0] == '#') continue;
+            const std::size_t tab = line.find('\t');
+            out.insert(line.substr(0, tab == std::string::npos ? line.find('\r') : tab));
+        }
+        return out;
+    }();
+    std::string key = "src/" + std::string(relative);
+    std::replace(key.begin(), key.end(), '\\', '/');
+    return kept.contains(key);
+}
+
 std::filesystem::path data_path(std::string_view relative) {
-    return std::filesystem::path(CB_SOURCE_DIR) / fs::from_text(relative);
+    std::filesystem::path p = std::filesystem::path(CB_SOURCE_DIR) / fs::from_text(relative);
+    std::error_code ec;
+    if (!std::filesystem::exists(p, ec) && kept_outside(relative))
+        throw Skipped("needs src/" + std::string(relative) + ", a file of Microsoft's that the repository does not hold (tests/kept_outside.txt)");
+    return p;
 }
 
 std::string regold_golden(const std::filesystem::path& golden, const std::string& actual) {
@@ -228,7 +249,7 @@ int run_all(int argc, char** argv) {
     auto& tests = registry();
     std::stable_sort(tests.begin(), tests.end(), [](const Entry& a, const Entry& b) { return a.name < b.name; });
 
-    std::size_t passed = 0, failed = 0, total_checks = 0;
+    std::size_t passed = 0, failed = 0, skipped = 0, total_checks = 0;
     std::string xml = "<testsuite name=\"cb_tests\">\n";
     std::vector<std::pair<double, std::string>> timed;
     std::vector<const Entry*> selected;
@@ -280,8 +301,11 @@ int run_all(int argc, char** argv) {
         Run run;
         g_current = &run;
         const auto t0 = std::chrono::steady_clock::now();
+        std::string skip_reason;
         try {
             t.fn();
+        } catch (const Skipped& s) {
+            skip_reason = s.what();
         } catch (const std::exception& e) {
             run.failures.push_back({"", 0, std::string("uncaught exception: ") + e.what()});
         } catch (...) {
@@ -292,7 +316,11 @@ int run_all(int argc, char** argv) {
         total_checks += run.checks;
         if (times || !times_file.empty()) timed.emplace_back(secs, t.name);
         xml += "  <testcase name=\"" + xml_escape(t.name) + "\" time=\"" + std::format("{:.3f}", secs) + "\"";
-        if (run.failures.empty()) {
+        if (!skip_reason.empty() && run.failures.empty()) {
+            ++skipped;
+            std::printf("SKIP  %s (%s)\n", t.name.c_str(), skip_reason.c_str());
+            xml += "><skipped message=\"" + xml_escape(skip_reason) + "\"/></testcase>\n";
+        } else if (run.failures.empty()) {
             ++passed;
             std::printf("PASS  %s\n", t.name.c_str());
             xml += "/>\n";
@@ -318,7 +346,8 @@ int run_all(int argc, char** argv) {
         std::sort(timed.begin(), timed.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
         for (std::size_t k = 0; k < timed.size() && k < 5; ++k) std::printf("SLOW  %.2f  %s\n", timed[k].first, timed[k].second.c_str());
     }
-    std::printf("\n%zu passed, %zu failed (%zu checks)\n", passed, failed, total_checks);
+    if (skipped) std::printf("\n%zu passed, %zu failed (%zu checks), %zu skipped: they need files this machine does not have\n", passed, failed, total_checks, skipped);
+    else std::printf("\n%zu passed, %zu failed (%zu checks)\n", passed, failed, total_checks);
     if (!xml_path.empty()) {
         std::ofstream out(xml_path, std::ios::binary);
         out << xml;

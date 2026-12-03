@@ -205,6 +205,6 @@ int xex_command(int argc, char** argv) {
     }
     if (xex::crypto::take_kept_signature())
         std::fprintf(stderr, "note: this devkit file was changed but not signed again (its old signature is kept, and no longer matches):\n"
-                             "      signing needs devkit_private.key in CodeBreaker's keys folder (docs/XEX.md)\n");
+                             "      signing needs devkit_private.key in CodeBreaker's keys folder (docs/xbox360/xex.md)\n");
     return 0;
 }

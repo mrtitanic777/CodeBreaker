@@ -67,7 +67,7 @@ typedef enum cb_status {
  */
 CB_API uint32_t cb_version(void);
 
-/** cb_version_string: the version of the library that is loaded, as text ("0.1.0").
+/** cb_version_string: the version of the library that is loaded, as text ("major.minor.patch").
  * @return a string the library owns, valid while it is loaded.
  * @threads Any thread, at any time (cb_init is not needed).
  * @since 0.1
@@ -160,9 +160,9 @@ typedef struct cb_cancel cb_cancel;
  */
 CB_API cb_status cb_cancel_create(cb_cancel** out);
 
-/** cb_cancel_request: ask every call that was given this token to stop. A call sees it at its next step and returns
- * CB_ERROR_CANCELLED; what it finished before is kept (the decompiler's and the judge's results stay in the state folder, so asking
- * again goes on from there). The token stays cancelled.
+/** cb_cancel_request: ask every call that was given this token to stop.
+ * A call sees it at its next step and returns CB_ERROR_CANCELLED; what it finished before is kept (the decompiler's and the
+ * judge's results stay in the state folder, so asking again goes on from there). The token stays cancelled.
  * @param cancel NULL (nothing happens), or a token.
  * @threads Any thread, at any time, also while calls are using the token.
  * @since 0.2
@@ -183,9 +183,9 @@ CB_API int cb_cancel_requested(const cb_cancel* cancel);
  */
 CB_API void cb_cancel_free(cb_cancel* cancel);
 
-/** cb_progress_fn: told how far a long call is. `step` names what it is doing ("decompile", "build", "judge", "analyze"); `done` of
- * `total` are counted in that step's own units (functions, files); total is 0 when it is not known. Return 0 to go on, anything else
- * to stop the call as cb_cancel_request would.
+/** cb_progress_fn: told how far a long call is.
+ * `step` names what it is doing ("decompile", "build", "judge", "analyze"); `done` of `total` are counted in that step's own units
+ * (functions, files); total is 0 when it is not known. Return 0 to go on, anything else to stop the call as cb_cancel_request would.
  * @since 0.2
  */
 typedef int (*cb_progress_fn)(void* user, const char* step, uint64_t done, uint64_t total);

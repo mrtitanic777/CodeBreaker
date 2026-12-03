@@ -203,8 +203,9 @@ typedef void (*cb_cpu_trace_fn)(void* user, cb_cpu* cpu, uint64_t pc);
  */
 CB_API cb_status cb_cpu_trace(cb_cpu* cpu, cb_cpu_trace_fn trace, void* user);
 
-/** cb_cpu_write_fn: told of each write an instruction makes to memory: the space as the description names it ("RAM", "ram",
- * "io" ...), the address, the size in bytes and the value in the processor's byte order.
+/** cb_cpu_write_fn: told of each write an instruction makes to memory.
+ * It gets the space as the description names it ("RAM", "ram", "io" ...), the address, the size in bytes and the value in the
+ * processor's byte order.
  * @since 0.3
  */
 typedef void (*cb_cpu_write_fn)(void* user, const char* space, uint64_t address, uint32_t size, uint64_t value);
