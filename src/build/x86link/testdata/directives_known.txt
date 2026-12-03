@@ -3,3 +3,5 @@
 # the same in-process (182 were not, before: state an earlier link in the process left, memory not cleared, the link's
 # time in a PE's debug directory). replay_test.cpp fails on any case that differs and is not listed here; a case listed
 # here that has become the same is said, to be taken off.
+0420c608abe53c12 sys-dos4gnz: its recorded output (out_sys.exe) was lost on 2026-12-03 and cannot be captured again (it was linked when rel had no wstub.exe)
+64a4028950c2b255 sys-dos4g: the same

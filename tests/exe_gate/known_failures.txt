@@ -6,7 +6,6 @@ convert-dos
 convert-languages
 convert-pe
 convert-to-unknown
-coverage-all
 match-pe
 ppc-calls
 score16-ne
