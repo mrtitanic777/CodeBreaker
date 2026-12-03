@@ -70,6 +70,20 @@ Json inputs() { return cb::json::load(data("inputs.json")); }
 
 }  // namespace
 
+CB_TEST("verify.win32.result_of_a_declaration", [] {
+    using R = Win32Lane::Result;
+    CB_CHECK(Win32Lane::result_of("uint4 __stdcall f(uint4 a);") == R::Word);
+    CB_CHECK(Win32Lane::result_of("uint8 f(void);") == R::Pair);
+    CB_CHECK(Win32Lane::result_of("unsigned long long __cdecl f(int a);") == R::Pair);
+    CB_CHECK(Win32Lane::result_of("undefined8 f(void);") == R::Pair);
+    CB_CHECK(Win32Lane::result_of("float10 f(void);") == R::Float);
+    CB_CHECK(Win32Lane::result_of("long double f(void);") == R::Float);
+    CB_CHECK(Win32Lane::result_of("double __stdcall f(double x);") == R::Float);
+    CB_CHECK(Win32Lane::result_of("uint8 *f(void);") == R::Word);   // a pointer to a 64-bit value is a pointer
+    CB_CHECK(Win32Lane::result_of("void f(uint8 a);") == R::Word);  // (a parameter's type is not the result's)
+    CB_CHECK(Win32Lane::result_of("not a declaration") == R::Word);
+});
+
 CB_TEST("verify.win32.fixed_vectors", [] {
     const Json want = inputs();
     const std::vector<Vector> got = Win32Lane::vectors();
@@ -339,7 +353,7 @@ CB_TEST("verify.win32.the_kind", [] {
     const cb::verify::lanes::Profile a = lane.profile("lz32.dll"), b = lane.profile("version.dll");
     CB_CHECK_EQ(a.digest.size(), std::size_t(12));
     CB_CHECK_EQ(a.digest, b.digest);   // one profile for the kind
-    CB_CHECK(a.settings.starts_with("win32 rev 48 compare "));
+    CB_CHECK(a.settings.starts_with("win32 rev 49 compare "));
     CB_CHECK(a.settings.find("paths false ") != std::string::npos);   // no lifter: the inputs are guessed, and the profile says so
     // the inputs are part of it: a profile is what a verdict depends on besides the source
     CB_CHECK(a.settings.find("[args 0 0 0 0 ret 0]") != std::string::npos);

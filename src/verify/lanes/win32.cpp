@@ -184,6 +184,7 @@ Built Win32Lane::build(const Prepared& prepared, const stdfs::path& module_path,
         item.dll = *b.dll;
         item.entry = where->second;
         item.regs = m.in_edx.contains(name) ? 2 : m.in_ecx.contains(name) ? 1 : 0;
+        if (const auto d = m.declarations.find(name); d != m.declarations.end()) item.result = result_of(d->second);
         built.items.push_back(name);
         items[name] = std::move(item);
     }
@@ -197,7 +198,11 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
     const StageTimer total("judge.function (total)");
     const store::Judgement made = lane_common::judged([&]() -> store::Judgement {
         const Shape shape = item.regs == 2 ? Shape(&Win32Lane::in_ecx_edx) : item.regs == 1 ? Shape(&Win32Lane::in_ecx) : Shape();
-        const auto shaped = [&](const Vector& v) { return shape ? shape(v) : v; };
+        const auto shaped = [&](const Vector& v) {
+            Vector s = shape ? shape(v) : v;
+            s.result = item.result;
+            return s;
+        };
 
         const RunOriginal original = [&](const Vector& v) { return win32::fingerprint(context, context.original, item.va, shaped(v)); };
         const RunOriginal rebuilt = [&](const Vector& v) {
@@ -232,6 +237,27 @@ store::Judgement Win32Lane::judge_function(const Context& context, const Item& i
         return {outcome.verdict, outcome.reason, limits, outcome.detail};
     });
     return made;
+}
+
+Win32Lane::Result Win32Lane::result_of(std::string_view declaration) {
+    const std::size_t open = declaration.find('(');
+    if (open == std::string_view::npos) return Result::Word;
+    std::string_view head = declaration.substr(0, open);
+    if (head.find('*') != std::string_view::npos) return Result::Word;   // a pointer (or a pointer to a function) is 32 bits
+    std::vector<std::string_view> words;
+    for (std::string_view w : text::split(head, ' ')) {
+        if (!w.empty()) words.push_back(w);
+    }
+    if (!words.empty()) words.pop_back();   // the function's name
+    int longs = 0;
+    for (std::string_view w : words) {
+        if (w == "long") ++longs;
+        else if (w == "double" || w == "float" || w == "float4" || w == "float8" || w == "float10") return Result::Float;
+        else if (w == "int8" || w == "uint8" || w == "undefined8" || w == "unkint8" || w == "unkuint8" || w == "unkbyte8" || w == "__int64" ||
+                 w == "int64_t" || w == "uint64_t" || w == "longlong" || w == "ulonglong")
+            return Result::Pair;
+    }
+    return longs >= 2 ? Result::Pair : Result::Word;   // "long long", "unsigned long long" ("long double" was Float above)
 }
 
 }  // namespace cb::verify::lanes
