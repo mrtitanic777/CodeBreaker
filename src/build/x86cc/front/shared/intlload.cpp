@@ -45,6 +45,7 @@
 #include "clibint.h"
 #include "clibext.h"
 #include "frontrun.hpp"
+#include "cbtoolfolder.hpp"
 
 
 static uint_16 const sigCheck[] = {
@@ -195,7 +196,7 @@ IntlData *LoadInternationalData(
     memcpy( base, file_prefix, len );
     sprintf( base + len, "%02d", lang );
     _makepath( cmd_name, pg.drive, pg.dir, base, LOCALE_DATA_EXT );
-    fh = _sopen3( cmd_name, O_RDONLY | O_BINARY, SH_DENYWR );
+    fh = _sopen3( cb::build::tool_folder::resolve( cmd_name ).c_str(), O_RDONLY | O_BINARY, SH_DENYWR );
     if( fh == -1 ) {
         return( NULL );
     }

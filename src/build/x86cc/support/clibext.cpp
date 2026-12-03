@@ -53,6 +53,7 @@
 #include "clibint.h"
 #include "clibext.h"
 #include "supportrun.hpp"
+#include "cbtoolfolder.hpp"
 
 
 /****************************************************************************
@@ -589,7 +590,7 @@ static DIRXX *__opendir( const char *dirname, DIRXX *dirp )
         FindClose( DtaHandleOf( dirp->d_dta ) );
         dirp->d_first = _DIR_CLOSED;
     }
-    osffh = FindFirstFile( dirname, &ffd );
+    osffh = FindFirstFile( cb::build::tool_folder::resolve( dirname ).c_str(), &ffd );
     if( osffh == INVALID_HANDLE_VALUE ) {
         errno = ENOENT;
         return( NULL );

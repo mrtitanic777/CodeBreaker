@@ -41,6 +41,7 @@
 #include "build/x86link/link/link.hpp"   /* CodeBreaker: the link's state */
 #include "build/x86link/objects/objio.h"
 #include "build/x86link/base/fileio.h"
+#include "build/tool_folder.hpp"
 
 #include <array>
 #include "build/x86link/link/run_state.hpp"
@@ -120,7 +121,7 @@ static int DoOpen(Link& link,  const char *name, unsigned mode, bool isexe )
     for( ;; ) {
         if( st.open_files >= MAX_OPEN_FILES )
             CleanCachedHandles(link);
-        h = open( name, mode, perm );
+        h = open( cb::build::tool_folder::resolve( name ).c_str(), mode, perm );
         if( h != -1 ) {
             st.open_files++;
             break;
@@ -355,7 +356,7 @@ void QDelete(Link& link,  const char *name )
 
     if( name == nullptr )
         return;
-    h = remove( name );
+    h = remove( cb::build::tool_folder::resolve( name ).c_str() );
     if( h == -1
       && errno != ENOENT ) { /* file not found is OK */
         LnkMsg(link,  ERR+MSG_IO_PROBLEM, "12", name, strerror( errno ) );
@@ -424,7 +425,7 @@ bool QModTime( const char *name, time_t *time )
     int         result;
     struct stat buf;
 
-    result = stat( name, &buf );
+    result = stat( cb::build::tool_folder::resolve( name ).c_str(), &buf );
     *time = buf.st_mtime;
     return( result != 0 );
 }

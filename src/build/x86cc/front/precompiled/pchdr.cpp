@@ -39,6 +39,7 @@
 
 #include "clibext.h"
 #include "frontrun.hpp"
+#include "cbtoolfolder.hpp"
 
 
 #define PH_BUF_SIZE     32768
@@ -135,7 +136,7 @@ static void InitPHVars( FrontRun& front )
 
 static void CreatePHeader( FrontRun& front, const char *filename )
 {
-    front.pchdr.PH_handle = _sopen4( filename, O_WRONLY | O_CREAT | O_TRUNC | O_BINARY, SH_DENYRW, PMODE_RW );
+    front.pchdr.PH_handle = _sopen4( cb::build::tool_folder::resolve( filename ).c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_BINARY, SH_DENYRW, PMODE_RW );
     if( front.pchdr.PH_handle == -1 ) {
         longjmp( front.pchdr.PH_jmpbuf, 1 );
     }
@@ -946,7 +947,7 @@ void BuildPreCompiledHeader( FrontRun& front, const char *filename )
     front.pchdr.PH_Buffer = static_cast<char *>(FEmalloc( front, PH_BUF_SIZE ));
     front.pchdr.PH_BufPtr = front.pchdr.PH_Buffer;
     front.pchdr.PH_BufSize = PH_BUF_SIZE;
-    cwd = getcwd( front.pchdr.PH_Buffer + sizeof( pheader ), PH_BUF_SIZE - sizeof( pheader ) );
+    cwd = cb::build::tool_folder::current_folder( front.pchdr.PH_Buffer + sizeof( pheader ), PH_BUF_SIZE - sizeof( pheader ) );
     rc = setjmp( front.pchdr.PH_jmpbuf );
     if( rc == 0 ) {
         CreatePHeader( front, filename );
@@ -962,7 +963,7 @@ void BuildPreCompiledHeader( FrontRun& front, const char *filename )
     } else {                            // error creating pre-compiled header
         if( front.pchdr.PH_handle != -1 ) {
             ClosePHeader(front);             // close the file
-            remove( filename );         // delete the pre-compiled header
+            remove( cb::build::tool_folder::resolve( filename ).c_str() );         // delete the pre-compiled header
         }
     }
     InitDebugTypes(front);
@@ -1091,7 +1092,7 @@ static bool VerifyIncludes( FrontRun& front, const char *filename )
         }
         if( flist->rwflag ) {
             mtime = 0;
-            if( stat( flist->name, &statbuf ) == 0 ) {
+            if( stat( cb::build::tool_folder::resolve( flist->name ).c_str(), &statbuf ) == 0 ) {
                 mtime = statbuf.st_mtime;
             }
             if( flist->mtime != mtime || mtime == 0 ) {
@@ -1628,7 +1629,7 @@ static bool SameCWD( const char *p )
     int         same;
     char        buf[_MAX_PATH];
 
-    cwd = getcwd( buf, _MAX_PATH );
+    cwd = cb::build::tool_folder::current_folder( buf, _MAX_PATH );
     same = FNAMECMPSTR( cwd, p );
     return( same == 0 );
 }
@@ -1675,7 +1676,7 @@ bool UsePreCompiledHeader( FrontRun& front, const char *filename )
     char                *p;
     pheader             pch;
 
-    handle = _sopen3( front.cvars.PCH_FileName, O_RDONLY | O_BINARY, SH_DENYWR );
+    handle = _sopen3( cb::build::tool_folder::resolve( front.cvars.PCH_FileName ).c_str(), O_RDONLY | O_BINARY, SH_DENYWR );
     if( handle == -1 ) {
         front.cvars.CompFlags.make_precompiled_header = true;
         return( false );

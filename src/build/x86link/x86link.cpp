@@ -9,10 +9,10 @@
 #include <mutex>
 #include <optional>
 
+#include "build/tool_folder_scope.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
-#include "core/working_folder.hpp"
 
 #ifdef _WIN32
 extern "C" {
@@ -125,7 +125,9 @@ Run link(const std::vector<std::string>& args, const stdfs::path& folder, const 
     std::string command = process::command_line(args);
     if (command.empty()) command = " ";
 
-    const WorkingFolder in(folder);   // (wlink opens its files relative to the process's)
+    // (wlink opens its files relative to the folder of this run: its file layer resolves every name against it, the
+    // process's working folder stays as it was, for the other threads)
+    const tool_folder::Scope in(tool_folder::folder_text(folder, "x86link"));
     IDEDllHdl dll = nullptr;
     if (IDEInitDLL(&host, &callbacks, &dll)) throw Error("x86link: the linker would not start");
     IDEInitInfo info{};
