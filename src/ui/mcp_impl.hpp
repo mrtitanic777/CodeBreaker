@@ -15,6 +15,12 @@ namespace cb::ui::mcp {
 // Values that take long to work out, worked out in a thread and remembered for a while.
 class Slow {
 public:
+    Slow() = default;
+    Slow(const Slow&) = delete;
+    Slow& operator=(const Slow&) = delete;
+    // Waits for the workers that are still running: what they work on (the server) must outlive them.
+    ~Slow();
+
     struct Result {
         std::optional<Json> value;   // none: not ready
         std::int64_t seconds = 0;    // how long it has been working, when not ready
@@ -39,6 +45,7 @@ private:
         std::mutex lock;
         std::map<std::string, Got> got;
         std::map<std::string, std::shared_ptr<Task>> working;
+        std::condition_variable none_working;
     };
     std::shared_ptr<State> state_ = std::make_shared<State>();
 };

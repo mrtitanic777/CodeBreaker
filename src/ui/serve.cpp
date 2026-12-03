@@ -23,6 +23,7 @@
 #include "core/socket.hpp"
 #include "core/sys.hpp"
 #include "core/text.hpp"
+#include "ui/http_limits.hpp"
 #include "ui/mcp_server.hpp"
 
 namespace cb::ui::serve {
@@ -48,13 +49,17 @@ struct Request {
     std::string method, path, host, token, body;
 };
 
-std::optional<Request> read_request(net::Socket& c) {
+// `refused` is set to the status to answer when the request is turned away for its size (0 otherwise).
+std::optional<Request> read_request(net::Socket& c, int& refused) {
     std::string in;
     char buffer[8192];
     std::size_t head_end = std::string::npos, want = 0;
     for (;;) {
         if (head_end != std::string::npos && in.size() >= head_end + 4 + want) break;
-        if (head_end == std::string::npos && in.size() > (1u << 20)) return std::nullopt;   // a head that never ends
+        if (head_end == std::string::npos && in.size() > http_limits::kMaxHead) {   // a head that never ends
+            refused = 431;
+            return std::nullopt;
+        }
         const auto n = c.receive(ByteSpan(reinterpret_cast<std::uint8_t*>(buffer), sizeof buffer));
         if (n <= 0) return std::nullopt;
         in.append(buffer, static_cast<std::size_t>(n));
@@ -66,6 +71,10 @@ std::optional<Request> read_request(net::Socket& c) {
                     const std::size_t colon = line.find(':');
                     if (colon != std::string_view::npos && text::lower(line.substr(0, colon)) == "content-length")
                         want = text::parse_int<std::size_t>(text::trim(line.substr(colon + 1))).value_or(0);
+                }
+                if (want > http_limits::kMaxBody) {   // (before a byte of the body is kept)
+                    refused = 413;
+                    return std::nullopt;
                 }
             }
         }
@@ -100,7 +109,12 @@ bool same_text(std::string_view a, std::string_view b) {   // (the time it takes
 
 void reply(net::Socket& c, int status, const Json& value) {
     const std::string body = json::dump(value, json::Style::PythonCompatible);
-    const char* reason = status == 200 ? "OK" : status == 400 ? "Bad Request" : status == 401 ? "Unauthorized" : "Not Found";
+    const char* reason = status == 200   ? "OK"
+                         : status == 400 ? "Bad Request"
+                         : status == 401 ? "Unauthorized"
+                         : status == 413 ? "Content Too Large"
+                         : status == 431 ? "Request Header Fields Too Large"
+                                         : "Not Found";
     const std::string head = std::format("HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", status, reason, body.size());
     const std::string all = head + body;
     c.send(all);
@@ -157,7 +171,22 @@ struct Host::Impl {
 
     std::mutex wake_lock;
     std::condition_variable wake;
-    std::atomic<int> handlers{0};
+    std::mutex handlers_lock;   // handlers, and the wait for them to be none
+    std::condition_variable handlers_none;
+    std::size_t handlers = 0;
+
+    // A connection thread is counted from before it starts to after it has finished with this object. False: too many at once.
+    bool enter_handler() {
+        std::lock_guard hold(handlers_lock);
+        if (handlers >= http_limits::kMaxConnections) return false;
+        ++handlers;
+        return true;
+    }
+    void leave_handler() {
+        std::lock_guard hold(handlers_lock);
+        --handlers;
+        handlers_none.notify_all();
+    }
 
     Impl(service::Service& s, HostOptions o) : service(s), options(std::move(o)), stamp(code_stamp(options.program, options.settings_file)) {}
 
@@ -203,8 +232,12 @@ struct Host::Impl {
 
     void handle(net::Socket& c) {
         try {
-            const std::optional<Request> request = read_request(c);
-            if (!request) return;
+            int refused = 0;
+            const std::optional<Request> request = read_request(c, refused);
+            if (!request) {
+                if (refused != 0) reply(c, refused, Json{{"error", "the request is too large"}});
+                return;
+            }
             const std::string host = request->host.substr(0, request->host.find(':'));
             if ((host != "127.0.0.1" && host != "localhost") || !same_text(request->token, options.secret)) {
                 reply(c, 401, Json{{"error", "a token is needed"}});
@@ -322,12 +355,13 @@ std::string Host::run() {
     while (!I.done.load()) {
         auto client = I.listener->accept(500ms);   // (the stop request is looked at twice a second)
         if (!client) continue;
-        client->set_receive_timeout(30s);   // a client that says nothing is let go
-        ++I.handlers;
+        client->set_receive_timeout(http_limits::kRequestTime);   // a client that says nothing is let go
+        client->set_send_timeout(http_limits::kRequestTime);
+        if (!I.enter_handler()) continue;   // too many at once: this one is let go unanswered
         std::thread([&I, c = std::move(*client)]() mutable {
             I.handle(c);
             c.close();
-            --I.handlers;
+            I.leave_handler();
         }).detach();
     }
     {
@@ -335,7 +369,10 @@ std::string Host::run() {
         I.wake.notify_all();
     }
     watcher.join();
-    for (int i = 0; i < 30 && I.handlers.load() > 0; ++i) std::this_thread::sleep_for(100ms);   // (the /stop that asked is answered first)
+    {   // (the /stop that asked is answered first; the threads use this object, so none is left running when it returns)
+        std::unique_lock hold_handlers(I.handlers_lock);
+        I.handlers_none.wait(hold_handlers, [&] { return I.handlers == 0; });
+    }
     std::lock_guard hold(I.lock);
     return I.why;
 }

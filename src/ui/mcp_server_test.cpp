@@ -339,6 +339,17 @@ CB_TEST("ui.mcp.reading_what_was_made", [] {
     fs::write_file(f.services.converted / "lz32" / "blob.bin", Bytes{0x41, 0, 0x42});
     CB_CHECK(tool("read_file", Json{{"path", (f.services.converted / "lz32" / "blob.bin").string()}}).second.ends_with("is binary; hex_dump reads it"));
     CB_CHECK(tool("read_file", Json{{"path", (f.services.converted / "lz32" / "none.txt").string()}}).second.find("no file ") != std::string::npos);
+    // files that lie in a folder it reads but are not for it: the checkout's keys and settings, the HTTP token, key files, .git
+    fs::write_text(f.services.root / "keys" / "console.bin", "secret");
+    fs::write_text(f.services.root / "settings.json", "{}");
+    fs::write_text(f.services.root / "other.key", "secret");
+    fs::write_text(f.services.root / ".git" / "config", "[core]");
+    fs::write_text(f.services.root / "notes.txt", "fine");
+    fs::write_text(f.services.state / "mcp" / "http_token.txt", "the token");
+    for (const sfs::path& hidden : {f.services.root / "keys" / "console.bin", f.services.root / "settings.json", f.services.root / "other.key",
+                                    f.services.root / ".git" / "config", f.services.state / "mcp" / "http_token.txt"})
+        CB_CHECK(tool("read_file", Json{{"path", hidden.string()}}).second.find("does not read") != std::string::npos);
+    CB_CHECK_EQ(tool("read_file", Json{{"path", (f.services.root / "notes.txt").string()}}).first["text"].get<std::string>(), "fine");
     fs::write_file(f.services.converted / "lz32" / "old.txt", Bytes{'c', 'a', 'f', 0xE9});   // Windows-1252, not UTF-8
     CB_CHECK_EQ(tool("read_file", Json{{"path", (f.services.converted / "lz32" / "old.txt").string()}}).first["text"].get<std::string>(), "caf\xC3\xA9");
 });
@@ -574,6 +585,17 @@ CB_TEST("ui.mcp.the_http_transport_checks_the_token_the_host_and_the_session", [
         CB_CHECK(body.find("\"result\":{}") != std::string::npos);
         const auto [line2, head2, body2] = http(port, post(host, secret, R"({"jsonrpc":"2.0","method":"notifications/initialized"})", "mcp-session-id: " + session + "\r\n"));
         CB_CHECK(line2.find("202") != std::string::npos);
+    }
+    {   // a body said to be larger than the limit: 413 before any of it is read; with no token, 401 first
+        const std::string big = "POST /mcp HTTP/1.1\r\nHost: " + host + "\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\n";
+        const auto [line, head, body] = http(port, big + "Authorization: Bearer " + secret + "\r\nContent-Length: 1073741824\r\n\r\n");
+        CB_CHECK(line.find("413") != std::string::npos);
+        const auto [line2, head2, body2] = http(port, big + "Content-Length: 1073741824\r\n\r\n");
+        CB_CHECK(line2.find("401") != std::string::npos);
+    }
+    {   // a head that never ends: 431
+        const auto [line, head, body] = http(port, "POST /mcp HTTP/1.1\r\nHost: " + host + "\r\nX-Fill: " + std::string(66000, 'a'));
+        CB_CHECK(line.find("431") != std::string::npos);
     }
     {   // an address that is not /mcp: 404
         const auto [line, head, body] = http(port, "GET /nope HTTP/1.1\r\nHost: " + host + "\r\nAuthorization: Bearer " + secret + "\r\n\r\n");
