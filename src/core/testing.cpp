@@ -37,9 +37,11 @@ std::string area_of(const std::string& file) {
     std::string f = file;
     for (char& c : f)
         if (c == '\\') c = '/';
-    const std::size_t at = f.find("src/");
-    if (at == std::string::npos) return {};
-    const std::size_t from = at + 10, slash = f.find('/', from);
+    std::size_t from;
+    if (f.rfind("src/", 0) == 0) from = 4;   // relative to the checkout
+    else if (const std::size_t at = f.find("/src/"); at != std::string::npos) from = at + 5;
+    else return {};
+    const std::size_t slash = f.find('/', from);
     return slash == std::string::npos ? std::string() : f.substr(from, slash - from);
 }
 
