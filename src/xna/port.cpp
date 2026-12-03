@@ -757,7 +757,7 @@ EffectsReport compile_effects(const fs::path& converted, const fs::path& shaders
         std::error_code ec;
         if (!fs::is_regular_file(built, ec)) {
             if (!tool) {
-                report.failed[rel] = "mgfxc is not installed (NOT_IN_REPO.md)";
+                report.failed[rel] = "mgfxc is not installed (docs/development/not-in-repo.md)";
                 continue;
             }
             const process::ProcessResult r = process::run({.argv = {tool->string(), src.string(), built.string(), "/Profile:OpenGL"}, .env = dotnet_env()});

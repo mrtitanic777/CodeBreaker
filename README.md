@@ -141,13 +141,13 @@ void Dog::vf3() {
 | **64-bit Windows programs** | C or C++ | Function by function, beside the original |
 | **Windows 3.x programs and DLLs** | C, or assembly for code written that way | By behaviour; some modules are also tested in Windows 95 |
 | **DOS programs and Windows 9x drivers** | C for DOS programs, or assembly with `--asm`; assembly for drivers | Assembly can be rebuilt and compared byte for byte |
-| **Xbox 360 games** | C for single functions, or a C++ project for PC ([building it needs a separate runtime](docs/RECOMPILE.md)) | By behaviour for functions; project builds can also be run |
+| **Xbox 360 games** | C for single functions, or a C++ project for PC ([building it needs a separate runtime](docs/xbox360/games.md)) | By behaviour for functions; project builds can also be run |
 | **.NET programs and XNA games** | C#; XNA content is also converted | XNA projects can be built and run |
 | **Java programs** (`.class` and `.jar`) | Java, using `codebreaker java fernflower` | Not checked against the original; methods it can't recover are marked |
 | **Console and handheld games** | Assembly for most systems; some also support C | Rebuilt files are compared; some functions are also run |
 
 CodeBreaker can also open many disc images, cabinets and packages, and it unpacks supported UPX files. Support varies by system.
-See the [platform guide](docs/PLATFORMS.md) for details and limits, and the [list of tested software](docs/TESTED_SOFTWARE.md) for real results.
+See the [platform guide](docs/guides/platforms.md) for details and limits, and the [list of tested software](docs/guides/tested-software.md) for real results.
 
 <details>
 <summary><b>Consoles and handhelds</b></summary>
@@ -178,7 +178,7 @@ Support for newer systems is mainly for unencrypted homebrew. CodeBreaker doesn'
 
 The steps depend on the file, and not every route can check its result. CodeBreaker's own checker is tested too:
 `codebreaker teeth` deliberately breaks functions that passed, to see if it notices.
-See [how CodeBreaker is built](docs/ARCHITECTURE.md).
+See [how CodeBreaker is built](docs/design/architecture.md).
 
 ## Tested with Windows 95
 
@@ -189,7 +189,7 @@ installs all the way to the desktop with **22 rebuilt modules**: 15 from Setup's
 
 <sub>These screenshots are from November 14, 2026. The Setup and full-install tests passed again on November 30, before 3.0.0 was refreshed.</sub>
 
-**That doesn't mean Windows 95 is all C.** In the [audit of these modules](docs/WIN95_AUDIT.md), 9% of their 8,727 functions
+**That doesn't mean Windows 95 is all C.** In the [results for these modules](docs/windows95/README.md#latest-state), 9% of their 8,727 functions
 were C, 51% were assembly, and 40% were compiled code kept as instructions. The other Windows 95 modules are still in progress.
 
 ## Translate code between languages
@@ -214,7 +214,7 @@ Each language needs its own compiler or runtime. `--languages` shows which choic
 **More languages are on the way.** C++03, F#, Kotlin, Scala, Pascal, VB.NET, Objective-C, Swift, D, Fortran, Ada and Zig
 are being tested with a shared set of small programs. You can't choose these 12 with `convert --to` yet, and they
 support different amounts of code. VB6 can be written too, but there's no compiler here to test it. See the
-[language scoreboard](docs/EMIT_ALL_LANGUAGES.md#scoreboard).
+[language scoreboard](docs/design/languages.md#scoreboard).
 
 ## Get started
 
@@ -236,7 +236,7 @@ folder, as in the other examples here, add `bin` to your `PATH`.
 
 > [!IMPORTANT]
 > Use CodeBreaker only on software you have the right to analyse. This repository doesn't include commercial programs,
-> game files or proprietary toolchains. See [what isn't included](docs/NOT_IN_REPO.md).
+> game files or proprietary toolchains. See [what isn't included](docs/development/not-in-repo.md).
 
 ### Build from source
 
@@ -272,11 +272,11 @@ or `codebreaker COMMAND --help` for help with one command.
 
 ## For developers
 
-**Build CodeBreaker into your own tools.** The [C and C++ SDK](docs/SDK_DESIGN.md) can open and disassemble programs,
+**Build CodeBreaker into your own tools.** The [C and C++ SDK](docs/sdk/README.md) can open and disassemble programs,
 decompile them, work with L2, translate code, run code in an emulator, and compare two builds. There are
 [samples](samples) and a [full reference](docs/sdk/reference). One sample shows how to use the SDK from Python.
 
-**Use it with an AI assistant.** CodeBreaker includes a [Model Context Protocol (MCP) server](docs/MCP.md).
+**Use it with an AI assistant.** CodeBreaker includes a [Model Context Protocol (MCP) server](docs/guides/mcp.md).
 To see how to connect it, run:
 
 ```powershell
@@ -317,20 +317,22 @@ CodeBreaker is in active development. Here are its main limits:
   recovered. They're marked `Couldn't be decompiled`.
 - **Every system has its own limits.** Encryption, unusual cartridge hardware, graphics and sound may not be supported.
 
-See the [roadmap](docs/ROADMAP.md) for what's next and the [changelog](CHANGELOG.md) for what's changed.
+See the [roadmap](docs/development/roadmap.md) for what's next and the [changelog](CHANGELOG.md) for what's changed.
 
 ## Documentation
 
+The [documentation index](docs/README.md) lists every page. These are good places to start:
+
 | I want to... | Read |
 |---|---|
-| See which systems are supported | [Platforms](docs/PLATFORMS.md) · [Tested software](docs/TESTED_SOFTWARE.md) |
-| Understand how it works | [Architecture](docs/ARCHITECTURE.md) · [Adding a platform](docs/LANES.md) |
-| Learn about C++ recovery | [C++ output](docs/CPP_OUTPUT.md) |
-| Translate code | [Translator design](docs/TRANSLATOR_DESIGN.md) · [Languages](docs/EMIT_ALL_LANGUAGES.md) |
-| Recompile an Xbox 360 game | [Recompilation guide](docs/RECOMPILE.md) |
-| Follow the Windows 95 work | [Audit](docs/WIN95_AUDIT.md) · [16-bit Windows](docs/WIN16_LESSONS.md) · [Drivers](docs/VXD.md) |
-| Use the SDK or an AI assistant | [SDK](docs/SDK_DESIGN.md) · [SDK samples](samples/README.md) · [MCP](docs/MCP.md) |
-| Help with development | [Contributing](CONTRIBUTING.md) · [C++ guide](docs/CPP_DESIGN.md) · [Roadmap](docs/ROADMAP.md) |
+| See which systems are supported | [Platforms](docs/guides/platforms.md) · [Tested software](docs/guides/tested-software.md) |
+| Understand how it works | [Architecture](docs/design/architecture.md) · [Adding a platform](docs/development/adding-a-platform.md) |
+| Learn about C++ recovery | [C++ output](docs/guides/cpp-output.md) |
+| Translate code | [Translator](docs/design/translator.md) · [Languages](docs/design/languages.md) · [Java](docs/guides/java.md) |
+| Recompile an Xbox 360 game | [Game guide](docs/xbox360/games.md) · [Xbox 360 tools](docs/xbox360/README.md) |
+| Follow the Windows 95 work | [Where it stands](docs/windows95/README.md) · [Lessons](docs/windows95/lessons.md) · [Drivers](docs/windows95/vxd.md) |
+| Use the SDK or an AI assistant | [SDK](docs/sdk/README.md) · [SDK samples](samples/README.md) · [MCP](docs/guides/mcp.md) |
+| Help with development | [Contributing](CONTRIBUTING.md) · [C++ guide](docs/development/cpp-guide.md) · [Roadmap](docs/development/roadmap.md) |
 
 ## Contributing
 

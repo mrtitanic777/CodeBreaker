@@ -13,7 +13,7 @@
 // byte-reversed at 0x1AC; the certificate (0x1A8 bytes) is copied verbatim from the keyvault. Both were
 // reverse-engineered and confirmed byte-exact against genuine console-signed packages, so `resign` binds a package to
 // a console you own using its KV_dec.bin. A LIVE/PIRS package (Microsoft-signed -- unforgeable) is converted to CON
-// and console-signed the same way tools like Velocity do. See docs/STFS.md. (The RSA arithmetic is Windows CNG's.)
+// and console-signed the same way tools like Velocity do. See docs/xbox360/stfs.md. (The RSA arithmetic is Windows CNG's.)
 #pragma once
 
 #include <cstdint>

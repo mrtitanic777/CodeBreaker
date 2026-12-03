@@ -81,7 +81,7 @@ CodeBreaker links XenonRecomp and XenonAnalyse into `codebreaker.exe` (MSVC, cla
   for every instruction first, with the names the configuration gives each register. Where it writes the instruction,
   its statements stand in for the `switch`'s (the flush mode set first when it computes with the FPU). Where it declines,
   or when no translator is set or the code is `relocatable_code`, the output is what it was. CodeBreaker's p-code
-  translator (`src/recompile/pcode_emit`) is the one it is given (docs/RECOMPILER.md).
+  translator (`src/recompile/pcode_emit`) is the one it is given (docs/xbox360/recompiler.md).
 - The instruction tests' harness printed its mismatches with `xenon_log::println`, which the generated `main.cpp` does not
   have (a rename of fmt's `println` had reached the text it writes), so the tests no longer built: it is `fmt::println` again.
 - The translator's names carry the ways out of an instruction as the recompiler writes them (`jump`, `call`, `call_indirect`,

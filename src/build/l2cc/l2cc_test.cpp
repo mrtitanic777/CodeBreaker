@@ -1,4 +1,4 @@
-// The first vertical slice of the compiler middle on L2 (docs/L2_COMPILER.md): a function held as an L2 tree compiles through
+// The first vertical slice of the compiler middle on L2 (docs/design/compiler-tools.md, "Compiling from L2"): a function held as an L2 tree compiles through
 // x86cc's front end, by its semantic actions, to the same object as the C text of the same function.
 #include "build/l2cc/l2cc.hpp"
 

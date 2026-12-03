@@ -1,6 +1,6 @@
 // translate/backends/rust_emit.hpp -- the Rust emitter: what writing Rust means, whatever language the program came from.
 //
-// The Rust back end (rust.hpp) is one emitter and a rule set per source language (docs/TRANSLATOR_DESIGN.md "Back ends"; docs/EMIT_ALL_LANGUAGES.md). This is
+// The Rust back end (rust.hpp) is one emitter and a rule set per source language (docs/design/translator.md "Back ends"; docs/design/languages.md, part 1). This is
 // the emitter's half: the forms of Rust (the keywords that cannot be names, string and number literals, labels, the four-space indent) and the toolchain
 // (finding rustc, writing a program and its runtime file, rustfmt, rustc). A rule set (rust_java, rust_c) says what its source language's integers, strings,
 // pointers and library mean in Rust and writes the program's text with these.

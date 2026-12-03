@@ -1,6 +1,6 @@
 // translate/backends/go_emit.hpp -- the Go emitter: what writing Go means, whatever language the program came from.
 //
-// The Go back end (go.hpp) is one emitter and a rule set per source language (docs/TRANSLATOR_DESIGN.md, "Back ends"; docs/EMIT_ALL_LANGUAGES.md). This is
+// The Go back end (go.hpp) is one emitter and a rule set per source language (docs/design/translator.md, "Back ends"; docs/design/languages.md, part 1). This is
 // the emitter's half: the forms of Go (names and the keywords that cannot be names, string and number literals, how tightly Go's operators bind, the
 // tab indent) and the toolchain (finding go, writing a program's package and its runtime beside it, gofmt, `go build`). A rule set (go_java, go_c) says
 // what its source language's integers, strings, pointers and library mean in Go and writes the program's text with these.

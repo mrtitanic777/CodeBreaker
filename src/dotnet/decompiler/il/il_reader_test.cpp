@@ -1,4 +1,4 @@
-// Tests of dotnet/decompiler's IL AST (stage 4 of docs/DOTNET_DECOMPILER_PLAN.md): every method of the test assemblies read into the
+// Tests of dotnet/decompiler's IL AST (stage 4 of docs/design/dotnet.md, "Stages of the port"): every method of the test assemblies read into the
 // ILAst as ILSpy's own ILReader reads it (testdata/oracle/DecompilerDump, mode ilast, with no references resolved, so the golden does
 // not depend on the .NET installed); and the pieces under it (LongSet).
 #include "dotnet/decompiler/il/il_ast_dump.hpp"

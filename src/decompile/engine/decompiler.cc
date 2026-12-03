@@ -194,7 +194,7 @@ long long process_bytes() {
   return held.load();
 }
 
-// Bounded analysis (docs/CORE_ROADMAP.md, phase 1): the analysis asks, at the places it can stop
+// Bounded analysis (docs/design/decompiler.md, "Bounded analysis"): the analysis asks, at the places it can stop
 // cleanly, whether it must. A function past three quarters of the memory budget -- what the
 // process held when it began, and then some -- or past CB_MAX_STEPS rule tests fails there, like
 // any analysis error: its memory freed, and the next function goes on in the same process.
@@ -1002,7 +1002,7 @@ void forgetGlobals(Analysis& a) {
   for (Symbol* sym : made) glb->removeSymbol(sym);
 }
 
-// ---- Structures (docs/CORE_ROADMAP.md, Track 1 item C) ---------------------------------------
+// ---- Structures (docs/design/decompiler.md, "Structures") ---------------------------------------
 // CB_STRUCTS=1. The analysis types memory by what each single access reads, so a structure shows
 // as pointer arithmetic: `*(int4 *)(p + 8)`, `*(int2 *)(p + 0x10)`. Here every load and store is
 // a constraint on the variable it goes through: "points at something with a field of this size at
@@ -1024,7 +1024,7 @@ void forgetGlobals(Analysis& a) {
 bool g_structs = false;
 
 // ----------------------------------------------------------------------------------------------- L2
-// PrintIR, first stage (docs/IR_UNIFICATION.md, docs/L2_BINARY_TYPES.md): with CB_L2=1, each
+// PrintIR, first stage (docs/design/l2.md): with CB_L2=1, each
 // function is preceded by `/*@L2 {...} */`, its type as L2 JSON -- the hub IR's "fn": convention,
 // near or far, the bytes it removes, each parameter's type and where it is (stack offset or
 // register), the result's type and where it is. Pointers carry their address space. Off by
@@ -1168,7 +1168,7 @@ std::string l2Function(Architecture& m, Funcdata* fd, bool flat) {
 // prints, from the same walk. PrintL2 is PrintC with its output thrown away: the block emitters
 // are PrintC's own, made to build statement nodes, and every expression is read off the core's
 // expression stack as PrintC places its operators and leaves (the placeOp/placeAtom hooks,
-// docs/GHIDRA_FORK.md C19), so casts, fields, array indexing and negated conditions are PrintC's
+// docs/design/decompiler-fork.md C19), so casts, fields, array indexing and negated conditions are PrintC's
 // choices. What has no L2 node yet becomes Unsupported with the C token it was.
 class PrintL2 : public PrintC {
   struct Tree {
@@ -1450,7 +1450,7 @@ class PrintL2 : public PrintC {
       at.insert(t.op->getAddr().getOffset());
     for (auto& k : t.kids) addresses(*k, at);
   }
-  // L2's "at" (docs/L2_BINARY_TYPES.md section 8, provenance): the addresses, in order
+  // L2's "at" (docs/design/l2.md section 8, provenance): the addresses, in order
   static std::string atJson(const std::set<uintb>& at) {
     std::string s;
     for (uintb a : at) s += (s.empty() ? "" : ",") + std::to_string((unsigned long long)a);

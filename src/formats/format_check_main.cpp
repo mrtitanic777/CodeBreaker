@@ -6,7 +6,7 @@
 //
 // --readers prints, per file, one digest of what the pe, ne and le readers answer (run it before and after a reader changes);
 // --readers-text prints the digest's lines themselves (to see what differs).
-// --gen compares, per file, every generated reader (formats/gen, docs/FORMAT_CODEGEN.md) with the engine reading the same
+// --gen compares, per file, every generated reader (formats/gen, docs/development/format-readers.md) with the engine reading the same
 // description, and ends with a table per format.
 //
 // A folder is searched recursively; a table of agreement per format ends the output. Exit code 0 when every file agrees.

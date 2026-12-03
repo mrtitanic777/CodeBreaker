@@ -1,4 +1,4 @@
-// sdk/bench_main.cpp -- cb_sdk_bench <checkout> <state folder>: each SDK call timed against the internal call it wraps (docs/SDK_DESIGN.md,
+// sdk/bench_main.cpp -- cb_sdk_bench <checkout> <state folder>: each SDK call timed against the internal call it wraps (docs/sdk/README.md, Versioning and proof,
 // "the SDK may not add measurable cost"). Every pair runs the same work; a time is the fastest of several rounds, per call.
 #include <algorithm>
 #include <chrono>

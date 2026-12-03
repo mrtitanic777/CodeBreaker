@@ -1,5 +1,5 @@
 // core/regex.hpp -- cb::Regex, a small backtracking regular-expression engine for the few structural
-// patterns CodeBreaker has left once idioms became code (docs/CPP_DESIGN.md 3.7).
+// patterns CodeBreaker has left once idioms became code (docs/development/cpp-guide.md, section 7).
 //
 // Syntax (ECMAScript-like): literals, `.`, classes `[a-z_]` / `[^...]` (a leading `]` is a literal), `\d \w \s`
 // and their negations -- ASCII only --, `\b \B`, anchors `^ $` (line anchors with Multiline, else text anchors)

@@ -1,4 +1,4 @@
-// formats/format_gen_check.hpp -- the proof of the generated readers (formats/gen: format_gen's output, docs/FORMAT_CODEGEN.md)
+// formats/format_gen_check.hpp -- the proof of the generated readers (formats/gen: format_gen's output, docs/development/format-readers.md)
 // against the engine they stand for: for a file, each description's engine tree and its generated reader's values()
 // must say the same (the same error class, or the same numbers, offsets, sizes and counts at the same paths).
 // format_check --gen runs it over a corpus.

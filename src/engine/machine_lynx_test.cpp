@@ -76,7 +76,7 @@ CB_TEST("engine.machine_lynx.a_cartridge_and_an_object_come_back_identical_and_a
     }
 });
 
-// Real programs (docs/TESTED_SOFTWARE.md): a function run beside itself agrees; with its first byte turned over, some function of the first few
+// Real programs (docs/guides/tested-software.md): a function run beside itself agrees; with its first byte turned over, some function of the first few
 // does something else. Skipped when the sample is not on this machine.
 CB_TEST("engine.machine_lynx.judges_real_homebrew", [] {
     stdfs::path root = cb::testing::beside_checkout("homebrew-samples");

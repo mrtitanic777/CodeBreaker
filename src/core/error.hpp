@@ -3,7 +3,7 @@
 // Every exception CodeBreaker throws derives from cb::Error (a std::runtime_error). The *type* is the
 // contract; the message is for humans and is free to change. `cb::Result<T>` carries the same errors by
 // value for failure that is routine on a hot path (probing a file format, trial decoding): the caller
-// checks `ok()`, and `value()` throws the stored error if it was not checked. See docs/CPP_DESIGN.md 3.6.
+// checks `ok()`, and `value()` throws the stored error if it was not checked. See docs/development/cpp-guide.md, section 6.
 #pragma once
 
 #include <concepts>

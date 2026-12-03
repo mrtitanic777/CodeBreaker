@@ -1,4 +1,4 @@
-# sdk/sdk.cmake -- the CodeBreaker SDK (docs/SDK_DESIGN.md): include/cb, implemented in src/sdk.
+# sdk/sdk.cmake -- the CodeBreaker SDK (docs/sdk/README.md): include/cb, implemented in src/sdk.
 #
 #   cb_sdk        the area's static library (src/sdk/*.cpp); its tests join cb_tests and cb_tests_sdk like any area's
 #   cbsdk         cbsdk.dll + cbsdk.lib: cb_sdk behind the C interface, exporting only the cb_* functions the headers declare
@@ -84,7 +84,7 @@ install(DIRECTORY "${CB_SDK_CHECKOUT}/docs/sdk/reference/" DESTINATION share/doc
 file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/cbsdk-made/CodeBreakerConfig.cmake" INPUT "${CMAKE_CURRENT_LIST_DIR}/CodeBreakerConfig.cmake.in")
 include(CMakePackageConfigHelpers)
 write_basic_package_version_file("${CMAKE_BINARY_DIR}/cbsdk-made/CodeBreakerConfigVersion.cmake" VERSION "${CB_SDK_VERSION}"
-  COMPATIBILITY SameMinorVersion)   # (before 1.0 a minor version may change what an earlier one had: docs/SDK_DESIGN.md)
+  COMPATIBILITY SameMinorVersion)   # (before 1.0 a minor version may change what an earlier one had: docs/sdk/README.md, "Versioning and proof")
 install(FILES "${CMAKE_BINARY_DIR}/cbsdk-made/CodeBreakerConfig.cmake" "${CMAKE_BINARY_DIR}/cbsdk-made/CodeBreakerConfigVersion.cmake"
   DESTINATION lib/cmake/CodeBreaker COMPONENT sdk)
 

@@ -1,5 +1,5 @@
 // cb-unity: alone
-// The CD-i lane over a real program: CDI_FROG, the CD-RTOS module of gameblabla's superquartet-cdi (MIT; docs/TESTED_SOFTWARE.md), kept outside the repository
+// The CD-i lane over a real program: CDI_FROG, the CD-RTOS module of gameblabla's superquartet-cdi (MIT; docs/guides/tested-software.md), kept outside the repository
 // in GitHub/homebrew-samples (or where CB_HOMEBREW_SAMPLES says). It is written as source and built again, the module must come back byte for byte, and its
 // functions are judged: each agrees with itself, and with its first byte turned over some function does something else. Skipped when not on this machine.
 #include <iostream>

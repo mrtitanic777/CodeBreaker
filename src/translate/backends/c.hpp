@@ -1,5 +1,5 @@
 // translate/backends/c.hpp -- what the C back end decides, as data: the hub's back end that writes an L2 function document
-// as C in the decompiler's own dialect (docs/IR_UNIFICATION.md, step 2).
+// as C in the decompiler's own dialect (docs/design/l2.md, "The C back end").
 //
 // The decompiler's PrintL2 writes each function as L2. The writer that turns it back into C is the L2 core library (translate/l2,
 // linked in, asked through translate/native_l2: `Library::function`, `module`, `type_text` ...); it writes the decompiler's type
@@ -25,7 +25,7 @@ namespace cb::translate::backends::c {
 // A node this back end does not write (the C back end is the core library's: its decline is the one native_l2 raises).
 using Declined = native_l2::Declined;
 
-// c_text's passes done on L2 (docs/IR_UNIFICATION.md step 3, L2_BINARY_TYPES.md's order), in the order the writer runs them.
+// c_text's passes done on L2 (docs/design/l2.md, "The C back end"), in the order the writer runs them.
 std::span<const std::string_view> moved_passes();
 // ... those of them that need what the module's facts say of the function (its model in the description, what its instructions
 // read and start with): done only when the function is written as part of its module (c_text makes the module with them); the C

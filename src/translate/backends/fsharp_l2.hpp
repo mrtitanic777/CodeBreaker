@@ -1,5 +1,5 @@
 // translate/backends/fsharp_l2.hpp -- the F# back end for class-shaped L2: a C# program, or (through the rule set c) a C one, written as F# source
-// (docs/EMIT_ALL_LANGUAGES.md, part 4.6).
+// (docs/design/languages.md, part 4.6).
 //
 //     Arena arena;  std::vector<ir::Node*> units = ...;                  // Unit nodes (lang "csharp"; a C program after rules/c_csharp)
 //     std::vector<fsharp_l2::File> out = fsharp_l2::files(units);       // Program.fs; throws Decline

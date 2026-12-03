@@ -1,5 +1,5 @@
 // recompile/driver: a made-up title through the one recompiler, with a translator that writes each word's place and takes the calls
-// it is handed. That Minecraft's and Up's files come out as XenonRecomp wrote them is docs/RECOMPILER.md's proof; this pins the
+// it is handed. That Minecraft's and Up's files come out as XenonRecomp wrote them is docs/xbox360/recompiler.md's proof; this pins the
 // driver's own part: the loaded image (the import records as the loader leaves them), the names (the entry is _xstart, a thunk its
 // import's), the files.
 #include "recompile/driver.hpp"

@@ -1,4 +1,4 @@
-/* msgtable.c -- wlink's English messages compiled in (CodeBreaker, docs/X86LINK_DESIGN.md).
+/* msgtable.c -- wlink's English messages compiled in (CodeBreaker, docs/design/compiler-tools.md, "x86link: the linker").
  *
  * wlink.exe keeps its messages in the string table of its own image (wl/res/wlink.rc: the pick() lists of lnkerror.msg,
  * wlink.msg and rc.msg), and Msg_Get reads them with LoadString from GetModuleHandle(NULL). Linked into codebreaker.exe

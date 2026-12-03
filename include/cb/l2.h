@@ -137,8 +137,8 @@ CB_API const cb_l2_node* cb_l2_node_child(const cb_l2_node* node, size_t index);
  */
 CB_API const char* cb_l2_node_name(const cb_l2_node* node);
 
-/** cb_l2_node_type: the type of an expression (or of what a declaration declares, where L2 keeps one on the node), as L2 writes it
- * ("i32", "u8*", "void").
+/** cb_l2_node_type: the type of an expression, as L2 writes it ("i32", "u8*", "void").
+ * Of a declaration, the type of what it declares, where L2 keeps one on the node.
  * @param node the node.
  * @return a string the document owns; "" when the node has no type, or for a NULL node.
  * @threads The document's thread.

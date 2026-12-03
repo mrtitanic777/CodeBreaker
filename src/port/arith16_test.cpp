@@ -393,7 +393,7 @@ CB_TEST("port.arith16.run_keeps_each_result", [] {
 });
 
 // Timing, not a check: set CB_BENCH_JSON to a clang dump (clang -Xclang -ast-dump=json) and CB_BENCH_SOURCE to its source
-// to see what reading the tree and making the casts cost (docs/TYPED_CPP_SPEED.md).
+// to see what reading the tree and making the casts cost (docs/development/speed.md, "How speed is measured").
 CB_TEST("port.arith16.bench", [] {
     const std::optional<std::string> json_path = cb::fs::get_env("CB_BENCH_JSON");
     const std::optional<std::string> source_path = cb::fs::get_env("CB_BENCH_SOURCE");

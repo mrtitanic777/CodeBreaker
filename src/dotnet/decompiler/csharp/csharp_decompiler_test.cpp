@@ -1,4 +1,4 @@
-// Tests of dotnet/decompiler's C# stage (stages 7-10 of docs/DOTNET_DECOMPILER_PLAN.md): the whole-module C# text against ILSpy's own
+// Tests of dotnet/decompiler's C# stage (stages 7-10 of docs/design/dotnet.md, "Stages of the port"): the whole-module C# text against ILSpy's own
 // (`ilspycmd <assembly>` with no options; work/ilspy-port/scripts/cscompare.sh).
 #include <format>
 #include <fstream>

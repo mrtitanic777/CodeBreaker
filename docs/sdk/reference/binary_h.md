@@ -189,13 +189,13 @@ const char* cb_binary_path(const cb_binary* binary);
 
 `binary.h` · function · since 0.1
 
-What the file is: "PE", "NE", "LE", "LX", "W3", "MZ" for an executable, else the format line of what it was
+What the file is: "PE", "NE", "LE", "LX", "W3" or "MZ" for an executable.
 
 ```c
 const char* cb_binary_format(const cb_binary* binary);
 ```
 
-identified as ("NES ROM", "Xbox 360 XEX" ...).
+Any other file CodeBreaker identified gives the format line of what it was ("NES ROM", "Xbox 360 XEX" ...).
 
 **Returns.** a string the binary owns; "" when the file is not one CodeBreaker knows, or for a NULL binary.
 
@@ -524,7 +524,7 @@ typedef struct cb_symbol {
 
 | Field | |
 |---|---|
-| `name` | the name ("LZCopy", "GetProcAddress", "entry"); an import or export by ordinal only is "#<ordinal>". |
+| `name` | the name ("LZCopy", "GetProcAddress", "entry"); an import or export by ordinal only is `#<ordinal>`. |
 | `module` | the module an import comes from ("KERNEL32.dll"); NULL for the others. |
 | `address` | the place; style CB_ADDRESS_NONE when it has none. |
 | `kind` | a cb_symbol_kind. |
@@ -586,13 +586,13 @@ the file names it. Calling it again does nothing.
 
 `binary.h` · function · since 0.1
 
-How many functions the binary lists: its entry point and the exports that are code, and after
+How many functions the binary lists.
 
 ```c
 size_t cb_binary_function_count(const cb_binary* binary);
 ```
 
-cb_binary_analyze the functions it found.
+Its entry point and the exports that are code, and after cb_binary_analyze the functions it found.
 
 **Returns.** the count; 0 for a NULL binary.
 
@@ -653,13 +653,14 @@ cb_status cb_binary_function_find(const cb_binary* binary, const char* name, con
 
 `binary.h` · function · since 0.1
 
-The function that starts at an address: one the binary lists, else a new one named sub_<address>, added to
+The function that starts at an address.
 
 ```c
 cb_status cb_binary_function_at(cb_binary* binary, cb_address address, const cb_function** out);
 ```
 
-the binary (it is not counted by cb_binary_function_count until cb_binary_analyze finds it).
+One the binary lists, else a new one named `sub_<address>`, added to the binary (it is not counted by cb_binary_function_count
+until cb_binary_analyze finds it).
 
 | Parameter | |
 |---|---|

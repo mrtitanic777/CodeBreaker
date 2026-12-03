@@ -8,11 +8,12 @@
 //   CB_CHECK_THROWS_AS(Type, expr)    CB_CHECK_THROWS(expr)             CB_CHECK_NOTHROW(expr)
 //
 // cb_tests options: --filter <substring>  --list  --xml <file>  (exit code 0 if every test passed).
-// See docs/CPP_DESIGN.md 7.1.
+// See docs/development/cpp-guide.md, section 14.
 #pragma once
 
 #include <filesystem>
 #include <memory>
+#include <stdexcept>
 #include <format>
 #include <functional>
 #include <string>
@@ -44,8 +45,19 @@ void record_failure(const char* file, int line, std::string message);
 void count_check();
 
 // The directory holding test data files for the module under test: <source>/src. Test inputs live in
-// `testdata/` folders next to the `_test.cpp` that uses them; `data_path("formats/testdata/x.bin")`.
+// `testdata/` folders next to the `_test.cpp` that uses them; `data_path("formats/testdata/x.bin")`. For a file of another company
+// that the repository does not hold (tests/kept_outside.txt) and this machine does not have either, it throws Skipped.
 std::filesystem::path data_path(std::string_view relative);
+
+// Thrown by a test that cannot run here because something it needs is not on this machine: the test is counted as skipped, not
+// failed, and the reason is printed.
+struct Skipped : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
+// Whether `relative` (a path under <source>/src, as data_path takes it) names a file kept outside the repository
+// (tests/kept_outside.txt), and so may be missing.
+bool kept_outside(std::string_view relative);
 
 // A text golden to compare `actual` with. With the environment variable CB_REGOLD set, `actual` is written to `golden` first (after a
 // deliberate change to what is generated; review the diff), so the comparison that follows passes.
@@ -156,6 +168,8 @@ void check_eq(const char* file, int line, const char* actual_text, const char* e
         try {                                                                                       \
             __VA_ARGS__;                                                                            \
             ::cb::testing::record_failure(__FILE__, __LINE__, "expected " #Type " from: " #__VA_ARGS__); \
+        } catch (const ::cb::testing::Skipped&) {                                                   \
+            throw; /* the test cannot run here: it is skipped, whatever it expected */              \
         } catch (const Type&) {                                                                     \
         } catch (const std::exception& cb_ex_) {                                                    \
             ::cb::testing::record_failure(__FILE__, __LINE__,                                       \
@@ -170,6 +184,8 @@ void check_eq(const char* file, int line, const char* actual_text, const char* e
         ::cb::testing::count_check();                                                               \
         try {                                                                                       \
             __VA_ARGS__;                                                                            \
+        } catch (const ::cb::testing::Skipped&) {                                                   \
+            throw;                                                                                  \
         } catch (const std::exception& cb_ex_) {                                                    \
             ::cb::testing::record_failure(__FILE__, __LINE__,                                       \
                 std::string("unexpected exception from: " #__VA_ARGS__ ": ") + cb_ex_.what());      \

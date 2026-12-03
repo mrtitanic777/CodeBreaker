@@ -278,7 +278,7 @@ std::map<std::string, std::string> pages(const std::vector<Header>& headers, con
     std::ostringstream index;
     index << "# The CodeBreaker SDK reference\n\n"
           << "Made from the comments of `include/cb` by `tools\\sdk\\reference.cmd` (src/sdk/reference.cpp); do not edit these pages, edit the "
-             "headers. The design is [docs/SDK_DESIGN.md](../../SDK_DESIGN.md); the samples are in [samples/](../../../samples/).\n\n"
+             "headers. The guide and the rules are in [docs/sdk/README.md](../README.md); the samples are in [samples/](../../../samples/).\n\n"
           << "## Headers\n\n";
     for (const Header& h : headers) {
         // the overview's first paragraph, on one line

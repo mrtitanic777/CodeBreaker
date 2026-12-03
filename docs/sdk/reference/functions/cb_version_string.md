@@ -4,7 +4,7 @@
 
 `cb.h` · function · since 0.1
 
-The version of the library that is loaded, as text ("0.1.0").
+The version of the library that is loaded, as text ("major.minor.patch").
 
 ```c
 const char* cb_version_string(void);

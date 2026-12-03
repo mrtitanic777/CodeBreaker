@@ -2,7 +2,7 @@
 //
 // The converter's core knows Java, C++ and the target platform. Everything that knows a particular program -- its
 // classes, its era, the fixes its own logic needs on a console, the reports only it makes sense for -- lives in a project
-// under here, and the core reaches it only through the hooks of `Project` (docs/TRANSLATOR_DESIGN.md, phase 3: the project
+// under here, and the core reaches it only through the hooks of `Project` (docs/design/translator.md, "Project profiles": the project
 // layer).
 //
 // A project is found by its `manifest.json`, read as data: the packages and class names that mark the program, and the

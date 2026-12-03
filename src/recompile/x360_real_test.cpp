@@ -174,7 +174,7 @@ CB_TEST("recompile.x360.xenias_instruction_tests_through_xenonrecomp", [] {
     CB_CHECK(result.mismatches.empty());
 });
 
-// Step 2 of docs/RECOMPILER.md: the same tests with the p-code translator writing every instruction it can (recompile/pcode_emit) and
+// Step 2 of docs/xbox360/recompiler.md: the same tests with the p-code translator writing every instruction it can (recompile/pcode_emit) and
 // XenonRecomp the rest. Prints how many it wrote and why it declined the others.
 CB_TEST("recompile.x360.xenias_instruction_tests_through_the_pcode_translator", [] {
     if (!x3r_slow()) {

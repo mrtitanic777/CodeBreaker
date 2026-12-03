@@ -1,4 +1,4 @@
-// translate/backends/go_c.hpp -- the Go back end's rule set for C (docs/EMIT_ALL_LANGUAGES.md; go.hpp picks it for a unit of the C front end).
+// translate/backends/go_c.hpp -- the Go back end's rule set for C (docs/design/languages.md, part 1; go.hpp picks it for a unit of the C front end).
 //
 // A whole C program from L2 -- what the clang front end lowers, or the decompiler's L2, which is C-like: fixed-width integers, structs, arrays, pointers,
 // gotos -- as one Go source file on the runtime config/translate/runtime/go_c (package crt, imported as `cprog/crt`):

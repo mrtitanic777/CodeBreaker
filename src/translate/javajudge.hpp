@@ -1,5 +1,5 @@
-// translate/javajudge.hpp -- the Java corpus judged on each back end, beside the JVM (docs/TRANSLATOR_DESIGN.md, phases 4
-// and 6).
+// translate/javajudge.hpp -- the Java corpus judged on each back end, beside the JVM (docs/design/translator.md, "Java to C++03 and C++17"
+// and "Java as C").
 //
 // Two ways a Java program reaches native code, and a judge for each:
 //

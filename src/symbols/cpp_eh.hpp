@@ -1,5 +1,5 @@
 // symbols/cpp_eh.hpp -- the try blocks and catch handlers of a Visual C++ program, from the exception handling tables its compiler wrote
-// (docs/EMIT_ALL_LANGUAGES.md 4.1: the way back to `try { } catch (T& e) { }`).
+// (docs/guides/cpp-output.md, "What comes back": the way back to `try { } catch (T& e) { }`).
 //
 //     const cpp_eh::Functions f = cpp_eh::x86::find(image);
 //     f.functions     every function with a FuncInfo that has try blocks: its state count and its try blocks, each with the handlers

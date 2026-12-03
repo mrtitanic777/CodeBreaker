@@ -208,7 +208,7 @@ CB_TEST("translate.csharp.pairs.every_corpus_program_round_trips_to_equivalent",
 });
 
 // The second back end out of the same L2: the language features (iterators, async/await, patterns, queries, nullable arithmetic ...) go
-// through the hub into C# again and the written C# runs beside the original (docs/TRANSLATOR_DESIGN.md, phase 2).
+// through the hub into C# again and the written C# runs beside the original (docs/design/translator.md, "C# to C++17").
 CB_TEST("translate.csharp.pairs.language_features_round_trip_to_equivalent", [] {
     const dn::Sdk* sdk = csf_installed();
     if (sdk == nullptr) return;
@@ -281,7 +281,7 @@ CB_TEST("translate.csharp.pairs.java_programs_round_trip_to_equivalent", [] {
     }
 });
 
-// The same Java programs from their bytecode (docs/JAVA_TO_CSHARP_L2.md, step 4): javac's class files decompiled by Fernflower straight into L2
+// The same Java programs from their bytecode (docs/design/dotnet.md, "Java to C# through the one C# back end", step 4): javac's class files decompiled by Fernflower straight into L2
 // (java/decompiler/lower_l2), then the rule set java and the C# back end, as javac's units of the source are. Judged against the JVM. calc
 // and fixtures agree; modern is printed (its raw collections from the bytecode do not build in C# yet: a raw Iterator over a map's entries).
 CB_TEST("translate.csharp.pairs.decompiled_java_programs_round_trip_to_equivalent", [] {

@@ -330,7 +330,7 @@ Summary Conversion::run() {
     const auto runtime_files = services_.runtime.generate_files({.cpp_std = std_, .platform = platform});
     write_platform_layer(classes, runtime_files);
 
-    // THE TRANSLATOR (docs/TRANSLATOR_DESIGN.md): every method body, constructor and initialiser comes from javac's typed tree through the
+    // THE TRANSLATOR (docs/design/translator.md): every method body, constructor and initialiser comes from javac's typed tree through the
     // translator's IR and a C++ back end. The project's fixes to the game's own logic (sound routed to XACT, the applet ping, the render
     // budget and NaN guard) are made on the tree before it is written, by shape.
     TranslatedBodies translated = services_.translator.translate({.java_dir = java_dir_,

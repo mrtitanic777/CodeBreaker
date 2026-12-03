@@ -1,4 +1,4 @@
-// The corpus of docs/L2_COMPILER.md step 5: every function of the decompiler's L2 documents of lz32.dll (32-bit) and lzexpand.dll
+// The corpus of docs/design/compiler-tools.md, "Compiling from L2", step 5: every function of the decompiler's L2 documents of lz32.dll (32-bit) and lzexpand.dll
 // (16-bit), compiled both ways -- the C back end's text of the document, and the document's tree through x86cc's front end -- and
 // the objects compared byte for byte. Each function is one of: the same, declined by the lowering (with what it declined), not
 // compiled by the text path either, or different (a bug; never accepted). CB_L2CC_KEEP=1 keeps the folders of those that differ;

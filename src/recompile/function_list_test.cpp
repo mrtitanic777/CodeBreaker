@@ -1,5 +1,5 @@
 // recompile/discover's function list (function_list.hpp): XenonRecomp's analysis, ported, on a made-up image that has one of each
-// kind of function it finds. That a title's list comes out as XenonRecomp's did is docs/RECOMPILER.md's proof (both titles, 0
+// kind of function it finds. That a title's list comes out as XenonRecomp's did is docs/xbox360/recompiler.md's proof (both titles, 0
 // differences); these pin each rule.
 #include "recompile/discover.hpp"
 

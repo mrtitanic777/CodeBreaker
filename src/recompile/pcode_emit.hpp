@@ -3,7 +3,7 @@
 //     pcode_emit::Translator t(languages / "ppc_64_xenon_be.sla");
 //     std::optional<pcode_emit::Statements> s = t.instruction(address, word, next_word, names);
 //
-// Step 2 of docs/RECOMPILER.md: the semantics come from the description the decompiler lifts and the emulator runs, not from a table
+// Step 2 of docs/xbox360/recompiler.md: the semantics come from the description the decompiler lifts and the emulator runs, not from a table
 // of instructions. Each p-code operation becomes one statement: a register of the description is the context field the recompiler
 // names it by (`names`: a field of ctx or a local, as the title's configuration says), a temporary is a local of the instruction's
 // block, LOAD and STORE go through PPC_LOAD_* / PPC_STORE_*, and the operations' values are unsigned integers of their size (a float

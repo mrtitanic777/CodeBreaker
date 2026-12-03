@@ -1,7 +1,7 @@
 // Tests of the machines' lanes of the lane kit (engine/lane_kit_machines): a cartridge written back and rebuilt is the original; one whose source was
 // edited has each function run beside the original's in CodeBreaker's interpreter of the machine's processor, and the effects compared.
 //
-// The programs are open-source homebrew with published source, kept outside the repository (docs/TESTED_SOFTWARE.md) in GitHub/homebrew-samples (or
+// The programs are open-source homebrew with published source, kept outside the repository (docs/guides/tested-software.md) in GitHub/homebrew-samples (or
 // where CB_HOMEBREW_SAMPLES says); a machine whose sample is not there is skipped.
 #include "engine/lane_kit.hpp"
 

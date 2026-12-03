@@ -1,4 +1,4 @@
-// build/x86asm/x86asm.hpp -- CodeBreaker's own x86 assembler (docs/X86ASM_DESIGN.md): what the rest of CodeBreaker calls.
+// build/x86asm/x86asm.hpp -- CodeBreaker's own x86 assembler (docs/design/compiler-tools.md, "x86asm: the assembler"): what the rest of CodeBreaker calls.
 //
 //     x86asm::Request r;
 //     r.args = {"-f", "bin", "-o", "lz32.dll", "lz32.dll.asm"};      // NASM's command line (see `codebreaker nasm`)

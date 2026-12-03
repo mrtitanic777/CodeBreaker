@@ -6,7 +6,7 @@
 // not fit becomes the largest magnitude, which is far beyond anything a bound is allowed to be (the types drop a bound
 // past 2**128 as unbounded). So an overflow can only make an interval less precise, never wrong.
 //
-// A fixed-capacity integer, as the design asks (docs/CPP_DESIGN.md 3.4: no general big integer in CodeBreaker).
+// A fixed-capacity integer, as the design asks (docs/development/cpp-guide.md, section 4: no general big integer in CodeBreaker).
 #pragma once
 
 #include <array>

@@ -1,4 +1,4 @@
-// translate/conform.hpp -- the conformance suite: every back end measured by the same programs (docs/EMIT_ALL_LANGUAGES.md, part 2).
+// translate/conform.hpp -- the conformance suite: every back end measured by the same programs (docs/design/languages.md, part 2).
 //
 // The corpus (translate/testdata/conform) is small programs, one per language construct, each frozen as L2 (the typed tree every front end
 // produces) together with the output the original program printed. The suite takes each program through each back end:

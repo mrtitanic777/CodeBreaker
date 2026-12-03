@@ -1,5 +1,5 @@
 // translate/backends/d_l2.hpp -- the D back end for class-shaped L2: a C# or Java program (and, through the rule set c, a C program) written as D source
-// (docs/EMIT_ALL_LANGUAGES.md, part 4.7).
+// (docs/design/languages.md, part 4.7).
 //
 //     std::vector<d_l2::File> out = d_l2::files(units);      // app.d; throws Decline
 //

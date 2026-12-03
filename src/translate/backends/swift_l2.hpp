@@ -1,5 +1,5 @@
 // translate/backends/swift_l2.hpp -- the Swift back end for class-shaped L2: a C# or Java program (and, through the rule set c, a C program) written as Swift source
-// (docs/EMIT_ALL_LANGUAGES.md, part 4.4).
+// (docs/design/languages.md, part 4.4).
 //
 //     std::vector<swift_l2::File> out = swift_l2::files(units);      // main.swift; throws Decline
 //

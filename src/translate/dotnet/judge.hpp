@@ -1,5 +1,5 @@
 // translate/dotnet/judge.hpp -- the judge for whole programs: run a program in its own runtime and its translation
-// in the target's, and compare what they do (docs/TRANSLATOR_DESIGN.md, "The judge, for every pair").
+// in the target's, and compare what they do (docs/design/translator.md, "The judge for every pair").
 //
 // What is compared is what a program says to the outside: its standard output, byte for byte after line endings are
 // made the same, and its exit code. A verdict is one of

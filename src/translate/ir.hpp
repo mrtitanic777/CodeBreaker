@@ -1,6 +1,6 @@
 // translate/ir.hpp -- the translator's intermediate representation: one typed tree for every source language.
 //
-// Front ends build it, passes rewrite it, back ends read it (docs/TRANSLATOR_DESIGN.md). It keeps the source's intent --
+// Front ends build it, passes rewrite it, back ends read it (docs/design/translator.md). It keeps the source's intent --
 // a lambda stays a lambda, a for-each stays a for-each, string concatenation is a Concat -- and leaves lowering to the
 // back end, which knows what its target can say.
 //
@@ -16,12 +16,12 @@
 //     if (auto* b = ir::get<ir::Binary>(sum)) ...                     // a node is one of the structs below
 //     for (Node* n : ir::walk(root)) ...                              // depth first, in source order
 //
-// The shape follows docs/CPP_DESIGN.md: the node kinds are a closed set, so a node holds a `std::variant` of one struct
+// The shape follows docs/development/cpp-guide.md: the node kinds are a closed set, so a node holds a `std::variant` of one struct
 // per kind (visited with std::visit, no class hierarchy), each with typed members; the nodes of a tree are made in an
 // arena and point at each other with plain pointers (a pass that rewrites a tree allocates new nodes in the same arena
 // and rewires the slots; nothing to free); types are small immutable values shared through `TypeP`; a `Sym` is the one
 // thing a declaration and its uses really share, so it is a `shared_ptr`. The kinds and slots are those of L2, the
-// document form of this tree (codebreaker/translate/l2.schema.json): reading and writing L2 JSON is the edge of the
+// document form of this tree (config/translate/l2.schema.json): reading and writing L2 JSON is the edge of the
 // program, not this header's business.
 //
 // A slot that is absent is a null `Node*`, an empty `TypeP`, an empty vector or a disengaged optional; a list slot has no
@@ -31,7 +31,7 @@
 //
 // What a lane that lowers a bytecode (CIL, the JVM's) or a binary knows and a source front end does not -- the kind of value
 // on the evaluation stack, an instruction's volatile/unaligned/tail prefix, the conversion an instruction makes, an entity of
-// the lane's own type system -- has a place too (docs: work/ilspy-port/l2/ILAST_TO_L2.md): `Node::stack` and `Node::flags`,
+// the lane's own type system -- has a place too (docs: docs/design/dotnet.md, "The ILAst in L2"): `Node::stack` and `Node::flags`,
 // a few optional slots on the kinds that have them, entities (`Entity`: an opaque handle to the lane's type-system object) on
 // `Type` and `Sym`, and `Info`, a keyed bag for the residue that only one lane has. All of it is optional, absent is the plain
 // form, and an `Info` key or an `Intrinsic` name must be in the tables of this header (and of the schema): a lane cannot
@@ -65,7 +65,7 @@ std::string_view to_text(Prim prim);   // "bool", "i8", ..., "char"
 // A character in this encoding rather than a number (C#'s char beside ushort).
 enum class CharEncoding : std::uint8_t { Utf16, Utf8, Utf32 };
 
-// docs/L2_BINARY_TYPES.md: a pointer's address space.
+// docs/design/l2.md section 1: a pointer's address space.
 enum class AddressSpace : std::uint8_t { Flat, Near, Far, Huge, Real, Io };
 std::string_view to_text(AddressSpace space);
 
@@ -564,7 +564,7 @@ struct Node;
 // are bare lists). Null: absent.
 using Suite = std::variant<Node*, std::vector<Node*>>;
 
-// Where in a binary a node came from (docs/L2_BINARY_TYPES.md section 8); a node of source has none.
+// Where in a binary a node came from (docs/design/l2.md section 8); a node of source has none.
 struct OriginSegment {
     std::string module;
     std::int64_t segment = 0;
@@ -835,7 +835,7 @@ struct Goto {   // C, and whatever structuring leaves in a binary
     std::optional<std::string> label;
     template <class F> void each_child(F&&) {}
 };
-// What stays assembly (docs/L2_BINARY_TYPES.md section 7), as a statement, a member or a whole function: its length in
+// What stays assembly (docs/design/l2.md section 7), as a statement, a member or a whole function: its length in
 // bytes, the reason (hand-written, register-arguments, ds-left-changed ...), why, the assembly, the function it stands for,
 // the assembler it is written for (wasm, masm, nasm) and, where `asm` is absent, the fragment whose assembly holds it too (a
 // run of functions assembled as one file).
@@ -1135,7 +1135,7 @@ struct Unsupported {   // a construct the front end cannot lower yet
     template <class F> void each_child(F&&) {}
 };
 
-// -- the kinds of a lowered bytecode or binary (docs: work/ilspy-port/l2/ILAST_TO_L2.md section 2.6)
+// -- the kinds of a lowered bytecode or binary (docs: docs/design/dotnet.md, "The ILAst in L2", section 2.6)
 
 // What stays unstructured: blocks (each a Labeled) that jump to each other by Goto and leave by Break, where the lane could not
 // make them a loop or a branch: a binary decompiler's goto clusters, Fernflower's irreducible leftovers, a CIL container. A statement,

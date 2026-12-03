@@ -1,4 +1,4 @@
-// The 32X and Saturn writers and lanes over real programs: open-source homebrew with published source (docs/TESTED_SOFTWARE.md), kept outside the
+// The 32X and Saturn writers and lanes over real programs: open-source homebrew with published source (docs/guides/tested-software.md), kept outside the
 // repository in GitHub/homebrew-samples (or where CB_HOMEBREW_SAMPLES says). Each is written as source and built again; what comes out must be
 // the original program, byte for byte; then a copy with a function's first instruction changed is judged beside the original in the SH-2
 // interpreter. A program that is not on this machine is skipped.

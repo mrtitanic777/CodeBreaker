@@ -1,6 +1,6 @@
 // jrt.hpp -- the Java library in C++17, for whole programs written by codebreaker/translate/backends/cpp17.py.
 //
-// The object model (docs/TRANSLATOR_DESIGN.md, the C++17 back end):
+// The object model (docs/design/translator.md, "Java to C++03 and C++17"):
 //   * every Java reference is a jrt::ref<T> (std::shared_ptr): reference counting in place of the collector.
 //     A program whose classes can form a cycle also gets the cycle collector below (JRT_CYCLES);
 //   * every class derives (virtually) from jrt::Object; generics are erased, as Java erases them: a type

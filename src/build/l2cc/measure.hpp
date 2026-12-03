@@ -1,5 +1,5 @@
 // build/l2cc/measure.hpp -- a module build's functions compiled again through L2, against the build's own final text
-// (docs/L2_COMPILER.md): the corpus measured on the real build path, with the module's header, its options and its passes.
+// (docs/design/compiler-tools.md, "Compiling from L2"): the corpus measured on the real build path, with the module's header, its options and its passes.
 //
 //     l2cc::Measured m = l2cc::measure(x86cc::Target::i86, header, functions, folder, env, {.period16 = true});
 //     std::cout << l2cc::report("lzexpand.dll", m);

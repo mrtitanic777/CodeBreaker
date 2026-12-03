@@ -984,7 +984,7 @@
      "annotations": {
       "readOnlyHint": true
      },
-     "description": "Every command of `python -m codebreaker` with its one-line usage (any of them can be run as\na job through run_command, except the interfaces and servers).",
+     "description": "Every command of `codebreaker` with its one-line usage (any of them can be run as\na job through run_command, except the interfaces and servers).",
      "inputSchema": {
       "properties": {},
       "title": "commandsArguments",
@@ -1416,7 +1416,7 @@
       "openWorldHint": false,
       "readOnlyHint": false
      },
-     "description": "Start `python -m codebreaker <command> <args...>` as a background job; returns at once with\na job id (follow it with `job`). For anything that takes more than a few seconds: decompile,\nmeasure, reach --judge, pe-source, recompile-project, xna, java, ... At most two jobs run at a\ntime and only one measure.",
+     "description": "Start `codebreaker <command> <args...>` as a background job; returns at once with\na job id (follow it with `job`). For anything that takes more than a few seconds: decompile,\nmeasure, reach --judge, pe-source, recompile-project, xna, java, ... At most two jobs run at a\ntime and only one measure.",
      "inputSchema": {
       "properties": {
        "args": {

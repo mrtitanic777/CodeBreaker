@@ -152,7 +152,7 @@ Statement* StatementBuilder::convert(il::ILInstruction* inst) {
     return il::accept_visitor(*inst, *this);
 }
 
-// Each is the visitor below reading the same facts from the node (ILAST_TO_L2.md section 1.2): Empty (nop: its comment is the note), Throw
+// Each is the visitor below reading the same facts from the node (docs/design/dotnet.md, "The ILAst in L2", section 1.2): Empty (nop: its comment is the note), Throw
 // (throw: the operand; rethrow: none), If in a statement place (if: the condition, then the branches; an absent or empty else branch is
 // a nop), Return and Break (leave), Goto (br), YieldReturn, Sync (lock), Fixed (fixed), Try (using, try-finally, try-fault, try-catch),
 // a Block or a container's Labeled block, a Region (a container: a loop, a switch, a block), and an expression in a statement place.

@@ -1,0 +1,194 @@
+[Documentation](../README.md) / Xbox 360
+
+# Xbox 360 engine
+
+All of CodeBreaker's Xbox 360 support is on its way to becoming one compact engine. This page says what there is now, the one
+design, the steps in order with their state, and what is decided and what is still open.
+
+## At a glance
+
+| Question | Answer |
+|---|---|
+| What works today | XEX, STFS and disc tools, shaders to HLSL, and a recompiler that turns a game into a C++ project |
+| What is the plan | One engine in `src/xbox360` behind `xbox360::Title`, with one command group, `codebreaker xbox` |
+| How far along | Steps 1, 3 and 7 are done (2026-11-30). Steps 2, 4 and 6 are not, and step 5 is partly done |
+| What a game needs to run | A separate runtime, named by the setting `xbox360_runtime`. It is not in the downloads |
+| The biggest open item | XenonRecomp stays until the owner has run the Dashboard on the new recompiler |
+
+**Jump to:** [What there is now](#what-there-is-now) · [The one design](#the-one-design) · [The steps](#the-steps) ·
+[Decided and open](#decided-and-open) · [Status](#status)
+
+The other pages of this folder go deeper: [Games](games.md) (recompiling a game), [Recompiler](recompiler.md) (the recompiler's
+design and proofs), [XEX files](xex.md) (executables), [STFS packages](stfs.md) (packages) and [Toolchain](toolchain.md) (how the
+console's compiler works, as the PowerPC lane uses it).
+
+## What there is now
+
+Sizes are of git-tracked files on 2026-11-30. Lines leave out test files and test data. This picture shows how a game goes from
+the console's files to a program that runs on a PC:
+
+![Xbox 360 recompile flow](../images/architecture/07-xbox360-recompile.svg)
+
+| Part | Where | Size | What it does |
+|---|---|---|---|
+| Executables (XEX) | See the note below the table | 6,900 lines | Reads, unpacks, converts, patches and signs |
+| Packages, discs, drives, images, UI, media | `src/formats/xbox` without `crypto` | 8,650 lines in 52 files | STFS, GoD, FATX, GDF, XUR, XZP, XPR, effects, Bink and more. Some also serve the original Xbox |
+| Console cryptography | `src/formats/xbox/crypto` | 9,200 lines in 77 files | Its own arithmetic and ciphers, beside the XEX engine's |
+| The recompiler | `src/recompile/*.cpp` and `*.hpp` | 8,663 lines in 36 files | Finds functions and switch tables, the p-code translator, the driver |
+| XenonRecomp and XenonAnalyse | `src/recompile/xenonrecomp` | 1,042 files, 15.6 MB | The default translator (a fork, see below) |
+| Shaders | `src/decompile/xenos*`, `xbox_effect*` | 1,934 lines in 6 files | Xenos microcode and effects to HLSL |
+| The runtime, system libraries, LIVE server | `src/recompile/x360` | 94,985 lines in 263 files | What a converted game runs on. Not in the downloads, and leaving the repository |
+
+The executables' code is `src/formats/xex` (a library of its own), `formats/xex.*`, `formats/xex_imports.*` and `build/xex_edit.*`.
+
+rexglue (a second runtime and its code generator) and CodeBreaker's older per-instruction translator were removed on 2026-11-30
+(step 1). Nothing played on them.
+
+The fork of XenonRecomp is hedge-dev's, under the MIT licence, with our changes listed in
+`src/recompile/xenonrecomp/CHANGES.md`.
+
+### The same work done more than once
+
+Each item is a place where the engine still has more than one piece of code for one job.
+
+| Job | The pieces | Note |
+|---|---|---|
+| PowerPC instruction decoders | Binutils' (in XenonRecomp), Capstone with `decompile/vmx128`, and SLEIGH | — |
+| Translators to C++ | XenonRecomp and the p-code translator | — |
+| Switch-table finders | XenonAnalyse and `recompile/switches` | — |
+| XEX readers | `formats/xex/src` and XenonRecomp's XenonUtils | The runtime already uses the first |
+| LZX decoders | `formats/lzx`, `formats/xex/src/compress`, and libmspack inside XenonRecomp | — |
+| AES and SHA-1 | `formats/xex/src/crypto` and XenonRecomp's copies | `formats/xbox/crypto` is still to be compared with them |
+| STFS code | `formats/xbox/stfs` and the runtime's own | Check each caller before anything merges, because the runtime's also mounts and writes packages |
+
+## The one design
+
+The plan has one way in, `xbox360::Title`, which opens, unpacks and describes a file, package, disc or folder. Below it sit five
+parts, and below those the shared core.
+
+```text
+file, package, disc or folder
+  -> xbox360::Title          one way in: opens, unpacks and describes
+       image                 XEX: read, unpack, imports, edit, pack, sign
+       content               STFS, GoD, GDF, FATX, XDBF, NAND
+       media                 XUR, XZP, XPR, textures, effects, shaders
+       crypto                one set of ciphers and hashes; private signing keys only from the user's own files
+       recompile             analysis, p-code, C++, project
+  -> the shared core         SLEIGH, the decompiler, L2, the emulator, the judge
+```
+
+> [!NOTE]
+> This is the plan. Today the code sits where the table above says, and `xbox360::Title` does not exist yet (step 4).
+
+The design has five points:
+
+1. **One home and one public interface.** The Xbox 360's own code moves to `src/xbox360`, with the parts above as subfolders.
+   Other code includes only their public headers. A low layer never includes a high one. `app/layers_test.cpp` treats the parts by
+   layer:
+   - `image`, `content`, `media` and `crypto` count with formats.
+   - The shader code counts with decompile.
+   - `recompile` counts with translate.
+2. **One command group:** `codebreaker xbox <verb>` for every Xbox 360 tool. The present names run the same code until their
+   callers have moved, the Dashboard's scripts included. Then they go.
+3. **What any platform uses stays shared.** This keeps one engine per job across CodeBreaker.
+   - The SLEIGH PowerPC description, the decompiler, the p-code emulator, L2 and the judge stay in the core. `emulate/powerpc`
+     and `decompile/ppc` also serve GameCube, Wii and PS3 code.
+   - LZX also serves CAB and XNB files, so there is one decoder in `formats`.
+   - The recompiler's generic parts (p-code to C++) stay where a second console can use them
+     ([Recompiler](recompiler.md), step 7). Only the Xbox 360's facts, register table and project form move.
+   - The original Xbox keeps its own formats. Readers both consoles use are shared, not copied.
+4. **No Microsoft SDK material and no private signing keys.** The SDK stays on the user's machine (the setting `xbox360_sdk`).
+   Private signing keys come from the user's own key files, and a missing one gives a clear message. Public keys, and the
+   long-public AES keys that open XEX files, stay.
+5. **The runtime is beside the engine, not in it.** The engine finds the runtime through the setting `xbox360_runtime`, with no
+   fixed path to another project. Without it, `recompile-project` still writes the project, and building it stops with a
+   message that says what is missing. Everything else works.
+
+## The steps
+
+Each step lands on its own, is never slower, and keeps both lists of callers working: CodeBreaker's and the Dashboard's.
+Nothing is deleted until its callers are checked. "The titles" are Minecraft and Up. Tetris's package is not on the build
+machine, so every step is proven on those two.
+
+| # | Step | State |
+|---:|---|---|
+| 1 | rexglue and the older translator retire | Done 2026-11-30 |
+| 2 | One copy of each helper (LZX, AES, SHA-1, RSA) | Not done |
+| 3 | No private signing keys in the source | Done 2026-11-30 |
+| 4 | The engine's home: `src/xbox360` behind `xbox360::Title` | Not done |
+| 5 | One command group, `codebreaker xbox` | Partly: five tools are under it |
+| 6 | The one translator becomes the default, and XenonRecomp retires | Not done |
+| 7 | The runtime's setting | Done 2026-11-30 |
+
+Steps 1 to 5 do not depend on the Dashboard changing. Steps 1 and 2 remove the most, so they came first.
+
+1. **rexglue and the older translator retire.** `--runtime rexglue`, the rexglue folder, the older translator and the project
+   code only they used are gone. `recompile` runs the p-code translator.
+   - **Proof:** the unit tests on the one translator, Xenia's instruction tests with 0 mismatches, and the titles' generated
+     files byte-identical before and after.
+2. **One copy of each helper.** One LZX decoder, AES, SHA-1 and RSA for CodeBreaker's own code.
+   - **Proof:** the XEX, CAB, XNB, package and crypto tests give the same bytes, and unpacking the titles is no slower.
+3. **No private signing keys in the source.** The devkit private key comes from the user's own file, outside the program, and
+   is checked against the public key before use. The AES keys that open XEX files stay.
+   - **Proof:** the tests use made-up keys. With the user's key, signing gives the same bytes as before. Without it, each tool
+     says what is missing.
+4. **The engine's home.** Move `image`, `content`, `media`, `crypto` and the Xbox 360's recompiler parts behind
+   `xbox360::Title`, one part at a time, with no change in what they do.
+   - **Proof:** each part's tests, the layer test, the SDK samples, and no change in any command's output.
+5. **One command group.** Every tool under `codebreaker xbox`, with one help page, and the app and the MCP server on the same
+   list. Today `xbox` takes `xex`, `edit`, `crypto`, `config` and `match`.
+   - `recompile`, `recompile-project` and `xenon-recompile` are still separate, and `xenon-recompile --help` is read as a file name.
+   - **Proof:** the exe gate.
+6. **The one translator becomes the default, and XenonRecomp retires** (the rest of [Recompiler](recompiler.md), step 4).
+   - Still needed: relocatable code and mid-assembly hooks for the Dashboard's modules, their switch tables without XenonAnalyse,
+     the instruction tests on the one translator, and a speed comparison on a quiet machine.
+   - `ppc_context.h` and the export tables move out of the fork first.
+   - **Proof:** Minecraft, Up and the Dashboard build and run the same.
+   - The owner's rule stands: XenonRecomp is deleted only after the owner has run the Dashboard on the new recompiler.
+7. **The runtime's setting.** Design point 5.
+   - **Proof with the setting:** a converted game builds and runs, and the slow regression and the gate pass.
+   - **Proof without it:** a fresh clone and an unpacked release ZIP do everything else.
+   - The runtime's copy leaves the repository once it has a separate backup.
+
+## Decided and open
+
+### Decided
+
+- No Microsoft SDK material ships. The index of the SDK's help is not shipped either.
+- No private signing keys ship. The long-public AES keys that open retail and older XEX files stay: CodeBreaker reads encrypted
+  files with them.
+- The user's own devkit signing key is the file `keys\devkit_private.key`, or a file of that name in the folder the setting
+  `xbox360_keys` names. See [XEX files](xex.md).
+- The setting `xbox360_runtime` names the runtime's folder (the one with `x360.cmake`).
+- The six system libraries the runtime needs come from a local folder through a setting.
+- The runtime, its LIVE server and its notes leave the repository once they have a separate backup. Release ZIPs already leave
+  them out.
+- XenonRecomp stays until the owner has run the Dashboard on the new recompiler.
+
+### Open
+
+- Cleaning old history in the repository. Nothing in history changes until the owner says so.
+
+## Status
+
+State on 2026-11-30:
+
+- **Step 1 is done.** `recompile` writes one function (`--at`) or the whole program (`--all`, as
+  `recompile-project --translator pcode` writes it), and `--check` compiles it with clang-cl against the runtime's `ppc_context.h`. The change removed 1,168
+  files (17.4 MB).
+  - `recompile.*` and `source.*` unit tests passed, apart from two `source.readable.*` tests that fail the same way without the
+    change.
+  - The exe gate's `recompile-function`, `recompile-missing` and `xenon-recompile-missing` cases pass.
+  - Xenia's instruction tests give 0 mismatches through XenonRecomp and through the p-code translator.
+  - Minecraft's and Up's generated files (180 and 128) are byte-identical before and after, on both translators.
+- **Step 3 is done.** The devkit private key is out of the source, and the keys that open XEX files stay.
+- **Step 7 is done.** Without `xbox360_runtime`, or with a wrong folder, a title is still converted, and `--build` and `--check`
+  say what is missing.
+  - PAC-MAN, Minecraft and Up built from the runtime's own folder and ran headless: 3,000 frames in 60 s for PAC-MAN, and 6,600
+    in 120 s for each of the other two.
+  - The full gate passed with the runtime folder and the runtime's notes removed, except the `settings` case, which fails as
+    expected because it prints a path.
+
+> [!WARNING]
+> Not verified: nobody has played the titles on the p-code translation with a controller, and the speed comparison with
+> XenonRecomp on a quiet machine is still to be done ([Recompiler](recompiler.md)).

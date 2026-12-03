@@ -1,7 +1,7 @@
 // Checked against 544 recorded cases (apply_std_transforms, sanitize_reserved_members and the literal-masked substitution), with
 // these rules:
 //   * annotate_first with an EMPTY pattern finds nothing and returns the text unchanged.
-//   * `\b` and `\w` are ASCII (docs/CPP_DESIGN.md 3.7): a NULL next to a non-ASCII letter ("\xC3\xA9NULL") is a whole word.
+//   * `\b` and `\w` are ASCII (docs/development/cpp-guide.md, section 7): a NULL next to a non-ASCII letter ("\xC3\xA9NULL") is a whole word.
 //     Emitted code does not have such neighbours.
 
 #include <string>

@@ -1,5 +1,5 @@
 // source/console_writer.hpp -- the one source writer for the consoles: a platform is a description (config/platforms/<name>.json), the
-// writer reads it and writes the program through the shape it names (docs/SOURCE_WRITER.md).
+// writer reads it and writes the program through the shape it names (docs/development/source-writer.md).
 //
 //     image_writer::Written r = console_writer::reconstruct("coleco", "game.col", "out");
 //     r.source                  out/game.asm, in the platform's dialect (the description's `dialect`: sjasmplus for the Z80 machines)
@@ -73,7 +73,7 @@ struct HeadLine {
     std::string each;
 };
 
-// ---- the banked shape's part of a description (docs/SOURCE_WRITER.md) ----
+// ---- the banked shape's part of a description (docs/development/source-writer.md) ----
 struct Range {
     std::uint32_t from = 0, to = 0;   // [from, to): a range of the address space that is data (a header), not code
 };

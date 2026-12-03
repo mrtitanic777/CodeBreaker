@@ -3,7 +3,7 @@
 //
 // One XInput poll per render frame (Input::poll), feeding a virtual keyboard/mouse model that the
 // faithful Java input code reads through Keyboard:: / Mouse::. See Input.h for the design and the
-// control map; see docs/platform/03b-step4-integration.md for wiring + HARDWARE-VERIFY points.
+// control map; see docs/xbox360/java-ports.md, "Input" for wiring + HARDWARE-VERIFY points.
 //
 // Grounded in the OLD port's proven inline XInput (deadzone 8000, menu step 16384, trigger 40, the
 // button->action table, the static-prev edge detection, and the cross-screen resync that fixes the
@@ -354,7 +354,7 @@ void poll() {
 		if (lt && !g_prevBtnDown[1]) pushBtnEvent(1, true,  g_cursorX, g_cursorY, 0);
 		if (!lt && g_prevBtnDown[1]) pushBtnEvent(1, false, g_cursorX, g_cursorY, 0);
 
-		// Face / stick-click binds (CONTROL MAP -- see docs/platform/03-input-and-audio.md).
+		// Face / stick-click binds (CONTROL MAP -- see docs/xbox360/java-ports.md, "Input").
 		setKey(Keyboard::KEY_SPACE,  vA != 0);     // A     -> jump
 		setKey(Keyboard::KEY_LSHIFT, vR3 != 0);    // R3    -> sneak (right stick click; L3 now toggles the camera)
 		setKey(Keyboard::KEY_E,      vY != 0);     // Y -> inventory. FIXED BUG y-inventory-wrong-key: was KEY_I (Alpha's inventory=23=I); Beta's keyBindInventory is keyCode 18 = E, so Y must send E to open the inventory. NOTE: X is INTENTIONALLY UNMAPPED -- Beta has no separate crafting GUI, so the 360-Layout-1 "Crafting" button does nothing (do NOT mirror Y).

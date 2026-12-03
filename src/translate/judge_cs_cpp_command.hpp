@@ -10,7 +10,7 @@
 //     compiles   the host C++ compiler (g++, clang++ or cl) built the C++ with the runtime, config/translate/runtime/cpp17/csrt.hpp
 //     agrees     the C# program (csc and the installed runtime) and the C++ printed the same output and exited with the same code
 //
-// The result is a table, one row per program (the scoreboard of docs/TRANSLATOR_DESIGN.md), and the exit code is 0 when every program
+// The result is a table, one row per program (the results in docs/design/translator.md, "C# to C++17"), and the exit code is 0 when every program
 // agrees. --keep leaves the working folder (the Roslyn dumps, the C++, both runs' output); --l2 writes each program's IR beside it.
 #pragma once
 

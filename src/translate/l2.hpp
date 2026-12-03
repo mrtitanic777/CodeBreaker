@@ -1,7 +1,7 @@
 // translate/l2.hpp -- L2, the document form of the translator's tree, and the one module model every lane shares.
 //
-// L2 is the JSON every producer and consumer of the IR exchanges (the schema is codebreaker/translate/l2.schema.json,
-// docs/IR_UNIFICATION.md): one node is an object with a "node" member naming its kind, its line and column, and one
+// L2 is the JSON every producer and consumer of the IR exchanges (the schema is config/translate/l2.schema.json,
+// docs/design/l2.md): one node is an object with a "node" member naming its kind, its line and column, and one
 // member per slot. This file reads and writes that form over the typed tree of cb/translate/ir.hpp -- the edge of the
 // program; between the edges the tree is typed nodes.
 //
@@ -100,7 +100,7 @@ struct FunctionSpec {
 };
 ir::Node* function_node(Arena& arena, const FunctionSpec& spec);
 
-// What stays machine code: a MachineFragment (docs/L2_BINARY_TYPES.md section 7).
+// What stays machine code: a MachineFragment (docs/design/l2.md section 7).
 ir::Node* fragment_node(Arena& arena, ir::MachineFragment fragment, std::optional<ir::Origin> origin = std::nullopt);
 
 ir::Node* comment_node(Arena& arena, std::string text);

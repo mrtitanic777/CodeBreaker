@@ -1,5 +1,5 @@
 // translate/backends/objc_l2.hpp -- the Objective-C back end for class-shaped L2: a C# or Java program (and, through the rule set c, a C program) written as Objective-C
-// source (docs/EMIT_ALL_LANGUAGES.md, part 4.4).
+// source (docs/design/languages.md, part 4.4).
 //
 //     std::vector<objc_l2::File> out = objc_l2::files(units);       // Program.m; throws Decline
 //

@@ -1,5 +1,5 @@
-// translate/rewrite.hpp -- small tools for the passes that change the translator's IR in place (docs/TRANSLATOR_DESIGN.md,
-// passes).
+// translate/rewrite.hpp -- small tools for the passes that change the translator's IR in place (docs/design/translator.md,
+// "Passes, runtimes and memory").
 //
 // A pass matches a shape in the tree -- by node kinds, symbols and types, never by the text a back end would print -- and
 // rebuilds it from the nodes it matched plus a few new ones, made in the arena the tree lives in. Language-neutral: what a pass
