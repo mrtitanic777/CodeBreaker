@@ -683,3 +683,14 @@ CB_TEST("symbols.runtime_library.identify_pe_votes_for_the_toolset", [] {
     CB_CHECK_EQ(found.at(0x140001000).name, rl::c_name(lookup.name));
     CB_CHECK_EQ(found.at(0x140001080).library, "New 2.0: runtime");
 });
+
+CB_TEST("symbols.runtime_library.a_wrapper_name_without_its_call_offset_is_refused", [] {
+    rl::SignatureRow bad;
+    bad.lead_hex = "90";
+    bad.name = "wrapper -> callee";   // no " @offset"
+    const std::vector<rl::SignatureRow> rows = {bad};
+    CB_CHECK_THROWS_AS(cb::FormatError, rl::SignatureTable::from_rows(rows));
+    bad.name = "wrapper -> callee @zz";
+    const std::vector<rl::SignatureRow> rows2 = {bad};
+    CB_CHECK_THROWS_AS(cb::FormatError, rl::SignatureTable::from_rows(rows2));
+});

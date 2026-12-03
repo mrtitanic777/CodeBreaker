@@ -9,6 +9,8 @@
 #include <string>
 #include <utility>
 
+#include "core/error.hpp"
+
 namespace cb::formats::nids {
 
 // Written by CMake (embed_nids.cmake) into the build folder: one entry per config/nids/*.nids.
@@ -61,7 +63,9 @@ std::uint64_t number(std::string_view s) {
         s.remove_prefix(2);
     }
     std::uint64_t v = 0;
-    std::from_chars(s.data(), s.data() + s.size(), v, base);
+    const char* end = s.data() + s.size();
+    const auto [stop, ec] = std::from_chars(s.data(), end, v, base);
+    if (s.empty() || ec != std::errc() || stop != end) throw FormatError("nids", 0, "\"" + std::string(s) + "\" is not a number");
     return v;
 }
 

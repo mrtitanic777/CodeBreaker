@@ -355,6 +355,17 @@ std::optional<std::string> runtime_problem(const stdfs::path& runtime) {
     return std::nullopt;
 }
 
+// A compiler's or linker's error line: "error" opening a diagnostic ("...: error: x", "...) : error C2065: x", "fatal error C1083: x",
+// "error LNK2019: x"), not "0 errors", "error_codes.cpp" or "-Werror".
+bool is_error_line(std::string_view line) {
+    for (std::size_t at = line.find("error"); at != std::string_view::npos; at = line.find("error", at + 1)) {
+        const std::string_view before = line.substr(0, at), after = line.substr(at + 5);
+        if (!before.ends_with(": ") && !before.ends_with(") ") && !before.ends_with("fatal ")) continue;
+        if (after.starts_with(':') || (after.size() > 1 && after[0] == ' ' && after[1] >= 'A' && after[1] <= 'Z')) return true;
+    }
+    return false;
+}
+
 BuildResult build(const stdfs::path& out_dir, std::string_view name, unsigned jobs) {
     const process::ProcessResult r = process::run({.argv = {"cmd", "/c", preferred(out_dir / ("Build-" + std::string(name) + ".bat"))},
                                                    .cwd = out_dir,
@@ -367,7 +378,7 @@ BuildResult build(const stdfs::path& out_dir, std::string_view name, unsigned jo
     fs::write_text(out_dir / "reports" / "build.log", text::join(lines, "\n"));
     std::vector<std::string> errors;
     for (const std::string& line : lines) {
-        if (line.find(" error") != std::string::npos || line.find("error:") != std::string::npos) errors.push_back(line);
+        if (is_error_line(line)) errors.push_back(line);
     }
     const std::vector<std::string>& shown = errors.empty() ? lines : errors;
     BuildResult out;

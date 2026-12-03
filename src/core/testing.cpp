@@ -6,6 +6,7 @@
 #include "core/sys.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <exception>
@@ -236,8 +237,12 @@ int run_all(int argc, char** argv) {
             const std::string spec = argv[++i];
             const std::size_t slash = spec.find('/');
             if (slash == std::string::npos) { std::fprintf(stderr, "--shard K/N\n"); return 2; }
-            shard = std::stoul(spec.substr(0, slash));
-            shards = std::stoul(spec.substr(slash + 1));
+            const auto whole = [](const std::string& part, std::size_t& out) {   // (all digits, nothing else)
+                const char* end = part.data() + part.size();
+                const auto [stop, ec] = std::from_chars(part.data(), end, out);
+                return !part.empty() && ec == std::errc() && stop == end;
+            };
+            if (!whole(spec.substr(0, slash), shard) || !whole(spec.substr(slash + 1), shards)) { std::fprintf(stderr, "--shard K/N: two whole numbers\n"); return 2; }
             if (shards == 0 || shard >= shards) { std::fprintf(stderr, "--shard K/N: K below N\n"); return 2; }
         }
         else {

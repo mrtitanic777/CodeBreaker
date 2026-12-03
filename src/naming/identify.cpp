@@ -256,7 +256,9 @@ int learn_function_command(const symbols::Environment& environment, const std::v
         for (const std::string_view part : text::split(a, ';')) parts.emplace_back(part);
         if (parts.size() != 5) throw UsageError("identify --learn-function \"WHAT;FILE;RVA;SIZE;NAME\"");
         const formats::pe::Image image = formats::pe::Image::open(fs::from_text(parts[1]));
-        const std::uint64_t rva = std::stoull(parts[2], nullptr, 16), size = std::stoull(parts[3], nullptr, 16);
+        const std::optional<std::uint64_t> rva_in = text::parse_int<std::uint64_t>(parts[2], 16), size_in = text::parse_int<std::uint64_t>(parts[3], 16);
+        if (!rva_in || !size_in) throw UsageError("identify --learn-function: RVA and SIZE are hexadecimal numbers");
+        const std::uint64_t rva = *rva_in, size = *size_in;
         const std::optional<ByteView> code = image.read_rva(rva, size);
         if (!code) throw NotFoundError(fs::from_text(parts[1]), static_cast<int>(rva), "the function is not inside the file");
         const formats::pe::OptionalHeader oh = image.optional_header();

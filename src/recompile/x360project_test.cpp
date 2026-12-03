@@ -313,3 +313,19 @@ CB_TEST("recompile.x360project.check_runs_the_title_and_reads_its_log", [] {
     // a title that is not there cannot be started
     CB_CHECK_THROWS_AS(ToolError, (void)check(dir.path(), "missing", 5));
 });
+
+namespace cb::recompile::x360project {
+bool is_error_line(std::string_view line);   // (defined in x360project.cpp; not part of the public header)
+}
+
+CB_TEST("recompile.x360project.error_lines_are_diagnostics", [] {
+    CB_CHECK(is_error_line("C:/src/a.cpp:12:5: error: use of undeclared identifier 'q'"));
+    CB_CHECK(is_error_line("a.cpp(12): error C2065: 'q': undeclared identifier"));
+    CB_CHECK(is_error_line("a.cpp(12) : fatal error C1083: cannot open include file"));
+    CB_CHECK(is_error_line("main.obj : error LNK2019: unresolved external symbol"));
+    CB_CHECK(is_error_line("ld: error: undefined symbol: f"));
+    CB_CHECK(!is_error_line("Build finished: 0 errors, 3 warnings"));
+    CB_CHECK(!is_error_line("[12/80] Building CXX object error_codes.cpp.obj"));
+    CB_CHECK(!is_error_line("cl /WX -Werror a.cpp"));
+    CB_CHECK(!is_error_line("0 error(s), 0 warning(s)"));
+});

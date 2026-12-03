@@ -3838,8 +3838,12 @@ void Recompiler::SaveCurrentOutData(const std::string_view& name)
         if (shouldWrite)
         {
             f = fopen(filePath.c_str(), "wb");
-            fwrite(out.data(), 1, out.size(), f);
-            fclose(f);
+            if (!f)
+                throw std::runtime_error(fmt::format("cannot create {}", filePath));
+            const bool wrote = fwrite(out.data(), 1, out.size(), f) == out.size();
+            const bool closed = fclose(f) == 0;
+            if (!wrote || !closed)
+                throw std::runtime_error(fmt::format("cannot write {}", filePath));
         }
 
         out.clear();
