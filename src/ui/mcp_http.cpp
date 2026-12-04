@@ -20,7 +20,7 @@
 
 #include "core/socket.hpp"
 #include "core/text.hpp"
-#include "ui/http_limits.hpp"
+#include "ui/http_server.hpp"
 #include "ui/mcp_impl.hpp"
 
 
@@ -28,15 +28,7 @@ namespace cb::ui::mcp {
 
 namespace {
 
-struct Request {
-    std::string method, path, body;
-    std::map<std::string, std::string> headers;   // lower-case names
-    const std::string& header(const char* k) const {
-        static const std::string none;
-        const auto it = headers.find(k);
-        return it == headers.end() ? none : it->second;
-    }
-};
+using http::Request;
 
 struct Reply {
     int status = 200;
@@ -61,7 +53,7 @@ struct Connections {
 
     bool enter() {
         const std::lock_guard<std::mutex> hold(lock);
-        if (live >= http_limits::kMaxConnections) return false;
+        if (live >= http::kMaxConnections) return false;
         ++live;
         return true;
     }
@@ -91,26 +83,8 @@ bool matches(const std::string& value, const std::string& pattern) {
     return value == pattern;
 }
 
-const char* reason(int s) {
-    switch (s) {
-        case 202: return "Accepted";
-        case 400: return "Bad Request";
-        case 401: return "Unauthorized";
-        case 403: return "Forbidden";
-        case 404: return "Not Found";
-        case 405: return "Method Not Allowed";
-        case 406: return "Not Acceptable";
-        case 413: return "Content Too Large";
-        case 421: return "Misdirected Request";
-        case 431: return "Request Header Fields Too Large";
-        case 500: return "Internal Server Error";
-        case 503: return "Service Unavailable";
-        default: return "OK";
-    }
-}
-
 std::string wire(const Reply& r) {
-    std::string o = std::format("HTTP/1.1 {} {}\r\ndate: {}\r\n", r.status, reason(r.status), http_date());
+    std::string o = std::format("HTTP/1.1 {} {}\r\ndate: {}\r\n", r.status, http::reason(r.status), http_date());
     for (const auto& [k, v] : r.headers) o += k + ": " + v + "\r\n";
     if (r.chunked) o += std::format("transfer-encoding: chunked\r\n\r\n{:x}\r\n{}\r\n0\r\n\r\n", r.body.size(), r.body);
     else o += std::format("content-length: {}\r\n\r\n{}", r.body.size(), r.body);
@@ -138,12 +112,6 @@ Reply plain(int status, const std::string& text, bool with_type = true) {
     return r;
 }
 
-bool same_text(std::string_view a, std::string_view b) {   // (the time it takes does not say how much of the token was right)
-    unsigned diff = a.size() == b.size() ? 0u : 1u;
-    for (std::size_t i = 0; i < std::min(a.size(), b.size()); ++i) diff |= static_cast<unsigned char>(a[i] ^ b[i]);
-    return diff == 0;
-}
-
 // The bearer token (the middleware): the header, or in --public the URL's first segment. Said from the head alone, before any body is read;
 // a reply when the request is refused, and `req.path` without the token's segment when it is let in.
 std::optional<Reply> authenticate(const HttpState& st, Request& req) {
@@ -153,7 +121,7 @@ std::optional<Reply> authenticate(const HttpState& st, Request& req) {
         req.path = req.path.substr(prefix.size());
         got = "Bearer " + st.secret;
     }
-    if (same_text(got, "Bearer " + st.secret)) return std::nullopt;
+    if (http::same_text(got, "Bearer " + st.secret)) return std::nullopt;
     Reply r;
     r.status = 401;
     r.headers = {{"content-type", "text/plain"}, {"www-authenticate", "Bearer"}};
@@ -227,69 +195,28 @@ Reply answer(Server& server, HttpState& st, Request req) {
     return r;
 }
 
-// What the head of a request says, parsed in place; false when it is not a request line.
-bool parse_head(const std::string& head, Request& req) {
-    std::istringstream hs(head);
-    std::string line;
-    std::getline(hs, line);
-    {
-        std::istringstream rl(line);
-        std::string version;
-        rl >> req.method >> req.path >> version;
-        if (req.method.empty() || req.path.empty()) return false;
-    }
-    while (std::getline(hs, line)) {
-        while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
-        const std::size_t c = line.find(':');
-        if (c == std::string::npos) continue;
-        req.headers[text::lower(line.substr(0, c))] = std::string(text::trim(line.substr(c + 1)));
-    }
-    return true;
-}
-
 void serve_connection(Server& server, const std::shared_ptr<HttpState>& st, net::Socket s, std::stop_token stop) {
     using Clock = std::chrono::steady_clock;
-    std::string buf;
-    char tmp[8192];
     Clock::time_point deadline;   // the whole request (head and body) must arrive by it; set again for each request
-    auto more = [&] {
-        for (;;) {
-            const auto n = s.receive(ByteSpan(reinterpret_cast<std::uint8_t*>(tmp), sizeof tmp));
-            if (n > 0) {
-                buf.append(tmp, static_cast<std::size_t>(n));
-                return true;
-            }
-            // (the receive wakes once a second: a stop request and the deadline are looked at between)
-            if (n == 0 || !s.timed_out() || stop.stop_requested() || Clock::now() >= deadline) return false;
-        }
-    };
+    // (the receive wakes once a second: a stop request and the deadline are looked at between)
+    http::Reader in(s, [&] { return !stop.stop_requested() && Clock::now() < deadline; });
     auto refuse = [&](int status, const char* what) { s.send(wire(plain(status, what, false))); };
     for (;;) {
-        deadline = Clock::now() + http_limits::kRequestTime;
-        std::size_t head_end;
-        while ((head_end = buf.find("\r\n\r\n")) == std::string::npos) {
-            if (buf.size() > http_limits::kMaxHead) return refuse(431, "Request Header Fields Too Large");
-            if (!more()) return;
-        }
-        if (head_end > http_limits::kMaxHead) return refuse(431, "Request Header Fields Too Large");
+        deadline = Clock::now() + http::kRequestTime;
         Request req;
-        if (!parse_head(buf.substr(0, head_end), req)) return refuse(400, "Bad Request");
+        if (const int status = in.read_head(req); status != 0) {
+            if (status > 0) refuse(status, http::reason(status));
+            return;
+        }
         // The token is checked from the head, before a byte of the body is read or kept.
         if (const std::optional<Reply> denied = authenticate(*st, req)) {
             s.send(wire(*denied));
             return;
         }
-        std::size_t want = 0;
-        if (req.headers.contains("content-length")) {
-            const std::optional<std::size_t> n = text::parse_int<std::size_t>(req.headers["content-length"]);
-            if (!n) return refuse(400, "Bad Content-Length");
-            if (*n > http_limits::kMaxBody) return refuse(413, "Content Too Large");
-            want = *n;
+        if (const int status = in.read_body(req); status != 0) {
+            if (status > 0) refuse(status, status == 400 ? "Bad Content-Length" : http::reason(status));
+            return;
         }
-        while (buf.size() < head_end + 4 + want)
-            if (!more()) return;
-        req.body = buf.substr(head_end + 4, want);
-        buf.erase(0, head_end + 4 + want);
         Reply r;
         try {
             r = answer(server, *st, req);
@@ -326,7 +253,7 @@ int Server::serve_http(std::uint16_t port, const std::string& host, const std::v
         auto client = listener->accept(std::chrono::milliseconds(200));   // look at the stop request five times a second
         if (!client) continue;
         client->set_receive_timeout(std::chrono::seconds(1));
-        client->set_send_timeout(http_limits::kRequestTime);
+        client->set_send_timeout(http::kRequestTime);
         if (!connections->enter()) {   // too many at once: this one is told so and let go
             client->send(wire(plain(503, "Service Unavailable", false)));
             continue;
