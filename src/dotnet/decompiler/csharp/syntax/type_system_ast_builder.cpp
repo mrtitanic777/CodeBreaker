@@ -105,8 +105,8 @@ int count_descendants(AstNode* node) {
     return n;
 }
 
-// String.CompareTo: .NET's culture-sensitive comparison (en-US, ICU), exact (util/culture_compare.hpp).
-using util::culture_compare;
+// String.CompareTo: .NET's culture-sensitive comparison as ilspycmd runs it (invariant globalization: ordinal; util/culture_compare.hpp).
+using util::ilspycmd_compare;
 
 template <class T>
 int compare_values(const T& a, const T& b) {
@@ -125,7 +125,7 @@ int compare_argument_values(const AttributeArgumentValue& a, const AttributeArgu
             } else if constexpr (std::is_same_v<T, bool>) {
                 return compare_values(static_cast<int>(x), static_cast<int>(y));
             } else if constexpr (std::is_same_v<T, std::string>) {
-                return culture_compare(x, y);
+                return ilspycmd_compare(x, y);
             } else if constexpr (std::is_arithmetic_v<T> || std::is_same_v<T, char16_t>) {
                 return compare_values(x, y);
             } else {
@@ -840,7 +840,7 @@ Attribute* TypeSystemAstBuilder::convert_attribute(const IAttribute* attribute) 
 std::vector<AttributeSection*> TypeSystemAstBuilder::convert_attributes(const std::vector<const IAttribute*>& attributes_in, const std::string& target) {
     std::vector<const IAttribute*> attributes = attributes_in;
     if (sort_attributes) {
-        auto compare_type = [](const IType* a, const IType* b) { return culture_compare(a->full_name(), b->full_name()); };
+        auto compare_type = [](const IType* a, const IType* b) { return ilspycmd_compare(a->full_name(), b->full_name()); };
         auto compare_attribute = [&](const IAttribute* a, const IAttribute* b) -> int {
             int result = compare_type(a->attribute_type(), b->attribute_type());
             if (result != 0) return result;
@@ -862,7 +862,7 @@ std::vector<AttributeSection*> TypeSystemAstBuilder::convert_attributes(const st
             for (std::size_t i = 0; i < a->named_arguments().size(); i++) {
                 const auto& arg_a = a->named_arguments()[i];
                 const auto& arg_b = b->named_arguments()[i];
-                result = culture_compare(arg_a.name.value_or(std::string()), arg_b.name.value_or(std::string()));
+                result = ilspycmd_compare(arg_a.name.value_or(std::string()), arg_b.name.value_or(std::string()));
                 if (result != 0) return result;
                 result = compare_type(arg_a.type, arg_b.type);
                 if (result != 0) return result;

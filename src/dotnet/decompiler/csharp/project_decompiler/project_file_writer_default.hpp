@@ -5,7 +5,7 @@
 //
 // Ported from ILSpy (ICSharpCode.Decompiler.CSharp.ProjectDecompiler: ProjectFileWriterDefault, from ProjectFileWriterDefault.cs), Copyright
 // AlphaSierraPapa for the ILSpy team, MIT (see NOTICE in dotnet/decompiler). The XML is written by util/xml_text_writer.hpp, which writes what
-// .NET's XmlTextWriter writes; the item types of the project's items are ordered by util::culture_compare, as upstream's OrderBy orders strings.
+// .NET's XmlTextWriter writes; the item types of the project's items are ordered by util::ilspycmd_compare, as upstream's OrderBy orders strings under ilspycmd.
 #pragma once
 
 #include "dotnet/decompiler/csharp/project_decompiler/i_project_file_writer.hpp"
