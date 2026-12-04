@@ -45,6 +45,10 @@ void compare_pe_tables(Checker& k, const Tree& tree, ByteView data);
 void compare_ne_tables(Checker& k, const Tree& tree, ByteView data);
 void compare_le_tables(Checker& k, const Tree& tree, ByteView data);
 
+// The tree of an MZ, PE, NE or LE file against winnt.h's layouts of their headers and of the PE export and import tables: a
+// reader that shares nothing with the .fmt descriptions (format_compare_winnt.cpp).
+void compare_winnt(Checker& k, std::string_view format, const Tree& tree, ByteView data);
+
 // The console formats (gb, gba, ...): the engine's tree of `data` against the reader of the same name. Returns false when
 // `format` is not one of them.
 bool compare_console(Comparison& c, const Registry& registry, std::string_view format, ByteView data);

@@ -32,12 +32,6 @@ namespace {
 
 std::uint64_t u(const Node& n, std::string_view path) { return n.get(path).value; }
 
-std::string trim_zeros(const std::string& s) {
-    std::size_t n = s.size();
-    while (n > 0 && s[n - 1] == '\0') --n;
-    return s.substr(0, n);
-}
-
 // ---- mz ----
 
 void check_mz(Checker& k, Comparison& c, const Tree& t, ByteView data) {
@@ -83,104 +77,11 @@ void check_mz(Checker& k, Comparison& c, const Tree& t, ByteView data) {
     for (std::size_t i = 0; i < std::min(mine.size(), p.relocations.size()); ++i) k.eq(std::format("relocation[{}]", i), mine[i], p.relocations[i]);
 }
 
-// ---- pe ----
-
-void check_pe(Checker& k, const Tree& t, ByteView data) {
-    const auto image = pe::Image::try_parse(data);
-    const Node& d = t.root;
-    const pe::Header& h = image->header();
-    k.eq("lfanew", u(d, "lfanew"), h.e_lfanew);
-    k.eq("coff.machine", u(d, "nt.coff.machine"), h.machine);
-    k.eq("coff.n_sections", u(d, "nt.coff.n_sections"), h.n_sections);
-    k.eq("coff.timestamp", u(d, "nt.coff.timestamp"), h.timestamp);
-    k.eq("coff.opt_size", u(d, "nt.coff.opt_size"), h.opt_size);
-    k.eq("coff.characteristics", u(d, "nt.coff.characteristics"), h.characteristics);
-    k.eq("optional.magic", u(d, "nt.optional.magic"), h.magic);
-    k.eq("optional.entry_point", u(d, "nt.optional.entry_point"), h.entry_rva);
-    k.eq("optional.n_directories", u(d, "nt.optional.n_directories"), h.n_datadirs);
-    k.eq("optional.image_base", u(d, "nt.optional.image_base"), h.image_base);
-    k.eq("is_plus", u(d, "nt.optional.magic") == 0x20B, h.is_plus);
-
-    const pe::OptionalHeader o = image->optional_header();
-    const std::string at = "nt.optional.";
-    k.eq("optional.linker_major", u(d, at + "linker_major"), o.linker_major);
-    k.eq("optional.linker_minor", u(d, at + "linker_minor"), o.linker_minor);
-    k.eq("optional.code_size", u(d, at + "code_size"), o.code_size);
-    k.eq("optional.initialized_data_size", u(d, at + "initialized_data_size"), o.initialized_data_size);
-    k.eq("optional.uninitialized_data_size", u(d, at + "uninitialized_data_size"), o.uninitialized_data_size);
-    k.eq("optional.code_base", u(d, at + "code_base"), o.code_base);
-    k.eq("optional.section_alignment", u(d, at + "section_alignment"), o.section_alignment);
-    k.eq("optional.file_alignment", u(d, at + "file_alignment"), o.file_alignment);
-    k.eq("optional.os_version.major", u(d, at + "os_major"), o.os_version.major);
-    k.eq("optional.os_version.minor", u(d, at + "os_minor"), o.os_version.minor);
-    k.eq("optional.image_version.major", u(d, at + "image_major"), o.image_version.major);
-    k.eq("optional.image_version.minor", u(d, at + "image_minor"), o.image_version.minor);
-    k.eq("optional.subsystem_version.major", u(d, at + "subsystem_major"), o.subsystem_version.major);
-    k.eq("optional.subsystem_version.minor", u(d, at + "subsystem_minor"), o.subsystem_version.minor);
-    k.eq("optional.image_size", u(d, at + "image_size"), o.image_size);
-    k.eq("optional.headers_size", u(d, at + "headers_size"), o.headers_size);
-    k.eq("optional.checksum", u(d, at + "checksum"), o.checksum);
-    k.eq("optional.subsystem", u(d, at + "subsystem"), o.subsystem);
-    k.eq("optional.dll_characteristics", u(d, at + "dll_characteristics"), o.dll_characteristics);
-
-    const auto dirs = image->data_directories();
-    const Node& mine = d.get("nt.optional.directories");
-    k.eq("directory count", mine.children.size(), dirs.size());
-    for (std::size_t i = 0; i < std::min(mine.children.size(), dirs.size()); ++i) {
-        k.eq(std::format("directory[{}].rva", i), mine.children[i].u("rva"), dirs[i].rva);
-        k.eq(std::format("directory[{}].size", i), mine.children[i].u("size"), dirs[i].size);
-    }
-
-    const auto sections = image->sections();
-    const Node& secs = d.get("nt.sections");
-    k.eq("section count", secs.children.size(), sections.size());
-    for (std::size_t i = 0; i < std::min(secs.children.size(), sections.size()); ++i) {
-        const Node& s = secs.children[i];
-        const pe::Section& r = sections[i];
-        const std::string p = std::format("section[{}].", i);
-        k.eq_text(p + "name", text::from_latin1(as_bytes(trim_zeros(s.get("name").text))), r.name);
-        k.eq(p + "virtual_size", s.u("virtual_size"), r.virtual_size);
-        k.eq(p + "virtual_address", s.u("virtual_address"), r.virtual_address);
-        k.eq(p + "raw_size", s.u("raw_size"), r.raw_size);
-        k.eq(p + "raw_ptr", s.u("raw_ptr"), r.raw_ptr);
-        k.eq(p + "characteristics", s.u("characteristics"), r.characteristics);
-    }
-}
-
 // ---- ne ----
 
 void check_ne(Checker& k, const Tree& t, ByteView data) {
     const auto module = ne::Module::try_open(data);
     const Node& d = t.root;
-    const ne::Header& h = module->header();
-    const std::string at = "ne.";
-    k.eq("ne offset", u(d, "lfanew"), module->ne_offset());
-    k.eq("linker_version", u(d, at + "linker_version"), h.linker_version);
-    k.eq("linker_revision", u(d, at + "linker_revision"), h.linker_revision);
-    k.eq("entry_table_offset", u(d, at + "entry_table_offset"), h.entry_table_offset);
-    k.eq("entry_table_length", u(d, at + "entry_table_length"), h.entry_table_length);
-    k.eq("crc", u(d, at + "crc"), h.crc);
-    k.eq("flags", u(d, at + "flags"), h.flags);
-    k.eq("autodata_segment", u(d, at + "autodata_segment"), h.autodata_segment);
-    k.eq("heap_size", u(d, at + "heap_size"), h.heap_size);
-    k.eq("stack_size", u(d, at + "stack_size"), h.stack_size);
-    k.eq("cs_ip", u(d, at + "cs_ip"), h.cs_ip);
-    k.eq("ss_sp", u(d, at + "ss_sp"), h.ss_sp);
-    k.eq("segment_count", u(d, at + "segment_count"), h.segment_count);
-    k.eq("module_ref_count", u(d, at + "module_ref_count"), h.module_ref_count);
-    k.eq("nonresident_size", u(d, at + "nonresident_size"), h.nonresident_size);
-    k.eq("segment_table", u(d, at + "segment_table_offset"), h.segment_table);
-    k.eq("resource_table", u(d, at + "resource_table_offset"), h.resource_table);
-    k.eq("resident_names_table", u(d, at + "resident_names_offset"), h.resident_names_table);
-    k.eq("module_ref_table", u(d, at + "module_ref_offset"), h.module_ref_table);
-    k.eq("imported_names_table", u(d, at + "imported_names_offset"), h.imported_names_table);
-    k.eq("nonresident_offset", u(d, at + "nonresident_offset"), h.nonresident_offset);
-    k.eq("movable_entries", u(d, at + "movable_entries"), h.movable_entries);
-    k.eq("alignment_shift", u(d, at + "shift"), h.alignment_shift);
-    k.eq("resource_segments", u(d, at + "resource_segments"), h.resource_segments);
-    k.eq("target_os", u(d, at + "target_os"), h.target_os);
-    if (h.expected_windows_version) k.eq("expected_windows_version", u(d, at + "expected_windows_version"), *h.expected_windows_version);
-
     const std::vector<ne::Segment> segments = module->segments();
     const Node& segs = d.get("ne.segments");
     k.eq("segment count (table)", segs.children.size(), segments.size());
@@ -296,8 +197,12 @@ Comparison compare(const Registry& registry, std::string_view format, ByteView d
         return c;
     }
     try {
+        // The independent reader first (winnt.h's layouts), then the hand-written readers' own logic over the same tree:
+        // the relocations of a loaded program, the entry bundles flattened, the tables' forwarders and hints. Those readers
+        // read through the same .fmt, so a field they place agrees with itself; the winnt checks are what prove the layout.
+        compare_winnt(k, format, *tree, data);
         if (format == "mz") check_mz(k, c, *tree, data);
-        else if (format == "pe") check_pe(k, *tree, data), compare_pe_tables(k, *tree, data);
+        else if (format == "pe") compare_pe_tables(k, *tree, data);
         else if (format == "ne") check_ne(k, *tree, data), compare_ne_tables(k, *tree, data);
         else if (format == "le") compare_le_tables(k, *tree, data);
         else check_ines(k, *tree, data, *rom);
