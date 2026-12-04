@@ -138,6 +138,18 @@ std::filesystem::path data_path(std::string_view relative) {
     return p;
 }
 
+std::string opt_in(std::string_view variable, std::string_view what) {
+    std::optional<std::string> value = fs::get_env(std::string(variable));
+    if (!value || value->empty()) throw Skipped("opt-in: set " + std::string(variable) + " to " + std::string(what), SkipKind::OptIn);
+    return *value;
+}
+
+std::filesystem::path require(const std::filesystem::path& path, std::string_view what) {
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec)) throw Skipped("needs " + std::string(what) + " (" + fs::to_text(path) + ")");
+    return path;
+}
+
 std::string regold_golden(const std::filesystem::path& golden, const std::string& actual) {
     if (fs::get_env("CB_REGOLD")) fs::write_text(golden, actual);
     return fs::read_text(golden);
@@ -216,6 +228,7 @@ int run_all(int argc, char** argv) {
     std::string filter;
     std::string xml_path;
     bool list_only = false, times = false;
+    bool strict = fs::get_env("CB_TEST_STRICT").value_or("") == "1";   // --strict: a test skipped for want of something it needs fails
     std::string weights_path, times_file;
     std::set<std::string> areas;         // --area a,b: only the tests of these areas (a test whose file is not known is always run)
     std::size_t shard = 0, shards = 1;   // --shard K/N: every Nth test of the sorted list, from K (the gate runs N processes)
@@ -225,6 +238,7 @@ int run_all(int argc, char** argv) {
         else if (arg == "--xml" && i + 1 < argc) xml_path = argv[++i];
         else if (arg == "--list") list_only = true;
         else if (arg == "--times") times = true;
+        else if (arg == "--strict") strict = true;
         else if (arg == "--weights" && i + 1 < argc) weights_path = argv[++i];   // "seconds<TAB>name" lines: how long each test took last time
         else if (arg == "--times-file" && i + 1 < argc) times_file = argv[++i];   // writes the same lines for the tests this run ran
         else if (arg == "--area" && i + 1 < argc) {
@@ -248,7 +262,7 @@ int run_all(int argc, char** argv) {
             if (shards == 0 || shard >= shards) { std::fprintf(stderr, "--shard K/N: K below N\n"); return 2; }
         }
         else {
-            std::fprintf(stderr, "usage: cb_tests [--filter <substring>] [--area a,b] [--shard K/N] [--list] [--times] [--xml <file>]\n");
+            std::fprintf(stderr, "usage: cb_tests [--filter <substring>] [--area a,b] [--shard K/N] [--list] [--times] [--strict] [--xml <file>]\n");
             return 2;
         }
     }
@@ -257,6 +271,7 @@ int run_all(int argc, char** argv) {
     std::stable_sort(tests.begin(), tests.end(), [](const Entry& a, const Entry& b) { return a.name < b.name; });
 
     std::size_t passed = 0, failed = 0, skipped = 0, total_checks = 0;
+    std::size_t skipped_missing = 0, skipped_opt_in = 0;
     std::string xml = "<testsuite name=\"cb_tests\">\n";
     std::vector<std::pair<double, std::string>> timed;
     std::vector<const Entry*> selected;
@@ -309,10 +324,14 @@ int run_all(int argc, char** argv) {
         g_current = &run;
         const auto t0 = std::chrono::steady_clock::now();
         std::string skip_reason;
+        SkipKind skip_kind = SkipKind::Missing;
         try {
             t.fn();
         } catch (const Skipped& s) {
             skip_reason = s.what();
+            if (skip_reason.empty()) skip_reason = "(no reason given)";
+            skip_kind = s.kind;
+            if (strict && skip_kind == SkipKind::Missing) run.failures.push_back({"", 0, "--strict: " + skip_reason});
         } catch (const std::exception& e) {
             run.failures.push_back({"", 0, std::string("uncaught exception: ") + e.what()});
         } catch (...) {
@@ -325,6 +344,7 @@ int run_all(int argc, char** argv) {
         xml += "  <testcase name=\"" + xml_escape(t.name) + "\" time=\"" + std::format("{:.3f}", secs) + "\"";
         if (!skip_reason.empty() && run.failures.empty()) {
             ++skipped;
+            ++(skip_kind == SkipKind::OptIn ? skipped_opt_in : skipped_missing);
             std::printf("SKIP  %s (%s)\n", t.name.c_str(), skip_reason.c_str());
             xml += "><skipped message=\"" + xml_escape(skip_reason) + "\"/></testcase>\n";
         } else if (run.failures.empty()) {
@@ -353,7 +373,9 @@ int run_all(int argc, char** argv) {
         std::sort(timed.begin(), timed.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
         for (std::size_t k = 0; k < timed.size() && k < 5; ++k) std::printf("SLOW  %.2f  %s\n", timed[k].first, timed[k].second.c_str());
     }
-    if (skipped) std::printf("\n%zu passed, %zu failed (%zu checks), %zu skipped: they need files this machine does not have\n", passed, failed, total_checks, skipped);
+    if (skipped)
+        std::printf("\n%zu passed, %zu failed (%zu checks), %zu skipped: %zu need what this machine does not have, %zu run only when asked\n", passed, failed,
+                    total_checks, skipped, skipped_missing, skipped_opt_in);
     else std::printf("\n%zu passed, %zu failed (%zu checks)\n", passed, failed, total_checks);
     if (!xml_path.empty()) {
         std::ofstream out(xml_path, std::ios::binary);

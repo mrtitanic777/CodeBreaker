@@ -11,6 +11,7 @@
 // See docs/development/cpp-guide.md, section 14.
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <stdexcept>
@@ -49,11 +50,25 @@ void count_check();
 // that the repository does not hold (tests/kept_outside.txt) and this machine does not have either, it throws Skipped.
 std::filesystem::path data_path(std::string_view relative);
 
-// Thrown by a test that cannot run here because something it needs is not on this machine: the test is counted as skipped, not
-// failed, and the reason is printed.
-struct Skipped : std::runtime_error {
-    using std::runtime_error::runtime_error;
+// Why a test did not run.
+enum class SkipKind : std::uint8_t {
+    Missing,   // something it needs (a corpus, a tool, a file of another company) is not on this machine: `cb_tests --strict` fails it
+    OptIn,     // a proof or a bench that runs only when asked: an environment variable names its input
 };
+
+// Thrown by a test that cannot run here: the test is counted as skipped, not failed, and the reason is printed. The summary counts
+// skips by kind.
+struct Skipped : std::runtime_error {
+    explicit Skipped(const std::string& reason, SkipKind kind = SkipKind::Missing) : std::runtime_error(reason), kind(kind) {}
+    SkipKind kind;
+};
+
+// The value of `variable`, for a proof or bench that runs only when asked; when it is unset or empty the test is skipped (OptIn),
+// saying what to set: `const std::string corpus = opt_in("CB_M68K_CORPUS", "a folder of 68000 programs");`.
+std::string opt_in(std::string_view variable, std::string_view what);
+
+// `path` when it exists; otherwise the test is skipped as Missing, naming it and `what` it is.
+std::filesystem::path require(const std::filesystem::path& path, std::string_view what);
 
 // Whether `relative` (a path under <source>/src, as data_path takes it) names a file kept outside the repository
 // (tests/kept_outside.txt), and so may be missing.

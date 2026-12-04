@@ -230,7 +230,11 @@ CB_TEST("formats.pe.exports", [] {
 - Test damaged input for each file reader: cut-short files, offsets past the end and very large counts.
 - A golden file records the expected output. **Read every change to one before you accept it.**
 - If a test needs a file that isn't in the repository, it skips itself when the file is missing. Find such files with `testing::local_input` or
-  `beside_checkout`.
+  `beside_checkout`. A test never just returns when it can't run: it calls `testing::require(path, "what it is")` or throws
+  `testing::Skipped("needs ...")`, so it is counted as skipped, with the reason. `cb_tests --strict` (or `CB_TEST_STRICT=1`) fails such a
+  skip, to prove a machine has everything.
+- A proof or benchmark that runs only when asked reads its input with `testing::opt_in("CB_...", "what to set it to")`. The summary counts
+  these apart from the missing ones, and `--strict` doesn't fail them.
 - Use `fs::ScopedTempDir` for files, `testing::CapturedStd` to check output, `testing::rooted` for a path that only needs the right shape, and
   `CB_WINDOWS_ONLY("why")` for a test that only makes sense on Windows.
 - If a result differs on purpose from the code it replaced, explain it in a `// DIVERGES:` comment in the test.
