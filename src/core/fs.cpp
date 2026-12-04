@@ -2,9 +2,11 @@
 // (fs_win.cpp, fs_posix.cpp).
 #include "core/fs.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <format>
 #include <utility>
+#include <vector>
 
 #include "core/error.hpp"
 
@@ -90,6 +92,37 @@ ScopedEnv::ScopedEnv(std::string_view name, std::optional<std::string_view> valu
 
 ScopedEnv::~ScopedEnv() {
     set_env(name_, previous_ ? std::optional<std::string_view>(*previous_) : std::nullopt);
+}
+
+std::optional<stdfs::path> which(std::string_view name) {
+    const std::optional<std::string> path = get_env("PATH");
+    if (!path) return std::nullopt;
+#ifdef _WIN32
+    constexpr char separator = ';';
+    std::vector<std::string> extensions = {""};
+    const std::string pathext = get_env("PATHEXT").value_or(".COM;.EXE;.BAT;.CMD");
+    for (std::size_t at = 0; at <= pathext.size();) {
+        const std::size_t end = std::min(pathext.find(';', at), pathext.size());
+        if (end > at) extensions.push_back(pathext.substr(at, end - at));
+        at = end + 1;
+    }
+#else
+    constexpr char separator = ':';
+    const std::vector<std::string> extensions = {""};
+#endif
+    for (std::size_t at = 0; at <= path->size();) {
+        const std::size_t end = std::min(path->find(separator, at), path->size());
+        if (end > at) {
+            const stdfs::path dir = from_text(std::string_view(*path).substr(at, end - at));
+            for (const std::string& extension : extensions) {
+                const stdfs::path candidate = dir / (std::string(name) + extension);
+                std::error_code ec;
+                if (stdfs::is_regular_file(candidate, ec)) return candidate;
+            }
+        }
+        at = end + 1;
+    }
+    return std::nullopt;
 }
 
 }  // namespace cb::fs

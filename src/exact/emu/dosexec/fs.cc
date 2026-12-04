@@ -2,25 +2,56 @@
 // MemFile) and the disk as dos.py's ropen and os calls reach it.
 //
 // Disk files are the CRT's own descriptors, opened as Python's open() opens them (_wsopen, share
-// read+write, binary).  Python's are buffered; these are not -- what a program writes is on the
+// read+write, binary; open(2) elsewhere).  Python's are buffered; these are not -- what a program writes is on the
 // disk at once, as under DOS (a child an EXEC starts sees all of its parent's writes).
+//
+// Paths are Windows' on Windows (ntpath). Elsewhere a host path is POSIX's, and a DOS name is found as DOS finds it,
+// without regard to case (path_join). A MemFS key is the same text on both: absolute, backslashes, lower case.
 #include "exact/emu/dosexec/dosexec.h"
 #include "exact/emu/dosexec/cbdos.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <cwctype>
 #include <fcntl.h>
-#include <io.h>
-#include <share.h>
+#include <filesystem>
+#include <mutex>
+#include <shared_mutex>
 #include <sys/stat.h>
 #include <thread>
 #include <chrono>
+#ifdef _WIN32
+#include <io.h>
+#include <share.h>
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace cbd {
 
+#ifndef _WIN32
+// UTF-8 to wide text (wchar_t is a code point here).
+static std::wstring wide(const std::string &s) {
+    std::wstring out;
+    for (size_t i = 0; i < s.size();) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        const int extra = c < 0x80 ? 0 : c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+        uint32_t cp = extra == 0 ? c : c & (0x3Fu >> extra);
+        for (int k = 1; k <= extra && i + size_t(k) < s.size(); ++k) cp = (cp << 6) | (static_cast<unsigned char>(s[i + size_t(k)]) & 0x3Fu);
+        out.push_back(wchar_t(cp));
+        i += size_t(extra) + 1;
+    }
+    return out;
+}
+
+static std::filesystem::path host(const std::wstring &p) { return std::filesystem::path(utf8(p)); }
+#endif
+
 // ---- os.path ------------------------------------------------------------------------------------
+#ifdef _WIN32
 std::wstring abspath(const std::wstring &p) {
     if (p.empty())
         return abspath(L".");
@@ -46,6 +77,26 @@ std::wstring normcase(const std::wstring &p) {
     LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, s.c_str(), int(s.size()), &o[0], n, nullptr, nullptr, 0);
     return o;
 }
+#else
+std::wstring abspath(const std::wstring &p) {
+    // posixpath.abspath: normpath(join(cwd, p))
+    std::error_code ec;
+    std::filesystem::path a = std::filesystem::absolute(host(p.empty() ? L"." : p), ec).lexically_normal();
+    std::string s = a.string();
+    while (s.size() > 1 && s.back() == '/') s.pop_back();
+    return wide(s);
+}
+
+std::wstring normcase(const std::wstring &p) {
+    // (the key's form is Windows': backslashes, lower case -- the same text exact/emu/dos.cpp's MemFS::key makes)
+    std::wstring s = p;
+    for (auto &c : s) {
+        if (c == L'/') c = L'\\';
+        else c = wchar_t(std::towlower(wint_t(c)));
+    }
+    return s;
+}
+#endif
 
 std::wstring pkey(const std::wstring &p) { return normcase(abspath(p)); }
 
@@ -57,6 +108,7 @@ static std::wstring drive_of(const std::wstring &p) {
     return L"";
 }
 
+#ifdef _WIN32
 std::wstring path_join(const std::wstring &a, const std::vector<std::wstring> &parts) {
     // ntpath.join for parts without a separator in them (what hostpath gives it)
     std::wstring rdrive = drive_of(a), rpath = a.substr(rdrive.size());
@@ -77,6 +129,33 @@ std::wstring path_join(const std::wstring &a, const std::vector<std::wstring> &p
         return rdrive + L"\\" + rpath;
     return rdrive + rpath;
 }
+#else
+// `name` in the folder as DOS finds it: the entry of that name whatever its case (the name itself when there is none,
+// or when two differ only in case and one of them is the name).
+static std::wstring existing_case(const std::wstring &folder, const std::wstring &name) {
+    std::error_code ec;
+    if (std::filesystem::exists(host(folder) / utf8(name), ec)) return name;
+    std::wstring lower = name;
+    for (auto &c : lower) c = wchar_t(std::towlower(wint_t(c)));
+    for (std::filesystem::directory_iterator it(host(folder), ec), end; !ec && it != end; it.increment(ec)) {
+        std::wstring entry = wide(it->path().filename().string()), entry_lower = entry;
+        for (auto &c : entry_lower) c = wchar_t(std::towlower(wint_t(c)));
+        if (entry_lower == lower) return entry;
+    }
+    return name;
+}
+
+std::wstring path_join(const std::wstring &a, const std::vector<std::wstring> &parts) {
+    // posixpath.join for parts without a separator in them (what hostpath gives it), each part as DOS finds it
+    std::wstring out = a;
+    for (const auto &b : parts) {
+        const std::wstring part = existing_case(out.empty() ? L"." : out, b);
+        if (!out.empty() && out.back() != L'/') out += L'/';
+        out += part;
+    }
+    return out;
+}
+#endif
 
 std::wstring basename(const std::wstring &p) {
     std::wstring s = p.substr(drive_of(p).size());
@@ -132,6 +211,7 @@ static PyErr errno_error(int e, const std::wstring &filename) {
     return PyErr{CBD_OS, e, strerror(e), filename};
 }
 
+#ifdef _WIN32
 static PyErr win_error(DWORD w, const std::wstring &filename) {
     wchar_t *buf = nullptr;
     FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
@@ -175,6 +255,64 @@ void disk_replace(const std::wstring &a, const std::wstring &b) {
         throw win_error(GetLastError(), a);
 }
 
+static PyErr last_error(const std::wstring &filename) { return win_error(GetLastError(), filename); }
+
+static int sys_read(int fd, void *b, size_t n) { return _read(fd, b, unsigned(n)); }
+static int sys_write(int fd, const void *b, size_t n) { return _write(fd, b, unsigned(n)); }
+static int64_t sys_seek(int fd, int64_t off, int whence) { return _lseeki64(fd, off, whence); }
+static int64_t sys_tell(int fd) { return _telli64(fd); }
+static int sys_truncate(int fd, int64_t size) { return _chsize_s(fd, size); }   // (0, or the error)
+static void sys_close(int fd) { _close(fd); }
+static int sys_open(const std::wstring &p, int flags, int &fd) {   // (0, or the error)
+    return _wsopen_s(&fd, p.c_str(), flags | _O_BINARY | _O_NOINHERIT, _SH_DENYNO, _S_IREAD | _S_IWRITE);
+}
+#else
+static PyErr last_error(const std::wstring &filename) { return errno_error(errno, filename); }
+
+bool disk_isfile(const std::wstring &p) {
+    struct stat st;
+    return ::stat(utf8(p).c_str(), &st) == 0 && S_ISREG(st.st_mode);
+}
+
+static bool disk_stat(const std::wstring &p, int64_t &size, uint64_t &mtime) {
+    struct stat st;
+    if (::stat(utf8(p).c_str(), &st) != 0)
+        return false;
+    size = int64_t(st.st_size);
+    mtime = uint64_t(st.st_mtim.tv_sec) * 1000000000u + uint64_t(st.st_mtim.tv_nsec);
+    return true;
+}
+
+int64_t disk_getsize(const std::wstring &p) {
+    int64_t size;
+    uint64_t mt;
+    if (!disk_stat(p, size, mt))
+        throw last_error(p);
+    return size;
+}
+
+void disk_remove(const std::wstring &p) {
+    if (::unlink(utf8(p).c_str()) != 0)
+        throw last_error(p);
+}
+
+void disk_replace(const std::wstring &a, const std::wstring &b) {
+    if (::rename(utf8(a).c_str(), utf8(b).c_str()) != 0)
+        throw last_error(a);
+}
+
+static int sys_read(int fd, void *b, size_t n) { return int(::read(fd, b, n)); }
+static int sys_write(int fd, const void *b, size_t n) { return int(::write(fd, b, n)); }
+static int64_t sys_seek(int fd, int64_t off, int whence) { return int64_t(::lseek(fd, off_t(off), whence)); }
+static int64_t sys_tell(int fd) { return int64_t(::lseek(fd, 0, SEEK_CUR)); }
+static int sys_truncate(int fd, int64_t size) { return ::ftruncate(fd, off_t(size)) == 0 ? 0 : errno; }
+static void sys_close(int fd) { ::close(fd); }
+static int sys_open(const std::wstring &p, int flags, int &fd) {
+    fd = ::open(utf8(p).c_str(), flags | O_CLOEXEC, 0666);
+    return fd < 0 ? errno : 0;
+}
+#endif
+
 // ---- a disk file (ropen) --------------------------------------------------------------------------------
 struct DiskFile : File {
     int fd;
@@ -186,7 +324,7 @@ struct DiskFile : File {
         uint8_t buf[65536];
         while (n < 0 || int64_t(out.size()) < n) {
             int64_t want = n < 0 ? int64_t(sizeof buf) : std::min<int64_t>(int64_t(sizeof buf), n - int64_t(out.size()));
-            int got = _read(fd, buf, unsigned(want));
+            int got = sys_read(fd, buf, size_t(want));
             if (got < 0)
                 throw errno_error(errno, L"");
             if (got == 0)
@@ -200,7 +338,7 @@ struct DiskFile : File {
             throw PyErr{CBD_UNSUPPORTED, 0, "write", L""};
         size_t done = 0;
         while (done < n) {
-            int w = _write(fd, d + done, unsigned(std::min<size_t>(n - done, 1u << 30)));
+            int w = sys_write(fd, d + done, std::min<size_t>(n - done, 1u << 30));
             if (w < 0)
                 throw errno_error(errno, L"");
             done += size_t(w);
@@ -209,39 +347,39 @@ struct DiskFile : File {
     int64_t seek(int64_t off, int whence) override {
         if (whence < 0 || whence > 2)
             throw PyErr{CBD_VALUE, 0, fmt("whence value %d unsupported", whence), L""};
-        int64_t r = _lseeki64(fd, off, whence);
+        int64_t r = sys_seek(fd, off, whence);
         if (r < 0)
             throw errno_error(errno, L"");
         return r;
     }
-    int64_t tell() override { return _telli64(fd); }
+    int64_t tell() override { return sys_tell(fd); }
     void truncate() override { truncate_to(tell()); }
     void truncate_to(int64_t size) override {
         if (!writable)
             throw PyErr{CBD_UNSUPPORTED, 0, "truncate", L""};
         if (size < 0)
             throw errno_error(EINVAL, L"");
-        int e = _chsize_s(fd, size);
+        int e = sys_truncate(fd, size);
         if (e)
             throw errno_error(e, L"");
     }
     void close() override {
         if (fd >= 0) {
-            _close(fd);
+            sys_close(fd);
             fd = -1;
         }
     }
 };
 
 FileP disk_open(const std::wstring &p, const char *mode) {
-    int flags = _O_BINARY | _O_NOINHERIT;
+    int flags = 0;
     bool w = true;
-    if (!strcmp(mode, "rb")) { flags |= _O_RDONLY; w = false; }
-    else if (!strcmp(mode, "r+b")) flags |= _O_RDWR;
-    else flags |= _O_RDWR | _O_CREAT | _O_TRUNC;       // "w+b"
+    if (!strcmp(mode, "rb")) { flags |= O_RDONLY; w = false; }
+    else if (!strcmp(mode, "r+b")) flags |= O_RDWR;
+    else flags |= O_RDWR | O_CREAT | O_TRUNC;          // "w+b"
     for (int k = 0; k < 40; k++) {                        // ropen: a busy machine refuses for a moment
         int fd = -1;
-        errno_t e = _wsopen_s(&fd, p.c_str(), flags, _SH_DENYNO, _S_IREAD | _S_IWRITE);
+        const int e = sys_open(p, flags, fd);
         if (!e)
             return std::make_shared<DiskFile>(fd, w);
         if (e == ENOENT || k == 39)
@@ -296,7 +434,7 @@ struct MemFile : File {                                  // dos.py MemFile
 
 struct DiskEntry { uint64_t mtime; int64_t size; Bytes data; };
 static std::unordered_map<std::wstring, DiskEntry> DISK;  // MemFS.DISK: the tools' own files, read once
-static SRWLOCK DISK_LOCK = SRWLOCK_INIT;
+static std::shared_mutex DISK_LOCK;
 
 bool MemFS::hidden(const std::wstring &k) const {
     for (const auto &h : hide)
@@ -310,19 +448,16 @@ Bytes MemFS::disk(const std::wstring &p) {
     int64_t size;
     uint64_t mt;
     if (!disk_stat(p, size, mt))
-        throw win_error(GetLastError(), p);
-    AcquireSRWLockShared(&DISK_LOCK);
-    auto it = DISK.find(k);
-    if (it != DISK.end() && it->second.mtime == mt && it->second.size == size) {
-        Bytes b = it->second.data;
-        ReleaseSRWLockShared(&DISK_LOCK);
-        return b;
+        throw last_error(p);
+    {
+        std::shared_lock<std::shared_mutex> hold(DISK_LOCK);
+        auto it = DISK.find(k);
+        if (it != DISK.end() && it->second.mtime == mt && it->second.size == size)
+            return it->second.data;
     }
-    ReleaseSRWLockShared(&DISK_LOCK);
     Bytes b = disk_read(p);
-    AcquireSRWLockExclusive(&DISK_LOCK);
+    std::unique_lock<std::shared_mutex> hold(DISK_LOCK);
     DISK[k] = DiskEntry{mt, size, b};
-    ReleaseSRWLockExclusive(&DISK_LOCK);
     return b;
 }
 

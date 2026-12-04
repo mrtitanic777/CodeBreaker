@@ -57,6 +57,10 @@ const Path* find_path(std::string_view from, std::string_view to);
 // The first tool the path needs that this computer lacks, as a phrase ("the .NET SDK"); empty when all are present. Looked for once per process.
 std::string missing_tool(const Path& path);
 
+// The Python the judges run the original module with: CB_PYTHON, else python on Windows, python3 elsewhere when it is on PATH
+// (else python).
+std::string python_command();
+
 // One entry of a target list.
 struct Target {
     std::string id;           // "original", "cpp17"

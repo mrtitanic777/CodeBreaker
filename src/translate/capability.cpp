@@ -67,6 +67,18 @@ bool cap_is_file(const stdfs::path& p) {
     return stdfs::is_regular_file(p, ec);
 }
 
+}  // namespace
+
+std::string python_command() {
+    if (const auto env = fs::get_env("CB_PYTHON"); env && !env->empty()) return *env;
+#ifndef _WIN32
+    if (fs::which("python3")) return "python3";
+#endif
+    return "python";
+}
+
+namespace {
+
 // `python` found the way judge-py-cpp finds it: CB_PYTHON, else the PATH.
 bool cap_has_python() {
     if (const auto env = fs::get_env("CB_PYTHON")) return cap_is_file(fs::from_text(*env));

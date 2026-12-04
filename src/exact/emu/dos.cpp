@@ -11,7 +11,7 @@
 #ifdef _WIN32
 #include "core/win.hpp"
 #endif
-#include "exact/emu/dosexec/cbdos.h"   // the DOS executive (exact/emu/dosexec, linked in on Windows)
+#include "exact/emu/dosexec/cbdos.h"   // the DOS executive (exact/emu/dosexec, linked in)
 
 namespace cb::exact::emu::dos {
 
@@ -357,7 +357,6 @@ Executive::Executive(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 Executive::~Executive() = default;
 
 std::unique_ptr<Executive> Executive::load(const stdfs::path& unicorn_dll, const Limits& limits) {
-#ifdef CB_DOSEXEC
     if (!stdfs::exists(unicorn_dll)) throw NotFoundError(unicorn_dll, 2, "the DOS executive needs this file");
     auto impl = std::make_unique<Impl>(limits);
     Impl& i = *impl;
@@ -375,11 +374,6 @@ std::unique_ptr<Executive> Executive::load(const stdfs::path& unicorn_dll, const
     char err[256] = {};
     if (cbd_init(stdfs::absolute(unicorn_dll).wstring().c_str(), err, sizeof err) != 0) throw ToolError(fs::to_text(unicorn_dll), 1, err, "the DOS executive could not start");
     return std::unique_ptr<Executive>(new Executive(std::move(impl)));
-#else
-    (void)unicorn_dll;
-    (void)limits;
-    throw UnsupportedError("dos", 0, "the DOS executive is built on Windows only");
-#endif
 }
 
 namespace {

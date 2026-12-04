@@ -56,11 +56,21 @@ CB_TEST("exact.emu.native_dosexec.the_limits_come_from_the_environment_and_a_bad
     CB_CHECK(!bad.debug);
 });
 
+// Where Unicorn is found with nothing set: the checkout's src/third_party/bin on Windows; on Linux, the one the build put beside the
+// programs, else the checkout's
+static bool found_by_default(const nd::Places& found, const std::filesystem::path& checkout) {
+#ifdef _WIN32
+    return fs::same_path(found.unicorn, checkout / "src" / "third_party" / "bin" / "unicorn.dll");
+#else
+    (void)checkout;
+    return found.unicorn.filename() == "libunicorn.so";
+#endif
+}
+
 CB_TEST("exact.emu.native_dosexec.unicorn_is_found_by_environment_or_in_the_checkout", [] {
     CleanEnvironment clean;
     fs::ScopedTempDir dir("dosexec");
-    const nd::Places by_default = nd::locate(config::Config::load(dir.path()));
-    CB_CHECK(fs::same_path(by_default.unicorn, dir.path() / "src" / "third_party" / "bin" / "unicorn.dll"));
+    CB_CHECK(found_by_default(nd::locate(config::Config::load(dir.path())), dir.path()));
     fs::ScopedEnv unicorn("CB_UNICORN_DLL", "C:/mine/unicorn.dll");
     CB_CHECK(fs::same_path(nd::locate(config::Config::load(dir.path())).unicorn, "C:/mine/unicorn.dll"));
 });
@@ -89,10 +99,9 @@ CB_TEST("exact.emu.native_dosexec.switched_off_it_loads_nothing_and_says_so", []
     CB_CHECK(opened.why[0].find("switched off") != std::string::npos);
 });
 
-// The real executive, on the Unicorn beside the sources.
+// The real executive, on the Unicorn the program finds.
 CB_TEST("exact.emu.native_dosexec.the_real_executive_starts", [] {
-    CB_WINDOWS_ONLY("the DOS executive is built on Windows only");
-    const nd::Opened opened = nd::open({testing::data_path("third_party/bin/unicorn.dll")});
+    const nd::Opened opened = nd::open(nd::locate(config::current()));
     CB_CHECK(opened.usable());
     CB_CHECK(opened.why.empty());
 });

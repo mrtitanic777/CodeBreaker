@@ -4,6 +4,7 @@
 # The MSVC job also runs the command cases (cb_exe_gate: a case that needs what is not in the repository skips itself), the SDK samples
 # and a configure of the release package's source. The milestone regression needs the period toolchains and the original binaries
 # (docs/development/not-in-repo.md), so it stays on the developer's machine (codebreaker regress).
+# The Linux job builds with GCC on Ubuntu (tools/build_linux.sh) and runs the unit tests there (docs/guides/linux.md).
 name: build
 
 on:
@@ -104,3 +105,21 @@ jobs:
           cmake --build build-gcc --target codebreaker cb_tests -j 4
       - name: Unit tests
         run: ./build-gcc/cb_tests.exe
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ninja and OpenSSL's development files
+        run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build libssl-dev
+      # (Capstone 5.0.7 and Unicorn 2.1.4, built once by tools/build_linux.sh: Ubuntu's packages are other versions)
+      - uses: actions/cache@v4
+        with:
+          path: work/linux-deps/prefix
+          key: linux-deps-ubuntu-24.04-capstone-5.0.7-unicorn-2.1.4
+      - name: codebreaker, the unit tests and the decompiler engine (tools/build_linux.sh)
+        run: CB_BUILD_JOBS=4 tools/build_linux.sh build-linux
+      # (the knowledge database needs a Linux file system; the runner's temp folder is one)
+      - name: Unit tests
+        run: CB_STATE="$RUNNER_TEMP/cb-state" build-linux/cb_tests

@@ -61,7 +61,7 @@ std::filesystem::path languages(const config::Config& config) {
 Settings Settings::from_config(const config::Config& config) {
     Settings s;
     s.checkout = config.checkout_root();
-    s.program = engine_bin(config) / "decompiler.exe";
+    s.program = engine_bin(config) / fs::program_file("decompiler");
     s.languages = decompiler::languages(config);
     const std::string recovery = config.text("struct_recovery");
     s.struct_recovery = recovery.empty() ? "off" : recovery;

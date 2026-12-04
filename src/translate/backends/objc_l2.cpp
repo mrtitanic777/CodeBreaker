@@ -1128,17 +1128,18 @@ std::optional<std::filesystem::path> find_clang() {
         return stdfs::is_regular_file(p, ec);
     };
     if (const auto env = fs::get_env("CB_CLANG"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
-    if (const auto own = toolfind::in_toolchains("msys2/mingw64/bin/clang.exe")) return *own;
-    if (const auto path = fs::get_env("PATH"))
-        for (const std::string_view dir : text::split(*path, ';'))
-            if (!dir.empty() && is_file(fs::from_text(dir) / "clang.exe")) return fs::from_text(dir) / "clang.exe";
+    if (const auto own = toolfind::windows_toolchain_program("msys2/mingw64/bin/clang.exe")) return *own;
+    if (const auto found = toolfind::on_path("clang")) return found;
+#ifndef _WIN32
+    return std::nullopt;
+#endif
     const stdfs::path vs = "C:/Program Files/Microsoft Visual Studio/18/Community/VC/Tools/Llvm/x64/bin/clang.exe";
     if (is_file(vs)) return vs;
     return std::nullopt;
 }
 
 std::optional<std::filesystem::path> find_runtime() {
-    if (const auto own = toolfind::in_toolchains("msys2/mingw64/lib/libobjc.dll.a")) return own->parent_path().parent_path();   // <root>
+    if (const auto own = toolfind::windows_toolchain_program("msys2/mingw64/lib/libobjc.dll.a")) return own->parent_path().parent_path();   // <root>
     return std::nullopt;
 }
 

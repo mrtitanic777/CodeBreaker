@@ -22,6 +22,13 @@ std::string output_text(const Bytes& bytes) { return text::sanitize_utf8(as_text
 
 std::string preferred(stdfs::path p) { return p.make_preferred().string(); }
 
+// A path as a Windows batch file writes it (backslashes, whatever system wrote the file).
+std::string windows_path(const stdfs::path& p) {
+    std::string s = p.generic_string();
+    std::replace(s.begin(), s.end(), '/', '\\');
+    return s;
+}
+
 // Copy a file, keeping its modification time (a rebuild goes by them).
 void copy_keeping_time(const stdfs::path& from, const stdfs::path& to) {
     stdfs::copy_file(from, to, stdfs::copy_options::overwrite_existing);
@@ -103,7 +110,7 @@ x360_title({0} "${{CMAKE_CURRENT_SOURCE_DIR}}/src/ppc" "${{CMAKE_CURRENT_SOURCE_
 }
 
 std::string build_script(std::string_view name, const stdfs::path& visual_studio) {
-    const std::string vs = preferred(visual_studio);
+    const std::string vs = windows_path(visual_studio);
     std::string out;
     const auto line = [&](const std::string& s) { out += s + "\r\n"; };
     line("@echo off");

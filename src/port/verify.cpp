@@ -155,7 +155,6 @@ CbdosRunner::CbdosRunner(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 CbdosRunner::~CbdosRunner() = default;
 
 std::unique_ptr<CbdosRunner> CbdosRunner::load(const Settings& settings) {
-#ifdef CB_DOSEXEC
     if (!stdfs::exists(settings.unicorn)) throw NotFoundError(settings.unicorn, 2, "the DOS emulator needs this file");
     auto impl = std::make_unique<Impl>(settings);
     impl->run = &cbd_run;
@@ -168,10 +167,6 @@ std::unique_ptr<CbdosRunner> CbdosRunner::load(const Settings& settings) {
     static const std::string program = crypto::to_hex(crypto::sha256(fs::read_file(fs::executable_path())));
     impl->id = std::format("cbdos:{}:{}:{}", program, settings.max_blocks, settings.time_limit.count());
     return std::unique_ptr<CbdosRunner>(new CbdosRunner(std::move(impl)));
-#else
-    (void)settings;
-    throw UnsupportedError("dos", 0, "the DOS executive is built on Windows only");
-#endif
 }
 
 std::string CbdosRunner::identity() const { return impl_->id; }

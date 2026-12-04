@@ -130,6 +130,9 @@ Built build(Arena& arena, std::span<ir::Node* const> units, const stdfs::path& o
     process::ProcessSpec link;
     link.argv.push_back(compiler);
     for (const std::string& arg : {"@" + fs::to_text(response), std::string("-o"), fs::to_text(exe)}) link.argv.push_back(arg);
+#ifndef _WIN32
+    link.argv.emplace_back("-lm");   // (the runtime's floor, ceil, sqrt and log: libm is its own library there)
+#endif
     link.err = process::Capture::Merge;
     link.timeout = options.timeout;
     process::ProcessResult linked;

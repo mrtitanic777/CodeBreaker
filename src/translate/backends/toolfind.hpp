@@ -25,6 +25,19 @@ inline std::optional<std::filesystem::path> in_toolchains(std::string_view relat
     return std::nullopt;
 }
 
+// A Windows program of the project's toolchains (`relative` names its .exe): those copies are Windows builds, so elsewhere there is none.
+inline std::optional<std::filesystem::path> windows_toolchain_program(std::string_view relative) {
+#ifdef _WIN32
+    return in_toolchains(relative);
+#else
+    (void)relative;
+    return std::nullopt;
+#endif
+}
+
+// A program of `name` on PATH (name.exe on Windows).
+inline std::optional<std::filesystem::path> on_path(std::string_view name) { return fs::which(fs::program_file(name)); }
+
 // Visual Studio's vcvars64.bat (CB_VCVARS, else the 2026 Community install): the linkers of swiftc and ldc2 are run where it has set the environment.
 inline std::filesystem::path vcvars() {
     if (const auto vc = fs::get_env("CB_VCVARS")) return fs::from_text(*vc);

@@ -1233,15 +1233,12 @@ std::optional<std::filesystem::path> find_swiftc() {
         return stdfs::is_regular_file(p, ec);
     };
     if (const auto env = fs::get_env("CB_SWIFTC"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
-    if (const auto root = toolfind::in_toolchains("swift/LocalApp/Programs/Swift/Toolchains")) {
+    if (const auto root = toolfind::windows_toolchain_program("swift/LocalApp/Programs/Swift/Toolchains")) {
         std::error_code ec;
         for (stdfs::directory_iterator v(*root, ec), end; !ec && v != end; v.increment(ec))
             if (is_file(v->path() / "usr" / "bin" / "swiftc.exe")) return v->path() / "usr" / "bin" / "swiftc.exe";
     }
-    if (const auto path = fs::get_env("PATH"))
-        for (const std::string_view dir : text::split(*path, ';'))
-            if (!dir.empty() && is_file(fs::from_text(dir) / "swiftc.exe")) return fs::from_text(dir) / "swiftc.exe";
-    return std::nullopt;
+    return toolfind::on_path("swiftc");
 }
 
 std::optional<Environment> find_environment() {

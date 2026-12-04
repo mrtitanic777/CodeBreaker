@@ -129,6 +129,7 @@ CB_TEST("translate.d_l2.a_procedural_program_is_written_and_held_to_golden_text"
 
 // The float-to-text rules: Java's Double.toString and Float.toString and C#'s ToString(), as the helpers the back end writes give them, run with LDC (skipped where it is absent).
 CB_TEST("translate.d_l2.floating_point_text_follows_the_sources_rules", [] {
+    CB_WINDOWS_ONLY("it builds with LDC through cmd.exe and vcvars64.bat");
     const auto ldc = vl::find_ldc();
     if (!ldc) throw cb::testing::Skipped("needs LDC (the D compiler)");
     struct Row {

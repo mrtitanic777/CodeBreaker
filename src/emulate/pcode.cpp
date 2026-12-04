@@ -198,7 +198,7 @@ PcodeConfig PcodeConfig::from_environment(const std::filesystem::path& decompile
                                           const std::filesystem::path& languages) {
     PcodeConfig c;
     const std::optional<std::string> env = fs::get_env("CB_PCODECHECK");
-    c.exe = (env && !env->empty()) ? std::filesystem::path(*env) : decompiler_bin / "pcodecheck.exe";
+    c.exe = (env && !env->empty()) ? std::filesystem::path(*env) : decompiler_bin / fs::program_file("pcodecheck");
     c.languages = languages;
     return c;
 }

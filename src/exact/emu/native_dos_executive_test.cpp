@@ -14,7 +14,6 @@ using namespace cb;
 namespace stdfs = std::filesystem;
 
 CB_TEST("exact.emu.native_dos_executive.a_session_runs_a_program_from_its_drive_and_writes_its_output", [] {
-    CB_WINDOWS_ONLY("the DOS executive is built on Windows only");
     const exact::emu::NativeDosExecutive dos(config::current());
     if (!dos.available()) throw testing::Skipped("needs the DOS executive (unicorn)");
     fs::ScopedTempDir tools("nde_tools"), work("nde_work");
@@ -35,7 +34,6 @@ std::string sha1_hex(const Bytes& data) { return crypto::to_hex(crypto::sha1(dat
 
 // Microsoft C 6's CL, its passes started through EXEC: the object file and the console text are what DOSBox-X made.
 CB_TEST("exact.emu.native_dos_executive.microsoft_c_6_makes_the_object_dosbox_made", [] {
-    CB_WINDOWS_ONLY("the DOS executive is built on Windows only");
     const config::Config& config = config::current();
     const auto msc6 = config.path("msc6");
     if (!msc6) throw testing::Skipped("needs Microsoft C 6 (the msc6 setting)");
@@ -62,7 +60,6 @@ CB_TEST("exact.emu.native_dos_executive.microsoft_c_6_makes_the_object_dosbox_ma
 // Visual C++ 1.52's CL, a DOS-extended program: its extender starts each pass under a PSP of its own (55h, 50h) and ends it with 4Ch,
 // which returns to that PSP's terminate address. The executive makes the object and the listing DOSBox-X made.
 CB_TEST("exact.emu.native_dos_executive.visual_cpp_1_52_makes_the_object_dosbox_made", [] {
-    CB_WINDOWS_ONLY("the DOS executive is built on Windows only");
     const config::Config& config = config::current();
     const auto msvc = config.path("msvc152");
     if (!msvc) throw testing::Skipped("needs Visual C++ 1.52 (the msvc152 setting)");

@@ -3,51 +3,60 @@
 How to build and test CodeBreaker on 64-bit Linux, and what doesn't work there yet.
 
 > [!NOTE]
-> Linux support is **experimental**. Releases are for Windows only, and GitHub doesn't test Linux yet. The results below are from
-> Ubuntu 24.04 in WSL on 2026-11-18. Linux hasn't been tested since, including with 3.0.0.
+> Linux support is **experimental**: releases are for Windows only. GitHub builds and tests every change on Ubuntu 24.04 (the `linux`
+> job in `.github/workflows/build.yml`). The results below are from Ubuntu 24.04 in WSL on 2026-12-04.
 
 ## Build it
 
 You need Git, CMake 3.20 or newer, Ninja, a C++20 compiler and OpenSSL's development files (`libssl-dev`). GCC 13 is the only
-compiler that has been tested.
-
-**1. Build Capstone and Unicorn.** CodeBreaker needs Capstone **5.0.7** and Unicorn **2.1.4**. Ubuntu's packages are different versions and
-don't work properly. Build Capstone from CodeBreaker's folder:
+compiler that has been tested. On Ubuntu:
 
 ```bash
-git clone --depth 1 --branch 5.0.7 https://github.com/capstone-engine/capstone.git work/linux-deps/src
-cmake -S work/linux-deps/src -B /tmp/capstone -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=ON \
-  -DCAPSTONE_BUILD_TESTS=OFF -DCAPSTONE_BUILD_CSTOOL=OFF -DCMAKE_INSTALL_PREFIX="$PWD/work/linux-deps/prefix"
-cmake --build /tmp/capstone && cmake --install /tmp/capstone
+sudo apt-get install git cmake ninja-build g++ libssl-dev
 ```
 
-Build and install Unicorn 2.1.4 to the same `prefix` folder. CodeBreaker looks for the libraries in `work/linux-deps/prefix/lib` and
-copies them beside its programs. To use another folder, set `CB_LINUX_DEPS` when you run CMake.
-
-**2. Build CodeBreaker:**
+Then, from CodeBreaker's folder:
 
 ```bash
-cmake -S src -B work/linux-build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build work/linux-build -j4
+tools/build_linux.sh
 ```
 
-**3. Run it** with its working files on a Linux drive. The database doesn't work on Windows drives in WSL, such as `/mnt/c`:
+The script builds Capstone **5.0.7** and Unicorn **2.1.4** into `work/linux-deps/prefix` the first time (Ubuntu's packages are other
+versions and don't work properly), then builds `codebreaker`, `cb_tests` and the decompiler engine's programs into `work/linux-build`.
+Give it another folder as its argument to build there; `CB_BUILD_JOBS` sets how many jobs it runs (8 by default).
+
+## Run it
 
 ```bash
-CB_STATE=/tmp/codebreaker work/linux-build/codebreaker --help
+work/linux-build/codebreaker --help
+```
+
+The knowledge database (SQLite) doesn't work on Windows drives in WSL, such as `/mnt/c`. If CodeBreaker's folder is on one, put its
+working files on a Linux drive:
+
+```bash
+export CB_STATE=~/cb-state CB_KNOWLEDGE_DB=~/cb-state/knowledge.v2.sqlite
 ```
 
 ## Test it
 
-Run one area at a time:
-
 ```bash
-work/linux-build/cb_tests --filter "formats."
+work/linux-build/cb_tests                       # everything
+work/linux-build/cb_tests --filter "formats."   # one area
+work/linux-build/cb_tests --shard 0/8           # one eighth of them (0 to 7), to run eight at once
 ```
 
-On 2026-11-18, **6,572 tests passed and 5 failed** across all 27 areas at that time, with no crashes. Two of the failures are known by name: the MCP tests
-`reading_what_was_made` and `one_function_is_decompiled_now_as_recorded`. The old record doesn't name the other three. Some Windows-only tests
-count as passed without running, because they use `CB_WINDOWS_ONLY`.
+On 2026-12-04, **7,156 tests passed and none failed**; 331 were skipped. Tests that need what Linux doesn't have yet are reported as passed with
+"(not run off Windows ...)" (`CB_WINDOWS_ONLY`) or skipped with what they need (a JDK, the .NET runtime, a period toolchain).
+
+What works on Linux and is tested there includes:
+
+- The decompilers and the file-format readers, with Capstone and Unicorn.
+- The DOS executive (`src/exact/emu/dosexec`): it runs DOS programs on Unicorn, with DOS file names matched to Linux files whatever
+  their case.
+- The translators' judges: a Python program translated to C++17 is built with `g++` and checked against `python3`; C and Java run with
+  GCC; Objective-C, D and Swift use `clang`, `ldc2` and `swiftc` when they are on the `PATH`.
+- Downloads (OpenSSL instead of WinHTTP).
 
 ## How the code stays portable
 
@@ -77,11 +86,11 @@ Programs the tests start keep names ending in `.exe` on Linux, such as `cb_worke
 
 ## What's next
 
-1. Build and test the current version again, and fix or explain each failure.
-2. Make the DOS engine work (`src/exact/emu/dosexec`). It's Windows-only, so old DOS compilers can't run on it.
-3. Add Linux versions of the build and test scripts in `tools`.
-4. Have GitHub build and test every change on Ubuntu.
-5. Test features that need outside programs, such as starting Windows 95 in QEMU.
+1. Settings that hold Windows paths (the period toolchains under `toolchains/`) stop the DOS compilers' tests on Linux: the toolchain
+   locator should find them in the checkout on any system.
+2. The 16-bit compiler and linker (`x86cc`, `x86link`) run in-process on Windows only.
+3. The app's window is Windows-only; on Linux, use `codebreaker` from a terminal or its MCP server.
+4. Test features that need outside programs, such as starting Windows 95 in QEMU.
 
 The full record, including the 2026-11-14 list of Windows-only code, as of 3.0.0:
 [LINUX.md](https://github.com/mrtitanic777/CodeBreaker/blob/v3.0.0/docs/LINUX.md).
