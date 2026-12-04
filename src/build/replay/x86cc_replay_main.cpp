@@ -1,8 +1,8 @@
 // x86cc_replay <corpus> <scratch> <watcom rel folder> -- every captured wcc / wcc386 run compiled again in-process
-// (replay.hpp); prints each case that differs and the count; exit 0 when every case is the same.
+// (x86cc_replay.hpp); prints each case that differs and the count; exit 0 when every case is the same.
 #include <cstdio>
 
-#include "build/x86cc/replay.hpp"
+#include "build/replay/x86cc_replay.hpp"
 #include "core/fs.hpp"
 
 int main(int argc, char** argv) {

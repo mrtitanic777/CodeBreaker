@@ -1,5 +1,5 @@
-// build/x86cc/replay.cpp -- see replay.hpp.
-#include "build/x86cc/replay.hpp"
+// build/replay/x86cc_replay.cpp -- see x86cc_replay.hpp.
+#include "build/replay/x86cc_replay.hpp"
 
 #include <algorithm>
 #include <format>
@@ -8,7 +8,8 @@
 #include <nlohmann/json.hpp>
 
 #include "build/x86cc/x86cc.hpp"
-#include "build/x86link/replay_paths.hpp"
+#include "build/replay/paths.hpp"
+#include "build/replay/replay_case.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
@@ -16,8 +17,7 @@
 namespace cb::build::x86cc::replay {
 
 namespace stdfs = std::filesystem;
-using replay_paths::PathMap;
-using replay_paths::slashes;
+using ::cb::build::replay::paths::PathMap;
 
 namespace {
 
@@ -73,43 +73,22 @@ Bytes as_compared(const Bytes& obj, const PathMap& map) {
 Outcome one(const stdfs::path& case_dir, const stdfs::path& blobs, const stdfs::path& scratch, const stdfs::path& watcom) {
     Outcome o;
     o.id = case_dir.filename().string();
-    const nlohmann::json c = nlohmann::json::parse(fs::read_text(case_dir / "case.json"));
-    const std::string program = c.value("program", std::string());
-    if (program != "wcc" && program != "wcc386") throw Error("x86cc replay: " + o.id + " is not a compile (" + program + ")");
-    const stdfs::path root = stdfs::absolute(scratch).lexically_normal() / o.id;   // (absolute: the compile runs inside the case's folder)
+    const ::cb::build::replay::Case c = ::cb::build::replay::set_up(case_dir, blobs, scratch, watcom);
+    const std::string program = c.json.value("program", std::string());
+    if (program != "wcc" && program != "wcc386") {
+        stdfs::remove_all(c.root);
+        throw Error("x86cc replay: " + o.id + " is not a compile (" + program + ")");
+    }
+    const PathMap& map = c.map;
+    const stdfs::path& root = c.root;
     std::error_code ec;
-    stdfs::remove_all(root, ec);
-    fs::make_dirs(root / "cwd");
 
-    PathMap map;
-    map.add(c.at("cwd").get<std::string>(), root / "cwd");
-    std::map<std::string, std::string> env;
-    if (c.contains("env"))
-        for (const auto& [k, v] : c["env"].items()) env[k] = v.get<std::string>();
-    // the run's OpenWatcom is this one: its headers are read from it, not from copies (the captures hold the run's own)
-    if (env.contains("WATCOM")) map.add(env["WATCOM"], watcom);
-    int other = 0;
-    for (const auto& in : c.at("inputs")) {
-        const std::string path = in.at("path").get<std::string>();
-        if (map.place(path)) continue;
-        map.add(slashes(fs::to_text(fs::from_text(path).parent_path())), root / "other" / std::to_string(other++));
-    }
-    for (const auto& in : c.at("inputs")) {
-        const stdfs::path to = *map.place(in.at("path").get<std::string>());
-        if (fs::to_text(to).starts_with(fs::to_text(watcom))) continue;   // (OpenWatcom's own: there already)
-        fs::make_dirs(to.parent_path());
-        fs::write_file(to, fs::read_file(blobs / in.at("sha1").get<std::string>()));
-    }
-    std::vector<std::string> args;
-    for (const auto& a : c.at("args")) args.push_back(map.forward(a.get<std::string>()));
-    for (auto& [k, v] : env) v = map.forward(v);
-
-    const Run run = compile(program == "wcc" ? Target::i86 : Target::i386, args, root / "cwd", env);
+    const Run run = compile(program == "wcc" ? Target::i86 : Target::i386, c.args, root / "cwd", c.env);
 
     std::vector<std::string> why;
-    if (run.exit_code != c.at("exit").get<int>())
-        why.push_back(std::format("exit {} ({}.exe: {})", run.exit_code, program, c["exit"].get<int>()));
-    for (const auto& out : c.at("outputs")) {
+    if (run.exit_code != c.json.at("exit").get<int>())
+        why.push_back(std::format("exit {} ({}.exe: {})", run.exit_code, program, c.json["exit"].get<int>()));
+    for (const auto& out : c.json.at("outputs")) {
         const std::string as = map.forward(out.at("as").get<std::string>());
         const stdfs::path mine = fs::from_text(as).is_absolute() ? fs::from_text(as) : root / "cwd" / fs::from_text(as);
         const stdfs::path theirs = case_dir / "out" / out.at("file").get<std::string>();
@@ -121,33 +100,15 @@ Outcome one(const stdfs::path& case_dir, const stdfs::path& blobs, const stdfs::
             why.push_back(out.at("as").get<std::string>() + " differs");
         }
     }
-    if (messages(map.backward(run.out)) != messages(c.value("stdout", std::string()))) why.push_back("stdout differs");
-    if (messages(map.backward(run.err)) != messages(c.value("stderr", std::string()))) why.push_back("stderr differs");
-    o.same = why.empty();
-    o.why = text::join(why, "; ");
-    if (!o.same) {   // (beside the case: what this run said, to compare with case.json's)
-        fs::write_text(root / "x86cc.stdout.txt", run.out);
-        fs::write_text(root / "x86cc.stderr.txt", run.err);
-    } else {
-        stdfs::remove_all(root, ec);   // (a case that differs is left to look at)
-    }
+    if (messages(map.backward(run.out)) != messages(c.json.value("stdout", std::string()))) why.push_back("stdout differs");
+    if (messages(map.backward(run.err)) != messages(c.json.value("stderr", std::string()))) why.push_back("stderr differs");
+    ::cb::build::replay::finish(o, c, "x86cc", why, run.out, run.err);
     return o;
 }
 
 std::vector<Outcome> all(const stdfs::path& corpus, const stdfs::path& scratch, const stdfs::path& watcom) {
-    std::vector<Outcome> out;
-    std::vector<stdfs::path> cases;
-    for (const auto& e : stdfs::directory_iterator(corpus))
-        if (e.is_directory() && stdfs::is_regular_file(e.path() / "case.json")) cases.push_back(e.path());
-    std::sort(cases.begin(), cases.end());
-    for (const stdfs::path& c : cases) {
-        try {
-            out.push_back(one(c, corpus / "blobs", scratch, watcom));
-        } catch (const std::exception& e) {
-            out.push_back({.id = c.filename().string(), .same = false, .why = std::string("could not replay: ") + e.what()});
-        }
-    }
-    return out;
+    return ::cb::build::replay::run_all(
+        corpus, [&](const stdfs::path& case_dir, const stdfs::path& blobs) { return one(case_dir, blobs, scratch, watcom); });
 }
 
 }  // namespace cb::build::x86cc::replay

@@ -1,5 +1,5 @@
-// build/x86link/replay_paths.hpp -- what the replays of captured tool runs share (build/x86link/replay.cpp for the links,
-// build/x86cc/replay.cpp for the compiles): a case's recorded folders mapped into the folder it is replayed in, and back.
+// build/replay/paths.hpp -- what the replays of captured tool runs share (x86link_replay.cpp for the links,
+// x86cc_replay.cpp for the compiles): a case's recorded folders mapped into the folder it is replayed in, and back.
 #pragma once
 
 #include <algorithm>
@@ -13,7 +13,7 @@
 #include "core/fs.hpp"
 #include "core/text.hpp"
 
-namespace cb::build::replay_paths {
+namespace cb::build::replay::paths {
 
 namespace stdfs = std::filesystem;
 
@@ -70,4 +70,4 @@ private:
     std::vector<std::pair<std::string, std::string>> pairs_;
 };
 
-}  // namespace cb::build::replay_paths
+}  // namespace cb::build::replay::paths

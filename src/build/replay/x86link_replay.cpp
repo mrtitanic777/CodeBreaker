@@ -1,5 +1,5 @@
-// build/x86link/replay.cpp -- see replay.hpp.
-#include "build/x86link/replay.hpp"
+// build/replay/x86link_replay.cpp -- see x86link_replay.hpp.
+#include "build/replay/x86link_replay.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -13,13 +13,12 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
-#include "build/x86link/replay_paths.hpp"
+#include "build/replay/paths.hpp"
+#include "build/replay/replay_case.hpp"
 
 namespace cb::build::x86link::replay {
 
 namespace stdfs = std::filesystem;
-using replay_paths::PathMap;
-using replay_paths::slashes;
 
 namespace {
 
@@ -82,48 +81,15 @@ bool is_text_input(const std::string& as) {
 Outcome one(const stdfs::path& case_dir, const stdfs::path& blobs, const stdfs::path& scratch, const stdfs::path& watcom) {
     Outcome o;
     o.id = case_dir.filename().string();
-    const nlohmann::json c = nlohmann::json::parse(fs::read_text(case_dir / "case.json"));
-    const stdfs::path root = stdfs::absolute(scratch) / o.id;   // (absolute: the link runs inside the case's folder)
+    // (the link scripts, with their folders mapped, are written where the run had them)
+    const ::cb::build::replay::Case c = ::cb::build::replay::set_up(case_dir, blobs, scratch, watcom, is_text_input);
+    const auto& map = c.map;
+    const auto& root = c.root;
     std::error_code ec;
-    stdfs::remove_all(root, ec);
-    fs::make_dirs(root / "cwd");
-
-    PathMap map;
-    const std::string cwd = c.at("cwd").get<std::string>();
-    map.add(cwd, root / "cwd");
-    std::map<std::string, std::string> env;
-    if (c.contains("env"))
-        for (const auto& [k, v] : c["env"].items()) env[k] = v.get<std::string>();
-    // the run's OpenWatcom is this one (the same build, wherever it is now): its libraries, wlink.lnk and the default
-    // libraries the objects ask for are read from it, not from copies (the captures hold only what the directives name)
-    if (env.contains("WATCOM")) map.add(env["WATCOM"], watcom);
-    int other = 0;
-    for (const auto& in : c.at("inputs")) {   // any other folder an input was in
-        const std::string path = in.at("path").get<std::string>();
-        if (map.place(path)) continue;
-        map.add(slashes(fs::to_text(fs::from_text(path).parent_path())), root / "other" / std::to_string(other++));
-    }
-
-    // the inputs where the run had them (link scripts with their folders mapped)
-    for (const auto& in : c.at("inputs")) {
-        const std::string path = in.at("path").get<std::string>();
-        const stdfs::path to = *map.place(path);
-        if (fs::to_text(to).starts_with(fs::to_text(watcom))) continue;   // (OpenWatcom's own: there already)
-        fs::make_dirs(to.parent_path());
-        const Bytes bytes = fs::read_file(blobs / in.at("sha1").get<std::string>());
-        if (is_text_input(in.at("as").get<std::string>())) {
-            fs::write_text(to, map.forward(std::string(bytes.begin(), bytes.end())));
-        } else {
-            fs::write_file(to, bytes);
-        }
-    }
-    std::vector<std::string> args;
-    for (const auto& a : c.at("args")) args.push_back(map.forward(a.get<std::string>()));
-    for (auto& [k, v] : env) v = map.forward(v);
 
     // a resource the scripts link in that the capture did not keep (captures before core/wlink_capture read `option
     // resource`): the case cannot be linked again, which is said, not counted as a difference
-    for (const auto& in : c.at("inputs")) {
+    for (const auto& in : c.json.at("inputs")) {
         if (!is_text_input(in.at("as").get<std::string>())) continue;
         const Bytes b = fs::read_file(blobs / in.at("sha1").get<std::string>());
         const std::string script = text::lower(std::string(b.begin(), b.end()));
@@ -132,7 +98,7 @@ Outcome one(const stdfs::path& case_dir, const stdfs::path& blobs, const stdfs::
             const std::size_t end = script.find_first_of(" \t\r\n,", at);
             const std::string name = script.substr(at, end == std::string::npos ? std::string::npos : end - at);
             bool kept = false;
-            for (const auto& held : c.at("inputs"))
+            for (const auto& held : c.json.at("inputs"))
                 if (text::lower(fs::from_text(held.at("as").get<std::string>()).filename().string()) == text::lower(fs::from_text(name).filename().string())) kept = true;
             if (!kept) {
                 o.skipped = true;
@@ -142,11 +108,11 @@ Outcome one(const stdfs::path& case_dir, const stdfs::path& blobs, const stdfs::
         }
     }
 
-    const Run run = link(args, root / "cwd", env);
+    const Run run = link(c.args, root / "cwd", c.env);
 
     std::vector<std::string> why;
-    if (run.exit_code != c.at("exit").get<int>()) why.push_back(std::format("exit {} (wlink.exe: {})", run.exit_code, c["exit"].get<int>()));
-    for (const auto& out : c.at("outputs")) {
+    if (run.exit_code != c.json.at("exit").get<int>()) why.push_back(std::format("exit {} (wlink.exe: {})", run.exit_code, c.json["exit"].get<int>()));
+    for (const auto& out : c.json.at("outputs")) {
         const std::string as = out.at("as").get<std::string>();
         const stdfs::path mine = (fs::from_text(map.forward(as)).is_absolute() ? fs::from_text(map.forward(as)) : root / "cwd" / fs::from_text(as));
         const stdfs::path theirs = case_dir / "out" / out.at("file").get<std::string>();
@@ -163,32 +129,15 @@ Outcome one(const stdfs::path& case_dir, const stdfs::path& blobs, const stdfs::
     }
     const std::string out_mine = messages(map.backward(run.out)), err_mine = messages(map.backward(run.err));
     // the messages, stdout then stderr: the 32-bit wlink.exe (binnt) writes its warnings on stdout, the 64-bit one on stderr
-    if (out_mine + err_mine != messages(c.value("stdout", std::string())) + messages(c.value("stderr", std::string())))
+    if (out_mine + err_mine != messages(c.json.value("stdout", std::string())) + messages(c.json.value("stderr", std::string())))
         why.push_back("the messages differ");
-    o.same = why.empty();
-    o.why = text::join(why, "; ");
-    if (!o.same) {   // (beside the case: what this run said, to compare with case.json's)
-        fs::write_text(root / "x86link.stdout.txt", run.out);
-        fs::write_text(root / "x86link.stderr.txt", run.err);
-    }
-    if (o.same) stdfs::remove_all(root, ec);   // (a case that differs is left to look at)
+    ::cb::build::replay::finish(o, c, "x86link", why, run.out, run.err);
     return o;
 }
 
 std::vector<Outcome> all(const stdfs::path& corpus, const stdfs::path& scratch, const stdfs::path& watcom) {
-    std::vector<Outcome> out;
-    std::vector<stdfs::path> cases;
-    for (const auto& e : stdfs::directory_iterator(corpus))
-        if (e.is_directory() && stdfs::is_regular_file(e.path() / "case.json")) cases.push_back(e.path());
-    std::sort(cases.begin(), cases.end());
-    for (const stdfs::path& c : cases) {
-        try {
-            out.push_back(one(c, corpus / "blobs", scratch, watcom));
-        } catch (const std::exception& e) {
-            out.push_back({.id = c.filename().string(), .same = false, .why = std::string("could not replay: ") + e.what()});
-        }
-    }
-    return out;
+    return ::cb::build::replay::run_all(
+        corpus, [&](const stdfs::path& case_dir, const stdfs::path& blobs) { return one(case_dir, blobs, scratch, watcom); });
 }
 
 }  // namespace cb::build::x86link::replay

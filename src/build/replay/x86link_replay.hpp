@@ -1,4 +1,4 @@
-// build/x86link/replay.hpp -- the proof of x86link (docs/design/compiler-tools.md, "x86link: the linker"): every wlink run CodeBreaker made, as
+// build/replay/x86link_replay.hpp -- the proof of x86link (docs/design/compiler-tools.md, "x86link: the linker"): every wlink run CodeBreaker made, as
 // core/wlink_capture saved it (<corpus>/<id>/case.json, out/, <corpus>/blobs/<sha1>), linked again in-process and
 // compared with what wlink.exe wrote.
 //
@@ -15,14 +15,11 @@
 #include <string>
 #include <vector>
 
+#include "build/replay/replay_case.hpp"
+
 namespace cb::build::x86link::replay {
 
-struct Outcome {
-    std::string id;     // the case's folder name
-    bool same = false;
-    bool skipped = false;   // the capture lacks an input: not linked again (why says which)
-    std::string why;    // what differed (empty when the same)
-};
+using Outcome = ::cb::build::replay::Outcome;
 
 // `watcom`: the OpenWatcom the runs used (its rel folder): its libraries and wlink.lnk are read from there.
 Outcome one(const std::filesystem::path& case_dir, const std::filesystem::path& blobs, const std::filesystem::path& scratch,

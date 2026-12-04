@@ -19,17 +19,14 @@
 #include <string>
 #include <vector>
 
+#include "build/owide/run.hpp"
 #include "build/x86cc/l2body.hpp"
 
 namespace cb::build::x86cc {
 
 enum class Target { i86, i386 };
 
-struct Run {
-    int exit_code = 0;
-    std::string out;   // what the program writes to stdout
-    std::string err;   // and to stderr
-};
+using Run = owide::Run;   // exit_code, out (the program's stdout) and err (its stderr)
 
 bool available();
 

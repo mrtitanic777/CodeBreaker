@@ -1,8 +1,8 @@
-// x86link_replay <corpus> <scratch> <watcom rel folder> -- every captured wlink run linked again in-process (replay.hpp); prints each
+// x86link_replay <corpus> <scratch> <watcom rel folder> -- every captured wlink run linked again in-process (x86link_replay.hpp); prints each
 // case that differs (or cannot be replayed) and the count; exit 0 when every case that can be replayed is the same.
 #include <cstdio>
 
-#include "build/x86link/replay.hpp"
+#include "build/replay/x86link_replay.hpp"
 #include "core/fs.hpp"
 
 int main(int argc, char** argv) {

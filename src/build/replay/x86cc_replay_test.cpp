@@ -1,6 +1,6 @@
 // The acceptance of x86cc: every captured wcc / wcc386 run (test-inputs/x86cc/gate, git-ignored: skipped where it is not)
 // compiled again in-process gives the same object, messages and exit code.
-#include "build/x86cc/replay.hpp"
+#include "build/replay/x86cc_replay.hpp"
 #include "build/x86cc/x86cc.hpp"
 
 #include <iostream>
