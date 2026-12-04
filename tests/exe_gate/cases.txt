@@ -48,7 +48,7 @@ driver-services-small: driver-services {fmt}/splitter.vxd {fmt}/srammtd.vxd
 classes-xex: classes {games}/RubyDung/RubyDung.xex @needs=games
 resources-ne: resources {fmt}/lzexpand.dll --out {out}
 resources-pe: resources {fmt}/charmap.exe --out {out}
-coverage-all: coverage @head=3 @mask="(32-bit|16-bit) [0-9a-f]{12}"
+coverage-all: coverage @head=3 @mask="(32-bit|16-bit) [0-9a-f]{12}" @needs=corpus
 coverage-module: coverage --module lz32.dll @needs=corpus
 reach-file: reach {fmt}/lz32.dll
 reach-folder: reach {fmt}/cab
@@ -144,8 +144,8 @@ xbox-edit-usage: xbox edit
 pe-source: pe-source {fmt}/lz32.dll --out {out}
 ne-source: ne-source {fmt}/lzexpand.dll --out {out}
 le-source: le-source {fmt}/splitter.vxd --out {out}
-dos-source: dos-source {fmt}/choice.com --out {out} @sizeonly=.obj
-dos-build: dos-build {td}/choice_src --against {fmt}/choice.com
+dos-source: dos-source {fmt}/choice.com --out {out} @sizeonly=.obj @needs=toolchains
+dos-build: dos-build {td}/choice_src --against {fmt}/choice.com @needs=toolchains
 driver-source: driver-source {fmt}/splitter.vxd --out {out} @sizeonly=.obj,.map
 driver-build: driver-build {td}/splitter --original {fmt}/splitter.vxd --out {out} @mask="(?m)Error! E\d+: .*$" @sizeonly=.err
 driver-judge-self: driver-judge --self-check {fmt}/splitter.vxd
@@ -155,7 +155,7 @@ vxd-masm: vxd masm {fmt}/splitter.vxd
 vxd-usage: vxd
 ne-asm-idiom: ne-asm idiom lzexpand.dll 1 0 whole @needs=corpus @needs=toolchains
 ne-asm-usage: ne-asm
-build16-lzexpand: build16 {repo}/tests/fixtures/lzexpand @timeout=300 @mask="build16[-_][\w-]+"
+build16-lzexpand: build16 {repo}/tests/fixtures/lzexpand @timeout=300 @mask="build16[-_][\w-]+" @needs=toolchains
 build16-usage: build16
 flat-thunk-classify: flat-thunk {fmt}/lz32.dll
 flat-thunk-recover: flat-thunk {fmt}/lz32.dll --recover {out}
@@ -182,7 +182,7 @@ compile-i386: compile {td}/tiny/tiny.c -zq -fo={out}/tiny32.obj @sizeonly=.obj
 compile-i86: compile {td}/tiny/tiny.c --target i86 -zq -fo={out}/tiny16.obj @sizeonly=.obj
 compile-missing: compile {work}/no_such_file.c @mask="(?m)^Version .*$"
 link-usage: link
-link-com: link format dos com option quiet,nodefaultlibs file {td}/choice_src/choice.obj name {out}/choice.com
+link-com: link format dos com option quiet,nodefaultlibs file {td}/choice_src/choice.obj name {out}/choice.com @needs=toolchains
 link-missing: link option quiet file {work}/no_such_file.obj name {out}/x.exe @mask="(?m)^Open Watcom Linker Version .*$"
 source-score-self: source-score {repo}/tests/fixtures/lzexpand {repo}/tests/fixtures/lzexpand
 source-score-usage: source-score
@@ -223,9 +223,9 @@ facts-make: facts {fmt}/lz32.dll --make @mask="[0-9a-f]{64}"
 facts-databases: facts --databases
 knowledge-all: knowledge
 knowledge-platform: knowledge --load cpc
-tidy-dry: tidy-state --dry @mask="(?m)^Converted/.*$"
-tidy-stray: tidy-state --dry --stray @mask="(?m)^Converted/.*$"
-progress-once: progress --once @mask="\[\d\d:\d\d:\d\d\]"
+tidy-dry: tidy-state --dry @mask="(?m)^Converted/.*$" @needs=toolchains
+tidy-stray: tidy-state --dry --stray @mask="(?m)^Converted/.*$" @needs=toolchains
+progress-once: progress --once @mask="\[\d\d:\d\d:\d\d\]" @needs=corpus
 settings: settings @mask="(?m)^ +(?:ok|--|!!) .*(?:\n +(?:ok|--|!!) .*)*|^ +w95_key .*$" @needs=toolchains
 serve-status: serve --status
 serve-stop: serve --stop
