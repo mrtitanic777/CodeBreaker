@@ -1,4 +1,4 @@
-// The Windows implementation of cb/core/dynlib.hpp (LoadLibraryExW).
+// The Windows implementation of core/dynlib.hpp (LoadLibraryExW).
 #ifdef _WIN32
 
 #include <windows.h>

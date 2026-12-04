@@ -1,4 +1,4 @@
-// Tests of cb/formats/xbox/zar.hpp. The compressed archive below is the output of a reference writer (zstd level 6) for a
+// Tests of formats/xbox/zar.hpp. The compressed archive below is the output of a reference writer (zstd level 6) for a
 // folder of four files: b.bin (768 bytes), Z-empty, data/a.txt (78000 bytes of repeated text,
 // two blocks) and data/sub/Deep.TXT (9 bytes); the reader lists them as below and reads the SHA-1s checked here. Reading it
 // needs libzstd (found as zar::load_zstd does, or at the Git for Windows copy); where there is none, those checks are skipped. The

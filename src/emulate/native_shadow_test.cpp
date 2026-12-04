@@ -1,9 +1,9 @@
-// Tests of cb/emulate/native_shadow.hpp: the recorder's tables read back as a Run (on tables written out by hand, whose meaning is checked
+// Tests of emulate/native_shadow.hpp: the recorder's tables read back as a Run (on tables written out by hand, whose meaning is checked
 // word by word against what the recorder writes: tracer/cbtrace.h), and a shadow of a real run -- machine code on the prebuilt Unicorn,
 // lifted by the built pcodecheck (they say so and pass when this machine has not built it).
 //
 // Notes:
-//  - the recorder is linked in (cb/emulate/tracer), not found as a DLL, so there is no enabled()/why_not()/require(): a shadow is
+//  - the recorder is linked in (emulate/tracer), not found as a DLL, so there is no enabled()/why_not()/require(): a shadow is
 //    always there to make;
 //  - the conditions are nodes of an ExprPool the Run owns (a shared_ptr<const Run> is held for as long as they are used), not shared
 //    expression trees;

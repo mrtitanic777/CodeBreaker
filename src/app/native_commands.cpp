@@ -89,8 +89,6 @@ namespace cb::app {
 
 namespace {
 
-constexpr auto kNative = std::to_array<std::string_view>({"info", "flat-thunk", "driver-build", "demangle", "dos-interrupts", "heavyiron", "dos-functions", "cab", "unpack", "xex", "le-source", "pe-source", "ne-source", "resources", "source-score", "identify", "settings", "versions", "reach", "vxd", "ne-asm", "driver-source", "dos-source", "dos-build", "driver-judge", "exact", "analyze", "decompile", "place", "recompile", "recompile-project", "xenon-recompile", "classes", "xdk-match", "java", "xna", "build", "score16", "crypto", "xbox-disc", "xex-basic", "xenon-config", "switch-tables", "corpus-executables", "module", "scoreboard", "measure", "teeth", "sweep", "match", "repair", "invert", "mcp", "serve", "report", "cache", "tidy-state", "regress", "xex-imports", "xex-edit", "ppc-calls", "system-ui", "disc", "media", "gfx", "fonts", "build16", "names", "knowledge", "coverage", "progress", "facts", "origin", "driver-services", "boot-floppy", "judge-c-java", "judge-cs-cpp", "judge-py-cpp", "translate", "nasm", "dos-run", "convert", "app", "inspect", "extract", "check", "compare", "corpus", "lookup", "xbox", "disassemble", "assemble", "compile", "link"});   // (counted by the compiler)
-
 // The console's ordinal names: the knowledge base's xbox360 ordinals (config/knowledge/xbox360/ordinals.json).
 formats::xex_imports::OrdinalNames console_ordinal_names(const config::Config&) {
     return [](std::string_view library, std::uint32_t ordinal) -> std::optional<std::string> {
@@ -569,10 +567,6 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
     roles::register_role_commands(table, corpus);
 }
 
-bool is_native_command(std::string_view name) {
-    return std::find(kNative.begin(), kNative.end(), name) != kNative.end();
-}
-
 int run_native_command(std::span<const std::string> args) {
     std::shared_ptr<base::Corpus> corpus = corpus_of(config::current());
     Environment env;
@@ -586,12 +580,3 @@ int run_native_command(std::span<const std::string> args) {
 }
 
 }  // namespace cb::app
-
-extern "C" int cb_native_command(int argc, const char* const* argv, int* handled) {
-    if (handled) *handled = 0;
-    if (argc < 1 || !argv) return 2;
-    std::vector<std::string> args(argv, argv + argc);
-    if (!cb::app::is_native_command(cb::app::command_of(args))) return 2;
-    if (handled) *handled = 1;
-    return cb::app::run_native_command(args);
-}

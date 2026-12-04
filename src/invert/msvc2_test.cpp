@@ -1,4 +1,4 @@
-// Tests of cb/invert/msvc2.hpp, the Microsoft C/C++ 2.0 (32-bit) code generator's model: the forward model (construct -> bytes, to_c), the inverse
+// Tests of invert/msvc2.hpp, the Microsoft C/C++ 2.0 (32-bit) code generator's model: the forward model (construct -> bytes, to_c), the inverse
 // (bytes -> construct, accepted only when the forward model gives the bytes back), the register-dataflow walk and the frame layout -- against the recorded
 // answers (testdata/msvc2.json).
 //

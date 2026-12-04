@@ -2,7 +2,7 @@
 # (cb_core, cb_formats, cb_analyze ...), and each engine inside an area is one too (cb_xex, cb_pysupport, cb_dosexec,
 # cb_pyfront, cb_decompiler ...); they link into the one executable `codebreaker` and the test executable `cb_tests`,
 # which runs every module's `_test.cpp`. The decompiler engine's programs (decompiler.exe, pcodecheck.exe) are built
-# beside them. (native/nasm is NASM, built apart with gcc until x86asm, src/build/x86asm, replaces it.)
+# beside them.
 #
 #   (in a vcvars64 shell, or any shell once cmake/ninja/cl are on PATH)
 #   cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -20,7 +20,7 @@ option(CB_ASAN "build with /fsanitize=address (the test target is run under it o
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/lib)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-# The static libraries also go into shared ones (cbtrace); ELF needs position-independent code for that.
+# The static libraries also go into a shared one (cbsdk); ELF needs position-independent code for that.
 if(NOT WIN32)
   set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 endif()
@@ -491,17 +491,6 @@ endfunction()
 cb_area(sdk)
 include("${CMAKE_CURRENT_LIST_DIR}/sdk/sdk.cmake")
 
-# ---- cbtrace.dll: the recorder's C interface (emulate/tracer/cbtrace.h), for the callers that still reach it through
-# ctypes or LoadLibrary (the Python callers that remain). The same sources as cb_emulate's tracer, exported. It is
-# handed engines made by the caller's own Unicorn and so calls that DLL (tracer/libs.hpp use_libraries). Not built
-# under ASan: the sanitizer runtime does not belong in a DLL the Python process loads.
-if(NOT CB_ASAN)
-  file(GLOB CB_TRACER_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/emulate/tracer/*.cpp")
-  add_library(cbtrace SHARED ${CB_TRACER_SOURCES})
-  cb_apply_flags(cbtrace)
-  target_link_libraries(cbtrace PRIVATE cb_core)
-endif()
-
 # ---- the test executable: every area's tests, compiled straight into it (a static library would let the
 # linker drop test objects nothing references) -------------------------------------------------------------
 get_property(CB_ALL_TESTS GLOBAL PROPERTY CB_TEST_SOURCES)
@@ -543,22 +532,6 @@ add_executable(cb_observe_worker EXCLUDE_FROM_ALL analyze/observe_worker_main.cp
 cb_apply_flags(cb_observe_worker)
 target_link_libraries(cb_observe_worker PRIVATE cb_analyze cb_core)
 cb_copy_prebuilt_dlls(cb_observe_worker)
-# The MCP server as a program of its own over the standard services (the proof harness of the tools; `codebreaker mcp` serves the same).
-add_executable(cb_mcp_stdio EXCLUDE_FROM_ALL ui/mcp_stdio_main.cpp)
-cb_apply_flags(cb_mcp_stdio)
-target_link_libraries(cb_mcp_stdio PRIVATE cb_ui cb_core)
-cb_copy_prebuilt_dlls(cb_mcp_stdio)
-# The service as a program of its own (`codebreaker serve` is the same command): the proof harness of ui/serve.
-add_executable(cb_serve EXCLUDE_FROM_ALL ui/serve_main.cpp)
-cb_apply_flags(cb_serve)
-target_link_libraries(cb_serve PRIVATE cb_ui cb_core)
-cb_copy_prebuilt_dlls(cb_serve)
-# The source writers' commands (vxd, ne-asm, driver-source, dos-source, dos-build, driver-judge) as a program of their own: the proof harness of
-# engine/source_commands.hpp (the application registers the same commands).
-add_executable(cb_source_commands EXCLUDE_FROM_ALL engine/source_commands_main.cpp)
-cb_apply_flags(cb_source_commands)
-target_link_libraries(cb_source_commands PRIVATE cb_source cb_core)
-cb_copy_prebuilt_dlls(cb_source_commands)
 if(TARGET cb_tests)
   add_dependencies(cb_tests cb_worker_probe cb_fake_qemu cb_fake_decompiler cb_lane_worker cb_observe_worker decompiler pcodecheck)
 endif()
@@ -567,13 +540,6 @@ if(NOT WIN32)
   set_target_properties(cb_worker_probe cb_fake_qemu cb_fake_decompiler cb_lane_worker cb_observe_worker PROPERTIES SUFFIX ".exe")
 endif()
 set_source_files_properties(core/testing.cpp PROPERTIES COMPILE_DEFINITIONS CB_SOURCE_DIR="${CB_NATIVE_ROOT}")
-
-# cmdrun: runs the command layers of formats, build and analyze with the surroundings the application will give them, to compare each with the
-# Python on real inputs (app/cmdrun_main.cpp). Not built by default.
-add_executable(cb_cmdrun EXCLUDE_FROM_ALL app/cmdrun_main.cpp)
-cb_apply_flags(cb_cmdrun)
-target_link_libraries(cb_cmdrun PRIVATE cb_formats cb_build cb_analyze cb_source cb_core)
-cb_copy_prebuilt_dlls(cb_cmdrun)
 
 # codebreaker: THE program (tools/build_codebreaker_exe.cmd installs it as build/codebreaker.exe, the path every tool
 # uses). main is cb::app's command table; it hosts its own workers (app/host_hook.cpp); with no command it is the Windows app (app/window_*.cpp).
@@ -591,44 +557,6 @@ add_dependencies(codebreaker decompiler pcodecheck)   # (the programs it starts,
 add_executable(cb_exe_gate EXCLUDE_FROM_ALL app/exe_gate_main.cpp app/gate_changed.cpp)
 cb_apply_flags(cb_exe_gate)
 target_link_libraries(cb_exe_gate PRIVATE cb_core)
-
-# toolrun: the `crypto` tools and the commands the switch-over moves off the old extension (xbox-disc, xex-basic, xenon-config, switch-tables,
-# corpus-executables), with the settings and the corpus the application gives them, to compare each with the Python and time it (app/toolrun_main.cpp).
-add_executable(cb_toolrun EXCLUDE_FROM_ALL app/toolrun_main.cpp)
-cb_apply_flags(cb_toolrun)
-target_link_libraries(cb_toolrun PRIVATE cb_formats cb_recompile cb_base cb_core)
-cb_copy_prebuilt_dlls(cb_toolrun)
-
-# pipeline: the reconstruction commands (decompile, module, build, measure, teeth, sweep, match, score16, repair, place) with the surroundings the application
-# will give them, to compare each with the Python on real inputs (engine/pipeline_main.cpp). Not built by default.
-add_executable(cb_pipeline EXCLUDE_FROM_ALL engine/pipeline_main.cpp)
-cb_apply_flags(cb_pipeline)
-target_link_libraries(cb_pipeline PRIVATE cb_source cb_engine cb_core)
-cb_copy_prebuilt_dlls(cb_pipeline)
-# regress: the milestone regression (all-15 Setup boot, the Setup chain, the slow cases) as a program of its own, the proof harness of verify/regress.hpp
-# (the application registers the same command). Not built by default.
-add_executable(cb_regress EXCLUDE_FROM_ALL app/regress_main.cpp)
-cb_apply_flags(cb_regress)
-target_link_libraries(cb_regress PRIVATE cb_verify cb_engine cb_core)
-cb_copy_prebuilt_dlls(cb_regress)
-# analyze_run: `analyze` of app/analyze_command on a command line, to compare its report with the Python's (store/analyze_main.cpp). Not built by default.
-add_executable(cb_analyze_run EXCLUDE_FROM_ALL store/analyze_main.cpp)
-cb_apply_flags(cb_analyze_run)
-target_link_libraries(cb_analyze_run PRIVATE cb_store cb_engine cb_analyze cb_core)
-cb_copy_prebuilt_dlls(cb_analyze_run)
-# cb_cmds: the proof harness of the program-reading and recompiling commands (symbols/cmds_main.cpp): classes, xdk-match, recompile,
-# recompile-project, xenon-recompile, java and xna with the Environment the command table will give them. Not built by default.
-add_executable(cb_cmds EXCLUDE_FROM_ALL symbols/cmds_main.cpp)
-cb_apply_flags(cb_cmds)
-target_link_libraries(cb_cmds PRIVATE cb_symbols cb_recompile cb_java cb_xna cb_core)
-cb_copy_prebuilt_dlls(cb_cmds)
-
-# cb_state_cmds: the proof harness of the commands that read and write the state folder (names, knowledge, coverage, progress, facts, origin,
-# driver-services) with the Environment the command table will give them (app/state_cmds_main.cpp). Not built by default.
-add_executable(cb_state_cmds EXCLUDE_FROM_ALL app/state_cmds_main.cpp)
-cb_apply_flags(cb_state_cmds)
-target_link_libraries(cb_state_cmds PRIVATE cb_ui cb_symbols cb_knowledge cb_engine cb_analyze cb_coverage cb_store cb_verify cb_core)
-cb_copy_prebuilt_dlls(cb_state_cmds)
 
 enable_testing()
 if(TARGET cb_tests)

@@ -237,7 +237,7 @@ void held_documents(V& args) {
                     a = d.second;
                     found = true;
                 }
-            if (!found) py::raise("RuntimeError", "native/l2: document " + std::to_string(n) + " no longer held");
+            if (!found) py::raise("RuntimeError", "l2: document " + std::to_string(n) + " no longer held");
         }
     }
 }

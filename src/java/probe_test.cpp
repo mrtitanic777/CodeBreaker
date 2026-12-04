@@ -1,4 +1,4 @@
-// Tests of cb/java/probe.hpp: the pure parts (inputs, literals, comparing, what can be run, the harness text) on small Java classes and
+// Tests of java/probe.hpp: the pure parts (inputs, literals, comparing, what can be run, the harness text) on small Java classes and
 // emitted headers written here, and the whole probe -- javac, the JVM, the C++ compiler, the linker -- on a class and a hand-written
 // translation of it, which runs only where those tools are installed.
 //

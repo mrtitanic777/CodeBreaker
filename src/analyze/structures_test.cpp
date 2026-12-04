@@ -1,4 +1,4 @@
-// Tests of cb/analyze/structures.hpp over small 32-bit programs written byte by byte: an allocation with a constant size
+// Tests of analyze/structures.hpp over small 32-bit programs written byte by byte: an allocation with a constant size
 // (an exact structure), an argument handed on to another function (two pointers, one structure), a pointer field, an
 // indexed array, a global pointer, `this` in ecx, and the C text and the report made from them.
 #include "analyze/structures.hpp"

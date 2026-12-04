@@ -2,7 +2,7 @@
 //
 // Every platform's emulator returns a `Run`: the same fields under the same names, whether the run was the 32-bit
 // tracer's, the 16-bit one's, a driver's, the PowerPC interpreter's or one of the console machines'. A judge
-// (cb/verify/lanes) turns it into what the comparer compares and gives only what is its own: how it names a call,
+// (verify/lanes) turns it into what the comparer compares and gives only what is its own: how it names a call,
 // which places it leaves out, what of the result is a result.
 //
 //     exit        how it ended, in the emulator's own words ("ret", "exception: ...", "return")

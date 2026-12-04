@@ -11,7 +11,7 @@
 // callee ends up in the same segment. Any non-zero value leaves a byte out; a matcher that knows its program was
 // linked without that translation compares a far call's opcode (`fields_only`).
 //
-// (cb/formats/omf is the linker-side reader of object modules, for what a module declares; this one reads what a
+// (formats/omf is the linker-side reader of object modules, for what a module declares; this one reads what a
 // library holds, to find it again in a program.)
 #pragma once
 

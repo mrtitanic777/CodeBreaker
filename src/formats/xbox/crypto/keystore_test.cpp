@@ -1,4 +1,4 @@
-// Tests of cb/formats/xbox/crypto/keystore.hpp: the file names and checksums, loading a key
+// Tests of formats/xbox/crypto/keystore.hpp: the file names and checksums, loading a key
 // whose checksum is accepted, and refusing a file that is not the genuine one. The genuine keys are not in the repository, so the
 // tests make keys of their own and accept their checksums.
 //

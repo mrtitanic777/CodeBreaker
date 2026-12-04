@@ -1,4 +1,4 @@
-// Tests of cb/translate/backends/module_file: the files a module's reconstruction is written as -- the C file (one, or in
+// Tests of translate/backends/module_file: the files a module's reconstruction is written as -- the C file (one, or in
 // parts) with the status at its head, and a driver's assembly file -- from the L2 tree and the facts of the binary.
 //
 // The expected texts were read through and kept because they say what the file is meant to say.

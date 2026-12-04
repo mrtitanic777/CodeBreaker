@@ -1,4 +1,4 @@
-// Tests of cb/formats/xbox/crypto/se_patcher.hpp, over a stand-in LZX codec (the real library is not part of this program): the
+// Tests of formats/xbox/crypto/se_patcher.hpp, over a stand-in LZX codec (the real library is not part of this program): the
 // SE's frame (magic, build, flags, size, padding), the hash in the SD, the SD's size and signature, patch tables, and the errors.
 //
 // Behaviour pinned here: the key, the codec and the inputs are parameters; the SD and SE are returned with their lengths before padding

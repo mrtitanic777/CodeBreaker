@@ -1,4 +1,4 @@
-// Tests of cb/port/old_sizes, struct_layout and union_views: the sizes the old compilers gave, the layouts they made, and
+// Tests of port/old_sizes, struct_layout and union_views: the sizes the old compilers gave, the layouts they made, and
 // the unions the port lays out again. Expected values were reviewed by hand.
 #include "core/testing.hpp"
 #include "port/old_sizes.hpp"

@@ -3,7 +3,7 @@
 // The C++03 back end (the Xbox 360 path) is L2-driven for bodies only. Three things about it are still Java's, and this module is what a
 // C# source has to cross to reach it (docs/design/translator.md, "The language kit" (C# checks that the IR is not Java-shaped)):
 //
-//   1. its declarations come from Java source text: the converter (cb/java) parses .java files for classes, fields and signatures, and
+//   1. its declarations come from Java source text: the converter (java) parses .java files for classes, fields and signatures, and
 //      asks the back end only for bodies. So a C# program is given a Java declaration skeleton, written here from its L2 (signatures, no
 //      bodies), and the converter's front-end call is handed the C# kit's L2 units instead of javac's;
 //   2. its runtime is Java's library in C++ (JavaString, JList, java.lang.Math, System.out): C#'s library calls are rebound to the Java

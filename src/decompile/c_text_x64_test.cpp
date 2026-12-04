@@ -1,4 +1,4 @@
-// Tests of cb/decompile/c_text_x64's rewrites of one function's text (x64_function_text): the decompiler's C as it writes it for
+// Tests of decompile/c_text_x64's rewrites of one function's text (x64_function_text): the decompiler's C as it writes it for
 // kernel32, made what Visual C++'s x64 compiler takes.
 #include <string>
 

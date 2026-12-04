@@ -1,5 +1,5 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of cb/translate/judge_native_jvm. The comparison, the messages and the names are checked on values written out below; the judge
+// Tests of translate/judge_native_jvm. The comparison, the messages and the names are checked on values written out below; the judge
 // itself on stand-ins for the tools it drives, which are small batch files and the system's own hostname.exe: the "native program" is
 // hostname.exe (what clang's output would be), the stand-in clang copies it to the file it is asked for with -o, the stand-in javac
 // makes the runtime's class and succeeds or fails as told, the stand-in java prints what it is told to. A unit the front end "lowers" is an

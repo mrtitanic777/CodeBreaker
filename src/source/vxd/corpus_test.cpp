@@ -1,5 +1,5 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of cb/source/vxd/corpus and loadable_corpus: what is a driver of a folder, the resumable results files, and a run of the whole-driver build over a
+// Tests of source/vxd/corpus and loadable_corpus: what is a driver of a folder, the resumable results files, and a run of the whole-driver build over a
 // folder of the real drivers of formats/testdata (SPLITTER.VXD, SRAMMTD.VXD). The expected records are the recorded ones on the same files.
 #include "source/vxd/corpus.hpp"
 

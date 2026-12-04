@@ -1,5 +1,5 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of cb/source/vxd/coalesce on the real Windows 95 drivers of formats/testdata (splitter.vxd, srammtd.vxd, bios.vxd). The
+// Tests of source/vxd/coalesce on the real Windows 95 drivers of formats/testdata (splitter.vxd, srammtd.vxd, bios.vxd). The
 // drivers are in the form retail's LINK writes (source lists). The form wlink writes -- one fix-up record per source, and loader
 // tables laid out its own way -- is made from each by taking the image apart (Module::parts) and writing it back (write_parts), as
 // a recording harness did; what coalescing and restoring must give back is checked by what the loader would see: the

@@ -1,5 +1,5 @@
 // cb-unity: alone
-// The POSIX implementation of cb/core/process.hpp: fork/exec, every child in a session of its own (setsid) so that
+// The POSIX implementation of core/process.hpp: fork/exec, every child in a session of its own (setsid) so that
 // killpg ends the child and everything it started, pipes created close-on-exec so that concurrent launches never leak
 // an end into each other's children.
 #ifndef _WIN32

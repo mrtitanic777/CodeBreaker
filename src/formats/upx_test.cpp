@@ -1,4 +1,4 @@
-// Tests of cb/formats/upx on a small x64 program (testdata/upx_tiny.c, built with Visual C++ /O1 /MD: upx_tiny.exe) and
+// Tests of formats/upx on a small x64 program (testdata/upx_tiny.c, built with Visual C++ /O1 /MD: upx_tiny.exe) and
 // the same program packed by UPX 4.2.4 (`upx --nrv2b -9`: upx_tiny_nrv2b.exe). UPX lays the decompressed program out by
 // its sections' addresses from the first one's, and its filter rewrites only the calls and jumps of code: a section of
 // data comes back as the original has it, byte for byte.

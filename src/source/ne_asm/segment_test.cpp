@@ -1,6 +1,6 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of cb/source/ne_asm/segment. The goldens (testdata/segment.golden.txt, real_lzexpand.golden.txt) are the output of the
-// recorded module on the same inputs (testdata/gen_segment_golden.py); each was read through by hand. Three
+// Tests of source/ne_asm/segment. The goldens (testdata/segment.golden.txt, real_lzexpand.golden.txt) are the output of the
+// recorded module on the same inputs (the retired Python module, recorded once); each was read through by hand. Three
 // scenarios feed Seg a listing of their own (as objdump would print it; the listing is canned, objdump is not needed) over
 // segments of the real module LZEXPAND.DLL: a window procedure as a compare chain, as a jump table, and a module whose relocation
 // records are rewritten to reach the far and internal kinds of call. The real objdump is used where it is installed.

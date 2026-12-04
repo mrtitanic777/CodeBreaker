@@ -1,4 +1,4 @@
-// Tests of the `driver-services` command (cb/symbols/driver_services.hpp's `command`) against recorded output
+// Tests of the `driver-services` command (symbols/driver_services.hpp's `command`) against recorded output
 // (testdata/commands/*.txt): the size of the table, how it does on four real drivers, a file that is
 // not there, and the table made again from the small driver kit in testdata/driver_kit (generate() into a file of its own over a corpus
 // with no drivers: testdata/commands/generated.json).

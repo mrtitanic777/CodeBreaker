@@ -1,4 +1,4 @@
-// dpmi.cc -- the DPMI host (exact/emu/dpmi.py), so a DOS-extended tool (the Win95 DDK's Phar Lap
+// dpmi.cc -- the DPMI host (it was exact/emu/dpmi.py), so a DOS-extended tool (the Win95 DDK's Phar Lap
 // TNT ML.EXE) runs on the same single UC_MODE_16 engine as the real-mode executive.
 //
 // INT 2Fh/1687h reports the host; the client's far call to the entry switches to protected mode the

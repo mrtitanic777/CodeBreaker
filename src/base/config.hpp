@@ -125,7 +125,7 @@ private:
 };
 
 // The checkout this program belongs to: CB_CHECKOUT_ROOT when set; else the first folder at or above the running
-// executable that holds config/ and native/; else the first such folder at or above the working
+// executable that holds config/ and src/; else the first such folder at or above the working
 // folder; else the working folder.
 std::filesystem::path find_checkout();
 

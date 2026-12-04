@@ -1,7 +1,7 @@
 // translate/backends/cpp17_tree/java.cpp -- the C++17 back end's Java rules on the typed tree (the L2 core library's cpp17_java.cc,
 // line for line; Unit.lang 'java', or none): a whole Java program
 // from L2, declarations and bodies, as one C++17 translation unit on the runtime
-// codebreaker/translate/runtime/cpp17/jrt.hpp. Its choices, each the idiomatic form where it is provably
+// config/translate/runtime/cpp17/jrt.hpp. Its choices, each the idiomatic form where it is provably
 // the same as Java and the faithful form elsewhere:
 //   - references are jrt::ref<T> (std::shared_ptr): reference counting in place of the collector; a class
 //     whose fields can lead back to itself can form a cycle (Model::cycles lists them): such a program

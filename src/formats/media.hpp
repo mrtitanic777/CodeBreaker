@@ -12,7 +12,7 @@
 // disk) is a partition table and a FAT volume per partition, logical drives included; a CD image is an ISO 9660 volume
 // and, when it is bootable by floppy emulation (El Torito), the boot floppy inside it as a FAT volume of its own; and a
 // Windows 1.x boot image (WIN100.BIN with its .OVL) is a bundle of system modules, each written out as an ordinary
-// one-file executable (cb/formats/ne.hpp does the taking apart). The Xbox and Xbox 360 containers (STFS, discs, GoD,
+// one-file executable (formats/ne.hpp does the taking apart). The Xbox and Xbox 360 containers (STFS, discs, GoD,
 // FATX ...) are volumes of their own in the xbox modules.
 //
 // FAT: 12-, 16- and 32-bit tables told apart by the number of clusters, as DOS does; long file names are read, and put()

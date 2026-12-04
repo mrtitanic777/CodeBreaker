@@ -1,4 +1,4 @@
-// Tests of the Xbox 360 preparation commands (cb/recompile/xenon_tools.hpp) on a real Xbox 360 program (LoganMinecraftTest.xex of C:/Nexia360/Games:
+// Tests of the Xbox 360 preparation commands (recompile/xenon_tools.hpp) on a real Xbox 360 program (LoganMinecraftTest.xex of C:/Nexia360/Games:
 // each test is skipped when it or the xex program is not on this machine), against the recorded output for the same program
 // (testdata/xenon_tools_goldens.txt): the size and SHA-1 of every file the three commands write.
 //

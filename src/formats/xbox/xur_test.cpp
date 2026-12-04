@@ -1,4 +1,4 @@
-// Tests of cb/formats/xbox/xur.hpp. A one-section XUR5 scene (four strings) is built, its strings read, and it is re-emitted with
+// Tests of formats/xbox/xur.hpp. A one-section XUR5 scene (four strings) is built, its strings read, and it is re-emitted with
 // the same strings (byte-identical) and with one replaced; the same is checked here, with the recorded expected lines for that scene
 // (testdata/assets/make_asset_goldens), plus a scene with sections after STRN to show them move.
 //

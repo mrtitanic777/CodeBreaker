@@ -1,4 +1,4 @@
-// Tests of cb/formats/pe_functions.hpp on a real Windows 95 module (testdata/lz32.dll) and on small blobs of code.
+// Tests of formats/pe_functions.hpp on a real Windows 95 module (testdata/lz32.dll) and on small blobs of code.
 //
 // The numbers asserted for lz32.dll were each read against the disassembly before they were written down here: 39 functions,
 // 623 decoded instructions, 69 of them calls or jumps that resolve to a name, 11 functions that reference data.

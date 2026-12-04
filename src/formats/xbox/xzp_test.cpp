@@ -1,4 +1,4 @@
-// Tests of cb/formats/xbox/xzp.hpp on a v3 (dashboard) and a v1 (Minecraft) container made for the purpose; parsing and
+// Tests of formats/xbox/xzp.hpp on a v3 (dashboard) and a v1 (Minecraft) container made for the purpose; parsing and
 // listing the payloads give for the v3: version 3, size 135, base 93, table end 93, entries
 // (18, 0, '..\\media\\a.png') (21, 18, 'skin\\b.xur') (2, 39, 'c:evil') (1, 41, '..\\..'), payloads media/a.png and skin/b.xur (the entry
 // with a colon and the one that is only `..` parts are dropped); for the v1: version 1, size 134, base 97, entries

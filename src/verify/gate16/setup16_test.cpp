@@ -12,7 +12,7 @@
 #include "jobs/workers.hpp"
 
 // Design notes:
-//   * the CD is patched in place (cb/formats/iso9660.hpp): every file that was not
+//   * the CD is patched in place (formats/iso9660.hpp): every file that was not
 //     replaced stays where it was on the image;
 //   * the verdicts are an enum (`word()` gives the strings);
 //   * a screen too short to hold one of the three pixels the License and error-box tests look at is "not that screen";

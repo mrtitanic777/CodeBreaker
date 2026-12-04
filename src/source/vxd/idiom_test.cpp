@@ -1,5 +1,5 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of cb/source/vxd/idiom. The pieces (the DDK's names, the DDB macro, the service table, the control dispatch in both of its shapes, the
+// Tests of source/vxd/idiom. The pieces (the DDK's names, the DDB macro, the service table, the control dispatch in both of its shapes, the
 // data listing, the fix-up labelling) and two whole emissions (byte-exact and loadable) are checked on recoveries made by hand over the object
 // table of the real driver splitter.vxd (one object, 0x604 bytes, executable): the expected text was worked out from the emission rules
 // written in the header, not recorded from a run. The real driver goes through the module end to end (the source of the real thing is

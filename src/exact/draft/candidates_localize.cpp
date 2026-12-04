@@ -1,5 +1,5 @@
 // The model's text made the project's source: the engine's names for routines and data, and the declarations the text
-// needs. Part of cb/exact/draft/candidates.hpp.
+// needs. Part of exact/draft/candidates.hpp.
 #include <algorithm>
 #include <array>
 #include <format>

@@ -1,4 +1,4 @@
-// Tests of cb/exact/draft/early_c_model.hpp: the early-C inverse model as the draft stage's InverseModel, on the function the model's own tests
+// Tests of exact/draft/early_c_model.hpp: the early-C inverse model as the draft stage's InverseModel, on the function the model's own tests
 // read (`f(a, b) { return a + b; }` as the C compiler of 1983-84 compiles it) and on the stage's own use of it.
 #include "exact/draft/early_c_model.hpp"
 

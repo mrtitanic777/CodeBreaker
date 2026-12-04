@@ -7,11 +7,11 @@
 //
 // How many run at once is the machine's budget (cb::parallel::workers(): CB_JOBS, the `workers` setting) unless `jobs`
 // says. Everything here runs on THREADS of this process; a unit of work that must be isolated from a native fault (an
-// emulator that can take its process down) goes to a worker PROCESS instead -- cb/jobs/workers.hpp -- or, for a long
+// emulator that can take its process down) goes to a worker PROCESS instead -- jobs/workers.hpp -- or, for a long
 // sweep, to `isolated()`, a subprocess per item with a timeout.
 //
 // What the knowledge base is asked on a worker thread is the asker's read: the recording in force on the calling
-// thread (cb/knowledge/reads.hpp) is put in force on every thread the work runs on.
+// thread (knowledge/reads.hpp) is put in force on every thread the work runs on.
 //
 // run(): the items are dealt out to the threads in shares. A work function that throws loses nothing but the item
 // it was on: the items its share had already finished keep their results, that item is retried alone, an item that

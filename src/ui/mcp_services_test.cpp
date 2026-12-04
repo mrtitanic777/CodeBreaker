@@ -3,7 +3,7 @@
 // (testdata/mcp_python.golden.json calls 17 and on): the listing of a function, what refers to an address, the
 // names of a module's functions, the functions a runtime library made, where an address is stored, one function of two builds side by side.
 //
-// Design notes: the command table is cb/app's catalog (a command's synopsis and summary)
+// Design notes: the command table is app's catalog (a command's synopsis and summary)
 // module docstring, so `commands` and `command_help` answer the catalog's words.
 #include <cstdio>
 #include <nlohmann/json.hpp>

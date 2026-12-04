@@ -2,7 +2,7 @@
 //
 //     if (auto found = volumes::open(path)) for (auto& v : *found) { v->kind(); for (auto& e : v->files()) v->read(e); }
 //
-// Each volume has the shape cb/formats/media.hpp gives every volume (kind, label, where, boot fields, files, read), so `media list`
+// Each volume has the shape formats/media.hpp gives every volume (kind, label, where, boot fields, files, read), so `media list`
 // and `media extract` read these as they read a floppy or a CD:
 //
 //   stfs       an STFS package (CON / LIVE / PIRS): saves, DLC, title updates, installs

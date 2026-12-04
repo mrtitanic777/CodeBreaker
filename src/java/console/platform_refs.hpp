@@ -2,7 +2,7 @@
 //
 // The converter normally emits SYMBOL-ONLY stubs for the platform subsystems (GL11, Audio, Input, Socket, ...). With
 // the platform layer on, this module emits the REAL, hand-written implementations from
-// `docs/platform/reference/*.reference.{h,cpp}` in their place -- the GL->D3D9 emulator, XACT audio, XInput, XNet
+// `config/java/platform/reference/*.reference.{h,cpp}` in their place -- the GL->D3D9 emulator, XACT audio, XInput, XNet
 // socket, etc., already proven on the Alpha port. The GL/platform API is version-independent, so these are directly
 // reusable; platform_coverage reports the small per-version delta (the MISSING symbols) that still needs hand-filling.
 //
@@ -11,7 +11,7 @@
 // discovering it one XDK build error at a time.
 //
 // Caveat: a reference `.cpp` links against companion platform files that are NOT in the reference set (stdafx.h,
-// Common.h, Textures.h/.cpp, Tesselator.h/.cpp) -- those are game-agnostic and bundled in `docs/platform/companions/`
+// Common.h, Textures.h/.cpp, Tesselator.h/.cpp) -- those are game-agnostic and bundled in `config/java/platform/companions/`
 // (next to the reference folder). emit_references() emits them too and writes a PLATFORM_LAYER.md listing what landed.
 //
 // The module also generates the title's entry point (Main.cpp) from the game's detected main class.

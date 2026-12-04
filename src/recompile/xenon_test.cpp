@@ -1,4 +1,4 @@
-// Tests of cb/recompile/xenon. The module runs programs (clang-cl, the PowerPC binutils, vswhere) and XenonRecomp in-process,
+// Tests of recompile/xenon. The module runs programs (clang-cl, the PowerPC binutils, vswhere) and XenonRecomp in-process,
 // so the tests hand it stand-ins through Config::runner and Config::recomp: they play those programs, log what they were
 // asked to run and in what environment, and write the files they would write. What is checked is what the module does with
 // them: the arguments and environment it passes, how it reads their output, and what it leaves on disk. (One test runs

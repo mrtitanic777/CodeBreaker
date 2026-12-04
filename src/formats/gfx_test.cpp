@@ -1,4 +1,4 @@
-// Tests of cb/formats/gfx.hpp on a synthetic Scaleform file (testdata/gfx/menu.bin: a GFx movie with three external images, two fonts and
+// Tests of formats/gfx.hpp on a synthetic Scaleform file (testdata/gfx/menu.bin: a GFx movie with three external images, two fonts and
 // four placements, junk with a stray "GFX" in it, a zlib-compressed CFX movie, and a movie of one 117-glyph font made to exercise the
 // TrueType writer). There is no real GFx file on this machine; the expected output is what `codebreaker gfx ...` printed for this one, and
 // the expected TrueType files are the ones fontTools wrote through `font_to_ttf`: every table of ours is the same bytes

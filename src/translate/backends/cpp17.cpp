@@ -15,7 +15,7 @@
 namespace cb::translate::backends::cpp17 {
 
 std::filesystem::path runtime_dir() {
-    // the Java lane's folder is codebreaker/java; the runtimes are under codebreaker/translate/runtime
+    // the Java lane's folder is config/java; the runtimes are under config/translate/runtime
     return java::JavaData::locate().root().parent_path() / "translate" / "runtime" / "cpp17";
 }
 

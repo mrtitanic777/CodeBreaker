@@ -1,4 +1,4 @@
-// core/fs.cpp -- the parts of cb/core/fs.hpp that are the same on every platform, built on the platform's primitives
+// core/fs.cpp -- the parts of core/fs.hpp that are the same on every platform, built on the platform's primitives
 // (fs_win.cpp, fs_posix.cpp).
 #include "core/fs.hpp"
 

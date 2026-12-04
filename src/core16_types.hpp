@@ -23,10 +23,10 @@
 #include "core/ordered_map.hpp"
 
 namespace cb::translate::ir {
-struct Node;   // a node of the typed L2 model (cb/translate/ir.hpp)
+struct Node;   // a node of the typed L2 model (translate/ir.hpp)
 }
 namespace cb::translate::native_l2 {
-struct Written;   // a function's tree as the C back end wrote it (cb/translate/native_l2.hpp)
+struct Written;   // a function's tree as the C back end wrote it (translate/native_l2.hpp)
 }
 
 namespace cb::core16 {

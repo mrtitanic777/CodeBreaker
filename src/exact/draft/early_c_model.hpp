@@ -1,4 +1,4 @@
-// exact/draft/early_c_model.hpp -- the early-C inverse model (cb/invert/early_c) as the draft stage's InverseModel.
+// exact/draft/early_c_model.hpp -- the early-C inverse model (invert/early_c) as the draft stage's InverseModel.
 //
 // The draft stage reads a function through `InverseModel`; the model of the compilers of 1983-85 (Microsoft C 2.03 / 3.00,
 // Lattice C 2.12) is `cb::invert::early_c`. This is the adapter: what the stage asks (a linear walk, a structured recovery

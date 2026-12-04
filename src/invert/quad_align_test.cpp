@@ -1,4 +1,4 @@
-// Tests of cb/invert/quad_align.hpp: the quad file of the oracle program FXU.C, the real Lattice C objects HELLO, CAND
+// Tests of invert/quad_align.hpp: the quad file of the oracle program FXU.C, the real Lattice C objects HELLO, CAND
 // and PROBE (testdata/), and objects built with the OMF record writer for the 32-bit record forms and damage.
 //
 // The 32-bit SEGDEF, LEDATA and PUBDEF records (0x99, 0xa1, 0x91) are read with their 32-bit fields; data that would reach

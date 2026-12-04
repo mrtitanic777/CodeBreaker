@@ -1,4 +1,4 @@
-// Tests of cb/formats/pe.hpp on real Windows 95 modules (testdata/) and on small synthetic images that reach what no small
+// Tests of formats/pe.hpp on real Windows 95 modules (testdata/) and on small synthetic images that reach what no small
 // real module has (forwarders, delay imports, TLS, a CLR header, a Rich record, certificates, PE32+).
 //
 // Behaviour pinned here: a trailing odd byte of a UTF-16 resource name is

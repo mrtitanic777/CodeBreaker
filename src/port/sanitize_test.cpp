@@ -1,4 +1,4 @@
-// Tests of cb/port/sanitize: the reports of AddressSanitizer (and of the bounds check) as it prints them, over small programs
+// Tests of port/sanitize: the reports of AddressSanitizer (and of the bounds check) as it prints them, over small programs
 // written as the port writes them, and what each becomes (a rule of the port, and the note saying why).
 //
 // The program's facts are the explicit `Target`; paths are std::filesystem; a report line number the file does not have is no

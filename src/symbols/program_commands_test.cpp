@@ -1,4 +1,4 @@
-// Tests of the `classes` and `xdk-match` commands (cb/symbols/program_commands.hpp) on real Xbox 360 programs under C:/Nexia360/Games
+// Tests of the `classes` and `xdk-match` commands (symbols/program_commands.hpp) on real Xbox 360 programs under C:/Nexia360/Games
 // (each test is skipped when the program, the xex program or the XDK's libraries are not on this machine), against recorded output:
 // testdata/program_commands/classes_minecraft.txt and xdk_match_logan.txt, and the SHA-1 of the JSON files
 // (`codebreaker classes ... -o`, `codebreaker xdk-match ... -o`).

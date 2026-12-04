@@ -1,4 +1,4 @@
-// Tests of cb/symbols/demangle: names from the MFC and COMCTL32 ordinal tables and the system headers' own exports,
+// Tests of symbols/demangle: names from the MFC and COMCTL32 ordinal tables and the system headers' own exports,
 // each expected text checked by hand against what Microsoft's undname prints.
 //
 // Behaviour pinned here:

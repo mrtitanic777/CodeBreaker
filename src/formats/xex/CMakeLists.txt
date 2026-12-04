@@ -1,4 +1,4 @@
-# cb/formats/xex: CodeBreaker's Xbox 360 executable engine (MIT -- see LICENSE). It reads a .xex, writes its basefile
+# formats/xex: CodeBreaker's Xbox 360 executable engine (MIT -- see LICENSE). It reads a .xex, writes its basefile
 # (the PowerPC image inside, decrypted and decompressed), and converts, patches and re-signs it. Built as the library
 # cb_xex, part of src's one build (added from cb/CMakeLists.txt): cb::formats::xex parses with it, writes basefiles
 # with it, and runs its command line in-process as `codebreaker xex <command>` (src/command.h). Compiled as it is, under

@@ -1,5 +1,5 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of cb/source/ne_asm/reachability: the branch parser, the walk of control flow from the entry points, the branch targets, the safe data
+// Tests of source/ne_asm/reachability: the branch parser, the walk of control flow from the entry points, the branch targets, the safe data
 // regions, and the command, over LZEXPAND.DLL's first code segment with the listing of scenario_a (a canned objdump: objdump is not needed). The
 // reachable set of the scenario was worked out by hand from its rows.
 #include "source/ne_asm/reachability.hpp"

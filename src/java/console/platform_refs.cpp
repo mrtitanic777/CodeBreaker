@@ -172,7 +172,7 @@ const std::map<std::string, std::vector<std::string>, std::less<>>& reference_re
         {"NIOBuffers", {"ByteBuffer", "FloatBuffer", "IntBuffer", "ShortBuffer"}},
         // FileIO does NOT shim the byte streams: the real java.io byte streams (OutputStream/BufferedOutputStream/
         // DataInput/DataOutput/DataInputStream/DataOutputStream) are CANONICAL standalone headers emitted by the
-        // runtime (loaded from docs/platform/canonical/), and FileIO.reference.h just #includes them -- one definition
+        // runtime (loaded from config/java/platform/canonical/), and FileIO.reference.h just #includes them -- one definition
         // each, no shim, no redefinition (a shim here exploded in save-path TUs: C2011).
     };
     return m;
@@ -638,7 +638,7 @@ Emitted emit_references(const stdfs::path& out_dir, const stdfs::path& reference
     }
 
     // COMPANIONS: game-agnostic platform files a reference .cpp links against but that aren't themselves references
-    // (Common.h, Textures.h/.cpp, Tesselator.h/.cpp). Bundled in docs/platform/companions/ and emitted verbatim so the
+    // (Common.h, Textures.h/.cpp, Tesselator.h/.cpp). Bundled in config/java/platform/companions/ and emitted verbatim so the
     // platform layer is SELF-CONTAINED -- no hand-copying from the Alpha tree.
     std::vector<stdfs::path> companion_dirs = {reference_dir.parent_path() / "companions"};
     for (const Layer& layer : options.layers) {

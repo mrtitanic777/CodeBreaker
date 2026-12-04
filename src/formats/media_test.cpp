@@ -1,4 +1,4 @@
-// Tests of cb/formats/media.hpp on real images (testdata/media: an ISO 9660 disc built by codebreaker's disc writer, a
+// Tests of formats/media.hpp on real images (testdata/media: an ISO 9660 disc built by codebreaker's disc writer, a
 // pre-DOS-2.0 floppy, a Windows 1.0 boot image, a partition table with no volumes) and on FAT12/16/32 volumes the tests
 // format themselves (a floppy, a hard-disk image with primary and logical partitions, a disc with an El Torito floppy, the
 // same disc in raw 2352-byte sectors).

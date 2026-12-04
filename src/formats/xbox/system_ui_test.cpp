@@ -1,4 +1,4 @@
-// Tests of cb/formats/xbox/system_ui.hpp. There is no console system update on this machine: the packages (testdata/system_ui) are STFS
+// Tests of formats/xbox/system_ui.hpp. There is no console system update on this machine: the packages (testdata/system_ui) are STFS
 // packages made with `stfs.build` that hold the files a system update has, as junk (the module files are not XEX files, so
 // the xex program finds no resources in them) and fonts of random bytes. The command's output and the files it wrote are what `codebreaker
 // system-ui ...` printed and wrote for the same packages (system_ui.txt: each case's output with `exit=N`; system_ui_files.txt: "case:

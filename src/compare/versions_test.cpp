@@ -1,4 +1,4 @@
-// Tests of cb/compare/versions.hpp on real Windows 95 and Windows 98 builds of the same modules (testdata/versions/): a PE (TRACERT.EXE, 9 KB
+// Tests of compare/versions.hpp on real Windows 95 and Windows 98 builds of the same modules (testdata/versions/): a PE (TRACERT.EXE, 9 KB
 // against 20 KB), two printer drivers (NE) and a DOS driver (DBLBUFF.SYS).
 //
 // The goldens in testdata/versions/golden/ are the documents the original (Python) comparison wrote for the same pairs; what this code writes

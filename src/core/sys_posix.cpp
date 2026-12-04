@@ -1,5 +1,5 @@
 // cb-unity: alone
-// The POSIX implementation of cb/core/sys.hpp.
+// The POSIX implementation of core/sys.hpp.
 #ifndef _WIN32
 
 #include <fcntl.h>

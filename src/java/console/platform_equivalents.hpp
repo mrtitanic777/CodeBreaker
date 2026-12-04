@@ -13,7 +13,7 @@
 //     every platform symbol the game uses, up front.
 //
 // An entry is keyed by the emitted class/holder BASENAME (no .h). `methods` narrows the equivalent to specific
-// calls when the class spans more than one XDK API. Grounded in docs/platform/reference/*, the XDK import table
+// calls when the class spans more than one XDK API. Grounded in config/java/platform/reference/*, the XDK import table
 // (xboxkrnl/xam/xnet/d3d9/xact3/xinput2), and the coverage audit.
 #pragma once
 

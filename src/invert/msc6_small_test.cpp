@@ -1,4 +1,4 @@
-// Tests of cb/invert/msc6_small.hpp: Microsoft C 6.0a's leaf templates, the statement walker, the free idiom, the register variables and the
+// Tests of invert/msc6_small.hpp: Microsoft C 6.0a's leaf templates, the statement walker, the free idiom, the register variables and the
 // counted loop, on the bytes the compiler gave for small functions.
 //
 // The expected texts of leaf, cleanup, registers, counted_loop and mask are the recorded answers for the same bytes, each read over for sense. The walker's are written out by hand.

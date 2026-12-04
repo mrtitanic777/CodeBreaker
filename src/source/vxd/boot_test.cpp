@@ -1,5 +1,5 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of cb/source/vxd/boot with no machine: what a screen shows, where each file goes on the installed disk, the boot options, what the boot log says of
+// Tests of source/vxd/boot with no machine: what a screen shows, where each file goes on the installed disk, the boot options, what the boot log says of
 // a driver, the bisection, and the plan of a run over a FAT image (no QEMU is started here; `vxd boot` itself needs an installed Windows 95 disk).
 #include "source/vxd/boot.hpp"
 

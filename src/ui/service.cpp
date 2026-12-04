@@ -115,13 +115,14 @@ std::string captured(const std::filesystem::path& file, Work&& work) {
     return text;
 }
 
+// The three kinds a caller acts on are named by their base class (a NotFoundError is an IoError to the client).
 const char* wire_kind(const std::exception& e) {
     if (dynamic_cast<const UsageError*>(&e))
-        return "ValueError";
+        return "UsageError";
     if (dynamic_cast<const IoError*>(&e))
-        return "OSError";
+        return "IoError";
     if (dynamic_cast<const NoSuchCall*>(&e))
-        return "LookupError";
+        return "NoSuchCall";
     if (const auto* cb_error = dynamic_cast<const Error*>(&e))
         return cb_error->kind().data();
     return "Error";

@@ -1,4 +1,4 @@
-// java/parse.hpp -- Java source text -> IR (cb/java/ir.hpp).
+// java/parse.hpp -- Java source text -> IR (java/ir.hpp).
 //
 // This is the front-end. It extracts STRUCTURE only -- it does not translate anything. Decompiled-Minecraft Java is a
 // constrained, well-formatted subset (tab-indented, obfuscated `var1` locals, one declarator per line), so a

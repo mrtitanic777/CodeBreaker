@@ -1,4 +1,4 @@
-// Tests of cb/source/vxd/symbols and ddk: the DDK folders written for a recording harness (testdata/ddk/<case>):
+// Tests of source/vxd/symbols and ddk: the DDK folders written for a recording harness (testdata/ddk/<case>):
 // a VMM.INC and .SYM files built to hit every edge of the two readers (equate lines in all their forms, names at the
 // limits of the allowed length, records cut off by the end of the file, markers, duplicate offsets). The expected
 // answers are the recorded ones on the same folders, each read and checked by hand; the real DDK

@@ -1,6 +1,6 @@
-// Tests of cb/formats/xbox/xbe.hpp. The inputs are two XBEs built for the purpose (a retail XBE with a code section that calls the kernel through
+// Tests of formats/xbox/xbe.hpp. The inputs are two XBEs built for the purpose (a retail XBE with a code section that calls the kernel through
 // the thunk table, and a header with no sections); the expected lines are the recorded answers for them
-// (testdata/assets/make_asset_goldens), PE image included (its SHA-1), and the PE is also read back by cb/formats/pe.hpp.
+// (testdata/assets/make_asset_goldens), PE image included (its SHA-1), and the PE is also read back by formats/pe.hpp.
 //
 // Behaviour pinned here: a table or name outside the file is FormatError; a section that starts
 // below the image base is FormatError; an image over 1 GiB is FormatError.

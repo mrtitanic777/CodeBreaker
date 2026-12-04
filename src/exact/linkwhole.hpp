@@ -30,7 +30,7 @@
 //                  its end; "record": as many as fill its last 128-byte record), {"header": [FROM, TO]} (header
 //                  bytes FROM..TO-1, and the checksum counting them)
 //     "psp"        the segment DOS loads the linker at (some linkers leave their own addresses in the header)
-//     "emulate"    a linker done here instead of run (cb/exact/linkemu: "link24"); "order" then names a file that
+//     "emulate"    a linker done here instead of run (exact/linkemu: "link24"); "order" then names a file that
 //                  lists the modules in the order they were linked
 //
 // What the module asks of its surroundings -- the project, the toolchains, the DOS emulator that runs the linker --

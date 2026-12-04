@@ -11,14 +11,6 @@ const OptionalHeader* XexFile::find_header(uint32_t key) const {
     return nullptr;
 }
 
-bool XexFile::is_retail() const {
-    // Machine format (retail vs devkit) is established by which RSA key signs
-    // the header hash. Proper detection lands with the RSA layer; until then we
-    // report retail, which is correct for the overwhelming majority of files.
-    // TODO(crypto): verify security_.rsa_signature against retail/devkit keys.
-    return true;
-}
-
 void XexFile::parse_main_header(const Reader& r) {
     if (r.size() < kMainHeaderSize || r.u32(0) != kXex2Magic)
         throw std::runtime_error("not a XEX2 file (bad magic)");

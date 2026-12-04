@@ -1,6 +1,5 @@
 // app/codebreaker_main.cpp -- THE `codebreaker` program: main is the command table of cb::app directly. It runs every native command
-// as codebreaker.exe does, hosts the worker processes of the lane kit and of analyze (it launches ITSELF as the worker: host_hook.cpp), and says
-// plainly, exit 2, for a command that is not native yet (there is no fallback).
+// as codebreaker.exe does, and hosts the worker processes of the lane kit and of analyze (it launches ITSELF as the worker: host_hook.cpp).
 //
 //     codebreaker [--corpus NAME] <command> [arguments]
 //     codebreaker                 no command: the window (app/window.hpp); `app` likewise
@@ -84,8 +83,6 @@ LONG WINAPI report_crash(EXCEPTION_POINTERS* e) {
 }
 #endif
 
-bool is_help(std::string_view w) { return w == "-h" || w == "--help" || w == "help"; }
-
 // With no work folder (and no "state" setting), what a command makes of a file it is given goes beside that file:
 // <folder>/<name>-codebreaker/ (Logan, 2026-11-20). The first argument that names a file decides.
 void state_beside_input(const std::vector<std::string>& args) {
@@ -118,22 +115,15 @@ int main(int argc, char** argv) {
     if (const int code = cb_host_main_hook(argc, argv); code >= 0) return code;   // a worker process: its share, then exit
 
     std::vector<std::string> args(argv + 1, argv + argc);
-    std::string_view name;   // the command: the first word that is not `--corpus NAME`
-    bool has_command = false;
+    bool has_command = false;   // a word that is not `--corpus NAME`
     for (std::size_t i = 0; i < args.size(); ++i) {
         if (args[i] == "--corpus") { ++i; continue; }
-        name = args[i];
         has_command = true;
         break;
     }
     // no command: the window
     if (!has_command && cb::app::window::available()) return cb::app::window::run({}, true);
-    // no command, help, or a word that is no command: the table prints the catalog or the usage; a listed command that is not native is said plainly
-    if (!name.empty() && !is_help(name) && cb::app::find_command_doc(name) && !cb::app::is_native_command(name)) {
-        std::fprintf(stderr, "codebreaker: the command '%.*s' is not native yet (this program has no Python behind it; use codebreaker.exe)\n",
-                     static_cast<int>(name.size()), name.data());
-        return 2;
-    }
+    // no command, help, or a word that is no command: the table prints the catalog or the usage
     state_beside_input(args);
     return cb::app::run_native_command(args);
 }

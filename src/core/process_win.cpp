@@ -1,4 +1,4 @@
-// The Windows implementation of cb/core/process.hpp: a Job Object per child, handles passed by an explicit list.
+// The Windows implementation of core/process.hpp: a Job Object per child, handles passed by an explicit list.
 #ifdef _WIN32
 #include "core/process.hpp"
 

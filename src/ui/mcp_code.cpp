@@ -279,12 +279,12 @@ CodeImage& CodeReader::image(const std::filesystem::path& path) {
         } else {
             throw UsageError(std::format("{}: not a 32-bit module, a 16-bit module or a driver", path.filename().string()));
         }
-    } catch (const UsageError& e) {
-        throw UsageError(std::string("ValueError: ") + e.what());
+    } catch (const UsageError&) {
+        throw;
     } catch (const FormatError& e) {
-        throw UsageError(std::string("ValueError: ") + e.what());
+        throw UsageError(e.what());
     } catch (const IoError& e) {
-        throw UsageError(std::string("OSError: ") + e.what());
+        throw UsageError(e.what());
     }
     CodeImage& ref = *made;
     kept_[key] = std::move(made);

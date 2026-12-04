@@ -1,4 +1,4 @@
-// Tests of the `xbox-disc` command (cb/formats/xbox/disc_command.hpp) on a disc image and on a Games on Demand package of the same volume, against what
+// Tests of the `xbox-disc` command (formats/xbox/disc_command.hpp) on a disc image and on a Games on Demand package of the same volume, against what
 // `codebreaker.exe xbox-disc ...` printed and wrote for them: testdata/disc_goldens.txt, made by
 // testdata/make_disc_goldens.py from the files this test writes when CB_DISC_SAMPLE_OUT names a folder (the volume built by gdf::build from four files,
 // as gdf_test.cpp builds it, and its package from god::write_god).

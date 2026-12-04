@@ -1,4 +1,4 @@
-// Tests of cb/symbols/prototypes: small header folders written into a temporary directory, shaped like the real ones
+// Tests of symbols/prototypes: small header folders written into a temporary directory, shaped like the real ones
 // (OpenWatcom's h/nt and h/win, Microsoft's SDK and DDK). The same reader was also run over the real folders of the
 // corpus (8,292 Win32 and 1,874 Win16 declarations) and gave the expected table, name for name and in the
 // same order.

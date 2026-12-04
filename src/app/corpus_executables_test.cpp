@@ -1,4 +1,4 @@
-// Tests of the `corpus-executables` command (cb/base/corpus_executables.hpp): the listing of a small corpus of the real binaries of
+// Tests of the `corpus-executables` command (base/corpus_executables.hpp): the listing of a small corpus of the real binaries of
 // formats/testdata (their formats, the order by file name, a name's copies in path order), and the listing of the Windows 95 corpus the main
 // checkout's settings name against the recorded listing (1342 executables, 224 LE, 91 MZ,
 // 388 NE, 638 PE, 1 W3; testdata/corpus_executables_golden.txt holds the count, the SHA-1 of the whole listing and its first and last lines), skipped

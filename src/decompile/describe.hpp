@@ -18,7 +18,7 @@
 // so this module reads nothing but the binary it is given; `NoKnowledge` answers nothing (a test, or a module whose
 // imports are not wanted). The switches that were environment variables are the fields of `Policy`.
 //
-// 16-bit instructions are decoded by Capstone (cb/platforms): `Code16` is one segment's bytes with each instruction
+// 16-bit instructions are decoded by Capstone (platforms): `Code16` is one segment's bytes with each instruction
 // decoded once, since finding functions, their returns and the stubs in front of them walks the same bytes again and
 // again. A Code16 and a description that holds them belong to one thread.
 #pragma once

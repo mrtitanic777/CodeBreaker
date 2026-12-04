@@ -1,4 +1,4 @@
-// Tests of cb/formats/ne.hpp on real Windows 95 16-bit modules (testdata/): LZEXPAND.DLL (a library with 12 segments,
+// Tests of formats/ne.hpp on real Windows 95 16-bit modules (testdata/): LZEXPAND.DLL (a library with 12 segments,
 // relocations of every use, imported and exported names) and CHARMAP.EXE (resources).
 //
 // Behaviour pinned here: an alignment shift whose result does not fit 63 bits is a FormatError;

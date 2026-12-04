@@ -7,7 +7,7 @@
 //     m68k::RunResult r = m68k::run(bus, entry, {.d = {...}});   // call a function as JSR would: run to its RTS
 //     cb::emulate::Run record = m68k::record(r);       // the one run record the judge compares
 //
-// Every instruction cb/decompile/m68k decodes, read from it (each decoded instruction is cached by address, and is not
+// Every instruction decompile/m68k decodes, read from it (each decoded instruction is cached by address, and is not
 // decoded again if the code under it changes: a function is run as it was loaded). Flags as the 68000 sets them -- X N Z V
 // C, with X following C where the manual says, ADDX/SUBX/NEGX/ABCD/SBCD/NBCD leaving Z set only if it was and the
 // result is zero, DIVU/DIVS overflow leaving the destination alone and setting V -- and addresses 24 bits wide. A byte

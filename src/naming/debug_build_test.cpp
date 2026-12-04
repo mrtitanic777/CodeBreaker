@@ -1,5 +1,5 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of cb/symbols/debug_build on the real 16-bit module LZEXPAND.DLL (formats/testdata) with the listings of its segments 1 and 2 that the
+// Tests of symbols/debug_build on the real 16-bit module LZEXPAND.DLL (formats/testdata) with the listings of its segments 1 and 2 that the
 // segment module's tests carry (source/ne_asm/testdata/scenario_a.rows, scenario_b.rows: canned, as objdump would print them, so objdump is not
 // needed). One module stands in for both the retail binary and its debug build, with a .MAP written here, which is exactly the case the method
 // must get right: every signature matches itself. The guards are each taken on its own: the ambiguous signature, the export that owns a signature

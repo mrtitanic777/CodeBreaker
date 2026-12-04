@@ -1,6 +1,6 @@
 // analyze/package.hpp -- what can be worked out ABOUT a module, beside decompiling it: the area's overview.
 //
-// The analyses of cb/analyze, each a header and a source file of its own:
+// The analyses of analyze, each a header and a source file of its own:
 //
 //     image.hpp       a module as the analyses see it: its bytes at their addresses, its functions decoded by
 //                     following the code, its imports (built from the format readers; the decoder is native.hpp)

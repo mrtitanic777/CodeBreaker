@@ -1,4 +1,4 @@
-// Tests of cb/base/cache_command: `codebreaker cache`, against the text printed for an empty state folder (cache_max_gb 1.5),
+// Tests of base/cache_command: `codebreaker cache`, against the text printed for an empty state folder (cache_max_gb 1.5),
 // and on a cache with something in it.
 #include "base/cache_command.hpp"
 

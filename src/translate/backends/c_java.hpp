@@ -1,7 +1,7 @@
 // translate/backends/c_java.hpp -- C out for Java programs (docs/design/translator.md, "Java as C"), beside backends/c (which writes
 // the decompiler's C).
 //
-// A whole Java program from L2 as C11 on the runtime codebreaker/translate/runtime/c (jrt.h, jrt.c), in the faithful tier of the
+// A whole Java program from L2 as C11 on the runtime config/translate/runtime/c (jrt.h, jrt.c), in the faithful tier of the
 // design's table. The files mirror the Java program's: for each top-level class Foo (in the folder of its package) a Foo.h, with its
 // struct, function table and the declarations the other files call, and a Foo.c, with its code and static data; the classes nested in
 // Foo (and its local and anonymous ones) stay with it. jprogram.h holds what all of them share (a typedef for each class, the string

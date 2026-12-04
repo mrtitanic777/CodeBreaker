@@ -1,4 +1,4 @@
-// Tests of cb/formats/xbox/crypto/format_key.hpp: the array source for keys of every size around the line width, and the
+// Tests of formats/xbox/crypto/format_key.hpp: the array source for keys of every size around the line width, and the
 // tool's files.
 //
 // Behaviour pinned here: the guarded `typedef unsigned char BYTE` ends with a semicolon (so the header compiles

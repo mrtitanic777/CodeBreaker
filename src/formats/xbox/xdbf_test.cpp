@@ -1,4 +1,4 @@
-// Tests of cb/formats/xbox/xdbf.hpp. The inputs are built for the purpose (a gamer-profile unlock); the expected lines are the recorded
+// Tests of formats/xbox/xdbf.hpp. The inputs are built for the purpose (a gamer-profile unlock); the expected lines are the recorded
 // answers for the same bytes (testdata/assets/make_asset_goldens makes them), and the file the test builds
 // itself is checked against the facts it should have.
 //

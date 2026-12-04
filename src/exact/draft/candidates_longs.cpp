@@ -1,5 +1,5 @@
 // The longs the model's words make: two words the code takes as one, a function that returns dx:ax, the compiler's
-// ladder of a long compare, and a register given the place of a local. Part of cb/exact/draft/candidates.hpp.
+// ladder of a long compare, and a register given the place of a local. Part of exact/draft/candidates.hpp.
 #include <algorithm>
 #include <format>
 #include <map>

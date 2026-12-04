@@ -828,7 +828,7 @@ cli::Command command(const Services& services) {
     c.summary = "run an original and its port on the same inputs and compare what each shows and writes";
     c.area = "Port";
     c.description =
-        "CASES is a cases file (see cb/port/verify.hpp): the original, the port, the inputs and the cases. Each case\n"
+        "CASES is a cases file (see port/verify.hpp): the original, the port, the inputs and the cases. Each case\n"
         "runs both in folders of their own; the console, the exit code and every file left behind are compared.";
     c.params = {cli::Positional{"cases", "the cases file (CASES.json)"},
                 cli::Option{"--report", "", "write the report here (markdown) instead of printing it", cli::Arg::Value, "FILE"},

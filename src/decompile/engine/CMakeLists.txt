@@ -1,4 +1,4 @@
-# cb/decompile/engine: CodeBreaker's decompiler engine -- decompiler.cc and pcodecheck.cc (ours) around the decompiler core
+# decompile/engine: CodeBreaker's decompiler engine -- decompiler.cc and pcodecheck.cc (ours) around the decompiler core
 # in core/ (C++, Apache-2.0 -- see core/LICENSE and core/NOTICE; CodeBreaker's fork, docs/design/decompiler-fork.md), and the
 # language files in languages/. Part of src's one build (included from cb/CMakeLists.txt):
 #
@@ -37,7 +37,7 @@ target_compile_definitions(cb_decompiler PUBLIC NO_GZIP _CRT_SECURE_NO_WARNINGS)
 if(WIN32)
   target_compile_definitions(cb_decompiler PUBLIC _WINDOWS WINDOWS)
 endif()
-target_link_libraries(cb_decompiler PUBLIC cb_zlib)   # (the zlib of cb/third_party/zlib)
+target_link_libraries(cb_decompiler PUBLIC cb_zlib)   # (the zlib of third_party/zlib)
 if(MSVC)
   target_compile_options(cb_decompiler PRIVATE /w /EHsc /bigobj)
 else()

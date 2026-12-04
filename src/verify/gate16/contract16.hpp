@@ -14,7 +14,7 @@
 // segment, the functions' names, the description's text). Describing a module is the describer's work and is kept by
 // whoever runs it (a module's description is the same for every build of it); this module only reads what it says.
 //
-// The 16-bit instruction decoder is the platforms' (cb/platforms/decoder.hpp); an engine is not shared between
+// The 16-bit instruction decoder is the platforms' (platforms/decoder.hpp); an engine is not shared between
 // threads, so `calls` takes the caller's.
 #pragma once
 

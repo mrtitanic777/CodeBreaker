@@ -4,13 +4,13 @@
 //     ProbeOptions options;  options.function = Ordinal{7};  options.args = {1, 2};
 //     Trace16 t = runner.probe("lzexpand.dll", options);
 //     t.ending, t.ax, t.dx_ax, t.imports_hit, t.observed.path, t.observed.mem_writes ...
-//     emulate::Run run = record(t);                      // the one run record the judge compares (cb/emulate/run.hpp)
+//     emulate::Run run = record(t);                      // the one run record the judge compares (emulate/run.hpp)
 //
 // The module's segments are laid out behind selectors of their own, each in a 64K window of one Unicorn engine, with their
 // relocations applied; every import is a far address in a segment of landing places, so a call to Windows is seen, named, and
 // returned from with the arguments it was given. The function is entered the way it is really called (far, or near with a
 // return offset only), with its arguments pushed left to right (Pascal). Memory and the instruction stream are kept by the
-// 16-bit recorder (cb/emulate/native_win16); the events it hands up -- an import entered, a callee that is not run, an interrupt
+// 16-bit recorder (emulate/native_win16); the events it hands up -- an import entered, a callee that is not run, an interrupt
 // -- are this module's. What a run did is judged in verify/lanes/win16.
 //
 // `trace` runs the function under an environment the caller models call by call (the `import_stub`); `probe` runs it under the
@@ -328,8 +328,7 @@ struct Environment {
     ModelLookup models;
     // The bytes of arguments a Windows function removes, by the name a hit gives ("USER.@171"); empty: not known.
     std::function<std::optional<std::uint32_t>(std::string_view api)> argument_bytes;
-    // A new 32-bit x86 engine; empty: cb/core's Unicorn. A host whose recorder was pointed at another copy of the library makes its
-    // engines from that copy.
+    // A new 32-bit x86 engine; empty: core's Unicorn.
     std::function<std::unique_ptr<core16::Uc>()> open_engine;
 };
 

@@ -1,5 +1,5 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of cb/source/commands: that every tool of the `vxd` and `ne-asm` commands is wired, that a command made from
+// Tests of source/commands: that every tool of the `vxd` and `ne-asm` commands is wired, that a command made from
 // the settings does nothing until it runs, and the commands that need no tool of the machine. The commands run on real inputs in the
 // report of the change (cb_source_commands).
 #include "engine/source_commands.hpp"

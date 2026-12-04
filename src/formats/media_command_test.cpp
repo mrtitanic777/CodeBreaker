@@ -1,4 +1,4 @@
-// Tests of the `media` command (cb/formats/media.hpp's `command`) against what `codebreaker media ...` printed and wrote for the same
+// Tests of the `media` command (formats/media.hpp's `command`) against what `codebreaker media ...` printed and wrote for the same
 // images (testdata/media_cmd/*: the listing text with `exit=N`, and a manifest of each folder it
 // extracted).
 #include <string>

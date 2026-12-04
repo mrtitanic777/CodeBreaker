@@ -18,7 +18,7 @@
 // The wire is the one service.hpp's Client speaks and the terminal interface's client speaks: HTTP+JSON.
 //
 //     GET  /ping   -> {pid, port, root, state, started, idle_minutes, idle_for, calls, busy, jobs, stale}
-//     POST /call   {"name": N, "args": {...}, "owner": CLIENT} -> {"value": ...} or {"error": text, "kind": ValueError|OSError|LookupError|...}
+//     POST /call   {"name": N, "args": {...}, "owner": CLIENT} -> {"value": ...} or {"error": text, "kind": UsageError|IoError|NoSuchCall|...}
 //                  N is a call of the Service (functions, store.overview, store.latest, jobs.*, cli) or mcp.<tool>, any tool of the MCP server;
 //                  `owner` is whose jobs a job started is
 //     POST /stop   -> {"stopping": true}; it stops its jobs and exits

@@ -1,5 +1,5 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of cb/source/vxd/disassembly on the real Windows 95 drivers of formats/testdata (splitter.vxd, srammtd.vxd, bios.vxd). The
+// Tests of source/vxd/disassembly on the real Windows 95 drivers of formats/testdata (splitter.vxd, srammtd.vxd, bios.vxd). The
 // goldens (testdata/splitter.asm.golden, srammtd.asm.golden) are the recorded listings for the first two, with the
 // DDK's names: the tables below are the services those listings name (the DDK is not in the repository). The
 // counts (instructions, code bytes, labels, tables, the service table, the check of every byte) are recorded from a harness

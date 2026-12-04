@@ -1,5 +1,5 @@
 // cb-unity: alone
-// The POSIX implementation of cb/core/dynlib.hpp (dlopen).
+// The POSIX implementation of core/dynlib.hpp (dlopen).
 #ifndef _WIN32
 
 #include <dlfcn.h>

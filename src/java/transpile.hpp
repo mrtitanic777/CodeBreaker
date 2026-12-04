@@ -103,7 +103,7 @@ struct Options {
     // The class names to treat as C++ value types; none: the target profile's.
     std::optional<typemap::NameSet> value_types;
     bool write_report = true;
-    // Write the real hand-written platform layer (docs/platform/reference: the GL->D3D9 emulator, audio, input, sockets) instead of the
+    // Write the real hand-written platform layer (config/java/platform/reference: the GL->D3D9 emulator, audio, input, sockets) instead of the
     // no-op stubs. The 360 and the PC (SDL2/OpenGL) targets always get it.
     bool platform_refs = false;
     std::optional<std::filesystem::path> sdk_override;     // an explicit SDK root, else auto-detected

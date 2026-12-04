@@ -18,7 +18,7 @@
 //   * seeds -- addresses the caller already knows are called indirectly (from a run), whose own callees are then followed
 //     like any other's.
 //
-// The image is given as `Image`, what discovery reads of it (cb/formats/powerpc_image makes one; a .xex is read through
+// The image is given as `Image`, what discovery reads of it (formats/powerpc_image makes one; a .xex is read through
 // its basefile), so this module does not depend on the reader.
 #pragma once
 

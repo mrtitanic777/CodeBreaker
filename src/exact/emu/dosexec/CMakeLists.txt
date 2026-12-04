@@ -1,4 +1,4 @@
-# cb/exact/emu/dosexec: the DOS executive -- a DOS program loaded and run on Unicorn (INT 20h/21h, EXEC, the memory arena,
+# exact/emu/dosexec: the DOS executive -- a DOS program loaded and run on Unicorn (INT 20h/21h, EXEC, the memory arena,
 # a DPMI host) -- built as the library cb_dosexec, part of src's one build (included from cb/CMakeLists.txt).
 # cb::exact::emu::dos::Executive calls its C interface (cbdos.h) in-process. It calls Win32 directly (the Unicorn it is
 # handed is loaded with LoadLibraryW), so it is built on Windows only; elsewhere the executive says it is not there.

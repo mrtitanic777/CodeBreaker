@@ -18,7 +18,7 @@
 // cannot say (a jump out of it, a return in its middle, a fix-up it cannot name) is left as the decompiler wrote
 // it: whole_body answers with a NotAsmBody that says why.
 //
-// The instructions come from Capstone (the prebuilt capstone.dll, cb/core/capstone_api): decode16() is the 16-bit
+// The instructions come from Capstone (the prebuilt capstone.dll, core/capstone_api): decode16() is the 16-bit
 // decoder with details; whole_body takes another decoder when the instructions are already at hand.
 #pragma once
 

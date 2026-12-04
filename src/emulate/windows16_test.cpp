@@ -1,4 +1,4 @@
-// Tests of cb/emulate/windows16: the descriptors and the layout; real 16-bit Windows modules (LZEXPAND, VER, COMM.DRV) run through
+// Tests of emulate/windows16: the descriptors and the layout; real 16-bit Windows modules (LZEXPAND, VER, COMM.DRV) run through
 // the Runner and compared, case by case, with the recorded results of the same calls (testdata/windows16.golden.json); the stand-ins, the heap, the errors.
 //
 // Design notes: (a) the code-base table belongs to the run, not the recorded call. (b) A relocation whose place lies outside

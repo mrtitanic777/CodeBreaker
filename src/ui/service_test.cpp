@@ -15,8 +15,8 @@
 #include "core/text.hpp"
 
 // Design notes:
-//   * errors are cb::Error types (UsageError for ValueError, IoError for OSError, NoSuchCall for LookupError); the
-//     wire still says ValueError / OSError / LookupError;
+//   * errors are cb::Error types, and the wire names the three a caller acts on by their class: UsageError, IoError and NoSuchCall
+//     (a subclass by its base: a NotFoundError is an IoError);
 //   * a call's owner is an argument of the call; only a tool that starts a job asks whom the call is answered for (AnsweringFor, set by the
 //     server around one tool's call);
 //   * the client's state (the service found last, when it was looked for) is a ServiceLink's, not module globals;
@@ -235,9 +235,9 @@ CB_TEST("ui.service.a_call_by_name_is_answered_and_its_failures_are_said", [] {
     CB_CHECK_EQ(ok.at("value").at("owner").get<std::string>(), "pid-7");
 
     const Json no = service.answer_call({{"name", "nothing"}, {"args", Json::object()}});
-    CB_CHECK_EQ(no.at("kind").get<std::string>(), "LookupError");
-    CB_CHECK_EQ(service.answer_call({{"name", "bad"}}).at("kind").get<std::string>(), "ValueError");
-    CB_CHECK_EQ(service.answer_call({{"name", "files"}}).at("kind").get<std::string>(), "OSError");
+    CB_CHECK_EQ(no.at("kind").get<std::string>(), "NoSuchCall");
+    CB_CHECK_EQ(service.answer_call({{"name", "bad"}}).at("kind").get<std::string>(), "UsageError");
+    CB_CHECK_EQ(service.answer_call({{"name", "files"}}).at("kind").get<std::string>(), "IoError");
     const Json boom = service.answer_call({{"name", "boom"}});
     CB_CHECK_EQ(boom.at("kind").get<std::string>(), "FormatError");
     CB_CHECK(boom.at("error").get<std::string>().find("bad") != std::string::npos);

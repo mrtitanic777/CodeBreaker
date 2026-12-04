@@ -1,5 +1,5 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of cb/source/vxd/masm. The text of one instruction, the body of an object and the repair loop are checked on a recovery made by
+// Tests of source/vxd/masm. The text of one instruction, the body of an object and the repair loop are checked on a recovery made by
 // hand (instructions, labels and bytes written out below over the object table of the real driver splitter.vxd: the expected text was
 // worked out from the emission rules, not recorded from a run); the assemblers are stand-ins that read the MASM text the module writes
 // (a perfect one, and one whose encoding of a chosen instruction is a byte longer than the original's, as MASM's is where it re-encodes),

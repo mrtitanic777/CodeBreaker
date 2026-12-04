@@ -7,7 +7,7 @@
 //     arm::RunResult r = arm::run(bus, entry, {.a = {1, 2, 3, 4}});   // call a function as BL would: run to its return
 //     cb::emulate::Run record = arm::record(r);      // the one run record the judge compares
 //
-// Every instruction cb/decompile/arm decodes, in both states: the condition codes and the shifter's carry, the flags of the arithmetic
+// Every instruction decompile/arm decodes, in both states: the condition codes and the shifter's carry, the flags of the arithmetic
 // (N Z C V), MUL and the long multiplies, the loads and stores of every size with their quirks (a misaligned word load rotates, a
 // misaligned halfword load rotates, a misaligned LDRSH is an LDRSB, stores align down), LDM and STM in all four modes with writeback and
 // the base in the list, SWP, B BL BX with the state switch, MRS and MSR with the banked registers of the seven modes (r13 and r14 of

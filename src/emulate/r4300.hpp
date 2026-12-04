@@ -7,7 +7,7 @@
 //     r4300::RunResult r = r4300::run(bus, entry, {.a = {1, 2, 3, 4}});   // call a function as JAL would: run to its return
 //     cb::emulate::Run record = r4300::record(r);        // the one run record the judge compares
 //
-// Every instruction cb/decompile/mips decodes for the R4300 variant, as user-mode programs run them: the 64-bit registers (every 32-bit
+// Every instruction decompile/mips decodes for the R4300 variant, as user-mode programs run them: the 64-bit registers (every 32-bit
 // operation sign-extends its result to 64 bits), the doubleword loads, stores and arithmetic, LL/SC, the unaligned loads and stores (big-endian),
 // branch likely (the delay slot is skipped when the branch is not taken), the traps, MULT/DIV in 32 and 64 bits, COP0 (the registers, the
 // TLB with its page sizes, TLBR TLBWI TLBWR TLBP, ERET), and the FPU: single and double (and the integer conversions), with the status

@@ -1,4 +1,4 @@
-// Tests of cb/formats/xbox/crypto/nand_tool.hpp. The ECC values were computed once and checked against the
+// Tests of formats/xbox/crypto/nand_tool.hpp. The ECC values were computed once and checked against the
 // one property real flash has: an erased page (every data and spare byte 0xFF) carries an all-ones ECC, so its spare stays 0xFF.
 //
 // Behaviour pinned here:

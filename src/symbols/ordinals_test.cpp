@@ -1,4 +1,4 @@
-// Tests of cb/symbols/ordinals. The naming rules run over a stand-in for the corpus (ModuleExports) so that the
+// Tests of symbols/ordinals. The naming rules run over a stand-in for the corpus (ModuleExports) so that the
 // expected answers are plain; the library readers run over real files of the SDK and DDK (testdata/ordinals: two
 // 16-bit import libraries, a 32-bit one, a definition file), their expected names being those read from the same files.
 // The readers were also run over all 597 .lib and .def files of the reference folder (227 name something).

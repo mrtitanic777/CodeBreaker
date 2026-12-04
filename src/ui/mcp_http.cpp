@@ -110,7 +110,7 @@ const char* reason(int s) {
 }
 
 std::string wire(const Reply& r) {
-    std::string o = std::format("HTTP/1.1 {} {}\r\ndate: {}\r\nserver: uvicorn\r\n", r.status, reason(r.status), http_date());
+    std::string o = std::format("HTTP/1.1 {} {}\r\ndate: {}\r\n", r.status, reason(r.status), http_date());
     for (const auto& [k, v] : r.headers) o += k + ": " + v + "\r\n";
     if (r.chunked) o += std::format("transfer-encoding: chunked\r\n\r\n{:x}\r\n{}\r\n0\r\n\r\n", r.body.size(), r.body);
     else o += std::format("content-length: {}\r\n\r\n{}", r.body.size(), r.body);

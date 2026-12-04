@@ -1,4 +1,4 @@
-// Tests of cb/formats/xbox/crypto/mem_crypto.hpp against recorded values for the same inputs.
+// Tests of formats/xbox/crypto/mem_crypto.hpp against recorded values for the same inputs.
 // The expected values below were made on a synthetic 0x40000-byte image (byte i = i*7 + (i>>8)*13) with the
 // keys 00..0f, 10..1f, 20..2f, and the digest of the long ones.
 //

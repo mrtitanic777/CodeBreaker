@@ -1,4 +1,4 @@
-// Tests of cb/decompile/c_text.hpp. The module's own work -- the decisions it makes over a whole module -- is tested with stand-ins for what
+// Tests of decompile/c_text.hpp. The module's own work -- the decisions it makes over a whole module -- is tested with stand-ins for what
 // it asks of the rest (the decompiler, the symbol tables, the L2 library) that answer what the original was given: a 32-bit module with
 // its globals, structure, imports and a function that takes its argument in ECX; a PowerPC image; and a real 16-bit module (LZEXPAND.DLL,
 // described by the real describer) made compilable with every function "decompiled" by a stand-in.

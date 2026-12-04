@@ -1,4 +1,4 @@
-// Tests of cb/source/dos_program: reading a built MZ file as it loads, and the loop's first round with no assembler to hand (the
+// Tests of source/dos_program: reading a built MZ file as it loads, and the loop's first round with no assembler to hand (the
 // rounds with OpenWatcom's wasm and wlink are what `codebreaker dos-source` runs; they are not run here).
 //
 // Design notes:

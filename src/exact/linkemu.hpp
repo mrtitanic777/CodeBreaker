@@ -14,7 +14,7 @@
 //                  the code's or DGROUP's), the segments as far as there is data, the checksum that makes the file's
 //                  words add up to FFFF.
 //
-// The inputs are objects already read (cb/exact/object.hpp: an OMF module or a Version 7 a.out). A failure of the
+// The inputs are objects already read (exact/object.hpp: an OMF module or a Version 7 a.out). A failure of the
 // link itself (a name defined twice, a name nothing defines, a communal variable SYMBOLS has no place for) is a
 // ToolError of tool "link24": the emulated linker is the tool that failed.
 #pragma once

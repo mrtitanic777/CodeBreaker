@@ -13,7 +13,7 @@
 //   * `Result::same()` is the module coming back (all five checks), not a share of bytes equal outside the patched
 //     places;
 //   * the service names come from the caller (ServiceLabel), not from a table the module reads itself;
-//   * errors are the types of cb/core/error.hpp; the files are written as Latin-1 with CRLF.
+//   * errors are the types of core/error.hpp; the files are written as Latin-1 with CRLF.
 
 #include "source/driver_writer.hpp"
 

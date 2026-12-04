@@ -1,4 +1,4 @@
-// Tests of cb/symbols/cpp_eh on decompile/testdata/native_cpp/errors_x86_Od.exe and errors_x86_O2.exe (errors.cpp beside them): main has one
+// Tests of symbols/cpp_eh on decompile/testdata/native_cpp/errors_x86_Od.exe and errors_x86_O2.exe (errors.cpp beside them): main has one
 // try block with three handlers -- std::invalid_argument, std::exception and Fault, each by reference -- and nothing else catches.
 #include "symbols/cpp_eh.hpp"
 

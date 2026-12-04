@@ -1,4 +1,4 @@
-// Tests of cb/store/knowledge_bodies: the body store over the knowledge base -- what is recorded for a module reads back, a name given to a body
+// Tests of store/knowledge_bodies: the body store over the knowledge base -- what is recorded for a module reads back, a name given to a body
 // holds in every module that has the body, and the counts of what the modules share.
 #include "store/knowledge_bodies.hpp"
 

@@ -1,6 +1,6 @@
 // invert/msvc2.hpp -- the Microsoft C/C++ 2.0 (32-bit, the Windows 95 build's C2.EXE) code generator, forward and inverse.
 //
-//     emit      a construct (cb/invert/term.hpp) -> the exact bytes `/O1 /Oy-` gives for it, or none for a construct outside the modelled class
+//     emit      a construct (invert/term.hpp) -> the exact bytes `/O1 /Oy-` gives for it, or none for a construct outside the modelled class
 //     to_c      the C a construct stands for (what the self-test hands the compiler)
 //     invert    the bytes of a function -> the construct and C that give them back: the inverse proposes candidates from the codegen templates and
 //               accepts one only when `emit` reproduces the bytes (the places a linker fills in -- call targets, global addresses -- left out), so

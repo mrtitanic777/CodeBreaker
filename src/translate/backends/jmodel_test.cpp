@@ -1,4 +1,4 @@
-// Tests of cb/translate/backends/jmodel: the object model of a Java program, on a program built the way the Java front end
+// Tests of translate/backends/jmodel: the object model of a Java program, on a program built the way the Java front end
 // builds one (resolved symbols, typed expressions) -- the classes below, in package p:
 //
 //     interface Shape { double area(); }                       class Circle implements Shape { double area() {..} }

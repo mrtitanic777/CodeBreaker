@@ -1,4 +1,4 @@
-// Tests of cb/decompile/decompiler.hpp. The native program is stood in for by cb_fake_decompiler.exe (decompile/fake_decompiler_main.cpp), which
+// Tests of decompile/decompiler.hpp. The native program is stood in for by cb_fake_decompiler.exe (decompile/fake_decompiler_main.cpp), which
 // reads the description as the real one does and writes the blocks, notes and bodies the real one writes -- and, when told to, dies on a
 // function, fails on one, or writes the notes. The L2 library is stood in for by a function that answers as the real one does (a text and the
 // facts it found; a decline; an error). What is asked of the rest of CodeBreaker (`Environment`) is answered with nothing.

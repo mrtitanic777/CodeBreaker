@@ -1,4 +1,4 @@
-// Tests of cb/port/c_source: the scanners of old C. The expected values were reviewed by hand.
+// Tests of port/c_source: the scanners of old C. The expected values were reviewed by hand.
 #include "port/c_source.hpp"
 
 #include "base/ctext.hpp"

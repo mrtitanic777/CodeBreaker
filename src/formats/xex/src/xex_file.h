@@ -117,7 +117,6 @@ public:
     const std::vector<Resource>&      resources()        const { return resources_; }
 
     // --- convenience predicates ---
-    bool is_retail()     const;     // machine format
     bool is_encrypted()  const { return encryption_.value_or(kEncNone) != kEncNone; }
     bool is_compressed() const { return compression_.value_or(kCompNone) == kCompNormal; }
 

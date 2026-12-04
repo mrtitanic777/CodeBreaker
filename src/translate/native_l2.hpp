@@ -10,7 +10,7 @@
 //     std::string c = lib.function(doc, moved);                   // C text of one L2 function document
 //     ModuleNames names = lib.module_names32(doc);
 //
-// A document is L2 JSON (cb/translate/l2.hpp writes and reads it as typed nodes; the entry points take it as the `Json` it
+// A document is L2 JSON (translate/l2.hpp writes and reads it as typed nodes; the entry points take it as the `Json` it
 // is). What JSON has no word for, the entries say tagged: a tuple as {"$t": [...]}, a set as {"$s": [...]}, a dict with keys
 // that are not text as {"$d": [[key, value], ...]}, a float that is not finite as {"$f": "nan"}. The facts a function is
 // written with and the plans the module planners answer are made of those (a record of text, numbers, tuples and dicts of

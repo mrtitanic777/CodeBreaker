@@ -121,7 +121,7 @@ std::string file_kind(const std::string& rel) {   // "built" (made by a build, o
     return ext == ".md" || ext == ".txt" ? "notes" : "source";
 }
 
-Json read_json_or_empty(const sfs::path& p) {   // (except (OSError, ValueError): {})
+Json read_json_or_empty(const sfs::path& p) {   // (a file that cannot be read or parsed: {})
     try {
         return json::load(p);
     } catch (const Error&) {

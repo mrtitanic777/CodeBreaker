@@ -7,7 +7,7 @@
 //     mips::RunResult r = mips::run(bus, entry, {.a = {1, 2, 3, 4}});   // call a function as JAL would: run to its return
 //     cb::emulate::Run record = mips::record(r);         // the one run record the judge compares
 //
-// Every instruction cb/decompile/mips decodes. The GTE's registers move (MFC2 CFC2 MTC2 CTC2 LWC2 SWC2) and its commands that need no
+// Every instruction decompile/mips decodes. The GTE's registers move (MFC2 CFC2 MTC2 CTC2 LWC2 SWC2) and its commands that need no
 // division run (NCLIP AVSZ3 AVSZ4 SQR OP GPF GPL MVMVA, with the MAC and IR saturation and FLAG bits); RTPS RTPT and the colour commands
 // (NCS NCT NCDS NCDT NCCS NCCT CC CDP DCPL DPCS DPCT INTPL) end the run with "not run" until they are written. It runs as the R3000A does:
 //

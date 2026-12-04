@@ -5,7 +5,7 @@
 // Each is a function of `Services`; the tools page, cut and combine the documents these make (mcp_tools.cpp). The documents are the ones the tools show.
 //
 // Design notes:
-//   * the command table is the catalog of cb/app (a command's synopsis and summary);
+//   * the command table is the catalog of app (a command's synopsis and summary);
 //   * the version of the program is a fixed "3.0.0".
 #include <algorithm>
 #include <chrono>

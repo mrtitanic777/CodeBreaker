@@ -1,4 +1,4 @@
-// Tests of cb/build/asm16.hpp on LZEXPAND.DLL, a real Windows 95 16-bit module (formats/testdata/lzexpand.dll). The golden
+// Tests of build/asm16.hpp on LZEXPAND.DLL, a real Windows 95 16-bit module (formats/testdata/lzexpand.dll). The golden
 // texts in testdata/ were recorded on the same functions and read over by hand: the segment's
 // instructions, the places the loader fixes written as symbols, the labels where a jump goes.
 #include "build/asm16.hpp"

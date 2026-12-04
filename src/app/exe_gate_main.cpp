@@ -7,7 +7,7 @@
 //
 //   --exe-root the checkout the program belongs to, when --exe is a wrapper (its paths are printed as <root>)
 //   --exe      the program (default: <repo>/build/codebreaker.exe)
-//   --repo     where inputs and cases live (default: the folder above native/, found from the current directory)
+//   --repo     where inputs and cases live (default: the folder holding src/CMakeLists.txt, found from the current directory)
 //   --cases    default <repo>/tests/exe_gate/cases.txt        --golden  default <repo>/tests/exe_gate/golden
 //   --corpus   the corpus files (default: the CB_CORPUS environment variable, else the "corpus" of the work folder that
 //              <repo>/settings.json names: its codebreaker.json, relative to it);

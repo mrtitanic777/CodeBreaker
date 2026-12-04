@@ -1,4 +1,4 @@
-// Tests of `codebreaker xna` complete (cb/xna/command.hpp), on a real XNA game: Arcadecraft's package under C:/Nexia360/Games (skipped when it,
+// Tests of `codebreaker xna` complete (xna/command.hpp), on a real XNA game: Arcadecraft's package under C:/Nexia360/Games (skipped when it,
 // ILSpy's command line or the settings' de4dot are not on this machine), against the recorded output of the same game
 // (testdata/command/):
 //   arcadecraft_content.tsv       one line per converted .xnb (740 of them: 442 textures, 6 fonts, 3 effects, 289 other), sorted: path, platform, kind,

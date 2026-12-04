@@ -1,4 +1,4 @@
-// The Windows implementation of cb/core/file_lock.hpp (LockFileEx on a byte far past the holder text).
+// The Windows implementation of core/file_lock.hpp (LockFileEx on a byte far past the holder text).
 #ifdef _WIN32
 #include "core/file_lock.hpp"
 

@@ -1,6 +1,6 @@
 // translate/backends/cpp03.hpp -- the translator's C++03 back end: method bodies, constructors and initialisers from the IR.
 //
-// The Java converter (cb/java) writes the declarations: headers, signatures, fields. This back end writes every body from the
+// The Java converter (java) writes the declarations: headers, signatures, fields. This back end writes every body from the
 // typed tree, in the converter's conventions -- its TypeResolver decides pointer or value, `s_` names statics, arrays are
 // JArray<T>, Strings JavaString (a char per byte), concatenation JCat -- so a body fits the declarations it is written into.
 // `Bodies` is the converter's `emit::source::BodySource`: the source emitter asks it per member.

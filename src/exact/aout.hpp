@@ -1,5 +1,5 @@
 // exact/aout.hpp -- a Version 7 a.out object file for the 8086 (XENIX's C compiler), read into the same record
-// an OMF module gives (cb/exact/object.hpp).
+// an OMF module gives (exact/object.hpp).
 //
 // The file: 16 bytes of header (0407h/0107h magic, text, data, bss and symbol sizes, the entry, a word, and whether
 // there is relocation), the text, the data, then - unless the last header word says none - one relocation word for

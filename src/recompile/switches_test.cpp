@@ -1,4 +1,4 @@
-// Tests of cb/recompile/switches: hand-made code (the shapes the symbolic scan classifies, and the ways it gives up),
+// Tests of recompile/switches: hand-made code (the shapes the symbolic scan classifies, and the ways it gives up),
 // the XenonRecomp file it writes, and real tables of Minecraft's Xbox 360 image (testdata/switch_samples.txt, with
 // what the original produced on exactly those bytes).
 

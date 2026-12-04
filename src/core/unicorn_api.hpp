@@ -4,7 +4,7 @@
 // table of typed function pointers, one per function CodeBreaker calls. The types come from the real
 // <unicorn/unicorn.h> (src/third_party/include, Unicorn 2.1.4), so a call through the table is checked
 // against the C declaration. This header pulls in the Unicorn headers: it is included only by the emulator
-// wrapper in cb/emulate, never by a module's public header (docs/development/cpp-guide.md, section 13).
+// wrapper in emulate, never by a module's public header (docs/development/cpp-guide.md, section 13).
 //
 //     const auto& uc = cb::emu::unicorn::api();
 //     uc_engine* engine = nullptr;

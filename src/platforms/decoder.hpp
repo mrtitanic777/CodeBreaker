@@ -10,7 +10,7 @@
 //     cs.each(code, 0x1000, 0, [&](const cs_insn& c) { ...; return true; });   // Capstone's own records, for detail
 //
 // `disasm` stops at the first byte Capstone cannot decode. Capstone's records (`cs_insn`) are
-// only named here, not defined: a caller that reads them includes cb/core/capstone_api.hpp.
+// only named here, not defined: a caller that reads them includes core/capstone_api.hpp.
 #pragma once
 
 #include <array>
@@ -72,7 +72,7 @@ public:
     // `visit` returns false to stop. The records live until each() returns.
     void each(ByteView code, std::uint64_t address, std::size_t count, const std::function<bool(const cs_insn&)>& visit) const;
 
-    // Capstone's own handle (csh), for a caller that has to call Capstone itself (cb/core/capstone_api.hpp) on this engine.
+    // Capstone's own handle (csh), for a caller that has to call Capstone itself (core/capstone_api.hpp) on this engine.
     std::uintptr_t native_handle() const { return handle_; }
     // Capstone's name of a register, or nullptr for a number it does not know.
     const char* register_name(std::uint32_t reg) const;

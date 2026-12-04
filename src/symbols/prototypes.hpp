@@ -18,7 +18,7 @@
 //
 // Reading the headers (`read_headers`) is the slow part; the caller keeps what it makes in the knowledge base (platforms
 // win32 and win16, kind "prototype"), made again when `stamp()` of the folders changes. A PrototypeTable answers from
-// what it was given and says to the knowledge reads what it looked up (cb/knowledge/reads.hpp).
+// what it was given and says to the knowledge reads what it looked up (knowledge/reads.hpp).
 #pragma once
 
 #include <cstdint>

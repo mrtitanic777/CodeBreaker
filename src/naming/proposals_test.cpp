@@ -1,4 +1,4 @@
-// Tests of cb/symbols/proposals (the rules, over evidence made here) and of the proposal store over the knowledge base.
+// Tests of symbols/proposals (the rules, over evidence made here) and of the proposal store over the knowledge base.
 #include "naming/proposals.hpp"
 
 #include "core/fs.hpp"
