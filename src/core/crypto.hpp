@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -55,6 +56,31 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
+
+// HMAC (RFC 2104) of the concatenation of `parts` under `key`, with the digest `algorithm`. A key longer than the
+// algorithm's block (64 bytes; 128 for SHA-512) is hashed first, a shorter one zero-padded.
+Bytes hmac(Hasher::Algorithm algorithm, ByteView key, std::span<const ByteView> parts);
+Sha1Digest hmac_sha1(ByteView key, ByteView data);
+
+// ---- RC4 --------------------------------------------------------------------------------------------------------------
+
+// The RC4 stream cipher: one keystream, continued across calls (encrypting and decrypting are the same operation).
+// The key is 1 to 256 bytes (UsageError otherwise).
+class Rc4 {
+public:
+    explicit Rc4(ByteView key);
+    // `data` XORed with the next bytes of the keystream, in place.
+    void apply(ByteSpan data);
+    // The same into a new buffer.
+    Bytes process(ByteView data);
+
+private:
+    std::array<std::uint8_t, 256> s_{};
+    std::uint8_t i_ = 0, j_ = 0;
+};
+
+// One-shot: the whole of `data` under a fresh RC4 of `key`.
+Bytes rc4(ByteView key, ByteView data);
 
 // ---- random bytes, block ciphers and RSA ------------------------------------------------------------------------------
 

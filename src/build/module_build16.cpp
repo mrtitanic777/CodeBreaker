@@ -795,9 +795,10 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
         r.headers = known.headers;
         for (const auto& [symbol, imported] : imports)
             if (const auto* ordinal = std::get_if<std::uint16_t>(&imported.which)) r.import_of[symbol] = std::format("{}.{}", text::upper(imported.module), *ordinal);
-        const nlohmann::json doc = nlohmann::json::parse(fs::read_text(c.folder / "module.l2.json"), nullptr, false);
+        Json doc;   // (null when the file is not JSON: no units then)
+        json::try_parse(fs::read_text(c.folder / "module.l2.json"), doc);
         if (doc.is_object() && doc.contains("units") && doc["units"].is_array()) {
-            for (const nlohmann::json& u : doc["units"]) {
+            for (const Json& u : doc["units"]) {
                 source_form::RecoveryInput::Unit unit;
                 unit.name = u.value("name", std::string());
                 if (const auto o = u.find("origin"); o != u.end() && o->is_object()) {

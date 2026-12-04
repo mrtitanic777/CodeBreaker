@@ -10,16 +10,13 @@
 #include "core/fs.hpp"
 #include "formats/probe.hpp"
 #include "core/text.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats::threedo {
 
 namespace {
 
 constexpr std::string_view kReader = "threedo";
-
-std::uint32_t be32(ByteView d, std::size_t at) {
-    return static_cast<std::uint32_t>(d[at]) << 24 | static_cast<std::uint32_t>(d[at + 1]) << 16 | static_cast<std::uint32_t>(d[at + 2]) << 8 | d[at + 3];
-}
 
 std::string text_of(ByteView d, std::size_t at, std::size_t length) {
     std::string s(reinterpret_cast<const char*>(d.data()) + at, length);

@@ -16,6 +16,7 @@
 #include <array>
 #include <numeric>
 
+#include "core/crypto.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/random_file.hpp"
@@ -31,17 +32,8 @@ std::filesystem::path media_data(const char* name) {
     return testing::data_path(std::string("formats/testdata/media/") + name);
 }
 
-std::uint32_t crc32(ByteView data) {
-    std::uint32_t crc = 0xFFFFFFFFu;
-    for (std::uint8_t b : data) {
-        crc ^= b;
-        for (int k = 0; k < 8; ++k) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1)));
-    }
-    return ~crc;
-}
-
 // "size/crc32" as the recording printed it.
-std::string sig(ByteView data) { return std::format("{}/{:08x}", data.size(), crc32(data)); }
+std::string sig(ByteView data) { return std::format("{}/{:08x}", data.size(), crypto::crc32(data)); }
 
 std::unique_ptr<media::Volume> only_volume(const std::filesystem::path& image, bool long_names = true) {
     auto all = media::volumes(image, long_names);

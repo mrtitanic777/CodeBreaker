@@ -8,6 +8,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "formats/probe.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats::n3ds {
 
@@ -15,10 +16,6 @@ namespace {
 
 constexpr std::string_view kReader = "n3ds";
 
-std::uint16_t le16(ByteView d, std::size_t at) { return static_cast<std::uint16_t>(d[at] | d[at + 1] << 8); }
-std::uint32_t le32(ByteView d, std::size_t at) {
-    return static_cast<std::uint32_t>(d[at]) | static_cast<std::uint32_t>(d[at + 1]) << 8 | static_cast<std::uint32_t>(d[at + 2]) << 16 | static_cast<std::uint32_t>(d[at + 3]) << 24;
-}
 std::uint32_t round_up(std::uint32_t v, std::uint32_t to) { return (v + to - 1) / to * to; }
 
 bool is_3dsx(ByteView head) { return head.size() >= 32 && head[0] == '3' && head[1] == 'D' && head[2] == 'S' && head[3] == 'X'; }

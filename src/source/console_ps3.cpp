@@ -31,6 +31,7 @@
 #include "formats/ps3.hpp"
 #include "platforms/decoder.hpp"
 #include "source/isa_ppc.hpp"
+#include "formats/read.hpp"
 
 namespace cb::source::console_writer::ps3_code {
 
@@ -44,10 +45,8 @@ constexpr iw::Spelling kLocal{"L_", 6};
 constexpr iw::Spelling kData{"D_", 6};
 constexpr std::uint16_t kVector = 0xFFFF;   // `Insn::row` of a word the table does not say that is still an instruction (VMX): its text is the disassembler's
 
-std::uint32_t be32(ByteView b, std::size_t at) {
-    return static_cast<std::uint32_t>(b[at]) << 24 | static_cast<std::uint32_t>(b[at + 1]) << 16 | static_cast<std::uint32_t>(b[at + 2]) << 8 | b[at + 3];
-}
-std::uint64_t be64(ByteView b, std::size_t at) { return static_cast<std::uint64_t>(be32(b, at)) << 32 | be32(b, at + 4); }
+using cb::formats::be32;
+using cb::formats::be64;
 
 bool ends_flow(const dp::Insn& insn) { return insn.flow == dp::Flow::Jump || insn.flow == dp::Flow::Return || insn.flow == dp::Flow::Indirect; }
 

@@ -11,6 +11,7 @@
 #include "core/log.hpp"
 #include "formats/media.hpp"
 #include "formats/xbox/gdf.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats::xbox::ciso {
 
@@ -22,11 +23,6 @@ constexpr std::uint32_t kCompressedBit = 0x80000000u;
 // a block is kept compressed only when it saves enough: CSO needs 12 bytes and a length word, CCI needs it under 2040
 constexpr std::size_t kCsoSaving = 12;
 constexpr std::size_t kCciLimit = 2040;
-
-std::uint32_t le32(ByteView b, std::size_t at) {
-    return b[at] | (b[at + 1] << 8) | (b[at + 2] << 16) | (static_cast<std::uint32_t>(b[at + 3]) << 24);
-}
-std::uint64_t le64(ByteView b, std::size_t at) { return le32(b, at) | (static_cast<std::uint64_t>(le32(b, at + 4)) << 32); }
 
 [[noreturn]] void damaged(std::string_view what) { throw FormatError(kReader, 0, std::string(what)); }
 

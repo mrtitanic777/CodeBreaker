@@ -23,6 +23,7 @@
 
 #include "core/error.hpp"
 #include "source/x64_writer.hpp"
+#include "formats/read.hpp"
 
 namespace cb::source::console_writer::orbis_code {
 
@@ -62,9 +63,7 @@ std::string nid_label(const std::string& nid) {
 
 bool fits32(std::uint64_t v) { return v <= 0xFFFFFFFFull; }
 
-std::uint32_t le32(ByteView b, std::size_t at) {
-    return static_cast<std::uint32_t>(b[at]) | static_cast<std::uint32_t>(b[at + 1]) << 8 | static_cast<std::uint32_t>(b[at + 2]) << 16 | static_cast<std::uint32_t>(b[at + 3]) << 24;
-}
+using cb::formats::le32;
 
 }  // namespace
 
@@ -102,7 +101,6 @@ iw::Written write(const Description& description, const Loaded& in, const Values
         r.notes.push_back("the program has no loaded segment");
         return r;
     }
-
 
     // names: the symbols, the imports' slots and the PLT stubs that jump through them
     for (const fo::Symbol& f : program.functions) {

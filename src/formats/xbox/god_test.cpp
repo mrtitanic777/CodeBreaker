@@ -19,6 +19,7 @@
 #include "core/crypto.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "formats/read.hpp"
 
 using namespace cb;
 using namespace cb::formats::xbox::god;
@@ -40,7 +41,7 @@ VolumeReader pattern_volume(std::uint64_t size) {
 }
 
 std::string hex(ByteView v) { return crypto::to_hex(v); }
-std::uint32_t be32(ByteView v, std::size_t at) { return v[at] << 24 | v[at + 1] << 16 | v[at + 2] << 8 | v[at + 3]; }
+using cb::formats::be32;
 
 CB_TEST("formats.xbox.god.write_and_read_back", [] {
     fs::ScopedTempDir tmp("god");

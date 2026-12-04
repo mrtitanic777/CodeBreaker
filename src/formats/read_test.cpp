@@ -24,3 +24,16 @@ CB_TEST("formats.read.a_section_is_never_given_more_than_the_section_ceiling", [
     CB_CHECK_EQ(formats::section_bytes(4096), std::uint64_t{4096});
     CB_CHECK_EQ(formats::section_bytes(0xFFFFFFFFull), formats::kMaxSectionBytes);
 });
+
+CB_TEST("formats.read.the_unchecked_readers_give_each_width_in_each_byte_order", [] {
+    const std::uint8_t raw[] = {0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0xff};
+    const cb::ByteView d(raw, sizeof raw);
+    CB_CHECK_EQ(formats::le16(d, 1), std::uint16_t{0x0201});
+    CB_CHECK_EQ(formats::be16(d, 1), std::uint16_t{0x0102});
+    CB_CHECK_EQ(formats::le32(d, 1), std::uint32_t{0x04030201});
+    CB_CHECK_EQ(formats::be32(d, 1), std::uint32_t{0x01020304});
+    CB_CHECK_EQ(formats::le64(d, 1), std::uint64_t{0x0807060504030201});
+    CB_CHECK_EQ(formats::be64(d, 1), std::uint64_t{0x0102030405060708});
+    CB_CHECK_EQ(formats::be32(d, 6), std::uint32_t{0x060708ff});   // (a high top byte stays unsigned)
+    CB_CHECK_EQ(formats::le32(d, 6), std::uint32_t{0xff080706});
+});

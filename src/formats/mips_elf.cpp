@@ -6,17 +6,13 @@
 
 #include "core/error.hpp"
 #include "formats/gen/elf.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats::mips_elf {
 
 namespace {
 
 constexpr std::string_view kReader = "mips_elf";
-
-std::uint16_t le16(ByteView b, std::size_t at) { return static_cast<std::uint16_t>(b[at] | b[at + 1] << 8); }
-std::uint32_t le32(ByteView b, std::size_t at) {
-    return static_cast<std::uint32_t>(b[at]) | static_cast<std::uint32_t>(b[at + 1]) << 8 | static_cast<std::uint32_t>(b[at + 2]) << 16 | static_cast<std::uint32_t>(b[at + 3]) << 24;
-}
 
 // A name of elf.fmt's (a cstr, its terminator included), up to its terminator (empty when there is none).
 std::string text_of(const std::optional<std::string_view>& t) {

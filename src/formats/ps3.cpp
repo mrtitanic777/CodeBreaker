@@ -12,6 +12,7 @@
 #include "core/fs.hpp"
 #include "formats/gen/ps3.hpp"
 #include "formats/probe.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats::ps3 {
 
@@ -20,10 +21,6 @@ namespace {
 constexpr std::string_view kReader = "ps3";
 constexpr std::uint32_t kPtLoad = 1, kPtPrxParam = 0x60000002;
 
-std::uint16_t be16(ByteView d, std::size_t at) { return static_cast<std::uint16_t>(d[at] << 8 | d[at + 1]); }
-std::uint32_t be32(ByteView d, std::size_t at) {
-    return static_cast<std::uint32_t>(d[at]) << 24 | static_cast<std::uint32_t>(d[at + 1]) << 16 | static_cast<std::uint32_t>(d[at + 2]) << 8 | d[at + 3];
-}
 void put16(Bytes& b, std::size_t at, std::uint32_t v) {
     b[at] = static_cast<std::uint8_t>(v >> 8);
     b[at + 1] = static_cast<std::uint8_t>(v);
@@ -47,7 +44,6 @@ Bytes inflate_exact(ByteView in, std::size_t expected, std::size_t at) {
     if (r.status != deflate::Status::end || r.data.size() != expected) throw FormatError(kReader, at, "a compressed segment does not inflate to its size");
     return std::move(r.data);
 }
-
 
 std::string c_string(const Program& p, std::uint64_t address) {
     std::string out;
