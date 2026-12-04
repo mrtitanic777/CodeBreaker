@@ -24,10 +24,10 @@ struct State {
 };
 
 struct Unicorn {
-    uc_engine* uc = nullptr;
+    emu::unicorn::Handle handle{UC_ARCH_ARM, UC_MODE_ARM};   // (opened and closed under the library lock)
+    uc_engine* uc = handle.get();
     Unicorn() {
         const auto& u = emu::unicorn::api();
-        emu::unicorn::check(u.uc_open(UC_ARCH_ARM, UC_MODE_ARM, &uc), "uc_open");
         emu::unicorn::check(u.uc_ctl(uc, UC_CTL_WRITE(UC_CTL_CPU_MODEL, 1), static_cast<int>(UC_CPU_ARM_CORTEX_A15)), "uc_ctl cpu model");
         emu::unicorn::check(u.uc_mem_map(uc, kCode, 0x1000, UC_PROT_ALL), "uc_mem_map");
         u32 cpacr = 0xF << 20;   // cp10 and cp11 fully accessible
@@ -35,7 +35,6 @@ struct Unicorn {
         u32 fpexc = 1u << 30;    // the floating point unit on
         u.uc_reg_write(uc, UC_ARM_REG_FPEXC, &fpexc);
     }
-    ~Unicorn() { emu::unicorn::api().uc_close(uc); }
     Unicorn(const Unicorn&) = delete;
     Unicorn& operator=(const Unicorn&) = delete;
 };

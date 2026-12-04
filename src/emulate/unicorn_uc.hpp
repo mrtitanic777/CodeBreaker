@@ -6,11 +6,10 @@
 //     uc->emu_start(0x1000, 0x1000 + code.size());
 //     std::uint64_t eax = uc->reg_read(*unicorn_uc::x86_register("EAX"));
 //
-// The engine calls the prebuilt unicorn.dll through core's table (`cb::emu::unicorn::api()`), or through the table it is handed
-// (engines and the functions that use them must come from one copy of the library). Every call that fails throws `UcFault`, which carries Unicorn's own error number and
+// The engine calls the prebuilt unicorn.dll through core's one table (`cb::emu::unicorn::api()`). Every call that fails throws `UcFault`, which carries Unicorn's own error number and
 // text. A callback that throws stops the run (uc_emu_stop) and the exception comes out of emu_start().
 //
-// An engine belongs to one thread; opening, closing and mapping take one lock between engines, since Unicorn keeps global state
+// An engine belongs to one thread; opening, closing and mapping take the one program-wide lock of the table (core/unicorn_api.hpp), since Unicorn keeps global state
 // (the code buffer of the translator) that they touch.
 #pragma once
 
@@ -53,15 +52,6 @@ std::optional<int> x86_register(std::string_view name);
 std::span<const std::pair<std::string_view, int>> x86_registers();
 
 // A new x86 engine: `bits` is 16, 32 or 64. UsageError for another number.
-std::unique_ptr<core16::Uc> open_x86(int bits, const emu::unicorn::Api& library = emu::unicorn::api());
-
-// The same on the copy of unicorn.dll at `dll` (only its test calls it now): engines
-// and the functions that use them must come from one copy. Each path is loaded once and kept for the program. NotFoundError or
-// IoError when it will not load, UnsupportedError for one that lacks a function.
-std::unique_ptr<core16::Uc> open_x86_from(const std::filesystem::path& dll, int bits);
-// Loads the copy at `dll` (see open_x86_from) without making an engine.
-void load_library(const std::filesystem::path& dll);
-// Unicorn's text for an error number, from the copy at `dll`.
-std::string describe_error_from(const std::filesystem::path& dll, int code);
+std::unique_ptr<core16::Uc> open_x86(int bits);
 
 }  // namespace cb::emulate::unicorn_uc

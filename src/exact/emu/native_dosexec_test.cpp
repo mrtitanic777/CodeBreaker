@@ -82,15 +82,6 @@ CB_TEST("exact.emu.native_dosexec.a_unicorn_that_is_not_there_is_a_reason_not_a_
     CB_CHECK_EQ(opened.why.size(), 1u);
 });
 
-CB_TEST("exact.emu.native_dosexec.a_file_that_is_not_unicorn_is_a_reason", [] {
-    CleanEnvironment clean;
-    fs::ScopedTempDir dir("dosexec-bad");
-    fs::write_file(dir.path() / "unicorn.dll", Bytes{4, 5, 6});
-    const nd::Opened opened = nd::open({dir.path() / "unicorn.dll"});
-    CB_CHECK(!opened.usable());
-    CB_CHECK_EQ(opened.why.size(), 1u);
-});
-
 CB_TEST("exact.emu.native_dosexec.switched_off_it_loads_nothing_and_says_so", [] {
     CleanEnvironment clean;
     fs::ScopedEnv off("CB_NATIVE_DOSEXEC", "0");

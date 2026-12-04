@@ -6,7 +6,6 @@
 set(DOSEXEC_DIR "${CMAKE_CURRENT_LIST_DIR}")
 add_library(cb_dosexec STATIC
   "${DOSEXEC_DIR}/api.cc"      # the C interface: the file system handed over, a run, its result
-  "${DOSEXEC_DIR}/uc.cc"       # Unicorn's entry points, from the Unicorn library it is handed
   "${DOSEXEC_DIR}/pyfmt.cc"    # the text a run reports (bytes repr, %x, str.upper ...)
   "${DOSEXEC_DIR}/fs.cc"       # paths, the MemFS, disk files
   "${DOSEXEC_DIR}/mcb.cc"      # the DOS memory arena in guest RAM

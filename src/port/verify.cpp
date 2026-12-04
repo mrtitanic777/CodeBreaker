@@ -17,7 +17,7 @@
 #include "core/process.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
-#include "exact/emu/dosexec/cbdos.h"   // the DOS executive (exact/emu/dosexec)
+#include "exact/emu/dosexec_binding.hpp"   // the DOS executive (exact/emu/dosexec) on the one Unicorn binding
 
 namespace cb::port::verify {
 
@@ -159,9 +159,11 @@ std::unique_ptr<CbdosRunner> CbdosRunner::load(const Settings& settings) {
     auto impl = std::make_unique<Impl>(settings);
     impl->run = &cbd_run;
     impl->free_result = &cbd_free;
-    char err[256] = {};
-    if (cbd_init(stdfs::absolute(settings.unicorn).wstring().c_str(), err, sizeof err) != 0)
-        throw ToolError(fs::to_text(settings.unicorn), 1, err, "the DOS emulator could not start");
+    try {
+        exact::emu::bind_dosexec_to_unicorn();   // (the program's one Unicorn: settings.unicorn need only exist)
+    } catch (const Error& e) {
+        throw ToolError(fs::to_text(settings.unicorn), 1, e.what(), "the DOS emulator could not start");
+    }
     // what the emulator is: the program it is linked into (its bytes, once) and the limits it runs under (a run kept under
     // another is not this one)
     static const std::string program = crypto::to_hex(crypto::sha256(fs::read_file(fs::executable_path())));

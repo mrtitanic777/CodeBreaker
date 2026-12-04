@@ -162,15 +162,12 @@ CB_TEST("emulate.unicorn_uc.descriptor_table_register", [] {
     CB_CHECK_NOTHROW(uc->reg_write_descriptor(reg("LDTR"), {0, 0x2000, 0x7F, 0}));
 });
 
-CB_TEST("emulate.unicorn_uc.engines_from_a_library_by_path", [] {
-    // the copy core loaded, asked for by its path: the same module, so the same engines
-    const auto path = emu::unicorn::library().path();
-    load_library(path);
-    auto uc = open_x86_from(path, 32);
+CB_TEST("emulate.unicorn_uc.engines_come_from_the_one_library", [] {
+    // there is one copy of the library, core's: the engines and the error texts are its
+    auto uc = open_x86(32);
     CB_CHECK_EQ(run(*uc, {0xB8, 0x07, 0x00, 0x00, 0x00}, "EAX"), 7u);
-    CB_CHECK_EQ(describe_error_from(path, 6), describe_error(6));
-    CB_CHECK_THROWS_AS(Error, load_library("a-folder-that-is-not-there/unicorn.dll"));
-    CB_CHECK_THROWS_AS(UsageError, open_x86_from(path, 24));
+    CB_CHECK(!describe_error(6).empty());
+    CB_CHECK_THROWS_AS(UsageError, open_x86(24));
 });
 
 CB_TEST("emulate.unicorn_uc.translates_past_the_last_4_mb_of_its_buffer", [] {

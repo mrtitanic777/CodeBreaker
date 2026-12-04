@@ -39,12 +39,6 @@ struct State {
     std::int64_t cs = 0, ip = 0, ss = 0, sp = 0;
 };
 
-struct UcDeleter {
-    void operator()(uc_engine* uc) const {
-        if (uc) emu::unicorn::api().uc_close(uc);
-    }
-};
-
 class Run {
 public:
     Run(ByteView module, const std::vector<std::uint32_t>& relocations, std::uint32_t cs, std::uint32_t ip,
@@ -52,9 +46,7 @@ public:
         : moved_(only_moved), size_(static_cast<std::int64_t>(module.size())), module_(module.begin(), module.end()),
           load_(load), base_(std::int64_t{load} * 16), gen_(static_cast<std::size_t>(kMemory)), when_(static_cast<std::size_t>(kMemory)) {
         const auto& u = api_;
-        uc_engine* raw = nullptr;
-        emu::unicorn::check(u.uc_open(UC_ARCH_X86, UC_MODE_16, &raw), "uc_open");
-        uc_.reset(raw);
+        uc_engine* const raw = uc_.get();
         emu::unicorn::check(u.uc_mem_map(raw, 0, kMemory, UC_PROT_ALL), "uc_mem_map");
         Bytes img = module_;
         for (std::uint32_t at : relocations) {
@@ -222,7 +214,7 @@ private:
     std::int64_t size_;
     Bytes module_;
     std::int64_t load_, base_;
-    std::unique_ptr<uc_engine, UcDeleter> uc_;
+    emu::unicorn::Handle uc_{UC_ARCH_X86, UC_MODE_16};   // (opened and closed under the library lock)
     std::vector<std::uint8_t> gen_;       // who wrote each byte: 0 = the file
     std::vector<std::uint32_t> when_;     // ... and when (a count of writes)
     int now_ = 0;                         // generation of the code running

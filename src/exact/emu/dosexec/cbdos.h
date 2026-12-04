@@ -2,7 +2,7 @@
  * (exact/emu/dos.py run() and exact/emu/dpmi.py, in C++).  Used through ctypes by
  * codebreaker/exact/emu/native_dosexec.py; nothing here depends on Python.
  *
- *   cbd_init(unicorn.dll path)          once: the Unicorn Python loaded
+ *   cbd_init(&unicorn)                  once: the program's one Unicorn binding (core/unicorn_api.hpp), handed over as function pointers
  *   fs = cbd_fs_new(); cbd_fs_hide / cbd_fs_put / cbd_fs_gone    a MemFS's state, handed over
  *   r = cbd_run(&args)                  one run (its EXEC children inside it)
  *   cbd_fs_changed / cbd_fs_entry / cbd_fs_ngone / cbd_fs_gone_at   what the run changed in the MemFS
@@ -11,6 +11,8 @@
 #pragma once
 #include <stdint.h>
 #include <wchar.h>
+
+#include <unicorn/unicorn.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -90,7 +92,27 @@ typedef struct cbd_result {
 } cbd_result;
 
 CBD_API int cbd_version(void);
-CBD_API int cbd_init(const wchar_t *unicorn_dll, char *err, int errlen);
+/* Unicorn's entry points the executive calls: the program's own table, not a library of the executive's (so the lock around uc_open and
+ * the others is the program's one). */
+struct cbd_unicorn {
+    decltype(&uc_open) open;
+    decltype(&uc_close) close;
+    decltype(&uc_reg_read) reg_read;
+    decltype(&uc_reg_write) reg_write;
+    decltype(&uc_mem_read) mem_read;
+    decltype(&uc_mem_write) mem_write;
+    decltype(&uc_ctl) ctl;
+    decltype(&uc_mem_map) mem_map;
+    decltype(&uc_mem_map_ptr) mem_map_ptr;
+    decltype(&uc_emu_start) emu_start;
+    decltype(&uc_emu_stop) emu_stop;
+    decltype(&uc_hook_add) hook_add;
+    decltype(&uc_context_alloc) context_alloc;
+    decltype(&uc_context_save) context_save;
+    decltype(&uc_context_restore) context_restore;
+    decltype(&uc_strerror) strerror;
+};
+CBD_API void cbd_init(const cbd_unicorn *unicorn);
 
 CBD_API void *cbd_fs_new(void);
 CBD_API void cbd_fs_free(void *fs);

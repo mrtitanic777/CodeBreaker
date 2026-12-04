@@ -42,10 +42,32 @@ struct Api {
 };
 
 // The loaded library's function table; loads unicorn.dll on the first call. Throws NotFoundError if the DLL or
-// one of the functions is missing. Thread-safe.
+// one of the functions is missing. Thread-safe. This is the one binding of Unicorn in the program: the DOS executive, the
+// emulators, the tests and the tools all call it through this table, never through a library or table of their own.
+//
+// Unicorn keeps global state (the translator's code buffer and its page of exception handling) that opening and closing an engine and mapping
+// memory into one touch, and the gate runs machines on several threads. So uc_open, uc_close, uc_mem_map, uc_mem_map_ptr and uc_mem_unmap in
+// this table are the library's own, each taken under one program-wide lock: a caller never has to remember it. The lock guards the library,
+// not any engine; an engine itself still belongs to one thread.
 const Api& api();
 // The library, for its path (messages, the third-party report).
 const DynLib& library();
+
+// An open engine for one scope: opened under the lock, closed under it. UC_ERR is thrown as EmulationError (check below).
+//
+//     emu::unicorn::Handle engine(UC_ARCH_X86, UC_MODE_32);
+//     api().uc_mem_map(engine.get(), 0x1000, 0x1000, UC_PROT_ALL);
+class Handle {
+public:
+    Handle(uc_arch arch, uc_mode mode);
+    ~Handle();
+    Handle(const Handle&) = delete;
+    Handle& operator=(const Handle&) = delete;
+    uc_engine* get() const { return engine_; }
+
+private:
+    uc_engine* engine_ = nullptr;
+};
 
 // Unicorn 2.1.4 on Windows reserves its translator's code buffer and commits it 4 MB at a time from an exception handler. Within 4 MB of
 // the buffer's end that request runs past the reservation and fails, and the write crashes the process. Called once a library is loaded:

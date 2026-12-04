@@ -15,6 +15,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "exact/emu/dosexec/cbdos.h"
 #include <unicorn/unicorn.h>
 
 namespace cbd {
@@ -22,27 +23,9 @@ namespace cbd {
 using Bytes = std::vector<uint8_t>;
 using BufP = std::shared_ptr<Bytes>;
 
-// ---- Unicorn, by the DLL Python loaded (uc.cc) ----------------------------------------------
-struct UcLib {
-    decltype(&uc_open) open = nullptr;
-    decltype(&uc_close) close = nullptr;
-    decltype(&uc_reg_read) reg_read = nullptr;
-    decltype(&uc_reg_write) reg_write = nullptr;
-    decltype(&uc_mem_read) mem_read = nullptr;
-    decltype(&uc_mem_write) mem_write = nullptr;
-    decltype(&uc_ctl) ctl = nullptr;
-    decltype(&uc_mem_map) mem_map = nullptr;
-    decltype(&uc_mem_map_ptr) mem_map_ptr = nullptr;
-    decltype(&uc_emu_start) emu_start = nullptr;
-    decltype(&uc_emu_stop) emu_stop = nullptr;
-    decltype(&uc_hook_add) hook_add = nullptr;
-    decltype(&uc_context_alloc) context_alloc = nullptr;
-    decltype(&uc_context_save) context_save = nullptr;
-    decltype(&uc_context_restore) context_restore = nullptr;
-    decltype(&uc_strerror) strerror = nullptr;
-};
+// ---- Unicorn, through the table the program hands over (cbd_init) --------------------------------
+using UcLib = ::cbd_unicorn;
 extern UcLib UC;
-bool load_unicorn(const wchar_t *dll, char *err, size_t errlen);
 
 // ---- what a Python exception would have been ----------------------------------------------------
 struct PyErr {

@@ -31,10 +31,10 @@ constexpr std::uint64_t kReturn = 0x7F000000;
 constexpr std::uint64_t kStackTop = 0x7E010000;
 
 struct PowMachine {
-    uc_engine* engine = nullptr;
-    explicit PowMachine(const formats::pe::Image& image) {
+    emu::unicorn::Handle handle;   // (opened and closed under the library lock)
+    uc_engine* engine;
+    explicit PowMachine(const formats::pe::Image& image) : handle(UC_ARCH_X86, UC_MODE_32), engine(handle.get()) {
         const auto& uc = emu::unicorn::api();
-        emu::unicorn::check(uc.uc_open(UC_ARCH_X86, UC_MODE_32, &engine), "uc_open");
         const std::uint64_t base = image.optional_header().image_base;
         std::uint64_t top = 0;
         for (const formats::pe::Section& s : image.sections()) top = std::max<std::uint64_t>(top, s.virtual_address + std::max(s.virtual_size, s.raw_size));
@@ -47,7 +47,6 @@ struct PowMachine {
         emu::unicorn::check(uc.uc_mem_map(engine, kStackTop - 0x10000, 0x10000, UC_PROT_ALL), "uc_mem_map stack");
         emu::unicorn::check(uc.uc_mem_map(engine, kReturn, 0x1000, UC_PROT_ALL), "uc_mem_map return");
     }
-    ~PowMachine() { emu::unicorn::api().uc_close(engine); }
     // pow(x, y) as the function computes it: EAX = the high word of y, [esp] = the return address, [esp+4] x, [esp+12] y; the result is ST0.
     bool run(double x, double y, double& result) {
         const auto& uc = emu::unicorn::api();

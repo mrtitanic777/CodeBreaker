@@ -11,7 +11,7 @@
 #ifdef _WIN32
 #include "core/win.hpp"
 #endif
-#include "exact/emu/dosexec/cbdos.h"   // the DOS executive (exact/emu/dosexec, linked in)
+#include "exact/emu/dosexec_binding.hpp"   // (and cbdos.h: the DOS executive, exact/emu/dosexec, linked in)
 
 namespace cb::exact::emu::dos {
 
@@ -371,8 +371,13 @@ std::unique_ptr<Executive> Executive::load(const stdfs::path& unicorn_dll, const
     i.fs_entry = &cbd_fs_entry;
     i.fs_ngone = &cbd_fs_ngone;
     i.fs_gone_at = &cbd_fs_gone_at;
-    char err[256] = {};
-    if (cbd_init(stdfs::absolute(unicorn_dll).wstring().c_str(), err, sizeof err) != 0) throw ToolError(fs::to_text(unicorn_dll), 1, err, "the DOS executive could not start");
+    // The executive calls Unicorn through the program's one table (core/unicorn_api.hpp), not a library of its own: its engines are the
+    // same copy the emulators use, and its uc_open and uc_close take the program-wide lock. `unicorn_dll` need only exist.
+    try {
+        bind_dosexec_to_unicorn();
+    } catch (const Error& e) {
+        throw ToolError(fs::to_text(unicorn_dll), 1, e.what(), "the DOS executive could not start");
+    }
     return std::unique_ptr<Executive>(new Executive(std::move(impl)));
 }
 

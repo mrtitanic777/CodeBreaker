@@ -25,10 +25,10 @@ constexpr std::uint64_t kData = 0x3000;
 constexpr std::uint64_t kStack = 0x8000;
 
 struct Machine {
-    uc_engine* engine = nullptr;
-    Machine() {
+    emu::unicorn::Handle handle;   // (opened and closed under the library lock)
+    uc_engine* engine;
+    Machine() : handle(UC_ARCH_X86, UC_MODE_16), engine(handle.get()) {
         const auto& uc = emu::unicorn::api();
-        emu::unicorn::check(uc.uc_open(UC_ARCH_X86, UC_MODE_16, &engine), "uc_open");
         for (std::uint64_t at : {kCode, kReturn, kSentinel, kData, kStack - 0x1000}) {
             emu::unicorn::check(uc.uc_mem_map(engine, at, 0x1000, UC_PROT_ALL), "uc_mem_map");
         }
@@ -40,7 +40,6 @@ struct Machine {
         uc.uc_mem_write(engine, sp, &ret, sizeof ret);       // [sp] = the near return address
         uc.uc_reg_write(engine, UC_X86_REG_SP, &sp);
     }
-    ~Machine() { emu::unicorn::api().uc_close(engine); }
     void code(ByteView b) { emu::unicorn::api().uc_mem_write(engine, kCode, b.data(), b.size()); }
     void start(std::uint64_t until = kReturn + 0x800) {
         emu::unicorn::api().uc_emu_start(engine, kCode, until, 0, 0);
