@@ -2,15 +2,14 @@
 #include "translate/javajudge.hpp"
 
 #include <algorithm>
-#include <atomic>
 #include <format>
 #include <map>
 #include <mutex>
 #include <set>
-#include <thread>
 
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/parallel.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
 #include "translate/ir.hpp"
@@ -127,34 +126,27 @@ OrderedMap<std::string, ClassJudgement> judge_tree(TreeLane& lane, const stdfs::
     }
 
     std::vector<ClassJudgement> judged(names.size());
-    std::atomic<std::size_t> next = 0;
     std::mutex lock;   // the log's, and the lane's own bookkeeping that is not thread safe
-    const auto worker = [&] {
-        for (;;) {
-            const std::size_t i = next++;
-            if (i >= names.size()) return;
-            const std::string& n = names[i];
-            LaneResult result;
-            // An isolation boundary: a judge that fails says so, and is not taken for alike.
-            try {
-                result = lane.judge(n);
-            } catch (const std::exception& e) {
-                result.verdict = LaneVerdict::Other;
-                result.reason = "judge-error";
-                result.detail = head(e.what(), kJudgeErrorBytes);
-            }
-            ClassJudgement& out = judged[i];
-            out.gaps = lane.gaps(n);
-            out.verdict = verdict_of(result.verdict);
-            out.detail = result.reason + ": " + head(result.detail, kDetailBytes);
-            std::lock_guard hold(lock);
-            log(std::format("[{}] {}: {} ({} gaps)", tag, n, word(out.verdict), out.gaps));
+    // `options.workers` classes judged at once, each into its own slot (so the result is in the classes' order)
+    parallel::ThreadPool pool(std::max(1u, options.workers));
+    parallel::parallel_for(pool, names.size(), [&](std::size_t i) {
+        const std::string& n = names[i];
+        LaneResult result;
+        // An isolation boundary: a judge that fails says so, and is not taken for alike.
+        try {
+            result = lane.judge(n);
+        } catch (const std::exception& e) {
+            result.verdict = LaneVerdict::Other;
+            result.reason = "judge-error";
+            result.detail = head(e.what(), kJudgeErrorBytes);
         }
-    };
-    {
-        std::vector<std::jthread> threads;
-        for (unsigned i = 0; i < std::max(1u, options.workers); ++i) threads.emplace_back(worker);
-    }   // (joined here)
+        ClassJudgement& out = judged[i];
+        out.gaps = lane.gaps(n);
+        out.verdict = verdict_of(result.verdict);
+        out.detail = result.reason + ": " + head(result.detail, kDetailBytes);
+        std::lock_guard hold(lock);
+        log(std::format("[{}] {}: {} ({} gaps)", tag, n, word(out.verdict), out.gaps));
+    });
 
     OrderedMap<std::string, ClassJudgement> out;
     for (std::size_t i = 0; i < names.size(); ++i) out.insert_or_assign(names[i], std::move(judged[i]));

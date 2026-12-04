@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <atomic>
 #include <mutex>
-#include <thread>
 #include <format>
 
 #include "core/arena.hpp"
@@ -11,6 +10,7 @@
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/log.hpp"
+#include "core/parallel.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
@@ -141,33 +141,27 @@ bool build_sources(const Cxx& cxx, const stdfs::path& runtime, const stdfs::path
     }
     std::vector<stdfs::path> objs;
     for (std::size_t i = 0; i < units.size(); i++) objs.push_back(objects / (std::to_string(i) + ".o"));
-    std::atomic<std::size_t> next{0};
     std::atomic<bool> failed{false};
     std::mutex lock;
     std::string errors;
-    const auto work = [&] {
-        for (;;) {
-            const std::size_t i = next.fetch_add(1);
-            if (i >= units.size() || failed) return;
-            process::ProcessSpec spec;
-            spec.err = process::Capture::Merge;
-            spec.timeout = std::chrono::duration_cast<std::chrono::milliseconds>(kBuildTimeout);
-            spec.cwd = root;
-            spec.argv = {fs::to_text(cxx.exe)};
-            spec.argv.insert(spec.argv.end(), flags.begin(), flags.end());
-            spec.argv.insert(spec.argv.end(), {"-c", "-o", fs::to_text(objs[i]), fs::to_text(units[i])});
-            const process::ProcessResult r = process::run(spec);
-            if (r.exit_code != 0 || !is_file(objs[i])) {
-                std::lock_guard<std::mutex> guard(lock);
-                errors += std::string(as_text(r.out));   // (the compiler's messages name the file, and the one a batch included)
-                failed = true;
-            }
+    // `jobs` compilers at a time; once one has failed the units not yet started are left (the ones running end)
+    parallel::ThreadPool pool(std::max(1u, std::min<unsigned>(jobs, static_cast<unsigned>(units.size()))));
+    parallel::parallel_for(pool, units.size(), [&](std::size_t i) {
+        if (failed) return;
+        process::ProcessSpec spec;
+        spec.err = process::Capture::Merge;
+        spec.timeout = std::chrono::duration_cast<std::chrono::milliseconds>(kBuildTimeout);
+        spec.cwd = root;
+        spec.argv = {fs::to_text(cxx.exe)};
+        spec.argv.insert(spec.argv.end(), flags.begin(), flags.end());
+        spec.argv.insert(spec.argv.end(), {"-c", "-o", fs::to_text(objs[i]), fs::to_text(units[i])});
+        const process::ProcessResult r = process::run(spec);
+        if (r.exit_code != 0 || !is_file(objs[i])) {
+            std::lock_guard<std::mutex> guard(lock);
+            errors += std::string(as_text(r.out));   // (the compiler's messages name the file, and the one a batch included)
+            failed = true;
         }
-    };
-    std::vector<std::thread> pool;
-    const unsigned n = std::max(1u, std::min<unsigned>(jobs, static_cast<unsigned>(units.size())));
-    for (unsigned k = 0; k < n; k++) pool.emplace_back(work);
-    for (std::thread& t : pool) t.join();
+    });
     if (failed) {
         log = errors;
         return false;

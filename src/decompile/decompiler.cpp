@@ -561,6 +561,7 @@ Decompiler::NativeOutput Decompiler::run_native(const std::filesystem::path& des
         NativeOutput whole_run;
         std::exception_ptr failed;
         std::atomic<bool> finished{false};
+        // (one dedicated side thread, not a pool: the caller polls the notes for progress while this one runs the whole program)
         std::thread runner([&] {
             try {
                 whole_run = resuming(description, !only.empty(), env, wanted);
@@ -613,6 +614,8 @@ Decompiler::NativeOutput Decompiler::run_native(const std::filesystem::path& des
             changed.notify_all();
         }
     };
+    // (Not a parallel::ThreadPool: the set GROWS while the job runs, one more thread whenever the machine-wide governor gives a slot, and a
+    // ThreadPool has a fixed size. The slot count, not workers(), says how many.)
     struct Workers {
         std::vector<std::thread> threads;
         ~Workers() {

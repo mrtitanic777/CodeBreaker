@@ -104,3 +104,16 @@ CB_TEST("core.parallel.sharded_cache", [] {
     cache.clear();
     CB_CHECK_EQ(cache.size(), 0u);
 });
+
+CB_TEST("core.parallel.on_start_runs_once_on_each_thread_before_its_tasks", [] {
+    std::atomic<int> started{0};
+    std::atomic<int> late{0};
+    {
+        ThreadPool pool(3, [&] { ++started; });
+        std::vector<std::future<void>> done;
+        for (int i = 0; i < 6; ++i) done.push_back(pool.submit([&] { if (started.load() == 0) ++late; }));
+        for (auto& f : done) f.get();
+    }
+    CB_CHECK_EQ(started.load(), 3);
+    CB_CHECK_EQ(late.load(), 0);
+});

@@ -317,7 +317,7 @@ NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::fil
             const std::size_t c_header_lines = out.c_spans.empty() ? 0 : out.c_spans.front().first - 1;
             const std::vector<cpp_check::Part> parts = lanes_parts(out.spans), c_parts = lanes_parts(out.c_spans);
             cpp_check::Verdict cv, cc;
-            std::thread other;
+            std::thread other;   // (one side thread, not a pool: the C++ check and the companion check overlap, and the caller joins it)
             if (!out.c_spans.empty())   // (the companion is read at the same time as the C++)
                 other = std::thread([&] { cc = c_parts.empty() ? cpp_check::check(out.c_text, x86, work, true) : cpp_check::check_parts(out.c_text, c_header_lines, c_parts, x86, work, true); });
             cv = parts.empty() ? cpp_check::check(out.text, x86, work) : cpp_check::check_parts(out.text, header_lines, parts, x86, work);

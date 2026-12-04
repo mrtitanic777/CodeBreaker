@@ -31,7 +31,7 @@
 #include <vector>
 
 #include "base/corpus.hpp"
-#include "base/parallel.hpp"
+#include "base/budget.hpp"
 
 namespace cb::config {
 

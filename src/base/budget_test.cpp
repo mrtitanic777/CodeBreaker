@@ -1,4 +1,4 @@
-#include "base/parallel.hpp"
+#include "base/budget.hpp"
 
 #include <format>
 #include "core/fs.hpp"
@@ -27,7 +27,7 @@ budget::Limits limits_in(const fs::ScopedTempDir& dir, int workers) {
 
 }  // namespace
 
-CB_TEST("base.parallel.min_free_gb_is_the_setting_unless_the_environment_says", [] {
+CB_TEST("base.budget.min_free_gb_is_the_setting_unless_the_environment_says", [] {
     CleanEnv env;
     budget::Limits l;
     l.min_free_gb = 6.5;
@@ -42,7 +42,7 @@ CB_TEST("base.parallel.min_free_gb_is_the_setting_unless_the_environment_says", 
     }
 });
 
-CB_TEST("base.parallel.reserve_is_at_most_a_quarter_of_the_machine", [] {
+CB_TEST("base.budget.reserve_is_at_most_a_quarter_of_the_machine", [] {
     CleanEnv env;
     budget::Limits l;
     l.min_free_gb = 1e9;
@@ -54,7 +54,7 @@ CB_TEST("base.parallel.reserve_is_at_most_a_quarter_of_the_machine", [] {
     CB_CHECK_EQ(budget::reserve_gb(l), 0.25);
 });
 
-CB_TEST("base.parallel.memory_allows_counts_pieces_past_the_reserve", [] {
+CB_TEST("base.budget.memory_allows_counts_pieces_past_the_reserve", [] {
     CleanEnv env;
     budget::Limits l;
     l.min_free_gb = 0;
@@ -68,7 +68,7 @@ CB_TEST("base.parallel.memory_allows_counts_pieces_past_the_reserve", [] {
     CB_CHECK(*budget::memory_allows(l, 1 << 30) == 0);   // a piece bigger than any memory
 });
 
-CB_TEST("base.parallel.wait_for_memory_returns_at_once_when_there_is_room_and_gives_up_when_there_is_none", [] {
+CB_TEST("base.budget.wait_for_memory_returns_at_once_when_there_is_room_and_gives_up_when_there_is_none", [] {
     CleanEnv env;
     budget::Limits l;
     l.min_free_gb = 0;
@@ -82,14 +82,14 @@ CB_TEST("base.parallel.wait_for_memory_returns_at_once_when_there_is_room_and_gi
     CB_CHECK(cap.err().find("- verify") != std::string::npos);
 });
 
-CB_TEST("base.parallel.idle_cores_is_between_none_and_all", [] {
+CB_TEST("base.budget.idle_cores_is_between_none_and_all", [] {
     const auto idle = budget::idle_cores(20ms);
     if (!idle) return;   // the system gave no reading
     CB_CHECK(*idle >= 0.0);
     CB_CHECK(*idle <= ::cb::parallel::cpu_count() + 0.5);
 });
 
-CB_TEST("base.parallel.slots_hold_at_least_one_and_no_more_than_the_workers", [] {
+CB_TEST("base.budget.slots_hold_at_least_one_and_no_more_than_the_workers", [] {
     CleanEnv env;
     fs::ScopedTempDir dir("cbslots");
     budget::Slots s(limits_in(dir, 3), 100, 1, "test");
@@ -99,7 +99,7 @@ CB_TEST("base.parallel.slots_hold_at_least_one_and_no_more_than_the_workers", []
     CB_CHECK(s.held() >= 1);   // an empty temp folder: nothing else holds its slots
 });
 
-CB_TEST("base.parallel.a_running_job_grows_into_free_slots_up_to_the_workers", [] {
+CB_TEST("base.budget.a_running_job_grows_into_free_slots_up_to_the_workers", [] {
     CleanEnv env;
     fs::ScopedTempDir dir("cbslots");
     const budget::Limits l = limits_in(dir, 2);
@@ -113,7 +113,7 @@ CB_TEST("base.parallel.a_running_job_grows_into_free_slots_up_to_the_workers", [
     CB_CHECK_EQ(first.held(), 2);
 });
 
-CB_TEST("base.parallel.a_job_does_not_grow_into_a_slot_another_holds", [] {
+CB_TEST("base.budget.a_job_does_not_grow_into_a_slot_another_holds", [] {
     CleanEnv env;
     fs::ScopedTempDir dir("cbslots");
     const budget::Limits l = limits_in(dir, 2);
@@ -124,7 +124,7 @@ CB_TEST("base.parallel.a_job_does_not_grow_into_a_slot_another_holds", [] {
     CB_CHECK_EQ(mine.held(), 1);
 });
 
-CB_TEST("base.parallel.a_slot_in_use_is_not_given_twice_and_is_given_back", [] {
+CB_TEST("base.budget.a_slot_in_use_is_not_given_twice_and_is_given_back", [] {
     CleanEnv env;
     fs::ScopedTempDir dir("cbslots");
     const budget::Limits l = limits_in(dir, 1);   // one slot in all

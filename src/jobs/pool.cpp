@@ -53,20 +53,21 @@ TaskRun run_tasks(int jobs, std::size_t n, const std::function<void()>& init, bo
 
     const std::size_t threads = std::min<std::size_t>(static_cast<std::size_t>(std::max(1, jobs)), n);
     shared.live = threads;
-    auto worker = [&] {
-        if (below_normal) cb::sys::lower_thread_priority();   // the thread, not the process
-        bool ok = true;
-        if (init) {
-            try {
-                init();
-            } catch (...) {   // a broken pool: what has not started does not run
-                std::lock_guard lock(shared.mutex);
-                if (!result.init_error) result.init_error = std::current_exception();
-                broken = true;
-                ok = false;
-            }
+    // each pool thread runs `init` first (its priority lowered before that: the thread, not the process); a thread whose init throws
+    // breaks the pool: what has not started does not run
+    auto on_start = [&] {
+        if (below_normal) cb::sys::lower_thread_priority();
+        if (!init) return;
+        try {
+            init();
+        } catch (...) {   // a broken pool: what has not started does not run
+            std::lock_guard lock(shared.mutex);
+            if (!result.init_error) result.init_error = std::current_exception();
+            broken = true;
         }
-        while (ok && !broken.load()) {
+    };
+    auto worker = [&] {
+        while (!broken.load()) {
             const std::size_t i = next.fetch_add(1);
             if (i >= n) break;
             try {
@@ -87,9 +88,8 @@ TaskRun run_tasks(int jobs, std::size_t n, const std::function<void()>& init, bo
 
     std::exception_ptr callback_error;
     {
-        std::vector<std::jthread> pool;
-        pool.reserve(threads);
-        for (std::size_t t = 0; t < threads; ++t) pool.emplace_back(worker);
+        parallel::ThreadPool pool(threads, on_start);
+        for (std::size_t t = 0; t < threads; ++t) pool.enqueue(worker);
         for (;;) {
             std::vector<std::size_t> batch;
             {

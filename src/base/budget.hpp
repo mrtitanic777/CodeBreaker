@@ -1,4 +1,4 @@
-// base/parallel.hpp -- how much of the machine CodeBreaker takes: the budget every runner asks before it starts.
+// base/budget.hpp -- how much of the machine CodeBreaker takes: the budget every runner asks before it starts.
 //
 //     budget::Limits limits{.workers = {.workers = 8}, .min_free_gb = 6, .slot_dir = state / "slots"};
 //     ::cb::parallel::workers(limits.workers);          // how many things run side by side (core/parallel.hpp)

@@ -51,7 +51,7 @@
 #include "base/config.hpp"
 #include "store/converted.hpp"
 #include "base/corpus.hpp"
-#include "base/parallel.hpp"
+#include "base/budget.hpp"
 #include "core/arena.hpp"
 #include "core/bytes.hpp"
 #include "core/json_fwd.hpp"

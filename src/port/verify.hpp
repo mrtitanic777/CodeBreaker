@@ -42,7 +42,7 @@
 #include <vector>
 
 #include "base/cache.hpp"
-#include "base/parallel.hpp"
+#include "base/budget.hpp"
 #include "core/bytes.hpp"
 #include "core/cli.hpp"
 #include "store/verdicts.hpp"

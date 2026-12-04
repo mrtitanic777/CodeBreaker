@@ -5,11 +5,11 @@
 #include <format>
 #include <functional>
 #include <sstream>
-#include <thread>
 
 #include "core/arena.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/parallel.hpp"
 #include "core/tools.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
@@ -529,7 +529,7 @@ Result tf_java(const std::string& to, const stdfs::path& input, const stdfs::pat
         const std::vector<stdfs::path> cpp_sources = backends::cpp17::write_files(cpp_files, folder);
         const stdfs::path exe = folder / (name + ".exe");
         std::string log;
-        const unsigned jobs = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
+        const unsigned jobs = static_cast<unsigned>(parallel::workers());
         if (!judge_cs_cpp::build_sources(*cxx, backends::cpp17::runtime_dir(), folder, cpp_sources, exe, log, jobs)) {
             result.verdict = Verdict::CompileFailed;
             result.detail = dj::first_errors(log);
