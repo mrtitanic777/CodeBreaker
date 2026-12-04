@@ -1,0 +1,5 @@
+# what ilspycmd 11.0 writes for each assembly in inputs\real (real_assemblies.ps1): file, SHA-256 of the C#, lines
+System.Collections.Immutable.dll 9c1231540d6cd94236ea188a586cef2ddf0454d90cc68d98ecd7feb7e5fdafad 17266
+System.Formats.Nrbf.dll 8b3691f25b097ca0749aab67e3039aa874bf5d30c4e655d684cae8fc8a803a9b 3017
+System.Reflection.Metadata.dll 920146385afc915c100e3b5a4633bca9352012d4ece46bc14da3c5cec4a7965d 33824
+System.Resources.Extensions.dll 520330f2202c2f3fec67fa2f18be9a17045e7a5d97780e6bafa1d916324bffd6 3987

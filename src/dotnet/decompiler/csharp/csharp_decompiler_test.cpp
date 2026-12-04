@@ -1,15 +1,18 @@
 // Tests of dotnet/decompiler's C# stage (stages 7-10 of docs/design/dotnet.md, "Stages of the port"): the whole-module C# text against ILSpy's own
 // (`ilspycmd <assembly>` with no options; work/ilspy-port/scripts/cscompare.sh).
+#include <algorithm>
 #include <format>
 #include <fstream>
 #include <cstdint>
 #include <cstdio>
 #include <iostream>
+#include <sstream>
 
 #ifdef _WIN32
 #include <windows.h>
 #endif
 
+#include "core/crypto.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "dotnet/decompiler/csharp/csharp_decompiler.hpp"
@@ -62,6 +65,44 @@ void install_crash_filter() {
 #endif
 }
 
+// The settings of the command line tool when no option is given: language version Latest, unresolved references tolerated.
+DecompilerSettings ilspycmd_settings() {
+    DecompilerSettings settings(LanguageVersion::Latest);
+    settings.throw_on_assembly_resolve_errors = false;
+    settings.remove_dead_code = false;
+    settings.remove_dead_stores = false;
+    settings.use_nested_directories_for_namespaces = false;
+    return settings;
+}
+
+// Real assemblies (testdata/inputs/real: four of the .NET runtime's NuGet packages, MIT) decompiled whole, against what ilspycmd 11.0
+// writes for each (`ilspycmd -o`; testdata/golden/real_assemblies.txt, recorded by testdata/real_assemblies.ps1): the SHA-256 of the
+// C# and its line count. The references resolve from this machine's .NET install as ilspycmd's resolver finds them.
+CB_TEST("dotnet.decompiler.csharp.real_assemblies_match_ilspycmd", [] {
+    const std::filesystem::path testdata = cb::testing::data_path("dotnet/testdata");
+    std::istringstream golden(fs::read_text(testdata / "golden" / "real_assemblies.txt"));
+    std::size_t compared = 0;
+    for (std::string line; std::getline(golden, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream fields(line);
+        std::string name, hash;
+        std::size_t lines = 0;
+        fields >> name >> hash >> lines;
+        const std::filesystem::path assembly_file_name = testdata / "inputs" / "real" / name;
+        const std::shared_ptr<metadata::PEFile> module = metadata::PEFile::open(assembly_file_name);
+        metadata::UniversalAssemblyResolver resolver(assembly_file_name, false, metadata::detect_target_framework_id(*module));
+        DecompilerSettings settings = ilspycmd_settings();
+        CSharpDecompiler decompiler(assembly_file_name, resolver, settings);
+        const std::string text = decompiler.decompile_whole_module_as_string();
+        const std::size_t ours = static_cast<std::size_t>(std::count(text.begin(), text.end(), '\n')) + (text.empty() || text.back() == '\n' ? 0 : 1);
+        CB_CHECK_EQ(std::format("{} {} lines", name, ours), std::format("{} {} lines", name, lines));
+        CB_CHECK_EQ(std::format("{} {}", name, cb::crypto::to_hex(cb::crypto::sha256(cb::as_bytes(text)))), std::format("{} {}", name, hash));
+        ++compared;
+    }
+    CB_CHECK_EQ(compared, std::size_t{4});
+});
+
 // ad hoc: CB_DN_CS_IN=<assembly> CB_DN_CS_OUT=<text> writes what `ilspycmd <assembly>` writes to its standard output: the whole module
 // decompiled with the settings of the command line tool when no option is given (language version Latest, unresolved references
 // tolerated), the references found by a UniversalAssemblyResolver of the assembly's target framework. Errors that did not stop the
@@ -75,11 +116,7 @@ CB_TEST("dotnet.decompiler.csharp.wip_dump", [] {
     const std::filesystem::path assembly_file_name(*in);
     const std::shared_ptr<metadata::PEFile> module = metadata::PEFile::open(assembly_file_name);
     metadata::UniversalAssemblyResolver resolver(assembly_file_name, false, metadata::detect_target_framework_id(*module));
-    DecompilerSettings settings(LanguageVersion::Latest);
-    settings.throw_on_assembly_resolve_errors = false;
-    settings.remove_dead_code = false;
-    settings.remove_dead_stores = false;
-    settings.use_nested_directories_for_namespaces = false;
+    DecompilerSettings settings = ilspycmd_settings();
     CSharpDecompiler decompiler(assembly_file_name, resolver, settings);
     if (fs::get_env("CB_DN_CS_TRACE")) {
         // find the type a crash is in: every top-level type alone, named on standard error before it is decompiled
