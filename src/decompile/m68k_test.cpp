@@ -1,4 +1,5 @@
 #include "decompile/m68k.hpp"
+#include "decompile/asm_expr.hpp"
 
 #include <algorithm>
 #include <format>
@@ -238,7 +239,7 @@ CB_TEST("decompile.m68k.assemble.errors", [] {
     CB_CHECK_THROWS_AS(cb::ParseError, (void)m::assemble("BRA", 0, name_labels()));
     CB_CHECK_THROWS_AS(cb::ParseError, (void)m::assemble("MOVEM.L", 0, name_labels()));
     // an unknown label is its own type, still a ParseError
-    CB_CHECK_THROWS_AS(cb::decompile::z80::UnknownLabel, (void)m::assemble("MOVE.L X,D0", 0, name_labels()));
+    CB_CHECK_THROWS_AS(cb::decompile::asm_expr::UnknownLabel, (void)m::assemble("MOVE.L X,D0", 0, name_labels()));
     CB_CHECK_THROWS_AS(cb::ParseError, (void)m::assemble("MOVE.L X,D0", 0, name_labels()));
     // the text refused because it would assemble to the wrong thing (see the notes above)
     CB_CHECK_THROWS_AS(cb::ParseError, (void)m::assemble("MOVE.L -(D3),D0", 0, name_labels()));

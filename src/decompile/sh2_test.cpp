@@ -2,6 +2,7 @@
 // of 0xtnmd: t the group, n and m registers, d a field), the text of each form, delay slots and PC-relative operands, the assembler's
 // refusals, and the round trip (every word that decodes is written as text that assembles to that word).
 #include "decompile/sh2.hpp"
+#include "decompile/asm_expr.hpp"
 
 #include <format>
 #include <string>
@@ -139,7 +140,7 @@ CB_TEST("decompile.sh2.branches_and_targets", [] {
     CB_CHECK_EQ(disassembled(0xB07E, kBase, {{0x06004100, "sub_06004100"}}), string("bsr     sub_06004100"));
     CB_CHECK_THROWS_AS(cb::ParseError, assembled("bf 0x06004200"));        // past the 8-bit field
     CB_CHECK_THROWS_AS(cb::ParseError, assembled("bra 0x06004001"));       // odd
-    CB_CHECK_THROWS_AS(cb::decompile::z80::UnknownLabel, assembled("bra nowhere"));
+    CB_CHECK_THROWS_AS(cb::decompile::asm_expr::UnknownLabel, assembled("bra nowhere"));
 });
 
 CB_TEST("decompile.sh2.pc_relative_constants", [] {

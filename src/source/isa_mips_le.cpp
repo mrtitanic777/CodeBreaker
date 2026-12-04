@@ -4,6 +4,7 @@
 #include "source/isa_mips_le.hpp"
 
 #include "decompile/mips.hpp"
+#include "decompile/asm_expr.hpp"
 
 namespace cb::source::isa {
 
@@ -38,7 +39,7 @@ public:
     Result<std::int64_t> value(std::string_view expr, const build::Labels& labels, std::int64_t pc) const override {
         try {
             return dm::value(expr, labels, static_cast<std::uint32_t>(pc));
-        } catch (const dz::UnknownLabel& e) {
+        } catch (const decompile::asm_expr::UnknownLabel& e) {
             return Failure(build::UndefinedSymbolError(e.name()));
         } catch (const ParseError& e) {
             return Failure(e.clone());
@@ -47,7 +48,7 @@ public:
     Result<Bytes> assemble(std::string_view line, std::int64_t pc, const build::Labels& labels) const override {
         try {
             return dm::assemble(line, static_cast<std::uint32_t>(pc), labels, variant_);
-        } catch (const dz::UnknownLabel& e) {
+        } catch (const decompile::asm_expr::UnknownLabel& e) {
             return Failure(build::UndefinedSymbolError(e.name()));
         } catch (const ParseError& e) {
             return Failure(e.clone());

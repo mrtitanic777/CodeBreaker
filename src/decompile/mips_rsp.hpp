@@ -36,7 +36,7 @@ bool decode(std::uint32_t word, Insn& insn);
 std::string text(const Insn& insn);
 
 // The word of `name` with `operands` (already split at the commas), or nullopt when the name is none of these. ParseError for operands that
-// do not fit, z80::UnknownLabel for a label that is not there.
+// do not fit, asm_expr::UnknownLabel for a label that is not there.
 std::optional<std::uint32_t> assemble(std::string_view name, const std::vector<std::string>& operands, std::uint32_t pc, const NameLabels& labels);
 
 // The vector loads' and stores' sizes in bytes, by their opcode field (bits 15-11): lbv 1, lsv 2, llv 4, ldv 8, lqv lrv 16, lpv luv 8, lhv lfv

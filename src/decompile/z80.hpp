@@ -30,6 +30,7 @@
 
 #include "core/bytes.hpp"
 #include "core/error.hpp"
+#include "decompile/asm_expr.hpp"
 #include "decompile/labels.hpp"
 
 namespace cb::decompile::z80 {
@@ -96,17 +97,8 @@ std::string plain_text(const Insn& insn, const AddressLabels& labels = {});
 // Whether the instruction's prefix and opcode are those its pattern assembles to.
 bool is_canonical(const Insn& insn);
 
-// An unknown label in an expression or operand: routine in a two-pass assembler, so it has its own type and the
-// name; `try_value` reports it as a Result.
-class UnknownLabel : public ParseError {
-public:
-    explicit UnknownLabel(std::string name) : ParseError("", 0, 0, "unknown label " + name), name_(std::move(name)) {}
-    const std::string& name() const { return name_; }
-    CB_ERROR_BOILERPLATE(UnknownLabel)
-
-private:
-    std::string name_;
-};
+// An unknown label in an expression or operand: the one type every assembler throws (decompile/asm_expr.hpp).
+using UnknownLabel = asm_expr::UnknownLabel;
 
 // A numeric expression: numbers ($1F 0x1F 1Fh %0101 31 'c'), labels, `$` (here), + - * / (floor division) & | ^ ~ << >>
 // and parentheses, with the usual precedence; a leading `<` or `>` takes the low or high byte of what follows

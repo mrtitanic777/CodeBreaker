@@ -7,6 +7,7 @@
 #include <unordered_map>
 
 #include "core/text.hpp"
+#include "decompile/asm_expr.hpp"
 
 namespace cb::decompile::m68k {
 
@@ -1065,7 +1066,7 @@ Size parse_size(std::string_view s) {
 }  // namespace
 
 std::int64_t value(std::string_view expr, const NameLabels& labels, std::uint32_t pc) {
-    return z80::value(text::trim(expr) == "*" ? std::string_view("$") : expr, labels, pc);
+    return asm_expr::eval(expr, labels, asm_expr::kM68kSyntax, pc);
 }
 
 Bytes assemble(std::string_view line_in, std::uint32_t pc, const NameLabels& labels) {

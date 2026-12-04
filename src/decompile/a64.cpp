@@ -14,6 +14,7 @@
 #include <unordered_map>
 
 #include "core/text.hpp"
+#include "decompile/asm_expr.hpp"
 #include "decompile/a64_internal.hpp"
 #include "core/intmath.hpp"
 
@@ -156,159 +157,6 @@ std::string addr_text(std::uint64_t a, const AddressLabels& labels) {
 }
 
 std::uint64_t fits_mask(unsigned w) { return w >= 64 ? ~0ull : (1ull << w) - 1; }
-
-// ---- the expression evaluator --------------------------------------------------------------------------------------------------------------------------------
-
-class Expr {
-public:
-    Expr(std::string_view s, const NameLabels& labels, bool lenient) : s_(s), labels_(labels), lenient_(lenient) {}
-
-    std::int64_t run() {
-        const std::int64_t v = parse_or();
-        skip();
-        if (i_ != s_.size()) fail("unexpected '" + std::string(s_.substr(i_)) + "'");
-        return v;
-    }
-
-private:
-    [[noreturn]] void fail(const std::string& why) const { throw ParseError("", 0, 0, "bad expression '" + std::string(s_) + "': " + why); }
-    void skip() {
-        while (i_ < s_.size() && (s_[i_] == ' ' || s_[i_] == '\t')) ++i_;
-    }
-    bool eat(std::string_view token) {
-        skip();
-        if (s_.substr(i_).starts_with(token)) {
-            i_ += token.size();
-            return true;
-        }
-        return false;
-    }
-    std::int64_t parse_or() {
-        std::int64_t v = parse_and();
-        while (true) {
-            skip();
-            if (i_ < s_.size() && s_[i_] == '|') {
-                ++i_;
-                v |= parse_and();
-            } else {
-                return v;
-            }
-        }
-    }
-    std::int64_t parse_and() {
-        std::int64_t v = parse_shift();
-        while (true) {
-            skip();
-            if (i_ < s_.size() && s_[i_] == '&') {
-                ++i_;
-                v &= parse_shift();
-            } else {
-                return v;
-            }
-        }
-    }
-    std::int64_t parse_shift() {
-        std::int64_t v = parse_add();
-        while (true) {
-            if (eat("<<")) v = static_cast<std::int64_t>(static_cast<std::uint64_t>(v) << (parse_add() & 63));
-            else if (eat(">>")) v >>= (parse_add() & 63);
-            else return v;
-        }
-    }
-    std::int64_t parse_add() {
-        std::int64_t v = parse_mul();
-        while (true) {
-            skip();
-            if (i_ < s_.size() && s_[i_] == '+') {
-                ++i_;
-                v += parse_mul();
-            } else if (i_ < s_.size() && s_[i_] == '-') {
-                ++i_;
-                v -= parse_mul();
-            } else {
-                return v;
-            }
-        }
-    }
-    std::int64_t parse_mul() {
-        std::int64_t v = parse_unary();
-        while (true) {
-            skip();
-            if (i_ < s_.size() && s_[i_] == '*') {
-                ++i_;
-                v *= parse_unary();
-            } else {
-                return v;
-            }
-        }
-    }
-    std::int64_t parse_unary() {
-        skip();
-        if (i_ >= s_.size()) fail("an operand is missing");
-        if (s_[i_] == '-') {
-            ++i_;
-            return -parse_unary();
-        }
-        if (s_[i_] == '+') {
-            ++i_;
-            return parse_unary();
-        }
-        if (s_[i_] == '~') {
-            ++i_;
-            return ~parse_unary();
-        }
-        if (s_[i_] == '(') {
-            ++i_;
-            const std::int64_t v = parse_or();
-            if (!eat(")")) fail("missing ')'");
-            return v;
-        }
-        if (s_.substr(i_).starts_with(":lo12:")) {
-            i_ += 6;
-            return parse_unary() & 0xFFF;
-        }
-        const char c = s_[i_];
-        if (std::isdigit(static_cast<unsigned char>(c))) {
-            std::size_t j = i_;
-            unsigned base = 10;
-            if (c == '0' && j + 1 < s_.size() && (s_[j + 1] == 'x' || s_[j + 1] == 'X')) {
-                base = 16;
-                j += 2;
-            } else if (c == '0' && j + 1 < s_.size() && (s_[j + 1] == 'b' || s_[j + 1] == 'B')) {
-                base = 2;
-                j += 2;
-            }
-            std::uint64_t v = 0;
-            const std::size_t start = j;
-            while (j < s_.size() && std::isxdigit(static_cast<unsigned char>(s_[j]))) {
-                const char d = s_[j];
-                const unsigned digit = std::isdigit(static_cast<unsigned char>(d)) ? static_cast<unsigned>(d - '0') : static_cast<unsigned>(std::tolower(d) - 'a' + 10);
-                if (digit >= base) break;
-                v = v * base + digit;
-                ++j;
-            }
-            if (j == start) fail("a number is missing its digits");
-            i_ = j;
-            return static_cast<std::int64_t>(v);
-        }
-        if (std::isalpha(static_cast<unsigned char>(c)) || c == '_' || c == '.' || c == '$') {
-            std::size_t j = i_;
-            while (j < s_.size() && (std::isalnum(static_cast<unsigned char>(s_[j])) || s_[j] == '_' || s_[j] == '.' || s_[j] == '$')) ++j;
-            const std::string_view name = s_.substr(i_, j - i_);
-            i_ = j;
-            const auto it = labels_.find(name);
-            if (it != labels_.end()) return it->second;
-            if (lenient_) return 0;
-            fail("undefined symbol '" + std::string(name) + "'");
-        }
-        fail(std::string("unexpected '") + c + "'");
-    }
-
-    std::string_view s_;
-    const NameLabels& labels_;
-    bool lenient_;
-    std::size_t i_ = 0;
-};
 
 // ---- operand text --------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -660,7 +508,7 @@ bool is_mnemonic(std::string_view mnemonic) {
     return !detail::rows_named(m).empty();
 }
 
-std::int64_t value(std::string_view expr, const NameLabels& labels, bool lenient) { return Expr(expr, labels, lenient).run(); }
+std::int64_t value(std::string_view expr, const NameLabels& labels, bool lenient) { return asm_expr::eval(expr, labels, asm_expr::kA64Syntax, 0, lenient); }
 
 // ---- the assembler -------------------------------------------------------------------------------------------------------------------------------------------
 
