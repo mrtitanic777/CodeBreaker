@@ -1,0 +1,5 @@
+exit: 1
+--- stdout
+nothing known: no_such_platform (a platform, or a lane's name for one)
+--- files
+--- stderr (not compared)

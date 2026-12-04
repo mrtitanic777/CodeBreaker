@@ -1,12 +1,5 @@
 exit: 2
 --- stdout
-codebreaker versions <module> --from CORPUS --to CORPUS [--json FILE] [--carry]
-codebreaker versions <fileA> <fileB> [--json FILE] [--carry]
-codebreaker versions --all --from CORPUS --to CORPUS [--sample N] [--jobs N] [--json FILE]
-codebreaker versions --shared <program> <program> ... [--level text|shape|bytes] [--json FILE]
-
-Match the functions of two builds of a module and say which are identical, changed, added
-and removed; with --all, do it for every module of a product and total it; with --shared,
-list the functions several different programs have in common.
 --- files
---- stderr (not compared)
+--- stderr
+codebreaker: no file '<work>/no_such_file.dll'

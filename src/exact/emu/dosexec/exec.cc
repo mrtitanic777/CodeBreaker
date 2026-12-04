@@ -1152,18 +1152,33 @@ bool Run::restore_startup() {
 void Run::go() {
     fast = fast && !trace_calls && !watch;             // (fast and not instrument ... and not trace_calls)
     Bytes b = fs ? fs->read(exe) : disk_read(exe);
-    if (!(b.size() >= 2 && ((b[0] == 'M' && b[1] == 'Z') || (b[0] == 'Z' && b[1] == 'M'))))
-        throw PyErr{CBD_ASSERT, 0, "not an MZ executable", L""};
-    if (b.size() < 26)
-        throw struct_error(fmt("unpack_from requires a buffer of at least 26 bytes for unpacking 24 bytes at offset 2 (actual buffer size is %zu)", b.size()));
-    uint64_t hv[12];
-    for (int i = 0; i < 12; i++) hv[i] = u16(b, size_t(2 + 2 * i));
-    uint64_t lastpage = hv[0], pages = hv[1], nreloc = hv[2], hdrp = hv[3], ss = hv[6], sp = hv[7], ip = hv[9],
-             cs = hv[10], relofs = hv[11];
-    int64_t size = int64_t(pages * 512) - (lastpage ? int64_t(512 - lastpage) : 0);
-    Bytes image = py_slice(b, int64_t(hdrp * 16), size);
+    const bool mz = b.size() >= 2 && ((b[0] == 'M' && b[1] == 'Z') || (b[0] == 'Z' && b[1] == 'M'));
+    Bytes image;
+    uint64_t ss = 0, sp = 0, ip = 0, cs = 0;
     load = PSP + 0x10;
-    relocate(image, b, nreloc, relofs, uint64_t(load));
+    if (mz) {
+        if (b.size() < 26)
+            throw struct_error(fmt("unpack_from requires a buffer of at least 26 bytes for unpacking 24 bytes at offset 2 (actual buffer size is %zu)", b.size()));
+        uint64_t hv[12];
+        for (int i = 0; i < 12; i++) hv[i] = u16(b, size_t(2 + 2 * i));
+        const uint64_t lastpage = hv[0], pages = hv[1], nreloc = hv[2], hdrp = hv[3], relofs = hv[11];
+        ss = hv[6];
+        sp = hv[7];
+        ip = hv[9];
+        cs = hv[10];
+        int64_t size = int64_t(pages * 512) - (lastpage ? int64_t(512 - lastpage) : 0);
+        image = py_slice(b, int64_t(hdrp * 16), size);
+        relocate(image, b, nreloc, relofs, uint64_t(load));
+    } else {
+        // A .COM program has no header: its bytes sit at PSP:0100, every segment register is the PSP, and the stack is the top of
+        // the 64 KiB segment with a word of 0 on it (a RET from the program goes to PSP:0000, INT 20h). So at most FF00h bytes.
+        if (b.empty() || b.size() > 0xFF00)
+            throw PyErr{CBD_ASSERT, 0, fmt("neither an MZ executable nor a .COM program (%zu bytes; a .COM is 1 to 65,280)", b.size()), L""};
+        image = b;
+        cs = ss = uint64_t(0) - 0x10;   // (CS = SS = load - 10h = the PSP)
+        ip = 0x100;
+        sp = 0xFFFE;
+    }
 
     if (fast && want_dpmi && !fs) {
         std::string key(reinterpret_cast<const char *>(b.data()), b.size());

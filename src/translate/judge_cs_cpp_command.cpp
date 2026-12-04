@@ -328,7 +328,10 @@ std::vector<Program> programs_of(const std::vector<std::string>& given, const st
     }
     for (const std::string& g : given) {
         const stdfs::path p = fs::from_text(g);
-        out.push_back({fs::to_text(p.stem()), frontends::csharp::sources(stdfs::absolute(p))});
+        if (std::error_code ec; !stdfs::exists(p, ec)) throw UsageError("no file or folder '" + g + "'");
+        std::vector<stdfs::path> files = frontends::csharp::sources(stdfs::absolute(p));
+        if (files.empty()) throw UsageError("no C# source in '" + g + "'");
+        out.push_back({fs::to_text(p.stem()), std::move(files)});
     }
     return out;
 }

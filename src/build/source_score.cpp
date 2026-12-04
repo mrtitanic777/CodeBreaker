@@ -335,6 +335,8 @@ cli::Command command() {
          cli::Option{"--pairs", "", "also list every pair and its counts", cli::Arg::Flag}},
         [](const cli::Args& args) {
             const stdfs::path curated = fs::from_text(args.value("curated").value_or("")), form = fs::from_text(args.value("form").value_or(""));
+            for (const stdfs::path& folder : {curated, form})
+                if (std::error_code ec; !stdfs::is_directory(folder, ec)) throw UsageError(std::format("no folder '{}'", fs::to_text(folder)));
             const Score s = score(curated, form);
             cb::out("{}", report(s, fs::to_text(curated.filename())));
             if (args.flag("pairs")) {

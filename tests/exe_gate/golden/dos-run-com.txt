@@ -1,0 +1,14 @@
+exit: 0
+--- stdout
+{
+ "blocks": 2,
+ "console": "hi/r/n",
+ "deleted": [],
+ "exit": 0,
+ "files": [],
+ "program": "<repo>/tests/exe_gate/in/tiny/tiny.com",
+ "stdout": "hi/r/n"
+}
+--- files
+--- stderr (not compared)
+[exit 0, 2 basic blocks executed, 2 distinct]
