@@ -72,19 +72,18 @@ std::vector<cf::Result> conform(const std::string& backend) {
 }  // namespace
 
 CB_TEST("translate.proc_l2.dump_the_corpus", [] {
-    const auto dir = cb::fs::get_env("CB_PROC_DUMP");
-    if (!dir) return;
-    cb::fs::make_dirs(cb::fs::from_text(*dir));
+    const std::string dir = cb::testing::opt_in("CB_PROC_DUMP", "the folder to write the corpus to");
+    cb::fs::make_dirs(cb::fs::from_text(dir));
     for (const pl::Dialect d : {pl::Dialect::Fortran, pl::Dialect::Ada, pl::Dialect::Zig})
         for (const Json& c : cb::json::load(cb::testing::data_path("translate/testdata/conform/index.json"))) {
             const std::string lang = c["lang"], name = c["name"];
             const Written w = write(d, lang, name);
-            cb::fs::write_text(cb::fs::from_text(*dir) / (std::string(dialect_name(d)) + "_" + lang + "_" + name + ".txt"), w.ok ? w.text : "declined: " + w.why + "\n");
+            cb::fs::write_text(cb::fs::from_text(dir) / (std::string(dialect_name(d)) + "_" + lang + "_" + name + ".txt"), w.ok ? w.text : "declined: " + w.why + "\n");
         }
 });
 
 CB_TEST("translate.proc_l2.conform_the_whole_corpus", [] {
-    if (!cb::fs::get_env("CB_PROC_CONFORM")) return;
+    cb::testing::opt_in("CB_PROC_CONFORM", "any value, to run the whole corpus through the reference");
     for (const char* backend : {"fortran", "ada", "zig"})
         for (const cf::Result& r : conform(backend)) std::cout << backend << " " << r.case_id << ": " << cf::word(r.verdict) << " " << r.detail.substr(0, 300) << "\n";
 });
@@ -107,11 +106,10 @@ CB_TEST("translate.proc_l2.what_has_no_faithful_form_is_declined_with_its_reason
 
 // CB_PROC_FREEZE=<construct> makes that program's L2 and reference again from its source (what `translate conform --freeze` does).
 CB_TEST("translate.proc_l2.freeze_a_program", [] {
-    const auto construct = cb::fs::get_env("CB_PROC_FREEZE");
-    if (!construct) return;
+    const std::string construct = cb::testing::opt_in("CB_PROC_FREEZE", "the construct to freeze");
     const cf::Corpus corpus = cf::Corpus::load(cf::Corpus::default_root(environment().config));
     for (const cf::Case& c : corpus.cases)
-        if (c.construct == *construct) std::cout << c.id << ": " << cf::freeze(environment(), corpus, c) << "\n";
+        if (c.construct == construct) std::cout << c.id << ": " << cf::freeze(environment(), corpus, c) << "\n";
 });
 
 // The procedural C program of the corpus (static functions and variables, recursion, loops with break, a switch, int and long) and the Java one with arrays, written in each dialect, held to golden text.

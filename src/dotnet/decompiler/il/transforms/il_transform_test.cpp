@@ -33,10 +33,9 @@ std::string dump_after(const typesystem::DecompilerTypeSystem& ts, int count) {
 
 // ad hoc: CB_DN_IL_IN=<assembly> CB_DN_IL_OUT=<text> CB_DN_IL_STEPS=<N> writes our dump after N transforms
 CB_TEST("dotnet.decompiler.il.transforms_wip_dump", [] {
-    const auto in = fs::get_env("CB_DN_IL_IN");
-    const auto out = fs::get_env("CB_DN_IL_OUT");
-    const auto steps = fs::get_env("CB_DN_IL_STEPS");
-    if (!in || !out || !steps) return;
+    const std::optional<std::string> in = cb::testing::opt_in("CB_DN_IL_IN", "an assembly to dump (ad hoc)");
+    const std::optional<std::string> out = cb::testing::opt_in("CB_DN_IL_OUT", "the file the dump is written to");
+    const std::optional<std::string> steps = cb::testing::opt_in("CB_DN_IL_STEPS", "how many transforms to run before the dump");
     const std::shared_ptr<metadata::PEFile> module = metadata::PEFile::open(std::filesystem::path(*in));
     NoReferences resolver;
     const typesystem::DecompilerTypeSystem ts(module, resolver);

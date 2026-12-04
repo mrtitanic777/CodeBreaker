@@ -1,6 +1,7 @@
 /* cbrun.cpp -- see cbrun.hpp: the start and the end of a run of the compiler (its four parts made and linked, then freed), and what
  * a run holds besides its state: the memory it allocates and the files it opens (Held). */
 #include "cbrun.hpp"
+#include "cbtoolfolder.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -54,7 +55,7 @@ void Held::free(void* block) {
 }
 
 std::FILE* Held::fopen(const char* name, const char* mode) {
-    std::FILE* f = std::fopen(name, mode);
+    std::FILE* f = std::fopen(cb::build::tool_folder::resolve(name).c_str(), mode);
     if (f != nullptr) files.insert(f);
     return f;
 }

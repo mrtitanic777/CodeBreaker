@@ -17,7 +17,7 @@ CB_TEST("app.ppc_calls_command.a_module_is_analysed_as_recorded", [] {
     const fs::ScopedTempDir dir{"cb-ppc-calls"};
     const auto module = testing::game_file("LoganMinecraftTest/LoganMinecraftTest.xex");
     const formats::xex::Tools tools{dir.path() / "unpacked"};
-    if (!module) return;
+    if (!module) throw cb::testing::Skipped("needs the game LoganMinecraftTest.xex");
     analyze::ppc_calls::Environment env;
     env.tools = tools;
     env.ordinal_name = testing::console_ordinal_names();

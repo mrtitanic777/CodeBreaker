@@ -23,7 +23,7 @@ using namespace cb;
 namespace stdfs = std::filesystem;
 namespace xt = cb::recompile::xenon_tools;
 
-// The configuration of a test: a state folder of its own, XenonRecomp from the main checkout. ok is false when the title is not on this machine.
+// The configuration of a test: a state folder of its own, XenonRecomp from the main checkout. The test is skipped when the title is not on this machine.
 struct Setup {
     fs::ScopedTempDir dir{"cb-xenon-tools"};
     std::optional<fs::ScopedEnv> state;
@@ -33,7 +33,7 @@ struct Setup {
 
     Setup() {
         xex = testing::game_file("LoganMinecraftTest/LoganMinecraftTest.xex");
-        if (!xex) return;
+        if (!xex) throw testing::Skipped("needs the LoganMinecraftTest game module");
         const stdfs::path checkout = testing::data_path("..");
         const stdfs::path main_checkout = config::Config::load(checkout).main_checkout();
         state.emplace("CB_STATE", fs::to_text(dir.path() / "state"));

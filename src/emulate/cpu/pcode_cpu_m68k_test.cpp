@@ -277,12 +277,12 @@ CB_TEST("emulate.pcode_cpu.the_genesis_lane_judges_homebrew_the_same_on_both_cor
         const config::Config config = config::Config::load(config::current().main_checkout());
         scoped.emplace("CB_STATE", fs::to_text(dir.path() / "state"));
         kit = std::make_unique<engine::LaneKit>(config::Config::load(config.checkout_root()));
-    } catch (const Error&) {
-        return;
+    } catch (const Error& e) {
+        throw testing::Skipped(std::string("needs the lane kit (config and checkout): ") + e.what());
     }
     const std::shared_ptr<const verify::lanes::Kind> kind = kit->machine_lane("genesis");
     const auto* lane = dynamic_cast<const verify::lanes::ImageLane*>(kind.get());
-    if (lane == nullptr) return;
+    if (lane == nullptr) throw testing::Skipped("needs this machine lane in the lane kit");
     M68Tally total;
     unsigned n = 0;
     for (const char* relative : {"genesis-2048/rom.bin", "genesis-retailclerk89/RetailClerk89_2020-09-01.bin"}) {
@@ -304,7 +304,7 @@ CB_TEST("emulate.pcode_cpu.the_genesis_lane_judges_homebrew_the_same_on_both_cor
             for (int v = 0; v < 2; ++v) total.verdicts[c][v] += t.verdicts[c][v];
         }
     }
-    if (n == 0) return;
+    if (n == 0) throw testing::Skipped("needs the Genesis homebrew samples (genesis-2048, genesis-retailclerk89)");
     m68_report("genesis", total);
     CB_CHECK(total.judged != 0);
     CB_CHECK_EQ(total.disagree, 0u);
@@ -314,8 +314,7 @@ CB_TEST("emulate.pcode_cpu.the_genesis_lane_judges_homebrew_the_same_on_both_cor
 // A tool, not a check: CB_M68K_TRACE=<genesis rom>,<hex entry> (state 0 of the Genesis lane: registers zero, memory as the cartridge leaves it) finds the first
 // instruction after which the two cores' runs differ and prints it.
 CB_TEST("emulate.pcode_cpu.m68k_trace_the_first_divergence_of_a_genesis_function", [] {
-    const auto given = fs::get_env("CB_M68K_TRACE");
-    if (!given || given->empty()) return;
+    const std::optional<std::string> given = testing::opt_in("CB_M68K_TRACE", "a Genesis ROM and entry, rom,hex");
     const std::size_t comma = given->find(',');
     const stdfs::path file = fs::from_text(given->substr(0, comma));
     const std::uint32_t entry = static_cast<std::uint32_t>(std::strtoul(given->c_str() + comma + 1, nullptr, 16));

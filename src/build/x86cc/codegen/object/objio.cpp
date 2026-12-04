@@ -47,6 +47,7 @@
 #include "onexit.h"
 #include "feprotos.h"
 #include "backrun.hpp"
+#include "cbtoolfolder.hpp"
 
 
 #define INVALID_HANDLE  NULL
@@ -95,7 +96,7 @@ static  void    CloseStream( BackRun& back, handle h )
 static  void    EraseStream( const char *name )
 /*********************************************/
 {
-    remove( name );
+    remove( cb::build::tool_folder::resolve( name ).c_str() );
 }
 
 

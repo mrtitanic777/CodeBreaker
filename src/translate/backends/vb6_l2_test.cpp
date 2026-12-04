@@ -88,19 +88,18 @@ std::string sample_text() {
 }  // namespace
 
 CB_TEST("translate.vb6_l2.dump_the_corpus", [] {
-    const auto dir = cb::fs::get_env("CB_VB6_DUMP");
-    if (!dir) return;
-    cb::fs::make_dirs(cb::fs::from_text(*dir));
-    cb::fs::write_text(cb::fs::from_text(*dir) / "Sample.txt", sample_text());
+    const std::string dir = cb::testing::opt_in("CB_VB6_DUMP", "the folder to write the corpus to");
+    cb::fs::make_dirs(cb::fs::from_text(dir));
+    cb::fs::write_text(cb::fs::from_text(dir) / "Sample.txt", sample_text());
     for (const Json& c : cb::json::load(cb::testing::data_path("translate/testdata/conform/index.json"))) {
         const std::string lang = c["lang"], name = c["name"];
         const Written w = write(lang, name);
-        cb::fs::write_text(cb::fs::from_text(*dir) / (lang + "_" + name + ".txt"), w.ok ? w.text : "declined: " + w.why + "\n");
+        cb::fs::write_text(cb::fs::from_text(dir) / (lang + "_" + name + ".txt"), w.ok ? w.text : "declined: " + w.why + "\n");
     }
 });
 
 CB_TEST("translate.vb6_l2.conform_the_whole_corpus", [] {
-    if (!cb::fs::get_env("CB_VB6_CONFORM")) return;
+    cb::testing::opt_in("CB_VB6_CONFORM", "any value, to run the whole corpus through the reference");
     for (const cf::Result& r : conform({}, {})) std::cout << r.case_id << ": " << cf::word(r.verdict) << " " << r.detail.substr(0, 300) << "\n";
 });
 

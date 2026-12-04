@@ -277,7 +277,12 @@ bool UsingTransform::match_dispose_check(ILVariable* obj_var, ILInstruction* che
             dispose_call = cv;
         } else if (obj_var->type()->kind() == TypeKind::Struct && obj_var->type()->is_by_ref_like()) {
             auto* call = as<Call>(check_inst);
-            if (call == nullptr || call->method->declaring_type() != obj_var->type()) return false;
+            // ILSpy compares `call.Method.DeclaringType == objVar.Type` with reference equality. Its generic instances are never
+            // interned (the local's signature and the call's method reference each decode their own ParameterizedType), so the
+            // check holds only for a ref struct that is not a generic instance; the port interns, so it must say so itself.
+            if (call == nullptr || call->method->declaring_type() != obj_var->type() ||
+                dynamic_cast<const typesystem::ParameterizedType*>(obj_var->type()) != nullptr)
+                return false;
             target = call->arguments().first_or_default();
             if (target == nullptr) return false;
             if (call->method->name() != "Dispose") return false;

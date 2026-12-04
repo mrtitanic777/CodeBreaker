@@ -191,6 +191,8 @@ int unpack_command(std::span<const std::string> argv) {
         out("  {} bytes packed, {} unpacked; the original file was {} bytes\n", h->c_len, h->u_len, h->u_file_size);
         return 0;
     }
+    if (!upx::find_pack_header(file))   // (a program its packer did not pack: nothing in it to take out)
+        throw FormatError("upx", 0, fs::to_text(input.filename()) + " is not packed (no UPX pack header): there is nothing to unpack; `inspect` describes it");
     const upx::Unpacked u = upx::unpack(file);
     const std::filesystem::path folder = args.size() == 2 ? fs::from_text(args[1]) : std::filesystem::path(input).concat(".d");
     std::filesystem::create_directories(folder);

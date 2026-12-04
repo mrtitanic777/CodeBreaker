@@ -206,7 +206,7 @@ set_property(GLOBAL PROPERTY CB_AREAS "")
 # area's library never takes their sources; each is added below with add_subdirectory or compiled by its own rules.
 set(CB_ENGINE_DIRS
   decompile/engine exact/emu/dosexec translate/support translate/frontends/python/pyfront formats/xex
-  recompile/x360 recompile/xenonrecomp app/memcap third_party build/x86link build/x86cc)
+  recompile/xenonrecomp app/memcap third_party build/x86link build/x86cc)
 function(cb_area dir)
   file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/${dir}/*.cpp")
   file(GLOB_RECURSE tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/${dir}/*_test.cpp")
@@ -263,7 +263,14 @@ if(NOT MSVC)   # (GCC, on Linux and MinGW alike; the MSVC linker, and clang-cl's
 endif()
 # core16_types.hpp: the records of the core16 cycle (header only; its test sits beside it, not in an area)
 get_property(CB_TESTS_BEFORE_CORE16 GLOBAL PROPERTY CB_TEST_SOURCES)
-set_property(GLOBAL PROPERTY CB_TEST_SOURCES ${CB_TESTS_BEFORE_CORE16} "${CMAKE_CURRENT_LIST_DIR}/core16_types_test.cpp")
+set_property(GLOBAL PROPERTY CB_TEST_SOURCES ${CB_TESTS_BEFORE_CORE16})
+# A test file is named only where it exists: the release's source archive leaves the tests out (.gitattributes), and it must still configure.
+function(cb_add_test_source file)
+  if(EXISTS "${file}")
+    set_property(GLOBAL APPEND PROPERTY CB_TEST_SOURCES "${file}")
+  endif()
+endfunction()
+cb_add_test_source("${CMAKE_CURRENT_LIST_DIR}/core16_types_test.cpp")
 # The SQLite amalgamation (third_party/sqlite; third-party C, its own flags).
 set(CB_SQLITE_DIR "${CB_THIRD_PARTY}/sqlite")
 add_library(cb_sqlite3 STATIC "${CB_SQLITE_DIR}/sqlite3.c")
@@ -389,11 +396,11 @@ if(WIN32)
   target_link_libraries(cb_x86cc PRIVATE cb_wcc_i86 cb_wcc_386)
 endif()
 target_link_libraries(cb_build PUBLIC cb_x86cc)
-set_property(GLOBAL APPEND PROPERTY CB_TEST_SOURCES "${CMAKE_CURRENT_LIST_DIR}/build/x86cc/replay_test.cpp")
+cb_add_test_source("${CMAKE_CURRENT_LIST_DIR}/build/x86cc/replay_test.cpp")
 add_executable(x86cc_replay EXCLUDE_FROM_ALL build/x86cc/replay_main.cpp)
 cb_apply_flags(x86cc_replay)
 target_link_libraries(x86cc_replay PRIVATE cb_x86cc)
-set_property(GLOBAL APPEND PROPERTY CB_TEST_SOURCES "${CMAKE_CURRENT_LIST_DIR}/build/x86link/replay_test.cpp")
+cb_add_test_source("${CMAKE_CURRENT_LIST_DIR}/build/x86link/replay_test.cpp")
 add_executable(x86link_replay EXCLUDE_FROM_ALL build/x86link/replay_main.cpp)
 cb_apply_flags(x86link_replay)
 target_link_libraries(x86link_replay PRIVATE cb_x86link)
@@ -498,6 +505,8 @@ endif()
 # ---- the test executable: every area's tests, compiled straight into it (a static library would let the
 # linker drop test objects nothing references) -------------------------------------------------------------
 get_property(CB_ALL_TESTS GLOBAL PROPERTY CB_TEST_SOURCES)
+# (a source tree without its test files, such as the release's archive, has no cb_tests: the product targets are all it builds)
+if(CB_ALL_TESTS)
 add_executable(cb_tests core/testing_main.cpp ${CB_ALL_TESTS} ${CB_MANIFEST})
 cb_apply_flags(cb_tests)
 target_compile_definitions(cb_tests PRIVATE CB_SOURCE_DIR="${CB_NATIVE_ROOT}")
@@ -512,6 +521,7 @@ get_property(CB_ALL_AREAS GLOBAL PROPERTY CB_AREAS)
 target_link_libraries(cb_tests PRIVATE ${CB_ALL_AREAS})
 
 target_link_libraries(cb_tests PRIVATE cb_formats cb_core)
+endif()
 # A running program cannot be overwritten but can be renamed: before codebreaker.exe and cb_tests.exe are linked, a running
 # one is moved aside (tools/replace_running.cmd), so a build never fails because the service or a test run holds it.
 function(cb_replace_running target)
@@ -519,8 +529,10 @@ function(cb_replace_running target)
     add_custom_command(TARGET ${target} PRE_LINK COMMAND cmd /c "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tools/replace_running.cmd" "$<TARGET_FILE:${target}>" VERBATIM)
   endif()
 endfunction()
-cb_replace_running(cb_tests)
-cb_copy_prebuilt_dlls(cb_tests)
+if(TARGET cb_tests)
+  cb_replace_running(cb_tests)
+  cb_copy_prebuilt_dlls(cb_tests)
+endif()
 # the kit's worker host (see above): the libraries every area links, and the DLLs next to it
 add_executable(cb_lane_worker EXCLUDE_FROM_ALL engine/lane_worker_main.cpp)
 cb_apply_flags(cb_lane_worker)
@@ -547,7 +559,9 @@ add_executable(cb_source_commands EXCLUDE_FROM_ALL engine/source_commands_main.c
 cb_apply_flags(cb_source_commands)
 target_link_libraries(cb_source_commands PRIVATE cb_source cb_core)
 cb_copy_prebuilt_dlls(cb_source_commands)
-add_dependencies(cb_tests cb_worker_probe cb_fake_qemu cb_fake_decompiler cb_lane_worker cb_observe_worker decompiler pcodecheck)
+if(TARGET cb_tests)
+  add_dependencies(cb_tests cb_worker_probe cb_fake_qemu cb_fake_decompiler cb_lane_worker cb_observe_worker decompiler pcodecheck)
+endif()
 if(NOT WIN32)
   # (the tests name these helper programs with .exe, as on Windows; an ELF file takes any name)
   set_target_properties(cb_worker_probe cb_fake_qemu cb_fake_decompiler cb_lane_worker cb_observe_worker PROPERTIES SUFFIX ".exe")
@@ -617,7 +631,9 @@ target_link_libraries(cb_state_cmds PRIVATE cb_ui cb_symbols cb_knowledge cb_eng
 cb_copy_prebuilt_dlls(cb_state_cmds)
 
 enable_testing()
-add_test(NAME cb_tests COMMAND cb_tests)
+if(TARGET cb_tests)
+  add_test(NAME cb_tests COMMAND cb_tests)
+endif()
 
 # cb_tests_<area>: one area's tests alone, built on request (tools\build_cb.cmd area <name>). A change to one area needs
 # only that area's library, what it links, and its own tests -- not every area's tests (40% of a full build) nor the

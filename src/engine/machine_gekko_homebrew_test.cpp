@@ -83,7 +83,7 @@ void judge(const std::string& console, const std::filesystem::path& file) {
 
 void judge_console(const std::string& console, std::initializer_list<const char*> small) {
     const std::filesystem::path root = samples() / console;
-    if (!std::filesystem::is_directory(root)) return;   // (not on this machine)
+    cb::testing::require(root, "the homebrew samples");
     if (const auto all = fs::get_env("CB_GEKKO_ALL"); all && !all->empty()) {
         for (const auto& entry : std::filesystem::recursive_directory_iterator(root)) {
             if (!entry.is_regular_file()) continue;

@@ -30,7 +30,7 @@ Json functions_json(const std::vector<carve::Function>& fs) {
 
 CB_TEST("exact.carve.the_functions_of_a_real_program_match_the_recorded_output", [] {
     test::Real real;
-    if (test::skipped(real, "carve")) return;
+    test::require_real(real, "carve");
     for (auto it = golden().at("carve").begin(); it != golden().at("carve").end(); ++it) {
         const std::string name = it.key();
         const auto p = real.open_named(name);
@@ -46,7 +46,7 @@ CB_TEST("exact.carve.the_functions_of_a_real_program_match_the_recorded_output",
 
 CB_TEST("exact.carve.the_command_prints_the_recorded_output_and_writes_src_funcs", [] {
     test::Real real;
-    if (test::skipped(real, "carve command")) return;
+    test::require_real(real, "carve command");
     for (const char* name : {"msc-3.0/recon/p0", "lib-3.00", "masm-5.10"}) {
         const Json& want = golden().at("carve").at(name);
         const auto p = real.open_named(name);
@@ -74,7 +74,7 @@ CB_TEST("exact.carve.the_command_prints_the_recorded_output_and_writes_src_funcs
 
 CB_TEST("exact.carve.the_profiles_patterns_find_the_same_places_in_a_programs_code", [] {
     test::Real real;
-    if (test::skipped(real, "carve patterns")) return;
+    test::require_real(real, "carve patterns");
     const auto p = real.open_named("msc-3.0/recon/p0");
     const ByteView img = p->image();
     const std::string_view subject(reinterpret_cast<const char*>(img.data()), 6000);
@@ -107,7 +107,7 @@ CB_TEST("exact.carve.the_profiles_patterns_find_the_same_places_in_a_programs_co
 
 CB_TEST("exact.carve.starts_the_project_adds_and_drops_and_where_the_code_begins", [] {
     test::Real real;
-    if (test::skipped(real, "carve crafted")) return;
+    test::require_real(real, "carve crafted");
     for (auto it = golden().at("carve_crafted").begin(); it != golden().at("carve_crafted").end(); ++it) {
         fs::ScopedTempDir dir("w5b3-carve");
         const auto folder = test::copy_project("msc-3.0/recon/p0", dir.path() / "p");

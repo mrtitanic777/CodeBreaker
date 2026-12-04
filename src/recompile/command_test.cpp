@@ -57,7 +57,7 @@ struct RcSetup {
 
     explicit RcSetup(const std::filesystem::path& checkout = testing::data_path("..")) {
         program = testing::game_file("LoganMinecraftTest/LoganMinecraftTest.xex");
-        if (!program) return;
+        if (!program) throw testing::Skipped("needs the LoganMinecraftTest game module");
         state.emplace("CB_STATE", fs::to_text(dir.path() / "state"));
         converted.emplace("CB_CONVERTED", fs::to_text(dir.path() / "Converted"));
         environment.config = config::Config::load(checkout);

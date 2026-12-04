@@ -193,7 +193,7 @@ CB_TEST("source.vxd.from_source.splitter_compiles_and_links_with_the_period_tool
     const cb::config::Config& config = cb::config::current();
     const std::filesystem::path tools_root = std::filesystem::is_directory(config.checkout_root() / "toolchains") ? config.checkout_root() : config.main_checkout();
     std::error_code ec;
-    if (!std::filesystem::is_regular_file(tools_root / "toolchains" / "microsoft" / "sdks" / "nt351-ddk" / "DDK" / "BIN" / "I386" / "FREE" / "ML.EXE", ec)) return;
+    if (!std::filesystem::is_regular_file(tools_root / "toolchains" / "microsoft" / "sdks" / "nt351-ddk" / "DDK" / "BIN" / "I386" / "FREE" / "ML.EXE", ec)) throw cb::testing::Skipped("needs the NT 3.5.1 DDK (MASM 6.11d)");
     cb::base::Corpus corpus(config.products());
     std::optional<std::filesystem::path> design;
     try {
@@ -202,9 +202,9 @@ CB_TEST("source.vxd.from_source.splitter_compiles_and_links_with_the_period_tool
     }
     const vx::DdkFolders ddk = vx::DdkFolders::standard(corpus, config.main_checkout().parent_path());
     const auto inc = vx::DdkFolders::first_existing(ddk.inc);
-    if (!inc || !std::filesystem::is_regular_file(*inc / "VMM.INC", ec)) return;
+    if (!inc || !std::filesystem::is_regular_file(*inc / "VMM.INC", ec)) throw cb::testing::Skipped("needs the DDK includes (VMM.INC)");
     const std::filesystem::path ddk_root = inc->parent_path();
-    if (!std::filesystem::is_regular_file(ddk_root / "MSVC20" / "LINK.EXE", ec)) return;
+    if (!std::filesystem::is_regular_file(ddk_root / "MSVC20" / "LINK.EXE", ec)) throw cb::testing::Skipped("needs the DDK's MSVC20 LINK.EXE");
     const vx::DdkNames names = vx::DdkNames::standard(ddk, design);
     const vx::masm::Toolchain tools = vx::masm::Toolchain::standard(ddk, tools_root);
     cb::fs::ScopedTempDir stage("fromsrcstage");

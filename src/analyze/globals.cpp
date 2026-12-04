@@ -174,7 +174,7 @@ std::map<Va, Variable> variables(Image& image, const call_graph::Graph& graph, c
         const auto above = known.upper_bound(va);
         g.extent = std::min<std::int64_t>((above != known.end() && *above < end ? *above : end) - va, 0x10000);
         const std::int64_t size = g.size != 0 ? g.size : g.element != 0 ? g.element : (image.bits() == 32 ? 4 : 2);
-        if (va - s->va < s->initialised) {
+        if (va - s->va < std::min<std::int64_t>(s->initialised, static_cast<std::int64_t>(s->data.size()))) {
             const Bytes raw = image.read(va, std::min<std::int64_t>(size, 8));
             std::uint64_t held = 0;
             for (std::size_t b = 0; b < raw.size(); ++b) held |= static_cast<std::uint64_t>(raw[b]) << (8 * b);
@@ -221,7 +221,8 @@ std::vector<PointerTable> pointer_tables(Image& image, const strings::Table& tab
     } else {   // no relocations: a word that is a function or a referenced string is an address
         for (const Span& s : image.spans()) {
             if (s.executable) continue;
-            for (std::int64_t off = 0; off < s.initialised - 3; off += 4) {
+            const std::int64_t held = std::min<std::int64_t>(s.initialised, static_cast<std::int64_t>(s.data.size()));
+            for (std::int64_t off = 0; off < held - 3; off += 4) {
                 std::uint64_t v = 0;
                 for (int b = 0; b < 4 && off + b < static_cast<std::int64_t>(s.data.size()); ++b) {
                     v |= static_cast<std::uint64_t>(s.data[static_cast<std::size_t>(off + b)]) << (8 * b);

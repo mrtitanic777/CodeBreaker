@@ -46,8 +46,10 @@ namespace cb::verify::compare {
 // being stub-returned). 3: the import stub removes the arguments a stdcall import takes, and the fingerprint is the
 // full call sequence WITH arguments, not the set of import names reached. 4: the fingerprint also carries the memory
 // the function wrote and which of its instructions ran; inputs can set what imported calls return. 25: `steps`, the
-// instructions a run took (a rebuild that ends where the original was cut off is judged by it).
-inline constexpr int kRevision = 25;
+// instructions a run took (a rebuild that ends where the original was cut off is judged by it). 26: the return is compared at the
+// width the lane says it has (64 bits on x64), with EDX and the float result where a lane records them, and a field only
+// one side recorded is a difference.
+inline constexpr int kRevision = 26;
 
 // How a run ended, in the words the emulator uses; these are the ones the comparer reads.
 inline constexpr std::string_view kExitReturned = "ret";
@@ -57,6 +59,11 @@ inline constexpr std::string_view kExitWildCall = "wild-call";
 // What one run left behind, as the comparer sees it.
 struct Fingerprint {
     std::optional<std::int64_t> ret;     // the result; absent for a run that did not return
+    int ret_width = 32;                  // the bits of `ret` that are the result: 32 (the default) or 64 (RAX on x64)
+    // The rest of a result that is not one integer register. A lane sets them only where it KNOWS the return type (EDX is scratch
+    // in a 32-bit return, ST0 is stale in an integer one): then both sides must carry the same.
+    std::optional<std::int64_t> ret_high;    // EDX: the high half of a 64-bit result of a 32-bit lane
+    std::optional<std::uint64_t> ret_float;  // the bits of ST0 or XMM0 (a double) for a floating-point return
     std::string exit;                    // how it ended ("ret", "truncated", "wild-call", "exception: ...")
     bool truncated = false;
     std::vector<std::string> deps;       // its calls and effects out, as text, in order: "API(arg,arg)", or "..." past the cap
@@ -199,7 +206,7 @@ std::optional<Fingerprint> decode(ByteView data);
 namespace cb::base::cache {
 template <>
 struct Codec<verify::compare::Fingerprint> {
-    static constexpr std::uint32_t kSchema = 0x6670'0001;   // "fp", layout 1
+    static constexpr std::uint32_t kSchema = 0x6670'0002;   // "fp", layout 2
     static void write(io::ByteWriter& w, const verify::compare::Fingerprint& v);
     static verify::compare::Fingerprint read(io::ByteReader& r);
 };

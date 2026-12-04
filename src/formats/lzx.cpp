@@ -9,12 +9,16 @@
 #include "core/crypto.hpp"
 #include "core/error.hpp"
 #include "core/io.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats::lzx {
 
 namespace {
 
 constexpr std::string_view kReader = "lzx";
+
+// The most one byte of LZX data can expand to; a stream that claims more output than this is damaged.
+constexpr std::uint64_t kMaxExpansion = 4096;
 
 constexpr unsigned kMinMatch = 2;
 constexpr unsigned kNumChars = 256;
@@ -263,6 +267,8 @@ Bytes decompress(ByteView data, unsigned window_bits, std::size_t out_len, ByteV
         append(out, reference);
     }
     const std::size_t base = out.size();
+    // LZX at its best (a 257-byte match in a couple of bits) expands about 1,000 times
+    formats::claimed_size(out_len, data.size(), kMaxExpansion, kReader);
     out.reserve(base + out_len + 512);
 
     std::uint32_t r0 = 1, r1 = 1, r2 = 1;   // the three most recent match offsets

@@ -426,8 +426,7 @@ CB_TEST("source.vxd.coalesce.command", [] {
 
 // The recorded results, when the harness folder is named: CB_VXD_COALESCE_HARNESS=<folder of the recording>
 CB_TEST("source.vxd.coalesce.agrees_with_its_harness", [] {
-    const auto folder = cb::fs::get_env("CB_VXD_COALESCE_HARNESS");
-    if (!folder) return;
+    const std::optional<std::string> folder = cb::testing::opt_in("CB_VXD_COALESCE_HARNESS", "the folder of the coalesce harness recording");
     std::size_t compared = 0, differ = 0, undamaged_differ = 0;
     std::string first_differences;
     const auto has_text = [](const std::string& text, std::string_view part) { return text.find(part) != std::string::npos; };

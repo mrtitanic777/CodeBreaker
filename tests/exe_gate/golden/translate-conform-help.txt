@@ -1,0 +1,29 @@
+exit: 0
+--- stdout
+usage: codebreaker translate conform [options]
+
+every back end measured by the same programs: emit, build, run, compare with the reference
+
+Each program of the corpus (one per language construct, frozen as L2 with the output the original printed) goes through each back end of
+the registry: written, built with the target's own toolchain, run, and compared with the reference. Each pair gets one verdict: agrees,
+refused (the back end declined and said why), wrong (it ran and printed something else), no-compile, not-wired (the back end does not
+take L2 of that source language yet), or skipped (a toolchain is missing). Results are cached on what they depend on.
+The exit code is 1 when any pair is wrong or did not compile.
+
+options:
+      backend ID      only this back end (a language id: c, cpp17, csharp, go, java, rust ...); repeatable
+      construct NAME  only this construct (inheritance, pointers ...); repeatable
+      lang LANG       only programs of this source language (java, csharp, c); repeatable
+      jobs N          programs in flight at once (at most 8) (default: 8)
+      refresh         ignore the cache
+      keep            keep the work folders
+      work DIR        the work folder (default <checkout>/work/conform-run)
+      details         list every pair that is not an agreement or a missing wire, with its reason
+      report FILE     write the matrix, the totals and the details as markdown
+      verbose         print each result as it comes in
+      list            list the programs of the corpus and stop
+      freeze          make the selected programs again from their source: the front end's L2 and the original's output
+      corpus DIR      another corpus folder (default src/translate/testdata/conform)
+  -h, --help          show this help
+--- files
+--- stderr (not compared)

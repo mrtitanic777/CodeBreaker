@@ -131,13 +131,16 @@ std::optional<std::filesystem::path> homebrew(std::string_view name) {
 }  // namespace
 
 CB_TEST("formats.n64.the_checksums_of_real_roms_are_the_ones_the_boot_code_computes", [] {
+    unsigned checked = 0;
     for (const char* name : {"HelloWorld_16BPP_HelloWorldCPU320x240_HelloWorldCPU16BPP320X240.N64", "CPUTest_CP1_ADD_CP1ADD.N64", "Initialize_Initialize.N64"}) {
         const auto file = homebrew(name);
         if (!file) continue;   // (not on this machine)
+        ++checked;
         const n::Rom rom = n::read(*file);
         CB_CHECK(rom.cic == n::Cic::C6102);
         CB_CHECK(rom.checksums_match());
         CB_CHECK_EQ(rom.header.entry, 0x80001000u);
         CB_CHECK_EQ(rom.data.size(), std::size_t{0x101000});
     }
+    if (checked == 0) throw cb::testing::Skipped("needs the n64/peterlemon homebrew ROMs");
 });

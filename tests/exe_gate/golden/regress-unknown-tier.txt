@@ -1,0 +1,5 @@
+exit: 2
+--- stdout
+--- files
+--- stderr (not compared)
+codebreaker: regress: 'no_such_tier' is not all15, setup, install or slow

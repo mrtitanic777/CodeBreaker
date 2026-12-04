@@ -126,7 +126,7 @@ CB_TEST("source.vxd.owbuild.splitter_builds_with_the_real_tools", [] {
     const cb::config::Config& config = cb::config::current();
     const ow::Tools tools = ow::tools_from_settings(config.checkout_root(), config.text("openwatcom"));
     std::error_code ec;
-    if (!std::filesystem::is_regular_file(tools.wasm, ec) || !std::filesystem::is_regular_file(tools.wlink, ec)) return;
+    if (!std::filesystem::is_regular_file(tools.wasm, ec) || !std::filesystem::is_regular_file(tools.wlink, ec)) throw cb::testing::Skipped("needs OpenWatcom (wasm and wlink)");
     OwWorld world(tools);
     const vx::masm::Toolchain nasm_tools = vx::masm::Toolchain::standard({}, config.checkout_root());
     const vx::link::Environment link{world.names, nasm_tools, world.link->link};

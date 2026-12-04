@@ -144,7 +144,7 @@ CB_TEST("translate.conform.the_command_is_named_and_documented", [] {
 });
 
 CB_TEST("translate.conform.a_program_goes_through_a_back_end_and_the_result_is_cached", [] {
-    if (!cf::missing_tool("cxx").empty()) return;   // (no C++ compiler on this machine: the case is skipped, as the suite would say)
+    if (const std::string missing = cf::missing_tool("cxx"); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     cf::Options options;
     options.backends = {"cpp17"};
     options.constructs = {"recursion"};
@@ -166,7 +166,8 @@ CB_TEST("translate.conform.a_program_goes_through_a_back_end_and_the_result_is_c
 
 // The miscompiles the suite found and that were fixed at their root: they stay agreeing.
 CB_TEST("translate.conform.the_fixed_miscompiles_agree", [] {
-    if (!cf::missing_tool("dotnet").empty() || !cf::missing_tool("cxx").empty()) return;
+    for (const char* tool : {"dotnet", "cxx"})
+        if (const std::string missing = cf::missing_tool(tool); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const cf::Corpus corpus = cf::Corpus::load(cft_corpus());
     struct Want {
         const char* construct;

@@ -33,7 +33,6 @@ P16Setup p16_setup() {
     }
     if (const auto boot = s.config.path("win95_boot"); boot && exists(*boot / "mini" / "original" / "LZEXPAND.DLL")) s.original = *boot / "mini" / "original" / "LZEXPAND.DLL";
     s.ready = exists(tools.msc6) && exists(tools.msvc152) && tools.win31_kit && !s.fixture.empty() && !s.original.empty();
-    if (!s.ready) std::cerr << "build16: the period tools or the fixture are not here; skipped\n";
     return s;
 }
 
@@ -47,7 +46,7 @@ int p16_run(const P16Setup& s, std::vector<std::string> args) {
 
 CB_TEST("build.period16.command_writes_the_dll_as_recorded", [] {
     const P16Setup s = p16_setup();
-    if (!s.ready) return;
+    if (!s.ready) throw cb::testing::Skipped("needs the period tools and the lzexpand fixture");
     const fs::ScopedTempDir work("build16-test");
     CB_CHECK_EQ(p16_run(s, {fs::to_text(s.fixture), "--work", fs::to_text(work.path()), "--original", fs::to_text(s.original)}), 0);
     CB_CHECK(fs::read_file(work.path() / "lzexpand.dll") == fs::read_file(testing::data_path("build/testdata/build16/lzexpand_python.dll")));
@@ -55,7 +54,7 @@ CB_TEST("build.period16.command_writes_the_dll_as_recorded", [] {
 
 CB_TEST("build.period16.command_puts_the_donors_stub_in_front", [] {
     const P16Setup s = p16_setup();
-    if (!s.ready) return;
+    if (!s.ready) throw cb::testing::Skipped("needs the period tools and the lzexpand fixture");
     const fs::ScopedTempDir work("build16-test");
     CB_CHECK_EQ(p16_run(s, {fs::to_text(s.fixture), "--work", fs::to_text(work.path()), "--original", fs::to_text(s.original), "--stub", fs::to_text(s.original)}), 0);
     CB_CHECK(fs::read_file(work.path() / "lzexpand.dll") == fs::read_file(testing::data_path("build/testdata/build16/lzexpand_python_stubbed.dll")));
@@ -63,7 +62,7 @@ CB_TEST("build.period16.command_puts_the_donors_stub_in_front", [] {
 
 CB_TEST("build.period16.command_fails_when_no_dll_is_made_and_on_a_missing_donor", [] {
     const P16Setup s = p16_setup();
-    if (!s.ready) return;
+    if (!s.ready) throw cb::testing::Skipped("needs the period tools and the lzexpand fixture");
     const fs::ScopedTempDir empty("build16-test");
     fs::write_text(empty.path() / "x.lnk", "nothing.obj\nnothing.dll\n");   // names a DLL no source makes
     const fs::ScopedTempDir work("build16-test");

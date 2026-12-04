@@ -57,8 +57,9 @@ public:
     // rebuild stopped at the step limit where the original returned is run again with `kRoom`. 43-45: striped objects, globals with
     // values of their own, the original's data filled with pads. 46: an original cut off at the limit is matched by the calls it made,
     // the rebuild given `kRoom`. 47: the branch tracer enters a flat thunk's stubs as the fingerprint runs do. 48: branch-guided inputs
-    // found path by path (Shadow32, verify/concolic), a verdict's limits saying paths=N / paths-all.
-    static constexpr int kRev = 48;
+    // found path by path (Shadow32, verify/concolic), a verdict's limits saying paths=N / paths-all. 49: a 64-bit result is compared
+    // whole (EDX too) and a floating-point one by ST0, where the declaration says the function returns one.
+    static constexpr int kRev = 49;
     static constexpr std::size_t kArity = 4;                        // the arguments every function is given
     static constexpr std::size_t kMaxCalls = 64;                    // calls into imports a fingerprint records
     static constexpr std::size_t kMaxDirected = 16;                 // directed inputs kept per body
@@ -83,12 +84,18 @@ public:
     // An input: the stack arguments and what imported calls return (compare::Input), memory it sets before the run, and what only this lane
     // adds: the first (two) arguments in ECX (and EDX), the arguments as the calls name them, a larger step limit for a rebuild stopped at
     // the limit, and the registers EBX ESI EDI EBP held at entry.
+    // What a function returns, by its declaration: a 32-bit value (EAX), a 64-bit one (EDX:EAX) or a floating-point one (ST0).
+    enum class Result : std::uint8_t { Word, Pair, Float };
+    // The Result of a declaration such as "uint8 __stdcall f(uint4 a);" (a pointer, or a type not known, is a Word).
+    static Result result_of(std::string_view declaration);
+
     struct Vector : compare::Input {
         std::optional<std::vector<guided::MemInit>> mem_init;
         std::optional<std::uint32_t> ecx, edx;
         std::optional<std::vector<std::int64_t>> given;      // before ecx / edx took some
         std::optional<std::int64_t> room;
         std::optional<std::array<std::uint32_t, 4>> sentinels;
+        Result result = Result::Word;            // which registers the run's result is read from
     };
     // How the arguments are given to a function: the identity, or the first one or two in ECX and EDX.
     using Shape = std::function<Vector(const Vector&)>;
@@ -134,6 +141,7 @@ public:
         std::filesystem::path dll;               // the rebuilt DLL
         std::uint64_t entry = 0;                 // where the function is in it
         int regs = 0;                            // 2: first two arguments in ECX and EDX, 1: the first in ECX, else 0
+        Result result = Result::Word;             // what the function returns, by its declaration
     };
 
     // How the lane finds what it asks of the world (everything but the build's own files and the decompiler's).

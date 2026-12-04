@@ -474,8 +474,7 @@ CB_TEST("formats.cab.what_we_write_expand_reads", [] {
     for (bool short_blocks : {false}) {   // (short blocks are for Windows 95 SETUP; expand.exe is the modern decoder, like 7-Zip)
         fs::write_file(dir.path() / "t.cab", build(files, {.short_blocks = short_blocks, .timestamp = kStamp}));
         if (!expand_works(dir.path() / "t.cab", dir.path() / "out")) {
-            std::printf("      (skipped: expand.exe is not usable here)\n");
-            return;
+            throw cb::testing::Skipped("needs a usable expand.exe");
         }
         CB_CHECK(fs::read_file(dir.path() / "out" / "a.txt") == text);
         CB_CHECK(fs::read_file(dir.path() / "out" / "b.bin") == noise);
@@ -488,11 +487,7 @@ std::filesystem::path real_cabinet(std::string_view name) {
 
 CB_TEST("formats.cab.real_windows_95_mini_cab_against_expand", [] {
     // MINI.CAB: 15 modules in one MSZIP folder of 25 blocks. Not checked in (it is Windows 95); run where it is.
-    const std::filesystem::path path = real_cabinet("MINI.CAB");
-    if (!std::filesystem::is_regular_file(path)) {
-        std::printf("      (skipped: %s is not here)\n", path.string().c_str());
-        return;
-    }
+    const std::filesystem::path path = cb::testing::require(real_cabinet("MINI.CAB"), "the Windows 95 MINI.CAB");
     fs::ScopedTempDir dir("cab-test");
     const auto got = extract(path, dir.path() / "ours");
     CB_CHECK_EQ(got.size(), 23u);
@@ -510,11 +505,7 @@ CB_TEST("formats.cab.real_windows_95_mini_cab_against_expand", [] {
 CB_TEST("formats.cab.real_quantum_cabinet", [] {
     // PRECOPY1.CAB: a Quantum folder that runs on into PRECOPY2.CAB. The first file of PRECOPY1 is read through the
     // block chain; file contents are checked by their own structure (SETUP's .INF/.DLL/.SYS files).
-    const std::filesystem::path path = real_cabinet("PRECOPY1.CAB");
-    if (!std::filesystem::is_regular_file(path)) {
-        std::printf("      (skipped: %s is not here)\n", path.string().c_str());
-        return;
-    }
+    const std::filesystem::path path = cb::testing::require(real_cabinet("PRECOPY1.CAB"), "the Windows 95 PRECOPY1.CAB");
     const Cabinet c = read(path);
     CB_CHECK_EQ(c.folders[0].compression(), "QUANTUM");
     CB_CHECK(c.next.has_value());

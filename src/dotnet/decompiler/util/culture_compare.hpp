@@ -1,6 +1,7 @@
 // dotnet/decompiler/util/culture_compare.hpp -- .NET's culture-sensitive string comparison (string.CompareTo, StringComparison.CurrentCulture,
-// OrderBy(string) with the default comparer, string.Compare(a, b)) as ILSpy runs it: ilspycmd on .NET 9, Windows, culture en-US, where the
-// runtime sorts with ICU's collation. ILSpy sorts attributes, local functions and using declarations by it, so the port must give the same order.
+// OrderBy(string) with the default comparer, string.Compare(a, b)) of a .NET runtime on Windows, culture en-US, that sorts with ICU's collation:
+// what ILSpy itself (the application) gives. ilspycmd 11.0 does not sort this way: it runs with invariant globalization, where the same
+// comparisons are ordinal, so the decompiler sorts with ilspycmd_compare (below) to write what ilspycmd writes.
 //
 //     culture_compare("a", "A") < 0;        // lower case before upper case
 //     culture_compare("a-b", "ab") < 0;     // punctuation is not ignored and sorts before letters
@@ -32,5 +33,10 @@ int culture_compare(std::string_view a, std::string_view b);
 // string.Compare(a, b, StringComparison.CurrentCultureIgnoreCase) / StringComparer.CurrentCultureIgnoreCase.Compare: the same without the
 // tertiary level (case and the other tertiary differences are ignored).
 int culture_compare_ignore_case(std::string_view a, std::string_view b);
+
+// The culture-sensitive comparison as ilspycmd 11.0 runs it, -1, 0 or 1: its runtimeconfig sets System.Globalization.Invariant, where .NET
+// compares strings ordinally, by UTF-16 code unit ('A' < '_' < 'a'). ILSpy sorts attributes, local functions, using declarations and a
+// project's item types by it, so the port must give the same order.
+int ilspycmd_compare(std::string_view a, std::string_view b);
 
 }  // namespace cb::dotnet::decompiler::util

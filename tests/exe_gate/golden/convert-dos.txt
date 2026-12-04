@@ -6,8 +6,6 @@ exit: 0
   7%  Disassembling
  46%  Disassembling
  46%  Decompiling
- 89%  Decompiling: 64 of 67 functions
- 91%  Decompiling: 67 of 67 functions
  91%  Writing the source
  92%  Writing the source: setver.asm
  94%  Writing the source: setver.build.json
@@ -16,6 +14,7 @@ exit: 0
  99%  Writing the source: setver.lnk
 100%  Done
 5 files written to <work>/out/setver
+Language: Written in C (MSVC): it comes back as c.
 --- files
 setver/setver.asm 156870 f44574cf430ccec1dbda054bc862732ecab30986ee8615c664367ca47fb9353f
 setver/setver.build.json 385 c9c34619ad545e276db29c99223830894f29cd56b3617d9f47db197f583b6ac7

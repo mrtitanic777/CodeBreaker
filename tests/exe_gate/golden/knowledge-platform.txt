@@ -1,6 +1,7 @@
 exit: 0
 --- stdout
 <work>/state/db/knowledge.v2.sqlite
+  cpc      registers                    216      31.6 KB  authored 216                 config/knowledge/cpc/registers.json
   (bodies) 0 recorded, 0 distinct, 0 in two or more modules
 --- files
 --- stderr (not compared)

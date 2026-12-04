@@ -633,7 +633,7 @@ CB_TEST("analyze.observe.an_observation_goes_through_tokens_and_back", [] {
 
 CB_TEST("analyze.observe.worker_processes_see_what_threads_see", [] {
     const auto host = cb::jobs::WorkerLauncher::for_this_program().exe().parent_path() / "cb_observe_worker.exe";
-    if (!std::filesystem::exists(host)) return;   // (the host is built with the tests: a test run from elsewhere has none)
+    cb::testing::require(host, "the worker host cb_observe_worker.exe, built with the tests");
     const bool bench = !cb::fs::get_env("CB_OBSERVE_BENCH").value_or("").empty();
     for (const char* name : {"crtdll.dll", "lz32.dll"}) {
         Module m(name);

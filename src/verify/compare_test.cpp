@@ -419,9 +419,82 @@ CB_TEST("verify.compare.the_stored_form_decodes_or_is_a_miss", [] {
     }
 });
 
+
+CB_TEST("verify.compare.a_64_bit_return_is_compared_in_full", [] {
+    Fingerprint a = returned(0x1111111100000005);
+    Fingerprint b = returned(0x2222222200000005);
+    CB_CHECK(compare::first_difference(a, b) == Difference::None);   // a 32-bit lane: only EAX is the result
+    a.ret_width = b.ret_width = 64;
+    CB_CHECK(compare::first_difference(a, b) == Difference::Ret);    // x64: the wrong high half is a wrong result
+    CB_CHECK_EQ(compare::difference_detail(a, b), std::string("ret 1111111100000005 vs 2222222200000005"));
+    b.ret = 0x1111111100000005;
+    CB_CHECK(compare::first_difference(a, b) == Difference::None);
+    // the leftover mask covers the low word only
+    b.ret = 0x11111111FFFF0005;
+    CB_CHECK(compare::first_difference(a, b, 0xFFFF0000u) == Difference::None);
+    b.ret = 0x22222222FFFF0005;
+    CB_CHECK(compare::first_difference(a, b, 0xFFFF0000u) == Difference::Ret);
+});
+
+CB_TEST("verify.compare.edx_is_compared_where_a_lane_records_it", [] {
+    Fingerprint a = returned(7), b = returned(7);
+    a.ret_high = 1;
+    b.ret_high = 2;
+    CB_CHECK(compare::first_difference(a, b) == Difference::Ret);
+    CB_CHECK_EQ(compare::difference_detail(a, b), std::string("ret 7 vs 7, edx 1 vs 2"));
+    b.ret_high = 1;
+    CB_CHECK(compare::first_difference(a, b) == Difference::None);
+    b.ret_high.reset();                                              // recorded on one side only
+    CB_CHECK(compare::first_difference(a, b) == Difference::Ret);
+    a.exit = b.exit = "exception: bad";                              // (not a result at a fault)
+    CB_CHECK(compare::first_difference(a, b) == Difference::None);
+});
+
+CB_TEST("verify.compare.a_float_return_is_compared_bit_for_bit", [] {
+    Fingerprint a = returned(0), b = returned(0);
+    a.ret_float = 0x3FF0000000000000;   // 1.0
+    b.ret_float = 0x4000000000000000;   // 2.0
+    CB_CHECK(compare::first_difference(a, b) == Difference::Ret);
+    CB_CHECK_EQ(compare::difference_detail(a, b), std::string("ret 0 vs 0, float bits 3ff0000000000000 vs 4000000000000000"));
+    b.ret_float = a.ret_float;
+    CB_CHECK(compare::first_difference(a, b) == Difference::None);
+    b.ret_float.reset();
+    CB_CHECK(compare::first_difference(a, b) == Difference::Ret);
+});
+
+CB_TEST("verify.compare.a_field_only_one_side_recorded_is_a_difference", [] {
+    Fingerprint a = returned(5), b = returned(5);
+    b.ret.reset();
+    CB_CHECK(compare::first_difference(a, b) == Difference::Ret);
+    CB_CHECK_EQ(compare::difference_detail(a, b), std::string("ret 5 vs not recorded"));
+    b = a;
+    b.pop.reset();
+    CB_CHECK(compare::first_difference(a, b) == Difference::Stack);
+    CB_CHECK_EQ(compare::difference_detail(a, b), std::string("removes 8 bytes on return vs not recorded"));
+    b = a;
+    b.saved.reset();                                                 // the original preserves them; the rebuild says nothing
+    CB_CHECK(compare::first_difference(a, b) == Difference::Registers);
+    b.saved = a.saved = std::nullopt;                                // neither lane records them: nothing to compare
+    CB_CHECK(compare::first_difference(a, b) == Difference::None);
+    // writes the original capped: not comparable, and said so as a weak limit rather than passed silently
+    a = returned(5);
+    a.writes.reset();
+    Run capped = [&](const TestInput&) { return a; };
+    const compare::Outcome o = judge(capped, capped, {input(1)});
+    CB_CHECK(o.limits.contains(WeakLimit::WritesCapped));
+});
+
+CB_TEST("verify.compare.the_new_result_fields_round_trip_through_the_stored_form", [] {
+    Fingerprint f = returned(9);
+    f.ret_width = 64;
+    f.ret_high = 3;
+    f.ret_float = 0x3FF0000000000000;
+    CB_CHECK(compare::decode(compare::encode(f)) == std::optional<Fingerprint>(f));
+});
+
 CB_TEST("verify.compare.keys_name_the_revision_and_every_ingredient", [] {
     const std::string a = compare::cache_key({"m", "f", 1});
-    CB_CHECK(a.starts_with("r25:"));
+    CB_CHECK(a.starts_with("r26:"));
     CB_CHECK_EQ(a.size(), std::size_t{4 + 40});
     CB_CHECK_EQ(a, compare::cache_key({"m", "f", 1}));
     CB_CHECK_NE(a, compare::cache_key({"m", "f", 2}));

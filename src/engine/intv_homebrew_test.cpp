@@ -30,7 +30,7 @@ void judge_intv(std::string_view relative) {
     stdfs::path root = cb::testing::beside_checkout("homebrew-samples");
     if (const auto env = fs::get_env("CB_HOMEBREW_SAMPLES"); env && !env->empty()) root = fs::from_text(*env);
     const stdfs::path file = root / std::string(relative);
-    if (!stdfs::is_regular_file(file)) return;   // (not on this machine)
+    cb::testing::require(file, "a homebrew sample");
     engine::register_intv_lane();
     CB_CHECK_EQ(engine::machine_lanes().name_of_file(file), "intv");
     fs::ScopedTempDir dir("cb_intv_homebrew");

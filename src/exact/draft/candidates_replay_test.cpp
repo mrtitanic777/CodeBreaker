@@ -613,7 +613,6 @@ CB_TEST("exact.draft.candidates.checked_in_corpus", [] {
 
 // The whole recorded corpus (about 40,000 cases): CB_CANDIDATES_REPLAY names its folder.
 CB_TEST("exact.draft.candidates.replay_of_the_recorded_corpus", [] {
-    const auto dir = fs::get_env("CB_CANDIDATES_REPLAY");
-    if (!dir) return;
-    CB_CHECK_EQ(replay_corpus(fs::from_text(*dir)), 0u);
+    const std::string dir = testing::opt_in("CB_CANDIDATES_REPLAY", "the folder of the recorded corpus");
+    CB_CHECK_EQ(replay_corpus(fs::from_text(dir)), 0u);
 });

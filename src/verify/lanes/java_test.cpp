@@ -168,7 +168,7 @@ CB_TEST("verify.lanes.java.the_build_has_a_unit_for_every_class_and_a_judge_for_
 });
 
 CB_TEST("verify.lanes.java.the_host_compiler_judges_what_compiles", [] {
-    if (!host_compiler_runs()) return;   // (no g++ on this machine)
+    if (!host_compiler_runs()) throw cb::testing::Skipped("needs a host C++ compiler that runs (g++)");
     fs::ScopedTempDir dir("cb_java_lane");
     put_text(dir.path() / "inc" / "good.cpp", "int one() { return 1; }\n");
     put_text(dir.path() / "inc" / "bad.cpp", "int one() { return ; }\nint two() { return nope; }\n");
@@ -187,7 +187,7 @@ CB_TEST("verify.lanes.java.the_host_compiler_judges_what_compiles", [] {
 });
 
 CB_TEST("verify.lanes.java.a_class_that_does_not_compile_is_no_compile_and_one_that_does_has_nothing_to_run_beside", [] {
-    if (!host_compiler_runs()) return;
+    if (!host_compiler_runs()) throw cb::testing::Skipped("needs a host C++ compiler that runs (g++)");
     fs::ScopedTempDir dir("cb_java_lane");
     put_text(dir.path() / "inc" / "Good.cpp", "int one() { return 1; }\n");
     put_text(dir.path() / "inc" / "Bad.cpp", "int one() { return nope; }\n");
@@ -218,7 +218,7 @@ CB_TEST("verify.lanes.java.the_dialect_is_an_option_of_the_lane", [] {
     CB_CHECK(c17.profile({}).settings.find("c++03") == std::string::npos);
     CB_CHECK(c17.profile({}).digest != c03.profile({}).digest);      // a verdict is for one dialect
     CB_CHECK_EQ(c03.profile({}).digest, JavaLane(tools, fake_convert, {}).profile({}).digest);   // the default is the 360's
-    if (!host_compiler_runs()) return;
+    if (!host_compiler_runs()) throw cb::testing::Skipped("needs a host C++ compiler that runs (g++)");
     // the judge compiles in the dialect of its context: a C++11 form is a refusal in C++03
     put_text(dir.path() / "inc" / "Auto.cpp", "int f() { auto x = 1; return x; }\n");
     JavaLane::Context context;
@@ -236,7 +236,7 @@ CB_TEST("verify.lanes.java.precompile_is_for_gcc_only", [] {
     fs::ScopedTempDir dir("cb_java_lane");
     CB_CHECK(!JavaLane::precompile("clang++.exe", dir.path() / "inc", dir.path() / "work"));
     CB_CHECK(!stdfs::exists(dir.path() / "work"));               // nothing was made for a compiler that cannot use it
-    if (!host_compiler_runs()) return;
+    if (!host_compiler_runs()) throw cb::testing::Skipped("needs a host C++ compiler that runs (g++)");
     put_text(dir.path() / "inc" / "stdafx.h", "typedef int jint;\n");
     put_text(dir.path() / "inc" / "JavaRT.h", "typedef long jlong;\n");
     const auto head = JavaLane::precompile("g++", dir.path() / "inc", dir.path() / "work");

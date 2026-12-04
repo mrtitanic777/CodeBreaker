@@ -112,12 +112,14 @@ bool cap_has_jdk() {
 std::string cap_check_tool(const std::string& tool) {
     if (tool == "jdk") return cap_has_jdk() ? std::string() : "a Java JDK (java and javac)";
     if (tool == "cc") return cap_is_file(fs::from_text(std::string(backends::c_java::kClang))) || cap_on_path("gcc") ? std::string() : "a C compiler (clang or gcc)";
-    if (tool == "clang") return cap_is_file(fs::from_text(std::string(backends::c_java::kClang))) || cap_on_path("clang") ? std::string() : "clang (for the C program the translation is compared with)";
+    if (tool == "clang") {   // (the C reference build's clang, or the clang the Objective-C back end finds in its own places)
+        const bool found = cap_is_file(fs::from_text(std::string(backends::c_java::kClang))) || cap_on_path("clang") || backends::objc_l2::find_clang().has_value();
+        return found ? std::string() : "clang (for the C program the translation is compared with)";
+    }
     if (tool == "go") return backends::go_java::find_go() ? std::string() : "the Go toolchain (go)";
     if (tool == "rustc") return backends::rust_java::find_rustc() ? std::string() : "the Rust compiler (rustc)";
     if (tool == "fpc") return backends::pascal_l2::find_fpc() ? std::string() : "Free Pascal (fpc)";
     if (tool == "vb6") return backends::vb6_l2::find_vb6() ? std::string() : "Visual Basic 6 (VB6.EXE)";
-    if (tool == "clang") return backends::objc_l2::find_clang() ? std::string() : "clang";
     if (tool == "swiftc") return backends::swift_l2::find_swiftc() ? std::string() : "Swift (swiftc)";
     if (tool == "ldc2") return backends::d_l2::find_ldc() ? std::string() : "LDC (ldc2)";
     if (tool == "gfortran") return backends::proc_l2::find_gfortran() ? std::string() : "gfortran";

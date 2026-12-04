@@ -52,7 +52,7 @@ static std::shared_ptr<zar::ZstdCodec> zstd_if_there() {
 
 CB_TEST("formats.xbox.zar.the_recorded_archive_reads_back", [] {
     const std::shared_ptr<zar::ZstdCodec> codec = zstd_if_there();
-    if (!codec) return;   // (no libzstd on this machine)
+    if (!codec) throw testing::Skipped("needs libzstd");
     fs::ScopedTempDir dir("cb-zar");
     const auto path = dir.path() / "t.zar";
     const Bytes bytes = golden_archive();
@@ -84,7 +84,7 @@ CB_TEST("formats.xbox.zar.the_recorded_archive_reads_back", [] {
 });
 
 CB_TEST("formats.xbox.zar.as_a_volume", [] {
-    if (!zstd_if_there()) return;
+    if (!zstd_if_there()) throw testing::Skipped("needs libzstd");
     fs::ScopedTempDir dir("cb-zar");
     fs::write_file(dir.path() / "t.zar", golden_archive());
     // the volume loads libzstd as zar::load_zstd does: through the environment variable where it is not beside the program

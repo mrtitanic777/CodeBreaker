@@ -93,7 +93,8 @@ CB_TEST("translate.capability.csharp_source_can_become_cpp17_and_csharp_and_the_
 CB_TEST("translate.capability.java_source_becomes_c_only_when_both_programs_agree", [] {
     const cap::Path* path = cap::find_path("java", "c");
     CB_CHECK(path != nullptr);
-    if (path == nullptr || !cap::missing_tool(*path).empty()) return;   // (no JDK or C compiler here)
+    if (path == nullptr) return;
+    if (const std::string missing = cap::missing_tool(*path); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const stdfs::path work = capt_work("java-c");
     cb::fs::write_text(work / "Streams.java", cb::fs::read_text(cb::testing::data_path("translate/testdata/cpp03/streams/src/000_Streams.java")));
     const tf::Result r = capt_run("java", "c", work / "Streams.java", work / "out", work / "scratch");
@@ -263,7 +264,7 @@ CB_TEST("translate.capability.a_target_is_found_by_id_name_or_the_short_forms", 
 // ---- whole files, where the machine has the tools --------------------------------------------------------------------------------------
 
 CB_TEST("translate.translate_file.csharp_to_cpp17_is_written_and_proved_by_running_both", [] {
-    if (!cap::missing_tool(*cap::find_path("csharp", "cpp17")).empty()) return;   // (no .NET SDK or C++ compiler here)
+    if (const std::string missing = cap::missing_tool(*cap::find_path("csharp", "cpp17")); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const stdfs::path work = capt_work("cs-cpp17");
     std::vector<std::string> translating, checking;
     cb::translate::judge_cs_cpp::Observer observer;
@@ -283,7 +284,7 @@ CB_TEST("translate.translate_file.csharp_to_cpp17_is_written_and_proved_by_runni
 });
 
 CB_TEST("translate.translate_file.csharp_to_csharp_is_proved_by_running_both", [] {
-    if (!cap::missing_tool(*cap::find_path("csharp", "csharp")).empty()) return;
+    if (const std::string missing = cap::missing_tool(*cap::find_path("csharp", "csharp")); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const stdfs::path work = capt_work("cs-cs");
     const tf::Result r = capt_run("csharp", "csharp", cb::testing::data_path("../tests/translate/corpus/csharp/Sieve.cs"), work / "out", work / "scratch");
     CB_CHECK(r.verdict == tf::Verdict::Agrees);
@@ -291,7 +292,7 @@ CB_TEST("translate.translate_file.csharp_to_csharp_is_proved_by_running_both", [
 });
 
 CB_TEST("translate.translate_file.python_to_cpp17_is_proved_by_running_both", [] {
-    if (!cap::missing_tool(*cap::find_path("python", "cpp17")).empty()) return;   // (no python, C++ compiler or L2 library here)
+    if (const std::string missing = cap::missing_tool(*cap::find_path("python", "cpp17")); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const stdfs::path work = capt_work("py-cpp17");
     const tf::Result r = capt_run("python", "cpp17", cb::testing::data_path("../tests/translate/corpus/python/Generators.py"), work / "out", work / "scratch");
     CB_CHECK(r.verdict == tf::Verdict::Agrees);
@@ -301,7 +302,7 @@ CB_TEST("translate.translate_file.python_to_cpp17_is_proved_by_running_both", []
 });
 
 CB_TEST("translate.translate_file.a_python_module_with_nothing_to_run_is_refused_and_says_what_the_check_needs", [] {
-    if (!cap::missing_tool(*cap::find_path("python", "cpp17")).empty()) return;
+    if (const std::string missing = cap::missing_tool(*cap::find_path("python", "cpp17")); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const stdfs::path work = capt_work("py-none");
     cb::fs::write_text(work / "plain.py", "def double(x):\n    return x * 2\n");
     const tf::Result r = capt_run("python", "cpp17", work / "plain.py", work / "out", work / "scratch");
@@ -311,7 +312,7 @@ CB_TEST("translate.translate_file.a_python_module_with_nothing_to_run_is_refused
 });
 
 CB_TEST("translate.translate_file.a_csharp_file_that_does_not_compile_is_bad_input_and_leaves_nothing", [] {
-    if (!cap::missing_tool(*cap::find_path("csharp", "cpp17")).empty()) return;
+    if (const std::string missing = cap::missing_tool(*cap::find_path("csharp", "cpp17")); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const stdfs::path work = capt_work("cs-bad");
     cb::fs::write_text(work / "Broken.cs", "class Broken { static void Main() { int x = \"text\"; } }\n");
     const tf::Result r = capt_run("csharp", "cpp17", work / "Broken.cs", work / "out", work / "scratch");

@@ -1,0 +1,10 @@
+exit: 0
+--- stdout
+usage: codebreaker translate <command> [options]
+
+the translator's own checks (conform)
+
+commands:
+  conform  every back end measured by the same programs: emit, build, run, compare with the reference
+--- files
+--- stderr (not compared)

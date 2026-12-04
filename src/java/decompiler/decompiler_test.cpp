@@ -55,7 +55,7 @@ CB_TEST("java.decompiler.decompile.a_jar_decompiles_as_the_original_decompiles_i
 CB_TEST("java.decompiler.decompile.retromcp_jar_as_the_original", [] {
     const std::filesystem::path golden = testing::data_path("../work/fernflower-src/golden/retromcp");
     std::error_code ec;
-    if (!std::filesystem::is_directory(golden, ec)) return;   // (the big golden lives in work/, made as the small one)
+    if (!std::filesystem::is_directory(golden, ec)) throw cb::testing::Skipped("needs the big golden in work/fernflower-src/golden/retromcp (made as the small one)");
     const DecompileResult res = decompile(retromcp_request(testing::data_path("../work/fernflower-src/retromcp.jar")));   // (the jar the golden was made of)
     int total = 0;
     const int same = check_against(res, golden, total);

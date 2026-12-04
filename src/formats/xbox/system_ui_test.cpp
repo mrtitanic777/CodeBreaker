@@ -109,7 +109,7 @@ CB_TEST("formats.xbox.system_ui.the_junk_modules_have_no_resources_for_the_real_
 CB_TEST("formats.xbox.system_ui.a_module_carries_its_xui_package_as_a_resource", [] {
     const fs::ScopedTempDir dir{"cb-sysui"};
     const auto retail = testing::game_file("Minecraft Xbox 360 Edition/default.xex");
-    if (!retail) return;
+    if (!retail) throw testing::Skipped("needs the Minecraft Xbox 360 Edition default.xex");
     // Minecraft's retail module has two resources: its title data (XDBF) and its media (a XUI package)
     const auto packages = system_ui::xui_packages(fs::read_file(*retail));
     CB_CHECK_EQ(packages.size(), std::size_t{1});

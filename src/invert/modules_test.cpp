@@ -473,8 +473,7 @@ CB_TEST("invert.module_pass.compilers_decide_identical", [] {
 
 // CB_INVERT_BENCH=<passes> times the models over the golden's functions (for the old-against-new timing of the report).
 CB_TEST("invert.models.bench", [] {
-    const std::optional<std::string> passes = fs::get_env("CB_INVERT_BENCH");
-    if (!passes || passes->empty()) return;
+    const std::optional<std::string> passes = cb::testing::opt_in("CB_INVERT_BENCH", "the number of timing passes");
     const std::size_t n = std::stoul(*passes);
     std::vector<Bytes> codes;
     for (const char* module : {"lzexpand", "olecli"})

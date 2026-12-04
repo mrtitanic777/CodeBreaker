@@ -569,6 +569,7 @@ compare::Fingerprint Win64Lane::fingerprint(const Context& context, std::uint64_
         fp.cov.assign(covered.begin(), covered.end());
         if (exit == compare::kExitReturned) {
             fp.ret = novalue ? 0 : static_cast<std::int64_t>(uc->reg_read(reg("RAX")));
+            fp.ret_width = 64;   // (RAX whole: the high half of a pointer or a 64-bit integer is a result)
             fp.pop = static_cast<std::int64_t>(uc->reg_read(reg("RSP")) - rsp);
             bool saved = true;
             for (const Saved& s : kSaved) saved = saved && uc->reg_read(reg(s.name)) == s.sentinel;

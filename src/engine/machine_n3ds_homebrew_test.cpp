@@ -23,7 +23,7 @@ std::optional<std::filesystem::path> sample(std::string_view relative) {
 
 void judge(std::string_view relative) {
     const auto file = sample(relative);
-    if (!file) return;   // (not on this machine)
+    if (!file) throw cb::testing::Skipped("needs a homebrew sample");
     const auto start = std::chrono::steady_clock::now();
     const verify::lanes::ImageLaneSpec spec = n3ds_lane_spec();
     fs::ScopedTempDir dir("cb_n3ds_homebrew");

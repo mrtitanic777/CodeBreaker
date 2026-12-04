@@ -97,9 +97,7 @@ CB_TEST("translate.cs2cpp.javart", [] { cs2_check(cb::testing::data_path("transl
 CB_TEST("translate.cs2cpp.shadercheck", [] { cs2_check(cb::testing::data_path("translate/testdata/cs2cpp/shadercheck")); });
 
 CB_TEST("translate.cs2cpp.big", [] {
-    const auto root = cb::fs::get_env("CB_CS2CPP_DATA");
-    if (!root) return;
-    const std::string data_root = *root;
+    const std::string data_root = cb::testing::opt_in("CB_CS2CPP_DATA", "the folder of programs");
     for (const auto& e : std::filesystem::directory_iterator(data_root)) {
         if (e.is_directory()) cs2_check(e.path());
     }

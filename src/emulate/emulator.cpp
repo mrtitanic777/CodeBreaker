@@ -135,6 +135,7 @@ Run record(const std::shared_ptr<const Trace>& trace_ptr, const std::optional<st
     const std::int64_t seen = rec.writes_seen ? *rec.writes_seen : static_cast<std::int64_t>(rec.mem_writes.size() + rec.lean_writes.size());
     out.capped = seen >= kMaxMem;
     out.results.insert_or_assign("EAX", t.ret ? Register(std::uint64_t{*t.ret}) : Register(std::monostate{}));
+    out.results.insert_or_assign("EDX", t.edx ? Register(std::uint64_t{*t.edx}) : Register(std::monostate{}));
     out.results.insert_or_assign("ST0", t.st0 ? Register(*t.st0) : Register(std::monostate{}));
     if (rec.api_calls) {
         for (const native_trace::ApiCall& c : *rec.api_calls) out.calls.push_back(Call{c.api, c.args, {}});
@@ -608,6 +609,7 @@ Trace Tracer::trace(std::string_view module, const FuncSelector& function, const
             out.fault = std::format("stopped at 0x{:x}", eip);
         }
         out.ret = static_cast<std::uint32_t>(uc.reg_read(reg.eax));
+        out.edx = static_cast<std::uint32_t>(uc.reg_read(reg.edx));
         // The registers a function must hand back unchanged, and where the stack pointer ended up relative to entry: 4 = cdecl, 4 + N = stdcall
         // with N bytes.
         try {

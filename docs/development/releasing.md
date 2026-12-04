@@ -19,7 +19,9 @@ what existing commands do or write.
    - `src/ui/testdata/mcp_python.golden.json`
    - `tests/exe_gate/golden/mcp-session.txt`
 4. Check the README's version, download size, screenshots and limits.
-5. Commit these changes together.
+5. If the SDK's version (`include/cb/version.h`) changed, add a `# <SDK version>` section to `tools/sdk/abi_baseline.txt` listing every
+   function the headers now export that the file does not list yet. The `sdk.abi` test then fails if a later change removes one.
+6. Commit these changes together.
 
 The SDK has its own version. See the [SDK guide](../sdk/README.md).
 

@@ -176,6 +176,19 @@ CB_TEST("analyze.globals.a_run_of_function_addresses_is_a_table", [] {
     CB_CHECK_EQ(std::string(globals::name_of(tables[0].kinds[0])), "function");
 });
 
+CB_TEST("analyze.globals.a_span_claiming_more_initialised_bytes_than_it_has_is_read_only_as_far_as_it_goes", [] {
+    // the span's `initialised` is a number a file gives: far more than its data cannot make a scan run on past it
+    Program program;
+    for (Span& s : program.spec.spans)
+        if (!s.executable) s.initialised = Va{1} << 50;
+    Image image{std::move(program.spec)};
+    const call_graph::Graph graph = call_graph::build(image);
+    const strings::Table table = strings::build_table(image, graph);
+    const std::vector<globals::PointerTable> tables = globals::pointer_tables(image, table);
+    CB_CHECK_EQ(tables.size(), std::size_t{1});
+    CB_CHECK_EQ(tables[0].at, kTable);
+});
+
 CB_TEST("analyze.globals.the_report_counts_and_summarises", [] {
     Prepared p;
     const globals::Report r = globals::analyse(p.image, p.graph, p.table);

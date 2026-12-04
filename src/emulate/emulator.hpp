@@ -164,6 +164,7 @@ struct Trace {
     Exit exit = Exit::Returned;
     std::string fault;                                   // Faulted: why (the engine's text, or where it stopped)
     std::optional<std::uint32_t> ret;                    // EAX
+    std::optional<std::uint32_t> edx;                    // EDX: the high half of a 64-bit result
     std::optional<std::array<std::uint32_t, 4>> saved_regs;   // EBX ESI EDI EBP at the end
     std::optional<std::uint32_t> esp_delta;              // 4 = cdecl, 4 + N = stdcall with N bytes
     std::optional<double> st0;                           // an x87 return

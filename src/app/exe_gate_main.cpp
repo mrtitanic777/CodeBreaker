@@ -32,6 +32,7 @@
 //              the translator cannot write C++17 from C# or from Python here (the program is asked: convert FILE --languages)
 //              @timeout=SECONDS   (default 120)
 //     @stdin=FILE        feed this file (a {repo} path) to stdin  @mask=REGEX       replace matches by <~> before comparing
+//     @drop=REGEX        leave out the lines it is found in (a progress line printed on a timer: how many there are depends on the machine's load)
 //     @sizeonly=.obj,.map  output files with these extensions are compared by name only (a build time and the source path are inside them)
 //     @sort              compare stdout as sorted lines     @head=N   compare only its first N lines
 //     @stderr            compare stderr too (otherwise it is kept in the golden for reading, not compared)
@@ -116,6 +117,7 @@ struct Case {
     int timeout_s = 120;
     std::string stdin_file;
     std::vector<std::string> masks;
+    std::vector<std::string> drops;
     bool compare_stderr = false;
     bool cwd_work = false;
     bool sort_lines = false;   // stdout compared as a sorted set of lines (output a pool of workers orders as it likes)
@@ -202,6 +204,7 @@ std::vector<Case> load_cases(const stdfs::path& file, Vars& vars) {
             else if (w.rfind("@timeout=", 0) == 0) c.timeout_s = std::stoi(w.substr(9));
             else if (w.rfind("@stdin=", 0) == 0) c.stdin_file = w.substr(7);
             else if (w.rfind("@mask=", 0) == 0) c.masks.push_back(w.substr(6));
+            else if (w.rfind("@drop=", 0) == 0) c.drops.push_back(w.substr(6));
             else if (w == "@stderr") c.compare_stderr = true;
             else if (w == "@cwd=work") c.cwd_work = true;
             else if (w == "@sort") c.sort_lines = true;
@@ -223,6 +226,7 @@ std::vector<Case> load_cases(const stdfs::path& file, Vars& vars) {
 struct Normaliser {
     std::vector<std::pair<std::string, std::string>> paths;   // lower-cased forward-slash path -> name
     std::vector<Regex> masks;
+    std::vector<Regex> drops;
     static const Regex& timestamp() {
         static const Regex re(R"(\d{4}-\d\d-\d\d[T ]\d\d?:\d\d(:\d\d(\.\d+)?)?Z?( ?[AP]M)?)");
         return re;
@@ -263,7 +267,18 @@ struct Normaliser {
         out = date().replace_all(out, "<date>");
         for (const Regex& m : masks) out = m.replace_all(out, "<~>");
         // Line ends are not content: a command's output is compared with \n.
-        return text::replace_all(out, "\r\n", "\n");
+        out = text::replace_all(out, "\r\n", "\n");
+        if (drops.empty()) return out;
+        std::string kept;
+        kept.reserve(out.size());
+        for (std::size_t at = 0; at < out.size();) {
+            const std::size_t end = std::min(out.find('\n', at), out.size());
+            const std::string_view line(out.data() + at, end - at);
+            if (std::none_of(drops.begin(), drops.end(), [&](const Regex& d) { return d.test(line); }))
+                kept.append(out, at, end - at + (end < out.size() ? 1 : 0));
+            at = end + 1;
+        }
+        return kept;
     }
 };
 
@@ -345,6 +360,7 @@ Outcome run_case(const Env& env, const Vars& vars, const Case& c, const stdfs::p
     n.add_path(env.games, "<games>");
     if (const std::string home = env_var("USERPROFILE"); !home.empty()) n.add_path(home, "<home>");
     for (const std::string& m : c.masks) n.masks.emplace_back(m);
+    for (const std::string& d : c.drops) n.drops.emplace_back(d);
 
     Outcome o;
     o.timed_out = r.timed_out;
@@ -740,9 +756,19 @@ int main(int argc, char** argv) {
                 for (const std::string& path : env.kept_outside)
                     if (path == w || path.starts_with(w + "/")) missing = path;
             }
+            std::string missing_game;   // a file of the games folder that this case names and the folder (which this machine has) does not hold
+            if (c.needs_games && env.have_games)
+                for (const std::string& word : c.argv) {
+                    if (!word.starts_with("{games}/")) continue;
+                    const stdfs::path game = env.games / fs::from_text(word.substr(8));
+                    if (std::error_code ec; !stdfs::exists(game, ec)) missing_game = fs::to_text(game);
+                }
             if (!missing.empty()) {
                 res.verdict = Verdict::Skip;
                 res.detail = "needs " + missing + ", a file of Microsoft's that the repository does not hold (tests/kept_outside.txt)";
+            } else if (!missing_game.empty()) {
+                res.verdict = Verdict::Skip;
+                res.detail = "needs " + missing_game + " (the games folder does not hold it)";
             } else if ((c.needs_corpus && !env.have_corpus) || (c.needs_games && !env.have_games) || (c.needs_toolchains && !env.have_toolchains) ||
                 (c.needs_translator_cs && !env.have_translator_cs) || (c.needs_translator_py && !env.have_translator_py)) {
                 res.verdict = Verdict::Skip;

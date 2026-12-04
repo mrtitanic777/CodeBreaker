@@ -111,8 +111,8 @@ bool is_address_of_moveable_var(Expression* init_expr) {
 
 bool equal_erased_type(const IType* a, const IType* b) { return typesystem::NormalizeTypeVisitor::type_erasure().equivalent_types(a, b); }
 
-// OrderBy(f => f.Name): the default string comparer is the culture-sensitive one (util/culture_compare.hpp).
-bool name_less(const std::string& a, const std::string& b) { return util::culture_compare(a, b) < 0; }
+// OrderBy(f => f.Name): the default string comparer is the culture-sensitive one, ordinal as ilspycmd runs it (util/culture_compare.hpp).
+bool name_less(const std::string& a, const std::string& b) { return util::ilspycmd_compare(a, b) < 0; }
 
 // The constant of a string key of a switch on string (null for no key).
 ConstantValue string_key_value(const std::optional<std::string>& key) {

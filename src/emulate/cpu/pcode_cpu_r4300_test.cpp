@@ -110,12 +110,12 @@ CB_TEST("emulate.pcode_cpu.the_n64_lane_runs_homebrew_the_same_on_both_cores", [
         const config::Config config = config::Config::load(config::current().main_checkout());
         scoped.emplace("CB_STATE", fs::to_text(dir.path() / "state"));
         kit = std::make_unique<engine::LaneKit>(config::Config::load(config.checkout_root()));
-    } catch (const Error&) {
-        return;
+    } catch (const Error& e) {
+        throw testing::Skipped(std::string("needs the lane kit (config and checkout): ") + e.what());
     }
     const std::shared_ptr<const verify::lanes::Kind> kind = kit->machine_lane("n64");
     const auto* lane = dynamic_cast<const verify::lanes::ImageLane*>(kind.get());
-    if (lane == nullptr) return;
+    if (lane == nullptr) throw testing::Skipped("needs this machine lane in the lane kit");
     const verify::lanes::ImageLaneSpec& spec = lane->spec();
     const stdfs::path root = testing::beside_checkout("homebrew-samples");
     const stdfs::path samples = stdfs::exists(root) ? root : testing::beside_checkout("test-inputs/homebrew-samples");
@@ -189,6 +189,7 @@ CB_TEST("emulate.pcode_cpu.the_n64_lane_runs_homebrew_the_same_on_both_cores", [
             }
         }
     }
+    if (files == 0) throw testing::Skipped("needs the n64/peterlemon homebrew samples");
     std::printf("pcode_cpu n64 homebrew: %u programs, %u functions, %u runs, effects differing %u; edited programs judged %u: own core equivalent %u divergent %u, emulator equivalent %u "
                 "divergent %u, verdicts disagreeing %u; time own core %.2fs emulator %.2fs\n",
                 files, functions, runs, differ, judged, verdicts[0][0], verdicts[0][1], verdicts[1][0], verdicts[1][1], disagree, seconds[0], seconds[1]);

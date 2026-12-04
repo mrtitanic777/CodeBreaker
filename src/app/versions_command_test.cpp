@@ -74,11 +74,10 @@ CB_TEST("app.versions_command.a_usage_error_is_an_exit_code", [] {
 });
 
 CB_TEST("app.versions_command.proof", [] {
-    const std::optional<std::string> proof = fs::get_env("CB_VERSIONS_PROOF");
-    if (!proof || proof->empty()) return;
+    const std::optional<std::string> proof = cb::testing::opt_in("CB_VERSIONS_PROOF", "the versions command proof run: old;new;...");
     std::vector<std::string> parts;
     for (const std::string_view piece : text::split(*proof, ';')) parts.emplace_back(piece);
-    if (parts.size() < 2) return;
+    if (parts.size() < 2) throw cb::testing::Skipped("CB_VERSIONS_PROOF needs old;new;...", cb::testing::SkipKind::OptIn);
     Surrounding s;
     std::vector<std::string> args{"versions", parts[0], parts[1]};
     if (parts.size() > 2) {

@@ -10,6 +10,7 @@
 #include "dotnet/decompiler/util/culture_compare.hpp"
 
 #include <algorithm>
+#include <compare>
 #include <cstdint>
 #include <vector>
 
@@ -139,5 +140,24 @@ int compare(std::string_view a, std::string_view b, bool tertiary) {
 int culture_compare(std::string_view a, std::string_view b) { return compare(a, b, true); }
 
 int culture_compare_ignore_case(std::string_view a, std::string_view b) { return compare(a, b, false); }
+
+int ilspycmd_compare(std::string_view a, std::string_view b) {
+    // UTF-16 code units: a code point above U+FFFF is its surrogate pair, which sorts below U+E000..U+FFFF
+    const auto units = [](std::string_view s) {
+        std::vector<std::uint32_t> out;
+        for (const std::uint32_t cp : decode_utf8(s)) {
+            if (cp < 0x10000) {
+                out.push_back(cp);
+            } else {
+                out.push_back(0xD800 + ((cp - 0x10000) >> 10));
+                out.push_back(0xDC00 + ((cp - 0x10000) & 0x3FF));
+            }
+        }
+        return out;
+    };
+    const std::vector<std::uint32_t> ua = units(a), ub = units(b);
+    const auto r = std::lexicographical_compare_three_way(ua.begin(), ua.end(), ub.begin(), ub.end());
+    return r < 0 ? -1 : r > 0 ? 1 : 0;
+}
 
 }  // namespace cb::dotnet::decompiler::util

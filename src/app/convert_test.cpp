@@ -454,7 +454,7 @@ CB_TEST("app.convert.a_program_packed_by_upx_is_unpacked_then_converted", [] {
     CB_CHECK(fs::read_file(done.output / "unpacked" / "upx_tiny_nrv2b.exe") == fs::read_file(testing::data_path("formats/testdata/upx_tiny_upxd.exe")));
     if (done.state == State::Failed) {   // (the decompiler program is not set up)
         CB_CHECK(done.message.find("decompiler") != std::string::npos);
-        return;
+        throw cb::testing::Skipped("needs the decompiler program set up");
     }
     CB_CHECK(done.state == State::Done);
     CB_CHECK(stdfs::exists(done.output / "upx_tiny_nrv2b.c") || stdfs::exists(done.output / "upx_tiny_nrv2b.cpp"));
@@ -559,7 +559,7 @@ CB_TEST("app.convert.a_program_cannot_be_translated_yet_and_original_is_unchange
 });
 
 CB_TEST("app.convert.csharp_source_becomes_cpp17_and_is_done_only_because_both_programs_agree", [] {
-    if (!cv_tools_for("csharp", "cpp17")) return;
+    if (!cv_tools_for("csharp", "cpp17")) throw cb::testing::Skipped("needs the tools for csharp to cpp17");
     CvTranslateFixture f("csharp/Sieve.cs");
     const Outcome done = convert(f.request(), standard_planner("cpp17"), f.listener(), f.cancel);
     CB_CHECK(done.state == State::Done);
@@ -583,7 +583,7 @@ CB_TEST("app.convert.csharp_source_becomes_cpp17_and_is_done_only_because_both_p
 });
 
 CB_TEST("app.convert.python_source_becomes_cpp17", [] {
-    if (!cv_tools_for("python", "cpp17")) return;
+    if (!cv_tools_for("python", "cpp17")) throw cb::testing::Skipped("needs the tools for python to cpp17");
     CvTranslateFixture f("python/Generators.py");
     const Outcome done = convert(f.request(), standard_planner("C++17"), f.listener(), f.cancel);
     CB_CHECK(done.state == State::Done);
@@ -593,7 +593,7 @@ CB_TEST("app.convert.python_source_becomes_cpp17", [] {
 });
 
 CB_TEST("app.convert.a_translation_that_cannot_be_proved_leaves_nothing", [] {
-    if (!cv_tools_for("python", "cpp17")) return;
+    if (!cv_tools_for("python", "cpp17")) throw cb::testing::Skipped("needs the tools for python to cpp17");
     CvFixture f;
     f.input = f.dir.path() / "plain.py";
     fs::write_text(f.input, "def double(x):\n    return x * 2\n");
@@ -606,7 +606,7 @@ CB_TEST("app.convert.a_translation_that_cannot_be_proved_leaves_nothing", [] {
 });
 
 CB_TEST("app.convert.a_cancel_while_translating_stops_the_run", [] {
-    if (!cv_tools_for("csharp", "cpp17")) return;
+    if (!cv_tools_for("csharp", "cpp17")) throw cb::testing::Skipped("needs the tools for csharp to cpp17");
     CvTranslateFixture f("csharp/Sieve.cs");
     ProgressFn cancelling = [&f](const Progress& p) {
         f.seen.push_back(p);

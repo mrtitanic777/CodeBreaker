@@ -118,7 +118,7 @@ CB_TEST("translate.judge.first_errors", [] {
 
 CB_TEST("translate.judge.csharp_real", [] {
     auto sdk = dn::Sdk::find();
-    if (!sdk || !sdk->available()) return;   // no .NET SDK
+    if (!sdk || !sdk->available()) throw cb::testing::Skipped("needs the .NET SDK");
     cb::fs::ScopedTempDir dir("cb-judge");
     touch(dir.path() / "src" / "Prog.cs",
           "using System;\nclass P { static int Main(string[] a) { Console.WriteLine(\"hi \" + a.Length); Console.Error.WriteLine(\"e\"); return 4; } }\n");
@@ -145,7 +145,7 @@ CB_TEST("translate.judge.csharp_real", [] {
 CB_TEST("translate.judge.java_real", [] {
     const auto javac = on_path("javac");
     const auto java = on_path("java");
-    if (javac.empty() || java.empty()) return;   // no JDK
+    if (javac.empty() || java.empty()) throw cb::testing::Skipped("needs a JDK (java and javac)");
     cb::fs::ScopedTempDir dir("cb-judge");
     touch(dir.path() / "src" / "demo" / "Main.java",
           "package demo;\npublic class Main { public static void main(String[] a) { System.out.println(\"java \" + a.length + \" \" + Util.twice(21)); System.exit(7); } }\n");
@@ -194,7 +194,7 @@ CB_TEST("translate.judge.cpp_with_a_host_build", [] {
 
     // the program builds: the harness is the one the static initialisers need, and the program is run in `work`
     const auto gxx = on_path("g++");
-    if (gxx.empty()) return;
+    if (gxx.empty()) throw cb::testing::Skipped("needs g++");
     std::string harness_seen;
     host.program = [&](const stdfs::path&, const stdfs::path& harness, const stdfs::path& exe, const stdfs::path&) {
         harness_seen = cb::fs::read_text(harness);

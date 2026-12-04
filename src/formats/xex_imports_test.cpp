@@ -34,16 +34,18 @@ bool xex_imports_run(const char* game_file, const char* golden_name, const fs::S
 
 CB_TEST("formats.xex_imports.the_command_prints_the_recorded_output", [] {
     const fs::ScopedTempDir dir{"cb-xex-imports"};
-    xex_imports_run("LoganMinecraftTest/LoganMinecraftTest.xex", "imports_logan.txt", dir);
-    xex_imports_run("RubyDung/RubyDung.xex", "imports_rubydung.txt", dir);
-    xex_imports_run("MinecraftIndev/Minecraft.Client.xex", "imports_indev.txt", dir);
+    unsigned ran = 0;
+    ran += xex_imports_run("LoganMinecraftTest/LoganMinecraftTest.xex", "imports_logan.txt", dir);
+    ran += xex_imports_run("RubyDung/RubyDung.xex", "imports_rubydung.txt", dir);
+    ran += xex_imports_run("MinecraftIndev/Minecraft.Client.xex", "imports_indev.txt", dir);
+    if (ran == 0) throw testing::Skipped("needs one of the Xbox 360 game modules (LoganMinecraftTest, RubyDung, MinecraftIndev)");
 });
 
 CB_TEST("formats.xex_imports.a_function_has_a_thunk_and_a_variable_only_a_slot", [] {
     const fs::ScopedTempDir dir{"cb-xex-imports"};
     const auto module = testing::game_file("LoganMinecraftTest/LoganMinecraftTest.xex");
     const formats::xex::Tools tools{dir.path() / "unpacked"};
-    if (!module) return;
+    if (!module) throw testing::Skipped("needs the LoganMinecraftTest Xbox 360 module");
     const Bytes file = fs::read_file(*module);
     const auto image = formats::powerpc_image::Image::read_xex(tools, *module);
     const auto found = xex_imports::imports(file, image, testing::console_ordinal_names());
@@ -67,7 +69,7 @@ CB_TEST("formats.xex_imports.damaged_data_is_an_error", [] {
     const fs::ScopedTempDir dir{"cb-xex-imports"};
     const auto module = testing::game_file("LoganMinecraftTest/LoganMinecraftTest.xex");
     const formats::xex::Tools tools{dir.path() / "unpacked"};
-    if (!module) return;
+    if (!module) throw testing::Skipped("needs the LoganMinecraftTest Xbox 360 module");
     const Bytes file = fs::read_file(*module);
     const auto image = formats::powerpc_image::Image::read_xex(tools, *module);
     bool threw = false;

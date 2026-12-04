@@ -374,10 +374,8 @@ CB_TEST("build.driver.command_prints_a_line_per_source", [] {
 // With CB_OPENWATCOM (the OpenWatcom tree) and CB_DRIVER_KIT (the Windows 95 DDK's include folder) set, a small driver
 // is assembled and linked, and the result checked against itself.
 CB_TEST("build.driver.build_a_driver_with_openwatcom", [] {
-    const auto ow_root = fs::get_env("CB_OPENWATCOM");
-    const auto kit = fs::get_env("CB_DRIVER_KIT");
-    if (!ow_root || !kit)
-        return; // (not set up: nothing to run)
+    const std::optional<std::string> ow_root = cb::testing::opt_in("CB_OPENWATCOM", "the OpenWatcom tree");
+    const std::optional<std::string> kit = cb::testing::opt_in("CB_DRIVER_KIT", "the Windows 95 DDK include folder");
     fs::ScopedTempDir dir("drv");
     const Tools tools = find_tools(OpenWatcom(fs::from_text(*ow_root)), fs::from_text(*kit), dir.path() / "state");
     CB_CHECK(!tools.wasm.empty() && !tools.wlink.empty() && !tools.kit.empty());

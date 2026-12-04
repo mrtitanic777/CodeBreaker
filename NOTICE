@@ -65,13 +65,8 @@ Third-party code compiled into CodeBreaker's programs, each under its own licenc
                                  (GPL-2.0-or-later; cli/COPYING).
                                - ppc_tests/xenia: Xenia's PowerPC instruction tests (BSD-3-Clause, Ben Vanik and
                                  the Xenia contributors; ppc_tests/xenia/LICENSE)
-  - src/recompile/switches.cpp the switch-table scanner of the Xbox 360 ports (by the same author as
-                               src/recompile/x360)
-  - src/recompile/x360 (not in the downloads)
-                               CodeBreaker's Xbox 360 runtime, from the Xbox 360 ports' runtime, with WMA Pro
-                               tables from FFmpeg (runtime/src/audio/wmapro_tables.inc, LGPL-2.1-or-later;
-                               runtime/src/audio/COPYING.LGPL-2.1). Its GPU translators were written with Xenia
-                               (BSD-3-Clause) as a reference.
+  - src/recompile/switches.cpp the switch-table scanner of the Xbox 360 ports (by the same author as the
+                               ports' runtime)
   - src/translate/support/pyre.cc
                                error messages and checks that follow CPython's Lib/re/_parser.py (Python Software
                                Foundation License 2; src/translate/support/LICENSE-CPython.txt)

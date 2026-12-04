@@ -42,7 +42,6 @@ struct SvcFixture {
     // The recorded answers name imports from the Windows 95 corpus: a machine without it skips them.
     bool has_corpus() const {
         const bool here = sfs::is_directory(config.path("corpus").value_or(sfs::path()));
-        if (!here) std::fprintf(stderr, "  (the corpus is not here: not run)\n");
         return here;
     }
     std::pair<std::string, bool> call(const char* tool, Json arguments) {
@@ -72,7 +71,7 @@ CB_TEST("ui.mcp.standard_services_fill_every_service", [] {
 
 CB_TEST("ui.mcp.the_code_is_read_as_recorded", [] {
     SvcFixture f;
-    if (!f.has_corpus()) return;   // (the 16-bit modules' names come from the corpus's KERNEL, USER and GDI)
+    if (!f.has_corpus()) throw cb::testing::Skipped("needs the corpus");   // (the 16-bit modules' names come from the corpus's KERNEL, USER and GDI)
     const std::string lz32 = data("lz32.dll"), expand = data("lzexpand.dll"), find = data("find.exe");
     // a 32-bit function whole, and from an address for a number of instructions
     CB_CHECK_EQ(f.call("disasm", Json{{"module", lz32}, {"addr", "bfea1000"}}).first, f.recorded("call 17 disasm"));
@@ -130,8 +129,8 @@ CB_TEST("ui.mcp.two_builds_are_compared_and_one_function_shown_side_by_side", []
 CB_TEST("ui.mcp.one_function_is_decompiled_now_as_recorded", [] {
     SvcFixture f;
     // (the decompiler is the checkout's program: without it there is nothing to ask)
-    if (!sfs::exists(cb::decompile::decompiler::engine_bin(f.config) / "decompiler.exe")) return;
-    if (!f.has_corpus()) return;
+    cb::testing::require(cb::decompile::decompiler::engine_bin(f.config) / "decompiler.exe", "the checkout's decompiler program");
+    if (!f.has_corpus()) throw cb::testing::Skipped("needs the corpus");
     const std::string lz32 = data("lz32.dll"), expand = data("lzexpand.dll");
     CB_CHECK_EQ(f.call("decompile_function", Json{{"module", lz32}, {"addr", "bfea1000"}}).first, f.recorded("call 34 decompile_function"));   // a 32-bit function by itself
     CB_CHECK_EQ(f.call("decompile_function", Json{{"module", expand}, {"addr", "1:0000"}}).first, f.recorded("call 35 decompile_function"));   // cut out of its module's C

@@ -43,7 +43,8 @@ stdfs::path mt_corpus(const std::string& file) { return cb::testing::data_path("
 void mt_agrees(const std::string& to, const std::string& file) {
     const cap::Path* path = cap::find_path("csharp", to);
     CB_CHECK(path != nullptr);
-    if (path == nullptr || !cap::missing_tool(*path).empty()) return;   // (no .NET SDK, JDK or C compiler here)
+    if (path == nullptr) return;
+    if (const std::string missing = cap::missing_tool(*path); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const tf::Result r = mt_run(to, mt_corpus(file), stdfs::path(file).stem().string());
     CB_CHECK(r.verdict == tf::Verdict::Agrees);
 }
@@ -103,7 +104,8 @@ namespace {
 void mt_c_agrees(const std::string& file, const char* to = "csharp") {
     const cap::Path* path = cap::find_path("c", to);
     CB_CHECK(path != nullptr);
-    if (path == nullptr || !cap::missing_tool(*path).empty()) return;
+    if (path == nullptr) return;
+    if (const std::string missing = cap::missing_tool(*path); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const stdfs::path work = mt_work(std::string("managed-c-") + to + "-" + file);
     cb::translate::judge_cs_cpp::Environment environment{cb::config::Config::load(cb::testing::data_path("..")), {}};
     const tf::Result r = tf::run(*path, mt_corpus("c_csharp/" + file), work / "out", work / "scratch", environment);
@@ -125,7 +127,8 @@ CB_TEST("translate.managed.c_to_java.pointers_through_the_emulated_memory", [] {
 
 CB_TEST("translate.managed.c_to_csharp.a_function_pointer_a_float_and_a_goto_are_refused_with_their_reasons", [] {
     const cap::Path* path = cap::find_path("c", "csharp");
-    if (path == nullptr || !cap::missing_tool(*path).empty()) return;
+    if (path == nullptr) return;
+    if (const std::string missing = cap::missing_tool(*path); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const stdfs::path work = mt_work("managed-c-refused");
     cb::translate::judge_cs_cpp::Environment environment{cb::config::Config::load(cb::testing::data_path("..")), {}};
     const tf::Result r = tf::run(*path, mt_corpus("c_csharp/unsupported.c"), work / "out", work / "scratch", environment);
@@ -154,7 +157,7 @@ CB_TEST("translate.managed.what_java_cannot_carry_is_refused_with_its_reasons", 
 CB_TEST("translate.managed.the_conformance_suite_has_rows_for_csharp_as_java_and_as_c", [] {
     namespace cf = cb::translate::conform;
     for (const char* tool : {"dotnet", "jdk", "cc"})
-        if (!cf::missing_tool(tool).empty()) return;
+        if (const std::string missing = cf::missing_tool(tool); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const cf::Environment environment{cb::config::Config::load(cb::testing::data_path(".."))};
     const cf::Corpus corpus = cf::Corpus::load(cf::Corpus::default_root(environment.config));
     cf::Options options;
@@ -177,11 +180,8 @@ CB_TEST("translate.managed.the_conformance_suite_has_rows_for_csharp_as_java_and
 namespace {
 tf::Result mt_python(const std::string& to, const std::string& file, const std::string& tag) {
     const cap::Path* path = cap::find_path("python", to);
-    if (path == nullptr || !cap::missing_tool(*path).empty()) {
-        tf::Result skipped;
-        skipped.verdict = tf::Verdict::Agrees;
-        return skipped;
-    }
+    if (path == nullptr) throw cb::testing::Skipped("needs a python to " + to + " path");
+    if (const std::string missing = cap::missing_tool(*path); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const stdfs::path work = mt_work("managed-py-" + to + "-" + tag);
     cb::translate::judge_cs_cpp::Environment environment{cb::config::Config::load(cb::testing::data_path("..")), {}};
     const tf::Result r = tf::run(*path, mt_corpus("python_java/" + file), work / "out", work / "scratch", environment);
@@ -196,7 +196,8 @@ CB_TEST("translate.managed.python_to_java.basics", [] { CB_CHECK(mt_python("java
 CB_TEST("translate.managed.python_to_c.basics", [] { CB_CHECK(mt_python("c", "Basics.py", "basics").verdict == tf::Verdict::Agrees); });
 CB_TEST("translate.managed.python_to_java_refuses_a_float_and_a_dict_with_reasons", [] {
     const cap::Path* path = cap::find_path("python", "java");
-    if (path == nullptr || !cap::missing_tool(*path).empty()) return;
+    if (path == nullptr) return;
+    if (const std::string missing = cap::missing_tool(*path); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const tf::Result r = mt_python("java", "Refused.py", "refused");
     CB_CHECK(r.verdict == tf::Verdict::Refused);
     CB_CHECK(r.files.empty());
@@ -208,7 +209,7 @@ CB_TEST("translate.managed.python_to_java_refuses_a_float_and_a_dict_with_reason
 CB_TEST("translate.managed.java_as_csharp_integer_overflow_and_widths_agree_in_the_suite", [] {
     namespace cf = cb::translate::conform;
     for (const char* tool : {"dotnet", "jdk"})
-        if (!cf::missing_tool(tool).empty()) return;
+        if (const std::string missing = cf::missing_tool(tool); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const cf::Environment environment{cb::config::Config::load(cb::testing::data_path(".."))};
     const cf::Corpus corpus = cf::Corpus::load(cf::Corpus::default_root(environment.config));
     for (const char* construct : {"integer_overflow", "integer_widths"}) {

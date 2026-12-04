@@ -26,7 +26,7 @@ std::optional<std::filesystem::path> sample(std::string_view relative) {
 template <class Writer>
 void rebuild(std::string_view relative, std::size_t functions_at_least, Writer&& writer) {
     const auto file = sample(relative);
-    if (!file) return;   // (not on this machine)
+    if (!file) throw cb::testing::Skipped("needs the homebrew sample " + std::string(relative));
     fs::ScopedTempDir dir("cb_m68k_homebrew");
     const image_writer::Written r = writer(*file, dir.path());
     std::cout << relative << ": " << r.functions.size() << " functions, " << r.code_bytes << " code bytes of " << r.image_bytes << (r.same ? ", identical" : ", DIFFERENT") << "\n";
@@ -61,7 +61,7 @@ CB_TEST("source.m68k_consoles.homebrew.sega_cd", [] {
 template <class Spec, class Patch>
 void judge(std::string_view relative, Spec&& spec, Patch&& patch) {
     const auto file = sample(relative);
-    if (!file) return;
+    if (!file) throw cb::testing::Skipped("needs the homebrew sample " + std::string(relative));
     fs::ScopedTempDir dir("cb_m68k_judge");
     const verify::lanes::ImageLane lane(spec());
     const std::unique_ptr<verify::lanes::Prepared> prepared = lane.prepare(*file, dir.path() / "work");

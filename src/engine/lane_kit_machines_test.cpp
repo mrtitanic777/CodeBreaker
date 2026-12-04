@@ -46,11 +46,7 @@ struct Sample {
 // One machine: the program as it was, a copy with a function's first byte changed (some function of the first few changes what the program does), and the
 // two compared.
 void machine_judges_a_program(const Sample& sample, const stdfs::path& original) {
-    std::error_code ec;
-    if (!stdfs::is_regular_file(original, ec)) {
-        std::cout << "no sample for " << sample.machine << ": " << fs::to_text(original) << "\n";
-        return;
-    }
+    cb::testing::require(original, "a homebrew sample");
     const std::optional<config::Config> config = [] () -> std::optional<config::Config> {
         try {
             return config::Config::load(config::current().main_checkout());
@@ -58,7 +54,7 @@ void machine_judges_a_program(const Sample& sample, const stdfs::path& original)
             return std::nullopt;
         }
     }();
-    if (!config) return;
+    if (!config) throw cb::testing::Skipped("needs the checkout's configuration");
     fs::ScopedTempDir dir("cb-lane-kit-machines");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(dir.path() / "state"));
     LaneKit kit(config::Config::load(config->checkout_root()));
@@ -130,7 +126,7 @@ CB_TEST("engine.lane_kit.machines.a_known_machine_has_a_lane_and_another_name_ha
             return std::nullopt;
         }
     }();
-    if (!config) return;
+    if (!config) throw cb::testing::Skipped("needs the checkout's configuration");
     fs::ScopedTempDir state("cb-lane-kit-names");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
     LaneKit kit(config::Config::load(config->checkout_root()));
@@ -304,11 +300,7 @@ namespace {
 
 void cpc_disk_is_judged(const char* relative) {
     const stdfs::path disk = machines_sample(relative);
-    std::error_code ec;
-    if (!stdfs::is_regular_file(disk, ec)) {
-        std::cout << "no sample for cpc: " << fs::to_text(disk) << "\n";
-        return;
-    }
+    cb::testing::require(disk, "a homebrew sample");
     fs::ScopedTempDir dir("cb-lane-kit-cpc-disk");
     const formats::cpc::Program program = formats::cpc::read(disk);
     CB_CHECK(program.kind == formats::cpc::Kind::Disk);
@@ -320,7 +312,7 @@ void cpc_disk_is_judged(const char* relative) {
             return std::nullopt;
         }
     }();
-    if (!config) return;
+    if (!config) throw cb::testing::Skipped("needs the checkout's configuration");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(dir.path() / "state"));
     LaneKit kit(config::Config::load(config->checkout_root()));
     const std::shared_ptr<const verify::lanes::Kind> kind = kit.machine_lane("cpc");

@@ -53,6 +53,7 @@
 #include "build/x86link/base/ring.h"
 #include "build/x86link/objects/objio.h"
 #include "build/x86link/map/map.h"
+#include "build/tool_folder.hpp"
 #include "dwarf.h"
 #include "build/x86link/base/virtmem.h"
 #include "exeelf.h"
@@ -1105,7 +1106,7 @@ void MapInit(Link& link)
 
     st.Absolute_Seg = false;
     if( link.MapFlags & MAP_FLAG ) {
-        link.MapFile = fopen( link.MapFName, "wt" );
+        link.MapFile = fopen( cb::build::tool_folder::resolve( link.MapFName ).c_str(), "wt" );
         if( link.MapFile == nullptr ) {
             link.MapFlags = static_cast<mapflag>( 0 );
             LnkMsg(link,  FTL+MSG_CANT_OPEN, "12", link.MapFName, strerror( errno ) );

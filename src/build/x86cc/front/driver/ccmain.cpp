@@ -50,6 +50,7 @@
 #include "clibint.h"
 #include "clibext.h"
 #include "frontrun.hpp"
+#include "cbtoolfolder.hpp"
 
 
  #define C_PATH         "..\\c\\"
@@ -197,7 +198,7 @@ static void DelErrFile(FrontRun& front)
 
     name = ErrFileName(front);
     if( name != NULL ) {
-        remove( name );
+        remove( cb::build::tool_folder::resolve( name ).c_str() );
     }
 }
 
@@ -207,7 +208,7 @@ static void DelDepFile( FrontRun& front )
 
     name = DepFileName(front);
     if( name != NULL ) {
-        remove( name );
+        remove( cb::build::tool_folder::resolve( name ).c_str() );
     }
 }
 
@@ -714,7 +715,7 @@ FNAMEPTR AddFlist( FrontRun& front, char const *filename )
         flist->once = false;
         flist->fullpath = NULL;
         flist->mtime = 0;
-        if( stat( filename, &statbuf ) == 0 ) {
+        if( stat( cb::build::tool_folder::resolve( filename ).c_str(), &statbuf ) == 0 ) {
             flist->mtime = statbuf.st_mtime;
         }
     }

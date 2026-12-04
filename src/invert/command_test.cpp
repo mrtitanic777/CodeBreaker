@@ -241,8 +241,7 @@ CB_TEST("invert.command.the_module_pass_reads_a_real_module", [] {
 });
 
 CB_TEST("invert.command.proof", [] {
-    const std::optional<std::string> proof = fs::get_env("CB_INVERT_PROOF");
-    if (!proof || proof->empty()) return;
+    const std::optional<std::string> proof = cb::testing::opt_in("CB_INVERT_PROOF", "the invert command proof run");
     std::vector<std::string> args;
     for (const std::string_view piece : text::split(*proof, ';')) args.emplace_back(piece);
     const auto started = std::chrono::steady_clock::now();

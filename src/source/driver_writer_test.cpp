@@ -208,7 +208,7 @@ void drw_check_built(const Result& r, std::size_t instructions, std::size_t raw,
 
 CB_TEST("source.driver_writer.a_driver_is_written_built_and_comes_back_the_original_module", [] {
     const auto options = drw_options();
-    if (!options) return;   // (no OpenWatcom on this machine)
+    if (!options) throw cb::testing::Skipped("needs OpenWatcom (wasm and wlink)");
     fs::ScopedTempDir dir("cb_driver_writer");
     const Result r = reconstruct(drw_driver("srammtd.vxd"), dir.path(), *options);
     drw_check_built(r, 415, 4, 341);
@@ -227,7 +227,7 @@ CB_TEST("source.driver_writer.a_driver_is_written_built_and_comes_back_the_origi
 
 CB_TEST("source.driver_writer.the_vxd_behind_a_real_mode_driver_is_written_as_the_hook_of_the_dos_writer", [] {
     const auto options = drw_options();
-    if (!options) return;
+    if (!options) throw cb::testing::Skipped("needs OpenWatcom (wasm and wlink)");
     fs::ScopedTempDir dir("cb_driver_writer");
     const Result direct = reconstruct(drw_data("drvspace.bin"), dir.path() / "direct", *options);
     drw_check_built(direct, 241, 2, 100);
@@ -267,10 +267,10 @@ CB_TEST("source.driver_writer.the_vxd_behind_a_real_mode_driver_is_written_as_th
 // folder their sources are written under (<out>/<stem>), CB_DRIVER_WRITER_PROBES the file what was probed is kept in (else a new one for the run);
 // a line a driver says how long it took. Nothing happens where it is not set.
 CB_TEST("source.driver_writer.the_drivers_named_in_the_environment_come_back", [] {
-    const auto files = fs::get_env("CB_DRIVER_WRITER_FILES");
-    const auto out = fs::get_env("CB_DRIVER_WRITER_OUT");
+    const std::optional<std::string> files = cb::testing::opt_in("CB_DRIVER_WRITER_FILES", "drivers to write (separated by ;)");
+    const std::optional<std::string> out = cb::testing::opt_in("CB_DRIVER_WRITER_OUT", "the folder to write the driver sources under");
     auto options = drw_options();
-    if (!files || !out || !options) return;
+    if (!options) throw cb::testing::Skipped("needs OpenWatcom (wasm and wlink)");
     if (const auto probes = fs::get_env("CB_DRIVER_WRITER_PROBES")) options->probes = fs::from_text(*probes);   // (a file that keeps what was probed: warm)
     for (const std::string_view file : text::split(*files, ';')) {
         const std::filesystem::path path = fs::from_text(file);
@@ -285,7 +285,7 @@ CB_TEST("source.driver_writer.the_drivers_named_in_the_environment_come_back", [
 
 CB_TEST("source.driver_writer.the_command_writes_and_reports_a_driver", [] {
     const auto options = drw_options();
-    if (!options) return;
+    if (!options) throw cb::testing::Skipped("needs OpenWatcom (wasm and wlink)");
     fs::ScopedTempDir dir("cb_driver_writer");
     std::vector<std::string> said;
     const auto say = [&](std::string_view line) { said.emplace_back(line); };

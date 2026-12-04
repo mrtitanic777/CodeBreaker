@@ -210,7 +210,10 @@ private:
 
     Bytes read(std::int64_t at, std::int64_t n) const {
         Bytes out(static_cast<std::size_t>(std::max<std::int64_t>(n, 0)), 0);
-        if (n > 0) emu::unicorn::api().uc_mem_read(uc_.get(), static_cast<std::uint64_t>(at), out.data(), out.size());
+        if (n > 0) {
+            const uc_err e = emu::unicorn::api().uc_mem_read(uc_.get(), static_cast<std::uint64_t>(at), out.data(), out.size());
+            if (e != UC_ERR_OK) throw EmulationError("the unpacked program cannot be read back from the emulator (unicorn error " + std::to_string(static_cast<int>(e)) + ")");
+        }
         return out;
     }
 

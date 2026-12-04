@@ -24,8 +24,7 @@ std::string digest_of(const std::filesystem::path& file) {
 }
 
 CB_TEST("source.writers_speed.files", [] {
-    const std::optional<std::string> list = fs::get_env("CB_WRITER_SPEED_FILES");
-    if (!list || list->empty()) return;   // (nothing asked for)
+    const std::optional<std::string> list = cb::testing::opt_in("CB_WRITER_SPEED_FILES", "console programs to time the writers on (separated by ;)");
     const std::optional<std::string> out = fs::get_env("CB_WRITER_SPEED_OUT");
     CB_CHECK(out && !out->empty());
     if (!out || out->empty()) return;

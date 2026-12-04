@@ -232,9 +232,9 @@ CB_TEST("source.ne_asm.fixups.command", [] {
 CB_TEST("source.ne_asm.fixups.with_the_real_objdump", [] {
     // objdump of binutils is not part of the repository: without it on the PATH the stand-in tests above are what runs
     try {
-        if (!cb::process::run({.argv = {"objdump", "--version"}}).ok()) return;
+        if (!cb::process::run({.argv = {"objdump", "--version"}}).ok()) throw cb::testing::Skipped("needs objdump (binutils) on the PATH");
     } catch (const cb::ToolError&) {
-        return;
+        throw cb::testing::Skipped("needs objdump (binutils) on the PATH");
     }
     const ne::Module module = fx::open_module(lz_bytes());
     const std::string text = fx::annotated_listing(module, "LZEXPAND.DLL", {1, 0, std::nullopt});

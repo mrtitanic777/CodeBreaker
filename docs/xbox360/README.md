@@ -37,7 +37,7 @@ the console's files to a program that runs on a PC:
 | The recompiler | `src/recompile/*.cpp` and `*.hpp` | 8,663 lines in 36 files | Finds functions and switch tables, the p-code translator, the driver |
 | XenonRecomp and XenonAnalyse | `src/recompile/xenonrecomp` | 1,042 files, 15.6 MB | The default translator (a fork, see below) |
 | Shaders | `src/decompile/xenos*`, `xbox_effect*` | 1,934 lines in 6 files | Xenos microcode and effects to HLSL |
-| The runtime, system libraries, LIVE server | `src/recompile/x360` | 94,985 lines in 263 files | What a converted game runs on. Not in the downloads, and leaving the repository |
+| The runtime, system libraries, LIVE server | Not in CodeBreaker: the folder the setting `xbox360_runtime` names | | What a converted game runs on. Removed from the repository on 2026-12-03 (step 7) |
 
 The executables' code is `src/formats/xex` (a library of its own), `formats/xex.*`, `formats/xex_imports.*` and `build/xex_edit.*`.
 
@@ -188,6 +188,8 @@ State on 2026-11-30:
     in 120 s for each of the other two.
   - The full gate passed with the runtime folder and the runtime's notes removed, except the `settings` case, which fails as
     expected because it prints a path.
+  - On 2026-12-03 the runtime (`src/recompile/x360`, 272 files, its LIVE server included) and its notes (`docs/x360`) left
+    the repository. Their home is the runtime's own folder; Git history keeps the old copy.
 
 > [!WARNING]
 > Not verified: nobody has played the titles on the p-code translation with a controller, and the speed comparison with

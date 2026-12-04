@@ -268,8 +268,7 @@ CB_TEST("formats.language.a_cpp_program_with_c_files_shows_both_and_a_cpp_one_al
 // CB_LANGDETECT_DIR=<folder>: print the verdict on every file under it (how the table of the report is made; CB_LANGDETECT_BRIEF=1: one line
 // a file); nothing is checked.
 CB_TEST("formats.language.report_a_folder", [] {
-    const std::optional<std::string> dir = fs::get_env("CB_LANGDETECT_DIR");
-    if (!dir) return;
+    const std::optional<std::string> dir = testing::opt_in("CB_LANGDETECT_DIR", "a folder to print language verdicts for");
     const bool brief = fs::get_env("CB_LANGDETECT_BRIEF").has_value();
     std::error_code ec;
     for (std::filesystem::recursive_directory_iterator it(fs::from_text(*dir), std::filesystem::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {

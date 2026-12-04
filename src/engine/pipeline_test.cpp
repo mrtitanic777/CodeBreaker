@@ -43,7 +43,7 @@ CB_TEST("engine.pipeline.every_command_is_declared", [] {
 
 CB_TEST("engine.pipeline.place_names_the_folder_of_a_module", [] {
     Surroundings w;
-    if (!w.has_corpus()) return;
+    if (!w.has_corpus()) throw cb::testing::Skipped("needs the corpus");
     testing::CapturedStd cap;
     CB_CHECK_EQ(w.cli.run({"place", "lz32.dll", "find.exe"}), 0);
     CB_CHECK(cap.out().find("lz32.dll") != std::string::npos);
@@ -53,14 +53,14 @@ CB_TEST("engine.pipeline.place_names_the_folder_of_a_module", [] {
 
 CB_TEST("engine.pipeline.decompile_writes_a_modules_functions_as_c", [] {
     Surroundings w;
-    if (!w.has_corpus()) return;
+    if (!w.has_corpus()) throw cb::testing::Skipped("needs the corpus");
     fs::ScopedTempDir out("pipeline-decompile");
     testing::CapturedStd cap;
     int code = 1;
     try {
         code = w.cli.run({"decompile", "lz32.dll", "--out", fs::to_text(out.path() / "lz32.c")});
     } catch (const Error&) {   // the native decompiler is not built here
-        return;
+        throw cb::testing::Skipped("needs the native decompiler, which is not built here");
     }
     CB_CHECK_EQ(code, 0);
     CB_CHECK(cap.out().starts_with("lz32.dll: 39 of 39 functions -> "));
@@ -88,7 +88,7 @@ bool module_matches_golden(Surroundings& w, const std::string& name, const std::
     try {
         if (w.cli.run({"module", name, "--out", fs::to_text(out.path())}) != 0) return false;
     } catch (const Error&) {   // a tool this machine lacks (OpenWatcom, the native decompiler)
-        return false;
+        throw cb::testing::Skipped("needs the tools to judge the module (OpenWatcom, the native decompiler)");
     }
     for (const std::string& file : files) {
         const std::string wrote = fs::read_text(out.path() / file);
@@ -102,13 +102,13 @@ bool module_matches_golden(Surroundings& w, const std::string& name, const std::
 
 CB_TEST("engine.pipeline.module_writes_the_recorded_source_for_a_32_bit_module", [] {
     Surroundings w;
-    if (!w.has_corpus()) return;
+    if (!w.has_corpus()) throw cb::testing::Skipped("needs the corpus");
     (void)module_matches_golden(w, "lz32.dll", {"lz32.c", "lz32.h"});
 });
 
 CB_TEST("engine.pipeline.module_writes_the_recorded_source_for_a_16_bit_module", [] {
     Surroundings w;
-    if (!w.has_corpus()) return;
+    if (!w.has_corpus()) throw cb::testing::Skipped("needs the corpus");
     (void)module_matches_golden(w, "lzexpand.dll", {"lzexpand.h"});
 });
 
@@ -138,10 +138,11 @@ CB_TEST("engine.pipeline.repair_with_no_module_says_its_usage", [] {
 // "lz32.dll: 39 functions repaired toward the original's bytes: 1 identical, 7 same size, 31 different", the switches /O1 /Gz, and `sub_001000 different
 // distance 40/87 via [/Oy-]` as the first function it moved.
 CB_TEST("engine.pipeline.repair_lz32", [] {
-    if (!fs::get_env("CB_PIPELINE_SLOW")) return;
+    cb::testing::opt_in("CB_PIPELINE_SLOW", "to run the slow pipeline checks");
     Surroundings w;
     const std::string period = w.config.text("period_compiler");
-    if (!w.has_corpus() || period.empty()) return;
+    if (!w.has_corpus()) throw cb::testing::Skipped("needs the corpus");
+    if (period.empty()) throw cb::testing::Skipped("needs the period compiler (the period_compiler setting)");
     testing::CapturedStd cap;
     CB_CHECK_EQ(w.cli.run({"repair", "lz32.dll"}), 0);
     CB_CHECK(cap.out().find("compiler switches that fit best: /O1 /Gz") != std::string::npos);
@@ -184,7 +185,7 @@ CB_TEST("engine.pipeline.score16_shows_a_function_of_a_saved_board", [] {
 // A compiler that is neither of the two is not set up -- said before anything is decompiled (the module is read for its lane only).
 CB_TEST("engine.pipeline.match_of_a_16_bit_module_names_the_compilers_it_has", [] {
     Surroundings w;
-    if (!w.has_corpus()) return;
+    if (!w.has_corpus()) throw cb::testing::Skipped("needs the corpus");
     testing::CapturedStd cap;
     bool refused = false;
     try {
@@ -192,7 +193,7 @@ CB_TEST("engine.pipeline.match_of_a_16_bit_module_names_the_compilers_it_has", [
     } catch (const UsageError& e) {
         refused = std::string(e.what()).find("Microsoft C is not set up") != std::string::npos;
     } catch (const Error&) {   // the native decompiler is not built here
-        return;
+        throw cb::testing::Skipped("needs the native decompiler, which is not built here");
     }
     CB_CHECK(refused);
 });
@@ -200,11 +201,12 @@ CB_TEST("engine.pipeline.match_of_a_16_bit_module_names_the_compilers_it_has", [
 // The recorded answer (`codebreaker match lzexpand.dll --first 8`, Visual C++ 1.52c running on Windows itself, 2026-11-12; about 10 s,
 // so only when asked for): two segments' switches found, and the first eight functions all different, the nearest 55 of 112 bytes off.
 CB_TEST("engine.pipeline.match_lzexpand", [] {
-    if (!fs::get_env("CB_PIPELINE_SLOW")) return;
+    cb::testing::opt_in("CB_PIPELINE_SLOW", "to run the slow pipeline checks");
     Surroundings w;
     const std::optional<stdfs::path> msvc152 = w.config.path("msvc152");
-    std::error_code ec;
-    if (!w.has_corpus() || !msvc152 || !stdfs::is_regular_file(*msvc152 / "BIN" / "CL.EXE", ec)) return;
+    if (!w.has_corpus()) throw cb::testing::Skipped("needs the corpus");
+    if (!msvc152) throw cb::testing::Skipped("needs Visual C++ 1.52 (the msvc152 setting)");
+    cb::testing::require(*msvc152 / "BIN" / "CL.EXE", "Visual C++ 1.52's CL.EXE");
     testing::CapturedStd cap;
     CB_CHECK_EQ(w.cli.run({"match", "lzexpand.dll", "--first", "8"}), 0);
     const std::string out = cap.out();
@@ -219,8 +221,8 @@ CB_TEST("engine.pipeline.match_lzexpand", [] {
 CB_TEST("engine.pipeline.repair_truth_of_a_compiler_with_no_units", [] {
     Surroundings w;
     const std::string period = w.config.text("period_compiler");
-    std::error_code ec;
-    if (period.empty() || !stdfs::is_regular_file(fs::from_text(period) / "CL.EXE", ec)) return;
+    if (period.empty()) throw cb::testing::Skipped("needs the period compiler (the period_compiler setting)");
+    cb::testing::require(fs::from_text(period) / "CL.EXE", "the period compiler's CL.EXE");
     {
         testing::CapturedStd cap;
         CB_CHECK_EQ(w.cli.run({"repair", "--truth", "msvc2"}), 0);
@@ -232,11 +234,12 @@ CB_TEST("engine.pipeline.repair_truth_of_a_compiler_with_no_units", [] {
 // The recorded answer on natalsu.exe, the PowerPC image of the formats tests (`codebreaker match natalsu.exe`, the Xbox 360 compiler set up,
 // 2026-11-13; about a minute, so only when asked for): 87 functions, 8 identical, 8 same size, 67 different, 4 that do not compile.
 CB_TEST("engine.pipeline.match_of_a_powerpc_image", [] {
-    if (!fs::get_env("CB_PIPELINE_SLOW")) return;
+    cb::testing::opt_in("CB_PIPELINE_SLOW", "to run the slow pipeline checks");
     Surroundings w;
     const std::optional<stdfs::path> tools = w.config.path("powerpc_tools");
-    std::error_code ec;
-    if (!w.has_corpus() || !tools || !stdfs::is_regular_file(*tools / "cl.exe", ec)) return;
+    if (!w.has_corpus()) throw cb::testing::Skipped("needs the corpus");
+    if (!tools) throw cb::testing::Skipped("needs the PowerPC tools (the powerpc_tools setting)");
+    cb::testing::require(*tools / "cl.exe", "the PowerPC compiler's cl.exe");
     const stdfs::path image = testing::data_path("formats/testdata/natalsu.exe");
     testing::CapturedStd cap;
     CB_CHECK_EQ(w.cli.run({"match", fs::to_text(image)}), 0);
@@ -248,17 +251,17 @@ CB_TEST("engine.pipeline.match_of_a_powerpc_image", [] {
 // The recorded output for the Java fixture (`codebreaker module <fixture> --out DIR`, g++ and a JDK set up, 2026-11-13, 18 s;
 // the files are the same bytes, line ends aside): nine classes, one verified by running it beside the JVM, two weakly, six compiled and not run.
 CB_TEST("engine.pipeline.module_of_a_java_program", [] {
-    if (!fs::get_env("CB_PIPELINE_SLOW")) return;
+    cb::testing::opt_in("CB_PIPELINE_SLOW", "to run the slow pipeline checks");
     Surroundings w;
     const stdfs::path folder = testing::data_path("java/testdata/tools_fixtures");
-    std::error_code ec;
-    if (!stdfs::is_directory(folder, ec) || !java::production::find_java(w.config)) return;
+    cb::testing::require(folder, "the Java fixture folder");
+    if (!java::production::find_java(w.config)) throw cb::testing::Skipped("needs a JDK");
     fs::ScopedTempDir out("pipeline-java");
     testing::CapturedStd cap;
     try {
         CB_CHECK_EQ(w.cli.run({"module", fs::to_text(folder), "--out", fs::to_text(out.path())}), 0);
     } catch (const Error&) {   // no host C++ compiler: the Java lane is not set up
-        return;
+        throw cb::testing::Skipped("needs a host C++ compiler for the Java lane");
     }
     CB_CHECK(cap.out().find("java: 9 classes -> ") != std::string::npos);
     CB_CHECK(cap.out().find("(VERIFIED 1, VERIFIED (weak) 2, NOT JUDGED 6)") != std::string::npos);
@@ -266,8 +269,7 @@ CB_TEST("engine.pipeline.module_of_a_java_program", [] {
 });
 
 CB_TEST("engine.pipeline.proof", [] {
-    const std::optional<std::string> proof = fs::get_env("CB_PIPELINE_PROOF");
-    if (!proof || proof->empty()) return;
+    const std::optional<std::string> proof = cb::testing::opt_in("CB_PIPELINE_PROOF", "the command words to run, separated by ';'");
     Surroundings w;
     std::vector<std::string> words;
     for (const std::string_view word : text::split(*proof, ';')) words.emplace_back(word);

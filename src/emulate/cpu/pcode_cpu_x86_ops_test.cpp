@@ -168,8 +168,7 @@ CB_TEST("emulate.pcode_cpu.x86_64_three_byte_opcodes_run_as_unicorn_does", [] {
 // The x87 float: every opcode D8 to DF with every ModRM byte, after three loads onto the stack, observed through the status word and two stores of the stack's top (CB_X86_X87=1: the
 // instructions on the description, which keeps no top of stack, tag word or exception flags).
 CB_TEST("emulate.pcode_cpu.x86_64_x87_instructions_run_as_unicorn_does", [] {
-    const auto on = fs::get_env("CB_X86_X87");
-    if (!on || on->empty()) return;
+    (void)testing::opt_in("CB_X86_X87", "the x87 sweep on the description");
     pc::x86_options().x87_on_description = true;
     std::mt19937 rng(87);
     std::map<std::string, unsigned> bad;
@@ -210,8 +209,7 @@ CB_TEST("emulate.pcode_cpu.x86_64_x87_instructions_run_as_unicorn_does", [] {
 
 // One instruction's bytes (CB_X86_RUN, hex) on both engines with random registers: a tool for a difference the sweeps found.
 CB_TEST("emulate.pcode_cpu.x86_64_run_the_given_bytes_on_both_engines", [] {
-    const auto given = fs::get_env("CB_X86_RUN");
-    if (!given || given->empty()) return;
+    const std::optional<std::string> given = testing::opt_in("CB_X86_RUN", "hex bytes of one x86 instruction");
     pc::x86_options().vex_as_unicorn = true;
     std::mt19937 rng(5);
     for (unsigned round = 0; round < 8; ++round) {

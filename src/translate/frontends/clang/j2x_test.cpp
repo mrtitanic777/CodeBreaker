@@ -279,7 +279,7 @@ CB_TEST("translate.j2x.the_native_round_trip_judge_gives_the_expected_verdict", 
     const std::string javac_text = cb::fs::get_env("CB_JAVAC").value_or((jdk / "javac.exe").string());
     const std::string java_text = cb::fs::get_env("CB_JAVA").value_or((jdk / "java.exe").string());
     std::error_code ec;
-    if (!stdfs::is_regular_file(javac_text, ec) || !stdfs::is_regular_file(java_text, ec)) return;   // no JDK here: nothing to judge on
+    if (!stdfs::is_regular_file(javac_text, ec) || !stdfs::is_regular_file(java_text, ec)) throw cb::testing::Skipped("needs a JDK (java and javac)");
 
     static const cb::java::apimap::Registry registry = cb::java::apimap::Registry::load(cb::testing::data_path("../config/java/api_maps"));
     static const cb::translate::backends::java_libc::LibC libc(registry);

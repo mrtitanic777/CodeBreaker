@@ -16,13 +16,11 @@ CB_TEST("x86cc.replay.every_captured_compile_is_the_same_in_process", [] {
     const stdfs::path corpus = cb::testing::local_input("x86cc/gate");
     std::error_code ec;
     if (!stdfs::is_directory(corpus, ec)) {
-        std::cout << "SKIP no captured compiles (" << cb::fs::to_text(corpus) << ")\n";
-        return;
+        throw cb::testing::Skipped("needs captured compiles (" + cb::fs::to_text(corpus) + ")");
     }
     const stdfs::path watcom = cb::testing::data_path("../toolchains/openwatcom/rel");
     if (!stdfs::is_directory(watcom / "h", ec)) {
-        std::cout << "SKIP no OpenWatcom (" << cb::fs::to_text(watcom) << ")\n";
-        return;
+        throw cb::testing::Skipped("needs OpenWatcom (" + cb::fs::to_text(watcom) + ")");
     }
     const stdfs::path scratch = cb::testing::data_path("../work/x86cc-replay");
     const auto outcomes = xc::replay::all(corpus, scratch, stdfs::absolute(watcom).lexically_normal());

@@ -208,7 +208,7 @@ CB_TEST("translate.python.package.the_standard_library_census", [] {
             break;
         }
     }
-    if (lib.empty()) return;
+    if (lib.empty()) throw cb::testing::Skipped("needs the Lib folder of an installed Python (or CB_PYTHON_STDLIB)");
     std::size_t translated = 0, refused = 0, modules = 0;
     std::map<std::string, std::size_t> why;
     for (const char* name : {"bisect", "heapq", "colorsys", "keyword", "operator", "fnmatch", "genericpath", "posixpath", "shlex", "textwrap", "string", "reprlib"}) {

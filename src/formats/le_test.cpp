@@ -223,7 +223,7 @@ CB_TEST("formats.le.members_and_names_helpers", [] {
 
 CB_TEST("formats.le.w3_container_of_the_real_vmm32", [] {
     auto vmm = corpus_file("WINDOWS/SYSTEM/vmm32.vxd");
-    if (!vmm) return;  // the Windows 95 corpus is not on this machine
+    if (!vmm) throw testing::Skipped("needs the Windows 95 corpus (WINDOWS/SYSTEM/vmm32.vxd)");
     const auto c = le::container(*vmm);
     CB_CHECK(c.has_value());
     CB_CHECK(c->kind == le::Container::Kind::W3);
@@ -270,6 +270,26 @@ CB_TEST("formats.le.w4_pages_compress_and_expand", [] {
     CB_CHECK(expanded == expected);
     // the compressed container is smaller than the data for compressible pages
     CB_CHECK(packed.size() < data.size());
+});
+
+CB_TEST("formats.le.w4_run_cannot_pass_the_end_of_the_page", [] {
+    // a literal 'A', then a copy at distance 1 whose run length (2^20 + 1) is far past the 100-byte page
+    std::vector<int> bits;
+    auto put = [&bits](std::uint64_t v, int n) {
+        for (int i = 0; i < n; ++i) bits.push_back(static_cast<int>((v >> i) & 1));
+    };
+    put(2, 2), put(0x41, 7);   // the literal
+    put(0, 2), put(1, 6);      // a copy, distance 1
+    put(0, 20), put(1, 1), put(0, 20);
+    Bytes packed;
+    for (std::size_t i = 0; i < bits.size(); ++i) {
+        if (i % 8 == 0) packed.push_back(0);
+        packed.back() = static_cast<std::uint8_t>(packed.back() | (bits[i] << (i % 8)));
+    }
+    packed.resize(packed.size() + 4, 0);
+    const Bytes page = le::expand_page(packed, 100);
+    CB_CHECK_EQ(page.size(), std::size_t{100});
+    CB_CHECK(page == Bytes(100, 'A'));
 });
 
 CB_TEST("formats.le.errors_and_damage", [] {

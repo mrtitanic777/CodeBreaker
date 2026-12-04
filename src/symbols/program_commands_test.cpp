@@ -43,7 +43,7 @@ std::string sha1_of(const std::filesystem::path& file) { return crypto::to_hex(c
 CB_TEST("symbols.program_commands.classes_of_minecraft_match_the_recorded_output", [] {
     const auto program = testing::game_file("Minecraft Xbox 360 Edition/default.xex");
     Setup setup;
-    if (!program || !setup.ok) return;
+    if (!program) throw cb::testing::Skipped("needs the game Minecraft Xbox 360 Edition/default.xex");
     const std::string target = fs::to_text(setup.dir.path()) + "/classes.json";
     const std::string printed = testing::run_command(pc::classes_command(setup.environment), {fs::to_text(*program), "-o", target});
     std::string expected = fs::read_text(testing::data_path("symbols/testdata/program_commands/classes_minecraft.txt"));
@@ -55,7 +55,7 @@ CB_TEST("symbols.program_commands.classes_of_minecraft_match_the_recorded_output
 CB_TEST("symbols.program_commands.a_program_with_no_type_information_has_no_classes", [] {
     const auto program = testing::game_file("LoganMinecraftTest/LoganMinecraftTest.xex");
     Setup setup;
-    if (!program || !setup.ok) return;
+    if (!program) throw cb::testing::Skipped("needs the game LoganMinecraftTest.xex");
     const pc::Environment& env = setup.environment;
     CB_CHECK(pc::classes_of(*program, env).classes.empty());
 });
@@ -76,7 +76,8 @@ CB_TEST("symbols.program_commands.xdk_match_logan_matches_the_recorded_output", 
     Setup setup;
     const std::filesystem::path libs = "C:/Program Files (x86)/Microsoft Xbox 360 SDK/lib/xbox";
     std::error_code ec;
-    if (!program || !setup.ok || !std::filesystem::is_directory(libs, ec)) return;
+    if (!program) throw cb::testing::Skipped("needs the game LoganMinecraftTest.xex");
+    if (!std::filesystem::is_directory(libs, ec)) throw cb::testing::Skipped("needs the Xbox 360 SDK libraries (" + fs::to_text(libs) + ")");
     const std::string target = fs::to_text(setup.dir.path()) + "/names.json";
     testing::CapturedStd cap;
     const int code = pc::xdk_match(std::vector<std::string>{fs::to_text(*program), fs::to_text(libs), "-o", target}, setup.environment);

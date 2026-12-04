@@ -87,9 +87,11 @@ SignatureTable SignatureTable::from_rows(std::span<const SignatureRow> rows) {
         e.what = {row.name, row.library};
         if (const std::size_t arrow = row.name.find(" -> "); arrow != std::string::npos) {   // a thin wrapper: told from its look-alikes by its callee
             const std::size_t at = row.name.rfind(" @");
+            const auto call_at = at == std::string::npos || at < arrow + 4 ? std::nullopt : rl_text::parse_int<std::uint32_t>(std::string_view(row.name).substr(at + 2), 16);
+            if (!call_at) throw FormatError("runtime signatures", 0, std::format("\"{}\" is not a name -> callee @ offset", row.name));
             e.what.name = row.name.substr(0, arrow);
             e.what.callee = row.name.substr(arrow + 4, at - arrow - 4);
-            e.what.call_at = static_cast<std::uint32_t>(std::stoul(row.name.substr(at + 2), nullptr, 16));
+            e.what.call_at = *call_at;
         }
         Bytes lead;
         try {

@@ -170,8 +170,7 @@ CB_TEST("recompile.standalone.the_output_compiles_against_the_runtimes_context_h
         rc::xenon::Xenon tool(xc);
         compiler = {tool.clang_cl(), tool.msvc_env(), tool.source_dir() / "thirdparty" / "simde"};
     } catch (const ToolError& e) {
-        std::cout << "SKIP recompile.standalone.the_output_compiles_against_the_runtimes_context_header: " << e.what() << "\n";
-        return;
+        throw testing::Skipped(std::string("needs clang-cl (Visual Studio) and the XenonRecomp sources: ") + e.what());
     }
     const Bytes code = fs::read_file(testing::data_path("recompile/testdata/config_code.bin"));
     const sa::One f1 = sa::write_one(kProgramVa, ByteView(code).subspan(0, 0x44), 0x40, sa_translate(), sa_decode());

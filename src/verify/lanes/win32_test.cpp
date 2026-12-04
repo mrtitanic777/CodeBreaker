@@ -70,6 +70,20 @@ Json inputs() { return cb::json::load(data("inputs.json")); }
 
 }  // namespace
 
+CB_TEST("verify.win32.result_of_a_declaration", [] {
+    using R = Win32Lane::Result;
+    CB_CHECK(Win32Lane::result_of("uint4 __stdcall f(uint4 a);") == R::Word);
+    CB_CHECK(Win32Lane::result_of("uint8 f(void);") == R::Pair);
+    CB_CHECK(Win32Lane::result_of("unsigned long long __cdecl f(int a);") == R::Pair);
+    CB_CHECK(Win32Lane::result_of("undefined8 f(void);") == R::Pair);
+    CB_CHECK(Win32Lane::result_of("float10 f(void);") == R::Float);
+    CB_CHECK(Win32Lane::result_of("long double f(void);") == R::Float);
+    CB_CHECK(Win32Lane::result_of("double __stdcall f(double x);") == R::Float);
+    CB_CHECK(Win32Lane::result_of("uint8 *f(void);") == R::Word);   // a pointer to a 64-bit value is a pointer
+    CB_CHECK(Win32Lane::result_of("void f(uint8 a);") == R::Word);  // (a parameter's type is not the result's)
+    CB_CHECK(Win32Lane::result_of("not a declaration") == R::Word);
+});
+
 CB_TEST("verify.win32.fixed_vectors", [] {
     const Json want = inputs();
     const std::vector<Vector> got = Win32Lane::vectors();
@@ -231,8 +245,7 @@ void check_module(const std::string& folder, const stdfs::path& original) {
     const stdfs::path languages = cb::testing::data_path("decompile/engine/languages");
     cb::emulate::pcode::LifterSet lifters(cb::emulate::pcode::PcodeConfig::from_environment(decompiler_bin, languages));
     if (lifters.get(cb::emulate::pcode::Mode::X86Flat32) == nullptr) {
-        std::cerr << "win32 tests: no x86 lifter (" << decompiler_bin.string() << "); skipped\n";
-        return;
+        throw cb::testing::Skipped("win32 tests: no x86 lifter (" + decompiler_bin.string() + ")");
     }
     const Json golden = cb::json::load(data(folder + "/verdicts.json"));
     const Json& env = golden["environment"];
@@ -339,7 +352,7 @@ CB_TEST("verify.win32.the_kind", [] {
     const cb::verify::lanes::Profile a = lane.profile("lz32.dll"), b = lane.profile("version.dll");
     CB_CHECK_EQ(a.digest.size(), std::size_t(12));
     CB_CHECK_EQ(a.digest, b.digest);   // one profile for the kind
-    CB_CHECK(a.settings.starts_with("win32 rev 48 compare "));
+    CB_CHECK(a.settings.starts_with("win32 rev 49 compare "));
     CB_CHECK(a.settings.find("paths false ") != std::string::npos);   // no lifter: the inputs are guessed, and the profile says so
     // the inputs are part of it: a profile is what a verdict depends on besides the source
     CB_CHECK(a.settings.find("[args 0 0 0 0 ret 0]") != std::string::npos);
@@ -423,13 +436,11 @@ std::string w32sh_seen(const cb::emulate::Run& r) {
 CB_TEST("verify.win32.a_32_bit_run_with_its_shadow_is_the_same_run", [] {
     const stdfs::path exe = w32sh_pcodecheck();
     if (exe.empty()) {
-        std::cerr << "win32 shadow test: no pcodecheck (decompile/engine); skipped\n";
-        return;
+        throw cb::testing::Skipped("win32 shadow test: no pcodecheck (decompile/engine)");
     }
     W32ShRig rig(exe);
     if (!rig.ready()) {
-        std::cerr << "win32 shadow test: no x86 flat lift; skipped\n";
-        return;
+        throw cb::testing::Skipped("win32 shadow test: no x86 flat lift");
     }
     const std::vector<Vector> fixed = Win32Lane::vectors(), confirm = Win32Lane::confirm_vectors();
     std::vector<Vector> seeds(fixed.begin() + 1, fixed.end());
@@ -459,13 +470,11 @@ CB_TEST("verify.win32.a_32_bit_run_with_its_shadow_is_the_same_run", [] {
 CB_TEST("verify.win32.the_explorer_finds_every_path_of_lzopenfile", [] {
     const stdfs::path exe = w32sh_pcodecheck();
     if (exe.empty()) {
-        std::cerr << "win32 explorer test: no pcodecheck (decompile/engine); skipped\n";
-        return;
+        throw cb::testing::Skipped("win32 explorer test: no pcodecheck (decompile/engine)");
     }
     W32ShRig rig(exe);
     if (!rig.ready()) {
-        std::cerr << "win32 explorer test: no x86 flat lift; skipped\n";
-        return;
+        throw cb::testing::Skipped("win32 explorer test: no x86 flat lift");
     }
     std::uint64_t va = 0;
     for (const auto& [name, address] : rig.exports())

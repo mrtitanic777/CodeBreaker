@@ -66,13 +66,12 @@ Written write(const std::string& lang, const std::string& name) {
 }  // namespace
 
 CB_TEST("translate.pascal_l2.dump_the_corpus", [] {
-    const auto dir = cb::fs::get_env("CB_PASCAL_DUMP");
-    if (!dir) return;
-    cb::fs::make_dirs(cb::fs::from_text(*dir));
+    const std::string dir = cb::testing::opt_in("CB_PASCAL_DUMP", "the folder to write the corpus to");
+    cb::fs::make_dirs(cb::fs::from_text(dir));
     for (const Json& c : cb::json::load(cb::testing::data_path("translate/testdata/conform/index.json"))) {
         const std::string lang = c["lang"], name = c["name"];
         const Written w = write(lang, name);
-        cb::fs::write_text(cb::fs::from_text(*dir) / (lang + "_" + name + ".txt"), w.ok ? w.text : "declined: " + w.why + "\n");
+        cb::fs::write_text(cb::fs::from_text(dir) / (lang + "_" + name + ".txt"), w.ok ? w.text : "declined: " + w.why + "\n");
     }
 });
 
@@ -158,13 +157,13 @@ std::vector<cf::Result> pascal_conform(const std::vector<std::string>& construct
 
 // CB_PASCAL_CONFORM=1: the whole corpus through the adapters (needs Free Pascal), each verdict printed.
 CB_TEST("translate.pascal_l2.conform_the_whole_corpus", [] {
-    if (!cb::fs::get_env("CB_PASCAL_CONFORM")) return;
+    cb::testing::opt_in("CB_PASCAL_CONFORM", "any value, to run the whole corpus through the reference");
     for (const cf::Result& r : pascal_conform({}, {})) std::cout << r.case_id << ": " << cf::word(r.verdict) << " " << r.detail.substr(0, 400) << "\n";
 });
 
 // The programs it writes, built with Free Pascal and run, print what the reference prints (skipped while fpc is not installed).
 CB_TEST("translate.pascal_l2.programs_it_writes_build_with_fpc_and_print_what_the_reference_prints", [] {
-    if (!cf::missing_tool("fpc").empty()) return;
+    if (const std::string missing = cf::missing_tool("fpc"); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const std::pair<const char*, const char*> cases[] = {{"inheritance", "java"}, {"recursion", "java"}, {"structs_by_value", "csharp"}, {"virtual_dispatch", "csharp"}};
     for (const auto& [construct, lang] : cases) {
         const std::vector<cf::Result> r = pascal_conform({construct}, {lang});

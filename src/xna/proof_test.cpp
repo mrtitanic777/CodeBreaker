@@ -21,8 +21,7 @@ namespace {
 namespace stdfs = std::filesystem;
 
 CB_TEST("xna.proof.real_files_are_converted_for_the_comparison", [] {
-    const std::optional<std::string> folder = cb::fs::get_env("CB_XNA_PROOF_DIR");
-    if (!folder) return;
+    const std::optional<std::string> folder = cb::testing::opt_in("CB_XNA_PROOF_DIR", "a folder of real files to convert for the comparison");
     const stdfs::path dir = cb::fs::from_text(*folder);
     const std::optional<std::string> ffmpeg_text = cb::fs::get_env("CB_XNA_PROOF_FFMPEG");
     std::optional<stdfs::path> ffmpeg;

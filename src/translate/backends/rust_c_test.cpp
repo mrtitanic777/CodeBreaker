@@ -13,13 +13,15 @@ namespace kit = cb::translate::backends::c_native_kit;
 namespace rust = cb::translate::backends::rust;
 namespace stdfs = std::filesystem;
 
-bool rct_can_run() {
+// Counts the test as skipped when rustc and clang are not both here.
+void rct_need() {
     std::error_code ec;
-    return rust::find_rustc().has_value() && kit::clang().has_value() && (kit::clang()->is_relative() || stdfs::exists(*kit::clang(), ec));
+    const bool can_run = rust::find_rustc().has_value() && kit::clang().has_value() && (kit::clang()->is_relative() || stdfs::exists(*kit::clang(), ec));
+    if (!can_run) throw cb::testing::Skipped("needs rustc and clang");
 }
 
 void rct_agrees(const std::string& name) {
-    if (!rct_can_run()) return;
+    rct_need();
     const stdfs::path work = kit::work_dir("rust-c-" + name);
     const kit::Run ref = kit::reference(name, work);
     CB_CHECK(ref.ok);
@@ -47,7 +49,7 @@ void rct_agrees(const std::string& name) {
 }  // namespace
 
 CB_TEST("translate.rust_c.the_c_front_end_unit_is_the_c_rule_set", [] {
-    if (!rct_can_run()) return;
+    rct_need();
     cb::Arena arena;
     std::vector<cb::translate::ir::Node*> units = {kit::lower(arena, "hello")};
     CB_CHECK_EQ(rust::source_language(units), "c");

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <any>
+#include <bit>
 #include <format>
 #include <memory>
 #include <mutex>
@@ -328,6 +329,7 @@ std::string describe_vector(const Vector& v) {
     if (v.ecx) out += std::format(" ecx {:x}", *v.ecx);
     if (v.edx) out += std::format(" edx {:x}", *v.edx);
     if (v.room) out += std::format(" room {}", *v.room);
+    if (v.result != Win32Lane::Result::Word) out += std::format(" result {}", static_cast<int>(v.result));
     return out;
 }
 
@@ -473,6 +475,13 @@ compare::Fingerprint trace_fingerprint(const Context& context, const stdfs::path
     }
     parts.steps = run.steps ? std::optional<std::int64_t>(static_cast<std::int64_t>(*run.steps)) : std::nullopt;
     compare::Fingerprint fp = lane_common::fingerprint(run, call_sequence(run, inputs, own), std::move(parts));
+    if (fp.ret && spec.result == Win32Lane::Result::Pair) {
+        if (const emulate::Register* edx = run.results.find("EDX"); edx != nullptr && std::holds_alternative<std::uint64_t>(*edx))
+            fp.ret_high = static_cast<std::int64_t>(std::get<std::uint64_t>(*edx));
+    } else if (fp.ret && spec.result == Win32Lane::Result::Float) {
+        if (const emulate::Register* st0 = run.results.find("ST0"); st0 != nullptr && std::holds_alternative<double>(*st0))
+            fp.ret_float = std::bit_cast<std::uint64_t>(std::get<double>(*st0));
+    }
     if (wild) fp.exit = std::string(compare::kExitWildCall);
     return fp;
 }

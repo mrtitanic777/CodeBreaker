@@ -8,6 +8,7 @@
 #include "core/error.hpp"
 #include "core/io.hpp"
 #include "core/text.hpp"
+#include "formats/read.hpp"
 
 namespace cb::analyze::image {
 
@@ -80,9 +81,9 @@ ImageSpec pe_spec(const formats::pe::Image& pe) {
     spec.flat = true;
     const ByteView file = pe.data();
     for (const formats::pe::Section& s : pe.sections()) {
-        const std::uint64_t size = std::max(s.virtual_size, s.raw_size);
+        const std::uint64_t size = formats::section_bytes(std::max(s.virtual_size, s.raw_size));
         if (size == 0) continue;
-        std::uint64_t held = s.raw_ptr != 0 ? std::min<std::uint64_t>(s.raw_size, s.virtual_size != 0 ? s.virtual_size : s.raw_size) : 0;
+        std::uint64_t held = s.raw_ptr != 0 ? std::min<std::uint64_t>({s.raw_size, s.virtual_size != 0 ? s.virtual_size : s.raw_size, size}) : 0;
         held = s.raw_ptr < file.size() ? std::min<std::uint64_t>(held, file.size() - s.raw_ptr) : 0;   // (the file is cut short: what it has)
         Span span;
         span.va = base + s.virtual_address;
@@ -242,7 +243,7 @@ ImageSpec ne_spec(const NeLayout& layout) {
         span.data = s.bytes;
         span.executable = s.code;
         span.writable = !s.code;
-        span.initialised = s.file_length;
+        span.initialised = std::min<Va>(static_cast<Va>(s.file_length), static_cast<Va>(s.bytes.size()));
         span.name = std::format("{}{}", s.code ? "code" : "data", s.index);
         spec.spans.push_back(std::move(span));
     }

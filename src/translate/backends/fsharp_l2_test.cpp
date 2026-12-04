@@ -81,9 +81,9 @@ CB_TEST("translate.fsharp_l2.what_it_cannot_write_is_declined_with_the_reason", 
 // The conformance suite's rows: none wrong, none that does not compile.
 CB_TEST("translate.fsharp_l2.the_conformance_suite_has_rows", [] {
     namespace cf = cb::translate::conform;
-    if (!cf::missing_tool("dotnet").empty()) return;
+    if (const std::string missing = cf::missing_tool("dotnet"); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const auto sdk = cb::translate::dotnet::Sdk::find();
-    if (!fl::available(*sdk)) return;
+    if (!fl::available(*sdk)) throw cb::testing::Skipped("needs the F# compiler in the .NET SDK");
     const cf::Environment environment{cb::config::Config::load(cb::testing::data_path(".."))};
     const cf::Corpus corpus = cf::Corpus::load(cf::Corpus::default_root(environment.config));
     cf::Options options;

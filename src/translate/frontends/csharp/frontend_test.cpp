@@ -39,10 +39,11 @@ stdfs::path csf_corpus(const std::string& name = "") {
 
 stdfs::path csf_tool_source() { return cb::testing::data_path("../config/translate/frontends/csharp/CsTreeDump.cs"); }
 
-// The SDK of this machine, if it has one that can compile and run.
+// The SDK of this machine; counts the test as skipped when there is none that can compile and run.
 const dn::Sdk* csf_installed() {
     static const std::optional<dn::Sdk> sdk = dn::Sdk::find();
-    return sdk && sdk->available() ? &*sdk : nullptr;
+    if (!sdk || !sdk->available()) throw cb::testing::Skipped("needs the .NET SDK");
+    return &*sdk;
 }
 
 cs::Frontend csf_frontend_of(const dn::Sdk& sdk) { return cs::Frontend(sdk, csf_tool_source(), csf_state_folder()); }
@@ -76,7 +77,6 @@ CB_TEST("translate.csharp.frontend.sources_lists_cs_files_sorted", [] {
 
 CB_TEST("translate.csharp.frontend.the_tool_is_compiled_once_and_kept", [] {
     const dn::Sdk* sdk = csf_installed();
-    if (sdk == nullptr) return;
     const cs::Frontend frontend = csf_frontend_of(*sdk);
     const stdfs::path dll = frontend.tool();
     CB_CHECK(stdfs::is_regular_file(dll));
@@ -88,7 +88,6 @@ CB_TEST("translate.csharp.frontend.the_tool_is_compiled_once_and_kept", [] {
 
 CB_TEST("translate.csharp.frontend.dumps_are_the_recorded_trees", [] {
     const dn::Sdk* sdk = csf_installed();
-    if (sdk == nullptr) return;
     CsfWork work("dumps");
     const cs::Frontend frontend = csf_frontend_of(*sdk);
     for (const char* program : {"Linq", "Numbers", "Records", "Shapes"}) {
@@ -109,7 +108,6 @@ CB_TEST("translate.csharp.frontend.dumps_are_the_recorded_trees", [] {
 
 CB_TEST("translate.csharp.frontend.lowers_every_corpus_program_to_valid_l2", [] {
     const dn::Sdk* sdk = csf_installed();
-    if (sdk == nullptr) return;
     CsfWork work("lower");
     const cs::Frontend frontend = csf_frontend_of(*sdk);
     cb::Arena arena;
@@ -131,7 +129,6 @@ CB_TEST("translate.csharp.frontend.lowers_every_corpus_program_to_valid_l2", [] 
 
 CB_TEST("translate.csharp.frontend.the_bound_tree_says_what_the_compiler_resolved", [] {
     const dn::Sdk* sdk = csf_installed();
-    if (sdk == nullptr) return;
     CsfWork work("bound");
     cb::Arena arena;
     const cs::Program program = csf_frontend_of(*sdk).lower(arena, {csf_corpus("Shapes")}, work.path);
@@ -147,7 +144,6 @@ CB_TEST("translate.csharp.frontend.the_bound_tree_says_what_the_compiler_resolve
 
 CB_TEST("translate.csharp.frontend.a_compile_error_is_reported_with_its_place", [] {
     const dn::Sdk* sdk = csf_installed();
-    if (sdk == nullptr) return;
     CsfWork work("error");
     const stdfs::path bad = work.path / "Bad.cs";
     cb::fs::write_text(bad, "class P {\n    static void Main() { int x = \"text\"; }\n}\n");
@@ -165,7 +161,6 @@ CB_TEST("translate.csharp.frontend.a_compile_error_is_reported_with_its_place", 
 
 CB_TEST("translate.csharp.frontend.what_cannot_be_carried_is_refused_with_its_reason", [] {
     const dn::Sdk* sdk = csf_installed();
-    if (sdk == nullptr) return;
     CsfWork work("refused");
     const stdfs::path src = work.path / "Refused.cs";
     cb::fs::write_text(src,
@@ -190,7 +185,6 @@ CB_TEST("translate.csharp.frontend.what_cannot_be_carried_is_refused_with_its_re
 
 CB_TEST("translate.csharp.pairs.every_corpus_program_round_trips_to_equivalent", [] {
     const dn::Sdk* sdk = csf_installed();
-    if (sdk == nullptr) return;
     const cs::Frontend frontend = csf_frontend_of(*sdk);
     for (const stdfs::path& file : csf_corpus_files()) {
         CsfWork work("roundtrip-" + file.stem().string());
@@ -211,7 +205,6 @@ CB_TEST("translate.csharp.pairs.every_corpus_program_round_trips_to_equivalent",
 // through the hub into C# again and the written C# runs beside the original (docs/design/translator.md, "C# to C++17").
 CB_TEST("translate.csharp.pairs.language_features_round_trip_to_equivalent", [] {
     const dn::Sdk* sdk = csf_installed();
-    if (sdk == nullptr) return;
     const cs::Frontend frontend = csf_frontend_of(*sdk);
     const stdfs::path dir = cb::testing::data_path("../tests/translate/corpus/csharp_features");
     std::size_t programs = 0;
@@ -230,7 +223,6 @@ CB_TEST("translate.csharp.pairs.language_features_round_trip_to_equivalent", [] 
 
 CB_TEST("translate.csharp.pairs.a_refused_construct_is_a_refused_verdict", [] {
     const dn::Sdk* sdk = csf_installed();
-    if (sdk == nullptr) return;
     CsfWork work("pair-refused");
     const stdfs::path src = work.path / "Gap.cs";
     cb::fs::write_text(src,
@@ -256,7 +248,7 @@ CB_TEST("translate.csharp.pairs.java_programs_round_trip_to_equivalent", [] {
     const std::string javac = cb::fs::get_env("CB_JAVAC").value_or((jdk / "javac.exe").string());
     const std::string java = cb::fs::get_env("CB_JAVA").value_or((jdk / "java.exe").string());
     std::error_code ec;
-    if (sdk == nullptr || !stdfs::is_regular_file(javac, ec) || !stdfs::is_regular_file(java, ec)) return;
+    if (!stdfs::is_regular_file(javac, ec) || !stdfs::is_regular_file(java, ec)) throw cb::testing::Skipped("needs a JDK (java and javac)");
     static const cb::java::apimap::Registry registry = cb::java::apimap::Registry::load(cb::testing::data_path("../config/java/api_maps"));
     dn::pairs::JavaSide side;
     side.tools = {.java = java, .javac = javac, .treedump_source = cb::testing::data_path("../config/translate/frontends/java/TreeDump.java"), .state = csf_state_folder()};
@@ -290,7 +282,7 @@ CB_TEST("translate.csharp.pairs.decompiled_java_programs_round_trip_to_equivalen
     const std::string javac = cb::fs::get_env("CB_JAVAC").value_or((jdk / "javac.exe").string());
     const std::string java = cb::fs::get_env("CB_JAVA").value_or((jdk / "java.exe").string());
     std::error_code ec;
-    if (sdk == nullptr || !stdfs::is_regular_file(javac, ec) || !stdfs::is_regular_file(java, ec)) return;
+    if (!stdfs::is_regular_file(javac, ec) || !stdfs::is_regular_file(java, ec)) throw cb::testing::Skipped("needs a JDK (java and javac)");
     static const cb::java::apimap::Registry registry = cb::java::apimap::Registry::load(cb::testing::data_path("../config/java/api_maps"));
     dn::pairs::JavaSide side;
     side.registry = &registry;
@@ -324,7 +316,7 @@ CB_TEST("translate.csharp.pairs.decompiled_kits_round_trip", [] {
     const std::string javac = cb::fs::get_env("CB_JAVAC").value_or((jdk / "javac.exe").string());
     const std::string java = cb::fs::get_env("CB_JAVA").value_or((jdk / "java.exe").string());
     std::error_code ec;
-    if (sdk == nullptr || !stdfs::is_regular_file(javac, ec) || !stdfs::is_regular_file(java, ec)) return;
+    if (!stdfs::is_regular_file(javac, ec) || !stdfs::is_regular_file(java, ec)) throw cb::testing::Skipped("needs a JDK (java and javac)");
     static const cb::java::apimap::Registry registry = cb::java::apimap::Registry::load(cb::testing::data_path("../config/java/api_maps"));
     dn::pairs::JavaSide side;
     side.registry = &registry;
@@ -358,7 +350,6 @@ CB_TEST("translate.csharp.pairs.decompiled_kits_round_trip", [] {
 // the Java lane are not needed for that, so stand-ins are given; building and running the C++ is the Java lane's host).
 CB_TEST("translate.csharp.pairs.what_the_cpp03_path_cannot_carry_is_refused", [] {
     const dn::Sdk* sdk = csf_installed();
-    if (sdk == nullptr) return;
     const cs::Frontend frontend = csf_frontend_of(*sdk);
     dn::pairs::CppSide cpp;
     cpp.converter = [](const stdfs::path&, const stdfs::path& out_dir, std::span<ir::Node* const>) {
@@ -383,16 +374,15 @@ CB_TEST("translate.csharp.pairs.what_the_cpp03_path_cannot_carry_is_refused", []
 // dump of a program that does not bind is a tree like any other), and its L2 documents and refusals are written under
 // <out>/<name>/native_l2.json and native_refused.json, with the time each step took.
 CB_TEST("translate.csharp.frontend.proof_run", [] {
-    const auto out = cb::fs::get_env("CB_CS_PROOF_OUT");
-    const auto specs = cb::fs::get_env("CB_CS_PROOF_SPECS");
+    const std::string out = cb::testing::opt_in("CB_CS_PROOF_OUT", "the folder to write the proof run to");
+    const std::string specs = cb::testing::opt_in("CB_CS_PROOF_SPECS", "name=folder pairs, separated by semicolons");
     const dn::Sdk* sdk = csf_installed();
-    if (!out || !specs || sdk == nullptr) return;
     const cs::Frontend frontend = csf_frontend_of(*sdk);
-    for (const std::string_view spec : cb::text::split(*specs, ';')) {
+    for (const std::string_view spec : cb::text::split(specs, ';')) {
         const std::size_t eq = spec.find('=');
         if (eq == std::string_view::npos) continue;
         const std::string name(spec.substr(0, eq));
-        const stdfs::path dir = stdfs::path(*out) / name;
+        const stdfs::path dir = stdfs::path(out) / name;
         const auto files = cs::sources(stdfs::path(std::string(spec.substr(eq + 1))));
         const auto t0 = std::chrono::steady_clock::now();
         const cs::Dumped dumped = frontend.dump(files, dir / "native_dump");

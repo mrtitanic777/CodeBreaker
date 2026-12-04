@@ -199,9 +199,9 @@ CB_TEST("translate.scala_l2.scalac_is_looked_for_where_it_is_said_to_be", [] {
 // reference. None may be wrong or fail to compile (what the back end cannot write is refused with its reason).
 CB_TEST("translate.scala_l2.the_conformance_suite_has_rows", [] {
     namespace cf = cb::translate::conform;
-    if (!sl::find_scalac()) return;
+    if (!sl::find_scalac()) throw cb::testing::Skipped("needs scalac");
     for (const char* tool : {"jdk", "dotnet"})
-        if (!cf::missing_tool(tool).empty()) return;
+        if (const std::string missing = cf::missing_tool(tool); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const cf::Environment environment{cb::config::Config::load(cb::testing::data_path(".."))};
     const cf::Corpus corpus = cf::Corpus::load(cf::Corpus::default_root(environment.config));
     cf::Options options;

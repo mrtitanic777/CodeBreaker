@@ -16,7 +16,7 @@ using test::golden;
 
 CB_TEST("exact.bss.the_proposals_for_real_programs_match_the_recorded_output", [] {
     test::Real real;
-    if (test::skipped(real, "bss")) return;
+    test::require_real(real, "bss");
     int with_holes = 0, with_communal = 0;
     for (auto it = golden().at("bss").begin(); it != golden().at("bss").end(); ++it) {
         const std::string name = it.key();
@@ -46,7 +46,7 @@ CB_TEST("exact.bss.the_proposals_for_real_programs_match_the_recorded_output", [
 
 CB_TEST("exact.bss.the_text_of_src_bss_and_the_file_the_command_writes", [] {
     test::Real real;
-    if (test::skipped(real, "bss write")) return;
+    test::require_real(real, "bss write");
     fs::ScopedTempDir dir("w5b3-bss");
     const auto p = real.open(test::copy_project("msc-3.0/recon/p0", dir.path() / "p"));
     {

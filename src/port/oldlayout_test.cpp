@@ -159,7 +159,7 @@ CB_TEST("port.oldlayout.tree.reads_the_declarations", [] {
 // ---- real C through clang -------------------------------------------------------------------------------------------
 
 CB_TEST("port.oldlayout.clang.records_taken_as_bytes", [] {
-    if (!have_clang()) return;
+    if (!have_clang()) throw cb::testing::Skipped("needs clang");
     // prog.c writes (char *)&copy and (char *)&e->e_u, and reads into e: struct expr is kept old; struct plain, only
     // used, and struct sym, only pointed to, are not
     const std::optional<a16::Tree> tree = a16::dump(kClangPath, "prog.c", data(""));
@@ -169,7 +169,7 @@ CB_TEST("port.oldlayout.clang.records_taken_as_bytes", [] {
 });
 
 CB_TEST("port.oldlayout.clang.the_program", [] {
-    if (!have_clang()) return;
+    if (!have_clang()) throw cb::testing::Skipped("needs clang");
     const std::optional<a16::Tree> tree = a16::dump(kClangPath, "prog.c", data(""));
     CB_CHECK(tree.has_value());
     if (!tree) return;
@@ -197,7 +197,7 @@ CB_TEST("port.oldlayout.clang.the_program", [] {
 });
 
 CB_TEST("port.oldlayout.clang.nothing_kept_old", [] {
-    if (!have_clang()) return;
+    if (!have_clang()) throw cb::testing::Skipped("needs clang");
     const std::optional<a16::Tree> tree = a16::dump(kClangPath, "prog.c", data(""));
     CB_CHECK(tree.has_value());
     if (!tree) return;
@@ -208,7 +208,7 @@ CB_TEST("port.oldlayout.clang.nothing_kept_old", [] {
 });
 
 CB_TEST("port.oldlayout.run", [] {
-    if (!have_clang()) return;
+    if (!have_clang()) throw cb::testing::Skipped("needs clang");
     cb::fs::ScopedTempDir dir("cb-oldlayout-run");
     cb::fs::copy_tree(data(""), dir.path() / "port");
     cb::base::cache::Config config;

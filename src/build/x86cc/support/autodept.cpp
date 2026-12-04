@@ -31,6 +31,7 @@
 
 #include <stdlib.h>
 #include "autodept.h"
+#include "cbtoolfolder.hpp"
 
 
 
@@ -39,7 +40,7 @@ char *_getFilenameFullPath( char *buff, char const *name, size_t max )
 {
     char        *p;
 
-    p = _fullpath( buff, name, max );
+    p = _fullpath( buff, cb::build::tool_folder::resolve( name ).c_str(), max );
     if( p == NULL )
         p = const_cast<char *>(name);
 

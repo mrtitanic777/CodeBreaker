@@ -1,8 +1,9 @@
 # Build CodeBreaker with every compiler it supports and run its unit tests, on every push and pull request.
 # MSVC builds everything (the engines too) and runs the unit tests against them; Clang (clang-cl) and GCC (MinGW-w64)
 # build the program and its tests and run the tests (a test whose engine or input is not there skips itself).
-# The command cases and the milestone regression need the period toolchains and the original binaries
-# (docs/development/not-in-repo.md), so they stay on the developer's machine (tools\gate.cmd, codebreaker regress).
+# The MSVC job also runs the command cases (cb_exe_gate: a case that needs what is not in the repository skips itself), the SDK samples
+# and a configure of the release package's source. The milestone regression needs the period toolchains and the original binaries
+# (docs/development/not-in-repo.md), so it stays on the developer's machine (codebreaker regress).
 name: build
 
 on:
@@ -32,14 +33,28 @@ jobs:
       - name: The one build (tools/build_native.cmd)
         shell: cmd
         run: tools\build_native.cmd
-      - name: codebreaker.exe and the unit tests
+      - name: codebreaker.exe, the unit tests and the command cases
         shell: cmd
         run: |
           cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl || exit /b 1
-          cmake --build build --target codebreaker cb_tests -j 4 || exit /b 1
+          cmake --build build --target codebreaker cb_tests cb_exe_gate -j 4 || exit /b 1
       - name: Unit tests
         shell: cmd
         run: build\cb_tests.exe
+      # (a case that needs the corpus, the games, the period toolchains or the translator's tools skips itself: @needs in cases.txt)
+      - name: Command cases (cb_exe_gate)
+        shell: cmd
+        run: build\cb_exe_gate.exe --repo "%GITHUB_WORKSPACE%" --jobs 4
+      - name: SDK samples (tools\sdk\samples.cmd)
+        shell: cmd
+        run: tools\sdk\samples.cmd
+      # (the release package is the committed source without its tests: it must configure on its own)
+      - name: The release package's source configures
+        shell: cmd
+        run: |
+          git archive --format=tar --prefix=pkg/ -o "%RUNNER_TEMP%\pkg.tar" HEAD || exit /b 1
+          "%SystemRoot%\System32\tar.exe" -xf "%RUNNER_TEMP%\pkg.tar" -C "%RUNNER_TEMP%" || exit /b 1
+          cmake -S "%RUNNER_TEMP%\pkg\src" -B "%RUNNER_TEMP%\pkg-build" -G Ninja || exit /b 1
 
   clang:
     runs-on: windows-latest

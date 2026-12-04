@@ -58,7 +58,7 @@ struct World {
 
 CB_TEST("exact.bench.every_function_with_a_source_is_drafted_and_proved_in_address_order", [] {
     World w;
-    if (test::skipped(w.real, "bench")) return;
+    test::require_real(w.real, "bench");
     const auto p = w.open();
     std::vector<std::uint32_t> have;
     {
@@ -87,7 +87,7 @@ CB_TEST("exact.bench.every_function_with_a_source_is_drafted_and_proved_in_addre
 
 CB_TEST("exact.bench.a_model_that_declines_and_a_prover_that_falls_over_are_rows_not_a_crash", [] {
     World w;
-    if (test::skipped(w.real, "bench errors")) return;
+    test::require_real(w.real, "bench errors");
     const auto p = w.open();
     const std::vector<bench::Row> all = bench::run(*p);
     w.falls_over = all[1].address;
@@ -109,7 +109,7 @@ CB_TEST("exact.bench.a_model_that_declines_and_a_prover_that_falls_over_are_rows
 
 CB_TEST("exact.bench.the_command_tallies_the_verdicts_and_writes_what_it_is_asked", [] {
     World w;
-    if (test::skipped(w.real, "bench command")) return;
+    test::require_real(w.real, "bench command");
     const auto p = w.open();
     const std::vector<bench::Row> all = bench::run(*p);
     w.differs = all[0].address;

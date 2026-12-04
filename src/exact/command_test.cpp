@@ -47,7 +47,7 @@ CB_TEST("exact.command.the_commands_own_answers", [] {
 
 CB_TEST("exact.command.every_stage_is_in_the_table", [] {
     test::Real real;
-    if (test::skipped(real, "command stages")) return;
+    test::require_real(real, "command stages");
     Surrounding s;
     testing::CapturedStd cap;
     const std::string p0 = fs::to_text(test::research_root() / "msc-3.0/recon/p0");
@@ -57,7 +57,7 @@ CB_TEST("exact.command.every_stage_is_in_the_table", [] {
 
 CB_TEST("exact.command.a_stage_through_the_command_is_the_stage", [] {
     test::Real real;
-    if (test::skipped(real, "command carve")) return;
+    test::require_real(real, "command carve");
     Surrounding s;
     const Json& want = test::golden().at("carve").at("msc-3.0/recon/p0");
     testing::CapturedStd cap;
@@ -67,7 +67,7 @@ CB_TEST("exact.command.a_stage_through_the_command_is_the_stage", [] {
 
 CB_TEST("exact.command.a_program_whose_functions_all_have_sources_drafts_nothing", [] {
     test::Real real;
-    if (test::skipped(real, "command draft")) return;
+    test::require_real(real, "command draft");
     Surrounding s;
     testing::CapturedStd cap;
     CB_CHECK_EQ(command::run(std::vector<std::string>{fs::to_text(test::research_root() / "msc-3.0/recon/p0"), "draft"}, s.environment), 0);
@@ -75,8 +75,7 @@ CB_TEST("exact.command.a_program_whose_functions_all_have_sources_drafts_nothing
 });
 
 CB_TEST("exact.command.proof", [] {
-    const std::optional<std::string> proof = fs::get_env("CB_EXACT_PROOF");
-    if (!proof || proof->empty()) return;
+    const std::optional<std::string> proof = testing::opt_in("CB_EXACT_PROOF", "the command words to run, separated by ';'");
     std::vector<std::string> args;
     for (const std::string_view piece : text::split(*proof, ';')) args.emplace_back(piece);
     // CB_EXACT_PROOF_STATE: the state folder to run in (its compile cache and beam history are kept): a second run is warm
@@ -93,7 +92,7 @@ CB_TEST("exact.command.proof", [] {
 CB_TEST("exact.command.draft_proves_the_first_functions_of_a_real_program", [] {
     CB_WINDOWS_ONLY("it runs the period compiler");
     test::Real real;
-    if (test::skipped(real, "command draft")) return;
+    test::require_real(real, "command draft");
     Surrounding s;
     fs::ScopedTempDir dir("exact-command-draft");
     const std::filesystem::path folder = test::copy_project("msc-3.0/recon/p0", dir.path() / "p0");

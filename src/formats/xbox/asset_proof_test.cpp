@@ -16,8 +16,7 @@ using namespace cb;
 using namespace cb::formats::xbox;
 
 CB_TEST("formats.xbox.assets.real_files_match_the_recorded_output", [] {
-    const std::optional<std::string> folder = fs::get_env("CB_XBOX_PROOF_DIR");
-    if (!folder) return;
+    const std::optional<std::string> folder = testing::opt_in("CB_XBOX_PROOF_DIR", "a folder of real Xbox asset files with their recorded output");
     const std::filesystem::path dir = fs::from_text(*folder);
     const std::string recorded = fs::read_text(dir / "python.txt");
     std::vector<std::filesystem::path> files;

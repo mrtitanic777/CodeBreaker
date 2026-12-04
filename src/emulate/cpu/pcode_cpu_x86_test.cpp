@@ -653,8 +653,7 @@ CB_TEST("emulate.pcode_cpu.x86_64_stubs_syscalls_and_the_thread_block_run_as_on_
 
 // A saved scenario (CB_X86_SAVE_DIR makes the random tests keep each one that differs) run step by step on both engines, the state after each shown until they differ.
 CB_TEST("emulate.pcode_cpu.x86_replay_a_saved_scenario", [] {
-    const auto path = fs::get_env("CB_X86_REPLAY");
-    if (!path || path->empty()) return;
+    const std::optional<std::string> path = testing::opt_in("CB_X86_REPLAY", "a saved x86 scenario file");
     const Bytes blob = fs::read_file(fs::from_text(*path));
     std::size_t at = 0;
     const auto get64 = [&] {

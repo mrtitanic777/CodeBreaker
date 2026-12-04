@@ -61,7 +61,7 @@ void judge(const verify::lanes::ImageLane& lane, const stdfs::path& file, std::s
 
 void judge_pce(std::string_view relative) {
     const auto file = sample(relative);
-    if (!file) return;   // (not on this machine)
+    if (!file) throw cb::testing::Skipped("needs a homebrew sample");
     engine::register_pce_lane();
     const std::size_t header = formats::pce::read(*file).header.size();
     const verify::lanes::ImageLane lane(engine::pce_lane_spec());
@@ -72,7 +72,7 @@ void judge_pce(std::string_view relative) {
 
 void judge_snes(std::string_view relative) {
     const auto file = sample(relative);
-    if (!file) return;
+    if (!file) throw cb::testing::Skipped("needs a homebrew sample");
     engine::register_snes_lane();
     const formats::snes::Rom rom = formats::snes::read(*file);
     const verify::lanes::ImageLane lane(engine::snes_lane_spec());

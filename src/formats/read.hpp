@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <optional>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 
@@ -38,6 +39,40 @@ T get(ByteView d, std::uint64_t off, std::string_view reader) {
 template <class T>
 T get_or_zero(ByteView d, std::uint64_t off) {
     return try_get<T>(d, off).value_or(T{0});
+}
+
+// The most bytes one size field read from a file may ask for (an expanded image, a section's memory, a decompressed
+// stream). A real image is far below it; a damaged or crafted field claiming more is refused instead of allocated.
+inline constexpr std::uint64_t kMaxClaimedBytes = std::uint64_t{1} << 30;
+
+// The most memory one section may be given (a span, a zero fill, a table indexed by address) however large its header
+// says it is: a section's size in memory is a 32-bit field of the file, so a tiny crafted file could ask for 4 GB each.
+// The largest real .bss is a fraction of this.
+inline constexpr std::uint64_t kMaxSectionBytes = std::uint64_t{256} << 20;
+
+// A section's size in memory (or its file size) as a reader may allocate it: the field's value, at most kMaxSectionBytes.
+inline std::uint64_t section_bytes(std::uint64_t field) { return std::min(field, kMaxSectionBytes); }
+
+// The room a reader may reserve up front for `claimed` output bytes given `input_bytes` of input: never more than what
+// the input can plausibly expand to at `max_ratio`. A reservation is only a hint -- the output grows as it is really
+// produced -- so a small file cannot make a big allocation.
+inline std::size_t reserve_hint(std::uint64_t claimed, std::uint64_t input_bytes, std::uint64_t max_ratio) {
+    constexpr std::uint64_t kSlack = 1 << 16;
+    const std::uint64_t room = input_bytes > kMaxClaimedBytes / max_ratio ? kMaxClaimedBytes : input_bytes * max_ratio + kSlack;
+    return static_cast<std::size_t>(std::min({claimed, room, kMaxClaimedBytes}));
+}
+
+// A size a file claims for what it holds or expands to: `claimed` itself when it is within kMaxClaimedBytes and, when
+// `max_ratio` is not 0, within what `input_bytes` of input can expand to at that ratio (a format's real maximum);
+// FormatError otherwise.
+inline std::uint64_t claimed_size(std::uint64_t claimed, std::uint64_t input_bytes, std::uint64_t max_ratio,
+                                  std::string_view reader, std::uint64_t off = 0) {
+    if (claimed > kMaxClaimedBytes)
+        throw FormatError(reader, off, "a size of " + std::to_string(claimed) + " bytes is more than any real file holds");
+    if (max_ratio != 0 && claimed > reserve_hint(claimed, input_bytes, max_ratio))
+        throw FormatError(reader, off, "a size of " + std::to_string(claimed) + " bytes is more than " +
+                                           std::to_string(input_bytes) + " bytes of input can expand to");
+    return claimed;
 }
 
 // `len` bytes at `off`, strict.

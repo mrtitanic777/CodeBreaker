@@ -576,6 +576,9 @@ int run(const cli::Args& args, base::Corpus& corpus, Ledger& ledger) {
         if (!pa || !pb) throw UsageError(std::format("no {} in {}", names[0], !pa ? *from : *to));
         path_a = *pa;
         path_b = *pb;
+    } else if (names.size() == 2 && !from && !to) {   // two files, and one of them is not there
+        for (const std::string& n : names)
+            if (!std::filesystem::is_regular_file(n, ec)) throw UsageError(std::format("no file '{}'", n));
     } else {
         cb::out("{}\n", kUsage);
         return 2;

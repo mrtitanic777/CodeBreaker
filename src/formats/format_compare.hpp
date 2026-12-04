@@ -1,5 +1,6 @@
-// formats/format_compare.hpp -- the proof of the format engine: its tree of a file, field by field against the
-// hand-written reader of the same format (mz: dos.cpp, pe: pe.cpp, ne: ne.cpp, ines: nes.cpp).
+// formats/format_compare.hpp -- the proof of the format engine: its tree of a file, field by field against a reader that
+// does not read through it (mz, pe, ne, le: winnt.h's header layouts, format_compare_winnt.cpp; ines and the consoles: their
+// hand-written readers), and against the logic of the readers that do (dos.cpp, pe.cpp, ne.cpp, le.cpp read through the .fmt).
 #pragma once
 
 #include <filesystem>

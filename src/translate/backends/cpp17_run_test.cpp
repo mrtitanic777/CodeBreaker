@@ -51,10 +51,7 @@ std::vector<std::pair<std::string, cb::Json>> expected_answers(const std::filesy
 }  // namespace
 
 CB_TEST("translate.cpp17.the_python_semantics_snippet_runs_as_cpython_runs_it", [] {
-    if (!host_compiler_present()) {
-        std::cerr << "cpp17 run test: no cl on PATH; skipped\n";
-        return;
-    }
+    if (!host_compiler_present()) throw cb::testing::Skipped("needs cl on PATH");
     const std::filesystem::path data = cb::testing::data_path("translate/testdata/cpp17");
     const auto expected = expected_answers(data / "semantics.expected.txt");
     CB_CHECK_EQ(expected.size(), 15u);
@@ -115,10 +112,9 @@ CB_TEST("translate.cpp17.the_cycle_collector_frees_rings_and_nothing_in_use", []
         cb::process::ProcessSpec probe;
         probe.argv = {"g++", "--version"};
         probe.timeout = std::chrono::seconds(30);
-        if (cb::process::run(probe).exit_code != 0) return;
+        if (cb::process::run(probe).exit_code != 0) throw cb::testing::Skipped("needs g++ on PATH");
     } catch (const std::exception&) {
-        std::cerr << "cycle collector test: no g++ on PATH; skipped\n";
-        return;
+        throw cb::testing::Skipped("needs g++ on PATH");
     }
     cb::fs::ScopedTempDir work("cb_jrt_gc");
     const std::string exe = cb::fs::to_text(work.path() / "gc_check.exe");
@@ -172,10 +168,7 @@ void prints_what_the_jvm_printed(const std::string& name) {
 
 // The runtime is not GCC's alone: with MSVC, the program that uses the most of its library prints what the JVM printed, and the collector holds.
 CB_TEST("translate.cpp17.the_java_runtime_builds_and_runs_with_msvc", [] {
-    if (!host_compiler_present()) {
-        std::cerr << "cpp17 MSVC test: no cl on PATH; skipped\n";
-        return;
-    }
+    if (!host_compiler_present()) throw cb::testing::Skipped("needs cl on PATH");
     const std::filesystem::path data = cb::testing::data_path("translate/testdata/cpp17");
     cb::fs::ScopedTempDir work("cb_cpp17_msvc");
     // a Java program is its files (the golden holds them under marker lines); the C++ test file is one source

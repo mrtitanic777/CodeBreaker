@@ -23,6 +23,22 @@ std::string_view reason(Difference d) {
     return "";
 }
 
+namespace {
+
+// Do the two results differ? The integer register at the width the lane says it has (a 64-bit lane's high half is a result;
+// `ret_mask` marks leftover bits of the LOW word only), then EDX and the float bits where either side carries them. A result
+// one side has and the other has not is a difference, not a pass.
+bool result_differs(const Fingerprint& a, const Fingerprint& b, std::uint32_t ret_mask) {
+    if (a.ret.has_value() != b.ret.has_value() || a.ret_width != b.ret_width) return true;
+    const std::uint64_t width = a.ret_width >= 64 ? ~std::uint64_t{0} : 0xFFFFFFFFull;
+    const std::uint64_t ra = static_cast<std::uint64_t>(a.ret.value_or(0));
+    const std::uint64_t rb = static_cast<std::uint64_t>(b.ret.value_or(0));
+    if (((ra ^ rb) & ~static_cast<std::uint64_t>(ret_mask) & width) != 0) return true;
+    return a.ret_high != b.ret_high || a.ret_float != b.ret_float;   // (an optional that is absent on one side only is unequal)
+}
+
+}  // namespace
+
 Difference first_difference(const Fingerprint& a, const Fingerprint& b, std::uint32_t ret_mask) {
     // The original (a) cut off at the step limit did only part of its work, and where it stopped is the harness's
     // doing: the rebuild must have made every call it made by then, in order, but how far either got is not
@@ -40,17 +56,14 @@ Difference first_difference(const Fingerprint& a, const Fingerprint& b, std::uin
     if (a.deps != b.deps) return Difference::Deps;
     // EAX is a return value only when the function returned: at a fault it holds whatever the compiler happened to
     // keep there, which says nothing about the function.
-    if (a.exit == kExitReturned) {
-        const std::uint64_t ra = static_cast<std::uint64_t>(a.ret.value_or(0));
-        const std::uint64_t rb = static_cast<std::uint64_t>(b.ret.value_or(0));
-        if (((ra ^ rb) & ~static_cast<std::uint64_t>(ret_mask) & 0xFFFFFFFFull) != 0) return Difference::Ret;
-    }
+    if (a.exit == kExitReturned && result_differs(a, b, ret_mask)) return Difference::Ret;
     // A run cut off at the step limit stopped in the middle of something: the two builds spend different numbers of
     // instructions per loop pass, so memory at that instant is not comparable.
     if (a.truncated || b.truncated) return Difference::None;
     if (a.writes && b.writes && *a.writes != *b.writes) return Difference::Writes;
-    if (a.pop && b.pop && *a.pop != *b.pop) return Difference::Stack;   // a different calling convention or argument count
-    if (a.saved.value_or(false) && b.saved && !*b.saved) return Difference::Registers;   // the original preserves them; this does not
+    // (a field the original recorded and the rebuild did not is a difference: a lane records each on both sides or on neither)
+    if (a.pop != b.pop) return Difference::Stack;   // a different calling convention or argument count
+    if (a.saved.value_or(false) && !b.saved.value_or(false)) return Difference::Registers;   // the original preserves them; this does not
     return Difference::None;
 }
 
@@ -68,6 +81,24 @@ std::string writes_head(const std::optional<std::string>& w) {
     return std::string(before((w && !w->empty()) ? std::string_view(*w) : std::string_view("none"), ':'));
 }
 
+// A recorded number in decimal, or "not recorded".
+std::string shown(const std::optional<std::int64_t>& v) { return v ? std::to_string(*v) : std::string("not recorded"); }
+
+// A recorded number in hex, or "not recorded".
+std::string shown_hex(const std::optional<std::int64_t>& v) { return v ? std::format("{:x}", *v) : std::string("not recorded"); }
+
+// The two results, as far as they differ: the register, then EDX and the float bits where either side has them.
+std::string ret_detail(const Fingerprint& a, const Fingerprint& b) {
+    std::string out = std::format("ret {} vs {}", shown_hex(a.ret), shown_hex(b.ret));
+    if (a.ret_width != b.ret_width) out += std::format(" (width {} vs {})", a.ret_width, b.ret_width);
+    if (a.ret_high != b.ret_high) out += std::format(", edx {} vs {}", shown_hex(a.ret_high), shown_hex(b.ret_high));
+    if (a.ret_float != b.ret_float) {
+        auto bits = [](const std::optional<std::uint64_t>& v) { return v ? std::format("{:x}", *v) : std::string("not recorded"); };
+        out += std::format(", float bits {} vs {}", bits(a.ret_float), bits(b.ret_float));
+    }
+    return out;
+}
+
 }  // namespace
 
 std::string difference_detail(const Fingerprint& a, const Fingerprint& b, const Input* input, std::uint32_t ret_mask) {
@@ -76,9 +107,9 @@ std::string difference_detail(const Fingerprint& a, const Fingerprint& b, const 
     switch (d) {
         case Difference::None: return "";
         case Difference::Exit: out = std::format("exit {} vs {}", a.exit, b.exit); break;
-        case Difference::Ret: out = std::format("ret {:x} vs {:x}", a.ret.value_or(0), b.ret.value_or(0)); break;
+        case Difference::Ret: out = ret_detail(a, b); break;
         case Difference::Writes: out = std::format("writes {} vs {}", writes_head(a.writes), writes_head(b.writes)); break;
-        case Difference::Stack: out = std::format("removes {} bytes on return vs {}", *a.pop, *b.pop); break;
+        case Difference::Stack: out = std::format("removes {} bytes on return vs {}", shown(a.pop), shown(b.pop)); break;
         case Difference::Registers: out = "saved registers preserved vs changed"; break;
         case Difference::Deps: {
             std::size_t i = 0;
@@ -248,6 +279,9 @@ using verify::compare::Fingerprint;
 
 void Codec<Fingerprint>::write(io::ByteWriter& w, const Fingerprint& v) {
     Codec<std::optional<std::int64_t>>::write(w, v.ret);
+    Codec<int>::write(w, v.ret_width);
+    Codec<std::optional<std::int64_t>>::write(w, v.ret_high);
+    Codec<std::optional<std::uint64_t>>::write(w, v.ret_float);
     Codec<std::string>::write(w, v.exit);
     Codec<bool>::write(w, v.truncated);
     Codec<std::vector<std::string>>::write(w, v.deps);
@@ -263,6 +297,9 @@ void Codec<Fingerprint>::write(io::ByteWriter& w, const Fingerprint& v) {
 Fingerprint Codec<Fingerprint>::read(io::ByteReader& r) {
     Fingerprint v;
     v.ret = Codec<std::optional<std::int64_t>>::read(r);
+    v.ret_width = Codec<int>::read(r);
+    v.ret_high = Codec<std::optional<std::int64_t>>::read(r);
+    v.ret_float = Codec<std::optional<std::uint64_t>>::read(r);
     v.exit = Codec<std::string>::read(r);
     v.truncated = Codec<bool>::read(r);
     v.deps = Codec<std::vector<std::string>>::read(r);

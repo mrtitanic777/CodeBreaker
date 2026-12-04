@@ -43,12 +43,12 @@ inline void compare_homebrew(const char* kind_name, const char* folder, const ch
         const config::Config config = config::Config::load(config::current().main_checkout());
         scoped.emplace("CB_STATE", fs::to_text(dir.path() / "state"));
         kit = std::make_unique<engine::LaneKit>(config::Config::load(config.checkout_root()));
-    } catch (const Error&) {
-        return;
+    } catch (const Error& e) {
+        throw testing::Skipped(std::string("needs the lane kit (config and checkout): ") + e.what());
     }
     const std::shared_ptr<const verify::lanes::Kind> kind = kit->machine_lane(kind_name);
     const auto* lane = dynamic_cast<const verify::lanes::ImageLane*>(kind.get());
-    if (lane == nullptr) return;
+    if (lane == nullptr) throw testing::Skipped(std::string("needs the ") + kind_name + " machine lane in the lane kit");
     const verify::lanes::ImageLaneSpec& spec = lane->spec();
     stdfs::path root = testing::beside_checkout("homebrew-samples");
     if (const auto given = fs::get_env("CB_HOMEBREW_SAMPLES"); given && !given->empty()) root = fs::from_text(*given);
@@ -141,6 +141,7 @@ inline void compare_homebrew(const char* kind_name, const char* folder, const ch
             }
         }
     }
+    if (files == 0) throw testing::Skipped(std::string("needs ") + kind_name + " homebrew samples (" + folder + "/*" + extension + ")");
     std::printf("pcode_cpu %s homebrew: %u programs, %u functions, %u runs, effects differing %u; edited programs judged %u: own core equivalent %u divergent %u, emulator equivalent %u "
                 "divergent %u, verdicts disagreeing %u; time own core %.2fs emulator %.2fs\n",
                 kind_name, files, functions, runs, differ, judged, verdicts[0][0], verdicts[0][1], verdicts[1][0], verdicts[1][1], disagree, seconds[0], seconds[1]);

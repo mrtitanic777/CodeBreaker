@@ -28,7 +28,7 @@ std::optional<stdfs::path> sample(std::string_view relative) {
 // The 2600 cartridge: written, rebuilt, judged.
 void judge_2600(std::string_view relative, std::size_t banks) {
     const auto file = sample(relative);
-    if (!file) return;   // (not on this machine)
+    if (!file) throw cb::testing::Skipped("needs a homebrew sample");
     engine::register_atari_lanes();
     fs::ScopedTempDir dir("cb_a2600_homebrew");
     const verify::lanes::ImageLane lane(engine::atari2600_lane_spec());

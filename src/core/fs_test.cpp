@@ -186,3 +186,24 @@ CB_TEST("core.fs.make_dirs", [] {
     fs::make_dirs(far);
     CB_CHECK(stdfs::is_directory(fs::long_path(far)));
 });
+
+CB_TEST("core.fs.safe_join_keeps_names_inside_root", [] {
+    const stdfs::path root = stdfs::path("base") / "out";
+    CB_CHECK(fs::safe_join(root, "a/b/c.class") == root / "a" / "b" / "c.class");
+    CB_CHECK(fs::safe_join(root, "a\\b.txt") == root / "a" / "b.txt");
+    CB_CHECK(fs::safe_join(root, "./a//b") == root / "a" / "b");
+    CB_CHECK(fs::safe_join(root, "a/b/").has_value());
+    CB_CHECK(fs::safe_join(root, "..a/b..").has_value());   // (dots inside a name are fine)
+    for (const char* bad : {"", ".", "/", "../x", "a/../../x", "a/..", "/etc/passwd", "\\x", "C:", "C:/x", "C:\\x", "D:foo",
+                            "a/C:/x", "a/b:stream", "a\\..\\..\\x", "//server/share/x"}) {
+        CB_CHECK(!fs::safe_join(root, bad).has_value());
+    }
+    CB_CHECK(!fs::safe_join(root, std::string_view("a\0b", 3)).has_value());
+});
+
+CB_TEST("core.fs.is_plain_name", [] {
+    CB_CHECK(fs::is_plain_name("kernel32.dll"));
+    CB_CHECK(fs::is_plain_name("a..b"));
+    for (const char* bad : {"", ".", "..", "a/b", "a\\b", "../x", "C:x", "/x"}) CB_CHECK(!fs::is_plain_name(bad));
+    CB_CHECK(!fs::is_plain_name(std::string_view("a\0b", 3)));
+});

@@ -126,7 +126,7 @@ CB_TEST("build.floppy.make_refuses_a_foreign_boot_sector_and_files_that_do_not_f
 
 CB_TEST("build.floppy.windows_95_setup_floppy_reads_and_makes_as_recorded", [] {
     const auto original = floppy_corpus_image();
-    if (!original) return;
+    if (!original) throw cb::testing::Skipped("needs the Windows 95 setup floppy image");
     const floppy::Disk disk = floppy::read(*original);
     CB_CHECK_EQ(disk.entries.size(), std::size_t{32});
     CB_CHECK_EQ(disk.entries[0].name(), "COMMAND.COM");
@@ -142,7 +142,7 @@ CB_TEST("build.floppy.windows_95_setup_floppy_reads_and_makes_as_recorded", [] {
 
 CB_TEST("build.floppy.extract_writes_the_originals_files_as_recorded", [] {
     const auto original = floppy_corpus_image();
-    if (!original) return;
+    if (!original) throw cb::testing::Skipped("needs the Windows 95 setup floppy image");
     const fs::ScopedTempDir dir{"cb-floppy"};
     fs::write_file(dir.path() / "boot.img", *original);
     floppy::Environment env;
