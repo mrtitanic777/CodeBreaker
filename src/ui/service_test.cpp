@@ -28,6 +28,15 @@ using namespace std::chrono_literals;
 
 namespace {
 
+// A launcher that prints its arguments and ends: the system's echo.
+std::vector<std::string> echo_launcher() {
+#ifdef _WIN32
+    return {"cmd.exe", "/c", "echo"};
+#else
+    return {"/bin/echo"};
+#endif
+}
+
 Environment environment_in(const std::filesystem::path& state, std::vector<std::string> launcher = {}) {
     Environment e;
     e.state = state;
@@ -248,7 +257,11 @@ CB_TEST("ui.service.a_call_by_name_is_answered_and_its_failures_are_said", [] {
 
 CB_TEST("ui.service.a_job_runs_in_a_process_of_its_own_and_keeps_its_output", [] {
     fs::ScopedTempDir tmp("cb-service");
-    Jobs jobs({.folder = tmp.path() / "ui_jobs", .root = tmp.path(), .launcher = {"cmd.exe", "/c", "echo", "launched"}});
+    Jobs jobs({.folder = tmp.path() / "ui_jobs", .root = tmp.path(), .launcher = [] {
+                  std::vector<std::string> l = echo_launcher();
+                  l.push_back("launched");
+                  return l;
+              }()});
     const JobView started = jobs.launch("decompile", {"one.dll", "--out", "x.c"}, "one.dll", "", "pid-1");
     CB_CHECK_EQ(started.action, "decompile");
     CB_CHECK_EQ(started.module, "one.dll");
@@ -312,7 +325,7 @@ CB_TEST("ui.service.a_third_job_is_refused_and_stopping_ends_a_job", [] {
 
 CB_TEST("ui.service.starting_a_job_on_a_module", [] {
     fs::ScopedTempDir tmp("cb-service");
-    Environment e = environment_in(tmp.path(), {"cmd.exe", "/c", "echo"});
+    Environment e = environment_in(tmp.path(), echo_launcher());
     fs::write_text(tmp.path() / "corpus" / "One.DLL", "x");
     e.retail = [&](std::string_view name) -> std::optional<std::filesystem::path> {
         return name == "one.dll" ? std::optional(tmp.path() / "corpus" / "One.DLL") : std::nullopt;

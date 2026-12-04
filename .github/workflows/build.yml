@@ -113,13 +113,23 @@ jobs:
       - uses: actions/checkout@v4
       - name: Ninja and OpenSSL's development files
         run: sudo apt-get update -q && sudo apt-get install -y -q ninja-build libssl-dev
+      - uses: actions/setup-dotnet@v4   # the .NET 9 runtime the .NET decompiler's goldens resolved their references against
+        with:
+          dotnet-version: '9.0.x'
       # (Capstone 5.0.7 and Unicorn 2.1.4, built once by tools/build_linux.sh: Ubuntu's packages are other versions)
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: deps
         with:
           path: work/linux-deps/prefix
           key: linux-deps-ubuntu-24.04-capstone-5.0.7-unicorn-2.1.4
       - name: codebreaker, the unit tests and the decompiler engine (tools/build_linux.sh)
         run: CB_BUILD_JOBS=4 tools/build_linux.sh build-linux
+      # (kept once built, whatever the tests do)
+      - uses: actions/cache/save@v4
+        if: steps.deps.outputs.cache-hit != 'true'
+        with:
+          path: work/linux-deps/prefix
+          key: linux-deps-ubuntu-24.04-capstone-5.0.7-unicorn-2.1.4
       # (the knowledge database needs a Linux file system; the runner's temp folder is one)
       - name: Unit tests
         run: CB_STATE="$RUNNER_TEMP/cb-state" build-linux/cb_tests

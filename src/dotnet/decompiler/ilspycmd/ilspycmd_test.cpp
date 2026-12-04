@@ -25,10 +25,11 @@ std::filesystem::path testdata(std::string_view relative) { return testing::data
 
 std::string input_path() { return fs::to_text(testdata("inputs/Sample.dll")); }
 
-// A case that decompiles resolves the framework's assemblies as ilspycmd does, from the installed .NET runtime: without one it is not run.
+// A case that decompiles resolves the framework's assemblies as ilspycmd does, from the installed .NET runtime: Sample.dll is
+// net9.0, so without a .NET 9 runtime (the one the goldens resolved against) it is not run.
 void need_dotnet_runtime() {
-    if (!metadata::DotNetCorePathFinder::find_dot_net_exe_directory())
-        throw testing::Skipped("needs an installed .NET runtime (the framework assemblies ilspycmd resolves references against)");
+    if (!metadata::DotNetCorePathFinder::has_shared_runtime(9))
+        throw testing::Skipped("needs the .NET 9 runtime (the framework assemblies ilspycmd resolved Sample.dll's references against)");
 }
 
 std::string replace_all(std::string text, const std::string& from, const std::string& to) {

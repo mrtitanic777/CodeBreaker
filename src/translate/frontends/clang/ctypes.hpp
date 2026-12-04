@@ -7,7 +7,8 @@
 // `NameResolver` the lowering supplies, so a type is always concrete: `uint8_t` is u8, `Pair` is the record it names.
 //
 // The data model is the target's: `Model::for_triple("x86_64-pc-windows-msvc")` is LLP64 (long is 4 bytes, pointers 8,
-// plain char signed, long double = double), which is what the judge's clang build runs.
+// plain char signed, long double = double), which is what clang builds on Windows; on Linux it is LP64 (long is 8 bytes).
+// A dump clang made with no --target is of the machine's own target, kHostTriple.
 //
 // A spelling that cannot be read is a ParseError; a type whose size or layout is not known here (a record the resolver
 // does not have, __int128, a half float) is an UnsupportedError.
@@ -24,6 +25,15 @@
 #include "translate/ir.hpp"
 
 namespace cb::translate::frontends::clang::ctypes {
+
+// The target clang builds for when it is given none: the machine's own.
+#if defined(_WIN32)
+inline constexpr const char* kHostTriple = "x86_64-pc-windows-msvc";
+#elif defined(__aarch64__)
+inline constexpr const char* kHostTriple = "aarch64-unknown-linux-gnu";
+#else
+inline constexpr const char* kHostTriple = "x86_64-pc-linux-gnu";
+#endif
 
 // Widths (in bytes) the target gives the types C leaves open.
 struct Model {

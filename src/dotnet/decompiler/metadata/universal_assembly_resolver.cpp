@@ -500,6 +500,15 @@ std::optional<fs::path> DotNetCorePathFinder::find_dot_net_exe_directory() {
     return std::nullopt;
 }
 
+bool DotNetCorePathFinder::has_shared_runtime(int major) {
+    const std::optional<fs::path> dotnet = find_dot_net_exe_directory();
+    if (!dotnet) return false;
+    const std::string prefix = std::to_string(major) + ".";
+    for (const fs::path& d : subdirectories(*dotnet / "shared" / "Microsoft.NETCore.App"))
+        if (d.filename().string().starts_with(prefix)) return true;
+    return false;
+}
+
 // ---- UniversalAssemblyResolver -------------------------------------------------------------------------------------------
 
 UniversalAssemblyResolver::UniversalAssemblyResolver(std::optional<fs::path> main_assembly_file_name, bool throw_on_error, std::optional<std::string> target_framework,
