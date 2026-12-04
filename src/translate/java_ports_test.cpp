@@ -19,6 +19,7 @@
 #include <set>
 
 #include "base/config.hpp"
+#include "core/tools.hpp"
 #include "core/arena.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
@@ -737,11 +738,19 @@ CB_TEST("java.pc_platform.the_pc_layer_replaces_the_stubs", [] {
     CB_CHECK(jpo_has(fs::read_text(out / "CMakeLists.txt"), "add_executable(Spin"));
 });
 
+// MSYS2's mingw64 (core/tools: CB_MSYS2, toolchains/msys2, C:/msys64), whose SDL2 and vorbis the PC platform builds against.
+static stdfs::path jpo_mingw64() {
+    const std::optional<stdfs::path> msys2 = tools::msys2();
+    if (!msys2) throw testing::Skipped("needs MSYS2 (CB_MSYS2) with SDL2");
+    return *msys2 / "mingw64";
+}
+
 CB_TEST("java.pc_platform.it_builds_and_runs", [] {
     std::error_code ec;
     jpo_ready("pc platform");
     jpo_need_gxx();
-    testing::require("C:/msys64/mingw64/include/SDL2/SDL.h", "the SDL2 headers");
+    const stdfs::path mingw64 = jpo_mingw64();
+    testing::require(mingw64 / "include" / "SDL2" / "SDL.h", "the SDL2 headers");
     const auto spin = jpo_spin();
     const stdfs::path out = spin.out->path();
     // Without LWJGL's classes on javac's classpath the game's calls into it are not typed and the translator writes them as unsupported (a throw): the
@@ -757,7 +766,7 @@ CB_TEST("java.pc_platform.it_builds_and_runs", [] {
     CB_CHECK_EQ(failed, std::string());
     if (!failed.empty()) return;
     for (const char* dll : {"SDL2.dll", "libstdc++-6.dll", "libgcc_s_seh-1.dll", "libwinpthread-1.dll"}) {
-        const stdfs::path p = stdfs::path("C:/msys64/mingw64/bin") / dll;
+        const stdfs::path p = mingw64 / "bin" / dll;
         if (stdfs::is_regular_file(p, ec)) stdfs::copy_file(p, out / dll, stdfs::copy_options::overwrite_existing, ec);
     }
     process::ProcessSpec spec;
@@ -778,8 +787,9 @@ CB_TEST("java.pc_platform.sound_saving_and_resources_work", [] {
     std::error_code ec;
     jpo_ready("pc platform");
     jpo_need_gxx();
-    testing::require("C:/msys64/mingw64/include/SDL2/SDL.h", "the SDL2 headers");
-    testing::require("C:/msys64/mingw64/include/vorbis/vorbisfile.h", "the vorbis headers");
+    const stdfs::path mingw64 = jpo_mingw64();
+    testing::require(mingw64 / "include" / "SDL2" / "SDL.h", "the SDL2 headers");
+    testing::require(mingw64 / "include" / "vorbis" / "vorbisfile.h", "the vorbis headers");
     JpoConverted done;
     try {
         done = jpo_convert({{"Noise.java", R"(import paulscode.sound.SoundSystem;
@@ -835,7 +845,7 @@ public class Noise {
     process::ProcessSpec spec;
     spec.argv = {fs::to_text(out / "noise.exe")};
     spec.cwd = out;
-    spec.env = {{"J2X_AUDIO_DUMP", "mix.wav"}, {"SDL_AUDIODRIVER", "dummy"}, {"PATH", "C:\\msys64\\mingw64\\bin;" + fs::get_env("PATH").value_or("")}};
+    spec.env = {{"J2X_AUDIO_DUMP", "mix.wav"}, {"SDL_AUDIODRIVER", "dummy"}, {"PATH", fs::to_text(mingw64 / "bin") + ";" + fs::get_env("PATH").value_or("")}};
     spec.timeout = std::chrono::seconds(120);
     const process::ProcessResult r = process::run(spec);
     CB_CHECK(r.ok());
@@ -1448,7 +1458,7 @@ CB_TEST("java.cpp17.the_program_runs_as_the_jvm_runs_it", [] {
 // program prints is what the JVM printed, and again with a collection at every allocation.
 CB_TEST("java.c.streams_run_as_the_jvm_runs_them", [] {
     jpo_ready("c-streams");
-    testing::require(fs::from_text(std::string(translate::backends::c_java::kClang)), "clang");
+    testing::require(translate::backends::c_java::vs_clang().value_or(std::filesystem::path()), "clang");
     fs::ScopedTempDir work("cb-java-c-streams");
     const stdfs::path src = work.path() / "src";
     fs::write_text(src / "StreamKit.java", fs::read_text(testing::data_path("translate/testdata/c_java/streamkit/StreamKit.java")));
@@ -1525,7 +1535,7 @@ void corpus_runs_as_the_jvm(const std::string& name, const std::string& main_cla
             CB_CHECK_EQ(jpo_text_of(process::run(native)), want);
         }
     }
-    testing::require(fs::from_text(std::string(translate::backends::c_java::kClang)), "clang");
+    testing::require(translate::backends::c_java::vs_clang().value_or(std::filesystem::path()), "clang");
     Arena arena;
     std::vector<translate::ir::Node*> units = java::frontend::lower_program(arena, src, jpo_front().tools);
     const translate::backends::c_java::Built built = translate::backends::c_java::build(arena, units, work.path() / "c");

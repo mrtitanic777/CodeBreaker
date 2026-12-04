@@ -1263,8 +1263,9 @@ std::optional<Environment> find_environment() {
             e.path += ";" + fs::to_text(up);
             break;
         }
-    if (const auto vc = fs::get_env("CB_VCVARS"); vc) e.vcvars = fs::from_text(*vc);
-    else e.vcvars = "C:/Program Files/Microsoft Visual Studio/18/Community/VC/Auxiliary/Build/vcvars64.bat";
+    const auto vcvars = toolfind::vcvars();
+    if (!vcvars) return std::nullopt;   // (swiftc links with the MSVC linker: no Visual Studio, no build)
+    e.vcvars = *vcvars;
     return e.sdk.empty() ? std::nullopt : std::optional<Environment>(e);
 }
 

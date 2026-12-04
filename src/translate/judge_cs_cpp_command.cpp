@@ -13,6 +13,7 @@
 #include "core/log.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 #include "translate/backends/csharp_cpp17.hpp"
 #include "translate/dotnet/judge.hpp"
 #include "translate/frontends/csharp/frontend.hpp"
@@ -27,35 +28,21 @@ namespace ir = cb::translate::ir;
 namespace {
 
 constexpr std::chrono::minutes kBuildTimeout{10};
-constexpr std::string_view kVsLlvm[] = {R"(C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\Llvm\x64\bin\clang++.exe)",
-                                        R"(C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\Llvm\x64\bin\clang++.exe)"};
-constexpr std::string_view kVcvars[] = {R"(C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat)",
-                                        R"(C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat)"};
 
 bool is_file(const stdfs::path& p) {
     std::error_code ec;
     return stdfs::is_regular_file(p, ec);
 }
 
-// A program on PATH by its name without .exe (g++: g++.exe on Windows).
-std::optional<stdfs::path> on_path(std::string_view name) { return fs::which(fs::program_file(name)); }
-
-std::optional<stdfs::path> vcvars() {
-    for (const std::string_view p : kVcvars) {
-        if (is_file(fs::from_text(p))) return fs::from_text(p);
-    }
-    return std::nullopt;
-}
+std::optional<stdfs::path> vcvars() { return tools::vcvars64(); }
 
 std::optional<Cxx> gcc() {
-    if (const auto p = on_path("g++")) return Cxx{Compiler::Gcc, *p};
+    if (const auto p = tools::on_path("g++")) return Cxx{Compiler::Gcc, *p};
     return std::nullopt;
 }
 std::optional<Cxx> clang() {
-    for (const std::string_view p : kVsLlvm) {
-        if (is_file(fs::from_text(p))) return Cxx{Compiler::Clang, fs::from_text(p)};
-    }
-    if (const auto p = on_path("clang++")) return Cxx{Compiler::Clang, *p};
+    if (const auto p = tools::visual_studio_llvm("clang++")) return Cxx{Compiler::Clang, *p};
+    if (const auto p = tools::on_path("clang++")) return Cxx{Compiler::Clang, *p};
     return std::nullopt;
 }
 std::optional<Cxx> msvc() {

@@ -22,7 +22,7 @@ if "%1"=="--update" set UPDATE=1
 set FAILED=0
 set T0=%TIME%
 if not defined VCINSTALLDIR set "PATH=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer;%PATH%"
-if not defined VCINSTALLDIR call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat" >nul
+call "%~dp0..\vcvars.cmd" || exit /b 1
 if not exist "%B%\build.ninja" cmake -S "%ROOT%\src" -B "%B%" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl || exit /b 1
 cmake --build "%B%" --target cbsdk || exit /b 1
 cmake --install "%B%" --component sdk --prefix "%PREFIX%" >nul || exit /b 1

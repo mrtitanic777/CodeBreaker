@@ -12,6 +12,7 @@
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/testing.hpp"
+#include "core/tools.hpp"
 #include "translate/frontends/clang/lower.hpp"
 #include "translate/ir.hpp"
 
@@ -21,10 +22,7 @@ namespace stdfs = std::filesystem;
 
 // clang: CB_CLANG, Visual Studio's LLVM, else the PATH's.
 inline std::optional<stdfs::path> clang() {
-    if (const auto env = fs::get_env("CB_CLANG"); env && stdfs::is_regular_file(fs::from_text(*env))) return fs::from_text(*env);
-    const stdfs::path vs = R"(C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\Llvm\x64\bin\clang.exe)";
-    std::error_code ec;
-    if (stdfs::is_regular_file(vs, ec)) return vs;
+    if (const auto found = cb::tools::clang()) return found;
     return stdfs::path("clang");
 }
 

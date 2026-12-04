@@ -13,6 +13,7 @@
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 #include "recompile/xenon_engine.hpp"
 
 using namespace cb;
@@ -216,21 +217,15 @@ CB_TEST("recompile.xenon.visual_studio_by_setting_by_vswhere_or_not_at_all", [] 
     World w;
     // the setting wins
     CB_CHECK(Xenon(w.config()).visual_studio() == w.vs);
-    // else the newest vswhere finds: its first line
+    // else the locator's (cb::tools::visual_studio: CB_VISUAL_STUDIO, then vswhere)
     Config c = w.config();
     c.visual_studio.reset();
-    const stdfs::path pf = w.dir.path() / "pf";
-    fs::write_text(pf / "Microsoft Visual Studio" / "Installer" / "vswhere.exe", "");
-    const fs::ScopedEnv pf_env("ProgramFiles(x86)", fs::to_text(pf));
-    w.tools.vswhere_answer = fs::to_text(w.vs) + "|" + fs::to_text(w.dir.path() / "vs2");
-    CB_CHECK(Xenon(c).visual_studio() == w.vs);
-    CB_CHECK(has(w.tools.joined(), "vswhere -latest|-prerelease|-products|*|-requires|Microsoft.VisualStudio.Component.VC.Tools.x86.x64|-property|installationPath"));
-    // vswhere finds none
-    w.tools.vswhere_answer = "";
-    CB_CHECK_THROWS_AS(ToolError, (void)Xenon(c).visual_studio());
-    // there is no vswhere
-    const fs::ScopedEnv elsewhere("ProgramFiles(x86)", fs::to_text(w.dir.path() / "nowhere"));
-    CB_CHECK_THROWS_AS(ToolError, (void)Xenon(c).visual_studio());
+    {
+        const fs::ScopedEnv named("CB_VISUAL_STUDIO", fs::to_text(w.vs));
+        CB_CHECK(Xenon(c).visual_studio() == w.vs);
+    }
+    if (const auto found = tools::visual_studio()) CB_CHECK(Xenon(c).visual_studio() == *found);
+    else CB_CHECK_THROWS_AS(ToolError, (void)Xenon(c).visual_studio());
 });
 
 CB_TEST("recompile.xenon.clang_cl_of_the_install", [] {

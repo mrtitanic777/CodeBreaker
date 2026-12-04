@@ -132,6 +132,8 @@ CB_TEST("translate.d_l2.floating_point_text_follows_the_sources_rules", [] {
     CB_WINDOWS_ONLY("it builds with LDC through cmd.exe and vcvars64.bat");
     const auto ldc = vl::find_ldc();
     if (!ldc) throw cb::testing::Skipped("needs LDC (the D compiler)");
+    const auto vcvars = cb::translate::backends::toolfind::vcvars();
+    if (!vcvars) throw cb::testing::Skipped("needs Visual Studio's vcvars64.bat");
     struct Row {
         const char* call;
         const char* expected;
@@ -152,7 +154,7 @@ CB_TEST("translate.d_l2.floating_point_text_follows_the_sources_rules", [] {
     stdfs::remove_all(dir);
     cb::fs::make_dirs(dir);
     cb::fs::write_text(dir / "app.d", "import std.stdio;" + nl + "import std.conv;" + nl + "import std.string;" + nl + nl + vl::float_helpers() + "void main() {" + nl + body + "}" + nl);
-    cb::fs::write_text(dir / "build.cmd", "@echo off" + cr + nl + "call \"" + cb::fs::to_text(cb::translate::backends::toolfind::vcvars()) + "\" >nul 2>&1" + cr + nl + "\"" + cb::fs::to_text(*ldc) +
+    cb::fs::write_text(dir / "build.cmd", "@echo off" + cr + nl + "call \"" + cb::fs::to_text(*vcvars) + "\" >nul 2>&1" + cr + nl + "\"" + cb::fs::to_text(*ldc) +
                                               "\" -O0 -of=app.exe app.d" + cr + nl);
     cb::process::ProcessSpec build;
     build.argv = {"cmd.exe", "/c", cb::fs::to_text(dir / "build.cmd")};

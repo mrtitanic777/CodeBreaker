@@ -8,6 +8,7 @@
 #include "base/config.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 #include "java/jar.hpp"
 #include "translate/backends/pascal_l2.hpp"
 #include "translate/backends/vb6_l2.hpp"
@@ -82,37 +83,14 @@ namespace {
 // `python` found the way judge-py-cpp finds it: CB_PYTHON, else the PATH.
 bool cap_has_python() {
     if (const auto env = fs::get_env("CB_PYTHON")) return cap_is_file(fs::from_text(*env));
-    const auto path_var = fs::get_env("PATH");
-    if (!path_var) return false;
 #ifdef _WIN32
-    constexpr char kSeparator = ';';
-    const std::vector<std::string> names = {"python.exe"};
+    return tools::on_path("python").has_value();
 #else
-    constexpr char kSeparator = ':';
-    const std::vector<std::string> names = {"python3", "python"};
+    return tools::on_path("python3").has_value() || tools::on_path("python").has_value();
 #endif
-    for (const std::string_view dir : text::split(*path_var, kSeparator)) {
-        if (dir.empty()) continue;
-        for (const std::string& n : names)
-            if (cap_is_file(fs::from_text(dir) / n)) return true;
-    }
-    return false;
 }
 
-bool cap_on_path(std::string_view name) {
-    const auto path_var = fs::get_env("PATH");
-    if (!path_var) return false;
-#ifdef _WIN32
-    constexpr char kSeparator = ';';
-    const std::string file = std::string(name) + ".exe";
-#else
-    constexpr char kSeparator = ':';
-    const std::string file(name);
-#endif
-    for (const std::string_view dir : text::split(*path_var, kSeparator))
-        if (!dir.empty() && cap_is_file(fs::from_text(dir) / file)) return true;
-    return false;
-}
+bool cap_on_path(std::string_view name) { return tools::on_path(name).has_value(); }
 
 // A JDK: a java with its javac beside it.
 bool cap_has_jdk() {
@@ -123,9 +101,9 @@ bool cap_has_jdk() {
 // "" when the tool is there, else the phrase that names it.
 std::string cap_check_tool(const std::string& tool) {
     if (tool == "jdk") return cap_has_jdk() ? std::string() : "a Java JDK (java and javac)";
-    if (tool == "cc") return cap_is_file(fs::from_text(std::string(backends::c_java::kClang))) || cap_on_path("gcc") ? std::string() : "a C compiler (clang or gcc)";
+    if (tool == "cc") return backends::c_java::vs_clang().has_value() || cap_on_path("gcc") ? std::string() : "a C compiler (clang or gcc)";
     if (tool == "clang") {   // (the C reference build's clang, or the clang the Objective-C back end finds in its own places)
-        const bool found = cap_is_file(fs::from_text(std::string(backends::c_java::kClang))) || cap_on_path("clang") || backends::objc_l2::find_clang().has_value();
+        const bool found = backends::c_java::vs_clang().has_value() || cap_on_path("clang") || backends::objc_l2::find_clang().has_value();
         return found ? std::string() : "clang (for the C program the translation is compared with)";
     }
     if (tool == "go") return backends::go_java::find_go() ? std::string() : "the Go toolchain (go)";

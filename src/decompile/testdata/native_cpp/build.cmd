@@ -5,9 +5,8 @@ rem     build.cmd            all four of each program
 rem     build.cmd x64        (internal: one architecture, in an environment already set for it)
 setlocal
 set HERE=%~dp0
-set VC=C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build
 if "%1"=="" (
-  for %%A in (x64 x86) do cmd /c ""%VC%\vcvarsall.bat" %%A >nul && "%~f0" %%A" || exit /b 1
+  for %%A in (x64 x86) do cmd /c ""%~dp0..\..\..\..\tools\vcvars.cmd" %%A && "%~f0" %%A" || exit /b 1
   exit /b 0
 )
 for %%P in (zoo errors catches strings) do for %%O in (O2 Od) do (

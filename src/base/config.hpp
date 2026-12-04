@@ -132,4 +132,8 @@ std::filesystem::path find_checkout();
 // The configuration of find_checkout(), loaded on first use.
 const Config& current();
 
+// The folder of Xbox 360 games (a title's folder or package in each): CB_GAMES, else the setting "xbox360_games"; nullopt when
+// neither names one.
+std::optional<std::filesystem::path> xbox360_games(const Config& config);
+
 }  // namespace cb::config

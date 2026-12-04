@@ -48,6 +48,7 @@
 #include <vector>
 
 #include "core/arena.hpp"
+#include "core/tools.hpp"
 #include "translate/backends/cpp03.hpp"
 #include "translate/ir.hpp"
 
@@ -59,7 +60,7 @@ namespace ir = cb::translate::ir;
 using cpp03::Decline;
 
 // The C compiler the build uses when it is installed (Visual Studio's clang), else the host's gcc, and the flags it is given.
-inline constexpr std::string_view kClang = R"(C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\Llvm\x64\bin\clang.exe)";
+inline std::optional<std::filesystem::path> vs_clang() { return cb::tools::visual_studio_llvm("clang"); }
 inline constexpr std::string_view kFlags[] = {"-std=c11", "-fwrapv", "-O1", "-w"};
 
 // The folder of the C runtime (jrt.h, jrt.c) in the checkout this program belongs to. NotFoundError when there is none.
@@ -81,7 +82,7 @@ std::string program(Arena& arena, std::span<ir::Node* const> units, const std::o
 
 struct BuildOptions {
     std::filesystem::path runtime_dir;               // empty: default_runtime_dir()
-    std::optional<std::filesystem::path> compiler;   // empty: kClang if it exists, else gcc
+    std::optional<std::filesystem::path> compiler;   // empty: Visual Studio's clang if it is there, else gcc
     std::chrono::seconds timeout{600};
     int jobs = 0;                                    // compilers at a time; 0: one for each core, at most 8
 };

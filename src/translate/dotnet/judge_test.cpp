@@ -6,6 +6,7 @@
 #include "core/process.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 
 namespace {
 
@@ -29,15 +30,7 @@ void touch(const stdfs::path& p, const std::string& text) {
 }
 
 // A program of this machine found on PATH (javac.exe, g++.exe), or empty.
-stdfs::path on_path(const std::string& program) {
-    const auto path = cb::fs::get_env("PATH").value_or("");
-    for (const auto dir : cb::text::split(path, ';')) {
-        const stdfs::path candidate = cb::fs::from_text(dir) / (program + ".exe");
-        std::error_code ec;
-        if (!dir.empty() && stdfs::is_regular_file(candidate, ec)) return candidate;
-    }
-    return {};
-}
+stdfs::path on_path(const std::string& program) { return cb::tools::on_path(program).value_or(stdfs::path()); }
 }  // namespace
 
 CB_TEST("translate.judge.compare_equivalent", [] {

@@ -210,7 +210,7 @@ struct Production::Impl {
               loadable_corpus{linker_260, *impl.corpus, impl.config.state(stdfs::path("vxd") / "loadable.json")},
               boot{names, *impl.corpus, impl.config.state("vxdboot"), impl.config.path("qemu").value_or(stdfs::path(R"(C:\Program Files\qemu\qemu-system-i386.exe)")),
                    impl.config.number("min_free_gb").value_or(6.0),
-                   impl.config.path("win95_installed_hd").value_or(stdfs::path(R"(\\wsl$\Ubuntu\home\mrtit\win95_install.img)"))} {}
+                   impl.config.path("win95_installed_hd").value_or(stdfs::path())} {}   // (none set: the boot says to set it)
     };
     std::unique_ptr<Vxd> vxd_;
     Vxd& vxd_world() {

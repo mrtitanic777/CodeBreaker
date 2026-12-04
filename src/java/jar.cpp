@@ -9,6 +9,7 @@
 #include "core/error.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 #include "java/projects/minecraft/prep/prepare.hpp"
 
 namespace cb::java::jar {
@@ -49,21 +50,7 @@ void collect_src_dirs(const stdfs::path& dir, std::vector<stdfs::path>& out) {
 
 // `name` on PATH: the first directory holding name + one of PATHEXT's extensions. Does not look in the current
 // directory (a program of that name there is not what a user asking for `java` means).
-std::optional<stdfs::path> which(std::string_view name) {
-    const std::string path_var = fs::get_env("PATH").value_or("");
-    const std::string ext_var = fs::get_env("PATHEXT").value_or(".COM;.EXE;.BAT;.CMD");
-    for (std::string_view dir : text::split(path_var, ';')) {
-        dir = text::trim(dir, "\" ");
-        if (dir.empty()) continue;
-        for (std::string_view ext : text::split(ext_var, ';')) {
-            if (ext.empty()) continue;
-            stdfs::path candidate = fs::from_text(dir) / fs::from_text(std::string(name) + std::string(ext));
-            std::error_code ec;
-            if (stdfs::is_regular_file(candidate, ec)) return candidate;
-        }
-    }
-    return std::nullopt;
-}
+std::optional<stdfs::path> which(std::string_view name) { return fs::which(name); }
 
 // The mangled array parameter `Block[] block;4` / `byte[] [B4`: type, junk name, the trailing digits the body's
 // `varN` uses. Followed by `,` or `)` (checked without consuming it).

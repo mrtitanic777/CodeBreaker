@@ -57,13 +57,7 @@ bool ca_file(const stdfs::path& p) {
     return stdfs::is_regular_file(p, ec);
 }
 
-bool ca_on_path(std::string_view exe) {
-    const auto path_var = fs::get_env("PATH");
-    if (!path_var) return false;
-    for (const std::string_view dir : text::split(*path_var, ';'))
-        if (!dir.empty() && ca_file(fs::from_text(dir) / std::string(exe))) return true;
-    return false;
-}
+bool ca_on_path(std::string_view exe) { return fs::which(exe).has_value(); }
 
 std::optional<stdfs::path> ca_javac() {
     const auto java = java::jar::find_java({});
@@ -79,7 +73,7 @@ std::string ca_check(const std::string& tool) {
         return sdk && sdk->available() ? "" : "the .NET SDK (dotnet.exe with Roslyn and the targeting pack)";
     }
     if (tool == "cxx") return judge_cs_cpp::find_cxx("") ? "" : "a C++17 compiler (g++, clang++ or Visual Studio's cl)";
-    if (tool == "cc") return ca_file(fs::from_text(backends::c_java::kClang)) || ca_on_path("clang.exe") || ca_on_path("gcc.exe") ? "" : "a C compiler (clang or gcc)";
+    if (tool == "cc") return backends::c_java::vs_clang().has_value() || ca_on_path("clang.exe") || ca_on_path("gcc.exe") ? "" : "a C compiler (clang or gcc)";
     if (tool == "kotlinc") return backends::kotlin_l2::find_kotlinc() ? "" : "the Kotlin compiler (kotlinc, CB_KOTLINC)";
     if (tool == "scalac") return backends::scala_l2::find_scalac() ? "" : "the Scala compiler (scalac, CB_SCALAC)";
     if (tool == "go") return backends::go_java::find_go() ? "" : "Go (go.exe)";

@@ -14,6 +14,7 @@
 
 #include "core/fs.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 
 namespace cb::translate::backends::pascal_l2 {
 
@@ -1485,17 +1486,7 @@ std::optional<std::filesystem::path> find_fpc() {
         return stdfs::is_regular_file(p, ec);
     };
     if (const auto env = fs::get_env("CB_FPC"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
-    if (const auto path = fs::get_env("PATH")) {
-#ifdef _WIN32
-        constexpr char kSeparator = ';';
-        const char* name = "fpc.exe";
-#else
-        constexpr char kSeparator = ':';
-        const char* name = "fpc";
-#endif
-        for (const std::string_view dir : text::split(*path, kSeparator))
-            if (!dir.empty() && is_file(fs::from_text(dir) / name)) return fs::from_text(dir) / name;
-    }
+    if (const auto found = tools::on_path("fpc")) return found;
     // the project's own toolchains folder (toolchains/fpc/bin/<target>/fpc.exe), found from the working folder upwards
     {
         std::error_code ec;

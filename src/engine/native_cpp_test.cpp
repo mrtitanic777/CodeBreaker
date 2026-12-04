@@ -13,6 +13,7 @@
 #include <sstream>
 
 #include "core/fs.hpp"
+#include "core/tools.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "engine/lane_kit.hpp"
@@ -23,7 +24,11 @@ namespace stdfs = std::filesystem;
 
 namespace {
 
-const char* const kVcvars = "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\VC\\Auxiliary\\Build\\vcvarsall.bat";
+// Visual Studio's vcvarsall.bat (beside the vcvars64.bat the locator finds): empty where there is no Visual Studio.
+stdfs::path vcvarsall() {
+    const auto vcvars64 = tools::vcvars64();
+    return vcvars64 ? vcvars64->parent_path() / "vcvarsall.bat" : stdfs::path();
+}
 
 struct Measured {
     std::size_t classes = 0, members = 0, tries = 0, catches = 0;
@@ -63,7 +68,7 @@ Measured measure(LaneKit& kit, const std::string& build, const std::string& arch
     for (std::size_t at = c.text.find("} catch ("); at != std::string::npos; at = c.text.find("} catch (", at + 1)) ++m.catches;
     for (std::size_t at = c.text.find("std::string"); at != std::string::npos; at = c.text.find("std::string", at + 1)) ++m.library;
     const stdfs::path re = dir.path() / "re.exe";
-    const std::string command = std::string("cmd /c \"\"") + kVcvars + "\" " + arch + " >nul 2>&1 && cl /nologo /std:c++17 /EHsc /MD /w /Fe:\"" + fs::to_text(re) +
+    const std::string command = std::string("cmd /c \"\"") + fs::to_text(vcvarsall()) + "\" " + arch + " >nul 2>&1 && cl /nologo /std:c++17 /EHsc /MD /w /Fe:\"" + fs::to_text(re) +
                                 "\" /Fo:\"" + fs::to_text(dir.path()) + "\\\\\" \"" + fs::to_text(cpp) + "\""+ companion + " > \"" + fs::to_text(dir.path() / "cl.log") + "\" 2>&1\"";
     std::system(command.c_str());
     m.compiled = stdfs::exists(re);
@@ -84,7 +89,7 @@ Measured measure(LaneKit& kit, const std::string& build, const std::string& arch
 }
 
 bool ready(std::optional<config::Config>& config) {
-    cb::testing::require(kVcvars, "Visual C++");
+    cb::testing::require(vcvarsall(), "Visual C++");
     try {
         config = config::Config::load(config::current().main_checkout());
     } catch (const Error&) {

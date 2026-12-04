@@ -5,6 +5,7 @@
 
 #include <map>
 
+#include "base/config.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/crypto.hpp"
@@ -269,7 +270,7 @@ CB_TEST("recompile.title.a_disc_image_plain_or_compressed_is_a_title_through_the
 CB_TEST("recompile.title.minecraft_from_the_nexia_library", [] {
     // The real titles (silent where they are not): a LIVE package of Minecraft: Story Mode inside a console's content folders, and
     // Minecraft Xbox 360 Edition as a folder of files. locate gives these names and this default.xex.
-    const stdfs::path games = "C:/Nexia360/Games";
+    const stdfs::path games = config::xbox360_games(config::current()).value_or(stdfs::path());
     std::error_code ec;
     if (stdfs::exists(games / "Minecraft Story Mode", ec)) {
         const auto t = locate(games / "Minecraft Story Mode");

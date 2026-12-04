@@ -412,6 +412,10 @@ int main(const Environment& env, std::span<const std::string> args) {
                 } catch (const Error&) {   // no WSL here
                 }
             }
+            if (disk.empty()) {
+                out("no installed Windows 95 disk: set win95_installed_hd in settings.json, or give --disk\n");
+                return kExitFailed;
+            }
             if (!stdfs::is_regular_file(disk, ec)) {
                 out("no installed Windows 95 disk at {} (set win95_installed_hd in settings.json, or --disk)\n", disk_text);
                 return kExitFailed;

@@ -1130,12 +1130,7 @@ std::optional<std::filesystem::path> find_clang() {
     if (const auto env = fs::get_env("CB_CLANG"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
     if (const auto own = toolfind::windows_toolchain_program("msys2/mingw64/bin/clang.exe")) return *own;
     if (const auto found = toolfind::on_path("clang")) return found;
-#ifndef _WIN32
-    return std::nullopt;
-#endif
-    const stdfs::path vs = "C:/Program Files/Microsoft Visual Studio/18/Community/VC/Tools/Llvm/x64/bin/clang.exe";
-    if (is_file(vs)) return vs;
-    return std::nullopt;
+    return cb::tools::visual_studio_llvm("clang");
 }
 
 std::optional<std::filesystem::path> find_runtime() {

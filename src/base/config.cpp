@@ -42,13 +42,13 @@ constexpr std::array kDefaults{
 
 // The settings whose value is a path (relative ones are taken against the checkout): the path keys, plus
 // "reference" (a relative one is taken against the checkout, not the working folder).
-constexpr std::array<std::string_view, 34> kPathSettings{
+constexpr std::array<std::string_view, 35> kPathSettings{
     "corpus",        "openwatcom",   "build_cache",  "decompiler_bin", "tracer_bin",
     "state",         "powerpc_tools", "powerpc_lib", "period_compiler", "msc6",
     "xenix_c",       "masm",         "msvc152",        "java",
     "xbox360_sdk",   "host_cxx",     "msbuild",      "java_overlays",  "java_libs",        "visual_studio",
     "ppc_binutils",  "converted",    "xbox360_keys", "xbox360_crypto_bin", "xbox360_runtime", "ilspycmd", "xna_overlays",
-    "win95_installed_hd", "work_folder", "win95_setup_iso", "win95_boot", "design", "reference", "cmake"};
+    "win95_installed_hd", "work_folder", "win95_setup_iso", "win95_boot", "design", "reference", "cmake", "xbox360_games"};
 
 std::string upper(std::string_view s) {
     std::string out(s);
@@ -386,6 +386,11 @@ const Config& current() {
         if (!fs::get_env("CB_NO_HOST_SCAN").has_value()) config.look_on_host();
     });
     return config;
+}
+
+std::optional<stdfs::path> xbox360_games(const Config& config) {
+    if (const std::optional<std::string> env = fs::get_env("CB_GAMES"); env && !env->empty()) return fs::from_text(*env);
+    return config.path("xbox360_games");
 }
 
 }  // namespace cb::config

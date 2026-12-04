@@ -8,6 +8,7 @@
 #include "core/log.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 #include "java/apimap.hpp"
 #include "java/assembly.hpp"
 #include "java/paths.hpp"
@@ -27,8 +28,6 @@ namespace {
 // clang's target is fixed: LLP64 Windows x64, the data model the judge's own native build runs with.
 constexpr std::string_view kTriple = "x86_64-pc-windows-msvc";
 constexpr std::chrono::minutes kClangTimeout{5};
-constexpr std::string_view kVsLlvm[] = {R"(C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\Llvm\x64\bin\clang.exe)",
-                                        R"(C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\Llvm\x64\bin\clang.exe)"};
 
 bool jc_is_file(const stdfs::path& p) {
     std::error_code ec;
@@ -38,17 +37,8 @@ bool jc_is_file(const stdfs::path& p) {
 // clang as the settings (clang), Visual Studio's bundled LLVM, or PATH have it.
 std::optional<stdfs::path> jc_find_clang(const cb::config::Config& config) {
     if (const auto set = config.path("clang"); set && jc_is_file(*set)) return set;
-    for (const std::string_view p : kVsLlvm) {
-        if (jc_is_file(fs::from_text(p))) return fs::from_text(p);
-    }
-    const auto path_var = fs::get_env("PATH");
-    if (path_var) {
-        for (const std::string_view dir : text::split(*path_var, ';')) {
-            const stdfs::path candidate = fs::from_text(dir) / "clang.exe";
-            if (!dir.empty() && jc_is_file(candidate)) return candidate;
-        }
-    }
-    return std::nullopt;
+    if (const auto vs = tools::visual_studio_llvm("clang")) return vs;
+    return tools::on_path("clang");
 }
 
 std::vector<std::string> jc_flags(const std::string& language, const std::optional<std::string>& standard, const std::vector<std::string>& includes,

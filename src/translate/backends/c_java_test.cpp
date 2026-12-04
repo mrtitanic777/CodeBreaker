@@ -29,6 +29,7 @@
 #include "core/process.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 #include "translate/backends/c_java_internal.hpp"
 #include "translate/l2.hpp"
 
@@ -188,7 +189,7 @@ CB_TEST("translate.c_java.type_codes", [] {
 namespace {
 
 void check_runs(const std::string& name) {
-    const std::filesystem::path clang = cb::fs::from_text(std::string(cj::kClang));
+    const std::filesystem::path clang = cj::vs_clang().value_or(std::filesystem::path());
     cb::testing::require(clang, "clang");
     cb::Arena arena;
     std::vector<ir::Node*> units = own_units(arena, name);
@@ -249,7 +250,7 @@ std::vector<std::string> write_golden_files(const std::string& golden_file, cons
 
 // The program of a golden built with the runtime: every file in one compiler run.
 std::optional<std::string> built_from_golden(const std::string& golden_file, const std::filesystem::path& dir) {
-    const std::filesystem::path clang = cb::fs::from_text(std::string(cj::kClang));
+    const std::filesystem::path clang = cj::vs_clang().value_or(std::filesystem::path());
     cb::testing::require(clang, "clang");
     const std::filesystem::path runtime = cb::testing::data_path("../config/translate/runtime/c");
     const std::string exe = cb::fs::to_text(dir / "program.exe");
@@ -263,7 +264,7 @@ std::optional<std::string> built_from_golden(const std::string& golden_file, con
 }
 
 std::optional<std::string> built_with_runtime(const std::filesystem::path& source, const std::filesystem::path& dir) {
-    const std::filesystem::path clang = cb::fs::from_text(std::string(cj::kClang));
+    const std::filesystem::path clang = cj::vs_clang().value_or(std::filesystem::path());
     cb::testing::require(clang, "clang");
     const std::filesystem::path runtime = cb::testing::data_path("../config/translate/runtime/c");
     const std::string exe = cb::fs::to_text(dir / "program.exe");
@@ -305,13 +306,8 @@ const std::vector<const char*> kMathLibrary{"-lm"};
 
 // The first gcc on PATH, else the one of the checkout's toolchains.
 std::optional<std::filesystem::path> gcc_here() {
+    if (const auto found = cb::tools::on_path("gcc")) return found;
     std::error_code ec;
-    const std::string folders = cb::fs::get_env("PATH").value_or("");
-    for (const std::string_view folder : cb::text::split(folders, kPathSeparator)) {
-        if (folder.empty()) continue;
-        const std::filesystem::path file = cb::fs::from_text(std::string(folder)) / kGccProgram;
-        if (std::filesystem::is_regular_file(file, ec)) return file;
-    }
     const std::filesystem::path ours = cb::testing::data_path("../toolchains/msys2/mingw64/bin") / kGccProgram;
     if (std::filesystem::is_regular_file(ours, ec)) return ours;
     return std::nullopt;

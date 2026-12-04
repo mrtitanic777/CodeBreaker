@@ -11,6 +11,7 @@
 
 #include <algorithm>
 
+#include "base/config.hpp"
 #include "core/crypto.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -234,7 +235,9 @@ CB_TEST("formats.xbox.volumes.heavy_iron_archives", [] {
 });
 
 CB_TEST("formats.xbox.volumes.the_stfs_package_of_minecraft", [] {
-    const stdfs::path package = testing::require("C:/Nexia360/Games/Minecraft Xbox 360 Edition/584111F70AAAAAAA", "the Minecraft Xbox 360 Edition STFS package");   // (the game is not on every machine)
+    const std::optional<stdfs::path> games = config::xbox360_games(config::current());   // (the game is not on every machine)
+    if (!games) throw testing::Skipped("needs the Xbox 360 games folder (CB_GAMES or the setting xbox360_games)");
+    const stdfs::path package = testing::require(*games / "Minecraft Xbox 360 Edition" / "584111F70AAAAAAA", "the Minecraft Xbox 360 Edition STFS package");
     std::optional<Volumes> found = xbox::volumes::open(package);
     CB_CHECK(found.has_value());
     media::Volume& v = *(*found)[0];

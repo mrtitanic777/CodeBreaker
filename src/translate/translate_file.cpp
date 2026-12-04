@@ -10,6 +10,7 @@
 #include "core/arena.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/tools.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
 #include "java/jar.hpp"
@@ -340,10 +341,8 @@ dj::Run tf_java_run(process::ProcessSpec spec) {
 // The C program is built with clang and run; clang's AST of it is lowered to L2, written as Go by the Go back end's C rule set, built with go and run; only a
 // translation that prints what the C program prints and exits as it does is handed over.
 Result tf_c_native(const std::string& to, const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const judge_cs_cpp::Environment&) {
-    stdfs::path clang = backends::c_java::kClang;
+    const stdfs::path clang = tools::clang().value_or("clang");
     std::error_code ec;
-    if (const auto env = fs::get_env("CB_CLANG"); env && stdfs::is_regular_file(fs::from_text(*env), ec)) clang = fs::from_text(*env);
-    else if (!stdfs::is_regular_file(clang, ec)) clang = "clang";
     const std::string name = fs::to_text(input.stem());
     const stdfs::path judged = work / "judge";
     fs::make_dirs(judged);
