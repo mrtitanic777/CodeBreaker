@@ -1,0 +1,24 @@
+exit: 2
+--- stdout
+--- files
+--- stderr (not compared)
+usage: codebreaker xbox [xex|edit|crypto|config|match] ...
+
+Xbox 360 tools: edit and re-sign a program, crypto, recompiler setup
+
+The first word says which tool: edit, patch or re-sign an Xbox 360 program, console crypto, a recompiler configuration, XDK library names.
+
+what to do:
+  xex               an Xbox 360 executable: info, list, extract the basefile, convert, patch, re-sign (any command
+                    takes a .xex: it is read as its basefile)
+  edit              change its privilege flags, or its code at an address (nop, bytes, asm, hook)
+  crypto            Xbox 360 console crypto (XeCrypt, keyvaults, boot chain, NAND, shadowboots)
+  config            a module's XenonRecomp configuration (--out-dir, --switch-tables, --file-path)
+  match             name the XDK library functions it was linked with
+
+Old names (they still work, and print what they always did):
+  xex                = xbox xex
+  xex-edit           = xbox edit
+  crypto             = xbox crypto
+  xenon-config       = xbox config
+  xdk-match          = xbox match

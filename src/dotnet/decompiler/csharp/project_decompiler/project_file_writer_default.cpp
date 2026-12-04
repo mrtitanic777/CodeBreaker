@@ -14,7 +14,7 @@ namespace cb::dotnet::decompiler::csharp::project_decompiler {
 namespace {
 
 // OrderBy(g => g.Key) over the item types: the default (culture) string comparison.
-bool item_type_less(const std::string& a, const std::string& b) { return util::culture_compare(a, b) < 0; }
+bool item_type_less(const std::string& a, const std::string& b) { return util::ilspycmd_compare(a, b) < 0; }
 
 std::string join_guids(const std::vector<util::Guid>& guids) {
     std::string result;

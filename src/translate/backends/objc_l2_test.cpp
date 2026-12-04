@@ -89,19 +89,18 @@ std::string sample_text() {
 }  // namespace
 
 CB_TEST("translate.objc_l2.dump_the_corpus", [] {
-    const auto dir = cb::fs::get_env("CB_OBJC_DUMP");
-    if (!dir) return;
-    cb::fs::make_dirs(cb::fs::from_text(*dir));
-    cb::fs::write_text(cb::fs::from_text(*dir) / "Sample.txt", sample_text());
+    const std::string dir = cb::testing::opt_in("CB_OBJC_DUMP", "the folder to write the corpus to");
+    cb::fs::make_dirs(cb::fs::from_text(dir));
+    cb::fs::write_text(cb::fs::from_text(dir) / "Sample.txt", sample_text());
     for (const Json& c : cb::json::load(cb::testing::data_path("translate/testdata/conform/index.json"))) {
         const std::string lang = c["lang"], name = c["name"];
         const Written w = write(lang, name);
-        cb::fs::write_text(cb::fs::from_text(*dir) / (lang + "_" + name + ".txt"), w.ok ? w.text : "declined: " + w.why + "\n");
+        cb::fs::write_text(cb::fs::from_text(dir) / (lang + "_" + name + ".txt"), w.ok ? w.text : "declined: " + w.why + "\n");
     }
 });
 
 CB_TEST("translate.objc_l2.conform_the_whole_corpus", [] {
-    if (!cb::fs::get_env("CB_OBJC_CONFORM")) return;
+    cb::testing::opt_in("CB_OBJC_CONFORM", "any value, to run the whole corpus through the reference");
     for (const cf::Result& r : conform({}, {})) std::cout << r.case_id << ": " << cf::word(r.verdict) << " " << r.detail.substr(0, 300) << "\n";
 });
 
@@ -130,7 +129,7 @@ CB_TEST("translate.objc_l2.a_procedural_program_is_written_and_held_to_golden_te
 CB_TEST("translate.objc_l2.the_sample_type_checks_with_clang", [] {
     const auto clang = vl::find_clang();
     const auto runtime = vl::find_runtime();
-    if (!clang || !runtime) return;   // (the stub header imports the runtime's own: libobjc2 under toolchains/msys2)
+    if (!clang || !runtime) throw cb::testing::Skipped("needs clang and the libobjc2 runtime (toolchains/msys2); the stub header imports the runtime's own");
     cb::Arena arena;
     std::vector<l2ir::Node*> units;
     for (const Json& doc : cb::json::load(cb::testing::data_path("translate/testdata/vb6/Sample.l2.json"))) units.push_back(cb::translate::l2::from_json(arena, doc));

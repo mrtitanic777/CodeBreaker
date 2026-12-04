@@ -9,6 +9,7 @@
 #include "core/intmath.hpp"
 #include "core/log.hpp"
 #include "decompile/describe_internal.hpp"
+#include "formats/read.hpp"
 #include "symbols/demangle.hpp"
 
 namespace cb::decompile::describe {
@@ -258,7 +259,7 @@ PeDescription describe32(const std::filesystem::path& module, const formats::pe:
     } else {
         const Va image_base = static_cast<Va>(header.image_base);
         for (const formats::pe::Section& sec : image.sections()) {
-            const Va vsize = sec.virtual_size, rawsize = sec.raw_size;
+            const Va vsize = static_cast<Va>(formats::section_bytes(sec.virtual_size)), rawsize = sec.raw_size;
             const Va size = std::min(rawsize, vsize ? vsize : rawsize);
             if (size && sec.raw_ptr)
                 lines.push_back(std::format("bytes\t{}\t{}\t{}\t{}", hx(image_base + sec.virtual_address), mpath, hx(sec.raw_ptr), hx(size)));

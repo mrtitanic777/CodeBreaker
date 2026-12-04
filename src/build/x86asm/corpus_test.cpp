@@ -45,10 +45,7 @@ CB_TEST("build.x86asm.corpus_replays_like_nasm", [] {
     std::optional<std::filesystem::path> root;
     if (const auto env = fs::get_env("CB_X86ASM_CORPUS"); env && !env->empty()) root = fs::from_text(*env);
     else if (const auto local = cb::testing::local_input("x86asm/gate"); std::filesystem::is_directory(local)) root = local;
-    if (!root) {
-        cb::err_text("build.x86asm.corpus_replays_like_nasm: no cases here (test-inputs/x86asm/gate, or CB_X86ASM_CORPUS); not run\n");
-        return;
-    }
+    if (!root) throw cb::testing::Skipped("needs the cases (test-inputs/x86asm/gate, or CB_X86ASM_CORPUS)");
     std::size_t same = 0, total = 0;
     std::vector<std::string> failures;
     for (const auto& folder : corpus::cases(*root)) {

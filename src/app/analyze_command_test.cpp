@@ -54,8 +54,7 @@ CB_TEST("app.analyze_command.a_16_bit_module_through_the_decompilers_description
 });
 
 CB_TEST("app.analyze_command.proof", [] {
-    const std::optional<std::string> proof = fs::get_env("CB_ANALYZE_COMMAND_PROOF");
-    if (!proof || proof->empty()) return;
+    const std::optional<std::string> proof = cb::testing::opt_in("CB_ANALYZE_COMMAND_PROOF", "the analyze command proof run");
     Surrounding s;
     const auto started = std::chrono::steady_clock::now();
     // CB_ANALYZE_COMMAND_OUT: write the whole report (every fact listed) there, for inspecting its text; CB_ANALYZE_COMMAND_WHAT: which analyses

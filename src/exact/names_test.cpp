@@ -46,7 +46,7 @@ Json pairs_json(const OrderedMap<std::int64_t, std::int64_t>& m) {
 
 CB_TEST("exact.names.the_names_carried_between_real_versions_match_the_recorded_output", [] {
     test::Real real;
-    if (test::skipped(real, "names")) return;
+    test::require_real(real, "names");
     for (auto it = golden().at("names").begin(); it != golden().at("names").end(); ++it) {
         const std::string key = it.key();
         const std::size_t arrow = key.find(" <- ");
@@ -73,7 +73,7 @@ CB_TEST("exact.names.the_names_carried_between_real_versions_match_the_recorded_
 
 CB_TEST("exact.names.what_a_project_has_the_functions_it_is_made_of_and_their_masked_instructions", [] {
     test::Real real;
-    if (test::skipped(real, "names known")) return;
+    test::require_real(real, "names known");
     for (auto it = golden().at("names").begin(); it != golden().at("names").end(); ++it) {
         const std::string key = it.key();
         if (!key.starts_with("known ")) continue;
@@ -100,7 +100,7 @@ CB_TEST("exact.names.what_a_project_has_the_functions_it_is_made_of_and_their_ma
 
 CB_TEST("exact.names.write_puts_the_names_into_src_symbols_and_keeps_those_it_has", [] {
     test::Real real;
-    if (test::skipped(real, "names write")) return;
+    test::require_real(real, "names write");
     fs::ScopedTempDir dir("w5b3-names");
     const auto folder = test::copy_project("lib-2.40", dir.path() / "d");
     const auto p = real.open(folder);
@@ -128,7 +128,7 @@ CB_TEST("exact.names.write_puts_the_names_into_src_symbols_and_keeps_those_it_ha
 
 CB_TEST("exact.names.the_arguments_and_the_names_files", [] {
     test::Real real;
-    if (test::skipped(real, "names arguments")) return;
+    test::require_real(real, "names arguments");
     const auto p = real.open_named("lib-2.40");
     {
         testing::CapturedStd cap;

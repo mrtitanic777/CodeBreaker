@@ -201,10 +201,7 @@ bool Store::keeps_text() const {
 void Store::keep_line(std::string_view file_name, const std::string& line) {
     const std::filesystem::path& kept = sources_.folders().kept;
     if (kept.empty() || !keeps_text()) return;   // (a store of its own -- a test's -- keeps nothing in config/)
-    fs::make_dirs(kept);
-    std::ofstream out(kept / std::string(file_name), std::ios::binary | std::ios::app);
-    out << line << '\n';
-    out.close();
+    fs::append_file(kept / std::string(file_name), as_bytes(line + '\n'));   // (throws IoError when it cannot be written: a decision is never lost silently)
     db_->database.exec("INSERT OR REPLACE INTO loaded(platform, kind, stamp, source, made) VALUES('kept','files',?,?,?)",
                        {kept_stamp(kept), fs::to_text(kept), seconds_now()});   // (what this base wrote it holds already)
 }

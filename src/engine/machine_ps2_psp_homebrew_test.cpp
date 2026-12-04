@@ -57,7 +57,7 @@ void judge(const verify::lanes::ImageLaneSpec& spec, const std::filesystem::path
 
 void each(const char* console, const verify::lanes::ImageLaneSpec& spec, bool (*probe)(const std::filesystem::path&)) {
     const std::filesystem::path root = samples(console);
-    if (!std::filesystem::is_directory(root)) return;   // (not on this machine)
+    cb::testing::require(root, "the homebrew samples");
     for (const auto& entry : std::filesystem::recursive_directory_iterator(root))
         if (entry.is_regular_file() && probe(entry.path())) {
             // (a 3 MB stripped module (DOSBox) is written and built in about 3 s now; the assembler's per-reference copy of every label was what took twenty

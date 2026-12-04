@@ -12,12 +12,12 @@
 
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "build/tool_folder_scope.hpp"
 #include "core/process.hpp"
 
 #ifdef _WIN32
 extern "C" {
 #include "build/x86cc/support/idedll.h"
-#include "core/working_folder.hpp"
 
 #define CB_WCC_ENTRIES(p)                                                                                                  \
     IDEBool IDEAPI p##IDEInitDLL(IDECBHdl cbhdl, IDECallBacks* cb, IDEDllHdl* hdl);                                      \
@@ -166,7 +166,9 @@ Run compile(Target target, const std::vector<std::string>& args, const stdfs::pa
 
     clear_stack();   // (what a compile reads from a frame it never wrote is zero, as on a new process's stack)
 
-    const WorkingFolder in(folder);   // (the compiler opens its files relative to the process's)
+    // (the compiler opens its files relative to the folder of this run: its file layer resolves every name against it, the
+    // process's working folder stays as it was, for the other threads)
+    const tool_folder::Scope in(tool_folder::folder_text(folder, "x86cc"));
     IDEDllHdl dll = host.entries->spare;   // (the run kept from the last compile, if there was one)
     // (the compiler's state, every variable that was a global or a static of it, is made new by IDEInitDLL: the handle it returns
     // names it, and IDEFiniDLL frees it)

@@ -10,6 +10,7 @@
 
 #include "core/fs.hpp"
 #include "core/json.hpp"
+#include "core/socket.hpp"
 #include "core/testing.hpp"
 #include "ui/mcp_command.hpp"
 
@@ -93,6 +94,27 @@ CB_TEST("ui.serve.the_wire_matches_the_recorded_one", [] {
 
     client.stop();
     CB_CHECK(running.host.ping().at("pid").is_number());
+});
+
+CB_TEST("ui.serve.a_request_over_the_size_limits_is_refused_before_it_is_read", [] {
+    fs::ScopedTempDir tmp("cb-serve");
+    RunningHost running(tmp.path(), {.secret = "s3cret"});
+    const auto status_of = [&](const std::string& request) {
+        auto sock = net::connect("127.0.0.1", running.host.port());
+        if (!sock) return std::string();
+        sock->set_receive_timeout(5000ms);
+        sock->send(request);
+        std::string reply;
+        std::uint8_t buf[1024];
+        for (std::int64_t n; (n = sock->receive(buf)) > 0 && reply.find("\r\n") == std::string::npos;) reply.append(reinterpret_cast<const char*>(buf), static_cast<std::size_t>(n));
+        return reply.substr(0, reply.find("\r\n"));
+    };
+    // a body said to be 1 GiB: told so at once, though none of it is sent
+    CB_CHECK(status_of("POST /call HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 1073741824\r\n\r\n").find("413") != std::string::npos);
+    // a head that does not end
+    CB_CHECK(status_of("GET /ping HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Fill: " + std::string(66000, 'a')).find("431") != std::string::npos);
+    // and the service still answers
+    CB_CHECK(service::Client(running.host.port(), "s3cret").ping_json().contains("pid"));
 });
 
 CB_TEST("ui.serve.stop_ends_run_and_says_why", [] {

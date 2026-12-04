@@ -105,8 +105,7 @@ CB_TEST("emulate.pcode_cpu.the_vita_lane_runs_homebrew_the_same_on_both_cores", 
 // A tool, not a check: CB_GBA_TRACE=<rom>,<hex entry> (state 0 of the lane: registers zero, memory as the cartridge leaves it) finds the first instruction after which the
 // two cores' runs differ and prints it with both cores' registers.
 CB_TEST("emulate.pcode_cpu.arm_trace_the_first_divergence_of_a_gba_function", [] {
-    const auto given = fs::get_env("CB_GBA_TRACE");
-    if (!given || given->empty()) return;
+    const std::optional<std::string> given = testing::opt_in("CB_GBA_TRACE", "a GBA ROM and entry, rom,hex");
     const std::size_t comma = given->find(',');
     const stdfs::path file = fs::from_text(given->substr(0, comma));
     const std::uint32_t entry = static_cast<std::uint32_t>(std::strtoul(given->c_str() + comma + 1, nullptr, 16));
@@ -263,8 +262,7 @@ CB_TEST("emulate.pcode_cpu.arm_trace_the_first_divergence_of_a_gba_function", []
 
 // A tool, not a check: CB_PROBE_WORDS=<hex ARM word>,... prints how the ARMv6 description reads each one (an empty text: no instruction).
 CB_TEST("emulate.pcode_cpu.arm_probe_how_the_description_reads_words", [] {
-    const auto given = fs::get_env("CB_PROBE_WORDS");
-    if (!given || given->empty()) return;
+    const std::optional<std::string> given = testing::opt_in("CB_PROBE_WORDS", "hex ARM words to read");
     auto& emu = emulate::pcode_cpu::emulator_named("ARM6_le.sla");
     std::size_t at = 0;
     while (at < given->size()) {
@@ -664,8 +662,7 @@ CB_TEST("emulate.pcode_cpu.vita_arm_instructions_run_as_the_own_core_does", [] {
 // tests prints) runs the one program on both cores and prints each instruction as the decoder reads it and every difference.
 CB_TEST("emulate.pcode_cpu.arm_tool_runs_one_vita_case_on_both_cores", [] {
     namespace ar = emulate::arm;
-    const auto given = fs::get_env("CB_ARM_CASE");
-    if (!given || given->empty()) return;
+    const std::optional<std::string> given = testing::opt_in("CB_ARM_CASE", "a Vita ARM case to run on both cores");
     std::vector<std::string> field;
     for (std::size_t at = 0;;) {
         const std::size_t end = given->find(',', at);

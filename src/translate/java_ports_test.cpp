@@ -77,10 +77,9 @@ JpoFront& jpo_front() {
     return front;
 }
 
-bool jpo_ready(const char* test) {
-    if (jpo_front().ready) return true;
-    std::cerr << test << ": no JDK found; skipped\n";
-    return false;
+// Counts the test as skipped when no JDK is found.
+void jpo_ready(const char* test) {
+    if (!jpo_front().ready) throw testing::Skipped(std::string(test) + ": needs a JDK");
 }
 
 // The Java files converted for no platform (C++03, no report): {class name: its .cpp text}, and the output folder kept for the caller.
@@ -124,6 +123,11 @@ bool jpo_tool_runs(const char* tool, const char* flag) {
     }
 }
 
+// Counts the test as skipped when no host g++ runs.
+void jpo_need_gxx() {
+    if (!jpo_tool_runs("g++", "--version")) throw testing::Skipped("needs a host g++");
+}
+
 // g++ over the files, `flags` first; the compiler's text on failure.
 std::string jpo_gxx(const std::vector<std::string>& args, const stdfs::path& cwd) {
     process::ProcessSpec spec;
@@ -151,7 +155,7 @@ std::string jpo_run(const stdfs::path& exe, const stdfs::path& cwd, int* code = 
 // `entityMap.a((Entity)null, var1).size()` -- a nullable getter of another class must not type `entityMap.a()`, and a cast
 // that is a call's argument is not a grouping cast: the call's result stays a value (`.size()`, not `->size()`).
 CB_TEST("java.emitted.a_cast_argument_is_not_a_grouping_cast_and_a_list_result_keeps_its_dot", [] {
-    if (!jpo_ready("emitted-cpp")) return;
+    jpo_ready("emitted-cpp");
     const JpoConverted done = jpo_convert({
         {"Entity.java", "public class Entity { public int id; }"},
         {"AABB.java", "public class AABB { public double x; }"},
@@ -173,7 +177,7 @@ CB_TEST("java.emitted.a_cast_argument_is_not_a_grouping_cast_and_a_list_result_k
 // A byte[] is an unsigned-char buffer, but reading an element gives a Java byte: signed. Indev's flood fill compares its 255 markers
 // with `(byte)255` (-1); unsigned, they never matched, the markers stayed in the world, and the spawn search met block 255 and crashed.
 CB_TEST("java.emitted.a_byte_array_element_read_is_a_signed_byte", [] {
-    if (!jpo_ready("emitted-cpp")) return;
+    jpo_ready("emitted-cpp");
     const JpoConverted done = jpo_convert({{"Fill.java", "public class Fill { public byte[] b = new byte[4];\n"
                                                          " public boolean same(int i, int v) { byte m = (byte)v; return this.b[i] == m; }\n"
                                                          " public int value(int i) { return this.b[i]; }\n"
@@ -191,7 +195,7 @@ CB_TEST("java.emitted.a_byte_array_element_read_is_a_signed_byte", [] {
 // `buf.position(0).limit(n)` chains on the buffer (position(int) answers the buffer, not the getter's int), and a hoisted buffer result
 // is held by address; a static factory's pointer result (allocateDirect) stays a pointer.
 CB_TEST("java.emitted.a_buffer_position_chain_is_the_buffer", [] {
-    if (!jpo_ready("emitted-cpp")) return;
+    jpo_ready("emitted-cpp");
     const JpoConverted done = jpo_convert({{"Buf.java", "import java.nio.*;\npublic class Buf { public IntBuffer b;\n"
                                                         " public void f() { b.position(0).limit(b.capacity()); }\n"
                                                         " public static ByteBuffer g(int n) { return ByteBuffer.allocateDirect(n).order(ByteOrder.nativeOrder()); } }"}});
@@ -205,7 +209,7 @@ CB_TEST("java.emitted.a_buffer_position_chain_is_the_buffer", [] {
 
 // a transitive `this((Block)var1, 1)` delegation threads the argument through the X-typed overload.
 CB_TEST("java.emitted.a_transitive_delegation_with_a_cast_argument_threads_blockid", [] {
-    if (!jpo_ready("emitted-cpp")) return;
+    jpo_ready("emitted-cpp");
     const JpoConverted done = jpo_convert({
         {"ItemStack.java", "public class ItemStack {\n   public int itemID;\n   public int stackSize;\n"
                            "   public ItemStack(Block var1) { this((Block)var1, 1); }\n"
@@ -220,7 +224,7 @@ CB_TEST("java.emitted.a_transitive_delegation_with_a_cast_argument_threads_block
 
 // `(int[])list.remove(i)` of a raw list unboxes the JObject element.
 CB_TEST("java.emitted.an_int_array_cast_of_a_raw_list_remove_unboxes", [] {
-    if (!jpo_ready("emitted-cpp")) return;
+    jpo_ready("emitted-cpp");
     const JpoConverted done = jpo_convert({{"Holder.java", "import java.util.List;\nimport java.util.ArrayList;\n"
                                                            "public class Holder { public List q = new ArrayList();\n"
                                                            " public int[] pop() { return (int[])this.q.remove(this.q.size() - 1); } }"}});
@@ -230,7 +234,7 @@ CB_TEST("java.emitted.an_int_array_cast_of_a_raw_list_remove_unboxes", [] {
 });
 
 CB_TEST("java.emitted.an_int_array_cast_of_a_field_chain_unboxes", [] {
-    if (!jpo_ready("emitted-cpp")) return;
+    jpo_ready("emitted-cpp");
     const JpoConverted done = jpo_convert({
         {"Holder.java", "import java.util.List;\nimport java.util.ArrayList;\npublic class Holder { public List q = new ArrayList(); }"},
         {"User.java", "public class User { public int[] f(Holder h) {\n  return (int[])h.q.remove(h.q.size() - 1); } }"},
@@ -242,7 +246,7 @@ CB_TEST("java.emitted.an_int_array_cast_of_a_field_chain_unboxes", [] {
 
 // `.equals()` on a class that declares no equals() is reference identity; one that does keeps its call.
 CB_TEST("java.emitted.equals_on_a_class_without_one_is_identity", [] {
-    if (!jpo_ready("emitted-cpp")) return;
+    jpo_ready("emitted-cpp");
     const JpoConverted done = jpo_convert({
         {"Slot.java", "public class Slot { public int x; }"},
         {"M.java", "public class M { public boolean f(Slot a, Slot b) { return a.equals(b); } }"},
@@ -253,7 +257,7 @@ CB_TEST("java.emitted.equals_on_a_class_without_one_is_identity", [] {
 });
 
 CB_TEST("java.emitted.a_class_with_equals_keeps_the_call", [] {
-    if (!jpo_ready("emitted-cpp")) return;
+    jpo_ready("emitted-cpp");
     const JpoConverted done = jpo_convert({
         {"Slot2.java", "public class Slot2 { public boolean equals(Slot2 o) { return true; } }"},
         {"N.java", "public class N { public boolean f(Slot2 a, Slot2 b) { return a.equals(b); } }"},
@@ -265,7 +269,7 @@ CB_TEST("java.emitted.a_class_with_equals_keeps_the_call", [] {
 
 // a stub class's static factory (`Runtime.getRuntime()`) gets `->` on its result.
 CB_TEST("java.emitted.runtime_getruntime_chains_with_an_arrow", [] {
-    if (!jpo_ready("emitted-cpp")) return;
+    jpo_ready("emitted-cpp");
     const JpoConverted done = jpo_convert({{"Gui.java", "package net.minecraft.client.gui;\npublic class Gui {\n public void draw() {\n"
                                                         "  long a = Runtime.getRuntime().maxMemory();\n  long b = Runtime.getRuntime().totalMemory();\n"
                                                         "  long c = Runtime.getRuntime().freeMemory();\n }\n}\n"}},
@@ -280,7 +284,8 @@ CB_TEST("java.emitted.runtime_getruntime_chains_with_an_arrow", [] {
 // Java's (int)/(long) of a float or double saturates (NaN -> 0), so every such cast of an emitted class is j2xToInt / j2xToLong.
 // The emitted class is compiled and run, and the saturated values are Java's.
 CB_TEST("java.emitted.out_of_range_casts_saturate_like_java", [] {
-    if (!jpo_ready("emitted-cpp") || !jpo_tool_runs("g++", "--version")) return;
+    jpo_ready("emitted-cpp");
+    jpo_need_gxx();
     const JpoConverted done = jpo_convert({{"Casts.java", "public class Casts {\n\tpublic static int toInt(float var0) {\n\t\treturn (int)(var0 * 10430.378F);\n\t}\n\n"
                                                            "\tpublic static int toIntD(double var0) {\n\t\treturn (int)(var0 * 1.0E10D);\n\t}\n\n"
                                                            "\tpublic static long toLong(double var0) {\n\t\treturn (long)(var0 * 1.0E19D);\n\t}\n}\n"}});
@@ -373,7 +378,7 @@ int main() {
 }  // namespace
 
 CB_TEST("java.emitted.host_compile_fixes_text", [] {
-    if (!jpo_ready("host-compile")) return;
+    jpo_ready("host-compile");
     const JpoConverted done = jpo_convert(jpo_host_sources());
     const std::string& probe = done.cpp.at("Probe");
     // a member reached through a receiver is not the scope name: Session.inventory is a String; the inherited EntityPlayer.inventory (a pointer) must not decide it
@@ -394,7 +399,8 @@ CB_TEST("java.emitted.host_compile_fixes_text", [] {
 });
 
 CB_TEST("java.emitted.every_class_and_the_runtime_compile", [] {
-    if (!jpo_ready("host-compile") || !jpo_tool_runs("g++", "--version")) return;
+    jpo_ready("host-compile");
+    jpo_need_gxx();
     const JpoConverted done = jpo_convert(jpo_host_sources());
     const stdfs::path out = done.out->path();
     fs::write_text(out / "runtime_unit.cpp", jpo_runtime_unit);
@@ -416,7 +422,7 @@ CB_TEST("java.emitted.every_class_and_the_runtime_compile", [] {
 // Through the real translator: `static int[][] x = new int[][]{{..},{..}}` is a
 // nested JArray builder, never a braced `new int[][]` (the C2087 "missing subscript" crash class).
 CB_TEST("java.emitted.a_nested_static_aggregate_array_is_not_a_braced_new", [] {
-    if (!jpo_ready("emitted-cpp")) return;
+    jpo_ready("emitted-cpp");
     const JpoConverted done = jpo_convert({{"ModelBed.java", "public class ModelBed {\n public static final int[][] bedDirection = new int[][]{{1, 0}, {3, 2}};\n}\n"}});
     const std::string& cpp = done.cpp.at("ModelBed");
     CB_CHECK(jpo_has(cpp, "s_bedDirection"));
@@ -451,13 +457,13 @@ CB_TEST("java.corpus.a_static_overload_beside_an_instance_override_is_not_rename
 });
 
 CB_TEST("java.emitted.an_array_field_initialised_to_null_is_left_empty", [] {
-    if (!jpo_ready("emitted-cpp")) return;
+    jpo_ready("emitted-cpp");
     const JpoConverted done = jpo_convert({{"G.java", "public class G { public String[] levels = null; }"}});
     CB_CHECK(!jpo_has(done.cpp.at("G"), "levels = NULL"));   // a JArray default-constructs to empty
 });
 
 CB_TEST("java.emitted.an_array_field_assigned_null_becomes_the_empty_array", [] {
-    if (!jpo_ready("emitted-cpp")) return;
+    jpo_ready("emitted-cpp");
     const JpoConverted done = jpo_convert({{"G.java", "public class G {\n public String[] levels;\n public void clear() {\n  this.levels = null;\n } }"}});
     const std::string& cpp = done.cpp.at("G");
     CB_CHECK(jpo_has(cpp, "this->levels = JArray<JavaString >();"));   // reassign -> empty JArray, not NULL
@@ -600,7 +606,7 @@ std::string jpo_compile_and_run(const std::string& source) {
 
 // toCharArray / getBytes leak: the ring caps the memory they hold.
 CB_TEST("java.platform.tochararray_and_getbytes_memory_is_bounded", [] {
-    if (!jpo_tool_runs("g++", "--version")) return;
+    jpo_need_gxx();
     const std::string out = jpo_compile_and_run(R"(
 #include <cstdio>
 #include <cstdlib>
@@ -640,7 +646,7 @@ CB_TEST("java.platform.save360_unwritable_mount_is_closed_before_the_fallback", 
 
 // Math.sqrt is always double: the shim is compiled exactly as shipped in JavaRT.h (in isolation: the full runtime header set shadows system headers).
 CB_TEST("java.platform.javamathsqrt_resolves_atan2_with_a_float_argument", [] {
-    if (!jpo_tool_runs("g++", "--version")) return;
+    jpo_need_gxx();
     std::vector<std::string> shim;
     const std::string rt = fs::read_text(jpo_canonical() / "JavaRT.h");
     std::size_t at = 0;
@@ -708,23 +714,21 @@ public class Spin {
 }
 )";
 
-// The PC conversion of the Spin game, or nothing (the reason said) when this machine cannot make it.
-std::optional<JpoConverted> jpo_spin() {
+// The PC conversion of the Spin game; counts the test as skipped when this machine cannot make it.
+JpoConverted jpo_spin() {
     try {
         return jpo_convert({{"Spin.java", jpo_spin_game}}, "", "pc_opengl");
     } catch (const Error& e) {   // no LWJGL on the classpath -> javac fails
-        std::cerr << "pc platform: cannot convert without LWJGL: " << e.what() << "; skipped\n";
-        return std::nullopt;
+        throw testing::Skipped(std::string("needs LWJGL on the front end's classpath: ") + e.what());
     }
 }
 
 }  // namespace
 
 CB_TEST("java.pc_platform.the_pc_layer_replaces_the_stubs", [] {
-    if (!jpo_ready("pc platform")) return;
+    jpo_ready("pc platform");
     const auto spin = jpo_spin();
-    if (!spin) return;
-    const stdfs::path out = spin->out->path();
+    const stdfs::path out = spin.out->path();
     for (const char* f : {"Display.cpp", "GL11.cpp", "Input.cpp", "Main.cpp", "CMakeLists.txt"}) CB_CHECK(stdfs::is_regular_file(out / f));   // (GLU, ImageIO: pruned, unused)
     const std::string main = fs::read_text(out / "Main.cpp");
     CB_CHECK(jpo_has(main, "int main(int argc, char** argv)") && jpo_has(main, "Spin::main(args)"));
@@ -735,16 +739,15 @@ CB_TEST("java.pc_platform.the_pc_layer_replaces_the_stubs", [] {
 
 CB_TEST("java.pc_platform.it_builds_and_runs", [] {
     std::error_code ec;
-    if (!jpo_ready("pc platform") || !jpo_tool_runs("g++", "--version") || !stdfs::is_regular_file("C:/msys64/mingw64/include/SDL2/SDL.h", ec)) return;
+    jpo_ready("pc platform");
+    jpo_need_gxx();
+    testing::require("C:/msys64/mingw64/include/SDL2/SDL.h", "the SDL2 headers");
     const auto spin = jpo_spin();
-    if (!spin) return;
-    const stdfs::path out = spin->out->path();
+    const stdfs::path out = spin.out->path();
     // Without LWJGL's classes on javac's classpath the game's calls into it are not typed and the translator writes them as unsupported (a throw): the
     // program builds but cannot run.
-    if (jpo_has(fs::read_text(out / "Spin.cpp"), "UnsupportedOperationException")) {
-        std::cerr << "pc platform: LWJGL is not on the front end's classpath here, so the game's bodies are unsupported; skipped\n";
-        return;
-    }
+    if (jpo_has(fs::read_text(out / "Spin.cpp"), "UnsupportedOperationException"))
+        throw testing::Skipped("needs LWJGL on the front end's classpath (without it the game's bodies are unsupported)");
     std::vector<std::string> args = {"-std=gnu++17", "-w", "-fpermissive", "-I", fs::to_text(out)};
     for (const auto& entry : stdfs::directory_iterator(out))
         if (entry.path().extension() == ".cpp") args.push_back(fs::to_text(entry.path().filename()));
@@ -773,9 +776,10 @@ CB_TEST("java.pc_platform.it_builds_and_runs", [] {
 // the check writes a tone as a WAV by hand and reads the mixed output back.
 CB_TEST("java.pc_platform.sound_saving_and_resources_work", [] {
     std::error_code ec;
-    if (!jpo_ready("pc platform") || !jpo_tool_runs("g++", "--version") || !stdfs::is_regular_file("C:/msys64/mingw64/include/SDL2/SDL.h", ec) ||
-        !stdfs::is_regular_file("C:/msys64/mingw64/include/vorbis/vorbisfile.h", ec))
-        return;
+    jpo_ready("pc platform");
+    jpo_need_gxx();
+    testing::require("C:/msys64/mingw64/include/SDL2/SDL.h", "the SDL2 headers");
+    testing::require("C:/msys64/mingw64/include/vorbis/vorbisfile.h", "the vorbis headers");
     JpoConverted done;
     try {
         done = jpo_convert({{"Noise.java", R"(import paulscode.sound.SoundSystem;
@@ -803,13 +807,11 @@ public class Noise {
 )"}},
                            "", "pc_opengl");
     } catch (const Error& e) {
-        std::cerr << "pc platform: cannot convert without the sound system: " << e.what() << "; skipped\n";
-        return;
+        throw testing::Skipped(std::string("needs the sound system to convert: ") + e.what());
     }
     const stdfs::path out = done.out->path();
     if (!done.cpp.contains("Noise") || jpo_has(done.cpp.at("Noise"), "UnsupportedOperationException")) {   // (the sound system's classes are not on the classpath: see above)
-        std::cerr << "pc platform: the sound system is not on the front end's classpath here, so the game's bodies are unsupported; skipped\n";
-        return;
+        throw testing::Skipped("needs the sound system on the front end's classpath (without it the game's bodies are unsupported)");
     }
     std::vector<std::string> args = {"-std=gnu++17", "-w", "-fpermissive", "-I", fs::to_text(out)};
     for (const auto& entry : stdfs::directory_iterator(out))
@@ -854,7 +856,7 @@ public class Noise {
 
 // Java allows a field `isRunning` and a method `isRunning(...)`; C++ does not: the method is renamed.
 CB_TEST("java.pipeline.a_method_named_like_a_field_is_renamed_in_the_header", [] {
-    if (!jpo_ready("pipeline")) return;
+    jpo_ready("pipeline");
     const JpoConverted done = jpo_convert({{"NetworkManager.java",
                                             "public class NetworkManager {\n public boolean isRunning;\n"
                                             " public static boolean isRunning(NetworkManager var0) { return var0.isRunning; }\n}\n"}});
@@ -864,7 +866,7 @@ CB_TEST("java.pipeline.a_method_named_like_a_field_is_renamed_in_the_header", []
 });
 
 CB_TEST("java.pipeline.a_class_gives_header_and_source_and_an_interface_only_a_header", [] {
-    if (!jpo_ready("pipeline")) return;
+    jpo_ready("pipeline");
     const JpoConverted done = jpo_convert({{"Foo.java", "package a;\npublic class Foo {\n    public int x;\n    public Foo(int var1) { this.x = var1; }\n    public int getX() { return this.x; }\n}\n"},
                                            {"IBar.java", "package a;\npublic interface IBar {\n    void doIt();\n}\n"}});
     const stdfs::path out = done.out->path();
@@ -908,14 +910,14 @@ JpoEditionRun jpo_edition(const std::map<std::string, std::string>& files, const
 }  // namespace
 
 CB_TEST("java.edition_convert.an_explicit_edition_is_that_conversions_profile", [] {
-    if (!jpo_ready("edition")) return;
+    jpo_ready("edition");
     const JpoEditionRun run = jpo_edition({{"Level.java", "public class Level { public int x; }"}}, "rubydung", "");
     CB_CHECK_EQ(run.summary.parsed, std::size_t{1});
     CB_CHECK_EQ(run.summary.profile, "minecraft_rubydung");
 });
 
 CB_TEST("java.edition_convert.a_beta_corpus_is_detected", [] {
-    if (!jpo_ready("edition")) return;
+    jpo_ready("edition");
     const JpoEditionRun run = jpo_edition({{"World.java", "package net.minecraft.src;\npublic class World { public int x; }"},
                                            {"BiomeGenBase.java", "package net.minecraft.src;\npublic class BiomeGenBase { public int id; }"}}, "", "");
     CB_CHECK(run.logged("active target profile: minecraft_beta"));
@@ -923,13 +925,13 @@ CB_TEST("java.edition_convert.a_beta_corpus_is_detected", [] {
 });
 
 CB_TEST("java.edition_convert.nothing_conclusive_keeps_the_default", [] {
-    if (!jpo_ready("edition")) return;
+    jpo_ready("edition");
     const JpoEditionRun run = jpo_edition({{"Foo.java", "public class Foo { public int x; }"}}, "", "");
     CB_CHECK(!run.logged("active target profile"));
 });
 
 CB_TEST("java.edition_convert.a_version_hint_selects_the_edition", [] {
-    if (!jpo_ready("edition")) return;
+    jpo_ready("edition");
     const JpoEditionRun run = jpo_edition({{"Foo.java", "public class Foo { public int x; }"}}, "", "a1.2.6");
     CB_CHECK(run.logged("active target profile: minecraft_alpha"));
     CB_CHECK_EQ(run.summary.profile, "minecraft_alpha");
@@ -937,7 +939,7 @@ CB_TEST("java.edition_convert.a_version_hint_selects_the_edition", [] {
 
 // A class whose constructor calls an overridable method is built in two phases: a field-zeroing C() and a j2xInit(...) per Java constructor.
 CB_TEST("java.twophase.the_constructors_become_j2xinit", [] {
-    if (!jpo_ready("two-phase")) return;
+    jpo_ready("two-phase");
     const JpoConverted done = jpo_convert({
         {"Block.java",
          "public class Block {\n\tpublic static final boolean[] opaque = new boolean[16];\n\tpublic final int blockID;\n\tpublic int light = 3;\n\n"
@@ -973,8 +975,9 @@ namespace jprobe = cb::java::probe;
 
 namespace {
 
-std::optional<jprobe::Toolchain> jpb_tools(bool with_libraries) {
-    if (!jpo_front().ready || !jpo_tool_runs("g++", "--version")) return std::nullopt;
+jprobe::Toolchain jpb_tools(bool with_libraries) {
+    jpo_ready("beside-the-jvm");
+    jpo_need_gxx();
     jprobe::Toolchain tools;
     tools.cxx = "g++";
     tools.java = jpo_front().tools.java;
@@ -1036,7 +1039,7 @@ constexpr const char* kJpbPacket =
 
 // every constructor zeroes byte fields as Java does (they were garbage on a fresh packet).
 CB_TEST("java.beside_the_jvm.a_constructor_zeroes_the_byte_fields", [] {
-    if (!jpo_ready("beside-the-jvm")) return;
+    jpo_ready("beside-the-jvm");
     const JpoConverted done = jpo_convert({{"Packet.java", kJpbPacket}});
     const std::string& cpp = done.cpp.at("Packet");
     const std::size_t at = cpp.find("Packet::Packet()");
@@ -1047,8 +1050,7 @@ CB_TEST("java.beside_the_jvm.a_constructor_zeroes_the_byte_fields", [] {
 
 CB_TEST("java.beside_the_jvm.bytes", [] {
     const auto tools = jpb_tools(false);
-    if (!tools) return;
-    const JpbRun run = jpb_run(*tools, {{"Packet.java", kJpbPacket}}, "Packet");
+    const JpbRun run = jpb_run(tools, {{"Packet.java", kJpbPacket}}, "Packet");
     CB_CHECK(jpb_has_method(run.result, "describe") && jpb_has_method(run.result, "show"));
     CB_CHECK(run.result.differs.empty());
     if (!run.result.differs.empty()) std::cerr << run.what_differs() << "\n";
@@ -1057,8 +1059,7 @@ CB_TEST("java.beside_the_jvm.bytes", [] {
 // a `finally` body runs before every return that leaves its try.
 CB_TEST("java.beside_the_jvm.the_finally_counter_comes_back_down", [] {
     const auto tools = jpb_tools(false);
-    if (!tools) return;
-    const JpbRun run = jpb_run(*tools, {{"Lighting.java",
+    const JpbRun run = jpb_run(tools, {{"Lighting.java",
         "public class Lighting {\n\tstatic int depth;\n\n\tstatic boolean step(int var0) {\n\t\t++depth;\n\t\ttry {\n\t\t\tif(var0 > 0) {\n\t\t\t\treturn true;\n\t\t\t}\n"
         "\t\t\treturn false;\n\t\t} finally {\n\t\t\t--depth;\n\t\t}\n\t}\n\n\tpublic static int run(int var0) {\n\t\tfor(int var1 = 0; var1 < var0; ++var1) {\n"
         "\t\t\tstep(var1);\n\t\t}\n\t\treturn depth;\n\t}\n}\n"}}, "Lighting");
@@ -1084,20 +1085,19 @@ const std::map<std::string, std::string> kJpbSemantics = {
 }  // namespace
 
 CB_TEST("java.beside_the_jvm.char_is_unsigned_in_the_emitted_code", [] {
-    if (!jpo_ready("beside-the-jvm")) return;
+    jpo_ready("beside-the-jvm");
     const JpoConverted done = jpo_convert(kJpbSemantics);
     CB_CHECK(jpo_has(done.cpp.at("Chars"), "unsigned char var1 = (unsigned char)var0;"));
 });
 
 CB_TEST("java.beside_the_jvm.empty_arrays_null_handlers_and_unsigned_chars", [] {
     const auto tools = jpb_tools(false);
-    if (!tools) return;
     struct Row {
         const char* name;
         std::vector<std::string> methods;
     };
     for (const Row& row : {Row{"Nibbles", {"isValid", "size"}}, Row{"Loader", {"guarded", "load"}}, Row{"Chars", {"code", "high"}}}) {
-        const JpbRun run = jpb_run(*tools, kJpbSemantics, row.name);
+        const JpbRun run = jpb_run(tools, kJpbSemantics, row.name);
         std::vector<std::string> methods = run.result.methods;
         std::ranges::sort(methods);
         CB_CHECK(methods == row.methods);
@@ -1119,8 +1119,7 @@ CB_TEST("java.beside_the_jvm.empty_arrays_null_handlers_and_unsigned_chars", [] 
 // a String, List, Map or Set carries a null state of its own.
 CB_TEST("java.beside_the_jvm.null_strings_lists_maps_and_sets", [] {
     const auto tools = jpb_tools(false);
-    if (!tools) return;
-    const JpbRun run = jpb_run(*tools, {{"Nulls.java",
+    const JpbRun run = jpb_run(tools, {{"Nulls.java",
         "import java.util.ArrayList;\nimport java.util.HashMap;\nimport java.util.HashSet;\nimport java.util.List;\nimport java.util.Map;\nimport java.util.Set;\n\n"
         "public class Nulls {\n\tpublic String value;\n\tprivate Map byName = new HashMap();\n\n\tpublic Nulls() {\n\t}\n\n"
         "\tpublic Nulls(String var1) {\n\t\tthis.value = var1;\n\t\tif(var1 == null) {\n\t\t\tthrow new IllegalArgumentException(\"Empty string not allowed\");\n\t\t}\n\t}\n\n"
@@ -1142,8 +1141,7 @@ CB_TEST("java.beside_the_jvm.null_strings_lists_maps_and_sets", [] {
 // the string and regex runtime (Pattern/Matcher, replaceAll, split, compareTo, hashCode, MD5).
 CB_TEST("java.beside_the_jvm.strings_and_regular_expressions", [] {
     const auto tools = jpb_tools(false);
-    if (!tools) return;
-    const JpbRun run = jpb_run(*tools, {{"Texts.java",
+    const JpbRun run = jpb_run(tools, {{"Texts.java",
         "import java.math.BigInteger;\nimport java.security.MessageDigest;\nimport java.util.regex.Matcher;\nimport java.util.regex.Pattern;\n\n"
         "public class Texts {\n"
         "\tprivate static final Pattern NUMBER = Pattern.compile(\"(-?)(0|([1-9]([0-9]*)))(\\\\.[0-9]+)?((e|E)(\\\\+|-)?[0-9]+)?\");\n"
@@ -1165,8 +1163,7 @@ CB_TEST("java.beside_the_jvm.strings_and_regular_expressions", [] {
 // primitives in and out (a static table built with Math.PI), and a result Java does not repeat is left out.
 CB_TEST("java.beside_the_jvm.methods_with_primitives_and_a_char_that_cannot_be_held", [] {
     const auto tools = jpb_tools(false);
-    if (!tools) return;
-    const JpbRun run = jpb_run(*tools, {{"Calc.java",
+    const JpbRun run = jpb_run(tools, {{"Calc.java",
         "package demo;\n\npublic class Calc {\n\tprivate static float[] TABLE = new float[256];\n\n"
         "\tpublic static int clamp(int var0, int var1) {\n\t\treturn var0 < 0 ? 0 : (var0 > var1 ? var1 : var0);\n\t}\n\n"
         "\tpublic static float wave(float var0) {\n\t\treturn TABLE[(int)(var0 * 40.743664F) & 255];\n\t}\n\n"
@@ -1193,9 +1190,8 @@ CB_TEST("java.beside_the_jvm.methods_with_primitives_and_a_char_that_cannot_be_h
 
 CB_TEST("java.beside_the_jvm.a_result_java_does_not_repeat_is_left_out", [] {
     const auto tools = jpb_tools(false);
-    if (!tools) return;
     // an unseeded Random (seeded from the time and a counter): not the clock itself, which is left out before this check
-    const JpbRun run = jpb_run(*tools, {{"Dice.java",
+    const JpbRun run = jpb_run(tools, {{"Dice.java",
         "import java.util.Random;\n\npublic class Dice {\n\tpublic static int roll(int var0) {\n\t\treturn (new Random()).nextInt(1000000) + var0 * 0;\n\t}\n\n"
         "\tpublic static int twice(int var0) {\n\t\treturn var0 * 2;\n\t}\n}\n"}}, "Dice");
     CB_CHECK(run.result.unsteady > 0 && run.result.differs.empty());   // roll is left out, twice agrees
@@ -1206,8 +1202,7 @@ CB_TEST("java.beside_the_jvm.a_result_java_does_not_repeat_is_left_out", [] {
 // afterwards, a double printed as Java prints it.
 CB_TEST("java.beside_the_jvm.strings_objects_and_number_text", [] {
     const auto tools = jpb_tools(false);
-    if (!tools) return;
-    const JpbRun run = jpb_run(*tools, {{"Point.java",
+    const JpbRun run = jpb_run(tools, {{"Point.java",
         "package geo;\n\npublic class Point {\n\tpublic double x;\n\tpublic double y;\n\tString label = \"p\";\n\n"
         "\tprivate Point(double var1, double var3) {\n\t\tthis.x = var1;\n\t\tthis.y = var3;\n\t}\n\n"
         "\tpublic static Point of(double var0, double var2) {\n\t\treturn new Point(var0, var2);\n\t}\n\n"
@@ -1225,7 +1220,6 @@ CB_TEST("java.beside_the_jvm.strings_objects_and_number_text", [] {
 // A transparent block is not opaque; a case left out leaves no state.
 CB_TEST("java.beside_the_jvm.a_glass_block_is_not_opaque", [] {
     const auto tools = jpb_tools(false);
-    if (!tools) return;
     const std::map<std::string, std::string> files = {
         {"Block.java",
          "public class Block {\n\tpublic static final boolean[] opaque = new boolean[16];\n\tpublic final int blockID;\n\tpublic int light = 3;\n\n"
@@ -1240,7 +1234,7 @@ CB_TEST("java.beside_the_jvm.a_glass_block_is_not_opaque", [] {
          "\tpublic boolean isOpaqueCube() {\n\t\treturn false;\n\t}\n\n\tpublic int lightValue() {\n\t\treturn this.extra + 10;\n\t}\n}\n"},
         {"Plain.java", "public class Plain {\n\tpublic int v;\n\n\tpublic Plain(int var1) {\n\t\tthis.v = var1;\n\t}\n\n\tpublic int get() {\n\t\treturn this.v;\n\t}\n}\n"},
     };
-    const JpbRun run = jpb_run(*tools, files, "Block");
+    const JpbRun run = jpb_run(tools, files, "Block");
     CB_CHECK(jpb_has_method(run.result, "glassLight") && jpb_has_method(run.result, "glassOpaque"));
     CB_CHECK(run.result.differs.empty());
     if (!run.result.differs.empty()) std::cerr << run.what_differs() << "\n";
@@ -1248,9 +1242,8 @@ CB_TEST("java.beside_the_jvm.a_glass_block_is_not_opaque", [] {
 
 CB_TEST("java.beside_the_jvm.cases_left_out_leave_no_state_behind", [] {
     const auto tools = jpb_tools(false);
-    if (!tools) return;
     // a case that threw in Java was left out of the C++ run but had already changed static state; and `new Reg(x);` once became `delete new Reg(x);`
-    const JpbRun run = jpb_run(*tools, {{"Reg.java",
+    const JpbRun run = jpb_run(tools, {{"Reg.java",
         "public class Reg {\n\tpublic static Reg[] list = new Reg[8];\n\tpublic int id;\n\n\tpublic Reg(int var1) {\n\t\tlist[var1 & 7] = this;\n\t\tthis.id = var1;\n"
         "\t\tif(var1 < 0) {\n\t\t\tthrow new IllegalArgumentException(\"negative\");\n\t\t}\n\t}\n\n"
         "\tpublic static int make(int var0) {\n\t\tnew Reg(var0);\n\t\treturn var0;\n\t}\n\n"
@@ -1264,13 +1257,9 @@ CB_TEST("java.beside_the_jvm.cases_left_out_leave_no_state_behind", [] {
 // needs LWJGL in the settings' java_libs.
 CB_TEST("java.beside_the_jvm.keyboard_names_and_a_missing_resource", [] {
     const auto tools = jpb_tools(true);
-    if (!tools) return;
-    const bool lwjgl = std::ranges::any_of(tools->libraries, [](const stdfs::path& jar) { return fs::to_text(jar.filename()).find("lwjgl-") != std::string::npos; });
-    if (!lwjgl) {
-        std::cerr << "beside-the-jvm: no LWJGL in java_libs; skipped\n";
-        return;
-    }
-    const JpbRun run = jpb_run(*tools, {{"Inputs.java",
+    const bool lwjgl = std::ranges::any_of(tools.libraries, [](const stdfs::path& jar) { return fs::to_text(jar.filename()).find("lwjgl-") != std::string::npos; });
+    if (!lwjgl) throw testing::Skipped("needs LWJGL in java_libs");
+    const JpbRun run = jpb_run(tools, {{"Inputs.java",
         "import java.io.BufferedReader;\nimport java.io.InputStreamReader;\nimport org.lwjgl.input.Keyboard;\n\npublic class Inputs {\n"
         "\tpublic static String binding(int var0) {\n\t\treturn \"Forward: \" + Keyboard.getKeyName(var0 & 255);\n\t}\n\n"
         "\tpublic static int index(int var0) {\n\t\tString var1 = Keyboard.getKeyName(var0 & 255);\n\t\treturn var1 == null ? -1 : Keyboard.getKeyIndex(var1);\n\t}\n\n"
@@ -1286,13 +1275,9 @@ CB_TEST("java.beside_the_jvm.keyboard_names_and_a_missing_resource", [] {
 // the stand-in for Minecraft's own build of the sound codec lets CodecMus compile against the sound-system jar.
 CB_TEST("java.beside_the_jvm.codec_mus_compiles_against_the_stand_in", [] {
     const auto tools = jpb_tools(true);
-    if (!tools) return;
-    const bool sound = std::ranges::any_of(tools->libraries, [](const stdfs::path& jar) { return fs::to_text(jar.filename()).find("soundsystem") != std::string::npos; });
-    if (!sound) {
-        std::cerr << "beside-the-jvm: no sound system in java_libs; skipped\n";
-        return;
-    }
-    jprobe::Toolchain with_shims = *tools;
+    const bool sound = std::ranges::any_of(tools.libraries, [](const stdfs::path& jar) { return fs::to_text(jar.filename()).find("soundsystem") != std::string::npos; });
+    if (!sound) throw testing::Skipped("needs the sound system in java_libs");
+    jprobe::Toolchain with_shims = tools;
     with_shims.shim_sources = java::JavaData(testing::data_path("../config/java")).path({"probe_shims"});
     fs::ScopedTempDir work("cb-java-shims");
     const auto shims = jprobe::compile_shims(work.path(), with_shims);
@@ -1304,9 +1289,9 @@ CB_TEST("java.beside_the_jvm.codec_mus_compiles_against_the_stand_in", [] {
                    "package net.minecraft.src;\n\nimport java.io.IOException;\nimport java.io.InputStream;\nimport paulscode.sound.codecs.CodecJOrbis;\n\n"
                    "public class CodecMus extends CodecJOrbis {\n\tprotected InputStream openInputStream() throws IOException {\n\t\treturn this.urlConnection.getInputStream();\n\t}\n}\n");
     std::string classpath = fs::to_text(*shims);
-    for (const stdfs::path& jar : tools->libraries) classpath += ";" + fs::to_text(jar);
+    for (const stdfs::path& jar : tools.libraries) classpath += ";" + fs::to_text(jar);
     process::ProcessSpec spec;
-    spec.argv = {fs::to_text(tools->javac), "-cp", classpath, "-d", fs::to_text(work.path() / "out"), fs::to_text(src / "CodecMus.java")};
+    spec.argv = {fs::to_text(tools.javac), "-cp", classpath, "-d", fs::to_text(work.path() / "out"), fs::to_text(src / "CodecMus.java")};
     const process::ProcessResult r = process::run(spec);
     CB_CHECK(r.ok());
 });
@@ -1418,7 +1403,8 @@ std::string jpo_text_of(const process::ProcessResult& r) {
 }  // namespace
 
 CB_TEST("java.cpp17.the_program_runs_as_the_jvm_runs_it", [] {
-    if (!jpo_ready("cpp17-run") || !jpo_tool_runs("g++", "--version")) return;
+    jpo_ready("cpp17-run");
+    jpo_need_gxx();
     const translate::native_l2::Library* lib = jpo_l2();
     fs::ScopedTempDir work("cb-java-modern");
     const stdfs::path src = work.path() / "src";
@@ -1461,8 +1447,8 @@ CB_TEST("java.cpp17.the_program_runs_as_the_jvm_runs_it", [] {
 // Java streams through the C back end, from source: lazy stages in Java's order, short-circuits, a stage used twice, the collectors. What the
 // program prints is what the JVM printed, and again with a collection at every allocation.
 CB_TEST("java.c.streams_run_as_the_jvm_runs_them", [] {
-    if (!jpo_ready("c-streams")) return;
-    if (!stdfs::is_regular_file(fs::from_text(std::string(translate::backends::c_java::kClang)))) return;
+    jpo_ready("c-streams");
+    testing::require(fs::from_text(std::string(translate::backends::c_java::kClang)), "clang");
     fs::ScopedTempDir work("cb-java-c-streams");
     const stdfs::path src = work.path() / "src";
     fs::write_text(src / "StreamKit.java", fs::read_text(testing::data_path("translate/testdata/c_java/streamkit/StreamKit.java")));
@@ -1495,7 +1481,8 @@ CB_TEST("java.c.streams_run_as_the_jvm_runs_them", [] {
 // allocation. `driver` is a class that calls it, for a program with no main of its own.
 namespace {
 void corpus_runs_as_the_jvm(const std::string& name, const std::string& main_class, const std::string& driver = {}) {
-    if (!jpo_ready("corpus-run") || !jpo_tool_runs("g++", "--version")) return;
+    jpo_ready("corpus-run");
+    jpo_need_gxx();
     const translate::native_l2::Library* lib = jpo_l2();
     fs::ScopedTempDir work("cb-java-corpus");
     const stdfs::path src = work.path() / "src";
@@ -1538,7 +1525,7 @@ void corpus_runs_as_the_jvm(const std::string& name, const std::string& main_cla
             CB_CHECK_EQ(jpo_text_of(process::run(native)), want);
         }
     }
-    if (!stdfs::is_regular_file(fs::from_text(std::string(translate::backends::c_java::kClang)))) return;
+    testing::require(fs::from_text(std::string(translate::backends::c_java::kClang)), "clang");
     Arena arena;
     std::vector<translate::ir::Node*> units = java::frontend::lower_program(arena, src, jpo_front().tools);
     const translate::backends::c_java::Built built = translate::backends::c_java::build(arena, units, work.path() / "c");
@@ -1563,7 +1550,7 @@ CB_TEST("java.corpus.streams_runs_as_the_jvm_in_cpp17_and_c", [] { corpus_runs_a
 // Tally.java converted by the transpiler for C++17 and for C++03: the C++17 text has a
 // range-for, the switch expression as a lambda and `auto*` for a new; neither has a gap; the C++17 text compiles (-fsyntax-only).
 CB_TEST("java.cpp17.inside_the_transpiler_beside_cpp03", [] {
-    if (!jpo_ready("cpp17-transpile")) return;
+    jpo_ready("cpp17-transpile");
     const std::map<std::string, std::string> files = {{"Tally.java", jpo_tally}};
     const JpoConverted c17 = jpo_convert(files, "", "", "C++17");
     const JpoConverted c03 = jpo_convert(files);
@@ -1573,7 +1560,7 @@ CB_TEST("java.cpp17.inside_the_transpiler_beside_cpp03", [] {
     CB_CHECK(jpo_has(t17, "[&]() ->"));               // the switch expression
     CB_CHECK(jpo_has(t17, "auto* t = new Tally"));
     CB_CHECK(!jpo_has(t17, "J2X-GAP") && !jpo_has(t03, "J2X-GAP"));   // cpp03 has it too, desugared
-    if (!jpo_tool_runs("g++", "--version")) return;
+    jpo_need_gxx();
     const stdfs::path out = c17.out->path();
     const std::string failed = jpo_gxx({"-std=c++17", "-fsyntax-only", "-w", "-iquote", fs::to_text(out), fs::to_text(out / "Tally.cpp")}, out);
     CB_CHECK_EQ(failed, std::string());

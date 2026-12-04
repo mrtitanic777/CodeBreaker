@@ -341,8 +341,7 @@ CB_TEST("exact.mspascal.registered_as_a_plugin_and_as_the_joiner_reads_it", [] {
 
 // With the real kit and the real executive: the 3.11 compiler compiles a small program, and its procedures come out named.
 CB_TEST("exact.mspascal.the_real_compiler", [] {
-    const auto kit = cfs::get_env("CB_KIT_MSPASCAL");
-    if (!kit) return;   // (not set up: nothing to run)
+    const std::string kit = cb::testing::opt_in("CB_KIT_MSPASCAL", "the folder of the Microsoft Pascal 3.11 kit");
     CB_WINDOWS_ONLY("the DOS executive is built on Windows only");
     const auto unicorn = cfs::get_env("CB_UNICORN_DLL");
     const auto executive = cb::exact::emu::dos::Executive::load(unicorn ? cfs::from_text(*unicorn) : cb::testing::data_path("third_party/bin/unicorn.dll"));

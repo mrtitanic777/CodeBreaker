@@ -18,6 +18,7 @@
 #include "formats/ne.hpp"
 #include "formats/pe.hpp"
 #include "formats/pe_functions.hpp"
+#include "formats/read.hpp"
 #include "platforms/decoder.hpp"
 
 namespace cb::compare::versions {
@@ -351,7 +352,8 @@ Side load_pe(const std::filesystem::path& path) {
     const std::int64_t low = static_cast<std::int64_t>(image.header().image_base);
     std::int64_t span_max = 0;
     for (const formats::pe::Section& s : image.sections())
-        span_max = std::max<std::int64_t>(span_max, static_cast<std::int64_t>(s.virtual_address) + std::max(s.virtual_size, s.raw_size));
+        span_max = std::max<std::int64_t>(span_max, static_cast<std::int64_t>(s.virtual_address) + static_cast<std::int64_t>(formats::section_bytes(std::max(s.virtual_size, s.raw_size))));
+    span_max = std::min<std::int64_t>(span_max, static_cast<std::int64_t>(formats::kMaxClaimedBytes));   // (the table below has a bit an address)
     const std::int64_t high = low + span_max;
     std::vector<bool> relocated(static_cast<std::size_t>(span_max) + 4, false);   // by address - image base
     for (std::uint64_t rva : image.base_relocs())

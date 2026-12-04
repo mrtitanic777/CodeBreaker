@@ -138,8 +138,8 @@ CB_TEST("exact.plm86.registered_as_a_plugin_by_the_name_the_profile_gives", [] {
 
 // With the real kit: a small module compiles to an OMF-86 object; one with an error does not, and the console says why.
 CB_TEST("exact.plm86.the_real_compiler", [] {
-    const auto kit = cfs::get_env("CB_KIT_INTELPLM86");
-    if (!kit || !stdfs::is_directory(cfs::from_text(*kit))) return;   // (not set up: nothing to run)
+    const std::string kit = cb::testing::opt_in("CB_KIT_INTELPLM86", "the folder of the Intel PL/M-86 kit");
+    cb::testing::require(cfs::from_text(kit), "the Intel PL/M-86 kit");
     cfs::ScopedTempDir dir("cbplm86real");
     tc::Locations locations;
     locations.profiles = cb::testing::data_path("../config/exact/toolchains");

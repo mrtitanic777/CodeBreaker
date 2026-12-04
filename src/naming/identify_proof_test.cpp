@@ -20,8 +20,7 @@
 namespace stdfs = std::filesystem;
 
 CB_TEST("symbols.proof.run_the_commands_listed_in_the_work_folder", [] {
-    const std::optional<std::string> work = cb::fs::get_env("CB_PROOF_WORK");
-    if (!work) return;
+    const std::optional<std::string> work = cb::testing::opt_in("CB_PROOF_WORK", "the work folder of listed commands");
     const stdfs::path dir = cb::fs::from_text(*work);
     const cb::config::Config& config = cb::config::current();
     cb::base::FormatProbes probes;

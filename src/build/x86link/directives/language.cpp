@@ -8,6 +8,7 @@
 #include "build/x86link/directives/common.hpp"
 #include "build/x86link/directives/cmdline.h"
 #include "build/x86link/base/linkutil.h"
+#include "build/tool_folder.hpp"
 #include "build/x86link/messages/msg.h"
 #include "pathgrp2.h"
 #include "wdirent.h"
@@ -71,7 +72,7 @@ bool wildcard(Link& link, Handler handler, Want want) {
     }
     if (!wild) return handler(link);
     const std::string pattern = r.str();
-    DIR* dir = opendir(pattern.c_str());
+    DIR* dir = opendir(cb::build::tool_folder::resolve(pattern.c_str()).c_str());   // (the names it gives stay as the pattern has them)
     if (dir == nullptr) return handler(link);
     pgroup2 pg;
     _splitpath2(pattern.c_str(), pg.buffer, &pg.drive, &pg.dir, nullptr, nullptr);

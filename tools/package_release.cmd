@@ -36,6 +36,13 @@ copy /y "%ROOT%\NOTICE" "%OUT%\bin\NOTICE.txt" >nul || exit /b 1
 mkdir "%OUT%\src\third_party\bin" 2>nul
 copy /y "%ROOT%\src\third_party\bin\*" "%OUT%\src\third_party\bin\" >nul || exit /b 1
 if not exist "%OUT%\src\CMakeLists.txt" (echo the package has no source& exit /b 1)
+rem the archived source must configure without the tests it leaves out: configure only, in a folder under work\, removed afterwards
+set CHK=%ROOT%\work\package-configure-check
+if exist "%CHK%" rmdir /s /q "%CHK%"
+cmake -S "%OUT%\src" -B "%CHK%" -G Ninja >"%REL%\configure-check.log" 2>&1
+if errorlevel 1 (type "%REL%\configure-check.log"& rmdir /s /q "%CHK%" 2>nul& echo the package's source does not configure& exit /b 1)
+rmdir /s /q "%CHK%"
+del /q "%REL%\configure-check.log"
 for %%D in (src\recompile\x360 docs\x360) do if exist "%OUT%\%%D\*" (dir /a-d /b /s "%OUT%\%%D" >nul 2>&1 && (echo %%D must not be in the package& exit /b 1))
 
 rem the folders the archive left empty (testdata\ and tests\ whose files were all left out)

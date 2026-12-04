@@ -181,10 +181,9 @@ CB_TEST("verify.scoreboard16.arguments", [] {
 // With CB_OPENWATCOM set the tool is run: two functions compiled together, a file that does not compile and is then taken
 // a function at a time, and the whole board of a module with a fake Microsoft C beside it.
 CB_TEST("verify.scoreboard16.openwatcom_for_real", [] {
-    const auto root = cb::fs::get_env("CB_OPENWATCOM");
-    if (!root) return;   // (not set up: nothing to run)
+    const std::optional<std::string> root = cb::testing::opt_in("CB_OPENWATCOM", "the OpenWatcom tree");
     const cb::toolchain::watcom::OpenWatcom ow{cb::fs::from_text(*root)};
-    if (ow.cc(cb::toolchain::watcom::Target::Win16).empty()) return;
+    if (ow.cc(cb::toolchain::watcom::Target::Win16).empty()) throw cb::testing::Skipped("needs the OpenWatcom 16-bit compiler");
     const std::map<std::string, std::string> texts = {
         {"add1", "int add1(int a) { return a + 1; }"},
         {"twice", "int twice(int a) { return a + a; }"},

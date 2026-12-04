@@ -32,7 +32,10 @@ for %%f in (Sample Sample64) do "%W%\oracle\out\MetadataDump.exe" "%HERE%inputs\
 for %%f in (Sample Sample64) do "%W%\tsdump\out\TypeSystemDump.exe" "%HERE%inputs\%%f.dll" > "%HERE%golden\%%f.typesystem.txt" || exit /b 1
 for %%f in (Sample Sample64) do "%W%\dcdump\out\DecompilerDump.exe" ilast "%HERE%inputs\%%f.dll" > "%HERE%golden\%%f.ilast.txt" || exit /b 1
 for %%f in (Sample Sample64) do ilspycmd -il "%HERE%inputs\%%f.dll" > "%HERE%golden\%%f.il.txt" 2>nul || exit /b 1
+rem (the categories of the runtime ilspycmd 11.0 runs on, .NET 10: which characters it escapes follows them)
+set DOTNET_ROLL_FORWARD=LatestMajor
 "%W%\nettext\out\NetText.exe" categories "%HERE%..\decompiler\util\char_categories.inc" || exit /b 1
+set DOTNET_ROLL_FORWARD=
 "%W%\nettext\out\NetText.exe" numbers "%HERE%golden\numbers.txt" || exit /b 1
 rmdir /s /q "%W%"
 echo testdata rebuilt

@@ -74,23 +74,22 @@ std::vector<cf::Result> conform(const std::vector<std::string>& constructs, cons
 }  // namespace
 
 CB_TEST("translate.vbnet_l2.dump_the_corpus", [] {
-    const auto dir = cb::fs::get_env("CB_VB_DUMP");
-    if (!dir) return;
-    cb::fs::make_dirs(cb::fs::from_text(*dir));
+    const std::string dir = cb::testing::opt_in("CB_VB_DUMP", "the folder to write the corpus to");
+    cb::fs::make_dirs(cb::fs::from_text(dir));
     for (const Json& c : cb::json::load(cb::testing::data_path("translate/testdata/conform/index.json"))) {
         const std::string lang = c["lang"], name = c["name"];
         const Written w = write(lang, name);
-        cb::fs::write_text(cb::fs::from_text(*dir) / (lang + "_" + name + ".txt"), w.ok ? w.text : "declined: " + w.why + "\n");
+        cb::fs::write_text(cb::fs::from_text(dir) / (lang + "_" + name + ".txt"), w.ok ? w.text : "declined: " + w.why + "\n");
     }
 });
 
 CB_TEST("translate.vbnet_l2.conform_the_whole_corpus", [] {
-    if (!cb::fs::get_env("CB_VB_CONFORM")) return;
+    cb::testing::opt_in("CB_VB_CONFORM", "any value, to run the whole corpus through the reference");
     for (const cf::Result& r : conform({}, {})) std::cout << r.case_id << ": " << cf::word(r.verdict) << " " << r.detail.substr(0, 300) << "\n";
 });
 
 CB_TEST("translate.vbnet_l2.programs_it_writes_build_with_vbc_and_print_what_the_reference_prints", [] {
-    if (!cf::missing_tool("dotnet").empty()) return;   // (no .NET SDK on this machine: the suite would say skipped)
+    if (const std::string missing = cf::missing_tool("dotnet"); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const std::pair<const char*, const char*> cases[] = {{"inheritance", "java"}, {"structs_by_value", "csharp"}, {"virtual_dispatch", "csharp"}, {"nested_static", "csharp"}};
     for (const auto& [construct, lang] : cases) {
         const std::vector<cf::Result> r = conform({construct}, {lang});

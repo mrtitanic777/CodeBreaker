@@ -60,7 +60,8 @@ std::vector<std::pair<Va, Va>> cl_aligned_pointers(const Image& image) {
     const Va lo = spans.front().va, hi = spans.back().va + static_cast<Va>(spans.back().data.size());
     for (const Span& s : spans) {
         if (s.executable || cl_is_file_section(s.name, true)) continue;
-        for (Va off = 0; off < s.initialised - 3; off += 4) {
+        const Va held = std::min<Va>(s.initialised, static_cast<Va>(s.data.size()));   // (what the file holds cannot be more than the span)
+        for (Va off = 0; off < held - 3; off += 4) {
             const Va v = cl_le32(s.data, static_cast<std::size_t>(off));
             if (lo <= v && v < hi) out.emplace_back(s.va + off, v);
         }
@@ -344,7 +345,7 @@ std::vector<MessageMap> find_message_maps(const Image& image, std::span<const Vt
     Va skip = -1;
     for (const Span& s : image.spans()) {
         if (s.executable || cl_is_file_section(s.name, true)) continue;
-        const Va base = s.va, held = s.initialised;
+        const Va base = s.va, held = std::min<Va>(s.initialised, static_cast<Va>(s.data.size()));
         Va off = 0;
         while (off + 48 <= held) {
             if (base + off < skip || !functions.contains(cl_le32(s.data, static_cast<std::size_t>(off + 20)))) {
@@ -582,7 +583,7 @@ std::vector<CxxTable> find_cxx_tables(const Image& image) {
     auto inside = [&](Va v) { return lo <= v && v < hi; };
     for (const Span& s : spans) {
         if (cl_is_file_section(s.name, false)) continue;
-        const Va base = s.va, held = s.initialised;
+        const Va base = s.va, held = std::min<Va>(s.initialised, static_cast<Va>(s.data.size()));
         for (const std::int64_t magic : {0x19930520LL, 0x19930521LL, 0x19930522LL}) {
             const std::uint8_t pattern[4] = {static_cast<std::uint8_t>(magic), static_cast<std::uint8_t>(magic >> 8), static_cast<std::uint8_t>(magic >> 16),
                                              static_cast<std::uint8_t>(magic >> 24)};

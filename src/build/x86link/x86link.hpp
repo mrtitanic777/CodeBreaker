@@ -7,8 +7,8 @@
 // It behaves as wlink.exe given the same arguments, in the same working folder, with the same environment: the same files
 // written, the same messages (banner and notes on stdout, warnings and errors on stderr, as wlink.exe's driver splits them)
 // and the same exit code (0, or 1). `environment` overrides variables for the run (WATCOM, LIB, ...); the rest are the
-// process's. wlink keeps its state in globals and works in the process's current folder, so links run one at a time (a
-// lock), each in its folder. Windows only for now (wlink's file layer is Win32); elsewhere available() is false.
+// process's. wlink keeps its state in globals, so links run one at a time (a lock); its file layer opens every relative
+// name in `folder` (build/tool_folder.hpp) and the process's working folder is never moved. Windows only for now (wlink's file layer is Win32); elsewhere available() is false.
 #pragma once
 
 #include <filesystem>

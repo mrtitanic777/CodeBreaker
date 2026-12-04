@@ -1,0 +1,11 @@
+exit: 1
+--- stdout
+Open Watcom C x86 32-bit Optimizing Compiler
+<~>
+Copyright (c) 2002-2026 The Open Watcom Contributors. All Rights Reserved.
+Portions Copyright (c) 1984-2002 Sybase, Inc. All Rights Reserved.
+Source code is available under the Sybase Open Watcom Public License.
+See https://github.com/open-watcom/open-watcom-v2#readme for details.
+--- files
+--- stderr (not compared)
+Error! Unable to open '<work>/no_such_file.c'

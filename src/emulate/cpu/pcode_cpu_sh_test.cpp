@@ -183,7 +183,7 @@ CB_TEST("emulate.pcode_cpu.the_dreamcast_lane_runs_homebrew_the_same_on_both_cor
     std::filesystem::path root = testing::beside_checkout("homebrew-samples");
     if (!std::filesystem::exists(root)) root = testing::beside_checkout("test-inputs/homebrew-samples");
     const std::filesystem::path program_file = root / "dreamcast" / "openmenu-1.3.0" / "1ST_READ.BIN";
-    if (!std::filesystem::is_regular_file(program_file)) return;
+    testing::require(program_file, "the OpenMenu 1ST_READ.BIN in the homebrew samples");
     fs::ScopedTempDir dir("cb_pcode_dc_samples");
     const Bytes on_disc = fs::read_file(program_file);
     const Bytes program = formats::dreamcast::looks_scrambled(on_disc) ? formats::dreamcast::descramble(on_disc) : on_disc;

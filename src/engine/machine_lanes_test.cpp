@@ -148,8 +148,7 @@ CB_TEST("engine.machine_lanes.the_lane_kit_has_a_registered_machine_like_one_of_
     try {
         config = config::Config::load(config::current().main_checkout());
     } catch (const Error&) {
-        std::cout << "no settings: the table alone was tested\n";
-        return;
+        throw cb::testing::Skipped("needs the checkout's configuration");
     }
     fs::ScopedTempDir state("cb-machine-lanes");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));

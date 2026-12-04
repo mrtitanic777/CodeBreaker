@@ -16,7 +16,7 @@ namespace stdfs = std::filesystem;
 CB_TEST("exact.emu.native_dos_executive.a_session_runs_a_program_from_its_drive_and_writes_its_output", [] {
     CB_WINDOWS_ONLY("the DOS executive is built on Windows only");
     const exact::emu::NativeDosExecutive dos(config::current());
-    if (!dos.available()) return;
+    if (!dos.available()) throw testing::Skipped("needs the DOS executive (unicorn)");
     fs::ScopedTempDir tools("nde_tools"), work("nde_work");
     fs::write_file(tools.path() / "HELLO.EXE", fs::read_file(testing::data_path("port/testdata/verify/hello.exe")));
     const toolchain::NativeDosRunner runner(dos);
@@ -38,10 +38,10 @@ CB_TEST("exact.emu.native_dos_executive.microsoft_c_6_makes_the_object_dosbox_ma
     CB_WINDOWS_ONLY("the DOS executive is built on Windows only");
     const config::Config& config = config::current();
     const auto msc6 = config.path("msc6");
-    std::error_code ec;
-    if (!msc6 || !stdfs::is_regular_file(*msc6 / "BIN" / "CL.EXE", ec)) return;
+    if (!msc6) throw testing::Skipped("needs Microsoft C 6 (the msc6 setting)");
+    testing::require(*msc6 / "BIN" / "CL.EXE", "Microsoft C 6's CL.EXE");
     const exact::emu::NativeDosExecutive dos(config);
-    if (!dos.available()) return;
+    if (!dos.available()) throw testing::Skipped("needs the DOS executive (unicorn)");
     fs::ScopedTempDir work("nde_native");
     toolchain::DosRunSpec spec;
     spec.mounts = {{"c", *msc6}, {"d", work.path()}};
@@ -65,10 +65,10 @@ CB_TEST("exact.emu.native_dos_executive.visual_cpp_1_52_makes_the_object_dosbox_
     CB_WINDOWS_ONLY("the DOS executive is built on Windows only");
     const config::Config& config = config::current();
     const auto msvc = config.path("msvc152");
-    std::error_code ec;
-    if (!msvc || !stdfs::is_regular_file(*msvc / "BIN" / "CL.EXE", ec)) return;
+    if (!msvc) throw testing::Skipped("needs Visual C++ 1.52 (the msvc152 setting)");
+    testing::require(*msvc / "BIN" / "CL.EXE", "Visual C++ 1.52's CL.EXE");
     const exact::emu::NativeDosExecutive dos(config);
-    if (!dos.available()) return;
+    if (!dos.available()) throw testing::Skipped("needs the DOS executive (unicorn)");
     fs::ScopedTempDir work("nde_vc_native");
     toolchain::DosRunSpec spec;
     spec.mounts = {{"c", *msvc}, {"d", work.path()}};

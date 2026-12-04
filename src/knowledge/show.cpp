@@ -105,8 +105,14 @@ Outcome run(Base& base, std::span<const std::string> args_in) {
     if (args.size() <= 1) {   // every kind, of one platform or of all
         std::optional<std::string> want;
         if (!args.empty()) want = base.platform(args[0]);
+        const std::vector<KindRow> rows = base.kinds(want ? std::optional<std::string_view>(*want) : std::nullopt);
+        if (want && rows.empty()) {   // (a name that is no platform the base holds: said, not the whole base listed)
+            say(std::format("nothing known: {} (a platform, or a lane's name for one)", args[0]));
+            out.exit_code = 1;
+            return out;
+        }
         say(base.path());
-        for (const KindRow& row : base.kinds(want ? std::optional<std::string_view>(*want) : std::nullopt)) say(kind_line(row));
+        for (const KindRow& row : rows) say(kind_line(row));
         const SharedBodies bodies = base.shared_bodies();
         say(std::format("  (bodies) {} recorded, {} distinct, {} in two or more modules", bodies.recorded, bodies.distinct,
                         bodies.in_several_modules));

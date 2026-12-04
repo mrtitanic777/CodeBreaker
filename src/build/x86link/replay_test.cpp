@@ -18,13 +18,11 @@ CB_TEST("x86link.replay.every_captured_link_is_the_same_in_process", [] {
     const stdfs::path corpus = cb::testing::local_input("x86link/gate");
     std::error_code ec;
     if (!stdfs::is_directory(corpus, ec)) {
-        std::cout << "SKIP no captured links (" << cb::fs::to_text(corpus) << ")\n";
-        return;
+        throw cb::testing::Skipped("needs captured links (" + cb::fs::to_text(corpus) + ")");
     }
     const stdfs::path watcom = cb::testing::data_path("../toolchains/openwatcom/rel");
     if (!stdfs::is_regular_file(watcom / "binnt64" / "wlink.lnk", ec)) {
-        std::cout << "SKIP no OpenWatcom (" << cb::fs::to_text(watcom) << ")\n";
-        return;
+        throw cb::testing::Skipped("needs OpenWatcom (" + cb::fs::to_text(watcom) + ")");
     }
     const stdfs::path scratch = cb::testing::data_path("../work/x86link-replay");
     const auto outcomes = xl::replay::all(corpus, scratch, stdfs::absolute(watcom).lexically_normal());
@@ -51,13 +49,11 @@ CB_TEST("x86link.replay.the_directive_corpus_is_the_same_but_the_known_cases", [
     const stdfs::path corpus = cb::testing::local_input("x86link/directives");
     std::error_code ec;
     if (!stdfs::is_directory(corpus, ec)) {
-        std::cout << "SKIP no directive corpus (" << cb::fs::to_text(corpus) << ")\n";
-        return;
+        throw cb::testing::Skipped("needs directive corpus (" + cb::fs::to_text(corpus) + ")");
     }
     const stdfs::path watcom = cb::testing::data_path("../toolchains/openwatcom/rel");
     if (!stdfs::is_regular_file(watcom / "binnt64" / "wlink.lnk", ec)) {
-        std::cout << "SKIP no OpenWatcom (" << cb::fs::to_text(watcom) << ")\n";
-        return;
+        throw cb::testing::Skipped("needs OpenWatcom (" + cb::fs::to_text(watcom) + ")");
     }
     std::set<std::string> known;
     const std::string known_text = cb::fs::read_text(cb::testing::data_path("build/x86link/testdata/directives_known.txt"));

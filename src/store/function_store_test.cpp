@@ -396,3 +396,14 @@ CB_TEST("store.function_store.read_only_stores_read_and_never_write", [] {
     CB_CHECK_EQ(ro.candidates("m", "p").size(), 1u);   // and nothing was written
     CB_CHECK(ro.candidates("other", "p").empty());     // a module with no database reads as empty
 });
+
+CB_TEST("store.function_store.module_name_stays_in_folder", [] {
+    Fixture fx;
+    FunctionStore store = fx.open();
+    CB_CHECK_THROWS_AS(UsageError, store.database_path("../escape"));
+    CB_CHECK_THROWS_AS(UsageError, store.database_path("a/b"));
+    CB_CHECK_THROWS_AS(UsageError, store.database_path("C:evil"));
+    CB_CHECK_THROWS_AS(UsageError, store.add_functions("..\\escape", std::vector<std::string>{"1:10"}));
+    CB_CHECK(!stdfs::exists(fx.tmp.path() / "escape.sqlite"));
+    CB_CHECK_EQ(store.database_path("kernel32.dll").parent_path().string(), fx.folder().string());
+});

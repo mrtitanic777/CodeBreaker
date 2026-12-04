@@ -1,0 +1,8 @@
+exit: 0
+--- stdout
+| program | lowers | writes | compiles | agrees | detail |
+|---|---|---|---|---|---|
+| Generators | yes | yes | yes | yes |  |
+1 of 1 programs agree
+--- files
+--- stderr (not compared)

@@ -442,8 +442,7 @@ CB_TEST("xna.mgfx.parameters_that_do_not_fit", [] {
 //     error until something read after it; here it is a TruncatedError at the skip (54 cases).
 //   * a vector parameter without `columns` was an error in the reference; here it has 0 columns (31 cases).
 CB_TEST("xna.mgfx.replays_the_reference_cases", [] {
-    const auto dir = cb::fs::get_env("CB_XNA_MGFX_HARNESS");
-    if (!dir) return;
+    const std::optional<std::string> dir = cb::testing::opt_in("CB_XNA_MGFX_HARNESS", "a folder holding the reference cases (cases.txt, expected.txt)");
     const std::string cases = cb::fs::read_text(std::filesystem::path(*dir) / "cases.txt");
     const std::string expected = cb::fs::read_text(std::filesystem::path(*dir) / "expected.txt");
     std::map<std::string, std::size_t> kinds;

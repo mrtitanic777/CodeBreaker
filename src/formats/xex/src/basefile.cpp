@@ -12,6 +12,10 @@
 namespace xex {
 
 namespace {
+// The largest image a header may claim: the console has 512 MB of memory, so no title's image is bigger. (This
+// library stands alone, so it has its own limit; formats/read.hpp's kMaxClaimedBytes is the other formats'.)
+constexpr size_t kMaxImageBytes = size_t(512) << 20;
+
 uint32_t be32(const uint8_t* p) {
     return (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) |
            (uint32_t(p[2]) << 8) | p[3];
@@ -41,6 +45,8 @@ static std::vector<uint8_t> reconstruct_with_kek(const XexFile& x, const uint8_t
     }
 
     const uint32_t image_size = x.security().image_size;
+    if (image_size > kMaxImageBytes)
+        throw std::runtime_error("basefile: the image size " + std::to_string(image_size) + " is more than any title has");
     uint16_t comp = x.compression_type().value_or(kCompNone);
 
     // 2a. Normal (LZX) compression: strip block/chunk framing, then LZX-decode.
@@ -68,6 +74,9 @@ static std::vector<uint8_t> reconstruct_with_kek(const XexFile& x, const uint8_t
             p += block_size;
             block_size = next_size;
         }
+        // LZX at its best expands about 1,000 times; a header that claims more than that is damaged
+        if (image_size > uint64_t(stream.size()) * 4096 + (1u << 16))
+            throw std::runtime_error("basefile: the image size is more than the compressed data can expand to");
         return compress::lzx_decompress(stream.data(), stream.size(),
                                         image_size, x.comp_window_size());
     }
@@ -82,7 +91,7 @@ static std::vector<uint8_t> reconstruct_with_kek(const XexFile& x, const uint8_t
         uint32_t info_size = hdr.u32(o);
         uint32_t nblocks = info_size >= 8 ? (info_size - 8) / 8 : 0;
         std::vector<uint8_t> image;
-        image.reserve(image_size);
+        image.reserve(std::min<size_t>(image_size, work.size() + (1u << 20)));
         size_t pos = 0;
         for (uint32_t i = 0; i < nblocks; ++i) {
             uint32_t data_size = hdr.u32(o + 8 + size_t(i) * 8);
@@ -90,6 +99,8 @@ static std::vector<uint8_t> reconstruct_with_kek(const XexFile& x, const uint8_t
             if (pos + data_size > work.size()) data_size = uint32_t(work.size() - pos);
             image.insert(image.end(), work.begin() + pos, work.begin() + pos + data_size);
             pos += data_size;
+            if (zero_size > kMaxImageBytes - std::min<size_t>(image.size(), kMaxImageBytes))
+                throw std::runtime_error("basefile: the zero runs make an image larger than any title has");
             image.insert(image.end(), zero_size, 0);
         }
         if (image.size() < image_size) image.resize(image_size, 0);

@@ -53,7 +53,7 @@ private:
 };
 
 // .NET's culture-sensitive string comparison (en-US, ICU), which upstream's OrderBy/ThenByDescending on namespace names sorts by.
-using util::culture_compare;
+using util::ilspycmd_compare;
 
 // Finds the namespaces the types the tree refers to are in.
 class FindRequiredImports final : public DepthFirstAstVisitor {
@@ -332,7 +332,7 @@ void IntroduceUsingDeclarations::run(AstNode* root_node, TransformContext& conte
             bool a_system = a.starts_with("System");
             bool b_system = b.starts_with("System");
             if (a_system != b_system) return !a_system;
-            return culture_compare(a, b) > 0;
+            return ilspycmd_compare(a, b) > 0;
         });
         for (const std::string& ns : sorted_imports) {
             assert(context.required_namespaces_superset().contains(ns));

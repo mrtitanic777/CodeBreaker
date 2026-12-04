@@ -25,7 +25,7 @@ auto console(std::string_view platform) {
 template <class Writer>
 void rebuild(std::string_view relative, std::size_t functions_at_least, Writer&& writer) {
     const auto file = sample(relative);
-    if (!file) return;   // (not on this machine)
+    if (!file) throw cb::testing::Skipped("needs the homebrew sample " + std::string(relative));
     fs::ScopedTempDir dir("cb_homebrew");
     const image_writer::Written r = writer(*file, dir.path());
     CB_CHECK_EQ(r.notes.empty() ? std::string(relative) : r.notes.front(), std::string(relative));   // (why it did not rebuild, when it did not)
@@ -38,7 +38,7 @@ void rebuild(std::string_view relative, std::size_t functions_at_least, Writer&&
 // on CI (which has no copy) or when CB_HOMEBREW_SAMPLES=none says to go without it.
 CB_TEST("source.writers.homebrew.samples_are_here", [] {
     const auto env = fs::get_env("CB_HOMEBREW_SAMPLES");
-    if (fs::get_env("GITHUB_ACTIONS") || (env && *env == "none")) return;
+    if (fs::get_env("GITHUB_ACTIONS") || (env && *env == "none")) throw cb::testing::Skipped("no homebrew corpus is expected here (GITHUB_ACTIONS, or CB_HOMEBREW_SAMPLES=none)");
     CB_CHECK(sample("sms-peterlemon/HelloWorld.sms").has_value());
 });
 

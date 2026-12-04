@@ -227,6 +227,15 @@ CB_TEST("formats.upx.nrv2d_nrv2e_and_lzma_unpack_to_the_same_program", [] {
     CB_CHECK_THROWS_AS(cb::FormatError, (void)upx::nrv_decompress(ByteView{}, 0, upx::kLzma));
 });
 
+CB_TEST("formats.upx.a_size_no_file_holds_is_refused_before_it_is_reserved", [] {
+    try {
+        (void)upx::nrv2b_decompress(Bytes(8, 0), std::size_t{1} << 31);
+        CB_CHECK(false);
+    } catch (const cb::FormatError& e) {
+        CB_CHECK(std::string_view(e.what()).find("more than any real file") != std::string_view::npos);
+    }
+});
+
 CB_TEST("formats.upx.a_damaged_stream_is_refused", [] {
     Bytes file = packed();
     const auto h = upx::find_pack_header(file);

@@ -13,13 +13,15 @@ namespace kit = cb::translate::backends::c_native_kit;
 namespace go = cb::translate::backends::go;
 namespace stdfs = std::filesystem;
 
-bool gct_can_run() {
+// Counts the test as skipped when Go and clang are not both here.
+void gct_need() {
     std::error_code ec;
-    return go::find_go().has_value() && kit::clang().has_value() && (kit::clang()->is_relative() || stdfs::exists(*kit::clang(), ec));
+    const bool can_run = go::find_go().has_value() && kit::clang().has_value() && (kit::clang()->is_relative() || stdfs::exists(*kit::clang(), ec));
+    if (!can_run) throw cb::testing::Skipped("needs Go and clang");
 }
 
 void gct_agrees(const std::string& name) {
-    if (!gct_can_run()) return;
+    gct_need();
     const stdfs::path work = kit::work_dir("go-c-" + name);
     const kit::Run ref = kit::reference(name, work);
     CB_CHECK(ref.ok);
@@ -45,7 +47,7 @@ void gct_agrees(const std::string& name) {
 }
 
 void gct_refuses(const std::string& name, const std::string& reason) {
-    if (!gct_can_run()) return;
+    gct_need();
     cb::Arena arena;
     std::vector<cb::translate::ir::Node*> units = {kit::lower(arena, name)};
     const stdfs::path work = kit::work_dir("go-c-" + name);
@@ -60,7 +62,7 @@ void gct_refuses(const std::string& name, const std::string& reason) {
 }  // namespace
 
 CB_TEST("translate.go_c.the_c_front_end_unit_is_the_c_rule_set", [] {
-    if (!gct_can_run()) return;
+    gct_need();
     cb::Arena arena;
     std::vector<cb::translate::ir::Node*> units = {kit::lower(arena, "hello")};
     CB_CHECK_EQ(go::source_language(units), "c");

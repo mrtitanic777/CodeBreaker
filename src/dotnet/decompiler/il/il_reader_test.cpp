@@ -48,9 +48,8 @@ CB_TEST("dotnet.decompiler.il.pe32plus_matches_ilspy", [] { check_il_ast(testdat
 
 // ad hoc: CB_DN_IL_IN=<assembly> CB_DN_IL_OUT=<text> writes our dump of any assembly (references not resolved)
 CB_TEST("dotnet.decompiler.il.wip_dump", [] {
-    const auto in = fs::get_env("CB_DN_IL_IN");
-    const auto out = fs::get_env("CB_DN_IL_OUT");
-    if (!in || !out) return;
+    const std::optional<std::string> in = cb::testing::opt_in("CB_DN_IL_IN", "an assembly to dump (ad hoc)");
+    const std::optional<std::string> out = cb::testing::opt_in("CB_DN_IL_OUT", "the file the dump is written to");
     const std::shared_ptr<metadata::PEFile> module = metadata::PEFile::open(std::filesystem::path(*in));
     NoReferences resolver;
     const typesystem::DecompilerTypeSystem ts(module, resolver);

@@ -308,8 +308,8 @@ CB_TEST("exact.xenix_c.registered_as_a_plugin_by_the_name_the_profile_gives", []
 
 // With the real kit: both variants compile a small C file, the microsoft one with its patches and rules.
 CB_TEST("exact.xenix_c.the_real_compiler", [] {
-    const auto kit = cfs::get_env("CB_KIT_XENIX86");
-    if (!kit || !stdfs::is_directory(cfs::from_text(*kit))) return;   // (not set up: nothing to run)
+    const std::string kit = cb::testing::opt_in("CB_KIT_XENIX86", "the folder of the Xenix 8086 C kit");
+    cb::testing::require(cfs::from_text(kit), "the Xenix 8086 C kit");
     cfs::ScopedTempDir dir("cbxenixreal");
     tc::Locations locations;
     locations.profiles = cb::testing::data_path("../config/exact/toolchains");

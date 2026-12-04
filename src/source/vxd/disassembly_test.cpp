@@ -314,8 +314,7 @@ CB_TEST("source.vxd.disassembly.files_and_commands", [] {
 // CB_VXD_DISASSEMBLY_HARNESS=<folder of the recording> (its expected.txt names the drivers by their corpus path). The old
 // C++ port's time for the same 273 recoveries, measured by that harness on the same machine, is 19.4 s (rc_run.log, `disasm`).
 CB_TEST("source.vxd.disassembly.agrees_with_its_harness", [] {
-    const auto folder = cb::fs::get_env("CB_VXD_DISASSEMBLY_HARNESS");
-    if (!folder) return;
+    const std::optional<std::string> folder = cb::testing::opt_in("CB_VXD_DISASSEMBLY_HARNESS", "the folder of the disassembly harness recording");
     std::istringstream in(cb::fs::read_text(std::filesystem::path(*folder) / "expected.txt"));
     std::size_t compared = 0, differ = 0;
     std::string first;

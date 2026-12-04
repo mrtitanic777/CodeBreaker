@@ -305,15 +305,14 @@ CB_TEST("translate.native_l2.module_entries", [] {
 // recorded. Run before a back end moves, it says the recording is an oracle (the library answers the same thing twice); run after, it
 // holds the moved back end to it (docs/design/engines.md, item 1). Without CB_L2_REPLAY there is nothing to replay.
 CB_TEST("translate.native_l2.a_recording_replays_answer_for_answer", [] {
-    const std::optional<std::string> folder = cb::fs::get_env("CB_L2_REPLAY");
-    if (!folder || folder->empty()) return;
+    const std::string folder = cb::testing::opt_in("CB_L2_REPLAY", "the folder of recorded library calls");
     const nl::Library* lib = library();
     CB_CHECK(lib != nullptr);
     if (lib == nullptr) return;
     std::size_t calls = 0, same = 0;
     std::map<std::string, std::size_t> differing;
     std::string first;
-    for (const auto& entry : std::filesystem::directory_iterator(cb::fs::from_text(*folder))) {
+    for (const auto& entry : std::filesystem::directory_iterator(cb::fs::from_text(folder))) {
         if (entry.path().extension() != ".jsonl") continue;
         std::ifstream in(entry.path(), std::ios::binary);
         std::string line;

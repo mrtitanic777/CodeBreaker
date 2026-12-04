@@ -92,7 +92,7 @@ CB_TEST("source.readable.calls_are_read_with_their_arguments", [] {
 
 CB_TEST("source.readable.constants", [] {
     Machine m;
-    if (!m.sdk) return;
+    if (!m.sdk) throw cb::testing::Skipped("needs the OpenWatcom and period SDK headers");
     const source::readable::Sdk& c = *m.sdk;
     CB_CHECK_EQ(c.constant("MessageBoxA", "uType", 0x24).value_or("-"), "MB_ICONQUESTION | MB_YESNO");
     CB_CHECK_EQ(c.constant("LocalAlloc", "uFlags", 0x40).value_or("-"), "LMEM_ZEROINIT");
@@ -107,7 +107,7 @@ CB_TEST("source.readable.constants", [] {
 
 CB_TEST("source.readable.one_function", [] {
     Machine m;
-    if (!m.sdk) return;
+    if (!m.sdk) throw cb::testing::Skipped("needs the OpenWatcom and period SDK headers");
     translate::l2::Made stored("m", "extern int4 pcRam10094;");
     stored.add("sub_1", std::string(kSample));
     const auto pass = source::readable::make_pass(*m.sdk, stored, strings_at({{0x1000, "DllGetVersion"}}));
@@ -129,7 +129,7 @@ CB_TEST("source.readable.one_function", [] {
 
 CB_TEST("source.readable.comparisons_fields_and_strings", [] {
     Machine m;
-    if (!m.sdk) return;
+    if (!m.sdk) throw cb::testing::Skipped("needs the OpenWatcom and period SDK headers");
     translate::l2::Made stored("m", "");
     stored.add("w", std::string(kWindowProc));
     const auto pass = source::readable::make_pass(*m.sdk, stored, strings_at({{0x1000, "%s = %ld"}, {0x2000, "count"}}));
@@ -146,11 +146,12 @@ CB_TEST("source.readable.comparisons_fields_and_strings", [] {
 // CB_READABLE_PROOF="<function text file>;<out file>" writes the pass over that function (the first of a one-function module), for a comparison with the
 // recorded output on a real function; the strings of the module are not known there.
 CB_TEST("source.readable.proof", [] {
-    const std::optional<std::string> proof = fs::get_env("CB_READABLE_PROOF");
-    if (!proof || proof->empty()) return;
+    const std::optional<std::string> proof = cb::testing::opt_in("CB_READABLE_PROOF", "a function text file and an out file, separated by ;");
     const std::vector<std::string_view> files = text::split(*proof, ';');
     Machine m;
-    if (!m.sdk || files.size() != 2) return;
+    if (!m.sdk) throw cb::testing::Skipped("needs the OpenWatcom and period SDK headers");
+    CB_CHECK_EQ(files.size(), std::size_t{2});
+    if (files.size() != 2) return;
     const auto started = std::chrono::steady_clock::now();
     translate::l2::Made stored("m", "");
     stored.add("f", fs::read_text(fs::from_text(std::string(files[0]))));

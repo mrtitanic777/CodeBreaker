@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <format>
 #include <mutex>
 #include <set>
 #include <unordered_map>
@@ -133,12 +134,19 @@ using Impl = FunctionStore::Impl;
 
 [[noreturn]] void read_only_error(const stdfs::path& p) { throw IoError(p, 0, "attempt to write a readonly store"); }
 
+// A module's database file in the store folder. A module name is one plain file name: one that is not (a path, `..`,
+// a drive) would put the database outside the folder.
+stdfs::path module_file(const stdfs::path& folder, std::string_view module) {
+    if (!fs::is_plain_name(module)) throw UsageError(std::format("function store: bad module name '{}'", module));
+    return folder / (std::string(module) + ".sqlite");
+}
+
 // The module's database, opened (and its tables made) once.
 std::shared_ptr<FunctionStoreModule> module_db(Impl& impl, std::string_view module) {
     std::lock_guard<std::mutex> lock(impl.modules_mu);
     const auto found = impl.modules.find(std::string(module));
     if (found != impl.modules.end()) return found->second;
-    const stdfs::path file = impl.folder / (std::string(module) + ".sqlite");
+    const stdfs::path file = module_file(impl.folder, module);
     auto made = std::make_shared<FunctionStoreModule>();
     std::error_code ec;
     if (impl.readonly) {
@@ -306,7 +314,7 @@ const stdfs::path& FunctionStore::path() const { return impl_->index_path; }
 const stdfs::path& FunctionStore::folder() const { return impl_->folder; }
 bool FunctionStore::readonly() const { return impl_->readonly; }
 
-stdfs::path FunctionStore::database_path(std::string_view module) const { return impl_->folder / (std::string(module) + ".sqlite"); }
+stdfs::path FunctionStore::database_path(std::string_view module) const { return module_file(impl_->folder, module); }
 
 std::optional<stdfs::path> FunctionStore::module_database(std::string_view module) {
     const auto m = module_db(*impl_, module);

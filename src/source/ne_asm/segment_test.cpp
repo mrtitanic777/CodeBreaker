@@ -322,9 +322,9 @@ CB_TEST("source.ne_asm.segment.errors", [] {
 CB_TEST("source.ne_asm.segment.reports_with_the_real_objdump", [] {
     // objdump of binutils is not in the repository: without it on the PATH the canned scenarios above are what runs
     try {
-        if (!cb::process::run({.argv = {"objdump", "--version"}}).ok()) return;
+        if (!cb::process::run({.argv = {"objdump", "--version"}}).ok()) throw cb::testing::Skipped("needs objdump (binutils) on the PATH");
     } catch (const cb::ToolError&) {
-        return;
+        throw cb::testing::Skipped("needs objdump (binutils) on the PATH");
     }
     const auto want = golden("real_lzexpand.golden.txt");
     const ne::Module module = ne::Module::open(lz_bytes());
@@ -380,12 +380,11 @@ CB_TEST("source.ne_asm.segment.command", [] {
 // word reads, spans of addresses that are no start, the call graph), compared field by field with this code's, over the real
 // objdump. CB_NE_SEGMENT_HARNESS=<folder of the recording> (cases.txt and expected.txt); skipped without it.
 CB_TEST("source.ne_asm.segment.agrees_with_its_harness", [] {
-    const auto folder = cb::fs::get_env("CB_NE_SEGMENT_HARNESS");
-    if (!folder) return;
+    const std::optional<std::string> folder = cb::testing::opt_in("CB_NE_SEGMENT_HARNESS", "the folder of the segment harness recording (cases.txt, expected.txt)");
     try {
-        if (!cb::process::run({.argv = {"objdump", "--version"}}).ok()) return;
+        if (!cb::process::run({.argv = {"objdump", "--version"}}).ok()) throw cb::testing::Skipped("needs objdump (binutils) on the PATH");
     } catch (const cb::ToolError&) {
-        return;
+        throw cb::testing::Skipped("needs objdump (binutils) on the PATH");
     }
     using Json = cb::Json;
     std::vector<std::vector<std::string>> cases;   // in the harness's order: path, segment, ordinals file, override flag (a name is used twice: two variants)

@@ -87,7 +87,7 @@ CB_TEST("exact.seed.split_keeps_the_later_text_of_a_name_met_twice_and_reads_no_
 
 CB_TEST("exact.seed.split_of_real_sources_matches_the_recorded_output", [] {
     test::Real real;
-    if (test::skipped(real, "seed split")) return;
+    test::require_real(real, "seed split");
     for (auto it = seed_golden().at("split").begin(); it != seed_golden().at("split").end(); ++it) {
         const std::string key = it.key();
         const std::size_t space = key.rfind(' ');
@@ -128,7 +128,7 @@ CB_TEST("exact.seed.split_of_real_sources_matches_the_recorded_output", [] {
 
 CB_TEST("exact.seed.the_files_each_pair_gives_match_the_recorded_output", [] {
     test::Real real;
-    if (test::skipped(real, "seeds")) return;
+    test::require_real(real, "seeds");
     for (auto it = seed_golden().at("seeds").begin(); it != seed_golden().at("seeds").end(); ++it) {
         const std::string key = it.key();
         const std::size_t arrow = key.find(" <- ");
@@ -152,7 +152,7 @@ CB_TEST("exact.seed.the_files_each_pair_gives_match_the_recorded_output", [] {
 
 CB_TEST("exact.seed.run_counts_and_writes_the_files_the_project_has_none_of", [] {
     test::Real real;
-    if (test::skipped(real, "seed run")) return;
+    test::require_real(real, "seed run");
     const Json& want = seed_golden().at("main");
     const std::string other = fs::to_text(test::research_root() / "lib-2.20");
     fs::ScopedTempDir dir("w67-seed");
@@ -192,7 +192,7 @@ CB_TEST("exact.seed.run_counts_and_writes_the_files_the_project_has_none_of", []
 
 CB_TEST("exact.seed.run_without_from_says_what_it_needs", [] {
     test::Real real;
-    if (test::skipped(real, "seed usage")) return;
+    test::require_real(real, "seed usage");
     const auto p = real.open_named("lib-2.40");
     testing::CapturedStd cap;
     CB_CHECK_EQ(seed::run(*p, {}), 1);

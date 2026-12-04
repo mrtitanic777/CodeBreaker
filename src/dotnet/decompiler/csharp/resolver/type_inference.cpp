@@ -44,9 +44,15 @@ const T* as_type(const U* p) {
 
 // ---- TypeSet and TP -----------------------------------------------------------------------------------------------------------
 
+// HashSet<IType>.Add: a type is a duplicate only when its hash code matches as well as Equals. A NullabilityAnnotatedType overrides Equals
+// but not GetHashCode (identity hash), and ILSpy makes a new instance for every annotated type it decodes or changes, so two annotated bounds
+// (say the element type of one argument and the type of another) are two members even when Equals; inference then finds no single type.
+// The port interns annotated types, so it cannot tell instances apart and counts every annotated bound as a member of its own.
 void TypeInference::TypeSet::add(const IType* type) {
-    for (const IType* existing : items) {
-        if (typesystem::type_equals(existing, type)) return;
+    if (dynamic_cast<const typesystem::NullabilityAnnotatedType*>(type) == nullptr) {
+        for (const IType* existing : items) {
+            if (existing->hash_code() == type->hash_code() && typesystem::type_equals(existing, type)) return;
+        }
     }
     items.push_back(type);
 }

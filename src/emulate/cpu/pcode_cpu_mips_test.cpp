@@ -160,12 +160,12 @@ CB_TEST("emulate.pcode_cpu.the_ps1_lane_runs_homebrew_the_same_on_both_cores", [
         const config::Config config = config::Config::load(config::current().main_checkout());
         scoped.emplace("CB_STATE", fs::to_text(dir.path() / "state"));
         kit = std::make_unique<engine::LaneKit>(config::Config::load(config.checkout_root()));
-    } catch (const Error&) {
-        return;
+    } catch (const Error& e) {
+        throw testing::Skipped(std::string("needs the lane kit (config and checkout): ") + e.what());
     }
     const std::shared_ptr<const verify::lanes::Kind> kind = kit->machine_lane("ps1");
     const auto* lane = dynamic_cast<const verify::lanes::ImageLane*>(kind.get());
-    if (lane == nullptr) return;
+    if (lane == nullptr) throw testing::Skipped("needs this machine lane in the lane kit");
     const verify::lanes::ImageLaneSpec& spec = lane->spec();
     const stdfs::path root = testing::beside_checkout("homebrew-samples");
     const stdfs::path samples = stdfs::exists(root) ? root : testing::beside_checkout("test-inputs/homebrew-samples");
@@ -235,6 +235,7 @@ CB_TEST("emulate.pcode_cpu.the_ps1_lane_runs_homebrew_the_same_on_both_cores", [
             }
         }
     }
+    if (files == 0) throw testing::Skipped("needs the ps1/peterlemon homebrew samples");
     (void)unexplained;
     std::printf("pcode_cpu ps1 homebrew: %u programs, %u functions, %u runs, effects differing %u; time own core %.2fs emulator %.2fs\n", files, functions, runs, differ, seconds[0], seconds[1]);
     for (const auto& [k, c] : reasons) std::printf("    %u x%s\n", c, k.c_str());

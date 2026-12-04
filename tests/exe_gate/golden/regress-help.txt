@@ -1,0 +1,23 @@
+exit: 0
+--- stdout
+usage: codebreaker regress [options] <tier>
+
+Logan's milestone regression: the all-15 Setup boot, the Setup chain, the full install, the slow cases
+
+all15 rebuilds the 15 modules of Setup's MINI.CAB from source, puts them on Setup's CD and boots Windows 95 Setup in QEMU to the License page (PASS in every run). setup adds Setup's own seven 16-bit programs, rebuilt as assembly. install builds both sets and installs Windows 95 on them in QEMU to the desktop (the copy, the restart, FIX95CPU's disk, Windows finishing its setup; ten minutes or more a run on WHPX, an hour on TCG; the last screen of each stage is kept under <state>/phase3/shots). slow runs the commands of the cases file. At most 3 machines at once; only the machines this run started are stopped; the run's copies are deleted; nothing starts with under 30 GB free. Exit 0 on PASS, 1 on FAIL or a run that could not start.
+
+arguments:
+  tier  all15 | setup | install | slow
+
+options:
+      --runs N          boots, each from a fresh CD and disk (default 2; install: 1)
+      --vms N           boots at once, 1 to 3 (default 1)
+      --only NAME,...   rebuild only these modules, the rest stay the originals (a look, not the regression)
+      --keep-built DIR  keep the built images in this folder
+      --tag TAG         the name the boots' screenshots are filed under (default regress)
+      --reuse           a pass without booting when every input is byte-identical to a run that passed (also the setting regress_reuse)
+      --cases FILE      slow: the cases file (default tests/regress/slow.json)
+      --exe FILE        slow: the codebreaker program the cases run (default: this one)
+  -h, --help            show this help
+--- files
+--- stderr (not compared)

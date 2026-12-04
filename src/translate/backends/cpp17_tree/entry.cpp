@@ -10,6 +10,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/big_stack.hpp"
 #include "core/json.hpp"
 #include "translate/backends/cpp17_tree/cpp17tree.hpp"
 #include "translate/l2.hpp"
@@ -22,11 +23,6 @@
 #pragma warning(pop)
 #endif
 
-#ifdef _WIN32
-#include <windows.h>
-#undef far
-#undef near
-#endif
 
 namespace cb::translate::cpp17tree {
 
@@ -109,47 +105,10 @@ void run(Call* c) {
     c->status = 1;
 }
 
-#ifdef _WIN32
-// A large stack for the writer (it recurses as the Python did), on the caller's own thread: a fiber per thread, made once (512 MB
-// reserved), switched to for the call and back, as the library does.
-thread_local LPVOID big_fiber = nullptr;
-thread_local LPVOID caller_fiber = nullptr;
-thread_local Call* fiber_job = nullptr;
-
-VOID CALLBACK fiber_main(LPVOID) {
-    while (true) {
-        run(fiber_job);
-        SwitchToFiber(caller_fiber);
-    }
-}
-
+// A large stack for the writer (it recurses as the Python did): core/big_stack.hpp, on a fiber made for the call.
 void run_deep(Call* c) {
-    bool converted = false;
-    LPVOID me;
-    if (IsThreadAFiber())
-        me = GetCurrentFiber();
-    else {
-        me = ConvertThreadToFiber(nullptr);
-        converted = me != nullptr;
-    }
-    if (!me) {
-        run(c);
-        return;
-    }
-    if (!big_fiber) big_fiber = CreateFiberEx(1u << 20, 512u << 20, FIBER_FLAG_FLOAT_SWITCH, fiber_main, nullptr);
-    if (!big_fiber) {
-        if (converted) ConvertFiberToThread();
-        run(c);
-        return;
-    }
-    caller_fiber = me;
-    fiber_job = c;
-    SwitchToFiber(big_fiber);
-    if (converted) ConvertFiberToThread();
+    run_on_big_stack([c] { run(c); });
 }
-#else
-void run_deep(Call* c) { run(c); }
-#endif
 
 }  // namespace
 

@@ -164,8 +164,7 @@ CB_TEST("analyze.report.the_command", [] {
 });
 
 CB_TEST("analyze.report.proof", [] {
-    const std::optional<std::string> proof = fs::get_env("CB_ANALYZE_PROOF");
-    if (!proof || proof->empty()) return;
+    const std::optional<std::string> proof = cb::testing::opt_in("CB_ANALYZE_PROOF", "the analysis proof run");
     Surrounding s;
     const auto started = std::chrono::steady_clock::now();
     // CB_ANALYZE_PROOF_STORE: a function store file the facts are written to as well

@@ -42,7 +42,7 @@ CB_TEST("exact.run.the_arguments_that_are_the_commands_own", [] {
 
 CB_TEST("exact.run.a_project_and_a_stage", [] {
     test::Real real;
-    if (test::skipped(real, "run stages")) return;
+    test::require_real(real, "run stages");
     run::Stages stages;
     std::vector<std::string> seen;
     std::string project_dir;
@@ -83,7 +83,7 @@ CB_TEST("exact.run.the_standard_stages_are_driven_from_the_project", [] {
     } dos;
     CB_CHECK(run::standard_stages(&dos).find("link") != nullptr);
     CB_CHECK(standard.find("link") == nullptr);
-    if (test::skipped(real, "run standard")) return;
+    test::require_real(real, "run standard");
     const Json& want = golden().at("carve").at("msc-3.0/recon/p0");
     testing::CapturedStd cap;
     CB_CHECK_EQ(run::main({fs::to_text(test::research_root() / "msc-3.0/recon/p0"), "carve", "-v"}, standard, *real.toolchains, real.services), 0);

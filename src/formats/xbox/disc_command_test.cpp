@@ -102,8 +102,7 @@ std::string run(const std::vector<std::string>& args, const stdfs::path& written
 
 // Used once, by hand: writes the volume and its package where make_disc_goldens.py reads them.
 CB_TEST("formats.xbox.disc_command.write_the_samples_for_the_goldens", [] {
-    const auto out = fs::get_env("CB_DISC_SAMPLE_OUT");
-    if (!out) return;
+    const std::optional<std::string> out = testing::opt_in("CB_DISC_SAMPLE_OUT", "a folder to write the disc samples to");
     const Bytes volume = sample_volume();
     fs::make_dirs(fs::from_text(*out));
     fs::write_file(fs::from_text(*out) / "four.iso", volume);

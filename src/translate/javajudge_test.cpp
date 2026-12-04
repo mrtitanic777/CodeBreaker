@@ -314,7 +314,7 @@ const char* kCalc =
 
 CB_TEST("translate.javajudge.judge_program", [] {
     const stdfs::path javac = on_path("javac"), java = on_path("java");
-    if (javac.empty() || java.empty()) return;   // no JDK on this machine
+    if (javac.empty() || java.empty()) throw cb::testing::Skipped("needs a JDK (java and javac)");
     cb::fs::ScopedTempDir tmp("jj-program");
     const stdfs::path src = tmp.path() / "src";
     cb::fs::write_text(src / "Calc.java", kCalc);
@@ -390,7 +390,7 @@ CB_TEST("translate.javajudge.judge_program_needs_what_it_runs", [] {
 
     // a program javac rejects
     const stdfs::path javac = on_path("javac"), java = on_path("java");
-    if (javac.empty() || java.empty()) return;
+    if (javac.empty() || java.empty()) throw cb::testing::Skipped("needs a JDK (java and javac)");
     cb::fs::ScopedTempDir tmp("jj-bad");
     cb::fs::write_text(tmp.path() / "src" / "Bad.java", "public class Bad { this is not java }\n");
     host.jdk = cb::translate::dotnet::judge::Jdk{javac, java};

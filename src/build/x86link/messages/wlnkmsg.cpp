@@ -43,6 +43,7 @@
 #include "build/x86link/debuginfo/dbginfo.h"
 #include "build/x86link/map/map.h"
 #include "build/x86link/base/fileio.h"
+#include "build/tool_folder.hpp"
 #include "build/x86link/driver/ideentry.h"
 #include "build/x86link/formats/output.h"
 #include "wreslang.h"
@@ -161,11 +162,11 @@ FILE *res_open( const char *name, wres_open_mode omode )
     switch( omode ) {
     default:
     case WRES_OPEN_RO:
-        return( POSIX2FP( open( name, O_BINARY | O_RDONLY ) ) );
+        return( POSIX2FP( open( cb::build::tool_folder::resolve( name ).c_str(), O_BINARY | O_RDONLY ) ) );
     case WRES_OPEN_RW:
-        return( POSIX2FP( open( name, O_BINARY | O_RDWR | O_CREAT, PMODE_RW ) ) );
+        return( POSIX2FP( open( cb::build::tool_folder::resolve( name ).c_str(), O_BINARY | O_RDWR | O_CREAT, PMODE_RW ) ) );
     case WRES_OPEN_NEW:
-        return( POSIX2FP( open( name, O_BINARY | O_WRONLY | O_CREAT | O_TRUNC, PMODE_RW ) ) );
+        return( POSIX2FP( open( cb::build::tool_folder::resolve( name ).c_str(), O_BINARY | O_WRONLY | O_CREAT | O_TRUNC, PMODE_RW ) ) );
     case WRES_OPEN_TMP:
         return( nullptr );
     }

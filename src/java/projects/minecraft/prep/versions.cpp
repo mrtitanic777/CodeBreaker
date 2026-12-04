@@ -757,6 +757,11 @@ void DownloadData::perform_download(const Listener& listener) {
             if (!parent.empty()) stdfs::create_directories(parent);
             if (dl.url.empty()) throw std::runtime_error("NullPointerException: no url for " + file.string());
             http::get_to_file(dl.url, file, http_);
+            if (dl.hash && *dl.hash != get_sha1(file)) {   // (what arrived is not what the manifest names: never kept)
+                std::error_code ignored;
+                stdfs::remove(file, ignored);
+                throw std::runtime_error("the download of " + dl.url + " does not match its sha1 " + *dl.hash);
+            }
         }
         const std::lock_guard<std::mutex> lock(notify_lock);
         if (listener) listener(dl, total_size);

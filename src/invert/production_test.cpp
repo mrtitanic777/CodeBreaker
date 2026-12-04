@@ -109,8 +109,7 @@ CB_TEST("invert.production.a_compiler_that_agrees_makes_a_function_identical", [
 });
 
 CB_TEST("invert.production.real", [] {
-    const std::optional<std::string> proof = fs::get_env("CB_INVERT_REAL");
-    if (!proof || proof->empty()) return;
+    const std::optional<std::string> proof = cb::testing::opt_in("CB_INVERT_REAL", "the real-corpus invert proof run");
     const std::optional<std::string> root = fs::get_env("CB_INVERT_CHECKOUT");
     const config::Config config = root && !root->empty() ? config::Config::load(fs::from_text(*root)) : config::current();
     std::vector<std::string> args;
@@ -124,11 +123,10 @@ CB_TEST("invert.production.real", [] {
 // Microsoft C 6.0a on the DOS executive gives the code DOSBox-X gave for the same texts (its length and SHA-1 were recorded from DOSBox-X on
 // 2026-11-21, when the executive was proven against it; skipped where the compiler or the executive is not set up).
 CB_TEST("invert.production.msc6_on_the_executive_gives_the_recorded_bytes", [] {
-    const std::optional<std::string> root = fs::get_env("CB_INVERT_CHECKOUT");
-    if (!root || root->empty()) return;
+    const std::optional<std::string> root = cb::testing::opt_in("CB_INVERT_CHECKOUT", "a checkout holding the Microsoft C 6.0a compiler and the DOS executive");
     const config::Config config = config::Config::load(fs::from_text(*root));
     const inv::Environment e = inv::production(config);
-    if (!e.compile_msc6_many) return;
+    if (!e.compile_msc6_many) throw cb::testing::Skipped("needs Microsoft C 6.0a and the DOS executive set up");
     const std::vector<std::string> texts = {
         "int far pascal f(int a, int b) { return a + b; }\n",
         "long far pascal g(long x) { return x * 3L; }\n",

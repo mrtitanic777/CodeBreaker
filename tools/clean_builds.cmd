@@ -4,7 +4,9 @@ rem git history, or the builds the running program uses (the build folder of thi
 rem
 rem   - every worktree under .claude\worktrees: its build folder
 rem   - build-asan (the AddressSanitizer build) and old codebreaker.old-*.exe copies
-rem   - compiler output (.obj .exe .pdb .lib .ilk .idb .pch .dll .exp) under work
+rem It never walks work\: work holds links (junctions) to toolchains, test-inputs and other repositories, and a recursive
+rem delete there once followed them and removed every program and library in those folders (2026-12-03). Each job deletes
+rem its own folder under work when it is done.
 setlocal
 set ROOT=%~dp0..
 powershell -NoProfile -ExecutionPolicy Bypass -Command ^
@@ -15,6 +17,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "$asan = Join-Path $root 'build-asan'; if (Test-Path $asan) { $dirs += $asan };" ^
   "foreach ($p in $dirs) { $i = Get-Item $p -Force; if ($i.Attributes -band [IO.FileAttributes]::ReparsePoint) { Write-Host ('skipped link: ' + $p); continue }; cmd /c rmdir /s /q ('\"' + $p + '\"') 2>$null };" ^
   "Get-ChildItem (Join-Path $root 'build') -Filter 'codebreaker.old-*.exe' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue;" ^
-  "$work = Join-Path $root 'work'; if (Test-Path $work) { Get-ChildItem $work -Recurse -File -Include *.obj,*.exe,*.pdb,*.lib,*.ilk,*.idb,*.pch,*.dll,*.exp -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '\\_tools\\' } | Remove-Item -Force -ErrorAction SilentlyContinue };" ^
   "$after = ([IO.DriveInfo]::new($root.Substring(0,2))).AvailableFreeSpace;" ^
   "'clean_builds: freed {0:N1} GB; {1:N1} GB free' -f (($after-$before)/1GB), ($after/1GB)"

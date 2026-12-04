@@ -34,7 +34,7 @@ template <class Writer>
 void rebuilds_and_is_judged(std::string_view relative, std::size_t functions_at_least, Writer&& writer, const vl::ImageLaneSpec& spec,
                             const std::function<std::size_t(std::uint32_t, const Bytes&)>& edit_at) {
     const auto file = sample(relative);
-    if (!file) return;   // (not on this machine)
+    if (!file) throw cb::testing::Skipped("needs the homebrew sample " + std::string(relative));
     fs::ScopedTempDir dir("cb_sh2_homebrew");
     const image_writer::Written r = writer(*file, dir.path() / "out");
     std::cout << relative << ": " << r.functions.size() << " functions, " << r.code_bytes << " code bytes of " << r.image_bytes << (r.same ? ", identical" : ", DIFFERENT") << "\n";

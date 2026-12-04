@@ -33,7 +33,7 @@ image_writer::Written booted(const std::filesystem::path& file, const std::files
 
 void rebuild(std::string_view relative, std::size_t functions_at_least) {
     const auto file = sample(relative);
-    if (!file) return;   // (not on this machine)
+    if (!file) throw cb::testing::Skipped("needs a homebrew sample");
     fs::ScopedTempDir dir("cb_lynx_homebrew");
     const image_writer::Written r = booted(*file, dir.path());
     std::cout << relative << ": " << r.functions.size() << " functions, " << r.code_bytes << " code bytes of " << r.image_bytes << (r.same ? ", identical" : ", DIFFERENT") << "\n";

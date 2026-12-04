@@ -1,0 +1,10 @@
+exit: 0
+--- stdout
+usage: codebreaker judge-c-java <command> [options]
+
+the Java -> C++ -> Java round trip judged (roundtrip)
+
+commands:
+  roundtrip  Java -> C++ -> Java, judged on the JVM
+--- files
+--- stderr (not compared)

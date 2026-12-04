@@ -1,0 +1,9 @@
+exit: 0
+--- stdout
+NE	<corpus>/WINDOWS/FONTS/8514fix.fon
+NE	<corpus>/WINDOWS/FONTS/8514oem.fon
+NE	<corpus>/WINDOWS/FONTS/8514sys.fon
+PE	<corpus>/WINDOWS/SYSTEM/access.cpl
+PE	<corpus>/WINDOWS/SYSTEM/accstat.exe
+--- files
+--- stderr (not compared)

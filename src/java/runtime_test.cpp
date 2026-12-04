@@ -93,7 +93,7 @@ CB_TEST("java.runtime.file_sets_match_golden", [] {
 // CB_REGOLD_RUNTIME=1: write testdata/runtime.golden.txt from what the runtime makes now (after a deliberate change to a stub, a
 // canonical header or a platform reference), then review its diff. Without the variable this does nothing.
 CB_TEST("java.runtime.regold_when_asked", [] {
-    if (!cb::fs::get_env("CB_REGOLD_RUNTIME")) return;
+    cb::testing::opt_in("CB_REGOLD_RUNTIME", "the runtime golden rewrite");
     std::string out;
     for (const char* config : {"generic-std-98", "nds-11", "none", "pc_opengl-17", "pc_windows-17", "ps3-11", "psp-03", "wii-14", "xbox360-03"})
         for (const auto& [name, text] : rt_runtime().generate_files(rt_options(config)))

@@ -50,6 +50,18 @@ private:
 
     std::shared_ptr<Context> context_;
     std::function<std::optional<std::pair<std::int64_t, std::optional<std::int64_t>>>(const std::filesystem::path&, std::string_view)> locate_;
+    // What is kept is bounded: at most this many modules' C and comparisons, the longest unused going first (an hour's age also ends one).
+    static constexpr std::size_t kKept = 8;
+    template <class Map>
+    static void trim_oldest(Map& kept) {
+        while (kept.size() > kKept) {
+            auto oldest = kept.begin();
+            for (auto it = kept.begin(); it != kept.end(); ++it)
+                if (it->second.first < oldest->second.first) oldest = it;
+            kept.erase(oldest);
+        }
+    }
+
     std::mutex decompile_lock_, compare_lock_;
     std::map<std::string, std::pair<std::chrono::steady_clock::time_point, std::shared_ptr<const cmp::Comparison>>> compared_;
     std::map<std::string, std::pair<std::chrono::steady_clock::time_point, std::string>> whole_;
@@ -63,7 +75,9 @@ Json Worker::decompile_function(const std::filesystem::path& path, std::string_v
     Json out = Json::object();
     if (x86) {
         if (!locate_) throw UsageError("addresses are not available in this server");
-        const std::int64_t va = locate_(path, addr_in)->first;
+        const auto located = locate_(path, addr_in);
+        if (!located) throw UsageError(std::format("no function '{}' in {} (functions lists them)", addr_in, path.filename().string()));
+        const std::int64_t va = located->first;
         const std::vector<decompile::decompiler::Va> starts{va};
         const decompile::c_text::Compilable32 made = decompiler.compilable32(path, starts);
         const auto name = made.by_va.find(va);
@@ -76,7 +90,10 @@ Json Worker::decompile_function(const std::filesystem::path& path, std::string_v
     const std::string key = fs::to_text(path);
     auto hit = whole_.find(key);
     if (hit == whole_.end() || std::chrono::steady_clock::now() - hit->second.first > std::chrono::hours{1}) {
-        hit = whole_.insert_or_assign(key, std::pair{std::chrono::steady_clock::now(), decompiler.as_c(path).text}).first;
+        std::string made = decompiler.as_c(path).text;
+        whole_.insert_or_assign(key, std::pair{std::chrono::steady_clock::now(), std::move(made)});
+        trim_oldest(whole_);
+        hit = whole_.find(key);
     }
     const std::optional<std::string> cut = decompile::decompiler::function_in(hit->second.second, a);
     if (!cut) return Json{{"error", std::format("no function header naming {} in the module's C; run_command decompile writes all of it", addr_in)}};   // (the tool says it as it is)
@@ -94,6 +111,7 @@ std::shared_ptr<const cmp::Comparison> Worker::comparison(const std::filesystem:
     auto made = std::make_shared<const cmp::Comparison>(cmp::compare(a, b));
     std::lock_guard hold(compare_lock_);
     compared_[key] = {std::chrono::steady_clock::now(), made};
+    trim_oldest(compared_);
     return made;
 }
 

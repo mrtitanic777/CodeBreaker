@@ -2,20 +2,25 @@
 // ui/mcp_http.cpp -- the MCP server's streamable HTTP transport: POST /mcp on a TCP socket, behind the bearer token, with the
 // transport library's Host / Origin / Content-Type checks. Each request is answered as one server-sent event (or 202 for a notification);
 // the stream a GET would hold open is not served (405).
+#include <algorithm>
 #include <atomic>
+#include <condition_variable>
 #include <ctime>
 #include <chrono>
 #include <format>
 #include <map>
 #include <mutex>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <random>
 #include <set>
 #include <sstream>
+#include <stop_token>
 #include <thread>
 
 #include "core/socket.hpp"
 #include "core/text.hpp"
+#include "ui/http_limits.hpp"
 #include "ui/mcp_impl.hpp"
 
 
@@ -48,6 +53,29 @@ struct HttpState {
     std::set<std::string> sessions;   // lookup only
 };
 
+// The connection threads that are running: the server waits for them to finish before it returns (they use the server).
+struct Connections {
+    std::mutex lock;
+    std::condition_variable none;
+    std::size_t live = 0;
+
+    bool enter() {
+        const std::lock_guard<std::mutex> hold(lock);
+        if (live >= http_limits::kMaxConnections) return false;
+        ++live;
+        return true;
+    }
+    void leave() {
+        const std::lock_guard<std::mutex> hold(lock);
+        --live;
+        none.notify_all();
+    }
+    void wait_for_none() {
+        std::unique_lock<std::mutex> hold(lock);
+        none.wait(hold, [&] { return live == 0; });
+    }
+};
+
 std::string http_date() {
     return std::format("{:%a, %d %b %Y %H:%M:%S} GMT", std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
 }
@@ -72,8 +100,11 @@ const char* reason(int s) {
         case 404: return "Not Found";
         case 405: return "Method Not Allowed";
         case 406: return "Not Acceptable";
+        case 413: return "Content Too Large";
         case 421: return "Misdirected Request";
+        case 431: return "Request Header Fields Too Large";
         case 500: return "Internal Server Error";
+        case 503: return "Service Unavailable";
         default: return "OK";
     }
 }
@@ -107,22 +138,32 @@ Reply plain(int status, const std::string& text, bool with_type = true) {
     return r;
 }
 
-Reply answer(Server& server, HttpState& st, Request req) {
-    // The bearer token (the middleware): the header, or in --public the URL's first segment.
+bool same_text(std::string_view a, std::string_view b) {   // (the time it takes does not say how much of the token was right)
+    unsigned diff = a.size() == b.size() ? 0u : 1u;
+    for (std::size_t i = 0; i < std::min(a.size(), b.size()); ++i) diff |= static_cast<unsigned char>(a[i] ^ b[i]);
+    return diff == 0;
+}
+
+// The bearer token (the middleware): the header, or in --public the URL's first segment. Said from the head alone, before any body is read;
+// a reply when the request is refused, and `req.path` without the token's segment when it is let in.
+std::optional<Reply> authenticate(const HttpState& st, Request& req) {
     std::string got = req.header("authorization");
     const std::string prefix = "/" + st.secret;
     if (st.is_public && req.path.compare(0, prefix.size() + 1, prefix + "/") == 0) {
         req.path = req.path.substr(prefix.size());
         got = "Bearer " + st.secret;
     }
-    if (got != "Bearer " + st.secret) {
-        Reply r;
-        r.status = 401;
-        r.headers = {{"content-type", "text/plain"}, {"www-authenticate", "Bearer"}};
-        r.body = "a bearer token is needed";
-        r.chunked = true;
-        return r;
-    }
+    if (same_text(got, "Bearer " + st.secret)) return std::nullopt;
+    Reply r;
+    r.status = 401;
+    r.headers = {{"content-type", "text/plain"}, {"www-authenticate", "Bearer"}};
+    r.body = "a bearer token is needed";
+    r.chunked = true;
+    return r;
+}
+
+// (the request has been through authenticate)
+Reply answer(Server& server, HttpState& st, Request req) {
     if (req.path != "/mcp") return plain(404, "Not Found");
     // The transport's DNS-rebinding protection: Host, Origin, and a POST's Content-Type.
     const std::string host = req.header("host");
@@ -186,35 +227,65 @@ Reply answer(Server& server, HttpState& st, Request req) {
     return r;
 }
 
-void serve_connection(Server& server, const std::shared_ptr<HttpState>& st, net::Socket s) {
+// What the head of a request says, parsed in place; false when it is not a request line.
+bool parse_head(const std::string& head, Request& req) {
+    std::istringstream hs(head);
+    std::string line;
+    std::getline(hs, line);
+    {
+        std::istringstream rl(line);
+        std::string version;
+        rl >> req.method >> req.path >> version;
+        if (req.method.empty() || req.path.empty()) return false;
+    }
+    while (std::getline(hs, line)) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
+        const std::size_t c = line.find(':');
+        if (c == std::string::npos) continue;
+        req.headers[text::lower(line.substr(0, c))] = std::string(text::trim(line.substr(c + 1)));
+    }
+    return true;
+}
+
+void serve_connection(Server& server, const std::shared_ptr<HttpState>& st, net::Socket s, std::stop_token stop) {
+    using Clock = std::chrono::steady_clock;
     std::string buf;
     char tmp[8192];
+    Clock::time_point deadline;   // the whole request (head and body) must arrive by it; set again for each request
     auto more = [&] {
-        const auto n = s.receive(ByteSpan(reinterpret_cast<std::uint8_t*>(tmp), sizeof tmp));
-        if (n <= 0) return false;
-        buf.append(tmp, static_cast<std::size_t>(n));
-        return true;
+        for (;;) {
+            const auto n = s.receive(ByteSpan(reinterpret_cast<std::uint8_t*>(tmp), sizeof tmp));
+            if (n > 0) {
+                buf.append(tmp, static_cast<std::size_t>(n));
+                return true;
+            }
+            // (the receive wakes once a second: a stop request and the deadline are looked at between)
+            if (n == 0 || !s.timed_out() || stop.stop_requested() || Clock::now() >= deadline) return false;
+        }
     };
+    auto refuse = [&](int status, const char* what) { s.send(wire(plain(status, what, false))); };
     for (;;) {
+        deadline = Clock::now() + http_limits::kRequestTime;
         std::size_t head_end;
-        while ((head_end = buf.find("\r\n\r\n")) == std::string::npos)
+        while ((head_end = buf.find("\r\n\r\n")) == std::string::npos) {
+            if (buf.size() > http_limits::kMaxHead) return refuse(431, "Request Header Fields Too Large");
             if (!more()) return;
+        }
+        if (head_end > http_limits::kMaxHead) return refuse(431, "Request Header Fields Too Large");
         Request req;
-        std::istringstream hs(buf.substr(0, head_end));
-        std::string line;
-        std::getline(hs, line);
-        {
-            std::istringstream rl(line);
-            std::string version;
-            rl >> req.method >> req.path >> version;
+        if (!parse_head(buf.substr(0, head_end), req)) return refuse(400, "Bad Request");
+        // The token is checked from the head, before a byte of the body is read or kept.
+        if (const std::optional<Reply> denied = authenticate(*st, req)) {
+            s.send(wire(*denied));
+            return;
         }
-        while (std::getline(hs, line)) {
-            while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
-            const std::size_t c = line.find(':');
-            if (c == std::string::npos) continue;
-            req.headers[text::lower(line.substr(0, c))] = std::string(text::trim(line.substr(c + 1)));
+        std::size_t want = 0;
+        if (req.headers.contains("content-length")) {
+            const std::optional<std::size_t> n = text::parse_int<std::size_t>(req.headers["content-length"]);
+            if (!n) return refuse(400, "Bad Content-Length");
+            if (*n > http_limits::kMaxBody) return refuse(413, "Content Too Large");
+            want = *n;
         }
-        const std::size_t want = req.headers.contains("content-length") ? static_cast<std::size_t>(std::strtoull(req.headers["content-length"].c_str(), nullptr, 10)) : 0;
         while (buf.size() < head_end + 4 + want)
             if (!more()) return;
         req.body = buf.substr(head_end + 4, want);
@@ -250,12 +321,23 @@ int Server::serve_http(std::uint16_t port, const std::string& host, const std::v
         return 1;
     }
     if (listening) listening(listener->port());
+    const auto connections = std::make_shared<Connections>();
     while (!stop.stop_requested()) {
         auto client = listener->accept(std::chrono::milliseconds(200));   // look at the stop request five times a second
         if (!client) continue;
-        std::thread([this, st, c = std::move(*client)]() mutable { serve_connection(*this, st, std::move(c)); }).detach();
+        client->set_receive_timeout(std::chrono::seconds(1));
+        client->set_send_timeout(http_limits::kRequestTime);
+        if (!connections->enter()) {   // too many at once: this one is told so and let go
+            client->send(wire(plain(503, "Service Unavailable", false)));
+            continue;
+        }
+        std::thread([this, st, connections, stop, c = std::move(*client)]() mutable {
+            serve_connection(*this, st, std::move(c), stop);
+            connections->leave();
+        }).detach();
     }
     listener.reset();
+    connections->wait_for_none();   // (the threads use this server: it is not left to them)
     impl_->link.stop_mine();
     return 0;
 }

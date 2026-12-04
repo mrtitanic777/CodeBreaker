@@ -41,10 +41,7 @@ CB_TEST("translate.judge_py_cpp.the_command_is_named_and_documented", [] {
 // Each corpus module: every run_* function lowers, the module is written, compiled, and each answer equals CPython's.
 CB_TEST("translate.judge_py_cpp.the_python_corpus_agrees", [] {
     const auto cxx = cb::translate::judge_cs_cpp::find_cxx("");
-    if (!cxx || !jpct_python_present()) {
-        std::cerr << "judge-py-cpp tests: no C++ compiler or python; skipped\n";
-        return;
-    }
+    if (!cxx || !jpct_python_present()) throw cb::testing::Skipped("needs a C++ compiler and python");
     const stdfs::path corpus = cb::testing::data_path("../tests/translate/corpus/python");
     std::vector<stdfs::path> files;
     for (const auto& e : stdfs::directory_iterator(corpus)) {

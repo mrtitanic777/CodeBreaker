@@ -3,7 +3,7 @@
 // Each case is C compiled with the Xbox 360 compiler (settings.json: powerpc_tools), its PowerPC recompiled to C++ by the p-code translator
 // (recompile/standalone), built with clang-cl against the runtime's ppc_context.h (the context the recompiled projects run on), run, and compared
 // with the same computation done here. Also: two functions dispatched through the indirect-call table, a function reading big-endian guest
-// memory, and VMX128 words decoded first. A machine without the compiler, clang-cl or the runtime's header prints SKIP. (It sits in area source
+// memory, and VMX128 words decoded first. A machine without the compiler, clang-cl or the runtime's header is skipped. (It sits in area source
 // because that area sees both the compiler's wrapper and the recompiler.)
 //
 // Names here are file-local to this unity unit: every one starts with `rr_`.
@@ -167,10 +167,7 @@ struct RrIntCase {
 CB_TEST("source.ppc_recompiled.integer_leaves_give_what_the_c_gives", [] {
     std::string why;
     const auto tools = rr_tools(why);
-    if (!tools) {
-        std::cout << "SKIP " << why << "\n";
-        return;
-    }
+    if (!tools) throw cb::testing::Skipped("needs the recompile tools: " + why);
     const RrIntCase cases[] = {
         {"a + b", 7, 5, rr_wrap(7 + 5)},
         {"a * 3 + b", 7, 5, rr_wrap(7 * 3 + 5)},
@@ -200,10 +197,7 @@ CB_TEST("source.ppc_recompiled.integer_leaves_give_what_the_c_gives", [] {
 CB_TEST("source.ppc_recompiled.floating_point_gives_what_the_c_gives", [] {
     std::string why;
     const auto tools = rr_tools(why);
-    if (!tools) {
-        std::cout << "SKIP " << why << "\n";
-        return;
-    }
+    if (!tools) throw cb::testing::Skipped("needs the recompile tools: " + why);
     cb::fs::ScopedTempDir work("cb-ppc-leaf");
     const std::string cpp = rr_leaf(*tools, work, "float f(float a, float b) { return a * b - a * a; }\n", "f", kRrVa);
     const std::vector<std::string> out =
@@ -219,10 +213,7 @@ CB_TEST("source.ppc_recompiled.floating_point_gives_what_the_c_gives", [] {
 CB_TEST("source.ppc_recompiled.a_loop_over_big_endian_memory", [] {
     std::string why;
     const auto tools = rr_tools(why);
-    if (!tools) {
-        std::cout << "SKIP " << why << "\n";
-        return;
-    }
+    if (!tools) throw cb::testing::Skipped("needs the recompile tools: " + why);
     cb::fs::ScopedTempDir work("cb-ppc-leaf");
     const std::string cpp =
         rr_leaf(*tools, work, "int f(const int *p, int n) { int s = 0; while (n-- > 0) s += *p++; return s; }\n", "f", kRrVa);
@@ -247,10 +238,7 @@ CB_TEST("source.ppc_recompiled.a_loop_over_big_endian_memory", [] {
 CB_TEST("source.ppc_recompiled.the_indirect_call_table_dispatches_by_guest_address", [] {
     std::string why;
     const auto tools = rr_tools(why);
-    if (!tools) {
-        std::cout << "SKIP " << why << "\n";
-        return;
-    }
+    if (!tools) throw cb::testing::Skipped("needs the recompile tools: " + why);
     cb::fs::ScopedTempDir work("cb-ppc-leaf");
     const std::uint32_t a = 0x82001000, b = 0x82002000;
     const std::string dbl = rr_leaf(*tools, work, "int dbl(int x) { return x * 2; }\n", "dbl", a);
@@ -285,10 +273,7 @@ CB_TEST("source.ppc_recompiled.a_vmx128_word_is_read_as_vmx128", [] {
     CB_CHECK_EQ(rows[0].word, word);
     std::string why;
     const auto tools = rr_tools(why);
-    if (!tools) {
-        std::cout << "SKIP " << why << "\n";
-        return;
-    }
+    if (!tools) throw cb::testing::Skipped("needs the recompile tools: " + why);
     rcp::Counts counts;
     const rcp::One one = rr_write(*tools, code, kRrVa, counts);
     CB_CHECK_EQ(counts.instructions, std::size_t{1});

@@ -1,0 +1,40 @@
+exit: 2
+--- stdout
+--- files
+--- stderr (not compared)
+usage: codebreaker check FILE [--bytes|--exact|--repair|--teeth|--drivers|--java|--cs|--py|--score16]
+
+prove that rebuilt source behaves like the original (or matches its bytes)
+
+Proves rebuilt source behaves like the original by running both. A .java, .cs or .py file is run against its C++ translation; two driver files
+are compared entry point by entry point; anything else is a module, reconstructed and judged. `--bytes` asks the stricter, optional question.
+
+options:
+  --bytes           optional: does a period compiler give the original's bytes back?
+  --exact           exact recovery: a module's functions rebuilt to the original's bytes
+  --dos-run         run a DOS program on CodeBreaker's own DOS executive: what it printed and wrote
+  --repair          move each function toward the authored bytes (behaviour-preserving)
+  --teeth           break functions the judge passed, on purpose: does it notice?
+  --drivers         run every entry point of both drivers and compare
+  --java            Java -> C++ -> Java on the JVM: the Java lane's C++ read back by clang, mapped back onto Java's
+                    library, written as Java, original against round-tripped
+  --cs              C# -> C++17 judged by running both: each program (default: the C# corpus) lowered by the Roslyn
+                    front end, written by the C++17 back end, compiled by the host C++ compiler and run beside the C#
+                    program; a score table (lowers, writes, compiles, agrees)
+  --py              Python -> C++17 judged by running both: each module's run_* functions (default: the Python corpus)
+                    lowered by the Python front end, written by the L2 core's C++17 back end, compiled by the host C++
+                    compiler and run beside CPython; a score table (lowers, writes, compiles, agrees)
+  --score16         the 16-bit gate's scoreboard: each 16-bit module's C beside its own assembly
+
+Old names (they still work, and print what they always did):
+  measure            = check FILE
+  match              = check FILE --bytes
+  exact              = check FILE --exact
+  dos-run            = check FILE --dos-run
+  repair             = check FILE --repair
+  teeth              = check FILE --teeth
+  driver-judge       = check FILE --drivers
+  judge-c-java       = check FILE --java
+  judge-cs-cpp       = check FILE --cs
+  judge-py-cpp       = check FILE --py
+  score16            = check FILE --score16

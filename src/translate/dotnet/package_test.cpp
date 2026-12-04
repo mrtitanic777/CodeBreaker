@@ -183,7 +183,7 @@ dn::Compiled build(const dn::Sdk& sdk, const stdfs::path& dir, const std::string
 
 CB_TEST("translate.dotnet.real.compile_and_run", [] {
     const auto sdk = machine_sdk();
-    if (!sdk) return;   // no .NET SDK on this machine
+    if (!sdk) throw cb::testing::Skipped("needs the .NET SDK");
     cb::fs::ScopedTempDir dir("cb-dotnet");
     const auto c = build(*sdk, dir.path(), "hello",
                          "using System;\nclass P { static int Main(string[] a) { Console.WriteLine(\"hello \" + string.Join(\",\", a));"
@@ -204,7 +204,7 @@ CB_TEST("translate.dotnet.real.compile_and_run", [] {
 
 CB_TEST("translate.dotnet.real.errors_options_and_timeout", [] {
     const auto sdk = machine_sdk();
-    if (!sdk) return;
+    if (!sdk) throw cb::testing::Skipped("needs the .NET SDK");
     cb::fs::ScopedTempDir dir("cb-dotnet");
     // a program that does not compile: no output, the compiler's complaints in the log
     const auto bad = build(*sdk, dir.path(), "bad", "class P { static void Main() { int x = \"no\"; undefined(); } }\n");

@@ -138,8 +138,7 @@ string asm_result(const string& line, std::uint32_t pc, const cb::decompile::Nam
 }  // namespace
 
 CB_TEST("decompile.m68k.recorded_corpus", [] {
-    const auto dir = cb::fs::get_env("CB_M68K_CORPUS");
-    if (!dir) return;
+    const std::optional<std::string> dir = cb::testing::opt_in("CB_M68K_CORPUS", "a folder holding the recorded 68000 corpus (expected.txt)");
     const string all = cb::fs::read_text(std::filesystem::path(*dir) / "expected.txt");
     std::map<string, std::size_t> checked, differ;
     std::vector<string> shown;

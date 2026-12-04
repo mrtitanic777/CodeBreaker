@@ -434,17 +434,16 @@ CB_TEST("translate.cil.round_trip.sample64", [] { check_assembly("Sample64.dll")
 // transforms (work/ilspy-l2/rtcompare.sh compares it with DecompilerDump's) and the counts of the round trip; CB_CIL_RT_REPEAT=<N> lowers
 // and lifts each function N times (a profile of the lane alone; the counts and times are the last time's).
 CB_TEST("translate.cil.round_trip_wip_dump", [] {
-    const auto in = cb::fs::get_env("CB_CIL_RT_IN");
-    const auto out = cb::fs::get_env("CB_CIL_RT_OUT");
-    const auto steps = cb::fs::get_env("CB_CIL_RT_STEPS");
-    if (!in || !out || !steps) return;
-    const std::shared_ptr<dd::metadata::PEFile> module = dd::metadata::PEFile::open(std::filesystem::path(*in));
+    const std::string in = cb::testing::opt_in("CB_CIL_RT_IN", "the assembly to round-trip");
+    const std::string out = cb::testing::opt_in("CB_CIL_RT_OUT", "the file to write the round-tripped text to");
+    const std::string steps = cb::testing::opt_in("CB_CIL_RT_STEPS", "how many steps of the pipeline to run");
+    const std::shared_ptr<dd::metadata::PEFile> module = dd::metadata::PEFile::open(std::filesystem::path(in));
     NoReferences resolver;
     const dd::typesystem::DecompilerTypeSystem ts(module, resolver);
     std::string text;
     const auto repeat = cb::fs::get_env("CB_CIL_RT_REPEAT");
-    const Totals t = round_trip(ts, std::stoi(*steps), &text, {}, repeat ? std::stoi(*repeat) : 1);
-    std::ofstream(std::filesystem::path(*out), std::ios::binary) << text;
+    const Totals t = round_trip(ts, std::stoi(steps), &text, {}, repeat ? std::stoi(*repeat) : 1);
+    std::ofstream(std::filesystem::path(out), std::ios::binary) << text;
     if (const auto stats = cb::fs::get_env("CB_CIL_RT_STATS")) {
         std::ofstream s{std::filesystem::path(*stats), std::ios::binary};
         s << std::format("methods {} errors {} round_tripped {} refused {} text_differs {} deep_differs {} index_differs {} functions {} instructions {} nodes {} labels_uniquified {}"

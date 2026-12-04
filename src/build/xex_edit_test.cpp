@@ -64,7 +64,7 @@ struct XexEditWorld {
 
 CB_TEST("build.xex_edit.privileges_are_read_set_and_cleared_where_they_stand", [] {
     XexEditWorld w;
-    if (!w.ready()) return;
+    if (!w.ready()) throw cb::testing::Skipped("needs the games LoganMinecraftTest.xex and Minecraft Xbox 360 Edition/default.xex");
     w.check("retail_privileges", {"privileges", w.text_of(w.retail)});
     w.check("logan_privileges", {"privileges", w.text_of(w.logan)});
     w.check("retail_set", {"privileges", w.text_of(w.retail), "+3", "-pal50", "-9", w.out("retail_set.xex")});
@@ -77,7 +77,7 @@ CB_TEST("build.xex_edit.privileges_are_read_set_and_cleared_where_they_stand", [
 
 CB_TEST("build.xex_edit.code_edits_write_the_same_images_as_recorded", [] {
     XexEditWorld w;
-    if (!w.ready()) return;
+    if (!w.ready()) throw cb::testing::Skipped("needs the games LoganMinecraftTest.xex and Minecraft Xbox 360 Edition/default.xex");
     w.check("nop3", {"nop", w.text_of(w.logan), "0x82061868", "3", w.out("nop3.xex")});
     w.check("nop1", {"nop", w.text_of(w.logan), "0x82061870", w.out("nop1.xex")});
     w.check("nop_outside", {"nop", w.text_of(w.logan), "0x81000000", w.out("x.xex")});
@@ -105,7 +105,7 @@ CB_TEST("build.xex_edit.code_edits_write_the_same_images_as_recorded", [] {
 
 CB_TEST("build.xex_edit.the_privilege_images_are_the_recorded_ones", [] {
     XexEditWorld w;
-    if (!w.ready()) return;
+    if (!w.ready()) throw cb::testing::Skipped("needs the games LoganMinecraftTest.xex and Minecraft Xbox 360 Edition/default.xex");
     w.check("retail_set", {"privileges", w.text_of(w.retail), "+3", "-pal50", "-9", w.out("retail_set.xex")});
     w.check("retail_set_hex_and_high", {"privileges", w.text_of(w.retail), "+0x1f", "-2", w.out("retail_set2.xex")});
     w.check("retail_no_change", {"privileges", w.text_of(w.retail), w.out("retail_same.xex")});

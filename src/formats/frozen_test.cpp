@@ -34,16 +34,14 @@ namespace {
 
 Json frozen_case(const char* name) { return cb::json::load(cb::testing::data_path(std::string("formats/testdata/frozen/") + name + ".json")); }
 
-// The file's path when it is there and is the one that was recorded, else nothing (and a line saying so).
+// The file's path when it is there and is the one that was recorded; else the test is skipped (the callers' empty checks are for the type only).
 std::optional<stdfs::path> frozen_file(const Json& recorded, const stdfs::path& path) {
     std::error_code ec;
     if (!stdfs::is_regular_file(path, ec)) {
-        std::cerr << "frozen formats: " << recorded["file"].get<std::string>() << " is not at " << path.string() << "; skipped\n";
-        return std::nullopt;
+        throw cb::testing::Skipped("needs " + recorded["file"].get<std::string>() + " at " + path.string());
     }
     if (cb::crypto::to_hex(cb::crypto::sha256(cb::fs::read_file(path))) != recorded["sha256"].get<std::string>()) {
-        std::cerr << "frozen formats: " << path.string() << " is not the file that was recorded; skipped\n";
-        return std::nullopt;
+        throw cb::testing::Skipped(path.string() + " is not the file that was recorded");
     }
     return path;
 }
@@ -55,11 +53,10 @@ std::optional<stdfs::path> frozen_corpus_file(const Json& recorded, const char* 
     for (int i = 0; i < 8 && !dir.empty(); ++i, dir = dir.parent_path()) {
         if (!stdfs::is_regular_file(dir / "settings.json", ec)) continue;
         const Json settings = cb::json::load(dir / "settings.json");
-        if (!settings.contains("corpus")) return std::nullopt;
+        if (!settings.contains("corpus")) throw cb::testing::Skipped("needs a corpus folder named in settings.json");
         return frozen_file(recorded, stdfs::weakly_canonical(dir / settings["corpus"].get<std::string>(), ec) / relative);
     }
-    std::cerr << "frozen formats: no settings.json found; skipped\n";
-    return std::nullopt;
+    throw cb::testing::Skipped("needs a settings.json above the source tree (it names the corpus)");
 }
 
 std::string frozen_hex_sha256(cb::ByteView bytes) { return cb::crypto::to_hex(cb::crypto::sha256(bytes)); }

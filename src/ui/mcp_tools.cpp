@@ -67,6 +67,8 @@ bool truthy(const Json& v) {
 }
 std::string lowered(std::string_view s) { return text::lower(s); }
 
+constexpr std::uintmax_t kReadLimit = 64u * 1024u * 1024u;   // the most read_file takes of one file (it reads the file whole)
+
 std::string hex_text(std::int64_t v) { return std::format("0x{:x}", v); }
 Json hexed(const Json& v) { return v.is_number_integer() ? Json(hex_text(v.get<std::int64_t>())) : v; }   // `"0x%x" % v if int else v`
 
@@ -86,6 +88,18 @@ sfs::path real_path(const sfs::path& p) {
 bool inside(const sfs::path& path, const sfs::path& root) {   // a Windows path compares without regard to case
     const std::string p = lowered(path.generic_string()), r = lowered(root.generic_string());
     return p == r || (p.size() > r.size() && p.starts_with(r) && (r.ends_with('/') || p[r.size()] == '/'));
+}
+
+// Whether a file is one the file readers keep to themselves although it lies in a folder they read: the checkout's signing keys and
+// settings, the HTTP bearer token, key files, and a repository's own folder. `real` is the path after real_path (links resolved).
+bool withheld(const sfs::path& real, const sfs::path& root, const sfs::path& state) {
+    const std::string name = lowered(real.filename().string());
+    if (name.find(':') != std::string::npos) return true;   // (a stream of a file: "settings.json::$DATA")
+    if (name == "http_token.txt" || name.ends_with(".key") || name.ends_with(".pem") || name.ends_with(".pfx")) return true;
+    for (const sfs::path& part : real)
+        if (lowered(part.string()) == ".git") return true;
+    if (!root.empty() && (inside(real, real_path(root / "keys")) || inside(real, real_path(root / "settings.json")))) return true;
+    return !state.empty() && inside(real, real_path(state / "mcp" / "http_token.txt"));
 }
 
 bool is_interactive(std::string_view command) { return std::find(kInteractive.begin(), kInteractive.end(), command) != kInteractive.end(); }
@@ -216,7 +230,7 @@ Json Server::Impl::not_ready(std::string_view what, std::int64_t seconds) const 
 
 std::optional<Json> Server::Impl::store_view(const std::string& module) {
     // The service's `functions` for a module, remembered a few seconds (it reads the ledger).
-    const Slow::Result r = slow.get("functions\x01" + module, [&] { return link.call("functions", Json{{"module", module}}); }, std::chrono::seconds{15},
+    const Slow::Result r = slow.get("functions\x01" + module, [this, module] { return link.call("functions", Json{{"module", module}}); }, std::chrono::seconds{15},
                                     std::chrono::seconds{120});
     if (!r.value || r.value->is_null()) return std::nullopt;
     return r.value;
@@ -226,7 +240,7 @@ std::map<std::string, std::string> Server::Impl::identified_of(const sfs::path& 
     // {addr hex: library} of a module's functions a runtime library or tool made (identify).
     std::map<std::string, std::string> out;
     if (!s.identified) return out;
-    const Slow::Result r = slow.get("identify\x01" + p.string(), [&] { return s.identified(p); }, std::chrono::seconds{3600}, std::chrono::seconds{120});
+    const Slow::Result r = slow.get("identify\x01" + p.string(), [this, p] { return s.identified(p); }, std::chrono::seconds{3600}, std::chrono::seconds{120});
     if (!r.value || !r.value->is_object() || r.value->contains("error")) return out;
     const Json rows = member(*r.value, "identified");
     if (rows.is_array())
@@ -273,7 +287,7 @@ std::pair<std::optional<Json>, Json> Server::Impl::ledger_now(bool refresh) {
     // (ledger, none) when it is known; (the one kept on disk, a note how old) while it is being worked out again; (none, a not-ready
     // answer) when there is neither.
     if (!s.ledger) throw UsageError("the coverage ledger is not available in this server");
-    const Slow::Result r = slow.get("ledger", [&] {
+    const Slow::Result r = slow.get("ledger", [this, refresh] {
         Json led = s.ledger(refresh);
         if (!(led.is_object() && led.contains("error"))) {
             const sfs::path file = s.state / "mcp" / "ledger.json";
@@ -494,7 +508,7 @@ Json Server::Impl::coverage(const Json& a) {
 }
 
 Json Server::Impl::progress(const Json&) {
-    const Slow::Result r = slow.get("progress", [&] { return need(s.progress, "the progress reading")(); }, std::chrono::seconds{30});
+    const Slow::Result r = slow.get("progress", [this] { return need(s.progress, "the progress reading")(); }, std::chrono::seconds{30});
     return r.value ? *r.value : not_ready("the progress reading", r.seconds);
 }
 
@@ -865,8 +879,11 @@ Json Server::Impl::read_file(const Json& a) {
         for (const sfs::path& r : allowed) shown.push_back(r.string());
         throw UsageError(std::format("{} is outside the folders this reads: {}", path, text::join(shown, ", ")));
     }
+    if (withheld(real, s.root, s.state)) throw UsageError(std::format("{} is one of the files this does not read (keys, settings, tokens)", path));
     std::error_code ec;
     if (!sfs::is_regular_file(real, ec)) throw UsageError(std::format("no file {}", path));
+    const std::uintmax_t size = sfs::file_size(real, ec);
+    if (!ec && size > kReadLimit) throw UsageError(std::format("{} is {} bytes; this reads files up to {} (hex_dump reads a part of one)", path, size, kReadLimit));
     const Bytes data = fs::read_file(real);
     if (std::find(data.begin(), data.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(data.size(), 4096)), std::uint8_t{0}) !=
         data.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(data.size(), 4096)))
@@ -900,7 +917,7 @@ Json Server::Impl::decompile_function(const Json& a) {
     const sfs::path p = path_of(str_of(a, "module"));
     const std::string addr = str_of(a, "addr");
     const std::int64_t wait = std::max<std::int64_t>(1, std::min<std::int64_t>(int_of(a, "wait"), 240));
-    const Slow::Result r = slow.get("decompile\x01" + p.string() + "\x01" + addr, [&] { return need(s.decompile_function, "the decompiler")(p, addr); },
+    const Slow::Result r = slow.get("decompile\x01" + p.string() + "\x01" + addr, [this, p, addr] { return need(s.decompile_function, "the decompiler")(p, addr); },
                                     std::chrono::seconds{3600}, std::chrono::seconds{wait});
     if (!r.value) return not_ready(std::format("decompiling {} at {}", p.filename().string(), addr), r.seconds);
     if (r.value->is_object() && r.value->contains("error")) throw UsageError(text_member(*r.value, "error"));
@@ -914,7 +931,7 @@ Json Server::Impl::decompile_function(const Json& a) {
 }
 
 Json Server::Impl::versions_of(const sfs::path& pa, const sfs::path& pb, std::int64_t wait, bool& ready) {
-    const Slow::Result r = slow.get("versions\x01" + pa.string() + "\x01" + pb.string(), [&] { return need(s.compare, "the version comparison")(pa, pb); },
+    const Slow::Result r = slow.get("versions\x01" + pa.string() + "\x01" + pb.string(), [this, pa, pb] { return need(s.compare, "the version comparison")(pa, pb); },
                                     std::chrono::seconds{3600}, std::chrono::seconds{std::max<std::int64_t>(1, std::min<std::int64_t>(wait, 240))});
     ready = r.value.has_value();
     return r.value ? *r.value : not_ready("comparing the two builds", r.seconds);
@@ -1130,6 +1147,7 @@ Json Server::Impl::job_file(const Json& a) {
     const auto files = service.jobs().files(id);
     std::error_code ec;
     if (!files || files->second.empty() || !sfs::is_regular_file(files->second, ec)) throw UsageError(std::format("job {} wrote no file", py_repr(id)));
+    if (withheld(real_path(files->second), s.root, s.state)) throw UsageError(std::format("job {} wrote a file this does not read", py_repr(id)));
     std::string text = fs::read_text(files->second);
     const std::int64_t offset = int_of(a, "offset");
     const std::int64_t n = std::max<std::int64_t>(1, std::min<std::int64_t>(int_of(a, "length"), static_cast<std::int64_t>(kMost)));
@@ -1232,6 +1250,11 @@ ToolResult Server::Impl::call(std::string_view function, const Json& a) {
 
 // ---- Slow -----------------------------------------------------------------------------------------------------------------------------
 
+Slow::~Slow() {
+    std::unique_lock<std::mutex> hold(state_->lock);
+    state_->none_working.wait(hold, [&] { return state_->working.empty(); });
+}
+
 Slow::Result Slow::get(const std::string& key, std::function<Json()> work, std::chrono::seconds age, std::chrono::seconds wait, bool again) {
     const std::shared_ptr<State> state = state_;
     std::shared_ptr<Task> task;
@@ -1257,9 +1280,13 @@ Slow::Result Slow::get(const std::string& key, std::function<Json()> work, std::
                     state->got[key] = Got{std::chrono::steady_clock::now(), std::move(value)};
                     state->working.erase(key);
                 }
-                const std::lock_guard<std::mutex> done_hold(task->lock);
-                task->finished = true;
-                task->done.notify_all();
+                {
+                    const std::lock_guard<std::mutex> done_hold(task->lock);
+                    task->finished = true;
+                    task->done.notify_all();
+                }
+                const std::lock_guard<std::mutex> idle_hold(state->lock);   // (last: the destructor may be waiting for this, and nothing here uses the server)
+                state->none_working.notify_all();
             }).detach();
         } else {
             task = slot;

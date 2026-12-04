@@ -1,0 +1,5 @@
+exit: 2
+--- stdout
+--- files
+--- stderr (not compared)
+codebreaker: corpus: 'no_such_word' is not one of: run, progress, scoreboard, place, coverage, reach, list

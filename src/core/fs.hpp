@@ -36,6 +36,14 @@ stdfs::path full_names(const stdfs::path& p);
 // Windows path equality: case-insensitive, either separator, redundant parts normalised.
 bool same_path(const stdfs::path& a, const stdfs::path& b);
 
+// `relative` (a name taken from an archive or other untrusted source; either slash separates) joined under `root`, or
+// nothing when it would not stay inside: an absolute or rooted path, a drive or stream part (`C:`, `D:foo`, `a:b`),
+// a `..` part, a NUL, or no name at all. Empty and `.` parts are dropped. Decided on the text alone; nothing is touched.
+std::optional<stdfs::path> safe_join(const stdfs::path& root, std::string_view relative);
+
+// True when `name` is one plain file name: not empty, no separator, drive or stream colon, NUL, and not `.` or `..`.
+bool is_plain_name(std::string_view name);
+
 // Whole-file reads. NotFoundError / AccessError / IoError on failure.
 Bytes read_file(const stdfs::path& p);
 // The bytes of the file as text (no decoding; a UTF-8 BOM is kept).

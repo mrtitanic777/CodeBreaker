@@ -202,9 +202,9 @@ CB_TEST("translate.kotlin_l2.kotlinc_is_looked_for_where_it_is_said_to_be", [] {
 // reference. None may be wrong or fail to compile (what the back end cannot write is refused with its reason).
 CB_TEST("translate.kotlin_l2.the_conformance_suite_has_rows", [] {
     namespace cf = cb::translate::conform;
-    if (!kl::find_kotlinc()) return;
+    if (!kl::find_kotlinc()) throw cb::testing::Skipped("needs kotlinc");
     for (const char* tool : {"jdk", "dotnet"})
-        if (!cf::missing_tool(tool).empty()) return;
+        if (const std::string missing = cf::missing_tool(tool); !missing.empty()) throw cb::testing::Skipped("needs " + missing);
     const cf::Environment environment{cb::config::Config::load(cb::testing::data_path(".."))};
     const cf::Corpus corpus = cf::Corpus::load(cf::Corpus::default_root(environment.config));
     cf::Options options;

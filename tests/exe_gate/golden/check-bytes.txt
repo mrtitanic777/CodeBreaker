@@ -1,0 +1,13 @@
+exit: 0
+--- stdout
+lz32.dll: 39 functions compiled with the period compiler: identical 1, same size 3, different 35
+  LZRead                       different  70% of bytes equal  (128 bytes, original 113)
+  LZInit                       different  61% of bytes equal  (58 bytes, original 55)
+  LZOpenFileA                  different  56% of bytes equal  (176 bytes, original 160)
+  CopyLZFile                   different  50% of bytes equal  (59 bytes, original 51)
+  sub_00116E                   different  48% of bytes equal  (34 bytes, original 40)
+  LZCopy                       different  47% of bytes equal  (59 bytes, original 51)
+  sub_001077                   same size  47% of bytes equal  (46 bytes, original 46)
+  sub_0010A7                   different  37% of bytes equal  (26 bytes, original 22)
+--- files
+--- stderr (not compared)

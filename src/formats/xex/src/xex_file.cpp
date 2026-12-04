@@ -1,5 +1,6 @@
 // xex_file.cpp - XEX2 parser implementation.
 #include "formats/xex/src/xex_file.h"
+#include <algorithm>
 #include <stdexcept>
 
 namespace xex {
@@ -169,9 +170,12 @@ void XexFile::parse_optional_headers(const Reader& r) {
         // Split the string table into a list of NUL-terminated names, each padded to a multiple of 4 bytes. The padding
         // is not always zero (Left 4 Dead 2's engine DLLs leave stray bytes in it, e.g. a backslash), so the next name
         // starts at the padded offset rather than after the zero bytes.
+        // (a table size past the end of the file is cut there: names beyond it would only be empty strings, one per
+        // four bytes of the claimed size)
+        const size_t names_size = strtab > r.size() ? 0 : std::min<size_t>(string_table_size, r.size() - strtab);
         std::vector<std::string> names;
-        for (size_t p = 0; p < string_table_size; ) {
-            std::string nm = r.cstr(strtab + p, string_table_size - p);
+        for (size_t p = 0; p < names_size; ) {
+            std::string nm = r.cstr(strtab + p, names_size - p);
             names.push_back(nm);
             p += (nm.size() + 1 + 3) & ~size_t(3);
         }

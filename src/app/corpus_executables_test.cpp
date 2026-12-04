@@ -79,11 +79,11 @@ CB_TEST("app.corpus_executables.lists_the_executables_of_a_corpus_by_file_name",
 CB_TEST("app.corpus_executables.lists_the_windows_95_corpus_as_recorded", [] {
     // A proof against the live corpus (CB_CORPUS_EXECUTABLES_PROOF=1): it reads the main checkout's products, which a test build's
     // surroundings do not always reach (it listed nothing there).
-    if (!fs::get_env("CB_CORPUS_EXECUTABLES_PROOF")) return;
+    cb::testing::opt_in("CB_CORPUS_EXECUTABLES_PROOF", "the live corpus listing proof");
     const config::Config config = config::Config::load(config::Config::load(testing::data_path("..")).main_checkout());
     const base::Products products = config.products();
     std::error_code ec;
-    if (!stdfs::is_directory(products.target_folder, ec)) return;
+    if (!stdfs::is_directory(products.target_folder, ec)) throw cb::testing::Skipped("needs the corpus products folder");
     const fs::ScopedEnv no_name{"CB_CORPUS_NAME", std::nullopt};
     ce::Environment environment{std::make_shared<base::Corpus>(products, detect_probes())};
     const std::string out = testing::run_command(ce::command(environment), {});
