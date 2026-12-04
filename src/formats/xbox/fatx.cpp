@@ -8,6 +8,7 @@
 #include "core/fs.hpp"
 #include "core/io.hpp"
 #include "core/text.hpp"
+#include "formats/pe.hpp"
 #include "formats/xex.hpp"
 
 namespace cb::formats::xbox::fatx {
@@ -443,23 +444,23 @@ std::optional<std::uint64_t> xex_length(Volume& v, std::uint64_t pos, ByteView h
     return sz ? std::optional<std::uint64_t>(page(data_offset + sz)) : std::nullopt;
 }
 
+constexpr unsigned kMaxSections = 96;   // a PE with more section headers than this is not one a carve trusts
+
 std::optional<std::uint64_t> pe_length(Volume& v, std::uint64_t pos, ByteView head, std::uint64_t avail) {
     if (head.size() < 0x40) return std::nullopt;
     const std::uint32_t e_lfanew = read_u32(head, 0x3C, ByteOrder::Little);
     if (e_lfanew + 0x40ull > avail) return std::nullopt;
-    const Bytes sig = v.read_at(pos + e_lfanew, 4);
-    if (sig.size() < 4 || std::memcmp(sig.data(), "PE\0\0", 4) != 0) return std::nullopt;
-    const Bytes coff = v.read_at(pos + e_lfanew + 4, 20);
-    if (coff.size() < 20) return std::nullopt;
-    const std::uint16_t sections = read_u16(coff, 2, ByteOrder::Little);
-    const std::uint16_t optional_size = read_u16(coff, 16, ByteOrder::Little);
-    std::uint64_t end = 0;
-    std::uint64_t at = pos + e_lfanew + 24 + optional_size;
-    for (unsigned i = 0; i < std::min<unsigned>(sections, 96); ++i, at += 40) {
-        const Bytes sh = v.read_at(at, 40);
-        if (sh.size() < 40) break;
-        end = std::max<std::uint64_t>(end, std::uint64_t{read_u32(sh, 20, ByteOrder::Little)} + read_u32(sh, 16, ByteOrder::Little));
+    // the headers as far as the section table (e_lfanew may lie beyond `head`)
+    Bytes headers = v.read_at(pos, static_cast<std::size_t>(std::min<std::uint64_t>(avail, e_lfanew + 0x400ull)));
+    auto probed = pe::probe(headers);
+    if (!probed) return std::nullopt;
+    const std::uint64_t table_end = probed->section_table_end(kMaxSections);
+    if (table_end > headers.size()) {
+        headers = v.read_at(pos, static_cast<std::size_t>(std::min<std::uint64_t>(avail, table_end)));
+        probed = pe::probe(headers);
+        if (!probed) return std::nullopt;
     }
+    const std::uint64_t end = pe::raw_extent(headers, *probed, kMaxSections);
     return end ? std::optional<std::uint64_t>(end) : std::nullopt;
 }
 

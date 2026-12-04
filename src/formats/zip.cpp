@@ -12,6 +12,7 @@
 #include "core/io.hpp"
 #include "core/text.hpp"
 #include "formats/deflate.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats {
 
@@ -34,6 +35,17 @@ std::string lookup_name(std::string name) {
     if (const std::size_t nul = name.find('\0'); nul != std::string::npos) name.resize(nul);
     std::replace(name.begin(), name.end(), '\\', '/');
     return name;
+}
+
+// The end-of-central-directory record: in the last 22 bytes, or (a comment follows) found by scanning back.
+std::optional<std::size_t> find_end_record(ByteView d) {
+    constexpr std::array<std::uint8_t, 4> kEndSignature = {'P', 'K', 5, 6};
+    if (d.size() < kEndRecordBytes) return std::nullopt;
+    const std::size_t last = d.size() - kEndRecordBytes;
+    const std::size_t lowest = d.size() > kMaxComment + kEndRecordBytes ? d.size() - kMaxComment - kEndRecordBytes : 0;
+    for (std::size_t i = last + 1; i-- > lowest;)
+        if (std::memcmp(d.data() + i, kEndSignature.data(), 4) == 0) return i;
+    return std::nullopt;
 }
 
 }  // namespace
@@ -69,19 +81,7 @@ ZipArchive ZipArchive::view(ByteView data, std::string name, Options options) {
 ZipArchive ZipArchive::parse(ZipArchive z) {
     const ByteView d = z.data();
 
-    // the end-of-central-directory record: in the last 22 bytes, or (a comment follows) found by scanning back
-    constexpr std::array<std::uint8_t, 4> kEndSignature = {'P', 'K', 5, 6};
-    std::optional<std::size_t> pos;
-    if (d.size() >= kEndRecordBytes) {
-        const std::size_t last = d.size() - kEndRecordBytes;
-        const std::size_t lowest = d.size() > kMaxComment + kEndRecordBytes ? d.size() - kMaxComment - kEndRecordBytes : 0;
-        for (std::size_t i = last + 1; i-- > lowest;) {
-            if (std::memcmp(d.data() + i, kEndSignature.data(), 4) == 0) {
-                pos = i;
-                break;
-            }
-        }
-    }
+    const std::optional<std::size_t> pos = find_end_record(d);
     if (!pos) throw FormatError(kReader, 0, z.name_ + ": not a zip file (no end-of-central-directory record)");
 
     io::ByteReader end(d, kReader);
@@ -156,6 +156,28 @@ ZipArchive ZipArchive::parse(ZipArchive z) {
         z.entries_.push_back(std::move(e));
     }
     return z;
+}
+
+std::optional<Bytes> ZipArchive::read_central_directory(const std::filesystem::path& path, std::uint64_t max_size) {
+    try {
+        const fs::MappedFile file(path);   // mapped: only the pages the end record and the directory lie on are read
+        const ByteView d = file.view();
+        const std::optional<std::size_t> pos = find_end_record(d);
+        if (!pos) return std::nullopt;
+        std::uint64_t size = get<std::uint32_t>(d, *pos + 12, kReader), offset = get<std::uint32_t>(d, *pos + 16, kReader);
+        if (offset == kZip64Marker || size == kZip64Marker) {   // zip64: the directory's place is in the record the locator names
+            if (*pos < 20 || get<std::uint32_t>(d, *pos - 20, kReader) != 0x07064B50) return std::nullopt;
+            const std::uint64_t record = get<std::uint64_t>(d, *pos - 20 + 8, kReader);
+            if (get<std::uint32_t>(d, record, kReader) != 0x06064B50) return std::nullopt;
+            size = get<std::uint64_t>(d, record + 40, kReader);
+            offset = get<std::uint64_t>(d, record + 48, kReader);
+        }
+        if (size > max_size || offset > d.size()) return std::nullopt;
+        size = std::min<std::uint64_t>(size, d.size() - offset);   // (a directory the file cuts short is read as far as it goes)
+        return Bytes(d.begin() + static_cast<std::ptrdiff_t>(offset), d.begin() + static_cast<std::ptrdiff_t>(offset + size));
+    } catch (const Error&) {   // an isolation boundary: an unreadable or damaged file has no directory to show
+        return std::nullopt;
+    }
 }
 
 const ZipArchive::Entry* ZipArchive::find(std::string_view name) const {

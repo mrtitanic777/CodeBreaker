@@ -387,3 +387,56 @@ CB_TEST("formats.pe.damaged_tables_are_format_errors", [] {
     const Bytes cut(damaged.begin(), damaged.begin() + static_cast<std::ptrdiff_t>(idata + 0x20));
     CB_CHECK_THROWS_AS(FormatError, pe::Image::parse(cut).imports());
 });
+
+
+CB_TEST("formats.pe.probe_reads_the_headers_of_a_prefix", [] {
+    const Bytes image = synthetic_pe(true);
+    const auto whole = pe::probe(image);
+    CB_CHECK(whole.has_value());
+    if (!whole) return;
+    CB_CHECK_EQ(whole->pe_offset, 0x100u);
+    CB_CHECK_EQ(whole->machine, pe::kMachineX64);
+    CB_CHECK(whole->is_plus());
+    CB_CHECK(whole->is_dll());
+    CB_CHECK(!whole->app_container());
+    CB_CHECK_EQ(whole->section_table_at(), 0x100u + 24 + 0xF0u);
+    CB_CHECK_EQ(whole->section_table_end(), whole->section_table_at() + 40);
+    // the same answer from the first 0x200 bytes alone, and from the 32-bit image
+    const auto prefix = pe::probe(ByteView(image).first(0x200));
+    CB_CHECK(prefix.has_value() && prefix->machine == whole->machine && prefix->dll_characteristics == whole->dll_characteristics);
+    CB_CHECK_EQ(pe::probe(synthetic_pe(false))->machine, pe::kMachineI386);
+    CB_CHECK(!pe::probe(synthetic_pe(false))->is_plus());
+    // the app-container bit is DllCharacteristics 0x1000
+    Bytes sandboxed = image;
+    put(sandboxed, 0x118 + 70, 0x1000, 2);
+    CB_CHECK(pe::probe(sandboxed)->app_container());
+    // not a PE: no MZ, a short file, a signature that is not where e_lfanew says
+    Bytes no_mz = image;
+    no_mz[0] = 'Z';
+    CB_CHECK(!pe::probe(no_mz));
+    CB_CHECK(!pe::probe(ByteView(image).first(0x20)));
+    Bytes moved = image;
+    put(moved, 0x3C, 0x180, 4);
+    CB_CHECK(!pe::probe(moved));
+    CB_CHECK(!pe::probe(ByteView(image).first(0x102)));   // (e_lfanew points past the end of the prefix)
+});
+
+CB_TEST("formats.pe.raw_extent_is_the_end_of_the_sections_data", [] {
+    const Bytes image = synthetic_pe(false);
+    const auto p = pe::probe(image);
+    CB_CHECK(p.has_value());
+    if (!p) return;
+    CB_CHECK_EQ(pe::raw_extent(image, *p), 0x1400u);
+    // a prefix that holds the section table is enough; one that cuts the table has no section to count
+    CB_CHECK_EQ(pe::raw_extent(ByteView(image).first(p->section_table_end()), *p), 0x1400u);
+    CB_CHECK_EQ(pe::raw_extent(ByteView(image).first(p->section_table_end() - 1), *p), 0u);
+    CB_CHECK_EQ(pe::raw_extent(image, *p, 0), 0u);
+    // the optional header carries the stack reserve (PE32: 4 bytes, PE32+: 8)
+    Bytes f = image;
+    put(f, 0x118 + 72, 0x100000, 4);
+    CB_CHECK_EQ(pe::Image::parse(f).optional_header().stack_reserve, 0x100000u);
+    Bytes g = synthetic_pe(true);
+    put(g, 0x118 + 72, 0x200000, 8);
+    CB_CHECK_EQ(pe::Image::parse(g).optional_header().stack_reserve, 0x200000u);
+});
+

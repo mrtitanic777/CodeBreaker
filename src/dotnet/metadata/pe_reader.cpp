@@ -76,20 +76,12 @@ PEReader::PEReader(std::unique_ptr<formats::pe::Image> image) : image_(std::move
     for (const formats::pe::Section& s : image_->sections())
         sections_.push_back({s.name, s.virtual_size, s.virtual_address, s.raw_size, s.raw_ptr});
     {
-        const ByteView file = image_->data();
-        const std::uint64_t opt = static_cast<std::uint64_t>(image_->header().e_lfanew) + 24;
-        auto u = [&](std::uint64_t at, int size) -> std::uint64_t {
-            std::uint64_t v = 0;
-            if (at + static_cast<std::uint64_t>(size) > file.size()) return 0;
-            for (int i = size - 1; i >= 0; --i) v = v << 8 | file[static_cast<std::size_t>(at) + static_cast<std::size_t>(i)];
-            return v;
-        };
-        const bool plus = image_->header().is_plus;
-        pe_header_.magic = static_cast<std::uint16_t>(u(opt, 2));
-        pe_header_.image_base = image_->header().image_base;
-        pe_header_.file_alignment = static_cast<std::uint32_t>(u(opt + 36, 4));
-        pe_header_.subsystem = static_cast<std::uint16_t>(u(opt + 68, 2));
-        pe_header_.size_of_stack_reserve = plus ? u(opt + 72, 8) : u(opt + 72, 4);
+        const formats::pe::OptionalHeader opt = image_->optional_header();
+        pe_header_.magic = opt.magic;
+        pe_header_.image_base = opt.image_base;
+        pe_header_.file_alignment = opt.file_alignment;
+        pe_header_.subsystem = opt.subsystem;
+        pe_header_.size_of_stack_reserve = opt.stack_reserve;
     }
     const formats::pe::DataDirectory dir = image_->directory(kClrDirectory);
     if (dir.rva == 0) return;

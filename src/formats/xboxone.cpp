@@ -10,6 +10,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "formats/probe.hpp"
+#include "formats/pe.hpp"
 #include "formats/read.hpp"
 #include "formats/zip.hpp"
 #include "core/text.hpp"
@@ -21,7 +22,7 @@ namespace {
 constexpr std::string_view kReader = "xboxone";
 constexpr std::uint64_t kMaxFile = 1ull << 30;       // a package CodeBreaker reads whole
 constexpr std::uint64_t kMaxMember = 512ull << 20;   // one file of a package, inflated
-constexpr std::uint16_t kMachineX64 = 0x8664;
+constexpr std::uint16_t kMachineX64 = pe::kMachineX64;
 
 bool ends_with_any(const std::string& name, std::initializer_list<std::string_view> endings) {
     const std::string l = text::lower(name);
@@ -62,13 +63,9 @@ std::string attribute(const std::string& xml, std::string_view tag, std::string_
 }
 
 bool is_pe64(ByteView file, bool* app_container = nullptr) {
-    const auto lfanew = try_get<std::uint32_t>(file, 0x3C);
-    if (file.size() < 0x40 || file[0] != 'M' || file[1] != 'Z' || !lfanew) return false;
-    const std::uint64_t pe = *lfanew;
-    if (try_get<std::uint32_t>(file, pe).value_or(0) != 0x00004550) return false;
-    if (try_get<std::uint16_t>(file, pe + 4).value_or(0) != kMachineX64) return false;
-    if (try_get<std::uint16_t>(file, pe + 24).value_or(0) != 0x20B) return false;
-    if (app_container) *app_container = (try_get<std::uint16_t>(file, pe + 24 + 70).value_or(0) & 0x1000) != 0;
+    const auto probed = pe::probe(file);
+    if (!probed || probed->machine != kMachineX64 || !probed->is_plus()) return false;
+    if (app_container) *app_container = probed->app_container();
     return true;
 }
 
@@ -169,22 +166,7 @@ bool probe(const std::filesystem::path& path) {
         // a package: its central directory names AppxManifest.xml (or a bundle's manifest)
         const auto size = size_of(path);
         if (!size || *size < 22 || *size > kMaxFile) return false;
-        const std::uint64_t tail = std::min<std::uint64_t>(*size, 70000);
-        const auto end = read_prefix(path, *size - tail, tail);
-        if (!end) return false;
-        const auto eocd = rfind(*end, Bytes{'P', 'K', 5, 6});
-        if (!eocd) return false;
-        std::uint64_t cd_size = get<std::uint32_t>(*end, *eocd + 12, kReader), cd_offset = get<std::uint32_t>(*end, *eocd + 16, kReader);
-        if (cd_offset == 0xFFFFFFFFull || cd_size == 0xFFFFFFFFull) {   // zip64: the central directory's place is in the record the locator names
-            if (*eocd < 20 || get<std::uint32_t>(*end, *eocd - 20, kReader) != 0x07064B50) return false;
-            const std::uint64_t record = get<std::uint64_t>(*end, *eocd - 20 + 8, kReader);
-            const auto r = read_prefix(path, record, 56);
-            if (!r || r->size() < 56 || get<std::uint32_t>(*r, 0, kReader) != 0x06064B50) return false;
-            cd_size = get<std::uint64_t>(*r, 40, kReader);
-            cd_offset = get<std::uint64_t>(*r, 48, kReader);
-        }
-        if (cd_size > (64u << 20) || cd_offset > *size) return false;
-        const auto cd = read_prefix(path, cd_offset, cd_size);
+        const auto cd = ZipArchive::read_central_directory(path, 64u << 20);
         if (!cd) return false;
         const std::string text(reinterpret_cast<const char*>(cd->data()), cd->size());
         return text.find("AppxManifest.xml") != std::string::npos || text.find("AppxBundleManifest.xml") != std::string::npos;
