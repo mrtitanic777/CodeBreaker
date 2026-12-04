@@ -1,0 +1,13 @@
+exit: 0
+--- stdout
+; lz32.dll at bfea1000 (8 instructions read straight on)
+bfea1000  00400  55                   push ebp
+bfea1001  00401  8B EC                mov ebp, esp
+bfea1003  00403  8B 45 0C             mov eax, dword ptr [ebp + 0xc]
+bfea1006  00406  83 F8 01             cmp eax, 1
+bfea1009  00409  75 27                jne 0xbfea1032
+bfea100b  0040b  B0 00                mov al, 0
+bfea100d  0040d  86 05 16 20 EA BF    xchg byte ptr [0xbfea2016], al
+bfea1013  00413  0A C0                or al, al
+--- files
+--- stderr (not compared)

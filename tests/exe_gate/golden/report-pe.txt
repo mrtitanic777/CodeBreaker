@@ -1,0 +1,6 @@
+exit: 0
+--- stdout
+<work>/out/lz32.html
+--- files
+lz32.html  (content not compared)
+--- stderr (not compared)

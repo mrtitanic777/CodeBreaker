@@ -1,0 +1,34 @@
+exit: 2
+--- stdout
+--- files
+--- stderr (not compared)
+usage: codebreaker extract FILE [OUT] [--list]
+
+take the files out of a disc image, cabinet, archive, package or font file
+
+Looks at FILE and takes the files out: a cabinet, a floppy, hard-disk or CD image, an Xbox 360 package or disc, a game archive, a menu, a
+font, an Xbox 360 program, the program a packer (UPX) packed. `extract FILE OUT` writes them to OUT; `extract FILE --list` only lists them.
+
+options:
+  --media           files of a floppy, hard-disk or CD image
+  --cab             Microsoft cabinet files
+  --xbox-disc       an Xbox 360 disc image's files: listed, one read, all unpacked
+  --heavyiron       Heavy Iron GoodEngine archives (Up, WALL-E, SpongeBob): list, extract, replace an asset, textures
+                    as PNG
+  --gfx             Scaleform GFx menus: movies, images, fonts, placements; a font as TTF
+  --fonts           list and draw the raster fonts in a .FON/.FNT
+  --system-ui       the Xbox 360 runtime's system UI assets from the owner's system update
+  --basic           the unencrypted, basic-compressed form XenonRecomp reads
+  --unpack          a Windows program packed by UPX, unpacked as `upx -d` gives it back (into OUT, FILE.d by default)
+
+Old names (they still work, and print what they always did):
+  media              = extract FILE --media
+  cab                = extract FILE --cab
+  xbox-disc          = extract FILE --xbox-disc
+  heavyiron          = extract FILE --heavyiron
+  gfx                = extract FILE --gfx
+  fonts              = extract FILE --fonts
+  system-ui          = extract FILE --system-ui
+  xex-basic          = extract FILE --basic
+  unpack             = extract FILE --unpack
+  (and `--list` for the listing form of each)

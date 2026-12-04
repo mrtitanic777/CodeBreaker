@@ -1,0 +1,14 @@
+exit: 0
+--- stdout
+{
+ "blocks": 328575,
+ "console": "Microsoft (R) Diamond Extraction Tool - Version (16) 1.00.0530 (04/3/95)/r/nCopyright (c) Microsoft Corp 1994-1995. All rights reserved./r/n/r/nEXTRACT [/Y] [/A] [/D | /E] [/L dir] cabinet [filename ...]/r/nEXTRACT [/Y] source [newname]/r/nEXTRACT [/Y] /C source destination/r/n/r/n  cabinet  - Cabinet file (contains two or more files)./r/n  filename - Name of the file to extract from the cabinet./r/n             Wild cards and multiple filenames (separated by/r/n             blanks) may be used./r/n/r/n  source   - Compressed file (a cabinet with only one file)./r/n  newname  - New filename to give the extracted file./r/n             If not supplied, the original name is used./r/n/r/n  /A         Process ALL cabinets.  Follows cabinet chain/r/n             starting in first cabinet mentioned./r/n  /C         Copy source file to destination (to copy from DMF disks)./r/n  /D         Display cabinet directory (use with filename to avoid extract)./r/n  /E         Extract (use instead of *.* to extract all files)./r/n  /L dir     Location to place extracted files (default is current directory)./r/n  /Y         Do not prompt before overwriting an existing file.",
+ "deleted": [],
+ "exit": 0,
+ "files": [],
+ "program": "<repo>/src/formats/testdata/extract.exe",
+ "stdout": "Microsoft (R) Diamond Extraction Tool - Version (16) 1.00.0530 (04/3/95)/r/nCopyright (c) Microsoft Corp 1994-1995. All rights reserved./r/n/r/nEXTRACT [/Y] [/A] [/D | /E] [/L dir] cabinet [filename ...]/r/nEXTRACT [/Y] source [newname]/r/nEXTRACT [/Y] /C source destination/r/n/r/n  cabinet  - Cabinet file (contains two or more files)./r/n  filename - Name of the file to extract from the cabinet./r/n             Wild cards and multiple filenames (separated by/r/n             blanks) may be used./r/n/r/n  source   - Compressed file (a cabinet with only one file)./r/n  newname  - New filename to give the extracted file./r/n             If not supplied, the original name is used./r/n/r/n  /A         Process ALL cabinets.  Follows cabinet chain/r/n             starting in first cabinet mentioned./r/n  /C         Copy source file to destination (to copy from DMF disks)./r/n  /D         Display cabinet directory (use with filename to avoid extract)./r/n  /E         Extract (use instead of *.* to extract all files)./r/n  /L dir     Location to place extracted files (default is current directory)./r/n  /Y         Do not prompt before overwriting an existing file."
+}
+--- files
+--- stderr (not compared)
+[exit 0, 328575 basic blocks executed, 703 distinct]

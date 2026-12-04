@@ -1,0 +1,10 @@
+exit: 0
+--- stdout
+00000100  E9 0E 01             jmp 0x211
+00000103  20 20                and byte ptr [bx + si], ah
+00000105  00 00                add byte ptr [bx + si], al
+00000107  00 00                add byte ptr [bx + si], al
+00000109  00 00                add byte ptr [bx + si], al
+0000010B  00 00                add byte ptr [bx + si], al
+--- files
+--- stderr (not compared)

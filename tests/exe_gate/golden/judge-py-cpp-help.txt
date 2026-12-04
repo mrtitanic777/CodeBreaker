@@ -1,0 +1,16 @@
+exit: 0
+--- stdout
+usage: codebreaker judge-py-cpp [options] [<files>...]
+
+Python -> C++17 judged: each module's run_* functions lowered, written, compiled and run beside CPython
+
+arguments:
+  files...  Python modules (default: the Python corpus)
+
+options:
+      cxx COMPILER  the C++ compiler: gcc, clang, msvc or a path (default: the first of those found)
+      work DIR      the working folder
+      keep          keep the working folder
+  -h, --help        show this help
+--- files
+--- stderr (not compared)

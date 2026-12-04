@@ -1,0 +1,5 @@
+exit: 0
+--- stdout
+--- files
+choice.com 5175 90905c80ad0ebb995ed42ec0b19672ec25a319f0fb400d697e87215f7002aec2
+--- stderr (not compared)

@@ -1,0 +1,16 @@
+exit: 0
+--- stdout
+usage: codebreaker judge-c-java roundtrip [options] [<files>...]
+
+Java -> C++ -> Java, judged on the JVM
+
+arguments:
+  files...  Java files of the program (default: the Java lane's fixtures and the driver)
+
+options:
+      main CLASS  the qualified class whose main runs (default sample.RoundTrip with the default files)
+      work DIR    the working folder
+      keep        keep the working folder
+  -h, --help      show this help
+--- files
+--- stderr (not compared)

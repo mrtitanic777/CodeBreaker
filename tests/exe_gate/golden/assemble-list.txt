@@ -1,0 +1,10 @@
+exit: 0
+--- stdout
+The processors (disassemble / assemble --cpu NAME; any of the other names works too):
+  x86-16    Intel 8086 and up in real mode: DOS, Win16, VxD real-mode parts
+            also: x86, 8086, i86, real-mode; syntax: NASM (`--masm` for MASM)
+  x86-32    Intel 80386 and up, 32-bit: Win32, VxD, DOS extenders
+            also: i386, x86_32, ia32, win32; syntax: NASM
+  x86-64    AMD64 / Intel 64
+--- files
+--- stderr (not compared)

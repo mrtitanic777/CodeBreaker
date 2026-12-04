@@ -1,0 +1,6 @@
+exit: 2
+--- stdout
+--- files
+--- stderr (not compared)
+codebreaker: error: missing argument <curated>
+usage: codebreaker source-score [options] <curated> <form>

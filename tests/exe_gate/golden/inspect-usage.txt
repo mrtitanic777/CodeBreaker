@@ -1,0 +1,37 @@
+exit: 2
+--- stdout
+--- files
+--- stderr (not compared)
+usage: codebreaker inspect FILE [--names|--library|--origin|--analyze|--classes|--functions|--imports|--calls|--switch-tables|--facts]
+
+say what a file is and what is inside it
+
+With a file, says what it is and what it holds (headers, imports, exports, resources); with a folder, what each program in it is. One flag
+asks for one thing in particular, as its option below.
+
+options:
+  --names           every function and import with its best name and where it came from
+  --library         runtime-library functions of a module, and what built it
+  --origin          which of a 16-bit module's functions were written in assembly
+  --analyze         call graph, conventions, globals, strings, structures, classes, dispatch
+  --classes         its C++ classes from run-time type information: bases, virtual function tables, which class
+                    introduces each virtual function
+  --functions       functions found in a real-mode program, by evidence
+  --imports         its imports: library, ordinal, name, function or variable, slot, thunk
+  --calls           what its calls show: argument counts, registers kept, variadic functions
+  --switch-tables   its switch tables (with XenonAnalyse's)
+  --facts           what a binary's database holds (the engine's facts) and what each was made from; --make to make
+                    one current, --databases for all
+
+Old names (they still work, and print what they always did):
+  info               = inspect FILE
+  names              = inspect FILE --names
+  identify           = inspect FILE --library
+  origin             = inspect FILE --origin
+  analyze            = inspect FILE --analyze
+  classes            = inspect FILE --classes
+  dos-functions      = inspect FILE --functions
+  xex-imports        = inspect FILE --imports
+  ppc-calls          = inspect FILE --calls
+  switch-tables      = inspect FILE --switch-tables
+  facts              = inspect FILE --facts

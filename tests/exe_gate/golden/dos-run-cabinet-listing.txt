@@ -1,0 +1,14 @@
+exit: 0
+--- stdout
+{
+ "blocks": 322872,
+ "console": "Microsoft (R) Diamond Extraction Tool - Version (16) 1.00.0530 (04/3/95)/r/nCopyright (c) Microsoft Corp 1994-1995. All rights reserved./r/n/r/n Cabinet w_text.cab/r/n/r/n11-11-2026  3:22:24a A---         1,800 a.txt/r/n11-11-2026  3:22:24a A---             3 b//c.txt/r/n                 2 Files          1,803 bytes/r/n",
+ "deleted": [],
+ "exit": 0,
+ "files": [],
+ "program": "<repo>/src/formats/testdata/extract.exe",
+ "stdout": "Microsoft (R) Diamond Extraction Tool - Version (16) 1.00.0530 (04/3/95)/r/nCopyright (c) Microsoft Corp 1994-1995. All rights reserved./r/n/r/n Cabinet w_text.cab/r/n/r/n11-11-2026  3:22:24a A---         1,800 a.txt/r/n11-11-2026  3:22:24a A---             3 b//c.txt/r/n                 2 Files          1,803 bytes/r/n"
+}
+--- files
+--- stderr (not compared)
+[exit 0, 322872 basic blocks executed, 1119 distinct]

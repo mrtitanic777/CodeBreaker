@@ -53,6 +53,25 @@ coverage-module: coverage --module lz32.dll @needs=corpus
 reach-file: reach {fmt}/lz32.dll
 reach-folder: reach {fmt}/cab
 corpus-executables: corpus-executables @needs=corpus @head=40
+inspect-pe: inspect {fmt}/lz32.dll
+inspect-names: inspect {fmt}/lz32.dll --names @head=8
+inspect-origin: inspect {fmt}/lzexpand.dll --origin
+inspect-functions-dos: inspect {fmt}/setver.exe --functions
+inspect-usage: inspect
+inspect-missing: inspect {work}/no_such_file.dll
+lookup-demangle: lookup --demangle "?Run@Widget@@QAEHPBDH@Z"
+lookup-interrupt: lookup --interrupt 21 3d
+lookup-interrupt-unknown: lookup --interrupt 99
+lookup-services: lookup --services {fmt}/bios.vxd
+disassemble-pe: disassemble {fmt}/lz32.dll --at bfea1000 --count 8
+disassemble-raw-16: disassemble {fmt}/choice.com --cpu x86-16 --base 0x100 --count 6
+disassemble-no-address: disassemble {fmt}/lz32.dll
+disassemble-outside: disassemble {fmt}/lz32.dll --at 0xdeadbeef
+disassemble-missing: disassemble {work}/no_such_file.bin --cpu x86-16
+dos-run-usage: dos-run
+dos-run-help-screen: dos-run {fmt}/extract.exe "/?"
+dos-run-cabinet-listing: dos-run --dir {fmt}/cab {fmt}/extract.exe "/D" w_text.cab
+dos-run-missing: dos-run {work}/no_such_program.exe
 
 # --- formats: cab, media, disc, fonts, gfx, heavyiron ----------------------------------------------------------------------------
 cab-list: cab list {fmt}/cab/w_text.cab
@@ -80,6 +99,14 @@ heavyiron-info: heavyiron info {fmt}/heavyiron/a1.ho
 heavyiron-list: heavyiron list {fmt}/heavyiron/a1.ho
 heavyiron-layers: heavyiron layers {fmt}/heavyiron/a2.ho
 heavyiron-extract: heavyiron extract {fmt}/heavyiron/a1.ho {out}
+extract-usage: extract
+extract-cab-list: extract {fmt}/cab/w_text.cab --list
+extract-cab: extract {fmt}/cab/w_text.cab {out}
+extract-iso-list: extract {fmt}/iso9660/mini_setup.iso --list
+extract-unpack: extract {fmt}/upx_tiny_nrv2b.exe {out} @sizeonly=.exe
+extract-fonts-list: extract {fmt}/fonts/vgafix.fon --list
+extract-unknown-kind: extract {fmt}/lz32.dll
+extract-missing: extract {work}/no_such_file.cab --cab --list
 system-ui: system-ui {fmt}/system_ui/su_full.bin {out}
 xex-info: xex info {games}/RubyDung/RubyDung.xex @needs=games
 xex-list: xex list {games}/RubyDung/RubyDung.xex @needs=games
@@ -104,6 +131,11 @@ xenon-recompile-missing: xenon-recompile {work}/no_such.toml
 crypto-help: crypto --help
 crypto-bin2lang: crypto bin2lang {fmt}/fastadd.obj {out}/obj.c
 crypto-unknown: crypto no_such_tool
+xbox-usage: xbox
+xbox-unknown: xbox no_such_tool
+xbox-xex-info: xbox xex info {games}/RubyDung/RubyDung.xex @needs=games
+xbox-xex-missing: xbox xex info {work}/no_such.xex
+xbox-edit-usage: xbox edit
 
 # --- sources: the assembly the program writes and builds back -------------------------------------------------------------------
 pe-source: pe-source {fmt}/lz32.dll --out {out}
@@ -134,6 +166,24 @@ invert-usage: invert
 place-list: place lz32.dll --list @needs=corpus
 place-file: place {fmt}/lz32.dll --list
 place-usage: place
+assemble-usage: assemble
+assemble-list: assemble --list @head=6
+assemble-x86-16: assemble {td}/tiny/tiny.asm --cpu x86-16 -o {out}/tiny.bin
+assemble-unknown-cpu: assemble {td}/tiny/tiny.asm --cpu no_such_cpu
+assemble-missing: assemble {work}/no_such_file.asm --cpu x86-16
+nasm-usage: nasm @head=3
+nasm-bin: nasm -f bin {td}/tiny/tiny.asm -o {out}/tiny.com
+nasm-missing: nasm -f bin {work}/no_such_file.asm -o {out}/x.bin
+compile-usage: compile
+compile-i386: compile {td}/tiny/tiny.c -zq -fo={out}/tiny32.obj @sizeonly=.obj
+compile-i86: compile {td}/tiny/tiny.c --target i86 -zq -fo={out}/tiny16.obj @sizeonly=.obj
+compile-missing: compile {work}/no_such_file.c @mask="(?m)^Version .*$"
+link-usage: link
+link-com: link format dos com option quiet,nodefaultlibs file {td}/choice_src/choice.obj name {out}/choice.com
+link-missing: link option quiet file {work}/no_such_file.obj name {out}/x.exe @mask="(?m)^Open Watcom Linker Version .*$"
+source-score-self: source-score {repo}/tests/fixtures/lzexpand {repo}/tests/fixtures/lzexpand
+source-score-usage: source-score
+source-score-missing: source-score {work}/no_such_folder {work}/no_such_folder_either
 
 # --- the verdicts: module, measure, match, repair, teeth, score16, versions, sweep -----------------------------------------------
 module-pe: module {fmt}/lz32.dll --out {out} @timeout=300 @mask="\(\d+s: [^)]*\)" @mask="verifier settings [0-9a-f]{12}"
@@ -141,6 +191,14 @@ module-usage: module --help
 scoreboard: scoreboard --out {out} @mask="(?m)^Generated .*$" @needs=corpus
 measure-pe: measure {fmt}/lz32.dll @timeout=300 @mask="\(\d+s: [^)]*\)"
 measure-usage: measure --help
+check-pe: check {fmt}/lz32.dll @timeout=300 @mask="\(\d+s: [^)]*\)"
+check-bytes: check {fmt}/lz32.dll --bytes
+check-usage: check
+check-missing: check {work}/no_such_file.dll
+compare-same: compare {fmt}/lz32.dll {fmt}/lz32.dll @mask="\(\d+\.\d+s\)"
+compare-source-score: compare {repo}/tests/fixtures/lzexpand {repo}/tests/fixtures/lzexpand --source-score
+compare-usage: compare
+compare-missing: compare {fmt}/lz32.dll {work}/no_such_file.dll
 match-pe: match {fmt}/lz32.dll
 match-usage: match --help
 repair-pe: repair {fmt}/lz32.dll --first 3 @timeout=300
@@ -171,6 +229,16 @@ serve-stop: serve --stop
 serve-help: serve --help
 mcp-session: mcp @stdin={td}/mcp_session.txt @sort
 mcp-help: mcp --help
+corpus-unknown: corpus no_such_word
+corpus-list: corpus list @needs=corpus @head=5
+corpus-place-file: corpus place {fmt}/lz32.dll --list
+corpus-reach-file: corpus reach {fmt}/lz32.dll
+report-pe: report {fmt}/lz32.dll --out {out}/lz32.html @needs=corpus @sizeonly=.html
+report-usage: report
+report-missing: report {work}/no_such_file.dll
+regress-usage: regress
+regress-unknown-tier: regress no_such_tier
+regress-help: regress --help
 
 # --- the Java transpiler and XNA ------------------------------------------------------------------------------------------------
 java-help: java --help
@@ -178,6 +246,17 @@ java-apimap: java apimap languages
 java-unknown: java no_such_tool
 xna-help: xna --help
 xna-missing: xna {work}/no_such_folder
+translate-usage: translate
+translate-conform-help: translate conform --help
+translate-unknown: translate no_such_command
+judge-c-java-usage: judge-c-java
+judge-c-java-help: judge-c-java roundtrip --help
+judge-c-java-missing: judge-c-java roundtrip --main sample.RoundTrip {work}/no_such_file.java
+judge-cs-cpp-help: judge-cs-cpp --help
+judge-cs-cpp-sieve: judge-cs-cpp {repo}/tests/translate/corpus/csharp/Sieve.cs @needs=translator-cs @timeout=300
+judge-py-cpp-help: judge-py-cpp --help
+judge-py-cpp-generators: judge-py-cpp {repo}/tests/translate/corpus/python/Generators.py @needs=translator-py @timeout=300
+judge-py-cpp-missing: judge-py-cpp {work}/no_such_file.py
 
 # --- the command line itself --------------------------------------------------------------------------------------------------
 cli-help: --help

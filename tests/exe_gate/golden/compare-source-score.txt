@@ -1,0 +1,66 @@
+exit: 0
+--- stdout
+### lzexpand
+
+35 functions paired (35 by name, 0 by address, 0 by order in their segment); curated not paired: none; generated not paired: none.
+
+| kind | gap |
+|---|---:|
+| names | 0 |
+| types | 0 |
+| control | 0 |
+| constants | 0 |
+| expressions | 0 |
+| comments | 0 |
+| files | 0 |
+
+**names**
+
+| metric | curated | generated |
+|---|---:|---:|
+| uses of a function by its placeholder (sub_<seg>_<off>, FUN_...) | 0 | 0 |
+| uses of a decompiler-named local (iVar1, axStack_1c, unaff_SS, local_8) | 0 | 0 |
+| globals read or written by address ((int2 *)0x30) | 3 | 3 |
+| uses of a global named by its address (g_0030, iRam1050035f) | 0 | 0 |
+| uses of a parameter named a<N> / param_<N> | 0 | 0 |
+
+**types**
+
+| metric | curated | generated |
+|---|---:|---:|
+| the decompiler's own type names (int2, xunknown4, uint1, code) | 0 | 0 |
+| locals packed in a codebreaker_frame | 0 | 0 |
+| a field read as a byte offset ((uint1 *)p + 0x16) | 0 | 0 |
+| the SDK's and C's own types (WORD, HFILE, LPSTR, struct, int) | 220 | 220 |
+
+**control**
+
+| metric | curated | generated |
+|---|---:|---:|
+| goto | 2 | 2 |
+| while / for / do | 25 | 25 |
+| return statements (early returns against the curated shape) | 93 | 93 |
+
+**constants**
+
+| metric | curated | generated |
+|---|---:|---:|
+| numbers written in hex (0x40, 0x18a5) | 25 | 25 |
+| named constants (LZERROR_GLOBALLOC, GMEM_MOVEABLE) | 89 | 89 |
+
+**expressions**
+
+| metric | curated | generated |
+|---|---:|---:|
+| casts | 74 | 74 |
+| a value taken apart or put together by words (MK_FP, >> 0x10, CONCAT22, SUB42) | 0 | 0 |
+| statements (;) | 460 | 460 |
+
+**comments and files**
+
+| metric | curated | generated |
+|---|---:|---:|
+| comments | 50 | 50 |
+| C files | 11 | 11 |
+--- files
+--- stderr (not compared)

@@ -1,0 +1,8 @@
+exit: 1
+--- stdout
+--- files
+--- stderr (not compared)
+nasm: fatal: no input file specified
+Usage: nasm [-@ response_file] [options...] [--] filename
+   For additional help:
+       nasm -h [run|topics|all|-option]
