@@ -184,8 +184,8 @@ cli-help: --help
 cli-unknown: no_such_command
 
 # --- convert: the window's pipeline on the command line (stages and percentages; the source goes to {out}) ---------------------------
-convert-pe: convert {fmt}/lz32.dll --out {out}/lz32
-convert-dos: convert {fmt}/setver.exe --out {out}/setver
+convert-pe: convert {fmt}/lz32.dll --out {out}/lz32 @drop=Decompiling:.\d+.of.\d+.functions
+convert-dos: convert {fmt}/setver.exe --out {out}/setver @drop=Decompiling:.\d+.of.\d+.functions
 convert-unsupported: convert {td}/pixel.png
 convert-unknown: convert {td}/noise.dat
 convert-missing: convert {work}/no_such_file.dll

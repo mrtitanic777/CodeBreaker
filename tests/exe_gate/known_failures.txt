@@ -2,19 +2,4 @@
 # A run whose only failures are these passes, so it becomes the base of tools\gate.cmd --changed. A case here that passes again is
 # reported ("now passes"): take it off the list. Add one only with the reason it fails, as a comment after it.
 
-convert-dos
-convert-languages
-convert-pe
-convert-to-unknown
-match-pe
-ppc-calls
-score16-ne
-switch-tables
-xenon-config
-xex-basic
-xex-edit-nop
-xex-edit-privileges
-xex-extract
-xex-imports-other
-
 test port.verify.run_cases   # flaky: depends on timing under load (CodeBreaker development, 2026-11-26)

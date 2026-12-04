@@ -2,12 +2,25 @@ exit: 0
 --- stdout
 The languages for Sieve.cs:
   original  Original  (not available: This is source code already: choose the language to translate it to.)
-  c         C  (not available: C# to C is not supported yet)
+  c         C
   cpp03     C++03  (not available: C# to C++03 is not supported yet)
   cpp17     C++17
   csharp    C#
-  java      Java  (not available: C# to Java is not supported yet)
+  fsharp    F#  (not available: C# to F# is not supported yet)
+  go        Go
+  java      Java
+  kotlin    Kotlin  (not available: C# to Kotlin is not supported yet)
   pascal    Pascal  (not available: C# to Pascal is not supported yet)
   python    Python  (not available: Python output is not supported yet)
+  rust      Rust
+  scala     Scala  (not available: C# to Scala is not supported yet)
+  vbnet     VB.NET  (not available: C# to VB.NET is not supported yet)
+  vb6       Visual Basic 6  (not available: C# to Visual Basic 6 is not supported yet)
+  objc      Objective-C  (not available: C# to Objective-C is not supported yet)
+  swift     Swift  (not available: C# to Swift is not supported yet)
+  d         D  (not available: C# to D is not supported yet)
+  fortran   Fortran  (not available: C# to Fortran is not supported yet)
+  ada       Ada  (not available: C# to Ada is not supported yet)
+  zig       Zig  (not available: C# to Zig is not supported yet)
 --- files
 --- stderr (not compared)
