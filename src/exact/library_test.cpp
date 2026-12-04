@@ -87,10 +87,7 @@ struct LibProject final : library::Project {
 // P0 with the kit's libraries (none when the kit is not there).
 std::optional<LibProject> p0() {
     const stdfs::path kit = kit_dir() / "disk2" / "LIB";
-    if (!stdfs::exists(kit / "SLIBC.LIB")) {
-        std::printf("   (skipped: the msc300 kit is not at %s)\n", fs::to_text(kit).c_str());
-        return std::nullopt;
-    }
+    cb::testing::require(kit / "SLIBC.LIB", "the msc300 kit's libraries");
     LibProject p;
     const stdfs::path dir = testing::data_path("exact/testdata/data/p0");
     p.source_dir = dir / "src";

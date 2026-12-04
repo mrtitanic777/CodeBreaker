@@ -189,7 +189,7 @@ namespace {
 
 void check_runs(const std::string& name) {
     const std::filesystem::path clang = cb::fs::from_text(std::string(cj::kClang));
-    if (!std::filesystem::is_regular_file(clang)) return;
+    cb::testing::require(clang, "clang");
     cb::Arena arena;
     std::vector<ir::Node*> units = own_units(arena, name);
     cb::fs::ScopedTempDir dir;
@@ -250,7 +250,7 @@ std::vector<std::string> write_golden_files(const std::string& golden_file, cons
 // The program of a golden built with the runtime: every file in one compiler run.
 std::optional<std::string> built_from_golden(const std::string& golden_file, const std::filesystem::path& dir) {
     const std::filesystem::path clang = cb::fs::from_text(std::string(cj::kClang));
-    if (!std::filesystem::is_regular_file(clang)) return std::nullopt;
+    cb::testing::require(clang, "clang");
     const std::filesystem::path runtime = cb::testing::data_path("../config/translate/runtime/c");
     const std::string exe = cb::fs::to_text(dir / "program.exe");
     cb::process::ProcessSpec build;
@@ -264,7 +264,7 @@ std::optional<std::string> built_from_golden(const std::string& golden_file, con
 
 std::optional<std::string> built_with_runtime(const std::filesystem::path& source, const std::filesystem::path& dir) {
     const std::filesystem::path clang = cb::fs::from_text(std::string(cj::kClang));
-    if (!std::filesystem::is_regular_file(clang)) return std::nullopt;
+    cb::testing::require(clang, "clang");
     const std::filesystem::path runtime = cb::testing::data_path("../config/translate/runtime/c");
     const std::string exe = cb::fs::to_text(dir / "program.exe");
     cb::process::ProcessSpec build;
@@ -278,7 +278,6 @@ std::optional<std::string> built_with_runtime(const std::filesystem::path& sourc
 void runs_as_the_jvm_under_stress(const std::string& name, const std::string& golden) {
     cb::fs::ScopedTempDir dir;
     const auto exe = built_from_golden(golden, dir.path());
-    if (!exe) return;
     const std::string want = cb::text::replace_all(cb::fs::read_text(data("cpp17/" + name + ".jvm.txt")), "\r\n", "\n");
     for (const bool stress : {false, true}) {
         const cb::fs::ScopedEnv env("JRT_GC_STRESS", stress ? std::optional<std::string>("1") : std::nullopt);
@@ -324,10 +323,7 @@ std::optional<std::filesystem::path> gcc_here() {
 // Windows, in about half the runs of BoxStep (its first caught exception), and never with clang. So: GCC, and many runs.
 CB_TEST("translate.c_java.exceptions.a_program_built_by_gcc_catches_them_every_time", [] {
     const std::optional<std::filesystem::path> gcc = gcc_here();
-    if (!gcc) {
-        std::cout << "SKIP no gcc here\n";
-        return;
-    }
+    if (!gcc) throw cb::testing::Skipped("needs gcc");
     cb::fs::ScopedTempDir dir("cb-c-java-gcc");
     const cb::fs::ScopedEnv path("PATH", cb::fs::to_text(gcc->parent_path()) + kPathSeparator + cb::fs::get_env("PATH").value_or(""));   // (its own DLLs)
     const std::filesystem::path runtime = cb::testing::data_path("../config/translate/runtime/c");
@@ -359,7 +355,6 @@ CB_TEST("translate.c_java.exceptions.a_program_built_by_gcc_catches_them_every_t
 CB_TEST("translate.c_java.collector.frees_garbage_and_keeps_what_is_reachable", [] {
     cb::fs::ScopedTempDir dir;
     const auto exe = built_with_runtime(data("c_java/gc_check.c"), dir.path());
-    if (!exe) return;
     cb::process::ProcessSpec spec;
     spec.argv = {*exe};
     spec.timeout = std::chrono::seconds(120);

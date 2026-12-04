@@ -8,8 +8,7 @@
 #include "core/testing.hpp"
 
 CB_TEST("base.cache_proof.runs_the_command_named_by_the_environment", [] {
-    const std::optional<std::string> line = cb::fs::get_env("CB_PROOF_ARGS");
-    if (!line || line->empty()) return;
+    const std::optional<std::string> line = cb::testing::opt_in("CB_PROOF_ARGS", "the cache and tidy-state proof run");
     const std::optional<std::string> root = cb::fs::get_env("CB_PROOF_ROOT");
     const cb::config::Config configuration = cb::config::Config::load(root ? std::filesystem::path(*root) : std::filesystem::current_path());
     cb::base::cache::CommandEnvironment cache_environment;

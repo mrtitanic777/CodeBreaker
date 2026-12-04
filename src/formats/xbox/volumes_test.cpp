@@ -234,9 +234,7 @@ CB_TEST("formats.xbox.volumes.heavy_iron_archives", [] {
 });
 
 CB_TEST("formats.xbox.volumes.the_stfs_package_of_minecraft", [] {
-    const stdfs::path package = "C:/Nexia360/Games/Minecraft Xbox 360 Edition/584111F70AAAAAAA";
-    std::error_code ec;
-    if (!stdfs::exists(package, ec)) return;   // (the game is not on every machine)
+    const stdfs::path package = testing::require("C:/Nexia360/Games/Minecraft Xbox 360 Edition/584111F70AAAAAAA", "the Minecraft Xbox 360 Edition STFS package");   // (the game is not on every machine)
     std::optional<Volumes> found = xbox::volumes::open(package);
     CB_CHECK(found.has_value());
     media::Volume& v = *(*found)[0];

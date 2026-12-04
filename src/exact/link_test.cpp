@@ -55,7 +55,7 @@ struct FakeDos final : linkwhole::DosHost {
 
 CB_TEST("exact.link.the_inputs_of_the_link_of_a_real_program_match_the_recorded_output", [] {
     test::Real real;
-    if (test::skipped(real, "link inputs")) return;
+    test::require_real(real, "link inputs");
     for (auto it = golden().at("link").begin(); it != golden().at("link").end(); ++it) {
         const std::string name = it.key();
         const Json& want = it.value();
@@ -80,7 +80,7 @@ CB_TEST("exact.link.the_inputs_of_the_link_of_a_real_program_match_the_recorded_
 
 CB_TEST("exact.link.an_exe_taken_apart_and_compared_with_the_original", [] {
     test::Real real;
-    if (test::skipped(real, "link diagnose")) return;
+    test::require_real(real, "link diagnose");
     for (const char* name : {"msc-3.0/recon/p0", "msc-3.0/recon/p1"}) {
         const Json& want = golden().at("link").at(name);
         const auto p = real.open_named(name);
@@ -142,7 +142,7 @@ CB_TEST("exact.link.drift_names_where_one_runs_ahead_of_the_other", [] {
 
 CB_TEST("exact.link.the_linker_is_run_over_objects_in_a_folder_of_its_own", [] {
     test::Real real;
-    if (test::skipped(real, "link run")) return;
+    test::require_real(real, "link run");
     // LIB 3.00's linker: the kit's own LINK.EXE is copied in, the objects named for DOS and listed six to a line in a response file
     const auto p = real.open_named("msc-3.0/recon/p0");
     FakeDos dos;
@@ -175,7 +175,7 @@ CB_TEST("exact.link.the_linker_is_run_over_objects_in_a_folder_of_its_own", [] {
 
 CB_TEST("exact.link.the_kits_objects_are_linked_first", [] {
     test::Real real;
-    if (test::skipped(real, "link objects")) return;
+    test::require_real(real, "link objects");
     // FIRSTOBJ and the kit: a name a line, a comment, blank lines
     fs::ScopedTempDir dir("w5b3-link");
     const auto folder = test::copy_project("msc-3.0/recon/p0", dir.path() / "p");
@@ -189,7 +189,7 @@ CB_TEST("exact.link.the_kits_objects_are_linked_first", [] {
 
 CB_TEST("exact.link.a_toolchain_with_no_linker_is_a_usage_error", [] {
     test::Real real;
-    if (test::skipped(real, "link profile")) return;
+    test::require_real(real, "link profile");
     const auto p = real.open_named("masm-1.00/recon/exact/c100");
     CB_CHECK_THROWS_AS(UsageError, (void)link::first_objects(*p));
     FakeDos dos;

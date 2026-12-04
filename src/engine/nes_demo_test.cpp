@@ -265,10 +265,7 @@ CB_TEST("engine.nes_demo.the_source_rebuilds_the_cartridge", [] {
 CB_TEST("engine.nes_demo.sleigh_6502_agrees_with_the_interpreter", [] {
     CB_WINDOWS_ONLY("it needs the p-code lifting program (a Windows executable)");
     const std::optional<stdfs::path> bin = nd_native_bin("pcodecheck.exe");
-    if (!bin) {
-        std::cout << "SKIP pcodecheck is not built (decompile/engine/CMakeLists.txt)\n";
-        return;
-    }
+    if (!bin) throw cb::testing::Skipped("needs pcodecheck, which is not built (decompile/engine/CMakeLists.txt)");
     std::mt19937 rnd(6502);
     const auto below = [&](unsigned n) { return static_cast<unsigned>(rnd() % n); };
     std::vector<NdState> cases;
@@ -334,10 +331,7 @@ CB_TEST("engine.nes_demo.sleigh_6502_agrees_with_the_interpreter", [] {
 CB_TEST("engine.nes_demo.the_native_decompiler_gives_the_c", [] {
     CB_WINDOWS_ONLY("it needs the decompiler program (a Windows executable)");
     const std::optional<stdfs::path> bin = nd_native_bin("decompiler.exe");
-    if (!bin) {
-        std::cout << "SKIP decompiler.exe is not built (decompile/engine/CMakeLists.txt)\n";
-        return;
-    }
+    if (!bin) throw cb::testing::Skipped("needs decompiler.exe, which is not built (decompile/engine/CMakeLists.txt)");
     cb::fs::ScopedTempDir dir("cb-nes-demo");
     const stdfs::path cartridge = dir.path() / "demo.nes";
     cb::fs::write_file(cartridge, nd_cartridge_bytes(dir.path()));

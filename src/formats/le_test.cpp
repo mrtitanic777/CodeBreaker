@@ -223,7 +223,7 @@ CB_TEST("formats.le.members_and_names_helpers", [] {
 
 CB_TEST("formats.le.w3_container_of_the_real_vmm32", [] {
     auto vmm = corpus_file("WINDOWS/SYSTEM/vmm32.vxd");
-    if (!vmm) return;  // the Windows 95 corpus is not on this machine
+    if (!vmm) throw testing::Skipped("needs the Windows 95 corpus (WINDOWS/SYSTEM/vmm32.vxd)");
     const auto c = le::container(*vmm);
     CB_CHECK(c.has_value());
     CB_CHECK(c->kind == le::Container::Kind::W3);

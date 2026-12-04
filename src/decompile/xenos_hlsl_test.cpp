@@ -263,8 +263,7 @@ struct Fields {
 }  // namespace
 
 CB_TEST("decompile.xenos_hlsl.recorded_corpus", [] {
-    const auto dir = cb::fs::get_env("CB_XENOS_CORPUS");
-    if (!dir) return;
+    const std::optional<std::string> dir = cb::testing::opt_in("CB_XENOS_CORPUS", "a folder holding the recorded Xenos corpus (cases.txt, expected.txt)");
     const string cases = cb::fs::read_text(std::filesystem::path(*dir) / "cases.txt");
     const string answers = cb::fs::read_text(std::filesystem::path(*dir) / "expected.txt");
     const auto case_lines = cb::text::lines(cases);

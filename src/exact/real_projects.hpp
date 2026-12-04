@@ -89,11 +89,9 @@ struct Real {
     std::shared_ptr<project::Project> open_named(const std::string& name) { return open(research_root() / name); }
 };
 
-// What a test says when the real projects are not there.
-inline bool skipped(const Real& real, const char* test) {
-    if (real.ok) return false;
-    std::fprintf(stderr, "  (%s: the research projects or the kits are not here: not run)\n", test);
-    return true;
+// A test that needs the real projects and the kits is skipped (counted as missing) when they are not here.
+inline void require_real(const Real& real, const char* test) {
+    if (!real.ok) throw testing::Skipped(std::string("needs the research projects and the kits (") + test + ")");
 }
 
 // A copy of a project folder that can be written, its program's path made absolute.

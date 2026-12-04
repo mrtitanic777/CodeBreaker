@@ -42,10 +42,7 @@ std::optional<config::Config> kit_main_config() {
 
 CB_TEST("engine.lane_kit.the_kit_is_made_of_the_settings_and_says_which_lanes_it_has", [] {
     const std::optional<config::Config> config = kit_main_config();
-    if (!config) {
-        std::cout << "no settings: nothing to wire\n";
-        return;
-    }
+    if (!config) throw cb::testing::Skipped("needs the checkout's configuration");
     fs::ScopedTempDir state("cb-lane-kit");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
     LaneKit kit(config::Config::load(config->checkout_root()));
@@ -76,13 +73,13 @@ CB_TEST("engine.lane_kit.the_worker_kinds_are_registered_and_no_launcher_means_t
     CB_CHECK(kinds.find("lane-build") != nullptr);
     CB_CHECK(kinds.find("nonesuch") == nullptr);
     const std::optional<config::Config> config = kit_main_config();
-    if (!config) return;
+    if (!config) throw cb::testing::Skipped("needs the checkout's configuration");
     fs::ScopedTempDir state("cb-lane-kit");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));
     LaneKit kit(config::Config::load(config->checkout_root()));
     const std::vector<std::string> names{"a", "b", "c", "d", "e", "f", "g", "h"};
     const stdfs::path module = "m.dll", work = "w";
-    if (!kit.win32_lane()) return;   // (no tools for the lane: nothing to ask of it)
+    if (!kit.win32_lane()) throw cb::testing::Skipped("needs the tools of the win32 lane");
     const verify::lanes::Built built;
     // no launcher: the threads of the caller judge, which is what nullopt says; a program with workers disabled is the same
     CB_CHECK(!kit.judge_apart({*kit.win32_lane(), built, names, module, work}));
@@ -96,9 +93,9 @@ CB_TEST("engine.lane_kit.the_worker_kinds_are_registered_and_no_launcher_means_t
 });
 
 CB_TEST("engine.lane_kit.proof", [] {
-    const std::optional<std::string> out = fs::get_env("CB_LANE_KIT_PROOF");
-    const std::optional<std::string> modules = fs::get_env("CB_LANE_KIT_MODULES");
-    if (!out || out->empty() || !modules || modules->empty()) return;   // (slow: asked for by name)
+    // (slow: asked for by name)
+    const std::optional<std::string> out = cb::testing::opt_in("CB_LANE_KIT_PROOF", "the file the proof writes");
+    const std::optional<std::string> modules = cb::testing::opt_in("CB_LANE_KIT_MODULES", "the modules to prove");
     const config::Config config = config::Config::load(config::current().main_checkout());
     LaneKit kit(config);
     // CB_LANE_KIT_WORKERS: the functions are judged in worker processes (cb_lane_worker.exe, beside the tests)
@@ -165,8 +162,7 @@ CB_TEST("engine.lane_kit.proof", [] {
 // The module builder over the kit's services: `engine.lane_kit.module_build` with CB_LANE_KIT_BUILD naming the modules (';' separated) builds each whole
 // and prints its report -- the product check of the builder's wiring (slow, so off unless asked for; CB_STATE should name a folder of its own).
 CB_TEST("engine.lane_kit.module_build", [] {
-    const std::optional<std::string> modules = fs::get_env("CB_LANE_KIT_BUILD");
-    if (!modules || modules->empty()) return;
+    const std::optional<std::string> modules = cb::testing::opt_in("CB_LANE_KIT_BUILD", "the modules to build, separated by ';'");
     const config::Config config = config::Config::load(config::current().main_checkout());
     LaneKit kit(config);
     const build::module::ModuleBuilder builder(kit.module_services());

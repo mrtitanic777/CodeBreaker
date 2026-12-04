@@ -97,7 +97,7 @@ CB_TEST("emulate.pcode.lifter_set_answers_null_when_there_is_no_program", [] {
 });
 
 CB_TEST("emulate.pcode.lifts_a_flat_32_bit_instruction", [] {
-    if (!available()) return;
+    if (!available()) throw testing::Skipped("needs a built pcodecheck");
     LifterSet set(config());
     Lifter* lifter = set.get(Mode::X86Flat32);
     CB_CHECK(lifter != nullptr);
@@ -142,7 +142,7 @@ CB_TEST("emulate.pcode.lifts_a_flat_32_bit_instruction", [] {
 });
 
 CB_TEST("emulate.pcode.lifts_a_16_bit_instruction_in_its_window", [] {
-    if (!available()) return;
+    if (!available()) throw testing::Skipped("needs a built pcodecheck");
     LifterSet set(config());
     Lifter* lifter = set.get(Mode::X86Real16);
     CB_CHECK(lifter != nullptr);
@@ -179,10 +179,10 @@ CB_TEST("emulate.pcode.lifts_a_16_bit_instruction_in_its_window", [] {
 });
 
 CB_TEST("emulate.pcode.lifts_powerpc", [] {
-    if (!available() || !sfs::exists(languages() / "ppc_64_xenon_be.sla")) return;
+    if (!available() || !sfs::exists(languages() / "ppc_64_xenon_be.sla")) throw testing::Skipped("needs a built pcodecheck and ppc_64_xenon_be.sla");
     LifterSet set(config());
     Lifter* lifter = set.get(Mode::PpcBe64);
-    if (lifter == nullptr) return;
+    if (lifter == nullptr) throw testing::Skipped("needs a pcodecheck that lifts big-endian PowerPC 64");
     const Bytes blr = {0x4E, 0x80, 0x00, 0x20};
     const Lifted* l = lifter->lift(blr, 0);
     CB_CHECK(l != nullptr);
@@ -194,20 +194,20 @@ CB_TEST("emulate.pcode.lifts_powerpc", [] {
 });
 
 CB_TEST("emulate.pcode.line_is_pcodechecks_own_text", [] {
-    if (!available()) return;
+    if (!available()) throw testing::Skipped("needs a built pcodecheck");
     LifterSet set(config());
     Lifter* lifter = set.get(Mode::X86Flat32);
-    if (lifter == nullptr) return;
+    if (lifter == nullptr) throw testing::Skipped("needs a pcodecheck that lifts x86 flat 32-bit");
     const std::string line = lifter->line(Bytes{0x40}, 0);
     CB_CHECK(line.starts_with("1 INT_SCARRY"));
     CB_CHECK(lifter->line(Bytes{0xFF, 0xFF}, 0).starts_with("err"));
 });
 
 CB_TEST("emulate.pcode.threads_share_one_lifter", [] {
-    if (!available()) return;
+    if (!available()) throw testing::Skipped("needs a built pcodecheck");
     LifterSet set(config());
     Lifter* lifter = set.get(Mode::X86Flat32);
-    if (lifter == nullptr) return;
+    if (lifter == nullptr) throw testing::Skipped("needs a pcodecheck that lifts x86 flat 32-bit");
     std::vector<std::thread> threads;
     std::atomic<int> good{0};
     for (int t = 0; t < 4; ++t) {

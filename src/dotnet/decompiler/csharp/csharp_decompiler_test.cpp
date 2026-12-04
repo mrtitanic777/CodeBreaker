@@ -69,9 +69,8 @@ void install_crash_filter() {
 // CB_DN_CS_L2=<file> also writes what the builders read from L2 (stage 14): the bodies, the ones refused, the instructions read from
 // their node and those read from the ILAst.
 CB_TEST("dotnet.decompiler.csharp.wip_dump", [] {
-    const auto in = fs::get_env("CB_DN_CS_IN");
-    const auto out = fs::get_env("CB_DN_CS_OUT");
-    if (!in || !out) return;
+    const std::optional<std::string> in = cb::testing::opt_in("CB_DN_CS_IN", "an assembly to decompile (ad hoc dump)");
+    const std::optional<std::string> out = cb::testing::opt_in("CB_DN_CS_OUT", "the file the dump is written to");
     if (fs::get_env("CB_DN_CS_CRASH")) install_crash_filter();
     const std::filesystem::path assembly_file_name(*in);
     const std::shared_ptr<metadata::PEFile> module = metadata::PEFile::open(assembly_file_name);

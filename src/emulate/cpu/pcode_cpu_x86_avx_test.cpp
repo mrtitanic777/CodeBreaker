@@ -235,10 +235,7 @@ Bytes encode(const Case& c, bool l256, bool memory) {
 }  // namespace
 
 CB_TEST("emulate.pcode_cpu.x86_64_avx_instructions_equal_the_hosts", [] {
-    if (!host_has_avx()) {
-        std::printf("pcode_cpu_x86 avx: this machine or compiler has no AVX2, FMA, F16C, AES and PCLMULQDQ to compare with: skipped\n");
-        return;
-    }
+    if (!host_has_avx()) throw testing::Skipped("needs a host with AVX2, FMA, F16C, AES and PCLMULQDQ to compare with");
     pc::x86_options().vex_as_unicorn = false;
     std::mt19937 rng(256);
     std::map<std::string, std::string> bad;
@@ -326,7 +323,7 @@ CB_TEST("emulate.pcode_cpu.x86_64_avx_instructions_equal_the_hosts", [] {
 
 }  // namespace   (the anonymous namespace opened above, which the AVX branch closes after its helpers)
 
-CB_TEST("emulate.pcode_cpu.x86_64_avx_instructions_equal_the_hosts", [] { std::printf("pcode_cpu_x86 avx: no host intrinsics with this compiler: skipped\n"); });
+CB_TEST("emulate.pcode_cpu.x86_64_avx_instructions_equal_the_hosts", [] { throw testing::Skipped("needs host AVX intrinsics (this compiler has none)"); });
 
 #endif
 

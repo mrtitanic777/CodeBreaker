@@ -245,8 +245,7 @@ void check_module(const std::string& folder, const stdfs::path& original) {
     const stdfs::path languages = cb::testing::data_path("decompile/engine/languages");
     cb::emulate::pcode::LifterSet lifters(cb::emulate::pcode::PcodeConfig::from_environment(decompiler_bin, languages));
     if (lifters.get(cb::emulate::pcode::Mode::X86Flat32) == nullptr) {
-        std::cerr << "win32 tests: no x86 lifter (" << decompiler_bin.string() << "); skipped\n";
-        return;
+        throw cb::testing::Skipped("win32 tests: no x86 lifter (" + decompiler_bin.string() + ")");
     }
     const Json golden = cb::json::load(data(folder + "/verdicts.json"));
     const Json& env = golden["environment"];
@@ -437,13 +436,11 @@ std::string w32sh_seen(const cb::emulate::Run& r) {
 CB_TEST("verify.win32.a_32_bit_run_with_its_shadow_is_the_same_run", [] {
     const stdfs::path exe = w32sh_pcodecheck();
     if (exe.empty()) {
-        std::cerr << "win32 shadow test: no pcodecheck (decompile/engine); skipped\n";
-        return;
+        throw cb::testing::Skipped("win32 shadow test: no pcodecheck (decompile/engine)");
     }
     W32ShRig rig(exe);
     if (!rig.ready()) {
-        std::cerr << "win32 shadow test: no x86 flat lift; skipped\n";
-        return;
+        throw cb::testing::Skipped("win32 shadow test: no x86 flat lift");
     }
     const std::vector<Vector> fixed = Win32Lane::vectors(), confirm = Win32Lane::confirm_vectors();
     std::vector<Vector> seeds(fixed.begin() + 1, fixed.end());
@@ -473,13 +470,11 @@ CB_TEST("verify.win32.a_32_bit_run_with_its_shadow_is_the_same_run", [] {
 CB_TEST("verify.win32.the_explorer_finds_every_path_of_lzopenfile", [] {
     const stdfs::path exe = w32sh_pcodecheck();
     if (exe.empty()) {
-        std::cerr << "win32 explorer test: no pcodecheck (decompile/engine); skipped\n";
-        return;
+        throw cb::testing::Skipped("win32 explorer test: no pcodecheck (decompile/engine)");
     }
     W32ShRig rig(exe);
     if (!rig.ready()) {
-        std::cerr << "win32 explorer test: no x86 flat lift; skipped\n";
-        return;
+        throw cb::testing::Skipped("win32 explorer test: no x86 flat lift");
     }
     std::uint64_t va = 0;
     for (const auto& [name, address] : rig.exports())

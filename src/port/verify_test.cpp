@@ -624,7 +624,7 @@ stdfs::path original_program(std::string_view name) { return cb::testing::data_p
 
 CB_TEST("port.verify.cbdos_runs_dos_programs", [] {
     const std::unique_ptr<v::CbdosRunner> dos = real_emulator();
-    if (!dos) return;
+    if (!dos) throw cb::testing::Skipped("needs the DOS executive on unicorn.dll");
     cb::fs::ScopedTempDir dir("cb-verify-dos");
     v::Run r = dos->run(original_program("hello.exe"), dir.path(), "", {});
     CB_CHECK_EQ(text_of(r.console), "Hello from DOS\r\n");
@@ -637,7 +637,7 @@ CB_TEST("port.verify.cbdos_runs_dos_programs", [] {
 
 CB_TEST("port.verify.cbdos_original_against_a_port_in_cases", [] {
     const std::unique_ptr<v::CbdosRunner> dos = real_emulator();
-    if (!dos) return;
+    if (!dos) throw cb::testing::Skipped("needs the DOS executive on unicorn.dll");
     cb::fs::ScopedTempDir dir("cb-verify-dos2");
     cb::fs::copy_tree(cb::testing::data_path("port/testdata/verify"), dir.path());
     // the original prints "Hello from DOS"; the port is cmd.exe printing the same, and something else

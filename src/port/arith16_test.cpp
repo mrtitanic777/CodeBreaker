@@ -243,7 +243,7 @@ void check_against_expected(const std::string& name, std::size_t edit_count) {
 }
 
 CB_TEST("port.arith16.clang.a_c_with_its_header", [] {
-    if (!have_clang()) return;
+    if (!have_clang()) throw cb::testing::Skipped("needs clang");
     // a.c includes hdr.h, which has casts of its own to make: those are the header's (offsets of hdr.h), and
     // must not be put into a.c
     check_against_expected("a.c", 58);
@@ -256,7 +256,7 @@ CB_TEST("port.arith16.clang.a_c_with_its_header", [] {
 });
 
 CB_TEST("port.arith16.clang.casts_that_share_a_place", [] {
-    if (!have_clang()) return;
+    if (!have_clang()) throw cb::testing::Skipped("needs clang");
     // Two casts that end at one place each have their ")" (line 5: the whole comparison and the sum in it), and two that
     // open at one place nest the outer one first, each with its own type (line 6: (uint16_t)( ... (int16_t)(arr[2] + ...
     // Each cast keeps its own ")", and the openers stay in order: otherwise the C is invalid or the casts' types are swapped.
@@ -267,12 +267,12 @@ CB_TEST("port.arith16.clang.casts_that_share_a_place", [] {
 });
 
 CB_TEST("port.arith16.clang.the_header_itself", [] {
-    if (!have_clang()) return;
+    if (!have_clang()) throw cb::testing::Skipped("needs clang");
     check_against_expected("hdr.h", 4);
 });
 
 CB_TEST("port.arith16.clang.small_cases", [] {
-    if (!have_clang()) return;
+    if (!have_clang()) throw cb::testing::Skipped("needs clang");
     check_against_expected("b.c", 1);
     // a file with a syntax error still gives a tree (clang goes on); nothing in it needs a cast
     const std::optional<a16::Tree> bad = a16::dump(kClang, "bad.c", testfile(""));
@@ -289,7 +289,7 @@ CB_TEST("port.arith16.clang.small_cases", [] {
 });
 
 CB_TEST("port.arith16.clang.a_second_pass_finds_nothing_to_do", [] {
-    if (!have_clang()) return;
+    if (!have_clang()) throw cb::testing::Skipped("needs clang");
     // the casts made are casts already: the pass on its own result adds none
     cb::fs::ScopedTempDir dir("cb-arith16");
     cb::fs::copy_tree(testfile(""), dir.path());
@@ -364,7 +364,7 @@ CB_TEST("port.arith16.pass_key_depends_on_what_the_pass_does", [] {
 });
 
 CB_TEST("port.arith16.run_keeps_each_result", [] {
-    if (!have_clang()) return;
+    if (!have_clang()) throw cb::testing::Skipped("needs clang");
     cb::fs::ScopedTempDir dir("cb-arith16-run");
     cb::fs::copy_tree(testfile(""), dir.path() / "port");
     cb::base::cache::Config config;
@@ -395,9 +395,8 @@ CB_TEST("port.arith16.run_keeps_each_result", [] {
 // Timing, not a check: set CB_BENCH_JSON to a clang dump (clang -Xclang -ast-dump=json) and CB_BENCH_SOURCE to its source
 // to see what reading the tree and making the casts cost (docs/development/speed.md, "How speed is measured").
 CB_TEST("port.arith16.bench", [] {
-    const std::optional<std::string> json_path = cb::fs::get_env("CB_BENCH_JSON");
-    const std::optional<std::string> source_path = cb::fs::get_env("CB_BENCH_SOURCE");
-    if (!json_path || !source_path) return;
+    const std::optional<std::string> json_path = cb::testing::opt_in("CB_BENCH_JSON", "a clang JSON AST dump to time");
+    const std::optional<std::string> source_path = cb::testing::opt_in("CB_BENCH_SOURCE", "the source of that dump");
     const std::string json = cb::fs::read_text(cb::fs::from_text(*json_path));
     const std::string text = cb::fs::read_text(cb::fs::from_text(*source_path));
     constexpr int kRounds = 20;

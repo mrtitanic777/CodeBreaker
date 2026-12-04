@@ -129,8 +129,7 @@ CB_TEST("build.tool_folder.links_in_two_folders_on_two_threads_leave_the_working
     std::error_code ec;
     const stdfs::path watcom = stdfs::absolute(testing::data_path("../toolchains/openwatcom/rel")).lexically_normal();
     if (!stdfs::is_regular_file(watcom / "binnt64" / "wlink.lnk", ec)) {
-        std::cout << "SKIP no OpenWatcom (" << fs::to_text(watcom) << ")\n";
-        return;
+        throw cb::testing::Skipped("needs OpenWatcom (" + fs::to_text(watcom) + ")");
     }
     const stdfs::path one = fresh("ln-one");
     const stdfs::path two = fresh("ln-two");

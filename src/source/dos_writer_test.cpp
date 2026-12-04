@@ -54,7 +54,7 @@ std::string dw_lf(const std::filesystem::path& file) { return text::replace_all(
 
 CB_TEST("source.dos_writer.a_com_file_builds_back_the_same_and_its_source_is_the_recorded_source", [] {
     const auto options = dw_options();
-    if (!options) return;   // (no OpenWatcom on this machine)
+    if (!options) throw cb::testing::Skipped("needs OpenWatcom (wasm and wlink)");
     fs::ScopedTempDir dir("cb_dos_writer");
     const Result r = reconstruct(dw_program("choice.com"), dir.path(), *options);
     CB_CHECK(r.same);
@@ -76,7 +76,7 @@ CB_TEST("source.dos_writer.a_com_file_builds_back_the_same_and_its_source_is_the
 
 CB_TEST("source.dos_writer.an_exepacked_program_is_laid_out_as_the_original_and_made_again_from_its_folder", [] {
     const auto options = dw_options();
-    if (!options) return;
+    if (!options) throw cb::testing::Skipped("needs OpenWatcom (wasm and wlink)");
     fs::ScopedTempDir dir("cb_dos_writer");
     const Result r = reconstruct(dw_program("find.exe"), dir.path(), *options);
     CB_CHECK(r.same);
@@ -105,7 +105,7 @@ CB_TEST("source.dos_writer.an_exepacked_program_is_laid_out_as_the_original_and_
 
 CB_TEST("source.dos_writer.a_pklite_program_is_packed_again_behind_pklites_own_decompressor", [] {
     const auto options = dw_options();
-    if (!options) return;
+    if (!options) throw cb::testing::Skipped("needs OpenWatcom (wasm and wlink)");
     fs::ScopedTempDir dir("cb_dos_writer");
     const Result r = reconstruct(dw_program("extract.exe"), dir.path(), *options);
     CB_CHECK(r.same);
@@ -126,7 +126,7 @@ CB_TEST("source.dos_writer.a_pklite_program_is_packed_again_behind_pklites_own_d
 
 CB_TEST("source.dos_writer.io_sys_is_four_programs_and_without_tools_none_of_them_is_built", [] {
     const auto kernel = dw_corpus_file("setup/inf/winboot.sys");
-    if (!kernel) return;   // (no corpus on this machine)
+    if (!kernel) throw cb::testing::Skipped("needs the Windows 95 corpus (setup/inf/winboot.sys)");
     fs::ScopedTempDir dir("cb_dos_writer");
     Options options;
     options.probes = dir.path() / "probes.json";
@@ -149,7 +149,7 @@ CB_TEST("source.dos_writer.io_sys_is_four_programs_and_without_tools_none_of_the
 
 CB_TEST("source.dos_writer.the_relocation_table_is_written_in_the_original_linkers_order_and_the_description_says_how_to_make_it_again", [] {
     const auto options = dw_options();
-    if (!options) return;
+    if (!options) throw cb::testing::Skipped("needs OpenWatcom (wasm and wlink)");
     fs::ScopedTempDir dir("cb_dos_writer");
     const Result r = reconstruct(dw_program("xcopy.exe"), dir.path(), *options);
     CB_CHECK(r.same);
@@ -193,7 +193,7 @@ CB_TEST("source.dos_writer.files_that_are_not_real_mode_programs_and_combined_fi
 
 CB_TEST("source.dos_writer.a_dos_program_with_a_windows_module_hands_the_module_to_the_builder_and_says_what_it_made", [] {
     const auto options_found = dw_options();
-    if (!options_found) return;
+    if (!options_found) throw cb::testing::Skipped("needs OpenWatcom (wasm and wlink)");
     Options options = *options_found;
     std::filesystem::path asked;
     options.build_windows = [&](const std::filesystem::path& program, const std::filesystem::path& outdir) {
@@ -216,7 +216,8 @@ CB_TEST("source.dos_writer.a_dos_program_with_a_windows_module_hands_the_module_
 CB_TEST("source.dos_writer.a_windows_program_with_a_real_dos_stub_has_it_written_from_its_own_source", [] {
     const auto options = dw_options();
     const auto regedit = dw_corpus_file("WINDOWS/regedit.exe");   // (a 32-bit program whose DOS stub is a 38 KB registry editor)
-    if (!options || !regedit) return;
+    if (!options) throw cb::testing::Skipped("needs OpenWatcom (wasm and wlink)");
+    if (!regedit) throw cb::testing::Skipped("needs the Windows 95 corpus (WINDOWS/regedit.exe)");
     fs::ScopedTempDir dir("cb_dos_writer");
     std::vector<std::string> said;
     source::pe_writer::Options pe;
@@ -234,7 +235,7 @@ CB_TEST("source.dos_writer.a_windows_program_with_a_real_dos_stub_has_it_written
 });
 CB_TEST("source.dos_writer.a_driver_with_a_vxd_is_put_together_as_the_original_is", [] {
     const auto options_found = dw_options();
-    if (!options_found) return;
+    if (!options_found) throw cb::testing::Skipped("needs OpenWatcom (wasm and wlink)");
     Options options = *options_found;
     // DRVSPACE.BIN: a real-mode driver and a VxD in one file. The VxD is the driver lane's (here the recorded one,
     // testdata/writers/dsvxd.vxd); the driver is written and built here
@@ -336,7 +337,7 @@ CB_TEST("source.dos_writer.the_command_prints_what_was_done_and_exits_by_whether
     CB_CHECK(!lines.empty() && lines.back().find("dos-source <program> [--out DIR]") != std::string::npos);
     CB_CHECK_THROWS_AS(UsageError, command(std::vector<std::string>{"x.exe", "--out"}, env, say));
     CB_CHECK_THROWS_AS(NotFoundError, command(std::vector<std::string>{"nothing-like-it.exe"}, env, say));
-    if (!dw_options()) return;
+    if (!dw_options()) throw cb::testing::Skipped("needs OpenWatcom (wasm and wlink)");
     // a corpus name goes through the retail lookup
     env.retail = [&](std::string_view name) -> std::optional<std::filesystem::path> {
         if (name == "choice") return dw_program("choice.com");

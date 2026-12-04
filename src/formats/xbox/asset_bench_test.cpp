@@ -21,8 +21,7 @@ static void time_it(const char* name, int n, F&& f) {
 }
 
 CB_TEST("formats.xbox.assets.timing_on_real_files", [] {
-    const std::optional<std::string> dir = fs::get_env("CB_XBOX_BENCH_DIR");
-    if (!dir) return;
+    const std::optional<std::string> dir = testing::opt_in("CB_XBOX_BENCH_DIR", "a folder of real Xbox asset files to time");
     const std::filesystem::path mc = fs::from_text(*dir);
     const Bytes spa = fs::read_file(mc / "spa0.xdbf");
     std::vector<Bytes> scenes;

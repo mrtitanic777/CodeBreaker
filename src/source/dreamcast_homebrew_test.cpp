@@ -29,7 +29,7 @@ std::optional<std::filesystem::path> sample(std::string_view relative) {
 
 void rebuilds_and_is_judged(std::string_view relative, std::size_t functions_at_least) {
     const auto file = sample(relative);
-    if (!file) return;   // (not on this machine)
+    if (!file) throw cb::testing::Skipped("needs the homebrew sample " + std::string(relative));
     fs::ScopedTempDir dir("cb_dc_homebrew");
     const Bytes program_on_disc = fs::read_file(*file);
     const bool scrambled = formats::dreamcast::looks_scrambled(program_on_disc);

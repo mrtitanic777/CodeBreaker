@@ -22,7 +22,7 @@ std::optional<std::filesystem::path> sample(std::string_view relative) {
 
 void judge(std::string_view relative) {
     const auto file = sample(relative);
-    if (!file) return;   // (not on this machine)
+    if (!file) throw cb::testing::Skipped("needs a homebrew sample");
     const verify::lanes::ImageLaneSpec spec = nds_lane_spec();
     fs::ScopedTempDir dir("cb_nds_homebrew");
     const verify::lanes::Written w = spec.writer(*file, dir.path());

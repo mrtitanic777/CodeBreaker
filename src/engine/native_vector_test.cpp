@@ -60,10 +60,7 @@ struct Case {
 
 CB_TEST("engine.native_vector.each_instruction_does_what_the_emulator_does", [] {
     CB_WINDOWS_ONLY("it runs Visual C++ and the probe program");
-    if (!stdfs::exists(kVcvars)) {
-        std::cout << "SKIP Visual C++ is not installed\n";
-        return;
-    }
+    cb::testing::require(kVcvars, "Visual C++");
     const auto& table = emulate::pcode_ops_x86::table();
     std::mt19937_64 rng(20261129);
     std::vector<Case> cases;
@@ -175,10 +172,7 @@ CB_TEST("engine.native_vector.each_instruction_does_what_the_emulator_does", [] 
 // mantissa with the integer bit), and one converted back is the double.
 CB_TEST("engine.native_vector.an_extended_number_is_the_x87s", [] {
     CB_WINDOWS_ONLY("it runs Visual C++ and the probe program");
-    if (!stdfs::exists(kVcvars)) {
-        std::cout << "SKIP Visual C++ is not installed\n";
-        return;
-    }
+    cb::testing::require(kVcvars, "Visual C++");
     const std::vector<double> values = {0.0, 1.0, -2.5, 3.141592653589793, 1e300, -1e-300, 5e-324, 1e-310, 123456789.125, 0.1};
     std::string source = "#include <cstddef>\n#include <cstdint>\n#include <cstdio>\n#include <cstring>\n#include <type_traits>\n" + vec::support();
     source += "int main() {\n    const unsigned long long bits[] = {";

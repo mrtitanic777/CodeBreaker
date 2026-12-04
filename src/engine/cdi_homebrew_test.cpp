@@ -18,7 +18,7 @@ CB_TEST("engine.cdi.homebrew.superquartet", [] {
     stdfs::path root = cb::testing::beside_checkout("homebrew-samples");
     if (const auto env = fs::get_env("CB_HOMEBREW_SAMPLES"); env && !env->empty()) root = fs::from_text(*env);
     const stdfs::path file = root / "cdi" / "CDI_FROG";
-    if (!stdfs::is_regular_file(file)) return;   // (not on this machine)
+    cb::testing::require(file, "a homebrew sample");
     engine::register_cdi_lane();
     CB_CHECK_EQ(engine::machine_lanes().name_of_file(file), "cdi");
     fs::ScopedTempDir dir("cb_cdi_homebrew");

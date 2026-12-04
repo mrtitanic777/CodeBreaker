@@ -677,8 +677,7 @@ CB_TEST("build.resources.without_a_resource_compiler_the_compile_is_a_tool_error
 // With CB_OPENWATCOM (the OpenWatcom tree) set, a real module goes through the whole round trip: written, compiled by
 // wrc, read back and compared.
 CB_TEST("build.resources.a_16_bit_module_survives_the_round_trip_through_wrc", [] {
-    const auto root = cb::fs::get_env("CB_OPENWATCOM");
-    if (!root) return;   // (not set up: nothing to run)
+    const std::optional<std::string> root = cb::testing::opt_in("CB_OPENWATCOM", "the OpenWatcom tree");
     const cb::toolchain::watcom::OpenWatcom ow{cb::fs::from_text(*root)};
     cb::fs::ScopedTempDir dir("cb-res");
     const br::Rebuilt r = br::rebuild(ow, module("charmap.exe"), dir.path());
@@ -695,8 +694,7 @@ CB_TEST("build.resources.a_16_bit_module_survives_the_round_trip_through_wrc", [
 });
 
 CB_TEST("build.resources.a_32_bit_module_survives_the_round_trip_through_wrc", [] {
-    const auto root = cb::fs::get_env("CB_OPENWATCOM");
-    if (!root) return;
+    const std::optional<std::string> root = cb::testing::opt_in("CB_OPENWATCOM", "the OpenWatcom tree");
     const cb::toolchain::watcom::OpenWatcom ow{cb::fs::from_text(*root)};
     cb::fs::ScopedTempDir dir("cb-res");
     const br::Rebuilt r = br::rebuild(ow, module("xcopy32.exe"), dir.path());
@@ -709,8 +707,7 @@ CB_TEST("build.resources.a_32_bit_module_survives_the_round_trip_through_wrc", [
 });
 
 CB_TEST("build.resources.a_resource_the_compiler_rejects_is_carried_as_a_payload", [] {
-    const auto root = cb::fs::get_env("CB_OPENWATCOM");
-    if (!root) return;
+    const std::optional<std::string> root = cb::testing::opt_in("CB_OPENWATCOM", "the OpenWatcom tree");
     const cb::toolchain::watcom::OpenWatcom ow{cb::fs::from_text(*root)};
     // a 16-bit module's version block is the example the compiler gets wrong; SETUP.EXE has one and an icon group
     cb::fs::ScopedTempDir dir("cb-res");
@@ -746,8 +743,7 @@ CB_TEST("build.resources.the_command_names_a_module_it_cannot_find", [] {
 });
 
 CB_TEST("build.resources.the_command_prints_a_line_and_the_rc_it_wrote", [] {
-    const auto root = cb::fs::get_env("CB_OPENWATCOM");
-    if (!root) return;
+    const std::optional<std::string> root = cb::testing::opt_in("CB_OPENWATCOM", "the OpenWatcom tree");
     cb::fs::ScopedTempDir dir("cb-res");
     br::Environment env;
     env.open_watcom = cb::toolchain::watcom::OpenWatcom(cb::fs::from_text(*root));

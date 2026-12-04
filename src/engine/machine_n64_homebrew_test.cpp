@@ -63,7 +63,7 @@ void judge(const std::filesystem::path& file) {
 
 CB_TEST("engine.machine_n64.homebrew", [] {
     const std::filesystem::path root = samples();
-    if (!std::filesystem::is_directory(root)) return;   // (not on this machine)
+    cb::testing::require(root, "the homebrew samples");
     if (const auto all = fs::get_env("CB_N64_ALL"); all && !all->empty()) {
         for (const auto& entry : std::filesystem::recursive_directory_iterator(root))
             if (entry.is_regular_file()) judge(entry.path());
@@ -80,7 +80,7 @@ CB_TEST("engine.machine_n64.homebrew", [] {
 // function hands the RDP a display list, read as its commands. (Judged as the others are, too.)
 CB_TEST("engine.machine_n64.rsp_tasks_run_and_rdp_lists_are_read", [] {
     const std::filesystem::path root = samples();
-    if (!std::filesystem::is_directory(root)) return;   // (not on this machine)
+    cb::testing::require(root, "the homebrew samples");
     const verify::lanes::ImageLaneSpec spec = n64_lane_spec();
     const auto tasks_and_lists = [&](const std::filesystem::path& file) {
         fs::ScopedTempDir dir("cb_n64_rsp");

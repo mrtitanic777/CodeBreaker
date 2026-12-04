@@ -72,7 +72,7 @@ CB_TEST("xna.command.usage", [] {
 
 CB_TEST("xna.command.arcadecraft_matches_the_golden", [] {
     const auto game = testing::game_file("Arcadecraft/35BC57B394081DACC69A21C3B66888F8B27DC77658");
-    if (!game) return;
+    if (!game) throw cb::testing::Skipped("needs the game Arcadecraft");
     fs::ScopedTempDir dir{"cb-xna-command"};
     const fs::ScopedEnv state("CB_STATE", fs::to_text(dir.path() / "state")), converted("CB_CONVERTED", fs::to_text(dir.path() / "Converted"));
     xcmd::Environment env;

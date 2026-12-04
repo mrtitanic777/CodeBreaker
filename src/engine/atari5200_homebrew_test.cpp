@@ -19,7 +19,7 @@ CB_TEST("engine.atari5200.homebrew.curse_of_the_lost_miner", [] {
     stdfs::path root = cb::testing::beside_checkout("homebrew-samples");
     if (const auto env = fs::get_env("CB_HOMEBREW_SAMPLES"); env && !env->empty()) root = fs::from_text(*env);
     const stdfs::path file = root / "atari5200" / "culomin5200.a52";
-    if (!stdfs::is_regular_file(file)) return;   // (not on this machine)
+    cb::testing::require(file, "a homebrew sample");
     engine::register_atari_lanes();
     fs::ScopedTempDir dir("cb_a5200_homebrew");
     const verify::lanes::ImageLane lane(engine::atari5200_lane_spec());

@@ -461,11 +461,7 @@ std::filesystem::path real_xex() {
 }
 
 CB_TEST("formats.lzx.a_real_title_decodes_as_the_xex_program_decodes_it", [] {
-    const std::filesystem::path path = real_xex();
-    if (!std::filesystem::is_regular_file(path)) {
-        std::printf("      (skipped: %s is not here)\n", path.string().c_str());
-        return;
-    }
+    const std::filesystem::path path = cb::testing::require(real_xex(), "Pac-Man Championship Edition's xex (xex/Pac-Man_C.E.xex or CB_TEST_XEX)");
     const Bytes file = fs::read_file(path);
     const ::xex::XexFile x = ::xex::XexFile::parse(std::vector<std::uint8_t>(file.begin(), file.end()));
     CB_CHECK(x.is_compressed() && x.is_encrypted());

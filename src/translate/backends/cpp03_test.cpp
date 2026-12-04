@@ -301,9 +301,7 @@ CB_TEST("translate.cpp03.textstats", [] { c3_check_program(cb::testing::data_pat
 
 // The big programs (not checked in): CB_CPP03_DATA=<folder of PROG/ folders>.
 CB_TEST("translate.cpp03.big", [] {
-    const auto root = cb::fs::get_env("CB_CPP03_DATA");
-    if (!root) return;
-    const std::string data_root = *root;
+    const std::string data_root = cb::testing::opt_in("CB_CPP03_DATA", "the folder of PROG/ folders");
     for (const auto& e : std::filesystem::directory_iterator(data_root)) {
         if (!e.is_directory()) continue;
         const auto t0 = std::chrono::steady_clock::now();

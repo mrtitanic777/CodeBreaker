@@ -215,8 +215,7 @@ CB_TEST("invert.msc6_small.every_function_of_a_real_module_reads_as_recorded", [
 
 // CB_MSC6_SMALL_BENCH=<calls> times each reader on the bytes above (for the old-against-new timing of the report).
 CB_TEST("invert.msc6_small.bench", [] {
-    const std::optional<std::string> calls = fs::get_env("CB_MSC6_SMALL_BENCH");
-    if (!calls || calls->empty()) return;
+    const std::optional<std::string> calls = cb::testing::opt_in("CB_MSC6_SMALL_BENCH", "the number of timing calls");
     const std::size_t n = std::stoul(*calls);
     const Bytes branch = leaf_of("837e0600750" "5b80100eb03b80200"), cleaned = bytes_of(kCleanup);
     const Bytes regs = bytes_of("1e589045558bec1e8ed883ec02568b7606569a00000000508bf09a000000008bc65e4d4d8be51f5d4dca0200");

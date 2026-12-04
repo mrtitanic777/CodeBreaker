@@ -34,7 +34,7 @@ std::optional<std::size_t> file_offset_of(const Bytes& file, ByteView pattern) {
 
 // The lane named `kind` over the program at `file`: identical rebuild, functions judged against themselves, and with a byte turned over, some function differs.
 void judge(const char* kind, const stdfs::path& file, const std::function<ByteView(std::uint32_t, std::size_t)>& bytes_at, std::size_t most) {
-    if (!stdfs::is_regular_file(file)) return;   // (not on this machine)
+    cb::testing::require(file, "a homebrew sample");
     engine::register_ps4_lane();
     engine::register_ps5_lane();
     engine::register_xboxone_lane();
@@ -73,7 +73,7 @@ void judge(const char* kind, const stdfs::path& file, const std::function<ByteVi
 
 void judge_orbis(const char* kind, std::string_view relative, std::size_t most = 10) {
     const stdfs::path file = sample(relative);
-    if (!stdfs::is_regular_file(file)) return;
+    cb::testing::require(file, "a homebrew sample");
     const formats::orbis::Program program = formats::orbis::read(file);
     judge(kind, file, [&](std::uint32_t address, std::size_t n) -> ByteView {
         const auto o = program.offset_of(address);
@@ -84,7 +84,7 @@ void judge_orbis(const char* kind, std::string_view relative, std::size_t most =
 // A package: its PE32+ is written out as a loose file (edited copies cannot be made inside a compressed package) and judged there; the package itself must come back too.
 void judge_xboxone(std::string_view relative, const std::string& member, std::size_t most) {
     const stdfs::path package = sample(relative);
-    if (!stdfs::is_regular_file(package)) return;
+    cb::testing::require(package, "a homebrew package");
     const formats::xboxone::Program program = formats::xboxone::read(package, member);
     std::cout << package.filename().string() << ": " << program.container << " " << program.identity << " " << program.version << ", " << program.member << ", " << program.file.size() << " bytes\n";
     fs::ScopedTempDir dir("cb_xbox_homebrew");

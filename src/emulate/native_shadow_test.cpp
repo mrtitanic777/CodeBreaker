@@ -190,14 +190,12 @@ CB_TEST("emulate.native_shadow.follows_a_compare_and_jump", [] {
     const sfs::path exe = find_pcodecheck();
     const sfs::path languages = sfs::path(CB_SOURCE_DIR) / "decompile" / "engine" / "languages";
     if (exe.empty() || !sfs::exists(languages / "x86.sla")) {
-        std::cerr << "native_shadow tests: pcodecheck is not built here; the live run is skipped\n";
-        return;
+        throw testing::Skipped("needs a built pcodecheck (and x86.sla) for the live native_shadow run");
     }
     pcode::LifterSet lifters(pcode::PcodeConfig{exe, languages});
     pcode::Lifter* lifter = lifters.get(pcode::Mode::X86Flat32);
     if (lifter == nullptr) {
-        std::cerr << "native_shadow tests: this pcodecheck does not lift; the live run is skipped\n";
-        return;
+        throw testing::Skipped("needs a pcodecheck that lifts x86 flat 32-bit");
     }
     // eax = 7: 7 != 5, the jump is taken and the first two nops are not run
     std::uint64_t end = 0;

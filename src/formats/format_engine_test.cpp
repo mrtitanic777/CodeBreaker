@@ -860,7 +860,7 @@ CB_TEST("formats.format_engine.language_peeks", [] {
 CB_TEST("formats.format_engine.console_homebrew_agrees", [] {
     const std::filesystem::path root = testing::beside_checkout("homebrew-samples");
     std::error_code ec;
-    if (!std::filesystem::is_directory(root, ec)) return;
+    if (!std::filesystem::is_directory(root, ec)) throw testing::Skipped("needs the homebrew-samples folder beside the checkout");
     const eng::Registry reg = registry();
     std::size_t read_by_both = 0;
     for (std::filesystem::recursive_directory_iterator it(root, std::filesystem::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {

@@ -657,13 +657,11 @@ std::string w16shadow_seen(const Run& r) {
 CB_TEST("emulate.windows16.a_run_with_its_shadow_is_the_same_run", [] {
     const sfs::path exe = w16shadow_pcodecheck();
     if (exe.empty()) {
-        std::cerr << "windows16 shadow test: no pcodecheck (decompile/engine); skipped\n";
-        return;
+        throw testing::Skipped("needs a built pcodecheck (decompile/engine)");
     }
     pcode::LifterSet lifters(pcode::PcodeConfig::from_environment(exe.parent_path(), sfs::path(CB_SOURCE_DIR) / "decompile" / "engine" / "languages"));
     if (lifters.get(pcode::Mode::X86Real16) == nullptr) {
-        std::cerr << "windows16 shadow test: no x86 real-mode lift; skipped\n";
-        return;
+        throw testing::Skipped("needs a pcodecheck that lifts x86 real mode");
     }
     World w;
     const sfs::path path = module_path("lz");

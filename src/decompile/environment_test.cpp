@@ -273,8 +273,7 @@ CB_TEST("decompile.environment.over_the_knowledge_base", [] {
 // ---- the proof against the recorded output ---------------------------------------------------------------------------------------------------------
 
 CB_TEST("decompile.environment.proof_decompile_as_recorded", [] {
-    const std::optional<std::string> expected_dir = fs::get_env("CB_PROOF_EXPECTED");
-    if (!expected_dir) return;   // (needs the real corpus and the native program: gated)
+    const std::optional<std::string> expected_dir = cb::testing::opt_in("CB_PROOF_EXPECTED", "the recorded decompile output (needs the real corpus and the native program)");
     const config::Config main = config::Config::load(config::current().main_checkout());
     base::FormatProbes probes;
     probes.lane = [](const stdfs::path& p) -> std::optional<base::Lane> {

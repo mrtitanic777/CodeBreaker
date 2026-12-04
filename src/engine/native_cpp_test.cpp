@@ -84,15 +84,11 @@ Measured measure(LaneKit& kit, const std::string& build, const std::string& arch
 }
 
 bool ready(std::optional<config::Config>& config) {
-    if (!stdfs::exists(kVcvars)) {
-        std::cout << "SKIP Visual C++ is not installed\n";
-        return false;
-    }
+    cb::testing::require(kVcvars, "Visual C++");
     try {
         config = config::Config::load(config::current().main_checkout());
     } catch (const Error&) {
-        std::cout << "SKIP no settings\n";
-        return false;
+        throw cb::testing::Skipped("needs the checkout's configuration");
     }
     return true;
 }

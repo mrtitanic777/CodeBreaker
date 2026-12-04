@@ -135,8 +135,8 @@ std::string first_diff(const std::string& a, const std::string& b) {
 }  // namespace
 
 CB_TEST("port.asm16.oracle", [] {
-    const auto dir_env = fs::get_env("CB_ASM16_ORACLE");
-    if (!dir_env) return;   // (the recorded output is not part of the tree)
+    // (the recorded output is not part of the tree)
+    const std::optional<std::string> dir_env = cb::testing::opt_in("CB_ASM16_ORACLE", "a folder with the recorded oracle output (expected.txt)");
     const std::filesystem::path dir = fs::from_text(*dir_env);
     const Expected exp(dir / "expected.txt");
     std::map<std::string, std::vector<std::string>> trees, asms;

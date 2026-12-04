@@ -59,11 +59,10 @@ CB_TEST("app.reach_command.the_last_report_again", [] {
 });
 
 CB_TEST("app.reach_command.proof", [] {
-    const std::optional<std::string> proof = fs::get_env("CB_REACH_PROOF");
-    if (!proof || proof->empty()) return;
+    const std::optional<std::string> proof = cb::testing::opt_in("CB_REACH_PROOF", "the reach command proof run: module;args...");
     std::vector<std::string> parts;
     for (const std::string_view piece : text::split(*proof, ';')) parts.emplace_back(piece);
-    if (parts.size() < 2) return;
+    if (parts.size() < 2) throw cb::testing::Skipped("CB_REACH_PROOF needs module;args...", cb::testing::SkipKind::OptIn);
     Surrounding s;
     std::vector<std::string> args{"reach"};
     args.insert(args.end(), parts.begin() + 1, parts.end());

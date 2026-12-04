@@ -511,8 +511,7 @@ CB_TEST("emulate.emulator.builtin_argc_reads_the_win32_model", [] {
 });
 
 CB_TEST("emulate.emulator.the_real_lz32_dll_traces_the_same_fresh_and_kept", [] {
-    const sfs::path lz32 = testing::data_path("formats/testdata/lz32.dll");
-    if (!sfs::exists(lz32)) return;
+    const sfs::path lz32 = testing::require(testing::data_path("formats/testdata/lz32.dll"), "formats/testdata/lz32.dll");
     Environment env;
     env.resolve = [&](std::string_view) { return lz32; };
     Tracer tracer(env);

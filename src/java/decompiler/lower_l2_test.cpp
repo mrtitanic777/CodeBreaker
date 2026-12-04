@@ -196,7 +196,7 @@ std::vector<stdfs::path> ll_java_files(const stdfs::path& dir) { return cb::java
 // where the lowering has the types the compiled lambdas take (an Item). translate.csharp.pairs.decompiled_* runs it instead.
 CB_TEST("java.decompiler.lower_l2.the_corpus_lowers_as_javac_lowers_its_text", [] {
     const std::optional<LlJdk> jdk = ll_jdk();
-    if (!jdk) return;
+    if (!jdk) throw cb::testing::Skipped("needs a JDK");
     const stdfs::path corpus = cb::testing::data_path("../tests/translate/corpus/java");
     for (const char* name : {"calc", "fixtures"}) CB_CHECK_EQ(ll_compare(*jdk, name, ll_java_files(corpus / name)), std::size_t{0});
     (void)ll_compare(*jdk, "modern", ll_java_files(corpus / "modern"));
@@ -209,7 +209,7 @@ CB_TEST("java.decompiler.lower_l2.the_corpus_lowers_as_javac_lowers_its_text", [
 // and the method a class in a class in a method captures a local of (the outermost: the lowering names the one around it).
 CB_TEST("java.decompiler.lower_l2.the_kits_lower_as_javac_lowers_their_text", [] {
     const std::optional<LlJdk> jdk = ll_jdk();
-    if (!jdk) return;
+    if (!jdk) throw cb::testing::Skipped("needs a JDK");
     const std::set<std::string> same = {"AnonLibKit", "AsListKit", "BoxKit", "BoxStep", "ClientKit", "DataKit",
                                         "ExtKit", "FormatKit", "LibKit", "SwitchTry", "ToArrayKit"};
     std::vector<stdfs::path> kits;

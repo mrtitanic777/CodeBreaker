@@ -224,7 +224,6 @@ CB_TEST("port.old_c_data.the_agree_rules_can_be_turned_off", [] { run_case("syn-
 
 // (more trees to try the passes on: CB_P2_EXTRA is their folder)
 CB_TEST("port.old_c_data.more_trees_in_the_folder_the_environment_names", [] {
-    const auto extra = fs::get_env("CB_P2_EXTRA");
-    if (!extra) return;
+    const std::optional<std::string> extra = cb::testing::opt_in("CB_P2_EXTRA", "a folder of more trees to try the passes on");
     for (const auto& entry : std::filesystem::directory_iterator(*extra)) run_case(entry.path().filename().string(), *extra);
 });

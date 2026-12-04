@@ -160,7 +160,7 @@ CB_TEST("emulate.shadow.lift_mode_follows_the_processor_language", [] {
 
 CB_TEST("emulate.shadow.a_compare_and_branch_is_a_condition_of_the_path", [] {
     pcode::Lifter* lifter = sh_lifter();
-    if (lifter == nullptr) return;
+    if (lifter == nullptr) throw testing::Skipped("needs a built pcodecheck that lifts PowerPC");
     struct Case {
         std::uint64_t a, b;
         bool taken;
@@ -206,7 +206,7 @@ CB_TEST("emulate.shadow.a_compare_and_branch_is_a_condition_of_the_path", [] {
 
 CB_TEST("emulate.shadow.constants_make_no_condition_but_the_trail_still_has_the_jump", [] {
     pcode::Lifter* lifter = sh_lifter();
-    if (lifter == nullptr) return;
+    if (lifter == nullptr) throw testing::Skipped("needs a built pcodecheck that lifts PowerPC");
     const ShadowRun r = sh_run_with(*lifter, kBelow, {2, 5}, false);   // nothing is an input
     CB_CHECK_EQ(r.result.ret, 3u);
     const ns::Run& s = *r.shadow;
@@ -219,7 +219,7 @@ CB_TEST("emulate.shadow.constants_make_no_condition_but_the_trail_still_has_the_
 
 CB_TEST("emulate.shadow.memory_bytes_are_inputs_until_the_run_writes_them", [] {
     pcode::Lifter* lifter = sh_lifter();
-    if (lifter == nullptr) return;
+    if (lifter == nullptr) throw testing::Skipped("needs a built pcodecheck that lifts PowerPC");
     constexpr std::uint32_t kData = powerpc::kArgsBase;
     // r4 = *(u32*)r3;  if (r4 == 10) return 1; else return 0
     //   0 lwz r4,0(r3)   4 cmplwi cr0,r4,10   8 beq 0x14   C li r3,0   10 blr   14 li r3,1   18 blr
@@ -258,7 +258,7 @@ CB_TEST("emulate.shadow.memory_bytes_are_inputs_until_the_run_writes_them", [] {
 
 CB_TEST("emulate.shadow.a_byte_the_run_wrote_is_no_longer_an_input", [] {
     pcode::Lifter* lifter = sh_lifter();
-    if (lifter == nullptr) return;
+    if (lifter == nullptr) throw testing::Skipped("needs a built pcodecheck that lifts PowerPC");
     constexpr std::uint32_t kData = powerpc::kArgsBase;
     // *(u32*)r3 = 10 first; then the same load and test as above: every byte was written by the run, so none is an input
     //   0 li r5,10  4 stw r5,0(r3)  8 lwz r4,0(r3)  C cmplwi cr0,r4,10  10 beq 0x1c  14 li r3,0  18 blr  1C li r3,1  20 blr
@@ -273,7 +273,7 @@ CB_TEST("emulate.shadow.a_byte_the_run_wrote_is_no_longer_an_input", [] {
 
 CB_TEST("emulate.shadow.a_pointer_made_from_an_input_is_held_at_its_value", [] {
     pcode::Lifter* lifter = sh_lifter();
-    if (lifter == nullptr) return;
+    if (lifter == nullptr) throw testing::Skipped("needs a built pcodecheck that lifts PowerPC");
     constexpr std::uint32_t kData = powerpc::kArgsBase;
     // r3 is an argument and the address the next instruction loads from: lwz r3,0(r3); blr
     powerpc::Region data;
@@ -296,7 +296,7 @@ CB_TEST("emulate.shadow.a_pointer_made_from_an_input_is_held_at_its_value", [] {
 
 CB_TEST("emulate.shadow.a_call_out_returns_a_new_input", [] {
     pcode::Lifter* lifter = sh_lifter();
-    if (lifter == nullptr) return;
+    if (lifter == nullptr) throw testing::Skipped("needs a built pcodecheck that lifts PowerPC");
     constexpr std::uint32_t kExtern = kBase + 0x1000;
     // 0 mflr r0   4 bl kExtern   8 mtlr r0   C cmpwi cr0,r3,0   10 beq 0x18   14 li r3,5   18 blr
     const std::initializer_list<std::uint32_t> after_the_call = {sh_x(31, 0, 8, 0, 339), sh_b(0x1000 - 4, true), sh_x(31, 0, 8, 0, 467),
@@ -331,7 +331,7 @@ CB_TEST("emulate.shadow.a_call_out_returns_a_new_input", [] {
 
 CB_TEST("emulate.shadow.an_instruction_that_does_not_decode_is_a_loss_not_an_error", [] {
     pcode::Lifter* lifter = sh_lifter();
-    if (lifter == nullptr) return;
+    if (lifter == nullptr) throw testing::Skipped("needs a built pcodecheck that lifts PowerPC");
     // primary opcode 1 is no instruction of the Xenon's: the interpreter stops the run on it, the shadow only says it lost the thread
     const ShadowRun r = sh_run_with(*lifter, {0x04000000u, kBlr}, {1}, true);
     CB_CHECK(r.result.exit == powerpc::Exit::Exception);
@@ -341,7 +341,7 @@ CB_TEST("emulate.shadow.an_instruction_that_does_not_decode_is_a_loss_not_an_err
 
 CB_TEST("emulate.shadow.bounds_and_wrong_use", [] {
     pcode::Lifter* ppc = sh_lifter();
-    if (ppc == nullptr) return;
+    if (ppc == nullptr) throw testing::Skipped("needs a built pcodecheck that lifts PowerPC");
     // a register the lifter does not have
     {
         shadow::PowerPcShadow shadow(*ppc, [](std::uint64_t) { return false; });
@@ -368,7 +368,7 @@ CB_TEST("emulate.shadow.bounds_and_wrong_use", [] {
 // The conditions kept per run are bounded: a loop over an input goes on being followed until the cap, then the shadow goes off.
 CB_TEST("emulate.shadow.the_path_is_capped", [] {
     pcode::Lifter* lifter = sh_lifter();
-    if (lifter == nullptr) return;
+    if (lifter == nullptr) throw testing::Skipped("needs a built pcodecheck that lifts PowerPC");
     // r3 counts down from an input: 0 addi r3,r3,-1  4 cmpwi cr0,r3,0  8 bne 0 (back)  C blr
     const std::initializer_list<std::uint32_t> countdown = {sh_d(14, 3, 3, -1), sh_d(11, 0, 3, 0), sh_bc(4, 2, -8), kBlr};
     const ShadowRun r = sh_run_with(*lifter, countdown, {1000}, true);

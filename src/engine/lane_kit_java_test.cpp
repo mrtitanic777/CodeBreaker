@@ -17,8 +17,7 @@ CB_TEST("engine.lane_kit.the_java_lane_is_wired_when_a_host_compiler_is_set_up",
     try {
         config = config::Config::load(config::current().main_checkout());
     } catch (const Error&) {
-        std::cout << "no settings: nothing to wire\n";
-        return;
+        throw cb::testing::Skipped("needs the checkout's configuration");
     }
     fs::ScopedTempDir state("cb-lane-kit-java");
     const fs::ScopedEnv scoped("CB_STATE", fs::to_text(state.path()));

@@ -121,19 +121,16 @@ void jl_judge_against_golden(const stdfs::path& folder) {
 }
 
 CB_TEST("translate.javajudge_lane.fixtures_are_judged_as_recorded", [] {
-    if (!jl_have_tools()) {
-        CB_CHECK(true);   // (no host compiler or JDK here: nothing to run)
-        return;
-    }
+    if (!jl_have_tools()) throw cb::testing::Skipped("needs a host g++ and a JDK");
     jl_judge_against_golden(testing::data_path("translate/testdata/javajudge"));
 });
 
 // More programs, made the same way and kept outside the checkout (the proof run's: CB_JAVAJUDGE_EXTRA is a folder of folders, each
 // with src/, units.json and verdicts.python.json).
 CB_TEST("translate.javajudge_lane.more_programs_are_judged_as_recorded", [] {
-    const std::optional<std::string> extra = fs::get_env("CB_JAVAJUDGE_EXTRA");
-    if (!extra || !jl_have_tools()) return;
-    for (const auto& entry : stdfs::directory_iterator(fs::from_text(*extra))) {
+    const std::string extra = testing::opt_in("CB_JAVAJUDGE_EXTRA", "the folder of extra Java programs");
+    if (!jl_have_tools()) throw testing::Skipped("needs a host g++ and a JDK");
+    for (const auto& entry : stdfs::directory_iterator(fs::from_text(extra))) {
         if (entry.is_directory()) jl_judge_against_golden(entry.path());
     }
 });

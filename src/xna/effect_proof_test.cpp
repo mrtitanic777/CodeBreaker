@@ -56,7 +56,8 @@ stdfs::path newest_source(const stdfs::path& dir) {
 }  // namespace
 
 CB_TEST("xna.proof.recovered_hlsl_behaves_as_the_source", [] {
-    if (!on_path("mgfxc") || !on_path("dotnet")) return;   // MonoGame's effect compiler and the .NET SDK are the machine's own
+    // MonoGame's effect compiler and the .NET SDK are the machine's own
+    if (!on_path("mgfxc") || !on_path("dotnet")) throw cb::testing::Skipped("needs mgfxc (MonoGame) and dotnet on the PATH");
 
     const stdfs::path data = testing::data_path("../tests/data/xbox_effects");
     const stdfs::path source = testing::data_path("../config/xna/shadercheck");

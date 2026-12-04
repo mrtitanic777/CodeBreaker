@@ -1,4 +1,4 @@
-// recompile/x360_real_test.cpp -- the two slow checks that build and run real programs (set CB_SLOW_TESTS=1; each prints SKIP
+// recompile/x360_real_test.cpp -- the two slow checks that build and run real programs (set CB_SLOW_TESTS=1; each is skipped
 // otherwise, or when a tool or the game is not on this machine):
 //
 //  - the runtime's xex::ReadImage (runtime/src/xex.cpp in the folder of the setting xbox360_runtime, the path XAM's data reads take), built with
@@ -29,11 +29,6 @@ namespace stdfs = std::filesystem;
 namespace xenon = cb::recompile::xenon;
 
 namespace {
-
-bool x3r_slow() {
-    const auto env = cb::fs::get_env("CB_SLOW_TESTS");
-    return env && !env->empty();
-}
 
 std::string x3r_text(const cb::Bytes& bytes) { return std::string(bytes.begin(), bytes.end()); }
 
@@ -90,31 +85,23 @@ std::vector<std::string> x3r_read_image_problems(const stdfs::path& program, con
 
 // test_runtime_read_image
 CB_TEST("recompile.x360.the_runtimes_read_image_is_the_xex_engines_basefile", [] {
-    if (!x3r_slow()) {
-        std::cout << "SKIP slow: set CB_SLOW_TESTS=1\n";
-        return;
-    }
+    (void)cb::testing::opt_in("CB_SLOW_TESTS", "the slow Xbox 360 recompile tests");
     const auto game = cb::testing::game_file("LoganMinecraftTest/LoganMinecraftTest.xex");
     cb::fs::ScopedTempDir dir("cb-x360-read-image");
     const cb::formats::xex::Tools tools{dir.path() / "unpacked"};
-    if (!game) {
-        std::cout << "SKIP no game image or no xex program here\n";
-        return;
-    }
+    if (!game) throw cb::testing::Skipped("needs the LoganMinecraftTest game image and the xex program");
     const cb::config::Config settings = cb::config::Config::load(cb::config::current().main_checkout());
     xenon::Xenon x(x3r_config(settings, dir.path() / "state"));
     std::optional<stdfs::path> clang;
     try {
         clang = x.clang_cl();
     } catch (const cb::Error& e) {
-        std::cout << "SKIP " << e.what() << "\n";
-        return;
+        throw cb::testing::Skipped(std::string("needs clang-cl: ") + e.what());
     }
     const stdfs::path build = dir.path() / "build";
     const stdfs::path source = settings.path("xbox360_runtime").value_or(stdfs::path()) / "runtime" / "test";
     if (!stdfs::is_regular_file(source / "CMakeLists.txt")) {
-        std::cout << "SKIP no Xbox 360 runtime here (the setting xbox360_runtime)\n";
-        return;
+        throw cb::testing::Skipped("needs the Xbox 360 runtime (the setting xbox360_runtime)");
     }
     for (const std::vector<std::string>& argv : {
              std::vector<std::string>{"cmake", "-S", cb::fs::to_text(source), "-B", cb::fs::to_text(build), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
@@ -142,15 +129,11 @@ CB_TEST("recompile.x360.the_runtimes_read_image_is_the_xex_engines_basefile", []
 
 // test_instruction_tests
 CB_TEST("recompile.x360.xenias_instruction_tests_through_xenonrecomp", [] {
-    if (!x3r_slow()) {
-        std::cout << "SKIP slow: set CB_SLOW_TESTS=1\n";
-        return;
-    }
+    (void)cb::testing::opt_in("CB_SLOW_TESTS", "the slow Xbox 360 recompile tests");
     cb::fs::ScopedTempDir dir("cb-x360-instruction-tests");
     const cb::config::Config settings = cb::config::Config::load(cb::config::current().main_checkout());
     if (!settings.path("ppc_binutils")) {
-        std::cout << "SKIP no PowerPC binutils (setting ppc_binutils)\n";
-        return;
+        throw cb::testing::Skipped("needs the PowerPC binutils (setting ppc_binutils)");
     }
     xenon::Xenon x(x3r_config(settings, dir.path() / "state"));
     xenon::InstructionTestResult result;
@@ -159,15 +142,13 @@ CB_TEST("recompile.x360.xenias_instruction_tests_through_xenonrecomp", [] {
     } catch (const cb::ToolError& e) {
         // the tests' own programs missing is a skip; the recompiled tests not building is a failure
         if (e.tool() != "clang-cl" || e.output().empty()) {
-            std::cout << "SKIP " << e.what() << "\n";
-            return;
+            throw cb::testing::Skipped(std::string("needs the tests' own programs: ") + e.what());
         }
         std::cout << e.what() << "\n" << e.output() << "\n";
         CB_CHECK(false);
         return;
     } catch (const cb::Error& e) {
-        std::cout << "SKIP " << e.what() << "\n";
-        return;
+        throw cb::testing::Skipped(std::string("needs the Xbox 360 tools: ") + e.what());
     }
     for (const std::string& m : result.mismatches) std::cout << "  mismatch: " << m << "\n";
     CB_CHECK(result.tested >= 150);
@@ -177,15 +158,11 @@ CB_TEST("recompile.x360.xenias_instruction_tests_through_xenonrecomp", [] {
 // Step 2 of docs/xbox360/recompiler.md: the same tests with the p-code translator writing every instruction it can (recompile/pcode_emit) and
 // XenonRecomp the rest. Prints how many it wrote and why it declined the others.
 CB_TEST("recompile.x360.xenias_instruction_tests_through_the_pcode_translator", [] {
-    if (!x3r_slow()) {
-        std::cout << "SKIP slow: set CB_SLOW_TESTS=1\n";
-        return;
-    }
+    (void)cb::testing::opt_in("CB_SLOW_TESTS", "the slow Xbox 360 recompile tests");
     cb::fs::ScopedTempDir dir("cb-x360-pcode-tests");
     const cb::config::Config settings = cb::config::Config::load(cb::config::current().main_checkout());
     if (!settings.path("ppc_binutils")) {
-        std::cout << "SKIP no PowerPC binutils (setting ppc_binutils)\n";
-        return;
+        throw cb::testing::Skipped("needs the PowerPC binutils (setting ppc_binutils)");
     }
     xenon::Config config = x3r_config(settings, dir.path() / "state");
     config.pcode_sla = config.checkout_root / "src" / "decompile" / "engine" / "languages" / "ppc_64_xenonexact_be.sla";
@@ -196,15 +173,13 @@ CB_TEST("recompile.x360.xenias_instruction_tests_through_the_pcode_translator", 
     } catch (const cb::ToolError& e) {
         // the tests' own programs missing is a skip; the recompiled tests not building is a failure
         if (e.tool() != "clang-cl" || e.output().empty()) {
-            std::cout << "SKIP " << e.what() << "\n";
-            return;
+            throw cb::testing::Skipped(std::string("needs the tests' own programs: ") + e.what());
         }
         std::cout << e.what() << "\n" << e.output() << "\n";
         CB_CHECK(false);
         return;
     } catch (const cb::Error& e) {
-        std::cout << "SKIP " << e.what() << "\n";
-        return;
+        throw cb::testing::Skipped(std::string("needs the Xbox 360 tools: ") + e.what());
     }
     for (const std::string& m : result.mismatches) std::cout << "  mismatch: " << m << "\n";
     std::cout << "  p-code wrote " << result.translation.translated << " instructions, XenonRecomp " << result.translation.declined << "\n";
