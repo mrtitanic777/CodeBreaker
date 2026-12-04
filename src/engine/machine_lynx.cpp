@@ -11,6 +11,7 @@
 #include "emulate/lynx.hpp"
 #include "engine/lynx_boot.hpp"
 #include "emulate/m6502.hpp"
+#include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
 #include "emulate/cpu/pcode_cpu.hpp"
@@ -24,37 +25,24 @@ namespace stdfs = std::filesystem;
 namespace vl = verify::lanes;
 
 namespace lynx_lane_detail {
+using lane_kit::fill_byte;
+using lane_kit::at;
 
 constexpr std::uint64_t kSteps = 20000;   // instructions a function may run in a comparison
-constexpr std::size_t kIoShown = 4000;    // device accesses kept of a run
+constexpr std::size_t kCacheSize = 8;     // programs kept loaded: the original and the rebuilt one of a few modules
 
 // What the boot ROM leaves of a file, found once for each version of it (a rebuilt program is a new file; the lane runs each function many times).
 std::shared_ptr<const formats::lynx::Program> loaded_program(const stdfs::path& path) {
-    static std::mutex lock;
-    static std::map<std::string, std::pair<std::string, std::shared_ptr<const formats::lynx::Program>>> cache;
+    static lane_kit::LoadCache<formats::lynx::Program> cache(kCacheSize);
     std::error_code ec;
     const std::string stamp = std::format("{}:{}", stdfs::file_size(path, ec), stdfs::last_write_time(path, ec).time_since_epoch().count());
     const std::string key = fs::to_text(path);
-    {
-        std::lock_guard hold(lock);
-        if (const auto it = cache.find(key); it != cache.end() && it->second.first == stamp) return it->second.second;
-    }
+    if (const auto hit = cache.find(key, stamp)) return hit;
     auto program = std::make_shared<formats::lynx::Program>(formats::lynx::read(path));
     const emulate::lynx::Boot boot = engine::lynx_boot::boot(*program);
     if (program->kind == formats::lynx::Kind::Cartridge) program->set_loaded(boot.segments, boot.entries);
-    std::lock_guard hold(lock);
-    cache[key] = {stamp, program};
+    cache.put(key, program, stamp);
     return program;
-}
-
-// How RAM is filled from a seed (0: left as it is): small numbers on odd seeds, as counters and indexes hold.
-std::uint8_t fill_byte(std::uint64_t i, std::int64_t seed) {
-    return static_cast<std::uint8_t>(((i * 7 + static_cast<std::uint64_t>(seed) * 13) ^ (i >> 3)) & (seed % 2 != 0 ? 0x0F : 0xFF));
-}
-
-std::int64_t at(const vl::State& s, const char* key) {
-    const auto it = s.find(key);
-    return it == s.end() ? 0 : it->second;
 }
 
 vl::State lynx_state(int a, int x, int y, int fill) { return {{"a", a}, {"x", x}, {"y", y}, {"fill", fill}}; }
@@ -84,8 +72,7 @@ vl::Effects lynx_effects(const stdfs::path& path, std::uint32_t entry, const vl:
     const emulate::m6502::RunResult run = emulate::pcode_cpu::run(bus, static_cast<std::uint16_t>(entry), options);
     std::vector<std::string> io;
     for (const emulate::m6502::DeviceAccess& x : run.io) {
-        io.push_back(std::format("{} {:x} {:x}", x.kind == emulate::m6502::DeviceAccess::Kind::Read ? "r" : "w", x.address, x.value));
-        if (io.size() == kIoShown) break;
+        if (!lane_kit::add_line(io, std::format("{} {:x} {:x}", x.kind == emulate::m6502::DeviceAccess::Kind::Read ? "r" : "w", x.address, x.value))) break;
     }
     std::vector<std::string> changed;   // the RAM the function changed (the program lives in RAM: its own bytes are not an effect unless it rewrote them)
     for (std::uint32_t a = 0; a < formats::lynx::kRamEnd; ++a) {

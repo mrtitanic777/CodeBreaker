@@ -7,6 +7,7 @@
 
 #include "core/error.hpp"
 #include "emulate/arm.hpp"
+#include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
 #include "emulate/cpu/pcode_cpu.hpp"
@@ -29,21 +30,11 @@ namespace vl = verify::lanes;
 namespace nds_lane_detail {
 
 constexpr std::uint64_t kSteps = 20000;   // instructions a function may run in a comparison
-constexpr std::size_t kIoShown = 4000;    // register accesses kept of a run
 // Main RAM a run may be handed pointers into: seeded from `fill`, above where either program is loaded.
 constexpr std::uint32_t kWork = 0x02200000;
 constexpr std::size_t kWorkBytes = 0x10000;
 constexpr std::uint32_t kStack9 = 0x027C3F00;   // the ARM9 stack: the top of the data TCM
 constexpr std::uint32_t kStack7 = 0x0380FF00;   // the ARM7 stack: the top of its own WRAM
-
-std::uint8_t nds_fill_byte(std::uint64_t i, std::int64_t seed) {
-    return static_cast<std::uint8_t>(((i * 7 + static_cast<std::uint64_t>(seed) * 13) ^ (i >> 3)) & (seed % 2 != 0 ? 0x0F : 0xFF));
-}
-
-std::int64_t nds_at(const vl::State& s, const char* key) {
-    const auto it = s.find(key);
-    return it == s.end() ? 0 : it->second;
-}
 
 vl::State nds_state(std::uint32_t a0, std::uint32_t a1, std::uint32_t a2, std::uint32_t a3, std::uint32_t s0, int fill) {
     return {{"a0", a0}, {"a1", a1}, {"a2", a2}, {"a3", a3}, {"s0", s0}, {"fill", fill}};
@@ -58,9 +49,9 @@ vl::Effects nds_effects(const stdfs::path& path, std::uint32_t entry, const vl::
     const bool nine = *which == formats::nds::Cpu::Arm9;
     emulate::arm::Bus bus(nine ? emulate::arm::System::Nds9 : emulate::arm::System::Nds7);
     bus.load(rom.binary(*which).ram_address, rom.memory(*which));
-    if (const std::int64_t seed = nds_at(state, "fill"); seed != 0) {
+    if (const std::int64_t seed = lane_kit::at(state, "fill"); seed != 0) {
         Bytes work(kWorkBytes);
-        for (std::size_t i = 0; i < work.size(); ++i) work[i] = nds_fill_byte(i, seed);
+        for (std::size_t i = 0; i < work.size(); ++i) work[i] = lane_kit::fill_byte(i, seed);
         bus.load(kWork, work);
     }
     // the scanline counter moves on every read, so a wait for the vertical blank ends (263 lines, 192 of them visible); no key is down
@@ -87,22 +78,21 @@ vl::Effects nds_effects(const stdfs::path& path, std::uint32_t entry, const vl::
     emulate::arm::RunOptions options;
     options.max_steps = kSteps;
     options.sp = nine ? kStack9 : kStack7;
-    options.a = {static_cast<std::uint32_t>(nds_at(state, "a0")), static_cast<std::uint32_t>(nds_at(state, "a1")), static_cast<std::uint32_t>(nds_at(state, "a2")),
-                 static_cast<std::uint32_t>(nds_at(state, "a3"))};
-    options.s[0] = static_cast<std::uint32_t>(nds_at(state, "s0"));
+    options.a = {static_cast<std::uint32_t>(lane_kit::at(state, "a0")), static_cast<std::uint32_t>(lane_kit::at(state, "a1")), static_cast<std::uint32_t>(lane_kit::at(state, "a2")),
+                 static_cast<std::uint32_t>(lane_kit::at(state, "a3"))};
+    options.s[0] = static_cast<std::uint32_t>(lane_kit::at(state, "s0"));
     const emulate::arm::RunResult run = emulate::pcode_cpu::call(bus, entry, options);
     // what the run changed in the memories of the machine (the program is in main RAM: its own bytes are not an effect unless the run rewrote them)
     std::vector<std::string> changed;
     for (std::size_t k = 0; k < regions.size(); ++k)
-        for (std::size_t i = 0; i < before[k].size() && changed.size() < kIoShown; ++i)
-            if (before[k][i] != regions[k].memory[i]) changed.push_back(std::format("{:08x}={:02x}", regions[k].base + i, regions[k].memory[i]));
+        for (std::size_t i = 0; i < before[k].size() && lane_kit::has_room(changed); ++i)
+            if (before[k][i] != regions[k].memory[i]) lane_kit::add_change(changed, std::format("{:08x}={:02x}", regions[k].base + i, regions[k].memory[i]));
     Bytes saved;
     for (std::size_t i = 4; i < 12; ++i)
         for (int shift = 0; shift < 32; shift += 8) saved.push_back(static_cast<std::uint8_t>(run.r[i] >> shift));
     std::vector<std::string> io;
     for (const emulate::arm::BusAccess& x : run.io) {
-        io.push_back(std::format("{} {:x} {:x}", x.text(), x.address, x.value));
-        if (io.size() == kIoShown) break;
+        if (!lane_kit::add_line(io, std::format("{} {:x} {:x}", x.text(), x.address, x.value))) break;
     }
     std::vector<std::string> bios;
     for (const emulate::arm::BiosCall& c : run.bios) bios.push_back(c.text());
@@ -135,7 +125,7 @@ vl::ImageLaneSpec nds_lane_spec() {
                    d::nds_state(2, 3, d::kWork + 0x100, d::kWork + 0x200, 7, 3)};
     spec.effects = d::nds_effects;
     spec.what = {"end", "R0", "R1", "R4-R11", "SP", "memory changes", "hardware accesses", "BIOS calls"};
-    spec.start = [](const vl::State& s) { return std::format("from R0={:08X} R1={:08X} R2={:X}", d::nds_at(s, "a0"), d::nds_at(s, "a1"), d::nds_at(s, "a2")); };
+    spec.start = [](const vl::State& s) { return std::format("from R0={:08X} R1={:08X} R2={:X}", lane_kit::at(s, "a0"), lane_kit::at(s, "a1"), lane_kit::at(s, "a2")); };
     spec.writer = d::nds_written_by;
     spec.key_digits = 8;
     return spec;

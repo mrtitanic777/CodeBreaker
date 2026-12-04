@@ -10,6 +10,7 @@
 #include "core/error.hpp"
 #include "decompile/ppc.hpp"
 #include "emulate/powerpc.hpp"
+#include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
 #include "emulate/cpu/pcode_cpu.hpp"
@@ -23,11 +24,7 @@
 namespace cb::formats::detect {
 namespace {
 std::optional<std::vector<Detected>> info_gamecube(const DetectInput& in) {
-    [[maybe_unused]] const ByteView file = in.file;
-    [[maybe_unused]] const ByteView head = in.head;
-    [[maybe_unused]] const ByteView h4 = clamped(head, 0, 4);
-    [[maybe_unused]] const std::uint64_t size = in.size;
-    [[maybe_unused]] const std::string_view name = in.name;
+    [[maybe_unused]] const auto [file, head, h4, size, name] = engine::lane_kit::detect_parts(in);
     // a GameCube, Wii or Wii U program: a DOL (a header that reads as one), or a PowerPC ELF (devkitPPC's output, a Wii U RPX or RPL)
     if (ppc_elf::is_ppc_elf(head) || name_ends_with(name, {".dol"})) {
         if (const std::optional<ppc_program::Program> program = ppc_program::parse(file)) {
@@ -50,8 +47,8 @@ namespace pp = formats::ppc_program;
 namespace pw = emulate::powerpc;
 
 namespace gekko_lane_detail {
+using lane_kit::at;
 
-constexpr std::size_t kShown = 4000;      // memory changes and hardware accesses kept of a run
 constexpr std::size_t kCacheSize = 6;     // programs kept loaded (the original and the rebuilt one of a few modules)
 
 // A program as the interpreter runs it: its memory as pages built once (every run of every thread shares them), and the small data area bases
@@ -84,16 +81,12 @@ void infer_small_data(Loaded& loaded) {
 }
 
 std::shared_ptr<const Loaded> load(const stdfs::path& path) {
-    static std::mutex lock;
-    static std::map<std::string, std::shared_ptr<const Loaded>> cache;
+    static lane_kit::LoadCache<Loaded> cache(kCacheSize);
     std::error_code ec;
     const auto size = stdfs::file_size(path, ec);
     const auto time = stdfs::last_write_time(path, ec).time_since_epoch().count();
     const std::string key = std::format("{}|{}|{}", path.generic_string(), static_cast<std::uint64_t>(size), static_cast<std::int64_t>(time));
-    {
-        const std::lock_guard guard(lock);
-        if (const auto it = cache.find(key); it != cache.end()) return it->second;
-    }
+    if (const auto hit = cache.find(key)) return hit;
     std::optional<pp::Program> program = pp::read(path);
     if (!program) throw FormatError("gekko", 0, "not a GameCube, Wii or Wii U program");
     auto loaded = std::make_shared<Loaded>();
@@ -102,15 +95,8 @@ std::shared_ptr<const Loaded> load(const stdfs::path& path) {
     for (const pp::Program::Piece& piece : loaded->program.loaded()) regions.push_back({piece.address, Bytes(piece.bytes.begin(), piece.bytes.end())});
     loaded->image = pw::PageImage::of(regions);
     infer_small_data(*loaded);
-    const std::lock_guard guard(lock);
-    if (cache.size() >= kCacheSize) cache.erase(cache.begin());
-    cache[key] = loaded;
+    cache.put(key, loaded);
     return loaded;
-}
-
-std::int64_t at(const vl::State& s, const char* key) {
-    const auto it = s.find(key);
-    return it == s.end() ? 0 : it->second;
 }
 
 // A starting state: the integer arguments, the first three floating arguments in thousandths, and how the work area at 0x60000000 is filled.
@@ -136,13 +122,12 @@ vl::Effects effects(pp::Console console, const stdfs::path& path, std::uint32_t 
     const pw::Machine& m = *run.machine;
     std::vector<std::string> changed;
     for (const pw::ByteWrite& w : run.writes) {
-        if (changed.size() == kShown) break;
-        changed.push_back(std::format("{:08x}={:02x}", w.address, w.after));
+        if (!lane_kit::has_room(changed)) break;
+        lane_kit::add_change(changed, std::format("{:08x}={:02x}", w.address, w.after));
     }
     std::vector<std::string> io;
     for (const pw::Machine::IoAccess& x : m.io()) {
-        if (io.size() == kShown) break;
-        io.push_back(std::format("{} {:x} {} {:x}", x.write ? "write" : "read", x.address, x.size, x.value));
+        if (!lane_kit::add_line(io, std::format("{} {:x} {} {:x}", x.write ? "write" : "read", x.address, x.size, x.value))) break;
     }
     Bytes saved;
     for (std::size_t i = 14; i < 32; ++i)

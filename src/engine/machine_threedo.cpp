@@ -7,6 +7,7 @@
 
 #include "core/error.hpp"
 #include "emulate/arm.hpp"
+#include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
 #include "emulate/cpu/pcode_cpu.hpp"
@@ -19,11 +20,7 @@
 namespace cb::formats::detect {
 namespace {
 std::optional<std::vector<Detected>> info_threedo(const DetectInput& in) {
-    [[maybe_unused]] const ByteView file = in.file;
-    [[maybe_unused]] const ByteView head = in.head;
-    [[maybe_unused]] const ByteView h4 = clamped(head, 0, 4);
-    [[maybe_unused]] const std::uint64_t size = in.size;
-    [[maybe_unused]] const std::string_view name = in.name;
+    [[maybe_unused]] const auto [file, head, h4, size, name] = engine::lane_kit::detect_parts(in);
     if (starts_with(head, 0, std::string_view("\x01\x5A\x5A\x5A\x5A\x5A\x01", 7)) || name_ends_with(name, {".aif"})) {   // a 3DO disc (the Opera volume header) or an AIF executable
         try {
             const formats::threedo::Program program = formats::threedo::parse(file);
@@ -44,22 +41,14 @@ namespace stdfs = std::filesystem;
 namespace vl = verify::lanes;
 
 namespace threedo_lane_detail {
+using lane_kit::fill_byte;
+using lane_kit::at;
 
 constexpr std::uint64_t kSteps = 20000;      // instructions a function may run in a comparison
-constexpr std::size_t kIoShown = 4000;       // changes and accesses kept of a run
 constexpr std::uint32_t kLoad = 0x02000000;  // where the image is loaded: the interpreter's main RAM
 constexpr std::uint32_t kWork = 0x02200000;  // free memory a run may be handed pointers into, seeded from `fill`
 constexpr std::size_t kWorkBytes = 0x10000;
 constexpr std::uint32_t kStack = 0x023FFF00;
-
-std::uint8_t fill_byte(std::uint64_t i, std::int64_t seed) {
-    return static_cast<std::uint8_t>(((i * 7 + static_cast<std::uint64_t>(seed) * 13) ^ (i >> 3)) & (seed % 2 != 0 ? 0x0F : 0xFF));
-}
-
-std::int64_t at(const vl::State& s, const char* key) {
-    const auto it = s.find(key);
-    return it == s.end() ? 0 : it->second;
-}
 
 vl::State threedo_state(std::uint32_t a0, std::uint32_t a1, std::uint32_t a2, std::uint32_t a3, std::uint32_t s0, int fill) {
     return {{"a0", a0}, {"a1", a1}, {"a2", a2}, {"a3", a3}, {"s0", s0}, {"fill", fill}};
@@ -90,8 +79,8 @@ vl::Effects threedo_effects(const stdfs::path& path, std::uint32_t entry, const 
     const emulate::arm::RunResult run = emulate::pcode_cpu::call(bus, kLoad + entry, options);   // (the one emulator, on the big-endian ARMv4T description)
 
     std::vector<std::string> changed;
-    for (std::size_t i = 0; i < before.size() && changed.size() < kIoShown; ++i) {
-        if (before[i] != ram[i]) changed.push_back(std::format("{:08x}={:02x}", kLoad + i, ram[i]));
+    for (std::size_t i = 0; i < before.size() && lane_kit::has_room(changed); ++i) {
+        if (before[i] != ram[i]) lane_kit::add_change(changed, std::format("{:08x}={:02x}", kLoad + i, ram[i]));
     }
     Bytes saved;
     for (std::size_t i = 4; i < 12; ++i) {
@@ -99,8 +88,7 @@ vl::Effects threedo_effects(const stdfs::path& path, std::uint32_t entry, const 
     }
     std::vector<std::string> io;
     for (const emulate::arm::BusAccess& x : run.io) {
-        io.push_back(std::format("{} {:x} {:x}", x.text(), x.address, x.value));
-        if (io.size() == kIoShown) break;
+        if (!lane_kit::add_line(io, std::format("{} {:x} {:x}", x.text(), x.address, x.value))) break;
     }
     std::vector<std::string> calls;
     for (const emulate::arm::BiosCall& c : run.bios) calls.push_back(c.text());

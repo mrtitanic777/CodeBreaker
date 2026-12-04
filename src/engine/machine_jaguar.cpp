@@ -8,6 +8,7 @@
 
 #include "core/error.hpp"
 #include "emulate/m68k.hpp"
+#include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "emulate/cpu/pcode_cpu.hpp"
 #include "engine/machine_lanes.hpp"
@@ -20,11 +21,7 @@
 namespace cb::formats::detect {
 namespace {
 std::optional<std::vector<Detected>> info_jaguar(const DetectInput& in) {
-    [[maybe_unused]] const ByteView file = in.file;
-    [[maybe_unused]] const ByteView head = in.head;
-    [[maybe_unused]] const ByteView h4 = clamped(head, 0, 4);
-    [[maybe_unused]] const std::uint64_t size = in.size;
-    [[maybe_unused]] const std::string_view name = in.name;
+    [[maybe_unused]] const auto [file, head, h4, size, name] = engine::lane_kit::detect_parts(in);
     if (name_ends_with(name, {".j64", ".jag", ".rom", ".cof", ".abs"})) {   // an Atari Jaguar cartridge (the start address at $404) or COFF executable
         try {
             const formats::jaguar::Program program = formats::jaguar::parse(file);
@@ -45,24 +42,16 @@ namespace vl = verify::lanes;
 namespace m68k = emulate::m68k;
 
 namespace jaguar_lane_detail {
+using lane_kit::fill_byte;
+using lane_kit::at;
 
 constexpr std::uint64_t kSteps = 20000;      // instructions a function may run in a comparison
-constexpr std::size_t kIoShown = 4000;       // device accesses kept of a run
 constexpr std::uint32_t kLowRam = 0x1000;    // the DRAM compared: [kLowRam, kLowEnd) and [kTop, 0x200000)
 constexpr std::uint32_t kLowEnd = 0x20000;
 constexpr std::uint32_t kTop = 0x1F0000;
 constexpr std::uint32_t kStack = 0x1FFF00;
 constexpr std::uint32_t kGpuRam = 0xF03000;  // 4 KB
 constexpr std::uint32_t kDspRam = 0xF1B000;  // 8 KB
-
-std::uint8_t fill_byte(std::uint64_t i, std::int64_t seed) {
-    return static_cast<std::uint8_t>(((i * 7 + static_cast<std::uint64_t>(seed) * 13) ^ (i >> 3)) & (seed % 2 != 0 ? 0x0F : 0xFF));
-}
-
-std::int64_t at(const vl::State& s, const std::string& key) {
-    const auto it = s.find(key);
-    return it == s.end() ? 0 : it->second;
-}
 
 vl::State jaguar_state(const std::array<std::uint32_t, 8>& d, const std::array<std::uint32_t, 7>& a, int fill_seed) {
     vl::State s{{"fill", fill_seed}};
@@ -115,8 +104,7 @@ vl::Effects jaguar_effects(const stdfs::path& path, std::uint32_t entry, const v
     for (std::size_t i = 0; i < 7; ++i) put_long(aregs, run.a[i]);
     std::vector<std::string> io;
     for (const m68k::BusAccess& x : run.io) {
-        io.push_back(std::format("{} {:x} {:x}", x.text(), x.address, x.value));
-        if (io.size() == kIoShown) break;
+        if (!lane_kit::add_line(io, std::format("{} {:x} {:x}", x.text(), x.address, x.value))) break;
     }
     const Bytes after(bus.memory().begin(), bus.memory().end());
     return {vl::Effect(run.exit()),

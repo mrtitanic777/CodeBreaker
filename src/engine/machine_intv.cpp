@@ -7,6 +7,7 @@
 
 #include "core/error.hpp"
 #include "emulate/cp1610.hpp"
+#include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
 #include "emulate/cpu/pcode_cpu_cp1610.hpp"
@@ -20,11 +21,7 @@
 namespace cb::formats::detect {
 namespace {
 std::optional<std::vector<Detected>> info_intv(const DetectInput& in) {
-    [[maybe_unused]] const ByteView file = in.file;
-    [[maybe_unused]] const ByteView head = in.head;
-    [[maybe_unused]] const ByteView h4 = clamped(head, 0, 4);
-    [[maybe_unused]] const std::uint64_t size = in.size;
-    [[maybe_unused]] const std::string_view name = in.name;
+    [[maybe_unused]] const auto [file, head, h4, size, name] = engine::lane_kit::detect_parts(in);
     if (name_ends_with(name, {".rom", ".int"}) && size >= 519) {   // an Intellivision cartridge: an Intellicart .rom ($A8, N, ~N and the segments) or a raw .int
         try {
             const formats::intv::Rom rom = formats::intv::parse(file, !name_ends_with(name, {".rom"}));
@@ -44,18 +41,13 @@ namespace stdfs = std::filesystem;
 namespace vl = verify::lanes;
 
 namespace intv_lane_detail {
+using lane_kit::at;
 
 constexpr std::uint64_t kSteps = 20000;
-constexpr std::size_t kIoShown = 4000;
 constexpr std::uint16_t kScratch = 0x0100, kScratchEnd = 0x01EF, kSystem = 0x0200, kSystemEnd = 0x035F;
 
 std::uint16_t fill_word(std::uint64_t i, std::int64_t seed, std::uint16_t mask) {
     return static_cast<std::uint16_t>((((i * 7 + static_cast<std::uint64_t>(seed) * 13) ^ (i >> 3)) * 0x0101) & (seed % 2 != 0 ? 0x0F0F : 0xFFFF) & mask);
-}
-
-std::int64_t at(const vl::State& s, const char* key) {
-    const auto it = s.find(key);
-    return it == s.end() ? 0 : it->second;
 }
 
 vl::State intv_state(int a, int b, int c, int d, int e, int fill) { return {{"a", a}, {"b", b}, {"c", c}, {"d", d}, {"e", e}, {"fill", fill}}; }
@@ -90,14 +82,13 @@ vl::Effects intv_effects(const stdfs::path& path, std::uint32_t entry, const vl:
     options.max_steps = kSteps;
     std::vector<std::string> calls;
     options.on_instruction = [&calls](const emulate::cp1610::Registers& r) {
-        if (r.r[7] < 0x1000 || r.r[7] > 0x1FFF || calls.size() >= kIoShown) return;
-        calls.push_back(std::format("EXEC_{:04X}", r.r[7]));
+        if (r.r[7] < 0x1000 || r.r[7] > 0x1FFF) return;
+        lane_kit::add_line(calls, std::format("EXEC_{:04X}", r.r[7]));
     };
     const emulate::cp1610::RunResult run = emulate::pcode_cpu::run(bus, static_cast<std::uint16_t>(entry), options);
     std::vector<std::string> io;
     for (const emulate::cp1610::DeviceAccess& x : run.io) {
-        io.push_back(std::format("{} {} {:x}", x.kind == emulate::cp1610::DeviceAccess::Kind::Read ? "r" : "w", place(x.address), x.value));
-        if (io.size() == kIoShown) break;
+        if (!lane_kit::add_line(io, std::format("{} {} {:x}", x.kind == emulate::cp1610::DeviceAccess::Kind::Read ? "r" : "w", place(x.address), x.value))) break;
     }
     const auto number = [](std::uint64_t v) { return vl::Effect(static_cast<std::int64_t>(v)); };
     const std::span<std::uint16_t> scratch_after = bus.words(kScratch), system_after = bus.words(kSystem);

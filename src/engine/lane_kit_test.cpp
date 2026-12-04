@@ -22,7 +22,10 @@
 #include "core/json.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
+#include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
+#include "store/verdicts.hpp"
+#include "verify/lanes/image_lane.hpp"
 
 using namespace cb;
 using namespace cb::engine;
@@ -186,4 +189,116 @@ CB_TEST("engine.lane_kit.the_host_hook_lets_a_program_be_the_host_of_the_workers
     CB_CHECK(hosting_workers());
     char* worker[] = {program, flag, kind};
     CB_CHECK_EQ(host_main_hook(3, worker), jobs::kWorkerUnknownKind);
+});
+
+// ---- what the machine lanes share (engine/lane_kit_shared.hpp) ----
+
+CB_TEST("engine.lane_kit.shared.fill_byte_seeds_small_numbers_on_odd_seeds", [] {
+    // the formula every machine lane had its own copy of: odd seeds give nibbles, even ones whole bytes
+    CB_CHECK_EQ(int(lane_kit::fill_byte(0, 1)), 13 & 0x0F);
+    CB_CHECK_EQ(int(lane_kit::fill_byte(5, 1)), ((5 * 7 + 13) ^ (5 >> 3)) & 0x0F);
+    CB_CHECK_EQ(int(lane_kit::fill_byte(100, 2)), ((100 * 7 + 26) ^ (100 >> 3)) & 0xFF);
+    for (std::uint64_t i = 0; i < 64; ++i) CB_CHECK(lane_kit::fill_byte(i, 3) <= 0x0F);
+});
+
+CB_TEST("engine.lane_kit.shared.at_reads_a_state_and_gives_zero_for_what_it_lacks", [] {
+    const verify::lanes::State state = {{"a", 7}, {"fill", -2}};
+    CB_CHECK_EQ(lane_kit::at(state, "a"), 7);
+    CB_CHECK_EQ(lane_kit::at(state, "fill"), -2);
+    CB_CHECK_EQ(lane_kit::at(state, "x"), 0);
+    CB_CHECK_EQ(lane_kit::at(state, std::string("a") + "") , 7);
+});
+
+CB_TEST("engine.lane_kit.shared.load_cache_is_bounded_and_keyed_by_stamp", [] {
+    lane_kit::LoadCache<int> cache(3);
+    CB_CHECK(!cache.find("a"));
+    cache.put("a", std::make_shared<const int>(1), "s1");
+    CB_CHECK(cache.find("a", "s1"));
+    CB_CHECK_EQ(*cache.find("a", "s1"), 1);
+    CB_CHECK(!cache.find("a", "s2"));   // the file changed: not that program
+    cache.put("a", std::make_shared<const int>(2), "s2");   // replaced, not added
+    CB_CHECK_EQ(cache.size(), std::size_t(1));
+    CB_CHECK_EQ(*cache.find("a", "s2"), 2);
+    // a long sweep of different files keeps no more than the bound
+    for (int i = 0; i < 100; ++i) cache.put("file" + std::to_string(i), std::make_shared<const int>(i));
+    CB_CHECK_EQ(cache.size(), std::size_t(3));
+    CB_CHECK_EQ(*cache.find("file99"), 99);
+    // a program that was dropped is simply loaded again by the caller
+    CB_CHECK(!cache.find("file0"));
+});
+
+CB_TEST("engine.lane_kit.shared.a_log_past_the_cap_ends_with_its_marker", [] {
+    std::vector<std::string> log;
+    for (std::size_t i = 0; i < verify::lanes::kLogCap; ++i) CB_CHECK(lane_kit::add_line(log, "line"));
+    CB_CHECK_EQ(log.size(), verify::lanes::kLogCap);
+    CB_CHECK(lane_kit::has_room(log));   // exactly the cap: nothing was dropped
+    CB_CHECK(!lane_kit::add_line(log, "one more"));
+    CB_CHECK_EQ(log.size(), verify::lanes::kLogCap + 1);
+    CB_CHECK_EQ(log.back(), std::string(verify::lanes::kCallsCappedLine));
+    CB_CHECK(!lane_kit::has_room(log));
+    CB_CHECK(!lane_kit::add_line(log, "and another"));
+    CB_CHECK_EQ(log.size(), verify::lanes::kLogCap + 1);   // the marker is there once
+    std::vector<std::string> changes(verify::lanes::kLogCap, "x");
+    CB_CHECK(!lane_kit::add_change(changes, "y"));
+    CB_CHECK_EQ(changes.back(), std::string(verify::lanes::kWritesCappedLine));
+});
+
+CB_TEST("engine.lane_kit.shared.detect_parts_are_the_inputs_of_a_detector", [] {
+    const Bytes file = {1, 2, 3, 4, 5, 6};
+    formats::detect::DetectInput in;
+    in.file = file;
+    in.head = ByteView(file).first(3);
+    in.size = file.size();
+    in.name = "x.rom";
+    const auto [f, head, h4, size, name] = lane_kit::detect_parts(in);
+    CB_CHECK_EQ(f.size(), std::size_t(6));
+    CB_CHECK_EQ(head.size(), std::size_t(3));
+    CB_CHECK_EQ(h4.size(), std::size_t(3));   // the first four bytes of a head of three
+    CB_CHECK_EQ(size, std::uint64_t(6));
+    CB_CHECK_EQ(std::string(name), std::string("x.rom"));
+});
+
+namespace {
+
+// A lane whose runs show `lines` lines of hardware accesses (and as many of memory changes), the same on both sides.
+verify::lanes::ImageLane capped_lane(std::size_t accesses, std::size_t changes) {
+    verify::lanes::ImageLaneSpec spec;
+    spec.kind = "toy";
+    spec.states = {{{"a", 1}}};
+    spec.effects = [accesses, changes](const stdfs::path&, std::uint32_t, const verify::lanes::State&) {
+        std::vector<std::string> io, changed;
+        for (std::size_t i = 0; i < accesses; ++i) lane_kit::add_line(io, "r 1 2");
+        for (std::size_t i = 0; i < changes; ++i) lane_kit::add_change(changed, "0001=02");
+        return verify::lanes::Effects{verify::lanes::Effect(std::move(changed)), verify::lanes::Effect(std::move(io))};
+    };
+    spec.what = {"memory changes", "hardware accesses"};
+    spec.start = [](const verify::lanes::State&) { return std::string("from a=1"); };
+    spec.writer = [](const stdfs::path&, const stdfs::path&) { return verify::lanes::Written{}; };
+    return verify::lanes::ImageLane(std::move(spec));
+}
+
+}  // namespace
+
+CB_TEST("engine.lane_kit.shared.a_match_that_hit_the_log_cap_is_weak_not_verified", [] {
+    using store::Class;
+    const verify::lanes::ImageLane under = capped_lane(verify::lanes::kLogCap, verify::lanes::kLogCap);
+    const store::Judgement fits = under.judge_function(false, "a", "b", 0);
+    CB_CHECK(fits.verdict == store::Verdict::Equivalent);
+    CB_CHECK(fits.limits.empty());   // exactly the cap is not past it
+    CB_CHECK(fits.classify().cls == Class::Verified);
+
+    const verify::lanes::ImageLane calls = capped_lane(verify::lanes::kLogCap + 1, 0);
+    const store::Judgement past_calls = calls.judge_function(false, "a", "b", 0);
+    CB_CHECK(past_calls.verdict == store::Verdict::Equivalent);
+    CB_CHECK_EQ(past_calls.limits_joined(), std::string("calls-capped"));
+    CB_CHECK(past_calls.classify().cls == Class::Weak);
+    CB_CHECK(past_calls.classify().reasons.contains(store::WeakLimit::CallsCapped));
+
+    const verify::lanes::ImageLane writes = capped_lane(0, verify::lanes::kLogCap + 5);
+    const store::Judgement past_writes = writes.judge_function(false, "a", "b", 0);
+    CB_CHECK_EQ(past_writes.limits_joined(), std::string("writes-capped"));
+    CB_CHECK(past_writes.classify().cls == Class::Weak);
+
+    // the program that is the original byte for byte is not run at all: still verified
+    CB_CHECK(under.judge_function(true, "a", "b", 0).classify().cls == Class::Verified);
 });

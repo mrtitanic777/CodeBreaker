@@ -7,6 +7,7 @@
 
 #include "core/error.hpp"
 #include "emulate/unicorn_uc.hpp"
+#include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
 #include "emulate/cpu/pcode_cpu_x86.hpp"
@@ -19,11 +20,7 @@
 namespace cb::formats::detect {
 namespace {
 std::optional<std::vector<Detected>> info_wonderswan(const DetectInput& in) {
-    [[maybe_unused]] const ByteView file = in.file;
-    [[maybe_unused]] const ByteView head = in.head;
-    [[maybe_unused]] const ByteView h4 = clamped(head, 0, 4);
-    [[maybe_unused]] const std::uint64_t size = in.size;
-    [[maybe_unused]] const std::string_view name = in.name;
+    [[maybe_unused]] const auto [file, head, h4, size, name] = engine::lane_kit::detect_parts(in);
     if (name_ends_with(name, {".ws", ".wsc"})) {   // a WonderSwan cartridge: a power-of-two ROM whose last 16 bytes start with the far jump
         try {
             const formats::wonderswan::Rom rom = formats::wonderswan::parse(file);
@@ -46,21 +43,13 @@ namespace vl = verify::lanes;
 namespace uni = emulate::unicorn_uc;
 
 namespace wonderswan_lane_detail {
+using lane_kit::fill_byte;
+using lane_kit::at;
 
 constexpr std::uint64_t kSteps = 20000;       // instructions a function may run in a comparison
-constexpr std::size_t kIoShown = 4000;        // port accesses kept of a run
 constexpr std::uint32_t kStackTop = 0x3FF0;
 constexpr std::uint32_t kReturnIp = 0xFFFE;   // where the pushed return address points: reaching it ends the run
 constexpr std::uint32_t kRamFrom = 0x0400;    // the interrupt vector table ($0-$3FF) is left as it is
-
-std::uint8_t fill_byte(std::uint64_t i, std::int64_t seed) {
-    return static_cast<std::uint8_t>(((i * 7 + static_cast<std::uint64_t>(seed) * 13) ^ (i >> 3)) & (seed % 2 != 0 ? 0x0F : 0xFF));
-}
-
-std::int64_t at(const vl::State& s, const char* key) {
-    const auto it = s.find(key);
-    return it == s.end() ? 0 : it->second;
-}
 
 vl::State ws_state(int ax, int bx, int cx, int dx, int si, int di, int fill) {
     return {{"ax", ax}, {"bx", bx}, {"cx", cx}, {"dx", dx}, {"si", si}, {"di", di}, {"fill", fill}};
@@ -86,11 +75,11 @@ vl::Effects ws_effects(const stdfs::path& path, std::uint32_t entry, const vl::S
     uc->hook_add_insn_in([log, lines](core16::Uc&, std::uint32_t port, std::uint32_t size) -> std::uint32_t {
         std::uint32_t value = 0;
         if (port == 0x02) value = (*lines)++ % 159;   // LINE_CURRENT
-        if (log->size() < kIoShown) log->push_back(std::format("in {:x} {} {:x}", port, size, value));
+        lane_kit::add_line(*log, std::format("in {:x} {} {:x}", port, size, value));
         return value;
     });
     uc->hook_add_insn_out([log](core16::Uc&, std::uint32_t port, std::uint32_t size, std::uint32_t value) {
-        if (log->size() < kIoShown) log->push_back(std::format("out {:x} {} {:x}", port, size, value));
+        lane_kit::add_line(*log, std::format("out {:x} {} {:x}", port, size, value));
     });
 
     // the code segment: the reset jump's when the function is in it, else the segment its address is in

@@ -9,6 +9,7 @@
 
 #include "core/error.hpp"
 #include "emulate/arm.hpp"
+#include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
 #include "emulate/cpu/pcode_cpu.hpp"
@@ -35,24 +36,16 @@ namespace stdfs = std::filesystem;
 namespace vl = verify::lanes;
 
 namespace vita_lane_detail {
+using lane_kit::fill_byte;
+using lane_kit::at;
 
 constexpr std::uint64_t kSteps = 20000;      // instructions a function may run in a comparison
-constexpr std::size_t kShown = 4000;         // changes and accesses kept of a run
 constexpr std::size_t kCacheSize = 6;
 constexpr std::uint32_t kWork = 0x91000000;  // free memory a run may be handed pointers into, seeded from `fill`
 constexpr std::size_t kWorkBytes = 0x10000;
 constexpr std::uint32_t kStack = 0x90100000;
 constexpr std::uint32_t kBase = 0x81000000;   // where a relocatable program is loaded (a fixed-address one is where its segments say)
 constexpr std::uint32_t kReturn = 0x00000100;   // below the image: nothing is mapped there
-
-std::uint8_t fill_byte(std::uint64_t i, std::int64_t seed) {
-    return static_cast<std::uint8_t>(((i * 7 + static_cast<std::uint64_t>(seed) * 13) ^ (i >> 3)) & (seed % 2 != 0 ? 0x0F : 0xFF));
-}
-
-std::int64_t at(const vl::State& s, const char* key) {
-    const auto it = s.find(key);
-    return it == s.end() ? 0 : it->second;
-}
 
 vl::State make_state(std::uint32_t a0, std::uint32_t a1, std::uint32_t a2, std::uint32_t a3, std::uint32_t s0, int fill) {
     return {{"a0", a0}, {"a1", a1}, {"a2", a2}, {"a3", a3}, {"s0", s0}, {"fill", fill}};
@@ -67,16 +60,12 @@ struct Loaded {
 
 // The program as the loader leaves it: each segment at its address (a relocatable program at $81000000 plus it; its relocations are not applied).
 std::shared_ptr<const Loaded> load(const stdfs::path& path) {
-    static std::mutex lock;
-    static std::map<std::string, std::shared_ptr<const Loaded>> cache;
+    static lane_kit::LoadCache<Loaded> cache(kCacheSize);
     std::error_code ec;
     const auto size = stdfs::file_size(path, ec);
     const auto time = stdfs::last_write_time(path, ec).time_since_epoch().count();
     const std::string key = std::format("{}|{}|{}", path.generic_string(), static_cast<std::uint64_t>(size), static_cast<std::int64_t>(time));
-    {
-        const std::lock_guard guard(lock);
-        if (const auto it = cache.find(key); it != cache.end()) return it->second;
-    }
+    if (const auto hit = cache.find(key)) return hit;
     auto loaded = std::make_shared<Loaded>();
     loaded->program = formats::vita::read(path);
     const formats::vita::Program& p = loaded->program;
@@ -87,9 +76,7 @@ std::shared_ptr<const Loaded> load(const stdfs::path& path) {
     for (const formats::vita::Import& i : p.imports)
         loaded->imports[i.stub + loaded->base] = i.name.empty() ? std::format("{}_{:08X}", i.library, i.nid) : i.name;
     loaded->regions = regions;
-    const std::lock_guard guard(lock);
-    if (cache.size() >= kCacheSize) cache.erase(cache.begin());
-    cache[key] = loaded;
+    cache.put(key, loaded);
     return loaded;
 }
 
@@ -116,17 +103,16 @@ vl::Effects effects(const stdfs::path& path, std::uint32_t entry, const vl::Stat
     std::map<std::uint32_t, std::uint8_t> was(before.begin(), before.end());
     std::vector<std::string> changed;
     for (const auto& [a, value] : bus.memory().changes(1 << 20)) {
-        if (changed.size() >= kShown) break;
+        if (!lane_kit::has_room(changed)) break;
         const auto it = was.find(a);
-        if (it == was.end() || it->second != value) changed.push_back(std::format("{:08x}={:02x}", a, value));
+        if (it == was.end() || it->second != value) lane_kit::add_change(changed, std::format("{:08x}={:02x}", a, value));
     }
     Bytes saved;
     for (std::size_t i = 4; i < 12; ++i)
         for (int shift = 0; shift < 32; shift += 8) saved.push_back(static_cast<std::uint8_t>(run.r[i] >> shift));
     std::vector<std::string> io;
     for (const emulate::arm::BusAccess& x : run.io) {
-        io.push_back(std::format("{} {:x} {:x}", x.text(), x.address, x.value));
-        if (io.size() == kShown) break;
+        if (!lane_kit::add_line(io, std::format("{} {:x} {:x}", x.text(), x.address, x.value))) break;
     }
     std::vector<std::string> calls;
     for (const emulate::arm::BiosCall& c : run.bios) calls.push_back(c.name.empty() ? std::format("svc_{:X}", c.function) : c.text());

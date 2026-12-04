@@ -10,6 +10,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "emulate/a64.hpp"
+#include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
 #include "emulate/cpu/pcode_cpu_a64.hpp"
@@ -55,9 +56,10 @@ namespace vl = verify::lanes;
 namespace ea = emulate::a64;
 
 namespace switch_lane_detail {
+using lane_kit::fill_byte;
+using lane_kit::at;
 
 constexpr std::uint64_t kSteps = 20000;      // instructions a function may run in a comparison
-constexpr std::size_t kShown = 4000;         // memory changes and calls kept of a run
 constexpr std::size_t kCacheSize = 6;
 constexpr std::uint64_t kBase = 0x08000000;  // where the loader puts the image
 constexpr std::uint64_t kStackTop = 0x100020000ull;
@@ -67,15 +69,6 @@ constexpr std::uint64_t kTlsData = 0x110010000ull;    // what TPIDR_EL0 points a
 constexpr std::uint64_t kConfig = 0x110020000ull;     // the loader's configuration entries
 constexpr std::uint64_t kWork = 0x120000000ull;       // free memory states hand out pointers into, seeded from `fill`
 constexpr std::size_t kWorkBytes = 0x10000;
-
-std::uint8_t fill_byte(std::uint64_t i, std::int64_t seed) {
-    return static_cast<std::uint8_t>(((i * 7 + static_cast<std::uint64_t>(seed) * 13) ^ (i >> 3)) & (seed % 2 != 0 ? 0x0F : 0xFF));
-}
-
-std::int64_t at(const vl::State& s, const char* key) {
-    const auto it = s.find(key);
-    return it == s.end() ? 0 : it->second;
-}
 
 vl::State make_state(std::int64_t a0, std::int64_t a1, std::int64_t a2, std::int64_t a3, std::int64_t s0, int fill) {
     return {{"a0", a0}, {"a1", a1}, {"a2", a2}, {"a3", a3}, {"s0", s0}, {"fill", fill}};
@@ -88,16 +81,12 @@ struct Loaded {
 
 // The program as the loader leaves it: each segment at its address, the relative relocations added to.
 std::shared_ptr<const Loaded> load(const stdfs::path& path) {
-    static std::mutex lock;
-    static std::map<std::string, std::shared_ptr<const Loaded>> cache;
+    static lane_kit::LoadCache<Loaded> cache(kCacheSize);
     std::error_code ec;
     const auto file_size = stdfs::file_size(path, ec);
     const auto time = stdfs::last_write_time(path, ec).time_since_epoch().count();
     const std::string key = std::format("{}|{}|{}", path.generic_string(), static_cast<std::uint64_t>(file_size), static_cast<std::int64_t>(time));
-    {
-        const std::lock_guard guard(lock);
-        if (const auto it = cache.find(key); it != cache.end()) return it->second;
-    }
+    if (const auto hit = cache.find(key)) return hit;
     auto loaded = std::make_shared<Loaded>();
     auto regions = std::make_shared<std::vector<ea::Region>>();
     try {
@@ -130,9 +119,7 @@ std::shared_ptr<const Loaded> load(const stdfs::path& path) {
         regions->push_back(std::move(r));
     }
     loaded->regions = regions;
-    const std::lock_guard guard(lock);
-    if (cache.size() >= kCacheSize) cache.erase(cache.begin());
-    cache[key] = loaded;
+    cache.put(key, loaded);
     return loaded;
 }
 
@@ -186,9 +173,9 @@ vl::Effects effects(const stdfs::path& path, std::uint32_t entry, const vl::Stat
     std::map<std::uint64_t, std::uint8_t> was(before.begin(), before.end());
     std::vector<std::string> changed;
     for (const auto& [a, value] : memory.changes(1 << 20)) {
-        if (changed.size() >= kShown) break;
+        if (!lane_kit::has_room(changed)) break;
         const auto it = was.find(a);
-        if (it == was.end() || it->second != value) changed.push_back(std::format("{:x}={:02x}", a, value));
+        if (it == was.end() || it->second != value) lane_kit::add_change(changed, std::format("{:x}={:02x}", a, value));
     }
     Bytes saved;
     for (std::size_t i = 19; i < 29; ++i)
@@ -198,8 +185,7 @@ vl::Effects effects(const stdfs::path& path, std::uint32_t entry, const vl::Stat
         const std::string_view name = ea::svc_name(c.number);
         std::string line = std::format("svc{}({:x},{:x},{:x},{:x})", name.empty() ? std::format("_{:02X}", c.number) : std::string(name), c.args[0], c.args[1], c.args[2], c.args[3]);
         if (!c.note.empty()) line += " " + c.note;
-        calls.push_back(std::move(line));
-        if (calls.size() == kShown) break;
+        if (!lane_kit::add_line(calls, std::move(line))) break;
     }
     const auto number = [](std::uint64_t v) { return vl::Effect(static_cast<std::int64_t>(v)); };
     return {vl::Effect(run.exit()), number(run.regs.x[0]), number(run.regs.x[1]), vl::Effect(std::move(saved)), number(run.regs.sp), vl::Effect(std::move(changed)), vl::Effect(std::move(calls))};

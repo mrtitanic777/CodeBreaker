@@ -7,6 +7,7 @@
 
 #include "core/error.hpp"
 #include "emulate/v810.hpp"
+#include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
 #include "emulate/cpu/pcode_cpu_v810.hpp"
@@ -20,11 +21,7 @@
 namespace cb::formats::detect {
 namespace {
 std::optional<std::vector<Detected>> info_vb(const DetectInput& in) {
-    [[maybe_unused]] const ByteView file = in.file;
-    [[maybe_unused]] const ByteView head = in.head;
-    [[maybe_unused]] const ByteView h4 = clamped(head, 0, 4);
-    [[maybe_unused]] const std::uint64_t size = in.size;
-    [[maybe_unused]] const std::string_view name = in.name;
+    [[maybe_unused]] const auto [file, head, h4, size, name] = engine::lane_kit::detect_parts(in);
     if (name_ends_with(name, {".vb", ".vboy"}) && size >= 0x4000 && (size & (size - 1)) == 0) {   // a Virtual Boy cartridge: a power-of-two ROM whose reset slot (the last 16 bytes) holds code
         try {
             const formats::vb::Rom rom = formats::vb::parse(file);
@@ -43,23 +40,15 @@ namespace stdfs = std::filesystem;
 namespace vl = verify::lanes;
 
 namespace vb_lane_detail {
+using lane_kit::fill_byte;
+using lane_kit::at;
 
 constexpr std::uint64_t kSteps = 20000;
-constexpr std::size_t kIoShown = 4000;
 constexpr std::uint32_t kWorkRam = 0x05000000;
 constexpr std::size_t kWorkRamSize = 0x10000;
 constexpr std::uint32_t kCartRam = 0x06000000;
 constexpr std::size_t kCartRamSize = 0x2000;
 constexpr std::uint32_t kRom = formats::vb::kBase;
-
-std::uint8_t fill_byte(std::uint64_t i, std::int64_t seed) {
-    return static_cast<std::uint8_t>(((i * 7 + static_cast<std::uint64_t>(seed) * 13) ^ (i >> 3)) & (seed % 2 != 0 ? 0x0F : 0xFF));
-}
-
-std::int64_t at(const vl::State& s, const char* key) {
-    const auto it = s.find(key);
-    return it == s.end() ? 0 : it->second;
-}
 
 vl::State vb_state(int a, int b, int c, int d, int fill) { return {{"a", a}, {"b", b}, {"c", c}, {"d", d}, {"fill", fill}}; }
 
@@ -103,8 +92,7 @@ vl::Effects vb_effects(const stdfs::path& path, std::uint32_t entry, const vl::S
     const emulate::v810::RunResult run = emulate::pcode_cpu::run(bus, entry, options);
     std::vector<std::string> io;
     for (const emulate::v810::DeviceAccess& x : run.io) {
-        io.push_back(std::format("{} {} {} {:x}", x.kind == emulate::v810::DeviceAccess::Kind::Read ? "r" : "w", place(x.address), x.size, x.value));
-        if (io.size() == kIoShown) break;
+        if (!lane_kit::add_line(io, std::format("{} {} {} {:x}", x.kind == emulate::v810::DeviceAccess::Kind::Read ? "r" : "w", place(x.address), x.size, x.value))) break;
     }
     vl::Effects out;
     out.push_back(vl::Effect(run.exit()));

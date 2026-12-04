@@ -20,6 +20,7 @@
 #include "emulate/z80.hpp"
 #include "emulate/z80_machines.hpp"
 #include "engine/lane_kit_internal.hpp"
+#include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
 #include "emulate/cpu/pcode_cpu.hpp"
@@ -47,14 +48,9 @@ namespace stdfs = std::filesystem;
 namespace lanes = verify::lanes;
 
 namespace {
+using lane_kit::at;
 
 constexpr std::uint64_t kSteps = 20000;   // instructions a function may run in a comparison
-constexpr std::size_t kIoShown = 4000;    // hardware accesses kept of a run
-
-// How RAM is filled from a seed (0: left as it is): small numbers on odd seeds, as counters and indexes hold.
-std::uint8_t machine_fill(std::uint64_t i, std::int64_t seed) {
-    return static_cast<std::uint8_t>(((i * 7 + static_cast<std::uint64_t>(seed) * 13) ^ (i >> 3)) & (seed % 2 != 0 ? 0x0F : 0xFF));
-}
 
 lanes::Effect number(std::uint64_t v) { return lanes::Effect(static_cast<std::int64_t>(v)); }
 
@@ -71,11 +67,6 @@ lanes::Written written_of(const source::image_writer::Written& w) {
     return r;
 }
 
-std::int64_t at(const lanes::State& s, const char* key) {
-    const auto it = s.find(key);
-    return it == s.end() ? 0 : it->second;
-}
-
 std::string io_line(std::string_view kind, std::uint64_t where, std::uint64_t value) { return std::format("{} {:x} {:x}", kind, where, value); }
 
 // ---- the Game Boy ------------------------------------------------------------------------------------------------------------------
@@ -88,7 +79,7 @@ lanes::Effects gb_effects(const stdfs::path& path, std::uint32_t entry, const la
     Bytes mem = formats::gb::read(path).memory();
     const std::int64_t seed = at(state, "fill");
     if (seed != 0)
-        for (std::size_t i = 0; i < 0x2000; ++i) mem[0xC000 + i] = machine_fill(i, seed);
+        for (std::size_t i = 0; i < 0x2000; ++i) mem[0xC000 + i] = lane_kit::fill_byte(i, seed);
     emulate::sm83::Bus bus(mem);
     emulate::sm83::Bus* self = &bus;
     bus.map(0xFF00, 0xFF7F, [](std::uint16_t a) -> std::uint8_t { return a == 0xFF44 ? 0x90 : 0; });   // (LY in vblank)
@@ -109,8 +100,7 @@ lanes::Effects gb_effects(const stdfs::path& path, std::uint32_t entry, const la
     std::vector<std::string> io;
     for (const emulate::z80::BusAccess& x : run.io) {
         if (x.kind == emulate::z80::BusAccess::Kind::Read && x.where >= 0x2000 && x.where <= 0x3FFF) continue;
-        io.push_back(io_line(emulate::z80::to_text(x.kind), x.where, x.value));
-        if (io.size() == kIoShown) break;
+        if (!lane_kit::add_line(io, io_line(emulate::z80::to_text(x.kind), x.where, x.value))) break;
     }
     return {lanes::Effect(run.exit()), number(run.regs.a), number(run.regs.f), number(run.regs.bc()), number(run.regs.de()), number(run.regs.hl()),
             lanes::Effect(std::move(ram)), lanes::Effect(std::move(io))};
@@ -124,7 +114,7 @@ lanes::Effects nes_effects(const stdfs::path& path, std::uint32_t entry, const l
     Bytes mem = formats::nes::read(path).memory();
     const std::int64_t seed = at(state, "fill");
     if (seed != 0)
-        for (std::size_t i = 0; i < 0x800; ++i) mem[i] = machine_fill(i, seed);
+        for (std::size_t i = 0; i < 0x800; ++i) mem[i] = lane_kit::fill_byte(i, seed);
     emulate::m6502::Bus bus(mem);
     bus.map(0x2000, 0x401F, [](std::uint16_t a) -> std::uint8_t { return a == 0x2002 ? 0x80 : 0; });   // (the picture unit always in vblank)
     emulate::m6502::RunOptions options;
@@ -135,8 +125,7 @@ lanes::Effects nes_effects(const stdfs::path& path, std::uint32_t entry, const l
     const emulate::m6502::RunResult run = emulate::pcode_cpu::run(bus, static_cast<std::uint16_t>(entry), options);
     std::vector<std::string> io;
     for (const emulate::m6502::DeviceAccess& x : run.io) {
-        io.push_back(io_line(x.kind == emulate::m6502::DeviceAccess::Kind::Read ? "r" : "w", x.address, x.value));
-        if (io.size() == kIoShown) break;
+        if (!lane_kit::add_line(io, io_line(x.kind == emulate::m6502::DeviceAccess::Kind::Read ? "r" : "w", x.address, x.value))) break;
     }
     return {lanes::Effect(run.exit()), number(run.regs.a), number(run.regs.x), number(run.regs.y), number(run.regs.p),
             bytes_of(ByteView(bus.memory().data(), 0x800)), lanes::Effect(std::move(io))};
@@ -149,7 +138,7 @@ lanes::Effects sms_effects(const stdfs::path& path, std::uint32_t entry, const l
     Bytes mem = rom.memory();
     const std::int64_t seed = at(state, "fill");
     if (seed != 0)
-        for (std::size_t i = 0; i < 0x2000; ++i) mem[0xC000 + i] = machine_fill(i, seed);
+        for (std::size_t i = 0; i < 0x2000; ++i) mem[0xC000 + i] = lane_kit::fill_byte(i, seed);
     emulate::z80::Bus bus(mem, [](std::uint16_t port) -> std::uint8_t { return (port & 0xFF) == 0xBF ? 0x80 : 0xFF; });   // (the VDP always in vblank)
     if (rom.system != formats::sms::System::Sg1000) bus.map(0xFFFC, 0xFFFF);   // (the Master System's mapper registers, logged; on an SG-1000 they are RAM)
     emulate::z80::RunOptions options;
@@ -164,8 +153,7 @@ lanes::Effects sms_effects(const stdfs::path& path, std::uint32_t entry, const l
     const emulate::z80::RunResult run = emulate::pcode_cpu::run(bus, static_cast<std::uint16_t>(entry), options);
     std::vector<std::string> io;
     for (const emulate::z80::BusAccess& x : run.io) {
-        io.push_back(io_line(emulate::z80::to_text(x.kind), x.where, x.value));
-        if (io.size() == kIoShown) break;
+        if (!lane_kit::add_line(io, io_line(emulate::z80::to_text(x.kind), x.where, x.value))) break;
     }
     const emulate::z80::Registers& r = run.regs;
     return {lanes::Effect(run.exit()), number(r.a),  number(r.f),  number(r.bc()), number(r.de()),
@@ -186,7 +174,7 @@ lanes::Effects genesis_effects(const stdfs::path& path, std::uint32_t entry, con
     if (mem.size() < emulate::m68k::kMemorySize) mem.resize(emulate::m68k::kMemorySize);
     const std::int64_t seed = at(state, "fill");
     if (seed != 0)
-        for (std::size_t i = 0; i < 0x10000; ++i) mem[0xFF0000 + i] = machine_fill(i, seed);
+        for (std::size_t i = 0; i < 0x10000; ++i) mem[0xFF0000 + i] = lane_kit::fill_byte(i, seed);
     emulate::m68k::Bus bus(mem);
     const auto hardware = [](std::uint32_t a, unsigned) -> std::uint32_t { return (a & ~1u) == 0xC00004 ? 0x0008 : 0; };   // (VDP status: in vblank)
     bus.map(0xA00000, 0xA1FFFF, hardware);
@@ -207,8 +195,7 @@ lanes::Effects genesis_effects(const stdfs::path& path, std::uint32_t entry, con
     for (std::size_t i = 0; i < 7; ++i) put(aregs, run.a[i]);
     std::vector<std::string> io;
     for (const emulate::m68k::BusAccess& x : run.io) {
-        io.push_back(io_line(x.text(), x.address, x.value));
-        if (io.size() == kIoShown) break;
+        if (!lane_kit::add_line(io, io_line(x.text(), x.address, x.value))) break;
     }
     return {lanes::Effect(run.exit()), lanes::Effect(std::move(dregs)), lanes::Effect(std::move(aregs)), number(run.sr & 0x1F),
             bytes_of(ByteView(bus.memory().data() + 0xFF0000, 0x10000)), lanes::Effect(std::move(io))};
@@ -229,7 +216,7 @@ lanes::Effects ps1_effects(const stdfs::path& path, std::uint32_t entry, const l
     const std::int64_t seed = at(state, "fill");
     const std::size_t work = kPsWork & formats::psx::kRamMask;
     if (seed != 0)
-        for (std::size_t i = 0; i < kPsWorkBytes; ++i) ram[work + i] = machine_fill(i, seed);
+        for (std::size_t i = 0; i < kPsWorkBytes; ++i) ram[work + i] = lane_kit::fill_byte(i, seed);
     const Bytes before = ram;
     emulate::mips::Bus bus{ByteView(ram)};
     bus.map(0x1F801814, 0x1F801817, [](std::uint32_t, unsigned) -> std::uint32_t { return 0x1C000000; });   // GPUSTAT: ready for commands, DMA and VRAM
@@ -243,8 +230,8 @@ lanes::Effects ps1_effects(const stdfs::path& path, std::uint32_t entry, const l
     // what the run changed (the program lives in this memory: an edited byte the function does not write is the source's difference, not the function's)
     std::vector<std::string> changed;
     const ByteView after = bus.memory();
-    for (std::size_t i = 0; i < before.size() && changed.size() < kIoShown; ++i)
-        if (before[i] != after[i]) changed.push_back(std::format("{:06x}={:02x}", i, after[i]));
+    for (std::size_t i = 0; i < before.size() && lane_kit::has_room(changed); ++i)
+        if (before[i] != after[i]) lane_kit::add_change(changed, std::format("{:06x}={:02x}", i, after[i]));
     Bytes saved;
     for (std::size_t i = 16; i < 24; ++i)
         for (int shift = 0; shift < 32; shift += 8) saved.push_back(static_cast<std::uint8_t>(run.r[i] >> shift));
@@ -254,8 +241,7 @@ lanes::Effects ps1_effects(const stdfs::path& path, std::uint32_t entry, const l
             for (int shift = 0; shift < 32; shift += 8) gte.push_back(static_cast<std::uint8_t>(v >> shift));
     std::vector<std::string> io;
     for (const emulate::mips::BusAccess& x : run.io) {
-        io.push_back(io_line(x.text(), x.address, x.value));
-        if (io.size() == kIoShown) break;
+        if (!lane_kit::add_line(io, io_line(x.text(), x.address, x.value))) break;
     }
     std::vector<std::string> bios;
     for (const emulate::mips::BiosCall& c : run.bios) bios.push_back(c.text());
@@ -280,7 +266,7 @@ lanes::Effects gba_effects(const stdfs::path& path, std::uint32_t entry, const l
     bus.set_rom(rom.memory());
     const std::int64_t seed = at(state, "fill");
     if (seed != 0)
-        for (std::size_t i = 0; i < kGbaWorkBytes; ++i) bus.ewram()[kGbaWork - emulate::arm::kEwramBase + i] = machine_fill(i, seed);
+        for (std::size_t i = 0; i < kGbaWorkBytes; ++i) bus.ewram()[kGbaWork - emulate::arm::kEwramBase + i] = lane_kit::fill_byte(i, seed);
     // the scanline counter moves on every read, so a wait for the vertical blank ends; the status register's blank flag follows it; no key is down
     const auto scanline = std::make_shared<std::uint32_t>(0);
     bus.map(0x04000004, 0x04000007, [scanline](std::uint32_t address, unsigned) -> std::uint32_t {
@@ -306,15 +292,14 @@ lanes::Effects gba_effects(const stdfs::path& path, std::uint32_t entry, const l
     // what the run changed in the machine's memories (the program is in the ROM, which a run cannot write)
     std::vector<std::string> changed;
     for (std::size_t k = 0; k < regions.size(); ++k)
-        for (std::size_t i = 0; i < before[k].size() && changed.size() < kIoShown; ++i)
-            if (before[k][i] != regions[k].memory[i]) changed.push_back(std::format("{:08x}={:02x}", regions[k].base + i, regions[k].memory[i]));
+        for (std::size_t i = 0; i < before[k].size() && lane_kit::has_room(changed); ++i)
+            if (before[k][i] != regions[k].memory[i]) lane_kit::add_change(changed, std::format("{:08x}={:02x}", regions[k].base + i, regions[k].memory[i]));
     Bytes saved;
     for (std::size_t i = 4; i < 12; ++i)
         for (int shift = 0; shift < 32; shift += 8) saved.push_back(static_cast<std::uint8_t>(run.r[i] >> shift));
     std::vector<std::string> io;
     for (const emulate::arm::BusAccess& x : run.io) {
-        io.push_back(io_line(x.text(), x.address, x.value));
-        if (io.size() == kIoShown) break;
+        if (!lane_kit::add_line(io, io_line(x.text(), x.address, x.value))) break;
     }
     std::vector<std::string> bios;
     for (const emulate::arm::BiosCall& c : run.bios) bios.push_back(c.text());
@@ -348,7 +333,7 @@ lanes::Effects flat_effects(const stdfs::path& path, std::uint32_t entry, const 
     Bytes mem(file.begin() + 8, file.end());
     const std::int64_t seed = at(state, "fill");
     if (seed != 0)
-        for (std::uint32_t i = end; i < 0x10000; ++i) mem[i] = machine_fill(i, seed);   // memory past the program
+        for (std::uint32_t i = end; i < 0x10000; ++i) mem[i] = lane_kit::fill_byte(i, seed);   // memory past the program
     const Bytes before = mem;
     emulate::z80::Bus bus(mem, [](std::uint16_t) -> std::uint8_t { return 0xFF; });
     emulate::z80::RunOptions options;
@@ -368,8 +353,7 @@ lanes::Effects flat_effects(const stdfs::path& path, std::uint32_t entry, const 
         if (before[i] != bus.memory()[i]) changed.push_back(std::format("{:04x}={:02x}", i, bus.memory()[i]));
     std::vector<std::string> io;
     for (const emulate::z80::BusAccess& x : run.io) {
-        io.push_back(io_line(emulate::z80::to_text(x.kind), x.where, x.value));
-        if (io.size() == kIoShown) break;
+        if (!lane_kit::add_line(io, io_line(emulate::z80::to_text(x.kind), x.where, x.value))) break;
     }
     const emulate::z80::Registers& r = run.regs;
     return {lanes::Effect(run.exit()), number(r.a),  number(r.f),  number(r.bc()), number(r.de()),
@@ -388,7 +372,7 @@ lanes::Effects model_effects(const emulate::z80_machines::Machine& machine, cons
     if (seed != 0) {
         for (const emulate::z80_machines::Range& range : machine.ram)
             for (std::uint32_t a = range.low; a <= range.high; ++a)
-                if ((a < begin || a >= end) && !emulate::z80_machines::in_firmware(machine, static_cast<std::uint16_t>(a))) mem[a] = machine_fill(a, seed);
+                if ((a < begin || a >= end) && !emulate::z80_machines::in_firmware(machine, static_cast<std::uint16_t>(a))) mem[a] = lane_kit::fill_byte(a, seed);
     }
     emulate::z80_machines::stub_firmware(machine, mem);
     const Bytes before = mem;
@@ -407,8 +391,12 @@ lanes::Effects model_effects(const emulate::z80_machines::Machine& machine, cons
     std::vector<std::string> changed;
     for (std::size_t i = 0; i < 0x10000; ++i)
         if (before[i] != bus.memory()[i]) changed.push_back(std::format("{:04x}={:02x}", i, bus.memory()[i]));
-    if (trace.ports.size() > kIoShown) trace.ports.resize(kIoShown);
-    if (trace.calls.size() > kIoShown) trace.calls.resize(kIoShown);
+    for (std::vector<std::string>* log : {&trace.ports, &trace.calls}) {   // (past the cap: the lines kept, then the marker)
+        if (log->size() > verify::lanes::kLogCap) {
+            log->resize(verify::lanes::kLogCap);
+            log->emplace_back(verify::lanes::kCallsCappedLine);
+        }
+    }
     const emulate::z80::Registers& r = run.regs;
     return {lanes::Effect(run.exit()), number(r.a),  number(r.f),  number(r.bc()), number(r.de()),         number(r.hl()),
             number(r.ix),              number(r.iy), lanes::Effect(std::move(changed)), lanes::Effect(std::move(trace.ports)), lanes::Effect(std::move(trace.calls))};

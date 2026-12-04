@@ -6,6 +6,7 @@
 #include <string_view>
 #include <vector>
 
+#include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "core/error.hpp"
 #include "formats/coleco.hpp"
@@ -26,11 +27,7 @@
 namespace cb::formats::detect {
 namespace {
 std::optional<std::vector<Detected>> info_ps1(const DetectInput& in) {
-    [[maybe_unused]] const ByteView file = in.file;
-    [[maybe_unused]] const ByteView head = in.head;
-    [[maybe_unused]] const ByteView h4 = clamped(head, 0, 4);
-    [[maybe_unused]] const std::uint64_t size = in.size;
-    [[maybe_unused]] const std::string_view name = in.name;
+    [[maybe_unused]] const auto [file, head, h4, size, name] = engine::lane_kit::detect_parts(in);
     // (a PlayStation executable is told by config/formats/psx.fmt, before this) a PlayStation disc (raw or cooked sectors): the program its SYSTEM.CNF boots
     if (size >= 17 * disc::kSector && (disc::raw_sync(head) || disc::is_image_name(std::filesystem::path(name)))) {
         try {
