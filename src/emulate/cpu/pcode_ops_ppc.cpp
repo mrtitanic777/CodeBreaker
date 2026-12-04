@@ -3,6 +3,7 @@
 #include "emulate/cpu/pcode_ops_ppc.hpp"
 
 #include "emulate/powerpc_fpu.hpp"
+#include "core/intmath.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -26,11 +27,6 @@ constexpr std::uint64_t kSign = std::uint64_t{1} << 63;
 double as_double(std::uint64_t bits) { return std::bit_cast<double>(bits); }
 std::uint64_t as_bits(double x) { return std::bit_cast<std::uint64_t>(x); }
 double to_single(double x) { return static_cast<double>(static_cast<float>(x)); }   // a double rounded to single precision, held as a double
-
-std::int64_t sext(std::uint64_t v, unsigned bits) {
-    const unsigned shift = 64 - bits;
-    return static_cast<std::int64_t>(v << shift) >> shift;
-}
 
 // ---- the quantization of a paired-single load or store (the GQRs) --------------------------------------------------------------------------------------------------
 

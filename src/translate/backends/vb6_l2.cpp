@@ -24,7 +24,6 @@ struct Ex {
 };
 
 [[noreturn]] void decline(const std::string& why) { throw Decline(why); }
-std::string lower(const std::string& s) { return text::lower(s); }
 bool has_mod(const std::vector<std::string>& mods, const char* m) { return std::find(mods.begin(), mods.end(), m) != mods.end(); }
 
 bool is_keyword(const std::string& n) {
@@ -35,7 +34,7 @@ bool is_keyword(const std::string& n) {
         "private", "property", "public", "redim", "rem", "resume", "return", "rset", "select", "set", "single", "static", "step", "stop", "string", "sub", "then", "to", "true",
         "type", "typeof", "until", "variant", "wend", "while", "with", "xor", "len", "mid", "left", "right", "chr", "asc", "abs", "fix", "int", "sgn", "str", "val", "lbound", "ubound",
         "writeline", "writetext", "main", "result", "input", "output", "open", "close", "seek", "time", "date", "timer", "name", "line"};
-    return words.contains(lower(n));
+    return words.contains(text::lower(n));
 }
 
 const ir::ClassType* class_type_of(const ir::TypeP& t) { return t ? std::get_if<ir::ClassType>(&t->body) : nullptr; }
@@ -104,10 +103,10 @@ private:
             if (const auto* md = ir::get<ir::MethodDecl>(m)) {
                 if (md->sym && !md->sym->is_static && md->kind != "ctor") decline("the instance method " + q + "." + md->name.value_or("?") + ": VB6 classes are not written (a module holds the static members)");
                 if (md->kind == "ctor" && !md->params.empty()) decline("a constructor with arguments (" + q + ")");
-                globals_.insert(lower(md->name.value_or("")));
+                globals_.insert(text::lower(md->name.value_or("")));
             } else if (const auto* f = ir::get<ir::FieldDecl>(m)) {
                 if (!f->sym->is_static) decline("the instance field " + q + "." + f->sym->name + ": VB6 classes are not written");
-                globals_.insert(lower(f->sym->name));
+                globals_.insert(text::lower(f->sym->name));
             } else if (ir::is<ir::Property>(m)) {
                 decline("a property (" + q + ")");
             }
@@ -163,10 +162,10 @@ private:
         const auto it = names_.find(n);
         if (it != names_.end()) return it->second;
         std::string name = ident(n);
-        if (globals_.contains(lower(name)) || structs_.contains(name)) name += "_";
+        if (globals_.contains(text::lower(name)) || structs_.contains(name)) name += "_";
         std::string base = name;
-        for (int i = 1; used_.contains(lower(name)); ++i) name = base + "_" + std::to_string(i);
-        used_.insert(lower(name));
+        for (int i = 1; used_.contains(text::lower(name)); ++i) name = base + "_" + std::to_string(i);
+        used_.insert(text::lower(name));
         names_[n] = name;
         return name;
     }

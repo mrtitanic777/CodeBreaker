@@ -110,8 +110,6 @@ std::map<std::string, std::string> golden(std::string_view name) {
     return out;
 }
 
-std::string hex(std::uint32_t v) { return std::format("{:x}", v); }
-
 // What the generator's `facts` section printed: lists of tuples.
 std::string list_text(const std::vector<std::string>& items) { return "[" + cb::text::join(items, ", ") + "]"; }
 std::string quoted(const std::string& s) { return "'" + s + "'"; }
@@ -136,7 +134,7 @@ std::string facts_of(const sg::Seg& seg, std::uint32_t start) {
     for (const auto& d : ordered) {
         std::vector<std::string> shown;
         for (const std::string& s : seg.handler_calls(start, d.handler, sorted)) shown.push_back(quoted(s));
-        out += "\nhandler " + hex(d.handler) + ": " + list_text(shown);
+        out += "\nhandler " + cb::text::hex(d.handler) + ": " + list_text(shown);
     }
     return out;
 }
@@ -209,18 +207,18 @@ CB_TEST("source.ne_asm.segment.scenarios_match_the_recorded_output", [] {
         };
 
         std::vector<std::string> starts, functions, exports;
-        for (const std::uint32_t start : seg.starts()) starts.push_back(hex(start));
+        for (const std::uint32_t start : seg.starts()) starts.push_back(cb::text::hex(start));
         for (const auto& [start, f] : seg.functions()) functions.push_back(std::format("{:x}-{:x} {}", f.start, f.end, f.name));
-        for (const auto& [offset, name] : seg.export_names()) exports.push_back(hex(offset) + " " + name);
+        for (const auto& [offset, name] : seg.export_names()) exports.push_back(cb::text::hex(offset) + " " + name);
         check("starts", cb::text::join(starts, " "));
         check("funcs", join_lines(functions));
         check("exports", join_lines(exports));
         for (const auto& [start, f] : seg.functions()) {
-            check("function " + hex(start), sg::function_report(seg, start, true));
-            check("facts " + hex(start), facts_of(seg, start));
+            check("function " + cb::text::hex(start), sg::function_report(seg, start, true));
+            check("facts " + cb::text::hex(start), facts_of(seg, start));
         }
         std::vector<std::string> graph;
-        for (const std::uint32_t start : sg::call_graph(seg, 0)) graph.push_back(hex(start));
+        for (const std::uint32_t start : sg::call_graph(seg, 0)) graph.push_back(cb::text::hex(start));
         check("call graph 0", cb::text::join(graph, " "));
         check("cskel", sg::skeleton(module, ordinals, s.segment, 0, objdump));
         check("trace", sg::trace_report(module, ordinals, s.segment, 0, objdump));

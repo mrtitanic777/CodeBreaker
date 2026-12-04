@@ -116,10 +116,9 @@ constexpr Mode kModes[] = {
 
 bool word_flag(std::string_view verb) { return verb == "corpus" || verb == "xbox"; }
 
-std::string lower(std::string_view s) { return text::lower(s); }
 
 bool ends_with_any(const std::string& name, std::initializer_list<std::string_view> suffixes) {
-    const std::string l = lower(name);
+    const std::string l = text::lower(name);
     for (const std::string_view s : suffixes)
         if (l.size() >= s.size() && l.compare(l.size() - s.size(), s.size(), s) == 0) return true;
     return false;
@@ -319,7 +318,7 @@ std::optional<Route> route_lookup(std::span<const std::string> args, const Probe
     if (in.empty()) return one("knowledge", std::move(rest));
     const std::string& first = in.front();
     if (first.starts_with('?') || first.find("@@") != std::string::npos) return one("demangle", std::move(rest));
-    const std::string l = lower(first);
+    const std::string l = text::lower(first);
     if (l.starts_with("0x") || (!l.empty() && l[0] >= '0' && l[0] <= '9')) return one("dos-interrupts", std::move(rest));
     if (probe(first) == Kind::Le) return one("driver-services", std::move(rest));
     return one("knowledge", std::move(rest)); // platform [kind [key]]
@@ -348,13 +347,13 @@ Kind classify_folder(const stdfs::path& dir) {
         std::error_code e2;
         if (!it->is_regular_file(e2)) continue;
         const std::string name = fs::to_text(it->path().filename());
-        if (ends_with_any(name, {".c", ".def", ".mak"}) || lower(name) == "makefile") c = true;
+        if (ends_with_any(name, {".c", ".def", ".mak"}) || text::lower(name) == "makefile") c = true;
         if (ends_with_any(name, {".asm"}) && !asm_found) {
             asm_found = true;
             try {
                 Bytes data = fs::read_file(it->path());
                 if (data.size() > 65536) data.resize(65536);
-                const std::string body = lower(std::string_view(reinterpret_cast<const char*>(data.data()), data.size()));
+                const std::string body = text::lower(std::string_view(reinterpret_cast<const char*>(data.data()), data.size()));
                 driver = body.find("declare_virtual_device") != std::string::npos || body.find("vxd") != std::string::npos;
             } catch (const std::exception&) {
             }

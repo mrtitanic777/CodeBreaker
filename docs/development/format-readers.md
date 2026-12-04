@@ -102,7 +102,7 @@ or leaves out because the field cannot need it.
 
 ## Adding a reader
 
-1. Write `config/formats/<name>.fmt`. The build embeds it (`embed_formats.cmake` globs the folder) and `format_gen` writes its reader;
+1. Write `config/formats/<name>.fmt`. The build embeds it (`src/formats/embed.cmake` embeds the folder) and `format_gen` writes its reader;
    there is no list to edit.
 2. Check it: `format_check --gen FILES...` reads every file through every generated reader and through the engine, and compares the two
    (the same error class, or the same values at the same paths).

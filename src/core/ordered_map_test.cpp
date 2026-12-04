@@ -84,6 +84,24 @@ CB_TEST("core.intmath.floor_div_mod", [] {
     }
 });
 
+CB_TEST("core.intmath.sext", [] {
+    CB_CHECK_EQ(sext(0x80, 8), -128);
+    CB_CHECK_EQ(sext(0x7f, 8), 127);
+    CB_CHECK_EQ(sext(0xff, 8), -1);
+    CB_CHECK_EQ(sext(0x8000, 16), -32768);
+    CB_CHECK_EQ(sext(0xffffffffu, 32), -1);
+    CB_CHECK_EQ(sext(0x7fffffffu, 32), 0x7fffffffll);
+    CB_CHECK_EQ(sext(1, 1), -1);
+    CB_CHECK_EQ(sext(0, 1), 0);
+    CB_CHECK_EQ(sext(0x1ff, 9), -1);
+    CB_CHECK_EQ(sext(0x1ff, 8), -1);            // bits above `bits` are ignored
+    CB_CHECK_EQ(sext(0x17f, 8), 127);
+    CB_CHECK_EQ(sext(~0ull, 64), -1);
+    CB_CHECK_EQ(sext(1ull << 63, 64), INT64_MIN);
+    CB_CHECK_EQ(sext(5, 64), 5);
+    static_assert(sext(0xfff, 12) == -1);
+});
+
 CB_TEST("core.intmath.checked", [] {
     CB_CHECK_EQ(*checked_add<std::uint32_t>(1, 2), 3u);
     CB_CHECK(!checked_add<std::uint32_t>(0xFFFFFFFFu, 1).has_value());

@@ -9,6 +9,7 @@
 #include "core/error.hpp"
 #include "core/text.hpp"
 #include "decompile/arm_ext.hpp"
+#include "core/intmath.hpp"
 
 namespace cb::decompile::arm::t2 {
 
@@ -16,10 +17,7 @@ namespace {
 
 constexpr std::uint8_t kAlways = 14;
 
-std::int32_t sext(std::uint32_t v, unsigned bits) {
-    const unsigned shift = 32 - bits;
-    return static_cast<std::int32_t>(v << shift) >> shift;
-}
+std::int32_t sext(std::uint32_t v, unsigned bits) { return static_cast<std::int32_t>(cb::sext(v, bits)); }
 
 void fill_raw(Insn& i) {
     for (unsigned k = 0; k < i.length; ++k) i.raw[k] = static_cast<std::uint8_t>(i.word >> (8 * k));

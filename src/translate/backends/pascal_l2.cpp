@@ -31,7 +31,6 @@ struct Ex {
 
 [[noreturn]] void decline(const std::string& why) { throw Decline(why); }
 
-std::string lower(const std::string& s) { return text::lower(s); }
 
 // Names Pascal reserves or the runtime library defines that a program's own local names must not shadow (compared in lower case: Pascal ignores case).
 bool is_reserved(const std::string& name) {
@@ -43,7 +42,7 @@ bool is_reserved(const std::string& name) {
         "uses", "var", "while", "with", "xor", "write", "writeln", "length", "copy", "inc", "dec", "ord", "chr", "exit", "halt", "break", "continue", "byte",
         "word", "integer", "int64", "boolean", "double", "single", "char", "pos", "high", "low", "abs", "sqr", "sqrt", "trunc", "round", "odd", "new", "dispose",
         "free", "create", "destroy", "message", "default", "cardinal", "smallint", "shortint", "qword", "tobject", "exception", "inttostr", "setlength"};
-    return words.contains(lower(name));
+    return words.contains(text::lower(name));
 }
 
 std::string simple_of(const std::string& qname) {
@@ -177,8 +176,8 @@ private:
         class_order_.push_back(k.qname);
         for (const ir::Node* m : c.members) {
             if (const auto* inner = ir::get<ir::ClassDecl>(m)) gather(*inner, lang);
-            if (const auto* meth = ir::get<ir::MethodDecl>(m)) member_names_.insert(lower(pmethod_name(meth->name.value_or(meth->sym ? meth->sym->name : ""))));
-            if (const auto* prop = ir::get<ir::Property>(m)) member_names_.insert(lower(prop->sym->name));
+            if (const auto* meth = ir::get<ir::MethodDecl>(m)) member_names_.insert(text::lower(pmethod_name(meth->name.value_or(meth->sym ? meth->sym->name : ""))));
+            if (const auto* prop = ir::get<ir::Property>(m)) member_names_.insert(text::lower(prop->sym->name));
         }
     }
 
@@ -223,7 +222,7 @@ private:
         if (n == "<init>") return "Create";
         static const std::set<std::string> taken = {"free", "create", "destroy", "classname", "equals", "gethashcode", "classtype", "inheritsfrom", "newinstance",
                                                     "afterconstruction", "beforedestruction", "dispatch", "message", "unitname"};
-        if (is_reserved(n) || taken.contains(lower(n))) return n + "_";
+        if (is_reserved(n) || taken.contains(text::lower(n))) return n + "_";
         return n;
     }
     static std::string pfield_name(const std::string& n) { return "f_" + n; }
@@ -308,10 +307,10 @@ private:
 
     // ---- the routine's variables
     std::string unique_name(const std::string& wanted) {
-        std::string base = is_reserved(wanted) || member_names_.contains(lower(wanted)) || classes_.contains(wanted) ? wanted + "_" : wanted;
+        std::string base = is_reserved(wanted) || member_names_.contains(text::lower(wanted)) || classes_.contains(wanted) ? wanted + "_" : wanted;
         std::string name = base;
-        for (int i = 1; r_.used.contains(lower(name)); ++i) name = base + "_" + std::to_string(i);
-        r_.used.insert(lower(name));
+        for (int i = 1; r_.used.contains(text::lower(name)); ++i) name = base + "_" + std::to_string(i);
+        r_.used.insert(text::lower(name));
         return name;
     }
     // Every use of a variable carries a symbol of its own: they are one variable when they say the same name, owner and type.
@@ -337,8 +336,8 @@ private:
     std::string temp(const ir::TypeP& type) {
         std::string n;
         do n = "tmp_" + std::to_string(++r_.temps);
-        while (r_.used.contains(lower(n)));
-        r_.used.insert(lower(n));
+        while (r_.used.contains(text::lower(n)));
+        r_.used.insert(text::lower(n));
         r_.vars.emplace_back(n, ty(type));
         return n;
     }
@@ -706,8 +705,8 @@ private:
             if (name == "charAt") return Ex{"Ord(" + recv() + "[" + arg(0).at(kAdd) + " + 1])", kAtom};
             if (name == "substring" && c.args.size() == 2) return Ex{"Copy(" + recv() + ", " + arg(0).at(kAdd) + " + 1, " + arg(1).at(kAdd) + " - " + arg(0).at(kMul) + ")", kAtom};
             if (name == "substring" && c.args.size() == 1) return Ex{"Copy(" + recv() + ", " + arg(0).at(kAdd) + " + 1, MaxInt)", kAtom};
-            if (lower(name) == "indexof" && c.args.size() == 1) return Ex{"(Pos(" + strof(c.args[0]).code + ", " + recv() + ") - 1)", kAtom};
-            if (lower(name) == "trim" && c.args.empty()) return Ex{"Trim(" + recv() + ")", kAtom};
+            if (text::lower(name) == "indexof" && c.args.size() == 1) return Ex{"(Pos(" + strof(c.args[0]).code + ", " + recv() + ") - 1)", kAtom};
+            if (text::lower(name) == "trim" && c.args.empty()) return Ex{"Trim(" + recv() + ")", kAtom};
             if (name == "toUpperCase" || name == "ToUpper") return Ex{"UpperCase(" + recv() + ")", kAtom};
             if (name == "toLowerCase" || name == "ToLower") return Ex{"LowerCase(" + recv() + ")", kAtom};
         }
@@ -1270,7 +1269,7 @@ private:
     std::set<std::string> overloaded_names(const Cls& k) {
         std::map<std::string, int> count;
         for (const ir::Node* m : k.decl->members)
-            if (const auto* md = ir::get<ir::MethodDecl>(m)) ++count[lower(pmethod_name(md->name.value_or(md->sym ? md->sym->name : "")))];
+            if (const auto* md = ir::get<ir::MethodDecl>(m)) ++count[text::lower(pmethod_name(md->name.value_or(md->sym ? md->sym->name : "")))];
         std::set<std::string> out;
         for (const auto& [n, c] : count)
             if (c > 1) out.insert(n);
@@ -1305,7 +1304,7 @@ private:
         if (has_mod(m.mods, "iterator") || has_mod(m.mods, "async")) decline("the method " + name + " is an iterator or async");
         begin_routine(k, k.qname + "." + name, false);
         const std::string params = params_text(m);
-        const bool over = overloaded.contains(lower(name)) || kind == "ctor";
+        const bool over = overloaded.contains(text::lower(name)) || kind == "ctor";
         if (kind == "ctor") {
             if (k.kind == "interface") return {};
             if (k.kind == "record" && m.params.empty()) return {};

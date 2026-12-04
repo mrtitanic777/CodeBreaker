@@ -41,8 +41,6 @@ Hit hit_of(const Json& j, string_view source, const string& where) {
     return Hit{text_of(j[0], source, where), text_of(j[1], source, where)};
 }
 
-string hex2(std::uint32_t v) { return std::format("{:02X}", v); }
-
 }  // namespace
 
 ServiceTable ServiceTable::parse(std::string_view json_text, std::string_view source) {
@@ -100,12 +98,12 @@ Service ServiceTable::name(std::uint32_t number, std::optional<std::uint32_t> ah
     if (!ah) return {entry.name, "service number not a constant here", false};
     const Hit* hit = nullptr;
     if (al) {   // a subfunction table, when the service has one
-        if (const auto sub = entry.al.find(hex2(*ah)); sub != entry.al.end()) {
-            if (const auto s = sub->second.find(hex2(*al)); s != sub->second.end()) hit = &s->second;
+        if (const auto sub = entry.al.find(text::hex_upper(*ah, 2)); sub != entry.al.end()) {
+            if (const auto s = sub->second.find(text::hex_upper(*al, 2)); s != sub->second.end()) hit = &s->second;
         }
     }
     if (hit == nullptr) {
-        if (const auto s = entry.services.find(hex2(*ah)); s != entry.services.end()) hit = &s->second;
+        if (const auto s = entry.services.find(text::hex_upper(*ah, 2)); s != entry.services.end()) hit = &s->second;
     }
     if (hit == nullptr) return {std::format("{}_AH_{:02X}h", entry.name, *ah), "", false};
     return {entry.name + "_" + hit->name, hit->arguments, true};

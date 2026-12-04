@@ -2,6 +2,7 @@
 #include "emulate/powerpc.hpp"
 
 #include "emulate/powerpc_fpu.hpp"
+#include "core/intmath.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -81,11 +82,7 @@ std::uint64_t rotl32(std::uint64_t v, unsigned n) {
     return r | (r << 32);
 }
 
-std::uint64_t sign_extend(std::uint64_t v, unsigned bits) {
-    if (bits >= 64) return v;
-    v &= (std::uint64_t{1} << bits) - 1;
-    return (v & (std::uint64_t{1} << (bits - 1))) ? v - (std::uint64_t{1} << bits) : v;
-}
+std::uint64_t sign_extend(std::uint64_t v, unsigned bits) { return static_cast<std::uint64_t>(cb::sext(v, bits)); }
 
 double to_double(std::uint64_t bits) { return std::bit_cast<double>(bits); }
 std::uint64_t to_bits(double x) { return std::bit_cast<std::uint64_t>(x); }

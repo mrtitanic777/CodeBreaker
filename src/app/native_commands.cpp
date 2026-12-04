@@ -84,6 +84,7 @@
 #include "symbols/prototypes.hpp"
 #include "knowledge/package.hpp"
 #include "knowledge/reads.hpp"
+#include "core/text.hpp"
 
 namespace cb::app {
 
@@ -127,13 +128,6 @@ std::string_view command_of(std::span<const std::string> args) {
 
 toolchain::watcom::OpenWatcom ft_openwatcom_of(const config::Config& config) {
     return toolchain::watcom::OpenWatcom::from_settings(config.text("openwatcom"));
-}
-
-std::string lower(std::string_view s) {
-    std::string r(s);
-    for (char& c : r)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return r;
 }
 
 // The files a cabinet is made from: a file under its own name; a folder's files, folder by folder and name by name,
@@ -236,10 +230,10 @@ int cab_command(std::span<const std::string> argv) {
             if (args.size() > 3) names = std::vector<std::string>(args.begin() + 3, args.end());
             const std::vector<cab::Extracted> done = cab::extract(fs::from_text(args[1]), fs::from_text(args[2]), names);
             std::vector<std::string> got;
-            for (const cab::Extracted& d : done) got.push_back(lower(d.name));
+            for (const cab::Extracted& d : done) got.push_back(text::lower(d.name));
             bool missing = false;
             for (std::size_t i = 3; i < args.size(); ++i)
-                if (std::find(got.begin(), got.end(), lower(args[i])) == got.end()) {
+                if (std::find(got.begin(), got.end(), text::lower(args[i])) == got.end()) {
                     flush_out();
                     err("not in the cabinet: {}\n", args[i]);
                     missing = true;

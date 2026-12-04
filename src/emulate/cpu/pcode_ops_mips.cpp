@@ -3,6 +3,7 @@
 // ORGB, LZCS, FLAG), and the commands NCLIP AVSZ3 AVSZ4 SQR OP GPF GPL MVMVA with the saturation flags. The description names the coprocessor operations (getCopReg,
 // setCopReg, copFunction) and gives them no meaning; the adapter binds them here. The other commands (RTPS RTPT NCDS ...) are not run: the run ends "not run" as the lane's own core's does.
 #include "emulate/cpu/pcode_ops_mips.hpp"
+#include "core/intmath.hpp"
 
 #include <algorithm>
 #include <array>
@@ -13,10 +14,7 @@ namespace cb::emulate::pcode_ops_mips {
 namespace {
 
 
-std::int32_t sext(std::uint32_t v, unsigned bits) {
-    const unsigned shift = 32 - bits;
-    return static_cast<std::int32_t>(v << shift) >> shift;
-}
+std::int32_t sext(std::uint32_t v, unsigned bits) { return static_cast<std::int32_t>(cb::sext(v, bits)); }
 
 // ---- the GTE's registers (the commands are not run) ------------------------------------------------------------------
 

@@ -5,6 +5,7 @@
 // cb-unity: alone (file-local helpers)
 #ifndef _WIN32
 #include "core/http.hpp"
+#include "core/text.hpp"
 
 #include <fcntl.h>
 #include <netdb.h>
@@ -40,17 +41,11 @@ struct Url {
     std::string target;   // the path and the query, "/" at least
 };
 
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
 std::optional<Url> parse(std::string_view url) {
     Url u;
     const std::size_t colon = url.find("://");
     if (colon == std::string_view::npos) return std::nullopt;
-    const std::string scheme = lower(url.substr(0, colon));
+    const std::string scheme = text::lower(url.substr(0, colon));
     if (scheme != "http" && scheme != "https") return std::nullopt;
     u.secure = scheme == "https";
     std::string_view rest = url.substr(colon + 3);
@@ -299,14 +294,14 @@ Response request(std::string_view url, const Url& u, const Options& options) {
             const std::size_t eol = rest.find("\r\n");
             const std::string_view line = rest.substr(0, eol);
             if (const std::size_t colon = line.find(':'); colon != std::string_view::npos)
-                r.headers.emplace_back(lower(trim(line.substr(0, colon))), trim(line.substr(colon + 1)));
+                r.headers.emplace_back(text::lower(trim(line.substr(0, colon))), trim(line.substr(colon + 1)));
             if (eol == std::string_view::npos) break;
             rest = rest.substr(eol + 2);
         }
     }
     const std::string_view body(raw.data() + end + 4, raw.size() - end - 4);
     const std::optional<std::string> encoding = r.header("transfer-encoding");
-    r.body = encoding && lower(*encoding).find("chunked") != std::string::npos ? dechunk(url, body) : std::string(body);
+    r.body = encoding && text::lower(*encoding).find("chunked") != std::string::npos ? dechunk(url, body) : std::string(body);
     return r;
 }
 

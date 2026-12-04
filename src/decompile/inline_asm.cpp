@@ -43,8 +43,6 @@ bool is_insn(const Instruction* i, std::string_view mnemonic, std::string_view o
     return i && i->mnemonic == mnemonic && i->op_str == op_str;
 }
 
-std::string hex4(std::uint32_t v) { return std::format("{:04x}", v); }
-
 Result<std::string> refuse(std::string why) { return NotAsmBody(std::move(why)); }
 
 // The `ptr ` of an operand string that names a memory operand without a size: preceded by the start, a space or a
@@ -238,20 +236,20 @@ Result<std::string> whole_body(std::string_view name, ByteView code, std::uint32
         if (is_386(i)) {
             // (the inline assembler takes the 286's instructions: a 32-bit register, an operand-size prefix, a near
             // conditional jump are /G3's code -- C round a block, not the block)
-            return refuse(std::format("386 code, which the compiler made ({} {} {})", hex4(i.address), i.mnemonic, i.op_str));
+            return refuse(std::format("386 code, which the compiler made ({} {} {})", text::hex(i.address, 4), i.mnemonic, i.op_str));
         }
         if (is_jump(i.mnemonic)) {
             if (i.operands.empty() || i.operands[0].kind != OperandKind::Imm) {
-                return refuse(std::format("a jump through a register or memory ({})", hex4(i.address)));
+                return refuse(std::format("a jump through a register or memory ({})", text::hex(i.address, 4)));
             }
             const auto to_address = static_cast<std::uint32_t>(i.operands[0].imm & 0xFFFF);
             if (!(first <= to_address && to_address < last)) {
-                return refuse(std::format("a jump out of the function ({})", hex4(i.address)));
+                return refuse(std::format("a jump out of the function ({})", text::hex(i.address, 4)));
             }
             targets.push_back(to_address);
         }
         if (i.mnemonic == "ret" || i.mnemonic == "retf" || i.mnemonic == "iret") {
-            return refuse(std::format("a return in its middle ({})", hex4(i.address)));
+            return refuse(std::format("a return in its middle ({})", text::hex(i.address, 4)));
         }
     }
     std::sort(targets.begin(), targets.end());
@@ -260,14 +258,14 @@ Result<std::string> whole_body(std::string_view name, ByteView code, std::uint32
 
     std::vector<std::string> lines;
     for (const Instruction& i : body) {
-        if (is_target(i.address)) lines.push_back("L_" + hex4(i.address) + ":");
+        if (is_target(i.address)) lines.push_back("L_" + text::hex(i.address, 4) + ":");
         const std::string_view mn = i.base_mnemonic();   // (capstone says "rep stosw")
         std::vector<std::uint32_t> site;                  // the fix-ups that fall inside this instruction
         for (std::uint32_t a = i.address; a < i.address + i.size; ++a) {
             if (fixups.names.contains(a)) site.push_back(a);
         }
         if (is_jump(mn)) {
-            lines.push_back(std::format("        {} L_{}", mn, hex4(static_cast<std::uint32_t>(i.operands[0].imm & 0xFFFF))));
+            lines.push_back(std::format("        {} L_{}", mn, text::hex(static_cast<std::uint32_t>(i.operands[0].imm & 0xFFFF), 4)));
             continue;
         }
         if (mn == "lcall" && !site.empty()) {
@@ -279,18 +277,18 @@ Result<std::string> whole_body(std::string_view name, ByteView code, std::uint32
                              ? name_at(*selector->second, static_cast<std::uint16_t>(i.operands[1].imm & 0xFFFF))
                              : std::nullopt;
             }
-            if (!target || target->empty()) return refuse(std::format("a far call it cannot name ({})", hex4(i.address)));
+            if (!target || target->empty()) return refuse(std::format("a far call it cannot name ({})", text::hex(i.address, 4)));
             lines.push_back("        call " + *target);
             continue;
         }
         if (mn == "call" && !i.operands.empty() && i.operands[0].kind == OperandKind::Imm) {
             std::optional<std::string> target = name_at(seg, static_cast<std::uint16_t>(i.operands[0].imm & 0xFFFF));
-            if (!target || target->empty()) return refuse(std::format("a near call it cannot name ({})", hex4(i.address)));
+            if (!target || target->empty()) return refuse(std::format("a near call it cannot name ({})", text::hex(i.address, 4)));
             lines.push_back("        call near ptr " + *target);
             continue;
         }
-        if (!site.empty()) return refuse(std::format("a fix-up in {} ({})", mn, hex4(i.address)));
-        if (mn == "lcall" || mn == "ljmp") return refuse(std::format("a far {} without a fix-up ({})", mn, hex4(i.address)));
+        if (!site.empty()) return refuse(std::format("a fix-up in {} ({})", mn, text::hex(i.address, 4)));
+        if (mn == "lcall" || mn == "ljmp") return refuse(std::format("a far {} without a fix-up ({})", mn, text::hex(i.address, 4)));
         const std::string ops = operands_text(i);
         std::string prefix;
         if ((i.prefix[0] == 0xF2 || i.prefix[0] == 0xF3) && is_string_op(mn)) {
@@ -303,7 +301,7 @@ Result<std::string> whole_body(std::string_view name, ByteView code, std::uint32
     // (a jump to the frame's end: the block's)
     const std::uint32_t body_end_address = body.empty() ? first : body.back().address + body.back().size;
     for (std::uint32_t to_address : targets) {
-        if (to_address >= body_end_address) lines.push_back("L_" + hex4(to_address) + ":");
+        if (to_address >= body_end_address) lines.push_back("L_" + text::hex(to_address, 4) + ":");
     }
 
     std::vector<std::string> params;

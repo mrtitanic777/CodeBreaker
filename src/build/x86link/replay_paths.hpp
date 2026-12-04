@@ -17,11 +17,6 @@ namespace cb::build::replay_paths {
 
 namespace stdfs = std::filesystem;
 
-inline std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
-
 inline std::string slashes(std::string s) {
     std::replace(s.begin(), s.end(), '\\', '/');
     return s;
@@ -35,7 +30,7 @@ public:
         while (f.size() > 3 && f.back() == '/') f.pop_back();
         if (f.empty()) return;
         for (const auto& [k, v] : pairs_)
-            if (lower(k) == lower(f)) return;
+            if (text::lower(k) == text::lower(f)) return;
         pairs_.push_back({f, slashes(fs::to_text(to))});
         std::sort(pairs_.begin(), pairs_.end(), [](const auto& a, const auto& b) { return a.first.size() > b.first.size(); });
     }
@@ -46,7 +41,7 @@ public:
     std::optional<stdfs::path> place(const std::string& recorded) const {
         const std::string r = slashes(recorded);
         for (const auto& [from, to] : pairs_) {
-            if (lower(r).starts_with(lower(from)) && (r.size() == from.size() || r[from.size()] == '/'))
+            if (text::lower(r).starts_with(text::lower(from)) && (r.size() == from.size() || r[from.size()] == '/'))
                 return fs::from_text(to + r.substr(from.size()));
         }
         return std::nullopt;
@@ -59,13 +54,13 @@ private:
             const std::string& a = back ? to : from;
             const std::string& b = back ? from : to;
             for (const std::string& form : {a, text::replace_all(a, "/", "\\")}) {
-                const std::string want = lower(form);
-                std::string low = lower(out);
+                const std::string want = text::lower(form);
+                std::string low = text::lower(out);
                 std::size_t at = 0;
                 while ((at = low.find(want, at)) != std::string::npos) {
                     const std::string with = form.find('\\') != std::string::npos ? text::replace_all(b, "/", "\\") : b;
                     out.replace(at, form.size(), with);
-                    low.replace(at, form.size(), lower(with));
+                    low.replace(at, form.size(), text::lower(with));
                     at += with.size();
                 }
             }

@@ -355,13 +355,15 @@ target_link_libraries(cb_emulate PUBLIC cb_core cb_decompile cb_formats cb_symbo
 
 cb_area(formats)
 target_link_libraries(cb_formats PUBLIC cb_core cb_xex cb_zlib cb_knowledge)   # (cb_knowledge: the consoles' register and firmware names are descriptions, config/knowledge/<platform>/registers.json -- static libraries may be cyclic)
-include("${CMAKE_CURRENT_LIST_DIR}/formats/embed_formats.cmake")   # config/formats/*.fmt built into the program (formats/format_builtin)
-target_sources(cb_formats PRIVATE "${CMAKE_BINARY_DIR}/formats_embedded.cpp")
-include("${CMAKE_CURRENT_LIST_DIR}/formats/embed_language.cmake")   # config/knowledge/language/signatures.txt built into the program (formats/language)
-target_sources(cb_formats PRIVATE "${CMAKE_BINARY_DIR}/language_embedded.cpp")
+include("${CMAKE_CURRENT_LIST_DIR}/formats/embed.cmake")   # text files of config/ built into the program as character arrays
+set(CB_CONFIG "${CMAKE_CURRENT_LIST_DIR}/../config")
+file(GLOB CB_FMT_FILES CONFIGURE_DEPENDS "${CB_CONFIG}/formats/*.fmt")   # (also read by generate_formats.cmake)
+list(SORT CB_FMT_FILES)
+cb_embed_folder("${CMAKE_BINARY_DIR}/formats_embedded.cpp" cb::formats::engine EmbeddedFormat kEmbeddedFormats kEmbeddedFormatCount "${CB_CONFIG}/formats/*.fmt")   # (formats/format_builtin)
+cb_embed_file("${CMAKE_BINARY_DIR}/language_embedded.cpp" cb::formats::language kEmbeddedSignatures "${CB_CONFIG}/knowledge/language/signatures.txt")   # (formats/language)
+cb_embed_folder("${CMAKE_BINARY_DIR}/nids_embedded.cpp" cb::formats::nids EmbeddedNids kEmbeddedNids kEmbeddedNidsCount "${CB_CONFIG}/nids/*.nids")   # (formats/nid_data: the consoles' function-ID tables)
+target_sources(cb_formats PRIVATE "${CMAKE_BINARY_DIR}/formats_embedded.cpp" "${CMAKE_BINARY_DIR}/language_embedded.cpp" "${CMAKE_BINARY_DIR}/nids_embedded.cpp")
 include("${CMAKE_CURRENT_LIST_DIR}/formats/generate_formats.cmake")   # the descriptions as typed C++ readers (format_gen; docs/development/format-readers.md)
-include("${CMAKE_CURRENT_LIST_DIR}/formats/embed_nids.cmake")   # config/nids/*.nids built into the program (formats/nid_data: the consoles' function-ID tables)
-target_sources(cb_formats PRIVATE "${CMAKE_BINARY_DIR}/nids_embedded.cpp")
 add_executable(format_check EXCLUDE_FROM_ALL formats/format_check_main.cpp)   # the format engine's tree of a file, diffed against the hand-written reader
 cb_apply_flags(format_check)
 target_link_libraries(format_check PRIVATE cb_formats cb_core)

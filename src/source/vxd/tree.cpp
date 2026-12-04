@@ -135,8 +135,6 @@ std::vector<std::string> converge_buildable(const masm::Emission& code, std::uin
     return tree_probe(probe, file, scratch).code == 0 ? raw.lines : body.lines;
 }
 
-std::string hex_upper(std::uint32_t value, int digits) { return std::format("{:0{}X}", value, digits); }
-
 }  // namespace
 
 std::vector<std::size_t> error_lines(std::string_view message, Probe::Kind kind) {
@@ -168,8 +166,8 @@ std::vector<std::string> emit_tree(const le::Module& driver, std::string_view na
     std::vector<std::string> written;
     std::vector<std::string> index = {std::format("; {} -- recovered VxD source tree (multi-file, by segment + function)", name), ";"};
     if (const auto& ddb = code.ddb()) {
-        index.push_back(std::format("; Declare_Virtual_Device {}, {}, {}, {}_Control, 0{}h", name, ddb->major, ddb->minor, name, hex_upper(ddb->device_id, 4)));
-        index.push_back(std::format("; DDK version 0{}h   init_order 0{}h", hex_upper(ddb->version, 3), hex_upper(ddb->init_order, 8)));
+        index.push_back(std::format("; Declare_Virtual_Device {}, {}, {}, {}_Control, 0{}h", name, ddb->major, ddb->minor, name, text::hex_upper(ddb->device_id, 4)));
+        index.push_back(std::format("; DDK version 0{}h   init_order 0{}h", text::hex_upper(ddb->version, 3), text::hex_upper(ddb->init_order, 8)));
         index.push_back(";");
     }
     for (const char* line : {"; NOTE: a stripped LE binary carries no original file or (mostly) function names;",

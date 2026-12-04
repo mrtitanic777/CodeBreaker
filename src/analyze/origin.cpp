@@ -28,8 +28,6 @@ using dsc::OperandKind;
 
 namespace {
 
-std::string hex4(std::uint64_t v) { return std::format("{:04x}", v); }
-
 const std::unordered_set<std::string_view> kStringOps = {"lodsb", "lodsw", "lodsd", "stosb", "stosw", "stosd", "scasb", "scasw", "scasd", "cmpsb", "cmpsw", "cmpsd", "movsb", "movsw", "movsd"};
 // instructions of the machine itself, by the name the evidence gives them
 const std::unordered_map<std::string_view, std::string_view> kMachineOps = {{"pushf", "PUSHF"}, {"popf", "POPF"}, {"cli", "CLI"},   {"sti", "STI"},   {"in", "IN"},     {"out", "OUT"},
@@ -162,11 +160,11 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
     const Insn* first_ins = body0.empty() ? nullptr : &body0[0];
     if (first_ins != nullptr && first_ins->mn == "pop") {
         // it takes its own return address off the stack (to take its arguments off by hand, or to return elsewhere) -- C never does
-        add("pops its own return address (" + hex4(start) + " pop " + first_ins->op_str + ")");
+        add("pops its own return address (" + text::hex(start, 4) + " pop " + first_ins->op_str + ")");
     }
     if (first_ins != nullptr && (first_ins->mn == "ret" || first_ins->mn == "retf")) {
         // nothing but its return: every register as it came -- compiled C would load its own in a prologue
-        add("does nothing but return (" + hex4(start) + " " + first_ins->mn + ")");
+        add("does nothing but return (" + text::hex(start, 4) + " " + first_ins->mn + ")");
         assembly_now();
         return;
     }
@@ -183,13 +181,13 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
         const std::vector<Insn> all2 = code.decode(start, std::min(end, start + 12), true);
         if (all2.size() >= 2 && (all2[0].mn == "call" || all2[0].mn == "lcall") && (all2[1].mn == "ret" || all2[1].mn == "retf") && all2[1].op_str.empty()) {
             // a call and a return, nothing else: whatever the callee leaves goes back to the caller as it came. C hands back AX and DX only.
-            add("a call passed on (" + hex4(start) + " " + all2[0].mn + " " + all2[0].op_str + "; " + all2[1].mn + ")");
+            add("a call passed on (" + text::hex(start, 4) + " " + all2[0].mn + " " + all2[0].op_str + "; " + all2[1].mn + ")");
             assembly_now();
             return;
         }
     }
     if (first_ins != nullptr && (first_ins->mn == "jmp" || first_ins->mn == "ljmp") && end - start <= first_ins->size + 2) {
-        add("a jump stub (" + hex4(start) + " " + first_ins->mn + " " + first_ins->op_str + ")");
+        add("a jump stub (" + text::hex(start, 4) + " " + first_ins->mn + " " + first_ins->op_str + ")");
         assembly_now();
         return;
     }
@@ -211,7 +209,7 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
     const bool runs_on = !body.empty() && at == end && starts.contains(end) && !origin_one_of(real.back()->mn, {"ret", "retf", "iret", "jmp", "ljmp", "int", "hlt"});
     if (runs_on) {
         // it ends where the next function starts, without returning: it runs on into it -- C functions do not
-        add("runs on into the next function (" + hex4(end) + ")");
+        add("runs on into the next function (" + text::hex(end, 4) + ")");
     }
     if (((at < end && straddles != nullptr && at + straddles->size > end) || runs_on) && (body.empty() || !leaves(body.back().mn))) {
         for (const Insn& ins : code.decode(at, at + 0x400, true)) {
@@ -246,7 +244,7 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
                 if (i.mn == "pop" && i.op_str == "ds") last_pop = &i;
             }
             if (last_pop != nullptr) {
-                add("keeps DS for its caller round a call (" + hex4(pushes[0]->address) + " push ds .. " + hex4(last_pop->address) + " pop ds)");
+                add("keeps DS for its caller round a call (" + text::hex(pushes[0]->address, 4) + " push ds .. " + text::hex(last_pop->address, 4) + " pop ds)");
                 assembly_now();
                 return;
             }
@@ -264,7 +262,7 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
         const std::set<std::string> read_names = names_of(rg.read), written_names = names_of(rg.written);
         if (first && ins.bytes.size() >= 2 && ins.bytes[0] == 0x8C && ins.bytes[1] == 0xD8) prologue_ax = true;   // mov ax, ds (Windows far prologue)
         first = false;
-        const std::string at4 = hex4(static_cast<std::uint64_t>(ins.address));
+        const std::string at4 = text::hex(static_cast<std::uint64_t>(ins.address), 4);
         if (origin_one_of(mn, {"loop", "loope", "loopne", "jcxz", "jecxz"})) {
             add(origin_upper(mn) + " (" + at4 + ")");
         } else if (kStringOps.contains(mn) && !origin_has_rep(ins) && !origin_one_of(mn, {"movsb", "movsw", "movsd"})) {
@@ -288,7 +286,7 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
             pending = Pending{ins.op_str, ins.address, 3};
         } else if (mn == "call" && !ops.empty() && ops[0].kind == OperandKind::Immediate && start < (ops[0].imm & 0xFFFF) && (ops[0].imm & 0xFFFF) < end) {
             // a call into its own body (a far entry that calls the near routine after it)
-            add("calls into its own body (" + at4 + " -> " + hex4(static_cast<std::uint64_t>(ops[0].imm & 0xFFFF)) + ")");
+            add("calls into its own body (" + at4 + " -> " + text::hex(static_cast<std::uint64_t>(ops[0].imm & 0xFFFF), 4) + ")");
         } else if (origin_one_of(mn, {"stc", "clc", "cmc"})) {
             // the carry flag set as a result (callers test it): C has no word for it
             add(origin_upper(mn) + ": a result in the carry flag (" + at4 + ")");
@@ -370,7 +368,7 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
             const bool hit_read = std::any_of(read_names.begin(), read_names.end(), [&](const std::string& n) { return alias.contains(n); });
             const bool hit_write = std::any_of(written_names.begin(), written_names.end(), [&](const std::string& n) { return alias.contains(n); });
             if (hit_read) {
-                add("takes back a pushed word as a value (" + hex4(static_cast<std::uint64_t>(pending->at)) + " pop " + reg + ")");
+                add("takes back a pushed word as a value (" + text::hex(static_cast<std::uint64_t>(pending->at), 4) + " pop " + reg + ")");
                 pending.reset();
             } else if (hit_write || pending->left <= 1) {
                 pending.reset();
@@ -404,11 +402,11 @@ void judge(Origin& o, const Code16& code, std::int64_t start, std::int64_t end, 
         // compilers of the time do neither
         if (!mn.empty() && mn[0] == 'j' && !ops.empty() && ops[0].kind == OperandKind::Immediate && !(start <= (ops[0].imm & 0xFFFF) && (ops[0].imm & 0xFFFF) < end) && !starts.empty()) {
             add(std::string("jumps ") + (starts.contains(ops[0].imm & 0xFFFF) ? "to another function" : "into the middle of other code") + " (" + at4 + " -> " +
-                hex4(static_cast<std::uint64_t>(ops[0].imm & 0xFFFF)) + ")");
+                text::hex(static_cast<std::uint64_t>(ops[0].imm & 0xFFFF), 4) + ")");
         }
         // a return address of its own pushed (push the place to come back to, then jump): hand-made calling
         if (mn == "push" && !ops.empty() && ops[0].kind == OperandKind::Immediate && ins.address < ops[0].imm && ops[0].imm < end) {
-            add("pushes a return address of its own (" + at4 + " push " + hex4(static_cast<std::uint64_t>(ops[0].imm)) + ")");
+            add("pushes a return address of its own (" + at4 + " push " + text::hex(static_cast<std::uint64_t>(ops[0].imm), 4) + ")");
         }
         if (mn == "iret") add("IRET (" + at4 + ")");
     }
@@ -538,7 +536,7 @@ Result module16(const formats::ne::Module& module, const std::filesystem::path& 
                 const auto callee = by_place.find({place.seg, to});
                 if (takes_registers.contains({place.seg, to}) && callee != by_place.end()) {
                     // (whether it put them there or passes its own caller's on: C can do neither)
-                    found.emplace_back(va, "calls " + callee->second->name + " with arguments in registers (" + hex4(static_cast<std::uint64_t>(ins.address)) + ")");
+                    found.emplace_back(va, "calls " + callee->second->name + " with arguments in registers (" + text::hex(static_cast<std::uint64_t>(ins.address), 4) + ")");
                     break;
                 }
             }

@@ -18,7 +18,6 @@
 namespace cb::build::x86link::replay {
 
 namespace stdfs = std::filesystem;
-using replay_paths::lower;
 using replay_paths::PathMap;
 using replay_paths::slashes;
 
@@ -74,7 +73,7 @@ Bytes without_link_time(Bytes image) {
 }
 
 bool is_text_input(const std::string& as) {
-    const std::string l = lower(as);
+    const std::string l = text::lower(as);
     return l.ends_with(".lnk") || l.ends_with(".def") || l.ends_with(".txt") || l.ends_with(".cmd");
 }
 
@@ -127,14 +126,14 @@ Outcome one(const stdfs::path& case_dir, const stdfs::path& blobs, const stdfs::
     for (const auto& in : c.at("inputs")) {
         if (!is_text_input(in.at("as").get<std::string>())) continue;
         const Bytes b = fs::read_file(blobs / in.at("sha1").get<std::string>());
-        const std::string script = lower(std::string(b.begin(), b.end()));
+        const std::string script = text::lower(std::string(b.begin(), b.end()));
         for (std::size_t at = 0; (at = script.find("resource=", at)) != std::string::npos;) {
             at += 9;
             const std::size_t end = script.find_first_of(" \t\r\n,", at);
             const std::string name = script.substr(at, end == std::string::npos ? std::string::npos : end - at);
             bool kept = false;
             for (const auto& held : c.at("inputs"))
-                if (lower(fs::from_text(held.at("as").get<std::string>()).filename().string()) == lower(fs::from_text(name).filename().string())) kept = true;
+                if (text::lower(fs::from_text(held.at("as").get<std::string>()).filename().string()) == text::lower(fs::from_text(name).filename().string())) kept = true;
             if (!kept) {
                 o.skipped = true;
                 o.why = "the capture lacks " + name + " (option resource): not replayable";
@@ -153,10 +152,10 @@ Outcome one(const stdfs::path& case_dir, const stdfs::path& blobs, const stdfs::
         const stdfs::path theirs = case_dir / "out" / out.at("file").get<std::string>();
         if (!stdfs::is_regular_file(mine, ec)) {
             why.push_back(as + " not written");
-        } else if (lower(as).ends_with(".ilk")) {
+        } else if (text::lower(as).ends_with(".ilk")) {
             // an incremental link's state file: wlink.exe's own runs differ in it (it keeps heap addresses and times), so it
             // is enough that it is written
-        } else if (lower(as).ends_with(".map")) {   // a map names the folders: compared with them mapped back
+        } else if (text::lower(as).ends_with(".map")) {   // a map names the folders: compared with them mapped back
             if (messages(map.backward(fs::read_text(mine))) != messages(fs::read_text(theirs))) why.push_back(as + " differs");
         } else if (without_link_time(fs::read_file(mine)) != without_link_time(fs::read_file(theirs))) {
             why.push_back(as + " differs");

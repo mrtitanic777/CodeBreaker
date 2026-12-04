@@ -15,6 +15,7 @@
 #include "dotnet/decompiler/csharp/output_visitor/insert_required_spaces_decorator.hpp"
 #include "dotnet/decompiler/util/char_info.hpp"
 #include "dotnet/decompiler/util/number_format.hpp"
+#include "core/text.hpp"
 
 namespace cb::dotnet::decompiler::csharp::output_visitor {
 
@@ -70,8 +71,6 @@ bool is_unprintable_category(UnicodeCategory category) {
     }
 }
 
-std::string hex_lower(unsigned value, int width) { return std::format("{:0{}x}", value, width); }
-
 // The escape of a character, or none when it is written as it is. Does not convert ' or ".
 std::optional<std::u16string> convert_char(char16_t ch) {
     switch (ch) {
@@ -91,12 +90,12 @@ std::optional<std::u16string> convert_char(char16_t ch) {
             // ASCII characters we allow directly in the output even though we don't use other Unicode characters of the same category.
             return std::nullopt;
         case u'�': {
-            std::string hex = "\\u" + hex_lower(static_cast<unsigned>(ch), 4);
+            std::string hex = "\\u" + text::hex(static_cast<unsigned>(ch), 4);
             return util::utf16(hex);
         }
         default:
             if (is_unprintable_category(util::get_unicode_category(ch))) {
-                std::string hex = "\\u" + hex_lower(static_cast<unsigned>(ch), 4);
+                std::string hex = "\\u" + text::hex(static_cast<unsigned>(ch), 4);
                 return util::utf16(hex);
             }
             return std::nullopt;
@@ -485,10 +484,10 @@ std::string TextWriterTokenWriter::escape_identifier(std::string_view identifier
             }
         } else if (pair) {
             char32_t cp = 0x10000 + ((static_cast<char32_t>(identifier[i]) - 0xD800) << 10) + (static_cast<char32_t>(identifier[i + 1]) - 0xDC00);
-            sb += util::utf16("\\U" + hex_lower(static_cast<unsigned>(cp), 8));
+            sb += util::utf16("\\U" + text::hex(static_cast<unsigned>(cp), 8));
             i++;
         } else {
-            sb += util::utf16("\\u" + hex_lower(static_cast<unsigned>(identifier[i]), 4));
+            sb += util::utf16("\\u" + text::hex(static_cast<unsigned>(identifier[i]), 4));
         }
     }
     return util::utf8(sb);

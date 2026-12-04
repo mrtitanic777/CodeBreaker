@@ -8,6 +8,7 @@
 
 #include "core/error.hpp"
 #include "decompile/arm_ext.hpp"
+#include "core/intmath.hpp"
 
 namespace cb::emulate::arm {
 
@@ -17,10 +18,7 @@ namespace {
 
 std::uint32_t mask_to(std::uint32_t v, unsigned size) { return size == 4 ? v : v & ((1u << (8 * size)) - 1); }
 
-std::int32_t sext(std::uint32_t v, unsigned bits) {
-    const unsigned shift = 32 - bits;
-    return static_cast<std::int32_t>(v << shift) >> shift;
-}
+std::int32_t sext(std::uint32_t v, unsigned bits) { return static_cast<std::int32_t>(cb::sext(v, bits)); }
 
 struct Sum {
     std::uint32_t value;

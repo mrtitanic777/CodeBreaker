@@ -9,6 +9,7 @@
 #include "formats/exepack.hpp"
 #include "formats/gen/mz.hpp"
 #include "formats/read.hpp"
+#include "core/text.hpp"
 
 namespace cb::formats::dos {
 
@@ -29,10 +30,6 @@ std::optional<gen::mz::MzHeader> read_mz(ByteView data, bool relocations = false
     } catch (const FormatError&) {
         return std::nullopt;
     }
-}
-
-bool printable(ByteView b) {
-    return std::all_of(b.begin(), b.end(), [](std::uint8_t c) { return c >= 0x20 && c < 0x7F; });
 }
 
 // `n` little-endian words at `off`, strict.
@@ -135,7 +132,7 @@ std::vector<Device> devices(ByteView image, std::uint64_t at, const std::vector<
         std::string name;
         if (attr & 0x8000) {
             const bool blank_name = std::all_of(raw.begin(), raw.end(), [](std::uint8_t c) { return text::is_space(static_cast<char>(c)); });
-            if (!printable(raw) || (raw[0] == ' ' && !blank_name)) return {};
+            if (!text::all_printable(raw) || (raw[0] == ' ' && !blank_name)) return {};
             ByteView trimmed = raw;
             while (!trimmed.empty() && (text::is_space(static_cast<char>(trimmed.back())) || (trimmed.back() >= 0x1C && trimmed.back() <= 0x1F)))
                 trimmed = trimmed.first(trimmed.size() - 1);

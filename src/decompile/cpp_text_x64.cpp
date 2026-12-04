@@ -108,8 +108,6 @@ std::string cx_each_word(std::string_view s, std::string_view word, F to) {
     return out;
 }
 
-std::string cx_hex(std::int64_t v) { return std::format("{:x}", v); }
-
 // A field type the header declares (the decompiler's sized words, `code`, the structures); another is the bytes it takes.
 bool cx_known_type(std::string_view word, const std::set<std::string>& structs) {
     static const std::regex sized(R"((x?unknown|xunknown|u?int|float|unkbyte|unkint|unkuint)\d+|code|bool|char)");
@@ -478,9 +476,9 @@ Recovered recover(const Input& in) {
         for (const cx::BaseClass& b : k.rtti->bases)
             if (b.direct && b.mdisp != 0 && !b.is_virtual()) sub_objects.emplace(b.mdisp, b.name);
         for (const auto& [off, f] : k.fields) {
-            if (off > at) lines.push_back(std::format("    uint1 _pad_{}[{}];", cx_hex(at), off - at));
+            if (off > at) lines.push_back(std::format("    uint1 _pad_{}[{}];", text::signed_hex(at), off - at));
             const auto sub = sub_objects.find(off);
-            lines.push_back("    " + cx_decl(f.type, "f_" + cx_hex(off)) + ";" +
+            lines.push_back("    " + cx_decl(f.type, "f_" + text::signed_hex(off)) + ";" +
                             (sub != sub_objects.end() ? "   /* the table pointer of the " + sub->second + " sub-object */" : ""));
             at = off + f.bytes;
             ++out.fields;
@@ -551,10 +549,10 @@ Recovered recover(const Input& in) {
                     }
                     used = e;
                     const Cx64Field* member = field_of(o.cls, *offset);
-                    if (member != nullptr && member->bytes == f->second->bytes && member->type == f->second->type) return "this->f_" + cx_hex(*offset);
+                    if (member != nullptr && member->bytes == f->second->bytes && member->type == f->second->type) return "this->f_" + text::signed_hex(*offset);
                     const std::string type = member != nullptr ? member->type : (f->second->type.find('^') == std::string::npos ? f->second->type : "xunknown8");
                     if (*offset == 0) return "*(" + type + (cx_is_pointer(type) ? "*)this" : " *)this");
-                    return "(*(" + type + (cx_is_pointer(type) ? "*" : " *") + ")((uint1 *)this + 0x" + cx_hex(*offset) + "))";
+                    return "(*(" + type + (cx_is_pointer(type) ? "*" : " *") + ")((uint1 *)this + 0x" + text::signed_hex(*offset) + "))";
                 }
                 std::size_t s = 0;
                 while (s < after.size() && after[s] == ' ') ++s;

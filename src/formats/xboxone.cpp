@@ -12,6 +12,7 @@
 #include "formats/probe.hpp"
 #include "formats/read.hpp"
 #include "formats/zip.hpp"
+#include "core/text.hpp"
 
 namespace cb::formats::xboxone {
 
@@ -22,13 +23,8 @@ constexpr std::uint64_t kMaxFile = 1ull << 30;       // a package CodeBreaker re
 constexpr std::uint64_t kMaxMember = 512ull << 20;   // one file of a package, inflated
 constexpr std::uint16_t kMachineX64 = 0x8664;
 
-std::string lower(std::string s) {
-    std::ranges::transform(s, s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return s;
-}
-
 bool ends_with_any(const std::string& name, std::initializer_list<std::string_view> endings) {
-    const std::string l = lower(name);
+    const std::string l = text::lower(name);
     return std::ranges::any_of(endings, [&](std::string_view e) { return l.ends_with(e); });
 }
 
@@ -133,8 +129,8 @@ Program parse(ByteView data, const std::string& name, const std::string& member)
         const ZipEntry* inner = nullptr;
         for (const ZipEntry& e : outer.entries()) {
             if (!ends_with_any(e.name, {".msix", ".appx"})) continue;
-            const bool x64 = lower(e.name).find("x64") != std::string::npos;
-            if (!inner || (x64 && lower(inner->name).find("x64") == std::string::npos)) inner = &e;
+            const bool x64 = text::lower(e.name).find("x64") != std::string::npos;
+            if (!inner || (x64 && text::lower(inner->name).find("x64") == std::string::npos)) inner = &e;
         }
         if (!inner) throw FormatError(kReader, 0, "the bundle holds no package");
         const Bytes inner_bytes = read_member(outer, *inner);

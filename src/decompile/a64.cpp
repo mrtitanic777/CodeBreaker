@@ -15,6 +15,7 @@
 
 #include "core/text.hpp"
 #include "decompile/a64_internal.hpp"
+#include "core/intmath.hpp"
 
 namespace cb::decompile::a64 {
 
@@ -152,11 +153,6 @@ std::string addr_text(std::uint64_t a, const AddressLabels& labels) {
         if (it != labels.end() && !it->second.empty()) return it->second;
     }
     return std::format("0x{:X}", a);
-}
-
-std::int64_t sext(std::uint64_t v, unsigned width) {
-    const std::uint64_t m = 1ull << (width - 1);
-    return static_cast<std::int64_t>((v ^ m) - m);
 }
 
 std::uint64_t fits_mask(unsigned w) { return w >= 64 ? ~0ull : (1ull << w) - 1; }

@@ -16,7 +16,6 @@
 namespace cb::build::x86cc::replay {
 
 namespace stdfs = std::filesystem;
-using replay_paths::lower;
 using replay_paths::PathMap;
 using replay_paths::slashes;
 
@@ -116,7 +115,7 @@ Outcome one(const stdfs::path& case_dir, const stdfs::path& blobs, const stdfs::
         const stdfs::path theirs = case_dir / "out" / out.at("file").get<std::string>();
         if (!stdfs::is_regular_file(mine, ec)) {
             why.push_back(out.at("as").get<std::string>() + " not written");
-        } else if (lower(as).ends_with(".err")) {   // an error file names the folders: compared with them mapped back
+        } else if (text::lower(as).ends_with(".err")) {   // an error file names the folders: compared with them mapped back
             if (messages(map.backward(fs::read_text(mine))) != messages(fs::read_text(theirs))) why.push_back(as + " differs");
         } else if (as_compared(fs::read_file(mine), map) != as_compared(fs::read_file(theirs), PathMap{})) {
             why.push_back(out.at("as").get<std::string>() + " differs");

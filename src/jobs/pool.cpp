@@ -13,6 +13,7 @@
 #include "core/parallel.hpp"
 #include "core/process.hpp"
 #include "core/sys.hpp"
+#include "core/text.hpp"
 
 namespace cb::jobs {
 
@@ -158,16 +159,9 @@ std::string tail_of(std::string_view text, std::size_t n) {
     return std::string(text);
 }
 
-std::string_view trim_ws(std::string_view s) {
-    constexpr std::string_view kWs = " \t\r\n\f\v";
-    const std::size_t a = s.find_first_not_of(kWs);
-    if (a == std::string_view::npos) return {};
-    return s.substr(a, s.find_last_not_of(kWs) - a + 1);
-}
-
 // The JSON object on the last line of stdout that starts with "{" (reading backwards); that line must parse.
 std::optional<Value> last_json_object(std::string_view text) {
-    text = trim_ws(text);
+    text = text::trim(text);
     while (!text.empty()) {
         const std::size_t cut = text.rfind('\n');
         const std::string_view line = cut == std::string_view::npos ? text : text.substr(cut + 1);
@@ -199,7 +193,7 @@ Value run_child(const IsolatedItem& item, const IsolatedOptions& o) {
         const std::string err(r.err.begin(), r.err.end());
         return object_of({{"error", "no-output"},
                           {"rc", static_cast<std::int64_t>(r.exit_code)},
-                          {"stderr", tail_of(trim_ws(err), kStderrTail)}});
+                          {"stderr", tail_of(text::trim(err), kStderrTail)}});
     } catch (const Error& e) {   // isolation boundary: one item of a sweep
         std::string detail = e.what();
         if (detail.size() > kDetailMax) detail = tail_of(std::string_view(detail).substr(0, kDetailMax), kDetailMax);

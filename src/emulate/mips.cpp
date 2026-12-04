@@ -5,6 +5,7 @@
 #include <format>
 
 #include "core/error.hpp"
+#include "core/intmath.hpp"
 
 namespace cb::emulate::mips {
 
@@ -20,10 +21,7 @@ std::uint32_t physical(std::uint32_t address) { return address >= 0xC0000000u ? 
 
 std::uint32_t mask_to(std::uint32_t v, unsigned size) { return size == 4 ? v : v & ((1u << (8 * size)) - 1); }
 
-std::int32_t sext(std::uint32_t v, unsigned bits) {
-    const unsigned shift = 32 - bits;
-    return static_cast<std::int32_t>(v << shift) >> shift;
-}
+std::int32_t sext(std::uint32_t v, unsigned bits) { return static_cast<std::int32_t>(cb::sext(v, bits)); }
 
 // ---- the GTE's registers (the commands are not run) ------------------------------------------------------------------
 

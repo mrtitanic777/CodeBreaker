@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "core/text.hpp"
+#include "core/intmath.hpp"
 
 namespace cb::decompile::ppc {
 
@@ -507,7 +508,7 @@ constexpr std::uint32_t place(std::uint32_t value, std::uint32_t mask) {
     while (!((mask >> shift) & 1)) ++shift;
     return (value << shift) & mask;
 }
-constexpr std::int32_t sign_extend(std::uint32_t v, unsigned bits) { return static_cast<std::int32_t>(v << (32 - bits)) >> (32 - bits); }
+constexpr std::int32_t sign_extend(std::uint32_t v, unsigned bits) { return static_cast<std::int32_t>(cb::sext(v, bits)); }
 
 // The special register field holds its two five-bit halves swapped.
 constexpr std::uint32_t spr_of(std::uint32_t word) { return ((word >> 16) & 31) | (((word >> 11) & 31) << 5); }

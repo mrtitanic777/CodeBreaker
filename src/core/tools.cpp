@@ -22,10 +22,12 @@ bool is_file(const stdfs::path& p) {
     return stdfs::is_regular_file(p, ec);
 }
 
+#ifdef _WIN32   // (only the Windows lookups ask)
 bool is_dir(const stdfs::path& p) {
     std::error_code ec;
     return stdfs::is_directory(p, ec);
 }
+#endif
 
 // A path from an environment variable, when it is set and not empty.
 std::optional<stdfs::path> env_path(const char* name) {

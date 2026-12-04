@@ -8,6 +8,7 @@
 #include "formats/format_builtin.hpp"
 #include "formats/le_internal.hpp"
 #include "formats/read.hpp"
+#include "core/text.hpp"
 
 namespace cb::formats::le {
 
@@ -18,9 +19,6 @@ namespace {
 
 constexpr std::uint64_t kMaxObjectBytes = std::uint64_t{1} << 30;  // an object past this is not a real driver
 
-bool printable(ByteView b) {
-    return std::all_of(b.begin(), b.end(), [](std::uint8_t c) { return c >= 32 && c < 127; });
-}
 bool is_alnum(std::uint8_t c) { return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'); }
 
 }  // namespace
@@ -417,7 +415,7 @@ std::optional<Ddb> Module::ddb() const {
     auto decode = [](const Object& obj, ByteView b, std::uint64_t off) -> std::optional<Ddb> {
         if (off < 4) return std::nullopt;  // the stamp sits 4 bytes into the block
         const ByteView name = clamped(b, off + 8, 8);
-        if (name.empty() || !printable(name)) return std::nullopt;
+        if (name.empty() || !text::all_printable(name)) return std::nullopt;
         if (!is_alnum(name[0])) return std::nullopt;
         Ddb r;
         r.object = obj.index;
@@ -467,7 +465,7 @@ bool plausible_descriptor(ByteView b, std::uint64_t at) {
     if (at > b.size() || b.size() - at < 0x38) return false;
     const ByteView name = b.subspan(at + 0x0C, 8);
     const unsigned version = b[at + 4] | (b[at + 5] << 8);
-    return 0x0300 <= version && version <= 0x04FF && is_alnum(name[0]) && printable(name);
+    return 0x0300 <= version && version <= 0x04FF && is_alnum(name[0]) && text::all_printable(name);
 }
 
 std::optional<Descriptor> Module::descriptor() const {

@@ -198,6 +198,43 @@ CB_TEST("core.text.display_width", [] {
     CB_CHECK_EQ(t::utf8_prefix("abc", 0), "");
 });
 
+CB_TEST("core.text.hex", [] {
+    CB_CHECK_EQ(t::hex(0), "0");
+    CB_CHECK_EQ(t::hex(255), "ff");
+    CB_CHECK_EQ(t::hex(0xABCDEF), "abcdef");
+    CB_CHECK_EQ(t::hex(0x1f, 4), "001f");
+    CB_CHECK_EQ(t::hex(0x12345, 2), "12345");   // never cut
+    CB_CHECK_EQ(t::hex(0, 3), "000");
+    CB_CHECK_EQ(t::hex(~0ull), "ffffffffffffffff");
+    CB_CHECK_EQ(t::hex(static_cast<std::uint64_t>(-1)), "ffffffffffffffff");
+    CB_CHECK_EQ(t::hex_upper(0xABCDEF), "ABCDEF");
+    CB_CHECK_EQ(t::hex_upper(0xab, 8), "000000AB");
+    CB_CHECK_EQ(t::hex_upper(0), "0");
+    CB_CHECK_EQ(t::signed_hex(0), "0");
+    CB_CHECK_EQ(t::signed_hex(31), "1f");
+    CB_CHECK_EQ(t::signed_hex(-31), "-1f");
+    CB_CHECK_EQ(t::signed_hex(INT64_MIN), "-8000000000000000");
+    CB_CHECK_EQ(t::signed_hex(INT64_MAX), "7fffffffffffffff");
+});
+
+CB_TEST("core.text.printable", [] {
+    CB_CHECK(t::is_printable(' '));
+    CB_CHECK(t::is_printable('~'));
+    CB_CHECK(!t::is_printable(0x1f));
+    CB_CHECK(!t::is_printable(0x7f));
+    CB_CHECK(!t::is_printable(0xe9));
+    const Bytes ok = {'a', ' ', '~'};
+    const Bytes bad = {'a', 0x0a, 'b'};
+    CB_CHECK(t::all_printable(ok));
+    CB_CHECK(!t::all_printable(bad));
+    CB_CHECK(t::all_printable(ByteView{}));
+    CB_CHECK_EQ(t::printable(bad), "a.b");
+    CB_CHECK_EQ(t::printable(bad, '?'), "a?b");
+    const Bytes mixed = {'a', 'b', 0, 'c', 0x7f, 0xff};
+    CB_CHECK_EQ(t::printable(mixed), "ab.c..");
+    CB_CHECK_EQ(t::printable(ByteView{}), "");
+});
+
 #ifdef _WIN32
 CB_TEST("core.win.wide_boundary", [] {
     const std::string u = "C:/caf\xC3\xA9/\xF0\x9F\x98\x80.txt";

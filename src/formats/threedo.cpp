@@ -9,6 +9,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "formats/probe.hpp"
+#include "core/text.hpp"
 
 namespace cb::formats::threedo {
 
@@ -24,11 +25,6 @@ std::string text_of(ByteView d, std::size_t at, std::size_t length) {
     std::string s(reinterpret_cast<const char*>(d.data()) + at, length);
     const std::size_t end = s.find('\0');
     if (end != std::string::npos) s.resize(end);
-    return s;
-}
-
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return s;
 }
 
@@ -118,7 +114,7 @@ Program parse(ByteView data) {
             at = static_cast<std::uint64_t>(next) * block;
             if (at >= data.size()) break;
         }
-        const auto found = std::find_if(p.root.begin(), p.root.end(), [](const Entry& e) { return !e.directory() && lower(e.name) == "launchme"; });
+        const auto found = std::find_if(p.root.begin(), p.root.end(), [](const Entry& e) { return !e.directory() && text::lower(e.name) == "launchme"; });
         if (found == p.root.end()) throw FormatError(kReader, 0, "the disc's root directory has no LaunchMe");
         const std::uint64_t start = static_cast<std::uint64_t>(found->first_block) * (found->block_size ? found->block_size : block);
         if (start + found->byte_count > data.size()) throw FormatError(kReader, start, "LaunchMe runs past the end of the image");
@@ -143,7 +139,7 @@ Program read(const std::filesystem::path& path) {
 
 bool probe(const std::filesystem::path& path) {
     const bool iso = has_extension(path, {".iso", ".bin", ".img"});
-    const std::string name = lower(path.filename().string());
+    const std::string name = text::lower(path.filename().string());
     const bool aif = has_extension(path, {".aif"}) || name == "launchme";
     if (!iso && !aif) return false;
     const std::optional<Bytes> head = read_prefix(path, 0, kSector);

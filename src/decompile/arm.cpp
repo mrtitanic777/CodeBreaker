@@ -10,6 +10,7 @@
 
 #include "core/text.hpp"
 #include "decompile/arm_ext.hpp"
+#include "core/intmath.hpp"
 
 namespace cb::decompile::arm {
 
@@ -24,10 +25,7 @@ constexpr std::uint8_t kAlways = 14;
 constexpr bool is_test(Op op) { return op == Op::Tst || op == Op::Teq || op == Op::Cmp || op == Op::Cmn; }
 constexpr bool is_data(Op op) { return static_cast<std::uint8_t>(op) < 16; }
 
-std::int32_t sext(std::uint32_t v, unsigned bits) {
-    const unsigned shift = 32 - bits;
-    return static_cast<std::int32_t>(v << shift) >> shift;
-}
+std::int32_t sext(std::uint32_t v, unsigned bits) { return static_cast<std::int32_t>(cb::sext(v, bits)); }
 
 constexpr std::uint32_t rotate_left(std::uint32_t v, unsigned n) { return rotate_right(v, 32 - (n & 31)); }
 

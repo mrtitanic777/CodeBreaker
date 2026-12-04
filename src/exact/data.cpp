@@ -24,7 +24,6 @@ constexpr std::size_t kUnknownSize = 2;   // what a type the table does not know
 constexpr std::string_view kNothingNames = "                 /* (nothing names it) */";
 
 bool is_word_char(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; }
-bool is_ascii_text(std::uint8_t c) { return c >= 32 && c < 127; }
 bool has(std::string_view s, std::string_view what) { return s.find(what) != std::string_view::npos; }
 
 std::string without_spaces(std::string_view s) {
@@ -146,7 +145,7 @@ std::string c_string(ByteView bytes) {
             case '"': out += "\\\""; break;
             case '\\': out += "\\\\"; break;
             default:
-                if (is_ascii_text(c)) out.push_back(static_cast<char>(c));
+                if (text::is_printable(c)) out.push_back(static_cast<char>(c));
                 else out += std::format("\\{:03o}", c);
         }
     }
@@ -461,7 +460,7 @@ Walk walk(const modules::Project& project, const modules::Row& row, const module
     for (const Gap& g : gaps) {
         const ByteView seg = ds.subspan(g.lo, g.hi - g.lo);
         const std::size_t zeros = static_cast<std::size_t>(std::count(seg.begin(), seg.end(), std::uint8_t(0)));
-        const bool is_text = std::all_of(seg.begin(), seg.end(), [](std::uint8_t c) { return is_ascii_text(c) || c == 0 || c == 9 || c == 10 || c == 13; }) &&
+        const bool is_text = std::all_of(seg.begin(), seg.end(), [](std::uint8_t c) { return text::is_printable(c) || c == 0 || c == 9 || c == 10 || c == 13; }) &&
                              zeros <= std::max<std::size_t>(1, seg.size() / 6);
         const std::string after = g.after && !g.after->empty() ? *g.after : std::string(kStart);
         out.runs.push_back({static_cast<std::uint32_t>(g.lo), static_cast<std::uint32_t>(g.hi), after, is_text ? RunKind::Strings : RunKind::Vars});
@@ -747,11 +746,11 @@ std::map<std::size_t, Bytes> find_strings(ByteView ds, std::size_t dstart, std::
     std::map<std::size_t, Bytes> strs;
     for (std::size_t k = dstart; k < dend;) {
         const std::uint8_t c = byte_at(ds, k);
-        if ((c != 0 && is_ascii_text(c)) || c == 9 || c == 10) {
+        if ((c != 0 && text::is_printable(c)) || c == 9 || c == 10) {
             const auto nul = std::find(ds.begin() + static_cast<std::ptrdiff_t>(k), ds.end(), std::uint8_t(0));
             if (nul != ds.end()) {
                 const std::size_t e = static_cast<std::size_t>(nul - ds.begin());
-                if (std::all_of(ds.begin() + static_cast<std::ptrdiff_t>(k), nul, [](std::uint8_t b) { return is_ascii_text(b) || b == 9 || b == 10 || b == 13; })) {
+                if (std::all_of(ds.begin() + static_cast<std::ptrdiff_t>(k), nul, [](std::uint8_t b) { return text::is_printable(b) || b == 9 || b == 10 || b == 13; })) {
                     strs[k].assign(ds.begin() + static_cast<std::ptrdiff_t>(k), nul);
                     k = e + 1;
                     continue;

@@ -50,12 +50,6 @@ constexpr std::array<std::string_view, 35> kPathSettings{
     "ppc_binutils",  "converted",    "xbox360_keys", "xbox360_crypto_bin", "xbox360_runtime", "ilspycmd", "xna_overlays",
     "win95_installed_hd", "work_folder", "win95_setup_iso", "win95_boot", "design", "reference", "cmake", "xbox360_games"};
 
-std::string upper(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    return out;
-}
-
 std::string as_text(const Value& v) {
     if (const auto* s = std::get_if<std::string>(&v)) return *s;
     if (const auto* i = std::get_if<std::int64_t>(&v)) return std::to_string(*i);
@@ -195,7 +189,7 @@ std::map<std::string, std::string> Config::found_on_host() const {
 }
 
 Config::Source Config::source(std::string_view key) const {
-    if (auto env = fs::get_env("CB_" + upper(key)); env && !env->empty()) return Source::Environment;
+    if (auto env = fs::get_env("CB_" + text::upper(key)); env && !env->empty()) return Source::Environment;
     if (file_.contains(key)) return Source::SettingsFile;
     if (work_.contains(key)) return Source::WorkFolder;
     if (attached_.contains(key)) return Source::Attached;
@@ -207,7 +201,7 @@ Config::Source Config::source(std::string_view key) const {
 }
 
 Value Config::value(std::string_view key) const {
-    if (auto env = fs::get_env("CB_" + upper(key)); env && !env->empty()) return *env;
+    if (auto env = fs::get_env("CB_" + text::upper(key)); env && !env->empty()) return *env;
     if (auto it = file_.find(key); it != file_.end()) return it->second;
     if (auto it = work_.find(key); it != work_.end()) return it->second;
     if (auto it = attached_.find(key); it != attached_.end()) return it->second;

@@ -30,12 +30,11 @@ namespace {
 constexpr std::string_view kSignalsHeader = "#codebreaker-board-signals 3";
 constexpr std::size_t kLongestValue = 200;
 
-bool printable(std::uint8_t c) { return c >= 0x20 && c < 0x7F; }
 
 // A value safe to keep in one field and to draw.
 std::string clean(std::string_view s) {
     std::string out;
-    for (const char c : s.substr(0, kLongestValue)) out += printable(static_cast<std::uint8_t>(c)) ? c : '?';
+    for (const char c : s.substr(0, kLongestValue)) out += text::is_printable(static_cast<std::uint8_t>(c)) ? c : '?';
     return out;
 }
 
@@ -159,7 +158,7 @@ std::optional<std::string> string_at(const formats::pe::Image& image, std::uint6
     const std::size_t step = wide ? 2 : 1;
     for (std::size_t at = *offset; at + step <= d.size() && out.size() <= 128; at += step) {
         if (d[at] == 0 && (!wide || d[at + 1] == 0)) return out.size() >= 3 ? std::optional<std::string>(out) : std::nullopt;
-        if (!printable(d[at]) || (wide && d[at + 1] != 0)) return std::nullopt;
+        if (!text::is_printable(d[at]) || (wide && d[at + 1] != 0)) return std::nullopt;
         out += static_cast<char>(d[at]);
     }
     return std::nullopt;
@@ -458,13 +457,13 @@ void for_each_string(ByteView data, std::size_t min_length, const std::function<
         run.clear();
     };
     for (const std::uint8_t c : data) {
-        if (printable(c)) run += static_cast<char>(c);
+        if (text::is_printable(c)) run += static_cast<char>(c);
         else flush();
     }
     flush();
     for (std::size_t phase = 0; phase < 2; ++phase) {
         for (std::size_t i = phase; i + 1 < data.size(); i += 2) {
-            if (data[i + 1] == 0 && printable(data[i])) run += static_cast<char>(data[i]);
+            if (data[i + 1] == 0 && text::is_printable(data[i])) run += static_cast<char>(data[i]);
             else flush();
         }
         flush();
