@@ -255,6 +255,13 @@ void compile_functions(Ctx16& c) {
         c.by_segment[place.seg].push_back(name);
         c.segment_of[name] = place.seg;
     }
+    // (Windows 1.x and 2.x: a far function the original does not export -- its entry only a way into a movable segment -- is not exported by ours
+    // either: their loader rewrites an exported function's prologue to take DS from AX, as an instance thunk sets it, and the module's own far
+    // calls to it come with AX holding anything -- Windows 1.01 CALENDAR's sub_9_0116, called with AX = 10h)
+    std::set<Place> exported;
+    for (const formats::ne::Entry& e : c.ne.entries())
+        if (e.kind != formats::ne::Entry::Kind::Unused && (e.flags & 1)) exported.insert(Place{e.segment, e.offset});
+    const bool real_mode_loader = c.ne.header().linker_version < 5;
     // A call the decompiler left as an address goes to the function reconstructed at that address -- when it can be reached from this segment.
     for (const auto& [name, seg] : c.segment_of) {
         c.texts[name] = name_addressed_calls(c.mtexts.at(name), [&](std::uint64_t va) -> std::optional<std::string> {
@@ -267,6 +274,13 @@ void compile_functions(Ctx16& c) {
             }
             return std::nullopt;
         });
+        if (real_mode_loader && c.texts[name].find(" __export ") != std::string::npos) {
+            const auto own = std::find_if(c.at.begin(), c.at.end(), [&](const auto& kv) { return kv.second == name; });
+            if (own != c.at.end() && !exported.contains(own->first)) {
+                c.texts[name] = text::replace_first(c.texts[name], " __export ", " ");
+                c.mheader = text::replace_first(c.mheader, " __export " + name + "(", " " + name + "(");   // (and its declaration)
+            }
+        }
         // A function's address stored as two plain words (a window class built on the stack) goes to the function where it lands. On by default (proved by
         // the all-15 and install regressions: USER's BEAR306 and sub_25_0429 came right); CB_FN_PTR_STORES=0 turns it off.
         const bool fn_ptr_stores = env::flag("CB_FN_PTR_STORES", true);
@@ -865,8 +879,11 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         b.hidden = decompile::describe::hidden_functions(c.ne, known);
     }
     // (the medium model; MCODE: see the link order; size: a function rebuilt from C goes back into its place when it fits)
+    // (a module for Windows before 3.0 runs on an 8086, in real mode: 8086 instructions, and the far frames marked with `inc bp` that its KERNEL
+    // walks to fix return addresses when it moves a code segment -- the compiler marks them only below the 386)
+    const bool real_mode = c.ne.header().linker_version < 5;   // (LINK 4: Windows 1.x and 2.x; their headers have no expected version)
     for (const std::string& f : functions::cflags16()) {
-        if (f != "-ms") c.cflags.push_back(f);
+        if (f != "-ms") c.cflags.push_back(real_mode && f == "-3" ? "-0" : f);
     }
     for (const char* f : {"-mm", "-fpi87", "-os", "-nc=MCODE"}) c.cflags.push_back(f);
     b.byte_aligned_code = true;   // (-os: the code segment of each object is byte-aligned)
