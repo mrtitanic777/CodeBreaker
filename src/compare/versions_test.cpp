@@ -202,6 +202,26 @@ CB_TEST("compare.versions.a_file_that_is_not_compared_is_unsupported", [] {
     CB_CHECK_THROWS_AS(cb::Error, v::load(dir.path() / "cut.exe"));
 });
 
+CB_TEST("compare.versions.an_odd_function_is_left_out_and_counted_not_the_whole_comparison", [] {
+    // a reader that meets a function it cannot take in (load_pe: one in no code section) skips it; the build and the comparison go on
+    v::Side odd = v::load(data("win95/tracert.exe"));
+    CB_CHECK(odd.skipped().empty());
+    odd.skip("401230", "in no code section");
+    CB_CHECK_EQ(odd.skipped().size(), std::size_t{1});
+    CB_CHECK_EQ(odd.count(), 29u);   // (the other functions are all there)
+    auto from = std::make_shared<const v::Side>(std::move(odd));
+    auto to = std::make_shared<const v::Side>(v::load(data("win95/tracert.exe")));
+    const v::Comparison c(from, to, v::match(*from, *to), 0.0);
+    CB_CHECK(c.report().find("1 odd function(s) left out of the comparison") != string::npos);
+    const nlohmann::json doc = nlohmann::json::parse(c.json(false));
+    CB_CHECK_EQ(doc["from"]["skipped"][0]["key"].get<string>(), string("401230"));
+    CB_CHECK_EQ(doc["from"]["skipped"][0]["reason"].get<string>(), string("in no code section"));
+    CB_CHECK(!doc["to"].contains("skipped"));
+    // a build with none says nothing of it
+    const v::Comparison plain = v::compare(data("win95/tracert.exe"), data("win95/tracert.exe"));
+    CB_CHECK(plain.report().find("left out") == string::npos);
+});
+
 CB_TEST("compare.versions.a_build_is_identical_to_itself", [] {
     for (const char* name : {"tracert.exe", "ti850.drv", "dblbuff.sys"}) {
         const v::Comparison c = v::compare(data(string("win95/") + name), data(string("win95/") + name));

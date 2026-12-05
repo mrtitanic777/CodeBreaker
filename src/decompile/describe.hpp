@@ -266,6 +266,7 @@ private:
 struct LeDescription : Description {
     std::map<std::int64_t, std::pair<Va, std::int64_t>> spans;   // object -> (address, length)
     std::string device;                                          // the driver's device name
+    std::string unrelocated;                                     // why the fix-ups were not applied (a damaged table); empty when they were
 };
 
 // A real-mode program (describe_dos).

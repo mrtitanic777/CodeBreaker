@@ -114,6 +114,9 @@ struct FunctionNotes {
     std::optional<std::string> l2_exact_json;
     bool placed = false;                              // the frame, shape and asm-block passes were applied to `l2`
     bool from_l2 = false;                             // the text handed on is the C back end's, written from `l2`
+    // Why the C back end's text was not used although there was a document: its ValueError / KeyError (a document it could not
+    // read), kept with the printed C that stood in. Empty when the back end wrote the text, or declined by its own account.
+    std::string l2_fallback;
     // The tree the C back end wrote the text from (`l2` after the module's passes on the document) and what it wrote otherwise than
     // the tree spells it: kept only when asked (CB_L2CC_MEASURE=1), for compiling the tree itself (docs/design/compiler-tools.md, "Compiling from L2").
     std::shared_ptr<const translate::native_l2::Written> written;

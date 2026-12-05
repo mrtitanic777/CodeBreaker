@@ -391,6 +391,26 @@ CB_TEST("decompile.describe.le_driver_is_what_the_original_wrote", [] {
     CB_CHECK(cb::fs::file_size(dir.path() / "image_le.bin") > 10000);
 });
 
+CB_TEST("decompile.describe.a_damaged_fixup_table_is_said_not_silent", [] {
+    Recorded knowledge;
+    const Bytes file = data(describe_data("vmouse.vxd"));
+    // a driver whose fix-up page table points outside the file: described as the file holds it, and the description says it is unrelocated
+    Bytes damaged = file;
+    const std::size_t lfa = damaged[0x3c] | (damaged[0x3d] << 8) | (damaged[0x3e] << 16) | (std::size_t{damaged[0x3f]} << 24);
+    const std::size_t fixup_pages = lfa + 0x68;   // the header's offset of the fix-up page table
+    damaged[fixup_pages] = 0x00;
+    damaged[fixup_pages + 1] = 0x00;
+    damaged[fixup_pages + 2] = 0x00;
+    damaged[fixup_pages + 3] = 0x70;
+    cb::fs::ScopedTempDir dir("describe");
+    const dsc::LeDescription bad = dsc::describe_le(formats::le::Module::from_buffer(damaged), "vmouse.vxd", dir.path(), knowledge);
+    CB_CHECK(!bad.unrelocated.empty());
+    CB_CHECK(!bad.names.empty());   // (the objects are still described)
+    cb::fs::ScopedTempDir whole_dir("describe");
+    const dsc::LeDescription whole = dsc::describe_le(formats::le::Module::from_buffer(file), "vmouse.vxd", whole_dir.path(), knowledge);
+    CB_CHECK(whole.unrelocated.empty());
+});
+
 CB_TEST("decompile.describe.dos_program_is_what_the_original_wrote", [] {
     cb::fs::ScopedTempDir dir("describe");
     const Bytes file = data("formats/testdata/find.exe");

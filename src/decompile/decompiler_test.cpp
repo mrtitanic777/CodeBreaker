@@ -754,6 +754,9 @@ CB_TEST("decompile.decompiler.c_from_l2", [] {
     missing_facts.path = ct::ModuleFacts::Path::Win16;
     CB_CHECK_EQ(f.decompiler.c_from_l2("printed", missing, std::nullopt, &missing_facts).value(), "printed");
     CB_CHECK(missing_facts.left.has_value() && dt_has(*missing_facts.left, "int partial(void)"));
+    CB_CHECK(!missing.from_l2);
+    CB_CHECK(missing.l2_fallback.starts_with("KeyError"));   // (the fallback is recorded, not silent)
+    CB_CHECK(declined.l2_fallback.empty());                  // (a decline by the back end's own account is not a fault)
     ct::FunctionNotes broken;
     broken.l2 = f.decompiler.node_of(Json::parse(dt_document("broken")));
     CB_CHECK_THROWS_AS(nl::LibraryError, f.decompiler.c_from_l2("printed", broken, std::nullopt, nullptr));

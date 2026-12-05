@@ -18,6 +18,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
+#include "core/log.hpp"
 #include "core/parallel.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
@@ -1126,7 +1127,12 @@ std::optional<std::string> Decompiler::c_from_l2(const std::optional<std::string
         }
     } catch (const nl2::LibraryError& e) {
         const std::string& kind = e.type();
-        if (kind == "Decline" || kind == "ValueError" || kind == "KeyError") return text;
+        if (kind == "Decline") return text;
+        if (kind == "ValueError" || kind == "KeyError") {   // a document the back end could not read: the printed C stays, and says so
+            notes.l2_fallback = std::format("{}: {}", kind, e.what());
+            log::warn(std::format("c_from_l2: the C back end could not read the document ({}); the printed C stays", notes.l2_fallback));
+            return text;
+        }
         throw;
     }
     notes.from_l2 = true;
