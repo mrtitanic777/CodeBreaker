@@ -509,7 +509,7 @@ static void WriteResTable(Link& link,  ResTable *restab )
     FullTypeRecord      *exe_type;
     FullResourceRecord  *exe_res;
 
-    WriteLoadU16(link,  link.FmtData.u.os2fam.segment_shift );
+    WriteLoadU16(link,  link.FmtData.u.os2fam.resource_shift ? link.FmtData.u.os2fam.resource_shift : link.FmtData.u.os2fam.segment_shift );
     for( exe_type = restab->Dir.Head; exe_type != nullptr; exe_type = exe_type->Next ) {
         WriteLoad(link,  &(exe_type->Info), sizeof( resource_type_record ) );
         for( exe_res = exe_type->Head; exe_res != nullptr; exe_res = exe_res->Next ) {
@@ -536,7 +536,8 @@ static void CopyResData(Link& link,  FILE *res_fp, size_t len )
 static void WriteOS2Resources(Link& link,  FILE *res_fp, WResDir inRes, ResTable *outRes )
 /****************************************************************************/
 {
-    const int           shift_count = link.FmtData.u.os2fam.segment_shift;
+    // (CodeBreaker: in units of their own alignment, when OPTION RESALIGNMENT gives one; the first one at a boundary of the file's)
+    const int           shift_count = link.FmtData.u.os2fam.resource_shift ? link.FmtData.u.os2fam.resource_shift : link.FmtData.u.os2fam.segment_shift;
     const int           align = 1 << shift_count;
     int                 outRes_off;
     WResDirWindow       wind;
@@ -546,6 +547,7 @@ static void WriteOS2Resources(Link& link,  FILE *res_fp, WResDir inRes, ResTable
 
     if( inRes == nullptr )
         return;
+    NullAlign(link,  1 << link.FmtData.u.os2fam.segment_shift );
     outRes_off = NullAlign(link,  align ) >> shift_count;
     /* walk through the WRes directory */
     exe_type = nullptr;

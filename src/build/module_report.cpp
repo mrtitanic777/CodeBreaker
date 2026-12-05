@@ -57,6 +57,22 @@ std::string Built::report() const {
         for (std::size_t i = 0; i < std::min<std::size_t>(12, items.size()); ++i) lines += std::format("\n              {}: {}", items[i].first, items[i].second.substr(0, 140));
         out.push_back(std::format("  gated       {} functions' C differs from the original (rebuilt from their instructions){}", gated.size(), lines));
     }
+    if (!assembly_refused.empty()) {
+        // (a function asked to be its instructions that stays C: why, once per reason -- a frame refused takes its whole segment with it)
+        std::vector<std::pair<std::string, std::vector<std::string>>> reasons;
+        for (const auto& [fn, why] : assembly_refused) {
+            auto r = std::find_if(reasons.begin(), reasons.end(), [&](const auto& p) { return p.first == why; });
+            if (r == reasons.end()) {
+                reasons.push_back({why, {}});
+                r = std::prev(reasons.end());
+            }
+            r->second.push_back(fn);
+        }
+        std::string lines;
+        for (std::size_t i = 0; i < std::min<std::size_t>(8, reasons.size()); ++i)
+            lines += std::format("\n              {}: {}", first_of(reasons[i].second, 4), reasons[i].first.substr(0, 200));
+        out.push_back(std::format("  assembly    {} functions could not be rebuilt from their instructions (kept as C){}", assembly_refused.size(), lines));
+    }
     if (!hidden.empty()) {
         std::vector<std::string> parts;
         for (std::size_t i = 0; i < std::min<std::size_t>(16, hidden.size()); ++i) parts.push_back(std::format("{}:{:04X}", hidden[i].seg, hidden[i].off));

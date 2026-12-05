@@ -29,6 +29,7 @@ void SetOS2Fmt(Link& link) {
     link.FmtData.u.os2fam.flags = (seg_flags_type)(MULTIPLE_AUTO_DATA);
     link.FmtData.u.os2fam.heapsize = 0;
     link.FmtData.u.os2fam.segment_shift = 0;
+    link.FmtData.u.os2fam.resource_shift = 0;
     link.FmtData.u.os2fam.module_name = nullptr;
     link.FmtData.u.os2fam.stub_file_name = nullptr;
     link.FmtData.u.os2fam.seg_flags = nullptr;
@@ -313,6 +314,7 @@ constexpr Entry MainOptions[] = {
     {"SELECTORFixups",      ProcSelectorFixups,         MK_NE},
     {"STUBVERBatim",        ProcStubVerbatim,           MK_NE},
     {"ENTRYOFFsets",        ProcEntryOffsets,           MK_NE},
+    {"RESALIGNment",        ProcResAlignment,           MK_NE},
     {"NOSTDCall",           ProcNoStdCall,              MK_PE},
     {"RWReloccheck",        ProcRWRelocCheck,           MK_WIN_NE},
     {"SELFrelative",        ProcSelfRelative,           MK_OS2_LX},
@@ -383,7 +385,16 @@ bool ProcExpNoData(Link& link) {
     return true;
 }
 
+// CodeBreaker: INTERNAL -- an entry at its ordinal that is not exported (no name, flag 0), as LINK 4 made one for every far function of a movable
+// segment a far pointer reaches (Windows 1.01 GDI's callbacks) and as Windows 1.01 SYSTEM's 14th, its timer table, is
+bool ProcExpInternal(Link& link) {
+    link.FmtData.u.os2fam.exports->isprivate = true;
+    link.FmtData.u.os2fam.exports->isexported = false;
+    return true;
+}
+
 constexpr Entry Exp_Keywords[] = {
+    {"INTERNAL",    ProcExpInternal,    MK_NE},
     {"RESident",    ProcExpResident,    MK_NE | MK_OS2_FLAT},
     {"NODATA",      ProcExpNoData,      MK_NE},
     {"PRIVATE",     ProcPrivate,        MK_NE | MK_OS2_FLAT | MK_PE},
@@ -1018,6 +1029,18 @@ bool ProcOS2Alignment(Link& link) {
         return false;
     }
     link.FmtData.u.os2fam.segment_shift = log2_32(value - 1) + 1;     // round up.
+    return true;
+}
+
+// CodeBreaker: the resources' own alignment, in a file aligned otherwise (LINK 4 aligned Windows 1.01's resources to 16 bytes in a file of 512:
+// a resource's length is in those units, and Windows 1's loader reads a resource as long as it says -- EGAHIRES.DRV's GDIINFO and fonts)
+bool ProcResAlignment(Link& link) {
+    std::uint32_t value;
+    if (!have_equals(Want::normal)) return false;
+    const Number ret = number(value);
+    if (ret != Number::ok || value == 0) return false;
+    link.FmtData.u.os2fam.resource_shift = value == 1 ? 0 : log2_32(value - 1) + 1;
+    if (link.FmtData.u.os2fam.resource_shift == 0) link.FmtData.u.os2fam.resource_shift = 1;
     return true;
 }
 

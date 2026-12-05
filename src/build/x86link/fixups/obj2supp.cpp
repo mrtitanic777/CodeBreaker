@@ -1068,7 +1068,8 @@ static offset FindRealAddr(Link& link,  fix_relo_data *fix )
 static bool MovableExportAt(Link& link, const addr_type& addr )
 {
     for( const entry_export *exp = link.FmtData.u.os2fam.exports; exp != nullptr; exp = exp->next ) {
-        if( exp->isexported && exp->ismovable && exp->addr.seg == addr.seg && exp->addr.off == addr.off ) {
+        // (exported or not: an entry of the module's own, as Windows 1.01 GDI's for the callbacks it hands out, is reached the same way)
+        if( exp->ismovable && exp->addr.seg == addr.seg && exp->addr.off == addr.off ) {
             return( true );
         }
     }

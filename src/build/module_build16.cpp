@@ -1079,6 +1079,16 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     // its file alignment, and -- where its loader fixes are all by segment number, chained, as the original linker wrote KRNL386's (which relocates
     // itself, before there is an entry table to go through) -- ours the same
     lines.push_back(std::format("option alignment={}", 1u << header.alignment_shift));
+    // ... and its resources' own, when that is another (LINK 4's: 16 bytes in a file of 512 -- a resource's length is counted in it, and Windows 1
+    // reads a resource as long as it says)
+    if (header.resource_table != header.resident_names_table) {
+        const ByteView file = c.ne.data();
+        const std::size_t at = c.ne.ne_offset() + header.resource_table;
+        if (at + 2 <= file.size()) {
+            const unsigned shift = static_cast<unsigned>(file[at]) | static_cast<unsigned>(file[at + 1]) << 8;
+            if (shift != header.alignment_shift && shift > 0 && shift < 16) lines.push_back(std::format("option resalignment={}", 1u << shift));
+        }
+    }
     if (segment_number_fixups(c.ne)) lines.push_back("option selectorfixups");
     // ... and where the original leaves an exported function's offset to the loader, through the entry table (LINK 4: Windows 1.01's
     // MakeProcInstance(About) pairs it with the entry's segment), ours does as well
@@ -1181,6 +1191,18 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         definitions::Directives directives = definitions::export_directives(iface, symbol_at);
         lines.insert(lines.end(), directives.lines.begin(), directives.lines.end());
         b.exports_missing = std::move(directives.missing);
+    }
+    // Windows 1.x and 2.x: the original's entries that it does not export, at their ordinals (LINK 4 made one for each far function of a movable
+    // segment a far pointer reaches -- a far pointer to it is the entry's, its offset filled in by the loader: Windows 1.01 GDI's callbacks -- and
+    // a module may list data: SYSTEM's 14th, its timer table). Ours made only as its fixups met them would be numbered otherwise, and a far
+    // pointer's offset half, met first, would be the function's own.
+    if (c.ne.header().linker_version < 5) {
+        for (const formats::ne::Entry& e : c.ne.entries()) {
+            if (e.kind == formats::ne::Entry::Kind::Unused || (e.flags & 1) || e.segment == 0xFE) continue;
+            const auto fn = c.at.find(Place{e.segment, e.offset});
+            if (fn == c.at.end() || !c.publics.contains(fn->second)) continue;
+            lines.push_back(std::format("export codebreaker_entry_{0}.{0}='{1}' internal", e.ordinal, c.publics.at(fn->second).symbol));
+        }
     }
     lines.push_back("library clibm.lib");
     const auto stand_in = [&](const std::string& symbol) { return stand_in_from_header(c.mheader, symbol); };
