@@ -93,6 +93,11 @@ CB_TEST("build.module.name_function_offsets_beside_selectors_names_the_function_
         if (anchor == "INDEXWNDPROC" && offset == 0) return "INDEXWNDPROC";
         return std::nullopt;
     };
+    // Windows 1.01 GDI: the two as arguments, the offset first (and an offset that is no function there: unchanged)
+    CB_CHECK_EQ(name_function_offsets_beside_selectors("  KERNEL_67(0,((WORD)((DWORD)(void __far *)&INDEXWNDPROC >> 16)),8,0,a5);", at_zero),
+                "  KERNEL_67((WORD)(DWORD)(void __far *)&INDEXWNDPROC,((WORD)((DWORD)(void __far *)&INDEXWNDPROC >> 16)),8,0,a5);");
+    CB_CHECK_EQ(name_function_offsets_beside_selectors("  f(a,0x10,((WORD)((DWORD)(void __far *)&INDEXWNDPROC >> 16)));", at_zero),
+                "  f(a,0x10,((WORD)((DWORD)(void __far *)&INDEXWNDPROC >> 16)));");
     const std::string cls = "      a1[2] = ((WORD)((DWORD)(void __far *)&INDEXWNDPROC >> 16));";
     CB_CHECK_EQ(name_function_offsets_beside_selectors("      a1[1] = 0;\n" + cls, at_zero), "      a1[1] = (WORD)(DWORD)(void __far *)&INDEXWNDPROC;\n" + cls);
 });

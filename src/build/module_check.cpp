@@ -273,6 +273,41 @@ std::string name_function_offsets_beside_selectors(std::string_view text,
         out[a->selector ? i + 1 : i] = std::string(offset.indent) + std::string(offset.target) + " = (" + std::string(selector.word_type) + ")(" +
                                       std::string(selector.long_type) + ")(void __far *)&" + *fn + ";";
     }
+    // ... and the two as arguments side by side, the offset first: Windows 1.01 GDI's AddFontResource hands KERNEL's
+    // SetResourceHandler its font loader as `0,((WORD)((DWORD)(void __far *)&sub_5_0000 >> 16))`
+    for (std::string& line : out) {
+        for (const auto& spelled : kSelectors) {
+            const std::string_view selector = spelled[0].substr(3);   // (without " = ")
+            const std::string_view end = kSelectorEnd.substr(0, kSelectorEnd.size() - 1);   // (without ";")
+            std::size_t from = 0;
+            while (true) {
+                const std::size_t at = line.find(selector, from);
+                if (at == std::string::npos) break;
+                from = at + 1;
+                const std::size_t name_at = at + selector.size();
+                const std::size_t name_end = line.find(end, name_at);
+                if (at < 2 || line[at - 1] != ',' || name_end == std::string::npos) continue;
+                const std::string anchor = line.substr(name_at, name_end - name_at);
+                const std::size_t comma = at - 1;
+                const std::size_t start = line.find_last_of("(,", comma - 1);
+                if (start == std::string::npos) continue;
+                const std::string token = line.substr(start + 1, comma - start - 1);
+                std::optional<std::uint64_t> value;
+                if (token == "0") {
+                    value = 0;
+                } else if (token.starts_with("0x") && token.size() > 2 && token.size() <= 6) {
+                    value = text::parse_int<std::uint64_t>(std::string_view(token).substr(2), 16);
+                }
+                const bool plain = !anchor.empty() && std::all_of(anchor.begin(), anchor.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; });
+                if (!value || !plain) continue;
+                const std::optional<std::string> fn = lookup(anchor, *value);
+                if (!fn) continue;
+                const std::string named = "(" + std::string(spelled[1]) + ")(" + std::string(spelled[2]) + ")(void __far *)&" + *fn;
+                line.replace(start + 1, token.size(), named);
+                from = start + 1 + named.size() + 1;
+            }
+        }
+    }
     return text::join(out, "\n");
 }
 
