@@ -16,8 +16,9 @@
 // NMOS runs 6502exact.sla and `Variant::Cmos` 65sc02.sla (the 65C02 without the bit instructions the Lynx's 65SC02 lacks): the descriptions built with
 // EXACT, whose stack, decimal mode and flags are the chip's; 6502.sla and 65c02.sla, built without it, are the decompiler's and the disassembler's, unchanged.
 //
-// The 6502 and Z80 lanes (Atari 2600, 5200, 7800, NES, Lynx; Master System, SG-1000, MSX, ColecoVision, ZX Spectrum, Amstrad CPC) run only here; the other
-// families' call() uses the emulator by default and CB_PCODE_EMU=0 (or force(false)) their own cores.
+// The 6502, Z80, ARM, Allegrex and Emotion Engine lanes (Atari 2600, 5200, 7800, NES, Lynx; Master System, SG-1000, MSX, ColecoVision, ZX Spectrum, Amstrad CPC; the GBA,
+// DS, 3DS, Vita, 3DO; the PSP; the PlayStation 2) run only here (run()). The 68000, PlayStation, N64, SuperH, PowerPC and AArch64 families' call() uses the emulator by
+// default and CB_PCODE_EMU=0 (or force(false)) their own cores: each still has something the emulator does not (see the audit notes, item 35d).
 #pragma once
 
 #include <memory>
@@ -34,7 +35,7 @@
 
 namespace cb::emulate::pcode_cpu {
 
-// Whether call() runs on the emulator, as every CPU family does by default: force() if set, else CB_PCODE_EMU ("0", "false", "no": the own cores, to compare).
+// Whether call() runs on the emulator, as every CPU family that still has an own core does by default: force() if set, else CB_PCODE_EMU ("0", "false", "no": the own cores, to compare).
 bool enabled();
 // Override the environment (tests flip it); std::nullopt goes back to the environment.
 void force(std::optional<bool> on);
@@ -109,10 +110,9 @@ emulate::mips::RunResult call(emulate::mips::Bus& bus, std::uint32_t entry, cons
 emulate::r4300::RunResult run(emulate::r4300::Bus& bus, std::uint32_t entry, const emulate::r4300::RunOptions& options = {});
 emulate::r4300::RunResult call(emulate::r4300::Bus& bus, std::uint32_t entry, const emulate::r4300::RunOptions& options = {});
 
-// The Game Boy Advance's ARM7TDMI (emulate::arm::Bus of System::Gba), on ARM4t_le.sla: ARM and Thumb state, the BIOS calls and bus errors are carried by the
-// adapter. call() gives every other machine (the DS, the 3DS, the Vita) to the own core.
+// The ARM lanes' CPU (emulate::arm::Bus: the Game Boy Advance and the DS's ARM7 on ARM4t_le.sla, the DS's ARM9, the 3DS, the Vita, the 3DO): ARM and Thumb state, the BIOS
+// calls and bus errors are carried by the adapter.
 emulate::arm::RunResult run(emulate::arm::Bus& bus, std::uint32_t entry, const emulate::arm::RunOptions& options = {});
-emulate::arm::RunResult call(emulate::arm::Bus& bus, std::uint32_t entry, const emulate::arm::RunOptions& options = {});
 
 // The SuperH lanes' SH-2 (the Saturn, the 32X; emulate::sh2::Bus) on sh-2.sla and SH-4 (the Dreamcast) on SuperH4_le.sla: a delayed branch and its slot are one step of
 // the emulator, the faults, the on-chip registers and the bus's devices are the adapter's and the bus's; what the descriptions leave out (the SH-4's FPU, banks and

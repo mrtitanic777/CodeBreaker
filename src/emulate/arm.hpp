@@ -1,10 +1,8 @@
-// emulate/arm.hpp -- the Game Boy Advance's ARM7TDMI, to run functions on (small, deterministic, and it logs what a function does to the
-// machine's registers and to the BIOS).
+// emulate/arm.hpp -- the ARM lanes' machines (the Game Boy Advance's ARM7TDMI, the DS's two processors, the 3DS, the Vita) and what a run of a function leaves: the
+// bus a function runs against, which logs what it does to the machine's registers and to the BIOS. The processor is the p-code emulator's (emulate/cpu/pcode_cpu_arm).
 //
 //     arm::Bus bus;                                  // the memory map; bus.set_rom(image) holds the cartridge; map(lo, hi, read, write) hands ranges to callbacks
-//     arm::Cpu cpu(bus);
-//     cpu.step();                                    // one instruction
-//     arm::RunResult r = arm::run(bus, entry, {.a = {1, 2, 3, 4}});   // call a function as BL would: run to its return
+//     arm::RunResult r = pcode_cpu::run(bus, entry, {.a = {1, 2, 3, 4}});   // call a function as BL would ($lr = kReturnAddress): run to its return
 //     cb::emulate::Run record = arm::record(r);      // the one run record the judge compares
 //
 // Every instruction decompile/arm decodes, in both states: the condition codes and the shifter's carry, the flags of the arithmetic
@@ -33,7 +31,7 @@
 // window, not bank-switched: each is one block), object attributes (2 KB). A program is placed with `load()` (the cartridge is not mapped). Byte
 // writes to palette, video and OAM are dropped on the ARM9, as the hardware does. Coprocessor 15 reads and writes are kept as accesses at
 // $FFF00000 + (opcode1 << 12 | CRn << 8 | CRm << 4 | opcode2). BIOS calls are the DS's numbering (Div is 9, Sqrt 13; CpuSet and CpuFastSet
-// run). A Bus, a Cpu and a run belong to one thread.
+// run). A Bus and a run belong to one thread.
 #pragma once
 
 #include <array>
@@ -195,80 +193,7 @@ struct Fault {
     std::string text() const;
 };
 
-class Cpu {
-public:
-    explicit Cpu(Bus& bus);
-
-    std::array<std::uint32_t, 16> r{};   // r0-r15 as the current mode sees them (r15 is the address of the instruction about to run)
-    std::uint32_t cpsr = 0x1F;           // System mode, ARM state, interrupts enabled
-    std::uint64_t steps = 0;             // instructions executed
-
-    bool thumb() const { return cpsr & 0x20; }
-    bool flag_n() const { return cpsr & 0x80000000; }
-    bool flag_z() const { return cpsr & 0x40000000; }
-    bool flag_c() const { return cpsr & 0x20000000; }
-    bool flag_v() const { return cpsr & 0x10000000; }
-
-    // The VFP's single register `n` (0-63; a double d is the pair 2d, 2d+1) and its status register, for the tools that compare two cores.
-    std::uint32_t vfp_single(unsigned n) const { return vfp_[n & 63]; }
-    std::uint32_t vfp_status() const { return fpscr_; }
-    void set_vfp_single(unsigned n, std::uint32_t value) { vfp_[n & 63] = value; }   // (a test's way to start from given registers)
-    void set_vfp_status(std::uint32_t value) { fpscr_ = value; }
-
-    // Start at `address`: bit 0 set is Thumb state, clear is ARM.
-    void jump_to(std::uint32_t address);
-    // Switch the mode (the banked registers) and set the whole of the CPSR.
-    void set_cpsr(std::uint32_t value);
-    // The current mode's saved status register (0 in User and System mode, which have none).
-    std::uint32_t spsr() const;
-
-    // Execute the instruction at pc. nullopt: it ran. A Fault: it did not finish (the step is not counted; for a Swi pc is already
-    // past it).
-    std::optional<Fault> step();
-
-    Bus& bus() { return *bus_; }
-
-private:
-    struct Bank {
-        std::uint32_t sp = 0, lr = 0, spsr = 0;
-    };
-    std::optional<Fault> execute(const decompile::arm::Insn& insn);
-    std::uint32_t operand_register(const decompile::arm::Insn& insn, unsigned n, bool shifted_by_register) const;
-    struct Shifted {
-        std::uint32_t value;
-        bool carry;
-    };
-    Shifted shifter(const decompile::arm::Insn& insn) const;
-    Shifted shift(decompile::arm::Shift type, std::uint32_t value, std::uint32_t amount, bool by_register, bool rrx) const;
-    void set_nz(std::uint32_t v);
-    void write_register(const decompile::arm::Insn& insn, unsigned n, std::uint32_t value);
-    void branch(std::uint32_t address);
-    void restore_from_spsr();
-    static unsigned bank_of(std::uint32_t mode);
-    bool condition(unsigned cond) const;
-    bool v5() const { return bus_->arch() >= decompile::arm::Arch::V5TE; }
-    std::optional<Fault> execute_ext(const decompile::arm::Insn& insn, std::uint32_t at);
-    std::optional<Fault> execute_parallel(const decompile::arm::Insn& insn, unsigned rd, unsigned rn, unsigned rm);   // the parallel add and subtract (a Fault: not one)
-    std::optional<Fault> execute_thumb_ext(const decompile::arm::Insn& insn, std::uint32_t at);   // IT, CBZ, the 16-bit extensions and the Thumb VFP words
-    std::optional<Fault> execute_vfp(const decompile::arm::Insn& insn, std::uint32_t at);   // ... and the VFP rows   // the ARMv6 rows of decompile/arm_ext
-    std::optional<Fault> execute_t32(const decompile::arm::Insn& insn, std::uint32_t at);   // the Thumb integer instructions of decompile/arm32_thumb.cpp (emulate/arm32_exec.cpp)
-    std::optional<Fault> execute_neon_dp(const decompile::arm::t2::NeonDp& op, std::uint32_t at);   // the data-processing instructions and the core transfers (emulate/arm32_neon_dp.cpp)
-    std::optional<Fault> execute_neon(const decompile::arm::Insn& insn, std::uint32_t at);   // the structure loads and stores, modified immediates and VMOV immediate (emulate/arm32_neon.cpp)
-    bool execute_media_more(const decompile::arm::Insn& insn, std::uint32_t word);          // the ARMv6 media rows execute_ext has no case of (emulate/arm32_exec.cpp)
-    void branch_interworking(std::uint32_t address);   // a load into the pc: ARMv5 takes the state from bit 0
-    std::uint32_t saturate(std::int64_t value);       // to 32 bits, setting the Q flag when it clipped
-
-    Bus* bus_;
-    std::array<std::uint32_t, 64> vfp_{};   // the VFP registers s0-s63 (a double is a pair; d0-d31)
-    std::uint32_t fpscr_ = 0;
-    std::uint8_t it_first_ = 0, it_mask_ = 0, it_index_ = 0, it_left_ = 0;   // the IT block in progress
-    bool branched_ = false;                 // this instruction changed the pc
-    std::array<Bank, 6> banks_{};           // user/system, FIQ, IRQ, supervisor, abort, undefined
-    std::array<std::uint32_t, 5> fiq_high_{};   // r8-r12 of FIQ mode while another mode is current
-    std::array<std::uint32_t, 5> user_high_{};  // r8-r12 of the other modes while FIQ is current
-};
-
-// What run() starts from: r0-r3 and r4-r11 (the arguments and the callee-saved registers, absent: zero), the stack pointer, and the other
+// What a run starts from: r0-r3 and r4-r11 (the arguments and the callee-saved registers, absent: zero), the stack pointer, and the other
 // registers as zero.
 struct RunOptions {
     std::uint64_t max_steps = kMaxSteps;
@@ -294,19 +219,12 @@ struct RunResult {
     std::string exit() const;                     // "return" | "stopped: <why>" | "limit"
 };
 
-// Call the function at `entry` (bit 0 set: Thumb) as BL would ($lr = kReturnAddress) and run it until it returns, stops, or takes
-// `max_steps` instructions. What the function wrote is in the bus's memory.
-RunResult run(Bus& bus, std::uint32_t entry, const RunOptions& options = {});
-
 // The run as the one run record: the registers as results (R0 R1 R4-R11 SP), the bus's accesses as io, the BIOS calls as calls,
 // little-endian, truncated when it hit the step limit; the RunResult is the record's `raw`.
 cb::emulate::Run record(const RunResult& result);
 
-// run + record: the platform's runner.
-cb::emulate::Run recorded(Bus& bus, std::uint32_t entry, const RunOptions& options = {});
-
-// The BIOS's answer to a software interrupt, as run() gives it (Div, DivArm, Sqrt, CpuSet and CpuFastSet are done as the BIOS does them, any other call returns 0 in r0):
-// it reads and writes `cpu`'s registers r0-r3 and the bus's memory. For the p-code adapter (engine/pcode_cpu_arm.cpp).
-void bios_answer(Cpu& cpu, std::uint32_t function);
+// The BIOS's answer to a software interrupt (Div, DivArm, Sqrt, CpuSet and CpuFastSet are done as the BIOS does them, any other call returns 0 in r0): it reads and
+// writes the registers r0-r3 and the bus's memory. For the p-code adapter (emulate/cpu/pcode_cpu_arm.cpp).
+void bios_answer(Bus& bus, std::array<std::uint32_t, 4>& r, std::uint32_t function);
 
 }  // namespace cb::emulate::arm
