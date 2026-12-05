@@ -211,6 +211,19 @@ CB_TEST("decompile.describe.a_function_framed_by_windows_1_s_helper_returns_as_t
     CB_CHECK_EQ(o.pops, 0);
 });
 
+CB_TEST("decompile.describe.a_frame_helper_call_is_read_as_the_frame_it_makes", [] {
+    // call 8 / db 1, 2 (a word of locals, two of arguments) / nop / ret, then the helper: `enter 0Ch, 0 / nop` -- DS, the local, SI, DI, the
+    // argument count and the return into the helper below BP
+    const std::vector<std::uint8_t> helper = {0x8C, 0xD8, 0x90, 0x5B, 0x2E, 0x8B, 0x17, 0x43, 0x43, 0x45, 0x55, 0x8B, 0xEC,
+                                              0xFF, 0xD3, 0x59, 0x5D, 0x5B, 0x07, 0x03, 0xE1, 0x06, 0x53, 0xCB};
+    Bytes code = {0xE8, 0x05, 0x00, 0x01, 0x02, 0x90, 0xC3, 0x90};
+    code.insert(code.end(), helper.begin(), helper.end());
+    CB_CHECK(dsc::frame_helper_calls(code) == std::vector<std::int64_t>{0});
+    dsc::frame_helper_calls_as_enter(code);
+    CB_CHECK(Bytes(code.begin(), code.begin() + 5) == (Bytes{0xC8, 0x0C, 0x00, 0x00, 0x90}));
+    CB_CHECK(dsc::frame_helper_calls(Bytes{0xE8, 0x00, 0x00, 0x90, 0x90, 0xC3}).empty());   // a call to anything else stays
+});
+
 CB_TEST("decompile.describe.prologues_and_windows_far_prologue", [] {
     // ret / padding / push bp, mov bp, sp: a function standing after an end
     const dsc::Code16 code = code_of({0xC3, 0x90, 0xCC, 0x55, 0x8B, 0xEC, 0x5D, 0xC3});

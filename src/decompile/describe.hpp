@@ -336,6 +336,12 @@ struct Return {
 };
 // How the function at `off` returns, from its own nearest return instruction (`want` asks for one kind).
 Return returns(const Code16& code, std::int64_t off, std::int64_t limit = 600, std::optional<Distance> want = std::nullopt);
+// Windows 1.x's frame helper (USER's and GDI's FARFRAME): the places in a code segment that call it, each `call helper / db locals, arguments`
+// at the start of a function. frame_helper_calls_as_enter writes each as what it does in the function -- `enter N, 0 / nop`, N the bytes the
+// helper puts below BP (DS, the locals, SI, DI, the argument count and its own return) -- so the decompiler reads a frame, not the two bytes
+// as an instruction. How the function returns (far, twice the second byte) is returns()'s.
+std::vector<std::int64_t> frame_helper_calls(ByteView code);
+void frame_helper_calls_as_enter(Bytes& code);
 
 // Is ins[k] a return that is a jump (the instructions straight before it push exactly what it takes off)?
 bool jump_by_return(const std::vector<Insn>& ins, std::size_t k, const std::set<std::int64_t>& targets = {});

@@ -157,6 +157,35 @@ std::optional<Distance> frame_helper_return(ByteView bytes, std::int64_t at) {
 
 }  // namespace
 
+std::vector<std::int64_t> frame_helper_calls(ByteView code) {
+    std::vector<std::int64_t> out;
+    std::map<std::int64_t, bool> helper;   // target -> is the helper (asked once)
+    const std::int64_t n = static_cast<std::int64_t>(code.size());
+    for (std::int64_t p = 0; p + 5 <= n; ++p) {
+        if (code[static_cast<std::size_t>(p)] != 0xE8) continue;
+        const std::int64_t target = (p + 3 + static_cast<std::int16_t>(code[static_cast<std::size_t>(p) + 1] | (code[static_cast<std::size_t>(p) + 2] << 8))) & 0xFFFF;
+        auto [it, fresh] = helper.try_emplace(target, false);
+        if (fresh) it->second = frame_helper_return(code, target).has_value();
+        if (it->second) {
+            out.push_back(p);
+            p += 4;
+        }
+    }
+    return out;
+}
+
+void frame_helper_calls_as_enter(Bytes& code) {
+    for (const std::int64_t p : frame_helper_calls(code)) {
+        const std::size_t at = static_cast<std::size_t>(p);
+        const std::uint32_t below = 2u + 2u * code[at + 3] + 8u;   // DS, the locals, SI, DI, the argument count, the return into the helper
+        code[at] = 0xC8;   // enter below, 0
+        code[at + 1] = static_cast<std::uint8_t>(below & 0xFF);
+        code[at + 2] = static_cast<std::uint8_t>(below >> 8);
+        code[at + 3] = 0x00;
+        code[at + 4] = 0x90;   // nop
+    }
+}
+
 std::vector<std::int64_t> prologues_after_ends(const Code16& code) {
     std::vector<std::int64_t> out;
     std::int64_t at = 0;
