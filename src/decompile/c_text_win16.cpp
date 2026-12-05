@@ -238,11 +238,12 @@ const std::string kNoL2 = "it has no L2";
 
 // ---- what the module says of a function ----------------------------------------------------------------------------------
 
-std::vector<std::int64_t> ss_store_places(ByteView code, std::int64_t start, std::int64_t end) {
+std::vector<std::int64_t> ss_store_places(ByteView code, std::int64_t start, std::int64_t end, std::string_view reg) {
     std::vector<std::int64_t> places;
     for (const describe::Insn& ins : describe::decode16(w16_slice(code, start, end), start, false)) {
         // `word ptr [bp - <n>], ss`, whole
-        constexpr std::string_view kHead = "word ptr [bp - ", kTail = "], ss";
+        constexpr std::string_view kHead = "word ptr [bp - ";
+        const std::string kTail = "], " + std::string(reg);
         if (ins.mn != "mov" || !ins.op_str.starts_with(kHead) || !ins.op_str.ends_with(kTail) || ins.op_str.size() < kHead.size() + kTail.size()) continue;
         const auto n = w16_number(std::string_view(ins.op_str).substr(kHead.size(), ins.op_str.size() - kHead.size() - kTail.size()));
         if (n) places.push_back(*n + 2);
@@ -269,6 +270,7 @@ ModuleFacts module_facts16(std::optional<ByteView> code, std::int64_t off, std::
         f.exported = is({0x8c, 0xd8, 0x90}) || is({0x1e, 0x58, 0x90});   // mov ax, ds / nop (either encoding)
         f.loadds = dgroup && w16_loads_dgroup(*code, off, *dgroup);
         f.ss_stores = ss_store_places(*code, off, end);
+        f.ds_stores = ss_store_places(*code, off, end, "ds");
     }
     return f;
 }
