@@ -4,7 +4,10 @@
 //  - the runtime's xex::ReadImage (runtime/src/xex.cpp in the folder of the setting xbox360_runtime, the path XAM's data reads take), built with
 //    clang-cl by its runtime/test,
 //    gives the xex engine's basefile of a real XEX at the base its header states, with every resource inside it and the resources the engine lists;
-//  - Xenia's PowerPC instruction tests through XenonRecomp (assembled with the PowerPC binutils, recompiled, built, run): no mismatch.
+//  - Xenia's PowerPC instruction tests through XenonRecomp (assembled with the PowerPC binutils, recompiled, built, run): no mismatch;
+//  - the runtime contract (docs/xbox360/runtime.md, 2.6): a small title made here (formats/xex_test_image.hpp), converted by
+//    recompile-project, built against the runtime of the setting xbox360_runtime and run headless, calls its kernel import and its
+//    main thread returns 42.
 //
 // Names here are file-local to this unity unit: every one starts with `x3r_`.
 #include <algorithm>
@@ -22,6 +25,9 @@
 #include "core/text.hpp"
 #include "formats/command_test_kit.hpp"
 #include "formats/xex.hpp"
+#include "formats/xex_test_image.hpp"
+#include "recompile/command.hpp"
+#include "recompile/x360project.hpp"
 #include "recompile/xenon.hpp"
 #include "formats/xex/src/xex_file.h"   // formats/xex/src: the xex engine's parser
 
@@ -187,4 +193,44 @@ CB_TEST("recompile.x360.xenias_instruction_tests_through_the_pcode_translator", 
     CB_CHECK(result.tested >= 150);
     CB_CHECK(result.translation.translated > 0);
     CB_CHECK(result.mismatches.empty());
+});
+
+// The runtime contract, end to end, with no game: the made-up title converted, built and run. Its entry calls
+// KeQueryPerformanceFrequency through its import stub and returns 42; the runtime traces the import and logs the main thread's exit.
+CB_TEST("recompile.x360.a_made_up_title_builds_and_runs_against_the_runtime", [] {
+    (void)cb::testing::opt_in("CB_SLOW_TESTS", "the slow Xbox 360 recompile tests");
+    namespace xt = cb::formats::xex_test;
+    const cb::config::Config settings = cb::config::Config::load(cb::config::current().main_checkout());
+    const stdfs::path runtime = settings.path("xbox360_runtime").value_or(stdfs::path());
+    if (runtime.empty() || cb::recompile::x360project::runtime_problem(runtime)) {
+        throw cb::testing::Skipped("needs the Xbox 360 runtime (the setting xbox360_runtime)");
+    }
+    cb::fs::ScopedTempDir dir("cb-x360-made-up-title");
+    try {
+        xenon::Xenon(x3r_config(settings, dir.path() / "state")).clang_cl();
+    } catch (const cb::Error& e) {
+        throw cb::testing::Skipped(std::string("needs clang-cl: ") + e.what());
+    }
+    const stdfs::path xex = dir.path() / "in" / "default.xex";
+    stdfs::create_directories(xex.parent_path());
+    cb::fs::write_file(xex, xt::xex());
+    const stdfs::path out = dir.path() / "out";
+    const std::vector<std::string> args = {cb::fs::to_text(xex), "-o", cb::fs::to_text(out), "--name", "madeup", "--build"};
+    const int converted = cb::recompile::command::recompile_project(args, {.config = settings});
+    CB_CHECK_EQ(converted, 0);
+    if (converted != 0) return;
+
+    const stdfs::path game = out / "assets", log = game / "madeup.log";
+    const cb::process::ProcessResult r = cb::process::run({.argv = {cb::fs::to_text(out / "build" / "madeup.exe"), cb::fs::to_text(game)},
+                                                           .cwd = game,
+                                                           .env = {{"CB_HEADLESS", "1"},
+                                                                   {"CB_WATCHDOG", "20"},
+                                                                   {"CB_TRACE_IMPORTS", "KeQueryPerformanceFrequency"}},
+                                                           .timeout = std::chrono::seconds(60)});
+    const std::string text = stdfs::is_regular_file(log) ? cb::fs::read_text(log) : x3r_text(r.out) + x3r_text(r.err);
+    const bool called = text.find("KeQueryPerformanceFrequency") != std::string::npos;
+    const bool returned = text.find(std::format("main thread exited with {:08X}", xt::kReturned)) != std::string::npos;
+    if (!called || !returned) std::cout << text << '\n';
+    CB_CHECK(called);
+    CB_CHECK(returned);
 });

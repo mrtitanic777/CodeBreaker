@@ -87,7 +87,7 @@ version 1 as it stands.
 | Imports | For every import of every module, a function `__imp__<Name>` with the translator's signature `void(PPCContext& ctx, uint8_t* base)`. Arguments arrive in `ctx.r3`..`r10` (`f1`.. for floats), the result goes in `ctx.r3`, exactly as the PowerPC calling convention has it |
 | Names | Taken from the ordinal table (`config/knowledge/xbox360/ordinals.json`: 859 `xboxkrnl.exe` and 1,393 `xam.xex` names). An ordinal with no name is `__imp__<lib>_Ordinal_<n>` |
 | Unimplemented imports | Must still link: the runtime generates a stub that reports the call (today `tools/gen_import_stubs.py`) |
-| Guest memory | The game's 32-bit address space, big-endian, reached from `base`. The game's image is loaded from `assets\default.xex` at run time and must match `imageBase`/`imageSize` |
+| Guest memory | The game's 32-bit address space, big-endian, reached from `base`. Version 1: the game's image is loaded from `assets\default.xex` at run time and must match `imageBase`/`imageSize`. Version 2 reads no XEX (2.5) |
 
 ### 1.3 The run interface (what `--check` reads)
 
@@ -201,12 +201,36 @@ The runtime must start with only the user's game. What it reads from Microsoft's
 
 | Today | With the engine |
 |---|---|
-| Tables read out of the user's `xam.xex` (`kernel::XamImage`) | Clean-room tables in `runtime/tables/`. The user's `xam.xex`, when present, is preferred and checked against them |
+| Tables read out of the user's `xam.xex` (`kernel::XamImage`) | Clean-room tables in `runtime/tables/`, checked against the SDK converter's output where it has them. The runtime reads no XEX, the system's included (2.5) |
 | XUI scenes, skins and fonts from the user's system update | A small own fallback UI (message box, keyboard, sign-in) drawn with own assets |
 | Console keyvault for signing CON saves | Unchanged: optional, user's own, read in place. Without it, saves are written unsigned, as today |
 | Account keys, PIRS key | Kept in the source (decided) |
 
-### 2.5 Tests
+### 2.5 No XEX at run time (contract version 2)
+
+Decided by the owner on 2026-12-04: a port is a native Windows program. It has no XEX loader and never reads an XEX file, the
+game's or the console's. Every game is recompiled. CodeBreaker reads the game's XEX once, when it converts the game, and writes
+everything the runtime needs from it into the project:
+
+| What the runtime reads from `default.xex` today | Where it comes from in version 2 |
+|---|---|
+| The image (data, resources) decoded from the XEX | The image's data, written into the project at conversion (a generated table, or a binary file beside the program: chosen in phase 4 by build speed). The code is C++ already; code bytes are kept only where a game reads its own code as data |
+| Image base and size, entry point, default stack size, title ID, TLS | Fields of `module_info.cpp` |
+| Import records (library, ordinal, slot, thunk) | A generated import table: the slots are filled before the entry point runs; the thunks are C++ calls already |
+| The export table (modules that export) | A generated table |
+| The copy of the XEX header (loader entry, `XexGetModuleHandle`, `XexGetProcedureAddress`, `XexGetModuleSection`) | A loader entry built from `module_info.cpp` with the fields games read |
+| `.pdata` (exception dispatch) | A generated table |
+| The title's other modules (`HostLoader.dll`, ...) | The same, one set per module |
+| The user's `xam.xex` tables | Clean-room tables (2.4) |
+
+`assets\` then holds the game's own data files and no `default.xex`. This changes the code interface (1.2), so it is contract
+version 2. It lands with the runtime's move (phase 4): the private runtime cannot change before then, so CodeBreaker writes
+version-1 projects until the move.
+
+The recompiler's *input* stays the game as it comes (its XEX, package or disc). The tests make a small XEX of their own for that
+input, so they need no game and no Microsoft file; no program a user runs ever reads it.
+
+### 2.6 Tests
 
 | Test | Needs | Runs in |
 |---|---|---|
@@ -217,7 +241,7 @@ The runtime must start with only the user's game. What it reads from Microsoft's
 | XUR / XUI against the SDK's `xui2bin` | the user's SDK | local only |
 | STFS read, write, sign (made-up key) | nothing | the gate |
 | LIVE client against the server | The owner's private server built locally | The owner's machine only, never CI (the server stays private) |
-| Contract test: a synthetic title (CodeBreaker's own PowerPC assembler and XEX writer, no Microsoft code) converted, built and run headless: frames presented, a known import list | nothing | the gate |
+| Contract test: a made-up title (`formats/xex_test_image.hpp`: a PowerPC program and its XEX written byte by byte, no Microsoft code) converted by `recompile-project`, built against the runtime and run headless: it calls its kernel import and its main thread returns 42 (`recompile.x360.a_made_up_title_builds_and_runs_against_the_runtime`) | the runtime, clang-cl | the slow tests (`CB_SLOW_TESTS=1`); the gate once the runtime is in CodeBreaker |
 | Real games (Minecraft, Up, PAC-MAN): frames in 60 s, no new unimplemented imports | The owner's games | The owner's machine, at milestones |
 
 ## 3. The XDK converter
@@ -288,9 +312,9 @@ the SDK's value wins on the user's machine.
 | # | Phase | Proof | Needs |
 |---:|---|---|---|
 | 1 | This design and the licence audit | The owner's review | — |
-| 2 | Contract version 1 in CodeBreaker: `X360_CONTRACT` checked by the generated `CMakeLists.txt`, the contract test on a synthetic title against the owner's private runtime | The gate; Minecraft and Up build unchanged | Partly done 2026-12-04: the version check is in (`x360project::stated_contract`, `runtime_problem`, the generated `CMakeLists.txt`). Still to do: the synthetic title, which needs an XEX writer CodeBreaker does not have yet, and a Minecraft/Up build |
+| 2 | Contract version 1 in CodeBreaker: `X360_CONTRACT` checked by the generated `CMakeLists.txt`, the contract test on a synthetic title against the owner's private runtime | The gate; Minecraft and Up build unchanged | Done 2026-12-04: the version check (`x360project::stated_contract`, `runtime_problem`, the generated `CMakeLists.txt`); the made-up title passes against the owner's private runtime; PAC-MAN Championship Edition converts (6,548 functions), builds and runs on it unchanged |
 | 3 | The converter (`codebreaker xbox sdk-import`) and the clean-room tables | Tables equal on the reference SDK 21256; the runtime's hard-coded offsets checked | — |
-| 4 | Clean-up of the owner's runtime (2.2) in its own folder first, then the move into `src/xbox360/runtime` | All of 2.5; Minecraft, Up, PAC-MAN frames as before | Decided: the whole runtime, both folders |
+| 4 | Clean-up of the owner's runtime (2.2) in its own folder first, then the move into `src/xbox360/runtime`, then contract version 2: no XEX at run time (2.5) | All of 2.6; Minecraft, Up, PAC-MAN frames as before | Decided: the whole runtime, both folders |
 | 5 | Running with nothing of Microsoft's (2.4) | The synthetic title and one real game with no `xam.xex` and no system update | — |
 | 6 | The gaps (2.3), game by game | Each new game's `--check` with no unimplemented import it calls in its first minutes | — |
 | 7 | The LIVE client in public builds: off unless a server is named; it speaks the protocol of the owner's private server | The live client tests against the private server on the owner's machine | The server never ships |
@@ -308,14 +332,15 @@ The owner, 2026-12-04:
    ships, the dashboard parts included.
 3. **The LIVE server stays private, always.** `Dashboard\XboxLIVEServer` never ships, in CodeBreaker or anywhere public. The
    LIVE client ships, off by default; its tests run only on the owner's machine.
+4. **No XEX at run time.** Ports are native x86 programs with no XEX support; every game is recompiled (2.5).
 
 Left to this design's judgement (the owner left these to it):
 
-4. **Key bytes: kept.** The PIRS public key and the Account keys are long public, like the XEX AES keys CodeBreaker already
+5. **Key bytes: kept.** The PIRS public key and the Account keys are long public, like the XEX AES keys CodeBreaker already
    keeps ([the engine page](README.md), "Decided"). They are listed with those keys. No private signing key ships.
-5. **The FFmpeg codebooks: kept under LGPL-2.1+**, as a file of their own with their notice and licence text. Every user builds
+6. **The FFmpeg codebooks: kept under LGPL-2.1+**, as a file of their own with their notice and licence text. Every user builds
    the game from source, which meets the LGPL's relinking terms. Replacing them is optional later work, not a blocker.
-6. **Clang only: accepted for the runtime** for now. The translators' output uses Clang builtins; removing that is the
+7. **Clang only: accepted for the runtime** for now. The translators' output uses Clang builtins; removing that is the
    translators' work ([Recompiler](recompiler.md)), not the runtime's.
-7. **This page lives at `docs/xbox360/runtime.md`** (moved there when phase 2 started), linked from the engine page, so the
+8. **This page lives at `docs/xbox360/runtime.md`** (moved there when phase 2 started), linked from the engine page, so the
    Xbox 360 pages are in one folder.

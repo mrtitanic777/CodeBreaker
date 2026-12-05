@@ -11,6 +11,10 @@ release is made. Each entry lists what a user notices: new commands and lanes, f
   none is version 1, as every runtime so far is. A converted game's `CMakeLists.txt`, and `recompile-project --build` and
   `--check` before they start, stop with a clear message on a runtime for another version. The contract and the plan to ship a
   full runtime are in [docs/xbox360/runtime.md](docs/xbox360/runtime.md).
+- **Xbox 360: a contract test with no game.** The tests write a small Xbox 360 title of their own, byte by byte (a
+  PowerPC program in an XEX: `formats/xex_test_image.hpp`), and the slow test
+  `recompile.x360.a_made_up_title_builds_and_runs_against_the_runtime` converts it, builds it against the runtime and runs it:
+  it calls its kernel import and returns 42. Ports themselves read no XEX; the made-up one is only the recompiler's input.
 
 ## 3.0.0 — 2026-11-28 (refreshed 2026-11-29 and 2026-11-30)
 
