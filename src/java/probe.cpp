@@ -44,7 +44,7 @@ const std::vector<Primitive>& primitives() {
         {"boolean", "bool", {"true", "false"}},
         {"float", "float", {"0.0F", "1.0F", "-1.0F", "0.5F", "-0.5F", "3.14159F", "100.25F", "-1000.75F", "0.001F", "1000000.0F", "-0.0F"}},
         {"double", "double", {"0.0", "1.0", "-1.0", "0.5", "-0.5", "3.14159", "100.25", "-1000.75", "0.001", "1000000.0", "-0.0", "12345.678"}},
-        {"String", "JavaString", {"", "a", "Hello World", "123", "-45", "minecraft", " pad ", "A.B.C", "x=1,y=2", "\xC2\xA7" "cRed"}},
+        {"String", "JavaString", {"", "a", "Hello World", "123", "-45", "example", " pad ", "A.B.C", "x=1,y=2", "\xC2\xA7" "cRed"}},
     };
     return table;
 }

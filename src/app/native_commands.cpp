@@ -105,18 +105,6 @@ std::shared_ptr<base::Corpus> corpus_of(const config::Config& config) {
     return std::make_shared<base::Corpus>(config.products(), base::standard_probes());
 }
 
-// The first word that is not `--corpus` or its name: the command.
-std::string_view command_of(std::span<const std::string> args) {
-    for (std::size_t i = 0; i < args.size(); ++i) {
-        if (args[i] == "--corpus") {
-            ++i;
-            continue;
-        }
-        return args[i];
-    }
-    return {};
-}
-
 toolchain::watcom::OpenWatcom ft_openwatcom_of(const config::Config& config) {
     return toolchain::watcom::OpenWatcom::from_settings(config.text("openwatcom"));
 }

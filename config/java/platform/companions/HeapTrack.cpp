@@ -12,7 +12,7 @@
 // The scan stops at the next 64KB boundary (>= the 64KB-aligned stack base) so it can never over-read.
 // A monitor thread reports every 2.5s: live bytes, leak RATE, and the top callstacks. The tracker uses
 // malloc/free + static tables + Interlocked ONLY (never new) -> no recursion. Map each printed 0x........
-// frame via MinecraftBeta.map; skip the first 1-2 (operator new / _Allocate) to find the game caller.
+// frame via the title's .map file; skip the first 1-2 (operator new / _Allocate) to find the game caller.
 #include "stdafx.h"
 #include "HeapTrack.h"
 #include <cstdlib>
@@ -35,7 +35,7 @@
 #endif
 
 #ifndef HT_CODE_LO
-// TIGHT title CODE bounds from MinecraftBeta.map (.text ends ~0x82587020). Keeping HI just past the
+// TIGHT title CODE bounds from the title's .map file (.text ends ~0x82587020). Keeping HI just past the
 // last function EXCLUDES the RTTI/static-field data that lives right above code (0x82590000, 0x8266xxxx)
 // -- those were the noise words the scan mistook for return addresses and burned backtrace slots on.
 #define HT_CODE_LO 0x82110000u
@@ -220,7 +220,7 @@ void start() {
 	if (InterlockedExchange(&g_started, 1) != 0) return;
 	HANDLE t = CreateThread(NULL, 0, _monitor, NULL, 0, NULL);
 	if (t) CloseHandle(t);
-	DbgPrint("[HEAP] watchdog started (stack-scan backtrace; map the '<- ...' addrs via MinecraftBeta.map)\n");
+	DbgPrint("[HEAP] watchdog started (stack-scan backtrace; map the '<- ...' addrs via the title's .map file)\n");
 }
 
 } // namespace HeapTrack

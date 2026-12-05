@@ -142,7 +142,7 @@ struct TypeProfile {
     // Scalar bytes forced back to unsigned char.
     std::set<ClassField> unsigned_byte_scalar_fields;
     // User-defined C++ VALUE/struct types ('.' access, no heap). EMPTY by default: a Java class is a REFERENCE type
-    // and must be a pointer to be universal + faithful (Minecraft's Vec3D / AxisAlignedBB / MovingObjectPosition are
+    // and must be a pointer to be universal + faithful (for example a program's Vec3D / AxisAlignedBB / MovingObjectPosition are
     // reference types AND pooled -- modelling them as values broke nullable override returns at scale, 742
     // conflicting-return errors on alpha). A profile can opt a genuinely-by-value struct in here.
     NameSet default_value_types;

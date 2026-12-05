@@ -113,7 +113,7 @@ struct Options {
     std::optional<std::filesystem::path> overlay_dir;      // an explicit overlay folder
     std::filesystem::path overlays_root;                   // where the per-project overlay folders live (settings `java_overlays`)
     std::optional<std::filesystem::path> bugfix_ledger;    // where BUGFIX_LEDGER.md is written; none: not regenerated
-    // The options a project claims (its manifest's "options": for the Minecraft project the era to target, and the version the
+    // The options a project claims (its manifest's "options": for example the era to target, and the version the
     // program was decompiled from): they choose the project and its target profile, else the program's own marks do, else the
     // active profile is kept.
     projects::ProjectOptions project_options;

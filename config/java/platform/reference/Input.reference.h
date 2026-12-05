@@ -6,11 +6,11 @@
 // Mouse::getDX()/getDY() / Mouse::isButtonDown(0|1) / Mouse::next()/getEventButton(), so a real
 // backing makes input work. Lives in the Xbox project against the XDK's XInput (xinput.h via xtl.h);
 // it is NOT compiled by the CodeBreaker build (which only syntax-checks the no-op stubs). Grounded in the OLD
-// port's proven inline XInput mapping (Minecraft.cpp:847-884, EntityPlayerSP.cpp:132-152,
+// port's proven inline XInput mapping (Game.cpp:847-884, EntityPlayerSP.cpp:132-152,
 // GuiScreen.cpp:114-172) and docs/xbox360/java-ports.md, "Input".
 //
 // Design: ONE XInput poll per render frame. The platform layer calls Input::poll() once at the top of
-// the game loop body (Minecraft::run, before runTick()). poll() reads XINPUT_STATE(user 0) once, then
+// the game loop body (Game::run, before runTick()). poll() reads XINPUT_STATE(user 0) once, then
 // derives the whole LWJGL key/mouse model from it:
 //   * Right stick   -> Mouse::getDX()/getDY()  (the LIVE look path: EntityRenderer reads
 //                      mouseHelper->updateMouseDelta() -> getDX/getDY every frame, applies the Java
@@ -81,7 +81,7 @@ namespace InputConfig {
 // Keyboard::/Mouse:: which read through it).
 // ---------------------------------------------------------------------------
 namespace Input {
-	// Called ONCE per render frame from the platform layer (Minecraft::run, before runTick()).
+	// Called ONCE per render frame from the platform layer (Game::run, before runTick()).
 	// Reads XInput(0) once and rebuilds the entire virtual keyboard/mouse state + event queues.
 	void poll();
 
@@ -153,7 +153,7 @@ namespace Keyboard {
 	// games reference them in bind tables (RubyDung's Player.KEY_LMETA). [CBJ-BUGFIX key-meta-consts]
 	const int KEY_LMETA = 219, KEY_RMETA = 221, KEY_LWIN = 219, KEY_RWIN = 221, KEY_APPS = 221;
 
-	// lifecycle (called by Minecraft::startGame / shutdown). No-ops on console: poll() owns the device.
+	// lifecycle (called by Game::startGame / shutdown). No-ops on console: poll() owns the device.
 	void create();
 	void destroy();
 	void enableRepeatEvents(bool enable);
@@ -173,7 +173,7 @@ namespace Keyboard {
 // org.lwjgl.input.Mouse — REPLACES runtime.py Mouse.h.
 // getDX/getDY are the LIVE look deltas (right stick). isButtonDown(0|1) are the triggers.
 // getX/getY are a virtual GUI cursor (left stick / d-pad nudges it in menus). next()/getEvent* are
-// the synthesized button-event queue used by GuiScreen::handleMouseInput and Minecraft::runTick.
+// the synthesized button-event queue used by GuiScreen::handleMouseInput and Game::runTick.
 // ---------------------------------------------------------------------------
 namespace Mouse {
 	// lifecycle
@@ -226,7 +226,7 @@ namespace Controllers {
 }
 
 // True only while a container GUI (inventory/chest/furnace/crafting) is open -- set by
-// Minecraft::displayGuiScreen. Gates the LEFT-stick free cursor + Pointer.png icon to those screens.
+// Game::displayGuiScreen. Gates the LEFT-stick free cursor + Pointer.png icon to those screens.
 extern bool g_guiCursorMode;
 
 #endif // INPUT_H

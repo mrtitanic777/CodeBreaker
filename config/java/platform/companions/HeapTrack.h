@@ -8,7 +8,7 @@
 // the main thread wedges on an allocation, the LAST few [HEAP] reports name what ran the heap dry.
 //
 // Turn the printed `0x........` call-site addresses into function names with the linker MAP file
-// (MinecraftBeta.map) or the .pdb -- find the address in the map's "Address" column.
+// (the title's .map file) or the .pdb -- find the address in the map's "Address" column.
 //
 // Toggle with CBJ_HEAPTRACK in HeapTrack.cpp (default OFF) or CBJ_HEAPTRACK=1 in the vcxproj
 // PreprocessorDefinitions. When OFF the whole thing compiles out, the default new/delete are used, and

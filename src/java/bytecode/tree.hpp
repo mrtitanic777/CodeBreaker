@@ -365,7 +365,7 @@ struct RecordComponentNode {
     std::vector<std::pair<std::string, Bytes>> attrs;
 };
 
-// A module-info's Module attribute, kept as read (its names are not remapped: Minecraft has none).
+// A module-info's Module attribute, kept as read (its names are not remapped: the programs read so far have none).
 struct ModuleNode {
     Bytes module_attribute;
 };

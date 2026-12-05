@@ -69,7 +69,7 @@ std::vector<std::filesystem::path> list_libraries(const std::filesystem::path& f
 
 // ---- the sources -----------------------------------------------------------------------------------------------------------
 
-// The .java files of a tree laid out by package: javac's -sourcepath needs net/minecraft/src/X.java where a decompiled tree is often
+// The .java files of a tree laid out by package: javac's -sourcepath needs net/example/src/X.java where a decompiled tree is often
 // flat. Files are copied (the text made valid UTF-8), one per class name (the first of a name wins, in name order). Returns `dest`.
 std::filesystem::path stage_sources(const std::filesystem::path& java_dir, const std::filesystem::path& dest);
 

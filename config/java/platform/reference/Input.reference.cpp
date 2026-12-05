@@ -7,14 +7,14 @@
 //
 // Grounded in the OLD port's proven inline XInput (deadzone 8000, menu step 16384, trigger 40, the
 // button->action table, the static-prev edge detection, and the cross-screen resync that fixes the
-// "button held across a menu close re-fires as a fresh press" bug -- Minecraft.cpp:878-883).
+// "button held across a menu close re-fires as a fresh press" bug -- Game.cpp:878-883).
 
 #include "Input.h"
 #include "Common.h"  // DbgPrintF (one-time controller-source diagnostic)
 #include <cstring>   // memset
 #include <cstdlib>   // abs
 
-// EXTERNAL linkage (NOT in the anon namespace below): set true by Minecraft::displayGuiScreen only when a
+// EXTERNAL linkage (NOT in the anon namespace below): set true by Game::displayGuiScreen only when a
 // container GUI (GuiContainer subclass: inventory/chest/furnace/crafting) is open. Gates the LEFT-stick free
 // cursor + the Pointer.png icon to those screens; every other screen uses the discrete button nav.
 bool g_guiCursorMode = false;
@@ -344,7 +344,7 @@ void poll() {
 		g_dx += rx * InputConfig::LOOK_PIXELS_PER_SECOND * lookDt;
 		g_dy += ry * InputConfig::LOOK_PIXELS_PER_SECOND * lookDt;
 
-		// Triggers -> mouse buttons. STANDARD Minecraft click semantics (Beta and later): mouse button 0 =
+		// Triggers -> mouse buttons. STANDARD Game click semantics (Beta and later): mouse button 0 =
 		// attack/break, button 1 = place/use. RT -> button 0, LT -> button 1 gives the console feel LT=place,
 		// RT=destroy. NOTE: a game with INVERTED clicks (e.g. RubyDung, where button 0 places) needs LT/RT
 		// swapped here to reach the same feel -- that is a per-game input choice, not a converter default.
@@ -359,8 +359,8 @@ void poll() {
 		setKey(Keyboard::KEY_LSHIFT, vR3 != 0);    // R3    -> sneak (right stick click; L3 now toggles the camera)
 		setKey(Keyboard::KEY_E,      vY != 0);     // Y -> inventory. FIXED BUG y-inventory-wrong-key: was KEY_I (Alpha's inventory=23=I); Beta's keyBindInventory is keyCode 18 = E, so Y must send E to open the inventory. NOTE: X is INTENTIONALLY UNMAPPED -- Beta has no separate crafting GUI, so the 360-Layout-1 "Crafting" button does nothing (do NOT mirror Y).
 		setKey(Keyboard::KEY_Q,      vB != 0);     // B     -> drop held item (keyBindDrop = 16 = Q)
-		// START -> open the in-game pause menu. FIXED BUG start-no-pause-menu: Minecraft::runTick opens the pause
-		// menu from a keyboard EVENT (getEventKey()==KEY_ESCAPE at Minecraft.cpp), NOT the key STATE -- so the old
+		// START -> open the in-game pause menu. FIXED BUG start-no-pause-menu: Game::runTick opens the pause
+		// menu from a keyboard EVENT (getEventKey()==KEY_ESCAPE at Game.cpp), NOT the key STATE -- so the old
 		// level `setKey(KEY_ESCAPE, vStart)` flipped isKeyDown but queued no event, and the menu never came up. Push a
 		// one-shot ESCAPE down+up on the RISING edge (edge-triggered so one press = open once), exactly like the L3->F5
 		// toggle below and the GUI-path B/START->ESCAPE close above. (The GUI path handles START while a menu is open.)
@@ -370,7 +370,7 @@ void poll() {
 			pushKeyEvent(Keyboard::KEY_ESCAPE, false, 0);
 		}
 		// BACK -> open TEXT CHAT (multiplayer). FEATURE console-chat: no PC keyboard, so map Back to the chat
-		// keybind's key EVENT (same edge pattern as START->ESCAPE). Minecraft::runTick opens GuiChat when
+		// keybind's key EVENT (same edge pattern as START->ESCAPE). Game::runTick opens GuiChat when
 		// getEventKey()==keyBindChat->keyCode (default KEY_T) AND the world is multiplayer; GuiChat then pops the
 		// system OSK to type the message. Edge-triggered so one press = one open.
 		bool prevBackIG = (g_prevButtons & XINPUT_GAMEPAD_BACK) != 0;
@@ -379,7 +379,7 @@ void poll() {
 			pushKeyEvent(Keyboard::KEY_T, false, 0);
 		}
 		// L3 (click left stick) -> toggle 3rd-person camera, matching the 360 control. Synthesize an F5
-		// key event so Minecraft's existing handler flips gameSettings->thirdPersonView; edge-triggered
+		// key event so Game's existing handler flips gameSettings->thirdPersonView; edge-triggered
 		// (rising edge) so one click = one toggle.
 		bool prevL3 = (g_prevButtons & XINPUT_GAMEPAD_LEFT_THUMB) != 0;
 		if (vL3 && !prevL3) {
@@ -387,7 +387,7 @@ void poll() {
 			pushKeyEvent(Keyboard::KEY_F5, false, 0);
 		}
 
-		// LB/RB -> hotbar scroll (Minecraft::runTick reads getEventDWheel -> changeCurrentItem, where +1
+		// LB/RB -> hotbar scroll (Game::runTick reads getEventDWheel -> changeCurrentItem, where +1
 		// moves the slot LEFT). RB must select the NEXT (right) slot, so RB -> -120, LB -> +120. (Swapped
 		// from the inverted original where RB went left.)
 		bool prevLB = (g_prevButtons & XINPUT_GAMEPAD_LEFT_SHOULDER)  != 0;
@@ -397,7 +397,7 @@ void poll() {
 	} else {
 		// ===================== IN A GUI =====================
 		// CONTAINER GUIs ONLY (inventory/chest/furnace/crafting -> g_guiCursorMode, set by
-		// Minecraft::displayGuiScreen) use a FREE analog cursor on the LEFT stick + D-pad nudge, and
+		// Game::displayGuiScreen) use a FREE analog cursor on the LEFT stick + D-pad nudge, and
 		// EntityRenderer draws the Pointer.png icon. EVERY OTHER screen (main menu / options / pause /
 		// server list / ...) ALSO get the free cursor now (else branch, console-menu-nav) -- the highlight is the cue
 		// the cursor ONLY in inventory/chest/furnace.

@@ -35,6 +35,46 @@ std::vector<ir::JClass> parsed(std::initializer_list<const char*> sources) {
     return out;
 }
 
+// The manifest of the Minecraft project, as the project set reads it from the lane's projects folder.
+std::filesystem::path real_projects() { return cb::testing::data_path("../config/java/projects"); }
+
+std::vector<ir::JClass> manifest_classes(std::initializer_list<const char*> sources) { return parsed(sources); }
+
+CB_TEST("java.minecraft.package.reads_the_real_manifest", [] {
+    const pr::ProjectSet set(real_projects());
+    CB_CHECK_EQ(set.manifests().size(), std::size_t{1});
+    const pr::Manifest& m = set.manifests()[0];
+    CB_CHECK_EQ(m.name, "minecraft");
+    CB_CHECK((m.packages == std::vector<std::string>{"net.minecraft", "com.mojang"}));
+    CB_CHECK((m.classes == std::vector<std::string>{"Minecraft", "MinecraftApplet", "MinecraftServer", "RubyDung"}));
+    CB_CHECK((m.options == std::vector<std::string>{"edition", "mc_version"}));
+    CB_CHECK((m.profile_prefixes == std::vector<std::string>{"minecraft_"}));
+    CB_CHECK(m.description.starts_with("Minecraft, RubyDung to release"));
+});
+
+CB_TEST("java.minecraft.package.the_manifest_claims_the_program", [] {
+    const pr::ProjectSet set(real_projects());
+    const pr::Manifest& m = set.manifests()[0];
+    CB_CHECK(pr::matches(m, manifest_classes({"package net.minecraft.src;\npublic class Block { }"})));
+    CB_CHECK(pr::matches(m, manifest_classes({"package a;\npublic class A { }", "package com.mojang.nbt;\npublic class B { }"})));
+    CB_CHECK(pr::matches(m, manifest_classes({"public class RubyDung { }"})));   // by name, in no package
+    CB_CHECK(!pr::matches(m, manifest_classes({"package org.apache;\npublic class Block { }"})));
+    const auto mc = manifest_classes({"package net.minecraft.src;\npublic class Block { }"});
+    const auto other = manifest_classes({"package org.apache;\npublic class Thing { }"});
+    CB_CHECK_EQ(set.choose(other), "generic");
+    CB_CHECK_EQ(set.choose(mc), "minecraft");                                      // by the program's marks
+    CB_CHECK_EQ(set.choose(other, "", {{"edition", "alpha"}}), "minecraft");       // by a claimed option
+    CB_CHECK_EQ(set.choose(other, "", {{"mc_version", "1.2"}}), "minecraft");
+    CB_CHECK_EQ(set.for_profile("minecraft_alpha").value_or("-"), "minecraft");
+    CB_CHECK(!set.for_profile("minecraft"));   // the prefix is `minecraft_`
+});
+
+CB_TEST("java.minecraft.package.the_project_has_a_platform_layer_of_its_own", [] {
+    const mc::Minecraft m({}, "layer");
+    CB_CHECK(m.platform_folder() == std::filesystem::path("layer"));
+    CB_CHECK(cb::java::projects::Project().platform_folder().empty());   // the generic project has none
+});
+
 CB_TEST("java.minecraft.package.registers_the_seven_era_profiles", [] {
     cb::java::profiles::ProfileSet set;
     mc::register_profiles(set);

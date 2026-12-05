@@ -134,7 +134,7 @@ bool Save360_Init() {
 	memset(&data, 0, sizeof(data));
 	data.DeviceID       = deviceId;
 	data.dwContentType  = XCONTENTTYPE_SAVEDGAME;
-	wcscpy(data.szDisplayName, L"Minecraft");     // shown in the console's memory/save UI
+	wcscpy(data.szDisplayName, L"Game");     // shown in the console's memory/save UI
 	strcpy(data.szFileName,    "LOGANCRAFT");     // STFS container file name (ASCII, <=42)
 
 	DWORD disposition = 0;

@@ -10,7 +10,7 @@
 // none of its code. With no match the conversion is `generic`: no project, no profile data beyond the empty defaults.
 //
 //     ProjectSet projects("java/projects");                       // reads the manifests
-//     projects.add("minecraft", std::make_unique<Minecraft>());   // the projects this build has
+//     projects.add("game", std::make_unique<Game>());   // the projects this build has
 //     Project& p = projects.project(projects.choose(classes, "", {{"edition", "alpha"}}));
 //
 // A ProjectSet is an ordinary object (what the old module kept in globals is now its members): it is not shared between
@@ -43,7 +43,7 @@ struct Patched {
     std::any detail;
 };
 
-// The convert options a conversion was given, by name ("edition", "mc_version" ...): the names are the ones a project's
+// The convert options a conversion was given, by name ("edition", "version" ...): the names are the ones a project's
 // manifest lists under "options"; an option is "given" when its value is not empty. The core reads no name itself.
 using ProjectOptions = std::map<std::string, std::string, std::less<>>;
 
@@ -60,6 +60,10 @@ public:
     std::map<std::uint32_t, std::uint32_t> char_map;
     // calls whose arguments map ids/names to classes (reflection): patterns for the reflection pass
     std::vector<std::string> registrars{R"(register\w*)"};
+
+    // The platform folder of this project's own layer (`<lane>/projects/<name>/platform`): references, companions and a wording.txt laid over the generic
+    // platform layer for a conversion of this project, and for no other. Empty: it has none.
+    virtual std::filesystem::path platform_folder() const { return {}; }
 
     // The target-profile name for this conversion, or none to keep the active one. UsageError for an option the project does
     // not take (the generic one takes none).

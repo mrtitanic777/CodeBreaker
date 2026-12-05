@@ -24,6 +24,8 @@
 #include "java/projects/minecraft/raycast.hpp"
 #include "java/projects/minecraft/render_fix.hpp"
 #include "java/projects/minecraft/sound_fix.hpp"
+#include "java/projects/wording.hpp"
+#include "java/textutil.hpp"
 
 namespace cb::java::projects::minecraft {
 
@@ -47,7 +49,8 @@ void register_profiles(java::profiles::ProfileSet& set) {
     }
 }
 
-Minecraft::Minecraft(std::filesystem::path reference_dir) : reference_dir_(std::move(reference_dir)) {
+Minecraft::Minecraft(std::filesystem::path reference_dir, std::filesystem::path platform_folder)
+    : reference_dir_(std::move(reference_dir)), platform_folder_(std::move(platform_folder)) {
     name = "minecraft";
     char_map = {{0x2302, 127}};   // U+2302 (house): the font's tile 127, its CP437 byte
     // The calls whose arguments map ids or names to classes: EntityList, Packet, TileEntity.
@@ -162,8 +165,15 @@ void Minecraft::reports(const std::filesystem::path& java_dir, const std::filesy
     // platform-layer coverage against the Alpha reference layer
     platform_coverage::WriteOptions options;
     if (!reference_dir_.empty() && std::filesystem::is_directory(reference_dir_)) options.reference_dir = reference_dir_;
+    if (!platform_folder_.empty()) options.more_reference_dirs.push_back(platform_folder_ / "reference");   // the references of this project's own layer
     options.runtime_files.insert(runtime_files.begin(), runtime_files.end());
     const platform_coverage::Written coverage = platform_coverage::write_report(out_dir, options);
+    // the report is made from generic notes; this project's own words go in (the same as in the platform layer's files)
+    if (!platform_folder_.empty()) {
+        const std::string generic = textutil::read_text(coverage.path);
+        const std::string worded = Wording::read(platform_folder_ / "wording.txt").apply(generic);
+        if (worded != generic) textutil::write_text(coverage.path, worded);
+    }
     progress(std::format("[platform] coverage report written to {}", fs::to_text(coverage.path)));
 }
 

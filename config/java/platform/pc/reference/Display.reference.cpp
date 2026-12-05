@@ -13,7 +13,7 @@ namespace {
 	SDL_Window* g_win = 0;
 	SDL_GLContext g_ctx = 0;
 	DisplayMode g_mode(854, 480);
-	std::string g_title = "Minecraft";
+	std::string g_title = "Game";
 	bool g_close = false;
 	bool g_active = true;
 	bool g_full = false;

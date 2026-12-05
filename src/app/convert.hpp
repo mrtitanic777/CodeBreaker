@@ -1,5 +1,5 @@
 // app/convert.hpp -- the conversion pipeline behind the CodeBreaker window and `codebreaker convert`: one file in (or a Java game's folder: a
-// Minecraft workspace, a decompiled game, a Java source tree), a folder of source code out.
+// project workspace, a decompiled game, a Java source tree), a folder of source code out.
 //
 //     convert::Request request{.input = "game.gb", .converted_root = "Converted"};
 //     convert::Outcome done = convert::convert(request, convert::standard_planner(config), report, cancel);

@@ -16,6 +16,7 @@
 #include "core/text.hpp"
 #include "formats/powerpc_image.hpp"
 #include "symbols/name_data.hpp"
+#include "symbols/knowledge_tables.hpp"
 
 namespace cb::decompile::environment {
 
@@ -294,7 +295,7 @@ struct CorpusEnvironment::Impl {
         }
         std::optional<dsc::Declared> declared(std::string_view name) override {
             if (owner_.s.knowledge == nullptr) return std::nullopt;
-            return dsc::declared_of(owner_.s.knowledge->prototype("win64", name));
+            return dsc::declared_of(symbols::prototype(*owner_.s.knowledge, "win64", name));
         }
         std::optional<std::string> import_name(std::string_view module, std::uint32_t ordinal) override {
             return owner_.s.ordinals.identifier(module, ordinal);
@@ -465,10 +466,10 @@ struct KnowledgeParts {
     knowledge::Knowledge* base;
 
     KnowledgeParts(const base::Corpus& corpus, knowledge::Knowledge& kb)
-        : win32(kb.win32_memory()),
-          win16(kb.win16_memory(win16_scope(corpus))),
+        : win32(symbols::win32_memory(kb)),
+          win16(symbols::win16_memory(kb, win16_scope(corpus))),
           modules(std::make_shared<CorpusModules>(corpus)),
-          ordinals(*modules, shipped_tables(kb), [&kb](std::string_view name) { return kb.spelling(name); }),
+          ordinals(*modules, shipped_tables(kb), [&kb](std::string_view name) { return symbols::spelling(kb, name); }),
           drivers(driver_table(kb)),
           base(&kb) {}
 };

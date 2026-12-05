@@ -4,7 +4,7 @@
 // Wraps XShowKeyboardUI (the system virtual keyboard) so converted Gui screens with text fields
 // (e.g. the multiplayer server-address field) can take controller text input -- there is no PC
 // keyboard on the console. Async: show() pops the overlay, poll() once per tick returns true when
-// the user finishes. Pattern ported from Minecraft.Client GuiNameLevel.
+// the user finishes. Pattern ported from Game.Client GuiNameLevel.
 // =============================================================================================
 #include <string>
 

@@ -22,7 +22,7 @@ namespace cb::java::production {
 
 // The JDK's java, as the settings and the environment give it.
 std::optional<std::filesystem::path> find_java(const cb::config::Config& config);
-// The tools the front end runs javac with. `javac` is empty when no JDK was found. `libraries` are the program's own jars (a Minecraft workspace's
+// The tools the front end runs javac with. `javac` is empty when no JDK was found. `libraries` are the program's own jars (a project workspace's
 // libraries/), on the classpath after the ones of setting java_libs.
 frontend::DumpTools dump_tools(const cb::config::Config& config, const JavaData& data, const std::vector<std::filesystem::path>& libraries = {});
 // The transpiler over `data`, with that front end (the tools are looked for when a conversion asks for them).

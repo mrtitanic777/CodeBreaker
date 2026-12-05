@@ -30,6 +30,7 @@
 #include "verify/lanes/win16.hpp"
 #include "verify/lanes/win32.hpp"
 #include "verify/lanes/win64.hpp"
+#include "symbols/knowledge_tables.hpp"
 
 namespace cb::engine {
 
@@ -188,7 +189,7 @@ std::shared_ptr<const verify::lanes::Kind> LaneKit::win32_lane() {
     base::Corpus& corpus = *i.corpus;
     services.tracer.resolve = [&corpus](std::string_view name) { return corpus.resolve(name); };
     services.tracer.prototype = [&kb](std::string_view name) -> std::optional<symbols::prototypes::Prototype> {
-        const symbols::prototypes::Prototype* p = kb.prototype("win32", name);
+        const symbols::prototypes::Prototype* p = symbols::prototype(kb, "win32", name);
         return p != nullptr ? std::optional<symbols::prototypes::Prototype>(*p) : std::nullopt;
     };
     services.import_argc = [&sizes](std::string_view dll, std::string_view name) {

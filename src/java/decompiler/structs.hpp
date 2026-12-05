@@ -4,7 +4,7 @@
 //
 //     StructContext ctx;
 //     ctx.add_space("game.jar", /*own=*/true);                  // every class of the jar
-//     const StructClass* c = ctx.get_class("net/minecraft/client/Minecraft");
+//     const StructClass* c = ctx.get_class("net/example/client/Game");
 //     const StructMethod* run = c->get_method("run", "()V");     // its code: run->code()
 //
 // Ported from Fernflower (de.fernflower.struct: StructMember, StructField, StructMethod, StructClass, StructContext, ContextUnit's loading),

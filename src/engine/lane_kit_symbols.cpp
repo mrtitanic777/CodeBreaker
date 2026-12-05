@@ -28,6 +28,7 @@
 #include "source/readable.hpp"
 #include "toolchain/watcom.hpp"
 #include "symbols/runtime_library.hpp"
+#include "symbols/knowledge_tables.hpp"
 
 namespace cb::engine::kit_detail {
 
@@ -55,7 +56,7 @@ public:
         return widen(sizes_.stack_bytes(module_stem, api));
     }
     std::optional<std::int64_t> declared_argument_bytes(std::string_view name) override { return widen(sizes_.header_bytes(name)); }
-    std::optional<decompile::describe::Declared> declared(std::string_view name) override { return decompile::describe::declared_of(kb_.prototype("win64", name)); }
+    std::optional<decompile::describe::Declared> declared(std::string_view name) override { return decompile::describe::declared_of(symbols::prototype(kb_, "win64", name)); }
     std::optional<std::string> constant16(std::string_view function, std::size_t index, std::size_t count, std::int64_t value) override {
         // (the families of the readable pass are by the Win32 prototype's parameter names: the one at the same place, where it has as many)
         const source::readable::Sdk& s = sdk();
@@ -68,8 +69,8 @@ public:
         // the headers that name their functions' results: lzexpand.h's errors (negative)
         static const std::map<std::string, std::string, std::less<>> kResults = {{"lzexpand.h", "LZERROR_"}};
         if (value >= 0) return std::nullopt;
-        const symbols::prototypes::Prototype* p = kb_.prototype("win16", function);
-        if (p == nullptr) p = kb_.prototype("win16", kb_.spelling(function));
+        const symbols::prototypes::Prototype* p = symbols::prototype(kb_, "win16", function);
+        if (p == nullptr) p = symbols::prototype(kb_, "win16", symbols::spelling(kb_, function));
         if (p == nullptr) return std::nullopt;
         const auto prefix = kResults.find(text::lower(p->header));
         if (prefix == kResults.end()) return std::nullopt;
@@ -79,7 +80,7 @@ public:
         return std::nullopt;
     }
     std::optional<decompile::describe::Declared> declared16(std::string_view name) override {
-        const symbols::prototypes::Prototype* p = kb_.prototype("win16", name);
+        const symbols::prototypes::Prototype* p = symbols::prototype(kb_, "win16", name);
         return p != nullptr && p->convention == "stdcall" ? decompile::describe::declared_of(p) : std::nullopt;
     }
     std::optional<std::string> import_name(std::string_view module, std::uint32_t ordinal) override {
@@ -91,7 +92,7 @@ public:
         if (names == nullptr) return std::nullopt;
         const knowledge::Value* name = names->get(std::to_string(ordinal));
         if (name == nullptr || name->text() == nullptr) return std::nullopt;
-        const std::string spelled = kb_.spelling(*name->text());
+        const std::string spelled = symbols::spelling(kb_, *name->text());
         return is_identifier(spelled) ? std::optional<std::string>(spelled) : std::nullopt;
     }
     std::optional<std::string> export_name(std::string_view module, std::uint32_t ordinal) override {
@@ -101,7 +102,7 @@ public:
             modules_ = std::make_shared<decompile::environment::CorpusModules>(corpus_);
             knowledge::Knowledge& base = kb_;
             ordinals_ = std::make_unique<symbols::ordinals::Ordinals>(*modules_, decompile::environment::shipped_tables(base),
-                                                                      [&base](std::string_view name) { return base.spelling(name); });
+                                                                      [&base](std::string_view name) { return symbols::spelling(base, name); });
         }
         return ordinals_->identifier(module, ordinal);
     }
@@ -131,7 +132,7 @@ public:
 private:
     const source::readable::Sdk& sdk() {
         std::lock_guard hold(sdk_lock_);
-        if (!sdk_) sdk_ = std::make_unique<source::readable::Sdk>(source::readable::Sdk::read(folders_, kb_.prototypes()));
+        if (!sdk_) sdk_ = std::make_unique<source::readable::Sdk>(source::readable::Sdk::read(folders_, symbols::prototypes_of(kb_)));
         return *sdk_;
     }
     symbols::prototypes::HeaderFolders folders_;
@@ -202,7 +203,7 @@ struct KitEnvironment::Impl {
             ppc_modules = std::make_shared<decompile::environment::CorpusModules>(corpus);
             knowledge::Knowledge& base = kb;
             ppc_ordinals = std::make_unique<symbols::ordinals::Ordinals>(*ppc_modules, decompile::environment::shipped_tables(base),
-                                                                         [&base](std::string_view name) { return base.spelling(name); });
+                                                                         [&base](std::string_view name) { return symbols::spelling(base, name); });
             naming::names::Namer::Services services{corpus, *ppc_ordinals, nullptr};
             services.powerpc = [this](const stdfs::path& module) -> std::optional<symbols::names::PowerPcNames> {
                 const std::shared_ptr<const formats::powerpc_image::Image> image = ppc_image(module);   // (ppc_lock is not held when the namer asks)
@@ -314,7 +315,7 @@ std::map<decompile::decompiler::Va, decompile::decompiler::LibraryFunction> KitE
     std::sort(image.function_starts.begin(), image.function_starts.end());
     std::map<decompile::decompiler::Va, decompile::decompiler::LibraryFunction> out;
     std::lock_guard hold(impl_->lock);
-    if (!impl_->signatures16) impl_->signatures16 = symbols::runtime_library::SignatureTable::from_rows(impl_->kb.signatures("win16"));
+    if (!impl_->signatures16) impl_->signatures16 = symbols::runtime_library::SignatureTable::from_rows(symbols::signatures(impl_->kb, "win16"));
     for (const auto& [offset, found] : symbols::runtime_library::identify_dos(*impl_->signatures16, image)) out[base + offset] = {found.name, found.library, found.bytes};
     return out;
 }
@@ -370,7 +371,7 @@ std::map<decompile::decompiler::Va, decompile::decompiler::LibraryFunction> KitE
         }
         if (image.header().machine != formats::pe::kMachineX64) return out;
         std::lock_guard hold(impl_->lock);
-        if (!impl_->signatures64) impl_->signatures64 = symbols::runtime_library::SignatureTable::from_rows(impl_->kb.signatures("win64"));
+        if (!impl_->signatures64) impl_->signatures64 = symbols::runtime_library::SignatureTable::from_rows(symbols::signatures(impl_->kb, "win64"));
         for (const auto& [va, found] : naming::identify::identify_x64(image, aa::stem(fs::to_text(module.filename())), *impl_->signatures64))
             out[static_cast<decompile::decompiler::Va>(va)] = {found.name, found.library, found.bytes};
     } catch (const Error&) {   // (a module that does not read as a PE has nothing identified)
@@ -405,7 +406,7 @@ std::map<std::string, std::pair<std::string, std::string>> KitEnvironment::ident
                 m.entries.push_back({static_cast<std::uint16_t>(e.ordinal), e.segment, e.offset});
             }
             std::lock_guard hold(impl_->lock);
-            if (!impl_->signatures16) impl_->signatures16 = symbols::runtime_library::SignatureTable::from_rows(impl_->kb.signatures("win16"));
+            if (!impl_->signatures16) impl_->signatures16 = symbols::runtime_library::SignatureTable::from_rows(symbols::signatures(impl_->kb, "win16"));
             for (const auto& [at, found] : symbols::runtime_library::identify_ne(*impl_->signatures16, m)) out[std::format("{}:{:04x}", at.segment, at.offset)] = {found.name, found.library};
         } catch (const Error&) {   // (a module that does not read as an NE has nothing identified)
             out.clear();
@@ -428,7 +429,7 @@ std::map<std::string, std::pair<std::string, std::string>> KitEnvironment::ident
         m.flat_thunk = build::flat_thunk::classify(module).subtype == build::flat_thunk::Subtype::FlatThunk;
         for (const formats::pe::Import& imported : carve.image().imports()) m.import_slots[imported.slot_va] = imported.name;
         std::lock_guard hold(impl_->lock);
-        if (!impl_->signatures) impl_->signatures = symbols::runtime_library::SignatureTable::from_rows(impl_->kb.signatures("win32"));
+        if (!impl_->signatures) impl_->signatures = symbols::runtime_library::SignatureTable::from_rows(symbols::signatures(impl_->kb, "win32"));
         platforms::DecoderSet decoders;
         for (const auto& [va, found] : symbols::runtime_library::identify_pe(*impl_->signatures, m, decoders)) out[std::format("{:x}", va)] = {found.name, found.library};
     } catch (const Error&) {   // (a module that does not read as a PE has nothing identified)

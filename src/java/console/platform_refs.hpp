@@ -3,8 +3,8 @@
 // The converter normally emits SYMBOL-ONLY stubs for the platform subsystems (GL11, Audio, Input, Socket, ...). With
 // the platform layer on, this module emits the REAL, hand-written implementations from
 // `config/java/platform/reference/*.reference.{h,cpp}` in their place -- the GL->D3D9 emulator, XACT audio, XInput, XNet
-// socket, etc., already proven on the Alpha port. The GL/platform API is version-independent, so these are directly
-// reusable; platform_coverage reports the small per-version delta (the MISSING symbols) that still needs hand-filling.
+// socket, etc., already proven on a real port. The GL/platform API is version-independent, so these are directly
+// reusable; a project's platform_coverage reports the small per-version delta (the MISSING symbols) that still needs hand-filling.
 //
 // This is what makes the port NOT blind: the converter ships the reference code AND knows (via platform_coverage)
 // exactly which symbols each version's game code needs that the reference doesn't yet provide -- instead of
@@ -12,8 +12,9 @@
 //
 // Caveat: a reference `.cpp` links against companion platform files that are NOT in the reference set (stdafx.h,
 // Common.h, and the classes a program family's references expect) -- bundled in `config/java/platform/companions/` (next to the reference folder)
-// and, for the classes of one program family, in `config/java/projects/<project>/platform/companions/` with that project. emit_references() emits
-// them all (by file name) and writes a PLATFORM_LAYER.md listing what landed.
+// and, for the classes of one program family, in `config/java/projects/<project>/platform/companions/` with that project. A project's platform
+// folder has the same layout as the generic one (`reference`, `companions`, `pc/reference` ...) and is laid over it for a conversion of that
+// project only (EmitOptions::projects). emit_references() emits them all (by file name) and writes a PLATFORM_LAYER.md listing what landed.
 //
 // The module also generates the title's entry point (Main.cpp) from the game's detected main class.
 #pragma once
@@ -28,6 +29,7 @@
 #include <vector>
 
 #include "java/ir.hpp"
+#include "java/projects/wording.hpp"
 
 namespace cb::java::console::platform_refs {
 
@@ -53,18 +55,15 @@ const std::set<std::string, std::less<>>& reference_skip();
 std::set<std::string> available_references(const std::filesystem::path& reference_dir);
 
 // The game's entry class: the one declaring `public static void main(String[])`. Detection-driven -- no hardcoded game
-// name -- so the generic entry point can invoke whatever main class the converted game actually has (RubyDung,
-// Minecraft, anything).
+// name -- so the generic entry point can invoke whatever main class the converted game actually has.
 std::optional<std::string> detect_main_class(std::span<const ir::JClass> classes);
 
-// The game's shell class when it has NO `static main` but IS a Runnable started on a thread (Indev/Infdev: `Minecraft
-// implements Runnable`, constructed by the applet and run() on a thread), or nullptr.
+// The game's shell class when it has NO `static main` but IS a Runnable started on a thread (a shell class that implements
+// Runnable, constructed by an applet and run() on a thread), or nullptr.
 //
 // Detection-driven, no hardcoded game name: the shell is a CONCRETE, TOP-LEVEL (no superclass) class that implements
-// Runnable and declares run(). This is deliberately narrow so it does NOT fire for Alpha/Beta -- there `Minecraft` is
-// ABSTRACT (the concrete `MinecraftImpl` has a parent), so both fail the concrete+top-level test and the Beta-specific
-// Main.reference.cpp path is kept. A UI Runnable (Indev's GuiLoadLevel extends GuiScreen) is excluded by the
-// no-superclass test. Answers nullptr when more than one class qualifies.
+// Runnable and declares run() -- or an abstract one with exactly one concrete subclass, which is then the shell. A UI Runnable that
+// extends a screen class is excluded by the no-superclass test. Answers nullptr when more than one class qualifies.
 const ir::JClass* detect_runnable_game_class(std::span<const ir::JClass> classes);
 
 // The GENERIC Xbox 360 entry point, generated from the detected main class. It runs ordered static init then hands
@@ -84,7 +83,7 @@ std::string generate_pc_entry_point(std::string_view main_class);
 // `canvas`: a Canvas parameter gets `new Canvas()` (the PC entry: the canvas is the SDL window), not NULL.
 std::string runnable_ctor_args(const ir::JClass& cls, bool canvas = false);
 
-// The 360 entry point for a Runnable game shell with no static main (Indev): run ordered static init, construct the
+// The 360 entry point for a Runnable game shell with no static main: run ordered static init, construct the
 // shell (NULL AWT args + display size), then call its Runnable run() -- the same thing the Java applet's thread does.
 std::string generate_runnable_entry_point(const ir::JClass& cls);
 // The PC entry for such a shell: ordered static init, the shell made with NULL AWT args and the window's size (854x480
@@ -102,7 +101,7 @@ struct Audit {
     std::set<std::string> complete;    // bases with a .reference.h
     std::vector<std::string> orphans;  // sorted .cpp-only bases (not Main, not *.ext, not covered by a companion)
 };
-Audit audit_references(const std::filesystem::path& reference_dir);
+Audit audit_references(const std::filesystem::path& reference_dir, std::span<const std::filesystem::path> projects = {});
 
 // After emission, confirm each reference base's tree X.h actually carries the PLATFORM REFERENCE banner -- the stub
 // was REALLY replaced, not silently left as the no-op. Returns the bases that did NOT integrate (empty: every
@@ -123,20 +122,28 @@ std::map<std::string, std::filesystem::path> reference_sources(const std::filesy
 
 struct EmitOptions {
     // Names the CONVERTED game defines itself. A platform reference/companion whose base collides with one of these
-    // is SKIPPED: the game's own converted class wins (RubyDung defines Textures/Tesselator/Vertex, so a Beta
-    // Textures/Tesselator is never emitted over them -- that was the C2039 genId / Textures.ext mismatch). The
+    // is SKIPPED: the game's own converted class wins (a game that defines Textures/Tesselator/Vertex itself never gets a
+    // platform Textures/Tesselator emitted over them -- that was the C2039 genId / Textures.ext mismatch). The
     // agnostic platform layer only provides the API surface the game IMPORTS but does not define.
     std::set<std::string> game_classes;
     // If given, the entry point is GENERATED generically to call <main_class>::main(...), instead of the
-    // Beta-specific Main.reference.cpp.
+    // the `Main.reference.cpp` of the platform layer (a project's), when it has one.
     std::optional<std::string> main_class;
     // A concrete Runnable shell with no static main (see detect_runnable_game_class); used when there is no main class.
     const ir::JClass* runnable_game = nullptr;
     std::span<const ir::JClass> classes;   // the program's classes (the PC Runnable entry reads the session class's constructors)
     Platform platform = Platform::Xbox360;
     std::vector<Layer> layers;   // folders laid over the reference folder (see Layer)
+    // The platform folders of the project chosen for this conversion (`<lane>/projects/<name>/platform`; none for a program no project claims). Each has the
+    // layout of the generic platform folder; its `reference` (and `pc/reference` ...) is laid over the generic one, its `companions` is emitted with it.
+    std::vector<std::filesystem::path> projects;
+    java::projects::Wording wording;   // the project's words for the generic text (see projects/wording.hpp), applied to every file written from a reference or companion
     std::string label;           // the banner's name for the layer ("PC (SDL2 + Direct3D 9)"); empty: the platform's
 };
+
+// The layers a conversion reads, in order: each project's own counterpart of `reference_dir` (laid over it), then every layer of `options`
+// followed by the project folders' counterparts of that layer (with the same names taken). With no project: the layers of `options`.
+std::vector<Layer> layers_of(const std::filesystem::path& reference_dir, const EmitOptions& options);
 
 struct Emitted {
     std::set<std::string> bases;                // the base names emitted (references, companions, Main)

@@ -14,6 +14,7 @@
 #include "source/module_writer.hpp"
 #include "naming/ordinal_collect.hpp"
 #include "symbols/prototypes.hpp"
+#include "symbols/knowledge_tables.hpp"
 
 namespace cb::naming {
 
@@ -63,7 +64,7 @@ const symbols::ordinals::Ordinals& Workbench::ordinals() {
         if (!parts_->modules) parts_->modules = std::make_shared<decompile::environment::CorpusModules>(*environment_.corpus);
         knowledge::Knowledge& kb = knowledge();
         parts_->ordinals = std::make_unique<symbols::ordinals::Ordinals>(*parts_->modules, decompile::environment::shipped_tables(kb),
-                                                                [&kb](std::string_view name) { return kb.spelling(name); });
+                                                                [&kb](std::string_view name) { return symbols::spelling(kb, name); });
     }
     return *parts_->ordinals;
 }

@@ -259,6 +259,8 @@ struct AsC {
 
 // ---- the decompiler -----------------------------------------------------------------------------------------------------
 
+struct AsCParts;   // what the steps of Decompiler::as_c make between them (decompiler_lanes.cpp)
+
 class Decompiler final : public c_text::Services {
 public:
     explicit Decompiler(Context context);
@@ -379,6 +381,19 @@ private:
     // A PE module described to the native program (a PowerPC image with what its reader says of it).
     describe::PeDescription describe_module(const std::filesystem::path& module, const formats::pe::Image& image, std::span<const Va> starts,
                                             const std::filesystem::path& outdir);
+
+    // ---- the steps of as_c (decompiler_lanes.cpp): each kind of executable writes its functions into the parts, the last step makes the text and files
+    void as_c_ne(AsCParts& parts, const std::filesystem::path& module);
+    bool as_c_x86_cpp(AsCParts& parts, const std::filesystem::path& module, const formats::pe::Image& image);
+    void as_c_x86(AsCParts& parts, const std::filesystem::path& module);
+    void as_c_x64(AsCParts& parts, const std::filesystem::path& module, const formats::pe::Image& image);
+    void as_c_x64_called(const std::filesystem::path& module, const formats::pe::Image& image, const std::vector<Va>& starts,
+                         const std::map<Va, LibraryFunction>& identified, const std::string& stem, describe::PeDescription& d, Run& r);
+    void as_c_ppc(AsCParts& parts, const std::filesystem::path& module, const formats::pe::Image& image);
+    void as_c_nes(AsCParts& parts, const std::filesystem::path& module);
+    void as_c_le(AsCParts& parts, const std::filesystem::path& module);
+    void as_c_dos(AsCParts& parts, const std::filesystem::path& module);
+    AsC as_c_finish(AsCParts& parts, const std::filesystem::path& module);
 
     Context context_;
     std::shared_ptr<Arena> arena_ = std::make_shared<Arena>();

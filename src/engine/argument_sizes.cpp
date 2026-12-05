@@ -17,6 +17,7 @@
 #include "platforms/decoder.hpp"
 #include "symbols/api_arguments.hpp"
 #include "symbols/runtime_library.hpp"
+#include "symbols/knowledge_tables.hpp"
 
 namespace cb::engine {
 
@@ -162,14 +163,14 @@ struct ArgumentSizes::Impl {
     std::map<stdfs::path, std::vector<std::uint64_t>> stubs;
 
     aa::Win32Memory& m32() {
-        if (!memory32) memory32 = kb.win32_memory();
+        if (!memory32) memory32 = symbols::win32_memory(kb);
         return *memory32;
     }
     aa::Win16Memory& m16() {
         if (!memory16) {
             // One table per product, and per way of reading it: USER.171 is not the same function in every Windows.
             const std::string scope = corpus.current() + ":" + kit_lower(fs::to_text(corpus.root()));
-            memory16 = kb.win16_memory(scope);
+            memory16 = symbols::win16_memory(kb, scope);
         }
         return *memory16;
     }

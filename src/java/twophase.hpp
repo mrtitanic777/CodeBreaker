@@ -2,7 +2,7 @@
 //
 // Java dispatches a virtual call made inside a constructor to the most-derived override, even though the subclass's
 // own constructor has not run yet. C++ does not: while a base constructor runs, the object IS a base, so the call
-// reaches the base's version. Minecraft relies on the Java rule in a few hierarchies -- Block's constructor reads
+// reaches the base's version. Programs rely on the Java rule in a few hierarchies -- Block's constructor reads
 // isOpaqueCube() into opaqueCubeLookup (every transparent block came out opaque: wrong light and culling), Entity's
 // calls entityInit(), World's createChunkProvider() -- so a plain C++ constructor gets them wrong.
 //

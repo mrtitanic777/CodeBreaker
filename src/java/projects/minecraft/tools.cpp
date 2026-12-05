@@ -10,7 +10,8 @@
 #include "core/http.hpp"
 #include "core/log.hpp"
 #include "core/text.hpp"
-#include "java/console/mc_workspace.hpp"
+#include "java/projects/minecraft/port_input.hpp"
+#include "java/projects/minecraft/workspace.hpp"
 #include "java/projects/minecraft/achievements.hpp"
 #include "java/projects/minecraft/applet_ping.hpp"
 #include "java/projects/minecraft/content.hpp"
@@ -27,7 +28,7 @@ namespace cb::java::projects::minecraft {
 namespace {
 
 namespace stdfs = std::filesystem;
-namespace mc_ws = cb::java::console::mc_workspace;
+namespace mc_ws = cb::java::projects::minecraft::workspace;
 
 constexpr int kOk = 0, kProblem = 1, kUsage = 2;
 
@@ -265,10 +266,11 @@ SourceMaker source_of(const JavaData& data) {
 // What `port` does with a Minecraft workspace as its input.
 PortHooks port_hooks() {
     PortHooks h;
+    h.recogniser = recogniser();
     h.describe = [](const port::Plan& p) {
         std::vector<std::string> lines;
-        if (p.kind != port::SourceKind::MinecraftWorkspace) return lines;
-        lines.push_back(std::format("  workspace: {} (Minecraft {})", native(*p.workspace), p.mc_version.empty() ? "?" : p.mc_version));
+        if (p.kind != port::SourceKind::ProjectWorkspace) return lines;
+        lines.push_back(std::format("  workspace: {} (Minecraft {})", native(*p.workspace), p.version.empty() ? "?" : p.version));
         lines.push_back(std::format("  source: {} ({} .java file(s))", native(*p.java_src), p.java_files));
         if (p.jar) lines.push_back("  jar: " + native(*p.jar));
         lines.push_back(std::format("  libraries: {} jar(s)", p.libraries.size()));
@@ -278,7 +280,7 @@ PortHooks port_hooks() {
     // The original tooling's mapping slips: a field mapped on a class that only inherits it leaves references the source does not declare. The
     // conversion reads a repaired copy (the workspace is left as it is).
     h.repair_source = [](const port::Plan& p, const stdfs::path& java_dir, const std::function<void(std::string_view)>& say) {
-        if (p.kind != port::SourceKind::MinecraftWorkspace || !p.workspace) return java_dir;
+        if (p.kind != port::SourceKind::ProjectWorkspace || !p.workspace) return java_dir;
         const std::vector<mc_ws::FieldRepair> repairs =
             mc_ws::find_field_repairs(*p.workspace / "conf" / "mappings.tiny", java_dir,
                                       fs::to_text(java_dir).find("minecraft_server") != std::string::npos ? "server" : "client");
@@ -295,7 +297,7 @@ PortHooks port_hooks() {
     // a Minecraft workspace's downloaded sounds and music (game/assets, by its index) as the minecraft.net/resources/ tree the game
     // asks for: the PC network layer serves it from Content/resources (Network.cpp)
     h.copy_resources = [](const port::Plan& p, const stdfs::path& project, const std::function<void(std::string_view)>& say) {
-        if (p.kind != port::SourceKind::MinecraftWorkspace) return;
+        if (p.kind != port::SourceKind::ProjectWorkspace) return;
         const std::optional<mc_ws::Workspace> ws = mc_ws::find(p.input);
         if (!ws) return;
         // what the workspace never downloaded (Indev's music: the original tool's launcher fetches it from the address the index names) is
@@ -336,7 +338,10 @@ Contribution contribution(const JavaData& data) {
         const content::Assets assets = content::scan_assets(java_dir);
         console::xact::SoundDemand demand;
         for (const auto& [event, users] : assets.sounds) demand.sounds.push_back(event);
-        for (const auto& [family, users] : assets.step_sounds) demand.step_sounds.push_back(family);
+        for (const auto& [family, users] : assets.step_sounds) demand.families.push_back(family);
+        demand.family_prefixes = {"step", "dig"};         // StepSound("stone") -> step_stone, dig_stone
+        demand.shared_samples = {{"dig", "step"}};       // the early game has no dig oggs: dig plays the step samples
+        demand.program = "Minecraft";
         return demand;
     };
     return c;

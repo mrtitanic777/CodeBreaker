@@ -11,7 +11,7 @@
 //     ProfileSet profiles;
 //     minecraft::register_profiles(profiles);                    // the seven era profiles
 //     ProjectSet projects(java_dir / "projects");
-//     projects.add("minecraft", std::make_unique<minecraft::Minecraft>(java_dir / "platform" / "reference"));
+//     projects.add("minecraft", std::make_unique<minecraft::Minecraft>(java_dir / "platform" / "reference", java_dir / "projects" / "minecraft" / "platform"));
 #pragma once
 
 #include <filesystem>
@@ -47,9 +47,12 @@ const Fixes& fixes_of(const Patched& patched);
 
 class Minecraft : public Project {
 public:
-    // `reference_dir`: the Alpha reference platform layer the coverage report compares against; empty or absent on disk
-    // means the report is made without a reference.
-    explicit Minecraft(std::filesystem::path reference_dir = {});
+    // `reference_dir`: the generic reference platform layer the coverage report compares against (with this project's own `reference` folder
+    // beside it); empty or absent on disk means the report is made without a reference.
+    // `platform_folder`: this project's platform layer (config/java/projects/minecraft/platform).
+    explicit Minecraft(std::filesystem::path reference_dir = {}, std::filesystem::path platform_folder = {});
+
+    std::filesystem::path platform_folder() const override { return platform_folder_; }
 
     // The era profile for the edition, the version id or the classes' marks; the default profile when none decides.
     // UsageError for an edition that names no era.
@@ -68,6 +71,7 @@ public:
 
 private:
     std::filesystem::path reference_dir_;
+    std::filesystem::path platform_folder_;
 };
 
 }  // namespace cb::java::projects::minecraft

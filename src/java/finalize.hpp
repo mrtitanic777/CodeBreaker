@@ -32,7 +32,7 @@ struct Options {
     // On the 360 emulator a C++ `throw` is a no-op that does not unwind (a landmine): tag every emitted throw with its site
     // (JavaRT.h's CBJ_GUEST_THROW) so a fired one names its file:line in the debug log.
     bool trace_throws = false;
-    // The project's last word on the text (Minecraft: GL picking -> a raycast), before the namespace rename; none: no project.
+    // The project's last word on the text (for example a line of the program rewritten for the console), before the namespace rename; none: no project.
     const projects::Project* project = nullptr;
     // Classes whose construction hands `this` to someone (a registry, a list, a listener): a discarded `new` of one is kept by
     // someone else, and deleting it would leave them a dangling pointer (Item registers itself in Item.itemsList).

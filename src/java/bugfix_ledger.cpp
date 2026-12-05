@@ -164,14 +164,15 @@ std::vector<MarkerEntry> collect(const stdfs::path& repo_root) {
         std::error_code ec;
         if (!stdfs::is_directory(root, ec)) continue;
         walk(root, repo_root, def.layer, def.layer == Layer::Generator, out);
-        if (def.layer != Layer::Companion) continue;
-        // each project's own companions (projects/<project>/platform/companions) are companions too
+        if (def.layer != Layer::Companion && def.layer != Layer::Reference) continue;
+        // each project's own references and companions (projects/<project>/platform/reference, .../companions) are of the same layers
+        const char* const kind = def.layer == Layer::Reference ? "reference" : "companions";
         std::vector<stdfs::path> projects;
         for (const auto& e : stdfs::directory_iterator(repo_root / "projects", ec)) {
-            if (e.is_directory(ec) && stdfs::is_directory(e.path() / "platform" / "companions", ec)) projects.push_back(e.path() / "platform" / "companions");
+            if (e.is_directory(ec) && stdfs::is_directory(e.path() / "platform" / kind, ec)) projects.push_back(e.path() / "platform" / kind);
         }
         std::sort(projects.begin(), projects.end());
-        for (const stdfs::path& dir : projects) walk(dir, repo_root, Layer::Companion, false, out);
+        for (const stdfs::path& dir : projects) walk(dir, repo_root, def.layer, false, out);
     }
     return out;
 }

@@ -31,6 +31,7 @@
 #include "source/placement.hpp"
 #include "source/readable.hpp"
 #include "naming/workbench.hpp"
+#include "symbols/knowledge_tables.hpp"
 
 namespace cb::engine::pipeline {
 
@@ -187,7 +188,7 @@ struct ModuleRun {
         if (!sdk_) {
             const symbols::prototypes::HeaderFolders folders = symbols::prototypes::HeaderFolders::standard(
                 toolchain::watcom::OpenWatcom::from_settings(world.config().text("openwatcom")).root(), world.corpus().reference());
-            sdk_ = std::make_shared<source::readable::Sdk>(source::readable::Sdk::read(folders, world.kit().knowledge().prototypes()));
+            sdk_ = std::make_shared<source::readable::Sdk>(source::readable::Sdk::read(folders, symbols::prototypes_of(world.kit().knowledge())));
         }
         return sdk_;
     }

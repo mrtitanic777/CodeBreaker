@@ -16,6 +16,7 @@
 #include "build/assembly.hpp"
 #include "verify/lanes/win16.hpp"
 #include "verify/lanes/win32.hpp"
+#include "symbols/knowledge_tables.hpp"
 
 namespace cb::engine {
 
@@ -236,7 +237,7 @@ build::module::Services LaneKit::module_services() {
             emulate::emulator::Environment tracer_env;
             tracer_env.resolve = [&corpus](std::string_view name) { return corpus.resolve(name); };
             tracer_env.prototype = [&kb](std::string_view name) -> std::optional<symbols::prototypes::Prototype> {
-                const symbols::prototypes::Prototype* p = kb.prototype("win32", name);
+                const symbols::prototypes::Prototype* p = symbols::prototype(kb, "win32", name);
                 return p != nullptr ? std::optional<symbols::prototypes::Prototype>(*p) : std::nullopt;
             };
             emulate::emulator::Tracer tracer(std::move(tracer_env));
@@ -318,8 +319,8 @@ build::module::Services LaneKit::module_services() {
                 }
                 if (f.source != "export") continue;
                 // (by the headers' spelling: a 16-bit export's name is in capitals, LZSEEK for LZSeek)
-                const symbols::prototypes::Prototype* p = kb.prototype("win16", f.name);
-                if (p == nullptr) p = kb.prototype("win16", kb.spelling(f.name));
+                const symbols::prototypes::Prototype* p = symbols::prototype(kb, "win16", f.name);
+                if (p == nullptr) p = symbols::prototype(kb, "win16", symbols::spelling(kb, f.name));
                 if (p != nullptr) {
                     std::vector<std::pair<std::string, std::string>> params;
                     for (const symbols::prototypes::Parameter& a : p->parameters) params.emplace_back(a.type, a.name);

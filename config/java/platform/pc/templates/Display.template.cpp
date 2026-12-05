@@ -20,7 +20,7 @@ namespace {
 	HWND g_hwnd = 0;
 //@hole device_state
 	DisplayMode g_mode(854, 480);
-	std::string g_title = "Minecraft";
+	std::string g_title = "Game";
 	bool g_close = false;
 	bool g_active = true;
 	bool g_full = false;

@@ -1,5 +1,5 @@
 // java/console/assets.hpp -- extract the game's shipped assets (textures, language files, fonts, misc resources)
-// out of the original Minecraft jar and lay them down in the converted project's Content folder with the EXACT same
+// out of the original game jar and lay them down in the converted project's Content folder with the EXACT same
 // relative paths and names.
 //
 // Why exact paths matter: the port resolves a Java resource path "/gui/gui.png" to game:\Content\gui\gui.png

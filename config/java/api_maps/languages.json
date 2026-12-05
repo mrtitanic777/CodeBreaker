@@ -1,7 +1,7 @@
 {
   "$comment": "The catalog of language / API 'slots' the registry can map between. 'language' entries are general-purpose languages (their stdlib callables live in subsystem files like java.util.json); 'api' entries are libraries/subsystems (OpenGL, Direct3D). 'dialects' lists a language's versions OLDEST->NEWEST; a mapping row may carry 'by_version' overrides keyed by these ids, and the resolver picks the newest override at-or-below the requested target dialect. Add a slot here to open it for mapping rows; seed rows demand-driven as real code needs them.",
   "languages": {
-    "java":      {"kind": "language", "desc": "Java SE (source language of the Minecraft corpus).",
+    "java":      {"kind": "language", "desc": "Java SE (source language of the converted program).",
                   "dialects": ["java5", "java6", "java7", "java8", "java11", "java17", "java21"]},
     "cpp":       {"kind": "language", "desc": "C++ (ISO), the converter's primary target.",
                   "dialects": ["c++98", "c++03", "c++11", "c++14", "c++17", "c++20", "c++23"]},

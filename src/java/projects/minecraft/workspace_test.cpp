@@ -1,13 +1,13 @@
-// Tests of java/console/mc_workspace.hpp: a Minecraft workspace made in the test, in the shape the original tool leaves (options.cfg, conf/, libraries/ with its
+// Tests of java/projects/minecraft/workspace.hpp: a Minecraft workspace made in the test, in the shape the original tool leaves (options.cfg, conf/, libraries/ with its
 // maven tree, -sources jars and natives, minecraft/ with src, src_original, jars, md5, game), found from every folder a person might drop.
-#include "java/console/mc_workspace.hpp"
+#include "java/projects/minecraft/workspace.hpp"
 
 #include "java/console/test_support.hpp"
 
 namespace {
 
 using namespace cb;
-using namespace cb::java::console;
+using namespace cb::java::projects::minecraft;
 namespace stdfs = std::filesystem;
 
 // A small client workspace of Minecraft in-20100213 under `root`; nothing in it is the game's (one-line classes, empty jars).
@@ -36,14 +36,14 @@ void rm_make_workspace(const stdfs::path& root) {
     fs::write_text(mc / ".classpath", "<classpath/>");
 }
 
-CB_TEST("java.console.mc_workspace.a_workspace_is_found_from_any_folder_inside_it", [] {
+CB_TEST("java.minecraft.workspace.a_workspace_is_found_from_any_folder_inside_it", [] {
     fs::ScopedTempDir tmp("cbrmcp");
     const stdfs::path root = tmp.path() / "Downloads";
     rm_make_workspace(root);
     const stdfs::path mc = root / "minecraft";
     for (const stdfs::path& dropped : {root, mc, mc / "src", mc / "src" / "net" / "minecraft" / "client", mc / "src_original" / "net", mc / "game" / "assets",
                                        mc / "jars", root / "conf", root / "libraries" / "natives", mc / "src" / "util" / "MathHelper.java"}) {
-        const std::optional<mc_workspace::Workspace> w = mc_workspace::find(dropped);
+        const std::optional<workspace::Workspace> w = workspace::find(dropped);
         CB_CHECK(w.has_value());
         if (!w) continue;
         CB_CHECK_PATH(w->root, root);
@@ -66,48 +66,48 @@ CB_TEST("java.console.mc_workspace.a_workspace_is_found_from_any_folder_inside_i
     }
 });
 
-CB_TEST("java.console.mc_workspace.a_main_method_is_the_entry_before_an_applet", [] {
+CB_TEST("java.minecraft.workspace.a_main_method_is_the_entry_before_an_applet", [] {
     fs::ScopedTempDir tmp("cbrmcp");
     const stdfs::path src = tmp.path() / "src";
     fs::write_text(src / "a" / "Game.java", "package a;\npublic class Game extends Applet {}\n");
     fs::write_text(src / "z" / "Start.java", "package z;\npublic class Start {\n    public static void main(String[] args) {}\n}\n");
-    CB_CHECK_EQ(mc_workspace::find_entry_class(src), "z.Start");
+    CB_CHECK_EQ(workspace::find_entry_class(src), "z.Start");
     fs::ScopedTempDir none("cbrmcp");
     fs::write_text(none.path() / "A.java", "class A {}");
-    CB_CHECK_EQ(mc_workspace::find_entry_class(none.path()), "");
+    CB_CHECK_EQ(workspace::find_entry_class(none.path()), "");
 });
 
-CB_TEST("java.console.mc_workspace.the_server_project_and_what_is_not_a_workspace", [] {
+CB_TEST("java.minecraft.workspace.the_server_project_and_what_is_not_a_workspace", [] {
     fs::ScopedTempDir tmp("cbrmcp");
     const stdfs::path root = tmp.path() / "ws";
     rm_make_workspace(root);
     fs::write_text(root / "minecraft_server" / "src" / "net" / "minecraft" / "server" / "MinecraftServer.java",
                    "package net.minecraft.server;\npublic class MinecraftServer {\n    public static void main(String[] a) {}\n}\n");
-    const auto server = mc_workspace::find(root / "minecraft_server" / "src" / "net");
+    const auto server = workspace::find(root / "minecraft_server" / "src" / "net");
     CB_CHECK(server && server->side == "server" && server->entry_class == "net.minecraft.server.MinecraftServer");
     CB_CHECK(server && !server->jar);   // (no jars/ in it)
-    const auto at_root = mc_workspace::find(root);   // dropped at the root: the client
+    const auto at_root = workspace::find(root);   // dropped at the root: the client
     CB_CHECK(at_root && at_root->side == "client");
 
     // no options.cfg and no conf/version.json: a folder of Java source, not a workspace
     fs::ScopedTempDir plain("cbrmcp");
     fs::write_text(plain.path() / "minecraft" / "src" / "A.java", "class A {}");
-    CB_CHECK(!mc_workspace::find(plain.path()).has_value());
-    CB_CHECK(!mc_workspace::find(plain.path() / "minecraft" / "src").has_value());
+    CB_CHECK(!workspace::find(plain.path()).has_value());
+    CB_CHECK(!workspace::find(plain.path() / "minecraft" / "src").has_value());
     // the markers with no project holding source: not one either
     fs::ScopedTempDir empty("cbrmcp");
     fs::write_text(empty.path() / "options.cfg", "setup=a1.2.6\n");
     fs::make_dirs(empty.path() / "minecraft" / "src");
-    CB_CHECK(!mc_workspace::find(empty.path()).has_value());
+    CB_CHECK(!workspace::find(empty.path()).has_value());
     // without options.cfg, conf/version.json alone marks it; the version is then the manifest's
     fs::ScopedTempDir manifest_only("cbrmcp");
     fs::write_text(manifest_only.path() / "conf" / "version.json", R"({"id": "b1.7.3"})");
     fs::write_text(manifest_only.path() / "minecraft" / "src" / "A.java", "class A {}");
-    const auto m = mc_workspace::find(manifest_only.path() / "minecraft");
+    const auto m = workspace::find(manifest_only.path() / "minecraft");
     CB_CHECK(m && m->version == "b1.7.3" && m->launcher_main.empty());
 });
 
-CB_TEST("java.console.mc_workspace.the_downloaded_sounds_are_copied_by_their_names", [] {
+CB_TEST("java.minecraft.workspace.the_downloaded_sounds_are_copied_by_their_names", [] {
     fs::ScopedTempDir tmp("cbrmcp");
     const stdfs::path root = tmp.path() / "ws";
     rm_make_workspace(root);
@@ -120,11 +120,11 @@ CB_TEST("java.console.mc_workspace.the_downloaded_sounds_are_copied_by_their_nam
     fs::write_text(assets / "objects" / "aa" / "aa11", "one");
     fs::write_text(assets / "objects" / "bb" / "bb22", "four");
     fs::write_text(assets / "objects" / "cc" / "cc33", "x");
-    const std::optional<mc_workspace::Workspace> w = mc_workspace::find(root / "minecraft");
+    const std::optional<workspace::Workspace> w = workspace::find(root / "minecraft");
     CB_CHECK(w && w->asset_index && *w->asset_index == assets / "indexes" / "20100212.json");
     if (!w) return;
     const stdfs::path dest = tmp.path() / "Content" / "resources";
-    const mc_workspace::ResourceCopy c = mc_workspace::copy_resources(*w, dest);
+    const workspace::ResourceCopy c = workspace::copy_resources(*w, dest);
     CB_CHECK_EQ(c.copied, std::size_t{2});
     CB_CHECK_EQ(c.missing, std::size_t{1});   // the music the workspace never downloaded
     CB_CHECK_EQ(fs::read_text(dest / "newsound" / "step" / "grass1.ogg"), "one");
@@ -137,15 +137,15 @@ CB_TEST("java.console.mc_workspace.the_downloaded_sounds_are_copied_by_their_nam
                                   "music/calm2.ogg": {"hash": "0000000000000000000000000000000000000000", "size": 5, "url": "https://example.invalid/calm2"},
                                   "index.txt": {"hash": "1111111111111111111111111111111111111111", "size": 1, "url": "https://example.invalid/index"}}})");
     std::vector<std::string> asked;
-    const mc_workspace::Fetch fake = [&asked](const std::string& url) {
+    const workspace::Fetch fake = [&asked](const std::string& url) {
         asked.push_back(url);
         return std::string("music");   // SHA-1 3a01be17... for calm1; not calm2's hash
     };
-    const std::optional<mc_workspace::Workspace> w2 = mc_workspace::find(root);
+    const std::optional<workspace::Workspace> w2 = workspace::find(root);
     CB_CHECK(w2.has_value());
     if (w2) {
         const stdfs::path dest2 = tmp.path() / "Content2" / "resources";
-        const mc_workspace::ResourceCopy f = mc_workspace::copy_resources(*w2, dest2, fake);
+        const workspace::ResourceCopy f = workspace::copy_resources(*w2, dest2, fake);
         CB_CHECK(asked == std::vector<std::string>({"https://example.invalid/calm1", "https://example.invalid/calm2"}));   // (never index.txt)
         CB_CHECK_EQ(f.fetched, std::size_t{1});
         CB_CHECK_EQ(f.copied, std::size_t{2});
@@ -155,21 +155,21 @@ CB_TEST("java.console.mc_workspace.the_downloaded_sounds_are_copied_by_their_nam
         CB_CHECK(stdfs::is_regular_file(assets / "objects" / "3a" / "3a01be17246d588caf9a649f8a04e3e5d629db94"));   // kept in the workspace
         CB_CHECK(!stdfs::exists(dest2 / "music" / "calm2.ogg"));
         asked.clear();
-        mc_workspace::copy_resources(*w2, dest2, fake);   // fetched once: the second run finds it in the workspace
+        workspace::copy_resources(*w2, dest2, fake);   // fetched once: the second run finds it in the workspace
         CB_CHECK(asked == std::vector<std::string>({"https://example.invalid/calm2"}));
     }
 
     // an index with nothing in it ({}): nothing
     fs::ScopedTempDir bare("cbrmcp");
     rm_make_workspace(bare.path());
-    const auto b = mc_workspace::find(bare.path());
-    CB_CHECK(b && b->asset_index && mc_workspace::copy_resources(*b, bare.path() / "out").copied == 0);
+    const auto b = workspace::find(bare.path());
+    CB_CHECK(b && b->asset_index && workspace::copy_resources(*b, bare.path() / "out").copied == 0);
 });
 
 // Beta 1.6's slip: the mappings name EntityLiving.numTicksToChaseTarget (client aC), the source renamed the references, but the field is
 // Entity's `aC` (the entity id) and is declared under that name. The repair points the references at it; a call of that name, a longer
 // name and a field the source does declare are left alone.
-CB_TEST("java.console.mc_workspace.field_repairs", [] {
+CB_TEST("java.minecraft.workspace.field_repairs", [] {
     fs::ScopedTempDir tmp("cbrmcp");
     const stdfs::path src = tmp.path() / "src" / "net" / "minecraft" / "src";
     fs::write_text(tmp.path() / "mappings.tiny",
@@ -187,7 +187,7 @@ CB_TEST("java.console.mc_workspace.field_repairs", [] {
     fs::write_text(src / "RenderLiving.java", "package net.minecraft.src;\n\npublic class RenderLiving {\n\tvoid a(EntityLiving var1) {\n"
                                               "\t\tString s = Integer.toString(var1.numTicksToChaseTarget);\n\t\tvar1.numTicksToChaseTargetX();\n"
                                               "\t\tvar1.health = var1.entityLabel;\n\t}\n}\n");
-    const auto repairs = mc_workspace::find_field_repairs(tmp.path() / "mappings.tiny", tmp.path() / "src", "client");
+    const auto repairs = workspace::find_field_repairs(tmp.path() / "mappings.tiny", tmp.path() / "src", "client");
     CB_CHECK_EQ(repairs.size(), std::size_t{1});   // (health and entityLabel are declared; unused is referenced nowhere)
     if (repairs.size() == 1) {
         CB_CHECK_EQ(repairs[0].owner, "EntityLiving");
@@ -195,15 +195,15 @@ CB_TEST("java.console.mc_workspace.field_repairs", [] {
         CB_CHECK_EQ(repairs[0].declared, "aC");
         CB_CHECK_EQ(repairs[0].holder, "Entity");
     }
-    const auto server = mc_workspace::find_field_repairs(tmp.path() / "mappings.tiny", tmp.path() / "src", "server");
+    const auto server = workspace::find_field_repairs(tmp.path() / "mappings.tiny", tmp.path() / "src", "server");
     CB_CHECK(server.empty());   // the server's name (aF) is declared nowhere here
     const stdfs::path out = tmp.path() / "fixed";
-    CB_CHECK_EQ(mc_workspace::write_repaired_source(tmp.path() / "src", out, repairs), std::size_t{1});
+    CB_CHECK_EQ(workspace::write_repaired_source(tmp.path() / "src", out, repairs), std::size_t{1});
     const std::string fixed = fs::read_text(out / "net" / "minecraft" / "src" / "RenderLiving.java");
     CB_CHECK(fixed.find("Integer.toString(var1.aC)") != std::string::npos);
     CB_CHECK(fixed.find("var1.numTicksToChaseTargetX();") != std::string::npos);
     CB_CHECK(fs::read_text(out / "net" / "minecraft" / "src" / "Entity.java") == fs::read_text(src / "Entity.java"));   // copied as is
-    CB_CHECK(mc_workspace::find_field_repairs(tmp.path() / "absent.tiny", tmp.path() / "src", "client").empty());
+    CB_CHECK(workspace::find_field_repairs(tmp.path() / "absent.tiny", tmp.path() / "src", "client").empty());
 });
 
 }  // namespace

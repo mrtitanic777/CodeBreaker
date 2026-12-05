@@ -359,7 +359,7 @@ template<class K, class V> JMap<K, V>::JMap(const JObject& o) : _null(o.kind == 
 }
 // `(List)o`, `(Map)o`, `(Set)o` as Java means it: the collection o refers to -- the boxed one itself (a JObject
 // keeps a boxed collection on the heap), so `((List)map.get(k)).add(x)` adds to the map's list, not to a copy.
-// A null or other box gives a null collection. FIXED BUG boxed-collection-copy: Minecraft's SoundPool added
+// A null or other box gives a null collection. FIXED BUG boxed-collection-copy: Game's SoundPool added
 // every sound to a temporary list, so the pool stayed empty and the game was silent.
 template<class C> C& cbjUnboxRef(const JObject& o) {
 	if (o.kind == 5 && o.p && o.ti && *o.ti == typeid(C)) return *(C*)o.p;

@@ -10,8 +10,21 @@ namespace {
 namespace pr = cb::java::projects;
 namespace ir = cb::java::ir;
 
-// The real manifest of the Minecraft project, copied from the source tree.
-std::filesystem::path real_projects() { return cb::testing::data_path("java/testdata/projects"); }
+// A project folder of the tests: one manifest for an invented program ("demo"), written to a temporary folder.
+struct DemoProjects {
+    cb::fs::ScopedTempDir dir{"cbprojects-demo"};
+    DemoProjects() {
+        cb::fs::write_text(dir.path() / "demo" / "manifest.json", R"({
+  "name": "demo",
+  "description": "Demo, prototype to release: edition profiles and reports.",
+  "packages": ["org.demo", "com.demoware"],
+  "classes": ["Demo", "DemoApplet", "DemoServer", "Prototype"],
+  "options": ["edition", "demo_version"],
+  "profile_prefixes": ["demo_"]
+})");
+    }
+    std::filesystem::path path() const { return dir.path(); }
+};
 
 std::vector<ir::JClass> classes_of(std::initializer_list<const char*> sources) {
     std::vector<ir::JClass> out;
@@ -19,16 +32,17 @@ std::vector<ir::JClass> classes_of(std::initializer_list<const char*> sources) {
     return out;
 }
 
-CB_TEST("java.projects.reads_the_real_manifest", [] {
-    const pr::ProjectSet set(real_projects());
+CB_TEST("java.projects.reads_a_manifest", [] {
+    const DemoProjects demo;
+    const pr::ProjectSet set(demo.path());
     CB_CHECK_EQ(set.manifests().size(), std::size_t{1});
     const pr::Manifest& m = set.manifests()[0];
-    CB_CHECK_EQ(m.name, "minecraft");
-    CB_CHECK((m.packages == std::vector<std::string>{"net.minecraft", "com.mojang"}));
-    CB_CHECK((m.classes == std::vector<std::string>{"Minecraft", "MinecraftApplet", "MinecraftServer", "RubyDung"}));
-    CB_CHECK((m.options == std::vector<std::string>{"edition", "mc_version"}));
-    CB_CHECK((m.profile_prefixes == std::vector<std::string>{"minecraft_"}));
-    CB_CHECK(m.description.starts_with("Minecraft, RubyDung to release"));
+    CB_CHECK_EQ(m.name, "demo");
+    CB_CHECK((m.packages == std::vector<std::string>{"org.demo", "com.demoware"}));
+    CB_CHECK((m.classes == std::vector<std::string>{"Demo", "DemoApplet", "DemoServer", "Prototype"}));
+    CB_CHECK((m.options == std::vector<std::string>{"edition", "demo_version"}));
+    CB_CHECK((m.profile_prefixes == std::vector<std::string>{"demo_"}));
+    CB_CHECK(m.description.starts_with("Demo, prototype to release"));
 });
 
 CB_TEST("java.projects.manifests_come_in_folder_order_and_default_their_name", [] {
@@ -55,48 +69,52 @@ CB_TEST("java.projects.a_broken_manifest_is_a_format_error", [] {
 });
 
 CB_TEST("java.projects.matches", [] {
-    const pr::ProjectSet set(real_projects());
+    const DemoProjects demo;
+    const pr::ProjectSet set(demo.path());
     const pr::Manifest& m = set.manifests()[0];
-    CB_CHECK(pr::matches(m, classes_of({"package net.minecraft.src;\npublic class Block { }"})));
-    CB_CHECK(pr::matches(m, classes_of({"package a;\npublic class A { }", "package com.mojang.nbt;\npublic class B { }"})));
-    CB_CHECK(pr::matches(m, classes_of({"public class RubyDung { }"})));   // by name, in no package
+    CB_CHECK(pr::matches(m, classes_of({"package org.demo.src;\npublic class Block { }"})));
+    CB_CHECK(pr::matches(m, classes_of({"package a;\npublic class A { }", "package com.demoware.nbt;\npublic class B { }"})));
+    CB_CHECK(pr::matches(m, classes_of({"public class Prototype { }"})));   // by name, in no package
     CB_CHECK(!pr::matches(m, classes_of({"package org.apache;\npublic class Block { }"})));
     CB_CHECK(!pr::matches(m, {}));
 });
 
 CB_TEST("java.projects.choose", [] {
-    const pr::ProjectSet set(real_projects());
-    const auto mc = classes_of({"package net.minecraft.src;\npublic class Block { }"});
+    const DemoProjects demo;
+    const pr::ProjectSet set(demo.path());
+    const auto demo_classes = classes_of({"package org.demo.src;\npublic class Block { }"});
     const auto other = classes_of({"package org.apache;\npublic class Thing { }"});
     CB_CHECK_EQ(set.choose(other), "generic");
-    CB_CHECK_EQ(set.choose(mc), "minecraft");                                    // by the program's marks
-    CB_CHECK_EQ(set.choose(other, "", {{"edition", "alpha"}}), "minecraft");       // by a claimed option
-    CB_CHECK_EQ(set.choose(other, "", {{"mc_version", "1.2"}}), "minecraft");
-    CB_CHECK_EQ(set.choose(mc, "generic"), "generic");                           // asked for beats everything
-    CB_CHECK_EQ(set.choose(other, "minecraft"), "minecraft");
+    CB_CHECK_EQ(set.choose(demo_classes), "demo");                                    // by the program's marks
+    CB_CHECK_EQ(set.choose(other, "", {{"edition", "alpha"}}), "demo");       // by a claimed option
+    CB_CHECK_EQ(set.choose(other, "", {{"demo_version", "1.2"}}), "demo");
+    CB_CHECK_EQ(set.choose(demo_classes, "generic"), "generic");                           // asked for beats everything
+    CB_CHECK_EQ(set.choose(other, "demo"), "demo");
     CB_CHECK_THROWS_AS(cb::UsageError, (void)set.choose(other, "tetris"));
     CB_CHECK(pr::given({{"edition", "x"}, {"other", ""}}) == std::set<std::string, std::less<>>{"edition"});
     CB_CHECK(pr::given({}).empty());
 });
 
 CB_TEST("java.projects.for_profile", [] {
-    const pr::ProjectSet set(real_projects());
-    CB_CHECK_EQ(set.for_profile("minecraft_alpha").value_or("-"), "minecraft");
+    const DemoProjects demo;
+    const pr::ProjectSet set(demo.path());
+    CB_CHECK_EQ(set.for_profile("demo_alpha").value_or("-"), "demo");
     CB_CHECK(!set.for_profile("xbox360_default"));
-    CB_CHECK(!set.for_profile("minecraft"));   // the prefix is `minecraft_`
+    CB_CHECK(!set.for_profile("demo"));   // the prefix is `demo_`
 });
 
 CB_TEST("java.projects.project_lookup", [] {
-    pr::ProjectSet set(real_projects());
+    const DemoProjects demo;
+    pr::ProjectSet set(demo.path());
     CB_CHECK_EQ(set.project("generic").name, "generic");
     CB_CHECK(&set.project("") == &set.project("generic"));
     CB_CHECK_THROWS_AS(cb::UsageError, (void)set.project("tetris"));
-    CB_CHECK_THROWS_AS(cb::UnsupportedError, (void)set.project("minecraft"));   // a manifest, but no code in this set
-    auto mc = std::make_unique<pr::Project>();
-    const pr::Project* raw = mc.get();
-    set.add("minecraft", std::move(mc));
-    CB_CHECK(&set.project("minecraft") == raw);
-    CB_CHECK_EQ(set.project("minecraft").name, "minecraft");
+    CB_CHECK_THROWS_AS(cb::UnsupportedError, (void)set.project("demo"));   // a manifest, but no code in this set
+    auto added = std::make_unique<pr::Project>();
+    const pr::Project* raw = added.get();
+    set.add("demo", std::move(added));
+    CB_CHECK(&set.project("demo") == raw);
+    CB_CHECK_EQ(set.project("demo").name, "demo");
 });
 
 CB_TEST("java.projects.the_generic_project_does_nothing", [] {

@@ -112,7 +112,8 @@ struct Coverage {
 // code" scan).
 std::vector<Coverage> analyze(const std::filesystem::path& output_dir,
                               const std::optional<std::filesystem::path>& reference_dir = std::nullopt,
-                              const std::set<std::string>& runtime_files = {});
+                              const std::set<std::string>& runtime_files = {},
+                              const std::vector<std::filesystem::path>& more_reference_dirs = {});
 
 // The `## CBJ-STUB markers` section of the report (empty when there are none), as report lines.
 std::vector<std::string> render_stub_markers(const StubMarkers& markers);
@@ -126,6 +127,7 @@ std::string render_report(const std::vector<Coverage>& results,
 
 struct WriteOptions {
     std::optional<std::filesystem::path> reference_dir;
+    std::vector<std::filesystem::path> more_reference_dirs;   // folders of references read after `reference_dir` (a project's own)
     std::set<std::string> runtime_files;
     // The Xbox 360 SDK root to scan for requirements. Absent: the SDK is looked for with `sdk_hints`.
     std::optional<std::filesystem::path> sdk_root;

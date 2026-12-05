@@ -192,10 +192,10 @@ Needed needed_cues(const SoundDemand& demand) {
     Needed needed;
     // Sorted and without repeats, so the same game gives the same table however its source was scanned.
     const std::set<std::string> sounds(demand.sounds.begin(), demand.sounds.end());
-    const std::set<std::string> families(demand.step_sounds.begin(), demand.step_sounds.end());
+    const std::set<std::string> families(demand.families.begin(), demand.families.end());
     for (const std::string& ev : sounds) add_event(needed, cue_name(ev), ev);                 // playSound("random.click") -> random_click
-    for (const std::string& family : families)                                                // StepSound("stone") -> step_stone, dig_stone
-        for (const char* prefix : {"step", "dig"}) add_event(needed, std::format("{}_{}", prefix, family), std::format("{}.{}", prefix, family));
+    for (const std::string& family : families)                                                // family "stone" -> step_stone, dig_stone (the prefixes)
+        for (const std::string& prefix : demand.family_prefixes) add_event(needed, std::format("{}_{}", prefix, family), std::format("{}.{}", prefix, family));
     return needed;
 }
 
@@ -505,6 +505,7 @@ std::map<std::string, std::vector<std::string>> scan_ogg_sources(const stdfs::pa
 Match match_sources(const SoundDemand& demand, const stdfs::path& resources_dir) {
     const std::map<std::string, std::vector<std::string>> index = scan_ogg_sources(resources_dir);
     Match match;
+    match.program = demand.program;
     match.index_keys = index.size();
     for (const auto& [cue, events] : needed_cues(demand)) {
         const std::vector<std::string>* files = nullptr;
@@ -512,8 +513,10 @@ Match match_sources(const SoundDemand& demand, const stdfs::path& resources_dir)
         for (const std::string& ev : events) {
             const std::string key = text::replace_all(ev, ".", "/");
             auto at = index.find(key);
-            // dig.grass -> step.grass: the same samples
-            if (at == index.end() && key.starts_with("dig/")) at = index.find("step/" + key.substr(4));
+            // a way with no samples of its own plays another's (dig.grass -> step.grass: the same samples)
+            for (const auto& [way, same_as] : demand.shared_samples) {
+                if (at == index.end() && key.starts_with(way + "/")) at = index.find(same_as + "/" + key.substr(way.size() + 1));
+            }
             if (at != index.end() && !at->second.empty()) {
                 files = &at->second;
                 used_event = &ev;
@@ -529,7 +532,7 @@ Match match_sources(const SoundDemand& demand, const stdfs::path& resources_dir)
 std::filesystem::path write_ffmpeg_script(const Match& match, const stdfs::path& out_dir, const stdfs::path& resources_dir,
                                           std::string_view wav_subdir, std::string_view bat_name) {
     fs::make_dirs(out_dir / wav_subdir);
-    Lines lines = {"@echo off", "rem Decode the matched Minecraft .ogg sources to 16-bit PCM .wav for the XACT banks.",
+    Lines lines = {"@echo off", "rem Decode the matched " + (match.program.empty() ? std::string() : match.program + " ") + ".ogg sources to 16-bit PCM .wav for the XACT banks.",
                    "rem Needs ffmpeg on PATH. Source: " + resources_dir.u8string(), "setlocal",
                    "set SRC=" + resources_dir.u8string(), "set OUT=" + std::string(wav_subdir), ""};
     for (const auto& [cue, source] : match.matched) {
@@ -575,7 +578,7 @@ void clean_audio_intermediates(const stdfs::path& out_dir) {
 }
 
 std::vector<std::string> build_music(const stdfs::path& out_dir, const stdfs::path& resources_dir,
-                                     const std::vector<std::string>& tracks) {
+                                     const std::vector<std::string>& tracks, const std::string& program) {
     std::vector<std::string> found;
     std::error_code ec;
     for (const std::string& t : tracks)
@@ -583,6 +586,7 @@ std::vector<std::string> build_music(const stdfs::path& out_dir, const stdfs::pa
     if (found.empty()) return {};
     // the sources, as match_sources would give them (files relative to the resources folder) -> music_convert.bat
     Match match;
+    match.program = program;
     for (const std::string& t : found) match.matched[t] = {t, {"music/" + t + ".ogg"}};
     write_ffmpeg_script(match, out_dir, resources_dir, "wav", "music_convert.bat");
     XapOptions xap;
@@ -697,7 +701,7 @@ BuildResult build(const SoundDemand& demand, const stdfs::path& out_dir, const B
         available.emplace();
         for (const auto& [cue, source] : m.matched) available->insert(cue);
         write_ffmpeg_script(m, out_dir, *resources);
-        music = build_music(out_dir, *resources);   // the SECOND bank: streaming music.xwb/.xsb (calm1/2/3)
+        music = build_music(out_dir, *resources, {"calm1", "calm2", "calm3"}, demand.program);   // the SECOND bank: streaming music.xwb/.xsb (calm1/2/3)
     }
     write_build_script(out_dir);
 
@@ -725,7 +729,7 @@ BuildResult build(const SoundDemand& demand, const stdfs::path& out_dir, const B
         // drops, so the cue list must be final after conversion or XACTBLD aborts on all banks.
         run_build(out_dir, options.sdk_root, options.log, std::vector<std::string>{"convert_audio.bat", "music_convert.bat"});
         result.cues = write_xap(result.xap, sfx_cues(), sfx);
-        if (!music.empty()) build_music(out_dir, *resources);   // re-author music.xap now that calmN.wav exist
+        if (!music.empty()) build_music(out_dir, *resources, {"calm1", "calm2", "calm3"}, demand.program);   // re-author music.xap now that calmN.wav exist
         run_build(out_dir, options.sdk_root, options.log, std::vector<std::string>{"build_banks.bat", "music_banks.bat"});
         clean_audio_intermediates(out_dir);   // ship only the .xwb/.xsb banks, not wav/ and the scripts
     } else {

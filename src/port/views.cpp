@@ -45,53 +45,6 @@ std::string vw_normal_body(std::string_view body) {
     return text::join(members, ";");
 }
 
-// (struct tag, the member name) of a structure body, as the layout engine or a declaration reads them.
-struct VwMember {
-    std::string name, base, declarator;
-};
-
-struct VwBody {
-    std::size_t begin = 0, end = 0;   // the body between the braces, in the file's text
-    std::vector<VwMember> members;
-};
-
-// The members of `struct tag { ... }` in a file (size_t is a type word there): nullopt when the file has no such structure.
-std::optional<VwBody> vw_members_in(const std::string& text, std::string_view tag) {
-    const std::string code = blank(text);
-    const auto m = rx_name(R"(\bstruct\s+@@\s*\{([^{}]*)\})", tag).search(code);
-    if (!m) return std::nullopt;
-    VwBody out;
-    out.begin = m->start(1);
-    out.end = m->end(1);
-    for (std::string_view piece : text::split(std::string_view(code).substr(out.begin, out.end - out.begin), ';')) {
-        const std::string_view d = text::trim(piece);
-        if (d.empty()) continue;
-        if (const auto r = declarators(d, true))
-            for (const Declarator& dn : r->names) out.members.push_back({dn.name, squeeze(r->base), dn.text});
-    }
-    return out;
-}
-
-using VwSig = std::vector<std::pair<std::uint32_t, std::uint32_t>>;   // (offset, size) of each member
-
-VwSig vw_offset_sig(const StructLayout& l) {
-    VwSig s;
-    for (const Member& m : l.members) s.emplace_back(m.offset, m.size);
-    return s;
-}
-
-// The text with the brace-depth-zero code only (every byte inside a brace pair but the braces themselves a space).
-std::string vw_outer_code(std::string_view code) {
-    std::string out;
-    int depth = 0;
-    for (char c : code) {
-        depth += c == '{';
-        depth -= c == '}';
-        out.push_back(depth == 0 || c == '{' || c == '}' ? c : ' ');
-    }
-    return out;
-}
-
 // The lines of the text (split at '\n') and back.
 std::string vw_join(const std::vector<std::string>& lines) { return join_lines(lines); }
 

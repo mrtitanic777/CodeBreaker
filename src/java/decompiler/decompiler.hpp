@@ -6,7 +6,7 @@
 //     request.sources = {"game.jar"};
 //     request.options = {{"dgs", "1"}, {"udv", "0"}};          // the original's option keys (context.hpp, pref::)
 //     DecompileResult result = decompile(request);
-//     result.java_texts()["game.jar!/net/minecraft/Main.java"];   // the text of one class
+//     result.java_texts()["game.jar!/net/example/Main.java"];   // the text of one class
 //
 // Ported from Fernflower (de.fernflower.main.decompiler: BaseDecompiler, ConsoleDecompiler; main.extern: IFernflowerLogger, IResultSaver;
 // main.decompiler.PrintStreamLogger), Copyright 2000-2015 JetBrains s.r.o., Apache License 2.0 (see NOTICE in this folder). ConsoleDecompiler writes

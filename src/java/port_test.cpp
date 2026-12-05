@@ -2,6 +2,7 @@
 // unpacking of a source jar.
 #include "java/port.hpp"
 
+#include "java/projects/minecraft/port_input.hpp"
 #include "java/tools.hpp"
 
 #include "core/crypto.hpp"
@@ -13,6 +14,11 @@ namespace cb::java::port {
 namespace {
 
 namespace stdfs = std::filesystem;
+
+// The plan with what the Minecraft project says about its inputs.
+Plan mc_plan(const stdfs::path& input, Platform platform, const std::optional<stdfs::path>& out_root = std::nullopt) {
+    return plan(input, platform, out_root, projects::minecraft::recogniser());
+}
 
 // A stored zip of these (name, text) members: enough of a jar for the planner.
 void pt_write_jar(const stdfs::path& path, const std::vector<std::pair<std::string, std::string>>& members) {
@@ -82,13 +88,13 @@ CB_TEST("java.port.the_platform_words", [] {
 });
 
 CB_TEST("java.port.the_version_in_a_jars_name", [] {
-    CB_CHECK_EQ(version_from_name("a1.2.6"), "a1.2.6");
-    CB_CHECK_EQ(version_from_name("minecraft-b1.7.3"), "b1.7.3");
-    CB_CHECK_EQ(version_from_name("c0.30_01c"), "c0.30_01c");
-    CB_CHECK_EQ(version_from_name("inf-20100618"), "inf-20100618");
-    CB_CHECK_EQ(version_from_name("Minecraft 1.2.5"), "1.2.5");
-    CB_CHECK_EQ(version_from_name("deobfuscated"), "");
-    CB_CHECK_EQ(version_from_name("game2"), "");   // (a lone number is not a version)
+    CB_CHECK_EQ(projects::minecraft::version_from_name("a1.2.6"), "a1.2.6");
+    CB_CHECK_EQ(projects::minecraft::version_from_name("minecraft-b1.7.3"), "b1.7.3");
+    CB_CHECK_EQ(projects::minecraft::version_from_name("c0.30_01c"), "c0.30_01c");
+    CB_CHECK_EQ(projects::minecraft::version_from_name("inf-20100618"), "inf-20100618");
+    CB_CHECK_EQ(projects::minecraft::version_from_name("Minecraft 1.2.5"), "1.2.5");
+    CB_CHECK_EQ(projects::minecraft::version_from_name("deobfuscated"), "");
+    CB_CHECK_EQ(projects::minecraft::version_from_name("game2"), "");   // (a lone number is not a version)
 });
 
 CB_TEST("java.port.the_projects_name_is_an_identifier", [] {
@@ -101,15 +107,15 @@ CB_TEST("java.port.a_source_folder_is_converted_beside_itself", [] {
     fs::ScopedTempDir dir{"cb_port_tree"};
     const stdfs::path tree = dir.path() / "MyGame";
     fs::write_text(tree / "net" / "game" / "Main.java", "class Main {}");
-    const Plan p = plan(tree, Platform::Pc);
+    const Plan p = mc_plan(tree, Platform::Pc);
     CB_CHECK(p.problem.empty());
     CB_CHECK(p.kind == SourceKind::JavaTree);
     CB_CHECK(p.java_src && fs::to_text(*p.java_src).find("MyGame") != std::string::npos);
     CB_CHECK(p.root == dir.path() / "MyGame-converted" && p.project == p.root / "MyGame");
     CB_CHECK(pt_has(p, "for PC") && pt_has(p, "CMake") && !pt_has(p, "Visual Studio") && !pt_has(p, "Decompile"));
-    const Plan x = plan(tree, Platform::Xbox360);
+    const Plan x = mc_plan(tree, Platform::Xbox360);
     CB_CHECK(pt_has(x, "Visual Studio") && pt_has(x, "achievements") && pt_has(x, "MSBuild") && !pt_has(x, "audio"));   // (no sounds to bank)
-    CB_CHECK(plan(tree, Platform::Pc, dir.path() / "elsewhere").root == dir.path() / "elsewhere");
+    CB_CHECK(mc_plan(tree, Platform::Pc, dir.path() / "elsewhere").root == dir.path() / "elsewhere");
 });
 
 CB_TEST("java.port.a_decompiled_game_folder_brings_its_jar_and_sounds", [] {
@@ -118,7 +124,7 @@ CB_TEST("java.port.a_decompiled_game_folder_brings_its_jar_and_sounds", [] {
     fs::write_text(base / "src" / "net" / "minecraft" / "client" / "Minecraft.java", "class Minecraft {}");
     pt_write_jar(base / "jars" / "minecraft.jar", {{"terrain.png", "png"}, {"net/minecraft/client/Minecraft.class", "cafe"}});
     fs::write_text(base / "game" / "resources" / "newsound" / "step" / "grass1.ogg", "ogg");
-    const Plan p = plan(base, Platform::Xbox360);
+    const Plan p = mc_plan(base, Platform::Xbox360);
     CB_CHECK(p.problem.empty());
     CB_CHECK(p.kind == SourceKind::GameFolder);
     CB_CHECK(p.java_src && p.jar && p.resources);
@@ -130,7 +136,7 @@ CB_TEST("java.port.a_jar_is_unpacked_or_decompiled", [] {
     {   // a jar of source: unpacked, nothing decompiled
         const stdfs::path jar = dir.path() / "one" / "game-sources.jar";
         pt_write_jar(jar, {{"net/game/Main.java", "class Main {}"}, {"net/game/Util.java", "class Util {}"}, {"META-INF/MANIFEST.MF", "x"}});
-        const Plan p = plan(jar, Platform::Pc);
+        const Plan p = mc_plan(jar, Platform::Pc);
         CB_CHECK(p.problem.empty() && p.kind == SourceKind::SourceJar && pt_has(p, "Unpack"));
         CB_CHECK(count_jar(jar).java == 2 && count_jar(jar).classes == 0);
         const stdfs::path out = dir.path() / "one" / "unpacked";
@@ -140,16 +146,16 @@ CB_TEST("java.port.a_jar_is_unpacked_or_decompiled", [] {
     {   // a game jar named after its version: decompiled first
         const stdfs::path jar = dir.path() / "two" / "a1.2.6.jar";
         pt_write_jar(jar, {{"net/minecraft/client/Minecraft.class", "cafe"}, {"terrain.png", "png"}});
-        const Plan p = plan(jar, Platform::Xbox360);
+        const Plan p = mc_plan(jar, Platform::Xbox360);
         CB_CHECK(p.problem.empty() && p.kind == SourceKind::ClassJar);
-        CB_CHECK_EQ(p.mc_version, "a1.2.6");
+        CB_CHECK_EQ(p.version, "a1.2.6");
         CB_CHECK(p.jar && *p.jar == p.input && pt_has(p, "Decompile Minecraft a1.2.6") && pt_has(p, "Content"));
         CB_CHECK(p.root == dir.path() / "two" / "a1.2.6-converted" && p.name == "a1_2_6");
     }
     {   // a game jar whose name says nothing: it says what to drop instead
         const stdfs::path jar = dir.path() / "three" / "game.jar";
         pt_write_jar(jar, {{"Main.class", "cafe"}});
-        const Plan p = plan(jar, Platform::Pc);
+        const Plan p = mc_plan(jar, Platform::Pc);
         CB_CHECK(!p.problem.empty() && p.problem.find("decompiled game folder") != std::string::npos);
     }
 });
@@ -157,12 +163,12 @@ CB_TEST("java.port.a_jar_is_unpacked_or_decompiled", [] {
 CB_TEST("java.port.what_is_not_a_java_program_is_said", [] {
     fs::ScopedTempDir dir{"cb_port_none"};
     fs::write_text(dir.path() / "empty" / "readme.txt", "x");
-    CB_CHECK(!plan(dir.path() / "empty", Platform::Pc).problem.empty());
-    CB_CHECK(!plan(dir.path() / "missing", Platform::Pc).problem.empty());
+    CB_CHECK(!mc_plan(dir.path() / "empty", Platform::Pc).problem.empty());
+    CB_CHECK(!mc_plan(dir.path() / "missing", Platform::Pc).problem.empty());
     fs::write_text(dir.path() / "notes.txt", "x");
-    CB_CHECK(!plan(dir.path() / "notes.txt", Platform::Pc).problem.empty());
+    CB_CHECK(!mc_plan(dir.path() / "notes.txt", Platform::Pc).problem.empty());
     fs::write_text(dir.path() / "broken.jar", "not a zip");
-    CB_CHECK(plan(dir.path() / "broken.jar", Platform::Pc).problem.find("cannot be read") != std::string::npos);
+    CB_CHECK(mc_plan(dir.path() / "broken.jar", Platform::Pc).problem.find("cannot be read") != std::string::npos);
 });
 
 CB_TEST("java.port.a_minecraft_workspace_is_converted_whole_from_any_folder_inside_it", [] {
@@ -177,21 +183,21 @@ CB_TEST("java.port.a_minecraft_workspace_is_converted_whole_from_any_folder_insi
     fs::write_text(mc / "src_original" / "util" / "MathHelper.java", "package util;\npublic class MathHelper {}");
     pt_write_jar(mc / "jars" / "deobfuscated.jar", {{"terrain.png", "png"}, {"util/MathHelper.class", "cafe"}});
     for (const stdfs::path& dropped : {mc, mc / "src" / "net" / "minecraft", root, mc / "src_original"}) {
-        const Plan p = plan(dropped, Platform::Pc);
+        const Plan p = mc_plan(dropped, Platform::Pc);
         CB_CHECK(p.problem.empty());
-        CB_CHECK(p.kind == SourceKind::MinecraftWorkspace);
+        CB_CHECK(p.kind == SourceKind::ProjectWorkspace);
         CB_CHECK(p.workspace && *p.workspace == root);
         CB_CHECK(p.java_src && *p.java_src == mc / "src");
         CB_CHECK_EQ(p.java_files, std::size_t{2});
         CB_CHECK(p.jar && *p.jar == mc / "jars" / "deobfuscated.jar");
         CB_CHECK_EQ(p.libraries.size(), std::size_t{1});
-        CB_CHECK_EQ(p.mc_version, "in-20100213");
+        CB_CHECK_EQ(p.version, "in-20100213");
         CB_CHECK_EQ(p.entry_class, "net.minecraft.client.MinecraftApplet");
         CB_CHECK_EQ(p.name, "in_20100213");
         CB_CHECK(p.root == root / "minecraft-converted" && p.project == p.root / "in_20100213");
         CB_CHECK(pt_has(p, "for PC") && pt_has(p, "Content") && !pt_has(p, "Decompile"));
     }
-    CB_CHECK(plan(mc / "src", Platform::Pc, dir.path() / "out").root == dir.path() / "out");
+    CB_CHECK(mc_plan(mc / "src", Platform::Pc, dir.path() / "out").root == dir.path() / "out");
 });
 
 CB_TEST("java.port.the_bar_gives_each_step_its_real_share", [] {

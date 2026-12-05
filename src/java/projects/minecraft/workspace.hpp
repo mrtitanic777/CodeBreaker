@@ -1,4 +1,4 @@
-// java/console/mc_workspace.hpp -- a Minecraft workspace found from any folder inside it: the game's whole source, its jar, its libraries and its entry.
+// java/projects/minecraft/workspace.hpp -- a Minecraft workspace found from any folder inside it: the game's whole source, its jar, its libraries and its entry.
 //
 // A Minecraft version set up and decompiled by the usual tooling leaves a workspace of this shape:
 //
@@ -26,7 +26,7 @@
 #include <string>
 #include <vector>
 
-namespace cb::java::console::mc_workspace {
+namespace cb::java::projects::minecraft::workspace {
 
 struct Workspace {
     std::filesystem::path root;                        // the folder with options.cfg and conf/
@@ -93,4 +93,4 @@ std::vector<FieldRepair> find_field_repairs(const std::filesystem::path& tiny, c
 // field. Returns how many files changed.
 std::size_t write_repaired_source(const std::filesystem::path& java_src, const std::filesystem::path& dest, const std::vector<FieldRepair>& repairs);
 
-}  // namespace cb::java::console::mc_workspace
+}  // namespace cb::java::projects::minecraft::workspace

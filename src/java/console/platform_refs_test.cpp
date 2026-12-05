@@ -214,9 +214,10 @@ CB_TEST("java.platform_refs.tables", [] {
 CB_TEST("java.platform_refs.real_reference_layer_is_complete", [] {
     const stdfs::path dir = refs_real_reference();
     const std::set<std::string> bases = pr::available_references(dir);
-    CB_CHECK(bases.contains("GL11") && bases.contains("Audio") && bases.contains("Input") && bases.contains("ZipFile"));
+    CB_CHECK(bases.contains("GL11") && bases.contains("Input") && bases.contains("ZipFile"));
+    CB_CHECK(!bases.contains("Audio"));   // (a program's sound layer is its project's: see the project's platform layer test)
     CB_CHECK(!bases.contains("Main"));   // Main.reference.cpp has no header
-    CB_CHECK_EQ(bases.size(), std::size_t{25});
+    CB_CHECK_EQ(bases.size(), std::size_t{24});
     // every reference that has a .cpp has its .h too (the GLU flat-world trap): nothing is orphaned
     const pr::Audit audit = pr::audit_references(dir);
     CB_CHECK(audit.orphans.empty());
@@ -242,36 +243,63 @@ CB_TEST("java.platform_refs.audit_names_a_cpp_without_a_header", [] {
     CB_CHECK((audit.complete == std::set<std::string>{"GL11"}));
 });
 
-CB_TEST("java.platform_refs.a_projects_companions_are_emitted_beside_the_platforms", [] {
-    // `projects/<project>/platform/companions` beside the platform folder: what a program family's references expect, kept with its project
+CB_TEST("java.platform_refs.a_projects_platform_layer_is_used_only_when_the_project_is_chosen", [] {
+    // `projects/<project>/platform` beside the platform folder, with the platform folder's layout: what a program family's references expect, kept with its project
     fs::ScopedTempDir dir("cb-refs");
     const stdfs::path platform = dir.path() / "platform", ref = platform / "reference", out = dir.path() / "out";
+    const stdfs::path project = dir.path() / "projects" / "game" / "platform";
     fs::make_dirs(ref);
     fs::make_dirs(out);
     fs::make_dirs(platform / "companions");
-    fs::make_dirs(dir.path() / "projects" / "game" / "platform" / "companions");
+    fs::make_dirs(project / "companions");
+    fs::make_dirs(project / "reference");
     fs::write_text(ref / "GL11.reference.h", "// gl\n");
     fs::write_text(ref / "Shapes.reference.cpp", "// uses Shape\n");
     fs::write_text(platform / "companions" / "Common.h", "// common\n");
-    fs::write_text(dir.path() / "projects" / "game" / "platform" / "companions" / "Shape.h", "// shape\n");
-    fs::write_text(dir.path() / "projects" / "game" / "platform" / "companions" / "Shape.cpp", "// shape code\n");
+    fs::write_text(project / "companions" / "Shape.h", "// shape\n");
+    fs::write_text(project / "companions" / "Shape.cpp", "// shape code\n");
+    fs::write_text(project / "reference" / "GL11.reference.h", "// the game's gl\n");   // over the platform's
+    fs::write_text(project / "reference" / "Sky.reference.h", "// sky\n");
+    fs::write_text(project / "reference" / "Sky.ext.reference.cpp", "// sky extension\n");
     // a project's header covers a reference .cpp of the same base: not an orphan
     fs::write_text(ref / "Shape.reference.cpp", "// shape reference\n");
-    CB_CHECK((pr::audit_references(ref).orphans == std::vector<std::string>{"Shapes"}));
+    const std::vector<stdfs::path> chosen = {project};
+    CB_CHECK((pr::audit_references(ref).orphans == std::vector<std::string>{"Shape", "Shapes"}));
+    CB_CHECK((pr::audit_references(ref, chosen).orphans == std::vector<std::string>{"Shapes"}));
+    // a conversion of no project: the platform's own files only
+    pr::EmitOptions plain;
+    plain.main_class = "Game";
+    const pr::Emitted p0 = pr::emit_references(out, ref, plain);
+    CB_CHECK(!stdfs::exists(out / "Shape.h") && !stdfs::exists(out / "Sky.h") && !p0.bases.contains("Shape"));
+    CB_CHECK(refs_has(fs::read_text(out / "GL11.h"), "// gl\n"));
+    // a conversion of the project: its layer over the platform's
+    fs::ScopedTempDir out1("cb-refs");
     pr::EmitOptions options;
     options.main_class = "Game";
-    const pr::Emitted e = pr::emit_references(out, ref, options);
-    CB_CHECK(refs_has(fs::read_text(out / "Common.h"), "PLATFORM COMPANION"));
-    CB_CHECK(refs_has(fs::read_text(out / "Shape.h"), "// shape"));
-    CB_CHECK(refs_has(fs::read_text(out / "Shape.cpp"), "// shape code"));
-    CB_CHECK(e.bases.contains("Common") && e.bases.contains("Shape"));
+    options.projects = chosen;
+    options.wording.add("// shape code", "// the shape's code");
+    const pr::Emitted e = pr::emit_references(out1.path(), ref, options);
+    CB_CHECK(refs_has(fs::read_text(out1.path() / "Common.h"), "PLATFORM COMPANION"));
+    CB_CHECK(refs_has(fs::read_text(out1.path() / "Shape.h"), "// shape"));
+    CB_CHECK(refs_has(fs::read_text(out1.path() / "Shape.cpp"), "// the shape's code"));   // (the project's words)
+    CB_CHECK(refs_has(fs::read_text(out1.path() / "GL11.h"), "// the game's gl"));         // (the project's reference wins)
+    CB_CHECK(refs_has(fs::read_text(out1.path() / "Sky.h"), "// sky") && refs_has(fs::read_text(out1.path() / "Sky.ext.cpp"), "// sky extension"));
+    CB_CHECK(refs_has(fs::read_text(out1.path() / "GL11.h"), "config/java/platform/reference/GL11.reference.h"));
+    CB_CHECK(e.bases.contains("Common") && e.bases.contains("Shape") && e.bases.contains("Sky"));
     // a game that defines the class itself keeps its own: the project's companion is skipped like the platform's
     fs::ScopedTempDir out2("cb-refs");
-    pr::EmitOptions own;
-    own.main_class = "Game";
+    pr::EmitOptions own = options;
     own.game_classes = {"Shape"};
     const pr::Emitted e2 = pr::emit_references(out2.path(), ref, own);
     CB_CHECK(!stdfs::exists(out2.path() / "Shape.h") && e2.skipped_collisions == std::vector<std::string>{"Shape"});
+    // the layers a conversion reads: the project's folder after the platform's, and after each layer over it
+    pr::EmitOptions layered;
+    layered.projects = chosen;
+    layered.layers = {{platform / "pc" / "reference", {"GL11"}}};
+    const std::vector<pr::Layer> layers = pr::layers_of(ref, layered);
+    CB_CHECK_EQ(layers.size(), std::size_t{3});
+    CB_CHECK(layers[0].dir == project / "reference" && layers[1].dir == platform / "pc" / "reference" && layers[2].dir == project / "pc" / "reference");
+    CB_CHECK(layers[2].only == std::set<std::string>{"GL11"});
 });
 
 // A small layer: a reference pair, one with stub shims, an extension, a companion, a skipped reference.
@@ -629,20 +657,20 @@ CB_TEST("java.platform_refs.emit_the_real_layer", [] {
     // the real reference + companion files: every reference header lands with its banner and the layer is complete
     fs::ScopedTempDir out("cb-refs-real");
     pr::EmitOptions options;
-    options.main_class = "Minecraft";
+    options.main_class = "Game";
     const pr::Emitted e = pr::emit_references(out.path(), refs_real_reference(), options);
-    CB_CHECK(e.bases.contains("GL11") && e.bases.contains("Audio") && e.bases.contains("Main"));
-    CB_CHECK(e.bases.contains("Common") && e.bases.contains("Tesselator"));   // companions
-    CB_CHECK(e.bases.contains("Textures.ext"));
+    CB_CHECK(e.bases.contains("GL11") && e.bases.contains("Input") && e.bases.contains("Main"));
+    CB_CHECK(e.bases.contains("Common") && e.bases.contains("HeapTrack"));   // companions
+    CB_CHECK(!e.bases.contains("Audio") && !e.bases.contains("Tesselator") && !e.bases.contains("Textures.ext"));   // a project's own
     CB_CHECK(!e.bases.contains("ZipFile"));
     std::set<std::string> references;
     for (const std::string& b : e.bases) {
         if (pr::available_references(refs_real_reference()).contains(b)) references.insert(b);
     }
-    CB_CHECK_EQ(references.size(), std::size_t{24});   // the 25 references less the skipped ZipFile
+    CB_CHECK_EQ(references.size(), std::size_t{23});   // the 24 references less the skipped ZipFile
     CB_CHECK(pr::verify_integrated(out.path(), references).empty());
-    CB_CHECK(fs::read_text(out.path() / "SoundSystem.h").find("#include \"Audio.h\"") != std::string::npos);
-    CB_CHECK(fs::read_text(out.path() / "Main.cpp").find("Minecraft::main(args);") != std::string::npos);
+    CB_CHECK(fs::read_text(out.path() / "Main.cpp").find("Game::main(args);") != std::string::npos);
+    CB_CHECK(fs::read_text(out.path() / "Display.h").find("Minecraft") == std::string::npos);   // (the platform layer names no program)
 });
 
 }  // namespace

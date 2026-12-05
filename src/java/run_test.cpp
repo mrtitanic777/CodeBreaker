@@ -188,7 +188,7 @@ CB_TEST("java.run.apimap_tool", [] {
     CB_CHECK_EQ(languages.code, 0);
     CB_CHECK(languages.out.starts_with("  asm.x86      [language] x86-64 assembly (target for lowered hot paths).\n"
                                        "  c            [language] C (ISO).  dialects: c89, c99, c11, c17, c23\n"));
-    CB_CHECK(languages.out.find("  java         [language] Java SE (source language of the Minecraft corpus).  dialects: java5, java6, "
+    CB_CHECK(languages.out.find("  java         [language] Java SE (source language of the converted program).  dialects: java5, java6, "
                                 "java7, java8, java11, java17, java21\n") != std::string::npos);
     CB_CHECK(languages.out.ends_with("  xbox360      [api] Xbox 360 XDK families (xboxkrnl/xam/xnet/d3d9/xact3/xinput2).\n"));
 

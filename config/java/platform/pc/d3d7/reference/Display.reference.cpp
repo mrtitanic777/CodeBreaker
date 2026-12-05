@@ -37,7 +37,7 @@ namespace {
 	int g_bw = 0, g_bh = 0;
 	bool g_needResize = false;
 	DisplayMode g_mode(854, 480);
-	std::string g_title = "Minecraft";
+	std::string g_title = "Game";
 	bool g_close = false;
 	bool g_active = true;
 	bool g_full = false;

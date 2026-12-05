@@ -298,7 +298,7 @@ std::vector<const SymbolUse*> Coverage::with_status(Status s) const {
 }
 
 std::vector<Coverage> analyze(const stdfs::path& output_dir, const std::optional<stdfs::path>& reference_dir,
-                              const std::set<std::string>& runtime_files) {
+                              const std::set<std::string>& runtime_files, const std::vector<stdfs::path>& more_reference_dirs) {
     // The game code is everything except the emitted runtime/stub headers.
     std::vector<std::string> game_texts;
     for (const std::string& name : cov_source_names(output_dir)) {
@@ -311,11 +311,15 @@ std::vector<Coverage> analyze(const stdfs::path& output_dir, const std::optional
     };
     auto reference_provides = [&](const std::vector<std::string_view>& names) {
         std::set<std::string> s;
-        if (!reference_dir) return s;
-        for (std::string_view n : names) {
-            for (const char* ext : {".reference.h", ".reference.cpp"}) {
-                const auto text = cov_read(*reference_dir / (std::string(n) + ext));
-                if (text) s.merge(provided_symbols(*text));
+        std::vector<stdfs::path> dirs;
+        if (reference_dir) dirs.push_back(*reference_dir);
+        dirs.insert(dirs.end(), more_reference_dirs.begin(), more_reference_dirs.end());
+        for (const stdfs::path& dir : dirs) {
+            for (std::string_view n : names) {
+                for (const char* ext : {".reference.h", ".reference.cpp"}) {
+                    const auto text = cov_read(dir / (std::string(n) + ext));
+                    if (text) s.merge(provided_symbols(*text));
+                }
             }
         }
         return s;
@@ -616,7 +620,7 @@ std::string render_report(const std::vector<Coverage>& results, const std::optio
 
 Written write_report(const stdfs::path& output_dir, const WriteOptions& options) {
     Written out;
-    out.results = analyze(output_dir, options.reference_dir, options.runtime_files);
+    out.results = analyze(output_dir, options.reference_dir, options.runtime_files, options.more_reference_dirs);
     const StubMarkers markers = scan_stub_markers(output_dir);
 
     // AUTO-DETECT platform requirements/capabilities from the installed SDK (not hardcoded). Best effort: if no SDK is

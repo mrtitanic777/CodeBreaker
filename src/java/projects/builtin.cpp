@@ -2,14 +2,17 @@
 #include "java/projects/contribution.hpp"
 
 #include "java/projects/minecraft/package.hpp"
+#include "java/projects/minecraft/port_input.hpp"
 #include "java/projects/minecraft/tools.hpp"
 
 namespace cb::java::projects {
 
 void install_builtin(profiles::ProfileSet& profiles, ProjectSet& projects, const JavaData& data) {
     minecraft::register_profiles(profiles);
-    projects.add("minecraft", std::make_unique<minecraft::Minecraft>(data.path({"platform", "reference"})));
+    projects.add("minecraft", std::make_unique<minecraft::Minecraft>(data.path({"platform", "reference"}), data.path({"projects", "minecraft", "platform"})));
 }
+
+port::Recogniser builtin_port_recogniser() { return minecraft::recogniser(); }
 
 Contribution builtin_contribution(const JavaData& data) {
     Contribution all;

@@ -1,5 +1,5 @@
-// java/console/mc_workspace.cpp -- see mc_workspace.hpp.
-#include "java/console/mc_workspace.hpp"
+// java/projects/minecraft/workspace.cpp -- see workspace.hpp.
+#include "java/projects/minecraft/workspace.hpp"
 
 #include <algorithm>
 #include <array>
@@ -15,7 +15,7 @@
 #include "core/fs.hpp"
 #include "core/text.hpp"
 
-namespace cb::java::console::mc_workspace {
+namespace cb::java::projects::minecraft::workspace {
 
 namespace stdfs = std::filesystem;
 
@@ -435,4 +435,4 @@ ResourceCopy copy_resources(const Workspace& workspace, const stdfs::path& dest,
     return done;
 }
 
-}  // namespace cb::java::console::mc_workspace
+}  // namespace cb::java::projects::minecraft::workspace

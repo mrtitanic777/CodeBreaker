@@ -49,6 +49,8 @@ struct SourceMaker {
 
 // What `port` asks a project that recognises its own kind of input (the source of `port::Plan`). Each one is none for a project that has no such input.
 struct PortHooks {
+    // What the project says about the input it recognises (its workspace, the version in a jar's name, the step that decompiles): the plan reads it.
+    port::Recogniser recogniser;
     // Lines about the input, printed before the steps ("workspace: ...", "libraries: ..."); the libraries it puts in `libraries` are the front end's classpath.
     std::function<std::vector<std::string>(const port::Plan& plan)> describe;
     // The Java source made right for the conversion (a repaired copy), or `java_dir` as it is; each line it says goes to `say`.
@@ -70,6 +72,9 @@ struct Contribution {
     // What a program plays, as XACT asks for it (the sound events and step-sound families its source mentions).
     std::function<console::xact::SoundDemand(const std::filesystem::path& java_dir)> sound_demand;
 };
+
+// What the projects of this build say about the inputs of `port` they recognise (the same as `builtin_contribution(data).port.recogniser`, without data).
+port::Recogniser builtin_port_recogniser();
 
 // The projects this build carries, registered with the profile set and the project set a conversion is made from. The one place that names them.
 void install_builtin(profiles::ProfileSet& profiles, ProjectSet& projects, const JavaData& data);

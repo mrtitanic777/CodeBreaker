@@ -100,7 +100,7 @@ private:
     }
     void write(std::string_view name, std::string_view text) const { textutil::write_text(out_dir_ / fs::from_text(name), text); }
     std::vector<ir::JClass> parse_all();
-    void write_platform_layer(std::span<const ir::JClass> classes, const std::map<std::string, std::string, std::less<>>& files);
+    void write_platform_layer(std::span<const ir::JClass> classes, const std::map<std::string, std::string, std::less<>>& files, const projects::Project& project);
     void emit_classes(std::span<const ir::JClass> classes, const types::TypeResolver& resolver, const profiles::Profile& profile, TranslatedBodies& translated,
                       const finalize::Options& finalizing, std::string_view platform_label, typemap::NameSet& init_classes);
 
@@ -112,6 +112,7 @@ private:
     Progress progress_;   // never empty: the hooks of a project and the overlay pass call it
     Summary summary_;
     typemap::NameSet two_phase_;   // the classes built in two phases (virtual calls in constructors)
+    projects::Wording wording_;    // the chosen project's words for the generic platform text (none for a program no project claims)
 };
 
 std::vector<ir::JClass> Conversion::parse_all() {
@@ -133,12 +134,12 @@ std::vector<ir::JClass> Conversion::parse_all() {
 }
 
 // The runtime support headers, then either the real hand-written platform layer or the portable inflater.
-void Conversion::write_platform_layer(std::span<const ir::JClass> classes, const std::map<std::string, std::string, std::less<>>& files) {
+void Conversion::write_platform_layer(std::span<const ir::JClass> classes, const std::map<std::string, std::string, std::less<>>& files, const projects::Project& project) {
     const std::string& platform = options_.platform;
     const bool use_references = options_.platform_refs || platform == "xbox360" || platform == "pc_opengl";
     const JavaData& data = services_.data;
     say(std::format("[runtime] writing {} support headers...", files.size()));
-    for (const auto& [name, text] : files) write(name, text);
+    for (const auto& [name, text] : files) write(name, wording_.apply(text));
 
     if (!use_references) {
         // The runtime's Inflater and GZIPInputStream include "Inflate.h": portable C (puff.c, no platform in it) that otherwise arrives with
@@ -155,11 +156,17 @@ void Conversion::write_platform_layer(std::span<const ir::JClass> classes, const
     platform_refs::EmitOptions emit_options;
     for (const ir::JClass& c : classes) emit_options.game_classes.insert(c.name);
     emit_options.main_class = platform_refs::detect_main_class(classes);
-    // No static main? A concrete top-level Runnable game shell (Indev's Minecraft) gets a construct-and-run() entry; Alpha and Beta (an
-    // abstract Minecraft plus MinecraftImpl) answer none here and keep the Beta-specific Main.reference.cpp.
+    // No static main? A concrete top-level Runnable game shell gets a construct-and-run() entry; a program that answers none here keeps the entry
+    // file its project's platform layer has (a `Main` reference), if there is one.
     if (!emit_options.main_class) emit_options.runnable_game = platform_refs::detect_runnable_game_class(classes);
     emit_options.classes = classes;
     emit_options.platform = platform_refs::platform_of(platform);
+    // A project's own platform layer (its references, companions and words) is laid over the generic one for a conversion of that project only.
+    if (const stdfs::path folder = project.platform_folder(); !folder.empty()) {
+        std::error_code ec;
+        if (stdfs::is_directory(folder, ec)) emit_options.projects.push_back(folder);
+    }
+    emit_options.wording = wording_;
     if (platform == "pc_opengl" && options_.graphics != "opengl") {
         // The PC on Direct3D: the PC's platform files, with the GL layer the Xbox 360 uses (one source for every API) and the
         // API's backend and Display over them. Direct3D 9's backend is the 360's own; Direct3D 10, 11 and 12 have the PC's.
@@ -182,9 +189,9 @@ void Conversion::write_platform_layer(std::span<const ir::JClass> classes, const
     if (emit_options.main_class) say(std::format("[platform] generic entry point -> {}::main (detected)", *emit_options.main_class));
     // INTEGRATION GUARD: never let a reference silently fail to emit again (the GLU flat-world bug: a .reference.cpp with no matching
     // .reference.h). Audit for orphans and VERIFY every reference's stub was really replaced in the output; say any gap LOUDLY.
-    const platform_refs::Audit audit = platform_refs::audit_references(reference_dir);
+    const platform_refs::Audit audit = platform_refs::audit_references(reference_dir, emit_options.projects);
     std::set<std::string> expected;
-    for (const auto& source : platform_refs::reference_sources(reference_dir, emit_options.layers)) {
+    for (const auto& source : platform_refs::reference_sources(reference_dir, platform_refs::layers_of(reference_dir, emit_options))) {
         const std::string& base = source.first;
         if (!platform_refs::reference_skip().contains(base) && !emit_options.game_classes.contains(base)) expected.insert(base);
     }
@@ -281,6 +288,7 @@ Summary Conversion::run() {
     // The project and the target profile of THIS conversion (the options a project claims, else the program's own marks, else
     // the active profile). Everything that follows reads the profile's data.
     projects::Project& project = services_.projects.project(services_.projects.choose(classes, {}, options_.project_options));
+    if (const stdfs::path folder = project.platform_folder(); !folder.empty()) wording_ = projects::Wording::read(folder / "wording.txt");
     if (project.name != projects::kGeneric) say("[project] " + project.name);
     const std::optional<std::string> profile_name = project.profile_for(options_.project_options, classes);
     const profiles::Profile& chosen = profile_name ? services_.profiles.get(*profile_name) : services_.profiles.active();
@@ -328,7 +336,7 @@ Summary Conversion::run() {
     }
 
     const auto runtime_files = services_.runtime.generate_files({.cpp_std = std_, .platform = platform});
-    write_platform_layer(classes, runtime_files);
+    write_platform_layer(classes, runtime_files, project);
 
     // THE TRANSLATOR (docs/design/translator.md): every method body, constructor and initialiser comes from javac's typed tree through the
     // translator's IR and a C++ back end. The project's fixes to the game's own logic (sound routed to XACT, the applet ping, the render
@@ -367,7 +375,7 @@ Summary Conversion::run() {
                         factories.total_sites, factories.reused.size()));
     }
 
-    // The project's fixes and checks on the written program (Minecraft: the console's sound, menu navigation, applet ping and render fixes),
+    // The project's fixes and checks on the written program (for example the console's sound or menu navigation),
     // before overlays so an overlay still has the last word.
     project.after_emit(out_dir_, platform_key, translated.patched, progress_);
 
@@ -392,7 +400,7 @@ Summary Conversion::run() {
     }
     if (!stale.empty()) say("[twophase] WARNING: " + text::join(stale, ", ") + " has no cbjInit (an overlay replaced it?) -- it will not link");
 
-    // The project's markers over the final code (Minecraft: keyboard keys the console does not have).
+    // The project's markers over the final code (for example keyboard keys the console does not have).
     project.after_construction(out_dir_, platform_key, progress_);
 
     // FORWARDER COALESCE folds pure redirect headers (ByteBuffer.h -> NIOBuffers.h, Keyboard.h -> Input.h) into their targets and deletes them:
@@ -434,7 +442,7 @@ Summary Conversion::run() {
         say("[debug] debug support NOT emitted (opt-in disabled)");
     }
 
-    // The project's own reports (Minecraft: the asset manifest, achievements, platform-layer coverage).
+    // The project's own reports (for example an asset manifest or the platform-layer coverage).
     std::vector<std::string> runtime_names;
     for (const auto& [name, text] : runtime_files) runtime_names.push_back(name);
     project.reports(java_dir_, out_dir_, runtime_names, progress_);
@@ -445,7 +453,7 @@ Summary Conversion::run() {
         const apimap::Registry registry = trn_load_registry(services_.data);
         const std::string dialect = text::lower(std_.label);
         const std::set<std::string> symbols = apimap::extract_symbols_from_dir(java_dir_);
-        write("APIMAP.md", apimap::render_coverage_md(registry, symbols, "java", "cpp", dialect));
+        write("APIMAP.md", wording_.apply(apimap::render_coverage_md(registry, symbols, "java", "cpp", dialect)));
         const apimap::Coverage coverage = registry.coverage(symbols, "java", "cpp", dialect);
         say(std::format("[apimap] {} symbols: {} mapped, {} unsupported, {} unknown -> APIMAP.md", symbols.size(), coverage.mapped.size(), coverage.unsupported.size(),
                         coverage.unmapped.size()));

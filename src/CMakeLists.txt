@@ -264,20 +264,12 @@ target_compile_definitions(cb_zlib PRIVATE _CRT_SECURE_NO_WARNINGS)
 
 cb_area(core)
 if(WIN32)
-  target_link_libraries(cb_core PUBLIC bcrypt ws2_32 winhttp)   # (winhttp: core/http, the downloads of a Minecraft version)
+  target_link_libraries(cb_core PUBLIC bcrypt ws2_32 winhttp)   # (winhttp: core/http, the downloads of a game version)
 else()
   find_package(Threads REQUIRED)
   target_link_libraries(cb_core PUBLIC Threads::Threads ${CMAKE_DL_LIBS})   # (std::thread; dlopen for the engine libraries)
   find_package(OpenSSL REQUIRED)
   target_link_libraries(cb_core PUBLIC OpenSSL::SSL OpenSSL::Crypto)   # (core/crypto_cipher_posix.cpp: random bytes, AES/DES, RSA; Windows uses CNG. SSL: core/http_posix.cpp)
-endif()
-if(NOT MSVC)   # (GCC, on Linux and MinGW alike; the MSVC linker, and clang-cl's, searches every library whole)
-  # The static libraries reach into one another in a cycle; GNU ld reads each archive once, in command-line order, so the
-  # executables' libraries are linked as one group (every archive is searched again until nothing is left undefined).
-  set(CMAKE_CXX_LINK_EXECUTABLE "<CMAKE_CXX_COMPILER> <FLAGS> <CMAKE_CXX_LINK_FLAGS> <LINK_FLAGS> <OBJECTS> -o <TARGET> -Wl,--start-group <LINK_LIBRARIES> -Wl,--end-group")
-  # (MinGW's CMake puts the libraries into the response file with the objects, which leaves the group above empty: the objects
-  # alone go there, the libraries stay on the command line inside it)
-  set(CMAKE_CXX_USE_RESPONSE_FILE_FOR_LIBRARIES 0)
 endif()
 # A test file is named only where it exists: the release's source archive leaves the tests out (.gitattributes), and it must still configure.
 function(cb_add_test_source file)
@@ -296,27 +288,16 @@ set_target_properties(cb_sqlite3 PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$
 # The toolchain drivers (docs/sdk/README.md, rule 3, layer 1): where each compiler and assembler is and how it runs (OpenWatcom,
 # Microsoft C 6), and the DOS hosting that runs the period tools (the native DOS runner).
 cb_area(toolchain)
-target_link_libraries(cb_toolchain PUBLIC cb_core cb_base cb_formats cb_symbols)
 cb_area(base)
-target_link_libraries(cb_base PUBLIC cb_core cb_formats PRIVATE cb_sqlite3)
 cb_area(build)
-target_link_libraries(cb_build PUBLIC cb_core cb_base cb_formats cb_symbols cb_toolchain)
-target_link_libraries(cb_build PUBLIC cb_core cb_base cb_formats cb_platforms cb_source cb_symbols)
-target_link_libraries(cb_build PUBLIC cb_core cb_base cb_formats)
-target_link_libraries(cb_build PUBLIC cb_decompile)   # (the one assembler lives in decompile/engine)
 cb_area(knowledge)
-target_link_libraries(cb_knowledge PUBLIC cb_core cb_base cb_symbols)   # (cb_base: the SQLite wrapper; cb_symbols: the readers Knowledge gives their memories to -- static libraries may be cyclic)
 # The program database (the fact store, over cb::base::sqlite).
 cb_area(engine)
-target_link_libraries(cb_engine PUBLIC cb_core cb_base cb_knowledge cb_verify cb_jobs cb_decompile cb_build cb_emulate cb_symbols cb_analyze cb_formats cb_platforms cb_translate cb_source cb_java cb_naming cb_toolchain)   # (the lane kit builds every lane's surroundings from these -- static libraries may be cyclic)   # (cb_verify: the verdict and class vocabulary)
 cb_area(jobs)
-target_link_libraries(cb_jobs PUBLIC cb_core cb_knowledge)
 cb_area(platforms)
-target_link_libraries(cb_platforms PUBLIC cb_core cb_formats)
 # What CodeBreaker made of every program it was given (reach); the platform registry, the media readers and the
 # function store's tally reach it through Services.
 cb_area(coverage)
-target_link_libraries(cb_coverage PUBLIC cb_core cb_formats cb_platforms cb_base cb_engine cb_verify cb_store)   # (ledger: the corpus, the function store, the verdict vocabulary; cb_store: where the store of a state folder is -- static libraries may be cyclic)
 
 # memcap <MB> <program> [args...]: runs a program in a job object with a commit limit (app/memcap; Windows). Built on request.
 if(WIN32)
@@ -333,7 +314,6 @@ target_link_libraries(cb_worker_probe PRIVATE cb_jobs cb_core)
 cb_area(verify)
 
 cb_area(app)
-target_link_libraries(cb_app PUBLIC cb_core cb_base cb_formats cb_build cb_symbols cb_analyze cb_source cb_store cb_coverage cb_exact cb_recompile cb_java cb_xna cb_engine cb_jobs cb_ui cb_invert cb_knowledge cb_verify cb_translate cb_naming cb_toolchain)
 if(WIN32)
   target_compile_definitions(cb_app PRIVATE _WIN32_WINNT=0x0A00 WINVER=0x0A00)   # (Windows 10: the per-monitor DPI functions; MinGW's headers default lower)
   target_link_libraries(cb_app PUBLIC d2d1 dwrite dwmapi windowscodecs ole32 oleaut32 shell32 uuid user32 advapi32)   # (the window: Direct2D, DirectWrite, DWM, WIC, the file dialog, drag and drop)
@@ -344,31 +324,23 @@ endif()
 
 # (zlib for the jar and PNG readers of java/console is the cb_zlib above)
 cb_area(java)
-target_link_libraries(cb_java PUBLIC cb_core cb_base cb_l2 cb_decompile cb_formats PRIVATE cb_zlib)   # (cb_base: the configuration the tools are made from; cb_decompile: the Minecraft decompiler of `java decompile`; cb_formats: the imports of a built PC program, whose runtime DLLs are copied beside it -- static libraries may be cyclic)
 
 
 # The decompiler engine (decompile/engine): cb_decompiler, and decompiler.exe and pcodecheck.exe, which cb::decompile and
 # cb::emulate::pcode start (they are built beside the program and its tests).
 include("${CMAKE_CURRENT_LIST_DIR}/decompile/engine/CMakeLists.txt")
 cb_area(decompile)
-target_link_libraries(cb_decompile PUBLIC cb_core cb_base cb_formats cb_platforms cb_analyze cb_build cb_l2 cb_symbols cb_knowledge cb_toolchain)   # (cb_symbols, cb_knowledge, cb_base: environment.cpp reads the argument sizes, ordinal and driver tables the base keeps; cb_platforms: the Capstone decoder; cb_analyze: the DOS functions; cb_build: the relocation places of a data segment; cb_l2: the L2 library client and the module model c_text writes)
 
 cb_area(analyze)
-target_link_libraries(cb_analyze PUBLIC cb_core cb_base cb_formats cb_knowledge cb_symbols cb_decompile cb_jobs cb_emulate cb_recompile)   # (cb_recompile: function discovery and the disassembler of the ppc-calls command; cb_formats: the PE reader image.hpp takes; cb_base, cb_knowledge: the fact table; cb_symbols: the convention facts)
 
 # The DOS executive (exact/emu/dosexec): cb_dosexec, which cb::exact::emu::dos calls in-process.
 include("${CMAKE_CURRENT_LIST_DIR}/exact/emu/dosexec/CMakeLists.txt")
 cb_area(exact)
-target_link_libraries(cb_exact PUBLIC cb_dosexec cb_toolchain)
-target_link_libraries(cb_exact PUBLIC cb_core cb_base cb_formats cb_java)   # (omf_object: an OMF module as the lanes' object record; cb_java: the zip reader of the pre-release Pascal kit, command.cpp -- static libraries may be cyclic)
 
 cb_area(compare)
-target_link_libraries(cb_compare PUBLIC cb_core cb_base cb_formats cb_platforms cb_analyze cb_decompile cb_jobs)   # (the readers and the corpus, the decoder, the function starts of each kind, the pool of the product comparison)
 cb_area(emulate)
-target_link_libraries(cb_emulate PUBLIC cb_core cb_decompile cb_formats cb_symbols cb_knowledge)   # (the tracer's module loader reads PE files, prototypes and the win32 model)
 
 cb_area(formats)
-target_link_libraries(cb_formats PUBLIC cb_core cb_xex cb_zlib cb_knowledge)   # (cb_knowledge: the consoles' register and firmware names are descriptions, config/knowledge/<platform>/registers.json -- static libraries may be cyclic)
 include("${CMAKE_CURRENT_LIST_DIR}/formats/embed.cmake")   # text files of config/ built into the program as character arrays
 set(CB_CONFIG "${CMAKE_CURRENT_LIST_DIR}/../config")
 file(GLOB CB_FMT_FILES CONFIGURE_DEPENDS "${CB_CONFIG}/formats/*.fmt")   # (also read by generate_formats.cmake)
@@ -398,21 +370,17 @@ target_link_libraries(cb_owide PUBLIC cb_core)
 # x86link: the linker as CodeBreaker calls it (build/x86link/x86link.cpp)
 add_library(cb_x86link STATIC build/x86link/x86link.cpp)
 cb_apply_flags(cb_x86link)
-target_link_libraries(cb_x86link PUBLIC cb_core)
 target_link_libraries(cb_x86link PRIVATE cb_owide)
 if(WIN32)
   target_link_libraries(cb_x86link PRIVATE cb_wlink)
 endif()
-target_link_libraries(cb_build PUBLIC cb_x86link)
 # x86cc: the C compilers as CodeBreaker calls them (build/x86cc/x86cc.cpp)
 add_library(cb_x86cc STATIC build/x86cc/x86cc.cpp)
 cb_apply_flags(cb_x86cc)
-target_link_libraries(cb_x86cc PUBLIC cb_core)
 target_link_libraries(cb_x86cc PRIVATE cb_owide)
 if(WIN32)
   target_link_libraries(cb_x86cc PRIVATE cb_wcc_i86 cb_wcc_386)
 endif()
-target_link_libraries(cb_build PUBLIC cb_x86cc)
 # (what the compilers are made of, for the keys of cached compiles: build/x86cc/identity.cmake)
 file(GLOB_RECURSE CB_X86CC_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/build/x86cc/*")
 set(CB_X86CC_IDENTITY_DIR "${CMAKE_BINARY_DIR}/generated/x86cc")
@@ -428,7 +396,6 @@ target_include_directories(cb_x86cc PRIVATE "${CB_X86CC_IDENTITY_DIR}")
 # link (x86cc_replay / x86link_replay <corpus> <scratch> <watcom rel folder>), so codebreaker.exe does not carry it.
 add_library(cb_build_replay STATIC build/replay/replay_case.cpp build/replay/x86cc_replay.cpp build/replay/x86link_replay.cpp)
 cb_apply_flags(cb_build_replay)
-target_link_libraries(cb_build_replay PUBLIC cb_x86cc cb_x86link cb_core)
 cb_add_test_source("${CMAKE_CURRENT_LIST_DIR}/build/replay/x86cc_replay_test.cpp")
 cb_add_test_source("${CMAKE_CURRENT_LIST_DIR}/build/replay/x86link_replay_test.cpp")
 add_executable(x86cc_replay EXCLUDE_FROM_ALL build/replay/x86cc_replay_main.cpp)
@@ -439,34 +406,26 @@ cb_apply_flags(x86link_replay)
 target_link_libraries(x86link_replay PRIVATE cb_build_replay)
 cb_area(recompile)
 target_link_libraries(cb_recompile PRIVATE LibXenonRecomp LibXenonAnalyseMain)
-target_link_libraries(cb_recompile PUBLIC cb_core cb_base cb_platforms cb_formats cb_decompile)   # (cb_base: the converted projects of the recompile-project command)
 
 # The recompiler's own pieces (the p-code translator, disassembler, the title project) and the source writers (placement, assembly,
 # the NE assembly tools).
 cb_area(source)
-target_link_libraries(cb_source PUBLIC cb_core cb_base cb_formats cb_decompiler cb_toolchain)   # (cb_decompiler: the SLEIGH reader of source/processors)
 
 cb_area(invert)
-target_link_libraries(cb_invert PUBLIC cb_core cb_base cb_formats cb_platforms cb_build cb_decompile cb_symbols cb_exact cb_toolchain)   # (cb_platforms: the 16-bit decoder the models decode with)
 
 cb_area(port)
-target_link_libraries(cb_port PUBLIC cb_core cb_base cb_verify cb_translate cb_dosexec)   # (cb_dosexec: port/verify runs the originals on the DOS executive)
 
 cb_area(symbols)
-target_link_libraries(cb_symbols PUBLIC cb_core cb_base cb_formats cb_knowledge cb_compare cb_platforms cb_store)
 
 # The naming pipeline (docs/sdk/README.md, rule 3, layer 3): the namer that puts a function's names together, identify, the workbench,
 # the debug build and its estimate, the proposals. The names as data stay in symbols (symbols/name_data.hpp).
 cb_area(naming)
-target_link_libraries(cb_naming PUBLIC cb_core cb_base cb_formats cb_platforms cb_knowledge cb_store cb_symbols cb_compare cb_decompile cb_analyze cb_build cb_source cb_toolchain)
 
 cb_area(xna)
-target_link_libraries(cb_xna PUBLIC cb_core cb_base cb_formats cb_java cb_decompile cb_dotnet)   # (cb_base: the Converted project; cb_formats: PE and media images; cb_java: the PNG codec of the content converters; cb_decompile: the Xbox effect as HLSL -- static libraries may be cyclic)
 
 # .NET: the ECMA-335 metadata reader (dotnet/metadata) and the decompiler ported from ILSpy (dotnet/decompiler):
 # docs/design/dotnet.md.
 cb_area(dotnet)
-target_link_libraries(cb_dotnet PUBLIC cb_core cb_formats cb_l2)   # (cb_l2: the C# builders read a method body as L2, csharp/l2_body, through the CIL lane dotnet/cil)
 
 # The translator's back ends, front ends and the whole-program judge; the interface's helpers (the window is
 # app/window_*: docs/development/cpp-guide.md, section 16).
@@ -478,13 +437,10 @@ include("${CMAKE_CURRENT_LIST_DIR}/translate/support/CMakeLists.txt")
 add_library(cb_l2 STATIC ${CB_L2_SOURCES})
 cb_apply_flags(cb_l2)
 cb_unity(cb_l2 "${CB_L2_SOURCES}")
-target_link_libraries(cb_l2 PUBLIC cb_core cb_pysupport)
 cb_area(translate)
-target_link_libraries(cb_translate PUBLIC cb_l2 cb_core cb_pyfront cb_pysupport cb_java cb_verify cb_dotnet)   # (cb_dotnet: the .NET decompiler, its CIL lane and its C# writer; cb_java: the API-mapping registry java_libc and csharp_java read; cb_java links cb_translate back: static libraries may be cyclic)
 cb_area(ui)
-target_link_libraries(cb_ui PUBLIC cb_core cb_naming)
 
-target_link_libraries(cb_verify PUBLIC cb_core cb_base cb_formats cb_platforms cb_emulate cb_jobs cb_decompile PRIVATE cb_zlib ${CB_SOCKET_LIBS} cb_toolchain)
+target_link_libraries(cb_verify PRIVATE ${CB_SOCKET_LIBS})
 
 # The native program the decompiler's tests start in place of decompiler.exe (decompile/fake_decompiler_main.cpp), built beside cb_tests.
 add_executable(cb_fake_decompiler decompile/fake_decompiler_main.cpp)
@@ -495,16 +451,13 @@ add_executable(cb_fake_qemu verify/gate16/fake_qemu_main.cpp)
 cb_apply_flags(cb_fake_qemu)
 target_link_libraries(cb_fake_qemu PRIVATE cb_core ${CB_SOCKET_LIBS})   # (cb_core: the socket and the environment)
 
-target_link_libraries(cb_source PUBLIC cb_core cb_base cb_formats cb_platforms cb_analyze cb_symbols cb_translate)   # (cb_platforms: the one Capstone decoder, for the VxD disassembly; cb_analyze, cb_symbols, cb_translate: the DOS writer reads the functions, the interrupts' names and builds an L2 assembly -- static libraries may be cyclic)
 
 # Where the function store is, opening it, and what `codebreaker versions` asks of it (the Ledger over the corpus, the store and the bodies).
 cb_area(store)
-target_link_libraries(cb_store PUBLIC cb_core cb_base cb_engine cb_verify cb_compare cb_knowledge)
 
-target_link_libraries(cb_source PUBLIC cb_core cb_base cb_formats cb_platforms cb_analyze cb_symbols cb_translate cb_build cb_decompile cb_compare cb_engine cb_verify cb_exact)   # (cb_platforms: the one Capstone decoder, for the VxD disassembly; cb_analyze, cb_symbols, cb_translate: the DOS writer reads the functions, the interrupts' names and builds an L2 assembly -- static libraries may be cyclic)
 
-target_link_libraries(cb_ui PUBLIC cb_core cb_base cb_engine cb_verify cb_coverage cb_symbols cb_analyze cb_decompile cb_compare cb_store cb_knowledge cb_platforms cb_source cb_java cb_formats ${CB_SOCKET_LIBS})   # (the ledger, the function store and the verdict vocabulary the service answers from; ws2_32: its client; cb_symbols: the demangler and the names of the MCP server; cb_analyze: its disassembly; cb_decompile, cb_engine: its decompiler; cb_compare, cb_store: the version comparison; cb_java: what a file is; cb_source: the source tree -- static libraries may be cyclic)
-target_link_libraries(cb_verify PUBLIC cb_core cb_base cb_formats cb_platforms cb_emulate cb_jobs cb_decompile cb_engine PRIVATE cb_zlib ${CB_SOCKET_LIBS})   # (cb_engine: the function store reconstruct fills -- static libraries may be cyclic)
+target_link_libraries(cb_ui PUBLIC ${CB_SOCKET_LIBS})
+target_link_libraries(cb_verify PRIVATE ${CB_SOCKET_LIBS})
 
 
 # where DynLib looks last: the source tree's prebuilt DLLs, so a test run from the build folder finds them even
@@ -540,6 +493,44 @@ if(MSVC)
 endif()
 # Every area library (cb_area records it in CB_AREAS), so a new area needs no edit here.
 get_property(CB_ALL_AREAS GLOBAL PROPERTY CB_AREAS)
+# ---- the libraries each library links to: A names B when code of A calls code B defines. The graph has no cycles, and GNU ld reads each library once,
+# in order, so a call that makes one fails the Linux link: move the shared piece down, or invert the call. ----
+target_link_libraries(cb_analyze PUBLIC cb_base cb_core cb_formats cb_jobs cb_knowledge cb_platforms cb_symbols)
+target_link_libraries(cb_app PUBLIC cb_analyze cb_base cb_build cb_compare cb_core cb_coverage cb_decompile cb_engine cb_exact cb_formats cb_invert cb_java cb_jobs cb_knowledge cb_naming cb_platforms cb_recompile cb_source cb_store cb_symbols cb_toolchain cb_translate cb_ui cb_verify cb_x86cc cb_x86link cb_xna)
+target_link_libraries(cb_base PUBLIC cb_core cb_sqlite3)
+target_link_libraries(cb_build PUBLIC cb_base cb_core cb_decompile cb_exact cb_formats cb_l2 cb_platforms cb_store cb_symbols cb_toolchain cb_x86cc cb_x86link)
+target_link_libraries(cb_build_replay PUBLIC cb_core cb_x86cc cb_x86link)
+target_link_libraries(cb_compare PUBLIC cb_analyze cb_base cb_core cb_decompile cb_formats cb_jobs cb_knowledge cb_platforms cb_store)
+target_link_libraries(cb_coverage PUBLIC cb_base cb_core cb_engine cb_formats cb_platforms cb_store cb_verify)
+target_link_libraries(cb_decompile PUBLIC cb_analyze cb_base cb_core cb_formats cb_knowledge cb_l2 cb_platforms cb_store cb_symbols cb_toolchain)
+target_link_libraries(cb_decompiler PUBLIC cb_zlib)
+target_link_libraries(cb_dotnet PUBLIC cb_core cb_formats cb_l2)
+target_link_libraries(cb_emulate PUBLIC cb_base cb_core cb_decompile cb_decompiler cb_formats cb_knowledge cb_platforms cb_symbols)
+target_link_libraries(cb_engine PUBLIC cb_analyze cb_base cb_build cb_core cb_decompile cb_emulate cb_exact cb_formats cb_java cb_jobs cb_knowledge cb_l2 cb_naming cb_platforms cb_source cb_store cb_symbols cb_toolchain cb_translate cb_verify)
+target_link_libraries(cb_exact PUBLIC cb_base cb_core cb_dosexec cb_formats cb_java cb_toolchain)
+target_link_libraries(cb_formats PUBLIC cb_core cb_knowledge cb_xex cb_zlib)
+target_link_libraries(cb_invert PUBLIC cb_base cb_build cb_core cb_decompile cb_exact cb_formats cb_knowledge cb_platforms cb_symbols cb_toolchain)
+target_link_libraries(cb_java PUBLIC cb_base cb_core cb_decompile cb_formats cb_l2 cb_zlib)
+target_link_libraries(cb_jobs PUBLIC cb_core cb_knowledge)
+target_link_libraries(cb_knowledge PUBLIC cb_base cb_core)
+target_link_libraries(cb_l2 PUBLIC cb_core cb_pysupport)
+target_link_libraries(cb_naming PUBLIC cb_analyze cb_base cb_build cb_compare cb_core cb_decompile cb_formats cb_knowledge cb_platforms cb_source cb_store cb_symbols cb_toolchain)
+target_link_libraries(cb_owide PUBLIC cb_core)
+target_link_libraries(cb_platforms PUBLIC cb_base cb_core cb_formats)
+target_link_libraries(cb_port PUBLIC cb_base cb_core cb_dosexec cb_store cb_translate cb_verify)
+target_link_libraries(cb_recompile PUBLIC cb_base cb_core cb_decompile cb_decompiler cb_formats cb_platforms cb_store cb_symbols)
+target_link_libraries(cb_sdk PUBLIC cb_base cb_core cb_decompile cb_decompiler cb_engine cb_formats cb_l2 cb_source cb_store cb_translate)
+target_link_libraries(cb_source PUBLIC cb_analyze cb_base cb_build cb_compare cb_core cb_decompile cb_decompiler cb_emulate cb_exact cb_formats cb_jobs cb_knowledge cb_l2 cb_platforms cb_store cb_symbols cb_toolchain cb_translate)
+target_link_libraries(cb_store PUBLIC cb_base cb_core cb_formats cb_knowledge)
+target_link_libraries(cb_symbols PUBLIC cb_base cb_core cb_formats cb_knowledge cb_platforms cb_store)
+target_link_libraries(cb_toolchain PUBLIC cb_base cb_core cb_formats cb_symbols)
+target_link_libraries(cb_translate PUBLIC cb_base cb_core cb_dotnet cb_java cb_l2 cb_pyfront cb_pysupport)
+target_link_libraries(cb_ui PUBLIC cb_analyze cb_base cb_compare cb_core cb_coverage cb_decompile cb_engine cb_formats cb_java cb_knowledge cb_naming cb_platforms cb_source cb_store cb_symbols cb_verify)
+target_link_libraries(cb_verify PUBLIC cb_base cb_build cb_core cb_decompile cb_emulate cb_formats cb_java cb_jobs cb_knowledge cb_l2 cb_platforms cb_source cb_store cb_symbols cb_toolchain cb_zlib)
+target_link_libraries(cb_x86cc PUBLIC cb_core)
+target_link_libraries(cb_x86link PUBLIC cb_core)
+target_link_libraries(cb_xna PUBLIC cb_base cb_core cb_decompile cb_dotnet cb_formats cb_java cb_store)
+
 target_link_libraries(cb_tests PRIVATE ${CB_ALL_AREAS})
 
 target_link_libraries(cb_tests PRIVATE cb_formats cb_core)

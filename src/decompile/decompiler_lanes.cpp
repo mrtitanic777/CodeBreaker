@@ -849,9 +849,9 @@ DosProgramC Decompiler::decompile_dos(const std::filesystem::path& module, const
 
 // ---- any executable as C --------------------------------------------------------------------------------------------------------
 
-// Any executable as C: the text, the functions decompiled, the functions found. UnsupportedError for a file that is not an
-// executable this can read.
-AsC Decompiler::as_c(const std::filesystem::path& module) {
+// What the steps of Decompiler::as_c make between them: the functions' texts in their order, the header, the counts, and what the last step needs to cut
+// the text into files.
+struct AsCParts {
     OrderedMap<std::string, std::string> texts;
     std::vector<std::string> order;
     std::string header;
@@ -865,291 +865,388 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
     std::string native_companion;     // ... the functions it holds, and those of them left as stubs
     std::vector<std::string> native_omitted;             // ... and the engine's functions it leaves out, each with its reason
     std::string native_text;                            // ... and its text, when it came through L2 (decompile/cpp_l2)
-    const std::string stem = text::lower(fs::to_text(module.filename()));
-    std::optional<formats::detect::Lane> kind;
-    const bool nes = formats::nes::probe(module);
-    if (!nes) kind = formats::detect::kind(module);
-    using formats::detect::Lane;
-    if (kind == Lane::Ne) {
-        c_text::Decompiled16 r = decompile16(module, std::nullopt);
-        texts = std::move(r.texts);
-        order = std::move(r.order);
-        total = r.description->names.size();
-        // imports by number by their real names (KERNEL_19 -> GlobalUnlock), from the exporting module's own tables, where the name is free:
-        // as the source form writes them (source/module_writer)
-        std::set<std::string> used;
-        for (const auto& [va, name] : r.description->names) used.insert(name);
-        const std::map<std::string, std::string> real = symbols::ordinals::writable_names(r.description->import_names, used);
-        for (auto& [name, body] : texts) body = text::replace_identifiers(body, real);
-    } else if (kind == Lane::Pe && formats::pe::Image::open(module).header().machine == kMachineX86 && [&] {
-                   // a 32-bit C++ program (the classes its run-time type information names): its class model as L2, written by the C++17 back end
-                   if (env::flag("CB_CPP_TEXT")) return false;
-                   const formats::pe::Image image = formats::pe::Image::open(module);
-                   const symbols::cpp_classes::x86::Classes classes = symbols::cpp_classes::x86::find_classes(image);
-                   // (a program that uses the C++ library's string and vector: their members are identified by signature, from the compiler's own code)
-                   const std::map<Va, LibraryFunction> identified = context_.environment->pe_library(module);
-                   bool uses_std = false;
-                   for (const auto& [va, what] : identified)
-                       if (what.name.starts_with("?") && what.name.find("@std@@") != std::string::npos && (what.name.find("basic_string") != std::string::npos || what.name.find("?$vector") != std::string::npos)) uses_std = true;
-                   if (env::get("CB_CPP_L2_TRACE").value_or("") == "6") std::fprintf(stderr, "lanes: x86 %zu identified, uses_std %d, %zu classes\n", identified.size(), uses_std ? 1 : 0, classes.classes.size());
-                   if (!cpp_program::written_in_cpp(image)) return false;
-                   std::vector<Va> carved = lanes_carved_functions(module);
-                   {   // (the functions the classes' tables hold are in the program whether or not the carve reaches them)
-                       std::set<Va> have(carved.begin(), carved.end());
-                       for (const auto& [key, cls] : classes.classes)
-                           for (const auto& t : cls.vtables)
-                               for (const std::uint32_t slot : t.slots)
-                                   if (have.insert(static_cast<Va>(slot)).second) carved.push_back(static_cast<Va>(slot));
-                       for (const auto& e : symbols::cpp_eh::x86::find(image).functions)   // (and the code of the catches: funclets of the functions with try blocks)
-                           for (const auto& t : e.tries)
-                               for (const auto& h : t.handlers)
-                                   if (have.insert(static_cast<Va>(h.handler)).second) carved.push_back(static_cast<Va>(h.handler));
-                       std::sort(carved.begin(), carved.end());
-                   }
-                   c_text::Decompiled raw_out = raw(module, carved, scratch_for({"decompiler", stem}));
-                   std::map<std::string, translate::ir::Node*> trees;
-                   for (const auto& [n, notes] : raw_out.notes)
-                       if (notes.l2 != nullptr) trees[n] = notes.l2;
-                   const std::map<std::string, std::string> std_calls = lanes_std_calls(context_.settings.checkout);
-                   std::map<std::string, std::string> c_texts;   // (the decompiler's C of each, kept with it)
-                   for (const std::string& n : raw_out.order)
-                       if (const std::string* t = raw_out.texts.find(n)) c_texts.emplace(n, *t);
-                   // The identified functions a call of which std_calls.txt says how to write are called by name, not written. If the program's own code reaches a
-                   // function of the library that is not among them, the library's code stays in the program as it was decompiled.
-                   std::vector<std::string> by_name_erased;   // (the library's functions an attempt leaves to be called by name)
-                   // The C runtime the compiler's own libraries carried into the program (the Universal CRT, vcruntime, the start-up code) is not the program's source:
-                   // an identified function of it is named as the library names it and called by name, not decompiled. (The helpers whose convention is the compiler's own,
-                   // _allmul and the like, stay: their bodies are written and behave as they did.)
-                   std::set<Va> library_c;
-                   for (const auto& [va, what] : identified) {
-                       static const std::set<std::string> compiler_helpers = {"_allmul", "_alldiv", "_allrem", "_allshl", "_allshr", "_aullrem", "_aulldiv", "_aullshr", "_alldvrm", "_aulldvrm", "_chkstk", "_alloca_probe", "_ftol2", "_ftol2_sse", "_ftol", "_CIpow", "_CIsqrt", "_CIsin", "_CIcos", "_CIexp", "_CIlog", "_CIatan", "_CIatan2", "_CIfmod"};
-                       const bool family = what.library.starts_with("Universal CRT") || what.library.starts_with("Visual C++ 14") || what.library.find(": C runtime") != std::string::npos;
-                       if (!family || what.library.find("C++ library") != std::string::npos || what.name.empty() || what.name[0] == '?' || compiler_helpers.contains(what.name) || what.name.find("@std@@") != std::string::npos) continue;
-                       library_c.insert(va);
-                       if (const auto at = raw_out.by_va.find(va + 2); at != raw_out.by_va.end())   // (`mov edi, edi` before the frame: the carve starts a second function there)
-                           if (const auto code = image.read_rva(static_cast<std::uint64_t>(va) - image.header().image_base, 2); code && (*code)[0] == 0x8B && (*code)[1] == 0xFF) library_c.insert(va + 2);
-                   }
-                   const auto attempt = [&](bool by_name, bool c_library) {
-                       by_name_erased.clear();
-                       std::map<std::string, translate::ir::Node*> kept = trees;
-                       std::map<Va, std::string> names = raw_out.by_va;
-                       if (by_name)
-                           for (const auto& [va, what] : identified)
-                               if (what.name.find("@std@@") != std::string::npos) {
-                                   if (const auto at = raw_out.by_va.find(va); at != raw_out.by_va.end()) kept.erase(at->second), by_name_erased.push_back(at->second);
-                                   names[va] = text::sanitize_identifier(what.name);
-                               }
-                       if (c_library)
-                           for (const Va va : library_c)
-                               if (const auto at = raw_out.by_va.find(va); at != raw_out.by_va.end()) {
-                                   kept.erase(at->second);
-                                   by_name_erased.push_back(at->second);
-                                   const auto named = identified.find(va);
-                                   names[va] = text::sanitize_identifier(named != identified.end() ? named->second.name : identified.at(va - 2).name);
-                               }
-                       return cpp_l2::recover({nullptr, &classes, &image, &names, &raw_out.by_va, &kept, by_name ? &std_calls : nullptr, arena_.get(), stem, &c_texts, true});
-                   };
-                   cpp_l2::Recovered l2 = attempt(uses_std, !library_c.empty());
-                   if (uses_std && l2.stats.std_unwritten > 0) {
-                       uses_std = false;
-                       l2 = attempt(false, !library_c.empty());
-                   }
-                   if (env::get("CB_CPP_L2_TRACE").value_or("") == "6") std::fprintf(stderr, "lanes: x86 unit %d methods %zu std_calls %zu unwritten %zu\n", l2.unit != nullptr ? 1 : 0, static_cast<std::size_t>(l2.stats.methods), static_cast<std::size_t>(l2.stats.std_calls), static_cast<std::size_t>(l2.stats.std_unwritten));
-                   if (l2.unit == nullptr) return false;
-                   {
-                       NativeText made = lanes_native_text(l2.unit, true, scratch_for({"decompiler", stem, "cpp_check"}));
-                       native_text = std::move(made.text);
-                       native_written = made.functions;
-                       native_kept_c = made.kept_as_c;
-                       native_kept_raw = made.kept_raw;
-                       native_companion = std::move(made.c_text);
-                       native_omitted = lanes_omitted(l2.stats, raw_out.order, by_name_erased);
-                       order = raw_out.order;
-                   }
-                   cpp_file = stem.substr(0, stem.rfind('.')) + ".cpp";
-                   total = raw_out.by_va.size();
-                   return true;
-               }()) {
-        // (written above)
-    } else if (kind == Lane::Pe && formats::pe::Image::open(module).header().machine == kMachineX86) {
-        c_text::Compilable32 m = compilable32(module);
-        // (one module: the functions named in the order, then those of the texts it has no place for)
-        OrderedMap<std::uint64_t, std::string> placed;
-        for (const auto& [va, name] : m.by_va) placed.insert_or_assign(static_cast<std::uint64_t>(va), name);
-        const translate::l2::Made made = translate::l2::Made::of(stem, m.preamble, m.texts, m.order, placed);
-        texts = made.texts();
-        order = made.order();
-        header = made.header();
-        total = made.by_va().size();
-        pe_places = made.by_va();
-    } else if (kind == Lane::Pe && formats::pe::Image::open(module).header().machine == kMachineX64) {
-        const formats::pe::Image image = formats::pe::Image::open(module);
-        std::vector<Va> starts = lanes_x64_functions(image);
-        const std::map<Va, LibraryFunction> identified = context_.environment->pe_library(module);
-        {   // (a function of the library that keeps no frame has no unwind entry: the signatures found it by the call that names it, and it is described, named)
-            std::set<Va> have(starts.begin(), starts.end());
+    std::string stem;                                   // the module's file name in lower case
+};
+
+namespace {
+
+// An x64 program's classes declared and its methods written as their members, the whole a .cpp file: through L2 and the C++17 back end when the
+// program is C++ (`as_cpp`), else the class model's own text.
+void as_c_x64_classes(AsCParts& p, const formats::pe::Image& image, const symbols::cpp_classes::x64::Classes& classes, bool as_cpp, const Run& r,
+                      const describe::PeDescription& d, const std::filesystem::path& checkout, Arena* arena, const std::filesystem::path& check_scratch) {
+    auto& texts = p.texts;
+    auto& order = p.order;
+    auto& header = p.header;
+    auto& cpp_file = p.cpp_file;
+    auto& native_text = p.native_text;
+    auto& native_written = p.native_written;
+    auto& native_kept_c = p.native_kept_c;
+    auto& native_kept_raw = p.native_kept_raw;
+    auto& native_companion = p.native_companion;
+    auto& native_omitted = p.native_omitted;
+    const std::string& stem = p.stem;
+    // the class model as L2, written by the C++17 back end's rule set for native C++
+    if (as_cpp) {
+        std::map<std::string, translate::ir::Node*> trees;
+        for (const auto& [n, notes] : r.notes)
+            if (notes.l2 != nullptr) trees[n] = notes.l2;
+        const std::map<std::string, std::string> std_calls = lanes_std_calls(checkout);
+        // every function the description names (the identified library functions among them, by the name the engine writes for them)
+        std::map<Va, std::string> all_names = d.names;
+        const std::string described = fs::read_text(d.path);
+        for (const std::string_view line : text::lines(described)) {
+            if (!line.starts_with("F	")) continue;
+            const std::vector<std::string_view> fields = text::split(line, '	');
+            if (fields.size() > 2)
+                if (const auto va = text::parse_int<std::uint64_t>(fields[1], 16)) all_names[static_cast<Va>(*va)] = std::string(fields[2]);
+        }
+        std::map<std::string, std::string> c_texts;   // (the decompiler's C of each, kept with it)
+        for (const std::string& n : order)
+            if (const std::string* t = texts.find(n)) c_texts.emplace(n, *t);
+        const cpp_l2::Recovered l2 = cpp_l2::recover({&classes, nullptr, &image, &all_names, &r.by_va, &trees, &std_calls, arena, stem, &c_texts, true});
+        if (l2.unit != nullptr) {
+            {
+                NativeText made = lanes_native_text(l2.unit, false, check_scratch);
+                native_text = std::move(made.text);
+                native_written = made.functions;
+                native_kept_c = made.kept_as_c;
+                native_kept_raw = made.kept_raw;
+                native_companion = std::move(made.c_text);
+                native_omitted = lanes_omitted(l2.stats, order, {});
+            }
+            cpp_file = stem.substr(0, stem.rfind('.')) + ".cpp";
+        }
+    }
+    if (native_text.empty()) {
+        std::vector<core16::StructNote> structs;
+        for (const auto& [n, notes] : r.notes) structs.insert(structs.end(), notes.structs.begin(), notes.structs.end());
+        const cpp_text_x64::Recovered cpp = cpp_text_x64::recover({&classes, &d.names, &r.by_va, &texts, structs});
+        if (!cpp.methods.empty()) {
+            for (const auto& [n, t] : cpp.texts) texts.insert_or_assign(n, t);
+            header += (header.empty() ? "" : "\n\n") + std::format("/* {} classes from the run-time type information, {} methods */\n", cpp.classes,
+                                                                    cpp.methods.size()) + cpp.declarations;
+            cpp_file = stem.substr(0, stem.rfind('.')) + ".cpp";
+        }
+    }
+}
+
+}  // namespace
+
+// The functions of a 16-bit Windows module, its imports by number named from the exporting module's own tables.
+void Decompiler::as_c_ne(AsCParts& p, const std::filesystem::path& module) {
+    auto& texts = p.texts;
+    auto& order = p.order;
+    auto& total = p.total;
+    c_text::Decompiled16 r = decompile16(module, std::nullopt);
+    texts = std::move(r.texts);
+    order = std::move(r.order);
+    total = r.description->names.size();
+    // imports by number by their real names (KERNEL_19 -> GlobalUnlock), from the exporting module's own tables, where the name is free:
+    // as the source form writes them (source/module_writer)
+    std::set<std::string> used;
+    for (const auto& [va, name] : r.description->names) used.insert(name);
+    const std::map<std::string, std::string> real = symbols::ordinals::writable_names(r.description->import_names, used);
+    for (auto& [name, body] : texts) body = text::replace_identifiers(body, real);
+}
+
+// A 32-bit C++ program (the classes its run-time type information names): its class model as L2, written by the C++17 back end. False when the
+// program is not one this writes (nothing is changed then).
+bool Decompiler::as_c_x86_cpp(AsCParts& p, const std::filesystem::path& module, const formats::pe::Image& image) {
+    auto& order = p.order;
+    auto& total = p.total;
+    auto& cpp_file = p.cpp_file;
+    auto& native_text = p.native_text;
+    auto& native_written = p.native_written;
+    auto& native_kept_c = p.native_kept_c;
+    auto& native_kept_raw = p.native_kept_raw;
+    auto& native_companion = p.native_companion;
+    auto& native_omitted = p.native_omitted;
+    const std::string& stem = p.stem;
+    if (env::flag("CB_CPP_TEXT")) return false;
+    const symbols::cpp_classes::x86::Classes classes = symbols::cpp_classes::x86::find_classes(image);
+    // (a program that uses the C++ library's string and vector: their members are identified by signature, from the compiler's own code)
+    const std::map<Va, LibraryFunction> identified = context_.environment->pe_library(module);
+    bool uses_std = false;
+    for (const auto& [va, what] : identified)
+        if (what.name.starts_with("?") && what.name.find("@std@@") != std::string::npos && (what.name.find("basic_string") != std::string::npos || what.name.find("?$vector") != std::string::npos)) uses_std = true;
+    if (env::get("CB_CPP_L2_TRACE").value_or("") == "6") std::fprintf(stderr, "lanes: x86 %zu identified, uses_std %d, %zu classes\n", identified.size(), uses_std ? 1 : 0, classes.classes.size());
+    if (!cpp_program::written_in_cpp(image)) return false;
+    std::vector<Va> carved = lanes_carved_functions(module);
+    {   // (the functions the classes' tables hold are in the program whether or not the carve reaches them)
+        std::set<Va> have(carved.begin(), carved.end());
+        for (const auto& [key, cls] : classes.classes)
+            for (const auto& t : cls.vtables)
+                for (const std::uint32_t slot : t.slots)
+                    if (have.insert(static_cast<Va>(slot)).second) carved.push_back(static_cast<Va>(slot));
+        for (const auto& e : symbols::cpp_eh::x86::find(image).functions)   // (and the code of the catches: funclets of the functions with try blocks)
+            for (const auto& t : e.tries)
+                for (const auto& h : t.handlers)
+                    if (have.insert(static_cast<Va>(h.handler)).second) carved.push_back(static_cast<Va>(h.handler));
+        std::sort(carved.begin(), carved.end());
+    }
+    c_text::Decompiled raw_out = raw(module, carved, scratch_for({"decompiler", stem}));
+    std::map<std::string, translate::ir::Node*> trees;
+    for (const auto& [n, notes] : raw_out.notes)
+        if (notes.l2 != nullptr) trees[n] = notes.l2;
+    const std::map<std::string, std::string> std_calls = lanes_std_calls(context_.settings.checkout);
+    std::map<std::string, std::string> c_texts;   // (the decompiler's C of each, kept with it)
+    for (const std::string& n : raw_out.order)
+        if (const std::string* t = raw_out.texts.find(n)) c_texts.emplace(n, *t);
+    // The identified functions a call of which std_calls.txt says how to write are called by name, not written. If the program's own code reaches a
+    // function of the library that is not among them, the library's code stays in the program as it was decompiled.
+    std::vector<std::string> by_name_erased;   // (the library's functions an attempt leaves to be called by name)
+    // The C runtime the compiler's own libraries carried into the program (the Universal CRT, vcruntime, the start-up code) is not the program's source:
+    // an identified function of it is named as the library names it and called by name, not decompiled. (The helpers whose convention is the compiler's own,
+    // _allmul and the like, stay: their bodies are written and behave as they did.)
+    std::set<Va> library_c;
+    for (const auto& [va, what] : identified) {
+        static const std::set<std::string> compiler_helpers = {"_allmul", "_alldiv", "_allrem", "_allshl", "_allshr", "_aullrem", "_aulldiv", "_aullshr", "_alldvrm", "_aulldvrm", "_chkstk", "_alloca_probe", "_ftol2", "_ftol2_sse", "_ftol", "_CIpow", "_CIsqrt", "_CIsin", "_CIcos", "_CIexp", "_CIlog", "_CIatan", "_CIatan2", "_CIfmod"};
+        const bool family = what.library.starts_with("Universal CRT") || what.library.starts_with("Visual C++ 14") || what.library.find(": C runtime") != std::string::npos;
+        if (!family || what.library.find("C++ library") != std::string::npos || what.name.empty() || what.name[0] == '?' || compiler_helpers.contains(what.name) || what.name.find("@std@@") != std::string::npos) continue;
+        library_c.insert(va);
+        if (const auto at = raw_out.by_va.find(va + 2); at != raw_out.by_va.end())   // (`mov edi, edi` before the frame: the carve starts a second function there)
+            if (const auto code = image.read_rva(static_cast<std::uint64_t>(va) - image.header().image_base, 2); code && (*code)[0] == 0x8B && (*code)[1] == 0xFF) library_c.insert(va + 2);
+    }
+    const auto attempt = [&](bool by_name, bool c_library) {
+        by_name_erased.clear();
+        std::map<std::string, translate::ir::Node*> kept = trees;
+        std::map<Va, std::string> names = raw_out.by_va;
+        if (by_name)
             for (const auto& [va, what] : identified)
-                if (have.insert(va).second) starts.push_back(va);
-            std::sort(starts.begin(), starts.end());
-        }
-        describe::PeDescription d = describe_module(module, image, starts, scratch_for({"decompiler", stem}));
-        header = lanes_x64_library(d, identified);
-        std::vector<Va> own;
-        for (const Va va : starts)
-            if (!identified.contains(va)) own.push_back(va);
-        // a C++ program (the classes its run-time type information names): the functions' L2 is asked for, for the class model
-        const symbols::cpp_classes::x64::Classes classes = symbols::cpp_classes::x64::find_classes(image);
-        // (a program written in C++ -- its run-time type information, its imports of the C++ runtime, a decorated name -- comes back as C++ whatever it holds)
-        const bool as_cpp = cpp_program::written_in_cpp(image) && !env::flag("CB_CPP_TEXT");
-        Run r = as_cpp ? run(d.path, own, RunOptions{.l2 = true, .write = false}) : run(d.path, own);
-        if (as_cpp) {
-            // functions the code calls that no unwind table or table of the classes started (a constructor that stores one table and returns has
-            // no unwind data): described and decompiled too
-            std::set<Va> known(starts.begin(), starts.end());
-            std::vector<Va> extra;
-            for (const auto& [n, notes] : r.notes) {
-                if (notes.l2 == nullptr) continue;
-                for (const translate::ir::Node* x : translate::ir::walk(notes.l2)) {
-                    const auto* call = translate::ir::get<translate::ir::Call>(x);
-                    const auto* nm = call != nullptr ? translate::ir::get<translate::ir::Name>(call->target) : nullptr;
-                    if (nm == nullptr || !nm->sym || !nm->sym->name.starts_with("func_0x")) continue;
-                    const auto va = text::parse_int<std::uint64_t>(std::string_view(nm->sym->name).substr(7), 16);
-                    if (va && !known.contains(static_cast<Va>(*va)) && !d.names.contains(static_cast<Va>(*va)) && !identified.contains(static_cast<Va>(*va))) {
-                        known.insert(static_cast<Va>(*va));
-                        extra.push_back(static_cast<Va>(*va));
-                    }
+                if (what.name.find("@std@@") != std::string::npos) {
+                    if (const auto at = raw_out.by_va.find(va); at != raw_out.by_va.end()) kept.erase(at->second), by_name_erased.push_back(at->second);
+                    names[va] = text::sanitize_identifier(what.name);
                 }
-            }
-            if (!extra.empty()) {
-                std::vector<Va> all = starts;
-                all.insert(all.end(), extra.begin(), extra.end());
-                std::sort(all.begin(), all.end());
-                d = describe_module(module, image, all, scratch_for({"decompiler", stem}));
-                (void)lanes_x64_library(d, identified);   // (the library's functions are named again in the new description)
-                Run more = run(d.path, extra, RunOptions{.l2 = true, .write = false});
-                for (const std::string& n : more.order) {
-                    if (const std::string* t = more.texts.find(n)) r.texts.insert_or_assign(n, *t);
-                    r.order.push_back(n);
+        if (c_library)
+            for (const Va va : library_c)
+                if (const auto at = raw_out.by_va.find(va); at != raw_out.by_va.end()) {
+                    kept.erase(at->second);
+                    by_name_erased.push_back(at->second);
+                    const auto named = identified.find(va);
+                    names[va] = text::sanitize_identifier(named != identified.end() ? named->second.name : identified.at(va - 2).name);
                 }
-                for (auto& [va, n] : more.by_va) r.by_va[va] = n;
-                for (auto& [n, notes] : more.notes) r.notes[n] = std::move(notes);
-            }
-        }
-        texts = std::move(r.texts);
-        order = std::move(r.order);
-        total = starts.size();
-        library = identified.size();
-        // a C++ program: its classes declared, its methods written as their members, the whole a .cpp file
-        if (as_cpp || !classes.classes.empty()) {
-            // the class model as L2, written by the C++17 back end's rule set for native C++
-            if (as_cpp) {
-                std::map<std::string, translate::ir::Node*> trees;
-                for (const auto& [n, notes] : r.notes)
-                    if (notes.l2 != nullptr) trees[n] = notes.l2;
-                const std::map<std::string, std::string> std_calls = lanes_std_calls(context_.settings.checkout);
-                // every function the description names (the identified library functions among them, by the name the engine writes for them)
-                std::map<Va, std::string> all_names = d.names;
-                const std::string described = fs::read_text(d.path);
-                for (const std::string_view line : text::lines(described)) {
-                    if (!line.starts_with("F	")) continue;
-                    const std::vector<std::string_view> p = text::split(line, '	');
-                    if (p.size() > 2)
-                        if (const auto va = text::parse_int<std::uint64_t>(p[1], 16)) all_names[static_cast<Va>(*va)] = std::string(p[2]);
-                }
-                std::map<std::string, std::string> c_texts;   // (the decompiler's C of each, kept with it)
-                for (const std::string& n : order)
-                    if (const std::string* t = texts.find(n)) c_texts.emplace(n, *t);
-                const cpp_l2::Recovered l2 = cpp_l2::recover({&classes, nullptr, &image, &all_names, &r.by_va, &trees, &std_calls, arena_.get(), stem, &c_texts, true});
-                if (l2.unit != nullptr) {
-                    {
-                        NativeText made = lanes_native_text(l2.unit, false, scratch_for({"decompiler", stem, "cpp_check"}));
-                        native_text = std::move(made.text);
-                        native_written = made.functions;
-                        native_kept_c = made.kept_as_c;
-                       native_kept_raw = made.kept_raw;
-                       native_companion = std::move(made.c_text);
-                        native_omitted = lanes_omitted(l2.stats, order, {});
-                    }
-                    cpp_file = stem.substr(0, stem.rfind('.')) + ".cpp";
-                }
-            }
-            if (native_text.empty()) {
-            std::vector<core16::StructNote> structs;
-            for (const auto& [n, notes] : r.notes) structs.insert(structs.end(), notes.structs.begin(), notes.structs.end());
-            const cpp_text_x64::Recovered cpp = cpp_text_x64::recover({&classes, &d.names, &r.by_va, &texts, structs});
-            if (!cpp.methods.empty()) {
-                for (const auto& [n, t] : cpp.texts) texts.insert_or_assign(n, t);
-                header += (header.empty() ? "" : "\n\n") + std::format("/* {} classes from the run-time type information, {} methods */\n", cpp.classes,
-                                                                        cpp.methods.size()) + cpp.declarations;
-                cpp_file = stem.substr(0, stem.rfind('.')) + ".cpp";
-            }
+        return cpp_l2::recover({nullptr, &classes, &image, &names, &raw_out.by_va, &kept, by_name ? &std_calls : nullptr, arena_.get(), stem, &c_texts, true});
+    };
+    cpp_l2::Recovered l2 = attempt(uses_std, !library_c.empty());
+    if (uses_std && l2.stats.std_unwritten > 0) {
+        uses_std = false;
+        l2 = attempt(false, !library_c.empty());
+    }
+    if (env::get("CB_CPP_L2_TRACE").value_or("") == "6") std::fprintf(stderr, "lanes: x86 unit %d methods %zu std_calls %zu unwritten %zu\n", l2.unit != nullptr ? 1 : 0, static_cast<std::size_t>(l2.stats.methods), static_cast<std::size_t>(l2.stats.std_calls), static_cast<std::size_t>(l2.stats.std_unwritten));
+    if (l2.unit == nullptr) return false;
+    {
+        NativeText made = lanes_native_text(l2.unit, true, scratch_for({"decompiler", stem, "cpp_check"}));
+        native_text = std::move(made.text);
+        native_written = made.functions;
+        native_kept_c = made.kept_as_c;
+        native_kept_raw = made.kept_raw;
+        native_companion = std::move(made.c_text);
+        native_omitted = lanes_omitted(l2.stats, raw_out.order, by_name_erased);
+        order = raw_out.order;
+    }
+    cpp_file = stem.substr(0, stem.rfind('.')) + ".cpp";
+    total = raw_out.by_va.size();
+    return true;
+}
+
+// A 32-bit program that is not C++: compilable as a whole, then cut into the source files where every function has its place.
+void Decompiler::as_c_x86(AsCParts& p, const std::filesystem::path& module) {
+    auto& texts = p.texts;
+    auto& order = p.order;
+    auto& header = p.header;
+    auto& total = p.total;
+    auto& pe_places = p.pe_places;
+    const std::string& stem = p.stem;
+    c_text::Compilable32 m = compilable32(module);
+    // (one module: the functions named in the order, then those of the texts it has no place for)
+    OrderedMap<std::uint64_t, std::string> placed;
+    for (const auto& [va, name] : m.by_va) placed.insert_or_assign(static_cast<std::uint64_t>(va), name);
+    const translate::l2::Made made = translate::l2::Made::of(stem, m.preamble, m.texts, m.order, placed);
+    texts = made.texts();
+    order = made.order();
+    header = made.header();
+    total = made.by_va().size();
+    pe_places = made.by_va();
+}
+
+// The functions a C++ program's code calls that no unwind table or table of the classes started (a constructor that stores one table and returns
+// has no unwind data): described and decompiled too, and added to `r`.
+void Decompiler::as_c_x64_called(const std::filesystem::path& module, const formats::pe::Image& image, const std::vector<Va>& starts,
+                                 const std::map<Va, LibraryFunction>& identified, const std::string& stem, describe::PeDescription& d, Run& r) {
+    // functions the code calls that no unwind table or table of the classes started (a constructor that stores one table and returns has
+    // no unwind data): described and decompiled too
+    std::set<Va> known(starts.begin(), starts.end());
+    std::vector<Va> extra;
+    for (const auto& [n, notes] : r.notes) {
+        if (notes.l2 == nullptr) continue;
+        for (const translate::ir::Node* x : translate::ir::walk(notes.l2)) {
+            const auto* call = translate::ir::get<translate::ir::Call>(x);
+            const auto* nm = call != nullptr ? translate::ir::get<translate::ir::Name>(call->target) : nullptr;
+            if (nm == nullptr || !nm->sym || !nm->sym->name.starts_with("func_0x")) continue;
+            const auto va = text::parse_int<std::uint64_t>(std::string_view(nm->sym->name).substr(7), 16);
+            if (va && !known.contains(static_cast<Va>(*va)) && !d.names.contains(static_cast<Va>(*va)) && !identified.contains(static_cast<Va>(*va))) {
+                known.insert(static_cast<Va>(*va));
+                extra.push_back(static_cast<Va>(*va));
             }
         }
-    } else if (kind == Lane::Pe) {   // PowerPC: as the decompiler gives it
-        const std::uint16_t machine = formats::pe::Image::open(module).header().machine;
-        const std::vector<Va> starts = lanes_stated_functions(*context_.environment, module, machine);
-        Run r = run_module(module, starts, scratch_for({"decompiler", stem})).run;
-        texts = std::move(r.texts);
-        order = std::move(r.order);
-        total = starts.size();
-    } else if (nes) {   // the 6502, as the decompiler gives it
-        const formats::nes::Rom rom = formats::nes::read(module);
-        const std::vector<std::uint32_t> starts = rom.functions(lanes_decoder_6502());
-        const describe::NesDescription description = describe::describe_nes(rom, starts, scratch_for({"decompiler_nes", stem}));
-        Run r = run(description.path);
-        texts = std::move(r.texts);
-        order = std::move(r.order);
-        total = description.names.size();
-    } else if (kind == Lane::Le) {
-        for (const LeMember& member : decompile_le(module, std::nullopt)) {
-            total += member.description->names.size();
-            for (const std::string& n : member.functions.order) {
-                const std::string key = member.member + "." + n;
-                texts.insert_or_assign(key, "/* driver " + member.member + " */\n" + member.functions.texts.at(n));
+    }
+    if (!extra.empty()) {
+        std::vector<Va> all = starts;
+        all.insert(all.end(), extra.begin(), extra.end());
+        std::sort(all.begin(), all.end());
+        d = describe_module(module, image, all, scratch_for({"decompiler", stem}));
+        (void)lanes_x64_library(d, identified);   // (the library's functions are named again in the new description)
+        Run more = run(d.path, extra, RunOptions{.l2 = true, .write = false});
+        for (const std::string& n : more.order) {
+            if (const std::string* t = more.texts.find(n)) r.texts.insert_or_assign(n, *t);
+            r.order.push_back(n);
+        }
+        for (auto& [va, n] : more.by_va) r.by_va[va] = n;
+        for (auto& [n, notes] : more.notes) r.notes[n] = std::move(notes);
+    }
+}
+
+// An x64 module: its functions described, decompiled, and for a C++ program written as the classes' members.
+void Decompiler::as_c_x64(AsCParts& p, const std::filesystem::path& module, const formats::pe::Image& image) {
+    auto& texts = p.texts;
+    auto& order = p.order;
+    auto& header = p.header;
+    auto& total = p.total;
+    auto& library = p.library;
+    const std::string& stem = p.stem;
+    std::vector<Va> starts = lanes_x64_functions(image);
+    const std::map<Va, LibraryFunction> identified = context_.environment->pe_library(module);
+    {   // (a function of the library that keeps no frame has no unwind entry: the signatures found it by the call that names it, and it is described, named)
+        std::set<Va> have(starts.begin(), starts.end());
+        for (const auto& [va, what] : identified)
+            if (have.insert(va).second) starts.push_back(va);
+        std::sort(starts.begin(), starts.end());
+    }
+    describe::PeDescription d = describe_module(module, image, starts, scratch_for({"decompiler", stem}));
+    header = lanes_x64_library(d, identified);
+    std::vector<Va> own;
+    for (const Va va : starts)
+        if (!identified.contains(va)) own.push_back(va);
+    // a C++ program (the classes its run-time type information names): the functions' L2 is asked for, for the class model
+    const symbols::cpp_classes::x64::Classes classes = symbols::cpp_classes::x64::find_classes(image);
+    // (a program written in C++ -- its run-time type information, its imports of the C++ runtime, a decorated name -- comes back as C++ whatever it holds)
+    const bool as_cpp = cpp_program::written_in_cpp(image) && !env::flag("CB_CPP_TEXT");
+    Run r = as_cpp ? run(d.path, own, RunOptions{.l2 = true, .write = false}) : run(d.path, own);
+    if (as_cpp) as_c_x64_called(module, image, starts, identified, stem, d, r);
+    texts = std::move(r.texts);
+    order = std::move(r.order);
+    total = starts.size();
+    library = identified.size();
+    // a C++ program: its classes declared, its methods written as their members, the whole a .cpp file
+    if (as_cpp || !classes.classes.empty())
+        as_c_x64_classes(p, image, classes, as_cpp, r, d, context_.settings.checkout, arena_.get(), scratch_for({"decompiler", stem, "cpp_check"}));
+}
+
+// A PowerPC image, as the decompiler gives it.
+void Decompiler::as_c_ppc(AsCParts& p, const std::filesystem::path& module, const formats::pe::Image& image) {
+    auto& texts = p.texts;
+    auto& order = p.order;
+    auto& total = p.total;
+    const std::string& stem = p.stem;
+    const std::uint16_t machine = image.header().machine;
+    const std::vector<Va> starts = lanes_stated_functions(*context_.environment, module, machine);
+    Run r = run_module(module, starts, scratch_for({"decompiler", stem})).run;
+    texts = std::move(r.texts);
+    order = std::move(r.order);
+    total = starts.size();
+}
+
+// A NES cartridge: the 6502, as the decompiler gives it.
+void Decompiler::as_c_nes(AsCParts& p, const std::filesystem::path& module) {
+    auto& texts = p.texts;
+    auto& order = p.order;
+    auto& total = p.total;
+    const std::string& stem = p.stem;
+    const formats::nes::Rom rom = formats::nes::read(module);
+    const std::vector<std::uint32_t> starts = rom.functions(lanes_decoder_6502());
+    const describe::NesDescription description = describe::describe_nes(rom, starts, scratch_for({"decompiler_nes", stem}));
+    Run r = run(description.path);
+    texts = std::move(r.texts);
+    order = std::move(r.order);
+    total = description.names.size();
+}
+
+// A linear executable (a virtual device driver): each member's functions, named by the member.
+void Decompiler::as_c_le(AsCParts& p, const std::filesystem::path& module) {
+    auto& texts = p.texts;
+    auto& order = p.order;
+    auto& total = p.total;
+    for (const LeMember& member : decompile_le(module, std::nullopt)) {
+        total += member.description->names.size();
+        for (const std::string& n : member.functions.order) {
+            const std::string key = member.member + "." + n;
+            texts.insert_or_assign(key, "/* driver " + member.member + " */\n" + member.functions.texts.at(n));
+            order.push_back(key);
+        }
+    }
+}
+
+// A DOS program (or several one after another): its C, to be made compilable as a whole.
+void Decompiler::as_c_dos(AsCParts& p, const std::filesystem::path& module) {
+    auto& texts = p.texts;
+    auto& order = p.order;
+    auto& header = p.header;
+    auto& total = p.total;
+    auto& library = p.library;
+    auto& dos = p.dos;
+    auto& dos_layout = p.dos_layout;
+    const std::string& stem = p.stem;
+    const Bytes data = fs::read_file(module);
+    const auto parts = formats::dos::chain(data);
+    dos = true;
+    if (parts.empty()) {
+        DosProgramC r = decompile_dos(module, std::nullopt);
+        dos_layout = lanes_dos_layout(*r.description);
+        dos_layout.library_pointers = r.library_pointers;
+        dos_layout.library_void = r.library_void;
+        dos_layout.library_double = r.library_double;
+        dos_layout.runtime_segments = r.library_segments;
+        for (const LibraryFunction& f : r.library) dos_layout.program_functions.erase(f.name);   // (declared by its header)
+        dos_layout.base = static_cast<std::uint32_t>(r.description->base);
+        dos_layout.structure_fields = r.structure_fields;
+        texts = std::move(r.functions.texts);
+        order = std::move(r.functions.order);
+        total = r.description->names.size();
+        header = std::move(r.header);
+        library = r.library.size();
+    } else {   // programs one after another: each its own
+        std::size_t k = 1;
+        for (const auto& [at, size] : parts) {
+            const std::string part_name = stem + ".part" + std::to_string(k);
+            const std::filesystem::path part = scratch_for({"decompiler_dos", part_name, part_name + ".exe"});
+            fs::make_dirs(part.parent_path());
+            fs::write_file(part, ByteView(data).subspan(static_cast<std::size_t>(at), static_cast<std::size_t>(size)));
+            DosProgramC r = decompile_dos(part, std::nullopt);
+            total += r.description->names.size();
+            for (const std::string& n : r.functions.order) {
+                const std::string key = "part" + std::to_string(k) + "." + n;
+                texts.insert_or_assign(key, "/* part " + std::to_string(k) + " of " + std::to_string(parts.size()) + ": offset " +
+                                                upper_hex(static_cast<std::int64_t>(at), 1) + "h, " + std::to_string(size) + " bytes */\n" +
+                                                r.functions.texts.at(n));
                 order.push_back(key);
             }
+            ++k;
         }
-    } else if (kind == Lane::Dos) {
-        const Bytes data = fs::read_file(module);
-        const auto parts = formats::dos::chain(data);
-        dos = true;
-        if (parts.empty()) {
-            DosProgramC r = decompile_dos(module, std::nullopt);
-            dos_layout = lanes_dos_layout(*r.description);
-            dos_layout.library_pointers = r.library_pointers;
-            dos_layout.library_void = r.library_void;
-            dos_layout.library_double = r.library_double;
-            dos_layout.runtime_segments = r.library_segments;
-            for (const LibraryFunction& f : r.library) dos_layout.program_functions.erase(f.name);   // (declared by its header)
-            dos_layout.base = static_cast<std::uint32_t>(r.description->base);
-            dos_layout.structure_fields = r.structure_fields;
-            texts = std::move(r.functions.texts);
-            order = std::move(r.functions.order);
-            total = r.description->names.size();
-            header = std::move(r.header);
-            library = r.library.size();
-        } else {   // programs one after another: each its own
-            std::size_t k = 1;
-            for (const auto& [at, size] : parts) {
-                const std::string part_name = stem + ".part" + std::to_string(k);
-                const std::filesystem::path part = scratch_for({"decompiler_dos", part_name, part_name + ".exe"});
-                fs::make_dirs(part.parent_path());
-                fs::write_file(part, ByteView(data).subspan(static_cast<std::size_t>(at), static_cast<std::size_t>(size)));
-                DosProgramC r = decompile_dos(part, std::nullopt);
-                total += r.description->names.size();
-                for (const std::string& n : r.functions.order) {
-                    const std::string key = "part" + std::to_string(k) + "." + n;
-                    texts.insert_or_assign(key, "/* part " + std::to_string(k) + " of " + std::to_string(parts.size()) + ": offset " +
-                                                    upper_hex(static_cast<std::int64_t>(at), 1) + "h, " + std::to_string(size) + " bytes */\n" +
-                                                    r.functions.texts.at(n));
-                    order.push_back(key);
-                }
-                ++k;
-            }
-        }
-    } else {
-        throw UsageError(fs::to_text(module) + ": not an executable this can read");
     }
+}
+
+// The text of the one .c file from the steps' functions, and the files a program's source comes as.
+AsC Decompiler::as_c_finish(AsCParts& p, const std::filesystem::path& module) {
+    auto& texts = p.texts;
+    auto& order = p.order;
+    auto& header = p.header;
+    auto& dos_layout = p.dos_layout;
+    auto& pe_places = p.pe_places;
+    const std::string& stem = p.stem;
+    const bool dos = p.dos;
+    const std::string& cpp_file = p.cpp_file;
+    const std::string& native_text = p.native_text;
+    const std::string& native_companion = p.native_companion;
     std::string text = "/* " + fs::to_text(module.filename()) + " -- decompiled by CodeBreaker; not built, not judged. */\n\n";
     if (!header.empty()) text += header + "\n\n";
     bool first = true;
@@ -1186,7 +1283,40 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
             files = pe_split::source_files(base, "/* " + fs::to_text(module.filename()) + " -- decompiled by CodeBreaker; not built, not judged. */\n\n" + header + "\n", split, functions);
         }
     }
-    return {std::move(text), std::move(files), order.size(), total, library, native_written, std::move(native_omitted), native_kept_c, native_kept_raw};
+    return {std::move(text), std::move(files), order.size(), p.total, p.library, p.native_written, std::move(p.native_omitted), p.native_kept_c, p.native_kept_raw};
+}
+
+// Any executable as C: the text, the functions decompiled, the functions found. UnsupportedError for a file that is not an
+// executable this can read.
+AsC Decompiler::as_c(const std::filesystem::path& module) {
+    AsCParts parts;
+    parts.stem = text::lower(fs::to_text(module.filename()));
+    const bool nes = formats::nes::probe(module);
+    std::optional<formats::detect::Lane> kind;
+    if (!nes) kind = formats::detect::kind(module);
+    using formats::detect::Lane;
+    if (kind == Lane::Ne) {
+        as_c_ne(parts, module);
+    } else if (kind == Lane::Pe) {
+        const formats::pe::Image image = formats::pe::Image::open(module);   // (opened once, for every step)
+        const std::uint16_t machine = image.header().machine;
+        if (machine == kMachineX86) {
+            if (!as_c_x86_cpp(parts, module, image)) as_c_x86(parts, module);
+        } else if (machine == kMachineX64) {
+            as_c_x64(parts, module, image);
+        } else {   // PowerPC
+            as_c_ppc(parts, module, image);
+        }
+    } else if (nes) {
+        as_c_nes(parts, module);
+    } else if (kind == Lane::Le) {
+        as_c_le(parts, module);
+    } else if (kind == Lane::Dos) {
+        as_c_dos(parts, module);
+    } else {
+        throw UsageError(fs::to_text(module) + ": not an executable this can read");
+    }
+    return as_c_finish(parts, module);
 }
 
 // ---- the command ---------------------------------------------------------------------------------------------------------------

@@ -230,8 +230,8 @@ int scaffold_tool(const cli::Args& a) {
     return kOk;
 }
 
-int scan_project_tool(const cli::Args& a) {
-    const console::project_scan::Resolved r = console::project_scan::resolve(fs::from_text(a.required("folder")));
+int scan_project_tool(const ContextP& ctx, const cli::Args& a) {
+    const console::project_scan::Resolved r = console::project_scan::resolve(fs::from_text(a.required("folder")), ctx->projects().port.recogniser.scan);
     const auto show = [](std::string_view key, const std::optional<stdfs::path>& value) {
         jt_out(std::format("  {:<10} {}", key, value ? jt_native(*value) : std::string("(not found)")));
     };
@@ -634,7 +634,7 @@ int port_tool(const ContextP& ctx, const cli::Args& a) {
     }
     const std::optional<std::string> out_arg = opt_value(a, "out");
     const port::Plan p = port::plan(fs::from_text(a.required("input")), *platform,
-                                    out_arg ? std::optional<stdfs::path>(fs::from_text(*out_arg)) : std::nullopt);
+                                    out_arg ? std::optional<stdfs::path>(fs::from_text(*out_arg)) : std::nullopt, ctx->projects().port.recogniser);
     if (!p.problem.empty()) {
         jt_err("ERROR: " + p.problem);
         return kUsage;
@@ -643,7 +643,7 @@ int port_tool(const ContextP& ctx, const cli::Args& a) {
     const bool xbox = *platform == port::Platform::Xbox360;
     const bool want_build = !a.flag("no-build");
     jt_out(std::format("{} -> C++ for {}", jt_native(p.input), port::platform_title(*platform)));
-    jt_out(std::format("  input: {}", port::kind_title(p.kind)));
+    jt_out(std::format("  input: {}", port::kind_title(p)));
     if (ctx->projects().port.describe) {
         for (const std::string& line : ctx->projects().port.describe(p)) jt_out(line);
     }
@@ -683,9 +683,9 @@ int port_tool(const ContextP& ctx, const cli::Args& a) {
             jt_err("ERROR: no project of this build makes the Java source of this input");
             return kUsage;
         }
-        begin(maker->step_title(p.mc_version));
+        begin(maker->step_title(p.version));
         try {
-            java_dir = maker->make(p.mc_version, p.root / "_decompiled", [](std::string_view line) { jt_out("  " + std::string(line)); });
+            java_dir = maker->make(p.version, p.root / "_decompiled", [](std::string_view line) { jt_out("  " + std::string(line)); });
         } catch (const projects::SourceError& e) {
             jt_err(std::format("ERROR (decompile): {}", e.what()));
             return kDecompile;
@@ -707,7 +707,7 @@ int port_tool(const ContextP& ctx, const cli::Args& a) {
     if (!xbox) jt_out(std::format("  graphics: {}", transpile::graphics_api_name(options.graphics)));
     if (const std::string configured = ctx->config().text("xbox360_sdk"); !configured.empty()) options.sdk_configured = fs::from_text(configured);
     if (const auto overlays = ctx->config().path("java_overlays")) options.overlays_root = *overlays;
-    if (ctx->projects().source && !p.mc_version.empty()) options.project_options[ctx->projects().source->option] = p.mc_version;
+    if (ctx->projects().source && !p.version.empty()) options.project_options[ctx->projects().source->option] = p.version;
     transpile::Summary s;
     try {
         s = ctx->assembly().convert(java_dir, p.project, options);
@@ -1033,7 +1033,7 @@ run::Tools make_tools(const Environment& environment) {
     h["project-layout"] = [ctx](const cli::Args& a) { return project_layout_tool(ctx, a); };
     h["vcxproj"] = [ctx](const cli::Args& a) { return vcxproj_tool(ctx, a); };
     h["build"] = [ctx](const cli::Args& a) { return build_tool(ctx, a); };
-    h["scan-project"] = [](const cli::Args& a) { return scan_project_tool(a); };
+    h["scan-project"] = [ctx](const cli::Args& a) { return scan_project_tool(ctx, a); };
     h["port"] = [ctx](const cli::Args& a) { return port_tool(ctx, a); };
     return tools;
 }

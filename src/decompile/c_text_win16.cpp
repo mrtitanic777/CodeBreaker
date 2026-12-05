@@ -277,25 +277,119 @@ ModuleFacts module_facts16(std::optional<ByteView> code, std::int64_t off, std::
 
 // ---- the module ----------------------------------------------------------------------------------------------------------
 
-Module16 compilable16(Services& services, const std::filesystem::path& module, const std::optional<std::filesystem::path>& outdir, const Policy& policy) {
-    const translate::native_l2::Library& library = services.library();
-    Decompiled16 dec = services.decompile16(module, outdir);
-    OrderedMap<std::string, std::string> texts = std::move(dec.texts);
-    std::map<Va, std::string> by_va = std::move(dec.by_va);
-    describe::NeDescription& d = *dec.description;
+namespace {
+
+// A 16-bit module being made compilable: each step of compilable16 reads what the steps before it decided, and adds what it decides, to these.
+struct Compile16 {
+    Services& services;
+    const std::filesystem::path& module;
+    const Policy& policy;
+    const translate::native_l2::Library& library;
+    Decompiled16 dec;
+    OrderedMap<std::string, std::string> texts;
+    std::map<Va, std::string> by_va;
+    describe::NeDescription& d;
+    Module16 m;
+    std::map<Va, std::int64_t> sizes;
+    std::vector<StructNote> struct_notes;      // the structures the decompiler recovered
+    std::vector<std::string> selector_structs; // ... and those a segment holds
+    bool by_selector = false;                  // (with structures)
+    std::map<Va, std::int64_t> elems;          // ... a pointer's -> bytes of what it points at
+    std::map<Va, std::int64_t> ends;
+    std::map<std::string, std::optional<std::string>> distance;
+    std::map<std::string, std::string> model_of;
+    std::vector<std::vector<std::string>> functions_said;
+    std::optional<Va> dgroup;
+    SegmentImages images;
+    std::optional<SegmentImages> asm_images;
+    std::set<Va> callee_pops;
+    std::shared_ptr<const globals16::Table> ds_globals;
+    std::shared_ptr<const globals16::Arrays> ds_arrays;
+    std::int64_t ds_size = 0;
+    std::shared_ptr<const std::map<std::string, std::string>> import_names;
+    std::shared_ptr<const calls16::Signatures> pascal_calls;
+    std::shared_ptr<const calls16::Signatures> sdk_declared;
+    std::shared_ptr<const std::set<std::string>> called_inside;
+    std::shared_ptr<const structs16::ParamTypes> param_types;
+    std::shared_ptr<const structs16::Structs> structs;
+    std::shared_ptr<const calls16::ConstantName> constant_names;
+    std::shared_ptr<const std::function<std::optional<std::string>(std::string_view, std::int64_t)>> result_names;
+    std::vector<Item16> items;
+    std::vector<Written16> written;
+    std::map<std::string, std::set<std::string>> flags_of;
+    std::map<std::string, ModuleFacts> found_of;
+    Json plan;   // what the module decides for each function from what writing them all found
+    internal::CodeData cd;
+    SharedSelectorStructs shared;
+    std::set<std::int64_t> data_bytes;   // (the data segment's bytes a far address was written as: g_01e0)
+    std::set<std::int64_t> other_data;
+    std::vector<NamesUsed> used;
+    std::set<std::string> called;
+    std::vector<std::string> macros;
+    std::vector<std::string> decls;
+    std::vector<std::string> intrinsics;
+
+    Compile16(Services& s, const std::filesystem::path& module_path, const std::optional<std::filesystem::path>& outdir, const Policy& p)
+        : services(s), module(module_path), policy(p), library(s.library()), dec(s.decompile16(module_path, outdir)), texts(std::move(dec.texts)),
+          by_va(std::move(dec.by_va)), d(*dec.description) {}
+
+    // The module's functions as the description places them: where each stops, near or far, and the model each is written in.
+    void describe_functions();
+    // Each function's C is written from its L2 document by the C back end, with what the module says of it (the back end's passes on the tree, its heading as the description and its instructions give it).
+    void read_assembly();
+    // The functions whose calls through pointers remove nothing themselves: the callee does.
+    void find_callee_pops();
+    // The data segment's globals and their arrays.
+    void decide_globals();
+    // The imports the SDK declares as Pascal functions, called the SDK's way where every call of the module fits the prototype.
+    void decide_imports();
+    // The structures behind the data segment's tables of handles, and the names the calls are written with.
+    void decide_structs();
+    // What the module says that every function is written with.
+    void make_items();
+    // Every function written; the imports a call did not fit are then called as before, and the functions written again.
+    void write_functions();
+    // What writing each function found; a function the C back end could not write stays a function of the module.
+    void collect_written();
+    // A function the decompiler could not make stays a function of the module: a body that says so.
+    void stub_unmade();
+    // Helpers that work in their caller's frame: its places passed to them (backends/c.caller_frame_plan).
+    void plan_frames();
+    // The module's own segments as values, where the function's code holds a loader fix-up for one.
+    void plan_segments();
+    // The data a function reads through CS from beside its code: by name, in its own code segment.
+    void plan_code_data();
+    // The structures of global selectors: one for the module where every function's fields agree, else each function's own.
+    void plan_selector_structs();
+    // The functions the plan names, written again with it.
+    void write_planned();
+    // Each function's text, flags and notes into the module, and the sizes of the globals the functions name.
+    void collect_texts();
+    // What the functions name and call, as each was written (backends/c._names_used), and the imports among them.
+    void collect_imports();
+    // The globals the decompiler names by address, as macros: in the data segment, in another segment, or through a selector.
+    void declare_globals();
+    // The segments, the imports used for their value, the SDK's constants and the imports as declarations.
+    void declare_imports();
+    // Each function declared: with its parameters where every call agrees with its definition.
+    void declare_functions();
+    // The helpers the code calls, which the module defines.
+    void collect_intrinsics();
+    // The module's header: the helpers, the macros, the records something written still names, the declarations.
+    void write_header();
+    void plan_update(const std::string& name, const Json& extra);
+    Module16 run();
+};
+
+// The module's functions as the description places them: where each stops, near or far, and the model each is written in.
+void Compile16::describe_functions() {
     // the module made: one L2 Module, each function a MethodDecl with its C, and what the 16-bit build needs said of the module
     // beside it
-    Module16 m;
     m.made = translate::l2::Made(text::lower(module.filename().string()), "");
     m.description = dec.description;
     m.arena = dec.arena;
     for (const auto& [va, place] : d.where_map) m.where.emplace(va, place);
-    std::map<Va, std::int64_t> sizes;
-    std::vector<StructNote> struct_notes;      // the structures the decompiler recovered
-    std::vector<std::string> selector_structs; // ... and those a segment holds
-    const bool by_selector = services.recovers_structures(d) && policy.selector_structs;   // (with structures)
-    std::map<Va, std::int64_t> elems;          // ... a pointer's -> bytes of what it points at
-    std::map<Va, std::int64_t> ends;
+    by_selector = services.recovers_structures(d) && policy.selector_structs;   // (with structures)
     std::map<std::int64_t, std::vector<std::pair<std::int64_t, Va>>> starts;   // where each function's code stops: at the next one
     for (const auto& [va, place] : d.where_map) starts[place.seg].emplace_back(place.off, va);
     for (auto& [seg, list] : starts) {
@@ -306,21 +400,25 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
     }
     // each function's model as the description gives it: near or far is how it returns, and the C must say it (the decompiler leaves
     // the convention out of a head whose result is a pointer -- and in the medium model an unmarked function is far)
-    std::map<std::string, std::optional<std::string>> distance;
-    std::map<std::string, std::string> model_of;
-    const std::vector<std::vector<std::string>> functions_said = d.records({"F"});
+    functions_said = d.records({"F"});
     for (const std::vector<std::string>& parts : functions_said) {
         if (parts.size() <= 4) continue;
         distance[parts[2]] = parts[4].ends_with("far") ? std::optional<std::string>("far") : parts[4].ends_with("near") ? std::optional<std::string>("near") : std::nullopt;
         if (conventions::mentions(parts[4], conventions::Convention::Stdcall) || conventions::mentions(parts[4], conventions::Convention::Cdecl)) model_of[parts[2]] = parts[4];
     }
-    std::optional<Va> dgroup;
     if (d.data_segment != 0) dgroup = core16::selector(d.data_segment);
-    const SegmentImages images = d.images;
+    images = d.images;
+}
+
+// Each function's C is written from its L2 document by the C back end, with what the module says of it (the back end's passes on the tree, its heading as the description and its instructions give it).
+void Compile16::read_assembly() {
     // Each function's C written from its L2 document by the C back end, with what the module says of it (the back end's passes on the
     // tree, its heading as the description and its instructions give it)
-    std::optional<SegmentImages> asm_images;
     if (services.tree_images()) asm_images = services.segment_images(d);
+}
+
+// The functions whose calls through pointers remove nothing themselves: the callee does.
+void Compile16::find_callee_pops() {
     // the functions whose calls through pointers remove nothing themselves: the callee does (the arguments are listed in stack order, so
     // __stdcall lays them out as the original pushed them). Each call is kept by its own place -- the function the description named
     // for it may since have been found to be two: the call belongs to the one that holds it, of every function the module will have
@@ -335,17 +433,17 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         if (!by_va.contains(va) && !texts.contains(parts[2]) && d.where_map.contains(va)) start_set.insert(va);
     }
     const std::vector<Va> all_starts(start_set.begin(), start_set.end());
-    std::set<Va> callee_pops;
     for (const Va site : sites) {
         const auto after = std::upper_bound(all_starts.begin(), all_starts.end(), site);
         if (after == all_starts.begin()) continue;
         const Va start = *(after - 1);
         if ((start >> 16) == (site >> 16)) callee_pops.insert(start);
     }
+}
+
+// The data segment's globals and their arrays.
+void Compile16::decide_globals() {
     // the data segment's globals: each offset every function reads and writes as one type is a variable (globals16)
-    std::shared_ptr<const globals16::Table> ds_globals;
-    std::shared_ptr<const globals16::Arrays> ds_arrays;
-    std::int64_t ds_size = 0;
     if (const auto data = d.images.find(d.data_segment); d.data_segment != 0 && data != d.images.end()) {
         globals16::Uses uses;
         for (const auto& [va, name] : by_va)
@@ -360,11 +458,12 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         ds_size = static_cast<std::int64_t>(data->second.size());
         ds_arrays = std::make_shared<const globals16::Arrays>(globals16::decide_tables(tables, ds_size, *ds_globals));
     }
-    const auto import_names = std::make_shared<const std::map<std::string, std::string>>(d.import_names);
+}
+
+// The imports the SDK declares as Pascal functions, called the SDK's way where every call of the module fits the prototype.
+void Compile16::decide_imports() {
+    import_names = std::make_shared<const std::map<std::string, std::string>>(d.import_names);
     // the imports the SDK declares as Pascal functions, called the SDK's way where every call of the module fits the prototype (calls16)
-    std::shared_ptr<const calls16::Signatures> pascal_calls;
-    std::shared_ptr<const calls16::Signatures> sdk_declared;
-    std::shared_ptr<const std::set<std::string>> called_inside;
     {
         std::set<std::string> called_by_name;
         for (const auto& [va, name] : by_va)
@@ -391,7 +490,6 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         pascal_calls = std::make_shared<const calls16::Signatures>(calls16::decide(known, uses));
     }
     // (the prototypes' parameter types of the imports called the SDK's way, which the calls are then in the order of)
-    std::shared_ptr<const structs16::ParamTypes> param_types;
     if (pascal_calls) {
         structs16::ParamTypes params;
         for (const auto& [symbol, sig] : *pascal_calls)
@@ -402,8 +500,11 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
             }
         param_types = std::make_shared<const structs16::ParamTypes>(std::move(params));
     }
+}
+
+// The structures behind the data segment's tables of handles, and the names the calls are written with.
+void Compile16::decide_structs() {
     // the structures behind the data segment's tables of handles, from each function as it will be written up to them (structs16)
-    std::shared_ptr<const structs16::Structs> structs;
     if (ds_arrays && !ds_arrays->empty()) {
         structs16::Uses fields;
         const structs16::ParamTypes params = param_types ? *param_types : structs16::ParamTypes();
@@ -422,11 +523,14 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
             }
         structs = std::make_shared<const structs16::Structs>(structs16::decide(fields));
     }
-    const std::shared_ptr<const calls16::ConstantName> constant_names =
+    constant_names =
         d.constant_of ? std::make_shared<const calls16::ConstantName>(d.constant_of) : nullptr;
-    const auto result_names =
+    result_names =
         d.result_of ? std::make_shared<const std::function<std::optional<std::string>(std::string_view, std::int64_t)>>(d.result_of) : nullptr;
-    std::vector<Item16> items;
+}
+
+// What the module says that every function is written with.
+void Compile16::make_items() {
     for (const auto& [va, name] : by_va) {
         const SegOff place = d.where_map.at(va);
         Item16 item;
@@ -454,7 +558,11 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         item.result_names = result_names;
         items.push_back(std::move(item));
     }
-    std::vector<Written16> written(items.size());
+}
+
+// Every function written; the imports a call did not fit are then called as before, and the functions written again.
+void Compile16::write_functions() {
+    written = std::vector<Written16>(items.size());
     parallel::parallel_for(items.size(), [&](std::size_t i) { written[i] = w16_write(services, images, asm_images, items[i]); });
     {
         // (an import a call did not fit, as the function's tree came to be written, is called as before by every function: written again)
@@ -474,12 +582,13 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
             parallel::parallel_for(items.size(), [&](std::size_t i) { written[i] = w16_write(services, images, asm_images, items[i]); });
         }
     }
+}
 
+// What writing each function found; a function the C back end could not write stays a function of the module.
+void Compile16::collect_written() {
     // A function the decompiler could not make stays a function of the module: a body that says so, which the build replaces by the
     // function's own instructions where it was written in assembly, and otherwise reports as not rebuilt (failed). So is one whose C
     // the back end could not write from its L2 -- an Unsupported node, where the core's PrintL2 has no node yet (GDI's sub_22_0B96).
-    std::map<std::string, std::set<std::string>> flags_of;
-    std::map<std::string, ModuleFacts> found_of;
     const std::map<Va, std::string> first_by_va = by_va;
     for (std::size_t i = 0; i < items.size(); ++i) {
         const Va va = items[i].va;
@@ -497,6 +606,10 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
             flags_of[name] = wr.flags;
         }
     }
+}
+
+// A function the decompiler could not make stays a function of the module: a body that says so.
+void Compile16::stub_unmade() {
     for (const std::vector<std::string>& parts : functions_said) {
         const Va va = *text::parse_int<Va>(parts[1], 16);
         const std::string& name = parts[2];
@@ -528,6 +641,10 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         by_va[va] = name;
         m.failed.try_emplace(name, "the decompiler could not make it");
     }
+}
+
+// Helpers that work in their caller's frame: its places passed to them (backends/c.caller_frame_plan).
+void Compile16::plan_frames() {
     // helpers that work in their caller's frame: its places passed to them -- what the module decides from what writing each function
     // found (backends/c.caller_frame_plan), and the functions it names written again with it
     Json frames = Json::object();
@@ -545,13 +662,19 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         const std::string* frame = f == found_of.end() ? nullptr : f->second.plans.find("frame");
         reports[name] = frame != nullptr ? json::parse(*frame) : Json(nullptr);
     }
-    Json plan = library.caller_frame_plan(reports, frames);
+    plan = library.caller_frame_plan(reports, frames);
     if (!plan.is_object()) plan = Json::object();
-    auto plan_update = [&](const std::string& name, const Json& extra) {
-        Json& current = plan[name];
-        if (!current.is_object()) current = Json::object();
-        for (const auto& [key, value] : extra.items()) current[key] = value;
-    };
+}
+
+// One function's entry of the plan: what the module decides for it, from what writing them all found.
+void Compile16::plan_update(const std::string& name, const Json& extra) {
+    Json& current = plan[name];
+    if (!current.is_object()) current = Json::object();
+    for (const auto& [key, value] : extra.items()) current[key] = value;
+}
+
+// The module's own segments as values, where the function's code holds a loader fix-up for one.
+void Compile16::plan_segments() {
     // ... and the module's own segments as values, where the function's code holds a loader fix-up for one (backends/c._segment_values:
     // which function is far is known once each is written)
     {
@@ -576,9 +699,12 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
                                                  d.data_segment, w16_set(other), core16::kFirstSelector);
         for (const auto& [name, extra] : extras.items()) plan_update(name, extra);
     }
+}
+
+// The data a function reads through CS from beside its code: by name, in its own code segment.
+void Compile16::plan_code_data() {
     // ... and the data a function reads through CS from beside its code: by name, in its own code segment (backends/c._code_segment_reads
     // finds the numbers, code_segment_data lays it out)
-    internal::CodeData cd;
     if (policy.code_data) {
         std::vector<std::pair<std::string, std::optional<std::string>>> read_reports;
         std::map<std::string, std::optional<SegOff>> where16;
@@ -592,6 +718,10 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         cd = internal::code_segment_data(read_reports, where16, d, module);
     }
     for (const auto& [name, extra] : cd.plan) plan_update(name, json::parse(extra));
+}
+
+// The structures of global selectors: one for the module where every function's fields agree, else each function's own.
+void Compile16::plan_selector_structs() {
     // ... and the structures of global selectors: one for the module where every function's fields agree, else each function's own --
     // its uses then written by that name (backends/c._selector_structs, given "selector_renames")
     std::map<std::string, std::map<std::string, std::map<std::int64_t, std::string>>> shared_selectors;
@@ -601,12 +731,16 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         for (const auto& [structure, per] : f->second.selector_shared)
             for (const auto& [function, fields] : per) shared_selectors[structure][function] = fields;   // (.update)
     }
-    const SharedSelectorStructs shared = shared_selector_structs(library, shared_selectors);
+    shared = shared_selector_structs(library, shared_selectors);
     for (const auto& [function, names] : shared.renames) {
         Json renames = Json::object();
         for (const auto& [name, own] : names) renames[name] = own;
         plan_update(function, Json{{"selector_renames", renames}});
     }
+}
+
+// The functions the plan names, written again with it.
+void Compile16::write_planned() {
     std::map<std::string, const Item16*> item_of;
     for (const Item16& item : items)
         if (const auto it = by_va.find(item.va); it != by_va.end()) item_of[it->second] = &item;
@@ -623,12 +757,15 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         found_of[name] = wr.found;
         d.notes[name] = wr.known;
     }
+}
+
+// Each function's text, flags and notes into the module, and the sizes of the globals the functions name.
+void Compile16::collect_texts() {
     const std::vector<Va> final_vas = [&] {
         std::vector<Va> v;
         for (const auto& [va, name] : by_va) v.push_back(va);
         return v;
     }();
-    std::set<std::int64_t> data_bytes;   // (the data segment's bytes a far address was written as: g_01e0)
     for (const Va va : final_vas) {
         const std::string& name = by_va.at(va);
         const std::string body(text::trim(texts.at(name)));
@@ -659,27 +796,31 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         // (an import's value used bare is the import: backends/c._selector_imports)
         for (const auto& [import, how] : found.selector_imports) m.selector_imports[import] = how;
     }
-    std::set<std::int64_t> other_data;
     for (const auto& [seg, bytes] : d.images)
         if (!d.code.contains(seg) && seg != d.data_segment) other_data.insert(seg);
     m.code_data = cd.defs;
     m.code_reads = cd.report;
+}
+
+// What the functions name and call, as each was written (backends/c._names_used), and the imports among them.
+void Compile16::collect_imports() {
     // what the functions name and call, as each was written (backends/c._names_used)
-    std::vector<NamesUsed> used;
     for (const std::string& n : m.made.order()) {
         const auto f = found_of.find(n);
         used.push_back(f != found_of.end() && f->second.names ? *f->second.names : NamesUsed());
     }
-    std::set<std::string> called;
     for (const NamesUsed& u : used) called.insert(u.called.begin(), u.called.end());
     const OrderedMap<std::string, std::string> made_texts = m.made.texts();
     for (const std::string& name : d.imports) {
         if (!called.contains(name) || made_texts.contains(name)) continue;
         if (const auto split = internal::split_import_symbol(name)) m.imports[name] = *split;
     }
+}
+
+// The globals the decompiler names by address, as macros: in the data segment, in another segment, or through a selector.
+void Compile16::declare_globals() {
     // Globals the decompiler names by address. In the data segment: an offset through DS, as in the original. In another segment (constants
     // kept beside the code, a second data segment): the module carries that segment's bytes, and the global is a place in them.
-    std::vector<std::string> macros;
     if (ds_globals)
         for (const auto& [offset, g] : *ds_globals)
             macros.push_back("#define " + g.name + " (*(" + globals16::c_type(json::parse(g.type)) + " *)0x" +
@@ -750,8 +891,11 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
             }
         }
     }
+}
+
+// The segments, the imports used for their value, the SDK's constants and the imports as declarations.
+void Compile16::declare_imports() {
     // (data.c, compiled with CODEBREAKER_DATA, defines these segments with their pointers in place: the declaration as bytes is for the code)
-    std::vector<std::string> decls;
     for (const auto& [n, bytes] : m.segments)
         decls.push_back("#ifndef CODEBREAKER_DATA\nextern uint1 __based(__segname(\"CODEBREAKER_SEGMENT_" + std::to_string(n) + "\")) codebreaker_segment_" +
                         std::to_string(n) + "[];\n#endif");
@@ -775,6 +919,10 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
             decls.push_back("extern uint4 __far __stdcall " + nm + "();");
         }
     }
+}
+
+// Each function declared: with its parameters where every call agrees with its definition.
+void Compile16::declare_functions() {
     // each function declared: with its parameters where every call agrees with its definition (backends/c.prototypes, from each one's
     // heading and calls as the back end wrote them)
     const std::vector<std::string> order_now = m.made.order();
@@ -804,7 +952,10 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
     }
     for (const std::string& n : order_now)
         if (headings.at(n)->fastcall) decls.push_back("#ifdef __WATCOMC__\n#pragma aux (codebreaker_fastcall) " + n + ";\n#endif");
-    std::vector<std::string> intrinsics;
+}
+
+// The helpers the code calls, which the module defines.
+void Compile16::collect_intrinsics() {
     std::vector<std::string> intrinsic_names;
     for (const auto& [name, c] : intrinsics16()) intrinsic_names.push_back(name);
     std::sort(intrinsic_names.begin(), intrinsic_names.end());
@@ -820,6 +971,10 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
     }
     selector_structs.insert(selector_structs.end(), shared.declarations.begin(), shared.declarations.end());
     if (!selector_structs.empty()) intrinsics.push_back(std::string(seg_ptr()));
+}
+
+// The module's header: the helpers, the macros, the records something written still names, the declarations.
+void Compile16::write_header() {
     std::vector<std::string> all = intrinsics;
     all.insert(all.end(), macros.begin(), macros.end());
     {
@@ -866,7 +1021,39 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
     all.insert(all.end(), cd.decls.begin(), cd.decls.end());
     all.insert(all.end(), decls.begin(), decls.end());
     m.made.set_header(std::string(header16()) + "\n" + text::join(all, "\n") + "\n");
-    return m;
+}
+
+Module16 Compile16::run() {
+    describe_functions();
+    read_assembly();
+    find_callee_pops();
+    decide_globals();
+    decide_imports();
+    decide_structs();
+    make_items();
+    write_functions();
+    collect_written();
+    stub_unmade();
+    plan_frames();
+    plan_segments();
+    plan_code_data();
+    plan_selector_structs();
+    write_planned();
+    collect_texts();
+    collect_imports();
+    declare_globals();
+    declare_imports();
+    declare_functions();
+    collect_intrinsics();
+    write_header();
+    return std::move(m);
+}
+
+}  // namespace
+
+Module16 compilable16(Services& services, const std::filesystem::path& module, const std::optional<std::filesystem::path>& outdir, const Policy& policy) {
+    Compile16 compile(services, module, outdir, policy);
+    return compile.run();
 }
 
 namespace internal {

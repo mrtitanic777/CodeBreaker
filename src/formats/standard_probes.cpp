@@ -1,4 +1,4 @@
-// base/standard_probes.cpp -- the corpus's probes over the real readers (corpus.hpp, standard_probes).
+// formats/standard_probes.cpp -- the corpus's probes over the real readers (base/corpus.hpp, standard_probes; defined here, as the readers are).
 #include "base/corpus.hpp"
 
 #include "core/text.hpp"

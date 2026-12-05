@@ -613,673 +613,963 @@ struct Dec {
     return s;
   }
 
-  Lines walk(long long blo, long long hi, Reg reg) {
-    std::vector<std::string> out;
-    long long i = blo, guard = 0;
-    while (i < hi) {
-      guard++;
-      if (guard > 8 * N() + 64) {
-        why = "iteration backstop (control-flow not modeled)";
-        return std::nullopt;
-      }
-      const platforms::Insn &ins = M(i);
-      const ByteView op = ins.raw();
-      const std::string mn = ins.mnemonic, ops = ins.op_str;
-      why = mn + " " + ops;
-      long long j = long_fold(i, hi, reg);
-      if (j != i) {
-        i = j;
-        continue;
-      }
-      // do-while loop head
-      if (loops.count(i) && !active.count(i)) {
-        active.insert(i);
-        long long jcc_i = loops[i].first;
-        int jop = loops[i].second;
-        std::string ctr, cn;
-        bool has_ctr = counter.count(i) != 0, has_cn = false;
-        if (has_ctr) {
-          ctr = counter[i];
-          if (cname.count(ctr)) {
-            cn = cname[ctr];
-            has_cn = true;
-          }
+  // What one instruction of the walk did: nothing this step reads (the next step is tried), the walk goes on at the next instruction, or at
+  // the one `i` was set to, or it cannot be read.
+  enum class Walk { NoMatch, Advance, Continue, Fail };
+
+  // The instruction the walk is at: where it is (`i`, moved by a step that takes more than one), what has been written, what the registers hold.
+  struct Site {
+    long long &i;
+    const long long hi;
+    std::vector<std::string> &out;
+    Reg &reg;
+    const platforms::Insn &ins;
+    const ByteView op;
+    const std::string &mn, &ops;
+  };
+
+  // A do-while loop: its head starts the loop, whose body is walked on its own.
+  Walk loop_head(Site &s) {
+    long long &i = s.i;
+    std::vector<std::string> &out = s.out;
+    Reg &reg = s.reg;
+    if (loops.count(i) && !active.count(i)) {
+      active.insert(i);
+      long long jcc_i = loops[i].first;
+      int jop = loops[i].second;
+      std::string ctr, cn;
+      bool has_ctr = counter.count(i) != 0, has_cn = false;
+      if (has_ctr) {
+        ctr = counter[i];
+        if (cname.count(ctr)) {
+          cn = cname[ctr];
+          has_cn = true;
         }
-        if (has_cn && !cn.empty()) reg[ctr] = cn;
-        const platforms::Insn &flag = M(jcc_i - 1);
-        long long body_end;
-        std::string cond;
-        if (flag.mnemonic == "cmp") {
-          body_end = jcc_i - 1;
-          auto lr = split_pair(flag.op_str, ", ");
-          std::string a = val(lr.first, reg);
-          std::string d = JCC_DIRECT(jop);
-          cond = a + " " + d + " " + val(lr.second, reg);
-        } else {
-          body_end = jcc_i;
-          cond = (has_cn && !cn.empty()) ? cn + " " + JCC_DIRECT(jop) : JCC_DIRECT(jop);
-        }
-        Lines body = walk(i, body_end, reg);
-        active.erase(i);
-        if (!body) return std::nullopt;
-        out.push_back("do {");
-        indent(out, *body);
-        out.push_back("} while (" + cond + ");");
-        if (has_cn && !cn.empty()) reg[ctr] = cn;
-        i = jcc_i + 1;
-        continue;
       }
-      if ((mn == "dec" || mn == "inc") && cname.count(ops)) {
-        out.push_back(cname[ops] + (mn == "dec" ? "--" : "++") + ";");
+      if (has_cn && !cn.empty()) reg[ctr] = cn;
+      const platforms::Insn &flag = M(jcc_i - 1);
+      long long body_end;
+      std::string cond;
+      if (flag.mnemonic == "cmp") {
+        body_end = jcc_i - 1;
+        auto lr = split_pair(flag.op_str, ", ");
+        std::string a = val(lr.first, reg);
+        std::string d = JCC_DIRECT(jop);
+        cond = a + " " + d + " " + val(lr.second, reg);
+      } else {
+        body_end = jcc_i;
+        cond = (has_cn && !cn.empty()) ? cn + " " + JCC_DIRECT(jop) : JCC_DIRECT(jop);
+      }
+      Lines body = walk(i, body_end, reg);
+      active.erase(i);
+      if (!body) return Walk::Fail;
+      out.push_back("do {");
+      indent(out, *body);
+      out.push_back("} while (" + cond + ");");
+      if (has_cn && !cn.empty()) reg[ctr] = cn;
+      i = jcc_i + 1;
+      return Walk::Continue;
+    }
+    return Walk::NoMatch;
+  }
+
+  // A counter that is stepped (`n--`, `n++`).
+  Walk counted_step(Site &s) {
+    long long &i = s.i;
+    std::vector<std::string> &out = s.out;
+    const std::string &mn = s.mn;
+    const std::string &ops = s.ops;
+    if ((mn == "dec" || mn == "inc") && cname.count(ops)) {
+      out.push_back(cname[ops] + (mn == "dec" ? "--" : "++") + ";");
+      i++;
+      return Walk::Continue;
+    }
+    return Walk::NoMatch;
+  }
+
+  // A global word that is stepped.
+  Walk global_step(Site &s) {
+    long long &i = s.i;
+    std::vector<std::string> &out = s.out;
+    const std::string &mn = s.mn;
+    const std::string &ops = s.ops;
+    if (mn == "dec" || mn == "inc") {
+      std::string h;
+      size_t a0 = starts(ops, "word ptr ") ? 9 : 0;
+      bool dm = hexmem_full(ops, a0, h) || (a0 && hexmem_full(ops, 0, h));
+      if (dm) {
+        long long off = parse_hex(h);
+        auto nm = syms.find(off);
+        std::string name = nm != syms.end() ? nm->second.first : "gW_" + hex(off);
+        globs.set(name, nm != syms.end() ? nm->second.second : "word");
+        out.push_back(name + (mn == "dec" ? "--" : "++") + ";");
         i++;
-        continue;
+        return Walk::Continue;
       }
-      if (mn == "dec" || mn == "inc") {
-        std::string h;
-        size_t a0 = starts(ops, "word ptr ") ? 9 : 0;
-        bool dm = hexmem_full(ops, a0, h) || (a0 && hexmem_full(ops, 0, h));
-        if (dm) {
-          long long off = parse_hex(h);
-          auto nm = syms.find(off);
-          std::string name = nm != syms.end() ? nm->second.first : "gW_" + hex(off);
-          globs.set(name, nm != syms.end() ? nm->second.second : "word");
-          out.push_back(name + (mn == "dec" ? "--" : "++") + ";");
-          i++;
-          continue;
-        }
-      }
-      // long-global test
-      if (op[0] == 0xa1 && i + 2 < hi && M(i + 1).size >= 2 && M(i + 1).raw()[0] == 0x0b &&
-          M(i + 1).raw()[1] == 0x06 && (M(i + 2).mnemonic == "je" || M(i + 2).mnemonic == "jne")) {
-        long long lo = u16le(M(i + 1).raw(), 2);
-        auto nm = syms.find(lo);
-        if (nm != syms.end() && nm->second.second == "long") {
-          globs.set(nm->second.first, "long");
-          const platforms::Insn &jcc = M(i + 2);
-          std::string cond = nm->second.first + " " + JCC_INV(jcc.raw()[0]) + " 0L";
-          auto skip_i = ti(parse_hex(jcc.op_str));
-          if (!skip_i) return std::nullopt;
-          Lines then = walk(i + 3, *skip_i, reg);
-          if (!then) return std::nullopt;
-          out.push_back("if (" + cond + ") {");
-          indent(out, *then);
-          out.push_back("}");
-          i = *skip_i;
-          continue;
-        }
-      }
-      // long-global store zero
-      if (op.size() >= 2 && op[0] == 0x2b && op[1] == 0xc0 && i + 2 < hi && M(i + 1).raw()[0] == 0xa3 &&
-          M(i + 2).raw()[0] == 0xa3) {
-        long long lo = u16le(M(i + 2).raw(), 1);
-        auto nm = syms.find(lo);
-        if (nm != syms.end() && nm->second.second == "long") {
-          globs.set(nm->second.first, "long");
-          out.push_back(nm->second.first + " = 0L;");
-          reg["ax"] = "0";
-          i += 3;
-          continue;
-        }
-      }
-      if ((mn == "cmp" || mn == "or" || mn == "test") && i + 1 < hi && in_jcc_set(M(i + 1).mnemonic)) {
-        auto sc = shortcircuit(i, hi, reg);
-        if (sc) {
-          Lines body = walk(sc->join, sc->exit_i, reg);
-          if (!body) return std::nullopt;
-          out.push_back("if (" + sc->cond + ") {");
-          indent(out, *body);
-          out.push_back("}");
-          i = sc->exit_i;
-          continue;
-        }
-      }
-      if (mn == "cmp" && i + 1 < hi && M(i + 1).mnemonic == "jne") {
-        auto bm = bool_materialize(i, hi, reg);
-        if (bm) {
-          reg[bm->R] = bm->expr;
-          i = bm->J;
-          continue;
-        }
-      }
-      if (i + 1 < hi && in_jcc_set(M(i + 1).mnemonic) && (mn == "or" || mn == "cmp")) {
-        const platforms::Insn &jcc = M(i + 1);
-        int jop = jcc.raw()[0];
-        auto skip_o = ti(parse_hex(jcc.op_str));
-        if (!skip_o || *skip_o <= i) {
-          why = "backward branch (goto): " + ops;
-          return std::nullopt;
-        }
-        long long skip_i = *skip_o;
-        bool has_els = false;
-        long long els0 = 0, els1 = 0, cont = skip_i, then_end = skip_i, jx = skip_i - 1;
-        if (jx > i + 1 && M(jx).mnemonic == "jmp" && starts(M(jx).op_str, "0x")) {
-          auto l2 = ti(parse_hex(M(jx).op_str));
-          if (l2 && skip_i < *l2 && *l2 < N()) {
-            then_end = jx;
-            has_els = true;
-            els0 = skip_i;
-            els1 = *l2;
-            cont = *l2;
-          }
-        }
-        Lines then = walk(i + 2, then_end, reg);
-        if (!then) return std::nullopt;
-        if (has_els && then->empty()) {
-          auto cond = cond_of(ins, JCC_OPP_get(jop), reg);
-          Lines body = walk(els0, els1, reg);
-          if (!cond || !body) return std::nullopt;
-          out.push_back("if (" + *cond + ") {");
-          indent(out, *body);
-          out.push_back("}");
-          i = cont;
-          continue;
-        }
-        auto cond = cond_of(ins, jop, reg);
-        if (!cond) return std::nullopt;
-        out.push_back("if (" + *cond + ") {");
+    }
+    return Walk::NoMatch;
+  }
+
+  // A test of a long global: `if (g != 0L) { ... }`.
+  Walk long_global_test(Site &s) {
+    long long &i = s.i;
+    const long long hi = s.hi;
+    std::vector<std::string> &out = s.out;
+    Reg &reg = s.reg;
+    const ByteView op = s.op;
+    if (op[0] == 0xa1 && i + 2 < hi && M(i + 1).size >= 2 && M(i + 1).raw()[0] == 0x0b &&
+        M(i + 1).raw()[1] == 0x06 && (M(i + 2).mnemonic == "je" || M(i + 2).mnemonic == "jne")) {
+      long long lo = u16le(M(i + 1).raw(), 2);
+      auto nm = syms.find(lo);
+      if (nm != syms.end() && nm->second.second == "long") {
+        globs.set(nm->second.first, "long");
+        const platforms::Insn &jcc = M(i + 2);
+        std::string cond = nm->second.first + " " + JCC_INV(jcc.raw()[0]) + " 0L";
+        auto skip_i = ti(parse_hex(jcc.op_str));
+        if (!skip_i) return Walk::Fail;
+        Lines then = walk(i + 3, *skip_i, reg);
+        if (!then) return Walk::Fail;
+        out.push_back("if (" + cond + ") {");
         indent(out, *then);
-        if (has_els) {
-          Lines eb = walk(els0, els1, reg);
-          if (!eb) return std::nullopt;
-          out.push_back("} else {");
-          indent(out, *eb);
+        out.push_back("}");
+        i = *skip_i;
+        return Walk::Continue;
+      }
+    }
+    return Walk::NoMatch;
+  }
+
+  // A long global set to zero.
+  Walk long_store_zero(Site &s) {
+    long long &i = s.i;
+    const long long hi = s.hi;
+    std::vector<std::string> &out = s.out;
+    Reg &reg = s.reg;
+    const ByteView op = s.op;
+    if (op.size() >= 2 && op[0] == 0x2b && op[1] == 0xc0 && i + 2 < hi && M(i + 1).raw()[0] == 0xa3 &&
+        M(i + 2).raw()[0] == 0xa3) {
+      long long lo = u16le(M(i + 2).raw(), 1);
+      auto nm = syms.find(lo);
+      if (nm != syms.end() && nm->second.second == "long") {
+        globs.set(nm->second.first, "long");
+        out.push_back(nm->second.first + " = 0L;");
+        reg["ax"] = "0";
+        i += 3;
+        return Walk::Continue;
+      }
+    }
+    return Walk::NoMatch;
+  }
+
+  // A condition of several tests, joined by && and ||.
+  Walk short_circuit_if(Site &s) {
+    long long &i = s.i;
+    const long long hi = s.hi;
+    std::vector<std::string> &out = s.out;
+    Reg &reg = s.reg;
+    const std::string &mn = s.mn;
+    if ((mn == "cmp" || mn == "or" || mn == "test") && i + 1 < hi && in_jcc_set(M(i + 1).mnemonic)) {
+      auto sc = shortcircuit(i, hi, reg);
+      if (sc) {
+        Lines body = walk(sc->join, sc->exit_i, reg);
+        if (!body) return Walk::Fail;
+        out.push_back("if (" + sc->cond + ") {");
+        indent(out, *body);
+        out.push_back("}");
+        i = sc->exit_i;
+        return Walk::Continue;
+      }
+    }
+    return Walk::NoMatch;
+  }
+
+  // A boolean made by a chain of tests: the register holds the expression.
+  Walk materialized_bool(Site &s) {
+    long long &i = s.i;
+    const long long hi = s.hi;
+    Reg &reg = s.reg;
+    const std::string &mn = s.mn;
+    if (mn == "cmp" && i + 1 < hi && M(i + 1).mnemonic == "jne") {
+      auto bm = bool_materialize(i, hi, reg);
+      if (bm) {
+        reg[bm->R] = bm->expr;
+        i = bm->J;
+        return Walk::Continue;
+      }
+    }
+    return Walk::NoMatch;
+  }
+
+  // An if, with its else where the code jumps over one.
+  Walk if_else(Site &s) {
+    long long &i = s.i;
+    const long long hi = s.hi;
+    std::vector<std::string> &out = s.out;
+    Reg &reg = s.reg;
+    const platforms::Insn &ins = s.ins;
+    const std::string &mn = s.mn;
+    const std::string &ops = s.ops;
+    if (i + 1 < hi && in_jcc_set(M(i + 1).mnemonic) && (mn == "or" || mn == "cmp")) {
+      const platforms::Insn &jcc = M(i + 1);
+      int jop = jcc.raw()[0];
+      auto skip_o = ti(parse_hex(jcc.op_str));
+      if (!skip_o || *skip_o <= i) {
+        why = "backward branch (goto): " + ops;
+        return Walk::Fail;
+      }
+      long long skip_i = *skip_o;
+      bool has_els = false;
+      long long els0 = 0, els1 = 0, cont = skip_i, then_end = skip_i, jx = skip_i - 1;
+      if (jx > i + 1 && M(jx).mnemonic == "jmp" && starts(M(jx).op_str, "0x")) {
+        auto l2 = ti(parse_hex(M(jx).op_str));
+        if (l2 && skip_i < *l2 && *l2 < N()) {
+          then_end = jx;
+          has_els = true;
+          els0 = skip_i;
+          els1 = *l2;
+          cont = *l2;
         }
+      }
+      Lines then = walk(i + 2, then_end, reg);
+      if (!then) return Walk::Fail;
+      if (has_els && then->empty()) {
+        auto cond = cond_of(ins, JCC_OPP_get(jop), reg);
+        Lines body = walk(els0, els1, reg);
+        if (!cond || !body) return Walk::Fail;
+        out.push_back("if (" + *cond + ") {");
+        indent(out, *body);
         out.push_back("}");
         i = cont;
-        continue;
+        return Walk::Continue;
       }
-      if (mn == "jmp") {
-        long long tgt = resolve_jmp(parse_hex(ops));
-        if (tgt >= end && reg.count("ax")) out.push_back("return " + reg["ax"] + ";");
-        i++;
-        continue;
+      auto cond = cond_of(ins, jop, reg);
+      if (!cond) return Walk::Fail;
+      out.push_back("if (" + *cond + ") {");
+      indent(out, *then);
+      if (has_els) {
+        Lines eb = walk(els0, els1, reg);
+        if (!eb) return Walk::Fail;
+        out.push_back("} else {");
+        indent(out, *eb);
       }
-      // long-constant argument
-      if (mn == "mov" && i + 3 < hi) {
-        bool gl = starts(ops, "ax, ") && num_tok(ops, 4);
-        bool gh = starts(M(i + 1).op_str, "dx, ") && num_tok(M(i + 1).op_str, 4);
-        if (gl && gh && M(i + 1).mnemonic == "mov" && M(i + 2).mnemonic == "push" && M(i + 2).op_str == "dx" &&
-            M(i + 3).mnemonic == "push" && M(i + 3).op_str == "ax") {
-          long long lo = parse_number(ops.substr(4)) & 0xffff, hiw = parse_number(M(i + 1).op_str.substr(4)) & 0xffff;
-          args.push_back(std::to_string((hiw << 16) | lo) + "L");
-          reg["ax"] = std::to_string(lo);
-          reg["dx"] = std::to_string(hiw);
-          i += 4;
-          continue;
-        }
-      }
-      if (mn == "push" && ops == "dx" && i + 1 < hi && truthy(reg, "dxax") && M(i + 1).mnemonic == "push" &&
-          M(i + 1).op_str == "ax") {
-        args.push_back(reg["dxax"]);
-        i += 2;
-        continue;
-      }
-      // intra-segment far call: push cs ; call near
-      if (mn == "push" && ops == "cs" && i + 1 < hi && M(i + 1).mnemonic == "call") {
-        long long tgt = func_base + parse_hex(M(i + 1).op_str);
-        std::string nm = near_name(tgt);
-        has_nearcall = true;
-        nears_used.set(nm, "1");
-        reg["ax"] = nm + "(" + join_args(args) + ")";
-        args.clear();
-        reg["_lastcall"] = reg["ax"];
-        const platforms::Insn *nx = i + 2 < hi ? &M(i + 2) : nullptr;
-        if (nx && nx->mnemonic == "add" && starts(nx->op_str, "sp,")) nx = i + 3 < hi ? &M(i + 3) : nullptr;
-        bool cons = consumer(nx);
-        after_call(out, reg, nx, cons, reg["ax"]);
-        i += 2;
-        continue;
-      }
-      if (mn == "call" && op[0] == 0xe8) {
-        long long tgt = func_base + parse_hex(ops);
-        std::string nm = near_name(tgt);
-        has_nearcall = true;
-        nears_used.set(nm, "1");
-        reg["ax"] = nm + "(" + join_args(args) + ")";
-        args.clear();
-        reg["_lastcall"] = reg["ax"];
-        const platforms::Insn *nx = i + 1 < hi ? &M(i + 1) : nullptr;
-        if (nx && nx->mnemonic == "add" && starts(nx->op_str, "sp,")) nx = i + 2 < hi ? &M(i + 2) : nullptr;
-        bool cons = consumer(nx);
-        after_call(out, reg, nx, cons, reg["ax"]);
-        i++;
-        continue;
-      }
-      if (op[0] == 0x9a) {   // CALLF
-        auto ip = imports.find(calls);
-        std::string nm = ip != imports.end() ? ip->second : "G" + std::to_string(calls);
-        calls++;
-        const platforms::Insn *nxt = i + 1 < hi ? &M(i + 1) : nullptr;
-        bool is_cdecl = nxt && nxt->mnemonic == "add" && starts(nxt->op_str, "sp,");
-        std::vector<std::string> argv;
-        if (is_cdecl) {
-          cdecl_imports.insert(nm);
-          argv.assign(args.rbegin(), args.rend());
-          nxt = i + 2 < hi ? &M(i + 2) : nullptr;
-        } else {
-          argv = args;
-        }
-        reg["ax"] = nm + "(" + join_args(argv) + ")";
-        args.clear();
-        reg["_lastcall"] = reg["ax"];
-        bool consumed = consumer(nxt);
-        after_call(out, reg, nxt, consumed, reg["ax"]);
-      } else if (mn == "lcall" && starts(ops, "es:[")) {
-        // es:\[(\w+)(?:\s*\+\s*(0x[0-9a-f]+|\d+))?\]
-        Cursor c(ops, 4);
-        std::string base, disp;
-        bool bm = c.word(base);
-        if (bm) {
-          size_t save = c.i;
-          bool got = false;
-          c.ws();
-          if (c.lit("+")) {
-            c.ws();
-            if (hex_or_dec_then(c, disp, "]", false)) got = true;
-          }
-          if (!got) {
-            c.i = save;
-            disp.clear();
-            bm = c.lit("]");
-          }
-        }
-        if (!(bm && vtbl.count(base))) {
-          why = "lcall " + ops;
-          return std::nullopt;
-        }
-        std::string obj = vtbl[base];
-        uses_vtbl = true;
-        long long idx = floor_quotient(disp.empty() ? 0 : parse_number(disp), 4);
-        std::string call = "(*(PROC far * far *)" + obj + ")[" + std::to_string(idx) + "](" + join_args(args) + ")";
-        args.clear();
-        reg["ax"] = call;
-        reg["_lastcall"] = call;
-        const platforms::Insn *nxt = i + 1 < hi ? &M(i + 1) : nullptr;
-        bool consumed = consumer(nxt);
-        after_call(out, reg, nxt, consumed, call);
-      } else if (mn == "les" || mn == "lds") {
-        auto pr = partition(ops, ", ");
-        const std::string dst = pr.first, memt = pr.second;
-        std::string w, h;
-        bool m = search_bp_plus(memt, w);
-        auto hm = finditer_hexmem(memt);
-        bool mg = !hm.empty();
-        std::optional<FarMem> ff;
-        if (has(memt, ":")) {
-          auto sp = memt.find("ptr");
-          std::string rest = sp == std::string::npos ? memt : memt.substr(sp + 3);
-          size_t a = rest.find_first_not_of(" \t\n\r\f\v"), b = rest.find_last_not_of(" \t\n\r\f\v");
-          rest = a == std::string::npos ? "" : rest.substr(a, b - a + 1);
-          ff = farmem("word ptr " + rest);
-        }
-        if (m) {
-          long long o = parse_number(w);
-          auto lane = L.lanes.find(o);
-          std::string p = lane != L.lanes.end() ? lane->second.first : pname(o);
-          farptr[dst] = p;
-          esbx = p;
-        } else if (ff) {
-          farptr[dst] = ff->expr;
-          esbx = ff->expr;
-          // re.search(r":\[(\w+)\]", memt)
-          size_t k = 0;
-          std::string bw;
-          bool found = false;
-          while ((k = memt.find(":[", k)) != std::string::npos) {
-            Cursor c(memt, k + 2);
-            if (c.word(bw) && c.lit("]")) {
-              found = true;
-              break;
-            }
-            k++;
-          }
-          if (found && farptr.count(bw) && !farptr[bw].empty()) vtbl[dst] = farptr[bw];
-        } else if (mg) {
-          long long off = parse_hex(hm[0]);
-          auto nm = syms.find(off);
-          std::string p = nm != syms.end() ? nm->second.first : "gW_" + hex(off);
-          globs.set(p, "word");
-          farptr[dst] = p;
-          esbx = p;
-        } else {
-          return std::nullopt;
-        }
-      } else if (mn == "push" && (ops == "ss" || ops == "ds" || ops == "es")) {
-        const platforms::Insn *nx = i + 1 < hi ? &M(i + 1) : nullptr;
-        if (nx && nx->mnemonic == "push") {
-          std::string ov = replace_all(nx->op_str, "word ptr ", "");
-          std::string dflt = val(ov, reg);
-          std::string off = get(reg, ov) ? *get(reg, ov) : dflt;
-          if (!is_rawreg(off)) {
-            args.push_back("(char far *)" + off);
-            i += 2;
-            continue;
-          }
-        }
-        why = "push " + ops;
-        return std::nullopt;
-      } else if (mn == "push" && has(ops, ":[")) {
-        auto ff = farmem(ops);
-        if (!ff) {
-          why = "push " + ops;
-          return std::nullopt;
-        }
-        args.push_back(ff->expr);
-      } else if (mn == "push" && starts(ops, "dword ptr ")) {
-        std::string loc = ops.substr(10), w, h;
-        bool gp = bp_plus_full(loc, 0, w);
-        bool gl = !gp && bp_minus_full(loc, 0, w);
-        bool gg = !gp && !gl && hexmem_full(loc, 0, h);
-        if (gp) {
-          long long off = parse_number(w);
-          std::string nm;
-          bool ok = longload_has(off, nm) != 0;
-          if (!ok) {
-            auto ln = L.lanes.find(off);
-            if (ln != L.lanes.end() && ln->second.second == "lo") {
-              nm = ln->second.first;
-              ok = true;
-            }
-          }
-          if (!ok) {
-            why = "push " + ops;
-            return std::nullopt;
-          }
-          args.push_back(nm);
-        } else if (gl) {
-          std::string nm = "loc_" + hex(parse_number(w));
-          localdecl.set(nm, "long");
-          args.push_back(nm);
-        } else if (gg) {
-          long long off = parse_hex(h);
-          auto sy = syms.find(off);
-          std::string nm = (sy != syms.end() && sy->second.second == "long") ? sy->second.first : "gL_" + hex(off);
-          globs.set(nm, "long");
-          args.push_back(nm);
-        } else {
-          why = "push " + ops;
-          return std::nullopt;
-        }
-      } else if (mn == "push") {
-        std::string r = replace_all(ops, "word ptr ", ""), h, w;
-        bool mm = hexmem_full(r, 0, h);
-        if (r == "es:[bx]") {
-          farty[esbx] = "int";
-          args.push_back("*" + esbx);
-        } else if (get(reg, r) && has(*get(reg, r), "#")) {
-          auto nl = split_pair(*get(reg, r), "#");
-          if (nl.second == "hi") {
-            pendfar = nl.first;
-          } else if (pendfar && *pendfar == nl.first) {
-            args.push_back(nl.first);
-            pendfar.reset();
-          } else {
-            args.push_back(nl.first);
-          }
-        } else if (get(reg, r)) {
-          if (skip_push && *skip_push == r) {
-            skip_push.reset();
-          } else if (reg[r] == "0" && i + 1 < hi && M(i + 1).mnemonic == "push" && M(i + 1).op_str == r) {
-            args.push_back("0L");
-            skip_push = r;
-          } else {
-            args.push_back(reg[r]);
-          }
-        } else if (bp_plus_at(r, 0, w)) {
-          long long o = parse_number(w);
-          auto lane = L.lanes.find(o);
-          if (lane != L.lanes.end() && lane->second.second == "hi") {
-            pendfar = lane->second.first;
-          } else if (lane != L.lanes.end() && lane->second.second == "lo" && pendfar && *pendfar == lane->second.first) {
-            args.push_back(lane->second.first);
-            pendfar.reset();
-          } else {
-            args.push_back(pname(o));
-          }
-        } else if (bp_minus_full(r, 0, w)) {
-          args.push_back(local(parse_number(w)));
-        } else if (num_tok(r)) {
-          long long v = parse_number(r);
-          if (op[0] == 0x68 && memoff.count(v)) {
-            auto nm = syms.find(v);
-            std::string name = nm != syms.end() ? nm->second.first : "gW_" + hex(v);
-            globs.set(name, nm != syms.end() ? nm->second.second : "word");
-            args.push_back("&" + name);
-          } else {
-            args.push_back(std::to_string(v));
-          }
-        } else if (mm) {
-          long long off = parse_hex(h);
-          auto nm = syms.find(off), lo = syms.find(off - 2);
-          if (nm != syms.end() && nm->second.second == "long") {
-            globs.set(nm->second.first, "long");
-            args.push_back("(WORD)" + nm->second.first);
-          } else if (lo != syms.end() && lo->second.second == "long") {
-            globs.set(lo->second.first, "long");
-            args.push_back("(WORD)(" + lo->second.first + " >> 16)");
-          } else if (nm != syms.end()) {
-            globs.set(nm->second.first, "word");
-            args.push_back(nm->second.first);
-          } else {
-            std::string g = "gW_" + hex(off);
-            globs.set(g, "word");
-            args.push_back(g);
-          }
-        } else {
-          return std::nullopt;
-        }
-      } else if (mn == "mov") {
-        auto pr = partition(ops, ", ");
-        const std::string dst = pr.first, src = pr.second;
-        if (farptr.count(src)) {
-          farptr[dst] = farptr[src];
-        } else if (farptr.count(dst) && !farptr.count(src)) {
-          farptr.erase(dst);
-        }
-        if (has(src, ":[")) {
-          auto ff = farmem(src);
-          if (!ff) {
-            why = "mov " + ops;
-            return std::nullopt;
-          }
-          reg[dst] = ff->expr;
-          i++;
-          continue;
-        }
-        if (has(dst, ":[")) {
-          auto ff = farmem(dst);
-          if (!ff) {
-            why = "mov " + ops;
-            return std::nullopt;
-          }
-          std::string dflt = val(src, reg);
-          std::string v = get(reg, src) ? *get(reg, src) : dflt;
-          if (is_rawreg(v)) {
-            why = "store raw " + v;
-            return std::nullopt;
-          }
-          out.push_back(ff->expr + " = " + v + ";");
-          i++;
-          continue;
-        }
-        std::string v, w, h;
-        if (get(reg, src)) {
-          v = *get(reg, src);
-        } else if (starts(src, "word ptr ") && bp_plus_at(src, 9, w)) {
-          long long o = parse_number(w);
-          if (L.lanes.count(o)) {
-            v = L.lanes[o].first + "#" + L.lanes[o].second;
-          } else if (L.pnames.count(o)) {
-            v = L.pnames[o];
-          } else {
-            v = pname(o);
-          }
-        } else if (starts(src, "byte ptr ") && bp_plus_at(src, 9, w)) {
-          v = pname(parse_number(w));
-        } else if (num_tok(src)) {
-          v = std::to_string(parse_number(src));
-        } else if ((starts(src, "word ptr ") || starts(src, "byte ptr ")) &&
-                   (hexmem_full(src, 9, h) || [&] {   // \[(bp - \w+)\]$
-                     Cursor c(src, 9);
-                     std::string ww;
-                     return c.lit("[bp - ") && c.word(ww) && c.lit("]") && c.end();
-                   }())) {
-          v = val(src, reg);
-        } else {
-          return std::nullopt;
-        }
-        if (has(v, "#")) {
-          std::string base = split(v, "#")[0];
-          if (dst == "es" || dst == "ds") {
-            for (auto &kv : reg)
-              if (kv.second == base + "#lo") farptr[kv.first] = base;
-          } else if (ends(v, "#lo") && ((get(reg, "es") && *get(reg, "es") == base + "#hi") ||
-                                        (get(reg, "ds") && *get(reg, "ds") == base + "#hi"))) {
-            farptr[dst] = base;
-          }
-        }
-        if (src == "ax" && i + 1 < hi && M(i + 1).mnemonic == "mov") {
-          const std::string &nxo = M(i + 1).op_str;
-          size_t a0 = starts(dst, "word ptr ") ? 9 : 0;
-          std::string lw, gh;
-          bool lb = bp_minus_full(dst, a0, lw) || (a0 && bp_minus_full(dst, 0, lw));
-          bool lg = !lb && (hexmem_full(dst, a0, gh) || (a0 && hexmem_full(dst, 0, gh)));
-          size_t b0 = starts(nxo, "word ptr ") ? 9 : 0;
-          if (lb) {
-            long long n = parse_number(lw);
-            std::string hw;
-            bool hh = bp_minus_full(nxo, b0, hw, ", dx") || (b0 && bp_minus_full(nxo, 0, hw, ", dx"));
-            if (hh && parse_number(hw) == n - 2) {
-              std::string nm = local(n, false);
-              localdecl.set(nm, "long");
-              out.push_back(nm + " = " + v + ";");
-              i += 2;
-              continue;
-            }
-          } else if (lg) {
-            long long g = parse_hex(gh);
-            std::string hw;
-            bool hh = hexmem_full(nxo, b0, hw, ", dx") || (b0 && hexmem_full(nxo, 0, hw, ", dx"));
-            if (hh && parse_hex(hw) == g + 2) {
-              auto sym = syms.find(g);
-              std::string name = sym != syms.end() ? sym->second.first : "gL_" + hex(g);
-              globs.set(name, "long");
-              out.push_back(name + " = " + v + ";");
-              i += 2;
-              continue;
-            }
-          }
-        }
-        {
-          std::string wty, lw;
-          size_t a0 = 0;
-          if (starts(dst, "word ptr ")) {
-            wty = "word";
-            a0 = 9;
-          } else if (starts(dst, "byte ptr ")) {
-            wty = "byte";
-            a0 = 9;
-          }
-          bool ml = bp_minus_full(dst, a0, lw);
-          if (!ml && a0) {
-            ml = bp_minus_full(dst, 0, lw);
-            if (ml) wty.clear();
-          }
-          if (ml) {
-            std::string nm = local(parse_number(lw), wty == "byte");
-            out.push_back(nm + " = " + v + ";");
-            i++;
-            continue;
-          }
-          std::string gh;
-          bool mg = hexmem_full(dst, a0, gh);
-          if (!mg && a0) {
-            mg = hexmem_full(dst, 0, gh);
-            if (mg) wty.clear();
-          }
-          if (mg) {
-            std::string wdt = wty.empty() ? "word" : wty;
-            long long off = parse_hex(gh);
-            auto nm = syms.find(off), lolane = syms.find(off - 2);
-            if ((nm != syms.end() && nm->second.second == "long") || (lolane != syms.end() && lolane->second.second == "long"))
-              return std::nullopt;
-            std::string name;
-            if (wdt == "byte") {
-              name = "gB_" + hex(off);
-              globs.set(name, "byte");
-            } else {
-              name = nm != syms.end() ? nm->second.first : "gW_" + hex(off);
-              globs.set(name, "word");
-            }
-            out.push_back(name + " = " + v + ";");
-            i++;
-            continue;
-          }
-        }
-        if (cname.count(dst)) {
-          std::string cn = cname[dst];
-          if (std::find(decl_order.begin(), decl_order.end(), cn) == decl_order.end()) decl_order.push_back(cn);
-          out.push_back(cn + " = " + v + ";");
-          reg[dst] = cn;
-        } else if (get(reg, src) && (dst == "si" || dst == "di") && !regvars.count(dst) && get(reg, "_lastcall") &&
-                   v == *get(reg, "_lastcall")) {
-          std::string vn = "v" + std::to_string(regvars.size());
-          regvars[dst] = vn;
-          decl_order.push_back(vn);
-          out.push_back(vn + " = " + v + ";");
-          for (auto &a : args)
-            if (a == v) a = vn;
-          reg[dst] = vn;
-          reg.erase("_lastcall");
-        } else {
-          reg[dst] = v;
-        }
-      } else if ((mn == "add" || mn == "sub") && starts(ops, "sp,")) {
-      } else if (mn == "cwd" || mn == "cdq") {
-        reg["dxax"] = "(long)" + (get(reg, "ax") ? *get(reg, "ax") : std::string("0"));
-      } else if (mn == "nop") {
-      } else if (mn == "sub" && has(ops, ",") && [&] {
-                   auto p = split(ops, ", ");
-                   if (p.size() < 2) fail( "list index out of range");
-                   return p[0] == p[1];
-                 }()) {
-        std::string dst = split(ops, ", ")[0];
-        if (cname.count(dst)) {
-          std::string cn = cname[dst];
-          if (std::find(decl_order.begin(), decl_order.end(), cn) == decl_order.end()) decl_order.push_back(cn);
-          out.push_back(cn + " = 0;");
-          reg[dst] = cn;
-        } else {
-          reg[dst] = "0";
-        }
-      } else if (alu2(mn) && has(ops, ",")) {
-        auto pr = partition(ops, ", ");
-        if (!is_wreg(pr.first)) return std::nullopt;
-        std::string a = val(pr.first, reg);
-        std::string b = val(pr.second, reg);
-        reg[pr.first] = "(" + a + " " + alu2(mn) + " " + b + ")";
-      } else if ((mn == "neg" || mn == "not") && is_wreg(ops)) {
-        reg[ops] = std::string("(") + (mn == "neg" ? "-" : "~") + val(ops, reg) + ")";
-      } else if (mn == "lea") {
-        auto pr = partition(ops, ", ");
-        std::string w, h;
-        if (bp_minus_full(pr.second, 0, w)) {
-          reg[pr.first] = "&" + local(parse_number(w));
-        } else if (hexmem_full(pr.second, 0, h)) {
-          long long off = parse_hex(h);
-          auto nm = syms.find(off);
-          std::string name = nm != syms.end() ? nm->second.first : "gW_" + hex(off);
-          globs.set(name, nm != syms.end() ? nm->second.second : "word");
-          reg[pr.first] = "&" + name;
-        } else {
-          return std::nullopt;
-        }
-      } else {
-        why = mn + " " + ops;
-        return std::nullopt;
-      }
-      i++;
+      out.push_back("}");
+      i = cont;
+      return Walk::Continue;
     }
+    return Walk::NoMatch;
+  }
+
+  // A jump out of the function: the value returned is the one in ax.
+  Walk jump(Site &s) {
+    long long &i = s.i;
+    std::vector<std::string> &out = s.out;
+    Reg &reg = s.reg;
+    const std::string &mn = s.mn;
+    const std::string &ops = s.ops;
+    if (mn == "jmp") {
+      long long tgt = resolve_jmp(parse_hex(ops));
+      if (tgt >= end && reg.count("ax")) out.push_back("return " + reg["ax"] + ";");
+      i++;
+      return Walk::Continue;
+    }
+    return Walk::NoMatch;
+  }
+
+  // A long constant pushed as an argument.
+  Walk long_constant_argument(Site &s) {
+    long long &i = s.i;
+    const long long hi = s.hi;
+    Reg &reg = s.reg;
+    const std::string &mn = s.mn;
+    const std::string &ops = s.ops;
+    if (mn == "mov" && i + 3 < hi) {
+      bool gl = starts(ops, "ax, ") && num_tok(ops, 4);
+      bool gh = starts(M(i + 1).op_str, "dx, ") && num_tok(M(i + 1).op_str, 4);
+      if (gl && gh && M(i + 1).mnemonic == "mov" && M(i + 2).mnemonic == "push" && M(i + 2).op_str == "dx" &&
+          M(i + 3).mnemonic == "push" && M(i + 3).op_str == "ax") {
+        long long lo = parse_number(ops.substr(4)) & 0xffff, hiw = parse_number(M(i + 1).op_str.substr(4)) & 0xffff;
+        args.push_back(std::to_string((hiw << 16) | lo) + "L");
+        reg["ax"] = std::to_string(lo);
+        reg["dx"] = std::to_string(hiw);
+        i += 4;
+        return Walk::Continue;
+      }
+    }
+    return Walk::NoMatch;
+  }
+
+  // A long value pushed as an argument.
+  Walk long_push(Site &s) {
+    long long &i = s.i;
+    const long long hi = s.hi;
+    Reg &reg = s.reg;
+    const std::string &mn = s.mn;
+    const std::string &ops = s.ops;
+    if (mn == "push" && ops == "dx" && i + 1 < hi && truthy(reg, "dxax") && M(i + 1).mnemonic == "push" &&
+        M(i + 1).op_str == "ax") {
+      args.push_back(reg["dxax"]);
+      i += 2;
+      return Walk::Continue;
+    }
+    return Walk::NoMatch;
+  }
+
+  // An intra-segment far call: push cs ; call near.
+  Walk far_call_in_segment(Site &s) {
+    long long &i = s.i;
+    const long long hi = s.hi;
+    std::vector<std::string> &out = s.out;
+    Reg &reg = s.reg;
+    const std::string &mn = s.mn;
+    const std::string &ops = s.ops;
+    if (mn == "push" && ops == "cs" && i + 1 < hi && M(i + 1).mnemonic == "call") {
+      long long tgt = func_base + parse_hex(M(i + 1).op_str);
+      std::string nm = near_name(tgt);
+      has_nearcall = true;
+      nears_used.set(nm, "1");
+      reg["ax"] = nm + "(" + join_args(args) + ")";
+      args.clear();
+      reg["_lastcall"] = reg["ax"];
+      const platforms::Insn *nx = i + 2 < hi ? &M(i + 2) : nullptr;
+      if (nx && nx->mnemonic == "add" && starts(nx->op_str, "sp,")) nx = i + 3 < hi ? &M(i + 3) : nullptr;
+      bool cons = consumer(nx);
+      after_call(out, reg, nx, cons, reg["ax"]);
+      i += 2;
+      return Walk::Continue;
+    }
+    return Walk::NoMatch;
+  }
+
+  // A near call.
+  Walk near_call(Site &s) {
+    long long &i = s.i;
+    const long long hi = s.hi;
+    std::vector<std::string> &out = s.out;
+    Reg &reg = s.reg;
+    const ByteView op = s.op;
+    const std::string &mn = s.mn;
+    const std::string &ops = s.ops;
+    if (mn == "call" && op[0] == 0xe8) {
+      long long tgt = func_base + parse_hex(ops);
+      std::string nm = near_name(tgt);
+      has_nearcall = true;
+      nears_used.set(nm, "1");
+      reg["ax"] = nm + "(" + join_args(args) + ")";
+      args.clear();
+      reg["_lastcall"] = reg["ax"];
+      const platforms::Insn *nx = i + 1 < hi ? &M(i + 1) : nullptr;
+      if (nx && nx->mnemonic == "add" && starts(nx->op_str, "sp,")) nx = i + 2 < hi ? &M(i + 2) : nullptr;
+      bool cons = consumer(nx);
+      after_call(out, reg, nx, cons, reg["ax"]);
+      i++;
+      return Walk::Continue;
+    }
+    return Walk::NoMatch;
+  }
+
+  // A far call of an import (CALLF).
+  Walk far_call(Site &s) {
+    long long &i = s.i;
+    const long long hi = s.hi;
+    std::vector<std::string> &out = s.out;
+    Reg &reg = s.reg;
+    auto ip = imports.find(calls);
+    std::string nm = ip != imports.end() ? ip->second : "G" + std::to_string(calls);
+    calls++;
+    const platforms::Insn *nxt = i + 1 < hi ? &M(i + 1) : nullptr;
+    bool is_cdecl = nxt && nxt->mnemonic == "add" && starts(nxt->op_str, "sp,");
+    std::vector<std::string> argv;
+    if (is_cdecl) {
+      cdecl_imports.insert(nm);
+      argv.assign(args.rbegin(), args.rend());
+      nxt = i + 2 < hi ? &M(i + 2) : nullptr;
+    } else {
+      argv = args;
+    }
+    reg["ax"] = nm + "(" + join_args(argv) + ")";
+    args.clear();
+    reg["_lastcall"] = reg["ax"];
+    bool consumed = consumer(nxt);
+    after_call(out, reg, nxt, consumed, reg["ax"]);
+    return Walk::Advance;
+  }
+
+  // A call through a COM vtable (lcall es:[...]).
+  Walk vtable_call(Site &s) {
+    long long &i = s.i;
+    const long long hi = s.hi;
+    std::vector<std::string> &out = s.out;
+    Reg &reg = s.reg;
+    const std::string &ops = s.ops;
+    // es:\[(\w+)(?:\s*\+\s*(0x[0-9a-f]+|\d+))?\]
+    Cursor c(ops, 4);
+    std::string base, disp;
+    bool bm = c.word(base);
+    if (bm) {
+      size_t save = c.i;
+      bool got = false;
+      c.ws();
+      if (c.lit("+")) {
+        c.ws();
+        if (hex_or_dec_then(c, disp, "]", false)) got = true;
+      }
+      if (!got) {
+        c.i = save;
+        disp.clear();
+        bm = c.lit("]");
+      }
+    }
+    if (!(bm && vtbl.count(base))) {
+      why = "lcall " + ops;
+      return Walk::Fail;
+    }
+    std::string obj = vtbl[base];
+    uses_vtbl = true;
+    long long idx = floor_quotient(disp.empty() ? 0 : parse_number(disp), 4);
+    std::string call = "(*(PROC far * far *)" + obj + ")[" + std::to_string(idx) + "](" + join_args(args) + ")";
+    args.clear();
+    reg["ax"] = call;
+    reg["_lastcall"] = call;
+    const platforms::Insn *nxt = i + 1 < hi ? &M(i + 1) : nullptr;
+    bool consumed = consumer(nxt);
+    after_call(out, reg, nxt, consumed, call);
+    return Walk::Advance;
+  }
+
+  // A far pointer loaded (les, lds).
+  Walk far_pointer_load(Site &s) {
+    const std::string &ops = s.ops;
+    auto pr = partition(ops, ", ");
+    const std::string dst = pr.first, memt = pr.second;
+    std::string w, h;
+    bool m = search_bp_plus(memt, w);
+    auto hm = finditer_hexmem(memt);
+    bool mg = !hm.empty();
+    std::optional<FarMem> ff;
+    if (has(memt, ":")) {
+      auto sp = memt.find("ptr");
+      std::string rest = sp == std::string::npos ? memt : memt.substr(sp + 3);
+      size_t a = rest.find_first_not_of(" \t\n\r\f\v"), b = rest.find_last_not_of(" \t\n\r\f\v");
+      rest = a == std::string::npos ? "" : rest.substr(a, b - a + 1);
+      ff = farmem("word ptr " + rest);
+    }
+    if (m) {
+      long long o = parse_number(w);
+      auto lane = L.lanes.find(o);
+      std::string p = lane != L.lanes.end() ? lane->second.first : pname(o);
+      farptr[dst] = p;
+      esbx = p;
+    } else if (ff) {
+      farptr[dst] = ff->expr;
+      esbx = ff->expr;
+      // re.search(r":\[(\w+)\]", memt)
+      size_t k = 0;
+      std::string bw;
+      bool found = false;
+      while ((k = memt.find(":[", k)) != std::string::npos) {
+        Cursor c(memt, k + 2);
+        if (c.word(bw) && c.lit("]")) {
+          found = true;
+          break;
+        }
+        k++;
+      }
+      if (found && farptr.count(bw) && !farptr[bw].empty()) vtbl[dst] = farptr[bw];
+    } else if (mg) {
+      long long off = parse_hex(hm[0]);
+      auto nm = syms.find(off);
+      std::string p = nm != syms.end() ? nm->second.first : "gW_" + hex(off);
+      globs.set(p, "word");
+      farptr[dst] = p;
+      esbx = p;
+    } else {
+      return Walk::Fail;
+    }
+    return Walk::Advance;
+  }
+
+  // A segment pushed with its offset: a far pointer argument.
+  Walk push_segment(Site &s) {
+    long long &i = s.i;
+    const long long hi = s.hi;
+    Reg &reg = s.reg;
+    const std::string &ops = s.ops;
+    const platforms::Insn *nx = i + 1 < hi ? &M(i + 1) : nullptr;
+    if (nx && nx->mnemonic == "push") {
+      std::string ov = replace_all(nx->op_str, "word ptr ", "");
+      std::string dflt = val(ov, reg);
+      std::string off = get(reg, ov) ? *get(reg, ov) : dflt;
+      if (!is_rawreg(off)) {
+        args.push_back("(char far *)" + off);
+        i += 2;
+        return Walk::Continue;
+      }
+    }
+    why = "push " + ops;
+    return Walk::Fail;
+  }
+
+  // A far memory operand pushed.
+  Walk push_far_memory(Site &s) {
+    const std::string &ops = s.ops;
+    auto ff = farmem(ops);
+    if (!ff) {
+      why = "push " + ops;
+      return Walk::Fail;
+    }
+    args.push_back(ff->expr);
+    return Walk::Advance;
+  }
+
+  // A long operand pushed (push dword ptr).
+  Walk push_long_operand(Site &s) {
+    const std::string &ops = s.ops;
+    std::string loc = ops.substr(10), w, h;
+    bool gp = bp_plus_full(loc, 0, w);
+    bool gl = !gp && bp_minus_full(loc, 0, w);
+    bool gg = !gp && !gl && hexmem_full(loc, 0, h);
+    if (gp) {
+      long long off = parse_number(w);
+      std::string nm;
+      bool ok = longload_has(off, nm) != 0;
+      if (!ok) {
+        auto ln = L.lanes.find(off);
+        if (ln != L.lanes.end() && ln->second.second == "lo") {
+          nm = ln->second.first;
+          ok = true;
+        }
+      }
+      if (!ok) {
+        why = "push " + ops;
+        return Walk::Fail;
+      }
+      args.push_back(nm);
+    } else if (gl) {
+      std::string nm = "loc_" + hex(parse_number(w));
+      localdecl.set(nm, "long");
+      args.push_back(nm);
+    } else if (gg) {
+      long long off = parse_hex(h);
+      auto sy = syms.find(off);
+      std::string nm = (sy != syms.end() && sy->second.second == "long") ? sy->second.first : "gL_" + hex(off);
+      globs.set(nm, "long");
+      args.push_back(nm);
+    } else {
+      why = "push " + ops;
+      return Walk::Fail;
+    }
+    return Walk::Advance;
+  }
+
+  // A word pushed as an argument.
+  Walk push_word(Site &s) {
+    long long &i = s.i;
+    const long long hi = s.hi;
+    Reg &reg = s.reg;
+    const ByteView op = s.op;
+    const std::string &ops = s.ops;
+    std::string r = replace_all(ops, "word ptr ", ""), h, w;
+    bool mm = hexmem_full(r, 0, h);
+    if (r == "es:[bx]") {
+      farty[esbx] = "int";
+      args.push_back("*" + esbx);
+    } else if (get(reg, r) && has(*get(reg, r), "#")) {
+      auto nl = split_pair(*get(reg, r), "#");
+      if (nl.second == "hi") {
+        pendfar = nl.first;
+      } else if (pendfar && *pendfar == nl.first) {
+        args.push_back(nl.first);
+        pendfar.reset();
+      } else {
+        args.push_back(nl.first);
+      }
+    } else if (get(reg, r)) {
+      if (skip_push && *skip_push == r) {
+        skip_push.reset();
+      } else if (reg[r] == "0" && i + 1 < hi && M(i + 1).mnemonic == "push" && M(i + 1).op_str == r) {
+        args.push_back("0L");
+        skip_push = r;
+      } else {
+        args.push_back(reg[r]);
+      }
+    } else if (bp_plus_at(r, 0, w)) {
+      long long o = parse_number(w);
+      auto lane = L.lanes.find(o);
+      if (lane != L.lanes.end() && lane->second.second == "hi") {
+        pendfar = lane->second.first;
+      } else if (lane != L.lanes.end() && lane->second.second == "lo" && pendfar && *pendfar == lane->second.first) {
+        args.push_back(lane->second.first);
+        pendfar.reset();
+      } else {
+        args.push_back(pname(o));
+      }
+    } else if (bp_minus_full(r, 0, w)) {
+      args.push_back(local(parse_number(w)));
+    } else if (num_tok(r)) {
+      long long v = parse_number(r);
+      if (op[0] == 0x68 && memoff.count(v)) {
+        auto nm = syms.find(v);
+        std::string name = nm != syms.end() ? nm->second.first : "gW_" + hex(v);
+        globs.set(name, nm != syms.end() ? nm->second.second : "word");
+        args.push_back("&" + name);
+      } else {
+        args.push_back(std::to_string(v));
+      }
+    } else if (mm) {
+      long long off = parse_hex(h);
+      auto nm = syms.find(off), lo = syms.find(off - 2);
+      if (nm != syms.end() && nm->second.second == "long") {
+        globs.set(nm->second.first, "long");
+        args.push_back("(WORD)" + nm->second.first);
+      } else if (lo != syms.end() && lo->second.second == "long") {
+        globs.set(lo->second.first, "long");
+        args.push_back("(WORD)(" + lo->second.first + " >> 16)");
+      } else if (nm != syms.end()) {
+        globs.set(nm->second.first, "word");
+        args.push_back(nm->second.first);
+      } else {
+        std::string g = "gW_" + hex(off);
+        globs.set(g, "word");
+        args.push_back(g);
+      }
+    } else {
+      return Walk::Fail;
+    }
+    return Walk::Advance;
+  }
+
+  // A mov: a register holds the value, or a local, a global or a far place is set to it.
+  Walk mov(Site &s) {
+    long long &i = s.i;
+    std::vector<std::string> &out = s.out;
+    Reg &reg = s.reg;
+    const std::string &ops = s.ops;
+    auto pr = partition(ops, ", ");
+    const std::string dst = pr.first, src = pr.second;
+    if (farptr.count(src)) {
+      farptr[dst] = farptr[src];
+    } else if (farptr.count(dst) && !farptr.count(src)) {
+      farptr.erase(dst);
+    }
+    if (has(src, ":[")) {
+      auto ff = farmem(src);
+      if (!ff) {
+        why = "mov " + ops;
+        return Walk::Fail;
+      }
+      reg[dst] = ff->expr;
+      i++;
+      return Walk::Continue;
+    }
+    if (has(dst, ":[")) {
+      auto ff = farmem(dst);
+      if (!ff) {
+        why = "mov " + ops;
+        return Walk::Fail;
+      }
+      std::string dflt = val(src, reg);
+      std::string v = get(reg, src) ? *get(reg, src) : dflt;
+      if (is_rawreg(v)) {
+        why = "store raw " + v;
+        return Walk::Fail;
+      }
+      out.push_back(ff->expr + " = " + v + ";");
+      i++;
+      return Walk::Continue;
+    }
+    std::string v, w, h;
+    if (get(reg, src)) {
+      v = *get(reg, src);
+    } else if (starts(src, "word ptr ") && bp_plus_at(src, 9, w)) {
+      long long o = parse_number(w);
+      if (L.lanes.count(o)) {
+        v = L.lanes[o].first + "#" + L.lanes[o].second;
+      } else if (L.pnames.count(o)) {
+        v = L.pnames[o];
+      } else {
+        v = pname(o);
+      }
+    } else if (starts(src, "byte ptr ") && bp_plus_at(src, 9, w)) {
+      v = pname(parse_number(w));
+    } else if (num_tok(src)) {
+      v = std::to_string(parse_number(src));
+    } else if ((starts(src, "word ptr ") || starts(src, "byte ptr ")) &&
+               (hexmem_full(src, 9, h) || [&] {   // \[(bp - \w+)\]$
+                 Cursor c(src, 9);
+                 std::string ww;
+                 return c.lit("[bp - ") && c.word(ww) && c.lit("]") && c.end();
+               }())) {
+      v = val(src, reg);
+    } else {
+      return Walk::Fail;
+    }
+    mov_far_halves(dst, v, reg);
+    Walk done = mov_long_pair(s, dst, src, v);
+    if (done != Walk::NoMatch) return done;
+    done = mov_to_memory(s, dst, v);
+    if (done != Walk::NoMatch) return done;
+    mov_to_register(s, dst, src, v);
+    return Walk::Advance;
+  }
+
+  // The halves of a far pointer moved to es or ds, or to a register that is then a far pointer.
+  void mov_far_halves(const std::string &dst, const std::string &v, Reg &reg) {
+    if (has(v, "#")) {
+      std::string base = split(v, "#")[0];
+      if (dst == "es" || dst == "ds") {
+        for (auto &kv : reg)
+          if (kv.second == base + "#lo") farptr[kv.first] = base;
+      } else if (ends(v, "#lo") && ((get(reg, "es") && *get(reg, "es") == base + "#hi") ||
+                                    (get(reg, "ds") && *get(reg, "ds") == base + "#hi"))) {
+        farptr[dst] = base;
+      }
+    }
+  }
+
+  // Two words moved to a long local or a long global (mov [x], ax ; mov [x + 2], dx).
+  Walk mov_long_pair(Site &s, const std::string &dst, const std::string &src, const std::string &v) {
+    long long &i = s.i;
+    const long long hi = s.hi;
+    std::vector<std::string> &out = s.out;
+    if (src == "ax" && i + 1 < hi && M(i + 1).mnemonic == "mov") {
+      const std::string &nxo = M(i + 1).op_str;
+      size_t a0 = starts(dst, "word ptr ") ? 9 : 0;
+      std::string lw, gh;
+      bool lb = bp_minus_full(dst, a0, lw) || (a0 && bp_minus_full(dst, 0, lw));
+      bool lg = !lb && (hexmem_full(dst, a0, gh) || (a0 && hexmem_full(dst, 0, gh)));
+      size_t b0 = starts(nxo, "word ptr ") ? 9 : 0;
+      if (lb) {
+        long long n = parse_number(lw);
+        std::string hw;
+        bool hh = bp_minus_full(nxo, b0, hw, ", dx") || (b0 && bp_minus_full(nxo, 0, hw, ", dx"));
+        if (hh && parse_number(hw) == n - 2) {
+          std::string nm = local(n, false);
+          localdecl.set(nm, "long");
+          out.push_back(nm + " = " + v + ";");
+          i += 2;
+          return Walk::Continue;
+        }
+      } else if (lg) {
+        long long g = parse_hex(gh);
+        std::string hw;
+        bool hh = hexmem_full(nxo, b0, hw, ", dx") || (b0 && hexmem_full(nxo, 0, hw, ", dx"));
+        if (hh && parse_hex(hw) == g + 2) {
+          auto sym = syms.find(g);
+          std::string name = sym != syms.end() ? sym->second.first : "gL_" + hex(g);
+          globs.set(name, "long");
+          out.push_back(name + " = " + v + ";");
+          i += 2;
+          return Walk::Continue;
+        }
+      }
+    }
+    return Walk::NoMatch;
+  }
+
+  // The value moved to a local or a global word or byte.
+  Walk mov_to_memory(Site &s, const std::string &dst, const std::string &v) {
+    long long &i = s.i;
+    std::vector<std::string> &out = s.out;
+    std::string wty, lw;
+    size_t a0 = 0;
+    if (starts(dst, "word ptr ")) {
+      wty = "word";
+      a0 = 9;
+    } else if (starts(dst, "byte ptr ")) {
+      wty = "byte";
+      a0 = 9;
+    }
+    bool ml = bp_minus_full(dst, a0, lw);
+    if (!ml && a0) {
+      ml = bp_minus_full(dst, 0, lw);
+      if (ml) wty.clear();
+    }
+    if (ml) {
+      std::string nm = local(parse_number(lw), wty == "byte");
+      out.push_back(nm + " = " + v + ";");
+      i++;
+      return Walk::Continue;
+    }
+    std::string gh;
+    bool mg = hexmem_full(dst, a0, gh);
+    if (!mg && a0) {
+      mg = hexmem_full(dst, 0, gh);
+      if (mg) wty.clear();
+    }
+    if (mg) {
+      std::string wdt = wty.empty() ? "word" : wty;
+      long long off = parse_hex(gh);
+      auto nm = syms.find(off), lolane = syms.find(off - 2);
+      if ((nm != syms.end() && nm->second.second == "long") || (lolane != syms.end() && lolane->second.second == "long"))
+        return Walk::Fail;
+      std::string name;
+      if (wdt == "byte") {
+        name = "gB_" + hex(off);
+        globs.set(name, "byte");
+      } else {
+        name = nm != syms.end() ? nm->second.first : "gW_" + hex(off);
+        globs.set(name, "word");
+      }
+      out.push_back(name + " = " + v + ";");
+      i++;
+      return Walk::Continue;
+    }
+    return Walk::NoMatch;
+  }
+
+  // The value moved to a register: a counter, a register variable, or just tracked.
+  void mov_to_register(Site &s, const std::string &dst, const std::string &src, const std::string &v) {
+    std::vector<std::string> &out = s.out;
+    Reg &reg = s.reg;
+    if (cname.count(dst)) {
+      std::string cn = cname[dst];
+      if (std::find(decl_order.begin(), decl_order.end(), cn) == decl_order.end()) decl_order.push_back(cn);
+      out.push_back(cn + " = " + v + ";");
+      reg[dst] = cn;
+    } else if (get(reg, src) && (dst == "si" || dst == "di") && !regvars.count(dst) && get(reg, "_lastcall") &&
+               v == *get(reg, "_lastcall")) {
+      std::string vn = "v" + std::to_string(regvars.size());
+      regvars[dst] = vn;
+      decl_order.push_back(vn);
+      out.push_back(vn + " = " + v + ";");
+      for (auto &a : args)
+        if (a == v) a = vn;
+      reg[dst] = vn;
+      reg.erase("_lastcall");
+    } else {
+      reg[dst] = v;
+    }
+  }
+
+  // cwd, cdq: the register pair holds the long.
+  Walk cwd(Site &s) {
+    Reg &reg = s.reg;
+    reg["dxax"] = "(long)" + (get(reg, "ax") ? *get(reg, "ax") : std::string("0"));
+    return Walk::Advance;
+  }
+
+  // A register subtracted from itself: zero.
+  Walk clear_register(Site &s) {
+    std::vector<std::string> &out = s.out;
+    Reg &reg = s.reg;
+    const std::string &ops = s.ops;
+    std::string dst = split(ops, ", ")[0];
+    if (cname.count(dst)) {
+      std::string cn = cname[dst];
+      if (std::find(decl_order.begin(), decl_order.end(), cn) == decl_order.end()) decl_order.push_back(cn);
+      out.push_back(cn + " = 0;");
+      reg[dst] = cn;
+    } else {
+      reg[dst] = "0";
+    }
+    return Walk::Advance;
+  }
+
+  // An arithmetic or logic instruction on registers.
+  Walk alu_step(Site &s) {
+    Reg &reg = s.reg;
+    const std::string &mn = s.mn;
+    const std::string &ops = s.ops;
+    auto pr = partition(ops, ", ");
+    if (!is_wreg(pr.first)) return Walk::Fail;
+    std::string a = val(pr.first, reg);
+    std::string b = val(pr.second, reg);
+    reg[pr.first] = "(" + a + " " + alu2(mn) + " " + b + ")";
+    return Walk::Advance;
+  }
+
+  // neg, not.
+  Walk negate(Site &s) {
+    Reg &reg = s.reg;
+    const std::string &mn = s.mn;
+    const std::string &ops = s.ops;
+    reg[ops] = std::string("(") + (mn == "neg" ? "-" : "~") + val(ops, reg) + ")";
+    return Walk::Advance;
+  }
+
+  // lea: the address of a local or a global.
+  Walk load_address(Site &s) {
+    Reg &reg = s.reg;
+    const std::string &ops = s.ops;
+    auto pr = partition(ops, ", ");
+    std::string w, h;
+    if (bp_minus_full(pr.second, 0, w)) {
+      reg[pr.first] = "&" + local(parse_number(w));
+    } else if (hexmem_full(pr.second, 0, h)) {
+      long long off = parse_hex(h);
+      auto nm = syms.find(off);
+      std::string name = nm != syms.end() ? nm->second.first : "gW_" + hex(off);
+      globs.set(name, nm != syms.end() ? nm->second.second : "word");
+      reg[pr.first] = "&" + name;
+    } else {
+      return Walk::Fail;
+    }
+    return Walk::Advance;
+  }
+
+  // One instruction: the first step that reads it, in the order the checks must be made.
+  Walk step(Site &s) {
+    Walk done;
+    done = loop_head(s);
+    if (done != Walk::NoMatch) return done;
+    done = counted_step(s);
+    if (done != Walk::NoMatch) return done;
+    done = global_step(s);
+    if (done != Walk::NoMatch) return done;
+    done = long_global_test(s);
+    if (done != Walk::NoMatch) return done;
+    done = long_store_zero(s);
+    if (done != Walk::NoMatch) return done;
+    done = short_circuit_if(s);
+    if (done != Walk::NoMatch) return done;
+    done = materialized_bool(s);
+    if (done != Walk::NoMatch) return done;
+    done = if_else(s);
+    if (done != Walk::NoMatch) return done;
+    done = jump(s);
+    if (done != Walk::NoMatch) return done;
+    done = long_constant_argument(s);
+    if (done != Walk::NoMatch) return done;
+    done = long_push(s);
+    if (done != Walk::NoMatch) return done;
+    done = far_call_in_segment(s);
+    if (done != Walk::NoMatch) return done;
+    done = near_call(s);
+    if (done != Walk::NoMatch) return done;
+    return instruction(s);
+  }
+
+  // An instruction that none of the checks before it read: one of the statement templates, or the end of what the model reads.
+  Walk instruction(Site &s) {
+    const std::string &mn = s.mn;
+    const std::string &ops = s.ops;
+    const ByteView op = s.op;
+    if (op[0] == 0x9a) return far_call(s);   // CALLF
+    if (mn == "lcall" && starts(ops, "es:[")) return vtable_call(s);
+    if (mn == "les" || mn == "lds") return far_pointer_load(s);
+    if (mn == "push" && (ops == "ss" || ops == "ds" || ops == "es")) return push_segment(s);
+    if (mn == "push" && has(ops, ":[")) return push_far_memory(s);
+    if (mn == "push" && starts(ops, "dword ptr ")) return push_long_operand(s);
+    if (mn == "push") return push_word(s);
+    if (mn == "mov") return mov(s);
+    if ((mn == "add" || mn == "sub") && starts(ops, "sp,")) return Walk::Advance;
+    if (mn == "cwd" || mn == "cdq") return cwd(s);
+    if (mn == "nop") return Walk::Advance;
+    if (mn == "sub" && has(ops, ",") && [&] {
+          auto p = split(ops, ", ");
+          if (p.size() < 2) fail( "list index out of range");
+          return p[0] == p[1];
+        }())
+      return clear_register(s);
+    if (alu2(mn) && has(ops, ",")) return alu_step(s);
+    if ((mn == "neg" || mn == "not") && is_wreg(ops)) return negate(s);
+    if (mn == "lea") return load_address(s);
+    why = mn + " " + ops;
+    return Walk::Fail;
+  }
+
+  // The end of a stretch: a call whose value nothing took is a statement, and the last stretch returns what the registers hold.
+  Lines finish(std::vector<std::string> out, Reg &reg, long long blo, long long hi) {
     bool final = hi >= N();
     if (truthy(reg, "_lastcall")) {
       std::string joined;
@@ -1299,6 +1589,33 @@ struct Dec {
       }
     }
     return out;
+  }
+
+  Lines walk(long long blo, long long hi, Reg reg) {
+    std::vector<std::string> out;
+    long long i = blo, guard = 0;
+    while (i < hi) {
+      guard++;
+      if (guard > 8 * N() + 64) {
+        why = "iteration backstop (control-flow not modeled)";
+        return std::nullopt;
+      }
+      const platforms::Insn &ins = M(i);
+      const ByteView op = ins.raw();
+      const std::string mn = ins.mnemonic, ops = ins.op_str;
+      why = mn + " " + ops;
+      long long j = long_fold(i, hi, reg);
+      if (j != i) {
+        i = j;
+        continue;
+      }
+      Site site{i, hi, out, reg, ins, op, mn, ops};
+      const Walk done = step(site);
+      if (done == Walk::Fail) return std::nullopt;
+      if (done == Walk::Continue) continue;
+      i++;
+    }
+    return finish(std::move(out), reg, blo, hi);
   }
 };
 

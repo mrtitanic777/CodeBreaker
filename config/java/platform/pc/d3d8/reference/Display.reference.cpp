@@ -33,7 +33,7 @@ namespace {
 	bool g_needResize = false;    // the window changed size (or vsync was switched): reset the device before the next frame
 	bool g_saidLost = false;
 	DisplayMode g_mode(854, 480);
-	std::string g_title = "Minecraft";
+	std::string g_title = "Game";
 	bool g_close = false;
 	bool g_active = true;
 	bool g_full = false;

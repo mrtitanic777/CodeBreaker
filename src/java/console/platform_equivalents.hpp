@@ -27,7 +27,7 @@ namespace cb::java::console::platform_equivalents {
 enum class Status {
     Real,   // the port implements it for real (reference layer / runtime) -- ships working
     Stub,   // still a no-op/default, but the XDK equivalent named is the drop-in to implement it
-    Dead,   // genuinely no console equivalent / dead code path (applet, minecraft.net): the stub is correct
+    Dead,   // genuinely no console equivalent / dead code path (applet, the game's own web server): the stub is correct
 };
 
 // "real" | "stub" | "dead" (what the report prints), and back; nullopt for any other text.

@@ -14,7 +14,7 @@
 // FileOutputStream.h, DataInput.h, DataOutput.h, DataInputStream.h, DataOutputStream.h,
 // BufferedReader.h -- all return 0/false/self today) AND the Class::getResourceAsStream member
 // (Class.h, currently `return 0`). It is the same bridge as the OLD port's JavaIO.h /
-// DataInput.h / DataOutput.h (../MinecraftAlpha/), modernized for the NEW converter's call shapes:
+// DataInput.h / DataOutput.h (../GameAlpha/), modernized for the NEW converter's call shapes:
 //   * a REAL 3-arg InputStream::read(unsigned char* buf, int off, int len)  -- ImageIO.reference.cpp
 //     calls in->read(buf, 0, len); the old port only had read(b, len).
 //   * DataInput.readShort/Int/Long/Float/Double/UTF are BYTE-AT-A-TIME BIG-ENDIAN (NBT-faithful).
