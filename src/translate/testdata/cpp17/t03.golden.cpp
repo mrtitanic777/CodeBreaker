@@ -164,7 +164,7 @@ int32_t Calc::fill(int32_t var1) {
 int64_t Calc::mix(int64_t var0, int32_t var2) {
 	clinit_();
 	int64_t var3 = var0 ^ ((int64_t)var2 << 3);
-	while (var3 > 1000LL) {
+	while (var3 > INT64_C(1000)) {
 		var3 = (int64_t)jrt::ushr(var3, (2 & 63));
 	}
 	return jrt::ushr(var3, 1);

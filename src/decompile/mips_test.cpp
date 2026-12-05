@@ -4,6 +4,7 @@
 // (op 0x12 and bit 25, fields in the low 25 bits), the text of each form, the assembler's refusals, and the round trip
 // (every word that decodes is written as text that assembles to that word).
 #include "decompile/mips.hpp"
+#include "decompile/asm_expr.hpp"
 
 #include <format>
 #include <string>
@@ -123,7 +124,7 @@ CB_TEST("decompile.mips.branches_and_jumps", [] {
     CB_CHECK_THROWS_AS(cb::ParseError, assembled("beq $a0, $a1, 0x80030008"));
     CB_CHECK_THROWS_AS(cb::ParseError, assembled("j 0xA0010100"));
     CB_CHECK_THROWS_AS(cb::ParseError, assembled("j 0x80010101"));
-    CB_CHECK_THROWS_AS(cb::decompile::z80::UnknownLabel, assembled("jal nowhere"));
+    CB_CHECK_THROWS_AS(cb::decompile::asm_expr::UnknownLabel, assembled("jal nowhere"));
 });
 
 CB_TEST("decompile.mips.decode_facts", [] {

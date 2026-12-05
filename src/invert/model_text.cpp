@@ -1,4 +1,5 @@
 #include "invert/model_text.hpp"
+#include "core/text.hpp"
 
 #include <unordered_map>
 
@@ -189,18 +190,7 @@ long long parse_hex(const std::string& s) {
     return *v;
 }
 
-std::string hex(long long v) {
-    static constexpr char kDigits[] = "0123456789abcdef";
-    const bool negative = v < 0;
-    unsigned long long m = negative ? 0ULL - static_cast<unsigned long long>(v) : static_cast<unsigned long long>(v);
-    std::string out;
-    do {
-        out.insert(out.begin(), kDigits[m & 15]);
-        m >>= 4;
-    } while (m);
-    if (negative) out.insert(out.begin(), '-');
-    return out;
-}
+std::string hex(long long v) { return text::signed_hex(v); }
 
 std::string decimal(long long v) { return std::to_string(v); }
 

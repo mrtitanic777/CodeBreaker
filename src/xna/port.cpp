@@ -50,24 +50,8 @@ bool has_word(std::string_view text, std::string_view word) {
     return false;
 }
 
-// A program found on PATH (with each of PATHEXT's extensions).
-std::optional<fs::path> which(std::string_view name) {
-    const auto path = cb::fs::get_env("PATH");
-    if (!path) return std::nullopt;
-    std::vector<std::string> exts = {""};
-    if (const auto pathext = cb::fs::get_env("PATHEXT"))
-        for (const std::string_view e : text::split(*pathext, ';'))
-            if (!e.empty()) exts.emplace_back(e);
-    for (const std::string_view dir : text::split(*path, ';')) {
-        if (dir.empty()) continue;
-        for (const std::string& ext : exts) {
-            const fs::path candidate = cb::fs::from_text(dir) / (std::string(name) + ext);
-            std::error_code ec;
-            if (fs::is_regular_file(candidate, ec)) return candidate;
-        }
-    }
-    return std::nullopt;
-}
+// A program found on PATH (with each of PATHEXT's extensions on Windows).
+std::optional<fs::path> which(std::string_view name) { return cb::fs::which(name); }
 
 // Source text as the compilers read it: a UTF-8 byte-order mark is not part of it. Written back without one.
 std::string read_source(const fs::path& p) {

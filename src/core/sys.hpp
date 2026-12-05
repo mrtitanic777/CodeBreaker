@@ -1,6 +1,6 @@
 // core/sys.hpp -- the operating system's small services, one interface: the standard streams and the console, the local
 // time, the machine's memory and cores, the text of an OS error code. Windows and POSIX implementations (sys_win.cpp,
-// sys_posix.cpp). Processes are cb/core/process.hpp, files fs.hpp, locks file_lock.hpp, libraries dynlib.hpp, sockets
+// sys_posix.cpp). Processes are core/process.hpp, files fs.hpp, locks file_lock.hpp, libraries dynlib.hpp, sockets
 // socket.hpp.
 #pragma once
 

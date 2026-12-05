@@ -43,7 +43,7 @@ int mcp_run(const Environment& environment, const cli::Args& args) {
     service::Service service(std::move(service_environment));
     service::ServiceLink link(service, {.mode = service::mode_of_environment(), .start = true});   // (the service, started on demand)
     const bool is_public = args.flag("public");
-    mcp::Server server(service, link, mcp::standard_services(config, *corpus), mcp::Options{.writes = !is_public});
+    mcp::Server server(service, link, mcp::standard_services(config, *corpus, environment.program), mcp::Options{.writes = !is_public});
     if (const std::optional<std::int64_t> port = args.integer<std::int64_t>("http")) {
         const std::string host = args.value_or("host", "127.0.0.1");
         (void)mcp::token(config.state());   // (made once, so the line below can say where it is)

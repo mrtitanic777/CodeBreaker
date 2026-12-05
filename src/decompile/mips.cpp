@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "core/text.hpp"
+#include "decompile/asm_expr.hpp"
 #include "decompile/mips_ext.hpp"
 #include "decompile/mips_rsp.hpp"
 
@@ -698,153 +699,9 @@ std::string text(const Insn& insn, const AddressLabels& labels, std::string_view
 
 std::string text(const Insn& insn, const AddressLabels& labels) { return text(insn, labels, std::string_view()); }
 
-// ---- expressions ------------------------------------------------------------------------------------------------
+// ---- expressions ----------------------------------------------------------------------------------------------------
 
-namespace {
-
-class Expr {
-public:
-    Expr(std::string_view text, const NameLabels& labels, std::uint32_t pc) : s_(text), labels_(labels), pc_(pc) {}
-
-    std::int64_t run() {
-        const std::int64_t v = bit_or();
-        skip();
-        if (i_ != s_.size()) fail("unexpected '" + std::string(s_.substr(i_)) + "'");
-        return v;
-    }
-
-private:
-    [[noreturn]] void fail(const std::string& why) const { throw ParseError("", 0, 0, std::string(s_) + " (" + why + ")"); }
-    void skip() {
-        while (i_ < s_.size() && text::is_space(s_[i_])) ++i_;
-    }
-    bool eat(std::string_view token) {
-        skip();
-        if (s_.substr(i_, token.size()) == token) {
-            i_ += token.size();
-            return true;
-        }
-        return false;
-    }
-    // an operator that is not the start of a longer one
-    bool eat_op(char c, char not_followed) {
-        skip();
-        if (i_ < s_.size() && s_[i_] == c && !(i_ + 1 < s_.size() && s_[i_ + 1] == not_followed)) {
-            ++i_;
-            return true;
-        }
-        return false;
-    }
-
-    std::int64_t bit_or() {
-        std::int64_t v = bit_xor();
-        while (eat_op('|', '\0')) v |= bit_xor();
-        return v;
-    }
-    std::int64_t bit_xor() {
-        std::int64_t v = bit_and();
-        while (eat_op('^', '\0')) v ^= bit_and();
-        return v;
-    }
-    std::int64_t bit_and() {
-        std::int64_t v = shift();
-        while (eat_op('&', '\0')) v &= shift();
-        return v;
-    }
-    std::int64_t shift() {
-        std::int64_t v = sum();
-        for (;;) {
-            if (eat("<<")) {
-                const std::int64_t n = sum();
-                if (n < 0 || n > 62) fail("shift out of range");
-                v <<= n;
-            } else if (eat(">>")) {
-                const std::int64_t n = sum();
-                if (n < 0 || n > 62) fail("shift out of range");
-                v >>= n;
-            } else {
-                return v;
-            }
-        }
-    }
-    std::int64_t sum() {
-        std::int64_t v = product();
-        for (;;) {
-            if (eat_op('+', '\0')) v += product();
-            else if (eat_op('-', '\0')) v -= product();
-            else return v;
-        }
-    }
-    std::int64_t product() {
-        std::int64_t v = unary();
-        for (;;) {
-            if (eat_op('*', '\0')) {
-                v *= unary();
-            } else if (eat_op('/', '\0')) {
-                const std::int64_t d = unary();
-                if (d == 0) fail("division by zero");
-                v /= d;
-            } else {
-                return v;
-            }
-        }
-    }
-    std::int64_t unary() {
-        skip();
-        if (eat("-")) return -unary();
-        if (eat("+")) return unary();
-        if (eat("~")) return ~unary();
-        return primary();
-    }
-    std::int64_t primary() {
-        skip();
-        if (i_ >= s_.size()) fail("an operand is missing");
-        if (eat("%hi(")) return ((close(bit_or()) + 0x8000) >> 16) & 0xFFFF;
-        if (eat("%lo(")) return close(bit_or()) & 0xFFFF;
-        if (eat("(")) return close(bit_or());
-        const char c = s_[i_];
-        if (std::isdigit(static_cast<unsigned char>(c))) return number();
-        if (c == '.' && (i_ + 1 >= s_.size() || !(std::isalnum(static_cast<unsigned char>(s_[i_ + 1])) || s_[i_ + 1] == '_'))) {
-            ++i_;
-            return pc_;   // `.` is here
-        }
-        if (std::isalpha(static_cast<unsigned char>(c)) || c == '_' || c == '.' || c == '@') {
-            const std::size_t from = i_;
-            while (i_ < s_.size() && (std::isalnum(static_cast<unsigned char>(s_[i_])) || s_[i_] == '_' || s_[i_] == '.' || s_[i_] == '@')) ++i_;
-            const std::string_view name = s_.substr(from, i_ - from);
-            const auto it = labels_.find(name);
-            if (it == labels_.end()) throw z80::UnknownLabel(std::string(name));
-            return it->second;
-        }
-        fail(std::string("unexpected '") + c + "'");
-    }
-    std::int64_t close(std::int64_t v) {
-        if (!eat(")")) fail("a ')' is missing");
-        return v;
-    }
-    std::int64_t number() {
-        const std::size_t from = i_;
-        int base = 10;
-        if (s_.substr(i_, 2) == "0x" || s_.substr(i_, 2) == "0X") {
-            base = 16;
-            i_ += 2;
-        }
-        const std::size_t digits = i_;
-        while (i_ < s_.size() && std::isxdigit(static_cast<unsigned char>(s_[i_])) && (base == 16 || std::isdigit(static_cast<unsigned char>(s_[i_])))) ++i_;
-        const auto v = text::parse_int<std::uint64_t>(s_.substr(digits, i_ - digits), base);
-        if (!v || i_ == digits) fail("'" + std::string(s_.substr(from, i_ - from)) + "' is not a number");
-        return static_cast<std::int64_t>(*v);
-    }
-
-    std::string_view s_;
-    const NameLabels& labels_;
-    std::uint32_t pc_;
-    std::size_t i_ = 0;
-};
-
-}  // namespace
-
-std::int64_t value(std::string_view expr, const NameLabels& labels, std::uint32_t pc) { return Expr(expr, labels, pc).run(); }
+std::int64_t value(std::string_view expr, const NameLabels& labels, std::uint32_t pc) { return asm_expr::eval(expr, labels, asm_expr::kMipsSyntax, pc); }
 
 // ---- assembling -------------------------------------------------------------------------------------------------
 

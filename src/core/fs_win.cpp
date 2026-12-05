@@ -1,4 +1,4 @@
-// The Windows implementation of cb/core/fs.hpp (Win32 W calls; paths are UTF-16 inside, UTF-8 at the interface).
+// The Windows implementation of core/fs.hpp (Win32 W calls; paths are UTF-16 inside, UTF-8 at the interface).
 #ifdef _WIN32
 #include <cstdlib>
 #include "core/fs.hpp"

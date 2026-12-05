@@ -639,9 +639,7 @@ RootStatement* MethodProcessorRunnable::code_to_java(const StructMethod* mt, Var
         // initializer may have at most one return point, so no transformation of method exits permitted
         if (!(is_initializer || !ExitHelper::condense_exits(root))) continue;
 
-        //      if(!EliminateLoopsHelper.eliminateLoops(root)) {
         break;
-        //      }
     }
 
     ExitHelper::remove_redundant_returns(root);

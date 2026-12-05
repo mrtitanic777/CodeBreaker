@@ -1,4 +1,4 @@
-// Tests of cb/decompile/describe.hpp on real Windows 95 modules: a 16-bit library (LZEXPAND.DLL), a 16-bit driver (KEYBOARD.DRV, with each
+// Tests of decompile/describe.hpp on real Windows 95 modules: a 16-bit library (LZEXPAND.DLL), a 16-bit driver (KEYBOARD.DRV, with each
 // switch of the Policy turned off in turn), a virtual device driver (VMOUSE.VXD), a DOS program (FIND.EXE), a PE (LZ32.DLL) and a NES cartridge.
 //
 // The goldens in testdata/describe/ are the description files the original describer wrote for the same inputs, with the folder
@@ -192,6 +192,23 @@ CB_TEST("decompile.describe.returns", [] {
     // a conditional jump is followed to the nearest return: jz +2 over `retf 4`, falls to `ret 2`
     const dsc::Code16 branchy = code_of({0x74, 0x02, 0xC2, 0x02, 0x00, 0xCA, 0x04, 0x00});
     CB_CHECK_EQ(dsc::returns(branchy, 0).pops, 2);
+});
+
+CB_TEST("decompile.describe.a_function_framed_by_windows_1_s_helper_returns_as_the_helper_does", [] {
+    // Windows 1.01 USER's GetDC: `call FARFRAME / db 0, 1 / ... / ret`; FARFRAME (here at 8) reads the two bytes, and its tail removes
+    // 2 * 1 bytes of arguments and returns far for the function
+    const std::vector<std::uint8_t> helper = {0x8C, 0xD8, 0x90, 0x5B, 0x2E, 0x8B, 0x17, 0x43, 0x43, 0x45, 0x55, 0x8B, 0xEC,
+                                              0xFF, 0xD3, 0x59, 0x5D, 0x5B, 0x07, 0x03, 0xE1, 0x06, 0x53, 0xCB};
+    std::vector<std::uint8_t> bytes = {0xE8, 0x05, 0x00, 0x00, 0x01, 0x90, 0xC3, 0x90};   // call 8 / db 0, 1 / nop / ret
+    bytes.insert(bytes.end(), helper.begin(), helper.end());
+    const dsc::Return r = dsc::returns(dsc::Code16(Bytes(bytes.begin(), bytes.end())), 0);
+    CB_CHECK(r.kind && *r.kind == dsc::Distance::Far);
+    CB_CHECK_EQ(r.pops, 2);
+    // a call to anything else is not the helper: its own `ret` stands
+    std::vector<std::uint8_t> other = {0xE8, 0x05, 0x00, 0x00, 0x01, 0x90, 0xC3, 0x90, 0x90, 0xC3};
+    const dsc::Return o = dsc::returns(dsc::Code16(Bytes(other.begin(), other.end())), 0);
+    CB_CHECK(o.kind && *o.kind == dsc::Distance::Near);
+    CB_CHECK_EQ(o.pops, 0);
 });
 
 CB_TEST("decompile.describe.prologues_and_windows_far_prologue", [] {
@@ -389,6 +406,26 @@ CB_TEST("decompile.describe.le_driver_is_what_the_original_wrote", [] {
     CB_CHECK(!d.device.empty());
     for (const auto& [va, name] : d.names) CB_CHECK(name.starts_with("sub_"));
     CB_CHECK(cb::fs::file_size(dir.path() / "image_le.bin") > 10000);
+});
+
+CB_TEST("decompile.describe.a_damaged_fixup_table_is_said_not_silent", [] {
+    Recorded knowledge;
+    const Bytes file = data(describe_data("vmouse.vxd"));
+    // a driver whose fix-up page table points outside the file: described as the file holds it, and the description says it is unrelocated
+    Bytes damaged = file;
+    const std::size_t lfa = damaged[0x3c] | (damaged[0x3d] << 8) | (damaged[0x3e] << 16) | (std::size_t{damaged[0x3f]} << 24);
+    const std::size_t fixup_pages = lfa + 0x68;   // the header's offset of the fix-up page table
+    damaged[fixup_pages] = 0x00;
+    damaged[fixup_pages + 1] = 0x00;
+    damaged[fixup_pages + 2] = 0x00;
+    damaged[fixup_pages + 3] = 0x70;
+    cb::fs::ScopedTempDir dir("describe");
+    const dsc::LeDescription bad = dsc::describe_le(formats::le::Module::from_buffer(damaged), "vmouse.vxd", dir.path(), knowledge);
+    CB_CHECK(!bad.unrelocated.empty());
+    CB_CHECK(!bad.names.empty());   // (the objects are still described)
+    cb::fs::ScopedTempDir whole_dir("describe");
+    const dsc::LeDescription whole = dsc::describe_le(formats::le::Module::from_buffer(file), "vmouse.vxd", whole_dir.path(), knowledge);
+    CB_CHECK(whole.unrelocated.empty());
 });
 
 CB_TEST("decompile.describe.dos_program_is_what_the_original_wrote", [] {

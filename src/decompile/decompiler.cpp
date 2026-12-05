@@ -18,6 +18,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
+#include "core/log.hpp"
 #include "core/parallel.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
@@ -61,7 +62,7 @@ std::filesystem::path languages(const config::Config& config) {
 Settings Settings::from_config(const config::Config& config) {
     Settings s;
     s.checkout = config.checkout_root();
-    s.program = engine_bin(config) / "decompiler.exe";
+    s.program = engine_bin(config) / fs::program_file("decompiler");
     s.languages = decompiler::languages(config);
     const std::string recovery = config.text("struct_recovery");
     s.struct_recovery = recovery.empty() ? "off" : recovery;
@@ -561,6 +562,7 @@ Decompiler::NativeOutput Decompiler::run_native(const std::filesystem::path& des
         NativeOutput whole_run;
         std::exception_ptr failed;
         std::atomic<bool> finished{false};
+        // (one dedicated side thread, not a pool: the caller polls the notes for progress while this one runs the whole program)
         std::thread runner([&] {
             try {
                 whole_run = resuming(description, !only.empty(), env, wanted);
@@ -613,6 +615,8 @@ Decompiler::NativeOutput Decompiler::run_native(const std::filesystem::path& des
             changed.notify_all();
         }
     };
+    // (Not a parallel::ThreadPool: the set GROWS while the job runs, one more thread whenever the machine-wide governor gives a slot, and a
+    // ThreadPool has a fixed size. The slot count, not workers(), says how many.)
     struct Workers {
         std::vector<std::thread> threads;
         ~Workers() {
@@ -1123,7 +1127,12 @@ std::optional<std::string> Decompiler::c_from_l2(const std::optional<std::string
         }
     } catch (const nl2::LibraryError& e) {
         const std::string& kind = e.type();
-        if (kind == "Decline" || kind == "ValueError" || kind == "KeyError") return text;
+        if (kind == "Decline") return text;
+        if (kind == "ValueError" || kind == "KeyError") {   // a document the back end could not read: the printed C stays, and says so
+            notes.l2_fallback = std::format("{}: {}", kind, e.what());
+            log::warn(std::format("c_from_l2: the C back end could not read the document ({}); the printed C stays", notes.l2_fallback));
+            return text;
+        }
         throw;
     }
     notes.from_l2 = true;

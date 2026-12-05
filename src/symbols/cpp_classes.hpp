@@ -28,7 +28,7 @@
 // other class whose tables hold it derives from that one); a function several unrelated classes share (a compiler-merged body) keeps
 // no class name.
 //
-// The PowerPC image is given as `Image`, what this reads of one (cb/formats/powerpc_image makes it; a .xex is read through its
+// The PowerPC image is given as `Image`, what this reads of one (formats/powerpc_image makes it; a .xex is read through its
 // basefile), so this module does not depend on that reader.
 #pragma once
 

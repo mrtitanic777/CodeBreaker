@@ -7,6 +7,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "formats/probe.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats::nro {
 
@@ -14,12 +15,6 @@ namespace {
 
 constexpr std::string_view kReader = "nro";
 constexpr std::uint64_t kMaxImage = 256ull << 20;
-
-std::uint16_t le16(ByteView d, std::size_t at) { return static_cast<std::uint16_t>(d[at] | d[at + 1] << 8); }
-std::uint32_t le32(ByteView d, std::size_t at) {
-    return static_cast<std::uint32_t>(d[at]) | static_cast<std::uint32_t>(d[at + 1]) << 8 | static_cast<std::uint32_t>(d[at + 2]) << 16 | static_cast<std::uint32_t>(d[at + 3]) << 24;
-}
-std::uint64_t le64(ByteView d, std::size_t at) { return static_cast<std::uint64_t>(le32(d, at)) | static_cast<std::uint64_t>(le32(d, at + 4)) << 32; }
 
 bool has(ByteView d, std::size_t at, std::size_t n) { return at <= d.size() && n <= d.size() - at; }
 

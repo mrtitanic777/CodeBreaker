@@ -1,4 +1,4 @@
-// Tests of cb/formats/xbox/god.hpp. The expected hashes of the 300-block package were computed by an independent
+// Tests of formats/xbox/god.hpp. The expected hashes of the 300-block package were computed by an independent
 // implementation of the layout and then
 // read against it: the part is 1 master block + 2 subparts (204 and 96 blocks) = 4096 + 2*4096 + 300*4096 bytes; the header
 // carries the title ids big-endian, the block count in 24 bits, the part count little-endian, the parts' size in 0x100s.
@@ -19,6 +19,7 @@
 #include "core/crypto.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "formats/read.hpp"
 
 using namespace cb;
 using namespace cb::formats::xbox::god;
@@ -40,7 +41,7 @@ VolumeReader pattern_volume(std::uint64_t size) {
 }
 
 std::string hex(ByteView v) { return crypto::to_hex(v); }
-std::uint32_t be32(ByteView v, std::size_t at) { return v[at] << 24 | v[at + 1] << 16 | v[at + 2] << 8 | v[at + 3]; }
+using cb::formats::be32;
 
 CB_TEST("formats.xbox.god.write_and_read_back", [] {
     fs::ScopedTempDir tmp("god");

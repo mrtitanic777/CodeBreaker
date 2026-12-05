@@ -1,4 +1,4 @@
-// The Windows implementation of cb/core/random_file.hpp (positioned reads and writes through OVERLAPPED offsets).
+// The Windows implementation of core/random_file.hpp (positioned reads and writes through OVERLAPPED offsets).
 #ifdef _WIN32
 #include "core/random_file.hpp"
 

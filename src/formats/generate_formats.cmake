@@ -1,7 +1,7 @@
 # generate_formats.cmake -- config/formats/*.fmt as typed C++ readers (docs/development/format-readers.md): format_gen, built from the
 # engine's own parser, writes <build>/formats_gen/formats/gen/<name>.hpp and .cpp for each description (a file only when
 # its text changes), and the sources are compiled into cb_formats. Included by src/CMakeLists.txt after
-# embed_formats.cmake (whose CB_FMT_FILES it reads).
+# the glob of config/formats/*.fmt (CB_FMT_FILES).
 add_executable(format_gen formats/format_gen_main.cpp formats/format_engine.cpp)
 cb_apply_flags(format_gen)
 target_link_libraries(format_gen PRIVATE cb_core)

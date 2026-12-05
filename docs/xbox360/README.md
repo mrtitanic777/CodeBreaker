@@ -19,7 +19,7 @@ design, the steps in order with their state, and what is decided and what is sti
 [Decided and open](#decided-and-open) · [Status](#status)
 
 The other pages of this folder go deeper: [Games](games.md) (recompiling a game), [Recompiler](recompiler.md) (the recompiler's
-design and proofs), [XEX files](xex.md) (executables), [STFS packages](stfs.md) (packages) and [Toolchain](toolchain.md) (how the
+design and proofs), [Runtime](runtime.md) (the runtime contract, and the plan to ship a full runtime in CodeBreaker), [XEX files](xex.md) (executables), [STFS packages](stfs.md) (packages) and [Toolchain](toolchain.md) (how the
 console's compiler works, as the PowerPC lane uses it).
 
 ## What there is now

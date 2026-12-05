@@ -26,7 +26,6 @@
 #include "dotnet/decompiler/csharp/syntax/syntax.hpp"
 #include "dotnet/decompiler/il/il_instruction.hpp"
 #include "dotnet/decompiler/util/char_info.hpp"
-#include "translate/rules/java_csharp.hpp"
 
 namespace cb::dotnet::decompiler::csharp {
 
@@ -2202,8 +2201,8 @@ L2CSharpProgram::L2CSharpProgram(std::span<ir::Node* const> units, L2CSharpOptio
     for (ir::Node* n : units_) {
         if (ir::get<ir::Unit>(n) == nullptr) throw UsageError("the C# back end writes Unit nodes");
     }
-    if (options_.java_registry != nullptr) {   // Java's library and semantics, restated as .NET's
-        translate::rules::java_csharp::Result restated = translate::rules::java_csharp::lower(arena_, units_, *options_.java_registry);
+    if (options_.restate_java) {   // Java's library and semantics, restated as .NET's
+        JavaRestated restated = options_.restate_java(arena_, units_);
         units_ = std::move(restated.units);
         runtime_ = std::move(restated.runtime);
     }

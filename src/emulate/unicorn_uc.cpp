@@ -4,8 +4,6 @@
 #include <exception>
 #include <format>
 #include <functional>
-#include <map>
-#include <mutex>
 #include <unordered_map>
 #include <vector>
 
@@ -24,13 +22,6 @@ namespace {
 constexpr std::pair<std::string_view, int> kX86Registers[] = {
 #include "emulate/tracer/x86_registers.inc"
 };
-
-// Unicorn keeps global state (the translator's code buffer) that opening, closing and mapping touch, and the gate opens machines on
-// several threads: those four calls take this lock. It guards the library, not any engine, so it is the library's, not a cache.
-std::mutex& library_lock() {
-    static std::mutex lock;
-    return lock;
-}
 
 class UnicornUc;
 
@@ -55,11 +46,9 @@ private:
 class UnicornUc final : public core16::Uc {
 public:
     UnicornUc(const Api& api, uc_mode mode) : api_(api) {
-        const std::lock_guard<std::mutex> hold(library_lock());
         check(api_.uc_open(UC_ARCH_X86, mode, &uc_), "uc_open");
     }
     ~UnicornUc() override {
-        const std::lock_guard<std::mutex> hold(library_lock());
         api_.uc_close(uc_);
     }
     UnicornUc(const UnicornUc&) = delete;
@@ -68,11 +57,9 @@ public:
     void* handle() const override { return uc_; }
 
     void mem_map(std::uint64_t address, std::uint64_t size) override {
-        const std::lock_guard<std::mutex> hold(library_lock());
         check(api_.uc_mem_map(uc_, address, static_cast<std::size_t>(size), UC_PROT_ALL), "uc_mem_map");
     }
     void mem_unmap(std::uint64_t address, std::uint64_t size) override {
-        const std::lock_guard<std::mutex> hold(library_lock());
         check(api_.uc_mem_unmap(uc_, address, static_cast<std::size_t>(size)), "uc_mem_unmap");
     }
     Bytes mem_read(std::uint64_t address, std::uint64_t size) override {
@@ -217,41 +204,9 @@ std::optional<int> x86_register(std::string_view name) {
     return it->second;
 }
 
-namespace {
-
-// A copy of unicorn.dll loaded by path, with its table.
-struct LoadedCopy {
-    DynLib lib;
-    Api api;
-    explicit LoadedCopy(const std::filesystem::path& path) : lib(DynLib::load(path)) {
-#define CB_X(name) api.name = lib.function<decltype(&::name)>(#name);
-        CB_UNICORN_FUNCTIONS(CB_X)
-#undef CB_X
-        emu::unicorn::commit_code_buffer_to_its_end();
-    }
-};
-
-// The copies loaded by path, for the life of the program (an emulator library is never unloaded under a thread that might call it).
-const Api& copy_at(const std::filesystem::path& path) {
-    static std::mutex lock;
-    static std::map<std::filesystem::path, std::unique_ptr<LoadedCopy>> copies;
-    const std::lock_guard<std::mutex> hold(lock);
-    auto& slot = copies[path.lexically_normal()];
-    if (!slot) slot = std::make_unique<LoadedCopy>(path);
-    return slot->api;
-}
-
-}  // namespace
-
-std::unique_ptr<core16::Uc> open_x86_from(const std::filesystem::path& dll, int bits) { return open_x86(bits, copy_at(dll)); }
-
-void load_library(const std::filesystem::path& dll) { (void)copy_at(dll); }
-
-std::string describe_error_from(const std::filesystem::path& dll, int code) { return copy_at(dll).uc_strerror(static_cast<uc_err>(code)); }
-
-std::unique_ptr<core16::Uc> open_x86(int bits, const emu::unicorn::Api& library) {
+std::unique_ptr<core16::Uc> open_x86(int bits) {
     if (bits != 16 && bits != 32 && bits != 64) throw UsageError(std::format("an x86 engine is 16, 32 or 64 bits, not {}", bits));
-    return std::make_unique<UnicornUc>(library, bits == 16 ? UC_MODE_16 : bits == 64 ? UC_MODE_64 : UC_MODE_32);
+    return std::make_unique<UnicornUc>(emu::unicorn::api(), bits == 16 ? UC_MODE_16 : bits == 64 ? UC_MODE_64 : UC_MODE_32);
 }
 
 }  // namespace cb::emulate::unicorn_uc

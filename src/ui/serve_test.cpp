@@ -96,7 +96,7 @@ CB_TEST("ui.serve.the_wire_matches_the_recorded_one", [] {
     CB_CHECK(running.host.ping().at("pid").is_number());
 });
 
-CB_TEST("ui.serve.a_request_over_the_size_limits_is_refused_before_it_is_read", [] {
+CB_TEST("ui.serve.a_request_without_the_token_or_over_the_size_limits_is_refused_before_it_is_read", [] {
     fs::ScopedTempDir tmp("cb-serve");
     RunningHost running(tmp.path(), {.secret = "s3cret"});
     const auto status_of = [&](const std::string& request) {
@@ -110,7 +110,9 @@ CB_TEST("ui.serve.a_request_over_the_size_limits_is_refused_before_it_is_read", 
         return reply.substr(0, reply.find("\r\n"));
     };
     // a body said to be 1 GiB: told so at once, though none of it is sent
-    CB_CHECK(status_of("POST /call HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 1073741824\r\n\r\n").find("413") != std::string::npos);
+    CB_CHECK(status_of("POST /call HTTP/1.1\r\nHost: 127.0.0.1\r\nX-CodeBreaker-Token: s3cret\r\nContent-Length: 1073741824\r\n\r\n").find("413") != std::string::npos);
+    // without the token it is refused from its head, before its size is looked at
+    CB_CHECK(status_of("POST /call HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 1073741824\r\n\r\n").find("401") != std::string::npos);
     // a head that does not end
     CB_CHECK(status_of("GET /ping HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Fill: " + std::string(66000, 'a')).find("431") != std::string::npos);
     // and the service still answers

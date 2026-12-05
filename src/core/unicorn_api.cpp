@@ -9,6 +9,8 @@
 #include <mutex>
 #include <utility>
 
+#include "core/fs.hpp"
+
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -106,20 +108,62 @@ void hold_handler_pages(HMODULE unicorn) {
 }
 #endif
 
-// The library and its table, built together on first use. They live to the end of the program: unloading an
+// Unicorn's global state (the translator's code buffer, the exception-handling page) is touched by opening and closing an engine and by
+// mapping memory into one, and the gate runs machines on several threads: these calls, in the table callers get, hold one lock around the
+// library's own function. The lock guards the library, not any engine, so it is the library's, not a cache.
+std::mutex g_global_state;
+const Api* g_library = nullptr;   // the library's own functions, set once by Loaded
+
+uc_err locked_uc_open(uc_arch arch, uc_mode mode, uc_engine** uc) {
+    const std::lock_guard<std::mutex> hold(g_global_state);
+    return g_library->uc_open(arch, mode, uc);
+}
+uc_err locked_uc_close(uc_engine* uc) {
+    const std::lock_guard<std::mutex> hold(g_global_state);
+    return g_library->uc_close(uc);
+}
+uc_err locked_uc_mem_map(uc_engine* uc, std::uint64_t address, std::size_t size, std::uint32_t perms) {
+    const std::lock_guard<std::mutex> hold(g_global_state);
+    return g_library->uc_mem_map(uc, address, size, perms);
+}
+uc_err locked_uc_mem_map_ptr(uc_engine* uc, std::uint64_t address, std::size_t size, std::uint32_t perms, void* ptr) {
+    const std::lock_guard<std::mutex> hold(g_global_state);
+    return g_library->uc_mem_map_ptr(uc, address, size, perms, ptr);
+}
+uc_err locked_uc_mem_unmap(uc_engine* uc, std::uint64_t address, std::size_t size) {
+    const std::lock_guard<std::mutex> hold(g_global_state);
+    return g_library->uc_mem_unmap(uc, address, size);
+}
+
+// The one Unicorn every caller runs on: CB_UNICORN_DLL when it names one, else the copy beside the program
+// (libunicorn.so off Windows).
+DynLib open_library() {
+    if (const auto path = fs::get_env("CB_UNICORN_DLL"); path && !path->empty()) return DynLib::load(fs::from_text(*path));
+    return DynLib::load_beside_exe("unicorn.dll");
+}
+
+// The library and its tables, built together on first use. They live to the end of the program: unloading an
 // emulator library while another thread might still call into it is never worth the tidiness.
 struct Loaded {
     DynLib lib;
-    Api api;
-    Loaded() : lib(DynLib::load_beside_exe("unicorn.dll")) {
-#define CB_X(name) api.name = lib.function<decltype(&::name)>(#name);
+    Api raw;   // the library's own functions
+    Api api;   // the same, but with the five calls above in place of the library's (the table callers get)
+    Loaded() : lib(open_library()) {
+#define CB_X(name) raw.name = lib.function<decltype(&::name)>(#name);
         CB_UNICORN_FUNCTIONS(CB_X)
 #undef CB_X
+        g_library = &raw;
+        api = raw;
+        api.uc_open = &locked_uc_open;
+        api.uc_close = &locked_uc_close;
+        api.uc_mem_map = &locked_uc_mem_map;
+        api.uc_mem_map_ptr = &locked_uc_mem_map_ptr;
+        api.uc_mem_unmap = &locked_uc_mem_unmap;
         commit_code_buffer_to_its_end();
 #ifdef _WIN32
         HMODULE unicorn = nullptr;
         if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                               reinterpret_cast<LPCWSTR>(api.uc_open), &unicorn))
+                               reinterpret_cast<LPCWSTR>(raw.uc_open), &unicorn))
             hold_handler_pages(unicorn);
 #endif
     }
@@ -148,6 +192,9 @@ void check(uc_err code, std::string_view what) {
     if (code == UC_ERR_OK) return;
     throw EmulationError(std::format("{}: {} (unicorn error {})", what, api().uc_strerror(code), static_cast<int>(code)));
 }
+
+Handle::Handle(uc_arch arch, uc_mode mode) { check(api().uc_open(arch, mode, &engine_), "uc_open"); }
+Handle::~Handle() { api().uc_close(engine_); }
 
 std::string version_string() {
     unsigned major = 0, minor = 0;

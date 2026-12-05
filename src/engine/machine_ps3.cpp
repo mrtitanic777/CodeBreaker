@@ -9,6 +9,7 @@
 
 #include "core/error.hpp"
 #include "emulate/powerpc.hpp"
+#include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
 #include "emulate/cpu/pcode_cpu.hpp"
@@ -36,8 +37,8 @@ namespace vl = verify::lanes;
 namespace pw = emulate::powerpc;
 
 namespace ps3_lane_detail {
+using lane_kit::at;
 
-constexpr std::size_t kShown = 4000;
 constexpr std::size_t kCacheSize = 6;
 
 struct Loaded {
@@ -46,31 +47,20 @@ struct Loaded {
 };
 
 std::shared_ptr<const Loaded> load(const stdfs::path& path) {
-    static std::mutex lock;
-    static std::map<std::string, std::shared_ptr<const Loaded>> cache;
+    static lane_kit::LoadCache<Loaded> cache(kCacheSize);
     std::error_code ec;
     const auto size = stdfs::file_size(path, ec);
     const auto time = stdfs::last_write_time(path, ec).time_since_epoch().count();
     const std::string key = std::format("{}|{}|{}", path.generic_string(), static_cast<std::uint64_t>(size), static_cast<std::int64_t>(time));
-    {
-        const std::lock_guard guard(lock);
-        if (const auto it = cache.find(key); it != cache.end()) return it->second;
-    }
+    if (const auto hit = cache.find(key)) return hit;
     auto loaded = std::make_shared<Loaded>();
     loaded->program = formats::ps3::read(path);
     std::vector<pw::Region> regions;
     for (const formats::ps3::Segment& s : loaded->program.segments)
         regions.push_back({static_cast<std::uint32_t>(s.address), Bytes(loaded->program.image.begin() + s.image_offset, loaded->program.image.begin() + s.image_offset + s.size)});
     loaded->image = pw::PageImage::of(regions);
-    const std::lock_guard guard(lock);
-    if (cache.size() >= kCacheSize) cache.erase(cache.begin());
-    cache[key] = loaded;
+    cache.put(key, loaded);
     return loaded;
-}
-
-std::int64_t at(const vl::State& s, const char* key) {
-    const auto it = s.find(key);
-    return it == s.end() ? 0 : it->second;
 }
 
 vl::State make_state(std::uint32_t r3, std::uint32_t r4, std::uint32_t r5, std::uint32_t r6, std::uint32_t r7, std::int64_t f1, std::int64_t f2, int fill) {
@@ -91,8 +81,8 @@ vl::Effects effects(const stdfs::path& path, std::uint32_t entry, const vl::Stat
     const pw::Machine& m = *run.machine;
     std::vector<std::string> changed;
     for (const pw::ByteWrite& w : run.writes) {
-        if (changed.size() == kShown) break;
-        changed.push_back(std::format("{:08x}={:02x}", w.address, w.after));
+        if (!lane_kit::has_room(changed)) break;
+        lane_kit::add_change(changed, std::format("{:08x}={:02x}", w.address, w.after));
     }
     Bytes saved;
     for (std::size_t i = 14; i < 32; ++i)

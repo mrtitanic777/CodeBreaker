@@ -35,6 +35,7 @@
 
 #include "core/arena.hpp"
 #include "core/json_fwd.hpp"
+#include "translate/frontends/clang/ctypes.hpp"
 #include "translate/ir.hpp"
 
 namespace cb::translate::frontends::clang {
@@ -45,7 +46,7 @@ struct Options {
     std::optional<std::vector<std::string>> own;
     std::string language = "c";                  // "c", or "c++" ("cpp", "cxx")
     std::optional<std::string> standard;
-    std::string triple = "x86_64-pc-windows-msvc";
+    std::string triple = ctypes::kHostTriple;   // (the target of a dump clang made with no --target)
 };
 
 // A construct that became ir::Unsupported: where, which kind of construct, and why.

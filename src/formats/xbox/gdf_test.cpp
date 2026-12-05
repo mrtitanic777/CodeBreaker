@@ -1,4 +1,4 @@
-// Tests of cb/formats/xbox/gdf.hpp. The expected values (the built image's SHA-1, the root directory, the file hashes) are recorded for the same four files,
+// Tests of formats/xbox/gdf.hpp. The expected values (the built image's SHA-1, the root directory, the file hashes) are recorded for the same four files,
 // so the builder and the reader are compared with them.
 //
 // Behaviour pinned here: a volume that is not there is FormatError; `read` of a path that is not a

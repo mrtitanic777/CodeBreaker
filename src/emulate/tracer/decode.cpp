@@ -1,5 +1,6 @@
 // decode.cc -- Capstone, asked the questions the recorder needs (see decode.h).
 #include "emulate/tracer/decode.hpp"
+#include "core/text.hpp"
 
 #include <cctype>
 #include <cstring>
@@ -25,17 +26,8 @@ static csh decoder() {
     return h;
 }
 
-static std::string strip(const std::string &s) {
-    const char *ws = " \t\n\r\x0b\x0c";
-    size_t a = s.find_first_not_of(ws);
-    if (a == std::string::npos)
-        return std::string();
-    size_t b = s.find_last_not_of(ws);
-    return s.substr(a, b - a + 1);
-}
-
 static std::string text_of(const cs_insn &ins) {
-    return strip(std::string(ins.mnemonic) + " " + ins.op_str);
+    return std::string(cb::text::trim(std::string(ins.mnemonic) + " " + ins.op_str));
 }
 
 bool decode_one(const uint8_t *p, size_t n, uint64_t address, InsnInfo &out) {

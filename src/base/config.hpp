@@ -31,7 +31,7 @@
 #include <vector>
 
 #include "base/corpus.hpp"
-#include "base/parallel.hpp"
+#include "base/budget.hpp"
 
 namespace cb::config {
 
@@ -125,11 +125,15 @@ private:
 };
 
 // The checkout this program belongs to: CB_CHECKOUT_ROOT when set; else the first folder at or above the running
-// executable that holds config/ and native/; else the first such folder at or above the working
+// executable that holds config/ and src/; else the first such folder at or above the working
 // folder; else the working folder.
 std::filesystem::path find_checkout();
 
 // The configuration of find_checkout(), loaded on first use.
 const Config& current();
+
+// The folder of Xbox 360 games (a title's folder or package in each): CB_GAMES, else the setting "xbox360_games"; nullopt when
+// neither names one.
+std::optional<std::filesystem::path> xbox360_games(const Config& config);
 
 }  // namespace cb::config

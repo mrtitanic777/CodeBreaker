@@ -85,7 +85,7 @@ CB_TEST("emulate.pcode.a_program_that_does_not_lift_is_not_started", [] {
 CB_TEST("emulate.pcode.config_prefers_the_environment", [] {
     const auto env = cb::fs::get_env("CB_PCODECHECK");
     const PcodeConfig c = PcodeConfig::from_environment("bin", "langs");
-    if (!env || env->empty()) CB_CHECK_EQ(c.exe.generic_string(), "bin/pcodecheck.exe");
+    if (!env || env->empty()) CB_CHECK_EQ(c.exe.generic_string(), "bin/" + cb::fs::program_file("pcodecheck"));
     else CB_CHECK_EQ(c.exe.string(), *env);
     CB_CHECK_EQ(c.sla(Mode::PpcBe64).generic_string(), "langs/ppc_64_xenon_be.sla");
 });

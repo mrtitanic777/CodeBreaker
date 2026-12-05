@@ -1133,11 +1133,8 @@ std::optional<std::filesystem::path> find_ldc() {
         return stdfs::is_regular_file(p, ec);
     };
     if (const auto env = fs::get_env("CB_LDC2"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
-    if (const auto own = toolfind::in_toolchains("ldc/bin/ldc2.exe")) return *own;
-    if (const auto path = fs::get_env("PATH"))
-        for (const std::string_view dir : text::split(*path, ';'))
-            if (!dir.empty() && is_file(fs::from_text(dir) / "ldc2.exe")) return fs::from_text(dir) / "ldc2.exe";
-    return std::nullopt;
+    if (const auto own = toolfind::windows_toolchain_program("ldc/bin/ldc2.exe")) return *own;
+    return toolfind::on_path("ldc2");
 }
 
 }  // namespace cb::translate::backends::d_l2

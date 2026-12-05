@@ -144,43 +144,4 @@ std::string RunResult::exit() const {
     return "limit";
 }
 
-RunResult run(Bus& bus, std::uint32_t entry, const RunOptions& options) {
-    mipsle::Cpu cpu(mipsle::Model::Allegrex, bus);
-    const auto sx = [](std::uint32_t v) { return static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int32_t>(v))); };
-    for (std::size_t i = 0; i < 4; ++i) cpu.r[4 + i] = sx(options.a[i]);
-    for (std::size_t i = 0; i < 8; ++i) {
-        cpu.r[16 + i] = sx(options.s[i]);
-        cpu.r[8 + i] = sx(options.t[i]);
-    }
-    cpu.r[28] = sx(options.gp);
-    cpu.r[29] = sx(options.sp);
-    cpu.r[31] = sx(kReturnAddress);
-    cpu.jump_to(entry);
-    const std::size_t io_before = bus.log().size(), calls_before = bus.calls().size();
-    RunResult result;
-    while (true) {
-        if (cpu.pc == kReturnAddress) {
-            result.end = End::Return;
-            break;
-        }
-        if (cpu.steps >= options.max_steps) {
-            result.end = End::Limit;
-            break;
-        }
-        if (std::optional<mipsle::Fault> fault = cpu.step()) {
-            result.end = End::Stopped;
-            result.fault = std::move(fault);
-            break;
-        }
-    }
-    result.r = cpu.r;
-    result.hi = cpu.hi;
-    result.lo = cpu.lo;
-    result.f0 = cpu.fpr[0];
-    result.steps = cpu.steps;
-    result.io.assign(bus.log().begin() + static_cast<std::ptrdiff_t>(io_before), bus.log().end());
-    result.calls.assign(bus.calls().begin() + static_cast<std::ptrdiff_t>(calls_before), bus.calls().end());
-    return result;
-}
-
 }  // namespace cb::emulate::allegrex

@@ -1,4 +1,5 @@
 #include "decompile/sm83.hpp"
+#include "decompile/asm_expr.hpp"
 
 #include <algorithm>
 #include <format>
@@ -16,7 +17,7 @@ using std::string;
 
 // Notes (an old harness, 19,700 cases over the table, decode, text and assemble, agreed on
 // everything else; the expectations below were recorded and read through by hand):
-//  - an unknown label is a cb::decompile::z80::UnknownLabel, the other failures are ParseError; the expression language is the Z80 module's (see z80_test: no `**`, no comparisons);
+//  - an unknown label is a cb::decompile::asm_expr::UnknownLabel, the other failures are ParseError; the expression language is the Z80 module's (see z80_test: no `**`, no comparisons);
 //  - decode() takes an unsigned offset;
 //  - an Insn holds at most one operand value and three bytes (the table's maximum), not lists;
 //  - a label with an empty name counts as no label.
@@ -44,7 +45,7 @@ const cb::decompile::NameLabels& names() {
 string assembled(const string& line, std::uint32_t pc) {
     try {
         return to_hex(s::assemble(line, pc, names()));
-    } catch (const cb::decompile::z80::UnknownLabel&) {
+    } catch (const cb::decompile::asm_expr::UnknownLabel&) {
         return "KeyError";
     } catch (const cb::ParseError&) {
         return "ValueError";

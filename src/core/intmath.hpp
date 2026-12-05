@@ -7,6 +7,7 @@
 #pragma once
 
 #include <concepts>
+#include <cstdint>
 #include <limits>
 #include <optional>
 #include <type_traits>
@@ -14,6 +15,14 @@
 #include "core/error.hpp"
 
 namespace cb {
+
+// The low `bits` bits of `v` (1..64) as a signed value: bit `bits - 1` is the sign.
+constexpr std::int64_t sext(std::uint64_t v, unsigned bits) {
+    if (bits >= 64) return static_cast<std::int64_t>(v);
+    const std::uint64_t sign = std::uint64_t{1} << (bits - 1);
+    v &= (sign << 1) - 1;
+    return static_cast<std::int64_t>((v ^ sign) - sign);
+}
 
 // Quotient rounded toward negative infinity. `b` must not be zero.
 template <std::signed_integral T>

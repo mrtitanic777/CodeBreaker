@@ -4,8 +4,8 @@
 //     auto context = std::make_shared<wiring::Context>(config, corpus);
 //     wiring::fill_code(services, context);       // mcp_code.cpp:    disasm, xrefs, locate           (a module as the analyses see it)
 //     wiring::fill_work(services, context);       // mcp_work.cpp:    decompile_function, compare, diff
-//     wiring::fill_symbols(services, context);    // mcp_symbols.cpp: names, identified, ordinal_name, set_name, the command table, the
-//                                                 //                  ledger, the source tree, what a file is
+//     wiring::fill_symbols(services, context);    // mcp_symbols.cpp: names, identified, ordinal_name, set_name, the ledger,
+//                                                 //                  the source tree
 //
 // The Services' functions are called from the server's worker threads, one slow answer at a time per key; every part that is not
 // thread-safe is used under the context's lock.

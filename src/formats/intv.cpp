@@ -7,14 +7,13 @@
 #include "core/fs.hpp"
 #include "formats/format_builtin.hpp"
 #include "formats/probe.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats::intv {
 
 namespace {
 
 constexpr std::string_view kReader = "intv";
-
-std::uint16_t be16(ByteView d, std::size_t at) { return static_cast<std::uint16_t>(d[at] << 8 | d[at + 1]); }
 
 // The header's pointer number `k` (two words, low byte then high byte), when both are bytes.
 std::optional<std::uint32_t> pointer(const Rom& r, unsigned k) {

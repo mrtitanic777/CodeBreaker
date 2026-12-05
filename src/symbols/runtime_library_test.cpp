@@ -1,4 +1,4 @@
-// Tests of cb/symbols/runtime_library. The signatures are made from real library files (testdata of symbols/libraries: a
+// Tests of symbols/runtime_library. The signatures are made from real library files (testdata of symbols/libraries: a
 // C runtime object, 16-bit libraries, an import library), and the expected values are those made from
 // the same files (digests, mask runs, the substance counts, the rows learn() writes). The identifying and the compiler
 // guess run over modules written out byte by byte, so that the answers can be checked by hand.

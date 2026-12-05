@@ -2,6 +2,7 @@
 // Architecture Reference Manual, ARMv4T), the text of each form, the assembler's refusals, and the round trip (every word that decodes is
 // written as text that assembles to that word: all of the Thumb halfwords, and a spread of ARM words).
 #include "decompile/arm.hpp"
+#include "decompile/asm_expr.hpp"
 
 #include <format>
 #include <string>
@@ -271,7 +272,7 @@ CB_TEST("decompile.arm.assembler_refusals", [] {
     CB_CHECK_THROWS_AS(cb::ParseError, arm_assembled("ldr r0, [r1, #4096]"));
     CB_CHECK_THROWS_AS(cb::ParseError, arm_assembled("ldrh r0, [r1, #256]"));
     CB_CHECK_THROWS_AS(cb::ParseError, arm_assembled("ldm r0, {}"));
-    CB_CHECK_THROWS_AS(cb::decompile::z80::UnknownLabel, arm_assembled("b nowhere"));
+    CB_CHECK_THROWS_AS(cb::decompile::asm_expr::UnknownLabel, arm_assembled("b nowhere"));
     CB_CHECK_THROWS_AS(cb::ParseError, thumb_assembled("movs r8, #1"));           // a low register
     CB_CHECK_THROWS_AS(cb::ParseError, thumb_assembled("movs r0, #256"));
     CB_CHECK_THROWS_AS(cb::ParseError, thumb_assembled("add r0, r1"));            // two low registers: sets no flags in no encoding
@@ -288,7 +289,7 @@ CB_TEST("decompile.arm.expressions", [] {
     CB_CHECK_EQ(a::value("0x10 + 0b101", names), 21);
     CB_CHECK_EQ(a::value(". + 8", names, 0x100), 0x108);
     CB_CHECK_EQ(a::value("~0 & 0xFF", names), 0xFF);
-    CB_CHECK_THROWS_AS(cb::decompile::z80::UnknownLabel, a::value("missing", names));
+    CB_CHECK_THROWS_AS(cb::decompile::asm_expr::UnknownLabel, a::value("missing", names));
     CB_CHECK_THROWS_AS(cb::ParseError, a::value("1 +", names));
     CB_CHECK_EQ(arm_assembled("mov r0, #sym >> 20", kBase, names), 0xE3A00080u);
 });

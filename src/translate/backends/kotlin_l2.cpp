@@ -11,6 +11,7 @@
 
 #include "core/fs.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 
 namespace cb::translate::backends::kotlin_l2 {
 
@@ -1205,23 +1206,10 @@ std::optional<std::filesystem::path> find_kotlinc() {
         const std::filesystem::path p = fs::from_text(*env);
         if (std::filesystem::is_regular_file(p)) return p;
     }
-    const auto path_var = fs::get_env("PATH");
-    if (!path_var) return std::nullopt;
-    for (const std::string_view dir : text::split(*path_var, ';')) {
-        if (dir.empty()) continue;
-        for (const char* name : {"kotlinc.bat", "kotlinc.exe", "kotlinc"}) {
-            const std::filesystem::path p = fs::from_text(dir) / name;
-            if (std::filesystem::is_regular_file(p)) return p;
-        }
-    }
+    for (const char* name : {"kotlinc.bat", "kotlinc.exe", "kotlinc"})   // (the .bat first: the bare name is a shell script there)
+        if (const auto found = fs::which(name)) return found;
     // the project's own toolchains folder (toolchains/kotlin/kotlinc/bin/kotlinc.bat), found from the working folder upwards
-    std::error_code ec;
-    for (std::filesystem::path dir = std::filesystem::current_path(ec); !ec && !dir.empty(); dir = dir.parent_path()) {
-        const std::filesystem::path p = dir / "toolchains" / "kotlin" / "kotlinc" / "bin" / "kotlinc.bat";
-        if (std::filesystem::is_regular_file(p)) return p;
-        if (dir == dir.parent_path()) break;
-    }
-    return std::nullopt;
+    return tools::in_toolchains("kotlin/kotlinc/bin/kotlinc.bat");
 }
 
 }  // namespace cb::translate::backends::kotlin_l2

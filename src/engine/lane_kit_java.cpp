@@ -8,6 +8,7 @@
 
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/tools.hpp"
 #include "core/text.hpp"
 #include "engine/lane_kit_internal.hpp"
 #include "java/probe.hpp"
@@ -21,18 +22,7 @@ namespace stdfs = std::filesystem;
 namespace {
 
 // `name` (with .exe) in a folder of the PATH.
-std::optional<stdfs::path> kit_find_on_path(std::string_view name) {
-    const std::string path = fs::get_env("PATH").value_or("");
-    std::error_code ec;
-    for (const std::string_view folder : text::split(path, ';')) {
-        if (folder.empty()) continue;
-        for (const std::string candidate : {std::string(name) + ".exe", std::string(name)}) {
-            const stdfs::path file = fs::from_text(folder) / candidate;
-            if (stdfs::is_regular_file(file, ec)) return file;
-        }
-    }
-    return std::nullopt;
-}
+std::optional<stdfs::path> kit_find_on_path(std::string_view name) { return tools::on_path(name); }
 
 // The host C++ compiler: setting host_cxx when it names a file, else g++ on the PATH.
 std::optional<stdfs::path> kit_host_cxx(const config::Config& config) {

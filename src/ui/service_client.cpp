@@ -146,11 +146,11 @@ Json Client::call(std::string_view name, const Json& args, std::string_view owne
         std::string kind;
         if (const auto k = got.find("kind"); k != got.end() && k->is_string())
             kind = k->get<std::string>();
-        if (kind == "ValueError")
+        if (kind == "UsageError")
             throw UsageError(message);
-        if (kind == "OSError")
+        if (kind == "IoError")
             throw IoError(std::filesystem::path(), 0, message);
-        if (kind == "LookupError")
+        if (kind == "NoSuchCall")
             throw NoSuchCall(message);
         throw RemoteError(message);
     }

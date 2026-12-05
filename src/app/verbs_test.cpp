@@ -8,6 +8,7 @@
 
 #include "app/commands.hpp"
 #include "core/error.hpp"
+#include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
 
@@ -175,6 +176,19 @@ CB_TEST("app.verbs.extract_looks_at_the_container", [] {
     CB_CHECK(routed("extract", {"--cab", "x.dat", "out"}) == Route{step("cab", {"extract", "x.dat", "out"})}); // a kind named: no looking
     CB_CHECK_THROWS_AS(UsageError, (void)routed("extract", {"blob.bin", "out"}));
     CB_CHECK(!route("extract", Words{}, fake_probe()).has_value());
+});
+
+CB_TEST("app.verbs.extract_takes_the_modules_out_of_a_windows_1_boot_image", [] {
+    // a .BIN that is an NE file with its overlay (.OVL, any case) beside it: the media reader's bundle of modules
+    const fs::ScopedTempDir dir("cb_verbs_boot_image");
+    const std::string bin = fs::to_text(dir.path() / "WIN100.BIN"), lone = fs::to_text(dir.path() / "OTHER.BIN");
+    fs::write_file(dir.path() / "WIN100.BIN", Bytes{'M', 'Z'});
+    fs::write_file(dir.path() / "win100.ovl", Bytes{0});
+    fs::write_file(dir.path() / "OTHER.BIN", Bytes{'M', 'Z'});
+    const Probe ne = [](const std::string&) { return Kind::Ne; };
+    CB_CHECK(route("extract", Words{bin, "out"}, ne) == Route{step("media", {"extract", bin, "out"})});
+    CB_CHECK(route("extract", Words{bin, "--list"}, ne) == Route{step("media", {"list", bin})});
+    CB_CHECK_THROWS_AS(UsageError, (void)route("extract", Words{lone, "out"}, ne));   // (no overlay: an NE file holds nothing to take out)
 });
 
 CB_TEST("app.verbs.build_looks_at_the_folder", [] {

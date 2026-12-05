@@ -133,11 +133,11 @@ std::optional<unsigned> register_number(std::string_view text);
 // The condition's suffix ("eq"; "" for always), and the number of a suffix (cs hs cc lo ...).
 std::string_view condition_suffix(unsigned cond);
 
-// A numeric expression as the assembler reads it. ParseError for a malformed one, z80::UnknownLabel for a label not in `labels`.
+// A numeric expression as the assembler reads it. ParseError for a malformed one, asm_expr::UnknownLabel for a label not in `labels`.
 std::int64_t value(std::string_view expr, const NameLabels& labels, std::uint32_t pc = 0);
 
 // The bytes of one instruction line at `pc` (bit 0 set: Thumb state). ParseError for text that is not an instruction or one whose
-// operand is out of reach (a branch too far, an immediate that does not fit); z80::UnknownLabel for a label that is not there.
+// operand is out of reach (a branch too far, an immediate that does not fit); asm_expr::UnknownLabel for a label that is not there.
 Bytes assemble(std::string_view line, std::uint32_t pc = 0, const NameLabels& labels = {}, Arch arch = Arch::V4T);
 // The bytes of a decoded instruction.
 Bytes encode(const Insn& insn);

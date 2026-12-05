@@ -1,4 +1,4 @@
-// Tests of cb/symbols/libraries (read, fits, Index) on the real objects and libraries of testdata (see coff_test.cpp and
+// Tests of symbols/libraries (read, fits, Index) on the real objects and libraries of testdata (see coff_test.cpp and
 // omf_test.cpp for where they come from), and on words written out for the index. The expected kind, function count and every
 // function's name, bytes, mask and offset were checked once against the files.
 //

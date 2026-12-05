@@ -1,4 +1,4 @@
-// Tests of cb/formats/media.hpp on real images (testdata/media: an ISO 9660 disc built by codebreaker's disc writer, a
+// Tests of formats/media.hpp on real images (testdata/media: an ISO 9660 disc built by codebreaker's disc writer, a
 // pre-DOS-2.0 floppy, a Windows 1.0 boot image, a partition table with no volumes) and on FAT12/16/32 volumes the tests
 // format themselves (a floppy, a hard-disk image with primary and logical partitions, a disc with an El Torito floppy, the
 // same disc in raw 2352-byte sectors).
@@ -16,6 +16,7 @@
 #include <array>
 #include <numeric>
 
+#include "core/crypto.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/random_file.hpp"
@@ -31,17 +32,8 @@ std::filesystem::path media_data(const char* name) {
     return testing::data_path(std::string("formats/testdata/media/") + name);
 }
 
-std::uint32_t crc32(ByteView data) {
-    std::uint32_t crc = 0xFFFFFFFFu;
-    for (std::uint8_t b : data) {
-        crc ^= b;
-        for (int k = 0; k < 8; ++k) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1)));
-    }
-    return ~crc;
-}
-
 // "size/crc32" as the recording printed it.
-std::string sig(ByteView data) { return std::format("{}/{:08x}", data.size(), crc32(data)); }
+std::string sig(ByteView data) { return std::format("{}/{:08x}", data.size(), crypto::crc32(data)); }
 
 std::unique_ptr<media::Volume> only_volume(const std::filesystem::path& image, bool long_names = true) {
     auto all = media::volumes(image, long_names);
@@ -241,19 +233,21 @@ CB_TEST("formats.media.windows_1_boot_image_is_a_bundle_of_modules", [] {
     const auto v = only_volume(media_data("alone.bin"));
     CB_CHECK(v->kind() == media::VolumeKind::Bundle);
     CB_CHECK_EQ(v->label(), std::string("alone.bin"));
-    CB_CHECK_EQ(*v->boot()[0].number, 11);
+    CB_CHECK_EQ(*v->boot()[0].number, 12);   // (FONTS too: a module of resources alone, found by the chain of headers)
     const auto& files = v->files();
-    CB_CHECK_EQ(files.size(), 11u);
+    CB_CHECK_EQ(files.size(), 12u);
     CB_CHECK_EQ(files[0].path, std::string("KERNEL.EXE"));
     CB_CHECK_EQ(files[0].size, 30895u);
     CB_CHECK_EQ(files[0].start, 1024u);   // where the module's header is in the image
     CB_CHECK_EQ(files[0].when, std::string());
-    CB_CHECK_EQ(files[8].path, std::string("USER.EXE"));
-    CB_CHECK_EQ(files[8].size, 68688u);
-    CB_CHECK_EQ(files[10].path, std::string("MSDOS.EXE"));
-    CB_CHECK_EQ(sig(v->read(files[0])), std::string("30895/ebb69384"));
-    CB_CHECK_EQ(sig(v->read(files[1])), std::string("1234/e39a0264"));
-    CB_CHECK_EQ(sig(v->read(files[9])), std::string("192/c0b1d0d3"));
+    CB_CHECK_EQ(files[1].path, std::string("SYSTEM.DRV"));   // each named for its kind
+    CB_CHECK_EQ(files[7].path, std::string("FONTS.FON"));
+    CB_CHECK_EQ(files[9].path, std::string("USER.EXE"));
+    CB_CHECK_EQ(files[9].size, 68688u);
+    CB_CHECK_EQ(files[11].path, std::string("MSDOS.EXE"));
+    CB_CHECK_EQ(sig(v->read(files[0])), std::string("30895/78b3884d"));
+    CB_CHECK_EQ(sig(v->read(files[1])), std::string("1234/c37a489b"));
+    CB_CHECK_EQ(sig(v->read(files[10])), std::string("192/8da964b2"));
     Bytes kernel = v->read(files[0]);
     CB_CHECK(kernel.size() > 2 && kernel[0] == 'M' && kernel[1] == 'Z');   // an ordinary one-file executable
     media::Entry gone;

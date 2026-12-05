@@ -131,6 +131,30 @@ std::set<SegOff> far_pointer_targets(const formats::ne::Module& m, const Segment
     return out;
 }
 
+// Is the code at `at` Windows 1.x's frame helper, and how does it return for the function that called it? It takes its return address off
+// the stack and reads the two bytes there (`pop bx / mov dx, cs:[bx] / inc bx / inc bx`, after `mov ax, ds / nop`), and in the end removes
+// the arguments and returns (`add sp, cx`, then `retf` or `ret` a few bytes on).
+std::optional<Distance> frame_helper_return(ByteView bytes, std::int64_t at) {
+    static constexpr std::uint8_t kReads[] = {0x5B, 0x2E, 0x8B, 0x17, 0x43, 0x43};
+    const auto has = [&](std::int64_t p, std::span<const std::uint8_t> want) {
+        if (p < 0 || p + static_cast<std::int64_t>(want.size()) > static_cast<std::int64_t>(bytes.size())) return false;
+        return std::equal(want.begin(), want.end(), bytes.begin() + static_cast<std::ptrdiff_t>(p));
+    };
+    static constexpr std::uint8_t kSavesDs[] = {0x8C, 0xD8, 0x90};
+    if (has(at, kSavesDs)) at += 3;
+    if (!has(at, kReads)) return std::nullopt;
+    const std::int64_t end = std::min<std::int64_t>(at + 0x60, static_cast<std::int64_t>(bytes.size()) - 1);
+    for (std::int64_t p = at + 6; p + 1 < end; ++p) {
+        if (bytes[static_cast<std::size_t>(p)] != 0x03 || bytes[static_cast<std::size_t>(p) + 1] != 0xE1) continue;   // add sp, cx
+        for (std::int64_t q = p + 2; q <= std::min(p + 5, end); ++q) {
+            if (bytes[static_cast<std::size_t>(q)] == 0xCB) return Distance::Far;
+            if (bytes[static_cast<std::size_t>(q)] == 0xC3) return Distance::Near;
+        }
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
 }  // namespace
 
 std::vector<std::int64_t> prologues_after_ends(const Code16& code) {
@@ -161,6 +185,14 @@ std::vector<std::int64_t> prologues_after_ends(const Code16& code) {
 Return returns(const Code16& code, std::int64_t off, std::int64_t limit, std::optional<Distance> want) {
     const std::int64_t len = code.size();
     const ByteView bytes = code.bytes();
+    // Windows 1.x's frame helper (USER's and GDI's FARFRAME): a function starts `call helper` with two bytes after the call -- the words of
+    // locals, the words of arguments -- and its own `ret` goes back into the helper, which removes the arguments and returns for it
+    // (`add sp, cx / push es / push bx / retf`). GetDC is `call FARFRAME / db 0, 1`: far, two bytes.
+    if (0 <= off && off + 5 <= len && bytes[static_cast<std::size_t>(off)] == 0xE8) {
+        const std::int64_t helper = (off + 3 + static_cast<std::int16_t>(bytes[static_cast<std::size_t>(off) + 1] | (bytes[static_cast<std::size_t>(off) + 2] << 8))) & 0xFFFF;
+        if (const std::optional<Distance> kind = frame_helper_return(bytes, helper); kind && (!want || *kind == *want))
+            return {*kind, 2 * static_cast<std::int64_t>(bytes[static_cast<std::size_t>(off) + 4])};
+    }
     // The code is followed, not read straight down: functions share epilogues (Windows exports beside each other jump
     // into one `retf 8` that may lie BEFORE them), and straight down from a jump is often someone else's code and
     // someone else's return. The nearest return by the paths the function takes is its own.

@@ -4,6 +4,7 @@
 
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "exact/emu/native_dosexec.hpp"
 
 using namespace cb;
 using namespace cb::exact::emu;
@@ -246,11 +247,9 @@ CB_TEST("exact.emu.dos.an_executive_needs_its_files", [] {
     CB_CHECK_THROWS_AS(NotFoundError, (void)dos::Executive::load("C:/no/such/unicorn.dll"));
 });
 
-// The real executive, on the Unicorn beside the sources (CB_UNICORN_DLL names another).
+// The real executive, on the Unicorn the program finds (CB_UNICORN_DLL names another).
 CB_TEST("exact.emu.dos.the_executive_runs_a_program_and_hands_files_back", [] {
-    CB_WINDOWS_ONLY("the DOS executive is built on Windows only");
-    const auto unicorn = fs::get_env("CB_UNICORN_DLL");
-    const auto executive = dos::Executive::load(unicorn ? fs::from_text(*unicorn) : testing::data_path("third_party/bin/unicorn.dll"));
+    const auto executive = dos::Executive::load(native_dosexec::locate(config::current()).unicorn);
     fs::ScopedTempDir dir("dostest");
     dos::RunSpec spec;
     spec.exe = testing::data_path("port/testdata/verify/hello.exe");

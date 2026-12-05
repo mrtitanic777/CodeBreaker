@@ -48,6 +48,11 @@ public:
     static ZipArchive view(ByteView data, std::string name = "zip");
     static ZipArchive view(ByteView data, std::string name, Options options);
 
+    // The central directory's raw bytes, read without reading the archive: only the end record and the directory are touched (the file is
+    // mapped), so a probe of a package of a gigabyte costs a few pages. Follows a zip64 locator. nullopt when the file is not a zip, has
+    // no readable directory, or the directory is larger than `max_size`.
+    static std::optional<Bytes> read_central_directory(const std::filesystem::path& path, std::uint64_t max_size);
+
     // The entries in directory order (directories included).
     const std::vector<Entry>& entries() const { return entries_; }
 

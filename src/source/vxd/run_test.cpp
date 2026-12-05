@@ -1,4 +1,4 @@
-// Tests of cb/source/vxd/run: the usage text, the tool list, and the dispatch to a registered tool.
+// Tests of source/vxd/run: the usage text, the tool list, and the dispatch to a registered tool.
 #include "source/vxd/run.hpp"
 
 #include <algorithm>

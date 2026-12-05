@@ -1,5 +1,6 @@
 // build/x86asm/pptok.cpp -- the preprocessor directive names and their lookup (NASM asm/pptok.c); see pptok.hpp.
 #include "build/x86asm/pptok.hpp"
+#include "core/text.hpp"
 
 #include <array>
 #include <string>
@@ -197,17 +198,11 @@ const char* const kDirectives[184] = {
 };
 const char* const kTasm[] = {"%arg", "%elif", "%else", "%endif", "%if", "%ifdef", "%ifdifi", "%ifndef", "%include", "%local"};
 
-std::string lower(std::string_view s) {
-    std::string r(s);
-    for (char& c : r) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
-    return r;
-}
-
 const std::unordered_map<std::string, int>& table() {
     static const std::unordered_map<std::string, int> t = [] {
         std::unordered_map<std::string, int> m;
         for (int i = 0; i < 184; ++i)
-            if (kDirectives[i]) m.emplace(lower(kDirectives[i]), i);
+            if (kDirectives[i]) m.emplace(text::lower(kDirectives[i]), i);
         return m;
     }();
     return t;
@@ -221,12 +216,12 @@ const char* pp_directive_name(int token) {
 
 int pp_token_hash(std::string_view name) {
     if (name.size() > static_cast<std::size_t>(PP_TOKLEN_MAX)) return PP_invalid;
-    auto it = table().find(lower(name));
+    auto it = table().find(text::lower(name));
     return it == table().end() ? PP_invalid : it->second;
 }
 
 int pp_tasm_token_hash(std::string_view name) {
-    std::string full = "%" + lower(name);
+    std::string full = "%" + text::lower(name);
     for (const char* t : kTasm)
         if (full == t) {
             auto it = table().find(full);

@@ -157,11 +157,14 @@ std::string Comparison::report() const {
     const Counts c = counts();
     const CodeBytes code_ = code();
     auto pc = [&](std::int64_t n) { return code_.to_bytes ? 100.0 * static_cast<double>(n) / static_cast<double>(code_.to_bytes) : 0.0; };
-    return std::format(
+    std::string text = std::format(
         "{}: {} functions -> {}: {}\n  identical {} (same bytes {}, same instructions {})   changed {}   added {}   removed {}\n  of the new build's {} bytes "
         "of code: {:.1f}% identical, {:.1f}% changed, {:.1f}% added   ({:.1f}s)",
         a_->name(), a_->count(), b_->name(), b_->count(), c.identical, c.identical_bytes, c.identical_text, c.changed, c.added, c.removed, code_.to_bytes,
         pc(code_.identical), pc(code_.changed), pc(code_.added), seconds_);
+    if (const std::size_t left_out = a_->skipped().size() + b_->skipped().size())   // (odd functions the reader left out)
+        text += std::format("\n  {} odd function(s) left out of the comparison", left_out);
+    return text;
 }
 
 std::string Comparison::json(bool listings, Ledger* ledger) const {
@@ -178,6 +181,11 @@ std::string Comparison::json(bool listings, Ledger* ledger) const {
         v["functions"] = side.count();
         v["bytes"] = side.size();
         v["code"] = side.code();
+        if (!side.skipped().empty()) {   // (only when there were any)
+            J left_out = J::array();
+            for (const auto& [key, why] : side.skipped()) left_out.push_back(J{{"key", key}, {"reason", why}});
+            v["skipped"] = std::move(left_out);
+        }
         return v;
     };
     auto lines = [&](const Side& side, const std::vector<std::size_t>& keys) {
@@ -322,6 +330,7 @@ ModuleRow one_module(base::Corpus& corpus, double least, const Item& item) {
         row.added = n.added;
         row.removed = n.removed;
         row.seconds = round_to(c.seconds(), 1);
+        if (const std::size_t left_out = c.from().skipped().size() + c.to().skipped().size()) row.skipped = static_cast<std::int64_t>(left_out);
     } catch (const std::exception& e) {   // isolation boundary: one module must not end the run
         row.status = ModuleStatus::Failed;
         row.error = failure_text(e);
@@ -424,8 +433,9 @@ Product product(base::Corpus& corpus, const std::string& from, const std::string
         if (r.status == ModuleStatus::Failed)
             say(std::format("  {:<14} FAILED {}", r.name, r.error.value_or("")));
         else
-            say(std::format("  {:<14} {:<10} {:>5} functions: identical {:>5}  changed {:>5}  added {:>5}  removed {:>5}", r.name, status_name(r.status),
-                            r.functions.value_or(0), r.identical.value_or(0), r.changed.value_or(0), r.added.value_or(0), r.removed.value_or(0)));
+            say(std::format("  {:<14} {:<10} {:>5} functions: identical {:>5}  changed {:>5}  added {:>5}  removed {:>5}{}", r.name, status_name(r.status),
+                            r.functions.value_or(0), r.identical.value_or(0), r.changed.value_or(0), r.added.value_or(0), r.removed.value_or(0),
+                            r.skipped ? std::format("  skipped {:>3}", *r.skipped) : std::string()));
         out.modules.push_back(r);
     }
     return out;
@@ -453,6 +463,7 @@ std::string product_json(const Product& p, std::optional<double> seconds) {
         put("changed_code", r.changed_code);
         put("added", r.added);
         put("removed", r.removed);
+        put("skipped", r.skipped);
         if (r.seconds) m["seconds"] = *r.seconds;
         mods.push_back(std::move(m));
     }

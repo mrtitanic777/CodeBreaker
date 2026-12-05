@@ -17,6 +17,7 @@
 #include "core/fs.hpp"
 #include "core/unicorn_api.hpp"
 #include "emulate/unicorn_uc.hpp"
+#include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
 #include "emulate/cpu/pcode_cpu_x86.hpp"
@@ -36,11 +37,7 @@
 namespace cb::formats::detect {
 namespace {
 std::optional<std::vector<Detected>> info_ps4(const DetectInput& in) {
-    [[maybe_unused]] const ByteView file = in.file;
-    [[maybe_unused]] const ByteView head = in.head;
-    [[maybe_unused]] const ByteView h4 = clamped(head, 0, 4);
-    [[maybe_unused]] const std::uint64_t size = in.size;
-    [[maybe_unused]] const std::string_view name = in.name;
+    [[maybe_unused]] const auto [file, head, h4, size, name] = engine::lane_kit::detect_parts(in);
     if (const auto kind = orbis::kind_of(head); kind != orbis::Kind::None && size >= 64) {   // the PlayStation 4 and 5: an x86-64 ELF, OpenOrbis's fake SELF, a PS5 SELF or a package
         if (kind == orbis::Kind::Ps5Self) return one("PlayStation 5 SELF", "not handled: signed and encrypted, CodeBreaker does not decrypt", "ps5", "gap");
         if (kind == orbis::Kind::Pkg) return one("PlayStation 4 package (.pkg)", "not handled: recognised only", "ps4", "gap");
@@ -66,11 +63,7 @@ std::optional<std::vector<Detected>> info_ps4(const DetectInput& in) {
 namespace cb::formats::detect {
 namespace {
 std::optional<std::vector<Detected>> info_xboxone_1(const DetectInput& in) {
-    [[maybe_unused]] const ByteView file = in.file;
-    [[maybe_unused]] const ByteView head = in.head;
-    [[maybe_unused]] const ByteView h4 = clamped(head, 0, 4);
-    [[maybe_unused]] const std::uint64_t size = in.size;
-    [[maybe_unused]] const std::string_view name = in.name;
+    [[maybe_unused]] const auto [file, head, h4, size, name] = engine::lane_kit::detect_parts(in);
     if (starts_with(head, 0, "PK") && name_ends_with(name, {".appx", ".msix", ".appxbundle", ".msixbundle"})) {   // an Xbox One / Series dev-mode package: a zip with an x64 PE32+ in it
         try {
             const xboxone::Program program = xboxone::parse(file, std::string(name));
@@ -96,9 +89,10 @@ namespace vl = verify::lanes;
 namespace fo = formats::orbis;
 
 namespace x64_lane_detail {
+using lane_kit::fill_byte;
+using lane_kit::at;
 
 constexpr std::uint64_t kSteps = 200000;       // instructions a function may run in a comparison
-constexpr std::size_t kShown = 4000;           // changes and calls kept of a run
 constexpr std::size_t kCacheSize = 6;
 constexpr std::uint64_t kStubs = 0x70000000;   // the imported functions' stubs, 16 bytes each
 constexpr std::uint64_t kThread = 0x71000000;  // the thread block (fs or gs points into it)
@@ -110,15 +104,6 @@ constexpr std::uint64_t kStackBytes = 0x100000;
 constexpr std::uint64_t kStackWatched = 0x4000;   // the top of the stack compared after a run
 constexpr std::uint64_t kReturn = 0x6F000000;     // where a function returns to: nothing is mapped there
 constexpr std::uint64_t kLargest = 512ull << 20;  // an image larger than this is not run
-
-std::uint8_t fill_byte(std::uint64_t i, std::int64_t seed) {
-    return static_cast<std::uint8_t>(((i * 7 + static_cast<std::uint64_t>(seed) * 13) ^ (i >> 3)) & (seed % 2 != 0 ? 0x0F : 0xFF));
-}
-
-std::int64_t at(const vl::State& s, const char* key) {
-    const auto it = s.find(key);
-    return it == s.end() ? 0 : it->second;
-}
 
 vl::State make_state(std::uint64_t a0, std::uint64_t a1, std::uint64_t a2, std::uint64_t a3, std::uint64_t a4, std::uint64_t a5, int fill) {
     return {{"a0", static_cast<std::int64_t>(a0)}, {"a1", static_cast<std::int64_t>(a1)}, {"a2", static_cast<std::int64_t>(a2)},
@@ -213,20 +198,14 @@ std::shared_ptr<const Loaded> load_xboxone(const stdfs::path& path) {
 using Loader = std::function<std::shared_ptr<const Loaded>(const stdfs::path&)>;
 
 std::shared_ptr<const Loaded> cached(const std::string& kind, const Loader& loader, const stdfs::path& path) {
-    static std::mutex lock;
-    static std::map<std::string, std::shared_ptr<const Loaded>> cache;
+    static lane_kit::LoadCache<Loaded> cache(kCacheSize);
     std::error_code ec;
     const auto size = stdfs::file_size(path, ec);
     const auto time = stdfs::last_write_time(path, ec).time_since_epoch().count();
     const std::string key = std::format("{}|{}|{}|{}", kind, path.generic_string(), static_cast<std::uint64_t>(size), static_cast<std::int64_t>(time));
-    {
-        const std::lock_guard guard(lock);
-        if (const auto it = cache.find(key); it != cache.end()) return it->second;
-    }
+    if (const auto hit = cache.find(key)) return hit;
     std::shared_ptr<const Loaded> loaded = loader(path);
-    const std::lock_guard guard(lock);
-    if (cache.size() >= kCacheSize) cache.erase(cache.begin());
-    cache[key] = loaded;
+    cache.put(key, loaded);
     return loaded;
 }
 
@@ -289,9 +268,9 @@ vl::Effects effects(const std::string& kind, const Loader& loader, const stdfs::
             const std::size_t index = static_cast<std::size_t>((address - kStubs) / 16);
             if (index >= stub_names.size()) return;
             const std::string& name = stub_names[index];
-            if (calls.size() < kShown) {
+            if (lane_kit::has_room(calls)) {
                 const bool plain = loaded->ms_abi;
-                calls.push_back(std::format("{}({:x}, {:x}, {:x})", name, u.reg_read(reg(plain ? "RCX" : "RDI")), u.reg_read(reg(plain ? "RDX" : "RSI")), u.reg_read(reg(plain ? "R8" : "RDX"))));
+                lane_kit::add_line(calls, std::format("{}({:x}, {:x}, {:x})", name, u.reg_read(reg(plain ? "RCX" : "RDI")), u.reg_read(reg(plain ? "RDX" : "RSI")), u.reg_read(reg(plain ? "R8" : "RDX"))));
             }
             u.reg_write(reg("RAX"), 0);
             const std::string bare = name.substr(name.find('!') == std::string::npos ? 0 : name.find('!') + 1);
@@ -304,9 +283,9 @@ vl::Effects effects(const std::string& kind, const Loader& loader, const stdfs::
 
     const std::shared_ptr<void> syscall_hook = emulate::pcode_cpu::hook_syscall(*uc, [&](core16::Uc& u) {
         const std::uint64_t rax = u.reg_read(reg("RAX")), rdi = u.reg_read(reg("RDI")), rsi = u.reg_read(reg("RSI")), rdx = u.reg_read(reg("RDX"));
-        if (calls.size() < kShown) {
+        if (lane_kit::has_room(calls)) {
             const std::string name = loaded->syscall_name ? loaded->syscall_name(rax) : std::string();
-            calls.push_back(std::format("syscall {}({:x}, {:x}, {:x})", name.empty() ? std::format("#{}", rax) : name, rdi, rsi, rdx));
+            lane_kit::add_line(calls, std::format("syscall {}({:x}, {:x}, {:x})", name.empty() ? std::format("#{}", rax) : name, rdi, rsi, rdx));
         }
         u.reg_write(reg("RAX"), 0);
     });
@@ -336,10 +315,10 @@ vl::Effects effects(const std::string& kind, const Loader& loader, const stdfs::
     }
 
     std::vector<std::string> changed;
-    for (std::size_t w = 0; w < watched.size() && changed.size() < kShown; ++w) {
+    for (std::size_t w = 0; w < watched.size() && lane_kit::has_room(changed); ++w) {
         const Bytes after = uc->mem_read(watched[w].first, watched[w].second);
-        for (std::size_t i = 0; i < after.size() && changed.size() < kShown; ++i) {
-            if (after[i] != before[w][i]) changed.push_back(std::format("{:x}={:02x}", watched[w].first + i, after[i]));
+        for (std::size_t i = 0; i < after.size() && lane_kit::has_room(changed); ++i) {
+            if (after[i] != before[w][i]) lane_kit::add_change(changed, std::format("{:x}={:02x}", watched[w].first + i, after[i]));
         }
     }
     Bytes saved;

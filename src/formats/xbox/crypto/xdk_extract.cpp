@@ -7,40 +7,22 @@
 #include "core/fs.hpp"
 #include "core/io.hpp"
 #include "core/log.hpp"
+#include "formats/pe.hpp"
 
 namespace cb::formats::xbox::crypto::xdk_extract {
 
 namespace {
 
-constexpr std::uint16_t kDosMagic = 0x5A4D;          // "MZ"
-constexpr std::uint32_t kPeSignature = 0x00004550;   // "PE\0\0"
-constexpr std::uint16_t kMachineI386 = 0x14C;
-constexpr std::size_t kNewHeaderPointerAt = 0x3C;
-constexpr std::size_t kSectionHeaderSize = 40;
 constexpr std::array<std::uint8_t, 4> kCabMagic = {'M', 'S', 'C', 'F'};
 
 }  // namespace
 
 std::uint64_t end_of_image(ByteView exe) {
-    io::ByteReader r(exe, "xdk exe");
-    if (r.u16() != kDosMagic) throw FormatError("xdk exe", 0, "invalid DOS header");
-    r.seek(kNewHeaderPointerAt);
-    r.seek(r.u32());
-    if (r.u32() != kPeSignature) throw FormatError("xdk exe", r.pos() - 4, "invalid or corrupt executable");
-    if (r.u16() != kMachineI386) throw FormatError("xdk exe", r.pos() - 2, "the input file isn't an i386 executable");
-    const std::uint16_t sections = r.u16();
-    r.skip(12);   // time stamp, symbol table, symbol count
-    const std::uint16_t optional_size = r.u16();
-    r.skip(2 + optional_size);   // characteristics and the optional header
-    std::uint64_t top = 0;
-    for (std::uint16_t i = 0; i < sections; ++i) {
-        io::ByteReader section = r.sub(kSectionHeaderSize, "xdk exe section");
-        section.seek(16);
-        const std::uint32_t raw_size = section.u32();
-        const std::uint32_t raw_at = section.u32();
-        top = std::max<std::uint64_t>(top, std::uint64_t{raw_at} + raw_size);
-    }
-    return top;
+    const auto probed = pe::probe(exe);
+    if (!probed) throw FormatError("xdk exe", 0, exe.size() >= 2 && exe[0] == 'M' && exe[1] == 'Z' ? "invalid or corrupt executable" : "invalid DOS header");
+    if (probed->machine != pe::kMachineI386) throw FormatError("xdk exe", probed->pe_offset + 4ull, "the input file isn't an i386 executable");
+    if (probed->section_table_end() > exe.size()) throw TruncatedError("xdk exe section", probed->section_table_at(), probed->section_table_end() - probed->section_table_at(), exe.size() > probed->section_table_at() ? exe.size() - probed->section_table_at() : 0);
+    return pe::raw_extent(exe, *probed);
 }
 
 std::vector<Cabinet> find_cabinets(ByteView exe) {

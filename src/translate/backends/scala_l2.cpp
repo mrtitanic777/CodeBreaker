@@ -10,6 +10,7 @@
 
 #include "core/fs.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 
 namespace cb::translate::backends::scala_l2 {
 
@@ -1146,15 +1147,8 @@ std::optional<std::filesystem::path> find_scalac() {
         const std::filesystem::path p = fs::from_text(*env);
         if (std::filesystem::is_regular_file(p)) return p;
     }
-    const auto path_var = fs::get_env("PATH");
-    if (!path_var) return std::nullopt;
-    for (const std::string_view dir : text::split(*path_var, ';')) {
-        if (dir.empty()) continue;
-        for (const char* name : {"scalac.bat", "scalac.exe", "scalac"}) {
-            const std::filesystem::path p = fs::from_text(dir) / name;
-            if (std::filesystem::is_regular_file(p)) return p;
-        }
-    }
+    for (const char* name : {"scalac.bat", "scalac.exe", "scalac"})   // (the .bat first: the bare name is a shell script there)
+        if (const auto found = fs::which(name)) return found;
     // the project's own toolchains folder (toolchains/scala/scala3-<version>/bin/scalac.bat), found from the working folder upwards
     std::error_code ec;
     for (std::filesystem::path dir = std::filesystem::current_path(ec); !ec && !dir.empty(); dir = dir.parent_path()) {

@@ -15,6 +15,7 @@
 #include "core/text.hpp"
 #include "source/classes_writer.hpp"
 #include "symbols/demangle.hpp"
+#include "symbols/ordinals.hpp"
 
 namespace cb::source::module_writer {
 
@@ -123,16 +124,6 @@ std::string describe(const store::Best& best) {
     }
 }
 
-std::map<std::string, std::string> unique_import_names(const std::map<std::string, std::string>& found, const std::set<std::string>& used) {
-    std::map<std::string, std::size_t> times;
-    for (const auto& [symbol, name] : found) ++times[name];
-    std::map<std::string, std::string> out;
-    for (const auto& [symbol, name] : found) {
-        if (times[name] == 1 && !used.contains(name) && !found.contains(name)) out[symbol] = name;
-    }
-    return out;
-}
-
 std::optional<ConsoleImport> parse_console_import(std::string_view symbol) {
     constexpr std::string_view kHead = "import";
     constexpr std::string_view kMid = "_ord_";
@@ -163,25 +154,6 @@ std::map<std::string, std::string> console_import_names(std::span<const std::str
     std::map<std::string, std::string> out;
     for (const auto& [symbol, name] : found) {
         if (times[name] == 1 && !used.contains(name)) out[symbol] = name;
-    }
-    return out;
-}
-
-std::string spell(std::string_view text, const std::map<std::string, std::string>& names) {
-    if (names.empty()) return std::string(text);
-    std::string out;
-    out.reserve(text.size());
-    for (std::size_t i = 0; i < text.size();) {
-        if (!is_word_char(text[i])) {
-            out += text[i++];
-            continue;
-        }
-        std::size_t j = i;
-        while (j < text.size() && is_word_char(text[j])) ++j;
-        const std::string word(text.substr(i, j - i));
-        const auto found = names.find(word);
-        out += found != names.end() ? found->second : word;
-        i = j;
     }
     return out;
 }
@@ -219,7 +191,7 @@ Written write_module(const Prepared& m, store::FunctionStore& store, const std::
     for (const auto& [address, row] : best) {
         if (row.candidate.name && !row.candidate.name->empty()) used.insert(*row.candidate.name);
     }
-    const std::map<std::string, std::string> real = unique_import_names(m.found_imports, used);
+    const std::map<std::string, std::string> real = symbols::ordinals::writable_names(m.found_imports, used);
     const Names names = plan_names(
         addrs,
         [&](const std::string& address) {
@@ -231,7 +203,7 @@ Written write_module(const Prepared& m, store::FunctionStore& store, const std::
     // names in place of numbers and placeholders: the module as the store holds it, through the readable pass
     std::map<std::string, std::string> texts;
     for (const auto& [address, row] : best) {
-        if (row.candidate.source && !row.candidate.source->empty()) texts[address] = spell(*row.candidate.source, names.all);
+        if (row.candidate.source && !row.candidate.source->empty()) texts[address] = text::replace_identifiers(*row.candidate.source, names.all);
     }
     const std::string stored_header = store.get_text(m.module, m.source_engine, "header");
     translate::l2::Made stored(m.name, stored_header);
@@ -296,7 +268,7 @@ Written write_module(const Prepared& m, store::FunctionStore& store, const std::
 
     std::string header = stored_header;
     if (!header.empty()) {
-        header = spell(header, names.all);
+        header = text::replace_identifiers(header, names.all);
         if (!real.empty()) {   // which module and number each import is
             std::vector<std::pair<std::string, std::string>> by_name;   // (name, symbol), by name
             for (const auto& [symbol, name] : real) by_name.emplace_back(name, symbol);

@@ -1,6 +1,6 @@
-// Tests of cb/formats/xbox/bink.hpp. A "BIKi" file (header: size 1000000, 300 frames, largest 8192, 1280x720 at
+// Tests of formats/xbox/bink.hpp. A "BIKi" file (header: size 1000000, 300 frames, largest 8192, 1280x720 at
 // 30/1, one audio track) is written and its header read; the same file is checked here against recorded answers (testdata/assets/make_asset_goldens). XMA's half of that
-// check is in cb/xna/xact.
+// check is in xna/xact.
 //
 // Behaviour pinned here: a header shorter than its 44 bytes is TruncatedError; the video flags are a number, shown as 0x%08X.
 #include "formats/xbox/bink.hpp"

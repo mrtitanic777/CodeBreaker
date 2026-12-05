@@ -1,4 +1,4 @@
-// Tests of `codebreaker java <tool>` complete (cb/java/tools.hpp) on the transpiler's own test fixtures (src/java/testdata/tools_fixtures: nine
+// Tests of `codebreaker java <tool>` complete (java/tools.hpp) on the transpiler's own test fixtures (src/java/testdata/tools_fixtures: nine
 // classes), against the recorded output of the same commands (testdata/tools/): the text of each tool, with the
 // folders it names replaced by <fixtures> and <out>, and for the trees a tool writes a manifest ("path size sha1") of its files.
 //

@@ -9,7 +9,7 @@
 namespace x = cb::decompile::xenos;
 
 // Notes: the words are unsigned 32-bit; error text and the command line are not part of
-// the module (the command table of cb/app will own a `xenos` command).
+// the module (the command table of app will own a `xenos` command).
 
 namespace {
 

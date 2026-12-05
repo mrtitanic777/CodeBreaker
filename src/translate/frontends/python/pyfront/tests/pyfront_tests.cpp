@@ -4,7 +4,7 @@
 // holds, for each case in order, one line: CPython 3.14's
 // ast.dump(ast.parse(case), include_attributes=True), or for a case CPython rejects
 // "ERROR <lineno> <offset>".  The expected files were made once with CPython as the oracle
-// (native/pyfront/README.md says how); this program checks pyfront against them.
+// (pyfront/README.md says how); this program checks pyfront against them.
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>

@@ -1,5 +1,5 @@
 // cb-unity: alone
-// The POSIX implementation of cb/core/random_file.hpp (pread/pwrite). The descriptor is kept in handle_ as fd + 1, so that
+// The POSIX implementation of core/random_file.hpp (pread/pwrite). The descriptor is kept in handle_ as fd + 1, so that
 // descriptor 0 is not mistaken for "no file".
 #ifndef _WIN32
 

@@ -1,17 +1,25 @@
-// jobs/pool.hpp -- do one thing to many items at once: the one way CodeBreaker runs work side by side.
+// jobs/pool.hpp -- do one thing to many items at once, with the policy: keys, retry-alone, crashed results, as-done, isolated subprocesses.
 //
 //     auto texts = jobs::threads(names, [&](const std::string& n) { return compile_one(n); }, 4);   // results, in the items' order
 //     jobs::as_done(items, build_one, [&](const Item& item, Built& b) { ... });                       // each as it finishes
 //     auto judged = jobs::run(items, judge_one, [](const Item& i) { return i.name; });                // {key: result}, items' order
 //     jobs::Isolated out = jobs::isolated(sweep_items, {.state_path = "sweep.json"});                 // a subprocess each, resumable
 //
+// THE LAYERING: core/parallel.hpp is the primitive (the worker count, ThreadPool, parallel_for / parallel_map: a plain
+// loop where every item runs and the first exception ends it). This is the policy layer on top of it, and its thread
+// loop (detail::run_tasks) IS a cb::parallel::ThreadPool. Use parallel_for / parallel_map for a data-parallel loop over
+// work that does not fail on its own; use this when an item can fail alone and the batch must go on (run: retry alone,
+// `crashed`), when results are wanted as each item ends (as_done), when each item waits on another program (threads), or
+// when an item must be a subprocess of its own (isolated). Neither is for a single dedicated thread (a timeout runner, a
+// process-output reader, a server): that stays a std::thread.
+//
 // How many run at once is the machine's budget (cb::parallel::workers(): CB_JOBS, the `workers` setting) unless `jobs`
 // says. Everything here runs on THREADS of this process; a unit of work that must be isolated from a native fault (an
-// emulator that can take its process down) goes to a worker PROCESS instead -- cb/jobs/workers.hpp -- or, for a long
+// emulator that can take its process down) goes to a worker PROCESS instead -- jobs/workers.hpp -- or, for a long
 // sweep, to `isolated()`, a subprocess per item with a timeout.
 //
 // What the knowledge base is asked on a worker thread is the asker's read: the recording in force on the calling
-// thread (cb/knowledge/reads.hpp) is put in force on every thread the work runs on.
+// thread (knowledge/reads.hpp) is put in force on every thread the work runs on.
 //
 // run(): the items are dealt out to the threads in shares. A work function that throws loses nothing but the item
 // it was on: the items its share had already finished keep their results, that item is retried alone, an item that

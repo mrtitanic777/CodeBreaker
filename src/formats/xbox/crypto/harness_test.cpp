@@ -1,4 +1,4 @@
-// Tests of cb/formats/xbox/crypto/harness.hpp over synthetic test data (byte i = i*29 + (i>>7)*3 + 7, 0x40010 bytes) and the xecrypt test
+// Tests of formats/xbox/crypto/harness.hpp over synthetic test data (byte i = i*29 + (i>>7)*3 + 7, 0x40010 bytes) and the xecrypt test
 // RSA key. The console's own test data is not in the repository, so the known answers do not match and every check of the symmetric
 // ciphers and the digests reports FAILED; the report below is the expected output, line for line, and the values
 // each check computed are the ones the cipher implementations give for the same inputs.

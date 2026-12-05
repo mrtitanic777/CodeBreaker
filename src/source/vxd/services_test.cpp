@@ -1,4 +1,4 @@
-// Tests of cb/source/vxd/services: include files written for a recording harness (testdata/inc_a, inc_dup:
+// Tests of source/vxd/services: include files written for a recording harness (testdata/inc_a, inc_dup:
 // tables in every shape -- a second table of a device, a table with no services, a table with no end marker, names in
 // other cases, a file that is not an .INC) and DDK folder trees built in a temporary directory. The expected answers
 // are the recorded ones; the real DDK's tables (37 devices, VMM's 0..., "Get_System_Time"

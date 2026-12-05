@@ -1,6 +1,6 @@
 // cb-unity: alone
-// The Advanced SIMD data-processing instructions and the NEON/core transfers (decompile/arm32_neon_dp.hpp) of 32-bit ARM: the own core (emulate/arm32_neon_dp.cpp) and the one
-// emulator's adapter (engine/pcode_neon_arm32.cpp) each run random instructions from random registers, ARM and Thumb, and their results are compared with Unicorn's Cortex-A15
+// The Advanced SIMD data-processing instructions and the NEON/core transfers (decompile/arm32_neon_dp.hpp) of 32-bit ARM: the one emulator's adapter
+// (emulate/cpu/pcode_neon_arm32.cpp) runs random instructions from random registers, ARM and Thumb, and its results are compared with Unicorn's Cortex-A15
 // (QEMU's translator: ARMv7-A, VFPv4, Advanced SIMD), register by register: the core registers, the flags, d0-d31 and the floating point status register.
 #include <array>
 #include <bit>
@@ -20,7 +20,6 @@
 #include "decompile/arm_ext.hpp"
 #include "emulate/arm.hpp"
 #include "emulate/cpu/pcode_cpu.hpp"
-#include "emulate/cpu/pcode_cpu_arm.hpp"
 #include "emulate/cpu/pcode_cpu_arm_unicorn.hpp"
 #include "emulate/cpu/pcode_neon_arm32.hpp"
 
@@ -93,38 +92,7 @@ void encode(u32 w, bool thumb, std::uint8_t out[4]) {
     out[3] = static_cast<std::uint8_t>(second >> 8);
 }
 
-// The own core on one instruction.
-bool run_own(const std::uint8_t code[4], bool thumb, const uc::State& in, uc::State& out, std::string& why) {
-    ar::Bus bus(ar::System::Vita);
-    Bytes mem(0x1000);
-    for (unsigned k = 0; k < 4; ++k) mem[k] = code[k];
-    const auto regions = std::make_shared<std::vector<emulate::paged_memory::Region>>();
-    regions->push_back({kVitaCode, mem});
-    bus.set_regions(regions);
-    ar::Cpu cpu(bus);
-    cpu.set_cpsr(0x1F | (in.nzcv & 0xF0000000u));
-    for (unsigned i = 0; i < 13; ++i) cpu.r[i] = in.r[i];
-    cpu.r[13] = 0x20000;
-    cpu.r[14] = 0;
-    for (unsigned i = 0; i < 32; ++i) {
-        cpu.set_vfp_single(2 * i, static_cast<u32>(in.d[i]));
-        cpu.set_vfp_single(2 * i + 1, static_cast<u32>(in.d[i] >> 32));
-    }
-    cpu.set_vfp_status(in.fpscr);
-    cpu.jump_to(kVitaCode | (thumb ? 1u : 0u));
-    if (const std::optional<ar::Fault> fault = cpu.step()) {
-        why = fault->text();
-        return false;
-    }
-    out = in;
-    for (unsigned i = 0; i < 13; ++i) out.r[i] = cpu.r[i];
-    for (unsigned i = 0; i < 32; ++i) out.d[i] = static_cast<u64>(cpu.vfp_single(2 * i)) | static_cast<u64>(cpu.vfp_single(2 * i + 1)) << 32;
-    out.nzcv = cpu.cpsr & 0xF0000000u;
-    out.fpscr = cpu.vfp_status();
-    return true;
-}
-
-// The lane library's version (engine/pcode_neon_arm32.cpp) on the same instruction.
+// The lane library's version (emulate/cpu/pcode_neon_arm32.cpp) on the same instruction.
 void run_engine(const t2::NeonDp& op, const uc::State& in, uc::State& out) {
     emulate::pcode_neon_arm32::Regs regs;
     for (unsigned i = 0; i < 32; ++i) regs.d[i] = in.d[i];
@@ -156,13 +124,13 @@ const char* const kOpNames[] = {
     "Padal", "Cls", "Clz", "Cnt", "Mvn", "Qabs", "Qneg", "CmpZero", "Abs", "Neg", "Swp", "Trn", "Uzp", "Zip", "Movn", "Qmovn", "Qmovun", "Cvt16", "Recpe", "Rsqrte", "CvtIntFloat", "Ext", "Tbl", "DupScalar",
     "MovToScalar", "MovFromScalar", "DupCore", "VFma", "VCvtFx", "VCvtHalf", "VMovPair"};
 
-// The own core against Unicorn on random instructions: the number of instructions run, of differences, of words Unicorn runs that the decoder does not read, and of words the
+// The lane library against Unicorn on random instructions: the number of instructions run, of differences, of words Unicorn runs that the decoder does not read, and of words the
 // decoder reads that Unicorn refuses.
-CB_TEST("emulate.pcode_cpu_arm_neon.the_own_core_matches_unicorn_on_random_instructions", [] {
+CB_TEST("emulate.pcode_cpu_arm_neon.the_lane_library_matches_unicorn_on_random_instructions", [] {
     uc::Unicorn unicorn;
     std::mt19937 rng(20261124);
     const unsigned count = runs_from_env("CB_ARM_NEON_RUNS", 20000);
-    unsigned compared = 0, different = 0, engine_different = 0, undecoded = 0, spurious = 0, unrun = 0;
+    unsigned compared = 0, engine_different = 0, undecoded = 0, spurious = 0;
     std::map<std::string, unsigned> per_op, bad_op;
     std::map<std::string, std::string> sample;
     std::map<std::string, unsigned> missing, refused;
@@ -176,9 +144,8 @@ CB_TEST("emulate.pcode_cpu_arm_neon.the_own_core_matches_unicorn_on_random_instr
         encode(as_thumb, thumb, code);
         uc::State in = random_state(rng);
         const bool vfp_form = op && op->op >= t2::NeonOp::VFma;
-        if (vfp_form) in.fpscr &= 0xF0000000u;   // (the VFP forms run with the control bits clear; the own core keeps no exception flags of the VFP)
-        const u32 fpscr_mask = vfp_form ? 0xF0000000u : 0xFFFFFFFFu;
-        uc::State want, got;
+        if (vfp_form) in.fpscr &= 0xF0000000u;   // (the VFP forms run with the control bits clear)
+        uc::State want;
         std::string why;
         const bool unicorn_ran = uc::run_unicorn(unicorn, code, 4, thumb, in, want, why);
         if (!op) {
@@ -206,11 +173,6 @@ CB_TEST("emulate.pcode_cpu_arm_neon.the_own_core_matches_unicorn_on_random_instr
             if (++refused[name] <= 1) std::printf("    spurious: %s %08X (%s)\n", name.c_str(), as_thumb, why.c_str());
             continue;
         }
-        if (!run_own(code, thumb, in, got, why)) {
-            ++unrun;
-            if (++bad_op["notrun " + name] <= 1) std::printf("    own core did not run: %s %08X %s\n", name.c_str(), as_thumb, why.c_str());
-            continue;
-        }
         ++compared;
         ++per_op[name];
         {
@@ -226,35 +188,24 @@ CB_TEST("emulate.pcode_cpu_arm_neon.the_own_core_matches_unicorn_on_random_instr
                 }
             }
         }
-        const std::string diff = difference(got, want, fpscr_mask);
-        if (!diff.empty()) {
-            ++different;
-            if (++bad_op[name] <= 2) {
-                std::printf("    DIFF %s %08X thumb=%d own/unicorn: %s\n", name.c_str(), as_thumb, thumb ? 1 : 0, diff.substr(0, 400).c_str());
-                std::printf("         in n=%016llX m=%016llX d=%016llX (n,m,d = d%u, d%u, d%u) %s\n", static_cast<unsigned long long>(in.d[op->n & 31]), static_cast<unsigned long long>(in.d[op->m & 31]),
-                            static_cast<unsigned long long>(in.d[op->d & 31]), op->n, op->m, op->d, op->q ? "(+1 each)" : "");
-            }
-        }
     }
-    std::printf("neon own core and lane library vs unicorn: %u compared, own core differing %u, lane library differing %u, %u words unicorn runs that the decoder lacks, %u the decoder reads that unicorn refuses, %u not run, %zu distinct forms\n", compared,
-                different, engine_different, undecoded, spurious, unrun, per_op.size());
+    std::printf("neon lane library vs unicorn: %u compared, differing %u, %u words unicorn runs that the decoder lacks, %u the decoder reads that unicorn refuses, %zu distinct forms\n", compared,
+                engine_different, undecoded, spurious, per_op.size());
     for (const auto& [k, v] : bad_op) std::printf("    differs: %s x%u\n", k.c_str(), v);
-    CB_CHECK_EQ(different, 0u);
     CB_CHECK_EQ(engine_different, 0u);
     CB_CHECK_EQ(spurious, 0u);
-    CB_CHECK_EQ(unrun, 0u);
     for (const auto& [k, v] : missing) std::printf("    undecoded: %s x%u e.g. %s\n", k.c_str(), v, sample[k].c_str());
     CB_CHECK_EQ(undecoded, 0u);
 });
 
-// The adapter and the own core on a program: d0-d31 are loaded from memory, one instruction runs, d0-d31 and the status register are stored; each core's stores are compared
+// The adapter on a program: d0-d31 are loaded from memory, one instruction runs, d0-d31 and the status register are stored; its stores are compared
 // with Unicorn's result for the instruction from the same registers.
-CB_TEST("emulate.pcode_cpu_arm_neon.the_adapter_and_the_own_core_match_unicorn_on_programs", [] {
+CB_TEST("emulate.pcode_cpu_arm_neon.the_adapter_matches_unicorn_on_programs", [] {
     uc::Unicorn unicorn;
     std::mt19937 rng(7161124);
     constexpr u32 kCode = 0x81000000, kData = 0x82000000, kStack = 0x83000000, kReturn = 0x100;
     const unsigned count = runs_from_env("CB_ARM_NEON_PROGRAMS", 3000);
-    unsigned compared = 0, different[2] = {0, 0};
+    unsigned compared = 0, different = 0;
     std::map<std::string, unsigned> shown;
     for (unsigned n = 0; n < count; ++n) {
         const u32 w = random_neon_word(rng);
@@ -305,10 +256,10 @@ CB_TEST("emulate.pcode_cpu_arm_neon.the_adapter_and_the_own_core_match_unicorn_o
         options.return_address = kReturn;
         options.max_steps = 64;
         ++compared;
-        for (int core = 0; core < 2; ++core) {
+        {
             ar::Bus bus(ar::System::Vita);
             bus.set_regions(regions);
-            const ar::RunResult result = core == 1 ? emulate::pcode_cpu::run(bus, kCode | (thumb ? 1u : 0u), options) : ar::run(bus, kCode | (thumb ? 1u : 0u), options);
+            const ar::RunResult result = emulate::pcode_cpu::run(bus, kCode | (thumb ? 1u : 0u), options);
             Bytes after = data;
             for (const auto& [address, value] : bus.memory().changes(1 << 20))
                 if (address >= kData && address - kData < after.size()) after[address - kData] = value;
@@ -322,17 +273,16 @@ CB_TEST("emulate.pcode_cpu_arm_neon.the_adapter_and_the_own_core_match_unicorn_o
             got.r[4] = want.r[4];   // (the status register's copy, not compared as a register)
             uc::State expected = want;
             for (unsigned i = 0; i < 4; ++i) { got.r[i] = want.r[i]; }
-            const std::string diff = result.end == ar::End::Return ? difference(got, expected, core == 0 && op->op >= t2::NeonOp::VFma ? 0xF0000000u : 0xFFFFFFFFu) : "did not return: " + result.exit();
+            const std::string diff = result.end == ar::End::Return ? difference(got, expected) : "did not return: " + result.exit();
             if (!diff.empty()) {
-                ++different[core];
-                if (++shown[std::format("{}{}", core, op->op == t2::NeonOp::Add ? "" : std::to_string(static_cast<unsigned>(op->op)))] <= 1)
-                    std::printf("    DIFF %s %08X thumb=%d: %s\n", core ? "adapter" : "own core", w, thumb ? 1 : 0, diff.substr(0, 300).c_str());
+                ++different;
+                if (++shown[op->op == t2::NeonOp::Add ? std::string() : std::to_string(static_cast<unsigned>(op->op))] <= 1)
+                    std::printf("    DIFF adapter %08X thumb=%d: %s\n", w, thumb ? 1 : 0, diff.substr(0, 300).c_str());
             }
         }
     }
-    std::printf("neon programs vs unicorn: %u compared, own core differing %u, adapter differing %u\n", compared, different[0], different[1]);
-    CB_CHECK_EQ(different[0], 0u);
-    CB_CHECK_EQ(different[1], 0u);
+    std::printf("neon programs vs unicorn: %u compared, adapter differing %u\n", compared, different);
+    CB_CHECK_EQ(different, 0u);
 });
 
 }  // namespace

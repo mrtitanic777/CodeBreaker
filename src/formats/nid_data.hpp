@@ -1,5 +1,5 @@
 // formats/nid_data.hpp -- the consoles' function-ID tables as data: config/nids/<console>.nids, built into the program by CMake
-// (embed_nids.cmake, as config/formats/*.fmt are), read once on first use into a sorted vector and looked up by binary search.
+// (embed.cmake, as config/formats/*.fmt are), read once on first use into a sorted vector and looked up by binary search.
 //
 // A file is text: `#` comments, `[section]` headers, and one row per line, `key name [extra]` (the key is `0xHEX`, or decimal,
 // or -- for the Orbis function table, whose NIDs are base-64 text -- the text itself). Rows are sorted by key; the first of equal keys answers.

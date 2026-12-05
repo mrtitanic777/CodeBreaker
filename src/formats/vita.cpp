@@ -11,6 +11,7 @@
 #include "core/fs.hpp"
 #include "formats/gen/vita.hpp"
 #include "formats/probe.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats::vita {
 
@@ -19,10 +20,6 @@ namespace {
 constexpr std::string_view kReader = "vita";
 constexpr std::uint32_t kPtLoad = 1;
 
-std::uint16_t le16(ByteView d, std::size_t at) { return static_cast<std::uint16_t>(d[at] | d[at + 1] << 8); }
-std::uint32_t le32(ByteView d, std::size_t at) {
-    return static_cast<std::uint32_t>(d[at]) | static_cast<std::uint32_t>(d[at + 1]) << 8 | static_cast<std::uint32_t>(d[at + 2]) << 16 | static_cast<std::uint32_t>(d[at + 3]) << 24;
-}
 void put32(Bytes& b, std::size_t at, std::uint32_t v) {
     for (int i = 0; i < 4; ++i) b[at + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(v >> (8 * i));
 }

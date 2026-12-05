@@ -1,6 +1,6 @@
 // emulate/package.hpp -- emulate: run a piece of the original (or of a rebuild) and record what it did.
 //
-// One runner per kind of code, each returning the one run record (cb/emulate/run.hpp) -- how the run ended, the
+// One runner per kind of code, each returning the one run record (emulate/run.hpp) -- how the run ended, the
 // result registers, the memory it wrote, the calls and device accesses out of it in order, how the stack moved, the
 // registers it had to keep, which of its instructions ran:
 //
@@ -16,10 +16,10 @@
 // PowerPC is a processor Unicorn does not run usefully in this mode, so it is an interpreter of its own, written
 // to give the same record.
 //
-// What a record means for a reconstruction -- two runs compared -- is not here: the lanes in cb/verify turn a record
+// What a record means for a reconstruction -- two runs compared -- is not here: the lanes in verify turn a record
 // into a fingerprint and the comparer compares two.
 //
-// Each platform names the runner of its kind when it registers (the platform registry, cb/platforms). A runner has
+// Each platform names the runner of its kind when it registers (the platform registry, platforms). A runner has
 // its own typed signature -- the tracer takes a module and an address, a console machine a ROM -- so no one type
 // holds them all: this table is the *name* of the runner each kind has, which the registry fills and the tools that
 // list or select by kind read.

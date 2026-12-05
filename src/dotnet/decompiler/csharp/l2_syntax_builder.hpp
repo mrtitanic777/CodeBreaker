@@ -22,6 +22,7 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <set>
@@ -32,7 +33,6 @@
 #include <vector>
 
 #include "core/arena.hpp"
-#include "java/apimap.hpp"
 #include "translate/ir.hpp"
 
 namespace cb::dotnet::decompiler::csharp {
@@ -53,9 +53,17 @@ struct L2File {
     std::string text;
 };
 
+// Java units restated for the C# back end, and the runtime files they use by name ("JavaRt", "JavaCollections" ...).
+struct JavaRestated {
+    std::vector<ir::Node*> units;   // in the arena given
+    std::set<std::string> runtime;
+};
+using JavaRestater = std::function<JavaRestated(Arena& arena, std::span<ir::Node* const> units)>;
+
 struct L2CSharpOptions {
-    // Java's library and its C# templates (config/java/api_maps): Java units are written only with it. It must outlive the program.
-    const cb::java::apimap::Registry* java_registry = nullptr;
+    // Java's library and semantics restated as .NET's: the translator's rule set java (translate/rules/java_csharp: csharp_restater over
+    // the API-mapping registry, config/java/api_maps). Java units are written only with it.
+    JavaRestater restate_java;
     // Where the runtime files (`JavaRt.cs` ...) the rule set asks for are. Reading one that is not there is an IoError.
     std::filesystem::path runtime_dir;
 };
@@ -83,7 +91,7 @@ public:
     ir::ClassDecl* base_of(const ir::ClassDecl& c) const;
     void note(L2Gap gap) { ledger_.push_back(std::move(gap)); }
     // Whether Java units were restated by the rule set (and are written).
-    bool java_rules() const { return options_.java_registry != nullptr; }
+    bool java_rules() const { return static_cast<bool>(options_.restate_java); }
 
 private:
     void index(ir::Node* class_node);

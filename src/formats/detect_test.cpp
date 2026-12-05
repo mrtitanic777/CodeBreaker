@@ -1,4 +1,4 @@
-// Tests of cb/formats/detect.hpp on the real modules in testdata/ and on small made-up files for the magic numbers.
+// Tests of formats/detect.hpp on the real modules in testdata/ and on small made-up files for the magic numbers.
 //
 // Behaviour pinned here: the Bink codec letter in `detail` is shown as the letter when it is printable ASCII and
 // as \xNN otherwise; a corrupt header whose machine field is cut short

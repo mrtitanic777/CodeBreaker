@@ -26,6 +26,7 @@
 #include "translate/rules/c_csharp.hpp"
 #include "translate/rules/python_java.hpp"
 #include "translate/rules/csharp_java.hpp"
+#include "translate/capability.hpp"
 
 namespace cb::translate::translate_file {
 
@@ -480,8 +481,7 @@ Result python_to(const std::string& to, const stdfs::path& input, const stdfs::p
     for (const std::string& r : lowered.runs) driver += "print(json.dumps(attempt(m." + r + ")))\n";
     fs::write_text(module_dir / "driver.py", driver);
     process::ProcessSpec py;
-    const auto python = fs::get_env("CB_PYTHON");
-    py.argv = {python ? *python : std::string("python"), "-I", "-X", "utf8", fs::to_text(module_dir / "driver.py"), fs::to_text(module_dir)};
+    py.argv = {capability::python_command(), "-I", "-X", "utf8", fs::to_text(module_dir / "driver.py"), fs::to_text(module_dir)};
     py.timeout = std::chrono::minutes(2);
     const process::ProcessResult original = process::run(py);
     if (original.exit_code != 0) {

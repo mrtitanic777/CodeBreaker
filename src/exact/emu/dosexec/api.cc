@@ -8,6 +8,10 @@
 
 using namespace cbd;
 
+namespace cbd {
+UcLib UC;   // the table cbd_init was handed
+}  // namespace cbd
+
 namespace {
 struct Result : cbd_result {
     std::string msg;
@@ -22,9 +26,7 @@ extern "C" {
 
 CBD_API int cbd_version(void) { return 1; }
 
-CBD_API int cbd_init(const wchar_t *unicorn_dll, char *err, int errlen) {
-    return load_unicorn(unicorn_dll, err, size_t(errlen)) ? 0 : 1;
-}
+CBD_API void cbd_init(const cbd_unicorn *unicorn) { UC = *unicorn; }
 
 CBD_API void *cbd_fs_new(void) { return new MemFS(); }
 CBD_API void cbd_fs_free(void *fs) { delete static_cast<MemFS *>(fs); }

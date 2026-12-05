@@ -7,7 +7,7 @@
 //
 //   --exe-root the checkout the program belongs to, when --exe is a wrapper (its paths are printed as <root>)
 //   --exe      the program (default: <repo>/build/codebreaker.exe)
-//   --repo     where inputs and cases live (default: the folder above native/, found from the current directory)
+//   --repo     where inputs and cases live (default: the folder holding src/CMakeLists.txt, found from the current directory)
 //   --cases    default <repo>/tests/exe_gate/cases.txt        --golden  default <repo>/tests/exe_gate/golden
 //   --corpus   the corpus files (default: the CB_CORPUS environment variable, else the "corpus" of the work folder that
 //              <repo>/settings.json names: its codebreaker.json, relative to it);
@@ -100,6 +100,18 @@ stdfs::path configured_corpus(const stdfs::path& repo) {
     const nlohmann::json own = read(work / "codebreaker.json");
     if (own.contains("corpus") && own["corpus"].is_string()) return relative_to(work, own["corpus"].get<std::string>());
     return {};
+}
+
+// The settings' Xbox 360 games folder ("xbox360_games"; a relative one is taken against the checkout), empty when none.
+stdfs::path configured_games(const stdfs::path& repo) {
+    nlohmann::json settings;
+    try {
+        if (stdfs::is_regular_file(repo / "settings.json")) settings = nlohmann::json::parse(fs::read_text(repo / "settings.json"));
+    } catch (...) {
+    }
+    if (!settings.is_object() || !settings.contains("xbox360_games") || !settings["xbox360_games"].is_string()) return {};
+    const stdfs::path p = fs::from_text(settings["xbox360_games"].get<std::string>());
+    return (p.is_relative() ? repo / p : p).lexically_normal();
 }
 
 using Vars = std::vector<std::pair<std::string, std::string>>;   // `name = value` lines of the cases file: {name} in words
@@ -558,7 +570,7 @@ int main(int argc, char** argv) {
         if (!env.repo.has_filename()) env.repo = env.repo.parent_path();
         env.cases = cases ? *cases : env.repo / "tests" / "exe_gate" / "cases.txt";
         env.golden = golden ? *golden : env.repo / "tests" / "exe_gate" / "golden";
-        env.scratch = env.repo / "work" / "exe_gate" / ("run-" + std::to_string(_getpid()));   // one gate at a time per process
+        env.scratch = env.repo / "work" / "exe_gate" / ("run-" + std::to_string(fs::process_id()));   // one gate at a time per process
         if (exe) env.exe = *exe;
         else {
             const stdfs::path rel = stdfs::path("build") / "codebreaker.exe";
@@ -574,7 +586,7 @@ int main(int argc, char** argv) {
         else if (const std::string c = env_var("CB_CORPUS"); !c.empty()) env.corpus = c;
         else env.corpus = configured_corpus(env.repo);
         env.have_corpus = stdfs::exists(env.corpus);
-        env.games = env_var("CB_GAMES").empty() ? stdfs::path("C:/Nexia360/Games") : stdfs::path(env_var("CB_GAMES"));
+        env.games = env_var("CB_GAMES").empty() ? configured_games(env.repo) : stdfs::path(env_var("CB_GAMES"));
         env.have_games = stdfs::exists(env.games);
         {   // the files kept outside the repository (tests/kept_outside.txt) that this machine does not have: a case naming one is skipped
             std::ifstream in(env.repo / "tests" / "kept_outside.txt", std::ios::binary);

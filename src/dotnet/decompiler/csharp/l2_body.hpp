@@ -1,5 +1,5 @@
 // dotnet/decompiler/csharp/l2_body.hpp -- a method body as the C# builders read it in stage 14 of docs/design/dotnet.md, "Stages of the port": the
-// ILAst after the transform pipeline lowered into L2 (translate/frontends/cil), each node linked to the instruction it was lowered from.
+// ILAst after the transform pipeline lowered into L2 (dotnet/cil), each node linked to the instruction it was lowered from.
 // For the instruction kinds they read from L2 (ExpressionBuilder::translate_from_l2, StatementBuilder::convert_from_l2) the builders
 // read the instruction's node, its facts (instruction_facts.hpp), instead of the instruction; the instructions stay what the C# syntax
 // tree is annotated with, what an operand is translated through and what a pattern of the builders is matched against, and the ILAst
@@ -33,7 +33,7 @@
 
 #include "core/arena.hpp"
 #include "dotnet/decompiler/csharp/instruction_facts.hpp"
-#include "translate/frontends/cil/cil.hpp"
+#include "dotnet/cil/cil.hpp"
 #include "translate/ir_index.hpp"
 
 namespace cb::dotnet::decompiler::il {
@@ -138,7 +138,7 @@ public:
     std::size_t facts_from_ilast = 0;
 
     cb::Arena arena;
-    translate::frontends::cil::Lowering lowering{arena};
+    dotnet::cil::Lowering lowering{arena};
     // The bodies made, the ones the lowering refused, and how many instructions the builders translated from their L2 node and how many
     // through the ILAst (the fallback), over all of them.
     std::size_t bodies = 0;
@@ -159,7 +159,7 @@ public:
 private:
     template <class T> T checked(T from_l2, T from_ilast, std::source_location where = std::source_location::current());
     std::vector<std::unique_ptr<L2Body>> kept_;
-    translate::frontends::cil::FlatMap<const il::ILFunction*, L2Body*> by_function_;
+    dotnet::cil::FlatMap<const il::ILFunction*, L2Body*> by_function_;
     bool check_ = false;
 };
 
@@ -253,7 +253,7 @@ private:
     ir::Node* lower_new(il::ILInstruction* inst);
 
     L2Lane& lane_;
-    translate::frontends::cil::LiftMap map_;
+    dotnet::cil::LiftMap map_;
     ir::Node* root_ = nullptr;
     il::ILFunction* function_ = nullptr;
     ir::TreeIndex index_{nullptr};

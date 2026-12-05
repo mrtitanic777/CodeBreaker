@@ -351,7 +351,7 @@ Each entry is a problem and the rule it led to.
 **Two sessions collided on one build folder**
 
 - Run one `regress` at a time; use a private copy of the exe.
-- The decompile slots (four lock files, `src/base/parallel.cpp`) are shared by the whole machine, so an install can wait behind
+- The decompile slots (four lock files, `src/base/budget.cpp`) are shared by the whole machine, so an install can wait behind
   other decompiles. Retry; do not kill it.
 
 **A regex named `_LOCAL` in two places; the 16-bit one shadowed the 32-bit one**

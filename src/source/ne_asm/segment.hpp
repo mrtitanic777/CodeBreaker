@@ -96,6 +96,9 @@ struct Dispatch {
 };
 
 using NameOverrides = std::map<std::uint32_t, std::string>;
+// names.json (naming/debug_build's to_json) read back: a segment -> offset -> name table ready for `Seg`'s overrides. ParseError on a
+// document that is not an object of "seg:off" -> name.
+std::map<std::size_t, NameOverrides> parse_overrides(std::string_view names_json);
 
 // One code segment: disassembled, with its functions discovered and its calls resolved.
 class Seg {

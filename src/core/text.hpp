@@ -93,11 +93,30 @@ std::string replace_all(std::string_view s, std::string_view from, std::string_v
 // Replace the first occurrence only.
 std::string replace_first(std::string_view s, std::string_view from, std::string_view to);
 
+// ---- hexadecimal and printable text -------------------------------------------------------------------
+// An integer as hexadecimal digits, no "0x" prefix, zero-padded on the left to at least `width` digits
+// (a value wider than `width` is not cut). `hex` is lower case, `hex_upper` upper case.
+std::string hex(std::uint64_t v, int width = 0);
+std::string hex_upper(std::uint64_t v, int width = 0);
+// A signed value: lower case, no prefix, "-" and the magnitude for a negative ("-1f", never the two's complement).
+std::string signed_hex(std::int64_t v);
+
+// Printable ASCII is 0x20 through 0x7e.
+constexpr bool is_printable(unsigned char c) { return c >= 0x20 && c <= 0x7e; }
+// Is every byte printable ASCII (true for an empty view)?
+bool all_printable(ByteView b);
+// The bytes as text for a dump or a label: each printable ASCII byte as itself, every other byte as `replacement`.
+std::string printable(ByteView b, char replacement = '.');
+std::string printable(std::string_view s, char replacement = '.');
+
 // ---- identifiers --------------------------------------------------------------------------------------
 // Every byte that is not [A-Za-z0-9_] becomes '_'.
 std::string sanitize_identifier(std::string_view s);
 // True for [A-Za-z_][A-Za-z0-9_]*.
 bool is_identifier(std::string_view s);
+// `s` with each identifier that is a key of `names` written as its value. Whole identifiers only: "USER_91" is not
+// replaced inside "XUSER_91", "USER_912" or "0xUSER_91"; `.` and other punctuation end one.
+std::string replace_identifiers(std::string_view s, const std::map<std::string, std::string>& names);
 
 // ---- numbers ------------------------------------------------------------------------------------------
 // Text to integer: the whole text must be the number (no whitespace, no trailing junk), else nullopt. A

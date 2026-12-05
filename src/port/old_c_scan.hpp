@@ -63,7 +63,8 @@ struct Edit {
     friend auto operator<=>(const Edit&, const Edit&) = default;
 };
 // The edits applied from the last offset back, so each one's offsets are those of the text it was found in.
-// Duplicates (the same edit found twice) are applied once when `unique` is set.
+// Duplicates (the same edit found twice) are applied once when `unique` is set. An offset past the text is held to its
+// end, and an edit whose end is before its begin replaces nothing.
 std::string apply_edits(std::string text, std::vector<Edit> edits, bool unique = false);
 
 // A regex whose pattern has a name (or two) in it that only the program tells: `@1@` and `@2@` stand where they go

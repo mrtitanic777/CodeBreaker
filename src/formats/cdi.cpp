@@ -9,6 +9,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "formats/probe.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats::cdi {
 
@@ -16,11 +17,6 @@ namespace {
 
 constexpr std::string_view kReader = "cdi";
 constexpr std::size_t kMaxScan = 256u << 20;   // an image is searched up to this size
-
-std::uint32_t be32(ByteView d, std::size_t at) {
-    return static_cast<std::uint32_t>(d[at]) << 24 | static_cast<std::uint32_t>(d[at + 1]) << 16 | static_cast<std::uint32_t>(d[at + 2]) << 8 | d[at + 3];
-}
-std::uint16_t be16(ByteView d, std::size_t at) { return static_cast<std::uint16_t>(d[at] << 8 | d[at + 1]); }
 
 // The Disc Label: record type 1, "CD-I ", version 1, at the start of a sector.
 bool is_label(ByteView d, std::size_t at) {

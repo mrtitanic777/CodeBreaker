@@ -10,6 +10,7 @@
 #include "core/error.hpp"
 #include "emulate/m68k.hpp"
 #include "emulate/sh2.hpp"
+#include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "emulate/cpu/pcode_cpu.hpp"
 #include "engine/machine_lanes.hpp"
@@ -24,11 +25,7 @@
 namespace cb::formats::detect {
 namespace {
 std::optional<std::vector<Detected>> info_sega32x(const DetectInput& in) {
-    [[maybe_unused]] const ByteView file = in.file;
-    [[maybe_unused]] const ByteView head = in.head;
-    [[maybe_unused]] const ByteView h4 = clamped(head, 0, 4);
-    [[maybe_unused]] const std::uint64_t size = in.size;
-    [[maybe_unused]] const std::string_view name = in.name;
+    [[maybe_unused]] const auto [file, head, h4, size, name] = engine::lane_kit::detect_parts(in);
     {   // a Sega 32X cartridge: a Genesis ROM whose header at $3C0 names the SH-2 programs
         const bool dot_32x = name.size() >= 4 && (name.substr(name.size() - 4) == ".32x" || name.substr(name.size() - 4) == ".32X");
         if (sega32x::is_rom_start(head, dot_32x)) {
@@ -50,11 +47,7 @@ std::optional<std::vector<Detected>> info_sega32x(const DetectInput& in) {
 namespace cb::formats::detect {
 namespace {
 std::optional<std::vector<Detected>> info_saturn(const DetectInput& in) {
-    [[maybe_unused]] const ByteView file = in.file;
-    [[maybe_unused]] const ByteView head = in.head;
-    [[maybe_unused]] const ByteView h4 = clamped(head, 0, 4);
-    [[maybe_unused]] const std::uint64_t size = in.size;
-    [[maybe_unused]] const std::string_view name = in.name;
+    [[maybe_unused]] const auto [file, head, h4, size, name] = engine::lane_kit::detect_parts(in);
     if (saturn::is_disc_start(head)) {   // a Saturn disc: "SEGA SEGASATURN " starts its first sector, which holds IP.BIN's header
         try {
             const saturn::Disc disc = saturn::parse(file);
@@ -76,18 +69,10 @@ namespace vl = verify::lanes;
 namespace sh2 = emulate::sh2;
 
 namespace sh2_lane_detail {
+using lane_kit::fill_byte;
+using lane_kit::at;
 
 constexpr std::uint64_t kSteps = 20000;   // instructions a function may run in a comparison
-constexpr std::size_t kShown = 4000;      // lines kept of what a run did to memory and to the devices
-
-std::uint8_t fill_byte(std::uint64_t i, std::int64_t seed) {
-    return static_cast<std::uint8_t>(((i * 7 + static_cast<std::uint64_t>(seed) * 13) ^ (i >> 3)) & (seed % 2 != 0 ? 0x0F : 0xFF));
-}
-
-std::int64_t at(const vl::State& s, const char* key) {
-    const auto it = s.find(key);
-    return it == s.end() ? 0 : it->second;
-}
 
 vl::State state_of(std::uint32_t a0, std::uint32_t a1, std::uint32_t a2, std::uint32_t a3, std::uint32_t s0, int fill) {
     return {{"a0", a0}, {"a1", a1}, {"a2", a2}, {"a3", a3}, {"s0", s0}, {"fill", fill}};
@@ -154,12 +139,11 @@ vl::Effects outcome(const sh2::RunResult& run, const std::vector<Watched>& watch
     put_word(status, run.sr & sh2::sr::kMask);
     std::vector<std::string> changed;
     for (const Watched& w : watched)
-        for (std::size_t i = 0; i < w.before.size() && changed.size() < kShown; ++i)
-            if (w.before[i] != w.memory[i]) changed.push_back(std::format("{:08x}={:02x}", w.base + i, w.memory[i]));
+        for (std::size_t i = 0; i < w.before.size() && lane_kit::has_room(changed); ++i)
+            if (w.before[i] != w.memory[i]) lane_kit::add_change(changed, std::format("{:08x}={:02x}", w.base + i, w.memory[i]));
     std::vector<std::string> io;
     for (const sh2::BusAccess& x : run.io) {
-        io.push_back(std::format("{} {:x} {:x}", x.text(), x.address, x.value));
-        if (io.size() == kShown) break;
+        if (!lane_kit::add_line(io, std::format("{} {:x} {:x}", x.text(), x.address, x.value))) break;
     }
     return {vl::Effect(run.exit()), vl::Effect(std::move(results)), vl::Effect(std::move(saved)), vl::Effect(std::move(status)),
             vl::Effect(std::move(changed)), vl::Effect(std::move(io))};
@@ -217,14 +201,13 @@ vl::Effects effects_68k(const formats::sega32x::Rom& rom, std::uint32_t entry, c
     put_word(status, run.sr & 0x1F);
     std::vector<std::string> changed;
     const ByteView after = ByteView(bus.memory().data() + kGenesisRam, 0x10000);
-    for (std::size_t i = 0; i < after.size() && changed.size() < kShown; ++i) {
+    for (std::size_t i = 0; i < after.size() && lane_kit::has_room(changed); ++i) {
         const std::uint8_t was = seed != 0 ? fill_byte(i, seed) : 0;
-        if (after[i] != was) changed.push_back(std::format("{:08x}={:02x}", kGenesisRam + i, after[i]));
+        if (after[i] != was) lane_kit::add_change(changed, std::format("{:08x}={:02x}", kGenesisRam + i, after[i]));
     }
     std::vector<std::string> io;
     for (const emulate::m68k::BusAccess& x : run.io) {
-        io.push_back(std::format("{} {:x} {:x}", x.text(), x.address, x.value));
-        if (io.size() == kShown) break;
+        if (!lane_kit::add_line(io, std::format("{} {:x} {:x}", x.text(), x.address, x.value))) break;
     }
     return {vl::Effect(run.exit()), vl::Effect(std::move(results)), vl::Effect(std::move(saved)), vl::Effect(std::move(status)),
             vl::Effect(std::move(changed)), vl::Effect(std::move(io))};

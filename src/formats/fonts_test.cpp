@@ -1,4 +1,4 @@
-// Tests of cb/formats/fonts.hpp on real Windows 95 .FON files (testdata/fonts/): COURE.FON (fixed-pitch, 2.x), 8514SYS.FON
+// Tests of formats/fonts.hpp on real Windows 95 .FON files (testdata/fonts/): COURE.FON (fixed-pitch, 2.x), 8514SYS.FON
 // (proportional), MODERN.FON (a vector font), VGAFIX.FON. The command's output is compared with what `codebreaker fonts ...`
 // printed for the same files (the *.txt goldens: stdout and `exit=N`).
 #include "formats/fonts.hpp"

@@ -1,4 +1,4 @@
-// Tests of cb/symbols/xdk_libraries on code written out as PowerPC words (0x4E800020 is blr, 0x48000001 bl, 0x38600000
+// Tests of symbols/xdk_libraries on code written out as PowerPC words (0x4E800020 is blr, 0x48000001 bl, 0x38600000
 // li r3,0 and so on), so every case reads plainly. The signatures and the matcher were also run on the real XDK
 // libraries (libcMT, XAPOBase, multidisc, oldnames) against the Xbox 360 programs of the corpus.
 //

@@ -93,7 +93,7 @@ std::size_t Frontend::run(const std::vector<stdfs::path>& files, const stdfs::pa
     fs::make_dirs(out_dir);
     const stdfs::path listing = out_dir / "_files.txt";
     std::vector<std::string> names;
-    for (const stdfs::path& f : files) names.push_back(text::replace_all(fs::to_text(stdfs::absolute(f).lexically_normal()), "/", "\\"));   // (as the platform spells a path: the dump names the file so)
+    for (const stdfs::path& f : files) names.push_back(fs::to_text(stdfs::absolute(f).lexically_normal().make_preferred()));   // (as the platform spells a path: the dump names the file so)
     fs::write_text(listing, text::join(names, "\n"));
 
     std::vector<std::string> args = {"--out", fs::to_text(out_dir), "--refs", fs::to_text(*sdk_.reference_dir())};

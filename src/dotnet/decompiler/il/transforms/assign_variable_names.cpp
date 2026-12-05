@@ -1,8 +1,6 @@
 // dotnet/decompiler/il/transforms/assign_variable_names.cpp -- see assign_variable_names.hpp.
 #include "dotnet/decompiler/il/transforms/assign_variable_names.hpp"
 
-#include <windows.h>
-
 #include <algorithm>
 #include <cassert>
 #include <cctype>
@@ -40,12 +38,7 @@ std::u16string w(const std::string& text) { return util::utf16(text); }
 std::string u(const std::u16string& text) { return util::utf8(text); }
 
 // char.ToLower of a UTF-16 code unit (the invariant culture's mapping)
-char16_t to_lower_char(char16_t c) {
-    wchar_t source = static_cast<wchar_t>(c);
-    wchar_t mapped = source;
-    if (LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, &source, 1, &mapped, 1, nullptr, nullptr, 0) != 1) return c;
-    return static_cast<char16_t>(mapped);
-}
+char16_t to_lower_char(char16_t c) { return util::to_lower_invariant(c); }
 
 bool is_upper_char(char16_t c) { return util::get_unicode_category(c) == UnicodeCategory::UppercaseLetter; }
 bool is_lower_char(char16_t c) { return util::get_unicode_category(c) == UnicodeCategory::LowercaseLetter; }

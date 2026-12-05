@@ -11,6 +11,7 @@
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
+#include "exact/emu/native_dosexec.hpp"
 
 namespace {
 
@@ -609,14 +610,10 @@ CB_TEST("port.verify.command", [] {
 
 // ---- the real emulator --------------------------------------------------------------------------------------------------
 
-// The DOS executive, on the Unicorn beside the sources (CB_UNICORN_DLL names another); none where it is not built.
+// The DOS executive, on the Unicorn the program finds (CB_UNICORN_DLL names another).
 std::unique_ptr<v::CbdosRunner> real_emulator() {
-#ifndef _WIN32
-    return nullptr;
-#endif
     v::CbdosRunner::Settings s;
-    const std::optional<std::string> unicorn = cb::fs::get_env("CB_UNICORN_DLL");
-    s.unicorn = unicorn ? cb::fs::from_text(*unicorn) : cb::testing::data_path("third_party/bin/unicorn.dll");
+    s.unicorn = cb::exact::emu::native_dosexec::locate(cb::config::current()).unicorn;
     return v::CbdosRunner::load(s);
 }
 
@@ -636,6 +633,7 @@ CB_TEST("port.verify.cbdos_runs_dos_programs", [] {
 });
 
 CB_TEST("port.verify.cbdos_original_against_a_port_in_cases", [] {
+    CB_WINDOWS_ONLY("its port is cmd.exe");
     const std::unique_ptr<v::CbdosRunner> dos = real_emulator();
     if (!dos) throw cb::testing::Skipped("needs the DOS executive on unicorn.dll");
     cb::fs::ScopedTempDir dir("cb-verify-dos2");

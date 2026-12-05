@@ -1,4 +1,4 @@
-// Tests of cb/formats/xbox/xpr.hpp. A 64x32 DXT1 surface (a recognisable ramp) wrapped in an XPR0
+// Tests of formats/xbox/xpr.hpp. A 64x32 DXT1 surface (a recognisable ramp) wrapped in an XPR0
 // bundle, read back (format, dimensions, pixels), turned into a DDS whose last bytes are the pixels, and an XPR2 header with its two sizes. The same checks are
 // made here, with the recorded expected lines for those bundles (testdata/assets/make_asset_goldens).
 //

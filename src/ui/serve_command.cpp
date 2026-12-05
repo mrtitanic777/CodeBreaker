@@ -136,7 +136,7 @@ int serve_main(const Environment& environment, const cli::Args& args) {
                                                    service_environment.root);
     service::Service service(std::move(service_environment));
     service::ServiceLink link(service, {.local = true});
-    mcp::Server tools(service, link, mcp::standard_services(config, *corpus), mcp::Options{.writes = true});
+    mcp::Server tools(service, link, mcp::standard_services(config, *corpus, environment.program), mcp::Options{.writes = true});
 
     const sfs::path folder = state / "service";
     sfs::create_directories(folder);

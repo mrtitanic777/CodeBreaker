@@ -35,19 +35,7 @@ namespace stdfs = std::filesystem;
 namespace aa = symbols::api_arguments;
 
 std::shared_ptr<base::Corpus> corpus_of(const config::Config& config) {
-    base::FormatProbes probes;
-    probes.lane = [](const stdfs::path& p) -> std::optional<base::Lane> {
-        const std::optional<formats::detect::Lane> l = formats::detect::lane(p);
-        if (!l) return std::nullopt;
-        switch (*l) {
-        case formats::detect::Lane::Pe: return base::Lane::Pe;
-        case formats::detect::Lane::Ne: return base::Lane::Ne;
-        case formats::detect::Lane::Le: return base::Lane::Le;
-        case formats::detect::Lane::Dos: return base::Lane::Dos;
-        }
-        return std::nullopt;
-    };
-    return std::make_shared<base::Corpus>(config.products(), std::move(probes));
+    return std::make_shared<base::Corpus>(config.products(), base::standard_probes());
 }
 
 

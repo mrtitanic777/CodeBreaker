@@ -12,8 +12,7 @@ namespace cb::analyze::strings {
 
 namespace {
 
-bool printable(std::uint8_t c) { return c >= 0x20 && c < 0x7F; }
-bool texty(std::uint8_t c) { return printable(c) || c == 9 || c == 10 || c == 13; }
+bool texty(std::uint8_t c) { return text::is_printable(c) || c == 9 || c == 10 || c == 13; }
 bool is_digit(char c) { return c >= '0' && c <= '9'; }
 
 // The string starting at `start`, if it is one of at least `least` characters: printable bytes, then a zero.
@@ -62,7 +61,7 @@ std::optional<Found> string_in(ByteView data, std::int64_t off, std::int64_t ini
     }
     if (auto a = ascii_at(data, off, least)) {
         // not the tail of a longer one
-        const bool tail = a->size() < 4 && off != 0 && printable(data[static_cast<std::size_t>(off) - 1]);
+        const bool tail = a->size() < 4 && off != 0 && text::is_printable(data[static_cast<std::size_t>(off) - 1]);
         if (!tail) return Found{std::move(*a), Encoding::Ascii};
     }
     return std::nullopt;
@@ -95,7 +94,7 @@ Table build_table(const Image& img, const call_graph::Graph& graph) {
         Va off = 0;
         const Va held = std::min<Va>(s.initialised, static_cast<Va>(d.size()));
         while (off < held) {
-            if (printable(d[static_cast<std::size_t>(off)])) {
+            if (text::is_printable(d[static_cast<std::size_t>(off)])) {
                 std::optional<std::string> text = ascii_at(d, off, img.bits() == 32 ? 5 : 4);
                 int unit = 1;
                 if (!text && img.bits() == 32 && off + 1 < held && d[static_cast<std::size_t>(off) + 1] == 0) {
@@ -108,7 +107,7 @@ Table build_table(const Image& img, const call_graph::Graph& graph) {
                     off = next;
                     continue;
                 }
-                while (off < held && printable(d[static_cast<std::size_t>(off)])) ++off;   // the rest of a run that is not one
+                while (off < held && text::is_printable(d[static_cast<std::size_t>(off)])) ++off;   // the rest of a run that is not one
             }
             ++off;
         }
@@ -190,7 +189,7 @@ std::vector<Piece> assemble(const Stores& stores, std::size_t least) {
         // 8-bit characters
         std::size_t start = 0;
         for (std::size_t k = 0; k <= run.size(); ++k) {
-            if (k == run.size() || !printable(run[k].byte)) {
+            if (k == run.size() || !text::is_printable(run[k].byte)) {
                 std::string text;
                 std::set<int> numbers;
                 for (std::size_t x = start; x < k; ++x) {
@@ -206,7 +205,7 @@ std::vector<Piece> assemble(const Stores& stores, std::size_t least) {
         std::size_t k = 0;
         while (k + 1 < run.size()) {
             std::size_t m = k;
-            while (m + 1 < run.size() && printable(run[m].byte) && run[m + 1].byte == 0) m += 2;
+            while (m + 1 < run.size() && text::is_printable(run[m].byte) && run[m + 1].byte == 0) m += 2;
             if ((m - k) / 2 >= 3) {
                 std::string text;
                 for (std::size_t x = k; x < m; x += 2) text += static_cast<char>(run[x].byte);

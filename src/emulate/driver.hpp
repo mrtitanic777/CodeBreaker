@@ -9,7 +9,7 @@
 // The flat-code counterpart of emulator::Tracer::trace: it takes memory regions and registers where that takes a module file and stack
 // arguments. A call to the system or to another driver (`int 20h`, service, device) is answered with what the input says and recorded with the
 // registers and stack words it was given; port reads and writes are recorded; memory is kept by the 16-bit and 32-bit recorders' own hooks
-// (cb/emulate/native_driver). What a run did is judged in verify/lanes/driver.
+// (emulate/native_driver). What a run did is judged in verify/lanes/driver.
 #pragma once
 
 #include <array>
@@ -81,7 +81,7 @@ struct Environment {
     // Which register a service answers in when it is not EAX (0 eax ... 6 ebp, native_driver's order); empty: every service answers in EAX.
     // Asked once per distinct service in a run. `answers_in_of` makes it from the driver kit's names and the knowledge base's stand-ins.
     native_driver::ServiceResolver resolver;
-    // A new 32-bit x86 engine; empty: cb/core's Unicorn.
+    // A new 32-bit x86 engine; empty: core's Unicorn.
     std::function<std::unique_ptr<core16::Uc>()> open_engine;
 };
 

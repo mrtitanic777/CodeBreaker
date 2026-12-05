@@ -35,7 +35,7 @@
 //
 // Unicorn keeps state per process and cb::emulate serialises every call into it, so threads never use more than about one
 // core. Given a worker launcher (Setting::launcher) the functions are shared out over `jobs` worker PROCESSES of the host
-// program instead (cb/jobs/workers.hpp): each loads the module, runs its share and hands the observations back as a line
+// program instead (jobs/workers.hpp): each loads the module, runs its share and hands the observations back as a line
 // of tokens. The host registers the kind with `register_worker_kinds` at the top of its main.
 #pragma once
 

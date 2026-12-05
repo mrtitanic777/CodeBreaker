@@ -3,25 +3,22 @@
 // IMAGE_EXPORT_DIRECTORY, IMAGE_IMPORT_DESCRIPTOR, IMAGE_OS2_HEADER, IMAGE_VXD_HEADER), copied out of the file's bytes.
 //
 // The hand-written readers (dos.cpp, pe.cpp, ne.cpp, le.cpp) read through the same .fmt descriptions as the engine, so a field
-// both of them place wrongly agrees with itself there. Here every offset comes from the structures Windows' headers declare.
+// both of them place wrongly agrees with itself there. Here every offset comes from the structures Windows' headers declare,
+// written out in winnt_layouts.hpp (which the Windows build checks against winnt.h itself) so that this builds everywhere.
 #include <cstring>
 #include <format>
 #include <optional>
 #include <string>
 #include <type_traits>
 
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
 
 #include "core/error.hpp"
 #include "formats/format_compare_kit.hpp"
+#include "formats/winnt_layouts.hpp"
 
 namespace cb::formats::engine {
+
+using namespace winnt;
 
 namespace {
 
@@ -129,17 +126,17 @@ struct Pe {
 
 std::optional<Pe> read_pe(ByteView data) {
     const auto dos = at<IMAGE_DOS_HEADER>(data, 0);
-    if (!dos || dos->e_magic != IMAGE_DOS_SIGNATURE) return std::nullopt;
+    if (!dos || dos->e_magic != kDosSignature) return std::nullopt;
     Pe p;
     p.nt = static_cast<std::uint32_t>(dos->e_lfanew);
     const auto sig = at<std::uint32_t>(data, p.nt);
     const auto file = at<IMAGE_FILE_HEADER>(data, p.nt + 4);
-    if (!sig || *sig != IMAGE_NT_SIGNATURE || !file) return std::nullopt;
+    if (!sig || *sig != kNtSignature || !file) return std::nullopt;
     p.file = *file;
     const std::uint64_t opt = p.nt + 4 + sizeof(IMAGE_FILE_HEADER);
     const auto magic = at<WORD>(data, opt);
     if (!magic) return std::nullopt;
-    p.plus = *magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC;
+    p.plus = *magic == kNtOptionalHdr64Magic;
     // (an optional header shorter than the structure: the fields the file holds, the rest zeros)
     const std::size_t want = p.plus ? sizeof p.o64 : sizeof p.o32;
     const std::size_t have = static_cast<std::size_t>(std::min<std::uint64_t>({want, p.file.SizeOfOptionalHeader, data.size() > opt ? data.size() - opt : 0}));
@@ -183,7 +180,7 @@ void winnt_pe_optional(Checker& k, const Node& d, const O& o) {
 
 void winnt_pe_exports(Checker& k, const Node& d, ByteView data, const Pe& p) {
     if (p.directories() == 0) return;
-    const IMAGE_DATA_DIRECTORY dir = p.directory(IMAGE_DIRECTORY_ENTRY_EXPORT);
+    const IMAGE_DATA_DIRECTORY dir = p.directory(kDirectoryEntryExport);
     const Node* ex = d.find("exports");
     if (dir.VirtualAddress == 0 || dir.Size == 0) return;
     const auto off = p.offset(dir.VirtualAddress);
@@ -227,14 +224,14 @@ void winnt_pe_exports(Checker& k, const Node& d, ByteView data, const Pe& p) {
 }
 
 void winnt_pe_imports(Checker& k, const Node& d, ByteView data, const Pe& p) {
-    if (p.directories() <= IMAGE_DIRECTORY_ENTRY_IMPORT) return;
-    const IMAGE_DATA_DIRECTORY dir = p.directory(IMAGE_DIRECTORY_ENTRY_IMPORT);
+    if (p.directories() <= kDirectoryEntryImport) return;
+    const IMAGE_DATA_DIRECTORY dir = p.directory(kDirectoryEntryImport);
     if (dir.VirtualAddress == 0) return;
     const auto off = p.offset(dir.VirtualAddress);
     const Node* imports = d.find("imports");
     if (!off || !imports) return;
     const std::uint64_t width = p.plus ? 8 : 4;
-    const std::uint64_t by_ordinal = p.plus ? IMAGE_ORDINAL_FLAG64 : IMAGE_ORDINAL_FLAG32;
+    const std::uint64_t by_ordinal = p.plus ? kOrdinalFlag64 : kOrdinalFlag32;
     for (std::size_t i = 0; i < std::min<std::size_t>(imports->children.size(), 4096); ++i) {
         const auto desc = at<IMAGE_IMPORT_DESCRIPTOR>(data, *off + i * sizeof(IMAGE_IMPORT_DESCRIPTOR));
         if (!desc) break;
@@ -289,7 +286,7 @@ void winnt_pe(Checker& k, const Tree& t, ByteView data) {
     else winnt_pe_optional(k, d, p->o32);
 
     if (const Node* dirs = path(d, "nt.optional.directories")) {
-        const std::size_t n = std::min<std::size_t>({dirs->children.size(), p->directories(), IMAGE_NUMBEROF_DIRECTORY_ENTRIES});
+        const std::size_t n = std::min<std::size_t>({dirs->children.size(), p->directories(), kNumberOfDirectoryEntries});
         for (std::size_t i = 0; i < n; ++i) {
             k.eq(std::format("winnt: directory[{}].rva", i), dirs->children[i].u("rva"), p->directory(i).VirtualAddress);
             k.eq(std::format("winnt: directory[{}].size", i), dirs->children[i].u("size"), p->directory(i).Size);
@@ -302,7 +299,7 @@ void winnt_pe(Checker& k, const Tree& t, ByteView data) {
             const IMAGE_SECTION_HEADER& r = p->sections[i];
             const std::string q = std::format("winnt: section[{}].", i);
             const char* raw = reinterpret_cast<const char*>(r.Name);
-            k.eq_text(q + "name", node_text(s.get("name")), std::string(raw, strnlen(raw, IMAGE_SIZEOF_SHORT_NAME)));
+            k.eq_text(q + "name", node_text(s.get("name")), std::string(raw, strnlen(raw, kSizeOfShortName)));
             k.eq(q + "virtual_size", s.u("virtual_size"), r.Misc.VirtualSize);
             k.eq(q + "virtual_address", s.u("virtual_address"), r.VirtualAddress);
             k.eq(q + "raw_size", s.u("raw_size"), r.SizeOfRawData);

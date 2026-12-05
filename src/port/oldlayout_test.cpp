@@ -8,6 +8,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "core/tools.hpp"
 #include "core/text.hpp"
 
 namespace {
@@ -17,11 +18,12 @@ namespace a16 = cb::port::arith16;
 namespace old = cb::port::oldlayout;
 namespace stdfs = std::filesystem;
 
-const stdfs::path kClangPath = "C:/Program Files/Microsoft Visual Studio/18/Community/VC/Tools/Llvm/x64/bin/clang.exe";
+// Visual Studio's clang (empty where there is none: the tests that need it skip).
+stdfs::path clang_exe() { return cb::tools::visual_studio_llvm("clang").value_or(stdfs::path()); }
 
 stdfs::path data(std::string_view name) { return cb::testing::data_path("port/testdata/oldlayout/" + std::string(name)); }
 
-bool have_clang() { return stdfs::exists(kClangPath); }
+bool have_clang() { return stdfs::exists(clang_exe()); }
 
 old::Splice open(std::uint64_t at, int depth, std::string text) { return {at, false, depth, std::move(text)}; }
 old::Splice close(std::uint64_t at, int depth, std::string text) { return {at, true, depth, std::move(text)}; }
@@ -162,7 +164,7 @@ CB_TEST("port.oldlayout.clang.records_taken_as_bytes", [] {
     if (!have_clang()) throw cb::testing::Skipped("needs clang");
     // prog.c writes (char *)&copy and (char *)&e->e_u, and reads into e: struct expr is kept old; struct plain, only
     // used, and struct sym, only pointed to, are not
-    const std::optional<a16::Tree> tree = a16::dump(kClangPath, "prog.c", data(""));
+    const std::optional<a16::Tree> tree = a16::dump(clang_exe(), "prog.c", data(""));
     CB_CHECK(tree.has_value());
     if (!tree) return;
     CB_CHECK(old::byte_records(*tree) == old::RecordSet{"struct expr"});
@@ -170,7 +172,7 @@ CB_TEST("port.oldlayout.clang.records_taken_as_bytes", [] {
 
 CB_TEST("port.oldlayout.clang.the_program", [] {
     if (!have_clang()) throw cb::testing::Skipped("needs clang");
-    const std::optional<a16::Tree> tree = a16::dump(kClangPath, "prog.c", data(""));
+    const std::optional<a16::Tree> tree = a16::dump(clang_exe(), "prog.c", data(""));
     CB_CHECK(tree.has_value());
     if (!tree) return;
     const std::string text = cb::fs::read_text(data("prog.c"));
@@ -198,7 +200,7 @@ CB_TEST("port.oldlayout.clang.the_program", [] {
 
 CB_TEST("port.oldlayout.clang.nothing_kept_old", [] {
     if (!have_clang()) throw cb::testing::Skipped("needs clang");
-    const std::optional<a16::Tree> tree = a16::dump(kClangPath, "prog.c", data(""));
+    const std::optional<a16::Tree> tree = a16::dump(clang_exe(), "prog.c", data(""));
     CB_CHECK(tree.has_value());
     if (!tree) return;
     const std::string text = cb::fs::read_text(data("prog.c"));
@@ -217,7 +219,7 @@ CB_TEST("port.oldlayout.run", [] {
     cb::base::cache::Cache cache(config);
     const std::vector<std::string> files{"prog.c", "missing.c"};
     const old::PointerParams params{{"take", {true, false}}, {"later", {true}}};
-    const old::Conversions first = old::run(cache, kClangPath, dir.path() / "port", files, params);
+    const old::Conversions first = old::run(cache, clang_exe(), dir.path() / "port", files, params);
     CB_CHECK(first.olds == old::RecordSet{"struct expr"});
     CB_CHECK_EQ(first.found.size(), std::size_t{4});
     CB_CHECK_EQ(first.texts.size(), std::size_t{1});
@@ -228,17 +230,17 @@ CB_TEST("port.oldlayout.run", [] {
     CB_CHECK(first.texts.at("prog.c").find("e->e_sym = dos_ph(lookup(3));") != std::string::npos);
     CB_CHECK(first.texts.at("prog.c").find("uint16_t") == std::string::npos);
     const auto found_before = cache.counts()[std::string(old::kCacheKind)].found;
-    const old::Conversions again = old::run(cache, kClangPath, dir.path() / "port", files, params);
+    const old::Conversions again = old::run(cache, clang_exe(), dir.path() / "port", files, params);
     CB_CHECK(again.texts == first.texts);
     CB_CHECK(again.found == first.found);
     CB_CHECK_EQ(again.refused.size(), first.refused.size());
     CB_CHECK_EQ(cache.counts()[std::string(old::kCacheKind)].found - found_before, std::uint64_t{3});   // (each file's records, prog.c's conversions, missing.c's records)
     // other parameters are another pass; the records are not asked again
-    const old::Conversions other = old::run(cache, kClangPath, dir.path() / "port", files);
+    const old::Conversions other = old::run(cache, clang_exe(), dir.path() / "port", files);
     CB_CHECK_EQ(first.texts.at("prog.c").size() - other.texts.at("prog.c").size(), std::string_view("dos_hp()").size());   // (later(e->e_word): an old-style function's pointer parameter)
     // a program with no record kept old: nothing
     cb::fs::write_text(dir.path() / "port" / "plain.c", "struct q { struct q *n; };\nvoid f(struct q *p) { p->n = 0; }\n");
-    const old::Conversions none = old::run(cache, kClangPath, dir.path() / "port", std::vector<std::string>{"plain.c"});
+    const old::Conversions none = old::run(cache, clang_exe(), dir.path() / "port", std::vector<std::string>{"plain.c"});
     CB_CHECK(none.olds.empty());
     CB_CHECK(none.texts.empty());
 });

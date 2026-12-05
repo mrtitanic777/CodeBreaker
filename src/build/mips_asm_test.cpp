@@ -9,6 +9,7 @@
 #include "core/error.hpp"
 #include "core/testing.hpp"
 #include "decompile/mips.hpp"
+#include "decompile/asm_expr.hpp"
 
 namespace {
 
@@ -22,7 +23,7 @@ public:
     cb::Result<std::int64_t> value(std::string_view expr, const cb::build::Labels& labels, std::int64_t pc) const override {
         try {
             return mips::value(expr, labels, static_cast<std::uint32_t>(pc));
-        } catch (const cb::decompile::z80::UnknownLabel& e) {
+        } catch (const cb::decompile::asm_expr::UnknownLabel& e) {
             return cb::Failure(cb::build::UndefinedSymbolError(e.name()));
         } catch (const cb::ParseError& e) {
             return cb::Failure(e.clone());
@@ -31,7 +32,7 @@ public:
     cb::Result<Bytes> assemble(std::string_view line, std::int64_t pc, const cb::build::Labels& labels) const override {
         try {
             return mips::assemble(line, static_cast<std::uint32_t>(pc), labels);
-        } catch (const cb::decompile::z80::UnknownLabel& e) {
+        } catch (const cb::decompile::asm_expr::UnknownLabel& e) {
             return cb::Failure(cb::build::UndefinedSymbolError(e.name()));
         } catch (const cb::ParseError& e) {
             return cb::Failure(e.clone());

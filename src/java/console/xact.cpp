@@ -10,6 +10,7 @@
 #include "core/io.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 #include "java/console/crlf.hpp"
 #include "java/console/tree.hpp"
 #include "java/textutil.hpp"
@@ -597,17 +598,7 @@ std::vector<std::string> build_music(const stdfs::path& out_dir, const stdfs::pa
 namespace {
 
 // Is there an executable of that name on PATH (with any of PATHEXT's extensions)?
-bool on_path(std::string_view tool) {
-    const std::string path_var = fs::get_env("PATH").value_or("");
-    const std::string ext_var = fs::get_env("PATHEXT").value_or(".COM;.EXE;.BAT;.CMD");
-    std::error_code ec;
-    for (std::string_view dir : text::split(path_var, ';')) {
-        if (dir.empty()) continue;
-        for (std::string_view ext : text::split(ext_var, ';'))
-            if (stdfs::is_regular_file(fs::from_text(dir) / (std::string(tool) + std::string(ext)), ec)) return true;
-    }
-    return false;
-}
+bool on_path(std::string_view tool) { return fs::which(tool).has_value(); }
 
 }  // namespace
 

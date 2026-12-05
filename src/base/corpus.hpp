@@ -62,7 +62,7 @@ struct Products {
 
 // One module of a Windows 1.x boot image, as a standalone executable.
 struct BootModule {
-    std::string name;   // "kernel", "gdi", ...
+    std::string name;   // its file name, "kernel.exe", "display.drv" (a bare module name, "kernel", is listed as kernel.exe)
     Bytes executable;
 };
 
@@ -77,6 +77,10 @@ struct FormatProbes {
     std::function<std::vector<BootModule>(const std::filesystem::path& image, const std::filesystem::path& overlay)>
         boot_image_modules;
 };
+
+// The probes of the real readers (cb::formats): the lane by formats::detect, a boot image's modules by formats::ne (each named for
+// its kind: kernel.exe, display.drv, fonts.fon). What every corpus over real files is made with.
+FormatProbes standard_probes();
 
 // The extensions an LE driver is shipped under: the sweep goes through them and the coverage counts them.
 const std::vector<std::string>& le_module_extensions();

@@ -1,4 +1,4 @@
-// The Windows implementation of cb/core/sys.hpp.
+// The Windows implementation of core/sys.hpp.
 #ifdef _WIN32
 
 #include <windows.h>

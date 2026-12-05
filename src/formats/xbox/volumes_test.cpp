@@ -1,4 +1,4 @@
-// Tests of cb/formats/xbox/volumes.hpp. The expected facts (kinds, labels, where, boot fields, file lists, hashes of what is read) are
+// Tests of formats/xbox/volumes.hpp. The expected facts (kinds, labels, where, boot fields, file lists, hashes of what is read) are
 // the recorded answers for the same inputs: the real Minecraft package from
 // C:/Nexia360/Games when it is there (the test is silent when it is not), the FATX, Heavy Iron and ISO fixtures of formats/testdata, and
 // containers made here from the XDVDFS volume of gdf_test (a plain image, CSO, CCI, a Games-on-Demand package written by god::write_god
@@ -11,6 +11,7 @@
 
 #include <algorithm>
 
+#include "base/config.hpp"
 #include "core/crypto.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -234,7 +235,9 @@ CB_TEST("formats.xbox.volumes.heavy_iron_archives", [] {
 });
 
 CB_TEST("formats.xbox.volumes.the_stfs_package_of_minecraft", [] {
-    const stdfs::path package = testing::require("C:/Nexia360/Games/Minecraft Xbox 360 Edition/584111F70AAAAAAA", "the Minecraft Xbox 360 Edition STFS package");   // (the game is not on every machine)
+    const std::optional<stdfs::path> games = config::xbox360_games(config::current());   // (the game is not on every machine)
+    if (!games) throw testing::Skipped("needs the Xbox 360 games folder (CB_GAMES or the setting xbox360_games)");
+    const stdfs::path package = testing::require(*games / "Minecraft Xbox 360 Edition" / "584111F70AAAAAAA", "the Minecraft Xbox 360 Edition STFS package");
     std::optional<Volumes> found = xbox::volumes::open(package);
     CB_CHECK(found.has_value());
     media::Volume& v = *(*found)[0];

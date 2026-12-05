@@ -198,7 +198,7 @@ std::vector<std::string> hex_lines(ByteView data, std::uint64_t base) {
             if (k > i) hex.push_back(' ');
             hex.push_back(kDigits[data[k] >> 4]);
             hex.push_back(kDigits[data[k] & 15]);
-            shown.push_back(data[k] >= 32 && data[k] < 127 ? static_cast<char>(data[k]) : '.');
+            shown.push_back(cb::text::is_printable(data[k]) ? static_cast<char>(data[k]) : '.');
         }
         hex.resize(std::max<std::size_t>(hex.size(), 47), ' ');
         lines.push_back(std::format("{:08X}  {}  {}", base + i, hex, shown));

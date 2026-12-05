@@ -66,10 +66,8 @@ std::string describe(const store::Best& best);
 
 // ---- names --------------------------------------------------------------------------------------------------------
 
-// {symbol: name} for a module's imports by number that can be written by their real name: the name is a C name found only once, and no
-// function of the module has it (`used`) -- and it is not itself the name of an import by number. (A 32-bit module's are already named in the
-// decompiled text.)
-std::map<std::string, std::string> unique_import_names(const std::map<std::string, std::string>& found, const std::set<std::string>& used);
+// (Which imports by number are written by their real names: symbols::ordinals::writable_names; the text spelled with them:
+// text::replace_identifiers.)
 
 // An import of a PowerPC image: `import<library>_ord_<number>`, the library as the image's own table has it (0 the first).
 struct ConsoleImport {
@@ -85,9 +83,6 @@ std::optional<ConsoleImport> parse_console_import(std::string_view symbol);
 std::map<std::string, std::string> console_import_names(std::span<const std::string> symbols,
                                                          std::span<const std::map<std::string, std::string>> libraries,
                                                          const std::set<std::string>& used);
-
-// `text` with each identifier that is a key of `names` written as its value. Whole identifiers only.
-std::string spell(std::string_view text, const std::map<std::string, std::string>& names);
 
 // The names a module's functions are written with: imports by number by their real names, and an internal function the decompiler left as
 // `sub_...` by the name recovered for it elsewhere (a name it shares with a named function in another module, a runtime library's, or a

@@ -1,5 +1,5 @@
 // cb-unity: alone (file-local names that other files in a batch also use)
-// emulate/cpu/pcode_cpu_allegrex.cpp -- the PSP lane's Allegrex on the one p-code emulator: emulate::allegrex::run's call, on languages/mips32le.sla and the shared run of
+// emulate/cpu/pcode_cpu_allegrex.cpp -- the PSP lane's Allegrex on the one p-code emulator: the run of emulate::allegrex's Bus, on languages/mips32le.sla and the shared run of
 // pcode_cpu_mipsle.cpp. What the run does is the lane's own start (the registers a function is called with) and end (the result's fields).
 #include "emulate/cpu/pcode_cpu_allegrex.hpp"
 
@@ -39,7 +39,5 @@ al::RunResult run(al::Bus& bus, std::uint32_t entry, const al::RunOptions& optio
     result.calls.assign(bus.calls().begin() + static_cast<std::ptrdiff_t>(calls_before), bus.calls().end());
     return result;
 }
-
-al::RunResult call(al::Bus& bus, std::uint32_t entry, const al::RunOptions& options) { return enabled() ? pcode_cpu::run(bus, entry, options) : al::run(bus, entry, options); }
 
 }  // namespace cb::emulate::pcode_cpu

@@ -41,17 +41,7 @@ bool starts_with_digit(std::string_view s) { return !s.empty() && s.front() >= '
 // directory is not searched, as it is by a Windows command prompt: a dotnet.exe that happens to lie in the folder a
 // tool is run from is not the toolchain.)
 std::optional<stdfs::path> find_on_path() {
-    const auto path_var = fs::get_env("PATH");
-    if (!path_var) return std::nullopt;
-    const auto pathext = fs::get_env("PATHEXT").value_or(".COM;.EXE;.BAT;.CMD");
-    for (const std::string_view dir : text::split(*path_var, ';')) {
-        if (dir.empty()) continue;
-        for (const std::string_view ext : text::split(pathext, ';')) {
-            const stdfs::path candidate = fs::from_text(dir) / fs::from_text(std::string("dotnet") + std::string(ext));
-            if (is_file(candidate)) return candidate;
-        }
-    }
-    return std::nullopt;
+    return fs::which("dotnet");
 }
 
 // The names in a folder; empty when it cannot be read.

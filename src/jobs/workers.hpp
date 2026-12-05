@@ -1,6 +1,6 @@
 // jobs/workers.hpp -- worker PROCESSES of the program itself, for work that runs an emulator.
 //
-// Threads are CodeBreaker's default way to run things side by side (cb/core/parallel.hpp). A worker process is for
+// Threads are CodeBreaker's default way to run things side by side (core/parallel.hpp). A worker process is for
 // the work where isolation is the point: Unicorn and the tracer keep state per process (the TCG code buffer, the
 // callback slots), so on threads two emulations corrupt each other, and a guest that crashes the host must take only
 // its own process with it. That work (the gate's shares, the judge's items, one module of a build) is handed to child
@@ -19,7 +19,7 @@
 // the worker reads them and writes its answer to one. Their text is a line of tokens (`TokenWriter`/`TokenReader`):
 // integers as they are, text and bytes as hex, so no encoding can change a result.
 //
-// The launcher puts each child in a Job Object (cb/core/process.hpp): a timeout, or this program's exit, ends exactly
+// The launcher puts each child in a Job Object (core/process.hpp): a timeout, or this program's exit, ends exactly
 // the worker and what it started. A worker that crashes is a non-zero exit code here, not an exception, and its
 // siblings are unaffected.
 #pragma once

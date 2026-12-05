@@ -451,7 +451,7 @@ const std::vector<Entry>& BundleVolume::files() {
     std::vector<Entry> out;
     for (std::size_t k = 0; k < modules_.size(); ++k) {
         Entry e;
-        e.path = e.short_name = modules_[k].first + ".EXE";
+        e.path = e.short_name = ne::boot_module_file_name(modules_[k].second);   // (read() finds it again by the name before the extension)
         e.size = built(k).size();
         e.start = modules_[k].second.ne_offset();
         out.push_back(std::move(e));

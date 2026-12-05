@@ -1,4 +1,4 @@
-// Tests of the `media` command (cb/formats/media.hpp's `command`) against what `codebreaker media ...` printed and wrote for the same
+// Tests of the `media` command (formats/media.hpp's `command`) against what `codebreaker media ...` printed and wrote for the same
 // images (testdata/media_cmd/*: the listing text with `exit=N`, and a manifest of each folder it
 // extracted).
 #include <string>
@@ -39,7 +39,7 @@ CB_TEST("formats.media_command.extract_writes_the_same_files", [] {
     CB_CHECK_EQ(testing::tree_manifest(dir.path() / "out"), media_cmd_golden("built_extract_manifest.txt"));
     CB_CHECK_EQ(extract("iso9660/mini_setup.iso", {"Hello*", "*.cab", "--plain"}), "2 files written to " + out_folder + "\nexit=0\n");
     CB_CHECK_EQ(testing::tree_manifest(dir.path() / "out"), media_cmd_golden("mini_extract_manifest.txt"));
-    CB_CHECK_EQ(extract("media/alone.bin", {}), "11 files written to " + out_folder + "\nexit=0\n");
+    CB_CHECK_EQ(extract("media/alone.bin", {}), "12 files written to " + out_folder + "\nexit=0\n");
     CB_CHECK_EQ(testing::tree_manifest(dir.path() / "out"), media_cmd_golden("alone_extract_manifest.txt"));
 });
 

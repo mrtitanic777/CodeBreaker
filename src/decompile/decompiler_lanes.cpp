@@ -34,6 +34,7 @@
 #include "symbols/c_library.hpp"
 #include "symbols/cpp_classes.hpp"
 #include "symbols/dos_interrupts.hpp"
+#include "symbols/ordinals.hpp"
 #include "translate/backends/cpp17_tree/native.hpp"
 #include "translate/l2.hpp"
 
@@ -295,7 +296,9 @@ NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::fil
     if (check_on) {
         std::uint64_t h = 1469598103934665603ull;
         for (const char c : out.text) h = (h ^ static_cast<unsigned char>(c)) * 1099511628211ull;
-        key = std::format("{:016x}-{}-{}-v2", h, out.text.size(), x86 ? "x86" : "x64");
+        std::uint64_t compiler_hash = 1469598103934665603ull;   // (and the compiler that reads it: another Visual Studio or clang judges the same text differently)
+        for (const char c : cpp_check::compiler_identity(x86)) compiler_hash = (compiler_hash ^ static_cast<unsigned char>(c)) * 1099511628211ull;
+        key = std::format("{:016x}-{}-{}-{:08x}-v3", h, out.text.size(), x86 ? "x86" : "x64", static_cast<std::uint32_t>(compiler_hash ^ (compiler_hash >> 32)));
         const std::filesystem::path cached = work / ("tiers-" + key + ".txt");
         if (std::filesystem::exists(cached) && !fs::get_env("CB_CPP_CHECK_KEEP")) {   // (a study of the reasons reads the program again)
             const std::string listed = fs::read_text(cached);
@@ -317,7 +320,7 @@ NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::fil
             const std::size_t c_header_lines = out.c_spans.empty() ? 0 : out.c_spans.front().first - 1;
             const std::vector<cpp_check::Part> parts = lanes_parts(out.spans), c_parts = lanes_parts(out.c_spans);
             cpp_check::Verdict cv, cc;
-            std::thread other;
+            std::thread other;   // (one side thread, not a pool: the C++ check and the companion check overlap, and the caller joins it)
             if (!out.c_spans.empty())   // (the companion is read at the same time as the C++)
                 other = std::thread([&] { cc = c_parts.empty() ? cpp_check::check(out.c_text, x86, work, true) : cpp_check::check_parts(out.c_text, c_header_lines, c_parts, x86, work, true); });
             cv = parts.empty() ? cpp_check::check(out.text, x86, work) : cpp_check::check_parts(out.text, header_lines, parts, x86, work);
@@ -871,6 +874,12 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
         texts = std::move(r.texts);
         order = std::move(r.order);
         total = r.description->names.size();
+        // imports by number by their real names (KERNEL_19 -> GlobalUnlock), from the exporting module's own tables, where the name is free:
+        // as the source form writes them (source/module_writer)
+        std::set<std::string> used;
+        for (const auto& [va, name] : r.description->names) used.insert(name);
+        const std::map<std::string, std::string> real = symbols::ordinals::writable_names(r.description->import_names, used);
+        for (auto& [name, body] : texts) body = text::replace_identifiers(body, real);
     } else if (kind == Lane::Pe && formats::pe::Image::open(module).header().machine == kMachineX86 && [&] {
                    // a 32-bit C++ program (the classes its run-time type information names): its class model as L2, written by the C++17 back end
                    if (fs::get_env("CB_CPP_TEXT").value_or("") == "1") return false;

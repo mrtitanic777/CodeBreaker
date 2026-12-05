@@ -18,6 +18,7 @@
 #include <sstream>
 
 #include "core/fs.hpp"
+#include "core/tools.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "emulate/cpu/pcode_ops_x86.hpp"
@@ -29,7 +30,11 @@ namespace vec = cb::translate::cpp17tree::native::vec;
 
 namespace {
 
-const char* const kVcvars = "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\VC\\Auxiliary\\Build\\vcvarsall.bat";
+// Visual Studio's vcvarsall.bat (beside the vcvars64.bat the locator finds): empty where there is no Visual Studio.
+stdfs::path vcvarsall() {
+    const auto vcvars64 = tools::vcvars64();
+    return vcvars64 ? vcvars64->parent_path() / "vcvarsall.bat" : stdfs::path();
+}
 
 std::string hex_of(const std::vector<std::uint8_t>& bytes) {
     std::string out;
@@ -60,7 +65,7 @@ struct Case {
 
 CB_TEST("engine.native_vector.each_instruction_does_what_the_emulator_does", [] {
     CB_WINDOWS_ONLY("it runs Visual C++ and the probe program");
-    cb::testing::require(kVcvars, "Visual C++");
+    cb::testing::require(vcvarsall(), "Visual C++");
     const auto& table = emulate::pcode_ops_x86::table();
     std::mt19937_64 rng(20261129);
     std::vector<Case> cases;
@@ -115,7 +120,7 @@ CB_TEST("engine.native_vector.each_instruction_does_what_the_emulator_does", [] 
     fs::ScopedTempDir dir("cb-native-vector");
     const stdfs::path cpp = dir.path() / "probe.cpp", exe = dir.path() / "probe.exe", out = dir.path() / "out.txt";
     fs::write_text(cpp, source);
-    const std::string command = std::string("cmd /c \"\"") + kVcvars + "\" x64 >nul 2>&1 && cl /nologo /std:c++17 /EHsc /MD /w /Od /Fe:\"" + fs::to_text(exe) + "\" /Fo:\"" + fs::to_text(dir.path()) +
+    const std::string command = std::string("cmd /c \"\"") + fs::to_text(vcvarsall()) + "\" x64 >nul 2>&1 && cl /nologo /std:c++17 /EHsc /MD /w /Od /Fe:\"" + fs::to_text(exe) + "\" /Fo:\"" + fs::to_text(dir.path()) +
                                 "\\\\\" \"" + fs::to_text(cpp) + "\" > \"" + fs::to_text(dir.path() / "cl.log") + "\" 2>&1\"";
     std::system(command.c_str());
     if (!stdfs::exists(exe)) std::cout << fs::read_text(dir.path() / "cl.log") << "\n";
@@ -172,7 +177,7 @@ CB_TEST("engine.native_vector.each_instruction_does_what_the_emulator_does", [] 
 // mantissa with the integer bit), and one converted back is the double.
 CB_TEST("engine.native_vector.an_extended_number_is_the_x87s", [] {
     CB_WINDOWS_ONLY("it runs Visual C++ and the probe program");
-    cb::testing::require(kVcvars, "Visual C++");
+    cb::testing::require(vcvarsall(), "Visual C++");
     const std::vector<double> values = {0.0, 1.0, -2.5, 3.141592653589793, 1e300, -1e-300, 5e-324, 1e-310, 123456789.125, 0.1};
     std::string source = "#include <cstddef>\n#include <cstdint>\n#include <cstdio>\n#include <cstring>\n#include <type_traits>\n" + vec::support();
     source += "int main() {\n    const unsigned long long bits[] = {";
@@ -185,7 +190,7 @@ CB_TEST("engine.native_vector.an_extended_number_is_the_x87s", [] {
     fs::ScopedTempDir dir("cb-native-vector-x87");
     const stdfs::path cpp = dir.path() / "probe.cpp", exe = dir.path() / "probe.exe", out = dir.path() / "out.txt";
     fs::write_text(cpp, source);
-    const std::string command = std::string("cmd /c \"\"") + kVcvars + "\" x64 >nul 2>&1 && cl /nologo /std:c++17 /EHsc /MD /w /Od /Fe:\"" + fs::to_text(exe) + "\" /Fo:\"" + fs::to_text(dir.path()) +
+    const std::string command = std::string("cmd /c \"\"") + fs::to_text(vcvarsall()) + "\" x64 >nul 2>&1 && cl /nologo /std:c++17 /EHsc /MD /w /Od /Fe:\"" + fs::to_text(exe) + "\" /Fo:\"" + fs::to_text(dir.path()) +
                                 "\\\\\" \"" + fs::to_text(cpp) + "\" > \"" + fs::to_text(dir.path() / "cl.log") + "\" 2>&1\"";
     std::system(command.c_str());
     CB_CHECK(stdfs::exists(exe));

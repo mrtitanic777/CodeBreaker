@@ -15,6 +15,7 @@
 #include "dotnet/decompiler/ilspycmd/ilspycmd_program.hpp"
 #include "dotnet/decompiler/ilspycmd/metadata_table_dumper.hpp"
 #include "dotnet/decompiler/ilspycmd/types_parser.hpp"
+#include "dotnet/decompiler/metadata/universal_assembly_resolver.hpp"
 #include "dotnet/decompiler/util/dotnet_path.hpp"
 
 namespace cb::dotnet::decompiler::ilspycmd {
@@ -23,6 +24,13 @@ namespace {
 std::filesystem::path testdata(std::string_view relative) { return testing::data_path(std::string("dotnet/testdata/") + std::string(relative)); }
 
 std::string input_path() { return fs::to_text(testdata("inputs/Sample.dll")); }
+
+// A case that decompiles resolves the framework's assemblies as ilspycmd does, from the installed .NET runtime: Sample.dll is
+// net9.0, so without a .NET 9 runtime (the one the goldens resolved against) it is not run.
+void need_dotnet_runtime() {
+    if (!metadata::DotNetCorePathFinder::has_shared_runtime(9))
+        throw testing::Skipped("needs the .NET 9 runtime (the framework assemblies ilspycmd resolved Sample.dll's references against)");
+}
 
 std::string replace_all(std::string text, const std::string& from, const std::string& to) {
     if (from.empty()) return text;
@@ -65,6 +73,10 @@ std::string current_directory_text() { return util::path::native_text(std::files
 std::string render(const RunResult& r) {
     std::string text = "exit=" + std::to_string(r.exit_code) + "\r\n--stdout--\r\n" + r.out + "--stderr--\r\n" + r.err;
     text = replace_all(text, input_path(), "{INPUT}");
+#ifndef _WIN32
+    // (the goldens are the Windows tool's, which joins a relative path to the current directory with a backslash)
+    text = replace_all(text, current_directory_text() + "/", current_directory_text() + "\\");
+#endif
     return replace_all(text, current_directory_text(), "{CWD}");
 }
 
@@ -144,6 +156,7 @@ CB_TEST("dotnet.decompiler.ilspycmd.dump_table_names", [] {
 // ---- a type, a member, the whole module ---------------------------------------------------------------------------------
 
 CB_TEST("dotnet.decompiler.ilspycmd.type", [] {
+    need_dotnet_runtime();
     check_cases({{"type_circle", {"-t", "Sample.Circle", "{INPUT}"}},
                  {"type_simple_name", {"-t", "circle", "{INPUT}"}},
                  {"type_nested", {"-t", "Sample.Box`1+Nested`1", "{INPUT}"}},
@@ -152,6 +165,7 @@ CB_TEST("dotnet.decompiler.ilspycmd.type", [] {
 });
 
 CB_TEST("dotnet.decompiler.ilspycmd.member", [] {
+    need_dotnet_runtime();
     check_cases({{"member_token", {"-m", "0x06000001", "{INPUT}"}},
                  {"member_docid", {"-m", "M:Sample.Circle.get_Radius", "{INPUT}"}},
                  {"member_bad_token", {"-m", "0xZZ", "{INPUT}"}},
@@ -162,6 +176,7 @@ CB_TEST("dotnet.decompiler.ilspycmd.member", [] {
 });
 
 CB_TEST("dotnet.decompiler.ilspycmd.decompile_module", [] {
+    need_dotnet_runtime();
     check_cases({{"decompile_all", {"{INPUT}"}}, {"decompile_csharp7", {"-lv", "CSharp7", "{INPUT}"}}});
 });
 
@@ -226,6 +241,7 @@ CB_TEST("dotnet.decompiler.ilspycmd.settings_file", [] {
 // ---- output directory ---------------------------------------------------------------------------------------------------
 
 CB_TEST("dotnet.decompiler.ilspycmd.output_directory", [] {
+    need_dotnet_runtime();
     fs::ScopedTempDir dir("ilspycmd");
     const std::string out_dir = fs::to_text(dir.path() / "out");   // made by the tool
     const RunResult list = run({"-l", "c", "-o", out_dir, "{INPUT}"});

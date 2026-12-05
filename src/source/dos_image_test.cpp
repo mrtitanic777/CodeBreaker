@@ -1,4 +1,4 @@
-// Tests of cb/source/dos_image: small real-mode programs written byte by byte (a .COM file with a call, an MZ program with a
+// Tests of source/dos_image: small real-mode programs written byte by byte (a .COM file with a call, an MZ program with a
 // relocated segment word, a program too long for one segment) and what source each becomes.
 //
 // Design notes (class Writer):

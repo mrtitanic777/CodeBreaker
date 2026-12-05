@@ -1,4 +1,4 @@
-// Tests of cb/port/asm16: reading assembler source (lines, operands, segments, the old assembler's listing), the C program's
+// Tests of port/asm16: reading assembler source (lines, operands, segments, the old assembler's listing), the C program's
 // types, the kinds of the registers (join, merge), and whole modules ported -- the text emitted, compared with the checked-in
 // golden (testdata/asm16/golden, read before it was kept).
 // cb-unity: alone

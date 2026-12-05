@@ -1,4 +1,4 @@
-// Tests of the `knowledge` command over the knowledge store (cb/knowledge/show.hpp's `command`, store.hpp's `environment`): the output
+// Tests of the `knowledge` command over the knowledge store (knowledge/show.hpp's `command`, store.hpp's `environment`): the output
 // against the recorded output of `codebreaker knowledge ...` over the same authored files (testdata/commands/*.txt, made in a fresh
 // state folder; the database's path, which is the one line that cannot agree, and the time a piece was made are left out).
 #include <string>

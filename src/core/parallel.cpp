@@ -41,7 +41,9 @@ bool throttle(int cores, bool below_normal) {
     return ok;
 }
 
-ThreadPool::ThreadPool(std::size_t threads) {
+ThreadPool::ThreadPool(std::size_t threads) : ThreadPool(threads, {}) {}
+
+ThreadPool::ThreadPool(std::size_t threads, std::function<void()> on_start) : on_start_(std::move(on_start)) {
     if (threads == 0) threads = static_cast<std::size_t>(workers());
     threads_.reserve(threads);
     for (std::size_t i = 0; i < threads; ++i) threads_.emplace_back([this] { run(); });
@@ -65,6 +67,7 @@ void ThreadPool::enqueue(std::function<void()> task) {
 }
 
 void ThreadPool::run() {
+    if (on_start_) on_start_();
     while (true) {
         std::function<void()> task;
         {

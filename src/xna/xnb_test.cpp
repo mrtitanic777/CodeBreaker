@@ -1,4 +1,4 @@
-// Tests of the XNB converter (cb/xna/xnb.hpp). testdata/xnb/ holds an .xnb of each kind the converter handles (made by a script that
+// Tests of the XNB converter (xna/xnb.hpp). testdata/xnb/ holds an .xnb of each kind the converter handles (made by a script that
 // writes them as XNA's content pipeline lays them out: a texture in both byte orders, DXT1 in both word orders, a format that is not
 // converted, a sprite font, PCM sounds for the PC and for the console, a type the converter only lists, two real Xbox 360 effects taken from
 // games' content, junk and an empty file) and the recorded result for each: its record (python_records.json), the

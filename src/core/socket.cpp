@@ -1,5 +1,5 @@
 // cb-unity: alone
-// core/socket.cpp -- cb/core/socket.hpp over Winsock or BSD sockets. The two differ in a handful of names and types, which
+// core/socket.cpp -- core/socket.hpp over Winsock or BSD sockets. The two differ in a handful of names and types, which
 // the shim below spells once; the rest is shared.
 #include "core/socket.hpp"
 

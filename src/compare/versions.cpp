@@ -11,6 +11,7 @@
 #include "compare/versions_internal.hpp"
 #include "core/capstone_api.hpp"
 #include "core/fs.hpp"
+#include "core/log.hpp"
 #include "core/text.hpp"
 #include "decompile/describe.hpp"
 #include "formats/detect.hpp"
@@ -397,13 +398,19 @@ Side load_pe(const std::filesystem::path& path) {
                 break;
             }
         }
-        if (!found) throw FormatError("versions", static_cast<std::uint64_t>(va), "a function that is in no code section");
+        if (!found) {   // one odd function does not end the comparison: it is left out, counted, and said
+            side.skip(std::format("{:x}", va), "in no code section");
+            continue;
+        }
         const std::int64_t from = va - base, to = std::min<std::int64_t>(hi - base, static_cast<std::int64_t>(data.size()));
         const ByteView body = to > from ? data.subspan(static_cast<std::size_t>(from), static_cast<std::size_t>(to - from)) : ByteView{};
         const bool named = sp.name && !sp.name->empty() && !sp.name->starts_with("Ord");
         side.add(make_function(32, std::format("{:x}", va), named ? *sp.name : std::format("sub_{:06X}", va - low), named, body_of(versions_decode(32, body, va), va, hi), va, hi,
                                around));
     }
+    if (!side.skipped().empty())
+        log::warn(std::format("versions: {}: {} function(s) in no code section were left out of the comparison (first at {})", path.filename().string(),
+                              side.skipped().size(), side.skipped().front().first));
     side.finish();
     return side;
 }

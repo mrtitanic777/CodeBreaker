@@ -10,6 +10,7 @@
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "formats/probe.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats::dreamcast {
 
@@ -21,10 +22,6 @@ constexpr std::size_t kRawHeader = 16;
 constexpr std::array<std::uint8_t, 12> kSync = {0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0};
 constexpr std::size_t kSlice = 32;                        // the unit the scramble shuffles
 constexpr std::size_t kChunk = 2048 * 1024;               // and the chunk it shuffles within
-
-std::uint32_t le32(ByteView b, std::size_t at) {
-    return static_cast<std::uint32_t>(b[at + 3]) << 24 | static_cast<std::uint32_t>(b[at + 2]) << 16 | static_cast<std::uint32_t>(b[at + 1]) << 8 | b[at];
-}
 
 bool raw_sync(ByteView d) { return d.size() >= kSync.size() && std::memcmp(d.data(), kSync.data(), kSync.size()) == 0; }
 bool has_id(ByteView d, std::size_t at) { return d.size() >= at + kHardwareId.size() && std::memcmp(d.data() + at, kHardwareId.data(), kHardwareId.size()) == 0; }

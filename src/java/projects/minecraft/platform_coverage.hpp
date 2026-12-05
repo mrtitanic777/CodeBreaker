@@ -5,7 +5,7 @@
 // then classifies each one against two sources of truth:
 //
 //   * the emitted STUB header      (`GL11.h`, `Keyboard.h`, ... in the output)   -> a NO-OP placeholder
-//   * the hand-written REFERENCE   (`docs/platform/reference/*.reference.{h,cpp}`) -> the REAL implementation already
+//   * the hand-written REFERENCE   (`config/java/platform/reference/*.reference.{h,cpp}`) -> the REAL implementation already
 //     written for the Alpha port (GL->D3D9 emulator, XACT audio, XInput, XNet socket, ...)
 //
 // and emits `PLATFORM_COVERAGE.md`: per subsystem, every symbol the game needs with its status --

@@ -10,6 +10,7 @@
 
 #include "exact/real_projects.hpp"
 #include "exact/run.hpp"
+#include "invert/draft_model.hpp"
 
 using namespace cb;
 using namespace cb::exact;
@@ -19,7 +20,7 @@ namespace {
 struct Surrounding {
     fs::ScopedTempDir state{"exact-command-state"};
     fs::ScopedEnv state_env{"CB_STATE", fs::to_text(state.path())};
-    command::Environment environment{.config = config::Config::load(config::current().main_checkout())};
+    command::Environment environment{.config = config::Config::load(config::current().main_checkout()), .inverse_model = invert::draft_model::inverse_model_named};
 };
 
 std::vector<std::string> words(std::initializer_list<const char*> list) { return {list.begin(), list.end()}; }
@@ -83,7 +84,7 @@ CB_TEST("exact.command.proof", [] {
     Surrounding s;
     std::optional<fs::ScopedEnv> state_env;
     if (kept && !kept->empty()) state_env.emplace("CB_STATE", *kept);
-    command::Environment environment{.config = config::Config::load(config::current().main_checkout())};
+    command::Environment environment{.config = config::Config::load(config::current().main_checkout()), .inverse_model = invert::draft_model::inverse_model_named};
     const auto started = std::chrono::steady_clock::now();
     const int code = command::run(args, kept && !kept->empty() ? environment : s.environment);
     std::cout << "exit " << code << ", " << std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count() << " s\n";

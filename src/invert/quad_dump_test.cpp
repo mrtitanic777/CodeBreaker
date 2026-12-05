@@ -1,4 +1,4 @@
-// Tests of cb/invert/quad_dump.hpp on a real Lattice C 2.12 quad file (testdata/FXU.Q, the compiler's output for the
+// Tests of invert/quad_dump.hpp on a real Lattice C 2.12 quad file (testdata/FXU.Q, the compiler's output for the
 // oracle program FXU.C) and on small constructed files for the framing rules and damaged input.
 //
 // A record whose head promises more payload than the file holds is reported (and the walk stops); a file shorter than the

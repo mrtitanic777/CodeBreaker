@@ -1,26 +1,16 @@
 // dotnet/decompiler/humanizer/vocabulary.cpp -- see vocabulary.hpp.
 #include "dotnet/decompiler/humanizer/vocabulary.hpp"
 
-#include <windows.h>
-
 #include "dotnet/decompiler/util/char_info.hpp"
 
 namespace cb::dotnet::decompiler::humanizer {
 
 namespace {
 
-// char.ToUpper / char.ToLower (the invariant culture's mapping of one UTF-16 code unit)
-char16_t map_case(char16_t c, DWORD flag) {
-    wchar_t mapped = static_cast<wchar_t>(c);
-    wchar_t source = static_cast<wchar_t>(c);
-    if (LCMapStringEx(LOCALE_NAME_INVARIANT, flag, &source, 1, &mapped, 1, nullptr, nullptr, 0) != 1) return c;
-    return static_cast<char16_t>(mapped);
-}
-
 // the text, lower-cased
 std::string to_lower(const std::string& text) {
     std::u16string utf16 = util::utf16(text);
-    for (char16_t& c : utf16) c = map_case(c, LCMAP_LOWERCASE);
+    for (char16_t& c : utf16) c = util::to_lower_invariant(c);
     return util::utf8(utf16);
 }
 
@@ -32,7 +22,7 @@ std::string match_upper_case(const std::string& word, const std::string& replace
     if (word16.empty() || replacement16.empty()) return replacement;
     if (util::get_unicode_category(word16[0]) == util::UnicodeCategory::UppercaseLetter &&
         util::get_unicode_category(replacement16[0]) == util::UnicodeCategory::LowercaseLetter) {
-        replacement16[0] = map_case(replacement16[0], LCMAP_UPPERCASE);
+        replacement16[0] = util::to_upper_invariant(replacement16[0]);
         return util::utf8(replacement16);
     }
     return replacement;

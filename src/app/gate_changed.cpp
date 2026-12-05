@@ -292,7 +292,7 @@ Selection select(const std::vector<std::string>& changed) {
             if (owned.contains(owner)) s.areas.insert(owner);
             else all(path);
         } else {
-            all(path);   // tools/, src/CMakeLists.txt, third_party, tests/exe_gate/in, tests/fixtures, any other native/ folder
+            all(path);   // tools/, src/CMakeLists.txt, third_party, tests/exe_gate/in, tests/fixtures, any other folder
         }
     }
     return s;

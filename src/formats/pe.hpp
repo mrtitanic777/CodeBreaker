@@ -12,6 +12,7 @@
 // they sit, how long they are); this file decides what a damaged one means (an answer, or an error).
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -64,6 +65,7 @@ struct OptionalHeader {
     Version os_version, image_version, subsystem_version;
     std::uint32_t image_size = 0, headers_size = 0, checksum = 0;
     std::uint16_t subsystem = 0, dll_characteristics = 0;
+    std::uint64_t stack_reserve = 0;   // SizeOfStackReserve (4 bytes in PE32, 8 in PE32+)
 };
 
 // An entry of the export directory as the loader sees it (zero rvas dropped).
@@ -246,6 +248,27 @@ private:
 const char* machine_label(std::uint16_t machine);
 // "native", "GUI", "console", "OS/2", "POSIX", "Windows CE GUI", "EFI application", "Xbox"; nullptr when not named.
 const char* subsystem_label(std::uint32_t subsystem);
+
+
+// ---- a look at the headers of a file that may be only its beginning --------------------------------------------------------
+// What a classifier needs from an MZ file's PE headers without parsing the image: where "PE\0\0" sits and the few header fields
+// that say what the image is. `probe` reads only the DOS header's e_lfanew, the signature, the file header and the optional header's
+// first 0x48 bytes, so a prefix of the file will do (a field past the end of `file` is 0). Nothing here throws.
+struct Probe {
+    std::uint32_t pe_offset = 0;   // e_lfanew
+    std::uint16_t machine = 0, n_sections = 0, opt_size = 0, characteristics = 0, magic = 0, dll_characteristics = 0;
+    bool is_dll() const { return (characteristics & 0x2000) != 0; }
+    bool is_plus() const { return magic == 0x20B; }
+    bool app_container() const { return (dll_characteristics & 0x1000) != 0; }
+    // Where the section table starts, and where it ends when it lists `max_sections` entries at most.
+    std::uint64_t section_table_at() const { return std::uint64_t{pe_offset} + 24 + opt_size; }
+    std::uint64_t section_table_end(unsigned max_sections = 0xFFFF) const { return section_table_at() + 40ull * std::min<unsigned>(n_sections, max_sections); }
+};
+// nullopt unless `file` starts with "MZ", holds the 0x40-byte DOS header, and "PE\0\0" is where e_lfanew says.
+std::optional<Probe> probe(ByteView file);
+// The end of the sections' raw data: the largest raw_ptr + raw_size of the first `max_sections` section headers that lie inside
+// `file` (0 for none). `file` may be a prefix that holds the section table (`Probe::section_table_end`).
+std::uint64_t raw_extent(ByteView file, const Probe& probe, unsigned max_sections = 0xFFFF);
 
 // Whether the file is a .NET assembly (a CLR runtime header in data directory 14); false for anything unreadable.
 // Maps the file instead of reading it, so a big file costs nothing.

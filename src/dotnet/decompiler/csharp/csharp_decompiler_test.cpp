@@ -79,6 +79,10 @@ DecompilerSettings ilspycmd_settings() {
 // writes for each (`ilspycmd -o`; testdata/golden/real_assemblies.txt, recorded by testdata/real_assemblies.ps1): the SHA-256 of the
 // C# and its line count. The references resolve from this machine's .NET install as ilspycmd's resolver finds them.
 CB_TEST("dotnet.decompiler.csharp.real_assemblies_match_ilspycmd", [] {
+    // (their references resolve, as ilspycmd's do, against the installed .NET runtime)
+    // (three of them are net9.0: without a .NET 9 runtime their references resolve elsewhere than they did for ilspycmd)
+    if (!cb::dotnet::decompiler::metadata::DotNetCorePathFinder::has_shared_runtime(9))
+        throw cb::testing::Skipped("needs the .NET 9 runtime (the framework assemblies ilspycmd resolved their references against)");
     const std::filesystem::path testdata = cb::testing::data_path("dotnet/testdata");
     std::istringstream golden(fs::read_text(testdata / "golden" / "real_assemblies.txt"));
     std::size_t compared = 0;

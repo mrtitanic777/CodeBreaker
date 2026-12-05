@@ -96,72 +96,16 @@ Bytes hash_parts(cb::crypto::Hasher::Algorithm algorithm, PartSpan parts) {
     return h.finish();
 }
 
-Bytes hmac_parts(cb::crypto::Hasher::Algorithm algorithm, ByteView key, PartSpan parts) {
-    constexpr std::size_t kBlock = 64;   // both MD5 and SHA-1
-    Bytes k(key.begin(), key.end());
-    if (k.size() > kBlock) {
-        cb::crypto::Hasher h(algorithm);
-        h.update(key);
-        k = h.finish();
-    }
-    k.resize(kBlock, 0);
-    Bytes inner(kBlock), outer(kBlock);
-    for (std::size_t i = 0; i < kBlock; ++i) {
-        inner[i] = k[i] ^ 0x36;
-        outer[i] = k[i] ^ 0x5C;
-    }
-    cb::crypto::Hasher in(algorithm);
-    in.update(inner);
-    for (ByteView p : parts) in.update(p);
-    const Bytes digest = in.finish();
-    cb::crypto::Hasher out(algorithm);
-    out.update(outer);
-    out.update(digest);
-    return out.finish();
-}
-
 }  // namespace
 
 Bytes md5(PartSpan parts) { return hash_parts(cb::crypto::Hasher::Algorithm::Md5, parts); }
 Bytes sha(PartSpan parts) { return hash_parts(cb::crypto::Hasher::Algorithm::Sha1, parts); }
-Bytes hmac_md5(ByteView key, PartSpan parts) { return hmac_parts(cb::crypto::Hasher::Algorithm::Md5, key, parts); }
-Bytes hmac_sha(ByteView key, PartSpan parts) { return hmac_parts(cb::crypto::Hasher::Algorithm::Sha1, key, parts); }
+Bytes hmac_md5(ByteView key, PartSpan parts) { return cb::crypto::hmac(cb::crypto::Hasher::Algorithm::Md5, key, parts); }
+Bytes hmac_sha(ByteView key, PartSpan parts) { return cb::crypto::hmac(cb::crypto::Hasher::Algorithm::Sha1, key, parts); }
 
 // ---- RC4 ---------------------------------------------------------------------------------------------------------
 
-Rc4::Rc4(ByteView key) {
-    if (key.empty() || key.size() > 256) usage(std::format("an RC4 key is 1 to 256 bytes, not {}", key.size()));
-    for (State* st : {&enc_, &dec_}) {
-        for (int i = 0; i < 256; ++i) st->s[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(i);
-        std::uint8_t j = 0;
-        for (std::size_t i = 0; i < 256; ++i) {
-            j = static_cast<std::uint8_t>(j + st->s[i] + key[i % key.size()]);
-            std::swap(st->s[i], st->s[j]);
-        }
-    }
-}
-
-Bytes Rc4::run(State& st, ByteView data) {
-    Bytes out(data.size());
-    std::uint8_t s[256];   // the state in locals: the compiler keeps i, j and the table in registers and cache
-    std::memcpy(s, st.s.data(), 256);
-    std::uint8_t i = st.i, j = st.j;
-    const std::uint8_t* in = data.data();
-    std::uint8_t* o = out.data();
-    for (std::size_t k = 0, n = data.size(); k < n; ++k) {
-        i = static_cast<std::uint8_t>(i + 1);
-        const std::uint8_t si = s[i];
-        j = static_cast<std::uint8_t>(j + si);
-        const std::uint8_t sj = s[j];
-        s[i] = sj;
-        s[j] = si;
-        o[k] = in[k] ^ s[static_cast<std::uint8_t>(si + sj)];
-    }
-    std::memcpy(st.s.data(), s, 256);
-    st.i = i;
-    st.j = j;
-    return out;
-}
+Rc4::Rc4(ByteView key) : enc_(key), dec_(key) {}
 
 Bytes rc4(ByteView key, ByteView data) { return Rc4(key).encrypt(data); }
 

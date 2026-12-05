@@ -25,7 +25,7 @@
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
-#include "port/csource.hpp"
+#include "port/c_source.hpp"
 #include "port/mend.hpp"
 #include "port/old_c_passes.hpp"
 
@@ -239,7 +239,7 @@ std::string run_text_pass(const std::string& op, const Program& p, const Json& a
 // What changed between two texts, as the dump records it: the lines that differ (same number of lines), or the whole
 // text. Small, and a person can read it.
 Json delta_of(const std::string& before, const std::string& after) {
-    const std::vector<std::string> b = csource::split_lines(before), a = csource::split_lines(after);
+    const std::vector<std::string> b = pre_ansi::split_lines(before), a = pre_ansi::split_lines(after);
     if (a.size() != b.size())
         return Json{{"text", after}};
     Json lines = Json::array();
@@ -435,16 +435,16 @@ void run_cases(const Json& program, Spent& spent) {
             check_notes(what + " " + file, notes_of(notes), notes_of(want.at("notes")));
         } else if (op == "call_at") {
             const std::string file = c.at("file");
-            const std::vector<std::string> lines = csource::split_lines(p.out.at(file));
-            std::optional<csource::CallAt> got;
+            const std::vector<std::string> lines = pre_ansi::split_lines(p.out.at(file));
+            std::optional<pre_ansi::CallAt> got;
             spent.timed("call_at",
-                        [&] { got = csource::call_at(lines.at(c.at("line").get<std::size_t>() - 1), c.at("col")); });
+                        [&] { got = pre_ansi::call_at(lines.at(c.at("line").get<std::size_t>() - 1), c.at("col")); });
             if (want.is_null()) {
                 expect(!got, std::format("{} {}:{}:{}: a call where none", what, file, c.at("line").dump(),
                                          c.at("col").dump()));
             } else {
                 expect(got && got->function == want.at(0) && got->index == want.at(1).get<std::size_t>() &&
-                           got->span.start == want.at(2).at(0).get<std::size_t>() &&
+                           got->span.begin == want.at(2).at(0).get<std::size_t>() &&
                            got->span.end == want.at(2).at(1).get<std::size_t>(),
                        std::format("{} {}:{}:{}: call differs", what, file, c.at("line").dump(), c.at("col").dump()));
             }

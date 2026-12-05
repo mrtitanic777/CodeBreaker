@@ -13,6 +13,7 @@
 #include "core/json.hpp"
 #include "core/testing.hpp"
 #include "translate/l2.hpp"
+#include "translate/rules/java_csharp.hpp"
 
 namespace {
 
@@ -72,7 +73,7 @@ void l2cs_check_java(const std::string& name) {
     std::vector<ir::Node*> units;
     for (const cb::Json& doc : docs) units.push_back(cb::translate::l2::from_json(arena, doc));
     dcs::L2CSharpOptions options;
-    options.java_registry = &l2cs_registry();
+    options.restate_java = cb::translate::rules::java_csharp::csharp_restater(l2cs_registry());
     options.runtime_dir = cb::testing::data_path("../config/translate/dotnet/runtime");
     dcs::L2CSharpProgram p(units, options);
     std::string text, ledger;

@@ -72,10 +72,7 @@ int unicorn_register(Reg r) {
 // A Unicorn engine for one run, as a Machine. Single-threaded, like every emulator instance.
 class Engine : public Machine {
   public:
-    Engine() { uc::check(uc::api().uc_open(UC_ARCH_X86, UC_MODE_16, &engine_), "uc_open"); }
-    ~Engine() override {
-        if (engine_ != nullptr) uc::api().uc_close(engine_);
-    }
+    Engine() = default;
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
 
@@ -104,7 +101,8 @@ class Engine : public Machine {
     void stop() override { uc::check(uc::api().uc_emu_stop(engine_), "uc_emu_stop"); }
 
   private:
-    uc_engine* engine_ = nullptr;
+    uc::Handle handle_{UC_ARCH_X86, UC_MODE_16};   // (opened and closed under the library lock)
+    uc_engine* engine_ = handle_.get();
 };
 
 // A file descriptor: the console and stdin, or a file of the host kept in memory.

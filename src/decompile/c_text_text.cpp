@@ -40,8 +40,6 @@ std::set<std::string> ct_typedef_names(std::string_view header) {
     return names;
 }
 
-std::string ct_hex(std::int64_t v) { return std::format("{:x}", v); }
-
 }  // namespace
 
 std::span<const std::string_view> cflags() { return kCtCFlags; }
@@ -347,7 +345,7 @@ std::vector<std::string> struct_decls(const std::vector<StructNote>& structs, st
         std::int64_t at = 0;
         for (const core16::StructField& f : layout.fields) {
             if (f.offset < at || f.offset + f.bytes > layout.size) continue;   // (overlapping or outside: left as bytes)
-            if (f.offset > at) body.push_back("uint1 _pad_" + ct_hex(at) + "[" + std::to_string(f.offset - at) + "];");
+            if (f.offset > at) body.push_back("uint1 _pad_" + text::signed_hex(at) + "[" + std::to_string(f.offset - at) + "];");
             const std::size_t stars_at = f.type.find_last_not_of("*^") + 1;   // the type's word, then its stars
             std::string base = f.type.substr(0, stars_at);
             const std::string stars = f.type.substr(stars_at);
@@ -357,10 +355,10 @@ std::vector<std::string> struct_decls(const std::vector<StructNote>& structs, st
                 base = whole_width ? "xunknown" + std::to_string(f.bytes) : "xunknown1";
             std::string pointer;
             for (const char c : stars) pointer += (c == '^') ? " __far *" : " *";
-            body.push_back(base + pointer + " f_" + ct_hex(f.offset) + ";");
+            body.push_back(base + pointer + " f_" + text::signed_hex(f.offset) + ";");
             at = f.offset + f.bytes;
         }
-        if (layout.size > at) body.push_back("uint1 _pad_" + ct_hex(at) + "[" + std::to_string(layout.size - at) + "];");
+        if (layout.size > at) body.push_back("uint1 _pad_" + text::signed_hex(at) + "[" + std::to_string(layout.size - at) + "];");
         out.push_back(std::string(far16 ? "_Packed " : "") + "struct " + name + " { " + text::join(body, " ") + " };");
     }
     return out;

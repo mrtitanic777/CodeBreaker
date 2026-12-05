@@ -18,6 +18,7 @@
 #include "source/dialect.hpp"
 #include "source/risc_source.hpp"
 #include "verify/stage_timer.hpp"
+#include "formats/read.hpp"
 
 namespace cb::source::mips_elf_writer {
 
@@ -38,9 +39,7 @@ constexpr unsigned kRounds = 4;              // how many times what the code poi
 constexpr unsigned kFunctionReach = 400;     // how many instructions a function is looked at for before it is called data
 constexpr std::uint32_t kPointerMin = 0x100; // a word below this is a number, not an address
 
-std::uint32_t le32(ByteView b, std::size_t at) {
-    return static_cast<std::uint32_t>(b[at]) | static_cast<std::uint32_t>(b[at + 1]) << 8 | static_cast<std::uint32_t>(b[at + 2]) << 16 | static_cast<std::uint32_t>(b[at + 3]) << 24;
-}
+using cb::formats::le32;
 
 bool printable(std::uint8_t b) { return b >= 32 && b < 127 && b != '"' && b != '\\'; }
 std::string hex8(std::uint32_t v) { return std::format("0x{:08X}", v); }

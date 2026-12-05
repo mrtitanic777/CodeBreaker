@@ -3,7 +3,7 @@
 //
 //     Tracer tracer(Environment{.resolve = [&](std::string_view name) { return corpus.resolve(name); }});
 //     Trace t = tracer.trace("lz32.dll", FuncSelector{std::uint64_t{0x1234}}, options);
-//     t.record.path, t.record.calls, t.record.mem_writes ...  what the hooks saw (cb/emulate/native_trace)
+//     t.record.path, t.record.calls, t.record.mem_writes ...  what the hooks saw (emulate/native_trace)
 //     t.exit, t.ret, t.esp_delta, t.saved_regs                  how it ended and what it left
 //     Run run = record(std::make_shared<const Trace>(std::move(t)));   // the one run record the judge compares
 //
@@ -77,8 +77,7 @@ struct Environment {
     // How the headers declare a Windows function, by its own name without its library; none when the headers have none. Optional: without
     // it no import gives anything back through a pointer.
     std::function<std::optional<symbols::prototypes::Prototype>(std::string_view)> prototype;
-    // A new 32-bit x86 engine. Optional: the default is cb/core's Unicorn. A host whose recorder was pointed at another copy of the library
-    // (emulate/tracer's use_libraries) makes its engines from that copy.
+    // A new 32-bit x86 engine. Optional: the default is core's Unicorn.
     std::function<std::unique_ptr<core16::Uc>()> open_engine;
 };
 

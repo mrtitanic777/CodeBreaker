@@ -9,7 +9,7 @@
 // it was reached. A program that does not come back identical leaves all of its functions unverified, with where it
 // first differs.
 //
-// What writes and rebuilds the program, and its tools, are the platform's packager (cb/platforms/dos.hpp describes
+// What writes and rebuilds the program, and its tools, are the platform's packager (platforms/dos.hpp describes
 // the platform; the writer and the tools' paths belong to the source and build layers), given to the lane as a
 // `Writer` and a `Tools` function. A `Kind` (kind.hpp).
 #pragma once

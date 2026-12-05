@@ -7,17 +7,18 @@
 
 #include "base/ctext.hpp"
 #include "core/text.hpp"
-#include "port/csource.hpp"
+#include "port/c_source.hpp"
+#include "port/old_c_scan.hpp"
 
 namespace cb::port {
 
 using base::ctext::blank;
-using csource::CallAt;
-using csource::FunctionSpan;
-using csource::name_regex;
-using csource::SourceIndex;
-using csource::Span;
-using csource::TagSet;
+using pre_ansi::CallAt;
+using pre_ansi::NamedDefinition;
+using pre_ansi::name_regex;
+using pre_ansi::SourceIndex;
+using pre_ansi::Span;
+using pre_ansi::TagSet;
 
 namespace {
 
@@ -234,11 +235,11 @@ std::string narrow_type(std::string_view type, bool int16) {
     static const Regex short_word(R"(\bshort(?:\s+int)?\b)");
     static const Regex unsigned_word(R"(\bunsigned(?!\s+(?:char|long|short))(?:\s+int)?\b)");
     static const Regex int_word(R"((?<!unsigned )(?<!signed )\bint\b)");
-    std::vector<csource::Edit> edits;
+    std::vector<pre_ansi::Edit> edits;
     const auto substitute = [&](const Regex& rx, std::string_view replacement) {
         rx.for_each_match(type, [&](const RegexMatch& m) {
-            const bool overlaps = std::any_of(edits.begin(), edits.end(), [&](const csource::Edit& e) {
-                return m.start() < e.end && e.start < m.end();
+            const bool overlaps = std::any_of(edits.begin(), edits.end(), [&](const pre_ansi::Edit& e) {
+                return m.start() < e.end && e.begin < m.end();
             });
             if (!overlaps)
                 edits.push_back({m.start(), m.end(), std::string(replacement)});
@@ -255,7 +256,7 @@ std::string narrow_type(std::string_view type, bool int16) {
         substitute(unsigned_word, "uint16_t");
         substitute(int_word, "int16_t");
     }
-    return csource::apply_edits(type, std::move(edits));
+    return pre_ansi::apply_edits(std::string(type), std::move(edits));
 }
 
 // ---- one round ----------------------------------------------------------------------------------------
@@ -285,7 +286,7 @@ private:
     Sources& out_;
     const Rules& rules_;
     bool changed_ = false;
-    csource::StructMembers mem_;
+    pre_ansi::StructMembers mem_;
     TagSet tags_;
     std::optional<std::string> all_code_; // every file's code as one text: once a round
     std::map<std::string, std::set<std::string, std::less<>>> visible_;
@@ -297,7 +298,7 @@ private:
     const SourceIndex& index_of(const std::string& file);
     const std::string& all_code();
     const std::set<std::string, std::less<>>& visible(const std::string& file);
-    const FunctionSpan* enclosing(const std::string& file, std::size_t ln);
+    const NamedDefinition* enclosing(const std::string& file, std::size_t ln);
     Function* function(std::string_view name);
     std::optional<std::string> g(const Ctx& c, std::string_view name) const;
     bool any_file_matches(const Regex& rx);
@@ -356,7 +357,7 @@ const std::set<std::string, std::less<>>& Mender::visible(const std::string& fil
     return it->second;
 }
 
-const FunctionSpan* Mender::enclosing(const std::string& file, std::size_t ln) {
+const NamedDefinition* Mender::enclosing(const std::string& file, std::size_t ln) {
     return index_of(file).enclosing(ln);
 }
 
@@ -422,9 +423,9 @@ Flow Mender::argtype(Ctx& c) {
     std::string& l = c.line;
     const Diag& d = c.diag;
 
-    std::optional<CallAt> at = csource::call_at(l, c.col);
+    std::optional<CallAt> at = pre_ansi::call_at(l, c.col);
     if (const auto fname = g(c, "fn"); truthy(fname)) { // (gcc names the function and the argument)
-        const auto spans = csource::call_args(l, *fname, true);
+        const auto spans = pre_ansi::call_args(l, *fname, true);
         const auto n = text::parse_int<long>(g(c, "n").value_or(""));
         if (spans && n && *n >= 1 && static_cast<std::size_t>(*n - 1) < spans->size()) {
             at = CallAt{*fname, static_cast<std::size_t>(*n - 1), (*spans)[static_cast<std::size_t>(*n - 1)]};
@@ -433,11 +434,11 @@ Flow Mender::argtype(Ctx& c) {
     Function* fn = at ? function(at->function) : nullptr;
     if (at && (has(d.text + g(c, "how").value_or(""), "pointer from integer") || has(d.text, "integer to pointer"))) {
         // (a word of 16 bits laid over two bytes, *(int *)&s->sa, given as a pointer: it holds a handle; the pointer)
-        const std::string piece = slice(l, at->span.start, at->span.end);
+        const std::string piece = slice(l, at->span.begin, at->span.end);
         const std::string arg = strip(piece);
         if (integer_pointer_word.match(arg)) {
             const std::string lead = leading_space(piece);
-            l = head(l, at->span.start) + lead + "dos_hp(" + arg + ")" + from(l, at->span.end);
+            l = head(l, at->span.begin) + lead + "dos_hp(" + arg + ")" + from(l, at->span.end);
             note(st_.mended,
                  "a word of two bytes given as a pointer (a pointer kept there in two bytes): the handle it holds, the "
                  "pointer",
@@ -455,24 +456,24 @@ Flow Mender::argtype(Ctx& c) {
         }
     }
     if (!fn && at && want) { // (a parameter of the C library's: what it takes)
-        std::string t = const_word.replace_all(csource::ctype(want->named("to").value_or(""), tags()),
+        std::string t = const_word.replace_all(pre_ansi::ctype(want->named("to").value_or(""), tags()),
                                                ""); // (the variable is written too)
         if (library_own.test(t)) {                  // (the library's own name for it: what it is)
             for (const std::string& x : d.notes) {
                 if (!has(x, "aka"))
                     continue;
                 if (const auto aka = expected_aka.search(x))
-                    t = csource::ctype(aka->group(1), tags());
+                    t = pre_ansi::ctype(aka->group(1), tags());
                 break;
             }
         }
-        const std::string arg = strip(slice(l, at->span.start, at->span.end));
+        const std::string arg = strip(slice(l, at->span.begin, at->span.end));
         std::optional<std::string> v;
         if (const auto m = variable_path.full_match(arg))
             v = std::string(m->group(1));
         if (v && (st_.functions.contains(*v) || st_.asm_protos.contains(*v) || has(t, "(*)")))
             v.reset(); // (a function, or a function's pointer: a cast)
-        const FunctionSpan* fn_here = enclosing(c.file, c.ln);
+        const NamedDefinition* fn_here = enclosing(c.file, c.ln);
         if (v) {
             const Regex pointer_declared = name_regex(R"(\*\s*@@\s*[;,)=\[])", *v);
             if (!any_file_matches(pointer_declared) || (fn_here && index_of(c.file).declares_local(*fn_here, *v))) {
@@ -488,7 +489,7 @@ Flow Mender::argtype(Ctx& c) {
                 st_.retyped[key] = t;
                 st_.decl_rules.push_back(
                     {R"((?m)^(\s*(?:static\s+|extern\s+|register\s+)?)(?:const\s+)?(?:u?int16_t|int|unsigned|char|void|u?int32_t)\s*\*\s*)" +
-                         csource::regex_escape(name) + R"(\s*;)",
+                         pre_ansi::regex_quote(name) + R"(\s*;)",
                      "$1" + t + (t.ends_with('*') ? "" : " ") + name + ";", std::nullopt});
                 note(st_.mended,
                      "variable or member given to the C library as its type (the recovered source had it loosely "
@@ -497,7 +498,7 @@ Flow Mender::argtype(Ctx& c) {
                 changed_ = true;
             }
         } else if (!cast_prefix().match(arg)) {
-            l = head(l, at->span.start) + (slice(l, at->span.start, at->span.start + 1) == " " ? " " : "") + "(" + t +
+            l = head(l, at->span.begin) + (slice(l, at->span.begin, at->span.begin + 1) == " " ? " " : "") + "(" + t +
                 ")" + arg + from(l, at->span.end);
             note(st_.mended, "argument of another type than the C library's parameter: a cast",
                  std::format("{}:{} ({})", c.file, c.ln, at->function));
@@ -509,7 +510,7 @@ Flow Mender::argtype(Ctx& c) {
         return Flow::Done;
     const std::string n = fn->params[at->index].name;
     const std::string decl = fn->params[at->index].type;
-    const std::size_t a = at->span.start, b = at->span.end;
+    const std::size_t a = at->span.begin, b = at->span.end;
     const std::string arg = strip(slice(l, a, b));
     if (arg.starts_with("(intptr_t)") || arg.ends_with("!= 0"))
         return Flow::Done; // (mended already)
@@ -553,7 +554,7 @@ Flow Mender::argtype(Ctx& c) {
         if (double_star_end.search(given_t))
             return Flow::Done; // (a pointer's place: an intptr_t's, the same 8 bytes)
         const auto v_ = address_of.full_match(arg);
-        const FunctionSpan* fn_at = enclosing(c.file, c.ln);
+        const NamedDefinition* fn_at = enclosing(c.file, c.ln);
         if (v_ && fn_at && int_pointer.full_match(strip(given_t)) &&
             index_of(c.file).declares_local(*fn_at, v_->group(1))) {
             st_.local_retypes[{c.file, fn_at->name, std::string(v_->group(1))}] =
@@ -578,7 +579,7 @@ Flow Mender::argtype(Ctx& c) {
         std::string as_ptr_pattern = R"(\*\s*@@\b|\b@@\s*(?:\[|->)|\b(?:@LIBC@)\s*\(\s*@@\s*[,)])";
         std::string libc;
         for (const std::string& name : st_.libc)
-            libc += (libc.empty() ? "" : "|") + csource::regex_escape(name);
+            libc += (libc.empty() ? "" : "|") + pre_ansi::regex_quote(name);
         // (with no library function named there is no such use to look for)
         if (libc.empty())
             as_ptr_pattern = R"(\*\s*@@\b|\b@@\s*(?:\[|->))";
@@ -587,10 +588,10 @@ Flow Mender::argtype(Ctx& c) {
         const bool is_int_param = name_regex(R"((?:register\s+)?(?:int|unsigned|short|int16_t|uint16_t)\s+@@)", n)
                                       .full_match(strip(decl))
                                       .has_value();
-        if (given && !csource::used_as_number(fn->body, n) && (fn->implicit.contains(n) || (as_ptr && is_int_param)) &&
+        if (given && !pre_ansi::used_as_number(fn->body, n) && (fn->implicit.contains(n) || (as_ptr && is_int_param)) &&
             !fn->loose) {
             // (a parameter the old definition never declared - an int by default: what the callers give it)
-            const std::string t_ = csource::ctype(given->named("t").value_or(""), tags());
+            const std::string t_ = pre_ansi::ctype(given->named("t").value_or(""), tags());
             set_param(at->index, t_ + (t_.ends_with('*') ? "" : " ") + n);
             st_.given_params.insert({fn->name, at->index});
             note(st_.mended, "parameter the old definition left undeclared (an int): the pointer its callers give",
@@ -598,7 +599,7 @@ Flow Mender::argtype(Ctx& c) {
             changed_ = true;
             return Flow::Done;
         }
-        if (csource::only_tested(fn->body, n)) {
+        if (pre_ansi::only_tested(fn->body, n)) {
             replacement = arg + " != 0";
             why = "pointer given for a parameter that is only tested: p != 0";
         } else if (intptr_word.search(decl)) {
@@ -620,7 +621,7 @@ Flow Mender::argtype(Ctx& c) {
             return Flow::Done;
         }
     } else {
-        std::string t = truthy(to) ? csource::ctype(*to, tags()) : csource::abstract_type(decl, n);
+        std::string t = truthy(to) ? pre_ansi::ctype(*to, tags()) : pre_ansi::abstract_type(decl, n);
         t = narrow_type(t, st_.int16);
         if (text::replace_all(arg, " ", "").starts_with("(" + text::replace_all(t, " ", "") + ")")) {
             return Flow::Done; // (cast so already: the complaint is another's)
@@ -646,7 +647,7 @@ Flow Mender::fnptr(Ctx& c) {
     const auto at = word.match(rest);
     Function* fn = at ? function(at->whole()) : nullptr;
     const std::string to = g(c, "to").value_or("");
-    if (fn && fn->returns_void && !csource::ctype(to).starts_with("void")) {
+    if (fn && fn->returns_void && !pre_ansi::ctype(to).starts_with("void")) {
         fn->returns_void = false; // (kept with functions that give an int: so does it)
         fn->keep_int = true;
         note(st_.mended, "function put where functions giving an int are (a table, a pointer): int",
@@ -654,7 +655,7 @@ Flow Mender::fnptr(Ctx& c) {
         changed_ = true;
     } else if (at && st_.functions.contains(std::string(at->whole())) && !x && !to.empty() &&
                has(c.diag.text, "initialization")) {
-        const std::string t = csource::ctype(to, tags()); // (an element of a table of them: as the table's)
+        const std::string t = pre_ansi::ctype(to, tags()); // (an element of a table of them: as the table's)
         l = head(l, c.col) + "(" + t + ")" + from(l, c.col);
         note(st_.mended, "function put in a table of functions of another prototype: a cast",
              std::format("{}:{} ({})", c.file, c.ln, at->whole()));
@@ -662,14 +663,14 @@ Flow Mender::fnptr(Ctx& c) {
     } else if (x && st_.functions.contains(std::string(x->group(2))) &&
                st_.fptr_mixed.contains(std::string(x->group(1))) && !to.empty()) {
         const std::string t =
-            csource::ctype(to, tags()); // (given functions of several prototypes: each made the pointer's own type)
+            pre_ansi::ctype(to, tags()); // (given functions of several prototypes: each made the pointer's own type)
         const std::string function_name(x->group(2));
         l = head(l, x->start(2)) + "(" + t + ")" + from(l, x->start(2));
         note(st_.mended, "pointer given functions of several prototypes: each cast to the pointer's type",
              std::format("{}:{} ({})", c.file, c.ln, function_name));
         changed_ = true;
     } else if (x && st_.functions.contains(std::string(x->group(2)))) {
-        std::string t = csource::ctype(g(c, "frm").value_or(""), tags());
+        std::string t = pre_ansi::ctype(g(c, "frm").value_or(""), tags());
         if (!has(t, "*)")) {
             const std::size_t paren = t.find('('); // (clang names the function's type, not its pointer's)
             if (paren != std::string::npos)
@@ -697,7 +698,7 @@ void Mender::assign(Ctx& c) {
     while (b > a && l[b - 1] == ' ')
         --b; // (the value: not the space before its end)
     std::string rhs = strip(slice(l, a, b));
-    const std::string t = csource::ctype(g(c, "to").value_or(""), tags());
+    const std::string t = pre_ansi::ctype(g(c, "to").value_or(""), tags());
     auto cast = cast_prefix().match(rhs);
     if (cast && cast->end() < rhs.size() &&
         text::replace_all(head(rhs, cast->end()), " ", "") != "(" + text::replace_all(t, " ", "") + ")") {
@@ -716,12 +717,12 @@ void Mender::assign(Ctx& c) {
 
 void Mender::retptr(Ctx& c) { // (a function of old C's int that gives a pointer)
     static const Regex function_head(R"(^[\w\s*]*?\b(\w+)\s*\([^;]*\)\s*$)");
-    const std::vector<std::string> lines = csource::split_lines(out_.at(c.file));
+    const std::vector<std::string> lines = pre_ansi::split_lines(out_.at(c.file));
     for (std::size_t i = std::min(c.ln, lines.size()); i-- > 0;) { // (the lines above, from this one up)
         const auto dm = function_head.match(lines[i]);
         if (dm && st_.functions.contains(std::string(dm->group(1)))) {
             Function& fn = st_.functions.at(std::string(dm->group(1)));
-            const std::string t = csource::ctype(g(c, "frm").value_or(""), tags());
+            const std::string t = pre_ansi::ctype(g(c, "frm").value_or(""), tags());
             if (fn.ret.empty() || fn.ret == "int" || fn.ret == "int16_t") {
                 fn.ret = t;
                 fn.returns_void = false;
@@ -737,7 +738,7 @@ void Mender::retptr(Ctx& c) { // (a function of old C's int that gives a pointer
 
 void Mender::retint_retmix(Ctx& c) { // (a function given a pointer type by its callers that gives an int - an offset;
                                      // or pointers of more than one type)
-    const FunctionSpan* fn_at = enclosing(c.file, c.ln);
+    const NamedDefinition* fn_at = enclosing(c.file, c.ln);
     Function* fn = fn_at != nullptr ? function(fn_at->name) : nullptr;
     if (fn != nullptr && c.kind == Kind::RetInt && !fn->int_ret) {
         fn->ret = "int";
@@ -771,7 +772,7 @@ void Mender::callptr(Ctx& c) { // (a pointer from a function declared int)
         if (const auto cm = call_after_sign.match(after))
             name = std::string(cm->group(1));
     }
-    const std::string t = csource::ctype(g(c, "to").value_or(""), tags());
+    const std::string t = pre_ansi::ctype(g(c, "to").value_or(""), tags());
     Function* fn = name ? function(*name) : nullptr;
     if (fn != nullptr && fn->int_ret) {
         const std::size_t a = near[0] + 1; // (it gives an integer: what the old pointer was)
@@ -819,7 +820,7 @@ void Mender::neg(Ctx& c) {
     std::string& l = c.line;
     std::optional<std::string> t;
     if (const auto given = g(c, "t"); truthy(given))
-        t = csource::ctype(*given);
+        t = pre_ansi::ctype(*given);
     struct Found {
         std::size_t start;
         std::string operand, constant;
@@ -865,7 +866,7 @@ void Mender::neg(Ctx& c) {
 // ---- intptr: a pointer's value given to an integer ----
 
 void Mender::retype_global(const std::string& var, std::string_view type) {
-    const std::string escaped = csource::regex_escape(var);
+    const std::string escaped = pre_ansi::regex_quote(var);
     const std::string spaced = std::string(type) + (type.ends_with('*') ? "" : " ");
     st_.decl_rules.push_back({R"((?m)^(\s*(?:static\s+|extern\s+|register\s+)?)(?:u?int16_t|int|unsigned)\s+)" +
                                   escaped + R"((\s*=\s*0)?\s*;)",
@@ -906,7 +907,7 @@ Flow Mender::intptr(Ctx& c) {
     std::optional<std::string> var;
     if (const auto m = leading_assignment.match(l))
         var = std::string(m->group(1));
-    const std::string t = csource::ctype(g(c, "frm").value_or(""), tags());
+    const std::string t = pre_ansi::ctype(g(c, "frm").value_or(""), tags());
     if (!var) { // (if ((fp = fopen(..)) == 0): the name before the =)
         const std::size_t eqat = find_eq(l, from_col);
         std::optional<std::string> vm;
@@ -915,7 +916,7 @@ Flow Mender::intptr(Ctx& c) {
             if (const auto m = trailing_word.search(before_sign))
                 vm = std::string(m->group(1));
         }
-        const FunctionSpan* fn_at = enclosing(f, c.ln);
+        const NamedDefinition* fn_at = enclosing(f, c.ln);
         if (vm && fn_at != nullptr && index_of(f).declares_local(*fn_at, *vm)) {
             var = vm;
         } else if (vm && eqat > 0 && slice(l, eqat + 1, eqat + 2) != "=" &&
@@ -997,7 +998,7 @@ Flow Mender::intptr(Ctx& c) {
         return Flow::Done;
     }
     const std::string& variable = *var;
-    const FunctionSpan* fn_at =
+    const NamedDefinition* fn_at =
         enclosing(f, c.ln); // (the function the complaint is in, and whether the variable is one of its own)
     const bool local = fn_at != nullptr && index_of(f).declares_local(*fn_at, variable);
     const VariableKey key = local ? VariableKey{f, fn_at->name, variable} : VariableKey{"", "", variable};
@@ -1014,7 +1015,7 @@ Flow Mender::intptr(Ctx& c) {
         }
     }
     const std::string& scope = local ? scope_text : all_code();
-    if (wide || csource::used_as_number(scope, variable)) { // (a number too: the pointer's bits given to it, a cast)
+    if (wide || pre_ansi::used_as_number(scope, variable)) { // (a number too: the pointer's bits given to it, a cast)
         const std::size_t eqat = find_eq(l, from_col);
         if (eqat != std::string::npos && eqat > 0) {
             const std::size_t a = eqat + 1;
@@ -1078,7 +1079,7 @@ void Mender::incomplete(Ctx& c) { // (a structure given by value, its header not
     const std::string& l = c.line;
     std::string tag = g(c, "to").value_or("");
     if (tag.empty()) {
-        const auto at = csource::call_at(l, c.col);
+        const auto at = pre_ansi::call_at(l, c.col);
         const Function* fn = at ? function(at->function) : nullptr;
         if (fn != nullptr && at->index < fn->params.size()) {
             if (const auto x = tag_in_type.search(fn->params[at->index].type))
@@ -1089,7 +1090,7 @@ void Mender::incomplete(Ctx& c) { // (a structure given by value, its header not
         return;
     std::string pattern = R"(\b)"; // (the tag as the compiler wrote it, its spaces any run of them)
     for (char ch : tag)
-        pattern += ch == ' ' ? std::string(R"(\s+)") : csource::regex_escape(std::string(1, ch));
+        pattern += ch == ' ' ? std::string(R"(\s+)") : pre_ansi::regex_quote(std::string(1, ch));
     const Regex defined(pattern + R"(\s*\{)");
     std::vector<std::string> headers;
     for (const auto& entry : out_) {
@@ -1149,9 +1150,9 @@ void Mender::unionarg(Ctx& c) { // (a union given by value: old C pushed a membe
     }
     if (to.empty() || frm.empty())
         return;
-    std::optional<CallAt> at = csource::call_at(l, c.col);
+    std::optional<CallAt> at = pre_ansi::call_at(l, c.col);
     if (const auto fname = g(c, "fn"); truthy(fname)) {
-        const auto spans = csource::call_args(l, *fname, true);
+        const auto spans = pre_ansi::call_args(l, *fname, true);
         const auto n = text::parse_int<long>(g(c, "n").value_or(""));
         if (spans && n && *n >= 1 && static_cast<std::size_t>(*n - 1) < spans->size()) {
             at = CallAt{*fname, static_cast<std::size_t>(*n - 1), (*spans)[static_cast<std::size_t>(*n - 1)]};
@@ -1159,7 +1160,7 @@ void Mender::unionarg(Ctx& c) { // (a union given by value: old C pushed a membe
     }
     if (!at)
         return;
-    const std::size_t a = at->span.start, b = at->span.end;
+    const std::size_t a = at->span.begin, b = at->span.end;
     const std::string piece = slice(l, a, b);
     const std::string arg = strip(piece);
     if (arg.starts_with("(" + to + ")"))
@@ -1176,7 +1177,7 @@ void Mender::unionarg(Ctx& c) { // (a union given by value: old C pushed a membe
     if (!visible(c.file).contains(union_tag)) { // (the union, complete where it is made)
         for (const auto& entry : out_) {
             if (entry.first.ends_with(".h") &&
-                csource::find_tag_body(index_of(entry.first).code(), "union", union_tag) != std::string::npos) {
+                pre_ansi::find_tag_body(index_of(entry.first).code(), "union", union_tag) != std::string::npos) {
                 st_.need_headers[c.file].insert(entry.first);
                 break;
             }
@@ -1236,7 +1237,7 @@ void Mender::intcast(Ctx& c) { // (an int made a pointer: it held one - 16 bits 
     if (!x || followed_by_member.match(from(l, c.col + x->end())))
         return;
     const std::string var(x->has(1) ? x->group(1) : x->group(2));
-    const FunctionSpan* fn_at = enclosing(c.file, c.ln);
+    const NamedDefinition* fn_at = enclosing(c.file, c.ln);
     Function* fn = fn_at != nullptr ? function(fn_at->name) : nullptr;
     std::optional<std::size_t> k;
     if (fn != nullptr) {
@@ -1265,11 +1266,11 @@ void Mender::intcast(Ctx& c) { // (an int made a pointer: it held one - 16 bits 
         std::vector<std::pair<std::string, std::vector<std::string>>> calls;
         call_word.for_each_match(l, [&](const RegexMatch& cm) {
             const std::string name(cm.group(1));
-            const auto spans = csource::call_args(std::string_view(l).substr(cm.start()), name);
+            const auto spans = pre_ansi::call_args(std::string_view(l).substr(cm.start()), name);
             std::vector<std::string> args;
             if (spans) {
                 for (const Span& s : *spans)
-                    args.push_back(strip(slice(l, cm.start() + s.start, cm.start() + s.end)));
+                    args.push_back(strip(slice(l, cm.start() + s.begin, cm.start() + s.end)));
             }
             calls.emplace_back(name, std::move(args));
             return true;
@@ -1320,7 +1321,7 @@ void Mender::intcast(Ctx& c) { // (an int made a pointer: it held one - 16 bits 
                    name_regex(R"((?m)^(?:extern\s+|static\s+)?(?:u?int16_t|int|unsigned)\s+@@\s*;)", var))) {
         st_.retyped[key] = "intptr_t";
         st_.decl_rules.push_back({R"((?m)^(\s*(?:static\s+|extern\s+|register\s+)?)(?:u?int16_t|int|unsigned)\s+)" +
-                                      csource::regex_escape(var) + R"(\s*;)",
+                                      pre_ansi::regex_quote(var) + R"(\s*;)",
                                   "$1intptr_t " + var + ";", std::nullopt});
     } else {
         return;
@@ -1382,7 +1383,7 @@ void Mender::member(Ctx& c) {
     }
     if (!s)
         return;
-    const std::size_t o = csource::object_before(l, x.start);
+    const std::size_t o = pre_ansi::object_before(l, x.start).value_or(0);   // (brackets that do not balance: the object starts at the line's start)
     const std::string obj = strip(slice(l, o, x.start));
     if (obj.starts_with("((" + *s + " *)"))
         return;
@@ -1424,12 +1425,12 @@ void Mender::arity(Ctx& c) {
         Function* fn = function(n);
         if (fn == nullptr || fn->loose || fn->varargs)
             continue;
-        const auto sp = csource::call_args(l, n);
+        const auto sp = pre_ansi::call_args(l, n);
         if (!sp)
             continue;
         std::size_t given = 0;
         for (const Span& s : *sp)
-            given += !strip(slice(l, s.start, s.end)).empty();
+            given += !strip(slice(l, s.begin, s.end)).empty();
         if (given != fn->params.size()) {
             fn->loose = true;
             note(st_.mended,
@@ -1455,7 +1456,7 @@ void Mender::mend_function_pointers() {
             if (at != std::string::npos)
                 t.replace(at, 3, "(*" + var + ")");
             st_.decl_rules.push_back({R"(\b(?:unsigned\s+|signed\s+)?\w+\s*\**\s*\(\s*\*\s*)" +
-                                          csource::regex_escape(var) + R"(\s*\)\s*\(\s*\))",
+                                          pre_ansi::regex_quote(var) + R"(\s*\)\s*\(\s*\))",
                                       text::replace_all(t, "$", "$$"), std::nullopt});
             st_.fptr_done.insert(var);
             note(st_.mended, "pointer to functions declared with the prototype of those it is given",
@@ -1473,7 +1474,7 @@ bool Mender::run(const std::vector<Diag>& diags) {
     std::vector<std::string_view> texts;
     for (const auto& entry : out_)
         texts.push_back(entry.second);
-    mem_ = csource::members(texts);
+    mem_ = pre_ansi::struct_members(texts);
     for (const auto& [member_name, owners] : mem_) {
         for (const std::string& s : owners)
             tags_.emplace(text::split_ws(s).back());
@@ -1494,7 +1495,7 @@ bool Mender::run(const std::vector<Diag>& diags) {
         const std::string* source = out_.find(f);
         if (source == nullptr || ln == 0)
             continue;
-        const std::vector<std::string> lines = csource::split_lines(*source);
+        const std::vector<std::string> lines = pre_ansi::split_lines(*source);
         if (ln > lines.size())
             continue;
         std::string l = lines[ln - 1];

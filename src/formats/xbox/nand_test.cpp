@@ -1,4 +1,4 @@
-// Tests of cb/formats/xbox/nand.hpp on a small flash made by a recipe (a newer root block, an older one, a two-block file, a file whose
+// Tests of formats/xbox/nand.hpp on a small flash made by a recipe (a newer root block, an older one, a two-block file, a file whose
 // logical block is carried by another physical block, a directory name met twice). A flash reads the same recipe's bytes
 // as: root block 5, files one.bin (start 1, size 16584, time 333: the later of its two
 // entries) and two.bin (start 3, size 50, time 222), and the SHA-1s below.

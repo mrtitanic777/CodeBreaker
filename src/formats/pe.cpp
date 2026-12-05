@@ -151,6 +151,7 @@ Image Image::parse(Bytes data, std::string_view name) {
     o.checksum = static_cast<std::uint32_t>(opt.u("checksum"));
     o.subsystem = static_cast<std::uint16_t>(opt.u("subsystem"));
     o.dll_characteristics = static_cast<std::uint16_t>(opt.u("dll_characteristics"));
+    o.stack_reserve = opt.u("stack_reserve");
     return im;
 }
 
@@ -648,6 +649,33 @@ std::optional<Rich> Image::rich() const {
         }
     }
     return r;
+}
+
+std::optional<Probe> probe(ByteView file) {
+    if (file.size() < 0x40 || !starts_with(file, 0, "MZ")) return std::nullopt;
+    Probe p;
+    p.pe_offset = get<std::uint32_t>(file, 0x3C, kReader);
+    const std::uint64_t pe = p.pe_offset;
+    if (!starts_with(file, pe, std::string_view("PE\0\0", 4))) return std::nullopt;
+    p.machine = get_or_zero<std::uint16_t>(file, pe + 4);
+    p.n_sections = get_or_zero<std::uint16_t>(file, pe + 6);
+    p.opt_size = get_or_zero<std::uint16_t>(file, pe + 20);
+    p.characteristics = get_or_zero<std::uint16_t>(file, pe + 22);
+    p.magic = get_or_zero<std::uint16_t>(file, pe + 24);
+    p.dll_characteristics = get_or_zero<std::uint16_t>(file, pe + 24 + 70);
+    return p;
+}
+
+std::uint64_t raw_extent(ByteView file, const Probe& probe, unsigned max_sections) {
+    std::uint64_t end = 0;
+    std::uint64_t at = probe.section_table_at();
+    for (unsigned i = 0; i < std::min<unsigned>(probe.n_sections, max_sections); ++i, at += 40) {
+        const auto raw_size = try_get<std::uint32_t>(file, at + 16);
+        const auto raw_ptr = try_get<std::uint32_t>(file, at + 20);
+        if (!raw_size || !raw_ptr || at + 40 > file.size()) break;
+        end = std::max<std::uint64_t>(end, std::uint64_t{*raw_ptr} + *raw_size);
+    }
+    return end;
 }
 
 bool is_dotnet_file(const std::filesystem::path& file) {

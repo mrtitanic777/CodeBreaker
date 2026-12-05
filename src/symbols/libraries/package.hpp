@@ -8,7 +8,7 @@
 //
 // A linked program's library functions are the library's bytes except where the linker filled something in -- an
 // address, the distance of a call -- and the library's own relocation records say where that is. So a library function
-// is told by its bytes outside those places (its mask, cb/compare/mask): where a program has the same, it has that
+// is told by its bytes outside those places (its mask, compare/mask): where a program has the same, it has that
 // function, and nobody wrote it.
 //
 // The readers, one per kind of file, do nothing but read: each function's name, bytes and mask, and where in its

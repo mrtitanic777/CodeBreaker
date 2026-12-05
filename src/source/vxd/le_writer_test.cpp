@@ -1,5 +1,5 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of cb/source/vxd/le_writer. The source-type rules are checked on a recovery made by hand; the writer on the real driver splitter.vxd
+// Tests of source/vxd/le_writer. The source-type rules are checked on a recovery made by hand; the writer on the real driver splitter.vxd
 // (formats/testdata): the file it writes from the driver's own recovery must read back as the same driver (objects, object bytes, names,
 // device id, fix-ups), which is what makes it loadable. The expected numbers are read off the original's header, not recorded from a run.
 //

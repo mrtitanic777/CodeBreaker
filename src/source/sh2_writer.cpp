@@ -16,6 +16,7 @@
 #include "source/isa_sh2.hpp"
 #include "source/dialect.hpp"
 #include "source/risc_source.hpp"
+#include "formats/read.hpp"
 
 namespace cb::source::sh2_writer {
 
@@ -169,9 +170,7 @@ std::size_t same_run(ByteView buf, std::size_t off, std::size_t limit) {
     return run;
 }
 
-std::uint32_t be32(ByteView buf, std::size_t at) {
-    return static_cast<std::uint32_t>(buf[at]) << 24 | static_cast<std::uint32_t>(buf[at + 1]) << 16 | static_cast<std::uint32_t>(buf[at + 2]) << 8 | buf[at + 3];
-}
+using cb::formats::be32;
 
 // Where a string starts inside the next longword (1 to 3 bytes in), or 0.
 std::size_t string_inside_word(ByteView buf, std::size_t at, std::size_t limit) {

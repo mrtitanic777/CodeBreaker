@@ -2,14 +2,12 @@
 #include "translate/conform.hpp"
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <exception>
 #include <format>
 #include <map>
 #include <mutex>
 #include <set>
-#include <thread>
 
 #include <nlohmann/json.hpp>
 
@@ -17,6 +15,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
+#include "core/parallel.hpp"
 #include "core/text.hpp"
 #include "translate/backends/cpp17.hpp"
 #include "translate/conform_internal.hpp"
@@ -320,23 +319,17 @@ std::vector<Result> run(const Environment& environment, const Corpus& corpus, co
         for (std::size_t t = 0; t < wanted.size(); t++) jobs.emplace_back(i, t);
 
     std::vector<Result> results(jobs.size());
-    std::atomic<std::size_t> next{0};
     std::mutex report_lock;
-    const auto worker = [&] {
-        for (;;) {
-            const std::size_t k = next.fetch_add(1);
-            if (k >= jobs.size()) return;
-            results[k] = cf_evaluate(shared, registry, *cases[jobs[k].first], wanted[jobs[k].second], options, stamp, work_root);
-            if (options.progress) {
-                std::lock_guard<std::mutex> guard(report_lock);
-                options.progress(results[k]);
-            }
+    // `options.jobs` programs in flight at once (at most 8: each holds a compiler and a program), the results in the jobs' order
+    const std::size_t n = std::clamp<std::size_t>(options.jobs, 1u, 8u);
+    parallel::ThreadPool pool(std::min(n, std::max<std::size_t>(jobs.size(), 1)));
+    parallel::parallel_for(pool, jobs.size(), [&](std::size_t k) {
+        results[k] = cf_evaluate(shared, registry, *cases[jobs[k].first], wanted[jobs[k].second], options, stamp, work_root);
+        if (options.progress) {
+            std::lock_guard<std::mutex> guard(report_lock);
+            options.progress(results[k]);
         }
-    };
-    const unsigned n = std::clamp<unsigned>(options.jobs, 1u, 8u);
-    std::vector<std::thread> pool;
-    for (unsigned k = 0; k < std::min<std::size_t>(n, std::max<std::size_t>(jobs.size(), 1)); k++) pool.emplace_back(worker);
-    for (std::thread& t : pool) t.join();
+    });
     if (!options.keep) {
         std::error_code ec;
         stdfs::remove(work_root, ec);   // (the folder itself, when nothing is left in it)

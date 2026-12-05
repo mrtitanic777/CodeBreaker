@@ -121,7 +121,7 @@ std::string file_kind(const std::string& rel) {   // "built" (made by a build, o
     return ext == ".md" || ext == ".txt" ? "notes" : "source";
 }
 
-Json read_json_or_empty(const sfs::path& p) {   // (except (OSError, ValueError): {})
+Json read_json_or_empty(const sfs::path& p) {   // (a file that cannot be read or parsed: {})
     try {
         return json::load(p);
     } catch (const Error&) {
@@ -807,7 +807,10 @@ Json Server::Impl::projects(const Json& a) {
 }
 
 Json Server::Impl::project(const Json& a) {
-    const sfs::path folder = s.converted / sfs::path(str_of(a, "name")).filename();
+    // (only the name's last part: after its last / or \, on any system)
+    const std::string given = str_of(a, "name");
+    const std::size_t last = given.find_last_of("/\\");
+    const sfs::path folder = s.converted / sfs::path(last == std::string::npos ? given : given.substr(last + 1)).filename();
     std::error_code ec;
     if (!sfs::is_directory(folder, ec))
         throw UsageError(std::format("no project {} under {} (`projects` lists them)", py_repr(str_of(a, "name")), s.converted.string()));

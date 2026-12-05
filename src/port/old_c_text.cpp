@@ -9,7 +9,6 @@
 #include "core/regex.hpp"
 #include "core/text.hpp"
 #include "port/c_source.hpp"
-#include "port/csource.hpp"
 #include "port/old_c_scan.hpp"
 
 namespace cb::port::pre_ansi {
@@ -52,7 +51,7 @@ std::optional<std::uint64_t> oct_number(std::string_view s) { return c_integer(t
 
 std::size_t oct_leading_space(std::string_view s) { return s.size() - text::ltrim(s).size(); }
 
-std::string oct_squeeze(std::string_view s) { return csource::collapse_space(s); }
+std::string oct_squeeze(std::string_view s) { return collapse_space(s); }
 
 // The edits of one pass, made from the last to the first.
 struct Replacement {
@@ -226,7 +225,7 @@ std::string header_offsets(std::string text, const StructLayouts& old, Notes& no
     std::vector<std::string> code = split_lines(blank(text));
     static const Regex cast_head(R"(\(\s*(struct\s+\w+)\s*\*\s*\)\s*(\w+)\b(?!\s*(?:\(|->|\[)))");
     static const Regex pointer_decl(R"(\b(struct\s+\w+)\s*\*\s*(\w+)\s*[;,])");
-    for (const NamedDefinition& def : definitions_any(lines, code)) {
+    for (const NamedDefinition& def : definitions_any(code)) {
         const std::string body = join_lines(std::vector<std::string>(code.begin() + static_cast<std::ptrdiff_t>(def.first),
                                                                       code.begin() + static_cast<std::ptrdiff_t>(def.last) + 1));
         std::vector<std::pair<std::string, std::string>> heads;   // (structure, the variable that is a head of it)
@@ -235,7 +234,7 @@ std::string header_offsets(std::string text, const StructLayouts& old, Notes& no
             return true;
         });
         pointer_decl.for_each_match(body, [&](const RegexMatch& m) {   // (b = p, b a structure's pointer)
-            csource::name_regex(R"(\b@@\s*=\s*(\w+)\s*;)", m.group(2)).for_each_match(body, [&](const RegexMatch& a) {
+            name_regex(R"(\b@@\s*=\s*(\w+)\s*;)", m.group(2)).for_each_match(body, [&](const RegexMatch& a) {
                 heads.emplace_back(m.group(1), a.group(1));
                 return true;
             });
@@ -266,7 +265,7 @@ std::string header_offsets(std::string text, const StructLayouts& old, Notes& no
                 std::string c = code[x], l = lines[x];
                 for (const std::string& pattern : patterns) {
                     std::vector<std::size_t> ends;
-                    csource::name_regex(pattern, var).for_each_match(c, [&](const RegexMatch& mm) {
+                    name_regex(pattern, var).for_each_match(c, [&](const RegexMatch& mm) {
                         ends.push_back(mm.end());
                         return true;
                     });
@@ -338,7 +337,7 @@ std::string struct_sizes(std::string text, const StructLayouts& old, Notes& note
         return true;
     });
     auto table_read = [&](std::string_view name) {   // (sz = g_11a8[kind].n;: a size a table of old byte counts gives)
-        return csource::name_regex(R"(\b@@\s*=\s*\w+\s*\[[^\]]*\]\s*\.\s*\w+\s*;)", text::trim(name)).search(code).has_value();
+        return name_regex(R"(\b@@\s*=\s*\w+\s*\[[^\]]*\]\s*\.\s*\w+\s*;)", text::trim(name)).search(code).has_value();
     };
     std::vector<std::pair<std::size_t, std::string>> casts;   // (where a cast goes in, the cast)
     call_assign.for_each_match(code, [&](const RegexMatch& m) {
@@ -495,14 +494,14 @@ std::string struct_sizes(std::string text, const StructLayouts& old, Notes& note
         const StructLayout* lay = old.find(s);
         if (!lay) return true;
         const std::string_view after = std::string_view(code).substr(m.end(), 400);
-        const auto bump = csource::name_regex(R"(\b@@\s*\+=\s*(\w+)\s*;)", m.group(2)).search(after);
+        const auto bump = name_regex(R"(\b@@\s*\+=\s*(\w+)\s*;)", m.group(2)).search(after);
         if (!bump) return true;
         const std::string var(bump->group(1));
         const std::size_t brace = code.rfind("\n{", m.start());
         if (brace == std::string::npos) return true;   // (no function head before it: nothing to read the size from)
         const std::string_view region = std::string_view(code).substr(brace, m.start() - brace);
         bool found = false;
-        csource::name_regex(R"(\b@@\s*=\s*(\d+)\s*;)", var).for_each_match(region, [&](const RegexMatch& a) {
+        name_regex(R"(\b@@\s*=\s*(\d+)\s*;)", var).for_each_match(region, [&](const RegexMatch& a) {
             const std::uint64_t n = text::parse_int<std::uint64_t>(a.group(1)).value_or(0);
             if (n < 2 || n > lay->size) return true;
             const std::size_t x = brace + a.start(1);
@@ -518,7 +517,7 @@ std::string struct_sizes(std::string text, const StructLayouts& old, Notes& note
         for (const Member& mem : lay->members) offsets.insert(mem.offset);
         static const Regex terms_in(R"(0[xX][0-9a-fA-F]+|\d+)");
         static const Regex array_term(R"(\w+\s*\[[^\]]*\])");
-        csource::name_regex(R"(\b@@\s*=\s*([^;=]+);)", var).for_each_match(region, [&](const RegexMatch& a) {
+        name_regex(R"(\b@@\s*=\s*([^;=]+);)", var).for_each_match(region, [&](const RegexMatch& a) {
             std::vector<std::string> terms;
             for (std::string_view t : text::split(a.group(1), '+')) terms.emplace_back(text::trim(t));
             std::vector<std::string> lits;

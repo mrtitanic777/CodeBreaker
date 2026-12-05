@@ -1,4 +1,4 @@
-// Tests of cb/build/floppy.hpp: a small FAT12 floppy the test lays out (files that span clusters, a volume label, a file that is replaced
+// Tests of build/floppy.hpp: a small FAT12 floppy the test lays out (files that span clusters, a volume label, a file that is replaced
 // by bigger or smaller contents, errors), and Windows 95's Setup boot floppy (setup/media/boot.img of the corpus; a test that needs it is
 // skipped when the corpus is not on this machine) against the recorded results of reading it, making a floppy from it and `boot-floppy --extract`
 //  (testdata/floppy: the extracted files' names, sizes and SHA-1, and the hashes of two images made from it).

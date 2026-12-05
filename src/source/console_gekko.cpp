@@ -52,6 +52,7 @@
 #include "source/isa_ppc.hpp"
 #include "source/dialect.hpp"
 #include "source/risc_source.hpp"
+#include "formats/read.hpp"
 
 namespace cb::source::console_writer::gekko_code {
 
@@ -81,10 +82,8 @@ constexpr std::size_t kFillMin = 16;         // a run of one value this long is 
 constexpr unsigned kRounds = 4;              // how many times what the code points at may add functions
 constexpr unsigned kFunctionReach = 400;     // how many instructions a function is looked at for before it is called data
 
-std::uint32_t be32(ByteView b, std::size_t at) {
-    return static_cast<std::uint32_t>(b[at]) << 24 | static_cast<std::uint32_t>(b[at + 1]) << 16 | static_cast<std::uint32_t>(b[at + 2]) << 8 | b[at + 3];
-}
-std::uint16_t be16(ByteView b, std::size_t at) { return static_cast<std::uint16_t>(b[at] << 8 | b[at + 1]); }
+using cb::formats::be32;
+using cb::formats::be16;
 
 bool printable(std::uint8_t b) { return b >= 32 && b < 127 && b != '"' && b != '\\'; }
 std::string hex8(std::uint32_t v) { return std::format("0x{:08X}", v); }

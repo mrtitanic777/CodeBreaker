@@ -6,6 +6,7 @@
 
 #include "core/error.hpp"
 #include "emulate/f8.hpp"
+#include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
 #include "emulate/cpu/pcode_cpu_f8.hpp"
@@ -18,11 +19,7 @@
 namespace cb::formats::detect {
 namespace {
 std::optional<std::vector<Detected>> info_chf(const DetectInput& in) {
-    [[maybe_unused]] const ByteView file = in.file;
-    [[maybe_unused]] const ByteView head = in.head;
-    [[maybe_unused]] const ByteView h4 = clamped(head, 0, 4);
-    [[maybe_unused]] const std::uint64_t size = in.size;
-    [[maybe_unused]] const std::string_view name = in.name;
+    [[maybe_unused]] const auto [file, head, h4, size, name] = engine::lane_kit::detect_parts(in);
     if ((name_ends_with(name, {".chf"}) || (name_ends_with(name, {".bin"}) && starts_with(head, 0, std::string_view("U+", 2)))) && size >= 256 && size <= formats::chf::kMaxSize && size % 256 == 0) {   // a Channel F cartridge: no header; `.chf`, or a `.bin` that starts $55 $2B
         try {
             const formats::chf::Rom rom = formats::chf::parse(file);
@@ -42,19 +39,11 @@ namespace vl = verify::lanes;
 namespace ef8 = emulate::f8;
 
 namespace chf_lane_detail {
+using lane_kit::fill_byte;
+using lane_kit::at;
 
 constexpr std::uint64_t kSteps = 20000;
-constexpr std::size_t kIoShown = 4000;
 constexpr std::uint16_t kRam = 0x2800, kRamEnd = 0x2FFF;
-
-std::uint8_t fill_byte(std::uint64_t i, std::int64_t seed) {
-    return static_cast<std::uint8_t>(((i * 7 + static_cast<std::uint64_t>(seed) * 13) ^ (i >> 3)) & (seed % 2 != 0 ? 0x0F : 0xFF));
-}
-
-std::int64_t at(const vl::State& s, const char* key) {
-    const auto it = s.find(key);
-    return it == s.end() ? 0 : it->second;
-}
 
 vl::State chf_state(int a, int r0, int r1, int r2, int r3, int fill) { return {{"a", a}, {"r0", r0}, {"r1", r1}, {"r2", r2}, {"r3", r3}, {"fill", fill}}; }
 
@@ -78,15 +67,14 @@ vl::Effects chf_effects(const stdfs::path& path, std::uint32_t entry, const vl::
     options.max_steps = kSteps;
     std::vector<std::string> calls;
     options.on_instruction = [&calls](const ef8::Registers& r) {
-        if (r.pc0 >= formats::chf::kBase || calls.size() >= kIoShown) return;
+        if (r.pc0 >= formats::chf::kBase || !lane_kit::has_room(calls)) return;
         const auto named = formats::chf::bios().find(r.pc0);
-        calls.push_back(named != formats::chf::bios().end() ? named->second : std::format("BIOS_{:04X}", r.pc0));
+        lane_kit::add_line(calls, named != formats::chf::bios().end() ? named->second : std::format("BIOS_{:04X}", r.pc0));
     };
     const ef8::RunResult run = emulate::pcode_cpu::run(bus, static_cast<std::uint16_t>(entry), options);
     std::vector<std::string> io;
     for (const ef8::PortAccess& x : run.io) {
-        io.push_back(std::format("{} PORT_{} {:x}", x.kind == ef8::PortAccess::Kind::In ? "in" : "out", x.port, x.value));
-        if (io.size() == kIoShown) break;
+        if (!lane_kit::add_line(io, std::format("{} PORT_{} {:x}", x.kind == ef8::PortAccess::Kind::In ? "in" : "out", x.port, x.value))) break;
     }
     const ef8::Registers& g = run.regs;
     const auto number = [](std::uint64_t v) { return vl::Effect(static_cast<std::int64_t>(v)); };

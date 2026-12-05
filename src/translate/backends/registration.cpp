@@ -26,7 +26,7 @@ void register_cpp03_back_end(Registry& r) {
                   {{"java", "javajudge", "Alpha and Beta classes judged alike, one by one, the Alpha 360 build warning-free", {"jdk", "cxx"}, false}}});
     r.add(BackEnd{"cpp03",
                   "dotnet/cs2cpp with backends/cpp03",
-                  {{"csharp", "judge-cs-cpp", "the Shapes program judged equivalent; the rest is refused", {"dotnet", "cxx"}, false}}});
+                  {{"csharp", "cb_tests translate.cs2cpp", "its unit tests build the Shapes program and compare it with C#; the rest is refused (no command runs this route: judge-cs-cpp proves backends/csharp_cpp17)", {"dotnet", "cxx"}, false}}});
     r.add(BackEnd{"cpp17",
                   "backends/cpp03_cpp17 (Bodies17)",
                   {{"java", "javajudge", "the transpiler's Cpp17 dialect judged on the Alpha classes", {"jdk", "cxx"}, false}}});

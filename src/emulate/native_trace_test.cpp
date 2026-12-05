@@ -42,10 +42,10 @@ const Bytes kFunction = {
 };
 
 struct Machine {
-    uc_engine* engine = nullptr;
-    Machine() {
+    emu::unicorn::Handle handle;   // (opened and closed under the library lock)
+    uc_engine* engine;
+    Machine() : handle(UC_ARCH_X86, UC_MODE_32), engine(handle.get()) {
         const auto& uc = emu::unicorn::api();
-        emu::unicorn::check(uc.uc_open(UC_ARCH_X86, UC_MODE_32, &engine), "uc_open");
         map(kCode & ~0xFFFull, 0x1000);
         write(kCode, kFunction);
         map(kIat, 0x1000);
@@ -62,7 +62,6 @@ struct Machine {
         uc.uc_mem_write(engine, esp, frame, sizeof frame);
         uc.uc_reg_write(engine, UC_X86_REG_ESP, &esp);
     }
-    ~Machine() { emu::unicorn::api().uc_close(engine); }
     void map(std::uint64_t at, std::size_t size) { emu::unicorn::check(emu::unicorn::api().uc_mem_map(engine, at, size, UC_PROT_ALL), "uc_mem_map"); }
     void write(std::uint64_t at, ByteView data) { emu::unicorn::check(emu::unicorn::api().uc_mem_write(engine, at, data.data(), data.size()), "uc_mem_write"); }
     std::uint64_t reg(int id) {

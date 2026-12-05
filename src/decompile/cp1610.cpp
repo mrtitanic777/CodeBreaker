@@ -6,6 +6,7 @@
 #include <format>
 
 #include "core/text.hpp"
+#include "decompile/asm_expr.hpp"
 
 namespace cb::decompile::cp1610 {
 
@@ -197,7 +198,6 @@ namespace {
 
 [[noreturn]] void fail(std::string_view line, const std::string& why) { throw ParseError("", 0, 0, std::string(line) + " (" + why + ")"); }
 
-bool is_ident_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.'; }
 
 std::optional<unsigned> parse_reg(std::string_view s) {
     const std::string r = text::upper(text::trim(s));
@@ -210,51 +210,7 @@ std::optional<unsigned> parse_reg(std::string_view s) {
 }  // namespace
 
 std::int64_t value(std::string_view expr, const NameLabels& labels, bool lenient) {
-    const std::string_view e = text::trim(expr);
-    if (e.empty()) throw ParseError("", 0, 0, "an operand is missing");
-    std::int64_t total = 0;
-    std::size_t i = 0;
-    int sign = 1;
-    bool expect_term = true;
-    while (i < e.size()) {
-        if (e[i] == ' ' || e[i] == '\t') { ++i; continue; }
-        if (e[i] == '+' || e[i] == '-') {
-            if (e[i] == '-') sign = -sign;
-            ++i;
-            expect_term = true;
-            continue;
-        }
-        if (!expect_term) throw ParseError("", 0, 0, "cannot read '" + std::string(e) + "' as a value");
-        std::size_t j = i;
-        while (j < e.size() && (is_ident_char(e[j]) || e[j] == '$')) ++j;
-        const std::string_view term = e.substr(i, j - i);
-        if (term.empty()) throw ParseError("", 0, 0, "cannot read '" + std::string(e) + "' as a value");
-        std::int64_t v = 0;
-        if (term[0] == '$') {
-            const auto p = text::parse_int<std::int64_t>(term.substr(1), 16);
-            if (!p) throw ParseError("", 0, 0, "cannot read '" + std::string(term) + "' as a number");
-            v = *p;
-        } else if (term.size() > 2 && term[0] == '0' && (term[1] == 'x' || term[1] == 'X')) {
-            const auto p = text::parse_int<std::int64_t>(term.substr(2), 16);
-            if (!p) throw ParseError("", 0, 0, "cannot read '" + std::string(term) + "' as a number");
-            v = *p;
-        } else if (std::isdigit(static_cast<unsigned char>(term[0]))) {
-            const auto p = text::parse_int<std::int64_t>(term, 10);
-            if (!p) throw ParseError("", 0, 0, "cannot read '" + std::string(term) + "' as a number");
-            v = *p;
-        } else if (const auto it = labels.find(term); it != labels.end()) {
-            v = it->second;
-        } else if (lenient) {
-            v = 0;
-        } else {
-            throw ParseError("", 0, 0, "unknown name '" + std::string(term) + "'");
-        }
-        total += sign * v;
-        sign = 1;
-        expect_term = false;
-        i = j;
-    }
-    return total;
+    return asm_expr::eval(expr, labels, asm_expr::kCp1610Syntax, 0, lenient);
 }
 
 std::vector<std::uint16_t> assemble(std::string_view line_in, std::uint32_t pc, const NameLabels& labels, bool lenient, bool sdbd) {

@@ -10,6 +10,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "core/tools.hpp"
 #include "core/text.hpp"
 
 namespace {
@@ -17,11 +18,12 @@ namespace {
 namespace a16 = cb::port::arith16;
 namespace stdfs = std::filesystem;
 
-const stdfs::path kClang = "C:/Program Files/Microsoft Visual Studio/18/Community/VC/Tools/Llvm/x64/bin/clang.exe";
+// Visual Studio's clang (empty where there is none: the tests that need it skip).
+stdfs::path clang_exe() { return cb::tools::visual_studio_llvm("clang").value_or(stdfs::path()); }
 
 stdfs::path testfile(std::string_view name) { return cb::testing::data_path("port/testdata/arith16/" + std::string(name)); }
 
-bool have_clang() { return stdfs::exists(kClang); }
+bool have_clang() { return stdfs::exists(clang_exe()); }
 
 // A tree made of a document that is written out here: nodes are {"kind", "opcode", "type", "range", "inner"} and
 // a place is {"offset", "tokLen"} (what clang prints, less everything this pass does not read).
@@ -231,7 +233,7 @@ std::vector<std::string> edit_lines(const std::vector<a16::Edit>& edits) {
 
 // The casts clang's tree of one file of the test data gives, against the files kept in expected/ (read through).
 void check_against_expected(const std::string& name, std::size_t edit_count) {
-    const std::optional<a16::Tree> tree = a16::dump(kClang, name, testfile(""));
+    const std::optional<a16::Tree> tree = a16::dump(clang_exe(), name, testfile(""));
     CB_CHECK(tree.has_value());
     if (!tree) return;
     const std::string text = cb::fs::read_text(testfile(name));
@@ -247,7 +249,7 @@ CB_TEST("port.arith16.clang.a_c_with_its_header", [] {
     // a.c includes hdr.h, which has casts of its own to make: those are the header's (offsets of hdr.h), and
     // must not be put into a.c
     check_against_expected("a.c", 58);
-    const std::optional<a16::Tree> tree = a16::dump(kClang, "a.c", testfile(""));
+    const std::optional<a16::Tree> tree = a16::dump(clang_exe(), "a.c", testfile(""));
     CB_CHECK(tree.has_value());
     if (!tree) return;
     CB_CHECK_EQ(tree->files().size(), std::size_t{2});
@@ -275,15 +277,15 @@ CB_TEST("port.arith16.clang.small_cases", [] {
     if (!have_clang()) throw cb::testing::Skipped("needs clang");
     check_against_expected("b.c", 1);
     // a file with a syntax error still gives a tree (clang goes on); nothing in it needs a cast
-    const std::optional<a16::Tree> bad = a16::dump(kClang, "bad.c", testfile(""));
+    const std::optional<a16::Tree> bad = a16::dump(clang_exe(), "bad.c", testfile(""));
     CB_CHECK(bad.has_value());
     if (bad) CB_CHECK(a16::edits_of(*bad, cb::fs::read_text(testfile("bad.c")), bad->find_file("bad.c")).empty());
     // a file clang cannot read, and an empty one: no tree of them
-    CB_CHECK(!a16::dump(kClang, "missing.c", testfile("")).has_value());
-    const std::optional<a16::Tree> empty = a16::dump(kClang, "empty.c", testfile(""));
+    CB_CHECK(!a16::dump(clang_exe(), "missing.c", testfile("")).has_value());
+    const std::optional<a16::Tree> empty = a16::dump(clang_exe(), "empty.c", testfile(""));
     if (empty) CB_CHECK(a16::edits_of(*empty, "", empty->find_file("empty.c")).empty());
     // an include that is not found is an error clang reports and goes on from
-    const std::optional<a16::Tree> nohdr = a16::dump(kClang, "nohdr.c", testfile(""));
+    const std::optional<a16::Tree> nohdr = a16::dump(clang_exe(), "nohdr.c", testfile(""));
     CB_CHECK(nohdr.has_value());
     if (nohdr) CB_CHECK(a16::edits_of(*nohdr, cb::fs::read_text(testfile("nohdr.c")), nohdr->find_file("nohdr.c")).empty());
 });
@@ -294,7 +296,7 @@ CB_TEST("port.arith16.clang.a_second_pass_finds_nothing_to_do", [] {
     cb::fs::ScopedTempDir dir("cb-arith16");
     cb::fs::copy_tree(testfile(""), dir.path());
     cb::fs::write_text(dir.path() / "a2.c", cb::fs::read_text(testfile("expected/a.c.cast")));
-    const std::optional<a16::Tree> tree = a16::dump(kClang, "a2.c", dir.path());
+    const std::optional<a16::Tree> tree = a16::dump(clang_exe(), "a2.c", dir.path());
     CB_CHECK(tree.has_value());
     if (tree) CB_CHECK(a16::edits_of(*tree, cb::fs::read_text(dir.path() / "a2.c"), tree->find_file("a2.c")).empty());
 });
@@ -373,23 +375,23 @@ CB_TEST("port.arith16.run_keeps_each_result", [] {
     cb::base::cache::Cache cache(config);
     a16::declare_cache(cache);
     const std::vector<std::string> files{"a.c", "b.c", "bad.c", "empty.c", "nohdr.c", "missing.c", "hdr.h"};
-    const auto first = a16::run(cache, kClang, dir.path() / "port", files);
+    const auto first = a16::run(cache, clang_exe(), dir.path() / "port", files);
     // a.c, b.c and hdr.h need casts; the others none (or cannot be read at all)
     CB_CHECK_EQ(first.size(), std::size_t{3});
     CB_CHECK_EQ(first.at("a.c"), cb::fs::read_text(testfile("expected/a.c.cast")));
     CB_CHECK_EQ(first.at("b.c"), cb::fs::read_text(testfile("expected/b.c.cast")));
     CB_CHECK_EQ(first.at("hdr.h"), cb::fs::read_text(testfile("expected/hdr.h.cast")));
     const auto found_before = cache.counts()[std::string(a16::kCacheKind)].found;
-    const auto again = a16::run(cache, kClang, dir.path() / "port", files);
+    const auto again = a16::run(cache, clang_exe(), dir.path() / "port", files);
     CB_CHECK(again == first);
     const auto found_after = cache.counts()[std::string(a16::kCacheKind)].found;
     CB_CHECK_EQ(found_after - found_before, std::uint64_t{6});   // (every file clang could read: a result kept, even "none")
     // a header changed: the files that reach it are done again, the others are not
     cb::fs::write_text(dir.path() / "port" / "hdr.h", cb::fs::read_text(testfile("hdr.h")) + "int16_t more;\n");
-    const auto changed = a16::run(cache, kClang, dir.path() / "port", files);
+    const auto changed = a16::run(cache, clang_exe(), dir.path() / "port", files);
     CB_CHECK_EQ(changed.size(), std::size_t{3});
     CB_CHECK_EQ(cache.counts()[std::string(a16::kCacheKind)].found - found_after, std::uint64_t{4});   // (a.c and hdr.h are done again)
-    CB_CHECK(a16::run(cache, kClang, dir.path() / "port", {}).empty());
+    CB_CHECK(a16::run(cache, clang_exe(), dir.path() / "port", {}).empty());
 });
 
 // Timing, not a check: set CB_BENCH_JSON to a clang dump (clang -Xclang -ast-dump=json) and CB_BENCH_SOURCE to its source

@@ -1,4 +1,4 @@
-// Tests of the `crypto` command (cb/formats/xbox/crypto/tools.hpp): the tool list, the tools of the native command layer reached through it,
+// Tests of the `crypto` command (formats/xbox/crypto/tools.hpp): the tool list, the tools of the native command layer reached through it,
 // and `crypto nand_tool` against what `codebreaker crypto nand_tool ...` printed and wrote for a raw image of eight pages and the same image
 // with two pages' ECC damaged (testdata/nand_tool.txt: each case's output and `exit=N`; nand_tool_files.txt: name, size and SHA-1 of the
 // files it wrote). The other tools are tested with their own modules.

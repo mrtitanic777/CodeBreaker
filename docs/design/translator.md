@@ -76,7 +76,7 @@ that typed tree into L2. Every conversion C does silently is explicit in L2.
 | Java | javac's tree, dumped by `config/translate/frontends/java/TreeDump.java` | A JDK |
 | C# | Roslyn, through `config/translate/frontends/csharp/CsTreeDump.cs` | The .NET SDK |
 | Python | CodeBreaker's own parser (`pyfront`, CPython's `ast` shape) and a type inference that proves integer ranges | Nothing to translate; the judge runs CPython |
-| .NET assemblies | ILSpy's ILAst lowered losslessly (`frontends/cil`) | Nothing |
+| .NET assemblies | ILSpy's ILAst lowered losslessly (`dotnet/cil`) | Nothing |
 | A native program | The decompiler's engine, asked for L2 (`CB_L2=1`) | Nothing |
 
 The C# dump program is built by the .NET SDK's own compiler (no project, no restore).
@@ -101,7 +101,7 @@ only when a front end for the source and a back end for the target are both regi
 | Target | Emitter | Takes (rule sets) |
 |---|---|---|
 | C (C11) | `backends/c_java`; `rules/csharp_java` for C# and Python | Java, C#, Python |
-| C++03 | `backends/cpp03` (the Xbox 360 lane's writer) | Java; C# through `dotnet/cs2cpp` |
+| C++03 | `java/cpp03` (the Xbox 360 lane's writer, in the Java lane: it writes with the Java front end's types) | Java; C# through `dotnet/cs2cpp` |
 | C++17 | `backends/cpp17_tree` (Java, Python); `backends/csharp_cpp17` | Java, Python, C# |
 | C# | ILSpy's syntax builder over L2 (`dotnet/decompiler/csharp`) | C#, Java, C |
 | Java | `backends/java` (C and C++); `backends/java_l2` | C, C#, Python |
@@ -217,7 +217,7 @@ Round trips are judged too: A to B to A must still match A. A result is one of `
 The Java lane reads Java through javac's typed tree. Every method body, constructor and initialiser reaches the back ends through
 L2. Two C++ dialects exist:
 
-- **C++03** (`backends/cpp03`) is the Xbox 360 lane's writer. It declines a construct explicitly (a `J2X-GAP`, the body throws).
+- **C++03** (`java/cpp03`) is the Xbox 360 lane's writer. It declines a construct explicitly (a `J2X-GAP`, the body throws).
   [The Java guide](../guides/java.md) covers the lane.
 - **C++17** is one back end for every front end (`backends/cpp17_tree`, rule sets `java.cpp` and `python.cpp`, Java's object model in
   `jmodel.cpp`). It writes a whole program against `config/translate/runtime/cpp17/jrt.hpp`.

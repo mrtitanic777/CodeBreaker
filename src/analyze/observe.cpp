@@ -4,10 +4,10 @@
 #include <format>
 #include <functional>
 #include <set>
-#include <thread>
 
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/parallel.hpp"
 #include "jobs/pool.hpp"
 #include "knowledge/value.hpp"
 
@@ -600,15 +600,13 @@ std::optional<Seen> run_apart(const std::vector<Candidate>& items, const Setting
     std::vector<Seen> done(shares);
     std::vector<char> ok(shares, 0);
     {
-        std::vector<std::thread> running;
-        for (std::size_t s = 0; s < shares; ++s)
-            running.emplace_back([&, s] {
-                try {
-                    ok[s] = start(parts[s], done[s]) ? 1 : 0;
-                } catch (const Error&) {   // (a worker that would not start: its functions are run again below)
-                }
-            });
-        for (std::thread& t : running) t.join();
+        parallel::ThreadPool pool(shares);   // (a share is a worker process the thread waits on: all of them run at once)
+        parallel::parallel_for(pool, shares, [&](std::size_t s) {
+            try {
+                ok[s] = start(parts[s], done[s]) ? 1 : 0;
+            } catch (const Error&) {   // (a worker that would not start: its functions are run again below)
+            }
+        });
     }
     Seen out;
     std::vector<Candidate> again;

@@ -1,5 +1,5 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of cb/symbols/names on real modules (LZEXPAND.DLL, 16-bit, and LZ32.DLL, 32-bit, from formats/testdata), and on symbol files made here a
+// Tests of symbols/names on real modules (LZEXPAND.DLL, 16-bit, and LZ32.DLL, 32-bit, from formats/testdata), and on symbol files made here a
 // byte at a time so that each field the reader trusts is one this file chose. The expected values were worked out from the file formats and from
 // the listings the other modules' goldens carry (LZEXPAND's exports: LZINIT at segment 2 offset 0, LZSEEK at 2:02ee ...).
 //

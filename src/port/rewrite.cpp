@@ -352,7 +352,7 @@ std::string apply_local_retypes(std::string_view text, std::string_view fname, c
         std::size_t first, last;
     };
     std::vector<Span4> defs;
-    for (const NamedDefinition& d : definitions_any(lines, code)) defs.push_back({d.name, d.first, d.last});
+    for (const NamedDefinition& d : definitions_any(code)) defs.push_back({d.name, d.first, d.last});
     for (const Definition& d : definitions(lines, code)) defs.push_back({d.fn.name, d.first, d.last});
     std::stable_sort(defs.begin(), defs.end(), [](const Span4& a, const Span4& b) { return a.first > b.first; });   // (new style and old)
     for (const Span4& d : defs) {

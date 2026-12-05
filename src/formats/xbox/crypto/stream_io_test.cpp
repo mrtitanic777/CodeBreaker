@@ -1,4 +1,4 @@
-// Tests of cb/formats/xbox/crypto/stream_io.hpp. The expected bytes and values were recorded from a reference run of the same calls.
+// Tests of formats/xbox/crypto/stream_io.hpp. The expected bytes and values were recorded from a reference run of the same calls.
 //
 // Behaviour pinned here: a short integer read is TruncatedError;
 // `read(n)` still answers what is there; a name never labelled and a seek before the start are UsageError.

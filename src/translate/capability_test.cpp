@@ -296,6 +296,7 @@ CB_TEST("translate.translate_file.python_to_cpp17_is_proved_by_running_both", []
     const stdfs::path work = capt_work("py-cpp17");
     const tf::Result r = capt_run("python", "cpp17", cb::testing::data_path("../tests/translate/corpus/python/Generators.py"), work / "out", work / "scratch");
     CB_CHECK(r.verdict == tf::Verdict::Agrees);
+    if (r.verdict != tf::Verdict::Agrees) std::cerr << r.detail.substr(0, 1500) << std::endl;
     CB_CHECK(stdfs::exists(work / "out" / "Generators.cpp"));
     CB_CHECK(stdfs::exists(work / "out" / "Generators.hpp"));
     CB_CHECK(stdfs::exists(work / "out" / "runtime" / "py.hpp"));

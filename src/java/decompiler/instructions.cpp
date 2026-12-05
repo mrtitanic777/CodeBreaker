@@ -6,6 +6,7 @@
 #include <stdexcept>
 
 #include "core/io.hpp"
+#include "core/text.hpp"
 #include "java/decompiler/code_constants.hpp"
 #include "java/decompiler/structs.hpp"
 
@@ -31,8 +32,6 @@ constexpr int kItLoadStore[] = {0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 
 constexpr int kItLoads[] = {cc::opc_iload, cc::opc_lload, cc::opc_fload, cc::opc_dload, cc::opc_aload};
 constexpr int kItStores[] = {cc::opc_istore, cc::opc_lstore, cc::opc_fstore, cc::opc_dstore, cc::opc_astore};
 constexpr int kItArrayType[] = {cc::TYPE_BOOLEAN, cc::TYPE_CHAR, cc::TYPE_FLOAT, cc::TYPE_DOUBLE, cc::TYPE_BYTE, cc::TYPE_SHORT, cc::TYPE_INT, cc::TYPE_LONG};
-
-std::string it_hex(int v) { return std::format("{:x}", static_cast<unsigned>(v)); }
 
 }  // namespace
 
@@ -87,7 +86,7 @@ void Instruction::init_instruction(InstructionSequence& seq) {
 std::string Instruction::to_string() const {
     std::string res = wide ? "@wide " : "";
     res += "@" + std::string(opcode_name(opcode));
-    for (const int op : operands) res += op < 0 ? " -" + it_hex(-op) : " " + it_hex(op);
+    for (const int op : operands) res += op < 0 ? " -" + text::hex(static_cast<unsigned>(-op)) : " " + text::hex(static_cast<unsigned>(op));
     return res;
 }
 

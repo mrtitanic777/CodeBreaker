@@ -10,7 +10,7 @@
 
 #include "core/fs.hpp"
 #include "dotnet/decompiler/il/instructions.hpp"
-#include "translate/frontends/cil/cil_names.hpp"
+#include "dotnet/cil/cil_names.hpp"
 #include "dotnet/decompiler/csharp/call_builder.hpp"
 #include "dotnet/decompiler/csharp/expression_builder.hpp"
 #include "dotnet/decompiler/il/transforms/delegate_construction.hpp"
@@ -148,8 +148,8 @@ const typesystem::IMethod* L2Lane::call_method(const il::CallInstruction& call) 
     L2Body* body = body_of(&call);
     const ir::Node* n = body != nullptr ? body->node(&call) : nullptr;
     const typesystem::IMethod* l2 = nullptr;
-    if (const auto* c = ir::get<ir::Call>(n)) l2 = translate::frontends::cil::clr_method(c->sym);
-    else if (const auto* nw = ir::get<ir::New>(n)) l2 = translate::frontends::cil::clr_method(nw->sym);
+    if (const auto* c = ir::get<ir::Call>(n)) l2 = dotnet::cil::clr_method(c->sym);
+    else if (const auto* nw = ir::get<ir::New>(n)) l2 = dotnet::cil::clr_method(nw->sym);
     ++(l2 != nullptr ? facts_from_l2 : facts_from_ilast);
     if (l2 == nullptr) return call.method;
     return check_ ? checked(l2, call.method) : l2;
@@ -160,7 +160,7 @@ const typesystem::IMethod* L2Lane::match_method(const il::MatchInstruction& matc
     const auto* m = ir::get<ir::PatternMatch>(body != nullptr ? body->node(&match) : nullptr);
     ++(m != nullptr ? facts_from_l2 : facts_from_ilast);
     if (m == nullptr) return match.method();
-    const typesystem::IMethod* l2 = translate::frontends::cil::clr_method(m->deconstruct);
+    const typesystem::IMethod* l2 = dotnet::cil::clr_method(m->deconstruct);
     return check_ ? checked(l2, match.method()) : l2;
 }
 
@@ -289,14 +289,14 @@ std::optional<DelegateConstructionMatch> L2Body::match_delegate_construction(il:
     ++lane_.facts_from_l2;
     std::optional<DelegateConstructionMatch> m;
     if (n->args.size() == 2) {
-        const typesystem::IMethod* ctor = translate::frontends::cil::clr_method(n->sym);
+        const typesystem::IMethod* ctor = dotnet::cil::clr_method(n->sym);
         const ir::Node* func = n->args[1];
         const typesystem::IMethod* method = nullptr;
         bool is_virtual = false;
         if (const auto* a = ir::get<ir::AddressOf>(func)) {
-            method = translate::frontends::cil::clr_method(a->sym);
+            method = dotnet::cil::clr_method(a->sym);
         } else if (const auto* r = ir::get<ir::MethodRef>(func); r != nullptr && r->mode == "virtual_ptr") {
-            method = translate::frontends::cil::clr_method(r->sym);
+            method = dotnet::cil::clr_method(r->sym);
             is_virtual = true;
         }
         il::ILInstruction* target = operand(n->args[0], newobj);
@@ -321,7 +321,7 @@ bool L2Body::match_tuple_construction(il::NewObj& newobj, std::vector<il::ILInst
         const ir::Node* n = node;
         il::ILInstruction* holder = &newobj;
         const auto* k = ir::get<ir::New>(n);
-        const typesystem::IMethod* ctor = translate::frontends::cil::clr_method(k->sym);
+        const typesystem::IMethod* ctor = dotnet::cil::clr_method(k->sym);
         int element_count = 0;
         if (ctor == nullptr || !typesystem::TupleType::is_tuple_compatible(ctor->declaring_type(), element_count)) return false;
         out->assign(static_cast<std::size_t>(element_count), nullptr);
@@ -339,7 +339,7 @@ bool L2Body::match_tuple_construction(il::NewObj& newobj, std::vector<il::ILInst
             k = ir::get<ir::New>(n);
             if (k == nullptr || rest == nullptr) return false;
             holder = rest;
-            ctor = translate::frontends::cil::clr_method(k->sym);
+            ctor = dotnet::cil::clr_method(k->sym);
             int rest_element_count = 0;
             if (ctor == nullptr || !typesystem::TupleType::is_tuple_compatible(ctor->declaring_type(), rest_element_count)) return false;
             if (rest_element_count != element_count) return false;
@@ -373,7 +373,7 @@ bool L2Body::match_span_string_concat(il::CallInstruction& call, std::vector<std
     ++lane_.facts_from_l2;
     const auto l2 = [&](std::vector<std::pair<il::ILInstruction*, typesystem::KnownTypeCode>>* out) {
         out->clear();
-        const typesystem::IMethod* method = translate::frontends::cil::clr_method(k->sym);
+        const typesystem::IMethod* method = dotnet::cil::clr_method(k->sym);
         if (method == nullptr || !CallBuilder::is_span_based_string_concat(method) || k->target != nullptr) return false;
         std::optional<std::size_t> first_string;
         for (std::size_t i = 0; i < k->args.size(); ++i) {
@@ -381,14 +381,14 @@ bool L2Body::match_span_string_concat(il::CallInstruction& call, std::vector<std
             il::ILInstruction* arg = operand(a, call);
             if (arg == nullptr) return false;
             if (const auto* c = ir::get<ir::Call>(a); c != nullptr && c->form == ir::CallForm::Direct && !ir::has_flag(*a, ir::NodeFlag::PinnableRef) &&
-                                                     CallBuilder::is_string_to_read_only_span_char_implicit_conversion(translate::frontends::cil::clr_method(c->sym))) {
+                                                     CallBuilder::is_string_to_read_only_span_char_implicit_conversion(dotnet::cil::clr_method(c->sym))) {
                 if (!first_string) first_string = i;
                 const ir::Node* only = c->target != nullptr ? c->target : (c->args.size() == 1 ? c->args.front() : nullptr);
                 il::ILInstruction* x = (c->target == nullptr && c->args.size() == 1) ? operand(only, *arg) : nullptr;
                 if (x == nullptr) return false;
                 out->push_back({x, typesystem::KnownTypeCode::String});
             } else if (const auto* nw = ir::get<ir::New>(a); nw != nullptr && nw->args.size() == 1 &&
-                                                            il::transforms::ILInlining::is_read_only_span_char_ctor(translate::frontends::cil::clr_method(nw->sym))) {
+                                                            il::transforms::ILInlining::is_read_only_span_char_ctor(dotnet::cil::clr_method(nw->sym))) {
                 const auto* address = ir::get<ir::Unary>(nw->args.front());
                 if (address == nullptr || address->op != "&" || !ir::has_flag(*nw->args.front(), ir::NodeFlag::RValueAddr)) return false;
                 il::ILInstruction* addr = operand(nw->args.front(), *arg);
@@ -503,8 +503,8 @@ std::optional<std::pair<il::StLoc*, il::BlockContainer*>> L2Body::match_store_th
 const typesystem::IMethod* L2Body::call_method(const il::CallInstruction& call) {
     const ir::Node* n = map_.node(&call);
     const typesystem::IMethod* l2 = nullptr;
-    if (const auto* c = ir::get<ir::Call>(n)) l2 = translate::frontends::cil::clr_method(c->sym);
-    else if (const auto* nw = ir::get<ir::New>(n)) l2 = translate::frontends::cil::clr_method(nw->sym);
+    if (const auto* c = ir::get<ir::Call>(n)) l2 = dotnet::cil::clr_method(c->sym);
+    else if (const auto* nw = ir::get<ir::New>(n)) l2 = dotnet::cil::clr_method(nw->sym);
     if (l2 == nullptr) {
         ++lane_.facts_from_ilast;
         return call.method;
@@ -579,7 +579,7 @@ bool L2Body::match_default_value(const il::ILInstruction& inst, const typesystem
     }
     ++lane_.facts_from_l2;
     const bool l2 = ir::is<ir::Default>(n);
-    *type = l2 ? translate::frontends::cil::clr_type(n->type) : nullptr;
+    *type = l2 ? dotnet::cil::clr_type(n->type) : nullptr;
     if (lane_.check_enabled()) {
         const bool ilast = inst.match_default_value(&ilast_type);
         check_against(lane_, true, std::make_pair(l2, l2 ? *type : nullptr), std::make_pair(ilast, ilast ? ilast_type : nullptr));
@@ -594,7 +594,7 @@ il::ContainerKind L2Body::container_kind(const il::BlockContainer& c) {
         return c.kind();
     }
     ++lane_.facts_from_l2;
-    return check_against(lane_, lane_.check_enabled(), translate::frontends::cil::container_kind(region->kind), c.kind());
+    return check_against(lane_, lane_.check_enabled(), dotnet::cil::container_kind(region->kind), c.kind());
 }
 
 bool L2Body::is_ldc_i4(const il::ILInstruction& inst, std::int32_t value) {
@@ -627,7 +627,7 @@ std::optional<std::pair<il::ILInstruction*, const typesystem::IType*>> L2Body::c
     ++lane_.facts_from_l2;
     std::optional<std::pair<il::ILInstruction*, const typesystem::IType*>> m;
     if (const auto* cast = ir::get<ir::Cast>(parent); cast != nullptr && (cast->conv == ir::ConvKind::RefCast || cast->conv == ir::ConvKind::UnboxAny))
-        m = std::make_pair(parent_inst, translate::frontends::cil::clr_type(parent->type));
+        m = std::make_pair(parent_inst, dotnet::cil::clr_type(parent->type));
     return check_against(lane_, lane_.check_enabled(), m, lane_.check_enabled() ? ilast() : m);
 }
 
@@ -729,7 +729,7 @@ std::optional<std::optional<std::vector<il::BlockContainer*>>> L2Body::single_th
     const auto* c = ir::get<ir::Call>(call);
     if (c == nullptr || c->form != ir::CallForm::Direct || ir::has_flag(*call, ir::NodeFlag::PinnableRef) || c->target != address)
         return std::optional<std::vector<il::BlockContainer*>>();
-    const typesystem::IMethod* method = translate::frontends::cil::clr_method(c->sym);
+    const typesystem::IMethod* method = dotnet::cil::clr_method(c->sym);
     if (method == nullptr || method->is_static()) return std::optional<std::vector<il::BlockContainer*>>();
     std::vector<il::BlockContainer*> out;
     for (ir::Node* p = index_.place(call).parent; p != nullptr; p = index_.place(p).parent) {
@@ -748,7 +748,7 @@ std::optional<VariableFacts> L2Body::variable_facts(const il::ILVariable& v) {
     if (sym == nullptr || !(*sym)->role) return std::nullopt;
     const ir::Sym& s = **sym;
     const std::string* exact = s.info.get_as<std::string>("cil.kind_exact");
-    VariableFacts facts{translate::frontends::cil::variable_kind(*s.role, exact), translate::frontends::cil::clr_type(s.type),
+    VariableFacts facts{dotnet::cil::variable_kind(*s.role, exact), dotnet::cil::clr_type(s.type),
                         s.name.empty() ? std::nullopt : std::optional<std::string>(s.name), s.entry_used, s.entry_initialized, s.ref_readonly, 0, 0, 0,
                         nullptr, s.index ? std::optional<int>(static_cast<int>(*s.index)) : std::nullopt, static_cast<il::StackType>(s.stack)};
     const ir::TreeIndex::Uses& uses = index_.uses(&s);
@@ -880,7 +880,7 @@ std::optional<SwitchFacts> L2Body::switch_facts(const ir::Node& node, il::Switch
     } else {
         return std::nullopt;
     }
-    SwitchFacts facts{&inst, operand(value, inst), translate::frontends::cil::clr_type(*of), lifted, static_cast<il::StackType>(node.stack), {}};
+    SwitchFacts facts{&inst, operand(value, inst), dotnet::cil::clr_type(*of), lifted, static_cast<il::StackType>(node.stack), {}};
     if (facts.value_ == nullptr || static_cast<std::size_t>(inst.sections.count()) != cases->size()) return std::nullopt;
     facts.sections_.reserve(cases->size());
     for (const ir::Node* cn : *cases) {

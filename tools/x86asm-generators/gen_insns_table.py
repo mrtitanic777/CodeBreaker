@@ -103,7 +103,7 @@ for ntemp, name in order:
         rows.append('    {%s, %s, {%s}, {%s}, kBytecodes + %s, %s, %s},' % (op, n, opd(o), deco(d), code, fl, xda))
 
 with open(out, 'w', encoding='utf-8', newline='\n') as f:
-    f.write('// cb/build/x86asm/insns_table.cpp -- the instruction tables of x86asm: NASM 3.02\'s templates, byte-code programs and\n')
+    f.write('// build/x86asm/insns_table.cpp -- the instruction tables of x86asm: NASM 3.02\'s templates, byte-code programs and\n')
     f.write('// instruction flag sets, as C++ data.\n')
     f.write('//\n')
     f.write('// GENERATED -- do not edit. Made by tools/x86asm-generators/gen_insns_table.py from NASM\'s own generated\n')

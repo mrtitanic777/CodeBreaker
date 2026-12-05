@@ -650,7 +650,7 @@ void pass_through_params(ViewContext& cx) {
         auto it = spans.find(file);
         if (it == spans.end()) {
             const std::vector<std::string> lines = split_lines(text), code = split_lines(blank(text));
-            std::vector<NamedDefinition> all = definitions_any(lines, code);
+            std::vector<NamedDefinition> all = definitions_any(code);
             for (const Definition& d : definitions(lines, code)) all.push_back({d.fn.name, d.first, d.open, d.last});
             it = spans.emplace(file, std::move(all)).first;
         }

@@ -90,11 +90,13 @@ Outcome d_run(Job& job, std::span<ir::Node* const> units) {
     }
     const auto ldc = d::find_ldc();
     if (!ldc) return {Verdict::Skipped, "needs LDC (toolchains/ldc, or CB_LDC2), which is not on this computer"};
+    const auto vcvars = backends::toolfind::vcvars();
+    if (!vcvars) return {Verdict::Skipped, "needs Visual Studio's vcvars64.bat (CB_VCVARS), which is not on this computer"};
     const stdfs::path folder = job.work / "d";
     fs::make_dirs(folder);
     for (const d::File& f : files) fs::write_text(folder / fs::from_text(f.path), f.text);
     // ldc2 links with the MSVC linker: it is run where Visual Studio's environment is set
-    fs::write_text(folder / "build.cmd", "@echo off\r\ncall \"" + fs::to_text(backends::toolfind::vcvars()) + "\" >nul 2>&1\r\n\"" + fs::to_text(*ldc) + "\" -O0 -of=Program.exe app.d\r\n");
+    fs::write_text(folder / "build.cmd", "@echo off\r\ncall \"" + fs::to_text(*vcvars) + "\" >nul 2>&1\r\n\"" + fs::to_text(*ldc) + "\" -O0 -of=Program.exe app.d\r\n");
     const Built b = build(folder, {"cmd.exe", "/c", fs::to_text(folder / "build.cmd")}, "");
     if (!b.ok) return {Verdict::NoCompile, dj::first_errors(b.log)};
     return run_and_compare(job, folder, fs::to_text(ldc->parent_path()), false);

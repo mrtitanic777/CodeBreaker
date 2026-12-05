@@ -6,6 +6,7 @@
 
 #include "core/capstone_api.hpp"
 #include "core/error.hpp"
+#include "core/text.hpp"
 
 namespace cb::analyze {
 
@@ -50,13 +51,6 @@ std::string_view after_mnemonic(std::string_view text) {
     if (b == std::string_view::npos) return {};
     const std::size_t c = text.find_first_not_of(ws, b);
     return c == std::string_view::npos ? std::string_view{} : text.substr(c);
-}
-
-std::string trimmed(std::string_view s) {
-    constexpr std::string_view ws = " \t\r\n\f\v";
-    const std::size_t a = s.find_first_not_of(ws);
-    if (a == std::string_view::npos) return {};
-    return std::string(s.substr(a, s.find_last_not_of(ws) - a + 1));
 }
 
 }  // namespace
@@ -130,7 +124,7 @@ struct Image::Decoder {
         ins.addr = static_cast<Va>(ci.address);
         ins.size = ci.size;
         ins.mnemonic = ci.mnemonic;
-        ins.text = trimmed(std::string(ci.mnemonic) + " " + ci.op_str);
+        ins.text = std::string(text::trim(std::string(ci.mnemonic) + " " + ci.op_str));
         const std::uint64_t wide = bits == 32 ? 0xFFFFFFFFull : 0xFFFFull;
         const cs_x86& x = ci.detail->x86;
         for (int k = 0; k < x.op_count; ++k) {

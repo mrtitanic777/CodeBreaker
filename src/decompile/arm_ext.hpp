@@ -53,7 +53,7 @@ namespace cb::decompile::arm::t2 {
 inline constexpr int kIt = 1000, kCbz = 1001, kCbnz = 1002, kHint = 1010, kExtend = 1020, kMovt = 1030, kUbfx = 1031, kSbfx = 1032, kBfi = 1033, kExtend32 = 1040, kOpaque = 1100;
 // The Advanced SIMD structure loads and stores, one register and a modified immediate, and VMOV (immediate) of the VFP (decompile/arm32_neon.cpp).
 inline constexpr int kNeon = 1300;
-// The 32-bit integer instructions decode_more reads (decompile/arm32_thumb.cpp; the fields are in the comments there and in emulate/arm32_exec.cpp).
+// The 32-bit integer instructions decode_more reads (decompile/arm32_thumb.cpp; the fields are in the comments there).
 inline constexpr int kOrn = 1200, kPkh = 1201, kAdr = 1202, kSsatT = 1203, kUsatT = 1204, kSsat16T = 1205, kUsat16T = 1206, kMls = 1207, kNop32 = 1208, kLdrexT = 1209,
                      kStrexT = 1210, kLdrexdT = 1211, kStrexdT = 1212, kTb = 1213;
 // Whether an ARM-state instruction names its registers as the manual defines it (the pc as an operand of a data-processing instruction that shifts by a register, as the

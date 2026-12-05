@@ -1,4 +1,4 @@
-// Tests of cb/symbols/driver_services. The table is the real one (testdata/driver_services.json, the table the knowledge base
+// Tests of symbols/driver_services. The table is the real one (testdata/driver_services.json, the table the knowledge base
 // holds for the vxd platform); the include-file reader runs over real files of the Windows 95 driver kit (testdata/driver_kit:
 // VKD, VCACHE, PAGESWAP, MMDEVLDR and NETVXD whole, and the device-id and message parts of VMM.INC), its expected answers being
 // those read from the same files; and over small include files written out for the forms the real ones do not

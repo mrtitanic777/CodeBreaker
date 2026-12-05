@@ -1,4 +1,4 @@
-// Tests of cb/formats/xbox/summary.hpp: what `info` adds to the format line of an Xbox file. The expected facts are the recorded answers for the same
+// Tests of formats/xbox/summary.hpp: what `info` adds to the format line of an Xbox file. The expected facts are the recorded answers for the same
 // files (testdata/assets/make_asset_goldens: the fixtures of the readers' tests, an XACT wave bank and an XUI package built for the purpose);
 // the files are identified by cb::formats::detect as `info` does.
 //

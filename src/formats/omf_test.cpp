@@ -1,4 +1,4 @@
-// Tests of cb/formats/omf.hpp on two real objects of Microsoft C 1.52 (testdata/fastadd.obj, txtonly.obj) and on objects and
+// Tests of formats/omf.hpp on two real objects of Microsoft C 1.52 (testdata/fastadd.obj, txtonly.obj) and on objects and
 // libraries built here from records.
 //
 // Behaviour pinned here: a record cut short by the end of the file is a

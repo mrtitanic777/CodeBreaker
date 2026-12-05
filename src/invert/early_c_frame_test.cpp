@@ -1,4 +1,4 @@
-// Tests of cb/invert/early_c_frame.hpp: the 24 ground-truth functions the frame rule was recovered from (the
+// Tests of invert/early_c_frame.hpp: the 24 ground-truth functions the frame rule was recovered from (the
 // allocator probes of MC1/MC2: each function's temporaries and locals in declaration order, the `sub sp,N` the compiler
 // emitted and the frame offsets the code referenced), the copy-reversal model, and the declarations emitted from them.
 //

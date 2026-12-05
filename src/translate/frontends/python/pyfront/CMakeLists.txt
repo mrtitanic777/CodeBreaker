@@ -1,4 +1,4 @@
-# cb/translate/frontends/python/pyfront: the Python 3 parser (source -> an AST shaped like CPython's `ast`, Python 3.14),
+# translate/frontends/python/pyfront: the Python 3 parser (source -> an AST shaped like CPython's `ast`, Python 3.14),
 # the library cb_pyfront, part of src's one build (included from cb/CMakeLists.txt). The translator's Python front
 # end (pyast.hpp) reads programs with it. Compiled as it is, under its own flags (not /W4 /WX). Its C interface
 # (pyfront.h, src/capi.cpp) is in the library too: the grammar tests and the dump tool use it.

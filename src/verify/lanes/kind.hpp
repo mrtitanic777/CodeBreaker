@@ -16,7 +16,7 @@
 // (the context of the whole build, the lane itself), so it needs no registry of names: it is valid for as long as the
 // kind and the build are.
 //
-// The writers of the platforms (cb/source: the module written back as source, assembled and linked) are not part of
+// The writers of the platforms (source: the module written back as source, assembled and linked) are not part of
 // this header: a lane is given its writer as a `Writer`, the function that does the platform's work.
 #pragma once
 

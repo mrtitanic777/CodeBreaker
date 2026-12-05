@@ -1,4 +1,4 @@
-// Tests of cb/analyze/dispatch.hpp over small programs written byte by byte: a compare chain on the message argument of a
+// Tests of analyze/dispatch.hpp over small programs written byte by byte: a compare chain on the message argument of a
 // window procedure (with a command dispatch on wParam), a subtract chain, a jump table, strings compared with literals,
 // DOS/BIOS/DPMI interrupts in 16-bit code, and a driver's control procedure.
 #include "analyze/dispatch.hpp"

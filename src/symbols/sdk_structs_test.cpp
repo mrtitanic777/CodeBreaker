@@ -1,4 +1,4 @@
-// Tests of cb/symbols/sdk_structs on testdata/sdk_structs/layouts.h: structures written in the shapes the SDK headers
+// Tests of symbols/sdk_structs on testdata/sdk_structs/layouts.h: structures written in the shapes the SDK headers
 // use (nested structures, packing, arrays sized by constants, pointers, a declaration with a macro in it, nested braces,
 // a preprocessor line in a body). The reader was
 // run over the real headers too (OpenWatcom's h/nt, the Win32 SDK's and the DDK's INC32: 8,514 structures and

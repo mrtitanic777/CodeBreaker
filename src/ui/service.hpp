@@ -237,7 +237,7 @@ public:
     void add_call(std::string name, Call call);
     bool has_call(std::string_view name) const { return calls_.contains(name); }
     Json answer(std::string_view name, const Json& args, std::string_view owner);
-    // One /call of the wire: {"value": ...}, or {"error": text, "kind": "ValueError" | "OSError" | "LookupError" | ...}.
+    // One /call of the wire: {"value": ...}, or {"error": text, "kind": "UsageError" | "IoError" | "NoSuchCall" | ...}.
     Json answer_call(const Json& body);
 
 private:

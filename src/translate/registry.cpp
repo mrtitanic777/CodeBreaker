@@ -82,4 +82,6 @@ const Registry& standard() {
     return registry;
 }
 
+void register_java_front_end(Registry& r) { r.add(FrontEnd{"java", "javac's tree", {".java"}}); }   // (javac's tree through java/frontend)
+
 }  // namespace cb::translate::registry

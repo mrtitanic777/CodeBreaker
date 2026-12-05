@@ -9,6 +9,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "emulate/w65816.hpp"
+#include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
 #include "emulate/cpu/pcode_cpu_w65816.hpp"
@@ -22,11 +23,7 @@
 namespace cb::formats::detect {
 namespace {
 std::optional<std::vector<Detected>> info_snes(const DetectInput& in) {
-    [[maybe_unused]] const ByteView file = in.file;
-    [[maybe_unused]] const ByteView head = in.head;
-    [[maybe_unused]] const ByteView h4 = clamped(head, 0, 4);
-    [[maybe_unused]] const std::uint64_t size = in.size;
-    [[maybe_unused]] const std::string_view name = in.name;
+    [[maybe_unused]] const auto [file, head, h4, size, name] = engine::lane_kit::detect_parts(in);
     if (name_ends_with(name, {".sfc", ".smc", ".swc", ".fig"})) {   // a Super Nintendo cartridge: an internal header at $7FC0 or $FFC0 that reads as one
         try {
             const formats::snes::Rom rom = formats::snes::parse(file);
@@ -46,35 +43,22 @@ namespace stdfs = std::filesystem;
 namespace vl = verify::lanes;
 
 namespace snes_lane_detail {
+using lane_kit::fill_byte;
+using lane_kit::at;
 
 constexpr std::uint64_t kSteps = 20000;   // instructions a function may run in a comparison
-constexpr std::size_t kIoShown = 4000;    // chip accesses kept of a run
+constexpr std::size_t kCacheSize = 8;     // programs kept loaded: the original and the rebuilt one of a few modules
 
 // The cartridge read once for each version of its file (a rebuilt program is a new file; the lane runs each function many times).
 std::shared_ptr<const formats::snes::Rom> loaded_rom(const stdfs::path& path) {
-    static std::mutex lock;
-    static std::map<std::string, std::pair<std::string, std::shared_ptr<const formats::snes::Rom>>> cache;
+    static lane_kit::LoadCache<formats::snes::Rom> cache(kCacheSize);
     std::error_code ec;
     const std::string stamp = std::format("{}:{}", stdfs::file_size(path, ec), stdfs::last_write_time(path, ec).time_since_epoch().count());
     const std::string key = fs::to_text(path);
-    {
-        std::lock_guard hold(lock);
-        if (const auto it = cache.find(key); it != cache.end() && it->second.first == stamp) return it->second.second;
-    }
+    if (const auto hit = cache.find(key, stamp)) return hit;
     auto rom = std::make_shared<const formats::snes::Rom>(formats::snes::read(path));
-    std::lock_guard hold(lock);
-    cache[key] = {stamp, rom};
+    cache.put(key, rom, stamp);
     return rom;
-}
-
-// How RAM is filled from a seed (0: left as it is): small numbers on odd seeds, as counters and indexes hold.
-std::uint8_t fill_byte(std::uint64_t i, std::int64_t seed) {
-    return static_cast<std::uint8_t>(((i * 7 + static_cast<std::uint64_t>(seed) * 13) ^ (i >> 3)) & (seed % 2 != 0 ? 0x0F : 0xFF));
-}
-
-std::int64_t at(const vl::State& s, const char* key) {
-    const auto it = s.find(key);
-    return it == s.end() ? 0 : it->second;
 }
 
 vl::State snes_state(int a, int x, int y, int fill) { return {{"a", a}, {"x", x}, {"y", y}, {"fill", fill}}; }
@@ -96,8 +80,7 @@ vl::Effects snes_effects(const stdfs::path& path, std::uint32_t entry, const vl:
     const emulate::w65816::Run run = emulate::pcode_cpu::run(machine, entry & source::console_writer::snes_code::kAddressMask, options);
     std::vector<std::string> io;
     for (const emulate::w65816::Access& x : run.io) {
-        io.push_back(x.text());
-        if (io.size() == kIoShown) break;
+        if (!lane_kit::add_line(io, x.text())) break;
     }
     const auto number = [](std::uint64_t v) { return vl::Effect(static_cast<std::int64_t>(v)); };
     return {vl::Effect(run.exit()), number(run.regs.a),  number(run.regs.x),  number(run.regs.y), number(run.regs.p), number(run.regs.s),

@@ -5,11 +5,12 @@
 #include <format>
 #include <functional>
 #include <sstream>
-#include <thread>
 
 #include "core/arena.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
+#include "core/parallel.hpp"
+#include "core/tools.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
 #include "java/jar.hpp"
@@ -28,6 +29,7 @@
 #include "translate/frontends/csharp/frontend.hpp"
 #include "translate/judge_py_cpp_command.hpp"
 #include "translate/translate_file_managed.hpp"
+#include "translate/rules/java_csharp.hpp"
 
 namespace cb::translate::translate_file {
 
@@ -340,10 +342,8 @@ dj::Run tf_java_run(process::ProcessSpec spec) {
 // The C program is built with clang and run; clang's AST of it is lowered to L2, written as Go by the Go back end's C rule set, built with go and run; only a
 // translation that prints what the C program prints and exits as it does is handed over.
 Result tf_c_native(const std::string& to, const stdfs::path& input, const stdfs::path& out, const stdfs::path& work, const judge_cs_cpp::Environment&) {
-    stdfs::path clang = backends::c_java::kClang;
+    const stdfs::path clang = tools::clang().value_or("clang");
     std::error_code ec;
-    if (const auto env = fs::get_env("CB_CLANG"); env && stdfs::is_regular_file(fs::from_text(*env), ec)) clang = fs::from_text(*env);
-    else if (!stdfs::is_regular_file(clang, ec)) clang = "clang";
     const std::string name = fs::to_text(input.stem());
     const stdfs::path judged = work / "judge";
     fs::make_dirs(judged);
@@ -530,7 +530,7 @@ Result tf_java(const std::string& to, const stdfs::path& input, const stdfs::pat
         const std::vector<stdfs::path> cpp_sources = backends::cpp17::write_files(cpp_files, folder);
         const stdfs::path exe = folder / (name + ".exe");
         std::string log;
-        const unsigned jobs = std::clamp(std::thread::hardware_concurrency(), 1u, 8u);
+        const unsigned jobs = static_cast<unsigned>(parallel::workers());
         if (!judge_cs_cpp::build_sources(*cxx, backends::cpp17::runtime_dir(), folder, cpp_sources, exe, log, jobs)) {
             result.verdict = Verdict::CompileFailed;
             result.detail = dj::first_errors(log);
@@ -543,7 +543,7 @@ Result tf_java(const std::string& to, const stdfs::path& input, const stdfs::pat
         for (ir::Node* unit : units) ir::get<ir::Unit>(unit)->lang = "java";
         const java::apimap::Registry registry = java::apimap::Registry::load(backends::cpp17::api_maps_dir());
         cs::L2CSharpOptions options;   // Java's library through the rule set java (translate/rules/java_csharp)
-        options.java_registry = &registry;
+        options.restate_java = rules::java_csharp::csharp_restater(registry);
         options.runtime_dir = environment.config.checkout_root() / "config" / "translate" / "dotnet" / "runtime";
         cs::L2CSharpProgram written(units, options);
         csharp_files = written.write(judged / "cs");

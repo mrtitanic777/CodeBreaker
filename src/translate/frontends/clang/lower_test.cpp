@@ -91,6 +91,7 @@ Json clang_test_load(const std::string& relative) { return cb::json::load(cb::te
 
 cl::Options clang_test_options(const Json& c) {
     cl::Options o;
+    o.triple = "x86_64-pc-windows-msvc";   // (the dumps were made by clang on Windows)
     o.main_path = c.at("path").get<std::string>();
     o.language = c.at("language").get<std::string>();
     if (!c.at("std").is_null()) o.standard = c.at("std").get<std::string>();
@@ -161,6 +162,7 @@ CB_TEST("translate.clang.lower.the_unit_says_what_it_is", [] {
     const Json tree = clang_test_load("clang_ct_mymath_c.tree.json");
     Arena arena;
     cl::Options options;
+    options.triple = "x86_64-pc-windows-msvc";   // (the dump was made by clang on Windows)
     options.main_path = "C:\\proj\\mymath.c";
     cl::Lowered out = cl::lower(arena, tree, options);
     const auto* unit = ir::get<ir::Unit>(out.unit);

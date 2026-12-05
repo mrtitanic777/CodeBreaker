@@ -1,4 +1,4 @@
-// Tests of cb/port/old_c_data (the data passes of the port of pre-ANSI C) and cb/port/old_c_scan.
+// Tests of port/old_c_data (the data passes of the port of pre-ANSI C) and port/old_c_scan.
 //
 // The golden data in testdata/old_c/<case>/ is what the port leaves on the
 // same program: each pass alone and the whole chain, as the digests of the files each changed, the note

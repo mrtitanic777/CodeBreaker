@@ -77,6 +77,8 @@
 #include "app/versions_command.hpp"
 #include "naming/identify.hpp"
 #include "symbols/program_commands.hpp"
+#include "app/mcp_program.hpp"
+#include "invert/draft_model.hpp"
 #include "ui/mcp_command.hpp"
 #include "ui/report.hpp"
 #include "ui/serve.hpp"
@@ -84,12 +86,11 @@
 #include "symbols/prototypes.hpp"
 #include "knowledge/package.hpp"
 #include "knowledge/reads.hpp"
+#include "core/text.hpp"
 
 namespace cb::app {
 
 namespace {
-
-constexpr auto kNative = std::to_array<std::string_view>({"info", "flat-thunk", "driver-build", "demangle", "dos-interrupts", "heavyiron", "dos-functions", "cab", "unpack", "xex", "le-source", "pe-source", "ne-source", "resources", "source-score", "identify", "settings", "versions", "reach", "vxd", "ne-asm", "driver-source", "dos-source", "dos-build", "driver-judge", "exact", "analyze", "decompile", "place", "recompile", "recompile-project", "xenon-recompile", "classes", "xdk-match", "java", "xna", "build", "score16", "crypto", "xbox-disc", "xex-basic", "xenon-config", "switch-tables", "corpus-executables", "module", "scoreboard", "measure", "teeth", "sweep", "match", "repair", "invert", "mcp", "serve", "report", "cache", "tidy-state", "regress", "xex-imports", "xex-edit", "ppc-calls", "system-ui", "disc", "media", "gfx", "fonts", "build16", "names", "knowledge", "coverage", "progress", "facts", "origin", "driver-services", "boot-floppy", "judge-c-java", "judge-cs-cpp", "judge-py-cpp", "translate", "nasm", "dos-run", "convert", "app", "inspect", "extract", "check", "compare", "corpus", "lookup", "xbox", "disassemble", "assemble", "compile", "link"});   // (counted by the compiler)
 
 // The console's ordinal names: the knowledge base's xbox360 ordinals (config/knowledge/xbox360/ordinals.json).
 formats::xex_imports::OrdinalNames console_ordinal_names(const config::Config&) {
@@ -100,19 +101,7 @@ formats::xex_imports::OrdinalNames console_ordinal_names(const config::Config&) 
 
 // The corpus over the configuration's products: the lane of a file from cb::formats::detect.
 std::shared_ptr<base::Corpus> corpus_of(const config::Config& config) {
-    base::FormatProbes probes;
-    probes.lane = [](const std::filesystem::path& p) -> std::optional<base::Lane> {
-        const std::optional<formats::detect::Lane> l = formats::detect::lane(p);
-        if (!l) return std::nullopt;
-        switch (*l) {
-        case formats::detect::Lane::Pe: return base::Lane::Pe;
-        case formats::detect::Lane::Ne: return base::Lane::Ne;
-        case formats::detect::Lane::Le: return base::Lane::Le;
-        case formats::detect::Lane::Dos: return base::Lane::Dos;
-        }
-        return std::nullopt;
-    };
-    return std::make_shared<base::Corpus>(config.products(), std::move(probes));
+    return std::make_shared<base::Corpus>(config.products(), base::standard_probes());
 }
 
 // The first word that is not `--corpus` or its name: the command.
@@ -129,13 +118,6 @@ std::string_view command_of(std::span<const std::string> args) {
 
 toolchain::watcom::OpenWatcom ft_openwatcom_of(const config::Config& config) {
     return toolchain::watcom::OpenWatcom::from_settings(config.text("openwatcom"));
-}
-
-std::string lower(std::string_view s) {
-    std::string r(s);
-    for (char& c : r)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return r;
 }
 
 // The files a cabinet is made from: a file under its own name; a folder's files, folder by folder and name by name,
@@ -238,10 +220,10 @@ int cab_command(std::span<const std::string> argv) {
             if (args.size() > 3) names = std::vector<std::string>(args.begin() + 3, args.end());
             const std::vector<cab::Extracted> done = cab::extract(fs::from_text(args[1]), fs::from_text(args[2]), names);
             std::vector<std::string> got;
-            for (const cab::Extracted& d : done) got.push_back(lower(d.name));
+            for (const cab::Extracted& d : done) got.push_back(text::lower(d.name));
             bool missing = false;
             for (std::size_t i = 3; i < args.size(); ++i)
-                if (std::find(got.begin(), got.end(), lower(args[i])) == got.end()) {
+                if (std::find(got.begin(), got.end(), text::lower(args[i])) == got.end()) {
                     flush_out();
                     err("not in the cabinet: {}\n", args[i]);
                     missing = true;
@@ -464,7 +446,7 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
     table.set(production->driver_judge());
 
     // exact <PROJECT> <stage> ...: the exact-match stages (toolchains, library, carve, names, ledger, draft, ...)
-    table.set("exact", exact::command::runner(exact::command::Environment{config}));
+    table.set("exact", exact::command::runner(exact::command::Environment{config, invert::draft_model::inverse_model_named}));
     table.set(exact::emu::dos_run::command());   // (CodeBreaker's own DOS executive)
 
     // analyze <module> ...: the analyses of a module and the facts they file
@@ -506,10 +488,10 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
     table.set("xna", xna::command::runner(xna::command::Environment{config}));
 
     // mcp, serve: the MCP server and the local service the terminal UI talks to (the wire protocol the UI client speaks)
-    table.set(ui::mcp_command::command(ui::mcp_command::Environment{config, corpus, {}}));
-    table.set(ui::serve::command(ui::serve::Environment{config, corpus, {}}));
+    table.set(ui::mcp_command::command(ui::mcp_command::Environment{config, corpus, {}, mcp_program()}));
+    table.set(ui::serve::command(ui::serve::Environment{config, corpus, {}, mcp_program()}));
     // report: one page about a program to read or share (the triage tool's reading, as HTML)
-    table.set(ui::report::command(ui::report::Environment{config, corpus}));
+    table.set(ui::report::command(ui::report::Environment{config, corpus, mcp_program()}));
 
     // invert ...: the inverse models (Microsoft C 6, MSVC 2, early C) and the module pass, with the period compilers
     lazy_runner(table, "invert", [&config, corpus] { return invert::command::runner(invert::command::production(config, corpus)); });
@@ -569,10 +551,6 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
     roles::register_role_commands(table, corpus);
 }
 
-bool is_native_command(std::string_view name) {
-    return std::find(kNative.begin(), kNative.end(), name) != kNative.end();
-}
-
 int run_native_command(std::span<const std::string> args) {
     std::shared_ptr<base::Corpus> corpus = corpus_of(config::current());
     Environment env;
@@ -586,12 +564,3 @@ int run_native_command(std::span<const std::string> args) {
 }
 
 }  // namespace cb::app
-
-extern "C" int cb_native_command(int argc, const char* const* argv, int* handled) {
-    if (handled) *handled = 0;
-    if (argc < 1 || !argv) return 2;
-    std::vector<std::string> args(argv, argv + argc);
-    if (!cb::app::is_native_command(cb::app::command_of(args))) return 2;
-    if (handled) *handled = 1;
-    return cb::app::run_native_command(args);
-}

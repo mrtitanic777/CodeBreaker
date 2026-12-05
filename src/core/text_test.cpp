@@ -98,6 +98,16 @@ CB_TEST("core.text.identifiers", [] {
     CB_CHECK(!t::is_identifier("a b"));
 });
 
+CB_TEST("core.text.replace_identifiers_replaces_whole_identifiers_only", [] {
+    const std::map<std::string, std::string> names = {{"USER_91", "GetDlgItem"}, {"sub_00401010", "CreateThing"}};
+    CB_CHECK_EQ(t::replace_identifiers("a = USER_91(x); USER_912(y); XUSER_91(z); sub_00401010();", names),
+                "a = GetDlgItem(x); USER_912(y); XUSER_91(z); CreateThing();");
+    CB_CHECK_EQ(t::replace_identifiers("no names: USER_91", {}), "no names: USER_91");
+    CB_CHECK_EQ(t::replace_identifiers("", names), "");
+    CB_CHECK_EQ(t::replace_identifiers("USER_91", names), "GetDlgItem");   // the whole text is one name
+    CB_CHECK_EQ(t::replace_identifiers("0xUSER_91 USER_91.x", names), "0xUSER_91 GetDlgItem.x");   // `.` ends a word, a digit before it does not
+});
+
 CB_TEST("core.text.parse_int", [] {
     CB_CHECK_EQ(*t::parse_int<int>("42"), 42);
     CB_CHECK_EQ(*t::parse_int<int>("-42"), -42);
@@ -196,6 +206,43 @@ CB_TEST("core.text.display_width", [] {
     CB_CHECK_EQ(t::utf8_prefix("ab", 10), "ab");
     CB_CHECK_EQ(t::utf8_prefix("\xE4\xBD\xA0\xE5\xA5\xBD", 3), "\xE4\xBD\xA0");   // never cuts a character
     CB_CHECK_EQ(t::utf8_prefix("abc", 0), "");
+});
+
+CB_TEST("core.text.hex", [] {
+    CB_CHECK_EQ(t::hex(0), "0");
+    CB_CHECK_EQ(t::hex(255), "ff");
+    CB_CHECK_EQ(t::hex(0xABCDEF), "abcdef");
+    CB_CHECK_EQ(t::hex(0x1f, 4), "001f");
+    CB_CHECK_EQ(t::hex(0x12345, 2), "12345");   // never cut
+    CB_CHECK_EQ(t::hex(0, 3), "000");
+    CB_CHECK_EQ(t::hex(~0ull), "ffffffffffffffff");
+    CB_CHECK_EQ(t::hex(static_cast<std::uint64_t>(-1)), "ffffffffffffffff");
+    CB_CHECK_EQ(t::hex_upper(0xABCDEF), "ABCDEF");
+    CB_CHECK_EQ(t::hex_upper(0xab, 8), "000000AB");
+    CB_CHECK_EQ(t::hex_upper(0), "0");
+    CB_CHECK_EQ(t::signed_hex(0), "0");
+    CB_CHECK_EQ(t::signed_hex(31), "1f");
+    CB_CHECK_EQ(t::signed_hex(-31), "-1f");
+    CB_CHECK_EQ(t::signed_hex(INT64_MIN), "-8000000000000000");
+    CB_CHECK_EQ(t::signed_hex(INT64_MAX), "7fffffffffffffff");
+});
+
+CB_TEST("core.text.printable", [] {
+    CB_CHECK(t::is_printable(' '));
+    CB_CHECK(t::is_printable('~'));
+    CB_CHECK(!t::is_printable(0x1f));
+    CB_CHECK(!t::is_printable(0x7f));
+    CB_CHECK(!t::is_printable(0xe9));
+    const Bytes ok = {'a', ' ', '~'};
+    const Bytes bad = {'a', 0x0a, 'b'};
+    CB_CHECK(t::all_printable(ok));
+    CB_CHECK(!t::all_printable(bad));
+    CB_CHECK(t::all_printable(ByteView{}));
+    CB_CHECK_EQ(t::printable(bad), "a.b");
+    CB_CHECK_EQ(t::printable(bad, '?'), "a?b");
+    const Bytes mixed = {'a', 'b', 0, 'c', 0x7f, 0xff};
+    CB_CHECK_EQ(t::printable(mixed), "ab.c..");
+    CB_CHECK_EQ(t::printable(ByteView{}), "");
 });
 
 #ifdef _WIN32

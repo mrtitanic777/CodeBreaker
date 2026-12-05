@@ -18,6 +18,7 @@
 #include "dotnet/decompiler/typesystem/tuple_type.hpp"
 #include "dotnet/decompiler/typesystem/type_system_extensions.hpp"
 #include "dotnet/decompiler/typesystem/types.hpp"
+#include "core/text.hpp"
 
 namespace cb::dotnet::decompiler::il {
 
@@ -41,11 +42,6 @@ T* checked_cast(ILInstruction* value) {
     T* result = as<T>(value);
     if (result == nullptr) throw std::invalid_argument("child instruction of the wrong class");
     return result;
-}
-
-std::string to_lower(std::string text) {
-    for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return text;
 }
 
 }  // namespace
@@ -417,7 +413,7 @@ bool DynamicCompoundAssign::perform_match(ILInstruction* other, patterns::Match&
 void DynamicCompoundAssign::write_to_core(ITextOutput& output, const ILAstWritingOptions& options) const {
     write_il_range(output, options);
     write(output, op_code);
-    output.write("." + to_lower(il::to_string(operation_)));
+    output.write("." + text::lower(il::to_string(operation_)));
     DynamicInstruction::write_binder_flags(binder_flags_, output, options);
     write_suffix(output);
     output.write(' ');

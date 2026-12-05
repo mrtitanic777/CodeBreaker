@@ -1,5 +1,6 @@
 // app/convert.cpp -- the conversion state machine (see convert.hpp): stages, honest percentages, staging, cancel and clean-up.
 #include "app/convert.hpp"
+#include "core/text.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -139,7 +140,7 @@ std::vector<std::string> cv_hex_lines(const stdfs::path& file, std::size_t bytes
                 const unsigned char b = data[at + i];
                 std::snprintf(buf, sizeof buf, "%02X ", b);
                 line += buf;
-                text += (b >= 0x20 && b < 0x7F) ? static_cast<char>(b) : '.';
+                text += cb::text::is_printable(b) ? static_cast<char>(b) : '.';
             } else {
                 line += "   ";
             }

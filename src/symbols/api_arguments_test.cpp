@@ -1,4 +1,4 @@
-// Tests of cb/symbols/api_arguments. The stack scan runs over a real Windows 95 module (formats/testdata/lz32.dll: its twelve
+// Tests of symbols/api_arguments. The stack scan runs over a real Windows 95 module (formats/testdata/lz32.dll: its twelve
 // exports each take a known number of argument bytes) and
 // over small modules written out byte by byte, so that each rule of the walk (the depth the stack is at, jumps into other
 // functions, calls, imports, forwarded exports, the thunk compiler's stubs) can be checked by hand.

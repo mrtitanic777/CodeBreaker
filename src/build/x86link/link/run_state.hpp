@@ -1,4 +1,4 @@
-// cb/run_state.hpp -- the state a file of wlink keeps for one run of the linker, made new at each run's start (no mutable
+// build/x86link/link/run_state.hpp -- the state a file of wlink keeps for one run of the linker, made new at each run's start (no mutable
 // global or static: docs/design/compiler-tools.md, "x86link: the linker", phase 4b). A file keeps what it carried in statics in a struct of its own and
 // reaches it as `cb_wlink::RunState::part<FileState>()`: value-initialized at its first use in a run (zero, as a
 // static was in a fresh process, or its members' initializers), destroyed when the next run begins. A function that

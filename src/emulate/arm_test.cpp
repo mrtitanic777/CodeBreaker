@@ -3,6 +3,7 @@
 // modes' banked registers) and from GBATEK (the memory map, the mirrors, the byte writes to video memory, the open bus, the BIOS calls).
 // Programs are assembled with CodeBreaker's own assembler at $02000000 (work RAM) and run as a function.
 #include "emulate/arm.hpp"
+#include "emulate/cpu/pcode_cpu.hpp"
 
 #include <format>
 #include <memory>
@@ -25,7 +26,7 @@ struct Rig {
         const Bytes image = source::risc_source::gnu_arm(".org 0x02000000\n" + source);
         for (std::size_t i = 0; i < image.size(); ++i) bus.ewram()[i] = image[i];
     }
-    RunResult go(std::uint32_t entry = kCode, RunOptions options = {}) { return run(bus, entry, options); }
+    RunResult go(std::uint32_t entry = kCode, RunOptions options = {}) { return cb::emulate::pcode_cpu::run(bus, entry, options); }
 };
 
 constexpr std::uint32_t N = 0x80000000, Z = 0x40000000, C = 0x20000000, V = 0x10000000;
@@ -452,7 +453,7 @@ CB_TEST("emulate.arm.the_record_is_the_judges_run", [] {
     Rig rig;
     rig.load(" mov r0, #0x04000000\n str r0, [r0]\n mov r4, #4\n mov r0, #1\n bx lr\n");
     Bus& bus = rig.bus;
-    const cb::emulate::Run run = recorded(bus, kCode);
+    const cb::emulate::Run run = record(cb::emulate::pcode_cpu::run(bus, kCode));
     CB_CHECK_EQ(run.exit.value_or(""), "return");
     CB_CHECK_EQ(std::get<std::uint64_t>(run.results.at("R0")), std::uint64_t{1});
     CB_CHECK_EQ(std::get<std::uint64_t>(run.results.at("R4")), std::uint64_t{4});
@@ -480,7 +481,7 @@ struct DsRig {
     }
     RunResult go(std::uint32_t entry = kCode, RunOptions options = {}) {
         options.sp = 0x027C3F00;
-        return run(bus, entry, options);
+        return cb::emulate::pcode_cpu::run(bus, entry, options);
     }
 };
 

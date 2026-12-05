@@ -98,7 +98,7 @@ private:
 
 // ---- an image's code -------------------------------------------------------------------------------------------------
 
-// What a PowerPC image says about itself (cb/formats/powerpc_image reads it; a .xex is read through its basefile).
+// What a PowerPC image says about itself (formats/powerpc_image reads it; a .xex is read through its basefile).
 struct ImageFacts {
     struct Chunk {                  // `size` bytes of the file at `file_offset` live at `va`
         std::uint32_t va = 0;

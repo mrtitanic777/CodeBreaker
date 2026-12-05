@@ -51,6 +51,7 @@
 #include "core/bytes.hpp"
 #include "core/error.hpp"
 #include "core/json_fwd.hpp"
+#include "ui/mcp_program.hpp"
 #include "ui/service.hpp"
 
 namespace cb::config {
@@ -156,8 +157,8 @@ struct Services {
 
 // The services the program's own modules answer, every one: the folders, the corpus, the inspector, the code (disassembly, cross-references), the
 // decompiler, the version comparison, the names, the runtime libraries, the ledger, the command table, the source tree (mcp_standard.cpp and its
-// parts). The parts they read are made when a tool first asks. `config` and `corpus` outlive the services.
-Services standard_services(const cb::config::Config& config, const cb::base::Corpus& corpus);
+// parts), with `program`'s. The parts they read are made when a tool first asks. `config` and `corpus` outlive the services.
+Services standard_services(const cb::config::Config& config, const cb::base::Corpus& corpus, const Program& program);
 // A corpus over the configuration's products that tells a file's kind by the format readers (what the services need of it).
 std::shared_ptr<cb::base::Corpus> standard_corpus(const cb::config::Config& config);
 // What the service under the tools runs in: the state and the checkout, the ledger's corpus and function store, the corpus's files.

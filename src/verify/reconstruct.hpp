@@ -26,7 +26,7 @@
 // Not part of this module: the engine's own way of making the same results (engine/lanes, step by step with
 // the facts of the program database) belongs to that module; and the judge's worker processes,, which would be the answer to
 // emulators keeping state per process -- a lane's judge is thread-safe now (kind.hpp), and `Services::judge_batch` is the
-// place for a caller that wants processes (cb/jobs/workers.hpp) anyway.
+// place for a caller that wants processes (jobs/workers.hpp) anyway.
 #pragma once
 
 #include <cstdint>
@@ -125,7 +125,7 @@ struct Services {
     // How many functions are judged at once: 1 judges one at a time in the calling thread.
     int judge_threads = 1;
     // Judges the named functions of a build. Unset, or answering nullopt: `judge_threads` threads call built.judge. A caller
-    // that keeps emulators in worker processes (cb/jobs/workers.hpp) does it here -- `module` and `work` are what a worker prepares and
+    // that keeps emulators in worker processes (jobs/workers.hpp) does it here -- `module` and `work` are what a worker prepares and
     // builds the module again from -- and a function it gives no answer for is not run.
     struct JudgeBatch {
         const lanes::Kind& kind;

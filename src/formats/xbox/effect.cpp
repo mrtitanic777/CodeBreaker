@@ -12,6 +12,7 @@
 #include "core/error.hpp"
 #include "core/io.hpp"
 #include "core/text.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats::xbox::effect {
 
@@ -267,13 +268,6 @@ std::uint64_t read_annotations(const Reader& r, std::uint64_t ptr, std::uint32_t
 std::optional<std::string> text_of_blob(ByteView blob) {
     const auto nul = std::find(blob.begin(), blob.end(), std::uint8_t{0});
     return text::from_latin1(blob.first(static_cast<std::size_t>(nul - blob.begin())));
-}
-
-std::uint32_t be32(ByteView d, std::size_t at) {
-    return (std::uint32_t{d[at]} << 24) | (std::uint32_t{d[at + 1]} << 16) | (std::uint32_t{d[at + 2]} << 8) | d[at + 3];
-}
-std::uint32_t le32(ByteView d, std::size_t at) {
-    return (std::uint32_t{d[at + 3]} << 24) | (std::uint32_t{d[at + 2]} << 16) | (std::uint32_t{d[at + 1]} << 8) | d[at];
 }
 
 }  // namespace

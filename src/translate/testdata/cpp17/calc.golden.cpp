@@ -147,7 +147,7 @@ void CalcMain::main(ref<Array<ref<String>>> args) {
 		int32_t j2xo11{};
 		int32_t j2xo12{};
 		int32_t j2xo13{};
-		jrt::nn(jrt::System::out_())->println((j2xo8 = Calc::mix((int64_t)x * 31LL, x), j2xo9 = Calc::wrap((float)x / 3.0f), j2xo10 = Calc::sums(x), j2xo11 = Calc::tabled(x), j2xo12 = Calc::made(x), j2xo13 = Sub::build(x), jrt::concat(jrt::lit(u"  mix="), j2xo8, jrt::lit(u" wrap="), j2xo9, jrt::lit(u" sums="), j2xo10, jrt::lit(u" tabled="), j2xo11, jrt::lit(u" made="), j2xo12, jrt::lit(u" build="), j2xo13)));
+		jrt::nn(jrt::System::out_())->println((j2xo8 = Calc::mix((int64_t)x * INT64_C(31), x), j2xo9 = Calc::wrap((float)x / 3.0f), j2xo10 = Calc::sums(x), j2xo11 = Calc::tabled(x), j2xo12 = Calc::made(x), j2xo13 = Sub::build(x), jrt::concat(jrt::lit(u"  mix="), j2xo8, jrt::lit(u" wrap="), j2xo9, jrt::lit(u" sums="), j2xo10, jrt::lit(u" tabled="), j2xo11, jrt::lit(u" made="), j2xo12, jrt::lit(u" build="), j2xo13)));
 	}
 	jrt::nn(jrt::System::out_())->println(jrt::concat(jrt::lit(u"total="), (Calc::clinit_(), Calc::total), jrt::lit(u" name="), jrt::nn(c)->name));
 }
@@ -217,7 +217,7 @@ int32_t Calc::fill(int32_t var1) {
 int64_t Calc::mix(int64_t var0, int32_t var2) {
 	clinit_();
 	int64_t var3 = var0 ^ ((int64_t)var2 << 3);
-	while (var3 > 1000LL) {
+	while (var3 > INT64_C(1000)) {
 		var3 = (int64_t)jrt::ushr(var3, (2 & 63));
 	}
 	return jrt::ushr(var3, 1);

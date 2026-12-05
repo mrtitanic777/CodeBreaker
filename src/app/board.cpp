@@ -17,6 +17,7 @@
 #include "core/text.hpp"
 #include "formats/cab.hpp"
 #include "formats/media.hpp"
+#include "formats/pe.hpp"
 
 namespace cb::app::board {
 
@@ -228,9 +229,9 @@ Kind classify(std::string_view name, ByteView head) {
         by_bytes = Pile::Programs;
         const std::uint32_t next = le32(head, 0x3C);
         if (next >= 0x40 && next + 0x40 <= head.size()) {
-            if (starts(head.subspan(next), std::string_view("PE\0\0", 4))) {
+            if (const auto pe = formats::pe::probe(head)) {
                 kind.format = "PE";
-                if (le16(head, next + 22) & 0x2000) by_bytes = Pile::Libraries;
+                if (pe->is_dll()) by_bytes = Pile::Libraries;
             } else if (starts(head.subspan(next), "NE")) {
                 kind.format = "NE";
                 if (le16(head, next + 0x0C) & 0x8000) by_bytes = Pile::Libraries;

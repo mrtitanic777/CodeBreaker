@@ -42,6 +42,7 @@ constexpr StWords kStWords[] = {
     {"xbox360_keys", "Xbox 360 keys", "Your Xbox 360 key files (default: the keys folder in CodeBreaker's folder)."},
     {"xbox360_crypto_bin", "Xbox 360 crypto tool", "The helper program for Xbox 360 cryptography."},
     {"xbox360_runtime", "Xbox 360 runtime folder", "Needed to build converted Xbox 360 games (the folder with x360.cmake)."},
+    {"xbox360_games", "Xbox 360 games folder", "Optional: Xbox 360 games the tests may read (a game's folder or package in it)."},
     {"xna_overlays", "XNA overlays", "Replacement files for XNA games."},
     {"ppc_binutils", "PowerPC tools", "Assembler and linker for PowerPC code."},
     {"powerpc_tools", "PowerPC compiler", "The compiler for PowerPC code."},

@@ -1,4 +1,4 @@
-// Tests of cb/invert/early_c_forward.hpp. The expected bytes of each modelled function were recorded from the model on the same quad records and then READ: every one is a
+// Tests of invert/early_c_forward.hpp. The expected bytes of each modelled function were recorded from the model on the same quad records and then READ: every one is a
 // plausible Microsoft C 3.00 small-model function (push bp; sub sp,N with the stack probe; mov bp,sp; body; add sp,N; pop bp; ret) whose body matches the statement
 // the quads describe. The real quad file of the oracle program (testdata/FXU.Q) is covered by the failure it must give:
 // its calls and string operands are outside what the model covers.

@@ -5,7 +5,7 @@ names=[x.strip().rstrip(',') for x in m.group(1).strip().split('\n')]
 hdr=open('../../../../native/nasm/asm/pptok.h').read()
 enum=re.search(r'enum preproc_token \{(.*?)\};',hdr,re.S).group(1)
 ids=re.findall(r'(PP_\w+)\s*=\s*(-?\d+)',enum)
-out=['// cb/build/x86asm/pptok.hpp -- the preprocessor directive tokens (NASM asm/pptok.dat, pptok.h, pptok.c), generated once from',
+out=['// build/x86asm/pptok.hpp -- the preprocessor directive tokens (NASM asm/pptok.dat, pptok.h, pptok.c), generated once from',
 '// the generated C and kept as data: the enum, the directive spellings, and the lookups by name.','#pragma once','',
 '#include <cstdint>','#include <string_view>','','namespace cb::build::x86asm {','','enum PpToken : int {']
 for n,v in ids: out.append(f'    {n} = {v},')
@@ -29,7 +29,7 @@ int pp_tasm_token_hash(std::string_view name);
 
 }  // namespace cb::build::x86asm''')
 open('../../../../native/cb/build/x86asm/pptok.hpp','w').write('\n'.join(out)+'\n')
-c=['// cb/build/x86asm/pptok.cpp -- the preprocessor directive names and their lookup (NASM asm/pptok.c); see pptok.hpp.','#include "cb/build/x86asm/pptok.hpp"','',
+c=['// build/x86asm/pptok.cpp -- the preprocessor directive names and their lookup (NASM asm/pptok.c); see pptok.hpp.','#include "build/x86asm/pptok.hpp"','',
 '#include <array>','#include <string>','#include <unordered_map>','','namespace cb::build::x86asm {','','namespace {','','const char* const kDirectives[184] = {']
 for n in names: c.append(f'    {n},')
 c.append('};')

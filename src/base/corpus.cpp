@@ -232,7 +232,8 @@ std::optional<Lane> Corpus::lane(const stdfs::path& path) const {
 
 // Windows 1.x keeps its system modules (KERNEL, GDI, USER, the drivers) inside one boot image, a .BIN with an .OVL
 // beside it, not in files of their own. Each is written out once as an ordinary executable under the state folder and
-// listed as <module>.exe, so a module of such a product is found, read and reconstructed like any other.
+// listed by the name the probe gives it (display.drv; a bare module name gets .exe), so a module of such a product is found, read and
+// reconstructed like any other.
 void Corpus::unpack_boot_images(Index& index) const {
     if (!probes_.boot_image_modules) return;
     std::vector<std::string> images;
@@ -258,7 +259,7 @@ void Corpus::unpack_boot_images(Index& index) const {
         }
         fs::make_dirs(out);
         for (const BootModule& module : modules) {
-            const std::string file_name = text::lower(module.name) + ".exe";
+            const std::string file_name = text::lower(module.name) + (module.name.find('.') == std::string::npos ? ".exe" : "");
             const stdfs::path path = out / file_name;
             std::error_code ec;
             if (!stdfs::is_regular_file(path, ec)) fs::write_file(path, module.executable);

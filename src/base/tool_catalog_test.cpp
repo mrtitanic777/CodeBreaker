@@ -1,4 +1,4 @@
-// Tests of cb/base/tool_catalog: the shipped catalog reads, a tool is found by its rules over folders made here, and the attached tools are
+// Tests of base/tool_catalog: the shipped catalog reads, a tool is found by its rules over folders made here, and the attached tools are
 // what a setting's value comes from once settings.json says nothing (the scan of this computer itself is not tested).
 #include "base/tool_catalog.hpp"
 

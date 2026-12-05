@@ -7,6 +7,7 @@
 
 #include "core/fs.hpp"
 #include "core/text.hpp"
+#include "formats/read.hpp"
 
 namespace cb::source::classes_writer {
 
@@ -26,9 +27,7 @@ std::string base_name(const std::string& base) {
     return "imported_class_" + letters;
 }
 
-std::uint32_t be32(ByteView data, std::size_t at) {
-    return static_cast<std::uint32_t>(data[at]) << 24 | static_cast<std::uint32_t>(data[at + 1]) << 16 | static_cast<std::uint32_t>(data[at + 2]) << 8 | data[at + 3];
-}
+using cb::formats::be32;
 
 }  // namespace
 

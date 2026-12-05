@@ -3666,4 +3666,11 @@ Result lower(Arena& arena, std::span<ir::Node* const> units, const cb::java::api
     return pass.run(units);
 }
 
+cb::dotnet::decompiler::csharp::JavaRestater csharp_restater(const cb::java::apimap::Registry& registry) {
+    return [&registry](Arena& arena, std::span<ir::Node* const> units) {
+        Result r = lower(arena, units, registry);
+        return cb::dotnet::decompiler::csharp::JavaRestated{std::move(r.units), std::move(r.runtime)};
+    };
+}
+
 }  // namespace cb::translate::rules::java_csharp

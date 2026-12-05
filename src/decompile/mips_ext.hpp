@@ -38,7 +38,7 @@ bool decode(std::uint32_t word, std::uint32_t pc, Variant variant, Insn& insn);
 std::string text(const Insn& insn, const AddressLabels& labels);
 
 // The word of `name` with `operands` (already split at the commas), or nullopt when the name is none of the extension's. ParseError for
-// operands that do not fit, z80::UnknownLabel for a label that is not there.
+// operands that do not fit, asm_expr::UnknownLabel for a label that is not there.
 std::optional<std::uint32_t> assemble(std::string_view name, const std::vector<std::string>& operands, std::uint32_t pc, const NameLabels& labels, Variant variant);
 
 }  // namespace cb::decompile::mips::ext

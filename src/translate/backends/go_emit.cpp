@@ -9,6 +9,7 @@
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 
 namespace cb::translate::backends::go_emit {
 
@@ -148,19 +149,9 @@ std::optional<stdfs::path> find_go() {
         std::error_code ec;
         return stdfs::is_regular_file(p, ec);
     };
-#ifdef _WIN32
-    constexpr char kSeparator = ';';
-    const char* exe = "go.exe";
-#else
-    constexpr char kSeparator = ':';
-    const char* exe = "go";
-#endif
+    const std::string exe = fs::program_file("go");
     if (const auto env = fs::get_env("CB_GO"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
-    if (const auto path_var = fs::get_env("PATH")) {
-        for (const std::string_view dir : text::split(*path_var, kSeparator)) {
-            if (!dir.empty() && is_file(fs::from_text(dir) / exe)) return fs::from_text(dir) / exe;
-        }
-    }
+    if (const auto found = tools::on_path("go")) return found;
     for (const char* home : {"C:/Program Files/Go/bin", "/usr/local/go/bin", "/usr/lib/go/bin"}) {
         if (is_file(fs::from_text(home) / exe)) return fs::from_text(home) / exe;
     }

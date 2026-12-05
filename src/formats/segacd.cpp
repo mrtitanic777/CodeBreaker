@@ -8,6 +8,7 @@
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "formats/probe.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats::segacd {
 
@@ -20,11 +21,6 @@ constexpr std::array<std::uint8_t, 12> kSync = {0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
 
 bool has_id(ByteView d, std::size_t at) { return d.size() >= at + kDiscId.size() && std::memcmp(d.data() + at, kDiscId.data(), kDiscId.size()) == 0; }
 bool raw_sync(ByteView d) { return d.size() >= kSync.size() && std::memcmp(d.data(), kSync.data(), kSync.size()) == 0; }
-
-std::uint32_t be32(ByteView b, std::size_t at) {
-    return static_cast<std::uint32_t>(b[at]) << 24 | static_cast<std::uint32_t>(b[at + 1]) << 16 | static_cast<std::uint32_t>(b[at + 2]) << 8 | b[at + 3];
-}
-std::uint16_t be16(ByteView b, std::size_t at) { return static_cast<std::uint16_t>(b[at] << 8 | b[at + 1]); }
 
 std::string field(ByteView b, std::size_t at, std::size_t n) {
     std::string s = text::from_latin1(b.subspan(at, n));

@@ -1,5 +1,5 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of cb/source/vxd/tree on the real driver SPLITTER.VXD of formats/testdata. The golden tree (testdata/tree_splitter) is what the module
+// Tests of source/vxd/tree on the real driver SPLITTER.VXD of formats/testdata. The golden tree (testdata/tree_splitter) is what the module
 // wrote for it (compared with the lines' CR left out: a text-mode write turns each CRLF into CR CR LF), read
 // through the DDK's names; the tests with no DDK use the same names written by hand.
 #include "source/vxd/tree.hpp"

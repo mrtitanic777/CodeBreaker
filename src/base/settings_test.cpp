@@ -1,4 +1,4 @@
-// Tests of cb/base/settings: the `settings` command, against the recorded text for the same checkout.
+// Tests of base/settings: the `settings` command, against the recorded text for the same checkout.
 #include "base/settings.hpp"
 
 #include <algorithm>

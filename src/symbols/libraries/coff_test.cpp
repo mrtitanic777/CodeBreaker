@@ -1,4 +1,4 @@
-// Tests of cb/symbols/libraries/coff on real objects and archives: atof.obj (a Visual C++ x86 object from the Win32 SDK's
+// Tests of symbols/libraries/coff on real objects and archives: atof.obj (a Visual C++ x86 object from the Win32 SDK's
 // C runtime, one function with four fix-ups), xhttp.obj (an Xbox 360 XDK object of PowerPC: eight small functions each
 // ending in a `bl` the linker fills), lz32.lib (the SDK's import library, twelve thunks `jmp [__imp_X]`), and cap32.lib
 // (an import library whose functions are imported by number). The readers were also run over the whole XDK library folder

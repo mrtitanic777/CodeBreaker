@@ -4,7 +4,7 @@
 
 namespace cb::formats::engine {
 
-// Written by CMake (embed_formats.cmake) into the build folder: one entry per config/formats/*.fmt.
+// Written by CMake (embed.cmake) into the build folder: one entry per config/formats/*.fmt.
 struct EmbeddedFormat {
     const char* file;
     const char* text;

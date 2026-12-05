@@ -1,5 +1,5 @@
 // cb-unity: alone
-// The POSIX implementation of cb/core/file_lock.hpp: an open-file-description lock (F_OFD_SETLK) on one byte far past the
+// The POSIX implementation of core/file_lock.hpp: an open-file-description lock (F_OFD_SETLK) on one byte far past the
 // holder text. Unlike a classic fcntl lock it belongs to the open file, so a second holder in the same process is refused
 // too, as on Windows; it goes with the process however the process ends.
 #ifndef _WIN32

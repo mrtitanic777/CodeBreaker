@@ -23,8 +23,6 @@ namespace stdfs = std::filesystem;
 
 namespace {
 
-std::string hex_key(std::uint64_t va) { return std::format("{:x}", va); }
-
 // The file's size and modification time: what tells one build of a tool from another.
 std::string file_stamp(const stdfs::path& file) {
     std::error_code ec;
@@ -96,9 +94,9 @@ std::unique_ptr<Prepared> Win32Lane::prepare(const stdfs::path& module_path, con
     for (const auto& [name, text] : m.texts) p->texts[name] = text;
     for (const auto& [va, name] : m.by_va) {
         p->va[name] = va;
-        p->key[name] = hex_key(static_cast<std::uint64_t>(va));
+        p->key[name] = text::hex(static_cast<std::uint64_t>(va));
     }
-    for (const std::uint32_t va : addresses) p->all_keys.push_back(hex_key(va));
+    for (const std::uint32_t va : addresses) p->all_keys.push_back(text::hex(va));
     std::ranges::sort(p->all_keys);
     // The module is one translation unit: any change to it may change any function's build.
     std::string all = std::to_string(decompile::decompiler::kRevision);

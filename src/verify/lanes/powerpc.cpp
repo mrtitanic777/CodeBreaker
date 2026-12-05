@@ -124,8 +124,6 @@ std::optional<std::uint32_t> word_in(std::span<const epp::Region> regions, std::
     return std::nullopt;
 }
 
-std::string hex8(std::uint32_t va) { return std::format("{:08x}", va); }
-
 concolic::PathEntry path_entry_of(const emulate::native_shadow::PathEntry& e) {
     concolic::PathEntry p;
     p.site = signed_of(e.site);
@@ -573,11 +571,11 @@ std::unique_ptr<Prepared> PowerPcLane::prepare(const stdfs::path& module_path, c
         if (const auto text = p->texts.find(name); text != p->texts.end()) all += text->second;
     }
     for (const auto& [va, name] : made.by_va()) {
-        const std::string key = hex8(static_cast<std::uint32_t>(va));
+        const std::string key = text::hex(static_cast<std::uint32_t>(va), 8);
         p->key[name] = key;
     }
     // every function the image states, whether or not it was decompiled
-    for (const std::uint32_t va : services_.read_image(module_path).functions) p->all_keys.push_back(hex8(va));
+    for (const std::uint32_t va : services_.read_image(module_path).functions) p->all_keys.push_back(text::hex(va, 8));
     std::ranges::sort(p->all_keys);
     p->all_keys.erase(std::ranges::unique(p->all_keys).begin(), p->all_keys.end());
     p->sig = crypto::to_hex(crypto::sha1(as_bytes(all)));

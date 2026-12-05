@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/text.hpp"
+#include "core/intmath.hpp"
 
 namespace cb::decompile::v810 {
 
@@ -55,10 +56,7 @@ std::array<std::optional<OpcodeEntry>, 32> build_bitstring() {
     return t;
 }
 
-std::int32_t sext(std::uint32_t v, unsigned bits) {
-    const std::uint32_t m = 1u << (bits - 1);
-    return static_cast<std::int32_t>((v ^ m) - m);
-}
+std::int32_t sext(std::uint32_t v, unsigned bits) { return static_cast<std::int32_t>(cb::sext(v, bits)); }
 
 std::string number_text(std::int64_t v) {
     if (v >= -9 && v <= 9) return std::to_string(v);

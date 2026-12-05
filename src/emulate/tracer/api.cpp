@@ -24,23 +24,6 @@ extern "C" {
 
 CBT_API int cbt_version(void) { return CBT_VERSION; }
 
-CBT_API int cbt_init(const wchar_t *unicorn_dll, const wchar_t *capstone_dll, char *err, int32_t errlen) {
-    static std::mutex once;
-    static int state = -1;
-    std::lock_guard<std::mutex> g(once);
-    if (state == 0)
-        return 0;
-    char buf[256] = {0};
-    state = use_libraries(unicorn_dll, capstone_dll, buf, sizeof buf) ? 0 : 1;
-    if (state && err && errlen > 0) {
-        const size_t n = strnlen(buf, sizeof buf);
-        const size_t room = size_t(errlen) - 1;
-        memcpy(err, buf, n < room ? n : room);
-        err[n < room ? n : room] = 0;
-    }
-    return state;
-}
-
 CBT_API void cbt_register(const char *name, int32_t uc_id) { register_reg(name, uc_id); }
 
 CBT_API int32_t cbt_static(uint64_t lo, uint64_t hi, const uint8_t *image) {

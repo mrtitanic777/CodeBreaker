@@ -1,4 +1,4 @@
-// Tests of cb/symbols/libraries/omf. Two real libraries of the Windows 95 DDK (testdata: libvxd.lib, debug.lib: Microsoft C
+// Tests of symbols/libraries/omf. Two real libraries of the Windows 95 DDK (testdata: libvxd.lib, debug.lib: Microsoft C
 // object modules in a paged .LIB) give the functions and their offsets; the fix-up masks are checked on a hand-made
 // module whose records are written out below, so every byte of the expected mask can be read off its fix-ups. The readers were
 // also run over every DDK and Win32 SDK library of the reference folder.

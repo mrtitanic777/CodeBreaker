@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "core/bytes.hpp"
+#include "core/crypto.hpp"
 
 namespace cb::build::x86asm::fmt {
 
@@ -72,18 +73,9 @@ inline void put32(Bytes& out, std::uint32_t v) {
 }
 
 // crc32b (nasmlib/crc32b.c): the reflected CRC-32 table step with no initial or final inversion; calls chain.
+// core's crc32 inverts the seed going in and the result coming out; inverting around it undoes both.
 inline std::uint32_t crc32b(std::uint32_t crc, const std::uint8_t* data, std::size_t len) {
-    static constexpr auto table = [] {
-        std::array<std::uint32_t, 256> t{};
-        for (std::uint32_t i = 0; i < 256; ++i) {
-            std::uint32_t c = i;
-            for (int k = 0; k < 8; ++k) c = (c & 1) ? (c >> 1) ^ 0xEDB88320u : c >> 1;
-            t[i] = c;
-        }
-        return t;
-    }();
-    while (len--) crc = (crc >> 8) ^ table[(crc ^ *data++) & 0xff];
-    return crc;
+    return crypto::crc32(ByteView(data, len), ~crc) ^ 0xFFFFFFFFu;
 }
 
 }  // namespace cb::build::x86asm::fmt

@@ -11,8 +11,8 @@
 // declines at the first instruction it does not model -- it never guesses. The text is what `/AM /G2 /Gsw /Ox` compiles back to the same bytes
 // (outside the places the linker fills in: msc6_small::mask).
 //
-// The module's other readers of the same compiler are cb/invert/msc6_small.hpp (the leaf templates, the walker, the register variables and the
-// counted loop) and cb/invert/msc6_segment.hpp (parameters from how a segment's functions are called, thunks, one-shape functions).
+// The module's other readers of the same compiler are invert/msc6_small.hpp (the leaf templates, the walker, the register variables and the
+// counted loop) and invert/msc6_segment.hpp (parameters from how a segment's functions are called, thunks, one-shape functions).
 #pragma once
 
 #include <cstddef>

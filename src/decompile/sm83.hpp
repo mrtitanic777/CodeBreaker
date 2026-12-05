@@ -79,7 +79,7 @@ std::optional<Insn> decode(ByteView code, std::size_t at, std::uint32_t pc);
 // other than 0 is written as its bytes (`DB $10,$xx`), which is what an assembler cannot write as STOP.
 std::string text(const Insn& insn, const AddressLabels& labels = {});
 
-// The bytes of one instruction (`labels` resolves names). z80::UnknownLabel for a label that is not there, ParseError for
+// The bytes of one instruction (`labels` resolves names). asm_expr::UnknownLabel for a label that is not there, ParseError for
 // something that is not an instruction, a relative jump out of reach, or an LDH address outside $FF00-$FFFF.
 Bytes assemble(std::string_view line, std::uint32_t pc = 0, const NameLabels& labels = {});
 
