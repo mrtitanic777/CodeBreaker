@@ -209,6 +209,19 @@ CB_TEST("decompile.describe.a_function_framed_by_windows_1_s_helper_returns_as_t
     const dsc::Return o = dsc::returns(dsc::Code16(Bytes(other.begin(), other.end())), 0);
     CB_CHECK(o.kind && *o.kind == dsc::Distance::Near);
     CB_CHECK_EQ(o.pops, 0);
+    // the near helper (USER's 1:885C): `pop bx / push bp / mov bp, sp / mov dx, cs:[bx] / inc bx / inc bx / ... / call bx / pop cx / mov sp,
+    // bp / pop bp / pop bx / add sp, cx / jmp bx` -- near, the function's `db 4, 1`: two bytes
+    const std::vector<std::uint8_t> near_helper = {0x5B, 0x55, 0x8B, 0xEC, 0x2E, 0x8B, 0x17, 0x43, 0x43, 0xFF, 0xD3, 0x59,
+                                                   0x8B, 0xE5, 0x5D, 0x5B, 0x03, 0xE1, 0xFF, 0xE3};
+    std::vector<std::uint8_t> near_fn = {0xE8, 0x05, 0x00, 0x04, 0x01, 0x90, 0xC3, 0x90};
+    near_fn.insert(near_fn.end(), near_helper.begin(), near_helper.end());
+    const dsc::Return nr = dsc::returns(dsc::Code16(Bytes(near_fn.begin(), near_fn.end())), 0);
+    CB_CHECK(nr.kind && *nr.kind == dsc::Distance::Near);
+    CB_CHECK_EQ(nr.pops, 2);
+    // ... and its frame has no DS: `enter 10h, 0` for four words of locals
+    Bytes framed(near_fn.begin(), near_fn.end());
+    dsc::frame_helper_calls_as_enter(framed);
+    CB_CHECK(Bytes(framed.begin(), framed.begin() + 3) == (Bytes{0xC8, 0x10, 0x00}));
 });
 
 CB_TEST("decompile.describe.an_entry_that_jumps_to_a_helper_call_returns_as_the_helper_does", [] {

@@ -142,13 +142,21 @@ std::optional<Distance> frame_helper_return(ByteView bytes, std::int64_t at) {
     };
     static constexpr std::uint8_t kSavesDs[] = {0x8C, 0xD8, 0x90};
     if (has(at, kSavesDs)) at += 3;
-    if (!has(at, kReads)) return std::nullopt;
+    // (the near one, USER's 1:885C, makes the frame between: `pop bx / push bp / mov bp, sp / mov dx, cs:[bx] / inc bx / inc bx`, and
+    // returns `add sp, cx / jmp bx`)
+    static constexpr std::uint8_t kReadsNear[] = {0x5B, 0x55, 0x8B, 0xEC, 0x2E, 0x8B, 0x17, 0x43, 0x43};
+    if (has(at, kReadsNear)) {
+        at += 3;
+    } else if (!has(at, kReads)) {
+        return std::nullopt;
+    }
     const std::int64_t end = std::min<std::int64_t>(at + 0x60, static_cast<std::int64_t>(bytes.size()) - 1);
     for (std::int64_t p = at + 6; p + 1 < end; ++p) {
         if (bytes[static_cast<std::size_t>(p)] != 0x03 || bytes[static_cast<std::size_t>(p) + 1] != 0xE1) continue;   // add sp, cx
         for (std::int64_t q = p + 2; q <= std::min(p + 5, end); ++q) {
             if (bytes[static_cast<std::size_t>(q)] == 0xCB) return Distance::Far;
             if (bytes[static_cast<std::size_t>(q)] == 0xC3) return Distance::Near;
+            if (bytes[static_cast<std::size_t>(q)] == 0xFF && q + 1 <= end && bytes[static_cast<std::size_t>(q) + 1] == 0xE3) return Distance::Near;   // jmp bx
         }
         return std::nullopt;
     }
@@ -177,7 +185,10 @@ std::vector<std::int64_t> frame_helper_calls(ByteView code) {
 void frame_helper_calls_as_enter(Bytes& code) {
     for (const std::int64_t p : frame_helper_calls(code)) {
         const std::size_t at = static_cast<std::size_t>(p);
-        const std::uint32_t below = 2u + 2u * code[at + 3] + 8u;   // DS, the locals, SI, DI, the argument count, the return into the helper
+        // DS (the far helper's), the locals, SI, DI, the argument count, the return into the helper
+        const std::int64_t helper = (p + 3 + static_cast<std::int16_t>(code[at + 1] | (code[at + 2] << 8))) & 0xFFFF;
+        const bool near_helper = frame_helper_return(code, helper) == Distance::Near && code[static_cast<std::size_t>(helper)] == 0x5B;
+        const std::uint32_t below = (near_helper ? 0u : 2u) + 2u * code[at + 3] + 8u;
         code[at] = 0xC8;   // enter below, 0
         code[at + 1] = static_cast<std::uint8_t>(below & 0xFF);
         code[at + 2] = static_cast<std::uint8_t>(below >> 8);
