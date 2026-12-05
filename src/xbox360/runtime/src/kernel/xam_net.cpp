@@ -31,7 +31,8 @@
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
 #include <windows.h>
-#include <bcrypt.h>
+#include "crypto/crypto.h"
+#include "platform/platform.h"
 
 #include <algorithm>
 #include <array>
@@ -1486,9 +1487,8 @@ GUEST_IMPORT(NetDll_XNetInAddrToString)
 // INT NetDll_XNetRandom(XNCALLER_TYPE Caller, BYTE* Buffer, UINT Length): cryptographically random bytes.
 GUEST_IMPORT(NetDll_XNetRandom)
 {
-    if (ctx.r4.u32 && ctx.r5.u32 &&
-        BCryptGenRandom(nullptr, guest::g_memory.Translate(ctx.r4.u32), ctx.r5.u32, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0)
-        Fatal("NetDll_XNetRandom: BCryptGenRandom failed");
+    if (ctx.r4.u32 && ctx.r5.u32)
+        platform::RandomBytes(guest::g_memory.Translate(ctx.r4.u32), ctx.r5.u32);
     ctx.r3.u64 = 0;
 }
 

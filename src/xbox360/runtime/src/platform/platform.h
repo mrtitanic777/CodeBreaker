@@ -5,10 +5,10 @@
 // change. Windows is the first implementation (platform/win32/). Plain C++ only: no system types. Modelled on the Native
 // dashboard's core/platform/platform.h.
 //
-// Moved so far: the program, time, files and volumes, guest memory, faults, threads, random bytes. Still Windows in their own
-// files, to come: the window and the GPU (gpu/: Direct3D 12 stays one
-// backend), sound out (audio/host_output.cpp, XAudio2), controllers (input), the network (xam_net.cpp, xboxkrnl_nic.cpp:
-// Winsock), hashing and ciphers (BCrypt), the system UI's image decoding (WIC), and the debugging tools (kernel/profiler.cpp,
+// Moved so far: the program, time, files and volumes, guest memory, faults, threads, random bytes; hashes and ciphers need no
+// system at all (crypto/crypto.h). Still Windows in their own files, to come: the window and the GPU (gpu/: Direct3D 12
+// stays one backend), sound out (audio/host_output.cpp, XAudio2), controllers (input), the network (xam_net.cpp, xboxkrnl_nic.cpp:
+// Winsock), the system UI's image decoding (WIC), and the debugging tools (kernel/profiler.cpp,
 // kernel/watchpoint.cpp: debug registers and thread sampling).
 
 #include <cstddef>

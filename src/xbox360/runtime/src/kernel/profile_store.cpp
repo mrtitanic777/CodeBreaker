@@ -4,8 +4,8 @@
 #include "log.h"
 #include "settings.h"
 
-#include <windows.h>
-#include <bcrypt.h>
+#include "crypto/crypto.h"
+#include "platform/platform.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -266,17 +266,9 @@ namespace kernel::profile
 
         bool HmacSha1(const uint8_t* key, size_t keySize, const uint8_t* data, size_t size, uint8_t out[20])
         {
-            BCRYPT_ALG_HANDLE algorithm = nullptr;
-            if (BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA1_ALGORITHM, nullptr, BCRYPT_ALG_HANDLE_HMAC_FLAG) != 0)
-                return false;
-            BCRYPT_HASH_HANDLE hash = nullptr;
-            bool ok = BCryptCreateHash(algorithm, &hash, nullptr, 0, const_cast<uint8_t*>(key), ULONG(keySize), 0) == 0 &&
-                BCryptHashData(hash, const_cast<uint8_t*>(data), ULONG(size), 0) == 0 &&
-                BCryptFinishHash(hash, out, 20, 0) == 0;
-            if (hash)
-                BCryptDestroyHash(hash);
-            BCryptCloseAlgorithmProvider(algorithm, 0);
-            return ok;
+            const auto digest = crypto::HmacSha1(crypto::Bytes(key, keySize), { { data, size } });
+            std::memcpy(out, digest.data(), 20);
+            return true;
         }
 
         void Rc4(const uint8_t* key, size_t keySize, uint8_t* data, size_t size)
@@ -358,7 +350,7 @@ namespace kernel::profile
         for (int attempt = 0; attempt < 16 && (xuid == 0 || fs::exists(ProfileDirectory(xuid))); attempt++)
         {
             uint64_t random = 0;
-            BCryptGenRandom(nullptr, reinterpret_cast<PUCHAR>(&random), sizeof(random), BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+            platform::RandomBytes(&random, sizeof(random));
             xuid = 0xE000000000000000ull | (random & 0x0FFFFFFFFFFFFFFFull);
         }
         std::error_code ec;
@@ -367,7 +359,7 @@ namespace kernel::profile
         // Confounder (8 random bytes) + XAMACCOUNTINFO: reserved flags 0, LIVE flags 0, the gamertag (16 UTF-16BE
         // characters), the rest zero (no online XUID, passcode, domain ...).
         std::vector<uint8_t> plain(kAccountSize - 16, 0);
-        BCryptGenRandom(nullptr, plain.data(), 8, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+        platform::RandomBytes(plain.data(), 8);
         for (size_t i = 0; i < gamertag.size() && i < 15; i++)
         {
             plain[8 + 8 + i * 2] = uint8_t(gamertag[i] >> 8);
@@ -575,9 +567,7 @@ namespace kernel::profile
         }
         // Last played: now (FUN_81920ac0 takes the system time when XMsg 0xFC/0x58003 answers or for an original Xbox
         // title; INFER: ours always does).
-        FILETIME now;
-        GetSystemTimeAsFileTime(&now);
-        const uint64_t played = uint64_t(now.dwHighDateTime) << 32 | now.dwLowDateTime;
+        const uint64_t played = platform::FileTimeNow();
         if (Be64(&record[0x20]) != played)
         {
             Set64(record, 0x20, played);

@@ -14,7 +14,8 @@
 #include "transition/transition.h"
 
 #include <windows.h>
-#include <bcrypt.h>
+#include "crypto/crypto.h"
+#include "platform/platform.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -77,13 +78,7 @@ namespace kernel::games
 
         std::string Sha1Hex(const uint8_t* data, size_t size)
         {
-            uint8_t digest[20] = {};
-            BCRYPT_HASH_HANDLE hash = nullptr;
-            if (!BCRYPT_SUCCESS(BCryptCreateHash(BCRYPT_SHA1_ALG_HANDLE, &hash, nullptr, 0, nullptr, 0, 0)) ||
-                !BCRYPT_SUCCESS(BCryptHashData(hash, const_cast<PUCHAR>(data), ULONG(size), 0)) ||
-                !BCRYPT_SUCCESS(BCryptFinishHash(hash, digest, sizeof(digest), 0)))
-                Fatal("SHA-1 (BCrypt) failed");
-            BCryptDestroyHash(hash);
+            const auto digest = crypto::Sha1Of({ { data, size } });
             std::string hex;
             for (uint8_t b : digest)
                 hex += std::format("{:02X}", b);
