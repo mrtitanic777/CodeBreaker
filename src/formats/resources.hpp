@@ -92,6 +92,11 @@ std::vector<Resource> from_pe_entries(ByteView image, std::span<const PeResource
 // alignment units).
 bool same_data(ByteView a, ByteView b);
 
+// How long a font directory is by its own entries (a count, then each font's ordinal, its 113-byte header and its device
+// and face names): the rest of what a 16-bit module stores is alignment, which Microsoft's tools did not always zero
+// (Windows 1.01's SCRIPT.FON: "Mar"). nullopt when the entries run past the data.
+std::optional<std::size_t> font_directory_size(ByteView data);
+
 // ---- decoding each kind -------------------------------------------------------------------------------
 
 // A string-table block: its 16 strings (block n holds the ids (n-1)*16 .. (n-1)*16+15).

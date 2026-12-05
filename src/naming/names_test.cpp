@@ -391,7 +391,8 @@ CB_TEST("naming.names.debug_symbols_are_used_only_for_the_build_they_are_of", []
     CB_CHECK_EQ(debug.at(at(2, 0x100)).source, "LZEXPAND.SYM");
     CB_CHECK_EQ(debug.at(at(2, 0x180)).name, "Other");
     CB_CHECK(debug.contains(at(2, 0)));   // (the exports are named too; the export table is the better source, see own_names)
-    CB_CHECK(!debug.contains(at(4, 0x40)));   // segment 4: LZSTART sits at 4:0000 in the module too, but one is not two: not enough to show it is the build's
+    // segment 4: one export is not enough by itself, but segment 2 shows the file is the build's, and LZSTART sits at 4:0000 in the module too
+    CB_CHECK(debug.contains(at(4, 0x40)));
     // the file names the object each segment came from: only where the segment is named after one, and it is not a plain segment
     const auto& files = namer.source_files(w.lz16);
     CB_CHECK_EQ(files.at(at(2, 0x100)), "lzcode");
@@ -400,6 +401,12 @@ CB_TEST("naming.names.debug_symbols_are_used_only_for_the_build_they_are_of", []
     const auto own = namer.own_names(w.lz16);
     CB_CHECK(own.at(at(2, 0)) == (nm::NameSource{"LZINIT", "export"}));
     CB_CHECK(own.at(at(2, 0x100)) == (nm::NameSource{"Helper", "debug symbols (LZEXPAND.SYM)"}));
+    // a segment an export of which is elsewhere in the module names nothing, though the file is the build's
+    w.put_reference("LZEXPAND.SYM", sym_file({{2, "_LZCODE", {{0x0, "LZINIT"}, {0x2EE, "LZSEEK"}, {0x3D6, "LZREAD"}, {0x100, "_Helper"}}, false},
+                                              {4, "_TEXT", {{0x10, "LZSTART"}, {0x40, "_Stub"}}, false}}));
+    cb::naming::names::Namer moved(w.services());
+    CB_CHECK(moved.debug_names(w.lz16).contains(at(2, 0x100)));
+    CB_CHECK(!moved.debug_names(w.lz16).contains(at(4, 0x40)));
 });
 
 CB_TEST("naming.names.symbols_of_another_build_name_nothing", [] {

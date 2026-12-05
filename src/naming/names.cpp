@@ -165,25 +165,48 @@ struct Namer::Impl {
             const Bytes file = fs::read_file(p);
             tables.push_back({fs::to_text(p.filename()), symbols::names::read_sym(file).value_or(std::vector<symbols::names::SymSegment>{}), symbols::names::sym_objects(file)});
         }
+        // Of the tables, the one whose symbols this build's exports agree with most (Windows 1.01's SDK has USER.SYM twice: the debug
+        // build's, which agrees in a few segments, and the retail build's, which agrees in all of them); in it, a segment whose exports agree
+        // (two at least, two in three), and once the table is so confirmed, any segment no export of which disagrees.
+        struct Count {
+            std::size_t agree = 0, named = 0;
+        };
+        const auto count = [&](const symbols::names::SymSegment& segment) {
+            Count c;
+            for (const auto& [offset, name] : segment.symbols) {
+                if (is_ne) {
+                    const auto at = ne_exports.find(plain_upper(name));
+                    if (at == ne_exports.end()) continue;
+                    ++c.named;
+                    c.agree += at->second == std::make_pair(segment.number, offset & 0xFFFFu);
+                } else {
+                    const auto at = pe_exports.find(plain_upper(name));
+                    if (at == pe_exports.end()) continue;
+                    ++c.named;
+                    const auto p = place(segment.number, offset);
+                    c.agree += p && *p == image_base + at->second;
+                }
+            }
+            return c;
+        };
+        std::stable_sort(tables.begin(), tables.end(), [&](const Table& x, const Table& y) {
+            const auto agreeing = [&](const Table& t) {
+                std::size_t n = 0;
+                for (const symbols::names::SymSegment& segment : t.segments) n += count(segment).agree;
+                return n;
+            };
+            return agreeing(x) > agreeing(y);
+        });
         for (const Table& table : tables) {
+            bool confirmed = false;
+            for (const symbols::names::SymSegment& segment : table.segments) {
+                const Count c = count(segment);
+                confirmed = confirmed || (c.agree >= 2 && c.agree * 3 >= c.named * 2);
+            }
             for (const symbols::names::SymSegment& segment : table.segments) {
                 // the symbols are for this build only where its own exports sit where the symbols put them
-                std::size_t agree = 0, named = 0;
-                for (const auto& [offset, name] : segment.symbols) {
-                    if (is_ne) {
-                        const auto at = ne_exports.find(plain_upper(name));
-                        if (at == ne_exports.end()) continue;
-                        ++named;
-                        agree += at->second == std::make_pair(segment.number, offset & 0xFFFFu);
-                    } else {
-                        const auto at = pe_exports.find(plain_upper(name));
-                        if (at == pe_exports.end()) continue;
-                        ++named;
-                        const auto p = place(segment.number, offset);
-                        agree += p && *p == image_base + at->second;
-                    }
-                }
-                if (!(agree >= 2 && agree * 3 >= named * 2)) continue;
+                const Count c = count(segment);
+                if (!(c.agree >= 2 && c.agree * 3 >= c.named * 2) && !(confirmed && c.agree == c.named)) continue;
                 for (const auto& [offset, name] : segment.symbols) {
                     const auto address = place(segment.number, is_ne ? (offset & 0xFFFFu) : offset);
                     if (!address) continue;
