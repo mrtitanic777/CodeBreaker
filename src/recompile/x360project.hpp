@@ -105,7 +105,16 @@ struct ScaffoldInfo {
 ScaffoldInfo scaffold(const Recompiler& recompiler, const std::filesystem::path& xex_path, const std::filesystem::path& out_dir,
                       const std::string& name = {}, const std::optional<std::filesystem::path>& title_files = std::nullopt);
 
-// Why a project cannot be built with the runtime in `runtime`: it is not set, or the folder has no x360.cmake. Empty when it can be.
+// The version of the runtime contract (docs/xbox360/runtime.md, "The runtime contract") the projects written here are for. A
+// runtime's x360.cmake states its own with `set(X360_CONTRACT <n>)`; one that states none was written before the contract and is
+// version 1.
+inline constexpr int kRuntimeContract = 1;
+
+// The contract version the text of a runtime's x360.cmake states: 1 when it states none, nullopt when its value is not a number.
+std::optional<int> stated_contract(std::string_view x360_cmake);
+
+// Why a project cannot be built with the runtime in `runtime`: it is not set, the folder has no x360.cmake, or its x360.cmake
+// states another contract version. Empty when it can be.
 std::optional<std::string> runtime_problem(const std::filesystem::path& runtime);
 
 struct BuildResult {

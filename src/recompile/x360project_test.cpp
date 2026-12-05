@@ -133,6 +133,13 @@ CB_TEST("recompile.x360project.scaffold_writes_the_project", [] {
                 "    message(FATAL_ERROR \"This game needs the Xbox 360 runtime to build, and it is not at \\\"${X360_RUNTIME_DIR}\\\". "
                 "Set xbox360_runtime in CodeBreaker's settings to the folder with x360.cmake, then convert the game again.\")\n"
                 "endif()\ninclude(\"${X360_RUNTIME_DIR}/x360.cmake\")\n"
+                "# The runtime contract (docs/xbox360/runtime.md): a runtime states its version in x360.cmake; one that states none is version 1.\n"
+                "if (NOT DEFINED X360_CONTRACT)\n    set(X360_CONTRACT 1)\nendif()\n"
+                "if (NOT X360_CONTRACT EQUAL 1)\n"
+                "    message(FATAL_ERROR \"The Xbox 360 runtime at \\\"${X360_RUNTIME_DIR}\\\" follows contract version ${X360_CONTRACT}, and this game "
+                "was converted for version 1. Set xbox360_runtime to a runtime for version 1, or convert the game again with a CodeBreaker that "
+                "matches the runtime.\")\n"
+                "endif()\n"
                 "x360_title(pac_man_c_e \"${CMAKE_CURRENT_SOURCE_DIR}/src/ppc\" \"${CMAKE_CURRENT_SOURCE_DIR}/src/module_info.cpp\")\n");
     const std::string build_bat = fs::read_text(out / "Build-pac_man_c_e.bat");
     CB_CHECK(has(build_bat, "rem Builds pac_man_c_e with clang-cl and Ninja (written by CodeBreaker). Run: build\\pac_man_c_e.exe assets\r\n"));
@@ -162,6 +169,26 @@ CB_TEST("recompile.x360project.without_the_runtime_the_project_is_written_and_sa
     CB_CHECK(missing && has(*missing, fs::to_text(folder)) && has(*missing, "xbox360_runtime"));
     fs::write_text(folder / "x360.cmake", "");
     CB_CHECK(!cb::recompile::x360project::runtime_problem(folder));
+});
+
+CB_TEST("recompile.x360project.the_runtime_states_its_contract_version", [] {
+    using cb::recompile::x360project::stated_contract;
+    CB_CHECK(stated_contract("") == std::optional<int>(1));   // written before the contract: version 1
+    CB_CHECK(stated_contract("# set(X360_CONTRACT 7) in a comment\nset(X360_ROOT x)\n") == std::optional<int>(1));
+    CB_CHECK(stated_contract("cmake_minimum_required(VERSION 3.20)\r\n  SET ( X360_CONTRACT  2 )\r\n") == std::optional<int>(2));
+    CB_CHECK(stated_contract("set(X360_CONTRACT_NOTE 5)\nset(X360_CONTRACT 1)\n") == std::optional<int>(1));
+    CB_CHECK(!stated_contract("set(X360_CONTRACT one)\n"));
+
+    Fake fake;
+    const stdfs::path folder = fake.dir.path() / "runtime";
+    fs::write_text(folder / "x360.cmake", "set(X360_CONTRACT 1)\n");
+    CB_CHECK(!cb::recompile::x360project::runtime_problem(folder));
+    fs::write_text(folder / "x360.cmake", "set(X360_CONTRACT 2)\n");
+    const auto newer = cb::recompile::x360project::runtime_problem(folder);
+    CB_CHECK(newer && has(*newer, "contract version 2") && has(*newer, "for version 1") && has(*newer, fs::to_text(folder)));
+    fs::write_text(folder / "x360.cmake", "set(X360_CONTRACT ${SOMETHING})\n");
+    const auto odd = cb::recompile::x360project::runtime_problem(folder);
+    CB_CHECK(odd && has(*odd, "not a version number"));
 });
 
 CB_TEST("recompile.x360project.the_other_modules_of_a_title_are_translated_and_listed", [] {

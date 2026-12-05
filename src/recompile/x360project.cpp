@@ -104,9 +104,16 @@ if (NOT EXISTS "${{X360_RUNTIME_DIR}}/x360.cmake")
     message(FATAL_ERROR "This game needs the Xbox 360 runtime to build, and it is not at \"${{X360_RUNTIME_DIR}}\". Set xbox360_runtime in CodeBreaker's settings to the folder with x360.cmake, then convert the game again.")
 endif()
 include("${{X360_RUNTIME_DIR}}/x360.cmake")
+# The runtime contract (docs/xbox360/runtime.md): a runtime states its version in x360.cmake; one that states none is version 1.
+if (NOT DEFINED X360_CONTRACT)
+    set(X360_CONTRACT 1)
+endif()
+if (NOT X360_CONTRACT EQUAL {3})
+    message(FATAL_ERROR "The Xbox 360 runtime at \"${{X360_RUNTIME_DIR}}\" follows contract version ${{X360_CONTRACT}}, and this game was converted for version {3}. Set xbox360_runtime to a runtime for version {3}, or convert the game again with a CodeBreaker that matches the runtime.")
+endif()
 x360_title({0} "${{CMAKE_CURRENT_SOURCE_DIR}}/src/ppc" "${{CMAKE_CURRENT_SOURCE_DIR}}/src/module_info.cpp")
 )",
-                       name, runtime.generic_string(), codebreaker.generic_string());
+                       name, runtime.generic_string(), codebreaker.generic_string(), kRuntimeContract);
 }
 
 std::string build_script(std::string_view name, const stdfs::path& visual_studio) {
@@ -352,13 +359,44 @@ ScaffoldInfo scaffold(const Recompiler& rc, const stdfs::path& xex_path, const s
     return {name, out_dir, main.functions, main.switches, main.unimplemented, extras.size()};
 }
 
+std::optional<int> stated_contract(std::string_view x360_cmake) {
+    constexpr std::string_view kName = "X360_CONTRACT";
+    for (std::string_view line : text::lines(x360_cmake)) {
+        line = text::trim(line);
+        if (line.empty() || line[0] == '#') continue;   // a comment may name it
+        if (line.size() < 3 || !text::iequals(line.substr(0, 3), "set")) continue;
+        line = text::trim(line.substr(3));
+        if (!line.starts_with('(')) continue;
+        line = text::trim(line.substr(1));
+        if (!line.starts_with(kName)) continue;
+        line = line.substr(kName.size());
+        if (line.empty() || is_word(line[0])) continue;   // X360_CONTRACT_SOMETHING is another variable
+        const std::size_t close = line.find(')');
+        const std::string_view value = text::trim(line.substr(0, close));
+        std::size_t end = 0;
+        const std::optional<std::size_t> n = number_at(value, 0, &end);
+        if (!n || end != value.size()) return std::nullopt;
+        return static_cast<int>(*n);
+    }
+    return 1;
+}
+
 std::optional<std::string> runtime_problem(const stdfs::path& runtime) {
     constexpr std::string_view kFix = "Set xbox360_runtime in CodeBreaker's settings to the folder with x360.cmake, then run this command again.";
     if (runtime.empty()) return std::format("The game was converted, but building it needs the Xbox 360 runtime, which is not set. {}", kFix);
     std::error_code ec;
-    if (!stdfs::is_regular_file(runtime / "x360.cmake", ec))
+    const stdfs::path cmake = runtime / "x360.cmake";
+    if (!stdfs::is_regular_file(cmake, ec))
         return std::format("The game was converted, but building it needs the Xbox 360 runtime, and {} has no x360.cmake. {}",
                            fs::to_text(runtime), kFix);
+    const std::optional<int> contract = stated_contract(fs::read_text(cmake));
+    if (!contract)
+        return std::format("The Xbox 360 runtime at {} sets X360_CONTRACT in its x360.cmake to something that is not a version number.",
+                           fs::to_text(runtime));
+    if (*contract != kRuntimeContract)
+        return std::format("The Xbox 360 runtime at {} follows contract version {}, and this CodeBreaker converts games for version {}. "
+                           "Set xbox360_runtime to a runtime for version {} (docs/xbox360/runtime.md).",
+                           fs::to_text(runtime), *contract, kRuntimeContract, kRuntimeContract);
     return std::nullopt;
 }
 

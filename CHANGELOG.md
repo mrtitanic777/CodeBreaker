@@ -5,6 +5,13 @@ release is made. Each entry lists what a user notices: new commands and lanes, f
 
 ## Unreleased
 
+### Changed
+
+- **Xbox 360: the runtime contract has a version.** A runtime's `x360.cmake` may state `set(X360_CONTRACT <n>)`; one that states
+  none is version 1, as every runtime so far is. A converted game's `CMakeLists.txt`, and `recompile-project --build` and
+  `--check` before they start, stop with a clear message on a runtime for another version. The contract and the plan to ship a
+  full runtime are in [docs/xbox360/runtime.md](docs/xbox360/runtime.md).
+
 ## 3.0.0 — 2026-11-28 (refreshed 2026-11-29 and 2026-11-30)
 
 A major release: existing commands write different output (the 16-bit C in the period's own spellings, a 32-bit

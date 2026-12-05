@@ -1,0 +1,321 @@
+[Documentation](../README.md) / [Xbox 360](README.md) / Runtime
+
+# Xbox 360 runtime engine
+
+> [!NOTE]
+> The design of a new track, approved 2026-12-04 (see [Decided](#decided)). Phase 2, the contract version, is in progress;
+> no runtime code has moved yet. The licence audit it rests on is `work/x360-engine/licence-audit.md` (not in the repository).
+
+CodeBreaker turns an Xbox 360 game into a C++ project. To *run*, that project needs a runtime: the code that stands in for
+the console's kernel, its system software (XAM), its graphics chip, its sound chip, its controllers, its storage and Xbox
+LIVE. Today that runtime lives only in a private folder (`Dashboard\Shared`), so nobody else can build a playable port.
+
+This page plans how everyone can, with no Microsoft material shipped. It has three parts:
+
+1. **The runtime contract.** What any runtime must provide so that CodeBreaker's projects build and run on it. Written down,
+   versioned, and checked, so that more than one runtime can plug in.
+2. **The engine.** A full runtime shipped inside CodeBreaker, built out from the owner's runtime once it is cleaned.
+3. **The XDK converter.** A command that reads the user's own Xbox 360 SDK and makes, on the user's machine only, the
+   Microsoft-owned facts the runtime needs. Clean-room tables cover users without the SDK.
+
+## At a glance
+
+| Question | Answer |
+|---|---|
+| What works today | `recompile-project` writes a game's C++ project. Building it needs the private runtime |
+| What this adds | A written contract, a runtime in `src/xbox360/runtime`, and `codebreaker xbox sdk-import` |
+| Where Microsoft material comes from | Only the user's own files: their SDK, their console's files, their game. Never the repo or a release |
+| What the audit found | No copied SDK headers. 2 files hold Microsoft key bytes. 1 sentence quotes the SDK docs. 3 third-party files with known licences |
+| Decided (2026-12-04) | The full runtime ships in CodeBreaker (the owner and the runtime's co-author agree). The LIVE server stays private |
+
+**Jump to:** [How a game runs](#how-a-game-runs-today) · [The contract](#1-the-runtime-contract) · [The engine](#2-the-engine) ·
+[The converter](#3-the-xdk-converter) · [Where each fact comes from](#where-each-fact-comes-from) · [Phases](#phases) ·
+[Decided](#decided)
+
+## How a game runs today
+
+A recompiled game is not emulated. Its PowerPC code became C++ ahead of time, so it runs as an ordinary Windows program. What
+it cannot do by itself is anything it used to ask the console for: "make a thread", "open a file", "draw this", "is a
+controller plugged in?". On the console those are calls into two system programs, the kernel (`xboxkrnl.exe`) and XAM
+(`xam.xex`). The game calls them by number: each import is a library name and an ordinal, such as `xam.xex #530`.
+
+The runtime answers those calls. It is HLE ("high-level emulation"): it does not run Microsoft's kernel, it writes each
+export again, by hand, from what the export is known to do.
+
+```text
+your game (default.xex)
+  -> codebreaker recompile-project            CodeBreaker: XenonRecomp or the p-code translator
+       Converted/<name>/src/ppc_*.cpp          the game's code as C++
+       Converted/<name>/src/module_info.cpp    describes the game's image to the runtime
+       Converted/<name>/CMakeLists.txt         include(${xbox360_runtime}/x360.cmake); x360_title(...)
+  -> Build-<name>.bat                          clang-cl + Ninja
+       links the game's C++ with the runtime   kernel + XAM + GPU + audio + input + storage + LIVE
+  -> build/<name>.exe assets\                  plays; log in assets\<name>.log
+```
+
+The code that writes the project is `src/recompile/x360project.cpp` (`scaffold`, `cmake_source`, `module_info_source`,
+`build`, `check`), driven by `src/recompile/project.cpp` (the `recompile-project` command) and set up by
+`src/recompile/command.cpp` (it reads the setting `xbox360_runtime`).
+
+## 1. The runtime contract
+
+A runtime is a folder. The setting `xbox360_runtime` names it. Everything below is what that folder must provide. It is
+derived from what CodeBreaker writes today and from what the owner's runtime does with it, so the owner's runtime meets contract
+version 1 as it stands.
+
+### 1.1 The build interface: `x360.cmake`
+
+| Item | What it must be |
+|---|---|
+| File | `<runtime>/x360.cmake`. Its absence is what `x360project::runtime_problem` reports today |
+| Inputs set before `include` | `X360_RUNTIME_DIR` (the runtime's folder) and `X360_CODEBREAKER` (CodeBreaker's checkout: the runtime may read XenonRecomp's `ppc_context.h`, the XEX reader and `config/knowledge/xbox360/ordinals.json` from it) |
+| Function | `x360_title(<target> <library dir> <module_info.cpp>)` |
+| `<library dir>` | `src/ppc/` with the translator's `ppc_*.cpp`, `ppc_config.h`, `ppc_context.h` and `ppc_func_mapping.cpp` |
+| Extra modules | `src/modules/<key>/ppc/` (same files) and `src/modules/<key>/module_info.cpp`, one per extra PowerPC module the game ships (`HostLoader.dll`, `tier0_360.dll`). Their fixed symbols carry the suffix `_<key>` |
+| Output | `build/<target>.exe`, a Windows program that takes the game's folder (`assets\`) as its one argument |
+| Compiler | Clang (clang-cl). The generated code uses Clang builtins. This is the one place CodeBreaker's "any modern compiler" rule does not reach today |
+| Version | `set(X360_CONTRACT <n>)` in `x360.cmake`; a runtime that states none is version 1. The generated `CMakeLists.txt` checks it after the `include`, and `recompile-project --build`/`--check` check it before they start (`x360project::runtime_problem`); both stop with a clear message on another version. CodeBreaker's version is `x360project::kRuntimeContract` |
+
+### 1.2 The code interface
+
+| Item | What it must be |
+|---|---|
+| `modules.h` | Declares `modules::RecompiledModule` with exactly these fields in this order: `name`, `imageBase`, `imageSize`, `codeBase`, `codeSize`, `mappings`, `saveGprLr14`, `path`, `extras`. `module_info.cpp` fills it as aggregate initialisation, so the order is part of the contract |
+| `g_titleModule` | The runtime finds the game through this symbol. Extra modules are `g_module_<key>`, listed in the game's `extras` |
+| Register settings | The runtime is compiled with the game's `PPC_CONFIG_*` lines (they change the layout of `PPCContext`). `x360.cmake` copies them from the game's `ppc_config.h` |
+| Indirect calls | `ppc_lookup.h`, force-included, defines `PPC_LOOKUP_FUNC`: one call table for every module in the process |
+| Imports | For every import of every module, a function `__imp__<Name>` with the translator's signature `void(PPCContext& ctx, uint8_t* base)`. Arguments arrive in `ctx.r3`..`r10` (`f1`.. for floats), the result goes in `ctx.r3`, exactly as the PowerPC calling convention has it |
+| Names | Taken from the ordinal table (`config/knowledge/xbox360/ordinals.json`: 859 `xboxkrnl.exe` and 1,393 `xam.xex` names). An ordinal with no name is `__imp__<lib>_Ordinal_<n>` |
+| Unimplemented imports | Must still link: the runtime generates a stub that reports the call (today `tools/gen_import_stubs.py`) |
+| Guest memory | The game's 32-bit address space, big-endian, reached from `base`. The game's image is loaded from `assets\default.xex` at run time and must match `imageBase`/`imageSize` |
+
+### 1.3 The run interface (what `--check` reads)
+
+`recompile-project --check` runs the program with `CB_HEADLESS=1`, `CB_WATCHDOG=20` and `CB_CONTINUE_UNIMPLEMENTED=1` and
+reads `assets\<name>.log` (`x360project::read_log`). A runtime must write these lines:
+
+| Line | Meaning |
+|---|---|
+| `GPU: frame <n>` | A frame was presented (the largest `n` is the count) |
+| `UNIMPLEMENTED IMPORT <Name>` | The game called an import the runtime does not have |
+| `FATAL: <message>` | The run stopped, and why |
+| `no frame presented for <s> s after frame <m>` | The watchdog fired |
+
+### 1.4 What a runtime has to stand in for
+
+The contract says *what* must be answered, not *how*. Every runtime needs these parts. "The owner's runtime" column is what it has
+today (800 of the 2,252 named exports are written; the rest are reporting stubs).
+
+| Part | What the game expects | The owner's runtime |
+|---|---|---|
+| Kernel (`xboxkrnl`) | Threads, waits, events, APCs and DPCs, timers, memory (virtual and physical), files and devices, XEX and module loading, crypto (`XeCrypt*`), video mode (`Vd*`), printf family, exceptions | `kernel/xboxkrnl_*.cpp`, `thread.cpp`, `objects.cpp`, `exceptions.cpp` |
+| XAM | Users, sign-in, profiles and settings, achievements, content packages and saves, the system UI calls (`XamShow*UI`), notifications, input, networking (`NetDll_*`, `XNet*`), LIVE (sessions, stats, matchmaking, storage, voice, parties) | `kernel/xam_*.cpp` |
+| GPU (Xenos) | Registers through MMIO at `0x7FC80000`, a PM4 ring buffer, shader microcode, EDRAM render targets and resolves, tiled textures, swaps | `gpu/`: Direct3D 12, microcode to HLSL, EDRAM output merger |
+| Audio | XMA contexts in guest memory decoded by "hardware", XAudio's render driver, host output | `audio/`: APU, XMA (WMA Pro) decoder, WASAPI output |
+| Input | XInput-shaped state per user, vibration | `input.cpp`: XInput, keyboard and mouse; `runtime/pads`: other controllers |
+| Storage | `game:` (the game's folder), the hard drive, save content as STFS packages, profiles | `vfs.cpp`, `kernel/stfs_mount.cpp`, `kernel/profile_*.cpp`, `runtime/stfs` |
+| Networking / LIVE | Sockets, the system link, LIVE services | `kernel/xam_net.cpp` etc. over `runtime/live`, a client of the owner's own (private) server |
+| System UI | The Guide, message boxes, the keyboard, sign-in | `runtime/xui` and `runtime/guide`, drawing the XUI assets of the user's own system update |
+
+### 1.5 What stays outside the contract
+
+The contract is the boundary CodeBreaker checks, not the runtime's inner design. A runtime may run games under a different
+host (the owner's also builds `<target>.title.dll` for the Native Dashboard's process); it may use other switches (`CB_*`
+environment variables); it may implement the GPU on another API. None of that is CodeBreaker's business.
+
+## 2. The engine
+
+### 2.1 Where it lives
+
+`src/xbox360/runtime/`, inside the one Xbox 360 home that [the engine page](README.md) (design point 1) already plans:
+
+```text
+src/xbox360/
+  image/ content/ media/ crypto/    the planned engine parts (step 4 of the engine page)
+  recompile/                         the Xbox 360 facts of the recompiler
+  runtime/                           NEW: the runtime a converted game links
+    x360.cmake                         the contract, version 1
+    kernel/  xam/                      HLE of xboxkrnl and XAM
+    gpu/  audio/  input/               Xenos on D3D12, XMA, controllers
+    storage/                           game:, devices, saves, profiles (STFS through formats)
+    live/                              the LIVE client only (the server stays private)
+    ui/                                xui and guide (assets from the user's system update)
+    tables/                            clean-room facts + the loader for the converter's output
+    tests/
+```
+
+**How it fits the layering.** The runtime is not part of `codebreaker.exe`. It is a library built into each game by
+`x360.cmake`, with clang-cl, in the game's own build. So:
+
+- In `app/layers_test.cpp`, `xbox360/runtime` gets its own row at the top, beside `app`, `ui` and `sdk` (like the L2
+  special case in `area_of`, a path rule maps `xbox360/runtime/` to the area `runtime`). Nothing in CodeBreaker may include
+  it. It may include down: `formats/xbox` (STFS, XDBF, XUR, XZP), `formats/xex` and `core`.
+- In `src/CMakeLists.txt` the runtime's sources are not part of any CodeBreaker library. Only its unit tests that need no game
+  (kernel objects, the shader translator, the XMA decoder, STFS, XUR) join the
+  normal test build, behind the same Clang check.
+- The setting `xbox360_runtime` stays. Its default becomes `src/xbox360/runtime` in the checkout or next to `codebreaker.exe`
+  in a release. Pointing it elsewhere (the owner's private copy, someone else's runtime) keeps working: that is what the contract
+  is for.
+
+### 2.2 Built out from the owner's runtime
+
+The engine starts as a cleaned copy of `Dashboard\Shared\codebreaker\runtime` and `Dashboard\Shared\runtime` (271 files,
+122,148 lines). The owner and the runtime's co-author agreed on 2026-12-04 that it goes public, whole. The audit says what the clean-up is:
+
+| Clean-up | Files | Why |
+|---|---|---|
+| Reword one XDK documentation sentence | `kernel/xam_avatar.cpp` | Verbatim SDK text |
+| Key bytes: keep, listed in [XEX files](xex.md) beside the XEX AES keys under the long-public-keys rule | `kernel/xboxkrnl_crypt.cpp` (PIRS public key), `kernel/profile_store.cpp` (Account keys) | Microsoft key material (decided: keep) |
+| Add Xenia and Nexia360 (BSD-3) to `NOTICE` | the 56 class-B files | Behaviour and layouts read from them |
+| Keep the FFmpeg-derived codebooks as their own file with their notice and `COPYING.LGPL-2.1` | `audio/wmapro_tables.inc` | LGPL-2.1+ (decided: keep; the user builds the game from source, which meets the LGPL's relinking terms) |
+| Use CodeBreaker's one `nlohmann/json` | `live/third_party/nlohmann` | One copy of each library |
+| Read the SDK path from `xbox360_sdk`, not a fixed path | `xui/xui_tests.cpp` | Independent work folders |
+| Python tools become C++ | `gen_import_stubs.py`, `gen_ordinal_names.py`, live and STFS test scripts | Python is retired in CodeBreaker |
+| One STFS reader | `runtime/stfs` vs `formats/xbox/stfs` | One engine per job; check every caller first (the runtime's also mounts and writes) |
+| One XEX reader | the runtime already uses `formats/xex` | — |
+| Leave every server behind | `Shared\codebreaker\server` (the older Python LIVE server) and `Dashboard\XboxLIVEServer` | The LIVE server stays private, always (Decided, 3) |
+| The runtime's README names `system/`, which is now `../runtime` | README | Out of date |
+| Similarity check of class-B files against a Xenia Canary checkout | GPU and kernel | No history exists to prove provenance |
+
+### 2.3 Gaps against a complete runtime
+
+What the owner's runtime does not do yet, from its own "not implemented" reports, its README and the stub list. Each one stops
+the run with specifics today, so a game says what it needs.
+
+| Area | Gap |
+|---|---|
+| Kernel / XAM | About 1,450 named exports are stubs. Most games need a few dozen of them; the list grows game by game (`--check` prints each one) |
+| GPU: textures | Implemented: 2D `k_8`, `k_8_8`, `k_8_8_8_8`, `k_16_16`, packed 16-bit, DXT, `k_24_8`, the float formats. Missing: every other format (for example the `k_2_10_10_10` and `k_10_11_11` families and the newer block formats); anything else stops the renderer with its name |
+| GPU: resolves | 3D destinations, formats below or above 32 bits a pixel, float packs, some endian modes |
+| GPU: present | Front-buffer formats other than `k_8_8_8_8` and `k_2_10_10_10` |
+| GPU: draws | Some primitive types and tessellation modes, memexport, vertex textures in some cases, a few PM4 packets |
+| Audio | Formats of the system UI's sounds other than the common ones; XMA edge cases only checked against the SDK's decoder locally |
+| Input | Kinect (NUI), the chatpad, guitars and other peripherals reported as absent |
+| LIVE | Online play needs a server; the server is private, so a public build is offline unless the user names a server in `console_settings.ini` (`liveServer`, empty by default in public builds) |
+| System UI | Needs the user's system update for its XUI assets; with none, a plain fallback UI is still to be written |
+| Without user files | Six kernel files read the user's `xam.xex` (tables inside it). Each needs a clean-room table or a fallback (2.4) |
+
+### 2.4 Running with nothing of Microsoft's
+
+The runtime must start with only the user's game. What it reads from Microsoft's files today becomes optional:
+
+| Today | With the engine |
+|---|---|
+| Tables read out of the user's `xam.xex` (`kernel::XamImage`) | Clean-room tables in `runtime/tables/`. The user's `xam.xex`, when present, is preferred and checked against them |
+| XUI scenes, skins and fonts from the user's system update | A small own fallback UI (message box, keyboard, sign-in) drawn with own assets |
+| Console keyvault for signing CON saves | Unchanged: optional, user's own, read in place. Without it, saves are written unsigned, as today |
+| Account keys, PIRS key | Kept in the source (decided) |
+
+### 2.5 Tests
+
+| Test | Needs | Runs in |
+|---|---|---|
+| Kernel objects, waits, timers, memory (`kernel_tests`) | nothing | the normal gate |
+| Shader translator, output merger, resolves, textures (`CB_SHADER_TEST=1/2`) | a D3D12 GPU (WARP in CI) | the gate on Windows |
+| Texture layouts against the SDK's XG library | the user's SDK (converter output) | local only, skipped with a message |
+| XMA against the SDK's own decoder | the user's SDK | local only |
+| XUR / XUI against the SDK's `xui2bin` | the user's SDK | local only |
+| STFS read, write, sign (made-up key) | nothing | the gate |
+| LIVE client against the server | The owner's private server built locally | The owner's machine only, never CI (the server stays private) |
+| Contract test: a synthetic title (CodeBreaker's own PowerPC assembler and XEX writer, no Microsoft code) converted, built and run headless: frames presented, a known import list | nothing | the gate |
+| Real games (Minecraft, Up, PAC-MAN): frames in 60 s, no new unimplemented imports | The owner's games | The owner's machine, at milestones |
+
+## 3. The XDK converter
+
+### 3.1 What it is
+
+A command, `codebreaker xbox sdk-import`, that reads the Xbox 360 SDK the user installed (the existing setting `xbox360_sdk`,
+found by `config/tools/xbox360_sdk.json` through `%XEDK%` or `Program Files\Microsoft Xbox 360 SDK`) and writes generated
+tables into the user's data folder (not the checkout, not a release): `<user data>/xbox360/sdk-<version>/`. The runtime's
+build and the runtime's tests read them from there when they exist.
+
+Rules:
+
+- It reads; it never copies a header, a library or a tool into CodeBreaker. Its output holds facts in CodeBreaker's own
+  format, never Microsoft's text.
+- Its output carries the SDK version (21256 for the reference SDK) and a hash of the files it read, so a rebuild knows when
+  to run again (cache on real inputs).
+- With no SDK, it says so and stops; everything else keeps working on the clean-room tables.
+
+### 3.2 What it generates, and from where
+
+| Output | Read from (in the user's SDK) | Used by |
+|---|---|---|
+| Export names and ordinals of `xboxkrnl.exe` | `lib\xbox\xboxkrnl.lib` (an import library: each `__imp_<Name>` with its ordinal) | Import stubs, the ordinal table check |
+| Export names and ordinals of `xam.xex` | `lib\xbox\xapilib.lib` and the other import libraries that carry `__imp_Xam*`, `__imp_NetDll_*` | Same |
+| Prototypes of the public exports (argument count, types, which are pointers, wide or narrow strings) | `include\xbox\xbox.h`, `xam.h`, `xonline.h`, `xparty.h`, `xhv2.h`, `xmp.h`, `xbdm.h` | The import tracer (`CB_TRACE_IMPORTS` prints arguments by type), stub generation, decompiler names |
+| Structure sizes and field offsets (`XCONTENT_DATA`, `XUSER_PROFILE_SETTING`, `XOVERLAPPED`, `XINPUT_STATE`, `XNADDR`, `XSESSION_INFO`, ...) | The same headers, laid out for the console's ABI (big-endian, 4-byte pointers) | A test that every offset the runtime hard-codes matches |
+| Constants (error codes, `XN_SYS_*` notifications, `XPROFILE_*` setting IDs, content types, `XC_*` config values) | The same headers | Same check; readable names in logs |
+| Xenos enums and formats (`GPUTEXTUREFORMAT_*`, `GPUSURFACEFORMAT`, `D3DFMT_*` encodings, primitive types, register indices) | `include\xbox\d3d9gpu.h`, `d3d9types.h`, `d3d9.h` | GPU logs and the texture-format check |
+| Texture layout cases | `lib\win32` XG library, driven by a small generator built with the user's toolchain | The texture-layout test (today `tools/xdk_texture_ref`) |
+| XMA reference files | The SDK's `xma2encode.exe` on made-up audio | The XMA decoder test |
+| XUI reference scenes | The SDK's `xui2bin` and its `xuimedia` samples and `skin_default` | The XUR reader and writer test |
+
+PC-side SDK tools are only *run* at build or test time on the user's machine; they are never redistributed and never needed
+to play.
+
+### 3.3 Clean-room tables (no SDK)
+
+`src/xbox360/runtime/tables/` holds the facts a runtime needs, each with where it came from:
+
+| Table | Source | Licence |
+|---|---|---|
+| Export names by ordinal | `config/knowledge/xbox360/ordinals.json` (community: free60, xkelib, Xenia, XEXLoaderWV) | facts |
+| Structure offsets and sizes | Observed in games' and XAM's own code (the runtime's comments already say where), cross-checked with Xenia | facts, BSD-3 cross-check |
+| Constants (error codes, notifications, setting IDs) | Observed in titles; Xenia's tables | facts, BSD-3 cross-check |
+| Xenos registers, formats, microcode fields | The runtime's own hardware notes, Xenia, freedreno (the Adreno family) | facts, BSD-3/MIT cross-check |
+| Tables the owner's runtime reads from `xam.xex` today | Re-derived and written as facts | facts |
+
+When the converter has run, a test compares every clean-room entry with the SDK's. A difference is a bug in the table, and
+the SDK's value wins on the user's machine.
+
+## Where each fact comes from
+
+| Kind of data | In the repo / release | Generated on the user's machine | From the user's own files |
+|---|---|---|---|
+| Runtime code | Yes (the owner's, cleaned; class A/B) | | |
+| Export names and ordinals | Clean-room table | From the SDK's import libraries | |
+| Prototypes, struct layouts, constants | Clean-room facts | From the SDK's headers | |
+| Xenos formats and registers | Clean-room facts | From `d3d9gpu.h` | |
+| SDK headers, libraries, tools, docs | **Never** | Read and run in place | |
+| Microsoft key bytes | The two long-public keys (decided) | | Keyvault, flash + CPU key (optional) |
+| `xam.xex`, system update (XUI assets) | **Never** | | Optional, read in place |
+| The game | **Never** | | Required |
+| `Shared\references\` (copied SDK material) | **Never**, not even read | | |
+
+## Phases
+
+| # | Phase | Proof | Needs |
+|---:|---|---|---|
+| 1 | This design and the licence audit | The owner's review | — |
+| 2 | Contract version 1 in CodeBreaker: `X360_CONTRACT` checked by the generated `CMakeLists.txt`, the contract test on a synthetic title against the owner's private runtime | The gate; Minecraft and Up build unchanged | Partly done 2026-12-04: the version check is in (`x360project::stated_contract`, `runtime_problem`, the generated `CMakeLists.txt`). Still to do: the synthetic title, which needs an XEX writer CodeBreaker does not have yet, and a Minecraft/Up build |
+| 3 | The converter (`codebreaker xbox sdk-import`) and the clean-room tables | Tables equal on the reference SDK 21256; the runtime's hard-coded offsets checked | — |
+| 4 | Clean-up of the owner's runtime (2.2) in its own folder first, then the move into `src/xbox360/runtime` | All of 2.5; Minecraft, Up, PAC-MAN frames as before | Decided: the whole runtime, both folders |
+| 5 | Running with nothing of Microsoft's (2.4) | The synthetic title and one real game with no `xam.xex` and no system update | — |
+| 6 | The gaps (2.3), game by game | Each new game's `--check` with no unimplemented import it calls in its first minutes | — |
+| 7 | The LIVE client in public builds: off unless a server is named; it speaks the protocol of the owner's private server | The live client tests against the private server on the owner's machine | The server never ships |
+
+Each phase lands on its own and is never slower. The Dashboard keeps building from its own copy until the owner moves it onto
+CodeBreaker's (the Native Dashboard uses `Shared\runtime` directly).
+
+## Decided
+
+The owner, 2026-12-04:
+
+1. **Publishing the runtime: yes.** The runtime's co-author agrees. The cleaned runtime (`Shared\codebreaker` and `Shared\runtime`) goes public
+   in CodeBreaker under CodeBreaker's own licence, with the third-party notices of the audit.
+2. **The whole runtime, not part of it.** CodeBreaker should take a game to a playable program in one go, so every part
+   ships, the dashboard parts included.
+3. **The LIVE server stays private, always.** `Dashboard\XboxLIVEServer` never ships, in CodeBreaker or anywhere public. The
+   LIVE client ships, off by default; its tests run only on the owner's machine.
+
+Left to this design's judgement (the owner left these to it):
+
+4. **Key bytes: kept.** The PIRS public key and the Account keys are long public, like the XEX AES keys CodeBreaker already
+   keeps ([the engine page](README.md), "Decided"). They are listed with those keys. No private signing key ships.
+5. **The FFmpeg codebooks: kept under LGPL-2.1+**, as a file of their own with their notice and licence text. Every user builds
+   the game from source, which meets the LGPL's relinking terms. Replacing them is optional later work, not a blocker.
+6. **Clang only: accepted for the runtime** for now. The translators' output uses Clang builtins; removing that is the
+   translators' work ([Recompiler](recompiler.md)), not the runtime's.
+7. **This page lives at `docs/xbox360/runtime.md`** (moved there when phase 2 started), linked from the engine page, so the
+   Xbox 360 pages are in one folder.
