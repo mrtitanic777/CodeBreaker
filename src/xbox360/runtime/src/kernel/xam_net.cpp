@@ -24,13 +24,6 @@
 #include "pool.h"
 #include "settings.h"
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#include <iphlpapi.h>
-#include <windows.h>
 #include "crypto/crypto.h"
 #include "platform/platform.h"
 
@@ -47,9 +40,6 @@
 #include <set>
 #include <string>
 #include <vector>
-
-#pragma comment(lib, "iphlpapi.lib")
-#pragma comment(lib, "ws2_32.lib")
 
 namespace kernel
 {
@@ -71,6 +61,18 @@ namespace
     constexpr uint32_t kWsaEMsgSize = 10040;
     constexpr uint32_t kWsaENoProtoOpt = 10042;
     constexpr uint32_t kSocketError = 0xFFFFFFFF;
+
+    namespace net = platform::net;
+    using HostSocketHandle = net::Socket;
+    constexpr net::Socket kNoHostSocket = net::kNoSocket;
+    constexpr uint32_t kLoopback = 0x7F000001;
+
+    // A guest sockaddr_in's address and port, host byte order.
+    struct Endpoint
+    {
+        uint32_t address = 0;
+        uint16_t port = 0;
+    };
 
     // XNetStartupParams as last passed (13 bytes: size, flags, socket and QoS limits).
     std::mutex g_netMutex;
@@ -170,70 +172,33 @@ namespace
         std::array<uint32_t, 4> dnsServers = {};
     };
 
-    std::string Narrow(const wchar_t* text)
-    {
-        const int size = ::WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
-        std::string result(size > 0 ? size - 1 : 0, '\0');
-        if (size > 1)
-            ::WideCharToMultiByte(CP_UTF8, 0, text, -1, result.data(), size, nullptr, nullptr);
-        return result;
-    }
-
     HostNetwork FindHostNetwork()
     {
         HostNetwork network;
         if (std::getenv("MC_NO_NETWORK"))
             return network;
-        constexpr ULONG kFlags = GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST;
-        ULONG size = 16384;
-        std::vector<uint8_t> buffer(size);
-        ULONG result = ::GetAdaptersAddresses(AF_INET, kFlags, nullptr,
-                                              reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data()), &size);
-        if (result == ERROR_BUFFER_OVERFLOW)
+        // The adapter the internet is routed through, so a VPN adapter that also has a gateway is not taken for the LAN.
+        net::Adapter adapter;
+        if (!net::PrimaryAdapter(adapter))
         {
-            buffer.resize(size);
-            result = ::GetAdaptersAddresses(AF_INET, kFlags, nullptr,
-                                            reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data()), &size);
-        }
-        if (result != NO_ERROR)
+            Log("XNet: this PC has no connected network adapter; the console's cable is unplugged");
             return network;
-        // The adapter Windows routes the internet through (its route to a public address; nothing is sent), so a VPN
-        // adapter that also has a gateway is not taken for the LAN. Without one, the first adapter that qualifies.
-        sockaddr_in publicAddress = {};
-        publicAddress.sin_family = AF_INET;
-        publicAddress.sin_addr.s_addr = htonl(0x01010101);
-        DWORD routeIndex = 0;
-        const bool routed = ::GetBestInterfaceEx(reinterpret_cast<sockaddr*>(&publicAddress), &routeIndex) == NO_ERROR;
-        for (auto* adapter = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buffer.data()); adapter; adapter = adapter->Next)
-        {
-            if (adapter->OperStatus != IfOperStatusUp || adapter->IfType == IF_TYPE_SOFTWARE_LOOPBACK ||
-                adapter->FirstGatewayAddress == nullptr || (routed && adapter->IfIndex != routeIndex))
-                continue;
-            for (auto* unicast = adapter->FirstUnicastAddress; unicast; unicast = unicast->Next)
-                if (unicast->Address.lpSockaddr->sa_family == AF_INET)
-                {
-                    network.connected = true;
-                    network.address = reinterpret_cast<const sockaddr_in*>(unicast->Address.lpSockaddr)->sin_addr.s_addr;
-                    network.dhcp = (adapter->Flags & IP_ADAPTER_DHCP_ENABLED) != 0;
-                    network.dns = adapter->FirstDnsServerAddress != nullptr;
-                    ::ConvertLengthToIpv4Mask(unicast->OnLinkPrefixLength, reinterpret_cast<PULONG>(&network.mask));
-                    size_t count = 0;
-                    for (auto* gateway = adapter->FirstGatewayAddress; gateway && count < 4; gateway = gateway->Next)
-                        if (gateway->Address.lpSockaddr->sa_family == AF_INET)
-                            network.gateways[count++] =
-                                reinterpret_cast<const sockaddr_in*>(gateway->Address.lpSockaddr)->sin_addr.s_addr;
-                    count = 0;
-                    for (auto* dns = adapter->FirstDnsServerAddress; dns && count < 4; dns = dns->Next)
-                        if (dns->Address.lpSockaddr->sa_family == AF_INET)
-                            network.dnsServers[count++] =
-                                reinterpret_cast<const sockaddr_in*>(dns->Address.lpSockaddr)->sin_addr.s_addr;
-                    Log("XNet: the console's network is this PC's adapter {} ({}.{}.{}.{})",
-                        Narrow(adapter->FriendlyName), network.address & 0xFF, network.address >> 8 & 0xFF,
-                        network.address >> 16 & 0xFF, network.address >> 24);
-                    return network;
-                }
         }
-        Log("XNet: this PC has no connected network adapter; the console's cable is unplugged");
+        // Kept in network byte order as the guest's structures hold it (the bytes of a.b.c.d in order).
+        auto bytes = [](uint32_t a) { uint32_t v; const uint8_t b[4] = { uint8_t(a >> 24), uint8_t(a >> 16), uint8_t(a >> 8), uint8_t(a) };
+                                      std::memcpy(&v, b, 4); return v; };
+        network.connected = true;
+        network.address = bytes(adapter.address);
+        network.mask = bytes(adapter.mask);
+        network.dhcp = adapter.dhcp;
+        network.dns = adapter.hasDns;
+        for (size_t i = 0; i < 4; i++)
+        {
+            network.gateways[i] = adapter.gateways[i] ? bytes(adapter.gateways[i]) : 0;
+            network.dnsServers[i] = adapter.dnsServers[i] ? bytes(adapter.dnsServers[i]) : 0;
+        }
+        Log("XNet: the console's network is this PC's adapter {} ({}.{}.{}.{})", adapter.name, adapter.address >> 24,
+            adapter.address >> 16 & 0xFF, adapter.address >> 8 & 0xFF, adapter.address & 0xFF);
         return network;
     }
 
@@ -243,20 +208,10 @@ namespace
         return network;
     }
 
-    void StartHostWinsock()
-    {
-        static std::once_flag once;
-        std::call_once(once, [] {
-            WSADATA data;
-            if (::WSAStartup(MAKEWORD(2, 2), &data) != 0)
-                Fatal("XNet: this PC's Winsock did not start");
-        });
-    }
-
     // Sockets: each guest handle is a socket on this PC.
     struct Socket
     {
-        SOCKET host = INVALID_SOCKET;
+        HostSocketHandle host = kNoHostSocket;
         uint32_t type = 0;           // SOCK_STREAM 1, SOCK_DGRAM 2
         bool multicastSend = false;  // option 0x5801 (XAM socket flag 0x20000000)
         uint16_t portOffset = 0;     // CB_NET_PORT_OFFSET added to the port the title bound (below)
@@ -275,7 +230,7 @@ namespace
     }
 
     // The port the title sees for a socket's port on the PC.
-    uint16_t GuestPort(SOCKET host, uint16_t hostPort);
+    uint16_t GuestPort(HostSocketHandle host, uint16_t hostPort);
     std::map<uint32_t, Socket> g_sockets;
     uint32_t g_nextSocket = 0x100;
 
@@ -285,7 +240,7 @@ namespace
         return it == g_sockets.end() ? nullptr : &it->second;
     }
 
-    uint32_t AddSocket(SOCKET host, uint32_t type)
+    uint32_t AddSocket(HostSocketHandle host, uint32_t type)
     {
         std::lock_guard lock(g_netMutex);
         const uint32_t handle = g_nextSocket;
@@ -294,14 +249,14 @@ namespace
         return handle;
     }
 
-    SOCKET HostSocket(uint32_t handle)
+    HostSocketHandle HostSocket(uint32_t handle)
     {
         std::lock_guard lock(g_netMutex);
         const Socket* socket = FindSocket(handle);
-        return socket ? socket->host : INVALID_SOCKET;
+        return socket ? socket->host : kNoHostSocket;
     }
 
-    uint16_t GuestPort(SOCKET host, uint16_t hostPort)
+    uint16_t GuestPort(HostSocketHandle host, uint16_t hostPort)
     {
         std::lock_guard lock(g_netMutex);
         for (const auto& [guest, socket] : g_sockets)
@@ -324,38 +279,39 @@ namespace
         ctx.r3.u64 = kSocketError;
     }
 
-    void Finish(PPCContext& ctx, int result)
+    void Finish(PPCContext& ctx, bool ok)
     {
-        if (result != 0)
-            Fail(ctx, ::WSAGetLastError());
+        if (!ok)
+            Fail(ctx, uint32_t(net::LastError()));
         else
             ctx.r3.u64 = 0;
     }
 
-    // sockaddr_in in guest memory: sin_family (big-endian), then port and address already in network order.
-    bool ReadAddress(uint32_t guestAddress, uint32_t length, sockaddr_in& address)
+    // sockaddr_in in guest memory (16 bytes): sin_family, sin_port, sin_addr, big-endian (network order is the
+    // console's own).
+    constexpr uint32_t kSockaddrSize = 16;
+
+    bool ReadAddress(uint32_t guestAddress, uint32_t length, Endpoint& address)
     {
         auto& mem = guest::g_memory;
-        if (guestAddress == 0 || int32_t(length) < int32_t(sizeof(sockaddr_in)))
+        if (guestAddress == 0 || int32_t(length) < int32_t(kSockaddrSize))
             return false;
-        address = {};
-        address.sin_family = mem.Read16(guestAddress);
-        std::memcpy(&address.sin_port, mem.Translate(guestAddress + 2), 2);
-        std::memcpy(&address.sin_addr, mem.Translate(guestAddress + 4), 4);
+        address.port = mem.Read16(guestAddress + 2);
+        address.address = mem.Read32(guestAddress + 4);
         return true;
     }
 
-    void WriteAddress(const sockaddr_in& address, uint32_t guestAddress, uint32_t lengthPtr)
+    void WriteAddress(const Endpoint& address, uint32_t guestAddress, uint32_t lengthPtr)
     {
         auto& mem = guest::g_memory;
         if (guestAddress == 0)
             return;
-        std::memset(mem.Translate(guestAddress), 0, sizeof(sockaddr_in));
-        mem.Write16(guestAddress, AF_INET);
-        std::memcpy(mem.Translate(guestAddress + 2), &address.sin_port, 2);
-        std::memcpy(mem.Translate(guestAddress + 4), &address.sin_addr, 4);
+        std::memset(mem.Translate(guestAddress), 0, kSockaddrSize);
+        mem.Write16(guestAddress, 2); // AF_INET
+        mem.Write16(guestAddress + 2, address.port);
+        mem.Write32(guestAddress + 4, address.address);
         if (lengthPtr)
-            mem.Write32(lengthPtr, sizeof(sockaddr_in));
+            mem.Write32(lengthPtr, kSockaddrSize);
     }
 
     // ---- Game data through our Xbox LIVE server (docs "Game data", "Direct connections (P2P)") ----
@@ -371,7 +327,7 @@ namespace
     std::set<uint32_t> g_liveHandles; // host order; guarded by g_netMutex
     struct Injector
     {
-        SOCKET socket = INVALID_SOCKET;
+        HostSocketHandle socket = kNoHostSocket;
         uint16_t port = 0;       // its loopback port
         uint32_t handle = 0;     // the source it stands for
         uint16_t sourcePort = 0;
@@ -387,24 +343,17 @@ namespace
     }
 
     // A datagram to a LIVE console: false when the destination is not one (or no user is on LIVE).
-    bool SendThroughLive(SOCKET host, const sockaddr_in& to, const uint8_t* data, size_t size)
+    uint16_t BoundPort(HostSocketHandle host);
+
+    bool SendThroughLive(HostSocketHandle host, const Endpoint& to, const uint8_t* data, size_t size)
     {
-        const uint32_t address = ntohl(to.sin_addr.s_addr);
-        if ((address >> 24) != 10 || !LiveHandle(address))
+        if ((to.address >> 24) != 10 || !LiveHandle(to.address))
             return false;
-        sockaddr_in bound = {};
-        int length = sizeof(bound);
-        if (::getsockname(host, reinterpret_cast<sockaddr*>(&bound), &length) != 0 || bound.sin_port == 0)
-        {
-            sockaddr_in any = {};
-            any.sin_family = AF_INET;
-            ::bind(host, reinterpret_cast<const sockaddr*>(&any), sizeof(any)); // an unbound socket: the PC picks a port
-            length = sizeof(bound);
-            if (::getsockname(host, reinterpret_cast<sockaddr*>(&bound), &length) != 0)
-                return false;
-        }
+        const uint16_t bound = BoundPort(host); // an unbound socket: the PC picks a port
+        if (bound == 0)
+            return false;
         for (uint32_t user = 0; user < 4; user++)
-            if (live::game::Send(user, address, ntohs(to.sin_port), GuestPort(host, ntohs(bound.sin_port)), data, size))
+            if (live::game::Send(user, to.address, to.port, GuestPort(host, bound), data, size))
                 return true;
         return false;
     }
@@ -416,7 +365,7 @@ namespace
     void InjectDatagram(uint32_t handle, uint16_t fromPort, uint16_t toPort, const std::vector<uint8_t>& data,
                         bool liveConsole)
     {
-        SOCKET injector = INVALID_SOCKET;
+        HostSocketHandle injector = kNoHostSocket;
         uint16_t hostPort = toPort;
         {
             std::lock_guard lock(g_netMutex);
@@ -425,13 +374,13 @@ namespace
             bool listening = false;
             for (const auto& [guest, socket] : g_sockets)
             {
-                sockaddr_in bound = {};
-                int length = sizeof(bound);
-                if (socket.type == 2 && ::getsockname(socket.host, reinterpret_cast<sockaddr*>(&bound), &length) == 0 &&
-                    ntohs(bound.sin_port) - socket.portOffset == toPort)
+                uint32_t boundAddress = 0;
+                uint16_t boundPort = 0;
+                if (socket.type == 2 && net::LocalAddress(socket.host, boundAddress, boundPort) &&
+                    boundPort - socket.portOffset == toPort)
                 {
                     listening = true;
-                    hostPort = ntohs(bound.sin_port);
+                    hostPort = boundPort;
                     break;
                 }
             }
@@ -444,19 +393,16 @@ namespace
                 if (g_injectors.size() >= kInjectorsMax)
                     return;
                 Injector made;
-                made.socket = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-                sockaddr_in local = {};
-                local.sin_family = AF_INET;
-                local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-                int length = sizeof(local);
-                if (made.socket == INVALID_SOCKET || ::bind(made.socket, reinterpret_cast<sockaddr*>(&local), sizeof(local)) != 0 ||
-                    ::getsockname(made.socket, reinterpret_cast<sockaddr*>(&local), &length) != 0)
+                made.socket = net::OpenUdp();
+                uint32_t localAddress = 0;
+                uint16_t localPort = 0;
+                if (made.socket == kNoHostSocket || !net::Bind(made.socket, kLoopback, 0) ||
+                    !net::LocalAddress(made.socket, localAddress, localPort))
                 {
-                    if (made.socket != INVALID_SOCKET)
-                        ::closesocket(made.socket);
+                    net::Close(made.socket);
                     return;
                 }
-                made.port = ntohs(local.sin_port);
+                made.port = localPort;
                 made.handle = handle;
                 made.sourcePort = fromPort;
                 g_injectorByPort[made.port] = key;
@@ -464,12 +410,7 @@ namespace
             }
             injector = it->second.socket;
         }
-        sockaddr_in to = {};
-        to.sin_family = AF_INET;
-        to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        to.sin_port = htons(hostPort);
-        ::sendto(injector, reinterpret_cast<const char*>(data.data()), int(data.size()), 0,
-                 reinterpret_cast<const sockaddr*>(&to), sizeof(to));
+        net::SendTo(injector, data.data(), data.size(), 0, kLoopback, hostPort);
     }
 
     void LiveGameReceived(uint64_t, uint64_t fromXuid, uint16_t fromPort, uint16_t toPort,
@@ -488,34 +429,31 @@ namespace
     }
 
     // The port a socket is bound to; an unbound socket is bound to a port the PC picks.
-    uint16_t BoundPort(SOCKET host)
+    uint16_t BoundPort(HostSocketHandle host)
     {
-        sockaddr_in bound = {};
-        int length = sizeof(bound);
-        if (::getsockname(host, reinterpret_cast<sockaddr*>(&bound), &length) != 0 || bound.sin_port == 0)
+        uint32_t address = 0;
+        uint16_t port = 0;
+        if (!net::LocalAddress(host, address, port) || port == 0)
         {
-            sockaddr_in any = {};
-            any.sin_family = AF_INET;
-            ::bind(host, reinterpret_cast<const sockaddr*>(&any), sizeof(any));
-            length = sizeof(bound);
-            if (::getsockname(host, reinterpret_cast<sockaddr*>(&bound), &length) != 0)
+            net::Bind(host, 0, 0);
+            if (!net::LocalAddress(host, address, port))
                 return 0;
         }
-        return ntohs(bound.sin_port);
+        return port;
     }
 
     // recvfrom's source: a datagram that LiveGameReceived injected comes from its sender's handle address and port.
-    void TranslateInjectedSource(sockaddr_in& from)
+    void TranslateInjectedSource(Endpoint& from)
     {
-        if (from.sin_addr.s_addr != htonl(INADDR_LOOPBACK))
+        if (from.address != kLoopback)
             return;
         std::lock_guard lock(g_netMutex);
-        const auto port = g_injectorByPort.find(ntohs(from.sin_port));
+        const auto port = g_injectorByPort.find(from.port);
         if (port == g_injectorByPort.end())
             return;
         const Injector& injector = g_injectors.at(port->second);
-        from.sin_addr.s_addr = htonl(injector.handle);
-        from.sin_port = htons(injector.sourcePort);
+        from.address = injector.handle;
+        from.port = injector.sourcePort;
     }
 
     void StartLiveGame()
@@ -771,10 +709,9 @@ GUEST_IMPORT(NetDll_socket)
     if (error)
         return Fail(ctx, error);
     const uint32_t kind = type == 0 ? (protocol == 6 ? 1u : 2u) : type;
-    StartHostWinsock();
-    const SOCKET host = ::socket(AF_INET, kind == 1 ? SOCK_STREAM : SOCK_DGRAM, kind == 1 ? IPPROTO_TCP : IPPROTO_UDP);
-    if (host == INVALID_SOCKET)
-        return Fail(ctx, ::WSAGetLastError());
+    const HostSocketHandle host = kind == 1 ? net::OpenTcp() : net::OpenUdp();
+    if (host == kNoHostSocket)
+        return Fail(ctx, uint32_t(net::LastError()));
     ctx.r3.u64 = AddSocket(host, kind);
 }
 
@@ -788,27 +725,22 @@ GUEST_IMPORT(NetDll_setsockopt)
     auto& mem = guest::g_memory;
     const uint32_t handle = ctx.r4.u32, level = ctx.r5.u32, option = ctx.r6.u32, value = ctx.r7.u32;
     const uint32_t length = ctx.r8.u32;
-    const SOCKET host = HostSocket(handle);
-    if (host == INVALID_SOCKET)
+    const HostSocketHandle host = HostSocket(handle);
+    if (host == kNoHostSocket)
         return Fail(ctx, kWsaENotSock);
     if (value == 0 || length < 1)
         return Fail(ctx, kWsaEFault);
-    const DWORD number = length >= 4 ? mem.Read32(value) : mem.Read8(value);
-    int result = 0;
+    const uint32_t number = length >= 4 ? mem.Read32(value) : mem.Read8(value);
+    bool result = true;
     if (level == kSolSocket && option == 0x80) // SO_LINGER: struct linger { u_short l_onoff, l_linger; }
-    {
-        const linger lingerValue = { mem.Read16(value), mem.Read16(value + 2) };
-        result = ::setsockopt(host, SOL_SOCKET, SO_LINGER, reinterpret_cast<const char*>(&lingerValue),
-                              sizeof(lingerValue));
-    }
+        result = net::SetLinger(host, mem.Read16(value) != 0, mem.Read16(value + 2));
     else if ((level == kSolSocket && (option == 0x4 || option == 0x20 || option == 0xFFFFFFFB || option == 0xFFFFFF7F ||
                                       option == 0x1001 || option == 0x1002 || option == 0x1005 || option == 0x1006)) ||
              (level == kIpProtoTcp && option == 1))
     {
         // SO_REUSEADDR, SO_BROADCAST, SO_EXCLUSIVEADDRUSE, SO_DONTLINGER, SO_SNDBUF, SO_RCVBUF, SO_SNDTIMEO,
         // SO_RCVTIMEO; TCP_NODELAY.
-        result = ::setsockopt(host, level == kSolSocket ? SOL_SOCKET : IPPROTO_TCP, int(option),
-                              reinterpret_cast<const char*>(&number), sizeof(number));
+        result = net::SetOption(host, int(level), int(option), number);
     }
     else if (level == kSolSocket && option == 0x5801)
     {
@@ -827,8 +759,8 @@ GUEST_IMPORT(NetDll_getsockopt)
     constexpr uint32_t kSolSocket = 0xFFFF, kIpProtoTcp = 6;
     auto& mem = guest::g_memory;
     const uint32_t level = ctx.r5.u32, option = ctx.r6.u32, value = ctx.r7.u32, lengthPtr = ctx.r8.u32;
-    const SOCKET host = HostSocket(ctx.r4.u32);
-    if (host == INVALID_SOCKET)
+    const HostSocketHandle host = HostSocket(ctx.r4.u32);
+    if (host == kNoHostSocket)
         return Fail(ctx, kWsaENotSock);
     // SO_ACCEPTCONN, SO_REUSEADDR, SO_BROADCAST, SO_SNDBUF, SO_RCVBUF, SO_SNDTIMEO, SO_RCVTIMEO, SO_ERROR, SO_TYPE;
     // TCP_NODELAY.
@@ -839,11 +771,9 @@ GUEST_IMPORT(NetDll_getsockopt)
         Fatal("NetDll_getsockopt: level {:X} option {:X} is not implemented", level, option);
     if (value == 0 || lengthPtr == 0 || int32_t(mem.Read32(lengthPtr)) < 4)
         return Fail(ctx, kWsaEFault);
-    DWORD result = 0;
-    int size = sizeof(result);
-    if (::getsockopt(host, level == kSolSocket ? SOL_SOCKET : IPPROTO_TCP, int(option),
-                     reinterpret_cast<char*>(&result), &size) != 0)
-        return Fail(ctx, ::WSAGetLastError());
+    uint32_t result = 0;
+    if (!net::GetOption(host, int(level), int(option), result))
+        return Fail(ctx, uint32_t(net::LastError()));
     mem.Write32(value, result);
     mem.Write32(lengthPtr, 4);
     ctx.r3.u64 = 0;
@@ -853,20 +783,20 @@ GUEST_IMPORT(NetDll_getsockopt)
 // (3074 stays 3074, system link's port too).
 GUEST_IMPORT(NetDll_bind)
 {
-    sockaddr_in address;
-    const SOCKET host = HostSocket(ctx.r4.u32);
-    if (host == INVALID_SOCKET)
+    Endpoint address;
+    const HostSocketHandle host = HostSocket(ctx.r4.u32);
+    if (host == kNoHostSocket)
         return Fail(ctx, kWsaENotSock);
     if (!ReadAddress(ctx.r5.u32, ctx.r6.u32, address))
         return Fail(ctx, kWsaEFault);
     uint16_t offset = 0;
-    if (PortOffset() && address.sin_port != 0)
+    if (PortOffset() && address.port != 0)
     {
         offset = PortOffset();
-        address.sin_port = htons(uint16_t(ntohs(address.sin_port) + offset));
+        address.port = uint16_t(address.port + offset);
     }
-    const int result = ::bind(host, reinterpret_cast<const sockaddr*>(&address), sizeof(address));
-    if (result == 0 && offset)
+    const bool result = net::Bind(host, address.address, address.port);
+    if (result && offset)
     {
         std::lock_guard lock(g_netMutex);
         if (Socket* socket = FindSocket(ctx.r4.u32))
@@ -878,47 +808,46 @@ GUEST_IMPORT(NetDll_bind)
 // INT NetDll_connect(XNCALLER_TYPE Caller, SOCKET s, const sockaddr* name, int namelen)
 GUEST_IMPORT(NetDll_connect)
 {
-    sockaddr_in address;
-    const SOCKET host = HostSocket(ctx.r4.u32);
-    if (host == INVALID_SOCKET)
+    Endpoint address;
+    const HostSocketHandle host = HostSocket(ctx.r4.u32);
+    if (host == kNoHostSocket)
         return Fail(ctx, kWsaENotSock);
     if (!ReadAddress(ctx.r5.u32, ctx.r6.u32, address))
         return Fail(ctx, kWsaEFault);
-    if (kernel::titleserver::ServiceOf(ntohl(address.sin_addr.s_addr)))
+    if (kernel::titleserver::ServiceOf(address.address))
     {
         // A title server (XNetServerToInAddr's address): a stream of our Xbox LIVE server, bridged through the loopback.
         uint16_t bridge = 0;
         const uint16_t source = BoundPort(host);
-        const int error = kernel::titleserver::PrepareConnect(ntohl(address.sin_addr.s_addr), ntohs(address.sin_port),
-                                                              source, LiveUser(), kernel::TitleId(), bridge);
+        const int error = kernel::titleserver::PrepareConnect(address.address, address.port, source, LiveUser(),
+                                                              kernel::TitleId(), bridge);
         if (error)
             return Fail(ctx, uint32_t(error));
-        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        address.sin_port = htons(bridge);
+        address.address = kLoopback;
+        address.port = bridge;
     }
-    Finish(ctx, ::connect(host, reinterpret_cast<const sockaddr*>(&address), sizeof(address)));
+    Finish(ctx, net::Connect(host, address.address, address.port));
 }
 
 // INT NetDll_listen(XNCALLER_TYPE Caller, SOCKET s, int backlog)
 GUEST_IMPORT(NetDll_listen)
 {
-    const SOCKET host = HostSocket(ctx.r4.u32);
-    if (host == INVALID_SOCKET)
+    const HostSocketHandle host = HostSocket(ctx.r4.u32);
+    if (host == kNoHostSocket)
         return Fail(ctx, kWsaENotSock);
-    Finish(ctx, ::listen(host, int(ctx.r5.u32)));
+    Finish(ctx, net::Listen(host, int(ctx.r5.u32)));
 }
 
 // SOCKET NetDll_accept(XNCALLER_TYPE Caller, SOCKET s, sockaddr* addr, int* addrlen)
 GUEST_IMPORT(NetDll_accept)
 {
-    const SOCKET host = HostSocket(ctx.r4.u32);
-    if (host == INVALID_SOCKET)
+    const HostSocketHandle host = HostSocket(ctx.r4.u32);
+    if (host == kNoHostSocket)
         return Fail(ctx, kWsaENotSock);
-    sockaddr_in address = {};
-    int size = sizeof(address);
-    const SOCKET accepted = ::accept(host, reinterpret_cast<sockaddr*>(&address), &size);
-    if (accepted == INVALID_SOCKET)
-        return Fail(ctx, ::WSAGetLastError());
+    Endpoint address;
+    const HostSocketHandle accepted = net::Accept(host, &address.address, &address.port);
+    if (accepted == kNoHostSocket)
+        return Fail(ctx, uint32_t(net::LastError()));
     WriteAddress(address, ctx.r5.u32, ctx.r6.u32);
     ctx.r3.u64 = AddSocket(accepted, 1);
 }
@@ -926,32 +855,30 @@ GUEST_IMPORT(NetDll_accept)
 // INT NetDll_getsockname / NetDll_getpeername(XNCALLER_TYPE Caller, SOCKET s, sockaddr* name, int* namelen)
 GUEST_IMPORT(NetDll_getsockname)
 {
-    const SOCKET host = HostSocket(ctx.r4.u32);
-    if (host == INVALID_SOCKET)
+    const HostSocketHandle host = HostSocket(ctx.r4.u32);
+    if (host == kNoHostSocket)
         return Fail(ctx, kWsaENotSock);
-    sockaddr_in address = {};
-    int size = sizeof(address);
-    if (::getsockname(host, reinterpret_cast<sockaddr*>(&address), &size) != 0)
-        return Fail(ctx, ::WSAGetLastError());
-    address.sin_port = htons(GuestPort(host, ntohs(address.sin_port)));
+    Endpoint address;
+    if (!net::LocalAddress(host, address.address, address.port))
+        return Fail(ctx, uint32_t(net::LastError()));
+    address.port = GuestPort(host, address.port);
     WriteAddress(address, ctx.r5.u32, ctx.r6.u32);
     ctx.r3.u64 = 0;
 }
 
 GUEST_IMPORT(NetDll_getpeername)
 {
-    const SOCKET host = HostSocket(ctx.r4.u32);
-    if (host == INVALID_SOCKET)
+    const HostSocketHandle host = HostSocket(ctx.r4.u32);
+    if (host == kNoHostSocket)
         return Fail(ctx, kWsaENotSock);
-    sockaddr_in address = {};
-    int size = sizeof(address);
-    if (::getpeername(host, reinterpret_cast<sockaddr*>(&address), &size) != 0)
-        return Fail(ctx, ::WSAGetLastError());
-    if (address.sin_addr.s_addr == htonl(INADDR_LOOPBACK))
-        if (const auto peer = kernel::titleserver::PeerOfBridge(ntohs(address.sin_port))) // a title server's stream
+    Endpoint address;
+    if (!net::PeerAddress(host, address.address, address.port))
+        return Fail(ctx, uint32_t(net::LastError()));
+    if (address.address == kLoopback)
+        if (const auto peer = kernel::titleserver::PeerOfBridge(address.port)) // a title server's stream
         {
-            address.sin_addr.s_addr = htonl(peer->first);
-            address.sin_port = htons(peer->second);
+            address.address = peer->first;
+            address.port = peer->second;
         }
     WriteAddress(address, ctx.r5.u32, ctx.r6.u32);
     ctx.r3.u64 = 0;
@@ -960,13 +887,12 @@ GUEST_IMPORT(NetDll_getpeername)
 // INT NetDll_send(XNCALLER_TYPE Caller, SOCKET s, const char* buf, int len, int flags)
 GUEST_IMPORT(NetDll_send)
 {
-    const SOCKET host = HostSocket(ctx.r4.u32);
-    if (host == INVALID_SOCKET)
+    const HostSocketHandle host = HostSocket(ctx.r4.u32);
+    if (host == kNoHostSocket)
         return Fail(ctx, kWsaENotSock);
-    const int sent = ::send(host, reinterpret_cast<const char*>(guest::g_memory.Translate(ctx.r5.u32)),
-                            int(ctx.r6.u32), int(ctx.r7.u32));
-    if (sent == SOCKET_ERROR)
-        return Fail(ctx, ::WSAGetLastError());
+    const int sent = net::Send(host, guest::g_memory.Translate(ctx.r5.u32), ctx.r6.u32, int(ctx.r7.u32));
+    if (sent < 0)
+        return Fail(ctx, uint32_t(net::LastError()));
     ctx.r3.u64 = uint32_t(sent);
 }
 
@@ -980,20 +906,20 @@ GUEST_IMPORT(NetDll_sendto)
     const uint32_t flags = ctx.r7.u32, to = ctx.r8.u32, toLength = ctx.r9.u32;
     if (!WinsockStarted(caller))
         return Fail(ctx, kWsaNotInitialised);
-    const SOCKET host = HostSocket(handle);
-    if (host == INVALID_SOCKET)
+    const HostSocketHandle host = HostSocket(handle);
+    if (host == kNoHostSocket)
         return Fail(ctx, kWsaENotSock);
     int sent;
     if (to == 0)
-        sent = ::send(host, reinterpret_cast<const char*>(mem.Translate(buffer)), int(length), int(flags));
+        sent = net::Send(host, mem.Translate(buffer), length, int(flags));
     else
     {
-        sockaddr_in address;
+        Endpoint address;
         if (!ReadAddress(to, toLength, address))
             return Fail(ctx, kWsaEFault);
-        if (address.sin_addr.s_addr == 0 || address.sin_port == 0)
+        if (address.address == 0 || address.port == 0)
             return Fail(ctx, kWsaEAddrNotAvail);
-        if ((ntohl(address.sin_addr.s_addr) >> 28) == 0xE && !MulticastSend(handle))
+        if ((address.address >> 28) == 0xE && !MulticastSend(handle))
             return Fail(ctx, kWsaEAddrNotAvail);
         if (SendThroughLive(host, address, reinterpret_cast<const uint8_t*>(mem.Translate(buffer)), length))
         {
@@ -1010,7 +936,7 @@ GUEST_IMPORT(NetDll_sendto)
                 });
             });
             int error = 0;
-            if (kernel::titleserver::SendDatagram(ntohl(address.sin_addr.s_addr), ntohs(address.sin_port), GuestPort(host, BoundPort(host)),
+            if (kernel::titleserver::SendDatagram(address.address, address.port, GuestPort(host, BoundPort(host)),
                                                   LiveUser(), kernel::TitleId(),
                                                   reinterpret_cast<const uint8_t*>(mem.Translate(buffer)), length, error))
             {
@@ -1020,11 +946,10 @@ GUEST_IMPORT(NetDll_sendto)
                 return;
             }
         }
-        sent = ::sendto(host, reinterpret_cast<const char*>(mem.Translate(buffer)), int(length), int(flags),
-                        reinterpret_cast<const sockaddr*>(&address), sizeof(address));
+        sent = net::SendTo(host, mem.Translate(buffer), length, int(flags), address.address, address.port);
     }
-    if (sent == SOCKET_ERROR)
-        return Fail(ctx, ::WSAGetLastError());
+    if (sent < 0)
+        return Fail(ctx, uint32_t(net::LastError()));
     ctx.r3.u64 = uint32_t(sent);
 }
 
@@ -1033,14 +958,13 @@ GUEST_IMPORT(NetDll_recv)
 {
     if (!WinsockStarted(ctx.r3.u32))
         return Fail(ctx, kWsaNotInitialised);
-    const SOCKET host = HostSocket(ctx.r4.u32);
-    if (host == INVALID_SOCKET)
+    const HostSocketHandle host = HostSocket(ctx.r4.u32);
+    if (host == kNoHostSocket)
         return Fail(ctx, kWsaENotSock);
     guest::PrepareHostWrite(ctx.r5.u32, ctx.r6.u32); // the socket writes from kernel mode
-    const int received = ::recv(host, reinterpret_cast<char*>(guest::g_memory.Translate(ctx.r5.u32)), int(ctx.r6.u32),
-                                int(ctx.r7.u32));
-    if (received == SOCKET_ERROR)
-        return Fail(ctx, ::WSAGetLastError());
+    const int received = net::Receive(host, guest::g_memory.Translate(ctx.r5.u32), ctx.r6.u32, int(ctx.r7.u32));
+    if (received < 0)
+        return Fail(ctx, uint32_t(net::LastError()));
     ctx.r3.u64 = uint32_t(received);
 }
 
@@ -1050,16 +974,15 @@ GUEST_IMPORT(NetDll_recvfrom)
 {
     if (!WinsockStarted(ctx.r3.u32))
         return Fail(ctx, kWsaNotInitialised);
-    const SOCKET host = HostSocket(ctx.r4.u32);
-    if (host == INVALID_SOCKET)
+    const HostSocketHandle host = HostSocket(ctx.r4.u32);
+    if (host == kNoHostSocket)
         return Fail(ctx, kWsaENotSock);
-    sockaddr_in address = {};
-    int size = sizeof(address);
+    Endpoint address;
     guest::PrepareHostWrite(ctx.r5.u32, ctx.r6.u32); // the socket writes from kernel mode
-    const int received = ::recvfrom(host, reinterpret_cast<char*>(guest::g_memory.Translate(ctx.r5.u32)),
-                                    int(ctx.r6.u32), int(ctx.r7.u32), reinterpret_cast<sockaddr*>(&address), &size);
-    if (received == SOCKET_ERROR)
-        return Fail(ctx, ::WSAGetLastError());
+    const int received = net::ReceiveFrom(host, guest::g_memory.Translate(ctx.r5.u32), ctx.r6.u32, int(ctx.r7.u32),
+                                          &address.address, &address.port);
+    if (received < 0)
+        return Fail(ctx, uint32_t(net::LastError()));
     TranslateInjectedSource(address);
     WriteAddress(address, ctx.r9.u32, ctx.r10.u32);
     ctx.r3.u64 = uint32_t(received);
@@ -1073,17 +996,18 @@ GUEST_IMPORT(NetDll_ioctlsocket)
     const uint32_t command = ctx.r5.u32, argument = ctx.r6.u32;
     if (!WinsockStarted(ctx.r3.u32))
         return Fail(ctx, kWsaNotInitialised);
-    const SOCKET host = HostSocket(ctx.r4.u32);
-    if (host == INVALID_SOCKET)
+    const HostSocketHandle host = HostSocket(ctx.r4.u32);
+    if (host == kNoHostSocket)
         return Fail(ctx, kWsaENotSock);
     if (command != 0x8004667E && command != 0x4004667F)
         return Fail(ctx, kWsaENoProtoOpt);
     if (argument == 0)
         return Fail(ctx, kWsaEFault);
-    u_long value = mem.Read32(argument);
-    if (::ioctlsocket(host, long(command), &value) != 0)
-        return Fail(ctx, ::WSAGetLastError());
-    mem.Write32(argument, uint32_t(value));
+    uint32_t value = mem.Read32(argument);
+    const bool ok = command == 0x8004667E ? net::SetBlocking(host, value == 0) : net::Pending(host, value);
+    if (!ok)
+        return Fail(ctx, uint32_t(net::LastError()));
+    mem.Write32(argument, value);
     ctx.r3.u64 = 0;
 }
 
@@ -1098,38 +1022,38 @@ GUEST_IMPORT(NetDll_select)
         return Fail(ctx, kWsaNotInitialised);
     const uint32_t guestSets[3] = { ctx.r5.u32, ctx.r6.u32, ctx.r7.u32 };
     const uint32_t timeoutPtr = ctx.r8.u32;
-    fd_set sets[3];
-    std::vector<std::pair<uint32_t, SOCKET>> members[3];
+    constexpr uint32_t kFdSetSize = 64; // the console's FD_SETSIZE
+    std::vector<HostSocketHandle> sets[3];
+    std::vector<std::pair<uint32_t, HostSocketHandle>> members[3];
     for (int i = 0; i < 3; i++)
     {
-        FD_ZERO(&sets[i]);
         if (guestSets[i] == 0)
             continue;
-        const uint32_t count = std::min<uint32_t>(mem.Read32(guestSets[i]), FD_SETSIZE);
+        const uint32_t count = std::min<uint32_t>(mem.Read32(guestSets[i]), kFdSetSize);
         for (uint32_t j = 0; j < count; j++)
         {
             const uint32_t handle = mem.Read32(guestSets[i] + 4 + j * 4);
-            const SOCKET host = HostSocket(handle);
-            if (host == INVALID_SOCKET)
+            const HostSocketHandle host = HostSocket(handle);
+            if (host == kNoHostSocket)
                 return Fail(ctx, kWsaENotSock);
-            FD_SET(host, &sets[i]);
+            sets[i].push_back(host);
             members[i].push_back({ handle, host });
         }
     }
-    timeval timeout = {};
+    int64_t timeout = -1;
     if (timeoutPtr)
-        timeout = { long(int32_t(mem.Read32(timeoutPtr))), long(int32_t(mem.Read32(timeoutPtr + 4))) };
-    const int ready = ::select(0, guestSets[0] ? &sets[0] : nullptr, guestSets[1] ? &sets[1] : nullptr,
-                               guestSets[2] ? &sets[2] : nullptr, timeoutPtr ? &timeout : nullptr);
-    if (ready == SOCKET_ERROR)
-        return Fail(ctx, ::WSAGetLastError());
+        timeout = int64_t(int32_t(mem.Read32(timeoutPtr))) * 1000000 + int32_t(mem.Read32(timeoutPtr + 4));
+    const int ready = net::Select(guestSets[0] ? &sets[0] : nullptr, guestSets[1] ? &sets[1] : nullptr,
+                                  guestSets[2] ? &sets[2] : nullptr, timeout);
+    if (ready < 0)
+        return Fail(ctx, uint32_t(net::LastError()));
     for (int i = 0; i < 3; i++)
     {
         if (guestSets[i] == 0)
             continue;
         uint32_t count = 0;
         for (const auto& [handle, host] : members[i])
-            if (FD_ISSET(host, &sets[i]))
+            if (std::find(sets[i].begin(), sets[i].end(), host) != sets[i].end())
                 mem.Write32(guestSets[i] + 4 + count++ * 4, handle);
         mem.Write32(guestSets[i], count);
     }
@@ -1139,16 +1063,16 @@ GUEST_IMPORT(NetDll_select)
 // INT NetDll_shutdown(XNCALLER_TYPE Caller, SOCKET s, int how)
 GUEST_IMPORT(NetDll_shutdown)
 {
-    const SOCKET host = HostSocket(ctx.r4.u32);
-    if (host == INVALID_SOCKET)
+    const HostSocketHandle host = HostSocket(ctx.r4.u32);
+    if (host == kNoHostSocket)
         return Fail(ctx, kWsaENotSock);
-    Finish(ctx, ::shutdown(host, int(ctx.r5.u32)));
+    Finish(ctx, net::Shutdown(host, int(ctx.r5.u32)));
 }
 
 // INT NetDll_closesocket(XNCALLER_TYPE Caller, SOCKET s)
 GUEST_IMPORT(NetDll_closesocket)
 {
-    SOCKET host;
+    HostSocketHandle host;
     {
         std::lock_guard lock(g_netMutex);
         auto it = g_sockets.find(ctx.r4.u32);
@@ -1157,7 +1081,7 @@ GUEST_IMPORT(NetDll_closesocket)
         host = it->second.host;
         g_sockets.erase(it);
     }
-    ::closesocket(host);
+    net::Close(host);
     ctx.r3.u64 = 0;
 }
 
@@ -1774,27 +1698,22 @@ namespace
         return data;
     }
 
-    bool Readable(SOCKET host, int milliseconds)
+    bool Readable(HostSocketHandle host, int milliseconds)
     {
-        fd_set set;
-        FD_ZERO(&set);
-        FD_SET(host, &set);
-        timeval wait = { milliseconds / 1000, (milliseconds % 1000) * 1000 };
-        return ::select(0, &set, nullptr, nullptr, &wait) == 1;
+        return net::Readable(host, milliseconds);
     }
 
     // One receive: the bytes into the buffers, the source (datagrams) into from / fromlen. Returns the Winsock error.
-    uint32_t ReceiveNow(SOCKET host, const Buffers& b, uint32_t flags, bool datagram, uint32_t from, uint32_t fromLength,
-                        uint32_t& bytes)
+    uint32_t ReceiveNow(HostSocketHandle host, const Buffers& b, uint32_t flags, bool datagram, uint32_t from,
+                        uint32_t fromLength, uint32_t& bytes)
     {
         std::vector<uint8_t> data(std::max<uint32_t>(b.total, 1));
-        sockaddr_in address = {};
-        int size = sizeof(address);
-        const int received = datagram ? ::recvfrom(host, reinterpret_cast<char*>(data.data()), int(b.total), int(flags),
-                                                   reinterpret_cast<sockaddr*>(&address), &size)
-                                      : ::recv(host, reinterpret_cast<char*>(data.data()), int(b.total), int(flags));
-        if (received == SOCKET_ERROR)
-            return uint32_t(::WSAGetLastError());
+        Endpoint address;
+        const int received = datagram
+                                 ? net::ReceiveFrom(host, data.data(), b.total, int(flags), &address.address, &address.port)
+                                 : net::Receive(host, data.data(), b.total, int(flags));
+        if (received < 0)
+            return uint32_t(net::LastError());
         Scatter(b, data.data(), uint32_t(received));
         if (datagram)
         {
@@ -1817,8 +1736,8 @@ namespace
         const uint32_t routine = datagram ? mem.Read32(ctx.r1.u32 + 0x5C) : ctx.r10.u32;
         if (!WinsockStarted(caller))
             return Fail(ctx, kWsaNotInitialised);
-        const SOCKET host = HostSocket(handle);
-        if (host == INVALID_SOCKET)
+        const HostSocketHandle host = HostSocket(handle);
+        if (host == kNoHostSocket)
             return Fail(ctx, kWsaENotSock);
         Buffers b;
         if (!ReadBuffers(array, count, b) || flagsPtr == 0)
@@ -1861,7 +1780,7 @@ namespace
                 if (!Readable(host, 20))
                     continue;
                 error = ReceiveNow(host, b, flags, datagram, from, fromLength, bytes);
-                if (error == WSAEWOULDBLOCK)
+                if (error == uint32_t(net::kWouldBlock))
                 {
                     error = kWsaOperationAborted;
                     continue;
@@ -1890,8 +1809,8 @@ namespace
         const uint32_t routine = datagram ? mem.Read32(ctx.r1.u32 + 0x5C) : ctx.r10.u32;
         if (!WinsockStarted(caller))
             return Fail(ctx, kWsaNotInitialised);
-        const SOCKET host = HostSocket(handle);
-        if (host == INVALID_SOCKET)
+        const HostSocketHandle host = HostSocket(handle);
+        if (host == kNoHostSocket)
             return Fail(ctx, kWsaENotSock);
         Buffers b;
         if (!ReadBuffers(array, count, b))
@@ -1901,24 +1820,23 @@ namespace
         const std::vector<uint8_t> data = Gather(b);
         int sent;
         if (to == 0)
-            sent = ::send(host, reinterpret_cast<const char*>(data.data()), int(data.size()), int(flags));
+            sent = net::Send(host, data.data(), data.size(), int(flags));
         else
         {
-            sockaddr_in address;
+            Endpoint address;
             if (!ReadAddress(to, toLength, address))
                 return Fail(ctx, kWsaEFault);
-            if (address.sin_addr.s_addr == 0 || address.sin_port == 0)
+            if (address.address == 0 || address.port == 0)
                 return Fail(ctx, kWsaEAddrNotAvail);
-            if ((ntohl(address.sin_addr.s_addr) >> 28) == 0xE && !MulticastSend(handle))
+            if ((address.address >> 28) == 0xE && !MulticastSend(handle))
                 return Fail(ctx, kWsaEAddrNotAvail);
             if (SendThroughLive(host, address, data.data(), data.size()))
                 sent = int(data.size()); // a console of our Xbox LIVE server: relayed or direct (live/game.cpp)
             else
-                sent = ::sendto(host, reinterpret_cast<const char*>(data.data()), int(data.size()), int(flags),
-                                reinterpret_cast<const sockaddr*>(&address), sizeof(address));
+                sent = net::SendTo(host, data.data(), data.size(), int(flags), address.address, address.port);
         }
-        if (sent == SOCKET_ERROR)
-            return Fail(ctx, ::WSAGetLastError());
+        if (sent < 0)
+            return Fail(ctx, uint32_t(net::LastError()));
         if (bytesPtr)
             mem.Write32(bytesPtr, uint32_t(sent));
         if (overlapped)
@@ -1973,7 +1891,7 @@ GUEST_IMPORT(NetDll_WSAGetOverlappedResult)
             ctx.r3.u64 = 0;
             return;
         }
-        Sleep(1);
+        platform::SleepMs(1);
     }
     mem.Write32(transfer, mem.Read32(overlapped + 4));
     mem.Write32(flags, mem.Read32(overlapped + 0xC));
@@ -1993,7 +1911,7 @@ GUEST_IMPORT(NetDll_WSACancelOverlappedIO)
 {
     if (!WinsockStarted(ctx.r3.u32))
         return Fail(ctx, kWsaNotInitialised);
-    if (HostSocket(ctx.r4.u32) == INVALID_SOCKET)
+    if (HostSocket(ctx.r4.u32) == kNoHostSocket)
         return Fail(ctx, kWsaENotSock);
     std::lock_guard lock(g_ioMutex);
     for (auto& [overlapped, io] : g_pendingIo)
@@ -2135,20 +2053,12 @@ GUEST_IMPORT(NetDll_XNetDnsLookup)
     Log("XNetDnsLookup(\"{}\"): XNDNS {:08X}", host, xndns);
     std::thread([host, xndns, event] {
         std::vector<uint32_t> addresses; // host order
-        addrinfo hints = {};
-        hints.ai_family = AF_INET;
-        addrinfo* found = nullptr;
-        if (getaddrinfo(host.c_str(), nullptr, &hints, &found) == 0)
-        {
-            for (addrinfo* a = found; a && addresses.size() < kXndnsMaxAddresses; a = a->ai_next)
-                if (a->ai_family == AF_INET)
-                {
-                    const uint32_t address = ntohl(reinterpret_cast<sockaddr_in*>(a->ai_addr)->sin_addr.s_addr);
-                    if (std::find(addresses.begin(), addresses.end(), address) == addresses.end())
-                        addresses.push_back(address);
-                }
-            freeaddrinfo(found);
-        }
+        std::vector<uint32_t> found;
+        if (net::Resolve(host, found))
+            for (const uint32_t address : found)
+                if (addresses.size() < kXndnsMaxAddresses &&
+                    std::find(addresses.begin(), addresses.end(), address) == addresses.end())
+                    addresses.push_back(address);
         {
             std::lock_guard lock(g_dnsMutex);
             if (!g_dnsLookups.count(xndns))

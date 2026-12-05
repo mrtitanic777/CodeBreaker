@@ -5,11 +5,11 @@
 // change. Windows is the first implementation (platform/win32/). Plain C++ only: no system types. Modelled on the Native
 // dashboard's core/platform/platform.h.
 //
-// Moved so far: the program, time, files and volumes, controllers, sound out, guest memory, faults, threads, random bytes;
-// hashes and ciphers need no system at all (crypto/crypto.h). Still Windows in their own files, to come: the window and the
-// GPU (gpu/: Direct3D 12 stays one backend), the keyboard and mouse (input.cpp's window messages), the network (xam_net.cpp, xboxkrnl_nic.cpp:
-// Winsock), the system UI's image decoding (WIC), and the debugging tools (kernel/profiler.cpp,
-// kernel/watchpoint.cpp: debug registers and thread sampling).
+// Moved so far: the program, time, files and volumes, controllers, sound out, the network, guest memory, faults, threads,
+// random bytes; hashes and ciphers need no system at all (crypto/crypto.h). Still Windows in their own files, to come: the
+// window and the GPU (gpu/: Direct3D 12 stays one backend), the keyboard and mouse (input.cpp's window messages), the
+// system UI's image decoding (WIC), and the debugging tools (kernel/profiler.cpp, kernel/watchpoint.cpp: debug registers
+// and thread sampling).
 
 #include <cstddef>
 #include <cstdint>
@@ -183,6 +183,67 @@ namespace platform
     // with `error` set when there is no device.
     bool StartAudio(uint32_t rate, bool mute, AudioDevice& device, std::function<void(float* out, uint32_t frames)> fill,
                     std::string& error);
+
+    // ---- the network (IPv4, as the console's) ----
+    //
+    // The console's sockets are sockets of the machine. Addresses and ports are in host byte order (0x7F000001 =
+    // 127.0.0.1). Errors, option levels and option names are Winsock's numbers, which the console's Winsock shares (a
+    // host with other numbers translates): WSAEWOULDBLOCK 10035, SOL_SOCKET 0xFFFF, SO_BROADCAST 0x20 ...
+    namespace net
+    {
+        // The adapter the internet is routed through (its route to a public address; nothing is sent), else the first
+        // that is up and has a gateway: its address, mask, gateways and DNS servers (up to 4, 0 after the last),
+        // whether DHCP set it, its name. False: no connected adapter.
+        struct Adapter
+        {
+            uint32_t address = 0, mask = 0;
+            uint32_t gateways[4] = {}, dnsServers[4] = {};
+            bool dhcp = false, hasDns = false;
+            std::string name;
+        };
+        bool PrimaryAdapter(Adapter& adapter);
+        // A host name's IPv4 addresses (a dotted address is its own); false when it has none.
+        bool Resolve(const std::string& host, std::vector<uint32_t>& addresses);
+
+        using Socket = intptr_t;
+        constexpr Socket kNoSocket = -1;
+        constexpr int kWouldBlock = 10035, kInvalidArgument = 10022, kNotSocket = 10038;
+        constexpr int kSolSocket = 0xFFFF, kIpProtoTcp = 6;
+        // The calling thread's last socket error (Winsock numbering).
+        int LastError();
+
+        Socket OpenTcp();
+        Socket OpenUdp();
+        void Close(Socket s);
+        bool Bind(Socket s, uint32_t address, uint16_t port); // address 0: any; port 0: the system picks
+        bool Connect(Socket s, uint32_t address, uint16_t port);
+        bool Listen(Socket s, int backlog);
+        Socket Accept(Socket s, uint32_t* address, uint16_t* port);
+        bool Shutdown(Socket s, int how); // 0 receives, 1 sends, 2 both
+        // Bytes sent / received (0 received: the peer closed), -1 on an error. `flags` are Winsock's (MSG_PEEK 2 ...).
+        int Send(Socket s, const void* data, size_t size, int flags = 0);
+        int Receive(Socket s, void* data, size_t size, int flags = 0);
+        int SendTo(Socket s, const void* data, size_t size, int flags, uint32_t address, uint16_t port);
+        int ReceiveFrom(Socket s, void* data, size_t size, int flags, uint32_t* address, uint16_t* port);
+        // A whole-number option (BOOLs, sizes, timeouts in ms), and SO_LINGER's pair.
+        bool SetOption(Socket s, int level, int option, uint32_t value);
+        bool GetOption(Socket s, int level, int option, uint32_t& value);
+        bool SetLinger(Socket s, bool on, uint16_t seconds);
+        bool SetBlocking(Socket s, bool blocking);
+        // Bytes waiting to be received (FIONREAD).
+        bool Pending(Socket s, uint32_t& bytes);
+        // The socket's own address (after Bind or Connect) and its peer's.
+        bool LocalAddress(Socket s, uint32_t& address, uint16_t& port);
+        bool PeerAddress(Socket s, uint32_t& address, uint16_t& port);
+        // Waits until a socket of `read` can be read (or the peer closed), one of `write` written, or one of `error` has
+        // failed, or `timeoutUs` passed (-1: no limit); each set is left with its ready sockets. The number ready, -1 on
+        // an error.
+        int Select(std::vector<Socket>* read, std::vector<Socket>* write, std::vector<Socket>* error, int64_t timeoutUs);
+        // Data waiting (or the peer closed) within `timeoutMs` (0: now).
+        bool Readable(Socket s, int timeoutMs);
+        // An ICMP echo to `address` carrying `data`: true when it answered within `timeoutMs` (blocks until then).
+        bool Ping(uint32_t address, const void* data, size_t size, int timeoutMs);
+    }
 
     // ---- guest memory ----
     //

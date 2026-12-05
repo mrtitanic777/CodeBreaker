@@ -11,7 +11,7 @@
 //     as broadcasts on the PC's networks;
 //   - TCP connections the console opens are made by the PC (a socket each) and relayed byte for byte: the router ends
 //     the console's TCP itself (sequence numbers, acknowledgements, window, retransmission, FIN / RST);
-//   - ICMP echo: the router answers its own; other pings go out through the PC (IcmpSendEcho).
+//   - ICMP echo: the router answers its own; other pings go out through the PC (platform::net::Ping).
 //
 // CB_NO_NETWORK=1: the cable is unplugged (NicGetLinkState 0), as before.
 //
@@ -23,16 +23,8 @@
 // 0x08 full duplex, 0x20 wireless).
 
 #include "kernel/kernel.h"
+#include "platform/platform.h"
 #include "settings.h"
-
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#include <iphlpapi.h>
-#include <icmpapi.h>
-#include <windows.h>
 
 #include <algorithm>
 #include <array>
@@ -50,11 +42,9 @@
 #include <thread>
 #include <vector>
 
-#pragma comment(lib, "iphlpapi.lib")
-#pragma comment(lib, "ws2_32.lib")
-
 namespace
 {
+    namespace net = platform::net;
     using Clock = std::chrono::steady_clock;
     using Bytes = std::vector<uint8_t>;
 
@@ -164,15 +154,6 @@ namespace
         SendToConsole(IpFrame(17, src, dst, udp));
     }
 
-    sockaddr_in Address(uint32_t ip, uint16_t port)
-    {
-        sockaddr_in a{};
-        a.sin_family = AF_INET;
-        a.sin_addr.s_addr = htonl(ip);
-        a.sin_port = htons(port);
-        return a;
-    }
-
     // ---- DHCP server ----
     void Dhcp(const uint8_t* udp, size_t length)
     {
@@ -229,12 +210,12 @@ namespace
     // ---- UDP NAT (and DNS) ----
     struct UdpPort
     {
-        SOCKET socket = INVALID_SOCKET;
+        net::Socket socket = net::kNoSocket;
         uint16_t consolePort = 0;
     };
     std::map<uint16_t, UdpPort> g_udp; // console port -> its PC socket
 
-    SOCKET g_dns = INVALID_SOCKET;     // the router's DNS forwarder
+    net::Socket g_dns = net::kNoSocket; // the router's DNS forwarder
     std::vector<uint32_t> g_dnsServers;
     struct DnsQuery
     {
@@ -246,17 +227,11 @@ namespace
     std::vector<uint32_t> PcDnsServers()
     {
         std::vector<uint32_t> out;
-        ULONG size = 0;
-        GetNetworkParams(nullptr, &size);
-        std::vector<uint8_t> buffer(size);
-        auto* info = reinterpret_cast<FIXED_INFO*>(buffer.data());
-        if (GetNetworkParams(info, &size) == NO_ERROR)
-            for (IP_ADDR_STRING* a = &info->DnsServerList; a; a = a->Next)
-            {
-                in_addr addr{};
-                if (inet_pton(AF_INET, a->IpAddress.String, &addr) == 1 && addr.s_addr != 0)
-                    out.push_back(ntohl(addr.s_addr));
-            }
+        net::Adapter adapter;
+        if (net::PrimaryAdapter(adapter))
+            for (uint32_t server : adapter.dnsServers)
+                if (server != 0)
+                    out.push_back(server);
         if (out.empty())
             out.push_back(0x08080808);
         return out;
@@ -269,21 +244,16 @@ namespace
             return it->second;
         UdpPort p;
         p.consolePort = consolePort;
-        p.socket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-        BOOL yes = TRUE;
-        setsockopt(p.socket, SOL_SOCKET, SO_BROADCAST, reinterpret_cast<const char*>(&yes), sizeof(yes));
-        sockaddr_in local = Address(0, consolePort);
-        if (bind(p.socket, reinterpret_cast<sockaddr*>(&local), sizeof(local)) != 0)
-        {
-            local = Address(0, 0);
-            bind(p.socket, reinterpret_cast<sockaddr*>(&local), sizeof(local));
-        }
-        u_long nonBlocking = 1;
-        ioctlsocket(p.socket, FIONBIO, &nonBlocking);
-        sockaddr_in bound{};
-        int length = sizeof(bound);
-        getsockname(p.socket, reinterpret_cast<sockaddr*>(&bound), &length);
-        Log("Network: the console's UDP port {} goes out through this PC's port {}", consolePort, ntohs(bound.sin_port));
+        p.socket = net::OpenUdp();
+        constexpr int kBroadcast = 0x20; // SO_BROADCAST
+        net::SetOption(p.socket, net::kSolSocket, kBroadcast, 1);
+        if (!net::Bind(p.socket, 0, consolePort))
+            net::Bind(p.socket, 0, 0);
+        net::SetBlocking(p.socket, false);
+        uint32_t boundAddress = 0;
+        uint16_t boundPort = 0;
+        net::LocalAddress(p.socket, boundAddress, boundPort);
+        Log("Network: the console's UDP port {} goes out through this PC's port {}", consolePort, boundPort);
         return g_udp[consolePort] = p;
     }
 
@@ -315,11 +285,7 @@ namespace
             if (asked.insert(name).second)
                 Log("Network: DNS {}", name);
             for (uint32_t server : g_dnsServers)
-            {
-                const sockaddr_in to = Address(server, 53);
-                sendto(g_dns, reinterpret_cast<const char*>(data), int(size - 8), 0,
-                       reinterpret_cast<const sockaddr*>(&to), sizeof(to));
-            }
+                net::SendTo(g_dns, data, size - 8, 0, server, 53);
             return;
         }
         if (dst == kRouterIp)
@@ -331,9 +297,7 @@ namespace
         if (seen.insert(uint64_t(dst) << 32 | uint32_t(srcPort) << 16 | dstPort).second)
             Log("Network: UDP from the console's port {} to {}.{}.{}.{}:{}{}", srcPort, dst >> 24, (dst >> 16) & 255,
                 (dst >> 8) & 255, dst & 255, dstPort, broadcast ? " (broadcast)" : "");
-        const sockaddr_in to = Address(broadcast ? 0xFFFFFFFF : dst, dstPort);
-        sendto(p.socket, reinterpret_cast<const char*>(data), int(size - 8), 0, reinterpret_cast<const sockaddr*>(&to),
-               sizeof(to));
+        net::SendTo(p.socket, data, size - 8, 0, broadcast ? 0xFFFFFFFF : dst, dstPort);
         (void)src;
     }
 
@@ -348,7 +312,7 @@ namespace
 
     struct TcpConnection
     {
-        SOCKET socket = INVALID_SOCKET;
+        net::Socket socket = net::kNoSocket;
         uint32_t remoteIp = 0;
         uint16_t remotePort = 0, consolePort = 0;
         TcpState state = TcpState::Connecting;
@@ -443,7 +407,7 @@ namespace
         {
             if (it != g_tcp.end())
             {
-                closesocket(it->second->socket);
+                net::Close(it->second->socket);
                 g_tcp.erase(it);
             }
             return;
@@ -464,13 +428,11 @@ namespace
             c->rcvNxt = seq + 1;
             c->sndUna = c->sndNxt = std::random_device{}();
             c->consoleWindow = window;
-            c->socket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-            u_long nonBlocking = 1;
-            ioctlsocket(c->socket, FIONBIO, &nonBlocking);
-            BOOL noDelay = TRUE;
-            setsockopt(c->socket, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&noDelay), sizeof(noDelay));
-            const sockaddr_in to = Address(dst, dstPort);
-            connect(c->socket, reinterpret_cast<const sockaddr*>(&to), sizeof(to));
+            c->socket = net::OpenTcp();
+            net::SetBlocking(c->socket, false);
+            constexpr int kNoDelay = 1; // TCP_NODELAY
+            net::SetOption(c->socket, net::kIpProtoTcp, kNoDelay, 1);
+            net::Connect(c->socket, dst, dstPort); // completes later: PcThread sees it writable (or failed)
             Log("Network: TCP {}.{}.{}.{}:{} from the console's port {}", dst >> 24, (dst >> 16) & 255, (dst >> 8) & 255,
                 dst & 255, dstPort, srcPort);
             g_tcp[key] = std::move(c);
@@ -530,14 +492,9 @@ namespace
             SendToConsole(IpFrame(1, dst, src, reply));
             return;
         }
-        // Another host: the PC pings it (on a thread of its own: IcmpSendEcho waits).
+        // Another host: the PC pings it (on a thread of its own: the ping waits for its answer).
         std::thread([dst, src, reply]() mutable {
-            HANDLE h = IcmpCreateFile();
-            std::vector<uint8_t> out(sizeof(ICMP_ECHO_REPLY) + reply.size() + 8);
-            const DWORD n = IcmpSendEcho(h, htonl(dst), reply.data() + 8, WORD(reply.size() - 8), nullptr, out.data(),
-                                         DWORD(out.size()), 2000);
-            IcmpCloseHandle(h);
-            if (n == 0)
+            if (!net::Ping(dst, reply.data() + 8, reply.size() - 8, 2000))
                 return;
             std::lock_guard lock(g_mutex);
             SendToConsole(IpFrame(1, dst, src, reply));
@@ -595,43 +552,38 @@ namespace
         std::vector<uint8_t> buffer(65536);
         for (;;)
         {
-            fd_set readable, writable, failed;
-            FD_ZERO(&readable);
-            FD_ZERO(&writable);
-            FD_ZERO(&failed);
+            std::vector<net::Socket> readable, writable, failed;
             {
                 std::lock_guard lock(g_mutex);
-                FD_SET(g_dns, &readable);
+                readable.push_back(g_dns);
                 for (auto& [port, p] : g_udp)
-                    if (readable.fd_count < FD_SETSIZE)
-                        FD_SET(p.socket, &readable);
+                    readable.push_back(p.socket);
                 for (auto& [key, c] : g_tcp)
                 {
                     if (c->state == TcpState::Connecting)
                     {
-                        FD_SET(c->socket, &writable);
-                        FD_SET(c->socket, &failed);
+                        writable.push_back(c->socket);
+                        failed.push_back(c->socket);
                         continue;
                     }
                     if (!c->pcEof && c->unacked.size() < 256 * 1024)
-                        FD_SET(c->socket, &readable);
+                        readable.push_back(c->socket);
                     if (!c->toPc.empty())
-                        FD_SET(c->socket, &writable);
+                        writable.push_back(c->socket);
                 }
             }
-            timeval timeout{ 0, 10000 };
-            if (select(0, &readable, &writable, &failed, &timeout) == SOCKET_ERROR)
+            if (net::Select(&readable, &writable, &failed, 10000) < 0)
             {
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
                 continue;
             }
+            const auto ready = [](const std::vector<net::Socket>& set, net::Socket s) {
+                return std::find(set.begin(), set.end(), s) != set.end();
+            };
             std::lock_guard lock(g_mutex);
-            if (FD_ISSET(g_dns, &readable))
+            if (ready(readable, g_dns))
             {
-                sockaddr_in from{};
-                int fromLength = sizeof(from);
-                const int n = recvfrom(g_dns, reinterpret_cast<char*>(buffer.data()), int(buffer.size()), 0,
-                                       reinterpret_cast<sockaddr*>(&from), &fromLength);
+                const int n = net::ReceiveFrom(g_dns, buffer.data(), buffer.size(), 0, nullptr, nullptr);
                 if (n >= 12)
                     if (auto q = g_dnsQueries.find(Get16(buffer.data())); q != g_dnsQueries.end())
                     {
@@ -640,16 +592,14 @@ namespace
                     }
             }
             for (auto& [port, p] : g_udp)
-                while (FD_ISSET(p.socket, &readable))
+                while (ready(readable, p.socket))
                 {
-                    sockaddr_in from{};
-                    int fromLength = sizeof(from);
-                    const int n = recvfrom(p.socket, reinterpret_cast<char*>(buffer.data()), int(buffer.size()), 0,
-                                           reinterpret_cast<sockaddr*>(&from), &fromLength);
+                    uint32_t fromIp = 0;
+                    uint16_t fromPort = 0;
+                    const int n = net::ReceiveFrom(p.socket, buffer.data(), buffer.size(), 0, &fromIp, &fromPort);
                     if (n < 0)
                         break;
-                    SendUdpToConsole(ntohl(from.sin_addr.s_addr), ntohs(from.sin_port), kConsoleIp, p.consolePort,
-                                     buffer.data(), size_t(n));
+                    SendUdpToConsole(fromIp, fromPort, kConsoleIp, p.consolePort, buffer.data(), size_t(n));
                 }
             const auto now = Clock::now();
             for (auto it = g_tcp.begin(); it != g_tcp.end();)
@@ -658,12 +608,12 @@ namespace
                 bool drop = false;
                 if (c.state == TcpState::Connecting)
                 {
-                    if (FD_ISSET(c.socket, &failed))
+                    if (ready(failed, c.socket))
                     {
                         SendReset(c.remoteIp, c.remotePort, c.consolePort, 0, c.rcvNxt);
                         drop = true;
                     }
-                    else if (FD_ISSET(c.socket, &writable))
+                    else if (ready(writable, c.socket))
                     {
                         SendTcpToConsole(c, 0x12, c.sndNxt, nullptr, 0, true); // SYN + ACK
                         c.sndNxt++;
@@ -673,17 +623,17 @@ namespace
                 }
                 else
                 {
-                    if (FD_ISSET(c.socket, &readable))
+                    if (ready(readable, c.socket))
                     {
-                        const int n = recv(c.socket, reinterpret_cast<char*>(buffer.data()), int(buffer.size()), 0);
+                        const int n = net::Receive(c.socket, buffer.data(), buffer.size());
                         if (n > 0)
                             c.unacked.insert(c.unacked.end(), buffer.data(), buffer.data() + n);
-                        else if (n == 0 || WSAGetLastError() != WSAEWOULDBLOCK)
+                        else if (n == 0 || net::LastError() != net::kWouldBlock)
                             c.pcEof = true;
                     }
-                    if (FD_ISSET(c.socket, &writable) && !c.toPc.empty())
+                    if (ready(writable, c.socket) && !c.toPc.empty())
                     {
-                        const int n = send(c.socket, reinterpret_cast<const char*>(c.toPc.data()), int(c.toPc.size()), 0);
+                        const int n = net::Send(c.socket, c.toPc.data(), c.toPc.size());
                         if (n > 0)
                         {
                             c.toPc.erase(c.toPc.begin(), c.toPc.begin() + n);
@@ -691,7 +641,7 @@ namespace
                         }
                     }
                     if (c.consoleFin && c.toPc.empty())
-                        shutdown(c.socket, SD_SEND);
+                        net::Shutdown(c.socket, 1); // sends
                     PushToConsole(c, false);
                     // Retransmission: nothing acknowledged for 300 ms.
                     if (c.sndNxt != c.sndUna && now - c.lastSend > std::chrono::milliseconds(300))
@@ -714,7 +664,7 @@ namespace
                 }
                 if (drop)
                 {
-                    closesocket(c.socket);
+                    net::Close(c.socket);
                     it = g_tcp.erase(it);
                 }
                 else
@@ -802,14 +752,10 @@ namespace
     {
         if (g_started.exchange(true))
             return;
-        WSADATA wsa;
-        WSAStartup(MAKEWORD(2, 2), &wsa);
         g_dnsServers = PcDnsServers();
-        g_dns = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-        sockaddr_in local = Address(0, 0);
-        bind(g_dns, reinterpret_cast<sockaddr*>(&local), sizeof(local));
-        u_long nonBlocking = 1;
-        ioctlsocket(g_dns, FIONBIO, &nonBlocking);
+        g_dns = net::OpenUdp();
+        net::Bind(g_dns, 0, 0);
+        net::SetBlocking(g_dns, false);
         std::thread(PcThread).detach();
         kernel::StartHostThread(AdapterThread);
         Log("Network: the console's adapter is connected to this PC's network (private LAN 10.77.0.0/24, router "
