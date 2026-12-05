@@ -542,6 +542,15 @@ void decide_forced(Ctx16& c) {
             }
         }
     }
+    for (const std::string& n : c.order) {
+        // (where the decompiler met bytes that are no instructions -- the entry is data in a code segment: Windows 1.01 SYSTEM's 14th, its
+        // table of timers -- C would put a stub in place of the bytes)
+        const auto t = c.texts.find(n);
+        if (c.stems.contains(n) && !c.forced.contains(n) && t != c.texts.end() && t->second.find("halt_baddata()") != std::string::npos) {
+            c.forced.insert(n);
+            c.evidence(n, "its bytes are no instructions the decompiler could follow (data where code was expected) -- kept as its bytes, at its place");
+        }
+    }
     for (const std::string& n : near_pointer_tables(c.ne, c.at)) {
         // (its address is a number in the data segment: it must stay where it is)
         if (c.stems.contains(n) && !c.forced.contains(n)) {
@@ -960,7 +969,10 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         const ByteView file = c.ne.data();
         const std::size_t ne_at = c.ne.ne_offset();
         const std::uint32_t expected = ne_at + 0x40 <= file.size() ? static_cast<std::uint32_t>(file[ne_at + 0x3E]) | static_cast<std::uint32_t>(file[ne_at + 0x3F]) << 8 : 0;
-        if (expected != 0) lines.push_back(std::format("option version={}.{}", expected >> 8, expected & 0xFF));
+        // (LINK 4, Windows 1 and 2's, knew no such field: what is there is no version, and a module of theirs expects none -- which
+        // keeps the linker from giving its segments a protected-mode privilege level, which Windows 1's loader reads otherwise)
+        if (c.ne.header().linker_version < 5) lines.push_back("option version=0.0");
+        else if (expected != 0) lines.push_back(std::format("option version={}.{}", expected >> 8, expected & 0xFF));
         if (header.flags & 0x0008) lines.push_back("option protmode");
         if (!(header.flags & 0x0300)) lines.push_back("option noapptype");
     }

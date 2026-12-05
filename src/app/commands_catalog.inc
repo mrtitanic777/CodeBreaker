@@ -44,6 +44,7 @@
     {"le-source", "le-source <driver>", "a VxD's (or VMM32.VXD's) file as assembly source (NASM), built and compared byte for byte"},
     {"origin", "origin <module> [--list]", "which of a 16-bit module's functions were written in assembly"},
     {"boot-floppy", "boot-floppy", "the Win95 Setup boot floppy, made from the rebuilt files"},
+    {"boot-image", "boot-image WIN100.BIN OUTDIR [MODULE ...]", "a Windows 1.x boot image (WIN100.BIN + WIN100.OVL) made again, with rebuilt modules in place of the original's"},
     {"unpack", "unpack list FILE | unpack [extract] FILE [OUT]", "a Windows program packed by UPX, unpacked as `upx -d` gives it back (into OUT, FILE.d by default)"},
     {"nasm", "nasm <NASM's arguments>", "x86asm, CodeBreaker's own x86 assembler, run on files as NASM is (NASM 3.02 with the MASM mode: --masm)"},
     {"driver-build", "driver-build <folder or .asm>", "assemble and link a driver, check it against the original"},

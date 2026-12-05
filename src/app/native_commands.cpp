@@ -28,6 +28,7 @@
 #include "translate/judge_py_cpp_command.hpp"
 #include "translate/conform.hpp"
 #include "analyze/ppc_calls.hpp"
+#include "build/boot_image.hpp"
 #include "build/disc_image.hpp"
 #include "build/x86asm/command.hpp"
 #include "exact/emu/dos_run_command.hpp"
@@ -365,6 +366,7 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
 
     // disc, media, gfx, fonts: disc images, console media packages, graphics and font files
     table.set(build::disc_image::command());
+    table.set(build::boot_image::command());   // (a Windows 1.x WIN100.BIN + WIN100.OVL made again)
     table.set(formats::media::command());
     table.set(formats::gfx::command());
     table.set(formats::fonts::command(formats::fonts::Environment{
