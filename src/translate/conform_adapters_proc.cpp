@@ -4,6 +4,7 @@
 #include <functional>
 #include <optional>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
@@ -31,7 +32,7 @@ Built build(const stdfs::path& folder, const std::vector<std::string>& argv, con
     process::ProcessSpec spec;
     spec.argv = argv;
     spec.cwd = folder;
-    if (!path_prepend.empty()) spec.env["PATH"] = path_prepend + ";" + fs::get_env("PATH").value_or("");
+    if (!path_prepend.empty()) spec.env["PATH"] = path_prepend + ";" + env::get("PATH").value_or("");
     spec.err = process::Capture::Merge;
     spec.timeout = std::chrono::seconds(600);
     const process::ProcessResult r = process::run(spec);
@@ -41,7 +42,7 @@ Built build(const stdfs::path& folder, const std::vector<std::string>& argv, con
 Outcome run_and_compare(Job& job, const stdfs::path& folder, const std::string& path_prepend, bool text_on_stderr) {
     process::ProcessSpec go;
     go.argv = {fs::to_text(folder / "Program.exe")};
-    if (!path_prepend.empty()) go.env["PATH"] = path_prepend + ";" + fs::get_env("PATH").value_or("");
+    if (!path_prepend.empty()) go.env["PATH"] = path_prepend + ";" + env::get("PATH").value_or("");
     go.timeout = std::chrono::seconds(60);
     const process::ProcessResult ran = process::run(go);
     dj::Run result;

@@ -17,6 +17,7 @@
 
 #include "base/config.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "recompile/pcode_emit.hpp"
@@ -34,7 +35,7 @@ constexpr std::uint32_t kProgramVa = 0x82100000;   // where the made program of 
 
 std::filesystem::path sa_xenon_sla() {
     std::filesystem::path dir = config::current().checkout_root() / "src" / "decompile" / "engine" / "languages";
-    if (const std::optional<std::string> env = fs::get_env("CB_LANGUAGES_DIR"); env && !env->empty()) dir = fs::from_text(env.value());
+    if (const std::optional<std::string> env = env::get("CB_LANGUAGES_DIR"); env && !env->empty()) dir = fs::from_text(env.value());
     return dir / "ppc_64_xenonexact_be.sla";
 }
 

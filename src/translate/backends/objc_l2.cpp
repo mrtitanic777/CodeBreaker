@@ -10,6 +10,7 @@
 #include <map>
 #include <set>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "translate/backends/toolfind.hpp"
@@ -1127,7 +1128,7 @@ std::optional<std::filesystem::path> find_clang() {
         std::error_code ec;
         return stdfs::is_regular_file(p, ec);
     };
-    if (const auto env = fs::get_env("CB_CLANG"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
+    if (const auto env = env::get("CB_CLANG"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
     if (const auto own = toolfind::windows_toolchain_program("msys2/mingw64/bin/clang.exe")) return *own;
     if (const auto found = toolfind::on_path("clang")) return found;
     return cb::tools::visual_studio_llvm("clang");

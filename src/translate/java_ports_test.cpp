@@ -21,6 +21,7 @@
 #include "base/config.hpp"
 #include "core/tools.hpp"
 #include "core/arena.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/testing.hpp"
@@ -100,7 +101,7 @@ JpoConverted jpo_convert(const std::map<std::string, std::string>& files, const 
     java::transpile::Options options;
     options.write_report = false;
     options.emit_debug = false;
-    options.edition = edition;
+    options.project_options = {{"edition", edition}};
     options.platform = platform;
     options.cpp_std = cpp_std;
     jpo_front().assembly->convert(src.path(), done.out->path(), options);
@@ -845,7 +846,7 @@ public class Noise {
     process::ProcessSpec spec;
     spec.argv = {fs::to_text(out / "noise.exe")};
     spec.cwd = out;
-    spec.env = {{"CBJ_AUDIO_DUMP", "mix.wav"}, {"SDL_AUDIODRIVER", "dummy"}, {"PATH", fs::to_text(mingw64 / "bin") + ";" + fs::get_env("PATH").value_or("")}};
+    spec.env = {{"CBJ_AUDIO_DUMP", "mix.wav"}, {"SDL_AUDIODRIVER", "dummy"}, {"PATH", fs::to_text(mingw64 / "bin") + ";" + env::get("PATH").value_or("")}};
     spec.timeout = std::chrono::seconds(120);
     const process::ProcessResult r = process::run(spec);
     CB_CHECK(r.ok());
@@ -910,8 +911,7 @@ JpoEditionRun jpo_edition(const std::map<std::string, std::string>& files, const
     java::transpile::Options options;
     options.write_report = false;
     options.emit_debug = false;
-    options.edition = edition;
-    options.mc_version = version;
+    options.project_options = {{"edition", edition}, {"mc_version", version}};
     options.progress = [&run](std::string_view line) { run.logs.emplace_back(line); };
     run.summary = jpo_front().assembly->convert(src.path(), out.path(), options);
     return run;

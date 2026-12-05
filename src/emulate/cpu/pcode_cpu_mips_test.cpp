@@ -10,6 +10,7 @@
 #include "base/config.hpp"
 #include "core/cpu_time.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "decompile/mips.hpp"
@@ -48,7 +49,7 @@ CB_TEST("emulate.pcode_cpu.mips_instructions_run_as_the_own_core_does", [] {
     std::map<std::string, std::string> example;
     unsigned different = 0, runs = 0, known_class = 0;
     const unsigned total = [] {
-        const auto given = fs::get_env("CB_PCODE_EXHAUSTIVE");
+        const auto given = env::get("CB_PCODE_EXHAUSTIVE");
         return given && !given->empty() && *given != "0" ? static_cast<unsigned>(std::strtoul(given->c_str(), nullptr, 10)) : 6000u;
     }();
     for (unsigned n = 0; n < total; ++n) {

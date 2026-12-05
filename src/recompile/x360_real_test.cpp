@@ -19,6 +19,7 @@
 
 #include "base/config.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/testing.hpp"
@@ -127,7 +128,7 @@ CB_TEST("recompile.x360.the_runtimes_read_image_is_the_xex_engines_basefile", []
         if (!r.ok()) return;
     }
     std::vector<stdfs::path> modules = {*game};
-    if (const auto folder = cb::fs::get_env("CB_X360_CONVERTED"); folder && !folder->empty())   // XAM's own modules (the dashboard's SystemUpdate/converted)
+    if (const auto folder = cb::env::get("CB_X360_CONVERTED"); folder && !folder->empty())   // XAM's own modules (the dashboard's SystemUpdate/converted)
         for (const char* name : {"xam.xex", "huduiskin.xex"}) modules.push_back(cb::fs::from_text(*folder) / name);
     for (const stdfs::path& module : modules) {
         const std::vector<std::string> problems = x3r_read_image_problems(build / "xex_image_test.exe", module, dir.path(), tools);

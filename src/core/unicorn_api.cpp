@@ -9,6 +9,7 @@
 #include <mutex>
 #include <utility>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 
 #ifdef _WIN32
@@ -138,7 +139,7 @@ uc_err locked_uc_mem_unmap(uc_engine* uc, std::uint64_t address, std::size_t siz
 // The one Unicorn every caller runs on: CB_UNICORN_DLL when it names one, else the copy beside the program
 // (libunicorn.so off Windows).
 DynLib open_library() {
-    if (const auto path = fs::get_env("CB_UNICORN_DLL"); path && !path->empty()) return DynLib::load(fs::from_text(*path));
+    if (const auto path = env::get("CB_UNICORN_DLL"); path && !path->empty()) return DynLib::load(fs::from_text(*path));
     return DynLib::load_beside_exe("unicorn.dll");
 }
 

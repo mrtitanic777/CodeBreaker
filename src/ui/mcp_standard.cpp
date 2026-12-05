@@ -7,6 +7,7 @@
 #include "base/config.hpp"
 #include "base/corpus.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "coverage/ledger.hpp"
 #include "engine/lane_kit.hpp"
@@ -24,30 +25,7 @@ namespace cb::ui::mcp {
 
 namespace wiring {
 
-Context::Context(const config::Config& config, const base::Corpus& corpus) : config_(&config), corpus_(&corpus), profiles_(verifier_profiles(config)) {}
-
-naming::Workbench& Context::bench() {
-    std::lock_guard hold(make_);
-    if (!bench_) {
-        symbols::Environment environment;
-        environment.corpus = corpus_;
-        environment.config = config_;
-        bench_ = std::make_unique<naming::Workbench>(environment);
-    }
-    return *bench_;
-}
-
-decompile::environment::CorpusModules& Context::modules() {
-    std::lock_guard hold(make_);
-    if (!modules_) modules_ = std::make_unique<decompile::environment::CorpusModules>(*corpus_);
-    return *modules_;
-}
-
-engine::LaneKit& Context::kit() {
-    std::lock_guard hold(make_);
-    if (!kit_) kit_ = std::make_unique<engine::LaneKit>(*config_);
-    return *kit_;
-}
+Context::Context(const config::Config& config, const base::Corpus& corpus) : Surroundings(config, corpus), profiles_(verifier_profiles(config)) {}
 
 }  // namespace wiring
 
@@ -83,7 +61,7 @@ std::function<std::map<std::string, std::optional<std::string>>()> verifier_prof
         engine::register_all_lanes();
         for (const auto& lane : engine::registered_lanes()) out[lane->name] = std::nullopt;   // (the platform lanes: engine/lane_registry.hpp)
         for (const std::string& kind : engine::machine_lanes().names()) out[kind] = std::nullopt;   // (platforms registered in engine/machine_lanes.hpp)
-        if (const std::optional<std::string> stored = fs::get_env("CB_MCP_STORED_PROFILES"); stored && !stored->empty() && *stored != "0") return out;
+        if (env::flag("CB_MCP_STORED_PROFILES")) return out;
         std::lock_guard hold(profiles->lock);
         if (!profiles->made) {
             profiles->kit = std::make_unique<engine::LaneKit>(*settings);

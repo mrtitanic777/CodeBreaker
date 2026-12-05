@@ -38,5 +38,6 @@ Also:
                                     agrees / refused / wrong / no-compile / not-wired
 
 `--corpus NAME` before or after any command selects another product's files (settings.json: corpora).
+`help env` lists the environment variables CodeBreaker reads.
 --- files
 --- stderr (not compared)

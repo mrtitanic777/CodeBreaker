@@ -112,7 +112,8 @@ set(CB_UNITY_ALONE
   port/old_c_passes.cpp port/union_views.cpp source/vxd/symbols.cpp knowledge/value.cpp)
 # The tests that cannot share a unity unit with their neighbours (file-scope using-directives, same-named helpers): each its own unit.
 list(APPEND CB_UNITY_ALONE
-  analyze/origin_test.cpp
+  decompile/origin_test.cpp
+  engine/analysis/observe_test.cpp
   analyze/ppc_calls_test.cpp
   build/arm_asm_test.cpp
   build/x86asm/encode_test.cpp
@@ -278,16 +279,12 @@ if(NOT MSVC)   # (GCC, on Linux and MinGW alike; the MSVC linker, and clang-cl's
   # alone go there, the libraries stay on the command line inside it)
   set(CMAKE_CXX_USE_RESPONSE_FILE_FOR_LIBRARIES 0)
 endif()
-# core16_types.hpp: the records of the core16 cycle (header only; its test sits beside it, not in an area)
-get_property(CB_TESTS_BEFORE_CORE16 GLOBAL PROPERTY CB_TEST_SOURCES)
-set_property(GLOBAL PROPERTY CB_TEST_SOURCES ${CB_TESTS_BEFORE_CORE16})
 # A test file is named only where it exists: the release's source archive leaves the tests out (.gitattributes), and it must still configure.
 function(cb_add_test_source file)
   if(EXISTS "${file}")
     set_property(GLOBAL APPEND PROPERTY CB_TEST_SOURCES "${file}")
   endif()
 endfunction()
-cb_add_test_source("${CMAKE_CURRENT_LIST_DIR}/core16_types_test.cpp")
 # The SQLite amalgamation (third_party/sqlite; third-party C, its own flags).
 set(CB_SQLITE_DIR "${CB_THIRD_PARTY}/sqlite")
 add_library(cb_sqlite3 STATIC "${CB_SQLITE_DIR}/sqlite3.c")
@@ -555,10 +552,10 @@ add_executable(cb_lane_worker EXCLUDE_FROM_ALL engine/lane_worker_main.cpp)
 cb_apply_flags(cb_lane_worker)
 target_link_libraries(cb_lane_worker PRIVATE cb_engine cb_core)
 cb_copy_prebuilt_dlls(cb_lane_worker)
-# observe's worker host (analyze/observe_worker_main.cpp): the program the tests of running a module's functions in worker processes start.
-add_executable(cb_observe_worker EXCLUDE_FROM_ALL analyze/observe_worker_main.cpp)
+# observe's worker host (engine/analysis/observe_worker_main.cpp): the program the tests of running a module's functions in worker processes start.
+add_executable(cb_observe_worker EXCLUDE_FROM_ALL engine/analysis/observe_worker_main.cpp)
 cb_apply_flags(cb_observe_worker)
-target_link_libraries(cb_observe_worker PRIVATE cb_analyze cb_core)
+target_link_libraries(cb_observe_worker PRIVATE cb_engine cb_core)
 cb_copy_prebuilt_dlls(cb_observe_worker)
 if(TARGET cb_tests)
   add_dependencies(cb_tests cb_worker_probe cb_fake_qemu cb_fake_decompiler cb_lane_worker cb_observe_worker decompiler pcodecheck)

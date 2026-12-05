@@ -6,6 +6,7 @@
 #include <cstdlib>
 
 #include "core/capstone_api.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/intmath.hpp"
 #include "decompile/describe_internal.hpp"
@@ -36,19 +37,14 @@ std::optional<Declared> declared_of(const symbols::prototypes::Prototype* protot
 }
 
 Policy Policy::from_environment() {
-    auto is = [](const char* name, std::string_view value) {
-        auto v = fs::get_env(name);
-        return v && *v == value;
-    };
     Policy p;
-    p.caller_args = !is("CB_CALLER_ARGS", "0");
-    p.caller_results = !is("CB_CALLER_RESULTS", "0");
-    p.dx_shared_bodies = !is("CB_DX_SHARED", "0");
-    p.dx_unspecified = !is("CB_DX_UNSPECIFIED", "0");
-    p.fastcall = !is("CB_FASTCALL", "0");
-    p.inline_helpers = !is("CB_INLINE_HELPERS", "0");
-    auto no_overrides = fs::get_env("CB_NO_CALL_OVERRIDES");
-    p.call_overrides = !no_overrides || no_overrides->empty();
+    p.caller_args = env::flag("CB_CALLER_ARGS", true);
+    p.caller_results = env::flag("CB_CALLER_RESULTS", true);
+    p.dx_shared_bodies = env::flag("CB_DX_SHARED", true);
+    p.dx_unspecified = env::flag("CB_DX_UNSPECIFIED", true);
+    p.fastcall = env::flag("CB_FASTCALL", true);
+    p.inline_helpers = env::flag("CB_INLINE_HELPERS", true);
+    p.call_overrides = !env::flag("CB_NO_CALL_OVERRIDES");
     return p;
 }
 

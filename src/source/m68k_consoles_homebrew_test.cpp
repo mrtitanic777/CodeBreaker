@@ -4,6 +4,7 @@
 
 #include <iostream>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "engine/machine_m68k.hpp"
@@ -17,7 +18,7 @@ namespace {
 
 std::optional<std::filesystem::path> sample(std::string_view relative) {
     std::filesystem::path root = cb::testing::beside_checkout("homebrew-samples");
-    if (const auto env = fs::get_env("CB_HOMEBREW_SAMPLES"); env && !env->empty()) root = fs::from_text(*env);
+    if (const auto env = env::path("CB_HOMEBREW_SAMPLES")) root = *env;
     const std::filesystem::path file = root / std::string(relative);
     if (!std::filesystem::is_regular_file(file)) return std::nullopt;
     return file;
@@ -30,7 +31,7 @@ void rebuild(std::string_view relative, std::size_t functions_at_least, Writer&&
     fs::ScopedTempDir dir("cb_m68k_homebrew");
     const image_writer::Written r = writer(*file, dir.path());
     std::cout << relative << ": " << r.functions.size() << " functions, " << r.code_bytes << " code bytes of " << r.image_bytes << (r.same ? ", identical" : ", DIFFERENT") << "\n";
-    if (const auto keep = fs::get_env("CB_M68K_KEEP"); keep && !keep->empty()) {   // (look at what was written)
+    if (const auto keep = env::get("CB_M68K_KEEP"); keep && !keep->empty()) {   // (look at what was written)
         fs::make_dirs(fs::from_text(*keep));
         fs::write_file(fs::from_text(*keep) / (std::filesystem::path(std::string(relative)).filename().string() + ".asm"), fs::read_file(r.source));
     }

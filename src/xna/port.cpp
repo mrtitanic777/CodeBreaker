@@ -11,6 +11,7 @@
 
 #include "core/crypto.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/log.hpp"
@@ -242,7 +243,7 @@ std::optional<fs::path> xna_assembly(std::string_view name, const Tools& tools) 
     if (tools.gac) {
         root = *tools.gac;
     } else {
-        const auto windir = cb::fs::get_env("WINDIR");
+        const auto windir = cb::env::get("WINDIR");
         root = cb::fs::from_text(windir ? *windir : "C:\\Windows") / "Microsoft.NET" / "assembly";
     }
     const std::string wanted = text::lower(std::format("microsoft.xna.framework.{}.dll", name));

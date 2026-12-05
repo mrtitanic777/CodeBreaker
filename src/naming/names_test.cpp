@@ -7,7 +7,7 @@
 // Namer; the .SYM files of a name are tried in the order of their paths; a damaged .SYM or CodeView block gives no names.
 #include "naming/names.hpp"
 
-#include "analyze/function_evidence.hpp"
+#include "engine/analysis/function_evidence.hpp"
 #include "knowledge/store.hpp"
 #include "store/knowledge_bodies.hpp"
 #include "store/knowledge_proposals.hpp"
@@ -747,7 +747,7 @@ CB_TEST("naming.names.the_command_refuses_what_it_cannot_do", [] {
 
 namespace {
 
-// The knowledge base's body store and proposal store over a folder of their own, and the real facts of a module (analyze/function_evidence).
+// The knowledge base's body store and proposal store over a folder of their own, and the real facts of a module (engine/analysis/function_evidence).
 struct ProposingWorld {
     World w;
     cb::knowledge::Store kb{w.dir.path() / "db" / "knowledge.v2.sqlite", cb::knowledge::DataFolders::under(stdfs::path(CB_SOURCE_DIR).parent_path())};
@@ -764,9 +764,9 @@ struct ProposingWorld {
     }
     static std::vector<cb::symbols::FunctionEvidence> evidence(const stdfs::path& module) {
         static const cb::fs::ScopedTempDir state("names-evidence");   // (the 16-bit description's work files go under it)
-        cb::analyze::report::Environment environment;
+        cb::engine::analysis::report::Environment environment;
         environment.state = state.path();
-        return cb::analyze::function_evidence::of_module(module, environment);
+        return cb::engine::analysis::function_evidence::of_module(module, environment);
     }
     cb::naming::proposals::Proposals::Services proposing(cb::naming::names::Namer& namer) {
         return {namer, proposals, *w.corpus, [](const stdfs::path& module) { return evidence(module); }};

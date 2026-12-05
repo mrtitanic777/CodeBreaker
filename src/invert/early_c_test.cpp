@@ -14,6 +14,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
@@ -247,7 +248,7 @@ CB_TEST("invert.early_c.options_from_environment", [] {
         CB_CHECK(!o.mark);
         CB_CHECK(o.reread_register_params);
     }
-    CB_CHECK(!ec::Options::from_environment().far_pointers || fs::get_env("MC2INV_FAR").has_value());
+    CB_CHECK(!ec::Options::from_environment().far_pointers || env::flag("MC2INV_FAR"));
 });
 
 CB_TEST("invert.early_c.text_helpers", [] {

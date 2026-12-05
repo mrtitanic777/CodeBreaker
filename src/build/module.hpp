@@ -69,7 +69,7 @@
 #include <variant>
 #include <vector>
 
-#include "analyze/origin.hpp"
+#include "decompile/origin.hpp"
 #include "decompile/data.hpp"
 #include "build/definitions.hpp"
 #include "build/functions.hpp"
@@ -79,7 +79,7 @@
 #include "core/bytes.hpp"
 #include "core/cli.hpp"
 #include "core/ordered_map.hpp"
-#include "core16_types.hpp"
+#include "core/core16_types.hpp"
 #include "decompile/c_text.hpp"
 #include "build/assembly.hpp"
 
@@ -170,7 +170,7 @@ struct Built {
     std::map<std::int64_t, std::int64_t> resident_limit;   // {segment: where it is cut after start-up}
     bool byte_aligned_code = false;                         // the functions' objects are byte-aligned (-os): no pad byte before one at an odd place
     std::map<std::string, PublicSymbol> publics;       // {function: the symbol the linker sees}
-    std::map<std::string, analyze::origin::Origin> origins;   // by function name
+    std::map<std::string, decompile::origin::Origin> origins;   // by function name
     std::optional<std::string> layout;                 // "segments renumbered: ..." when the segments differ
     std::map<std::int64_t, Bytes> carried_segments;    // 16-bit: the data segments the build carried that the module did not
     std::shared_ptr<Arena> l2_arena;                   // owns `l2`
@@ -288,7 +288,7 @@ struct Services {
     // A module's interface: its exports, imports, the names it calls itself.
     std::function<definitions::Interface(const std::filesystem::path&)> interface_of;
     // The origin (C or assembly, and why) of each function of a 16-bit module, by address; `by_va` names them.
-    std::function<std::map<std::int64_t, analyze::origin::Origin>(const std::filesystem::path& module,
+    std::function<std::map<std::int64_t, decompile::origin::Origin>(const std::filesystem::path& module,
                                                                   const std::map<std::int64_t, std::string>& by_va)>
         origins16;
     // The starts of the functions the lane carves from a 32-bit module (for the address constants of its code).

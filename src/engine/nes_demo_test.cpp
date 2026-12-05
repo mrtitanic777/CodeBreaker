@@ -20,6 +20,7 @@
 #include "base/cache.hpp"
 #include "source/processors.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/testing.hpp"
@@ -71,7 +72,7 @@ cb::formats::Decoder nd_decoder() {
 // is asked.
 std::optional<stdfs::path> nd_native_bin(const char* program) {
     std::vector<stdfs::path> candidates;
-    if (const auto given = cb::fs::get_env("CB_DECOMPILER_BIN"); given && !given->empty()) candidates.push_back(cb::fs::from_text(*given));
+    if (const auto given = cb::env::get("CB_DECOMPILER_BIN"); given && !given->empty()) candidates.push_back(cb::fs::from_text(*given));
     candidates.push_back(cb::fs::executable_path().parent_path());
     for (const stdfs::path& dir : candidates) {
         std::error_code ec;

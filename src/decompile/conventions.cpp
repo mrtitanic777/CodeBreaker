@@ -10,6 +10,7 @@
 
 #include "base/config.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 
@@ -221,7 +222,7 @@ std::vector<Model> read_spec(const stdfs::path& file) {
 }
 
 stdfs::path default_folder() {
-    if (const std::optional<string> env = fs::get_env("CB_LANGUAGES_DIR"); env && !env->empty()) return fs::from_text(*env);
+    if (const std::optional<string> env = env::get("CB_LANGUAGES_DIR"); env && !env->empty()) return fs::from_text(*env);
     return config::current().checkout_root() / "src" / "decompile" / "engine" / "languages";
 }
 

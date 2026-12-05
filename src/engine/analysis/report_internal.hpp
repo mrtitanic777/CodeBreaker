@@ -1,4 +1,4 @@
-// analyze/report_internal.hpp -- what the pieces of the `analyze` report share (report.cpp, report_load.cpp, report_facts.cpp).
+// engine/analysis/report_internal.hpp -- what the pieces of the `analyze` report share (report.cpp, report_load.cpp, report_facts.cpp).
 #pragma once
 
 #include <filesystem>
@@ -13,14 +13,15 @@
 #include "analyze/conventions.hpp"
 #include "analyze/dispatch.hpp"
 #include "analyze/globals.hpp"
-#include "analyze/observe.hpp"
-#include "analyze/report.hpp"
+#include "engine/analysis/observe.hpp"
+#include "engine/analysis/report.hpp"
 #include "analyze/resources.hpp"
 #include "analyze/strings.hpp"
 #include "analyze/structures.hpp"
 #include "formats/detect.hpp"
 
-namespace cb::analyze::report::detail {
+namespace cb::engine::analysis::report::detail {
+using namespace cb::analyze;  // moved from analyze/ (item 36): its image and address types
 
 struct Loaded {
     ImageKind kind = ImageKind::Pe;
@@ -54,4 +55,4 @@ void resources_rows(Section& s, const resources::Report& r, ImageKind kind);
 // What a module carries of resources by type: the integer identifiers and the upper-case names it holds.
 std::map<std::string, std::set<std::variant<std::int64_t, std::string>>> carried_resources(const std::filesystem::path& path, ImageKind kind);
 
-}  // namespace cb::analyze::report::detail
+}  // namespace cb::engine::analysis::report::detail

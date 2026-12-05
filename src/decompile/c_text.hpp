@@ -43,7 +43,7 @@
 #include "core/arena.hpp"
 #include "core/bytes.hpp"
 #include "core/ordered_map.hpp"
-#include "core16_types.hpp"
+#include "core/core16_types.hpp"
 #include "decompile/calls16.hpp"
 #include "decompile/describe.hpp"
 #include "decompile/globals16.hpp"

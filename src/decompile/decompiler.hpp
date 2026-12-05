@@ -56,7 +56,7 @@
 #include "core/bytes.hpp"
 #include "core/json_fwd.hpp"
 #include "core/ordered_map.hpp"
-#include "core16_types.hpp"
+#include "core/core16_types.hpp"
 #include "decompile/c_text.hpp"
 #include "decompile/describe.hpp"
 #include "decompile/struct_text.hpp"

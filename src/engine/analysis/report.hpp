@@ -1,4 +1,4 @@
-// analyze/report.hpp -- `codebreaker analyze`: run the analyses on a module and write what they found.
+// engine/analysis/report.hpp -- `codebreaker analyze`: run the analyses on a module and write what they found.
 //
 //     codebreaker analyze <module> [--what a,b,c] [--out FILE] [--run N|all] [--facts] [--starts FILE] [--json] [--no-store] [--summary]
 //
@@ -41,7 +41,8 @@
 #include "emulate/emulator.hpp"
 #include "jobs/workers.hpp"
 
-namespace cb::analyze::report {
+namespace cb::engine::analysis::report {
+using namespace cb::analyze;  // moved from analyze/ (item 36): its image and address types
 
 enum class Analysis { CallGraph, Conventions, Globals, Strings, Structures, Classes, Dispatch, Resources, Observe };
 
@@ -127,4 +128,4 @@ std::string summary(const Result& result);
 // `analyze <module> ...`, declared; the program's command table registers it.
 cli::Command command(const Environment& environment);
 
-}  // namespace cb::analyze::report
+}  // namespace cb::engine::analysis::report

@@ -11,12 +11,13 @@
 //
 //     ProjectSet projects("java/projects");                       // reads the manifests
 //     projects.add("minecraft", std::make_unique<Minecraft>());   // the projects this build has
-//     Project& p = projects.project(projects.choose(classes, "", {.edition = "alpha"}));
+//     Project& p = projects.project(projects.choose(classes, "", {{"edition", "alpha"}}));
 //
 // A ProjectSet is an ordinary object (what the old module kept in globals is now its members): it is not shared between
 // threads while projects are being added.
 #pragma once
 
+#include <any>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -30,21 +31,21 @@
 
 #include "core/arena.hpp"
 #include "java/ir.hpp"
-#include "java/projects/minecraft/applet_ping.hpp"
-#include "java/projects/minecraft/render_fix.hpp"
-#include "java/projects/minecraft/sound_fix.hpp"
 #include "translate/ir.hpp"
 
 namespace cb::java::projects {
 
 inline constexpr std::string_view kGeneric = "generic";
 
-// What ir_patches answers: the reports of the IR fixes that ran.
+// What ir_patches answers: what the project's fixes on the lowered tree did. The core does not read it: it carries it from
+// ir_patches to after_emit, and only the project that made it knows what it holds.
 struct Patched {
-    std::optional<minecraft::sound_fix::Report> sound;
-    std::optional<minecraft::applet_ping::Report> applet;
-    std::optional<minecraft::render_fix::Report> render;
+    std::any detail;
 };
+
+// The convert options a conversion was given, by name ("edition", "mc_version" ...): the names are the ones a project's
+// manifest lists under "options"; an option is "given" when its value is not empty. The core reads no name itself.
+using ProjectOptions = std::map<std::string, std::string, std::less<>>;
 
 // Progress lines of a long step.
 using Progress = std::function<void(std::string_view)>;
@@ -60,10 +61,9 @@ public:
     // calls whose arguments map ids/names to classes (reflection): patterns for the reflection pass
     std::vector<std::string> registrars{R"(register\w*)"};
 
-    // The target-profile name for this conversion, or none to keep the active one. UsageError for an edition or version
-    // the project does not take (the generic one takes neither).
-    virtual std::optional<std::string> profile_for(std::string_view edition, std::string_view mc_version,
-                                                   std::span<const ir::JClass> classes) const;
+    // The target-profile name for this conversion, or none to keep the active one. UsageError for an option the project does
+    // not take (the generic one takes none).
+    virtual std::optional<std::string> profile_for(const ProjectOptions& options, std::span<const ir::JClass> classes) const;
     // Change the lowered program before the back end writes it.
     virtual Patched ir_patches(Arena& arena, const std::vector<translate::ir::Node*>& units, std::optional<std::string_view> platform);
     // A last change to one emitted C++ file (before the GL namespace rename).
@@ -84,20 +84,15 @@ struct Manifest {
     std::string description;
     std::vector<std::string> packages;      // a class in a package starting with one of these belongs to the program
     std::vector<std::string> classes;       // ... and so does a class with one of these names
-    std::vector<std::string> options;       // the convert options (edition, mc_version) that claim the program
+    std::vector<std::string> options;       // the convert options that claim the program
     std::vector<std::string> profile_prefixes;   // the target profiles the project registers start with these
 };
 
 // Do the parsed classes carry the manifest's marks (a package prefix or a class name)?
 bool matches(const Manifest& manifest, std::span<const ir::JClass> classes);
 
-// The convert options a project can claim; an option is "given" when its value is not empty.
-struct ChooseOptions {
-    std::string edition;
-    std::string mc_version;
-
-    std::set<std::string, std::less<>> given() const;
-};
+// The names of the options of `options` that are given.
+std::set<std::string, std::less<>> given(const ProjectOptions& options);
 
 class ProjectSet {
 public:
@@ -115,9 +110,9 @@ public:
     Project& project(std::string_view name);
 
     // The name of the project for this conversion: the one asked for; else the one claiming a given option (an
-    // `edition`, an `mc_version`); else the one whose marks the program carries; else "generic". UsageError when the
+    // option the manifest lists); else the one whose marks the program carries; else "generic". UsageError when the
     // one asked for is not a project.
-    std::string choose(std::span<const ir::JClass> classes, std::string_view requested = {}, const ChooseOptions& options = {}) const;
+    std::string choose(std::span<const ir::JClass> classes, std::string_view requested = {}, const ProjectOptions& options = {}) const;
 
     // The name of the project that registers target profile `profile_name` (by its manifest's prefixes), if any.
     std::optional<std::string> for_profile(std::string_view profile_name) const;

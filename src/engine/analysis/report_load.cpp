@@ -5,8 +5,8 @@
 #include <map>
 
 #include "analyze/image.hpp"
-#include "analyze/report.hpp"
-#include "analyze/report_internal.hpp"
+#include "engine/analysis/report.hpp"
+#include "engine/analysis/report_internal.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
@@ -14,7 +14,8 @@
 #include "formats/ne.hpp"
 #include "formats/pe.hpp"
 
-namespace cb::analyze::report::detail {
+namespace cb::engine::analysis::report::detail {
+using namespace cb::analyze;  // moved from analyze/ (item 36): its image and address types
 
 namespace {
 
@@ -227,12 +228,12 @@ Loaded load_module(const stdfs::path& path, const Environment& environment, std:
     throw UnsupportedError("analyze", 0, std::format("{}: a DOS program is not read here", fs::to_text(path.filename())));
 }
 
-}  // namespace cb::analyze::report::detail
+}  // namespace cb::engine::analysis::report::detail
 
-namespace cb::analyze::report {
+namespace cb::engine::analysis::report {
 
 std::shared_ptr<Image> load_image(const std::filesystem::path& path, const Environment& environment) {
     return detail::load_module(path, environment).image;
 }
 
-}  // namespace cb::analyze::report
+}  // namespace cb::engine::analysis::report

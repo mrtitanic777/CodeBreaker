@@ -427,7 +427,7 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
         if (joined.empty() && wanted.empty()) break;
         for (const std::string& name : joined) {
             if (const auto origin = b.origins.find(name); origin != b.origins.end()) {
-                origin->second.language = analyze::origin::Language::Assembly;
+                origin->second.language = decompile::origin::Language::Assembly;
                 origin->second.evidence.push_back("entered in its middle from assembly beside it");
             }
         }

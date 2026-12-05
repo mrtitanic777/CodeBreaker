@@ -7,6 +7,7 @@
 #include <set>
 
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
@@ -473,7 +474,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
         const auto judge_sequences = [&]() -> std::optional<Isolated16Answer> {
             // (CB_SEQ=chain: the module's other functions run for real on both sides, so what a message leaves through a callee -- a window word set by
             // one function and read by the next message's -- is carried too; else the callees are answered alike, as in the one-call gate)
-            const std::string seq_mode = fs::get_env("CB_SEQ").value_or("");
+            const std::string seq_mode = env::get("CB_SEQ").value_or("");
             w16::ProbeOptions seq_orig = base_orig, seq_ours = base_ours;
             const bool real_callees = seq_mode.find("chain") != std::string::npos;
             if (real_callees) {
@@ -599,7 +600,7 @@ std::vector<Isolated16Answer> iso_run_share(const IsoShare& s, const std::vector
                 }
             }
         }
-        if (!verdict && !s.given && fn->removes == 10 && !data.empty() && fs::get_env("CB_SEQ").has_value()) verdict = judge_sequences();
+        if (!verdict && !s.given && fn->removes == 10 && !data.empty() && env::get("CB_SEQ").has_value()) verdict = judge_sequences();
         if (verdict) {
             answers.push_back(*verdict);
             continue;

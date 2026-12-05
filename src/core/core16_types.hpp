@@ -1,4 +1,4 @@
-// core16_types.hpp -- the records and the emulator interface shared by the modules of the "core16" cycle (analyze,
+// core/core16_types.hpp -- the records and the emulator interface shared by the modules of the "core16" cycle (analyze,
 // build, decompile, emulate, engine lanes, source, symbols, verify), so that their headers do not include each other in a
 // circle. Each of the records is made by one of them and read by the rest; what it is and who makes it is said at it.
 //

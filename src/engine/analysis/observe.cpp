@@ -1,4 +1,4 @@
-#include "analyze/observe.hpp"
+#include "engine/analysis/observe.hpp"
 
 #include <algorithm>
 #include <format>
@@ -11,7 +11,8 @@
 #include "jobs/pool.hpp"
 #include "knowledge/value.hpp"
 
-namespace cb::analyze::observe {
+namespace cb::engine::analysis::observe {
+using namespace cb::analyze;  // moved from analyze/ (item 36): its image and address types
 
 namespace emu = emulate::emulator;
 using knowledge::Value;
@@ -837,4 +838,4 @@ std::vector<facts::Row> fact_rows(const Report& report, ImageKind kind) {
     return rows;
 }
 
-}  // namespace cb::analyze::observe
+}  // namespace cb::engine::analysis::observe

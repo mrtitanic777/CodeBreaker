@@ -16,6 +16,7 @@
 
 #include "toolchain/watcom.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/log.hpp"
@@ -55,7 +56,7 @@ std::filesystem::path own_languages(const std::filesystem::path& checkout) {
 }
 
 std::filesystem::path languages(const config::Config& config) {
-    const std::optional<std::string> env = fs::get_env("CB_LANGUAGES_DIR");
+    const std::optional<std::string> env = env::get("CB_LANGUAGES_DIR");
     return env && !env->empty() ? fs::from_text(*env) : own_languages(config.checkout_root());
 }
 
@@ -72,16 +73,11 @@ Settings Settings::from_config(const config::Config& config) {
 }
 
 Policy Policy::from_environment() {
-    auto set = [](const char* name) {
-        const std::optional<std::string> v = fs::get_env(name);
-        return v && !v->empty();
-    };
     Policy p;
-    const std::optional<std::string> frame = fs::get_env("CB_FRAME16");
-    p.frame16 = frame && !frame->empty() && *frame != "0";
-    p.asm_blocks = set("CB_ASM_BLOCKS");
-    p.c_from_l2 = set("CB_C_FROM_L2");
-    p.l2_requested = set("CB_L2");
+    p.frame16 = env::flag("CB_FRAME16");
+    p.asm_blocks = env::flag("CB_ASM_BLOCKS");
+    p.c_from_l2 = env::flag("CB_C_FROM_L2");
+    p.l2_requested = env::flag("CB_L2");
     return p;
 }
 
@@ -1105,7 +1101,7 @@ std::optional<std::string> Decompiler::c_from_l2(const std::optional<std::string
             const bool keep_left = module->path == c_text::ModuleFacts::Path::Win16;
             // (CB_L2CC_MEASURE=1: the tree written from kept, with what the back end wrote otherwise than it spells it, for a build
             // that compiles it again through L2 -- build/l2cc/measure.hpp. Nothing written changes.)
-            static const bool keep_written = fs::get_env("CB_L2CC_MEASURE").value_or("") == "1";
+            static const bool keep_written = env::flag("CB_L2CC_MEASURE");
             std::vector<nl2::Handed> handed;
             try {
                 body = lib.function(doc, kMoved, std::nullopt, &facts, keep_written && keep_left ? &handed : nullptr);

@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "symbols/cpp_eh.hpp"
 #include "symbols/demangle.hpp"
@@ -1195,13 +1196,13 @@ Node* Recoverer::recognise_call(Node* n, Ctx& c) {
     auto* call = ir::get<ir::Call>(n);
     if (call == nullptr || call->target == nullptr) return nullptr;
     const auto* nm = ir::get<ir::Name>(strip(call->target));
-    if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "7") std::fprintf(stderr, "cpp_l2: target %s kind %d args %zu from %s\n", nm != nullptr && nm->sym ? nm->sym->name.c_str() : "?", nm != nullptr && nm->sym ? static_cast<int>(nm->sym->kind) : -1, call->args.size(), c.fn != nullptr ? c.fn->name.c_str() : "?");
-    if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "6" && nm != nullptr && nm->sym && nm->sym->name.find("_std_") != std::string::npos)
+    if (env::get("CB_CPP_L2_TRACE").value_or("") == "7") std::fprintf(stderr, "cpp_l2: target %s kind %d args %zu from %s\n", nm != nullptr && nm->sym ? nm->sym->name.c_str() : "?", nm != nullptr && nm->sym ? static_cast<int>(nm->sym->kind) : -1, call->args.size(), c.fn != nullptr ? c.fn->name.c_str() : "?");
+    if (env::get("CB_CPP_L2_TRACE").value_or("") == "6" && nm != nullptr && nm->sym && nm->sym->name.find("_std_") != std::string::npos)
         std::fprintf(stderr, "cpp_l2: library call %s kind %d known %d\n", nm->sym->name.c_str(), static_cast<int>(nm->sym->kind), sanitized_va_.contains(nm->sym->name) ? 1 : 0);
     if (nm == nullptr || !nm->sym || nm->sym->kind != ir::SymKind::Function) return nullptr;
     std::string name = nm->sym->name;
     const auto va = callee(call->target);
-    if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "3")
+    if (env::get("CB_CPP_L2_TRACE").value_or("") == "3")
         std::fprintf(stderr, "cpp_l2: call %s va=%llx thunk_to='%s'\n", name.c_str(), va ? static_cast<unsigned long long>(*va) : 0ull,
                      va && fn_at_.contains(*va) ? fns_[fn_at_.at(*va)].thunk_to.c_str() : "?");
     if (va)
@@ -1227,7 +1228,7 @@ Node* Recoverer::recognise_call(Node* n, Ctx& c) {
             if (name == "_purecall") return rename("_purecall");
         }
     }
-    if (va && nm->sym->name.starts_with("func_0x") && !fn_at_.contains(*va) && fs::get_env("CB_CPP_L2_TRACE").has_value())
+    if (va && nm->sym->name.starts_with("func_0x") && !fn_at_.contains(*va) && env::get("CB_CPP_L2_TRACE").has_value())
         std::fprintf(stderr, "cpp_l2: unresolved %s named '%s'\n", nm->sym->name.c_str(), in_.names->contains(*va) ? in_.names->at(*va).c_str() : "-");
     auto sized = [&](Node* arg) { return mk_.cast(arg, ir::class_type("uint8")); };
     if (name.starts_with("??2@") || name.starts_with("__2_") || name == "operator new") {
@@ -1268,7 +1269,7 @@ Node* Recoverer::recognise_call(Node* n, Ctx& c) {
                 te.x = mk_.unary("*", mk_.cast(call->args[0], ir::pointer_to(t)), t);
                 return mk_.make(std::move(te));
             }
-    if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "6" && va)
+    if (env::get("CB_CPP_L2_TRACE").value_or("") == "6" && va)
         std::fprintf(stderr, "cpp_l2: call %s va=%llx in functions %d names '%s'\n", name.c_str(), static_cast<unsigned long long>(*va), fn_at_.contains(*va) ? 1 : 0,
                      in_.names->contains(*va) ? in_.names->at(*va).c_str() : "-");
     if (in_.std_calls != nullptr && name.starts_with("_"))   // (a call the engine itself names as the library's: by that name)
@@ -1304,7 +1305,7 @@ Node* Recoverer::recognise_call(Node* n, Ctx& c) {
                 return mk_.make(std::move(lib), n->type);
             }
             if (c.fn != nullptr) unwritten_from_.insert(c.fn->name);
-            if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "6") std::fprintf(stderr, "cpp_l2: no way to write %s (%zu arguments) from %s\n", known->second.c_str(), call->args.size(), c.fn != nullptr ? c.fn->name.c_str() : "?");
+            if (env::get("CB_CPP_L2_TRACE").value_or("") == "6") std::fprintf(stderr, "cpp_l2: no way to write %s (%zu arguments) from %s\n", known->second.c_str(), call->args.size(), c.fn != nullptr ? c.fn->name.c_str() : "?");
         }
     }
     if (name == "__security_check_cookie") return mk_.empty();
@@ -1639,7 +1640,7 @@ void Recoverer::strip_seh(Node* tree, Fn* fn) {
             const auto word = idx.size() == 1 ? int_of(idx[0]) : std::nullopt;
             const auto value = int_of(a->value);
             if (!word || !value) continue;
-            if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "5") std::fprintf(stderr, "cpp_l2: %s frame record word %lld = %llx\n", fn->name.c_str(), static_cast<long long>(*word), static_cast<unsigned long long>(*value));
+            if (env::get("CB_CPP_L2_TRACE").value_or("") == "5") std::fprintf(stderr, "cpp_l2: %s frame record word %lld = %llx\n", fn->name.c_str(), static_cast<long long>(*word), static_cast<unsigned long long>(*value));
             if (*word == 2) {
                 state = static_cast<std::int32_t>(*value);
             } else if (*word == 1 && in_.image != nullptr && static_cast<std::uint64_t>(*value) >= base_) {   // `mov eax, FuncInfo`, then a jump
@@ -1810,10 +1811,10 @@ TypeP Recoverer::exception_type(const std::string& decorated, std::int64_t size)
 // The statements of a function that lie in a try block, wrapped in it with the funclets of its handlers as its catch blocks.
 bool Recoverer::wire_try_catch(Fn& f) {
     const auto fail = [&](int where) {
-        if (fs::get_env("CB_CPP_L2_TRACE").has_value()) std::fprintf(stderr, "cpp_l2: try/catch of %s not wired (%d)\n", f.name.c_str(), where);
+        if (env::get("CB_CPP_L2_TRACE").has_value()) std::fprintf(stderr, "cpp_l2: try/catch of %s not wired (%d)\n", f.name.c_str(), where);
         return false;
     };
-    if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "5" && f.eh_info != 0) std::fprintf(stderr, "cpp_l2: %s frame record names FuncInfo %llx (%zu of the program's)\n", f.name.c_str(), static_cast<unsigned long long>(f.eh_info), eh_by_info_.size());
+    if (env::get("CB_CPP_L2_TRACE").value_or("") == "5" && f.eh_info != 0) std::fprintf(stderr, "cpp_l2: %s frame record names FuncInfo %llx (%zu of the program's)\n", f.name.c_str(), static_cast<unsigned long long>(f.eh_info), eh_by_info_.size());
     const symbols::cpp_eh::Function* found = nullptr;
     if (pointer_ == 8) {
         if (const auto at = eh_at_.find(f.va); at != eh_at_.end()) found = at->second;
@@ -1850,7 +1851,7 @@ bool Recoverer::wire_try_catch(Fn& f) {
         if (const auto* a = std::get_if<ir::OriginAddresses>(n->origin.get()); a != nullptr && !a->at.empty()) return a->at.front();
         return std::nullopt;
     };
-    if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "4") {
+    if (env::get("CB_CPP_L2_TRACE").value_or("") == "4") {
         for (const symbols::cpp_eh::TryBlock& tb : eh.tries) std::fprintf(stderr, "cpp_l2: %s try states %d..%d catch to %d\n", f.name.c_str(), tb.low, tb.high, tb.catch_high);
         for (const auto& [ip, st] : eh.ip_states) std::fprintf(stderr, "cpp_l2:   ip %llx state %d\n", static_cast<unsigned long long>(base_ + ip), st);
     }
@@ -2249,11 +2250,11 @@ void Recoverer::thunk_overrides() {
             if (!base) continue;
             for (std::size_t s = 0; s < t.slots.size() && s < classes_[*base].family.size(); ++s) {
                 const auto f = fn_at_.find(static_cast<Va>(t.slots[s]));
-                if (fs::get_env("CB_CPP_L2_TRACE").has_value())
+                if (env::get("CB_CPP_L2_TRACE").has_value())
                     std::fprintf(stderr, "cpp_l2: secondary table of %s slot %zu va=%llx %s role=%d\n", k.cpp.c_str(), s, static_cast<unsigned long long>(t.slots[s]),
                                  f == fn_at_.end() ? "(no function)" : fns_[f->second].name.c_str(), f == fn_at_.end() ? -1 : static_cast<int>(fns_[f->second].role));
                 if (f == fn_at_.end() || fns_[f->second].role != Role::Free) continue;
-                if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "2")
+                if (env::get("CB_CPP_L2_TRACE").value_or("") == "2")
                     for (const Node* st : ir::statements(ir::get<ir::MethodDecl>(fns_[f->second].tree)->body)) std::fprintf(stderr, "cpp_l2:   thunk? %s\n", shape_of(st).c_str());
                 const auto* m = ir::get<ir::MethodDecl>(fns_[f->second].tree);
                 if (m == nullptr || m->params.empty()) continue;
@@ -2518,7 +2519,7 @@ Recovered Recoverer::assemble() {
         }
     }
 
-    if (fs::get_env("CB_CPP_L2_TRACE").has_value())
+    if (env::get("CB_CPP_L2_TRACE").has_value())
         for (const Fn& f : fns_)
             std::fprintf(stderr, "cpp_l2: %s va=%llx role=%d cls=%s stores=%zu printf=%d\n", f.name.c_str(), static_cast<unsigned long long>(f.va), static_cast<int>(f.role),
                          f.role == Role::Free ? "-" : classes_[f.cls].cpp.c_str(), f.stores.size(), f.printf ? 1 : 0);
@@ -2955,7 +2956,7 @@ Recovered Recoverer::run() {
         name_va_[name] = va;
         fns_.push_back(std::move(f));
     }
-    if (const auto dump = fs::get_env("CB_CPP_L2_DUMP"))
+    if (const auto dump = env::get("CB_CPP_L2_DUMP"))
         for (const Fn& f : fns_)
             if (dump->find(f.name) != std::string::npos)
                 for (const Node* st : ir::statements(ir::get<ir::MethodDecl>(f.tree)->body)) std::fprintf(stderr, "cpp_l2: %s: %s\n", f.name.c_str(), shape(st, 0).c_str());
@@ -2969,7 +2970,7 @@ Recovered Recoverer::run() {
                     if (const auto it = fn_at_.find(static_cast<Va>(pointer_ == 8 ? base_ + h.handler : h.handler)); it != fn_at_.end()) fns_[it->second].role = Role::Thunk;   // (a catch: written in its function)
         }
     }
-    if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "6")
+    if (env::get("CB_CPP_L2_TRACE").value_or("") == "6")
         for (const auto& [va, name] : *in_.names)
             if (name.find("basic_string") != std::string::npos) std::fprintf(stderr, "cpp_l2: named %llx %s\n", static_cast<unsigned long long>(va), name.c_str());
     for (const auto& [va, name] : *in_.names) sanitized_va_.emplace(name, va);

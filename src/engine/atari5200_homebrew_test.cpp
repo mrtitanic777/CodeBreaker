@@ -4,6 +4,7 @@
 // functions are judged: each agrees with itself, and with its first byte turned over some function does something else. Skipped when not on this machine.
 #include <iostream>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "engine/machine_atari.hpp"
@@ -17,7 +18,7 @@ namespace stdfs = std::filesystem;
 // 8bitworkshop's Curse of the Lost Miner (CC0): a 16 KB cartridge compiled from C by cc65 (so most of it is the compiler's code, which comes back as assembly).
 CB_TEST("engine.atari5200.homebrew.curse_of_the_lost_miner", [] {
     stdfs::path root = cb::testing::beside_checkout("homebrew-samples");
-    if (const auto env = fs::get_env("CB_HOMEBREW_SAMPLES"); env && !env->empty()) root = fs::from_text(*env);
+    if (const auto env = env::path("CB_HOMEBREW_SAMPLES")) root = *env;
     const stdfs::path file = root / "atari5200" / "culomin5200.a52";
     cb::testing::require(file, "a homebrew sample");
     engine::register_atari_lanes();

@@ -17,6 +17,7 @@
 #include <nlohmann/json.hpp>
 
 #include "core/crypto.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
@@ -97,8 +98,8 @@ cb::Json harness_answer(std::span<ir::Node* const> units, bool java, const std::
 
 CB_TEST("dotnet.l2_csharp.harness.recorded_programs_agree", [] {
     const stdfs::path recording = cb::testing::data_path("dotnet/testdata/l2_csharp_harness.txt");
-    const bool record = cb::fs::get_env("CB_L2CS_HARNESS_RECORD") == std::optional<std::string>("1");
-    const std::optional<std::string> out_env = cb::fs::get_env("CB_L2CS_OUT");
+    const bool record = cb::env::flag("CB_L2CS_HARNESS_RECORD");
+    const std::optional<std::string> out_env = cb::env::get("CB_L2CS_OUT");
     std::map<std::string, std::string> want;   // key -> answer (one JSON line)
     const std::string recorded_text = record ? std::string() : cb::fs::read_text(recording);
     if (!record) {

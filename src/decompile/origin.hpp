@@ -1,4 +1,4 @@
-// analyze/origin.hpp -- was a 16-bit function written in assembly, or made by a C compiler?
+// decompile/origin.hpp -- was a 16-bit function written in assembly, or made by a C compiler?
 //
 //     NoKnowledge knowledge;
 //     origin::Result r = origin::module16(ne::Module::open_file(path), workdir, knowledge);
@@ -35,7 +35,7 @@ namespace cb::formats::ne {
 class Module;
 }
 
-namespace cb::analyze::origin {
+namespace cb::decompile::origin {
 
 enum class Language : std::uint8_t { C, Assembly };
 std::string_view to_text(Language language);   // "c", "assembly"
@@ -93,4 +93,4 @@ struct Environment {
 // `origin <module> [--list]`: prints `report` of the module (exit 0); a module that is not found says so (exit 2).
 cli::Command command(const Environment& environment);
 
-}  // namespace cb::analyze::origin
+}  // namespace cb::decompile::origin

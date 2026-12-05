@@ -8,6 +8,7 @@
 #include <iostream>
 
 #include "analyze/facts.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "store/function_store.hpp"
@@ -59,13 +60,13 @@ CB_TEST("app.analyze_command.proof", [] {
     const auto started = std::chrono::steady_clock::now();
     // CB_ANALYZE_COMMAND_OUT: write the whole report (every fact listed) there, for inspecting its text; CB_ANALYZE_COMMAND_WHAT: which analyses
     std::vector<std::string> words{"analyze", *proof, "--no-store"};
-    if (const auto report = fs::get_env("CB_ANALYZE_COMMAND_OUT"); report && !report->empty()) {
+    if (const auto report = env::get("CB_ANALYZE_COMMAND_OUT"); report && !report->empty()) {
         words.insert(words.end(), {"--facts", "--out", *report});
     } else {
         words.emplace_back("--summary");
     }
-    if (const auto what = fs::get_env("CB_ANALYZE_COMMAND_WHAT"); what && !what->empty()) words.insert(words.end(), {"--what", *what});
-    if (const auto run = fs::get_env("CB_ANALYZE_COMMAND_RUN"); run && !run->empty()) words.insert(words.end(), {"--run", *run});
+    if (const auto what = env::get("CB_ANALYZE_COMMAND_WHAT"); what && !what->empty()) words.insert(words.end(), {"--what", *what});
+    if (const auto run = env::get("CB_ANALYZE_COMMAND_RUN"); run && !run->empty()) words.insert(words.end(), {"--run", *run});
     const int code = s.cli.run(words);
     std::cout << "exit " << code << ", " << std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count() << " s\n";
 });

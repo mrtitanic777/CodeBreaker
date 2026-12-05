@@ -11,8 +11,9 @@
 // discovering it one XDK build error at a time.
 //
 // Caveat: a reference `.cpp` links against companion platform files that are NOT in the reference set (stdafx.h,
-// Common.h, Textures.h/.cpp, Tesselator.h/.cpp) -- those are game-agnostic and bundled in `config/java/platform/companions/`
-// (next to the reference folder). emit_references() emits them too and writes a PLATFORM_LAYER.md listing what landed.
+// Common.h, and the classes a program family's references expect) -- bundled in `config/java/platform/companions/` (next to the reference folder)
+// and, for the classes of one program family, in `config/java/projects/<project>/platform/companions/` with that project. emit_references() emits
+// them all (by file name) and writes a PLATFORM_LAYER.md listing what landed.
 //
 // The module also generates the title's entry point (Main.cpp) from the game's detected main class.
 #pragma once

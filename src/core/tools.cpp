@@ -8,6 +8,7 @@
 #include <system_error>
 #include <vector>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 
@@ -31,7 +32,7 @@ bool is_dir(const stdfs::path& p) {
 
 // A path from an environment variable, when it is set and not empty.
 std::optional<stdfs::path> env_path(const char* name) {
-    const std::optional<std::string> v = fs::get_env(name);
+    const std::optional<std::string> v = env::get(name);
     if (!v || v->empty()) return std::nullopt;
     return fs::from_text(*v);
 }

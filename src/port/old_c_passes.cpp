@@ -4,6 +4,7 @@
 #include <format>
 
 #include "base/ctext.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "port/c_source.hpp"
@@ -58,7 +59,7 @@ Rules::Rules(std::string_view spec) {
 }
 
 Rules Rules::from_environment() {
-    return Rules(fs::get_env("CB_PORT_RULES").value_or(""));
+    return Rules(env::get("CB_PORT_RULES").value_or(""));
 }
 
 bool Rules::on(std::string_view name) const {

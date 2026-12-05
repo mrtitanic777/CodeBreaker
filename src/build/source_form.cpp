@@ -6,6 +6,7 @@
 #include <cctype>
 #include <format>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
@@ -489,7 +490,7 @@ std::string check(const SourceForm& form, const toolchain::watcom::OpenWatcom& o
     spec.cwd = scratch;
     spec.env = ow.environment(toolchain::watcom::Target::Win16);
     // (its tools by their names, as a person's PATH finds them)
-    const std::string path = fs::to_text(wmake.parent_path()) + ";" + fs::get_env("PATH").value_or("");
+    const std::string path = fs::to_text(wmake.parent_path()) + ";" + env::get("PATH").value_or("");
     spec.env["PATH"] = path;
     spec.timeout = std::chrono::minutes(60);
     const process::ProcessResult r = process::run(spec);

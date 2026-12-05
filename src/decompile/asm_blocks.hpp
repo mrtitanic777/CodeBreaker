@@ -2,7 +2,7 @@
 //
 //     auto said = asm_blocks::place(doc, code, start, end, fixups);   // doc edited in place
 //
-// A function of Microsoft C 8 holding an _asm block (analyze/origin: INT n, IN/OUT, CLI/STI, the carry -- inside the
+// A function of Microsoft C 8 holding an _asm block (decompile/origin: INT n, IN/OUT, CLI/STI, the carry -- inside the
 // frame C 8 gives every such function) comes from the decompiler as C round an interrupt helper (`int21(0x4405, ...)`)
 // whose carry it reads back as a variable (`int_CF`). What the programmer wrote is the interrupt's own instructions,
 // inline. The tree says which statements came from which instructions (L2 origin "at", the decompiler's PrintL2), so the

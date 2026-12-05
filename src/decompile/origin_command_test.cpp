@@ -1,10 +1,10 @@
-// Tests of the `origin` command (analyze/origin.hpp's `command`) against the recorded output for the same files
+// Tests of the `origin` command (decompile/origin.hpp's `command`) against the recorded output for the same files
 // (testdata/commands/*.txt).
 #include <filesystem>
 #include <string>
 #include <vector>
 
-#include "analyze/origin.hpp"
+#include "decompile/origin.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 
@@ -15,13 +15,13 @@ struct OriginCommandWorld {
 
     // What the command prints, then `exit=N` as the golden files have it.
     std::string run(std::vector<std::string> args) const {
-        cb::analyze::origin::Environment env;
+        cb::decompile::origin::Environment env;
         env.scratch = scratch.path();
         env.retail = [](std::string_view name) -> std::optional<std::filesystem::path> {
             if (name == "ti850.drv") return cb::testing::data_path("compare/testdata/versions/win95/ti850.drv");
             return std::nullopt;
         };
-        cb::cli::Cli cli("codebreaker", {cb::analyze::origin::command(env)});
+        cb::cli::Cli cli("codebreaker", {cb::decompile::origin::command(env)});
         cb::testing::CapturedStd cap;
         args.insert(args.begin(), "origin");
         const int code = cli.run(args);

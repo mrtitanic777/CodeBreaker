@@ -6,6 +6,7 @@
 #include <set>
 
 #include "build/module_internal.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
@@ -131,7 +132,6 @@ bool segment_number_fixups(const formats::ne::Module& ne) {
     return seen;
 }
 
-std::optional<std::uint32_t> resident_limit_of(ByteView code) {
 bool entry_offset_fixups(const formats::ne::Module& ne) {
     for (const formats::ne::Segment& s : ne.segments()) {
         if (!(s.flags & formats::ne::kRelocInfo) || s.file_offset == 0) continue;
@@ -143,6 +143,7 @@ bool entry_offset_fixups(const formats::ne::Module& ne) {
     return false;
 }
 
+std::optional<std::uint32_t> resident_limit_of(ByteView code) {
     // mov cx, N / push cs / push dx / push cx / push dx
     static constexpr std::uint8_t kTail[5] = {0x0E, 0x52, 0x51, 0x52, 0x0E};
     for (std::size_t at = 0; at + 8 < code.size(); ++at) {
@@ -327,7 +328,7 @@ std::map<std::string, std::string> registers_c_cannot_carry(const formats::ne::M
     // pop ds`; its C kept the kernel's DS and the caller after it faulted, "Invalid DPMI return from 0367:2BC3")
     // (a caller that had the module's own data segment in DS before the call, of a callee that loads only that segment, is left as C;
     // CB_NO_DS_OWN=1 turns this off. The callers whose C stops the all-15 boot are in config/build/kept_as_asm.txt)
-    const bool excuse_own_ds = !fs::get_env("CB_NO_DS_OWN").has_value();
+    const bool excuse_own_ds = !env::flag("CB_NO_DS_OWN");
     for (const std::string& callee : leaving_ds) {
         const auto it = calls_of.find(callee);
         if (it == calls_of.end()) continue;

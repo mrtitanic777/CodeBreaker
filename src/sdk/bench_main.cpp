@@ -18,6 +18,7 @@
 #include "cb/translate.h"
 #include "base/config.hpp"
 #include "core/arena.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "decompile/decompiler.hpp"
@@ -234,7 +235,7 @@ int main(int argc, char** argv) {
         cb_binary_close(lz);
 
         // the judge, warm (the store holds every verdict: what a second run of a program costs). Needs CB_OPENWATCOM.
-        if (cb::fs::get_env("CB_OPENWATCOM")) {
+        if (cb::env::get("CB_OPENWATCOM")) {
             const std::string lz_path = cb::fs::to_text(testdata / "lz32.dll");
             cb_binary* first = nullptr;
             bench_ok(cb_binary_open(lz_path.c_str(), &first), "cb_binary_open");
@@ -256,7 +257,7 @@ int main(int argc, char** argv) {
         }
 
         // a translation, proved (Python to C++17: CPython and the C++ built and run). CB_BENCH_PY names the .py file.
-        if (const auto py = cb::fs::get_env("CB_BENCH_PY")) {
+        if (const auto py = cb::env::get("CB_BENCH_PY")) {
             const cb::translate::capability::Path* path = cb::translate::capability::find_path("python", "cpp17");
             const std::filesystem::path out = cb::fs::from_text(state) / "bench-translate";
             const auto [sdk_t, int_t] = bench_pair(2, 1, [&] {

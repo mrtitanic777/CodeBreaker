@@ -1,6 +1,6 @@
-// Tests of core16_types.hpp: the records have the defaults the modules rely on, the ordered pointer table keeps the
+// Tests of core/core16_types.hpp: the records have the defaults the modules rely on, the ordered pointer table keeps the
 // decompiler's order, and the abstract Uc can be implemented and driven (a fake machine with flat memory).
-#include "core16_types.hpp"
+#include "core/core16_types.hpp"
 
 #include <map>
 

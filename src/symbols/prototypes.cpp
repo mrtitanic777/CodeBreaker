@@ -12,6 +12,7 @@
 #include <set>
 #include <string_view>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "knowledge/reads.hpp"
@@ -481,7 +482,7 @@ HeaderFolders HeaderFolders::standard(const std::filesystem::path& openwatcom_ro
 
 std::vector<std::filesystem::path> windows_sdk_include() {
     std::vector<std::filesystem::path> kits;
-    if (const auto dir = fs::get_env("WindowsSdkDir"); dir && !dir->empty()) kits.push_back(fs::from_text(*dir));
+    if (const auto dir = env::get("WindowsSdkDir"); dir && !dir->empty()) kits.push_back(fs::from_text(*dir));
     kits.emplace_back("C:/Program Files (x86)/Windows Kits/10");
     // (versions compare as numbers, part by part: 10.0.26100.0 after 10.0.9600.0)
     const auto parts = [](const std::string& v) {

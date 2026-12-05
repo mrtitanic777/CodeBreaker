@@ -1,6 +1,7 @@
 // cb-unity: alone
 // translate/conform_adapters_fsharp.cpp -- the adapters of the programs written as F# (backends/fsharp_l2): C# as it is, C through the rule set c. One program of the
 // suite, written, compiled with the SDK's own fsc.dll and run on the installed runtime.
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "translate/backends/fsharp_build.hpp"
@@ -28,7 +29,7 @@ Outcome cf_run(Job& job, std::span<ir::Node* const> units) {
     const stdfs::path folder = job.work / "fs";
     fs::make_dirs(folder);
     fs::write_text(folder / "Program.fs", files.front().text);
-    if (const auto keep = fs::get_env("CB_FSHARP_KEEP")) fs::write_text(fs::from_text(*keep) / (job.program.id + ".fs"), files.front().text);
+    if (const auto keep = env::get("CB_FSHARP_KEEP")) fs::write_text(fs::from_text(*keep) / (job.program.id + ".fs"), files.front().text);
     if (const auto error = backends::fsharp_l2::build(*sdk, folder / "Program.fs", folder)) return {Verdict::NoCompile, *error};
     const dotnet::RunResult ran = sdk->run(folder / "Program.dll");
     dj::Run run;

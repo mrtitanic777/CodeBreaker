@@ -1,4 +1,4 @@
-#include "analyze/report.hpp"
+#include "engine/analysis/report.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -13,7 +13,7 @@
 #include "analyze/conventions.hpp"
 #include "analyze/dispatch.hpp"
 #include "analyze/globals.hpp"
-#include "analyze/report_internal.hpp"
+#include "engine/analysis/report_internal.hpp"
 #include "analyze/resources.hpp"
 #include "analyze/strings.hpp"
 #include "decompile/conventions.hpp"
@@ -24,7 +24,8 @@
 #include "core/log.hpp"
 #include "core/text.hpp"
 
-namespace cb::analyze::report {
+namespace cb::engine::analysis::report {
+using namespace cb::analyze;  // moved from analyze/ (item 36): its image and address types
 
 namespace {
 
@@ -492,4 +493,4 @@ cli::Command command(const Environment& environment) {
     return c;
 }
 
-}  // namespace cb::analyze::report
+}  // namespace cb::engine::analysis::report

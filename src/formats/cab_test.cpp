@@ -7,6 +7,7 @@
 #include <random>
 
 #include "core/crypto.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/io.hpp"
 #include "core/process.hpp"
@@ -454,7 +455,7 @@ bool expand_works(const std::filesystem::path& cab, const std::filesystem::path&
         std::filesystem::create_directories(dest);
         // Windows' expand (the PATH may find a GNU one first), its paths in the native form: it takes '/' for an option
         const std::filesystem::path expand =
-            std::filesystem::path(fs::get_env("SystemRoot").value_or("C:\\Windows")) / "System32" / "expand.exe";
+            std::filesystem::path(env::get("SystemRoot").value_or("C:\\Windows")) / "System32" / "expand.exe";
         const process::ProcessResult r =
             process::run({.argv = {expand.string(), "-F:*", std::filesystem::path(cab).make_preferred().string(),
                                    std::filesystem::path(dest).make_preferred().string()},

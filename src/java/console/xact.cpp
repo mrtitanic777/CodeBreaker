@@ -6,6 +6,7 @@
 #include <system_error>
 
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/io.hpp"
 #include "core/process.hpp"
@@ -611,7 +612,7 @@ RunResult run_build(const stdfs::path& out_dir, const std::optional<stdfs::path>
     };
 
     process::ProcessSpec base;
-    std::string xedk = fs::get_env("XEDK").value_or("");
+    std::string xedk = env::get("XEDK").value_or("");
     if (sdk_root && xedk.empty()) {
         xedk = fs::to_text(*sdk_root);
         base.env["XEDK"] = xedk;   // only the child sees it

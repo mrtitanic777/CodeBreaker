@@ -70,13 +70,13 @@ CB_TEST("java.projects.choose", [] {
     const auto other = classes_of({"package org.apache;\npublic class Thing { }"});
     CB_CHECK_EQ(set.choose(other), "generic");
     CB_CHECK_EQ(set.choose(mc), "minecraft");                                    // by the program's marks
-    CB_CHECK_EQ(set.choose(other, "", {.edition = "alpha"}), "minecraft");       // by a claimed option
-    CB_CHECK_EQ(set.choose(other, "", {.mc_version = "1.2"}), "minecraft");
+    CB_CHECK_EQ(set.choose(other, "", {{"edition", "alpha"}}), "minecraft");       // by a claimed option
+    CB_CHECK_EQ(set.choose(other, "", {{"mc_version", "1.2"}}), "minecraft");
     CB_CHECK_EQ(set.choose(mc, "generic"), "generic");                           // asked for beats everything
     CB_CHECK_EQ(set.choose(other, "minecraft"), "minecraft");
     CB_CHECK_THROWS_AS(cb::UsageError, (void)set.choose(other, "tetris"));
-    CB_CHECK((pr::ChooseOptions{.edition = "x"}).given() == std::set<std::string, std::less<>>{"edition"});
-    CB_CHECK(pr::ChooseOptions{}.given().empty());
+    CB_CHECK(pr::given({{"edition", "x"}, {"other", ""}}) == std::set<std::string, std::less<>>{"edition"});
+    CB_CHECK(pr::given({}).empty());
 });
 
 CB_TEST("java.projects.for_profile", [] {
@@ -101,13 +101,14 @@ CB_TEST("java.projects.project_lookup", [] {
 
 CB_TEST("java.projects.the_generic_project_does_nothing", [] {
     pr::Project generic;
-    CB_CHECK(!generic.profile_for("", "", {}));
-    CB_CHECK_THROWS_AS(cb::UsageError, (void)generic.profile_for("alpha", "", {}));
-    CB_CHECK_THROWS_AS(cb::UsageError, (void)generic.profile_for("", "1.0", {}));
+    CB_CHECK(!generic.profile_for({}, {}));
+    CB_CHECK(!generic.profile_for({{"edition", ""}}, {}));   // an option with no value is not given
+    CB_CHECK_THROWS_AS(cb::UsageError, (void)generic.profile_for({{"edition", "alpha"}}, {}));
+    CB_CHECK_THROWS_AS(cb::UsageError, (void)generic.profile_for({{"version", "1.0"}}, {}));
     CB_CHECK_EQ(generic.finalize_text("int x;", "xbox360"), "int x;");
     cb::Arena arena;
     const pr::Patched patched = generic.ir_patches(arena, {}, std::nullopt);
-    CB_CHECK(!patched.sound && !patched.applet && !patched.render);
+    CB_CHECK(!patched.detail.has_value());
     int said = 0;
     generic.after_emit("out", std::nullopt, patched, [&](std::string_view) { ++said; });
     generic.after_construction("out", std::nullopt, [&](std::string_view) { ++said; });

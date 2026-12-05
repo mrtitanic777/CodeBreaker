@@ -33,7 +33,7 @@
 
 #include "core/bytes.hpp"
 #include "core/ordered_map.hpp"
-#include "core16_types.hpp"
+#include "core/core16_types.hpp"
 #include "emulate/symbolic.hpp"
 
 namespace cb::emulate::pcode {

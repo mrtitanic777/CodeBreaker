@@ -22,6 +22,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
@@ -550,7 +551,7 @@ Json load_file(const std::string& name) {
 }
 
 void report(const char* name, const Spent& spent) {
-    if (!cb::fs::get_env("CB_P5_TIMING"))
+    if (!cb::env::flag("CB_P5_TIMING"))
         return;
     double total = 0;
     for (const auto& [what, s] : spent.seconds) {

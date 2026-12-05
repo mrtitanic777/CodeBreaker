@@ -8,6 +8,7 @@
 #include <thread>
 #include <vector>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/file_lock.hpp"
@@ -69,7 +70,7 @@ std::uint64_t cpu_ticks_idle_and_total(std::uint64_t& total) {
 }  // namespace
 
 double min_free_gb(const Limits& limits) {
-    if (auto env = fs::get_env("CB_MIN_FREE_GB")) {
+    if (auto env = env::get("CB_MIN_FREE_GB")) {
         double v = 0;
         const auto [end, ec] = std::from_chars(env->data(), env->data() + env->size(), v);
         if (ec == std::errc() && end == env->data() + env->size()) return v;

@@ -22,6 +22,9 @@
 #include <vector>
 
 #include "java/profiles/package.hpp"
+#include "java/projects/minecraft/applet_ping.hpp"
+#include "java/projects/minecraft/render_fix.hpp"
+#include "java/projects/minecraft/sound_fix.hpp"
 #include "java/projects/package.hpp"
 
 namespace cb::java::projects::minecraft {
@@ -33,6 +36,15 @@ inline constexpr std::string_view kDefaultProfile = "minecraft_xbox360";
 // Tessellator as a HIGH heavy type: it holds an MB-scale vertex buffer, so a by-value copy of it is a high finding.
 void register_profiles(java::profiles::ProfileSet& set);
 
+// What the IR fixes did: the reports of the ones that ran. Carried by `Patched::detail` from ir_patches to after_emit.
+struct Fixes {
+    std::optional<sound_fix::Report> sound;
+    std::optional<applet_ping::Report> applet;
+    std::optional<render_fix::Report> render;
+};
+// The fixes a `Patched` of this project holds; none (all empty) for a `Patched` that is not this project's.
+const Fixes& fixes_of(const Patched& patched);
+
 class Minecraft : public Project {
 public:
     // `reference_dir`: the Alpha reference platform layer the coverage report compares against; empty or absent on disk
@@ -41,8 +53,8 @@ public:
 
     // The era profile for the edition, the version id or the classes' marks; the default profile when none decides.
     // UsageError for an edition that names no era.
-    std::optional<std::string> profile_for(std::string_view edition, std::string_view mc_version,
-                                           std::span<const ir::JClass> classes) const override;
+    // Options: "edition" (a short era name or a profile name) and "mc_version" (the version id the source was decompiled from).
+    std::optional<std::string> profile_for(const ProjectOptions& options, std::span<const ir::JClass> classes) const override;
     // The sound, applet and render fixes on the Xbox 360 target; nothing for any other.
     Patched ir_patches(Arena& arena, const std::vector<translate::ir::Node*>& units, std::optional<std::string_view> platform) override;
     // Xbox 360: the GL pick becomes a ray cast.

@@ -7,8 +7,8 @@
 #include "analyze/conventions.hpp"
 #include "analyze/dispatch.hpp"
 #include "analyze/globals.hpp"
-#include "analyze/observe.hpp"
-#include "analyze/report_internal.hpp"
+#include "engine/analysis/observe.hpp"
+#include "engine/analysis/report_internal.hpp"
 #include "analyze/resources.hpp"
 #include "analyze/strings.hpp"
 #include "analyze/structures.hpp"
@@ -17,7 +17,8 @@
 #include "formats/pe.hpp"
 #include "knowledge/value.hpp"
 
-namespace cb::analyze::report::detail {
+namespace cb::engine::analysis::report::detail {
+using namespace cb::analyze;  // moved from analyze/ (item 36): its image and address types
 
 using knowledge::Value;
 
@@ -272,4 +273,4 @@ std::map<std::string, std::set<std::variant<std::int64_t, std::string>>> carried
     return out;
 }
 
-}  // namespace cb::analyze::report::detail
+}  // namespace cb::engine::analysis::report::detail

@@ -10,19 +10,19 @@
 
 #include "base/config.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/http.hpp"
 #include "core/log.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
-#include "java/jar.hpp"
+#include "java/projects/contribution.hpp"
 #include "java/analyze.hpp"
 #include "java/assembly.hpp"
 #include "java/console/assets.hpp"
 #include "java/console/platform_config.hpp"
 #include "java/console/project_layout.hpp"
-#include "java/console/mc_workspace.hpp"
 #include "java/console/project_scan.hpp"
 #include "java/console/sdk.hpp"
 #include "java/console/vcxproj.hpp"
@@ -37,15 +37,6 @@
 #include "formats/pe.hpp"
 #include "java/probe.hpp"
 #include "java/production.hpp"
-#include "java/projects/minecraft/achievements.hpp"
-#include "java/projects/minecraft/applet_ping.hpp"
-#include "java/projects/minecraft/content.hpp"
-#include "java/projects/minecraft/controller_nav.hpp"
-#include "java/projects/minecraft/edition.hpp"
-#include "java/projects/minecraft/keybind_mark.hpp"
-#include "java/projects/minecraft/render_fix.hpp"
-#include "java/projects/minecraft/sound_fix.hpp"
-#include "java/projects/minecraft/ui_mark.hpp"
 #include "java/report.hpp"
 #include "java/scaffold.hpp"
 #include "java/signatures.hpp"
@@ -57,7 +48,6 @@ namespace {
 
 namespace stdfs = std::filesystem;
 namespace console = cb::java::console;
-namespace mc = cb::java::projects::minecraft;
 
 constexpr int kOk = 0, kProblem = 1, kUsage = 2, kGate = 3, kDecompile = 4;
 
@@ -77,10 +67,13 @@ std::string jt_bool(bool b) { return b ? "True" : "False"; }
 // One run of a tool: the checkout's configuration, the lane's folder, and the transpiler assembled over it the first time a tool asks for it.
 class Context {
 public:
-    explicit Context(Environment env) : env_(std::move(env)), data_(env_.config.checkout_root() / "config" / "java") {}
+    explicit Context(Environment env)
+        : env_(std::move(env)), data_(env_.config.checkout_root() / "config" / "java"), projects_(projects::builtin_contribution(data_)) {}
 
     const cb::config::Config& config() const { return env_.config; }
     const JavaData& data() const { return data_; }
+    // What the projects of this build add to the command: their source makers, their sounds, their kinds of input for `port`.
+    const projects::Contribution& projects() const { return projects_; }
 
     // The transpiler. Its front end finds the JDK and the libraries when it runs.
     assembly::Assembly& assembly() {
@@ -91,13 +84,6 @@ public:
     }
     profiles::ProfileSet& profiles() { return assembly().services().profiles; }
 
-    // The settings as the decompiler and the console tools take them.
-    java::jar::Settings jar_settings() const {
-        java::jar::Settings s;
-        s.gl_constants = data().path({"projects", "minecraft", "gl_constants.json"});
-        s.java = config().path("java").value_or(stdfs::path{});
-        return s;
-    }
     console::sdk::SdkHints sdk_hints(std::string_view platform, const std::optional<std::string>& override_root) const {
         console::sdk::SdkHints hints;
         if (override_root) hints.override_root = fs::from_text(*override_root);
@@ -113,12 +99,13 @@ public:
 
     // The JDK: the java the decompiler finds, and javac beside it (else on PATH); the libraries the game is attributed against.
     frontend::DumpTools dump_tools() { return production::dump_tools(config(), data_, libraries_); }
-    // The program's own library jars (a Minecraft workspace's), for the front end's classpath: set before the transpiler is first asked for.
+    // The program's own library jars (a game workspace's), for the front end's classpath: set before the transpiler is first asked for.
     void use_libraries(std::vector<stdfs::path> libraries) { libraries_ = std::move(libraries); }
 
 private:
     Environment env_;
     JavaData data_;
+    projects::Contribution projects_;
     std::unique_ptr<assembly::Assembly> assembly_;
     std::vector<stdfs::path> libraries_;
 };
@@ -131,12 +118,23 @@ std::optional<std::string> opt_value(const cli::Args& a, std::string_view name) 
     return v;
 }
 
-// The edition's profile, made the active one for the length of a standalone command (signatures, vcxproj); the previous one comes back after.
+// The project options a tool's command line gave: each option a project added to the tool, under the name of the project option it sets.
+projects::ProjectOptions project_options_of(const projects::Contribution& contribution, std::string_view tool, const cli::Args& a) {
+    projects::ProjectOptions out;
+    for (const run::ToolOption& o : contribution.options) {
+        if (o.tool != tool || o.key.empty()) continue;
+        if (const auto v = opt_value(a, o.option.name)) out[o.key] = *v;
+    }
+    return out;
+}
+
+// The profile a project option names (the edition), made the active one for the length of a standalone command (signatures, vcxproj); the previous
+// one comes back after.
 class ProfileScope {
 public:
-    ProfileScope(profiles::ProfileSet& set, const std::optional<std::string>& edition) : set_(set) {
-        if (!edition) return;
-        const std::optional<std::string> name = mc::edition::resolve(*edition);
+    ProfileScope(profiles::ProfileSet& set, const projects::Contribution& contribution, std::string_view tool, const cli::Args& a) : set_(set) {
+        if (!contribution.profile_of) return;
+        const std::optional<std::string> name = contribution.profile_of(project_options_of(contribution, tool, a));
         if (name && *name != set_.active_name()) {
             previous_ = set_.active_name();
             set_.use(*name);
@@ -161,13 +159,9 @@ console::vcxproj::FilterRules rules_of(const profiles::Profile& profile) {
 
 // ---- the tools --------------------------------------------------------------------------------------------------------------
 
-// What the game plays, as XACT asks for it: the sound events and step-sound families its source mentions.
-console::xact::SoundDemand demand_of(const stdfs::path& java_dir) {
-    const mc::content::Assets assets = mc::content::scan_assets(java_dir);
-    console::xact::SoundDemand demand;
-    for (const auto& [event, users] : assets.sounds) demand.sounds.push_back(event);
-    for (const auto& [family, users] : assets.step_sounds) demand.step_sounds.push_back(family);
-    return demand;
+// What the program plays, as XACT asks for it: the project's answer (nothing for a program no project knows).
+console::xact::SoundDemand demand_of(const ContextP& ctx, const stdfs::path& java_dir) {
+    return ctx->projects().sound_demand ? ctx->projects().sound_demand(java_dir) : console::xact::SoundDemand{};
 }
 
 int xact_tool(const ContextP& ctx, const cli::Args& a) {
@@ -196,14 +190,14 @@ int xact_tool(const ContextP& ctx, const cli::Args& a) {
             if (const auto info = console::sdk::detect("xbox360", ctx->sdk_hints("xbox360", std::nullopt))) options.sdk_root = info->root();
         }
         options.log = [](std::string_view line) { jt_out(line); };
-        const xact::BuildResult built = xact::build(demand_of(fs::from_text(first)), fs::from_text(*second), options);
+        const xact::BuildResult built = xact::build(demand_of(ctx, fs::from_text(first)), fs::from_text(*second), options);
         jt_out(std::format("Wrote {} ({} cues) + build_banks.bat + convert_audio.bat to {}", jt_native(built.xap), built.cues.size(), *second));
         if (!options.autorun)
             jt_out("Next: run convert_audio.bat (ffmpeg ogg->wav) then build_banks.bat (XDK XACTBLD) -- or pass --run to autorun both now.");
         return kOk;
     }
     if (action == "coverage") {
-        const xact::CueCoverage cov = xact::cue_coverage(demand_of(fs::from_text(first)), xact::read_xsb(fs::from_text(*second)));
+        const xact::CueCoverage cov = xact::cue_coverage(demand_of(ctx, fs::from_text(first)), xact::read_xsb(fs::from_text(*second)));
         jt_out(std::format("needed={}  authored={}  MISSING={}  unused={}", cov.needed.size(), cov.authored.size(), cov.missing.size(), cov.unused.size()));
         for (const std::string& cue : cov.missing) {
             const auto& events = cov.needed.at(cue);
@@ -215,7 +209,7 @@ int xact_tool(const ContextP& ctx, const cli::Args& a) {
     }
     // match: a = java_dir, b = resources_dir; optional out dir c
     const stdfs::path out = third ? fs::from_text(*third) : stdfs::path(".");
-    const xact::Match m = xact::match_sources(demand_of(fs::from_text(first)), fs::from_text(*second));
+    const xact::Match m = xact::match_sources(demand_of(ctx, fs::from_text(first)), fs::from_text(*second));
     const stdfs::path bat = xact::write_ffmpeg_script(m, out, fs::from_text(*second));
     jt_out(std::format("matched={}  MISSING={}  (index keys={})", m.matched.size(), m.missing.size(), m.index_keys));
     for (const auto& [cue, events] : m.missing) {
@@ -224,126 +218,6 @@ int xact_tool(const ContextP& ctx, const cli::Args& a) {
         jt_out(std::format("  no source ogg: {}  <- {}", cue, some));
     }
     jt_out(std::format("Wrote {} (ffmpeg .ogg->.wav per matched cue).", jt_native(bat)));
-    return kOk;
-}
-
-int achievements_tool(const cli::Args& a) {
-    namespace ach = mc::achievements;
-    const stdfs::path code_dir = fs::from_text(a.required("code_dir"));
-    std::error_code ec;
-    if (!stdfs::is_directory(code_dir, ec)) {
-        jt_err("ERROR: not a directory: " + a.required("code_dir"));
-        return kUsage;
-    }
-    ach::RunOptions options;
-    options.tier = ach::parse_tier(a.value_or("profile", "retail")).value_or(ach::Tier::Retail);
-    options.delivery = a.value_or("delivery", "online");
-    if (const auto lang = opt_value(a, "lang")) options.lang_file = fs::from_text(*lang);
-    if (const auto title = opt_value(a, "title-id")) options.title_id = *title;
-    if (const auto content = opt_value(a, "content-dir")) options.content_dir = fs::from_text(*content);
-    const ach::RunResult res = ach::run(code_dir, fs::from_text(a.required("out_dir")), options);
-    const ach::Mapping& m = res.mapping;
-    jt_out(std::format("Found {} achievement(s) -> {} profile, {} gamerscore (limit {})", res.count, ach::tier_name(m.tier), m.total_score, m.limit));
-    for (const std::string& w : m.warnings) jt_out("  WARNING: " + w);
-    jt_out(std::format("  icons: {} auto-wired, {} need manual art{}", res.icons.wired.size(), res.icons.unresolved.size(),
-                       res.content_dir ? "   (atlases: " + jt_native(*res.content_dir) + ")" : std::string()));
-    for (std::size_t i = 0; i < res.icons.unresolved.size() && i < 6; ++i)   // WHY, not just a count -- a silent 0 hid this
-        jt_out(std::format("    - {}: {}", res.icons.unresolved[i].key, res.icons.unresolved[i].reason));
-    if (res.icons.unresolved.size() > 6) jt_out(std::format("    - ... and {} more (see ACHIEVEMENTS.md)", res.icons.unresolved.size() - 6));
-    jt_out(std::format("  title id: 0x{}{}", res.title_id, res.title_suggested ? " (suggested -- verify no collision)" : ""));
-    jt_out("  report: " + jt_native(res.report));
-    std::string code;
-    for (const stdfs::path& p : res.code) code += (code.empty() ? "" : ", ") + jt_native(p.filename());
-    jt_out(std::format("  xlast:  {}   code: {}", jt_native(res.xlast), code));
-    return kOk;
-}
-
-int ui_mark_tool(const cli::Args& a) {
-    const stdfs::path dir = fs::from_text(a.required("dir"));
-    std::error_code ec;
-    if (!stdfs::is_directory(dir, ec)) {
-        jt_err("ERROR: not a directory: " + a.required("dir"));
-        return kUsage;
-    }
-    std::vector<std::string> extra;
-    const std::string extra_list = a.value_or("extra", "");
-    for (const std::string_view name : text::split(extra_list, ',')) {
-        const std::string_view trimmed = text::trim(name);
-        if (!trimmed.empty()) extra.emplace_back(trimmed);
-    }
-    const bool dry = a.flag("dry-run");
-    const mc::ui_mark::Result res = mc::ui_mark::run(dir, dry, extra);
-    std::size_t total = 0;
-    for (const auto& [cls, marks] : res.marked) total += marks.size();
-    jt_out(std::format("UI classes: {}   methods {}: {}   (already-marked skipped: {})", res.classes.size(), dry ? "that would be marked" : "marked", total, res.skipped));
-    if (dry) {
-        std::size_t shown = 0;
-        for (const auto& [cls, marks] : res.marked) {
-            if (shown++ >= 20) break;
-            jt_out(std::format("  {} ({})", cls, marks.size()));
-        }
-    } else if (res.index) {
-        jt_out("  index: " + jt_native(*res.index));
-    }
-    return kOk;
-}
-
-int keybind_mark_tool(const cli::Args& a) {
-    const stdfs::path dir = fs::from_text(a.required("dir"));
-    std::error_code ec;
-    if (!stdfs::is_directory(dir, ec)) {
-        jt_err("ERROR: not a directory: " + a.required("dir"));
-        return kUsage;
-    }
-    const bool dry = a.flag("dry-run");
-    const mc::keybind_mark::Result res = mc::keybind_mark::run(dir, dry);
-    jt_out(std::format("keyboard key-press sites {}: {}   (already-marked skipped: {})", dry ? "that would be tagged" : "tagged", res.sites.size(), res.skipped));
-    if (!dry && res.index) jt_out("  index: " + jt_native(*res.index));
-    return kOk;
-}
-
-int sound_fix_tool(const cli::Args& a) {
-    const mc::sound_fix::Report r = mc::sound_fix::run(fs::from_text(a.required("out_dir")));
-    if (r.sites == 0) jt_out("No sound guard sites to rewrite (already applied, or none present).");
-    for (const auto& f : r.files) jt_out(std::format("  {:<22} -> {} SFX + {} music site(s) routed to the XACT bridge", f.file, f.sfx, f.music));
-    if (r.sites != 0) jt_out(std::format("Sound bypass applied: {} site(s) across {} file(s).", r.sites, r.files.size()));
-    if (!r.stranded.empty()) {
-        jt_out(std::format("WARNING: soundPoolSounds null-guard survived in: {} (guard shape changed; update the sound fix).", text::join(r.stranded, ", ")));
-        return kProblem;
-    }
-    return kOk;
-}
-
-int controller_nav_tool(const cli::Args& a) {
-    const mc::controller_nav::Result r = mc::controller_nav::run(fs::from_text(a.required("out_dir")));
-    jt_out(std::format("controller menu nav: GuiScreen.h={} GuiScreen.cpp={} call-site={}", jt_bool(r.guiscreen_h), jt_bool(r.guiscreen_cpp), jt_bool(r.callsite)));
-    if (!r.missing.empty()) {
-        jt_out("WARNING: anchor(s) not found -> menus may be un-navigable: " + text::join(r.missing, "; "));
-        return kProblem;
-    }
-    return kOk;
-}
-
-int render_fix_tool(const cli::Args& a) {
-    const mc::render_fix::Report r = mc::render_fix::run(fs::from_text(a.required("out_dir")));
-    jt_out(std::format("render-fix: updateRenderers budget={} site(s), hurt-camera NaN guard={} site(s)", r.update, r.hurt));
-    if (!r.stranded.empty()) {
-        jt_out(std::format("WARNING: a render-fix trigger survived in: {} (shape changed; update the render fix). The first in-game frame may hang on \"Spawning\" or render invisible.",
-                           text::join(r.stranded, "; ")));
-        return kProblem;
-    }
-    return kOk;
-}
-
-int applet_ping_tool(const cli::Args& a) {
-    const mc::applet_ping::Report r = mc::applet_ping::run(fs::from_text(a.required("out_dir")));
-    if (r.sites == 0) jt_out("No applet ping sites to rewrite (already applied, or none present).");
-    for (const auto& f : r.files) jt_out(std::format("  {:<22} -> {} applet ping site(s) neutralized", f.file, f.sites));
-    if (r.sites != 0) jt_out(std::format("Applet ping removed: {} site(s) across {} file(s).", r.sites, r.files.size()));
-    if (!r.stranded.empty()) {
-        jt_out(std::format("WARNING: a getDocumentBase()->openStream() try survived in: {} (shape changed; update the applet-ping fix).", text::join(r.stranded, ", ")));
-        return kProblem;
-    }
     return kOk;
 }
 
@@ -502,7 +376,7 @@ int signatures_tool(const ContextP& ctx, const cli::Args& a) {
         return kUsage;
     }
     profiles::ProfileSet& profiles = ctx->profiles();
-    const ProfileScope scope(profiles, opt_value(a, "edition"));
+    const ProfileScope scope(profiles, ctx->projects(), "signatures", a);
     const signatures::Codebase code = signatures::load(java_dir);
     corpus::ResolverInputs inputs;
     const types::TypeResolver resolver = corpus::build_resolver(code.classes, inputs);
@@ -533,7 +407,7 @@ int worklist_tool(const ContextP& ctx, const cli::Args& a) {
 
 int vcxproj_tool(const ContextP& ctx, const cli::Args& a) {
     profiles::ProfileSet& profiles = ctx->profiles();
-    const ProfileScope scope(profiles, opt_value(a, "edition"));
+    const ProfileScope scope(profiles, ctx->projects(), "vcxproj", a);
     const stdfs::path proj = opt_value(a, "proj") ? fs::from_text(*opt_value(a, "proj")) : stdfs::current_path();   // the folder the command is run in
     jt_out(console::vcxproj::run(proj, rules_of(profiles.active())).summary());
     return kOk;
@@ -600,21 +474,6 @@ int fernflower_tool(const cli::Args& a) {
     return kOk;
 }
 
-int decompile_tool(const ContextP& ctx, const cli::Args& a) {
-    java::jar::DecompileOptions options;
-    options.settings = ctx->jar_settings();
-    options.on_output = [](std::string_view line) { jt_out("  " + std::string(line)); };
-    try {
-        const stdfs::path src = java::jar::decompile(a.required("version"), fs::from_text(a.required("workspace")), options);
-        jt_out(std::format("Decompiled Minecraft {} -> {}", a.required("version"), jt_native(src)));
-        jt_out(std::format("  feed it to: codebreaker java convert \"{}\" <out_dir>", jt_native(src)));
-    } catch (const java::jar::DecompileError& e) {
-        jt_err(std::format("ERROR: {}", e.what()));
-        return kDecompile;
-    }
-    return kOk;
-}
-
 // The steps of `convert --project`: the platform config, then the Visual Studio project. Each is best effort -- a missing SDK is reported, never
 // fatal to the conversion.
 void project_steps(const ContextP& ctx, const stdfs::path& out_dir, const std::string& platform, const std::optional<std::string>& sdk) {
@@ -662,28 +521,27 @@ int convert_tool(const ContextP& ctx, const cli::Args& a) {
     std::optional<std::string> java_arg = opt_value(a, "java_dir"), out_arg = opt_value(a, "out_dir");
     stdfs::path java_dir = java_arg ? fs::from_text(*java_arg) : stdfs::path{};
     stdfs::path out_dir = out_arg ? fs::from_text(*out_arg) : stdfs::path{};
-    const std::optional<std::string> mc_version = opt_value(a, "mc-version");
-    if (mc_version) {
-        // `convert --mc-version <id> <out_dir>`: the single positional is the output dir.
+    const projects::ProjectOptions given_options = project_options_of(ctx->projects(), "convert", a);
+    // an option a project makes the source from (`--mc-version ID`): the single positional is then the output dir.
+    const projects::SourceMaker* maker = ctx->projects().source ? &*ctx->projects().source : nullptr;
+    if (maker && given_options.contains(maker->option)) {
+        const std::string& id = given_options.at(maker->option);
         if (!out_arg) out_dir = java_dir;
         if (out_dir.empty()) {
-            jt_err("ERROR: output directory required, e.g. `convert --mc-version a1.2.6 out/`");
+            jt_err(std::format("ERROR: output directory required, e.g. `convert --{} {} out/`", text::replace_all(maker->option, "_", "-"), id));
             return kUsage;
         }
-        const stdfs::path workspace = opt_value(a, "mc-workspace") ? fs::from_text(*opt_value(a, "mc-workspace")) : out_dir / "_decompiled";
-        jt_out(std::format("Decompiling Minecraft {} (CodeBreaker's own preparation and Fernflower)...", *mc_version));
-        java::jar::DecompileOptions options;
-        options.settings = ctx->jar_settings();
-        options.on_output = [](std::string_view line) { jt_out("  " + std::string(line)); };
+        const stdfs::path workspace = opt_value(a, maker->workspace_option) ? fs::from_text(*opt_value(a, maker->workspace_option)) : out_dir / "_decompiled";
+        jt_out(maker->announce(id));
         try {
-            java_dir = java::jar::decompile(*mc_version, workspace, options);
-        } catch (const java::jar::DecompileError& e) {
+            java_dir = maker->make(id, workspace, [](std::string_view line) { jt_out("  " + std::string(line)); });
+        } catch (const projects::SourceError& e) {
             jt_err(std::format("ERROR (decompile): {}", e.what()));
             return kDecompile;
         }
     }
     if (java_dir.empty() || out_dir.empty()) {
-        jt_err("ERROR: usage: convert <java_dir> <out_dir>   (or: convert --mc-version <id> <out_dir>)");
+        jt_err("ERROR: usage: convert <java_dir> <out_dir>" + (maker ? "   (or: convert --" + text::replace_all(maker->option, "_", "-") + " <id> <out_dir>)" : std::string()));
         return kUsage;
     }
     std::error_code ec;
@@ -698,8 +556,7 @@ int convert_tool(const ContextP& ctx, const cli::Args& a) {
     options.platform_refs = a.flag("platform-refs") || project;
     if (const auto sdk = opt_value(a, "sdk")) options.sdk_override = fs::from_text(*sdk);
     if (const std::string configured = ctx->config().text("xbox360_sdk"); !configured.empty()) options.sdk_configured = fs::from_text(configured);
-    options.edition = opt_value(a, "edition").value_or("");
-    options.mc_version = mc_version.value_or("");
+    options.project_options = given_options;
     if (const auto overlays = ctx->config().path("java_overlays")) options.overlays_root = *overlays;
     transpile::Summary s;
     try {
@@ -748,7 +605,7 @@ std::optional<stdfs::path> port_mingw_prefix(const stdfs::path& build_dir) {
 // on PATH, else msys2's own mingw32. Its g++ says what it builds for (-dumpmachine: i686-w64-mingw32). nullopt: none here.
 std::optional<stdfs::path> port_mingw32_prefix() {
     std::vector<stdfs::path> candidates;
-    const std::string path = fs::get_env("PATH").value_or("");
+    const std::string path = env::get("PATH").value_or("");
     for (std::string_view dir : text::split(path, ';')) {
         const stdfs::path bin = fs::from_text(std::string(text::trim(dir)));
         if (text::lower(fs::to_text(bin.filename())) == "bin") candidates.push_back(bin.parent_path());
@@ -787,14 +644,10 @@ int port_tool(const ContextP& ctx, const cli::Args& a) {
     const bool want_build = !a.flag("no-build");
     jt_out(std::format("{} -> C++ for {}", jt_native(p.input), port::platform_title(*platform)));
     jt_out(std::format("  input: {}", port::kind_title(p.kind)));
-    if (p.kind == port::SourceKind::MinecraftWorkspace) {
-        jt_out(std::format("  workspace: {} (Minecraft {})", jt_native(*p.workspace), p.mc_version.empty() ? "?" : p.mc_version));
-        jt_out(std::format("  source: {} ({} .java file(s))", jt_native(*p.java_src), p.java_files));
-        if (p.jar) jt_out("  jar: " + jt_native(*p.jar));
-        jt_out(std::format("  libraries: {} jar(s)", p.libraries.size()));
-        jt_out("  entry: " + (p.entry_class.empty() ? std::string("(none found)") : p.entry_class));
-        ctx->use_libraries(p.libraries);
+    if (ctx->projects().port.describe) {
+        for (const std::string& line : ctx->projects().port.describe(p)) jt_out(line);
     }
+    ctx->use_libraries(p.libraries);
     for (std::size_t i = 0; i < p.steps.size(); ++i) jt_out(std::format("  {}. {}", i + 1, p.steps[i]));
     // Each step's share of the bar is what it takes, not an equal slice: the build is most of a run, then a decompile, then the conversion.
     // A step that reports its own progress (the build's "[ 42%]") moves the bar inside its share.
@@ -825,34 +678,23 @@ int port_tool(const ContextP& ctx, const cli::Args& a) {
         java_dir = p.root / "_source";
         jt_out(std::format("  {} .java file(s) -> {}", port::extract_java_sources(p.input, java_dir), jt_native(java_dir)));
     } else if (java_dir.empty()) {
-        begin("Decompiling Minecraft " + p.mc_version);
-        java::jar::DecompileOptions options;
-        options.settings = ctx->jar_settings();
-        options.on_output = [](std::string_view line) { jt_out("  " + std::string(line)); };
+        const projects::SourceMaker* maker = ctx->projects().source ? &*ctx->projects().source : nullptr;
+        if (!maker) {
+            jt_err("ERROR: no project of this build makes the Java source of this input");
+            return kUsage;
+        }
+        begin(maker->step_title(p.mc_version));
         try {
-            java_dir = java::jar::decompile(p.mc_version, p.root / "_decompiled", options);
-        } catch (const java::jar::DecompileError& e) {
+            java_dir = maker->make(p.mc_version, p.root / "_decompiled", [](std::string_view line) { jt_out("  " + std::string(line)); });
+        } catch (const projects::SourceError& e) {
             jt_err(std::format("ERROR (decompile): {}", e.what()));
             return kDecompile;
         }
     }
 
-    // 1b. The original tooling's mapping slips: a field mapped on a class that only inherits it leaves references the source does not declare. The
-    // conversion reads a repaired copy (the workspace is left as it is).
-    if (p.kind == port::SourceKind::MinecraftWorkspace && p.workspace) {
-        const std::vector<console::mc_workspace::FieldRepair> repairs =
-            console::mc_workspace::find_field_repairs(*p.workspace / "conf" / "mappings.tiny", java_dir,
-                                                  fs::to_text(java_dir).find("minecraft_server") != std::string::npos ? "server" : "client");
-        if (!repairs.empty()) {
-            for (const auto& r : repairs)
-                jt_out(std::format("  mapping fix: {}.{} is {}.{} (the field is declared there)", r.owner, r.named, r.holder, r.declared));
-            const stdfs::path repaired = p.root / "_source";
-            std::error_code ec;
-            stdfs::remove_all(repaired, ec);
-            const std::size_t files = console::mc_workspace::write_repaired_source(java_dir, repaired, repairs);
-            jt_out(std::format("  {} file(s) repaired -> {}", files, jt_native(repaired)));
-            java_dir = repaired;
-        }
+    // 1b. What the program's own kind of input needs before it is converted (a repaired copy the conversion reads, the input left as it is).
+    if (ctx->projects().port.repair_source) {
+        java_dir = ctx->projects().port.repair_source(p, java_dir, [](std::string_view line) { jt_out(line); });
     }
 
     // 2. convert
@@ -865,7 +707,7 @@ int port_tool(const ContextP& ctx, const cli::Args& a) {
     if (!xbox) jt_out(std::format("  graphics: {}", transpile::graphics_api_name(options.graphics)));
     if (const std::string configured = ctx->config().text("xbox360_sdk"); !configured.empty()) options.sdk_configured = fs::from_text(configured);
     if (const auto overlays = ctx->config().path("java_overlays")) options.overlays_root = *overlays;
-    options.mc_version = p.mc_version;
+    if (ctx->projects().source && !p.mc_version.empty()) options.project_options[ctx->projects().source->option] = p.mc_version;
     transpile::Summary s;
     try {
         s = ctx->assembly().convert(java_dir, p.project, options);
@@ -890,23 +732,7 @@ int port_tool(const ContextP& ctx, const cli::Args& a) {
         as.normalize_png = xbox;
         const console::assets::RunResult res = console::assets::run(*p.jar, p.project / "Content", as);
         jt_out(std::format("  {} asset(s) -> {}", res.written.size(), jt_native(p.project / "Content")));
-        // a Minecraft workspace's downloaded sounds and music (game/assets, by its index) as the minecraft.net/resources/ tree the game
-        // asks for: the PC network layer serves it from Content/resources (Network.cpp)
-        if (p.kind == port::SourceKind::MinecraftWorkspace) {
-            if (const std::optional<console::mc_workspace::Workspace> ws = console::mc_workspace::find(p.input)) {
-                // what the workspace never downloaded (Indev's music: the original tool's launcher fetches it from the address the index names) is
-                // fetched the same way, checked against the index's hash, and kept in the workspace so it is fetched once
-                const console::mc_workspace::Fetch fetch = [](const std::string& url) {
-                    const Bytes body = http::get(url);
-                    return std::string(body.begin(), body.end());
-                };
-                const console::mc_workspace::ResourceCopy rc = console::mc_workspace::copy_resources(*ws, p.project / "Content" / "resources", fetch);
-                for (const std::string& f : rc.failed) jt_out("  not fetched: " + f);
-                jt_out(std::format("  {} sound and music file(s) -> {}{}{}", rc.copied, jt_native(p.project / "Content" / "resources"),
-                                   rc.fetched > 0 ? std::format("  ({} fetched into the workspace first)", rc.fetched) : std::string(),
-                                   rc.missing > 0 ? std::format("  ({} still missing: they stay silent)", rc.missing) : std::string()));
-            }
-        }
+        if (ctx->projects().port.copy_resources) ctx->projects().port.copy_resources(p, p.project, [](std::string_view line) { jt_out(line); });
     }
 
     int code = kOk;
@@ -923,7 +749,7 @@ int port_tool(const ContextP& ctx, const cli::Args& a) {
                     xo.autorun = true;
                 }
                 xo.log = [](std::string_view line) { jt_out("  " + std::string(line)); };
-                const console::xact::BuildResult built = console::xact::build(demand_of(java_dir), p.project / "Content" / "Audio", xo);
+                const console::xact::BuildResult built = console::xact::build(demand_of(ctx, java_dir), p.project / "Content" / "Audio", xo);
                 jt_out(std::format("  {} cue(s) -> {}{}", built.cues.size(), jt_native(built.xap.parent_path()),
                                    xo.autorun ? "" : "  (no Xbox 360 SDK: the bank scripts are written, not run)"));
             } catch (const std::exception& e) {
@@ -933,10 +759,7 @@ int port_tool(const ContextP& ctx, const cli::Args& a) {
         // 6. achievements
         begin("Mapping the achievements");
         try {
-            mc::achievements::RunOptions ao;
-            ao.lang_file = p.lang;
-            const mc::achievements::RunResult res = mc::achievements::run(p.project, p.project, ao);
-            jt_out(std::format("  {} achievement(s), title id 0x{}", res.count, res.title_id));
+            if (ctx->projects().port.map_achievements) jt_out("  " + ctx->projects().port.map_achievements(p));
         } catch (const std::exception& e) {
             jt_out(std::format("  achievements skipped: {}", e.what()));
         }
@@ -1003,7 +826,7 @@ std::vector<std::string> pc_copy_runtime(const stdfs::path& exe, const stdfs::pa
     std::vector<stdfs::path> todo = {exe};
     std::error_code ec;
     // (a 32-bit program's system DLLs are SysWOW64's on a 64-bit Windows)
-    const stdfs::path windows = fs::from_text(fs::get_env("SystemRoot").value_or("C:\\Windows"));
+    const stdfs::path windows = fs::from_text(env::get("SystemRoot").value_or("C:\\Windows"));
     const stdfs::path system = program32 && stdfs::is_directory(windows / "SysWOW64", ec) ? windows / "SysWOW64" : windows / "System32";
     while (!todo.empty()) {
         const stdfs::path file = todo.back();
@@ -1118,7 +941,7 @@ PcBuild build_pc_project(const stdfs::path& project, bool quiet, const std::func
         mingw_bin = bin;
         line_out(std::format("a 32-bit program: building with the 32-bit MinGW-w64 ({})", jt_native(*mingw32)));
         built_dir = project / "build-mingw32";
-        const std::map<std::string, std::string> env{{"PATH", jt_native(bin) + ";" + fs::get_env("PATH").value_or("")}};
+        const std::map<std::string, std::string> env{{"PATH", jt_native(bin) + ";" + env::get("PATH").value_or("")}};
         r = run({.argv = {jt_cmake(), "-S", jt_native(project), "-B", jt_native(built_dir), "-G", "MinGW Makefiles",
                           "-DCMAKE_C_COMPILER=" + jt_native(bin / "gcc.exe"), "-DCMAKE_CXX_COMPILER=" + jt_native(bin / "g++.exe"),
                           "-DCMAKE_MAKE_PROGRAM=" + jt_native(bin / "mingw32-make.exe"), "-DCMAKE_PREFIX_PATH=" + jt_native(*mingw32),
@@ -1147,7 +970,7 @@ PcBuild build_pc_project(const stdfs::path& project, bool quiet, const std::func
                 stdfs::remove(built_dir / "CMakeCache.txt", ec);
                 stdfs::remove_all(built_dir / "CMakeFiles", ec);
             }
-            const std::map<std::string, std::string> env{{"PATH", jt_native(bin) + ";" + fs::get_env("PATH").value_or("")}};
+            const std::map<std::string, std::string> env{{"PATH", jt_native(bin) + ";" + env::get("PATH").value_or("")}};
             r = run({.argv = {jt_cmake(), "-S", jt_native(project), "-B", jt_native(built_dir), "-G", "MinGW Makefiles",
                               "-DCMAKE_C_COMPILER=" + jt_native(bin / "gcc.exe"), "-DCMAKE_CXX_COMPILER=" + jt_native(bin / "g++.exe"),
                               "-DCMAKE_MAKE_PROGRAM=" + jt_native(bin / "mingw32-make.exe"), "-DCMAKE_BUILD_TYPE=Release"},
@@ -1194,9 +1017,10 @@ PcBuild build_pc_project(const stdfs::path& project, bool quiet, const std::func
 run::Tools make_tools(const Environment& environment) {
     const ContextP ctx = std::make_shared<Context>(environment);
     run::Tools tools;
+    tools.project_tools = ctx->projects().tools;
+    tools.project_options = ctx->projects().options;
     auto& h = tools.handlers;
     h["convert"] = [ctx](const cli::Args& a) { return convert_tool(ctx, a); };
-    h["decompile"] = [ctx](const cli::Args& a) { return decompile_tool(ctx, a); };
     h["fernflower"] = [](const cli::Args& a) { return fernflower_tool(a); };
     h["scaffold"] = [](const cli::Args& a) { return scaffold_tool(a); };
     h["signatures"] = [ctx](const cli::Args& a) { return signatures_tool(ctx, a); };
@@ -1206,16 +1030,9 @@ run::Tools make_tools(const Environment& environment) {
     h["platform-config"] = [ctx](const cli::Args& a) { return platform_config_tool(ctx, a); };
     h["assets"] = [ctx](const cli::Args& a) { return assets_tool(ctx, a); };
     h["xact"] = [ctx](const cli::Args& a) { return xact_tool(ctx, a); };
-    h["achievements"] = [](const cli::Args& a) { return achievements_tool(a); };
     h["project-layout"] = [ctx](const cli::Args& a) { return project_layout_tool(ctx, a); };
     h["vcxproj"] = [ctx](const cli::Args& a) { return vcxproj_tool(ctx, a); };
     h["build"] = [ctx](const cli::Args& a) { return build_tool(ctx, a); };
-    h["sound-fix"] = [](const cli::Args& a) { return sound_fix_tool(a); };
-    h["controller-nav"] = [](const cli::Args& a) { return controller_nav_tool(a); };
-    h["render-fix"] = [](const cli::Args& a) { return render_fix_tool(a); };
-    h["applet-ping"] = [](const cli::Args& a) { return applet_ping_tool(a); };
-    h["ui-mark"] = [](const cli::Args& a) { return ui_mark_tool(a); };
-    h["keybind-mark"] = [](const cli::Args& a) { return keybind_mark_tool(a); };
     h["scan-project"] = [](const cli::Args& a) { return scan_project_tool(a); };
     h["port"] = [ctx](const cli::Args& a) { return port_tool(ctx, a); };
     return tools;

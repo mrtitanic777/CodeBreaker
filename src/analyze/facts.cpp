@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 
 #include "analyze/image.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 
@@ -73,7 +74,7 @@ std::string key(ImageKind kind, std::optional<Va> va) {
 }
 
 std::filesystem::path default_path(const config::Config& config) {
-    if (auto env = fs::get_env("CB_FUNCTIONS_DB"); env && !env->empty()) return fs::from_text(*env);
+    if (const auto env = env::path("CB_FUNCTIONS_DB")) return *env;
     return config.state("functions.sqlite");
 }
 

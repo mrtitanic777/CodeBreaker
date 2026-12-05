@@ -3,6 +3,7 @@
 #include <format>
 #include <optional>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
@@ -35,14 +36,14 @@ Outcome cs_run(Job& job, std::span<ir::Node* const> units) {
     process::ProcessSpec spec;
     spec.argv = {"cmd.exe", "/c", fs::to_text(folder / "build.cmd")};
     spec.cwd = folder;
-    spec.env["PATH"] = env->path + ";" + fs::get_env("PATH").value_or("");
+    spec.env["PATH"] = env->path + ";" + env::get("PATH").value_or("");
     spec.err = process::Capture::Merge;
     spec.timeout = std::chrono::seconds(600);
     const process::ProcessResult built = process::run(spec);
     if (!stdfs::exists(folder / "Program.exe")) return {Verdict::NoCompile, dj::first_errors(std::string(as_text(built.out)))};
     process::ProcessSpec go;
     go.argv = {fs::to_text(folder / "Program.exe")};
-    go.env["PATH"] = env->path + ";" + fs::get_env("PATH").value_or("");
+    go.env["PATH"] = env->path + ";" + env::get("PATH").value_or("");
     go.timeout = std::chrono::seconds(60);
     const process::ProcessResult ran = process::run(go);
     dj::Run result;

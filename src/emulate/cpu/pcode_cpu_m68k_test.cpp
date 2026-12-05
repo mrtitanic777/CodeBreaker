@@ -12,6 +12,7 @@
 #include "base/config.hpp"
 #include "core/cpu_time.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "emulate/m68k.hpp"
@@ -52,7 +53,7 @@ bool m68_same(const m68::RunResult& a, const m68::RunResult& b) {
 
 stdfs::path m68_samples() {
     stdfs::path root = testing::beside_checkout("homebrew-samples");
-    if (const auto given = fs::get_env("CB_HOMEBREW_SAMPLES"); given && !given->empty()) root = fs::from_text(*given);
+    if (const auto given = env::path("CB_HOMEBREW_SAMPLES")) root = *given;
     return root;
 }
 
@@ -67,7 +68,7 @@ CB_TEST("emulate.pcode_cpu.m68k_instructions_run_as_the_own_core_does", [] {
     std::map<std::string, std::string> example;
     unsigned different = 0, runs = 0, known_class = 0;   // (known_class: differences with a stated cause, counted and listed, not hidden)
     const unsigned total = [] {
-        const auto given = fs::get_env("CB_PCODE_EXHAUSTIVE");
+        const auto given = env::get("CB_PCODE_EXHAUSTIVE");
         return given && !given->empty() && *given != "0" ? static_cast<unsigned>(std::strtoul(given->c_str(), nullptr, 10)) : 6000u;
     }();
     for (unsigned n = 0; n < 2 * total; ++n) {

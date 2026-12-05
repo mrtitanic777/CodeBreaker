@@ -1,4 +1,4 @@
-// core/wlink_capture.hpp -- the cases x86link (docs/design/compiler-tools.md, "x86link: the linker") is proven against: every run of OpenWatcom's wlink
+// build/capture.hpp -- the cases x86link (docs/design/compiler-tools.md, "x86link: the linker") is proven against: every run of OpenWatcom's wlink
 // CodeBreaker makes, saved while CB_WLINK_CAPTURE names a folder.
 //
 //     <folder>/<id>/case.json     the arguments, the working folder, the environment wlink reads (WATCOM, LIB), the exit code
@@ -7,8 +7,9 @@
 //     <folder>/blobs/<sha1>       every input once (the link scripts, the objects, the libraries, wlsystem.lnk), shared by
 //                                 the cases: OpenWatcom's libraries are kept once however many links read them
 //
-// The id is the SHA-1 of the arguments and the inputs, so the same link seen twice is one case. process::run calls `before`
-// and `after` around every child; nothing happens unless the variable is set and the program is wlink.
+// The id is the SHA-1 of the arguments and the inputs, so the same link seen twice is one case. `install` adds the watcher to
+// process::run -- only when one of the two variables is set, so a run of the program with neither never looks at a child; and
+// within it nothing is kept unless the program is wlink (CB_WLINK_CAPTURE) or wcc / wcc386 (CB_WCC_CAPTURE).
 //
 // The same for OpenWatcom's C compilers (the proof of compiling in-process): while CB_WCC_CAPTURE names a folder, every run
 // of wcc or wcc386 is kept the same way -- its sources, the headers beside them and in -i= folders (not OpenWatcom's own),
@@ -23,7 +24,7 @@
 
 #include "core/process.hpp"
 
-namespace cb::process::wlink_capture {
+namespace cb::build::capture {
 
 struct Pending {
     std::filesystem::path folder;    // the case's
@@ -35,7 +36,10 @@ struct Pending {
 };
 
 // Null unless this run is to be captured. Never throws: capturing must not change what the run does.
-std::unique_ptr<Pending> before(const ProcessSpec& spec);
-void after(std::unique_ptr<Pending> pending, const ProcessSpec& spec, const ProcessResult& result);
+std::unique_ptr<Pending> before(const process::ProcessSpec& spec);
+void after(const Pending& pending, const process::ProcessSpec& spec, const process::ProcessResult& result);
 
-}  // namespace cb::process::wlink_capture
+// Watch every child process::run starts, when CB_WLINK_CAPTURE or CB_WCC_CAPTURE names a folder; nothing at all when neither does. Called once, at startup.
+void install();
+
+}  // namespace cb::build::capture

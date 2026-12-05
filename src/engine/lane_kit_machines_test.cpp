@@ -14,6 +14,7 @@
 #include "source/processors.hpp"
 #include "build/mips_asm.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "formats/cpc.hpp"
@@ -29,7 +30,7 @@ namespace {
 
 stdfs::path machines_sample(const char* relative) {
     stdfs::path root = cb::testing::beside_checkout("homebrew-samples");
-    if (const auto given = fs::get_env("CB_HOMEBREW_SAMPLES")) root = fs::from_text(*given);
+    if (const auto given = env::get("CB_HOMEBREW_SAMPLES")) root = fs::from_text(*given);
     return root / relative;
 }
 

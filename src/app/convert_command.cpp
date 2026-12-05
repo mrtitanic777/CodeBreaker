@@ -9,6 +9,7 @@
 #include "app/convert.hpp"
 #include "base/config.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/log.hpp"
@@ -26,7 +27,7 @@ namespace {
 
 // config/app.json of the main checkout (what a person sets for the app, beside the rest of the configuration; not committed); CB_APP_SETTINGS names a file instead.
 std::filesystem::path cv_settings_file() {
-    if (const auto named = fs::get_env("CB_APP_SETTINGS"); named && !named->empty()) return fs::from_text(*named);
+    if (const auto named = env::path("CB_APP_SETTINGS")) return *named;
     return config::current().main_checkout() / "config" / "app.json";
 }
 

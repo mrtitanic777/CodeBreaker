@@ -1,4 +1,4 @@
-// analyze/observe.hpp -- what running a function shows that reading it does not.
+// engine/analysis/observe.hpp -- what running a function shows that reading it does not.
 //
 //     Image image = image::load_pe(formats::pe::Image::open(path));
 //     const auto graph = call_graph::build(image);
@@ -57,7 +57,8 @@
 #include "emulate/emulator.hpp"
 #include "jobs/workers.hpp"
 
-namespace cb::analyze::observe {
+namespace cb::engine::analysis::observe {
+using namespace cb::analyze;  // moved from analyze/ (item 36): its image and address types
 
 inline constexpr std::int64_t kBuffers = 0x40000000, kBufferSize = 0x1000;   // argument k points at kBuffers + k * 0x10000
 inline constexpr std::int64_t kMark = 0x50000000;     // the dword at offset o of buffer k is kMark + (k << 24) + (o << 12)
@@ -255,4 +256,4 @@ std::string describe(const Pass& pass);
 knowledge::Value to_value(const ObservedFact& fact);
 std::vector<facts::Row> fact_rows(const Report& report, ImageKind kind);
 
-}  // namespace cb::analyze::observe
+}  // namespace cb::engine::analysis::observe

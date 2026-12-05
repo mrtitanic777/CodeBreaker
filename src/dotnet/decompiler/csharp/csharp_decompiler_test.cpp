@@ -13,6 +13,7 @@
 #endif
 
 #include "core/crypto.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "dotnet/decompiler/csharp/csharp_decompiler.hpp"
@@ -45,7 +46,7 @@ LONG WINAPI print_crash(EXCEPTION_POINTERS* info) {
 std::string encode_like_console(const std::string& utf8) {
 #ifdef _WIN32
     int code_page = 65001;
-    if (const auto env = fs::get_env("CB_DN_CS_CODEPAGE")) code_page = std::stoi(*env);
+    if (const auto env = env::get("CB_DN_CS_CODEPAGE")) code_page = std::stoi(*env);
     if (code_page == 65001 || utf8.empty()) return utf8;
     const int wide_count = MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
     std::wstring wide(static_cast<std::size_t>(wide_count), L' ');
@@ -116,13 +117,13 @@ CB_TEST("dotnet.decompiler.csharp.real_assemblies_match_ilspycmd", [] {
 CB_TEST("dotnet.decompiler.csharp.wip_dump", [] {
     const std::optional<std::string> in = cb::testing::opt_in("CB_DN_CS_IN", "an assembly to decompile (ad hoc dump)");
     const std::optional<std::string> out = cb::testing::opt_in("CB_DN_CS_OUT", "the file the dump is written to");
-    if (fs::get_env("CB_DN_CS_CRASH")) install_crash_filter();
+    if (env::flag("CB_DN_CS_CRASH")) install_crash_filter();
     const std::filesystem::path assembly_file_name(*in);
     const std::shared_ptr<metadata::PEFile> module = metadata::PEFile::open(assembly_file_name);
     metadata::UniversalAssemblyResolver resolver(assembly_file_name, false, metadata::detect_target_framework_id(*module));
     DecompilerSettings settings = ilspycmd_settings();
     CSharpDecompiler decompiler(assembly_file_name, resolver, settings);
-    if (fs::get_env("CB_DN_CS_TRACE")) {
+    if (env::flag("CB_DN_CS_TRACE")) {
         // find the type a crash is in: every top-level type alone, named on standard error before it is decompiled
         for (const typesystem::ITypeDefinition* type : decompiler.type_system().main_metadata_module().top_level_type_definitions()) {
             std::cerr << "type " << type->full_type_name().reflection_name() << std::endl;
@@ -135,7 +136,7 @@ CB_TEST("dotnet.decompiler.csharp.wip_dump", [] {
     }
     const std::string text = decompiler.decompile_whole_module_as_string();
     std::ofstream(std::filesystem::path(*out), std::ios::binary) << encode_like_console(text);
-    if (const auto stats = fs::get_env("CB_DN_CS_L2")) {
+    if (const auto stats = env::get("CB_DN_CS_L2")) {
         // stage 14: what the builders read from L2
         const L2Lane* lane = decompiler.l2_lane();
         std::ofstream(std::filesystem::path(*stats), std::ios::binary)

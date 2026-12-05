@@ -7,7 +7,7 @@
 #include "core/crypto.hpp"
 #include "core/io.hpp"
 #include "core/text.hpp"
-#include "core16_types.hpp"
+#include "core/core16_types.hpp"
 #include "symbols/name_data.hpp"
 #include "symbols/runtime_library.hpp"
 #include "symbols/x86.hpp"

@@ -1,12 +1,12 @@
-// analyze/function_evidence.cpp -- see function_evidence.hpp.
-#include "analyze/function_evidence.hpp"
+// engine/analysis/function_evidence.cpp -- see function_evidence.hpp.
+#include "engine/analysis/function_evidence.hpp"
 
 #include <algorithm>
 #include <map>
 #include <set>
 
 #include "analyze/call_graph.hpp"
-#include "analyze/report_internal.hpp"
+#include "engine/analysis/report_internal.hpp"
 #include "analyze/strings.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -14,7 +14,8 @@
 #include "formats/pe.hpp"
 #include "formats/resources.hpp"
 
-namespace cb::analyze::function_evidence {
+namespace cb::engine::analysis::function_evidence {
+using namespace cb::analyze;  // moved from analyze/ (item 36): its image and address types
 
 namespace {
 
@@ -277,4 +278,4 @@ std::vector<symbols::FunctionEvidence> of_module(const std::filesystem::path& mo
     return out;
 }
 
-}  // namespace cb::analyze::function_evidence
+}  // namespace cb::engine::analysis::function_evidence

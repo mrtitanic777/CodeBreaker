@@ -148,9 +148,10 @@ void walk(const stdfs::path& dir, const stdfs::path& repo_root, Layer layer, boo
     for (const stdfs::path& sub : dirs) {
         const std::string name = fs::to_text(sub.filename());
         if (name.find("__pycache__") != std::string::npos) continue;
-        // the generator layer is the folder itself; platform/ and api_maps/ are scanned as their own layers
+        // the generator layer is the folder itself; platform/ and api_maps/ are scanned as their own layers (a project's platform/ too: its
+        // companions are the Companion layer's)
         if (prune_data_dirs && (name == "platform" || name == "api_maps")) continue;
-        walk(sub, repo_root, layer, false, out);
+        walk(sub, repo_root, layer, prune_data_dirs, out);
     }
 }
 
@@ -163,6 +164,14 @@ std::vector<MarkerEntry> collect(const stdfs::path& repo_root) {
         std::error_code ec;
         if (!stdfs::is_directory(root, ec)) continue;
         walk(root, repo_root, def.layer, def.layer == Layer::Generator, out);
+        if (def.layer != Layer::Companion) continue;
+        // each project's own companions (projects/<project>/platform/companions) are companions too
+        std::vector<stdfs::path> projects;
+        for (const auto& e : stdfs::directory_iterator(repo_root / "projects", ec)) {
+            if (e.is_directory(ec) && stdfs::is_directory(e.path() / "platform" / "companions", ec)) projects.push_back(e.path() / "platform" / "companions");
+        }
+        std::sort(projects.begin(), projects.end());
+        for (const stdfs::path& dir : projects) walk(dir, repo_root, Layer::Companion, false, out);
     }
     return out;
 }

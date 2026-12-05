@@ -1,4 +1,4 @@
-// analyze/origin_test.cpp -- was a 16-bit function written in assembly, or made by a C compiler? Hand-assembled functions (each one a
+// decompile/origin_test.cpp -- was a 16-bit function written in assembly, or made by a C compiler? Hand-assembled functions (each one a
 // thing C compilers of the period never emit, or the plain C frame), the summary and the report, and the verdicts on a real module.
 //
 // Notes:
@@ -6,7 +6,7 @@
 //  - the verdict is a typed record (Language, vectors of evidence); the Result is ordered by address.
 //  - a REP prefix is found among the instruction's leading prefix bytes.
 //  - `main` is split: the report is `report()`, the command line is the command layer's.
-#include "analyze/origin.hpp"
+#include "decompile/origin.hpp"
 
 #include <algorithm>
 #include <format>
@@ -17,9 +17,9 @@
 #include "formats/ne.hpp"
 
 using namespace cb;
-using namespace cb::analyze::origin;
+using namespace cb::decompile::origin;
 namespace dsc = cb::decompile::describe;
-using OriginResult = cb::analyze::origin::Result;
+using OriginResult = cb::decompile::origin::Result;
 
 namespace {
 
@@ -40,7 +40,7 @@ bool origin_has_text(const std::string& text, std::string_view part) { return te
 
 }  // namespace
 
-CB_TEST("analyze.origin.a_plain_c_function_is_c", [] {
+CB_TEST("decompile.origin.a_plain_c_function_is_c", [] {
     // push bp ; mov bp,sp ; mov ax,[bp+4] ; pop bp ; ret
     const Origin o = origin_judged({0x55, 0x8B, 0xEC, 0x8B, 0x46, 0x04, 0x5D, 0xC3});
     CB_CHECK(o.language == Language::C);
@@ -48,7 +48,7 @@ CB_TEST("analyze.origin.a_plain_c_function_is_c", [] {
     CB_CHECK_EQ(o.describe(), "<f c: nothing either way>");
 });
 
-CB_TEST("analyze.origin.nothing_but_a_return_is_assembly", [] {
+CB_TEST("decompile.origin.nothing_but_a_return_is_assembly", [] {
     const Origin o = origin_judged({0xCB});   // retf
     CB_CHECK(o.language == Language::Assembly);
     CB_CHECK_EQ(o.evidence.size(), std::size_t{1});
@@ -56,7 +56,7 @@ CB_TEST("analyze.origin.nothing_but_a_return_is_assembly", [] {
     CB_CHECK_EQ(o.describe(), "<f assembly: does nothing but return (0000 retf)>");
 });
 
-CB_TEST("analyze.origin.what_c_never_emits", [] {
+CB_TEST("decompile.origin.what_c_never_emits", [] {
     struct Case {
         Bytes code;
         const char* evidence;   // the start of the first piece of evidence
@@ -89,7 +89,7 @@ CB_TEST("analyze.origin.what_c_never_emits", [] {
     CB_CHECK(!origin_has(g3, "32-bit register"));
 });
 
-CB_TEST("analyze.origin.a_call_passed_on_and_a_jump_stub_are_assembly", [] {
+CB_TEST("decompile.origin.a_call_passed_on_and_a_jump_stub_are_assembly", [] {
     const Origin pass = origin_judged({0xE8, 0x10, 0x00, 0xC3});   // call near ; ret
     CB_CHECK(pass.language == Language::Assembly);
     CB_CHECK(origin_has(pass, "a call passed on (0000 call"));
@@ -101,7 +101,7 @@ CB_TEST("analyze.origin.a_call_passed_on_and_a_jump_stub_are_assembly", [] {
     CB_CHECK(origin_has(pop, "pops its own return address (0000 pop cx)"));
 });
 
-CB_TEST("analyze.origin.the_summary_counts_languages_and_the_first_reason_of_each", [] {
+CB_TEST("decompile.origin.the_summary_counts_languages_and_the_first_reason_of_each", [] {
     OriginResult r;
     auto add = [&](std::int64_t va, const char* name, Language l, std::vector<std::string> ev) {
         Origin o;
@@ -146,7 +146,7 @@ CB_TEST("analyze.origin.the_summary_counts_languages_and_the_first_reason_of_eac
     CB_CHECK_EQ(o.describe(), "<h c: calls __aFldiv; _fastcall (arguments in AX)>");
 });
 
-CB_TEST("analyze.origin.verdicts_on_a_real_module", [] {
+CB_TEST("decompile.origin.verdicts_on_a_real_module", [] {
     const std::filesystem::path path = testing::data_path("formats/testdata/lzexpand.dll");
     fs::ScopedTempDir dir("cb-origin");
     dsc::NoKnowledge knowledge;
@@ -196,7 +196,7 @@ CB_TEST("analyze.origin.verdicts_on_a_real_module", [] {
 
 // Calls to compiler helpers: near and far calls to the C compiler's own helpers (named)
 // are noted in the function's compiler notes; a call to any other function is not.
-CB_TEST("analyze.origin.a_call_to_a_compiler_helper_is_noted_near_or_far", [] {
+CB_TEST("decompile.origin.a_call_to_a_compiler_helper_is_noted_near_or_far", [] {
     const std::int64_t base = dsc::address(1, 0);
     Bytes code = {0x55, 0x8B, 0xEC};                                                   // push bp ; mov bp,sp
     auto le16 = [&](std::int64_t v) {

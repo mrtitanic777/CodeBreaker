@@ -6,6 +6,7 @@
 #include "core/error.hpp"
 #include "core/io.hpp"
 #include "java/console/test_support.hpp"
+#include "core/env.hpp"
 
 namespace {
 
@@ -436,7 +437,7 @@ CB_TEST("java.console.xact.run_build_runs_the_scripts", [] {
     fs::make_dirs(out);
     // a stand-in ffmpeg on PATH, and an XDK whose xactbld3.exe only has to exist (the script does not call it)
     fs::write_text(tmp.path() / "bin" / "ffmpeg.cmd", "@echo off\r\n");
-    const std::string original_path = fs::get_env("PATH").value_or("");
+    const std::string original_path = env::get("PATH").value_or("");
     fs::ScopedEnv path("PATH", fs::to_text(tmp.path() / "bin") + ";" + original_path);
     fs::ScopedEnv no_xedk("XEDK", std::nullopt);
     fs::write_text(tmp.path() / "xdk" / "bin" / "win32" / "xactbld3.exe", "");
@@ -449,7 +450,7 @@ CB_TEST("java.console.xact.run_build_runs_the_scripts", [] {
     CB_CHECK(stdfs::exists(out / "converted.txt"));
     CB_CHECK_EQ(r.lines[1], "[audio] build_banks.bat -> exit 3");
     CB_CHECK(r.lines[2].find("XEDK=" + fs::to_text(tmp.path() / "xdk")) != std::string::npos);        // the child got XEDK from sdk_root
-    CB_CHECK(!fs::get_env("XEDK").has_value());                                                          // and our own environment did not
+    CB_CHECK(!env::get("XEDK").has_value());                                                          // and our own environment did not
     // an XEDK the environment already has is not replaced
     fs::ScopedEnv own_xedk("XEDK", fs::to_text(tmp.path() / "xdk"));
     const xact::RunResult again = xact::run_build(out, tmp.path() / "other", {}, std::vector<std::string>{"build_banks.bat"});

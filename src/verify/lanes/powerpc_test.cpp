@@ -6,6 +6,7 @@
 
 #include "base/config.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 
@@ -261,7 +262,7 @@ CB_TEST("verify.lanes.powerpc.the_guided_search_finds_the_input_that_takes_the_o
 // The ppc-be-64 lifter of the machine's pcodecheck (CB_PCODECHECK, or the one built beside the tests), or none.
 emulate::pcode::Lifter* ppc_lifter_here() {
     static const std::optional<emulate::pcode::PcodeConfig> config = []() -> std::optional<emulate::pcode::PcodeConfig> {
-        if (const auto env = fs::get_env("CB_PCODECHECK"); env && !env->empty()) {
+        if (const auto env = env::get("CB_PCODECHECK"); env && !env->empty()) {
             return emulate::pcode::PcodeConfig{fs::from_text(*env), std::filesystem::path(CB_SOURCE_DIR) / "decompile" / "engine" / "languages"};
         }
         const std::filesystem::path exe = fs::executable_path().parent_path() / "pcodecheck.exe";

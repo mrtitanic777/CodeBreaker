@@ -6,6 +6,7 @@
 #include <regex>
 #include <system_error>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "dotnet/decompiler/metadata/metadata_extensions.hpp"
@@ -70,7 +71,7 @@ std::vector<std::string_view> split_text(std::string_view s, char sep) {
 
 // An environment variable as a path (nullopt when unset or empty).
 std::optional<fs::path> env_path(const char* name) {
-    const std::optional<std::string> v = cb::fs::get_env(name);
+    const std::optional<std::string> v = cb::env::get(name);
     if (!v || v->empty()) return std::nullopt;
     return fs::u8path(*v);
 }
@@ -483,7 +484,7 @@ std::optional<fs::path> DotNetCorePathFinder::try_resolve_dot_net_core_shared(co
 }
 
 std::optional<fs::path> DotNetCorePathFinder::find_dot_net_exe_directory() {
-    const std::optional<std::string> path = cb::fs::get_env("PATH");
+    const std::optional<std::string> path = cb::env::get("PATH");
     if (!path) return std::nullopt;
 #ifdef _WIN32
     constexpr char kSeparator = ';';
@@ -599,7 +600,7 @@ std::optional<fs::path> UniversalAssemblyResolver::find_windows_metadata_file(co
     return std::nullopt;   // (only on Windows)
 #else
     const auto in_system_directory = [&]() -> std::optional<fs::path> {
-        const std::optional<fs::path> windir = env_path("windir");
+        const std::optional<fs::path> windir = env_path("WINDIR");
         if (!windir) return std::nullopt;
         const fs::path file = *windir / "System32" / "WinMetadata" / fs::u8path(name.name() + ".winmd");
         if (file_exists(file)) return file;
@@ -637,7 +638,7 @@ std::optional<fs::path> UniversalAssemblyResolver::resolve_internal(const IAssem
     if (std::optional<fs::path> assembly = search_directories(name, directories_)) return assembly;
     // (ILSpy on .NET: the 64-bit .NET Framework 4 directory, else the runtime's own)
     std::vector<fs::path> framework_dirs;
-    if (const std::optional<fs::path> windir = env_path("windir")) framework_dirs.push_back(*windir / "Microsoft.NET" / "Framework64" / "v4.0.30319");
+    if (const std::optional<fs::path> windir = env_path("WINDIR")) framework_dirs.push_back(*windir / "Microsoft.NET" / "Framework64" / "v4.0.30319");
     else if (const std::optional<fs::path> runtime = runtime_directory()) framework_dirs.push_back(*runtime);
     if (is_special_version_or_retargetable(name))
         if (std::optional<fs::path> assembly = search_directories(name, framework_dirs)) return assembly;
@@ -681,7 +682,7 @@ std::optional<fs::path> UniversalAssemblyResolver::get_mscorlib_base_path(const 
             if (directory_exists(cf_base_path)) return cf_base_path;
         }
     } else {
-        const std::optional<fs::path> windir = env_path("windir");
+        const std::optional<fs::path> windir = env_path("WINDIR");
         const fs::path root_path = windir.value_or(fs::path()) / "Microsoft.NET";
         std::optional<std::string> folder;
         switch (version.major) {
@@ -700,7 +701,7 @@ std::optional<fs::path> UniversalAssemblyResolver::get_mscorlib_base_path(const 
 
 std::vector<fs::path> UniversalAssemblyResolver::get_gac_paths() {
     std::vector<fs::path> paths;
-    const std::optional<fs::path> windir = env_path("windir");
+    const std::optional<fs::path> windir = env_path("WINDIR");
     if (!windir) return paths;
     paths.push_back(*windir / "assembly");
     paths.push_back(*windir / "Microsoft.NET" / "assembly");

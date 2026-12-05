@@ -6,6 +6,7 @@
 
 #include "core/crypto.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/text.hpp"
@@ -28,7 +29,7 @@ void set_env(std::string_view name, const std::optional<std::string>& value) {
 }
 
 std::optional<std::string> non_empty_env(std::string_view name) {
-    auto v = fs::get_env(name);
+    auto v = env::get(name);
     if (v && v->empty()) return std::nullopt;
     return v;
 }
@@ -137,7 +138,7 @@ Corpus::Selected::Selected(Corpus& corpus, const std::optional<std::string>& nam
         std::lock_guard lock(corpus_.mutex_);
         was_selected_ = corpus_.selected_;
     }
-    was_env_ = fs::get_env(kEnvName);
+    was_env_ = env::get(kEnvName);
     corpus_.use(name);
 }
 

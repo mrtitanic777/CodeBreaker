@@ -65,23 +65,23 @@ CB_TEST("java.minecraft.package.the_project_carries_its_data", [] {
 CB_TEST("java.minecraft.package.profile_for_follows_edition_then_version_then_source", [] {
     const mc::Minecraft m;
     const std::vector<ir::JClass> none;
-    CB_CHECK_EQ(m.profile_for("alpha", "", none).value(), "minecraft_alpha");
-    CB_CHECK_EQ(m.profile_for("", "b1.6.6", none).value(), "minecraft_beta");
-    CB_CHECK_EQ(m.profile_for("", "", parsed({"package com.mojang.rubydung;\npublic class RubyDung { }"})).value(), "minecraft_rubydung");
+    CB_CHECK_EQ(m.profile_for({{"edition", "alpha"}}, none).value(), "minecraft_alpha");
+    CB_CHECK_EQ(m.profile_for({{"mc_version", "b1.6.6"}}, none).value(), "minecraft_beta");
+    CB_CHECK_EQ(m.profile_for({}, parsed({"package com.mojang.rubydung;\npublic class RubyDung { }"})).value(), "minecraft_rubydung");
     // nothing decides: the default profile
-    CB_CHECK_EQ(m.profile_for("", "", none).value(), std::string(mc::kDefaultProfile));
-    CB_CHECK_THROWS_AS(cb::UsageError, (void)m.profile_for("pocket", "", none));
+    CB_CHECK_EQ(m.profile_for({}, none).value(), std::string(mc::kDefaultProfile));
+    CB_CHECK_THROWS_AS(cb::UsageError, (void)m.profile_for({{"edition", "pocket"}}, none));
 });
 
 CB_TEST("java.minecraft.package.the_console_fixes_run_only_on_the_console", [] {
     mc::Minecraft m;
     cb::Arena arena;
     const std::vector<cb::translate::ir::Node*> units;
-    const pr::Patched other = m.ir_patches(arena, units, "pc");
+    const mc::Fixes other = mc::fixes_of(m.ir_patches(arena, units, "pc"));
     CB_CHECK(!other.sound && other.applet && !other.render);   // (the applet ping is gone on every platform: no applet anywhere)
-    const pr::Patched none = m.ir_patches(arena, units, std::nullopt);
+    const mc::Fixes none = mc::fixes_of(m.ir_patches(arena, units, std::nullopt));
     CB_CHECK(!none.sound && none.applet && !none.render);
-    const pr::Patched console = m.ir_patches(arena, units, "xbox360");
+    const mc::Fixes console = mc::fixes_of(m.ir_patches(arena, units, "xbox360"));
     CB_CHECK(console.sound && console.applet && console.render);
     CB_CHECK_EQ(console.sound->sites, std::size_t{0});
 
@@ -119,13 +119,15 @@ CB_TEST("java.minecraft.package.after_emit_on_a_clean_tree_says_nothing_but_the_
 CB_TEST("java.minecraft.package.after_emit_reports_the_fixes_that_ran", [] {
     cb::fs::ScopedTempDir tmp("cbmcpkg");
     mc::Minecraft m;
+    mc::Fixes fixes;
+    fixes.sound = cb::java::projects::minecraft::sound_fix::Report{};
+    fixes.sound->sites = 3;
+    fixes.sound->files = {{"SoundManager.cpp", 2, 1}};
+    fixes.render = cb::java::projects::minecraft::render_fix::Report{};
+    fixes.render->update = 1;
+    fixes.render->hurt = 2;
     pr::Patched patched;
-    patched.sound = cb::java::projects::minecraft::sound_fix::Report{};
-    patched.sound->sites = 3;
-    patched.sound->files = {{"SoundManager.cpp", 2, 1}};
-    patched.render = cb::java::projects::minecraft::render_fix::Report{};
-    patched.render->update = 1;
-    patched.render->hurt = 2;
+    patched.detail = fixes;
     Lines out;
     m.after_emit(tmp.path(), "xbox360", patched, out.sink());
     CB_CHECK(out.has("[sound] SFX+music bypass: 3 site(s) routed to the XACT bridge across 1 file(s)"));

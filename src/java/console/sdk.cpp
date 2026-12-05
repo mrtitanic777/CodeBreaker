@@ -3,6 +3,7 @@
 #include <format>
 #include <system_error>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "java/console/tree.hpp"
@@ -164,7 +165,7 @@ std::optional<SdkInfo> detect(std::string_view platform, const SdkHints& hints) 
                            spec.setting_key);
     }
     for (const std::string& var : spec.env_vars) {
-        const std::optional<std::string> value = fs::get_env(var);
+        const std::optional<std::string> value = env::get(var);
         if (!value || value->empty()) continue;
         const stdfs::path root = fs::from_text(*value);
         if (auto inc = valid_root(spec, root))

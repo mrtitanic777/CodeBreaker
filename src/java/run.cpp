@@ -37,23 +37,16 @@ cli::Option opt(std::string name, std::string help, std::string value_name = "VA
 }
 cli::Option flag(std::string name, std::string help) { return cli::Option{std::move(name), "", std::move(help), cli::Arg::Flag, "", ""}; }
 
-// The Minecraft edition profiles --edition takes.
-const std::vector<std::string> kEditions = {"rubydung", "indev", "infdev", "alpha", "beta", "release"};
-
-struct Choice {
-    std::string option;                 // the option or positional name
-    std::vector<std::string> allowed;
-};
-
 struct ToolDecl {
     std::string name;
     std::string summary;
     std::string area;
     std::vector<cli::Param> params;
     std::vector<Choice> choices;        // checked before the handler runs
+    cli::Handler handler;               // a project tool's own; the built-in ones are found by name
 };
 
-std::vector<ToolDecl> declare() {
+std::vector<ToolDecl> declare_builtin() {
     const std::string kTranspile = "Transpile", kJudge = "Judge and report", kConsole = "Console port",
                       kRewrite = "Rewrites of an emitted tree";
     return {
@@ -65,27 +58,19 @@ std::vector<ToolDecl> declare() {
           flag("--no-build", "convert and write the project, but do not build it (the window's Convert)")},
          {{"platform", {"pc", "xbox360"}}, {"graphics", {"opengl", "d3d7", "d3d8", "d3d9", "d3d10", "d3d11", "d3d12"}}}},
         {"convert", "convert a Java source tree to C++", kTranspile,
-         {pos("java_dir", "directory of .java source (omit and use --mc-version to decompile a Minecraft version first)", false),
+         {pos("java_dir", "directory of .java source (a project's option can name the program instead: see its options below)", false),
           pos("out_dir", "output directory for the generated .h/.cpp", false),
-          opt("--mc-version", "decompile this Minecraft version (downloaded, remapped and decompiled by CodeBreaker) and convert its source in "
-                              "one step; needs the network: `convert --mc-version ID OUT_DIR`", "ID"),
-          opt("--mc-workspace", "workspace for the decompile step (default <out_dir>/_decompiled)", "DIR"),
           opt("--platform", "target platform id (xbox360, pc_windows, ps3, wii): drives endianness, null-page messages, stub annotations", "ID"),
           opt("--cpp-std", "target C++ standard (C++98, C++03, C++11 ...)", "STD", "C++03"),
           flag("--platform-refs", "emit the real hand-written platform layer (GL->D3D9, audio, input, socket) instead of no-op stubs"),
           flag("--project", "one-step buildable project: also emit the platform config and the Visual Studio project (a new .sln + "
                             ".vcxproj, or a refreshed file list); implies --platform-refs"),
-          opt("--sdk", "target platform SDK root (else auto-detected); a console platform with no SDK is refused", "DIR"),
-          opt("--edition", "force the Minecraft edition profile (rubydung, indev, infdev, alpha, beta, release); else inferred", "NAME")},
-         {{"edition", kEditions}}},
-        {"decompile", "decompile a Minecraft version to Java source (downloaded, remapped with its mappings, decompiled and patched by CodeBreaker)", kTranspile,
-         {pos("version", "Minecraft version id (a1.2.6, b1.6.6, c0.30_01c, inf-20100618)"),
-          pos("workspace", "workspace folder; the source lands under <workspace>/minecraft_*/src")},
+          opt("--sdk", "target platform SDK root (else auto-detected); a console platform with no SDK is refused", "DIR")},
          {}},
         {"fernflower", "classes to Java with CodeBreaker's Fernflower (the text the original writes), saved into a folder", kTranspile,
          {pos("source", "a jar, a zip, a class file or a folder of them"), pos("out_dir", "the folder the Java lands in (an archive's entries at their own paths)"),
           opt("--lib", "a library jar the classes refer to (repeat for each)", "JAR"),
-          opt("--option", "a Fernflower option, KEY=VALUE as the original's -KEY=VALUE (repeat for each; Minecraft's: nco=1 rbr=0 asc=1 ovr=0 dgs=1 ind=<tab>)",
+          opt("--option", "a Fernflower option, KEY=VALUE as the original's -KEY=VALUE (repeat for each; the game decompile's: nco=1 rbr=0 asc=1 ovr=0 dgs=1 ind=<tab>)",
               "KEY=VALUE")},
          {}},
         {"scaffold", "one structural skeleton file per Java class in C, C# or Rust (not a translation)", kTranspile,
@@ -93,9 +78,8 @@ std::vector<ToolDecl> declare() {
           opt("--language", "c, csharp or rust", "LANG", "c")},
          {{"language", {"c", "csharp", "rust"}}}},
         {"signatures", "generate signatures.md, the codebase map (class -> fields and methods, Java -> C++ types)", kTranspile,
-         {pos("java_dir", "directory of .java source"), opt("--out", "output path (default <state>/java/signatures.md)", "FILE"),
-          opt("--edition", "use this edition profile's package roles (else the default profile)", "NAME")},
-         {{"edition", kEditions}}},
+         {pos("java_dir", "directory of .java source"), opt("--out", "output path (default <state>/java/signatures.md)", "FILE")},
+         {}},
         {"report", "the conversion report (crash-class findings) of an emitted tree", kJudge,
          {pos("output_dir", "directory of converted .cpp/.h"), opt("--build-log", "MSVC build log to mine for errors", "FILE"),
           opt("--out", "report folder (default <output_dir>/report)", "DIR"), opt("--profile", "profile name for the report header", "NAME"),
@@ -140,21 +124,11 @@ std::vector<ToolDecl> declare() {
           pos("c", "match: where convert_audio.bat goes (default: the current folder)", false),
           flag("--run", "build: run convert_audio.bat (ffmpeg) then build_banks.bat (XACTBLD) now")},
          {{"action", {"dump", "build", "coverage", "match"}}}},
-        {"achievements", "map the program's achievements to the console system (XLAST and the unlock seam)", kConsole,
-         {pos("code_dir", "converted C++ (or Java) tree to scan"), pos("out_dir", "output folder for ACHIEVEMENTS.md, achievements.xlast, Achievements.*"),
-          opt("--lang", "a .lang file for names and descriptions", "FILE"),
-          opt("--profile", "gamerscore budget: retail (1000/99) or arcade (200/12)", "NAME", "retail"),
-          opt("--delivery", "online: write to the profile over LIVE; local: track locally; off", "NAME", "online"),
-          opt("--title-id", "self-issued 32-bit Title ID in hex (FFFE1234); omit to suggest one", "HEX"),
-          opt("--title-name", "game name the suggested Title ID is derived from", "NAME"),
-          opt("--content-dir", "folder with the texture atlases the achievement art is cropped from (default: next to out_dir)", "DIR")},
-         {{"profile", {"retail", "arcade"}}, {"delivery", {"online", "local", "off"}}}},
         {"project-layout", "give a converted tree the Visual Studio solution layout (<root>/<Name>.sln + <root>/<Name>/)", kConsole,
          {pos("root", "solution root; its folder name is the project name"), opt("--name", "project name (default: the root folder's name)", "NAME")}, {}},
         {"vcxproj", "regenerate the project's file list and filters", kConsole,
-         {opt("--proj", "project folder (default ../MinecraftAlpha/MinecraftAlpha)", "DIR"),
-          opt("--edition", "classify files with this edition profile's .filters taxonomy", "NAME")},
-         {{"edition", kEditions}}},
+         {opt("--proj", "project folder (default: the current folder)", "DIR")},
+         {}},
         {"build", "build a Visual Studio solution with MSBuild (settings.json: msbuild)", kConsole,
          {pos("sln", "the .sln to build"), opt("--config", "build configuration", "NAME", "Release"),
           opt("--platform", "build platform", "NAME", "Xbox 360"), opt("--log", "build log (default <state>/java/build.log)", "FILE")},
@@ -163,23 +137,33 @@ std::vector<ToolDecl> declare() {
          {pos("out_dir", "folder to emit into"), flag("--off", "bake DEBUG_ENABLED=0 (debug support present but off)")}, {}},
         {"reflect-factories", "turn Java reflection registries (newInstance) into generated C++ factories", kRewrite,
          {pos("out_dir", "converted output folder, rewritten in place")}, {}},
-        {"sound-fix", "route sound effects to the XACT bridge by dropping the empty-OGG-pool null guard in SoundManager", kRewrite,
-         {pos("out_dir", "converted output folder, rewritten in place")}, {}},
-        {"controller-nav", "inject console menu navigation (D-pad) into GuiScreen", kRewrite,
-         {pos("out_dir", "converted output folder, rewritten in place")}, {}},
-        {"render-fix", "the two console render fixes: a chunk-rebuild budget per frame and the hurt-camera NaN guard", kRewrite,
-         {pos("out_dir", "converted output folder, rewritten in place")}, {}},
-        {"applet-ping", "neutralise the applet host ping in setLevel so the world is set unconditionally on console", kRewrite,
-         {pos("out_dir", "converted output folder, rewritten in place")}, {}},
-        {"ui-mark", "tag every UI function with a greppable CBJ-UI marker and an index", kRewrite,
-         {pos("dir", "converted C++ tree to mark"), flag("--dry-run", "report what would be marked without editing"),
-          opt("--extra", "comma-separated extra UI class names", "NAMES")},
-         {}},
-        {"keybind-mark", "tag every hardcoded keyboard key press with a greppable CBJ-KEYBIND marker and KEYBIND_INDEX.md", kRewrite,
-         {pos("dir", "converted C++ tree to mark"), flag("--dry-run", "report what would be tagged without editing")}, {}},
         {"scan-project", "from one folder of a decompiled game, find its jar, sound resources, Java source and language file", kRewrite,
          {pos("folder", "the folder to scan")}, {}},
     };
+}
+
+// The built-in tools, then each project's tool after the one it names, and each project's options on the tools they name.
+std::vector<ToolDecl> declare(const Tools& tools) {
+    std::vector<ToolDecl> out = declare_builtin();
+    for (const Tool& t : tools.project_tools) {
+        ToolDecl d{t.name, t.summary, t.area, t.params, t.choices, t.handler};
+        auto at = std::find_if(out.begin(), out.end(), [&](const ToolDecl& x) { return x.name == t.after; });
+        if (at != out.end()) {
+            out.insert(at + 1, std::move(d));
+            continue;
+        }
+        // not after a tool of the table: at the end of the tools of its area
+        auto last = std::find_if(out.rbegin(), out.rend(), [&](const ToolDecl& x) { return x.area == t.area; });
+        out.insert(last == out.rend() ? out.end() : last.base(), std::move(d));
+    }
+    for (const ToolOption& o : tools.project_options) {
+        for (ToolDecl& d : out) {
+            if (d.name != o.tool) continue;
+            d.params.push_back(o.option);
+            if (!o.allowed.empty()) d.choices.push_back({o.option.name.starts_with("--") ? o.option.name.substr(2) : o.option.name, o.allowed});
+        }
+    }
+    return out;
 }
 
 // ---- the built-in tools --------------------------------------------------------------------------------------------------
@@ -333,7 +317,9 @@ cli::Handler builtin(std::string_view tool) {
 // of its options are checked first.
 cli::Handler handler_of(const ToolDecl& decl, const Tools& tools) {
     cli::Handler inner;
-    if (const auto it = tools.handlers.find(decl.name); it != tools.handlers.end()) {
+    if (decl.handler) {
+        inner = decl.handler;
+    } else if (const auto it = tools.handlers.find(decl.name); it != tools.handlers.end()) {
         inner = it->second;
     } else {
         inner = builtin(decl.name);
@@ -354,13 +340,10 @@ cli::Handler handler_of(const ToolDecl& decl, const Tools& tools) {
 
 }  // namespace
 
-std::vector<std::string_view> tool_names() {
-    static const std::vector<std::string> names = [] {
-        std::vector<std::string> out;
-        for (const ToolDecl& d : declare()) out.push_back(d.name);
-        return out;
-    }();
-    return {names.begin(), names.end()};
+std::vector<std::string> tool_names(const Tools& tools) {
+    std::vector<std::string> out;
+    for (const ToolDecl& d : declare(tools)) out.push_back(d.name);
+    return out;
 }
 
 cli::Command command(const Tools& tools) {
@@ -368,7 +351,7 @@ cli::Command command(const Tools& tools) {
     java.name = "java";
     java.summary = "the Java transpiler: a Java program as C++03";
     java.description = "Tools of the Java transpiler and of its console port. `codebreaker java <tool> --help` shows a tool's options.";
-    for (const ToolDecl& d : declare()) {
+    for (const ToolDecl& d : declare(tools)) {
         cli::Command tool;
         tool.name = d.name;
         tool.summary = d.summary;

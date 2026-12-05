@@ -32,6 +32,7 @@
 #include "build/x86cc/x86cc.hpp"
 #include "build/x86link/x86link.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/text.hpp"
@@ -44,8 +45,7 @@
 #include "knowledge/package.hpp"
 #include "source/isa.hpp"
 #include "source/processors.hpp"
-#include "ui/mcp_server.hpp"
-#include "ui/mcp_wiring.hpp"
+#include "engine/code_reader.hpp"
 
 namespace cb::app::roles {
 namespace {
@@ -181,10 +181,9 @@ int disassemble(const base::Corpus& corpus, std::span<const std::string> args) {
         const std::optional<std::string> at = value(w, "--at");
         if (!at) throw UsageError("disassemble a module at an address or function: --at ADDR (hex, SEG:OFF, or a name `inspect --names` lists); or --cpu NAME to read its bytes raw");
         const config::Config& config = config::current();
-        auto context = std::make_shared<ui::mcp::wiring::Context>(config, corpus);
-        ui::mcp::Services services;
-        ui::mcp::wiring::fill_code(services, context);
-        const Json answer = services.disasm(file, *at, static_cast<std::int64_t>(count));
+        engine::Surroundings surroundings(config, corpus);
+        engine::code::Reader reader(surroundings);   // (the engine's own reader: the MCP server's `disasm` calls the same one)
+        const Json answer = reader.disasm(file, *at, static_cast<std::int64_t>(count));
         std::string head = std::format("; {} at {} ({})\n", answer.value("module", ""), answer.value("addr", ""), answer.value("how", ""));
         const std::string body = answer.value("listing", "") + "\n";
         if (out) fs::write_text(*out, head + body);
@@ -270,7 +269,7 @@ std::map<std::string, std::string> watcom_environment(toolchain::watcom::Target 
     for (const stdfs::path& d : {ow.root() / "lib386", ow.root() / "lib386" / "nt", ow.root() / "lib386" / "dos", ow.root() / "lib286", ow.root() / "lib286" / "dos",
                                  ow.root() / "lib286" / "win"})
         lib += (lib.empty() ? "" : ";") + fs::to_text(d);
-    if (const std::optional<std::string> mine = fs::get_env("LIB"); mine && !mine->empty()) lib = *mine + ";" + lib;
+    if (const std::optional<std::string> mine = env::get("LIB"); mine && !mine->empty()) lib = *mine + ";" + lib;
     env["LIB"] = lib;
     return env;
 }

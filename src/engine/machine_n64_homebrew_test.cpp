@@ -7,6 +7,7 @@
 #include <iostream>
 #include <map>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "emulate/r4300.hpp"
@@ -18,7 +19,7 @@ namespace {
 
 std::filesystem::path samples() {
     std::filesystem::path root = cb::testing::beside_checkout("homebrew-samples");
-    if (const auto env = fs::get_env("CB_HOMEBREW_SAMPLES"); env && !env->empty()) root = fs::from_text(*env);
+    if (const auto env = env::path("CB_HOMEBREW_SAMPLES")) root = *env;
     return root / "n64";
 }
 
@@ -51,7 +52,7 @@ void judge(const std::filesystem::path& file) {
     std::cout << file.filename().string() << ": " << w.functions.size() << " functions, " << (w.same ? "identical" : "DIFFERENT") << ", " << same << " of " << runs << " runs the same;";
     for (const auto& [end, count] : ends) std::cout << " " << end << " " << count << ",";
     std::cout << "\n";
-    if (const auto keep = fs::get_env("CB_N64_KEEP"); keep && !keep->empty()) {   // (look at what was written)
+    if (const auto keep = env::get("CB_N64_KEEP"); keep && !keep->empty()) {   // (look at what was written)
         fs::make_dirs(fs::from_text(*keep));
         fs::write_file(fs::from_text(*keep) / (file.filename().string() + ".s"), fs::read_file(w.source));
     }
@@ -64,7 +65,7 @@ void judge(const std::filesystem::path& file) {
 CB_TEST("engine.machine_n64.homebrew", [] {
     const std::filesystem::path root = samples();
     cb::testing::require(root, "the homebrew samples");
-    if (const auto all = fs::get_env("CB_N64_ALL"); all && !all->empty()) {
+    if (const auto all = env::get("CB_N64_ALL"); all && !all->empty()) {
         for (const auto& entry : std::filesystem::recursive_directory_iterator(root))
             if (entry.is_regular_file()) judge(entry.path());
         return;

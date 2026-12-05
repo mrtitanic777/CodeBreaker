@@ -18,6 +18,7 @@
 #include "decompile/period16.hpp"
 #include "core/crypto.hpp"
 #include "toolchain/msc6.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include <nlohmann/json.hpp>
 
@@ -241,7 +242,7 @@ void measure_through_l2(const Ctx16& c) {
     const std::string text = l2cc::report(c.b.name, m);
     fs::write_text(c.folder / "l2cc.txt", text);
     std::fputs(text.c_str(), stderr);
-    if (m.differing.empty() && env_text("CB_L2CC_KEEP") != "1") {
+    if (m.differing.empty() && !env::flag("CB_L2CC_KEEP")) {
         std::error_code ec;
         stdfs::remove_all(scratch, ec);
     }
@@ -268,7 +269,7 @@ void compile_functions(Ctx16& c) {
         });
         // A function's address stored as two plain words (a window class built on the stack) goes to the function where it lands. On by default (proved by
         // the all-15 and install regressions: USER's BEAR306 and sub_25_0429 came right); CB_FN_PTR_STORES=0 turns it off.
-        const bool fn_ptr_stores = env_text("CB_FN_PTR_STORES") != "0";
+        const bool fn_ptr_stores = env::flag("CB_FN_PTR_STORES", true);
         if (fn_ptr_stores) {
             c.texts[name] = name_function_pointer_stores(c.texts[name], [&](std::uint64_t va) -> std::optional<std::string> {
                 const std::string* target = c.by_va.find(va);
@@ -284,7 +285,6 @@ void compile_functions(Ctx16& c) {
                 if (at == c.at.end() || c.m.near.contains(at->second) || !c.segment_of.contains(at->second)) return std::nullopt;
                 return at->second;
             });
-        }
             // (and a far pointer made of its own segment and the offset where a far function of that segment begins)
             if (const auto home = c.segment_of.find(name); home != c.segment_of.end()) {
                 c.texts[name] = name_own_segment_function_pointers(c.texts[name], [&](std::uint64_t offset) -> std::optional<std::string> {
@@ -293,6 +293,7 @@ void compile_functions(Ctx16& c) {
                     return at->second;
                 });
             }
+        }
         {
             const std::size_t before = c.texts[name].size();
             c.texts[name] = unspecified_entry_result(std::move(c.texts[name]));
@@ -329,7 +330,7 @@ void compile_functions(Ctx16& c) {
         for (const auto& [name, why] : done.dropped) b.rejected.insert_or_assign(name, why);
     }
     fs::write_text(c.folder / "m.h", c.mheader);   // for what is compiled beside the functions
-    if (env_text("CB_L2CC_MEASURE") == "1") measure_through_l2(c);
+    if (env::flag("CB_L2CC_MEASURE")) measure_through_l2(c);
 }
 
 // The module's data as C, linked first so that it starts at offset 0 of the automatic data segment.
@@ -379,7 +380,7 @@ std::shared_ptr<const decompile::data::Data> make_data(Ctx16& c) {
 void decide_forced(Ctx16& c) {
     Built& b = c.b;
     const ct::Module16& m = c.m;
-    // A function written in assembly is rebuilt as assembly (analyze/origin says which, from what its code does), not as a C translation of
+    // A function written in assembly is rebuilt as assembly (decompile/origin says which, from what its code does), not as a C translation of
     // it -- where its instructions can be written so that they assemble back to the original's bytes; the C stays only where that cannot be done.
     std::map<std::int64_t, std::string> by_va;
     for (const auto& [va, name] : c.by_va) by_va[static_cast<std::int64_t>(va)] = name;
@@ -389,7 +390,7 @@ void decide_forced(Ctx16& c) {
     }
     for (const std::string& n : c.order) {
         const auto o = b.origins.find(n);
-        if (c.stems.contains(n) && o != b.origins.end() && o->second.language == analyze::origin::Language::Assembly) c.forced.insert(n);
+        if (c.stems.contains(n) && o != b.origins.end() && o->second.language == decompile::origin::Language::Assembly) c.forced.insert(n);
     }
     // A function of a 32-bit code segment (NE flag 2000h: GDI's 36 and 38, its flat thunks, which the thunk compiler wrote as use32 assembly)
     // is its instructions: the C compiler here makes 16-bit code, which would run as 32-bit code in that segment
@@ -640,7 +641,7 @@ void decide_resident(Ctx16& c, bool self_loading) {
         // in their places and went after the frame, Setup could no longer start the program after its Welcome page: "There is not enough memory to
         // run Setup". (At C63Ch it still could; C778h -- the same build with sub_1_3514's C made 300 bytes longer, nothing else -- could not.) So a
         // function with no room in the frame stays as its instructions. (CB_FIXED_GROWS=1: let them grow, as before)
-        if (!s.is_data() && !(s.flags & 0x0010) && env_text("CB_FIXED_GROWS") != "1") {
+        if (!s.is_data() && !(s.flags & 0x0010) && !env::flag("CB_FIXED_GROWS")) {
             const std::int64_t current = b.resident_limit.contains(n) ? b.resident_limit.at(n) : static_cast<std::int64_t>(s.length);
             b.resident_limit[n] = std::min<std::int64_t>(current, s.length);
         }
@@ -1047,10 +1048,10 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     // itself, before there is an entry table to go through) -- ours the same
     lines.push_back(std::format("option alignment={}", 1u << header.alignment_shift));
     if (segment_number_fixups(c.ne)) lines.push_back("option selectorfixups");
-    // ... and where the original's was: its code segments first, by their numbers (segment n is the original's segment n -- what reaches one by its
     // ... and where the original leaves an exported function's offset to the loader, through the entry table (LINK 4: Windows 1.01's
     // MakeProcInstance(About) pairs it with the entry's segment), ours does as well
     else if (entry_offset_fixups(c.ne)) lines.push_back("option entryoffsets");
+    // ... and where the original's was: its code segments first, by their numbers (segment n is the original's segment n -- what reaches one by its
     // number finds it), what the build adds (CODE<n>X, the runtime's _TEXT) after them
     std::vector<std::uint32_t> code_numbers, data_numbers;   // (data_numbers: the ones that are not code)
     for (const auto& [n, sg] : c.segs) (sg.is_data() ? data_numbers : code_numbers).push_back(n);

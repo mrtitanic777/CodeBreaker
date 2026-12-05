@@ -10,7 +10,7 @@
 // Header-only on purpose: inline functions + a single function-local static State give ONE
 // shared instance across translation units with no .vcxproj/.obj to add and no ODR clash.
 //
-// VERIFIED vs the XDK (and mirrors the proven XactAudio.cpp thread): CreateThread(CREATE_
+// VERIFIED vs the XDK (and mirrors the proven XACT audio thread): CreateThread(CREATE_
 // SUSPENDED) -> XSetThreadProcessor(handle, hw) -> ResumeThread; CRITICAL_SECTION queue lock;
 // CreateSemaphore job signal; Interlocked* for the lock-free counters.
 //

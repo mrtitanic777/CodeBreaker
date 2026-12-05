@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "sdk/reference.hpp"
@@ -35,7 +36,7 @@ std::string reference_file_text(const stdfs::path& p) {
 CB_TEST("sdk.reference.is_current", [] {
     const auto pages = ref::of_checkout(reference_checkout());
     const stdfs::path out = reference_checkout() / "docs" / "sdk" / "reference";
-    if (cb::fs::get_env("CB_SDK_REFERENCE_UPDATE").value_or("") == "1") {
+    if (cb::env::flag("CB_SDK_REFERENCE_UPDATE")) {
         ref::write(pages, out);
         return;
     }

@@ -4,6 +4,7 @@
 
 #include "core/dynlib.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 
 namespace cb::base::capstone_dll {
@@ -14,7 +15,7 @@ namespace stdfs = std::filesystem;
 
 stdfs::path locate(const char* env_name, const char* file_name) {
     std::error_code ec;
-    if (const auto env = fs::get_env(env_name); env && !env->empty()) {
+    if (const auto env = env::get(env_name); env && !env->empty()) {
         const stdfs::path named = fs::from_text(*env);
         if (stdfs::is_regular_file(named, ec)) return named;
     }

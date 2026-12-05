@@ -1,9 +1,9 @@
-// analyze/origin.cpp -- see origin.hpp.
+// decompile/origin.cpp -- see origin.hpp.
 //
 // One piece of assembly evidence makes a function assembly; the evidence is kept with the verdict. The tests are the instruction
 // repertoire of the period's C compilers: what they never emit, a person writing assembly does.
 // cb-unity: alone
-#include "analyze/origin.hpp"
+#include "decompile/origin.hpp"
 
 #include <algorithm>
 #include <array>
@@ -19,7 +19,7 @@
 #include "core/text.hpp"
 #include "formats/ne.hpp"
 
-namespace cb::analyze::origin {
+namespace cb::decompile::origin {
 
 namespace dsc = decompile::describe;
 using dsc::Code16;
@@ -595,4 +595,4 @@ cli::Command command(const Environment& environment) {
     return c;
 }
 
-}  // namespace cb::analyze::origin
+}  // namespace cb::decompile::origin

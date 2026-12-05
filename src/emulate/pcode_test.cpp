@@ -9,6 +9,7 @@
 #include <thread>
 
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 
@@ -19,7 +20,7 @@ namespace sfs = std::filesystem;
 namespace {
 // The built pcodecheck: the environment's, else the one beside the test program (the one build puts it there).
 sfs::path find_exe() {
-    if (auto env = cb::fs::get_env("CB_PCODECHECK"); env && !env->empty()) return *env;
+    if (auto env = cb::env::get("CB_PCODECHECK"); env && !env->empty()) return *env;
     // (the one build puts pcodecheck.exe beside the test program)
     const sfs::path beside = cb::fs::executable_path().parent_path() / "pcodecheck.exe";
     return sfs::exists(beside) ? beside : sfs::path();
@@ -76,14 +77,14 @@ CB_TEST("emulate.pcode.a_program_that_does_not_lift_is_not_started", [] {
     CB_CHECK(Lifter::try_start("this-program-does-not-exist.exe", sla, Mode::X86Flat32) == nullptr);
     CB_CHECK_THROWS_AS(ToolError, (void)Lifter("this-program-does-not-exist.exe", sla, Mode::X86Flat32));
     // a program that runs but does not answer with a register table
-    if (auto sysroot = cb::fs::get_env("SystemRoot")) {
+    if (auto sysroot = cb::env::get("SystemRoot")) {
         const std::filesystem::path hostname = std::filesystem::path(*sysroot) / "System32" / "hostname.exe";
         if (sfs::exists(hostname)) CB_CHECK(Lifter::try_start(hostname, sla, Mode::X86Flat32) == nullptr);
     }
 });
 
 CB_TEST("emulate.pcode.config_prefers_the_environment", [] {
-    const auto env = cb::fs::get_env("CB_PCODECHECK");
+    const auto env = cb::env::get("CB_PCODECHECK");
     const PcodeConfig c = PcodeConfig::from_environment("bin", "langs");
     if (!env || env->empty()) CB_CHECK_EQ(c.exe.generic_string(), "bin/" + cb::fs::program_file("pcodecheck"));
     else CB_CHECK_EQ(c.exe.string(), *env);

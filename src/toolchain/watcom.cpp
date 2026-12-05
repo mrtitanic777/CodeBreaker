@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/text.hpp"
@@ -43,7 +44,7 @@ stdfs::path scratch_dir(std::span<const std::string_view> parts) {
 }
 
 OpenWatcom OpenWatcom::from_settings(std::string_view settings_root) {
-    const std::optional<std::string> env = fs::get_env("CB_OPENWATCOM");
+    const std::optional<std::string> env = env::get("CB_OPENWATCOM");
     return OpenWatcom(fs::from_text(env && !env->empty() ? std::string_view(*env) : settings_root));
 }
 
@@ -76,7 +77,7 @@ std::map<std::string, std::string> OpenWatcom::environment(Target target) const 
     env["WATCOM"] = fs::to_text(root_);
     env["INCLUDE"] = include;
     env["WLINK_LNK"] = fs::to_text(root_ / "binnt64" / "wlink.lnk");
-    env["PATH"] = bin + ";" + fs::get_env("PATH").value_or("");
+    env["PATH"] = bin + ";" + env::get("PATH").value_or("");
     return env;
 }
 

@@ -9,6 +9,7 @@
 #include <mutex>
 #include <vector>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 
 namespace cb::base::stage_timer {
@@ -39,8 +40,7 @@ void print_at_exit() {
 
 bool enabled() {
     static const bool on = [] {
-        const std::optional<std::string> v = fs::get_env("CB_PROFILE");
-        const bool set = v && !v->empty();
+        const bool set = env::flag("CB_PROFILE");
         if (set) {
             table();   // (built before the exit handler is registered, so that it is still there when the handler runs)
             std::atexit(print_at_exit);

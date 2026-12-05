@@ -12,6 +12,7 @@
 #include <regex>
 #include <sstream>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/tools.hpp"
 #include "core/testing.hpp"
@@ -73,7 +74,7 @@ Measured measure(LaneKit& kit, const std::string& build, const std::string& arch
     std::system(command.c_str());
     m.compiled = stdfs::exists(re);
     if (!m.compiled) {   // (what the compiler said, its first errors: the folder goes with the test -- CB_NATIVE_CPP_KEEP=<dir> keeps its C++)
-        if (const auto keep = fs::get_env("CB_NATIVE_CPP_KEEP")) {
+        if (const auto keep = env::get("CB_NATIVE_CPP_KEEP")) {
             stdfs::create_directories(fs::from_text(*keep));
             stdfs::copy_file(cpp, fs::from_text(*keep) / cpp.filename(), stdfs::copy_options::overwrite_existing);
         }

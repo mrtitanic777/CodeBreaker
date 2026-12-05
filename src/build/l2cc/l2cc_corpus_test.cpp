@@ -12,6 +12,7 @@
 
 #include "build/l2cc/l2cc.hpp"
 #include "core/arena.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
@@ -183,8 +184,8 @@ void run_corpus(const std::string& id, const std::string& jsonl, x86cc::Target t
     const stdfs::path base = cb::testing::data_path("../work/l2cc-corpus") / id;
     std::error_code ec;
     stdfs::remove_all(base, ec);
-    const bool keep = cb::fs::get_env("CB_L2CC_KEEP").value_or("") == "1";
-    const int rounds = std::max(1, std::atoi(cb::fs::get_env("CB_L2CC_ROUNDS").value_or("1").c_str()));   // timing: best of these
+    const bool keep = cb::env::flag("CB_L2CC_KEEP");
+    const int rounds = std::max(1, static_cast<int>(cb::env::number("CB_L2CC_ROUNDS").value_or(1)));   // timing: best of these
     for (const Doc& d : docs) {
         if (keep) {   // (every text, to be read)
             stdfs::create_directories(base / "texts");

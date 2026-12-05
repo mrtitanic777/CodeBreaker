@@ -12,7 +12,6 @@
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "core/win.hpp"
-#include "core/wlink_capture.hpp"
 
 namespace cb::process {
 
@@ -356,9 +355,9 @@ void write_all(HANDLE h, ByteView data) {
 }  // namespace
 
 ProcessResult run(const ProcessSpec& spec) {
-    auto capture = wlink_capture::before(spec);   // (CB_WLINK_CAPTURE: x86link's cases)
+    const auto watched = watch_before(spec);   // (the watchers added at startup: x86link's cases)
     if (std::optional<ProcessResult> in = run_in_process(spec)) {   // (a program this process runs itself: x86link)
-        wlink_capture::after(std::move(capture), spec, *in);
+        watch_after(watched, spec, *in);
         return std::move(*in);
     }
     auto impl = launch(spec, !spec.stdin_data.empty());
@@ -401,7 +400,7 @@ ProcessResult run(const ProcessSpec& spec) {
     result.out = std::move(out_bytes);
     result.err = std::move(err_bytes);
     result.elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - impl->started);
-    wlink_capture::after(std::move(capture), spec, result);
+    watch_after(watched, spec, result);
     return result;
 }
 // ---- streaming ----------------------------------------------------------------------------------------

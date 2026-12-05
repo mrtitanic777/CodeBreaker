@@ -7,6 +7,7 @@
 
 #include "core/crypto.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/io.hpp"
 #include "core/process.hpp"
@@ -93,7 +94,7 @@ std::vector<std::string> inherited_variable_names() {
 }
 
 std::string system_root() {
-    if (const auto root = fs::get_env("SystemRoot")) return *root;
+    if (const auto root = env::get("SystemRoot")) return *root;
     return "C:\\Windows";
 }
 
@@ -221,7 +222,7 @@ std::optional<NativePaths> native_paths(const Tools& tools, Compiler compiler, b
     if (compiler != Compiler::Msvc152 || !tools.native16) return std::nullopt;
     std::error_code ec;
     if (tools.msvc152.empty() || !stdfs::is_regular_file(tools.msvc152 / "BIN" / "CL.EXE", ec)) return std::nullopt;
-    const stdfs::path profile = fs::from_text(fs::get_env("USERPROFILE").value_or(fs::get_env("HOME").value_or(".")));
+    const stdfs::path profile = fs::from_text(env::get("USERPROFILE").value_or(env::get("HOME").value_or(".")));
     const stdfs::path short_tools = tools.native16_tools.value_or(profile / ".cbt");
     const stdfs::path root = tools.native16_work.value_or(profile / ".cbw");
     if (!stdfs::is_directory(short_tools, ec) && make_junction) {

@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <format>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 
 #include "core/testing.hpp"
@@ -93,7 +94,7 @@ CB_TEST("decompile.mips.rsp.every_word_read_is_written_back_as_itself", [] {
 // stretch of each ROM that holds vector instructions is read as RSP code: nearly every word is an instruction, and each reads back as itself.
 CB_TEST("decompile.mips.rsp.peterlemon_microcode_reads_back", [] {
     std::filesystem::path root = testing::beside_checkout("homebrew-samples");
-    if (const auto env = fs::get_env("CB_HOMEBREW_SAMPLES"); env && !env->empty()) root = fs::from_text(*env);
+    if (const auto env = env::path("CB_HOMEBREW_SAMPLES")) root = *env;
     const std::filesystem::path dir = root / "n64" / "peterlemon";
     std::size_t roms = 0;
     for (const char* name : {"RSP_DCT_FastDCTBlockDecode_RSPFastDCTBlockDecode.N64", "RSP_DCT_FastQuantizationBlockDecode_RSPFastQuantizationBlockDecode.N64",

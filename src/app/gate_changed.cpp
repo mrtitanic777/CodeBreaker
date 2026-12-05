@@ -152,7 +152,7 @@ Graph graph_of(const std::vector<std::pair<std::string, std::string>>& sources) 
         if (at == std::string::npos) continue;
         const std::string rest = p.substr(at + 4);
         const std::size_t slash = rest.find('/');
-        if (slash == std::string::npos) continue;   // a file at the top of src (core16_types_test)
+        if (slash == std::string::npos) continue;   // a file at the top of src (CMakeLists.txt)
         const std::string area = rest.substr(0, slash);
         const bool is_test = rest.ends_with("_test.cpp") || rest.ends_with("_main.cpp");
         g.all[area];
@@ -262,7 +262,7 @@ Selection select(const std::vector<std::string>& changed) {
         } else if (starts(path, "src/")) {
             const std::string rest = path.substr(4);
             const std::size_t slash = rest.find('/');
-            if (slash == std::string::npos) {   // src/CMakeLists.txt, core16_types.hpp
+            if (slash == std::string::npos) {   // src/CMakeLists.txt
                 all(path);
                 continue;
             }

@@ -90,6 +90,18 @@ void add_in_process(InProcess hook);
 // The first hook's answer for `spec` (nullopt: no hook takes this program). run() calls it.
 std::optional<ProcessResult> run_in_process(const ProcessSpec& spec);
 
+// A watcher of every run (the capture of a tool's cases, for whoever studies them): `before` may keep a note of a run (a null note: this
+// run is not watched), `after` is handed that note and the result. Watchers are added at startup by the program that wants one; with none,
+// run() does nothing of the kind. A watcher must not throw: watching never changes what the run does.
+struct Watch {
+    std::function<std::shared_ptr<void>(const ProcessSpec&)> before;
+    std::function<void(const std::shared_ptr<void>& note, const ProcessSpec&, const ProcessResult&)> after;
+};
+void add_watch(Watch watch);
+// The notes of the watchers for `spec`, and then their `after`s: what run() calls around a child.
+std::vector<std::shared_ptr<void>> watch_before(const ProcessSpec& spec);
+void watch_after(const std::vector<std::shared_ptr<void>>& notes, const ProcessSpec& spec, const ProcessResult& result);
+
 // Run to completion. Throws ToolError only if the program cannot be started (not found, access denied).
 // A program that runs and fails is a ProcessResult with a non-zero exit_code, not an exception: the caller
 // decides what a failure means. Descendants still running when the program exits are terminated.

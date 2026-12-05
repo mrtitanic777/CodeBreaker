@@ -17,6 +17,7 @@
 #include <set>
 
 #include "core/arena.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/process.hpp"
@@ -89,7 +90,7 @@ void jl_judge_against_golden(const stdfs::path& folder) {
     const Json golden = json::load(folder / "verdicts.python.json");
     const stdfs::path src = folder / "src";
     java::assembly::Assembly assembly(java::JavaData(testing::data_path("../config/java")), jl_front_end(units));
-    const bool times = fs::get_env("CB_JAVAJUDGE_TIMES").has_value();
+    const bool times = env::flag("CB_JAVAJUDGE_TIMES");
     JavaTreeLane lane(jl_tools, [&](std::string_view label) {
         JavaLane::Convert convert = assembly.converter(std::string(label));
         if (!times) return convert;

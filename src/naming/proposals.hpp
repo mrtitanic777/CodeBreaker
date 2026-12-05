@@ -87,7 +87,7 @@ public:
         names::Namer& namer;
         store::ProposalStore& store;
         const base::Corpus& corpus;
-        // The evidence of every function of a module (analyze/function_evidence).
+        // The evidence of every function of a module (engine/analysis/function_evidence).
         std::function<std::vector<symbols::FunctionEvidence>(const std::filesystem::path&)> evidence;
         // The decompiled C of the functions at the addresses, by address (a packet carries it with --c); none given: packets have no C.
         std::function<std::map<Address, std::string>(const std::filesystem::path&, std::span<const Address>)> decompile = {};

@@ -10,6 +10,7 @@
 
 #include "toolchain/watcom.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/log.hpp"
@@ -277,8 +278,8 @@ NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::fil
     native::Options options;
     native::Output out = native::write(units, options);
     NativeText result;
-    const bool check_on = fs::get_env("CB_CPP_CHECK").value_or("") != "0";
-    if (const auto keep = fs::get_env("CB_CPP_CHECK_KEEP")) {   // (for whoever studies what does not compile)
+    const bool check_on = env::flag("CB_CPP_CHECK", true);
+    if (const auto keep = env::get("CB_CPP_CHECK_KEEP")) {   // (for whoever studies what does not compile)
         fs::make_dirs(fs::from_text(*keep));
         fs::write_text(fs::from_text(*keep) / "round0.cpp", out.text);
         if (!out.c_text.empty()) fs::write_text(fs::from_text(*keep) / "round0_c.c", out.c_text);
@@ -300,7 +301,7 @@ NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::fil
         for (const char c : cpp_check::compiler_identity(x86)) compiler_hash = (compiler_hash ^ static_cast<unsigned char>(c)) * 1099511628211ull;
         key = std::format("{:016x}-{}-{}-{:08x}-v3", h, out.text.size(), x86 ? "x86" : "x64", static_cast<std::uint32_t>(compiler_hash ^ (compiler_hash >> 32)));
         const std::filesystem::path cached = work / ("tiers-" + key + ".txt");
-        if (std::filesystem::exists(cached) && !fs::get_env("CB_CPP_CHECK_KEEP")) {   // (a study of the reasons reads the program again)
+        if (std::filesystem::exists(cached) && !env::get("CB_CPP_CHECK_KEEP")) {   // (a study of the reasons reads the program again)
             const std::string listed = fs::read_text(cached);
             for (const std::string_view l : text::lines(listed)) {
                 if (l.size() > 2 && l[0] == 'c' && l[1] == ' ') options.as_c.insert(std::string(l.substr(2)));
@@ -311,7 +312,7 @@ NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::fil
             return result;
         }
     }
-    const bool trace = fs::get_env("CB_CPP_CHECK_TRACE").has_value();
+    const bool trace = env::flag("CB_CPP_CHECK_TRACE");
     std::map<std::string, std::string> why_raw, why_moved;   // (why each function left C++: what Visual C++ said of its first error)
     // (what the writer cannot write as C++ is the companion's already: the first writing took it)
     if (check_on) {
@@ -327,7 +328,7 @@ NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::fil
             if (other.joinable()) other.join();
             result.compiler = cv.compiler;
             if (round == 0)
-                if (const auto keep = fs::get_env("CB_CPP_CHECK_KEEP")) {
+                if (const auto keep = env::get("CB_CPP_CHECK_KEEP")) {
                     fs::write_text(fs::from_text(*keep) / "round0.log", cv.log);
                     if (!cc.log.empty()) fs::write_text(fs::from_text(*keep) / "round0_c.log", cc.log);
                 }
@@ -366,7 +367,7 @@ NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::fil
             out = native::write(units, options);
         }
     }
-    if (const auto keep = fs::get_env("CB_CPP_CHECK_KEEP")) {   // (why each function is kept raw: what the C compiler said, or why the writer would not)
+    if (const auto keep = env::get("CB_CPP_CHECK_KEEP")) {   // (why each function is kept raw: what the C compiler said, or why the writer would not)
         std::string reasons;
         for (const std::string& d : out.declined) reasons += d + "\n";
         for (const auto& [name, message] : why_raw) reasons += name + ": " + message + "\n";
@@ -376,7 +377,7 @@ NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::fil
         for (const std::string& w : out.moved_why) moved += w + '\n';   // (the ones the writer moved before the compiler read anything)
         fs::write_text(fs::from_text(*keep) / "moved_reasons.txt", moved);   // (the functions that are not C++: the compiler's word on each)
     }
-    if (const auto keep = fs::get_env("CB_CPP_CHECK_KEEP")) {   // (what the companion would be if C took every function the C++ did not: for whoever studies why it does not)
+    if (const auto keep = env::get("CB_CPP_CHECK_KEEP")) {   // (what the companion would be if C took every function the C++ did not: for whoever studies why it does not)
         native::Options all = options;
         for (const std::string& n : options.as_text) all.as_c.insert(n);
         all.as_text.clear();
@@ -882,7 +883,7 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
         for (auto& [name, body] : texts) body = text::replace_identifiers(body, real);
     } else if (kind == Lane::Pe && formats::pe::Image::open(module).header().machine == kMachineX86 && [&] {
                    // a 32-bit C++ program (the classes its run-time type information names): its class model as L2, written by the C++17 back end
-                   if (fs::get_env("CB_CPP_TEXT").value_or("") == "1") return false;
+                   if (env::flag("CB_CPP_TEXT")) return false;
                    const formats::pe::Image image = formats::pe::Image::open(module);
                    const symbols::cpp_classes::x86::Classes classes = symbols::cpp_classes::x86::find_classes(image);
                    // (a program that uses the C++ library's string and vector: their members are identified by signature, from the compiler's own code)
@@ -890,7 +891,7 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
                    bool uses_std = false;
                    for (const auto& [va, what] : identified)
                        if (what.name.starts_with("?") && what.name.find("@std@@") != std::string::npos && (what.name.find("basic_string") != std::string::npos || what.name.find("?$vector") != std::string::npos)) uses_std = true;
-                   if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "6") std::fprintf(stderr, "lanes: x86 %zu identified, uses_std %d, %zu classes\n", identified.size(), uses_std ? 1 : 0, classes.classes.size());
+                   if (env::get("CB_CPP_L2_TRACE").value_or("") == "6") std::fprintf(stderr, "lanes: x86 %zu identified, uses_std %d, %zu classes\n", identified.size(), uses_std ? 1 : 0, classes.classes.size());
                    if (!cpp_program::written_in_cpp(image)) return false;
                    std::vector<Va> carved = lanes_carved_functions(module);
                    {   // (the functions the classes' tables hold are in the program whether or not the carve reaches them)
@@ -953,7 +954,7 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
                        uses_std = false;
                        l2 = attempt(false, !library_c.empty());
                    }
-                   if (fs::get_env("CB_CPP_L2_TRACE").value_or("") == "6") std::fprintf(stderr, "lanes: x86 unit %d methods %zu std_calls %zu unwritten %zu\n", l2.unit != nullptr ? 1 : 0, static_cast<std::size_t>(l2.stats.methods), static_cast<std::size_t>(l2.stats.std_calls), static_cast<std::size_t>(l2.stats.std_unwritten));
+                   if (env::get("CB_CPP_L2_TRACE").value_or("") == "6") std::fprintf(stderr, "lanes: x86 unit %d methods %zu std_calls %zu unwritten %zu\n", l2.unit != nullptr ? 1 : 0, static_cast<std::size_t>(l2.stats.methods), static_cast<std::size_t>(l2.stats.std_calls), static_cast<std::size_t>(l2.stats.std_unwritten));
                    if (l2.unit == nullptr) return false;
                    {
                        NativeText made = lanes_native_text(l2.unit, true, scratch_for({"decompiler", stem, "cpp_check"}));
@@ -999,7 +1000,7 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
         // a C++ program (the classes its run-time type information names): the functions' L2 is asked for, for the class model
         const symbols::cpp_classes::x64::Classes classes = symbols::cpp_classes::x64::find_classes(image);
         // (a program written in C++ -- its run-time type information, its imports of the C++ runtime, a decorated name -- comes back as C++ whatever it holds)
-        const bool as_cpp = cpp_program::written_in_cpp(image) && fs::get_env("CB_CPP_TEXT").value_or("") != "1";
+        const bool as_cpp = cpp_program::written_in_cpp(image) && !env::flag("CB_CPP_TEXT");
         Run r = as_cpp ? run(d.path, own, RunOptions{.l2 = true, .write = false}) : run(d.path, own);
         if (as_cpp) {
             // functions the code calls that no unwind table or table of the classes started (a constructor that stores one table and returns has

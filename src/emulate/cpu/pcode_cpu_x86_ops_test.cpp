@@ -8,6 +8,7 @@
 #include <random>
 #include <string>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "emulate/unicorn_uc.hpp"
@@ -119,7 +120,7 @@ std::string hex(const Bytes& b, std::size_t n) {
 }
 
 unsigned rounds_from_env(unsigned fallback) {
-    const auto given = fs::get_env("CB_PCODE_EXHAUSTIVE");
+    const auto given = env::get("CB_PCODE_EXHAUSTIVE");
     return given && !given->empty() && *given != "0" ? static_cast<unsigned>(std::strtoul(given->c_str(), nullptr, 10)) : fallback;
 }
 

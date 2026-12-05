@@ -2,6 +2,7 @@
 // translate/conform_adapters_kotlin.cpp -- the adapters of the programs written as Kotlin (backends/kotlin_l2): Java as it is, C# through the rule set csharp (rules/csharp_java).
 // One program of the suite, written, built with kotlinc where the computer has it (CB_KOTLINC or the PATH) and run on the JVM; without kotlinc it is skipped, and the proof is
 // the golden text (translate.kotlin_l2).
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
@@ -34,7 +35,7 @@ Outcome ck_run(Job& job, std::span<ir::Node* const> units) {
     build.argv = {fs::to_text(*kotlinc), "-nowarn", "-include-runtime", "-d", fs::to_text(folder / "program.jar")};
     for (const backends::kotlin_l2::File& f : files) {
         fs::write_text(folder / "src" / fs::from_text(f.path), f.text);
-        if (const auto keep = fs::get_env("CB_KEEP_SRC")) fs::write_text(fs::from_text(*keep) / "kotlin" / job.program.id / fs::from_text(f.path), f.text);
+        if (const auto keep = env::get("CB_KEEP_SRC")) fs::write_text(fs::from_text(*keep) / "kotlin" / job.program.id / fs::from_text(f.path), f.text);
         build.argv.push_back(fs::to_text(folder / "src" / fs::from_text(f.path)));
     }
     build.err = process::Capture::Merge;

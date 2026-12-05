@@ -7,13 +7,13 @@
 // are handlers, and this makes them from the configuration:
 //
 //   convert, decompile     the transpiler assembled over the lane's folder (codebreaker/java: platform layer, API maps, the projects' profiles) with the
-//                          Java front end (java/frontend: TreeDump run by the JDK of setting java, the libraries of setting java_libs); a Minecraft version
-//                          is decompiled first (java/projects/minecraft/prep, natively) when --mc-version names one
+//                          Java front end (java/frontend: TreeDump run by the JDK of setting java, the libraries of setting java_libs); a program a project
+//                          can make the source of (java/projects/contribution.hpp) is decompiled first when its option names one
 //   scaffold, signatures   the Java source parsed into skeletons or the codebase map
 //   report, worklist       the conversion report of an emitted tree; every .cpp compiled by the host compiler (setting host_cxx, else g++)
 //   sdk, platform-config   the console SDK (settings xbox360_sdk ...), and the controller, keyboard and storage choices the port is emitted with
 //   assets, xact           the game's jar as Content, the XACT audio banks
-//   achievements, project-layout, vcxproj, build, debug, and the rewrites of an emitted tree
+//   project-layout, vcxproj, build, debug, the rewrites of an emitted tree, and what the projects add (their tools and options)
 //
 // The lane's own folder, where the apimap and the debug text are read, is the checkout's (CB_CHECKOUT_ROOT is set for the length of the call).
 // A line that reports a problem is written to stderr; the result of a tool, to stdout.

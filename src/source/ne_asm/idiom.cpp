@@ -14,6 +14,7 @@
 #include "build/x86asm/x86asm.hpp"
 #include "core/cli.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/process.hpp"
@@ -413,7 +414,7 @@ int main(const Environment& env, std::span<const std::string> args) {
             if (r.ok) {
                 const double percent = r.code_instructions != 0 ? 100.0 * static_cast<double>(r.live) / static_cast<double>(r.code_instructions) : 100.0;
                 out("*** BYTE-EXACT ({} bytes) -- {}/{} instructions live idiomatic, {} db-pinned ({:.1f}% live) ***\n", r.bytes, r.live, r.code_instructions, r.pinned, percent);
-                if (const auto save = fs::get_env("NE_SAVE"); save && !save->empty()) {
+                if (const auto save = env::get("NE_SAVE"); save && !save->empty()) {
                     const stdfs::path target = fs::from_text(*save);
                     if (!target.parent_path().empty()) fs::make_dirs(target.parent_path());
                     fs::write_text(target, text::replace_all(r.source, "\n", "\r\n"));

@@ -60,6 +60,7 @@
 #include "base/config.hpp"
 #include "base/corpus.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/process.hpp"
@@ -3338,7 +3339,7 @@ LRESULT WwApp::handle(UINT msg, WPARAM wp, LPARAM lp) {
             const int corner = kWwRound;
             DwmSetWindowAttribute(hwnd_, kWwWindowCornerPreference, &corner, sizeof corner);
             const int backdrop = kWwMainWindowBackdrop;
-            backdrop_ = SUCCEEDED(DwmSetWindowAttribute(hwnd_, kWwSystemBackdropType, &backdrop, sizeof backdrop)) && !fs::get_env("CB_NO_BACKDROP");
+            backdrop_ = SUCCEEDED(DwmSetWindowAttribute(hwnd_, kWwSystemBackdropType, &backdrop, sizeof backdrop)) && !env::flag("CB_NO_BACKDROP");
             if (backdrop_) {
                 const MARGINS all{-1, -1, -1, -1};
                 DwmExtendFrameIntoClientArea(hwnd_, &all);

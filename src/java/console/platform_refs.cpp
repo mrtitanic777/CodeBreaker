@@ -477,6 +477,32 @@ int main(int, char**) {
     return refs_fill(std::string(kTemplate), {{"@NAME@", cls.name}, {"@ARGS@", args}, {"@CANVAS@", includes}, {"@SESSION@", session}});
 }
 
+namespace {
+
+// The companion files of a platform folder, by file name: its own `companions` folder, and -- for the folder named `platform` -- each project's
+// (`../projects/<project>/platform/companions`): what belongs to a program family (its own classes) lives with its project, not with the platform.
+std::map<std::string, stdfs::path> companion_files(const stdfs::path& companions) {
+    std::map<std::string, stdfs::path> out;
+    std::vector<stdfs::path> dirs = {companions};
+    const stdfs::path platform = companions.parent_path();
+    if (platform.filename() == "platform") {
+        std::vector<stdfs::path> projects;
+        std::error_code ec;
+        for (const stdfs::directory_entry& e : stdfs::directory_iterator(platform.parent_path() / "projects", ec)) {
+            if (e.is_directory(ec)) projects.push_back(e.path() / "platform" / "companions");
+        }
+        std::sort(projects.begin(), projects.end());
+        dirs.insert(dirs.end(), projects.begin(), projects.end());
+    }
+    for (const stdfs::path& dir : dirs) {
+        if (!refs_is_dir(dir)) continue;
+        for (const std::string& name : refs_names_in(dir)) out.emplace(name, dir);
+    }
+    return out;
+}
+
+}  // namespace
+
 Audit audit_references(const stdfs::path& reference_dir) {
     Audit out;
     if (!refs_is_dir(reference_dir)) return out;
@@ -489,7 +515,7 @@ Audit audit_references(const stdfs::path& reference_dir) {
     }
     // A base whose header ships as a COMPANION (e.g. Textures.h) is already covered -> not an orphan.
     std::set<std::string> companion_headers;
-    for (const std::string& name : refs_names_in(reference_dir.parent_path() / "companions")) {
+    for (const auto& [name, dir] : companion_files(reference_dir.parent_path() / "companions")) {
         if (auto base = refs_strip_suffix(name, ".h")) companion_headers.insert(std::string(*base));
     }
     for (const std::string& base : cpps) {   // sorted
@@ -637,18 +663,15 @@ Emitted emit_references(const stdfs::path& out_dir, const stdfs::path& reference
         result.bases.insert(base);
     }
 
-    // COMPANIONS: game-agnostic platform files a reference .cpp links against but that aren't themselves references
-    // (Common.h, Textures.h/.cpp, Tesselator.h/.cpp). Bundled in config/java/platform/companions/ and emitted verbatim so the
-    // platform layer is SELF-CONTAINED -- no hand-copying from the Alpha tree.
+    // COMPANIONS: platform files a reference .cpp links against but that aren't themselves references (Common.h, and the classes a
+    // program family's references expect: a project's own companions). Bundled in config/java/platform/companions/ and the projects'
+    // platform/companions/ folders, and emitted verbatim so the platform layer is SELF-CONTAINED.
     std::vector<stdfs::path> companion_dirs = {reference_dir.parent_path() / "companions"};
     for (const Layer& layer : options.layers) {
         if (layer.only.empty()) companion_dirs.push_back(layer.dir.parent_path() / "companions");
     }
     for (const stdfs::path& companions : companion_dirs) {
-        if (!refs_is_dir(companions)) continue;
-        std::vector<std::string> names = refs_names_in(companions);
-        std::sort(names.begin(), names.end());
-        for (const std::string& fn : names) {
+        for (const auto& [fn, from] : companion_files(companions)) {   // (by file name)
             const auto cpp_base = refs_strip_suffix(fn, ".cpp");
             const auto h_base = refs_strip_suffix(fn, ".h");
             if (!cpp_base && !h_base) continue;
@@ -658,7 +681,7 @@ Emitted emit_references(const stdfs::path& out_dir, const stdfs::path& reference
                 collisions.insert(base);
                 continue;
             }
-            const auto content = refs_read(companions / fn);
+            const auto content = refs_read(from / fn);
             if (!content) continue;
             refs_write(out_dir, fn, refs_companion_banner(fn) + *content);
             files_written.push_back(fn);

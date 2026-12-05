@@ -39,7 +39,7 @@
 
 #include "analyze/dos_functions.hpp"
 #include "core/bytes.hpp"
-#include "core16_types.hpp"
+#include "core/core16_types.hpp"
 #include "formats/dos.hpp"
 #include "formats/le.hpp"
 #include "formats/ne.hpp"
@@ -54,7 +54,7 @@ namespace cb::decompile::describe {
 
 using core16::FunctionNotes;
 using core16::SegOff;
-// The address spaces (selectors, imports, LE objects) are core16's (core16_types.hpp); the decompiler lays modules out by them.
+// The address spaces (selectors, imports, LE objects) are core16's (core/core16_types.hpp); the decompiler lays modules out by them.
 using core16::Va;
 using core16::kFirstSelector, core16::kExternSelector, core16::kImportSelector, core16::kLeBase, core16::kLeStride, core16::kLeSlots;
 using core16::selector, core16::address, core16::le_address, core16::where;

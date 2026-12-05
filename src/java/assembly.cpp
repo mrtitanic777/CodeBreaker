@@ -2,7 +2,7 @@
 
 #include <utility>
 
-#include "java/projects/minecraft/package.hpp"
+#include "java/projects/contribution.hpp"
 
 namespace cb::java::assembly {
 
@@ -27,8 +27,7 @@ Assembly::Assembly(JavaData data, FrontEnd front_end)
       runtime_(data_),
       projects_(data_.path({"projects"})),
       translator_(runtime_, assembly_lowering(std::move(front_end))) {
-    projects::minecraft::register_profiles(profiles_);
-    projects_.add("minecraft", std::make_unique<projects::minecraft::Minecraft>(data_.path({"platform", "reference"})));
+    projects::install_builtin(profiles_, projects_, data_);
 }
 
 transpile::Summary Assembly::convert(const stdfs::path& java_dir, const stdfs::path& out_dir, const transpile::Options& options) {

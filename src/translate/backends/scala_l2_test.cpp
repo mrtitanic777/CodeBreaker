@@ -6,6 +6,7 @@
 #include <iostream>
 
 #include "base/config.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "java/jar.hpp"
@@ -56,7 +57,7 @@ std::string st_text(std::vector<sir::Node*>& units) {
 
 void st_golden(const std::string& name, std::vector<sir::Node*> units) {
     const std::string got = st_text(units);
-    if (const auto out = cb::fs::get_env("CB_SCALA_OUT")) cb::fs::write_text(cb::fs::from_text(*out) / (name + ".scala.txt"), got);
+    if (const auto out = cb::env::get("CB_SCALA_OUT")) cb::fs::write_text(cb::fs::from_text(*out) / (name + ".scala.txt"), got);
     const stdfs::path golden = st_data("scala/" + name + ".scala.txt");
     CB_CHECK(stdfs::exists(golden));
     if (!stdfs::exists(golden)) return;

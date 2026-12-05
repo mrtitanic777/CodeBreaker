@@ -5,6 +5,7 @@
 #include <nlohmann/json.hpp>
 
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/regex.hpp"
@@ -252,9 +253,9 @@ public:
         s.image = p.image();
         s.data_segment = static_cast<std::uint32_t>(std::max<std::int64_t>(p.dgroup(), 0));
         s.data_names = bindcand::data_names_of(symbols_);
-        if (const auto given = fs::get_env("CB_BATCH"))   // (candidates compiled in one run: 0 for none)
+        if (const auto given = env::get("CB_BATCH"))   // (candidates compiled in one run: 0 for none)
             if (const auto n = cb::text::parse_int<std::size_t>(*given, 10)) batch_ = *n;
-        aim_ = fs::get_env("CB_AIM").value_or("1") != "0";
+        aim_ = env::flag("CB_AIM", true);
     }
 
     draft::ProveOutcome prove(InverseModel& model, const ModelTexts& texts, std::uint32_t a, std::uint32_t ln, const std::map<std::uint32_t, std::string>& names) {

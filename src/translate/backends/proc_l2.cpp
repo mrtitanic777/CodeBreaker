@@ -8,6 +8,7 @@
 #include <map>
 #include <set>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "translate/backends/toolfind.hpp"
@@ -2674,7 +2675,7 @@ std::optional<std::filesystem::path> find_tool(const char* env, const char* rela
         std::error_code ec;
         return stdfs::is_regular_file(p, ec);
     };
-    if (const auto e = fs::get_env(env); e && is_file(fs::from_text(*e))) return fs::from_text(*e);
+    if (const auto e = env::get(env); e && is_file(fs::from_text(*e))) return fs::from_text(*e);
     if (const auto own = toolfind::windows_toolchain_program(relative)) return *own;
     return toolfind::on_path(program);
 }

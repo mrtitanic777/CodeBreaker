@@ -17,6 +17,7 @@
 #include "base/config.hpp"
 #include "store/converted.hpp"
 #include "toolchain/watcom.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "formats/detect.hpp"
@@ -288,7 +289,7 @@ CB_TEST("decompile.environment.proof_decompile_as_recorded", [] {
         return std::nullopt;
     };
     base::Corpus corpus(main.products(), probes);
-    const std::string where = fs::get_env("CB_PROOF_WORK").value_or(fs::to_text(stdfs::temp_directory_path() / "cb-proof"));
+    const std::string where = env::get("CB_PROOF_WORK").value_or(fs::to_text(stdfs::temp_directory_path() / "cb-proof"));
     fs::make_dirs(fs::from_text(where));
     const stdfs::path reference = [&] {
         try {

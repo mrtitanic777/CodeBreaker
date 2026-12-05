@@ -12,6 +12,7 @@
 #include "cb/cb.h"
 #include "cb/decompile.h"
 #include "cb/disasm.h"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 
@@ -57,7 +58,7 @@ private:
         // (not explicit: the array above is made from names) -- put back after the session; the state and its knowledge base are
         // cleared for it, so that cb_init sets the session's own (a test run may have set them for itself)
         Kept(std::string_view name)
-            : env(name, name == "CB_STATE" || name == "CB_KNOWLEDGE_DB" ? std::nullopt : cb::fs::get_env(name)) {}
+            : env(name, name == "CB_STATE" || name == "CB_KNOWLEDGE_DB" ? std::nullopt : cb::env::get(name)) {}
         cb::fs::ScopedEnv env;
     };
     cb::fs::ScopedTempDir state_;
@@ -125,7 +126,7 @@ CB_TEST("sdk.init", [] {
     cb_shutdown();
     CB_CHECK_EQ(cb_init(&nowhere), CB_ERROR_INVALID_ARGUMENT);   // another data root than the first
     CB_CHECK(sdk_says("already set up"));
-    CB_CHECK_EQ(cb::fs::get_env("CB_STATE").value_or(""), cb::fs::to_text(session.state()));
+    CB_CHECK_EQ(cb::env::get("CB_STATE").value_or(""), cb::fs::to_text(session.state()));
 
     cb_string s{nullptr, 0};
     cb_string_free(&s);

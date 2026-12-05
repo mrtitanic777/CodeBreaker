@@ -6,6 +6,7 @@
 #include <mutex>
 
 #include "base/config.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
@@ -71,7 +72,7 @@ bool cap_is_file(const stdfs::path& p) {
 }  // namespace
 
 std::string python_command() {
-    if (const auto env = fs::get_env("CB_PYTHON"); env && !env->empty()) return *env;
+    if (const auto env = env::get("CB_PYTHON"); env && !env->empty()) return *env;
 #ifndef _WIN32
     if (fs::which("python3")) return "python3";
 #endif
@@ -82,7 +83,7 @@ namespace {
 
 // `python` found the way judge-py-cpp finds it: CB_PYTHON, else the PATH.
 bool cap_has_python() {
-    if (const auto env = fs::get_env("CB_PYTHON")) return cap_is_file(fs::from_text(*env));
+    if (const auto env = env::get("CB_PYTHON")) return cap_is_file(fs::from_text(*env));
 #ifdef _WIN32
     return tools::on_path("python").has_value();
 #else

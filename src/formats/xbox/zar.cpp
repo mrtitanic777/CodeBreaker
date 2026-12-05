@@ -6,6 +6,7 @@
 
 #include "core/dynlib.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/io.hpp"
 #include "formats/read.hpp"
@@ -69,7 +70,7 @@ private:
 
 std::shared_ptr<ZstdCodec> load_zstd() {
     try {
-        if (const std::optional<std::string> named = fs::get_env("CODEBREAKER_ZSTD_DLL"); named && !named->empty()) {
+        if (const std::optional<std::string> named = env::get("CODEBREAKER_ZSTD_DLL"); named && !named->empty()) {
             return std::make_shared<LibZstd>(DynLib::load(fs::from_text(*named)));
         }
         for (const char* name : {"libzstd.dll", "zstd.dll"}) {

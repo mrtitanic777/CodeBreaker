@@ -11,10 +11,11 @@
 
 #include "core/crypto.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
-#include "core16_types.hpp"
+#include "core/core16_types.hpp"
 #include "emulate/unicorn_uc.hpp"
 #include "formats/pe.hpp"
 #include "platforms/decoder.hpp"
@@ -547,7 +548,7 @@ compare::Fingerprint Win64Lane::fingerprint(const Context& context, std::uint64_
         } catch (const emulate::unicorn_uc::UcFault& e) {
             // (a fault is a fault: which access faults first -- a read, a write, a fetch -- is the emulated environment's, not the code's)
             exit = "exception: fault";
-            if (fs::get_env("CB_WIN64_TRACE"))   // (where it faulted, for the one looking into a verdict)
+            if (env::flag("CB_WIN64_TRACE"))   // (where it faulted, for the one looking into a verdict)
                 std::fprintf(stderr, "win64: %s side, entry %llx: %s at rip %llx (rax %llx rcx %llx rdx %llx rsp %llx)\n", rebuilt ? "rebuilt" : "original",
                              static_cast<unsigned long long>(entry), e.what(), static_cast<unsigned long long>(uc->reg_read(reg("RIP"))),
                              static_cast<unsigned long long>(uc->reg_read(reg("RAX"))), static_cast<unsigned long long>(uc->reg_read(reg("RCX"))),
@@ -948,7 +949,7 @@ store::Judgement Win64Lane::judge_function(const Context& context, const Item& i
         const std::function<compare::Fingerprint(const Vector&)> original = [&](const Vector& v) {
             std::optional<std::string> key;
             // (traced, the original runs again: where it faults is said too)
-            if (context.sha && !fs::get_env("CB_WIN64_TRACE")) key = compare::cache_key_text(std::format("win64 {} {} {:x} {:x} {} | {}", kRev, *context.sha, item.va, item.end, item.novalue, vector_text(v)));
+            if (context.sha && !env::flag("CB_WIN64_TRACE")) key = compare::cache_key_text(std::format("win64 {} {} {:x} {:x} {} | {}", kRev, *context.sha, item.va, item.end, item.novalue, vector_text(v)));
             return lane_common::remembered(context.fingerprints, key, [&] {
                 return fingerprint(context, item.va, v, false, item.novalue, std::pair{item.va, item.end});
             });
@@ -982,7 +983,7 @@ std::optional<build::functions::X64Tools> Win64Lane::find_tools(const std::vecto
     if (where.empty()) {
         // (the Program Files folders the environment names; and the folder the locator's Visual Studio is in, which may be elsewhere)
         for (const char* name : {"ProgramFiles", "ProgramFiles(x86)"})
-            if (const auto pf = fs::get_env(name); pf && !pf->empty()) where.push_back(fs::from_text(*pf) / "Microsoft Visual Studio");
+            if (const auto pf = env::get(name); pf && !pf->empty()) where.push_back(fs::from_text(*pf) / "Microsoft Visual Studio");
         if (const auto vs = tools::visual_studio()) where.push_back(vs->parent_path().parent_path());
     }
     // (versions compare as numbers, part by part: 14.51.36231 after 14.9)

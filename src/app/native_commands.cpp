@@ -51,11 +51,11 @@
 #include "jobs/workers.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
-#include "formats/cab.hpp"
+#include "formats/cab_command.hpp"
 #include "formats/detect.hpp"
 #include "formats/dos.hpp"
 #include "formats/inspect.hpp"
-#include "formats/upx.hpp"
+#include "formats/upx_command.hpp"
 #include "formats/xbox/crypto/tools.hpp"
 #include "formats/xbox/disc_command.hpp"
 #include "formats/xbox/heavyiron.hpp"
@@ -121,169 +121,10 @@ toolchain::watcom::OpenWatcom ft_openwatcom_of(const config::Config& config) {
     return toolchain::watcom::OpenWatcom::from_settings(config.text("openwatcom"));
 }
 
-// The files a cabinet is made from: a file under its own name; a folder's files, folder by folder and name by name,
-// under their paths inside it (backslash-separated).
-struct GatheredFile {
-    std::string name;
-    Bytes data;
-};
-std::vector<GatheredFile> gather(std::span<const std::string> paths) {
-    std::vector<GatheredFile> files;
-    for (const std::string& given : paths) {
-        const std::filesystem::path root = fs::from_text(given);
-        if (!std::filesystem::is_directory(root)) {
-            files.push_back({fs::to_text(root.filename()), fs::read_file(root)});
-            continue;
-        }
-        std::vector<std::pair<std::string, std::filesystem::path>> found;   // (folder, file)
-        for (const auto& entry : std::filesystem::recursive_directory_iterator(root))
-            if (entry.is_regular_file()) found.emplace_back(fs::to_text(entry.path().parent_path()), entry.path());
-        std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) {
-            return a.first != b.first ? a.first < b.first : fs::to_text(a.second.filename()) < fs::to_text(b.second.filename());
-        });
-        for (const auto& [folder, file] : found) {
-            std::string name = fs::to_text(std::filesystem::relative(file, root));
-            std::replace(name.begin(), name.end(), '/', '\\');
-            files.push_back({std::move(name), fs::read_file(file)});
-        }
-    }
-    return files;
-}
+// `cab` and `unpack` are formats' work (formats/cab_command.hpp, formats/upx_command.hpp); here they are only the commands.
+int unpack_command(std::span<const std::string> argv) { return formats::upx::run_command(argv); }
 
-constexpr std::string_view kCabUsage =
-    "usage: codebreaker cab list <file.cab>\n"
-    "       codebreaker cab extract <file.cab> <outdir> [names...]\n"
-    "       codebreaker cab create <out.cab> <file-or-folder>... [--store]\n"
-    "       codebreaker cab <file.cab | folder>      (a cabinet is extracted beside it; a folder becomes <folder>.cab beside it)\n";
-
-// unpack list FILE | unpack [extract] FILE [OUT]: a program packed by UPX; extract writes it, unpacked, into OUT (FILE.d by
-// default) under its own name.
-int unpack_command(std::span<const std::string> argv) {
-    namespace upx = formats::upx;
-    std::vector<std::string> args(argv.begin(), argv.end());
-    const bool list = !args.empty() && args[0] == "list";
-    if (!args.empty() && (args[0] == "list" || args[0] == "extract")) args.erase(args.begin());
-    constexpr const char* usage = "usage: unpack list FILE | unpack [extract] FILE [OUT]";
-    if (args.size() == 1 && (args[0] == "--help" || args[0] == "-h")) {   // (said on stdout, and a success, as every command's --help is)
-        out("{}\n", usage);
-        return kExitOk;
-    }
-    if (args.empty() || args.size() > 2) throw UsageError(usage);
-    const std::filesystem::path input = fs::from_text(args[0]);
-    const Bytes file = fs::read_file(input);
-    if (list) {
-        const std::optional<upx::PackHeader> h = upx::find_pack_header(file);
-        if (!h) throw FormatError("upx", 0, fs::to_text(input.filename()) + " is not packed by UPX: no pack header");
-        out("{}: packed by UPX (header version {}, format {}), method {}, level {}, filter {:#04x} (cto {:#04x})\n", fs::to_text(input.filename()),
-            h->version, h->format, h->method, h->level, h->filter, h->filter_cto);
-        out("  {} bytes packed, {} unpacked; the original file was {} bytes\n", h->c_len, h->u_len, h->u_file_size);
-        return kExitOk;
-    }
-    if (!upx::find_pack_header(file))   // (a program its packer did not pack: nothing in it to take out)
-        throw FormatError("upx", 0, fs::to_text(input.filename()) + " is not packed (no UPX pack header): there is nothing to unpack; `inspect` describes it");
-    const upx::Unpacked u = upx::unpack(file);
-    const std::filesystem::path folder = args.size() == 2 ? fs::from_text(args[1]) : std::filesystem::path(input).concat(".d");
-    std::filesystem::create_directories(folder);
-    const std::filesystem::path written = folder / input.filename();
-    fs::write_file(written, u.file);
-    const std::size_t program = std::min<std::size_t>(u.header.u_file_size, u.file.size());
-    out("{}: unpacked, {} bytes{}: {}\n", fs::to_text(input.filename()), u.file.size(),
-        u.file.size() > program ? std::format(" (the program {}, then the {} bytes of data after it, as they were)", program, u.file.size() - program) : "",
-        fs::to_text(written));
-    return kExitOk;
-}
-
-int cab_command(std::span<const std::string> argv) {
-    namespace cab = formats::cab;
-    if (argv.size() == 1 && (argv[0] == "--help" || argv[0] == "-h")) {
-        out_text(kCabUsage);
-        return kExitOk;
-    }
-    const bool store = std::find(argv.begin(), argv.end(), "--store") != argv.end();
-    std::vector<std::string> args;
-    for (const std::string& a : argv)
-        if (a != "--store") args.push_back(a);
-    try {
-        if (args.size() == 2 && args[0] == "list") {
-            const cab::Cabinet c = cab::read(fs::from_text(args[1]));
-            std::string folders;
-            for (const cab::FolderEntry& f : c.folders) folders += (folders.empty() ? "" : ", ") + f.compression();
-            out("{}: set {}, cabinet {}, {} bytes, folders: {}\n", fs::to_text(fs::from_text(args[1]).filename()), c.set_id,
-                c.index, c.size, folders.empty() ? "none" : folders);
-            if (c.prev && !c.prev->cabinet.empty()) out("  prev cabinet: {}\n", c.prev->cabinet);
-            if (c.next && !c.next->cabinet.empty()) out("  next cabinet: {}\n", c.next->cabinet);
-            std::uint64_t total = 0;
-            for (const cab::FileEntry& e : c.files) {
-                std::string_view mark;
-                if (e.folder == cab::kFromPrev) mark = "  (from previous cabinet)";
-                else if (e.folder == cab::kToNext) mark = "  (into next cabinet)";
-                else if (e.folder == cab::kPrevAndNext) mark = "  (from previous, into next)";
-                out("{:>10}  {:04}-{:02}-{:02}  {:<8} {}{}\n", e.size, 1980 + (e.date >> 9), (e.date >> 5) & 15, e.date & 31,
-                    c.compression_of(e), e.name, mark);
-                total += e.size;
-            }
-            out("{} files, {} bytes\n", c.files.size(), total);
-            return kExitOk;
-        }
-        if (args.size() >= 3 && args[0] == "extract") {
-            std::optional<std::vector<std::string>> names;
-            if (args.size() > 3) names = std::vector<std::string>(args.begin() + 3, args.end());
-            const std::vector<cab::Extracted> done = cab::extract(fs::from_text(args[1]), fs::from_text(args[2]), names);
-            std::vector<std::string> got;
-            for (const cab::Extracted& d : done) got.push_back(text::lower(d.name));
-            bool missing = false;
-            for (std::size_t i = 3; i < args.size(); ++i)
-                if (std::find(got.begin(), got.end(), text::lower(args[i])) == got.end()) {
-                    flush_out();
-                    err("not in the cabinet: {}\n", args[i]);
-                    missing = true;
-                }
-            out("extracted {} files to {}\n", done.size(), args[2]);
-            return missing ? kExitFailed : kExitOk;
-        }
-        if (args.size() == 1 && args[0] != "list" && args[0] != "extract" && args[0] != "create") {   // the one-input form: whichever way it goes
-            const std::filesystem::path in = std::filesystem::absolute(fs::from_text(args[0])).lexically_normal();
-            if (std::filesystem::is_directory(in)) {
-                const std::filesystem::path target = in.parent_path() / (fs::to_text(in.filename()) + ".cab");
-                const std::vector<GatheredFile> gathered = gather(std::span(args));
-                std::vector<cab::SourceFile> files;
-                for (const GatheredFile& g : gathered) files.push_back({g.name, ByteView(g.data)});
-                cab::WriteOptions options;
-                options.compression = store ? cab::Compression::None : cab::Compression::MsZip;
-                const std::uint64_t size = cab::write(files, target, options);
-                out("wrote {}: {} files, {} bytes\n", fs::to_text(target), files.size(), size);
-                out("Output: {}\n", fs::to_text(target.parent_path()));
-                return kExitOk;
-            }
-            if (std::filesystem::is_regular_file(in)) {
-                const std::filesystem::path target = in.parent_path() / fs::to_text(in.stem());
-                const std::vector<cab::Extracted> done = cab::extract(in, target, std::nullopt);
-                out("extracted {} files to {}\n", done.size(), fs::to_text(target));
-                out("Output: {}\n", fs::to_text(target));
-                return kExitOk;
-            }
-            flush_out();
-            err("cab: no such file or folder: {}\n", args[0]);
-            return kExitFailed;
-        }
-        if (args.size() >= 3 && args[0] == "create") {
-            const std::vector<GatheredFile> gathered = gather(std::span(args).subspan(2));
-            std::vector<cab::SourceFile> files;
-            for (const GatheredFile& g : gathered) files.push_back({g.name, ByteView(g.data)});
-            cab::WriteOptions options;
-            options.compression = store ? cab::Compression::None : cab::Compression::MsZip;
-            const std::uint64_t size = cab::write(files, fs::from_text(args[1]), options);
-            out("wrote {}: {} files, {} bytes\n", args[1], files.size(), size);
-            return kExitOk;
-        }
-    } catch (const Error& problem) {
-        flush_out();
-        err("cab: {}\n", problem.what());
-        return kExitFailed;
-    }
-    err_text(kCabUsage);
-    return kExitUsage;
-}
+int cab_command(std::span<const std::string> argv) { return formats::cab::run_command(argv); }
 
 // A command whose surroundings (tools, corpus scans) are found only when it runs: `make` builds it then, and it runs as
 // its own table would run it.

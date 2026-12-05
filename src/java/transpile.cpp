@@ -278,15 +278,15 @@ Summary Conversion::run() {
         say(std::format("[parse] dropped {} empty marker class(es) + synthetic bridge ctors", dropped.markers.size()));
     }
 
-    // The project and the target profile of THIS conversion (an explicit `edition`, else `mc_version`, else the program's own marks, else
+    // The project and the target profile of THIS conversion (the options a project claims, else the program's own marks, else
     // the active profile). Everything that follows reads the profile's data.
-    projects::Project& project = services_.projects.project(services_.projects.choose(classes, {}, {.edition = options_.edition, .mc_version = options_.mc_version}));
+    projects::Project& project = services_.projects.project(services_.projects.choose(classes, {}, options_.project_options));
     if (project.name != projects::kGeneric) say("[project] " + project.name);
-    const std::optional<std::string> profile_name = project.profile_for(options_.edition, options_.mc_version, classes);
+    const std::optional<std::string> profile_name = project.profile_for(options_.project_options, classes);
     const profiles::Profile& chosen = profile_name ? services_.profiles.get(*profile_name) : services_.profiles.active();
     if (profile_name && *profile_name != services_.profiles.active_name()) {
         say("[edition] active target profile: " + *profile_name);
-    } else if (!options_.edition.empty() || !options_.mc_version.empty()) {
+    } else if (!projects::given(options_.project_options).empty()) {
         say("[edition] target profile: " + chosen.name);
     }
     summary_.profile = chosen.name;

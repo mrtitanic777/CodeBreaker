@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <format>
 
-#include "analyze/origin.hpp"
+#include "decompile/origin.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
@@ -219,7 +219,7 @@ build::module::Services LaneKit::module_services() {
     };
     s.origins16 = [&env, work = scratch() / "origin16"](const stdfs::path& file, const std::map<std::int64_t, std::string>& by_va) {
         const formats::ne::Module ne = formats::ne::Module::open_file(file);
-        const analyze::origin::Result r = analyze::origin::module16(ne, work / fs::to_text(file.filename()), env.knowledge(), &by_va);
+        const decompile::origin::Result r = decompile::origin::module16(ne, work / fs::to_text(file.filename()), env.knowledge(), &by_va);
         return r.functions;
     };
     s.functions32 = [](const stdfs::path& file) {

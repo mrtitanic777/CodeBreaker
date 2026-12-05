@@ -3,6 +3,7 @@
 // starts, the checksums (against real homebrew ROMs when they are on this machine) and how the file is recognised.
 #include "formats/n64.hpp"
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "formats/detect.hpp"
@@ -122,7 +123,7 @@ namespace {
 // Real homebrew ROMs (docs/guides/tested-software.md), kept outside the repository: skipped where they are not.
 std::optional<std::filesystem::path> homebrew(std::string_view name) {
     std::filesystem::path root = cb::testing::beside_checkout("homebrew-samples");
-    if (const auto env = cb::fs::get_env("CB_HOMEBREW_SAMPLES"); env && !env->empty()) root = cb::fs::from_text(*env);
+    if (const auto env = cb::env::path("CB_HOMEBREW_SAMPLES")) root = *env;
     const std::filesystem::path file = root / "n64" / "peterlemon" / std::string(name);
     if (!std::filesystem::is_regular_file(file)) return std::nullopt;
     return file;

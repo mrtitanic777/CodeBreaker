@@ -18,7 +18,7 @@
 
 #include "base/corpus.hpp"
 #include "core/bytes.hpp"
-#include "core16_types.hpp"
+#include "core/core16_types.hpp"
 #include "formats/ne.hpp"
 #include "formats/pe_functions.hpp"
 #include "platforms/decoder.hpp"

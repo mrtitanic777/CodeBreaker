@@ -54,21 +54,33 @@ Minecraft::Minecraft(std::filesystem::path reference_dir) : reference_dir_(std::
     registrars = {"addMapping", "addIdClassMapping", R"(register\w*)", "addClassMapping"};
 }
 
-std::optional<std::string> Minecraft::profile_for(std::string_view edition_name, std::string_view mc_version,
-                                                  std::span<const ir::JClass> classes) const {
+std::optional<std::string> Minecraft::profile_for(const ProjectOptions& options, std::span<const ir::JClass> classes) const {
+    const auto option = [&](std::string_view key) -> std::string_view {
+        const auto it = options.find(key);
+        return it == options.end() ? std::string_view() : std::string_view(it->second);
+    };
     const edition::CorpusIndex corpus = edition::CorpusIndex::of(classes);
-    if (std::optional<std::string> r = edition::resolve(edition_name, mc_version, &corpus)) return r;
+    if (std::optional<std::string> r = edition::resolve(option("edition"), option("mc_version"), &corpus)) return r;
     return std::string(kDefaultProfile);
 }
 
+const Fixes& fixes_of(const Patched& patched) {
+    static const Fixes none;
+    const Fixes* held = std::any_cast<Fixes>(&patched.detail);
+    return held ? *held : none;
+}
+
 Patched Minecraft::ir_patches(Arena& arena, const std::vector<translate::ir::Node*>& units, std::optional<std::string_view> platform) {
-    Patched patched;
+    Fixes fixes;
     // every platform: there is no applet to ping minecraft.net from (the PC entry makes the game with a NULL applet), and Indev's
     // setLevel sets the world only when that ping passes -- "Create" went back to the menu
-    patched.applet = applet_ping::patch(units);
-    if (!mc_on_console(platform)) return patched;
-    patched.sound = sound_fix::patch(arena, units);
-    patched.render = render_fix::patch(arena, units);
+    fixes.applet = applet_ping::patch(units);
+    if (mc_on_console(platform)) {
+        fixes.sound = sound_fix::patch(arena, units);
+        fixes.render = render_fix::patch(arena, units);
+    }
+    Patched patched;
+    patched.detail = std::move(fixes);
     return patched;
 }
 
@@ -82,11 +94,12 @@ std::string Minecraft::finalize_text(std::string text, std::optional<std::string
 void Minecraft::after_emit(const std::filesystem::path& out_dir, std::optional<std::string_view> platform, const Patched& patched,
                            const Progress& progress) {
     if (!mc_on_console(platform)) return;
+    const Fixes& fixed = fixes_of(patched);
 
     // SFX BYPASS: SoundManager gates every sound effect on the OGG pool, EMPTY on the console (sound comes from XACT
     // banks) -> all SFX silent. The guard is dropped and the name routed to the bridge.
-    const std::size_t sound_sites = patched.sound ? patched.sound->sites : 0;
-    const std::size_t sound_files = patched.sound ? patched.sound->files.size() : 0;
+    const std::size_t sound_sites = fixed.sound ? fixed.sound->sites : 0;
+    const std::size_t sound_files = fixed.sound ? fixed.sound->files.size() : 0;
     if (sound_sites != 0) {
         progress(std::format("[sound] SFX+music bypass: {} site(s) routed to the XACT bridge across {} file(s)", sound_sites, sound_files));
     }
@@ -104,8 +117,8 @@ void Minecraft::after_emit(const std::filesystem::path& out_dir, std::optional<s
     }
 
     // APPLET ANTI-PIRACY PING: setLevel's getDocumentBase()->openStream() faults on console.
-    const std::size_t ping_sites = patched.applet ? patched.applet->sites : 0;
-    const std::size_t ping_files = patched.applet ? patched.applet->files.size() : 0;
+    const std::size_t ping_sites = fixed.applet ? fixed.applet->sites : 0;
+    const std::size_t ping_files = fixed.applet ? fixed.applet->files.size() : 0;
     if (ping_sites != 0) {
         progress(std::format("[applet] anti-piracy URL ping neutralized: {} site(s) across {} file(s)", ping_sites, ping_files));
     }
@@ -115,8 +128,8 @@ void Minecraft::after_emit(const std::filesystem::path& out_dir, std::optional<s
     }
 
     // RENDER: the per-frame chunk-rebuild budget and the hurt-camera 0/0 NaN guard.
-    const std::size_t update_sites = patched.render ? patched.render->update : 0;
-    const std::size_t hurt_sites = patched.render ? patched.render->hurt : 0;
+    const std::size_t update_sites = fixed.render ? fixed.render->update : 0;
+    const std::size_t hurt_sites = fixed.render ? fixed.render->hurt : 0;
     if (update_sites != 0) progress(std::format("[render] chunk-rebuild budget applied to updateRenderers ({} site(s))", update_sites));
     if (hurt_sites != 0) progress(std::format("[render] hurt-camera 0/0 NaN guard applied ({} site(s))", hurt_sites));
     if (const std::vector<std::string> stranded = render_fix::stranded(out_dir); !stranded.empty()) {

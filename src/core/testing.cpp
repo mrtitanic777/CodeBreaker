@@ -1,6 +1,7 @@
 #include "core/testing.hpp"
 
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/sys.hpp"
@@ -139,7 +140,7 @@ std::filesystem::path data_path(std::string_view relative) {
 }
 
 std::string opt_in(std::string_view variable, std::string_view what) {
-    std::optional<std::string> value = fs::get_env(std::string(variable));
+    std::optional<std::string> value = env::get(std::string(variable));
     if (!value || value->empty()) throw Skipped("opt-in: set " + std::string(variable) + " to " + std::string(what), SkipKind::OptIn);
     return *value;
 }
@@ -151,7 +152,7 @@ std::filesystem::path require(const std::filesystem::path& path, std::string_vie
 }
 
 std::string regold_golden(const std::filesystem::path& golden, const std::string& actual) {
-    if (fs::get_env("CB_REGOLD")) fs::write_text(golden, actual);
+    if (env::flag("CB_REGOLD")) fs::write_text(golden, actual);
     return fs::read_text(golden);
 }
 
@@ -186,7 +187,7 @@ std::filesystem::path work_corpus(std::string_view relative) {
         return (p.is_relative() ? base / p : p).lexically_normal();
     };
     stdfs::path corpus;
-    if (const auto env = fs::get_env("CB_CORPUS"); env && !env->empty()) {
+    if (const auto env = env::get("CB_CORPUS"); env && !env->empty()) {
         corpus = fs::from_text(*env);
     } else {
         const stdfs::path checkout = stdfs::path(CB_SOURCE_DIR).parent_path();
@@ -194,7 +195,7 @@ std::filesystem::path work_corpus(std::string_view relative) {
         if (const std::string c = text_of(settings, "corpus"); !c.empty()) {
             corpus = against(checkout, c);
         } else {
-            std::string folder = fs::get_env("CB_WORK_FOLDER").value_or("");
+            std::string folder = env::get("CB_WORK_FOLDER").value_or("");
             if (folder.empty()) folder = text_of(settings, "work_folder");
             if (folder.empty()) return {};
             const stdfs::path work = against(checkout, folder);
@@ -228,7 +229,7 @@ int run_all(int argc, char** argv) {
     std::string filter;
     std::string xml_path;
     bool list_only = false, times = false;
-    bool strict = fs::get_env("CB_TEST_STRICT").value_or("") == "1";   // --strict: a test skipped for want of something it needs fails
+    bool strict = env::flag("CB_TEST_STRICT");   // --strict: a test skipped for want of something it needs fails
     std::string weights_path, times_file;
     std::set<std::string> areas;         // --area a,b: only the tests of these areas (a test whose file is not known is always run)
     std::size_t shard = 0, shards = 1;   // --shard K/N: every Nth test of the sorted list, from K (the gate runs N processes)

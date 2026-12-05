@@ -1,5 +1,6 @@
-// core/wlink_capture.cpp -- see wlink_capture.hpp.
-#include "core/wlink_capture.hpp"
+// cb-unity: alone (helpers named for what they do here)
+// build/capture.cpp -- see capture.hpp.
+#include "build/capture.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -12,10 +13,14 @@
 #include <nlohmann/json.hpp>
 
 #include "core/crypto.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 
-namespace cb::process::wlink_capture {
+namespace cb::build::capture {
+
+using process::ProcessResult;
+using process::ProcessSpec;
 
 namespace stdfs = std::filesystem;
 
@@ -25,7 +30,7 @@ namespace {
 std::optional<std::string> env_of(const ProcessSpec& spec, const std::string& name) {
     for (const auto& [k, v] : spec.env)
         if (text::lower(k) == text::lower(name)) return v;
-    return fs::get_env(name);
+    return env::inherited(name);
 }
 
 // %VAR% expanded from the child's environment (wlink's own syntax for variables in a directive).
@@ -242,11 +247,11 @@ std::unique_ptr<Pending> before(const ProcessSpec& spec) {
         if (spec.argv.empty()) return nullptr;
         const std::string program = text::lower(stdfs::path(spec.argv[0]).filename().string());
         if (program == "wcc.exe" || program == "wcc" || program == "wcc386.exe" || program == "wcc386") {
-            const auto wcc_root = fs::get_env("CB_WCC_CAPTURE");
+            const auto wcc_root = env::get("CB_WCC_CAPTURE");
             if (!wcc_root || wcc_root->empty()) return nullptr;
             return compile_before(spec, fs::from_text(*wcc_root));
         }
-        const auto root = fs::get_env("CB_WLINK_CAPTURE");
+        const auto root = env::get("CB_WLINK_CAPTURE");
         if (!root || root->empty()) return nullptr;
         if (program != "wlink.exe" && program != "wlink") return nullptr;
         Reader r{spec, spec.cwd ? *spec.cwd : stdfs::current_path(), {}, {}, {}, {}, {}, {}};
@@ -288,8 +293,8 @@ std::unique_ptr<Pending> before(const ProcessSpec& spec) {
     }
 }
 
-void after(std::unique_ptr<Pending> pending, const ProcessSpec& spec, const ProcessResult& result) {
-    if (!pending) return;
+void after(const Pending& capture, const ProcessSpec& spec, const ProcessResult& result) {
+    const Pending* pending = &capture;
     try {
         std::error_code ec;
         if (stdfs::exists(pending->folder / "case.json", ec)) return;   // (seen before)
@@ -330,4 +335,16 @@ void after(std::unique_ptr<Pending> pending, const ProcessSpec& spec, const Proc
     }
 }
 
-}  // namespace cb::process::wlink_capture
+void install() {
+    const auto named = [](const char* variable) {
+        const auto value = env::get(variable);
+        return value && !value->empty();
+    };
+    if (!named("CB_WLINK_CAPTURE") && !named("CB_WCC_CAPTURE")) return;
+    process::add_watch({[](const ProcessSpec& spec) -> std::shared_ptr<void> { return std::shared_ptr<Pending>(before(spec)); },
+                        [](const std::shared_ptr<void>& note, const ProcessSpec& spec, const ProcessResult& result) {
+                            after(*static_cast<const Pending*>(note.get()), spec, result);
+                        }});
+}
+
+}  // namespace cb::build::capture

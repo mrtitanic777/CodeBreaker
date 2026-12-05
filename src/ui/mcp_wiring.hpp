@@ -22,6 +22,7 @@
 #include "base/corpus.hpp"
 #include "decompile/environment.hpp"
 #include "engine/lane_kit.hpp"
+#include "engine/surroundings.hpp"
 #include "naming/workbench.hpp"
 #include "ui/mcp_server.hpp"
 
@@ -30,30 +31,14 @@ namespace cb::ui::mcp::wiring {
 // The verifier settings in force now per kind of module (the ledger's `verifier_profiles`), worked out when first asked.
 std::function<std::map<std::string, std::optional<std::string>>()> verifier_profiles(const config::Config& config);
 
-class Context {
+class Context : public engine::Surroundings {
 public:
     Context(const config::Config& config, const base::Corpus& corpus);
 
-    const config::Config& config() const { return *config_; }
-    const base::Corpus& corpus() const { return *corpus_; }
-    // The symbols' workbench: the names of a module, the runtime libraries it holds, the ordinals' names, the body store.
-    naming::Workbench& bench();
-    // The corpus's modules as the symbol readers ask for them (the names a 16-bit module's own tables give its exports).
-    decompile::environment::CorpusModules& modules();
-    // The decompiler and what it reads (its own knowledge base, cache and surroundings).
-    engine::LaneKit& kit();
     // The verifier settings in force now (one kit for all the ledger's readings).
     const std::function<std::map<std::string, std::optional<std::string>>()>& profiles() const { return profiles_; }
-    // Held while a part that is not thread-safe is used (the workbench, the images).
-    std::mutex& lock() { return lock_; }
 
 private:
-    const config::Config* config_;
-    const base::Corpus* corpus_;
-    std::mutex lock_, make_;
-    std::unique_ptr<naming::Workbench> bench_;
-    std::unique_ptr<engine::LaneKit> kit_;
-    std::unique_ptr<decompile::environment::CorpusModules> modules_;
     std::function<std::map<std::string, std::optional<std::string>>()> profiles_;
 };
 

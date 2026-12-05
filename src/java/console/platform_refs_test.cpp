@@ -242,6 +242,38 @@ CB_TEST("java.platform_refs.audit_names_a_cpp_without_a_header", [] {
     CB_CHECK((audit.complete == std::set<std::string>{"GL11"}));
 });
 
+CB_TEST("java.platform_refs.a_projects_companions_are_emitted_beside_the_platforms", [] {
+    // `projects/<project>/platform/companions` beside the platform folder: what a program family's references expect, kept with its project
+    fs::ScopedTempDir dir("cb-refs");
+    const stdfs::path platform = dir.path() / "platform", ref = platform / "reference", out = dir.path() / "out";
+    fs::make_dirs(ref);
+    fs::make_dirs(out);
+    fs::make_dirs(platform / "companions");
+    fs::make_dirs(dir.path() / "projects" / "game" / "platform" / "companions");
+    fs::write_text(ref / "GL11.reference.h", "// gl\n");
+    fs::write_text(ref / "Shapes.reference.cpp", "// uses Shape\n");
+    fs::write_text(platform / "companions" / "Common.h", "// common\n");
+    fs::write_text(dir.path() / "projects" / "game" / "platform" / "companions" / "Shape.h", "// shape\n");
+    fs::write_text(dir.path() / "projects" / "game" / "platform" / "companions" / "Shape.cpp", "// shape code\n");
+    // a project's header covers a reference .cpp of the same base: not an orphan
+    fs::write_text(ref / "Shape.reference.cpp", "// shape reference\n");
+    CB_CHECK((pr::audit_references(ref).orphans == std::vector<std::string>{"Shapes"}));
+    pr::EmitOptions options;
+    options.main_class = "Game";
+    const pr::Emitted e = pr::emit_references(out, ref, options);
+    CB_CHECK(refs_has(fs::read_text(out / "Common.h"), "PLATFORM COMPANION"));
+    CB_CHECK(refs_has(fs::read_text(out / "Shape.h"), "// shape"));
+    CB_CHECK(refs_has(fs::read_text(out / "Shape.cpp"), "// shape code"));
+    CB_CHECK(e.bases.contains("Common") && e.bases.contains("Shape"));
+    // a game that defines the class itself keeps its own: the project's companion is skipped like the platform's
+    fs::ScopedTempDir out2("cb-refs");
+    pr::EmitOptions own;
+    own.main_class = "Game";
+    own.game_classes = {"Shape"};
+    const pr::Emitted e2 = pr::emit_references(out2.path(), ref, own);
+    CB_CHECK(!stdfs::exists(out2.path() / "Shape.h") && e2.skipped_collisions == std::vector<std::string>{"Shape"});
+});
+
 // A small layer: a reference pair, one with stub shims, an extension, a companion, a skipped reference.
 struct RefsLayer {
     fs::ScopedTempDir dir{"cb-refs"};

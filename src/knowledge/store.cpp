@@ -12,6 +12,7 @@
 #include "base/sqlite.hpp"
 #include "core/crypto.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/text.hpp"
@@ -146,7 +147,7 @@ Store::Store(const std::filesystem::path& file, DataFolders folders)
 Store::~Store() = default;
 
 std::filesystem::path Store::default_path(const DataFolders& folders) {
-    if (const std::optional<std::string> env = fs::get_env("CB_KNOWLEDGE_DB"); env && !env->empty()) return fs::from_text(*env);
+    if (const auto env = env::path("CB_KNOWLEDGE_DB")) return *env;
     return folders.index;
 }
 

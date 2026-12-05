@@ -120,3 +120,4 @@ usage: codebreaker <command> [arguments]
     exact <module> ...              exact recovery: a module's functions rebuilt to the original's bytes
 
 `--corpus NAME` before or after any command selects another product's files (settings.json: corpora).
+`help env` lists the environment variables CodeBreaker reads.

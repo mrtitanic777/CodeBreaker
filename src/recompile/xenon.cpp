@@ -8,6 +8,7 @@
 #include <set>
 
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/process.hpp"
@@ -122,7 +123,7 @@ namespace {
 // The mnemonics CB_PCODE_ONLY or CB_PCODE_EXCEPT names (comma-separated).
 std::set<std::string, std::less<>> listed_mnemonics(const char* name) {
     std::set<std::string, std::less<>> out;
-    if (const std::optional<std::string> v = fs::get_env(name)) {
+    if (const std::optional<std::string> v = env::get(name)) {
         for (const std::string_view m : text::split(*v, ',')) {
             if (!text::trim(m).empty()) out.emplace(text::trim(m));
         }
@@ -227,7 +228,7 @@ const Environment& Xenon::msvc_env() {
     // lines go into a small batch file of ours (UTF-8 output, so that environment values survive).
     const stdfs::path script = config_.state_dir / "xenonrecomp" / "msvc_env.cmd";
     fs::write_file_atomic(script, as_bytes(std::format("@echo off\r\nchcp 65001 >nul\r\ncall \"{}\" >nul && set\r\n", bat.string())));
-    const std::string shell = fs::get_env("COMSPEC").value_or("cmd.exe");
+    const std::string shell = env::get("ComSpec").value_or("cmd.exe");
     const Run r = run_program(config_, {shell, "/d", "/c", script.string()}, std::nullopt, nullptr, config_.tool_timeout);
     Environment env;
     for (const std::string_view line : text::lines(r.out)) {

@@ -9,6 +9,7 @@
 #include <iostream>
 
 #include "core/crypto.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
@@ -25,7 +26,7 @@ std::string digest_of(const std::filesystem::path& file) {
 
 CB_TEST("source.writers_speed.files", [] {
     const std::optional<std::string> list = cb::testing::opt_in("CB_WRITER_SPEED_FILES", "console programs to time the writers on (separated by ;)");
-    const std::optional<std::string> out = fs::get_env("CB_WRITER_SPEED_OUT");
+    const std::optional<std::string> out = env::get("CB_WRITER_SPEED_OUT");
     CB_CHECK(out && !out->empty());
     if (!out || out->empty()) return;
     std::size_t at = 0;

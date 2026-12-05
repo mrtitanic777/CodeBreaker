@@ -10,6 +10,7 @@
 
 #include "core/crypto.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/process.hpp"
@@ -338,7 +339,7 @@ std::vector<std::string> adjust_flags(std::span<const std::string> cflags, std::
 // ---- objects --------------------------------------------------------------------------------------------------------
 
 std::optional<Bytes> omf_here(ByteView object, const stdfs::path& folder) {
-    if (fs::get_env("TZ")) return std::nullopt;   // (its dates are then of that zone: the tool says)
+    if (env::get("TZ")) return std::nullopt;   // (its dates are then of that zone: the tool says)
     const auto parsed = omf_records(object);
     if (!parsed || parsed->empty() || parsed->front().kind != kOmfTheadr || parsed->front().body.empty()) return std::nullopt;
     const std::vector<OmfRecord>& recs = *parsed;
@@ -1193,7 +1194,7 @@ BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_vie
     // cl.exe reads INCLUDE and CL from the environment it is started in
     Compiler ppc{tools.cl, {}};
     for (const char* name : {"INCLUDE", "CL"})
-        if (const auto v = fs::get_env(name)) ppc.env[name] = *v;
+        if (const auto v = env::get(name)) ppc.env[name] = *v;
     const std::string folder_key = folder_fingerprint(tools.cl.parent_path());
     // (a C++ method -- its name is `Class::member` -- is compiled as C++: the same options with /TP for /TC, a .cpp file)
     std::vector<std::string> cppflags = tools.cflags;

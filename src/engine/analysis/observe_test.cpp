@@ -13,7 +13,7 @@
 //   * The lists `fields_confirmed` and `fields_added` of a structure_observed fact are in offset order; the tests compare them as sets.
 //   * When the emulator raises, the error types the emulator throws for a
 //     function it cannot lay out (FormatError, EmulationError) become the same fault observation.
-#include "analyze/observe.hpp"
+#include "engine/analysis/observe.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -26,6 +26,7 @@
 
 #include "analyze/call_graph.hpp"
 #include "analyze/image.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
@@ -39,7 +40,7 @@ using cb::Json;
 using cb::knowledge::Value;
 namespace emu = cb::emulate::emulator;
 namespace nt = cb::emulate::native_trace;
-namespace ob = cb::analyze::observe;
+namespace ob = cb::engine::analysis::observe;
 
 void expect(bool ok, const std::string& what) {
     cb::testing::count_check();
@@ -120,7 +121,7 @@ std::string canon(const Json& j) {
 
 // ---- the buffers ---------------------------------------------------------------------------------------------------------------
 
-CB_TEST("analyze.observe.a_buffer_says_where_each_of_its_dwords_came_from", [] {
+CB_TEST("engine.analysis.observe.a_buffer_says_where_each_of_its_dwords_came_from", [] {
     const cb::Bytes b = ob::fill(3);
     CB_CHECK_EQ(b.size(), std::size_t{0x1000});
     auto dword = [&](std::size_t o) { return b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (static_cast<std::uint32_t>(b[o + 3]) << 24); };
@@ -131,7 +132,7 @@ CB_TEST("analyze.observe.a_buffer_says_where_each_of_its_dwords_came_from", [] {
     CB_CHECK(ob::fill(1) != ob::fill(2));
 });
 
-CB_TEST("analyze.observe.where_tells_a_buffer_from_a_value_read_out_of_one", [] {
+CB_TEST("engine.analysis.observe.where_tells_a_buffer_from_a_value_read_out_of_one", [] {
     const auto a = ob::where(0x40020004);
     CB_CHECK(a.has_value());
     CB_CHECK(a->kind == ob::Where::Kind::Argument);
@@ -153,7 +154,7 @@ CB_TEST("analyze.observe.where_tells_a_buffer_from_a_value_read_out_of_one", [] 
 
 // ---- the digest ---------------------------------------------------------------------------------------------------------------------
 
-CB_TEST("analyze.observe.digest_counts_what_a_run_does_to_each_buffer", [] {
+CB_TEST("engine.analysis.observe.digest_counts_what_a_run_does_to_each_buffer", [] {
     emu::Trace t = returned_trace();
     t.record.mem_reads = {read_at(kA0 + 8, 4), read_at(kA0 + 8, 2), read_at(kA1, 1), read_at(0x1000, 4)};   // the last is no buffer's
     t.record.mem_writes = {write_at(kA0 + 8, 8, 0), write_at(kA0 + 12, 1, 0)};
@@ -168,7 +169,7 @@ CB_TEST("analyze.observe.digest_counts_what_a_run_does_to_each_buffer", [] {
     CB_CHECK(o.exit == ob::Exit::Returned);
 });
 
-CB_TEST("analyze.observe.digest_follows_a_pointer_found_in_a_buffer", [] {
+CB_TEST("engine.analysis.observe.digest_follows_a_pointer_found_in_a_buffer", [] {
     emu::Trace t = returned_trace();
     // argument 2's dword at +0x10 was used as a pointer: its field (3 bytes in) was read and written
     t.record.mem_reads = {read_at(field_of(2, 0x10) + 4, 2)};
@@ -180,7 +181,7 @@ CB_TEST("analyze.observe.digest_follows_a_pointer_found_in_a_buffer", [] {
     CB_CHECK((cells.at(4) == ob::Cell{4, 1, 1}));
 });
 
-CB_TEST("analyze.observe.digest_keeps_each_indirect_call_once_and_only_those_that_stayed_in_the_module", [] {
+CB_TEST("engine.analysis.observe.digest_keeps_each_indirect_call_once_and_only_those_that_stayed_in_the_module", [] {
     emu::Trace t = returned_trace();
     nt::CallRecord indirect;
     indirect.pc = 0x401000;
@@ -205,7 +206,7 @@ CB_TEST("analyze.observe.digest_keeps_each_indirect_call_once_and_only_those_tha
     CB_CHECK((o.indirect == std::vector<ob::Indirect>{{0x401000, 0x402000}, {0x401000, 0x403000}}));
 });
 
-CB_TEST("analyze.observe.digest_notes_a_field_handed_to_a_system_function", [] {
+CB_TEST("engine.analysis.observe.digest_notes_a_field_handed_to_a_system_function", [] {
     emu::Trace t = returned_trace();
     t.record.api_calls = std::vector<nt::ApiCall>{
         {"USER32!SendMessageA", std::vector<std::int64_t>{static_cast<std::int64_t>(kA0 + 0x20), static_cast<std::int64_t>(field_of(1, 4)),
@@ -223,7 +224,7 @@ CB_TEST("analyze.observe.digest_notes_a_field_handed_to_a_system_function", [] {
     CB_CHECK_EQ(ob::describe(o.passes[1]), "USER32!SendMessageA parameter 1 gets the value at argument 1 +4");
 });
 
-CB_TEST("analyze.observe.digest_reads_the_end_of_a_run", [] {
+CB_TEST("engine.analysis.observe.digest_reads_the_end_of_a_run", [] {
     {
         emu::Trace t = returned_trace();
         t.esp_delta = 12;
@@ -262,7 +263,7 @@ CB_TEST("analyze.observe.digest_reads_the_end_of_a_run", [] {
     }
 });
 
-CB_TEST("analyze.observe.a_run_that_did_not_return_is_cut_off_or_faulted_and_never_undoes_a_return", [] {
+CB_TEST("engine.analysis.observe.a_run_that_did_not_return_is_cut_off_or_faulted_and_never_undoes_a_return", [] {
     emu::Trace cut;
     cut.exit = emu::Exit::Truncated;
     cut.record.truncated = true;
@@ -285,7 +286,7 @@ CB_TEST("analyze.observe.a_run_that_did_not_return_is_cut_off_or_faulted_and_nev
     CB_CHECK(never.exit == ob::Exit::Fault);
 });
 
-CB_TEST("analyze.observe.after_applies_the_runs_writes_to_a_buffer", [] {
+CB_TEST("engine.analysis.observe.after_applies_the_runs_writes_to_a_buffer", [] {
     emu::Trace t = returned_trace();
     t.record.mem_writes = {write_at(0x41000002, 2, 0xBBAA), write_at(0x41000006, 4, 0x11223344),   // inside
                            write_at(0x4100003E, 4, 0xFFFFFFFF),                                      // runs off the end: not its content
@@ -346,7 +347,7 @@ const Json& golden() {
 
 }  // namespace
 
-CB_TEST("analyze.observe.the_functions_chosen_are_the_recorded_ones", [] {
+CB_TEST("engine.analysis.observe.the_functions_chosen_are_the_recorded_ones", [] {
     for (const char* name : {"crtdll.dll", "lz32.dll"}) {
         Module m(name);
         const Json& g = golden().at(name);
@@ -364,7 +365,7 @@ CB_TEST("analyze.observe.the_functions_chosen_are_the_recorded_ones", [] {
     }
 });
 
-CB_TEST("analyze.observe.the_limit_cuts_the_list_after_the_informative_ones", [] {
+CB_TEST("engine.analysis.observe.the_limit_cuts_the_list_after_the_informative_ones", [] {
     Module m("crtdll.dll");
     auto& image = m.image;
     const auto all = ob::candidates(image, m.facts, m.found, std::nullopt);
@@ -422,7 +423,7 @@ Json obs_json(const ob::Observation& o) {
 
 }  // namespace
 
-CB_TEST("analyze.observe.running_a_module_shows_the_recorded_observations", [] {
+CB_TEST("engine.analysis.observe.running_a_module_shows_the_recorded_observations", [] {
     for (const char* name : {"crtdll.dll", "lz32.dll"}) {
         Module m(name);
         const Json& g = golden().at(name);
@@ -444,7 +445,7 @@ CB_TEST("analyze.observe.running_a_module_shows_the_recorded_observations", [] {
     }
 });
 
-CB_TEST("analyze.observe.the_idiom_battery_names_the_library_functions", [] {
+CB_TEST("engine.analysis.observe.the_idiom_battery_names_the_library_functions", [] {
     // every function of crtdll.dll the battery was run on (the first 400 chosen), with the recorded battery answers
     Module m("crtdll.dll");
     const ob::Observer observer(m.setting(golden().at("argc"), std::nullopt));
@@ -465,7 +466,7 @@ CB_TEST("analyze.observe.the_idiom_battery_names_the_library_functions", [] {
     CB_CHECK(none > 0);
 });
 
-CB_TEST("analyze.observe.a_module_that_is_not_there_is_one_error_not_a_lost_function_each", [] {
+CB_TEST("engine.analysis.observe.a_module_that_is_not_there_is_one_error_not_a_lost_function_each", [] {
     ob::Setting s;
     s.module = cb::testing::data_path("analyze/testdata/observe/nowhere.dll");
     CB_CHECK_THROWS_AS(cb::Error, (void)ob::Observer(s));
@@ -475,7 +476,7 @@ CB_TEST("analyze.observe.a_module_that_is_not_there_is_one_error_not_a_lost_func
     CB_CHECK_THROWS_AS(cb::FormatError, (void)ob::Observer(s));
 });
 
-CB_TEST("analyze.observe.an_image_that_is_not_a_flat_32_bit_module_is_not_run", [] {
+CB_TEST("engine.analysis.observe.an_image_that_is_not_a_flat_32_bit_module_is_not_run", [] {
     ImageSpec spec;
     spec.kind = ImageKind::Ne;
     spec.bits = 16;
@@ -487,7 +488,7 @@ CB_TEST("analyze.observe.an_image_that_is_not_a_flat_32_bit_module_is_not_run", 
 
 // ---- the analysis -----------------------------------------------------------------------------------------------------------------
 
-CB_TEST("analyze.observe.the_analysis_is_the_recorded_report", [] {
+CB_TEST("engine.analysis.observe.the_analysis_is_the_recorded_report", [] {
     for (const char* name : {"crtdll.dll", "lz32.dll"}) {
         Module m(name);
         const Json& g = golden().at(name);
@@ -544,7 +545,7 @@ CB_TEST("analyze.observe.the_analysis_is_the_recorded_report", [] {
     }
 });
 
-CB_TEST("analyze.observe.the_report_is_made_of_hand_made_observations", [] {
+CB_TEST("engine.analysis.observe.the_report_is_made_of_hand_made_observations", [] {
     Module m("lz32.dll");
     auto& image = m.image;
     const Va f = image.functions().front();
@@ -599,7 +600,7 @@ std::string seen_text(const ob::Seen& seen) {
 
 }  // namespace
 
-CB_TEST("analyze.observe.an_observation_goes_through_tokens_and_back", [] {
+CB_TEST("engine.analysis.observe.an_observation_goes_through_tokens_and_back", [] {
     ob::Observation o;
     o.exit = ob::Exit::Cut;
     o.fields[0][4] = {4, 2, 1};
@@ -631,10 +632,10 @@ CB_TEST("analyze.observe.an_observation_goes_through_tokens_and_back", [] {
     CB_CHECK_THROWS_AS(cb::FormatError, (void)ob::read_observation(short_read));
 });
 
-CB_TEST("analyze.observe.worker_processes_see_what_threads_see", [] {
+CB_TEST("engine.analysis.observe.worker_processes_see_what_threads_see", [] {
     const auto host = cb::jobs::WorkerLauncher::for_this_program().exe().parent_path() / "cb_observe_worker.exe";
     cb::testing::require(host, "the worker host cb_observe_worker.exe, built with the tests");
-    const bool bench = !cb::fs::get_env("CB_OBSERVE_BENCH").value_or("").empty();
+    const bool bench = cb::env::flag("CB_OBSERVE_BENCH");
     for (const char* name : {"crtdll.dll", "lz32.dll"}) {
         Module m(name);
         ob::Setting threads = m.setting(Json::object(), 120);
@@ -656,7 +657,7 @@ CB_TEST("analyze.observe.worker_processes_see_what_threads_see", [] {
     }
 });
 
-CB_TEST("analyze.observe.a_lost_worker_loses_its_functions_alone", [] {
+CB_TEST("engine.analysis.observe.a_lost_worker_loses_its_functions_alone", [] {
     // a launcher whose program does not exist: every share fails, and every function is lost alone -- not run in this process
     Module m("lz32.dll");
     ob::Setting s = m.setting(Json::object(), 40);

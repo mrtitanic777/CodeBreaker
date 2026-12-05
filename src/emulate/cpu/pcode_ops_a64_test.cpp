@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/unicorn_api.hpp"
@@ -141,7 +142,7 @@ std::string describe(const ea::Registers& want, const ea::Registers& got) {
 }  // namespace
 
 CB_TEST("emulate.pcode_ops.aarch64_simd_and_fp_words_run_on_the_description_as_on_unicorn", [] {
-    const auto given = fs::get_env("CB_PCODE_EXHAUSTIVE");
+    const auto given = env::get("CB_PCODE_EXHAUSTIVE");
     const unsigned scale = given && !given->empty() && *given != "0" ? static_cast<unsigned>(std::strtoul(given->c_str(), nullptr, 10)) : 1u;
     Unicorn uni;
     emulate::pcode_ops::set_a64_lane_compat(false);   // (the manual's NaN rules for the maximum and minimum: Unicorn follows the manual)
