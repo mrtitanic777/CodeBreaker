@@ -364,7 +364,10 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
                     if (src != kSourceSelector && toff) *found += std::format(" + {}", toff);
                 }
             } else if (src == kSourceSelector) {
-                found = named(symbol_for(SegmentRef{tseg}));
+                // a selector through an entry is the entry's function's (USER's 2:010C, `mov dx, seg` of a far pointer to
+                // 2:01F5 through entry 352): by the segment's first symbol, the linker made another entry for that one
+                if (in->segment == 0xFF) found = named(symbol_for(FunctionRef{tseg, toff}));
+                if (!found) found = named(symbol_for(SegmentRef{tseg}));
                 if (found) externs_[*found] = Linkage::Far;
             } else {
                 found = named(symbol_for(FunctionRef{tseg, toff}));

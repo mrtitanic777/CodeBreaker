@@ -1197,11 +1197,33 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     // a module may list data: SYSTEM's 14th, its timer table). Ours made only as its fixups met them would be numbered otherwise, and a far
     // pointer's offset half, met first, would be the function's own.
     if (c.ne.header().linker_version < 5) {
+        // (in the automatic data segment: the variable the data is cut into there, as decompile/data names it -- the export's name, else
+        // export_N; of two at one offset the higher ordinal's -- WINOLDAP's 3 to 8)
+        std::map<std::uint32_t, std::string> data_at;
+        {
+            std::map<std::uint32_t, std::string> names;
+            for (const std::vector<formats::ne::Name>& table : {c.ne.resident_names(), c.ne.nonresident_names()})
+                for (const formats::ne::Name& n : table)
+                    if (n.ordinal != 0) names[n.ordinal] = n.name;
+            std::map<std::uint32_t, formats::ne::Entry> by_ordinal;
+            for (const formats::ne::Entry& e : c.ne.entries())
+                if (e.kind != formats::ne::Entry::Kind::Unused) by_ordinal[e.ordinal] = e;
+            for (const auto& [ordinal, e] : by_ordinal) {
+                if (e.segment != c.ne.header().autodata_segment || e.offset == 0) continue;
+                const auto n = names.find(ordinal);
+                data_at[e.offset] = "_" + (n != names.end() ? n->second : std::format("export_{}", ordinal));
+            }
+        }
         for (const formats::ne::Entry& e : c.ne.entries()) {
             if (e.kind == formats::ne::Entry::Kind::Unused || (e.flags & 1) || e.segment == 0xFE) continue;
             const auto fn = c.at.find(Place{e.segment, e.offset});
-            if (fn == c.at.end() || !c.publics.contains(fn->second)) continue;
-            lines.push_back(std::format("export codebreaker_entry_{0}.{0}='{1}' internal", e.ordinal, c.publics.at(fn->second).symbol));
+            const auto mid = b.mid_entries.find({e.segment, e.offset});   // (in the middle of a function written in assembly: its label)
+            std::string symbol;
+            if (fn != c.at.end() && c.publics.contains(fn->second)) symbol = c.publics.at(fn->second).symbol;
+            else if (mid != b.mid_entries.end()) symbol = mid->second;
+            else if (e.segment == c.ne.header().autodata_segment && data_at.contains(e.offset)) symbol = data_at.at(e.offset);
+            else continue;
+            lines.push_back(std::format("export codebreaker_entry_{0}.{0}='{1}' internal", e.ordinal, symbol));
         }
     }
     lines.push_back("library clibm.lib");

@@ -445,6 +445,10 @@ static void addExeResRecord(Link& link,  ResTable *restab, FullTypeRecord *type,
     exe_res = static_cast<FullResourceRecord *>( MemAllocSafe(link,  sizeof( FullResourceRecord ) ) );
     exe_res->Info.offset = exe_offset;
     exe_res->Info.length = exe_length;
+    // Windows 1 and 2 keep a discard priority in a resource's top four bits (RNDISCARD, 0xF000), and their RC wrote all four
+    // for DISCARDABLE; a later RC writes the one bit Windows 3 reads.
+    if( (link.FmtData.type & MK_WIN_NE) && link.FmtData.u.os2fam.real_mode && (mem_flags & 0x1000) )
+        mem_flags |= 0xF000;
     exe_res->Info.flags = mem_flags;
     exe_res->Info.reserved = 0;
     exe_res->Info.name = findResOrTypeName( restab, name );

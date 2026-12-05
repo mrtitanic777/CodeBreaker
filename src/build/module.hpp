@@ -162,6 +162,7 @@ struct Built {
     std::vector<std::string> lead_ins;                 // 16-bit: object stems linked first into their segment, in order
     std::set<std::string> placed_c;                    // 16-bit: functions kept as C (a frame's pieces fit)
     std::set<std::string> moved_c;                     // 16-bit: functions moved to the segment beside theirs
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::string> mid_entries;   // 16-bit: (segment, offset) entered mid-run -> its label
     OrderedMap<std::string, std::string> resident_overflow;   // {function: why its C finds no room below where a segment is cut}
     std::vector<FrameFit> frame_fit;
     std::string frame_why;                             // why a frame's pieces did not assemble back

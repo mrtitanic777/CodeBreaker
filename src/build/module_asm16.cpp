@@ -24,7 +24,7 @@ namespace {
 
 // The code that writes, probes and checks the assembly (asm16, build/data, build/assembly, build/msc6) and this pass: a change to the
 // behaviour of any of them bumps it, so what an earlier build kept is not taken for what they would make now.
-constexpr std::string_view kAssemblyStamp = "build/module assembled16 cb 3; capstone 5";
+constexpr std::string_view kAssemblyStamp = "build/module assembled16 cb 5; capstone 5";
 
 std::string with_underscores_for_slashes(std::string s) {
     std::replace(s.begin(), s.end(), '/', '_');
@@ -304,6 +304,19 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
         }
         return inside;
     };
+    // Windows 1.x and 2.x: an entry the original lists, not exported, in the middle of a function (WINOLDAP's 2:02CB, HP747XA's 2:004F) is a
+    // place of its own -- its ordinal is kept (build/module_build16) by the symbol given to it here
+    std::set<Place> seeded;
+    if (ne.header().linker_version < 5) {
+        for (const formats::ne::Entry& e : ne.entries()) {
+            if (e.kind == formats::ne::Entry::Kind::Unused || (e.flags & 1) || e.segment == 0xFE) continue;
+            const Place place{e.segment, e.offset};
+            const auto inside = inside_function(e.segment, e.offset);
+            const auto info = segs.find(e.segment);
+            if (at.contains(place) || !inside || info == segs.end() || e.offset >= std::max(info->second.length, info->second.min_alloc)) continue;
+            seeded.insert(place);
+        }
+    }
     for (int pass = 0; pass < 40; ++pass) {   // (each pass may find a place entered mid-run: its run is written again)
         std::vector<std::vector<std::string>> runs;
         for (std::uint32_t seg : whole) {   // one frame per such segment
@@ -331,6 +344,8 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
         }
         std::set<std::string> joined;
         std::set<Place> wanted;
+        for (const Place& pl : seeded)
+            if (!entries.contains(pl)) wanted.insert(pl);
 
         // A run written and assembled. Many at once: each its own files.
         using Made = std::pair<std::vector<std::string>, std::shared_ptr<Piece>>;
@@ -446,6 +461,8 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
         }
         forced.insert(joined.begin(), joined.end());
     }
+    b.mid_entries.clear();
+    for (const auto& [place, symbol] : entries) b.mid_entries[{place.seg, place.off}] = symbol;
     std::set<std::string> claimed;
     for (auto& [key, result] : done) {
         const std::vector<std::string>& run = result.run;
