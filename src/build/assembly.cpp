@@ -1,4 +1,4 @@
-#include "source/assembly.hpp"
+#include "build/assembly.hpp"
 
 #include <array>
 #include <format>
@@ -12,7 +12,7 @@
 #include "core/process.hpp"
 #include "core/text.hpp"
 
-namespace cb::source::assembly {
+namespace cb::build::assembly {
 namespace stdfs = std::filesystem;
 namespace {
 
@@ -293,4 +293,4 @@ std::map<std::uint32_t, Bytes> last_segment_data(ByteView object) {
     return out;
 }
 
-}  // namespace cb::source::assembly
+}  // namespace cb::build::assembly

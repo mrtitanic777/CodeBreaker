@@ -1,4 +1,4 @@
-// source/vxd/boot.hpp -- does Windows 95 start with these drivers? A rebuilt driver's real test.
+// verify/vxd_boot.hpp -- does Windows 95 start with these drivers? A rebuilt driver's real test.
 //
 //     codebreaker vxd boot [--drivers NAME,...] [--vmm32] [--retail] [--bisect] [--disk IMAGE] [--wait SECONDS] [--tag NAME]
 //
@@ -39,7 +39,9 @@
 #include "source/vxd/disassembly.hpp"
 #include "verify/gate16/screen.hpp"
 
-namespace cb::source::vxd::boot {
+namespace cb::verify::vxd_boot {
+
+using DdkNames = source::vxd::DdkNames;
 
 using Log = std::function<void(std::string_view)>;
 
@@ -105,4 +107,4 @@ std::string_view usage();
 // disk, 2 for no arguments.
 int main(const Environment& env, std::span<const std::string> args);
 
-}  // namespace cb::source::vxd::boot
+}  // namespace cb::verify::vxd_boot

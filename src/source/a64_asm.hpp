@@ -1,4 +1,4 @@
-// build/a64_asm.hpp -- CodeBreaker's own AArch64 assembler, for the source the Switch lane writes.
+// source/a64_asm.hpp -- CodeBreaker's own AArch64 assembler, for the source the Switch lane writes.
 //
 //     a64_asm::Image image = a64_asm::build(source_text);   // the bytes from the first address written to the last
 //
@@ -23,7 +23,7 @@
 
 #include "core/bytes.hpp"
 
-namespace cb::build::a64_asm {
+namespace cb::source::a64_asm {
 
 struct Image {
     std::uint64_t base = 0;   // the address of data[0]
@@ -33,4 +33,4 @@ struct Image {
 // AsmError, with the line, for anything that does not assemble.
 Image build(std::string_view source, const std::filesystem::path& include_dir = {});
 
-}  // namespace cb::build::a64_asm
+}  // namespace cb::source::a64_asm

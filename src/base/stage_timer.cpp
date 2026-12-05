@@ -1,5 +1,5 @@
-// verify/stage_timer.cpp -- see stage_timer.hpp.
-#include "verify/stage_timer.hpp"
+// base/stage_timer.cpp -- see stage_timer.hpp.
+#include "base/stage_timer.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -11,7 +11,7 @@
 
 #include "core/fs.hpp"
 
-namespace cb::verify::stage_timer {
+namespace cb::base::stage_timer {
 
 namespace {
 
@@ -74,4 +74,4 @@ void reset() {
     t.stages.clear();
 }
 
-}  // namespace cb::verify::stage_timer
+}  // namespace cb::base::stage_timer

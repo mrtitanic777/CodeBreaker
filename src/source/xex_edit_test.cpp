@@ -1,9 +1,9 @@
-// Tests of build/xex_edit.hpp on real Xbox 360 modules (Minecraft builds under C:/Nexia360/Games: a test whose module or the xex program
+// Tests of source/xex_edit.hpp on real Xbox 360 modules (Minecraft builds under C:/Nexia360/Games: a test whose module or the xex program
 // is not on this machine is skipped). The command's output and the files it writes are compared with what `codebreaker xex-edit ...`
 // printed and wrote (testdata/xex_edit/edit.txt: each case's stdout and exit code; edit_files.txt: "name size sha1" of every file it wrote).
 //
 // The assembler's error text is the C++ assembler's (the lines are compared up to "xex-edit: ").
-#include "build/xex_edit.hpp"
+#include "source/xex_edit.hpp"
 
 #include <algorithm>
 #include <map>
@@ -16,7 +16,7 @@
 #include "formats/command_test_kit.hpp"
 
 using namespace cb;
-namespace xex_edit = cb::build::xex_edit;
+namespace xex_edit = cb::source::xex_edit;
 
 namespace {
 
@@ -62,7 +62,7 @@ struct XexEditWorld {
 
 }  // namespace
 
-CB_TEST("build.xex_edit.privileges_are_read_set_and_cleared_where_they_stand", [] {
+CB_TEST("source.xex_edit.privileges_are_read_set_and_cleared_where_they_stand", [] {
     XexEditWorld w;
     if (!w.ready()) throw cb::testing::Skipped("needs the games LoganMinecraftTest.xex and Minecraft Xbox 360 Edition/default.xex");
     w.check("retail_privileges", {"privileges", w.text_of(w.retail)});
@@ -75,7 +75,7 @@ CB_TEST("build.xex_edit.privileges_are_read_set_and_cleared_where_they_stand", [
     w.check("bit_sign", {"privileges", w.text_of(w.retail), "3", w.out("x.xex")});
 });
 
-CB_TEST("build.xex_edit.code_edits_write_the_same_images_as_recorded", [] {
+CB_TEST("source.xex_edit.code_edits_write_the_same_images_as_recorded", [] {
     XexEditWorld w;
     if (!w.ready()) throw cb::testing::Skipped("needs the games LoganMinecraftTest.xex and Minecraft Xbox 360 Edition/default.xex");
     w.check("nop3", {"nop", w.text_of(w.logan), "0x82061868", "3", w.out("nop3.xex")});
@@ -103,7 +103,7 @@ CB_TEST("build.xex_edit.code_edits_write_the_same_images_as_recorded", [] {
     CB_CHECK_EQ(code_files, expected);
 });
 
-CB_TEST("build.xex_edit.the_privilege_images_are_the_recorded_ones", [] {
+CB_TEST("source.xex_edit.the_privilege_images_are_the_recorded_ones", [] {
     XexEditWorld w;
     if (!w.ready()) throw cb::testing::Skipped("needs the games LoganMinecraftTest.xex and Minecraft Xbox 360 Edition/default.xex");
     w.check("retail_set", {"privileges", w.text_of(w.retail), "+3", "-pal50", "-9", w.out("retail_set.xex")});
@@ -123,7 +123,7 @@ CB_TEST("build.xex_edit.the_privilege_images_are_the_recorded_ones", [] {
     CB_CHECK_EQ(written, expected);
 });
 
-CB_TEST("build.xex_edit.the_assembler_alone_prints_bytes_and_its_errors_are_reported", [] {
+CB_TEST("source.xex_edit.the_assembler_alone_prints_bytes_and_its_errors_are_reported", [] {
     const xex_edit::Environment env;
     const auto run = [&](std::vector<std::string> args) { return testing::run_command(xex_edit::command(env), std::move(args)); };
     const auto cases = xex_edit_cases();
@@ -139,7 +139,7 @@ CB_TEST("build.xex_edit.the_assembler_alone_prints_bytes_and_its_errors_are_repo
     CB_CHECK_EQ(run({"privileges"}), "xex-edit: privileges needs 1 argument(s)\nexit=1\n");
 });
 
-CB_TEST("build.xex_edit.privileges_and_images_have_a_typed_api", [] {
+CB_TEST("source.xex_edit.privileges_and_images_have_a_typed_api", [] {
     // a header with one privilege entry (key 0x30000 holding 0b101) and none for the high half
     Bytes xex(0x40, 0);
     const auto put = [&](std::size_t at, std::uint32_t v) {

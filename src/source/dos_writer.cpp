@@ -113,7 +113,7 @@ std::string upper_name(const std::filesystem::path& p) { return text::upper(fs::
 struct Context {
     explicit Context(const Options& o) : options(o), prober(o.tools, o.probes) {}
     const Options& options;
-    assembly::Prober prober;
+    build::assembly::Prober prober;
     platforms::DecoderSet decoders;
     void say(const std::string& line) const {
         if (options.log) options.log(line);
@@ -843,7 +843,7 @@ std::filesystem::path rebuild_program(const std::filesystem::path& folder, const
     if (facts && facts->packer && (*facts->packer == "EXEPACK" || *facts->packer == "PKLITE")) {   // (its unpacker first: a program of its own)
         rebuild_program(folder / text::lower(*facts->packer), options, text::lower(*facts->packer) + ".build.json");
     }
-    const assembly::Made object = assembly::assemble(options.tools, folder / (stem + ".asm"), folder);
+    const build::assembly::Made object = build::assembly::assemble(options.tools, folder / (stem + ".asm"), folder);
     if (!object.file) throw ToolError("wasm", 1, object.log, "the assembler rejects the source");
     const std::filesystem::path product = desc.at("product").get<std::string>();
     const std::filesystem::path out = folder / product;
@@ -853,7 +853,7 @@ std::filesystem::path rebuild_program(const std::filesystem::path& folder, const
         const std::string_view t = text::trim(line);
         if (!t.empty() && !text::istarts_with(line, "name ")) lines.emplace_back(line);
     }
-    const assembly::Made linked = assembly::link(options.tools, lines, out, folder);
+    const build::assembly::Made linked = build::assembly::link(options.tools, lines, out, folder);
     if (!linked.file) throw ToolError("wlink", 1, linked.log, "the linker rejects the objects");
     if (desc.contains("regs") && desc["regs"].is_array() && desc["regs"].size() == 4) {
         Bytes file = fs::read_file(*linked.file);

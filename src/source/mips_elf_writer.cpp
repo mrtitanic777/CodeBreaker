@@ -17,7 +17,7 @@
 #include "core/text.hpp"
 #include "source/dialect.hpp"
 #include "source/risc_source.hpp"
-#include "verify/stage_timer.hpp"
+#include "base/stage_timer.hpp"
 #include "formats/read.hpp"
 
 namespace cb::source::mips_elf_writer {
@@ -370,7 +370,7 @@ iw::Written write(const Machine& machine, ByteView file, const me::Elf& elf, std
     fs::make_dirs(folder);
     const std::string stem = std::filesystem::path(file_name).stem().string();
     const std::string base_name = std::filesystem::path(file_name).filename().string();
-    std::optional<verify::StageTimer> stage;   // (CB_PROFILE: where the writer's time goes)
+    std::optional<base::StageTimer> stage;   // (CB_PROFILE: where the writer's time goes)
     stage.emplace("mips.pieces");
     const std::vector<Piece> pieces = plan_pieces(file, elf, base);
     const Space space(file, pieces, machine.variant);

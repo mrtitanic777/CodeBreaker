@@ -14,7 +14,7 @@
 namespace cb::build::asm16 {
 
 namespace ne = cb::formats::ne;
-namespace assembly = cb::source::assembly;
+namespace assembly = cb::build::assembly;
 
 namespace {
 

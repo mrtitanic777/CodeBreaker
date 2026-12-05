@@ -10,7 +10,7 @@
 // `mov ax, ds:[1234h]` stays a number, so data cannot be moved within its segment without changing those by hand.
 //
 // An instruction is written as its mnemonic only when the assembler turns that text back into the original's bytes (the probing of
-// source/assembly.hpp checks each one); the loop that assembles, links and compares is dos_program.hpp.
+// build/assembly.hpp checks each one); the loop that assembles, links and compares is dos_program.hpp.
 //
 //     DosImage image(program, "LZEXPAND.EXE", symbols::dos_interrupts::ServiceTable::standard(), decoder);
 //     auto [text, counts] = image.source(&good);            // every instruction in `good` as its mnemonic, the rest as bytes
@@ -30,7 +30,7 @@
 #include "core/bytes.hpp"
 #include "formats/dos.hpp"
 #include "platforms/decoder.hpp"
-#include "source/assembly.hpp"
+#include "build/assembly.hpp"
 #include "symbols/dos_interrupts.hpp"
 #include "translate/l2.hpp"
 
@@ -96,13 +96,13 @@ public:
     // The whole source. `good`: the offsets of the instructions to write as mnemonics (null: all of them).
     Source source(const std::set<std::uint32_t>* good = nullptr) const;
 
-    // The image as the pieces the source is made of, for assembly::culprits: each instruction written as its mnemonic, each word
+    // The image as the pieces the source is made of, for build::assembly::culprits: each instruction written as its mnemonic, each word
     // that holds a segment, and the runs of bytes between.
-    std::vector<assembly::Piece<std::uint32_t>> pieces(const std::set<std::uint32_t>& good) const;
+    std::vector<build::assembly::Piece<std::uint32_t>> pieces(const std::set<std::uint32_t>& good) const;
 
     // What can be probed: {offset: the text, the instruction's bytes outside its relocated word, which bytes those are}. Jumps and
     // calls to a label are not probed (their label is not the assembler's to check).
-    std::map<std::uint32_t, assembly::Candidate> candidates() const;
+    std::map<std::uint32_t, build::assembly::Candidate> candidates() const;
 
     // The linker's directives for `object`.
     std::vector<std::string> link_lines(std::string_view object) const;

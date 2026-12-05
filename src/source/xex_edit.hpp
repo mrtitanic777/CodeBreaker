@@ -1,4 +1,4 @@
-// build/xex_edit.hpp -- change an Xbox 360 executable: its privilege flags, or its code at an address.
+// source/xex_edit.hpp -- change an Xbox 360 executable: its privilege flags, or its code at an address.
 //
 //     codebreaker xex-edit privileges <in.xex>                         the privilege bits that are set
 //     codebreaker xex-edit privileges <in.xex> <+bit|-bit ...> <out>   set (+) or clear (-) bits; `pal50` names bit 10, PAL-50 incompatible
@@ -32,7 +32,7 @@
 #include "core/cli.hpp"
 #include "formats/xex.hpp"
 
-namespace cb::build::xex_edit {
+namespace cb::source::xex_edit {
 
 inline constexpr std::uint32_t kPrivilegeKeyLow = 0x00030000;    // bits 0-31
 inline constexpr std::uint32_t kPrivilegeKeyHigh = 0x00030100;   // bits 32-63
@@ -87,4 +87,4 @@ struct Environment {
 // `xex-edit <op> ...` as above. The arguments after the operation are the command's own (`-pal50` is a bit, not an option).
 cli::Command command(const Environment& environment);
 
-}  // namespace cb::build::xex_edit
+}  // namespace cb::source::xex_edit

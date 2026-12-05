@@ -1,4 +1,4 @@
-// translate/javajudge_lane.hpp -- the java lane (verify/lanes/java) as the tree judge's TreeLane.
+// verify/lanes/java_tree.hpp -- the java lane (verify/lanes/java) as the tree judge's TreeLane.
 //
 // The tree judge (javajudge.hpp) asks for a conversion with a body back end and then for each class's verdict. The lane does both:
 // it transpiles into a dialect, compiles each class on the host compiler and runs it beside the JVM. What differs between the two
@@ -21,7 +21,13 @@
 #include "translate/javajudge.hpp"
 #include "verify/lanes/java.hpp"
 
-namespace cb::translate::javajudge {
+namespace cb::verify::lanes {
+
+// the tree judge's side of the bargain (translate/javajudge.hpp)
+using translate::javajudge::Backend;
+using translate::javajudge::LaneResult;
+using translate::javajudge::LaneVerdict;
+using translate::javajudge::TreeLane;
 
 // What a back end asks of the lane: the transpiler's label for the standard and the host compiler's `-std=` word.
 struct Dialect {
@@ -33,9 +39,9 @@ Dialect dialect_of(Backend backend);
 class JavaTreeLane final : public TreeLane {
 public:
     // The conversion of Java source into C++ of a dialect, by its label (java::assembly::Assembly::converter).
-    using ConverterFor = std::function<verify::lanes::JavaLane::Convert(std::string_view cpp_std)>;
+    using ConverterFor = std::function<JavaLane::Convert(std::string_view cpp_std)>;
 
-    JavaTreeLane(verify::lanes::JavaLane::ToolsFn tools, ConverterFor converter_for)
+    JavaTreeLane(JavaLane::ToolsFn tools, ConverterFor converter_for)
         : tools_(std::move(tools)), converter_for_(std::move(converter_for)) {}
 
     // Transpile `src` into <work>/cpp as the back end's dialect, build the lane's units; the classes it can judge, by name.
@@ -44,11 +50,11 @@ public:
     std::size_t gaps(const std::string& cls) override;
 
 private:
-    verify::lanes::JavaLane::ToolsFn tools_;
+    JavaLane::ToolsFn tools_;
     ConverterFor converter_for_;
-    std::unique_ptr<verify::lanes::JavaLane> lane_;
-    std::unique_ptr<verify::lanes::Prepared> prepared_;
-    verify::lanes::Built built_;
+    std::unique_ptr<JavaLane> lane_;
+    std::unique_ptr<Prepared> prepared_;
+    Built built_;
 };
 
-}  // namespace cb::translate::javajudge
+}  // namespace cb::verify::lanes

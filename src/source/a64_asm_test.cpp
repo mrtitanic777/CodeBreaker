@@ -1,12 +1,14 @@
 // cb-unity: alone
 // The AArch64 assembler's directives and labels (the instructions are decompile/a64's).
-#include "build/a64_asm.hpp"
+#include "source/a64_asm.hpp"
 
 #include "build/asm_text.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 
-namespace cb::build::a64_asm {
+namespace cb::source::a64_asm {
+
+using build::AsmError;
 
 namespace {
 std::uint32_t word(const Image& i, std::size_t at) {
@@ -15,7 +17,7 @@ std::uint32_t word(const Image& i, std::size_t at) {
 }
 }  // namespace
 
-CB_TEST("build.a64_asm.directives_labels_and_forward_references", [] {
+CB_TEST("source.a64_asm.directives_labels_and_forward_references", [] {
     const char* source =
         "// a program\n"
         ".equ DATA, 0x2010\n"
@@ -55,7 +57,7 @@ CB_TEST("build.a64_asm.directives_labels_and_forward_references", [] {
     CB_CHECK_EQ(image.data.back(), 7u);
 });
 
-CB_TEST("build.a64_asm.org_zero_padding_and_incbin", [] {
+CB_TEST("source.a64_asm.org_zero_padding_and_incbin", [] {
     fs::ScopedTempDir dir("cb_a64_incbin");
     fs::write_file(dir.path() / "blob.bin", Bytes{9, 8, 7});
     const Image image = build("        nop\n        .org 0x10\n        .incbin \"blob.bin\"\n", dir.path());
@@ -67,7 +69,7 @@ CB_TEST("build.a64_asm.org_zero_padding_and_incbin", [] {
     CB_CHECK_THROWS_AS(AsmError, build("        .incbin \"missing.bin\"\n", dir.path()));
 });
 
-CB_TEST("build.a64_asm.reports_the_line_of_an_error", [] {
+CB_TEST("source.a64_asm.reports_the_line_of_an_error", [] {
     try {
         build("        nop\n        frob x0\n");
         CB_CHECK(false);
@@ -80,4 +82,4 @@ CB_TEST("build.a64_asm.reports_the_line_of_an_error", [] {
     CB_CHECK_THROWS_AS(AsmError, build("        .balign 3\n"));
 });
 
-}  // namespace cb::build::a64_asm
+}  // namespace cb::source::a64_asm

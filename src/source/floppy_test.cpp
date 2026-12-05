@@ -1,8 +1,8 @@
-// Tests of build/floppy.hpp: a small FAT12 floppy the test lays out (files that span clusters, a volume label, a file that is replaced
+// Tests of source/floppy.hpp: a small FAT12 floppy the test lays out (files that span clusters, a volume label, a file that is replaced
 // by bigger or smaller contents, errors), and Windows 95's Setup boot floppy (setup/media/boot.img of the corpus; a test that needs it is
 // skipped when the corpus is not on this machine) against the recorded results of reading it, making a floppy from it and `boot-floppy --extract`
 //  (testdata/floppy: the extracted files' names, sizes and SHA-1, and the hashes of two images made from it).
-#include "build/floppy.hpp"
+#include "source/floppy.hpp"
 
 #include <map>
 #include <string>
@@ -15,7 +15,7 @@
 #include "formats/command_test_kit.hpp"
 
 using namespace cb;
-namespace floppy = cb::build::floppy;
+namespace floppy = cb::source::floppy;
 
 namespace {
 
@@ -75,7 +75,7 @@ std::string floppy_golden(const char* name) { return fs::read_text(testing::data
 
 }  // namespace
 
-CB_TEST("build.floppy.the_parameter_block_gives_the_layout", [] {
+CB_TEST("source.floppy.the_parameter_block_gives_the_layout", [] {
     const floppy::Bpb b = floppy::bpb_of(floppy_boot());
     CB_CHECK_EQ(b.bytes_per_sector, 512);
     CB_CHECK_EQ(b.root_entries, 16);
@@ -85,7 +85,7 @@ CB_TEST("build.floppy.the_parameter_block_gives_the_layout", [] {
     CB_CHECK_THROWS_AS(FormatError, floppy::bpb_of(Bytes(20, 0)));
 });
 
-CB_TEST("build.floppy.files_are_laid_out_in_runs_of_clusters_in_directory_order_and_read_back", [] {
+CB_TEST("source.floppy.files_are_laid_out_in_runs_of_clusters_in_directory_order_and_read_back", [] {
     const floppy::Disk disk = floppy_disk();
     const Bytes alpha = floppy_pattern(1300, 1), beta = floppy_pattern(512, 9);   // 3 clusters, and exactly one
     const Bytes image = floppy::make(disk, disk.boot, {{"ALPHA.TXT", alpha}, {"BETA.BIN", beta}});
@@ -113,7 +113,7 @@ CB_TEST("build.floppy.files_are_laid_out_in_runs_of_clusters_in_directory_order_
     CB_CHECK(second.entries[2].data == floppy_pattern(100, 3));
 });
 
-CB_TEST("build.floppy.make_refuses_a_foreign_boot_sector_and_files_that_do_not_fit", [] {
+CB_TEST("source.floppy.make_refuses_a_foreign_boot_sector_and_files_that_do_not_fit", [] {
     const floppy::Disk disk = floppy_disk();
     Bytes foreign = disk.boot;
     foreign[17] = 32;   // 32 root entries
@@ -124,7 +124,7 @@ CB_TEST("build.floppy.make_refuses_a_foreign_boot_sector_and_files_that_do_not_f
     CB_CHECK_THROWS_AS(floppy::DoNotFitError, floppy::make(disk, disk.boot, {{"ALPHA.TXT", Bytes(30 * 512, 1)}, {"BETA.BIN", Bytes(30 * 512 + 1, 2)}}));
 });
 
-CB_TEST("build.floppy.windows_95_setup_floppy_reads_and_makes_as_recorded", [] {
+CB_TEST("source.floppy.windows_95_setup_floppy_reads_and_makes_as_recorded", [] {
     const auto original = floppy_corpus_image();
     if (!original) throw cb::testing::Skipped("needs the Windows 95 setup floppy image");
     const floppy::Disk disk = floppy::read(*original);
@@ -140,7 +140,7 @@ CB_TEST("build.floppy.windows_95_setup_floppy_reads_and_makes_as_recorded", [] {
     CB_CHECK_THROWS_AS(floppy::DoNotFitError, floppy::make(disk, disk.boot, {{"HIMEM.SYS", Bytes(2000000, 'x')}}));
 });
 
-CB_TEST("build.floppy.extract_writes_the_originals_files_as_recorded", [] {
+CB_TEST("source.floppy.extract_writes_the_originals_files_as_recorded", [] {
     const auto original = floppy_corpus_image();
     if (!original) throw cb::testing::Skipped("needs the Windows 95 setup floppy image");
     const fs::ScopedTempDir dir{"cb-floppy"};

@@ -1,4 +1,4 @@
-// source/assembly.hpp -- what the assembly-source writers share (drivers, real-mode programs).
+// build/assembly.hpp -- what the assembly-source writers share (drivers, real-mode programs).
 //
 //     operands("mov ax, 0x1f")              a decoder's operand text in the assembler's spelling: "mov ax, 01Fh"
 //     data_lines(bytes)                     bytes as `db` lines, runs of text as text
@@ -32,7 +32,7 @@
 
 #include "core/bytes.hpp"
 
-namespace cb::source::assembly {
+namespace cb::build::assembly {
 
 // OpenWatcom's assembler and linker, and the environment they run in (WATCOM, PATH, INCLUDE ...). A tool that is not
 // there is an empty path: using it fails with a message, not an exception.
@@ -203,4 +203,4 @@ std::set<Key> culprits(ByteView original, ByteView built, const std::vector<Piec
     return bad.empty() ? jumps : bad;
 }
 
-}  // namespace cb::source::assembly
+}  // namespace cb::build::assembly

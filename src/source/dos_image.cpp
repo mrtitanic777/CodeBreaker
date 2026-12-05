@@ -238,7 +238,7 @@ std::optional<std::string> DosImage::mnemonic(std::uint32_t at) const {
     const Instruction& i = ins_.at(at);
     if (crossing_.contains(at)) return std::nullopt;
     const std::string probe = i.mnemonic + " ";
-    if (const auto op = assembly::string_op(probe)) {
+    if (const auto op = build::assembly::string_op(probe)) {
         std::string ops = i.operands;
         if (const std::size_t e = ops.find("es:[di]"); e != std::string::npos) ops.erase(e, 7);
         if (!i.where && ops.find(':') == std::string::npos) {
@@ -259,7 +259,7 @@ std::optional<std::string> DosImage::mnemonic(std::uint32_t at) const {
         o = text::replace_all(o, marker, segment_at(*i.where));
     }
     o = say_data_segment(o);
-    return std::string(text::rtrim(left(assembly::mnemonic(i.mnemonic), 6) + " " + assembly::operands(o)));
+    return std::string(text::rtrim(left(build::assembly::mnemonic(i.mnemonic), 6) + " " + build::assembly::operands(o)));
 }
 
 std::vector<std::string> DosImage::raw_lines(std::uint32_t at) const {
@@ -322,7 +322,7 @@ Source DosImage::source(const std::set<std::uint32_t>* good) const {
         std::size_t at = std::max(lo + over, s == 0 ? static_cast<std::size_t>(origin_) : std::size_t{0});   // (DOS supplies what is before a .COM file's origin)
         std::vector<std::uint8_t> run;
         const auto flush = [&] {
-            const std::vector<std::string> lines = assembly::data_lines(run);
+            const std::vector<std::string> lines = build::assembly::data_lines(run);
             out.extend(lines);
             run.clear();
         };
@@ -391,8 +391,8 @@ Source DosImage::source(const std::set<std::uint32_t>* good) const {
 
 // ---- what the probing and the culprit search are given --------------------------------------------------------------------------
 
-std::vector<assembly::Piece<std::uint32_t>> DosImage::pieces(const std::set<std::uint32_t>& good) const {
-    std::vector<assembly::Piece<std::uint32_t>> out;
+std::vector<build::assembly::Piece<std::uint32_t>> DosImage::pieces(const std::set<std::uint32_t>& good) const {
+    std::vector<build::assembly::Piece<std::uint32_t>> out;
     std::size_t at = origin_, start = origin_;
     const std::size_t n = image_.size();
     const auto data = [&](std::size_t end) {
@@ -425,8 +425,8 @@ std::vector<assembly::Piece<std::uint32_t>> DosImage::pieces(const std::set<std:
     return out;
 }
 
-std::map<std::uint32_t, assembly::Candidate> DosImage::candidates() const {
-    std::map<std::uint32_t, assembly::Candidate> out;
+std::map<std::uint32_t, build::assembly::Candidate> DosImage::candidates() const {
+    std::map<std::uint32_t, build::assembly::Candidate> out;
     for (const auto& [at, i] : ins_) {
         if (i.target) continue;
         const std::optional<std::string> text_form = mnemonic(at);
@@ -439,7 +439,7 @@ std::map<std::uint32_t, assembly::Candidate> DosImage::candidates() const {
         Bytes outside;
         for (std::size_t k = 0; k < i.bytes.size(); ++k)
             if (mask[k] == 0) outside.push_back(i.bytes[k]);
-        out[at] = assembly::Candidate{*text_form, std::move(outside), std::move(mask)};
+        out[at] = build::assembly::Candidate{*text_form, std::move(outside), std::move(mask)};
     }
     return out;
 }

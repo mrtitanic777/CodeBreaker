@@ -1,4 +1,4 @@
-#include "source/assembly.hpp"
+#include "build/assembly.hpp"
 
 #include <fstream>
 
@@ -14,7 +14,7 @@ bool has(std::string_view haystack, std::string_view needle) { return haystack.f
 
 
 using namespace cb;
-using namespace cb::source::assembly;
+using namespace cb::build::assembly;
 namespace stdfs = std::filesystem;
 
 namespace {
@@ -44,7 +44,7 @@ void ledata(Bytes& out, int segment, std::uint16_t offset, const Bytes& data) {
 
 }  // namespace
 
-CB_TEST("source.assembly.hex_numbers_in_the_assemblers_spelling", [] {
+CB_TEST("build.assembly.hex_numbers_in_the_assemblers_spelling", [] {
     CB_CHECK_EQ(operands("mov ax, 0x1f"), "mov ax, 01Fh");
     CB_CHECK_EQ(operands("0xdeadbeef,0x10"), "0DEADBEEFh,010h");
     CB_CHECK_EQ(operands("(0x10)"), "(010h)");
@@ -58,7 +58,7 @@ CB_TEST("source.assembly.hex_numbers_in_the_assemblers_spelling", [] {
     CB_CHECK_EQ(operands("call 0x10 ; 0x20"), "call 010h ; 020h");
 });
 
-CB_TEST("source.assembly.mnemonic_spellings", [] {
+CB_TEST("build.assembly.mnemonic_spellings", [] {
     CB_CHECK_EQ(mnemonic("pushal"), "pushad");
     CB_CHECK_EQ(mnemonic("popal"), "popad");
     CB_CHECK_EQ(mnemonic("int3"), "int 3");
@@ -73,7 +73,7 @@ CB_TEST("source.assembly.mnemonic_spellings", [] {
     CB_CHECK_EQ(std::string(kConditions[7]), "a");
 });
 
-CB_TEST("source.assembly.string_instructions", [] {
+CB_TEST("build.assembly.string_instructions", [] {
     const auto op = string_op("rep movsb");
     CB_CHECK(op.has_value());
     if (op) {
@@ -96,7 +96,7 @@ CB_TEST("source.assembly.string_instructions", [] {
     CB_CHECK(!string_op("").has_value());
 });
 
-CB_TEST("source.assembly.data_lines_write_text_as_text", [] {
+CB_TEST("build.assembly.data_lines_write_text_as_text", [] {
     // runs of five or more printable characters are text; shorter runs stay numbers; the quote is never text
     Bytes data = bytes_of({0, 1, 2});
     for (const char c : std::string("Hello")) data.push_back(static_cast<std::uint8_t>(c));
@@ -124,7 +124,7 @@ CB_TEST("source.assembly.data_lines_write_text_as_text", [] {
     CB_CHECK_EQ(lines[1], "        db   000h, 000h, 000h, 000h");
 });
 
-CB_TEST("source.assembly.the_last_segments_data_records_are_joined", [] {
+CB_TEST("build.assembly.the_last_segments_data_records_are_joined", [] {
     Bytes obj;
     rec(obj, 0x80, bytes_of({3, 'a', '.', 'c'}));           // THEADR: not a segment
     rec(obj, 0x98, bytes_of({0x60, 0x10, 0x00, 1, 2, 3}));   // segment 1
@@ -174,7 +174,7 @@ Bytes cat(Bytes a, const Bytes& b) {
 }  // namespace
 
 // The expectations below are what the reference answers for the same inputs.
-CB_TEST("source.assembly.culprits_blames_the_instruction_that_changed", [] {
+CB_TEST("build.assembly.culprits_blames_the_instruction_that_changed", [] {
     Bytes orig;
     for (int i = 0; i < 40; ++i) orig.push_back(static_cast<std::uint8_t>(i));
     const Pieces pieces = {piece(0, 2, "a"), piece(2, 3, "b"), piece(5, 1, "c"), piece(6, 4, "d"), piece(10, 2, "e", true), piece(12, 3, "f")};
@@ -202,7 +202,7 @@ CB_TEST("source.assembly.culprits_blames_the_instruction_that_changed", [] {
     CB_CHECK((culprits<std::string>(orig, {}, Pieces{})) == (Keys{}));
 });
 
-CB_TEST("source.assembly.culprits_ignores_patched_fields_and_unkeyed_pieces", [] {
+CB_TEST("build.assembly.culprits_ignores_patched_fields_and_unkeyed_pieces", [] {
     Bytes orig;
     for (int i = 0; i < 40; ++i) orig.push_back(static_cast<std::uint8_t>(i));
     using Keys = std::set<std::string>;
@@ -267,7 +267,7 @@ struct FakeTools {
 
 }  // namespace
 
-CB_TEST("source.assembly.the_assembler_is_run_and_its_object_found", [] {
+CB_TEST("build.assembly.the_assembler_is_run_and_its_object_found", [] {
     CB_WINDOWS_ONLY("its assembler and linker stand-ins are .cmd files");
     FakeTools fake;
     fake.canned({bytes_of({0x90})});
@@ -295,7 +295,7 @@ CB_TEST("source.assembly.the_assembler_is_run_and_its_object_found", [] {
     CB_CHECK(!assemble(missing, fake.dir.path() / "a.asm", fake.dir.path()).file.has_value());
 });
 
-CB_TEST("source.assembly.the_linker_gets_its_directives_in_a_script", [] {
+CB_TEST("build.assembly.the_linker_gets_its_directives_in_a_script", [] {
     CB_WINDOWS_ONLY("its assembler and linker stand-ins are .cmd files");
     FakeTools fake;
     const std::vector<std::string> lines = {"system nt", "file a.obj"};
@@ -311,7 +311,7 @@ CB_TEST("source.assembly.the_linker_gets_its_directives_in_a_script", [] {
     CB_CHECK(!link(Tools{}, lines, fake.dir.path() / "x.dll", fake.dir.path()).file.has_value());
 });
 
-CB_TEST("source.assembly.probe_says_which_texts_assemble_back", [] {
+CB_TEST("build.assembly.probe_says_which_texts_assemble_back", [] {
     CB_WINDOWS_ONLY("its assembler and linker stand-ins are .cmd files");
     FakeTools fake;
     const stdfs::path known_file = fake.dir.path() / "state" / "assembly_probes.json";
@@ -349,7 +349,7 @@ CB_TEST("source.assembly.probe_says_which_texts_assemble_back", [] {
     CB_CHECK(offline.probe(candidates, {}, {}, fake.dir.path(), Mode::Flat32) == good);
 });
 
-CB_TEST("source.assembly.probe_compares_only_the_bytes_outside_patched_fields", [] {
+CB_TEST("build.assembly.probe_compares_only_the_bytes_outside_patched_fields", [] {
     CB_WINDOWS_ONLY("its assembler and linker stand-ins are .cmd files");
     FakeTools fake;
     // mov eax, label: B8 + four patched bytes. The assembler wrote zeros there; the original has the loader's value.
@@ -365,7 +365,7 @@ CB_TEST("source.assembly.probe_compares_only_the_bytes_outside_patched_fields", 
     CB_CHECK(!prober.known().at("real16|mov ebx, label|bb|0001010101"));
 });
 
-CB_TEST("source.assembly.probe_without_an_assembler_trusts_nothing", [] {
+CB_TEST("build.assembly.probe_without_an_assembler_trusts_nothing", [] {
     fs::ScopedTempDir dir{"cbassembly"};
     Prober prober(Tools{}, dir.path() / "known.json");
     const Candidate c{"nop", bytes_of({0x90}), bytes_of({0})};

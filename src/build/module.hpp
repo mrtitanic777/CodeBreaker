@@ -81,7 +81,7 @@
 #include "core/ordered_map.hpp"
 #include "core16_types.hpp"
 #include "decompile/c_text.hpp"
-#include "source/assembly.hpp"
+#include "build/assembly.hpp"
 
 namespace cb::build::module {
 
@@ -272,7 +272,7 @@ struct Services {
     functions::FunctionBuilder* builder = nullptr;       // compiles, and keeps what compiles made
     functions::BuildCache* cache = nullptr;              // the shared build cache (may be null: nothing is kept)
     toolchain::watcom::OpenWatcom open_watcom{std::filesystem::path()};
-    source::assembly::Prober* prober = nullptr;          // which instruction texts the assembler turns back into the original's bytes
+    build::assembly::Prober* prober = nullptr;          // which instruction texts the assembler turns back into the original's bytes
 
     // ---- the corpus and the state
     std::function<std::optional<std::filesystem::path>(std::string_view name)> retail;        // a corpus name to its file

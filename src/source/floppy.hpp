@@ -1,4 +1,4 @@
-// build/floppy.hpp -- a FAT12 boot floppy made from rebuilt files, laid out as an original one is.
+// source/floppy.hpp -- a FAT12 boot floppy made from rebuilt files, laid out as an original one is.
 //
 //     const floppy::Disk disk = floppy::read(img_bytes);            disk.boot (512 bytes), disk.entries, disk.bpb
 //     const Bytes img = floppy::make(disk, boot, contents);         contents {NAME.EXT: bytes}
@@ -29,7 +29,7 @@
 #include "core/error.hpp"
 #include "source/dos_writer.hpp"
 
-namespace cb::build::floppy {
+namespace cb::source::floppy {
 
 inline constexpr std::size_t kSectorSize = 512;
 inline constexpr std::size_t kEntrySize = 32;   // a root directory entry
@@ -93,4 +93,4 @@ struct Environment {
 // `boot-floppy [--image ORIGINAL.img] [--out FILE.img] [--extract DIR]`.
 cli::Command command(const Environment& environment);
 
-}  // namespace cb::build::floppy
+}  // namespace cb::source::floppy

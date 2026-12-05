@@ -81,12 +81,12 @@ DosProgramResult write_dos_program(const dos::Program& p, const std::string& ste
 
     // what assembles back to its own bytes: probed once, kept by the prober
     const auto candidates = w.candidates();
-    std::vector<assembly::Candidate> asked;
+    std::vector<build::assembly::Candidate> asked;
     for (const auto& [at, c] : candidates) asked.push_back(c);
     std::set<std::string> labels;
     for (const std::uint32_t s : w.segments()) labels.insert(std::format("S{:04X}", s));
-    std::set<assembly::Candidate> ok;
-    if (options.prober != nullptr) ok = options.prober->probe(asked, labels, {}, outdir, assembly::Mode::Real16);
+    std::set<build::assembly::Candidate> ok;
+    if (options.prober != nullptr) ok = options.prober->probe(asked, labels, {}, outdir, build::assembly::Mode::Real16);
     std::set<std::uint32_t> good;
     for (const auto& [at, c] : candidates)
         if (ok.contains(c)) good.insert(at);
@@ -105,7 +105,7 @@ DosProgramResult write_dos_program(const dos::Program& p, const std::string& ste
         result.raw = text.counts.raw;
         result.data = text.counts.data;
 
-        const assembly::Made object = assembly::assemble(options.tools, src, outdir);
+        const build::assembly::Made object = build::assembly::assemble(options.tools, src, outdir);
         if (!object.file) {
             // an instruction the assembler rejected goes back to bytes; so does a jump to a place that is not the start of anything
             // written (the middle of a word that holds a segment, say): it has no label to go to
@@ -139,7 +139,7 @@ DosProgramResult write_dos_program(const dos::Program& p, const std::string& ste
             for (const std::uint32_t at : drop) good.erase(at);
             continue;
         }
-        const assembly::Made linked = assembly::link(options.tools, w.link_lines(fs::to_text(object.file->filename())), out, outdir);
+        const build::assembly::Made linked = build::assembly::link(options.tools, w.link_lines(fs::to_text(object.file->filename())), out, outdir);
         if (!linked.file) {
             result.notes = {"linker: " + last_line(linked.log, 200)};
             break;
@@ -196,7 +196,7 @@ DosProgramResult write_dos_program(const dos::Program& p, const std::string& ste
         }
         // which instructions did not come back as they were -- found instruction by instruction, so one that came back a byte longer
         // is blamed itself and not everything behind it
-        std::set<std::uint32_t> blamed = assembly::culprits<std::uint32_t>(original, built.image, w.pieces(good));
+        std::set<std::uint32_t> blamed = build::assembly::culprits<std::uint32_t>(original, built.image, w.pieces(good));
         std::erase_if(blamed, [&](std::uint32_t at) { return !good.contains(at); });
         if (!blamed.empty()) {
             for (const std::uint32_t at : blamed) good.erase(at);

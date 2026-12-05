@@ -1,6 +1,6 @@
-// source/vxd/boot.cpp -- does Windows 95 start with these drivers? (see boot.hpp)
+// verify/vxd_boot.cpp -- does Windows 95 start with these drivers? (see vxd_boot.hpp)
 // cb-unity: alone
-#include "source/vxd/boot.hpp"
+#include "verify/vxd_boot.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -19,9 +19,12 @@
 #include "source/vxd/le_writer.hpp"
 #include "verify/gate16/setup16.hpp"
 
-namespace cb::source::vxd::boot {
+namespace cb::verify::vxd_boot {
 
 namespace stdfs = std::filesystem;
+using source::vxd::Disassembly;
+namespace le_writer = source::vxd::le_writer;
+namespace masm = source::vxd::masm;
 namespace le = formats::le;
 using verify::gate16::Picture;
 using verify::gate16::Rgb;
@@ -455,4 +458,4 @@ int main(const Environment& env, std::span<const std::string> args) {
     return program.run(line);
 }
 
-}  // namespace cb::source::vxd::boot
+}  // namespace cb::verify::vxd_boot

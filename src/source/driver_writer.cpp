@@ -393,7 +393,7 @@ std::optional<std::string> Writer::mnemonic(const Object& ob, Off at) {
     }
     if (fixes.size() > 1) return std::nullopt;
     if (fixes.empty()) {
-        if (const auto s = assembly::string_op(ins.mnemonic + " ")) return std::string(s->prefix) + std::string(s->op) + s->width;
+        if (const auto s = build::assembly::string_op(ins.mnemonic + " ")) return std::string(s->prefix) + std::string(s->op) + s->width;
     }
     if (ins.target) {
         // the distance is said, so the assembler keeps the original's size
@@ -420,8 +420,8 @@ std::optional<std::string> Writer::mnemonic(const Object& ob, Off at) {
             ops = text::replace_all(ops, marker, in_memory ? name : "offset " + name);
         }
     }
-    ops = assembly::operands(ops);
-    return std::string(text::rtrim(std::format("{:<6} {}", assembly::mnemonic(ins.mnemonic), ops)));
+    ops = build::assembly::operands(ops);
+    return std::string(text::rtrim(std::format("{:<6} {}", build::assembly::mnemonic(ins.mnemonic), ops)));
 }
 
 // An instruction as its bytes, each patched field as the label it holds.
@@ -450,7 +450,7 @@ std::vector<std::string> Writer::raw_lines(const Object& ob, Off at) {
                 flush();
                 lines.push_back(std::format("        {} {}", op == 0xE8 ? "call" : "jmp ", name));
             } else if (f->kind == 8 && run.size() > 1 && run[run.size() - 2] == 0x0F && run.back() >= 0x80 && run.back() <= 0x8F) {
-                const std::string_view cc = assembly::kConditions[run.back() - 0x80];
+                const std::string_view cc = build::assembly::kConditions[run.back() - 0x80];
                 run.pop_back();
                 run.pop_back();
                 flush();
@@ -521,7 +521,7 @@ Writer::Text Writer::source(const std::set<Place>* good) {
         out.append(std::format("S{} segment dword public {} 'O{}{}'", i, ob.wide ? "use32" : "use16", i, ob.code ? "CODE" : "DATA"));
         std::vector<std::uint8_t> run;
         const auto flush = [&] {
-            out.extend(assembly::data_lines(run));
+            out.extend(build::assembly::data_lines(run));
             run.clear();
         };
         const auto jump_at_label = [&](Off a) {
@@ -531,7 +531,7 @@ Writer::Text Writer::source(const std::set<Place>* good) {
         Off a = 0;
         while (a < static_cast<Off>(ob.size)) {
             if (jump_at_label(a) && run.size() > 1 && run[run.size() - 2] == 0x0F && run.back() >= 0x80 && run.back() <= 0x8F) {
-                const std::string_view cc = assembly::kConditions[run.back() - 0x80];   // the same, for a conditional jump
+                const std::string_view cc = build::assembly::kConditions[run.back() - 0x80];   // the same, for a conditional jump
                 run.pop_back();
                 run.pop_back();
                 flush();
@@ -608,8 +608,8 @@ std::vector<std::pair<std::string, std::string>> Writer::classes() const {
 
 // ---- which instructions the assembler gives back as they were ----------------------------------------------------------
 
-std::set<Place> Writer::probe(assembly::Prober& prober, const std::filesystem::path& outdir) {
-    std::map<Place, assembly::Candidate> candidates;
+std::set<Place> Writer::probe(build::assembly::Prober& prober, const std::filesystem::path& outdir) {
+    std::map<Place, build::assembly::Candidate> candidates;
     std::set<Place> good;
     for (const auto& [i, ob] : objects_) {
         for (const auto& [off, ins] : ob.ins) {
@@ -619,7 +619,7 @@ std::set<Place> Writer::probe(assembly::Prober& prober, const std::filesystem::p
                 good.insert(Place{i, off});
                 continue;
             }
-            assembly::Candidate c;
+            build::assembly::Candidate c;
             c.text = *text;
             c.mask.assign(ins.bytes.size(), 0);
             for (Off x = off; x < off + static_cast<Off>(ins.bytes.size()); ++x) {
@@ -645,9 +645,9 @@ std::set<Place> Writer::probe(assembly::Prober& prober, const std::filesystem::p
             if (n.find('+') == std::string::npos) names.insert(n);
         }
     }
-    std::vector<assembly::Candidate> asked;
+    std::vector<build::assembly::Candidate> asked;
     for (const auto& [at, c] : candidates) asked.push_back(c);
-    const std::set<assembly::Candidate> ok = prober.probe(asked, names, near_targets, outdir, assembly::Mode::Flat32);
+    const std::set<build::assembly::Candidate> ok = prober.probe(asked, names, near_targets, outdir, build::assembly::Mode::Flat32);
     for (const auto& [at, c] : candidates) {
         if (ok.contains(c)) good.insert(at);
     }
@@ -675,10 +675,10 @@ Writer::Differences Writer::differences(const le::Module& built, const std::set<
         for (std::size_t a = 0; a < n && equal; ++a) equal = patched.contains(static_cast<Off>(a)) || data[a] == ob.data[a];
         if (equal) continue;
         out.differing.push_back(i);
-        std::vector<assembly::Piece<Place>> pieces;
+        std::vector<build::assembly::Piece<Place>> pieces;
         const auto data_piece = [&](Off lo, Off hi) {
             if (hi <= lo) return;
-            assembly::Piece<Place> p;
+            build::assembly::Piece<Place> p;
             p.offset = static_cast<std::size_t>(lo);
             p.length = static_cast<std::size_t>(hi - lo);
             Bytes mask;
@@ -699,7 +699,7 @@ Writer::Differences Writer::differences(const le::Module& built, const std::set<
                     const std::size_t width = length == 2 ? 1 : 4;
                     for (std::size_t k = length > width ? length - width : 0; k < length; ++k) mask[k] = 1;
                 }
-                assembly::Piece<Place> p;
+                build::assembly::Piece<Place> p;
                 p.offset = static_cast<std::size_t>(a);
                 p.length = length;
                 p.mask = std::move(mask);
@@ -713,7 +713,7 @@ Writer::Differences Writer::differences(const le::Module& built, const std::set<
             }
         }
         data_piece(start, static_cast<Off>(ob.size));
-        const std::set<Place> blamed = assembly::culprits<Place>(ob.data, data, pieces);
+        const std::set<Place> blamed = build::assembly::culprits<Place>(ob.data, data, pieces);
         out.bad.insert(blamed.begin(), blamed.end());
     }
     return out;
@@ -763,11 +763,11 @@ Result reconstruct(const std::filesystem::path& module_path, const std::filesyst
     fs::make_dirs(outdir);
     const std::filesystem::path src = outdir / (stem + ".asm");
     const std::filesystem::path out = outdir / (stem + ".vxd");
-    assembly::Tools tools;
+    build::assembly::Tools tools;
     tools.wasm = options.tools.wasm;
     tools.wlink = options.tools.wlink;
     tools.env = options.tools.env;
-    assembly::Prober prober(tools, options.probes.empty() ? outdir / "assembly_probes.json" : options.probes);
+    build::assembly::Prober prober(tools, options.probes.empty() ? outdir / "assembly_probes.json" : options.probes);
     std::set<Place> good = w.probe(prober, outdir);
     Result result;
     result.source = src;
@@ -794,7 +794,7 @@ Result reconstruct(const std::filesystem::path& module_path, const std::filesyst
         result.raw = written.counts.raw;
         result.data = written.counts.data;
 
-        const assembly::Made object = assembly::assemble(tools, src, outdir);
+        const build::assembly::Made object = build::assembly::assemble(tools, src, outdir);
         if (!object.file) {
             std::set<Place> failed;
             error_line.for_each_match(object.log, [&](const RegexMatch& m) {

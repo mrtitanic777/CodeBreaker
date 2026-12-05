@@ -1,4 +1,4 @@
-#include "build/xex_edit.hpp"
+#include "source/xex_edit.hpp"
 #include "source/dialect.hpp"
 #include "source/risc_source.hpp"
 
@@ -6,13 +6,14 @@
 #include <format>
 #include <set>
 
+#include "build/asm_text.hpp"
 #include "core/crypto.hpp"
 #include "core/fs.hpp"
 #include "core/io.hpp"
 #include "core/log.hpp"
 #include "core/text.hpp"
 
-namespace cb::build::xex_edit {
+namespace cb::source::xex_edit {
 
 namespace {
 
@@ -257,7 +258,7 @@ cli::Command command(const Environment& environment) {
             image.save(fs::from_text(target));
             out("{} at {:08X} -> {}\n", op, address, target);
             return kExitOk;
-        } catch (const AsmError& problem) {
+        } catch (const build::AsmError& problem) {
             out("xex-edit: {}\n", problem.what());
             return kExitFailed;
         } catch (const UsageError& problem) {
@@ -271,4 +272,4 @@ cli::Command command(const Environment& environment) {
     return c;
 }
 
-}  // namespace cb::build::xex_edit
+}  // namespace cb::source::xex_edit

@@ -15,7 +15,7 @@
 #include "decompile/decompiler.hpp"
 #include "formats/pe_functions.hpp"
 #include "verify/lanes/win32_internal.hpp"
-#include "verify/stage_timer.hpp"
+#include "base/stage_timer.hpp"
 
 namespace cb::verify::lanes {
 
@@ -193,7 +193,7 @@ Built Win32Lane::build(const Prepared& prepared, const stdfs::path& module_path,
 // ---- one function ----------------------------------------------------------------------------------------------------------------
 
 store::Judgement Win32Lane::judge_function(const Context& context, const Item& item) {
-    const StageTimer total("judge.function (total)");
+    const base::StageTimer total("judge.function (total)");
     const store::Judgement made = lane_common::judged([&]() -> store::Judgement {
         const Shape shape = item.regs == 2 ? Shape(&Win32Lane::in_ecx_edx) : item.regs == 1 ? Shape(&Win32Lane::in_ecx) : Shape();
         const auto shaped = [&](const Vector& v) {

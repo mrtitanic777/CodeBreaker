@@ -1,5 +1,5 @@
 // cb-unity: alone
-#include "build/a64_asm.hpp"
+#include "source/a64_asm.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -16,7 +16,18 @@
 #include "source/dialect.hpp"
 #include "source/processors.hpp"
 
-namespace cb::build::a64_asm {
+namespace cb::source::a64_asm {
+
+// the assembly-text helpers the build area keeps for every assembler
+using build::AsmError;
+using build::Encoder;
+using build::Labels;
+using build::UndefinedSymbolError;
+using build::assemble_with_guesses;
+using build::is_undefined;
+using build::parse_number;
+using build::split_items;
+using build::strip_comment;
 
 using NameLabels = decompile::NameLabels;
 
@@ -323,4 +334,4 @@ Image build(std::string_view source, const std::filesystem::path& include_dir) {
     return image;
 }
 
-}  // namespace cb::build::a64_asm
+}  // namespace cb::source::a64_asm

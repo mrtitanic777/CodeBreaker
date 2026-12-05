@@ -1,7 +1,7 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of source/vxd/boot with no machine: what a screen shows, where each file goes on the installed disk, the boot options, what the boot log says of
+// Tests of verify/vxd_boot with no machine: what a screen shows, where each file goes on the installed disk, the boot options, what the boot log says of
 // a driver, the bisection, and the plan of a run over a FAT image (no QEMU is started here; `vxd boot` itself needs an installed Windows 95 disk).
-#include "source/vxd/boot.hpp"
+#include "verify/vxd_boot.hpp"
 
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -12,7 +12,7 @@
 #include "formats/le.hpp"
 
 namespace vx = cb::source::vxd;
-namespace bt = cb::source::vxd::boot;
+namespace bt = cb::verify::vxd_boot;
 using cb::verify::gate16::Picture;
 
 namespace {
@@ -72,7 +72,7 @@ struct BootWorld {
 };
 }  // namespace
 
-CB_TEST("source.vxd.boot.what_a_screen_shows", [] {
+CB_TEST("verify.vxd_boot.what_a_screen_shows", [] {
     CB_CHECK(bt::classify(boot_picture(640, 480, 0, 128, 128)) == bt::Screen::Desktop);                  // the desktop's teal, in the palette
     CB_CHECK(bt::classify(boot_picture(1024, 768, 87, 168, 168)) == bt::Screen::Desktop);                // ... and on QEMU's VGA
     CB_CHECK(bt::classify(boot_picture(640, 480, 0, 0, 170)) == bt::Screen::Blue);                       // a fatal exception
@@ -90,7 +90,7 @@ CB_TEST("source.vxd.boot.what_a_screen_shows", [] {
     CB_CHECK(bt::classify(boot_picture(640, 480, 0, 0, 170, {{100, 100, 100, 50, 255, 255, 255}})) == bt::Screen::Blue);
 });
 
-CB_TEST("source.vxd.boot.the_boot_options_are_set_in_msdos_sys", [] {
+CB_TEST("verify.vxd_boot.the_boot_options_are_set_in_msdos_sys", [] {
     // present: replaced where they are named, and (re)written first under [Options]
     const std::string original = "[Paths]\r\nWinDir=C:\\WINDOWS\r\n[Options]\r\nBootMulti=1\r\nbootlog=0\r\nAutoScan = 2\r\nLogo=0\r\n";
     CB_CHECK_EQ(bt::boot_options(original), "[Paths]\r\nWinDir=C:\\WINDOWS\r\n[Options]\r\nBootLog=1\r\nAutoScan=0\r\nBootMulti=1\r\nLogo=0\r\n");
@@ -101,7 +101,7 @@ CB_TEST("source.vxd.boot.the_boot_options_are_set_in_msdos_sys", [] {
     CB_CHECK_EQ(bt::boot_options(""), "[Options]\r\nBootLog=1\r\nAutoScan=0\r\n");
 });
 
-CB_TEST("source.vxd.boot.what_the_boot_log_says_of_a_driver", [] {
+CB_TEST("verify.vxd_boot.what_the_boot_log_says_of_a_driver", [] {
     const std::string log =
         "[0010F1A2] Loading Vxd = vmm\r\n"
         "[0010F1A3] LoadStart = vtd\r\n"
@@ -119,7 +119,7 @@ CB_TEST("source.vxd.boot.what_the_boot_log_says_of_a_driver", [] {
     CB_CHECK_EQ(bt::loaded("", "VTD.VXD"), "");
 });
 
-CB_TEST("source.vxd.boot.bisection_finds_the_units_that_fail_alone", [] {
+CB_TEST("verify.vxd_boot.bisection_finds_the_units_that_fail_alone", [] {
     const std::vector<std::string> units = {"a", "b", "c", "d", "e"};
     std::vector<std::string> tried;
     std::vector<std::string> said;
@@ -144,7 +144,7 @@ CB_TEST("source.vxd.boot.bisection_finds_the_units_that_fail_alone", [] {
     CB_CHECK(bt::bisect(std::vector<std::string>{"only"}, trial_failing({"only"}), "t", log) == (std::vector<std::string>{"only"}));
 });
 
-CB_TEST("source.vxd.boot.where_each_driver_goes_on_the_disk", [] {
+CB_TEST("verify.vxd_boot.where_each_driver_goes_on_the_disk", [] {
     const BootWorld world;
     // a driver of WINDOWS\SYSTEM goes into its VMM32 folder (a driver found there is loaded in place of the copy in VMM32.VXD)
     CB_CHECK_EQ(bt::guest_path(*world.env, world.corpus->root() / "WINDOWS" / "SYSTEM" / "splitter.vxd"), "WINDOWS/SYSTEM/VMM32/SPLITTER.VXD");
@@ -160,7 +160,7 @@ CB_TEST("source.vxd.boot.where_each_driver_goes_on_the_disk", [] {
     CB_CHECK_THROWS_AS(cb::UsageError, bt::corpus_file(*world.env, "nonesuch"));
 });
 
-CB_TEST("source.vxd.boot.a_driver_is_rebuilt_from_its_disassembly", [] {
+CB_TEST("verify.vxd_boot.a_driver_is_rebuilt_from_its_disassembly", [] {
     const BootWorld world;
     // the LE writer's file of splitter is the original (byte for byte with the DDK's names, which this test does not have: what is compared is the objects)
     const cb::Bytes rebuilt = bt::build(*world.env, *world.corpus->retail("splitter.vxd"));
@@ -173,13 +173,13 @@ CB_TEST("source.vxd.boot.a_driver_is_rebuilt_from_its_disassembly", [] {
     CB_CHECK_THROWS_AS(cb::FormatError, bt::build(*world.env, world.dir.path() / "not-a-driver.vxd"));
 });
 
-CB_TEST("source.vxd.boot.a_bundle_names_its_members", [] {
+CB_TEST("verify.vxd_boot.a_bundle_names_its_members", [] {
     CB_CHECK(bt::bundle_members({}).empty());
     const cb::Bytes nothing(64, 0);
     CB_CHECK(bt::bundle_members(nothing).empty());
 });
 
-CB_TEST("source.vxd.boot.the_command_needs_a_disk", [] {
+CB_TEST("verify.vxd_boot.the_command_needs_a_disk", [] {
     const BootWorld world;
     {
         cb::testing::CapturedStd cap;

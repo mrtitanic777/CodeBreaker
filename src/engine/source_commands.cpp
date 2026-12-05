@@ -8,7 +8,7 @@
 #include <optional>
 #include <set>
 
-#include "build/floppy.hpp"
+#include "source/floppy.hpp"
 #include "build/masm.hpp"
 #include "build/module.hpp"
 #include "toolchain/msvc152.hpp"
@@ -34,7 +34,7 @@
 #include "source/ne_asm/segdiff.hpp"
 #include "source/ne_asm/segment.hpp"
 #include "source/ne_asm/sweep.hpp"
-#include "source/vxd/boot.hpp"
+#include "verify/vxd_boot.hpp"
 #include "source/vxd/coalesce.hpp"
 #include "source/vxd/corpus.hpp"
 #include "source/vxd/disassembly.hpp"
@@ -189,7 +189,7 @@ struct Production::Impl {
         source::vxd::owbuild::Environment owbuild;
         source::vxd::owbuild::CommandEnvironment owbuild_command;
         source::vxd::loadable_corpus::Environment loadable_corpus;
-        source::vxd::boot::Environment boot;
+        verify::vxd_boot::Environment boot;
 
         Vxd(Impl& impl, Dos& dos)
             : ddk(source::vxd::DdkFolders::standard(*impl.corpus, impl.config.main_checkout().parent_path())),
@@ -344,7 +344,7 @@ base::commands::ToolTable Production::vxd_tools() const {
     tools["disassembly"] = [i](std::span<const std::string> a) { return source::vxd::main(i->vxd_world().disassembly, a); };
     tools["corpus"] = [i](std::span<const std::string> a) { return source::vxd::corpus::main(i->vxd_world().corpus, a); };
     tools["loadable-corpus"] = [i](std::span<const std::string> a) { return source::vxd::loadable_corpus::main(i->vxd_world().loadable_corpus, a); };
-    tools["boot"] = [i](std::span<const std::string> a) { return source::vxd::boot::main(i->vxd_world().boot, a); };
+    tools["boot"] = [i](std::span<const std::string> a) { return verify::vxd_boot::main(i->vxd_world().boot, a); };
     return tools;
 }
 
@@ -428,12 +428,12 @@ cli::Command Production::dos_build() const {
 }
 
 cli::Command Production::boot_floppy() const {
-    build::floppy::Environment env;
+    source::floppy::Environment env;
     env.corpus_root = impl_->corpus->root();
     env.design_dir = impl_->design_dir().value_or(stdfs::path());
     env.state = impl_->config.path("win95_boot").value_or(impl_->state());   // (the work folder's boot files: bootfloppy/)
     env.writer = impl_->dos_options();
-    return build::floppy::command(env);
+    return source::floppy::command(env);
 }
 
 cli::Command Production::driver_judge() const {

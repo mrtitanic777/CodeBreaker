@@ -1,5 +1,5 @@
 // Tests of the stage timer: totals by stage, in the order of their time, and nothing without the switch.
-#include "verify/stage_timer.hpp"
+#include "base/stage_timer.hpp"
 
 #include <thread>
 
@@ -7,9 +7,9 @@
 
 namespace {
 
-using namespace cb::verify;
+using namespace cb::base;
 
-CB_TEST("verify.stage_timer.totals_are_summed_by_stage_longest_first", [] {
+CB_TEST("base.stage_timer.totals_are_summed_by_stage_longest_first", [] {
     stage_timer::reset();
     CB_CHECK(stage_timer::report().empty());
     stage_timer::add("short", 0.25);
@@ -23,7 +23,7 @@ CB_TEST("verify.stage_timer.totals_are_summed_by_stage_longest_first", [] {
     CB_CHECK(stage_timer::report().empty());
 });
 
-CB_TEST("verify.stage_timer.threads_add_to_the_same_totals", [] {
+CB_TEST("base.stage_timer.threads_add_to_the_same_totals", [] {
     stage_timer::reset();
     std::vector<std::thread> threads;
     for (int t = 0; t < 4; ++t) threads.emplace_back([] { for (int i = 0; i < 100; ++i) stage_timer::add("shared", 0.001); });
@@ -32,7 +32,7 @@ CB_TEST("verify.stage_timer.threads_add_to_the_same_totals", [] {
     stage_timer::reset();
 });
 
-CB_TEST("verify.stage_timer.a_timer_without_the_switch_records_nothing", [] {
+CB_TEST("base.stage_timer.a_timer_without_the_switch_records_nothing", [] {
     stage_timer::reset();
     if (stage_timer::enabled()) return;   // (the suite was started with CB_PROFILE: the timer is on)
     { const StageTimer timer("quiet"); }

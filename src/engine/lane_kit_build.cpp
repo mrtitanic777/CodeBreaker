@@ -13,7 +13,7 @@
 #include "formats/pe.hpp"
 #include "formats/pe_functions.hpp"
 #include "naming/workbench.hpp"
-#include "source/assembly.hpp"
+#include "build/assembly.hpp"
 #include "verify/lanes/win16.hpp"
 #include "verify/lanes/win32.hpp"
 
@@ -170,11 +170,11 @@ build::module::Services LaneKit::module_services() {
     {
         std::lock_guard hold(i.lock);
         if (!i.prober_) {
-            source::assembly::Tools t;
+            build::assembly::Tools t;
             t.wasm = ow.tool("wasm");
             t.wlink = ow.tool("wlink");
             t.env = ow.environment(toolchain::watcom::Target::Win32);
-            i.prober_ = std::make_unique<source::assembly::Prober>(t, config.state() / "assembly_probes.json");
+            i.prober_ = std::make_unique<build::assembly::Prober>(t, config.state() / "assembly_probes.json");
         }
     }
 

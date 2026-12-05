@@ -1,4 +1,4 @@
-// verify/stage_timer.hpp -- where a judge's time goes, when asked.
+// base/stage_timer.hpp -- where a judge's time goes, when asked.
 //
 // With CB_PROFILE set (and not empty) every StageTimer adds its elapsed time to the stage it names, and the totals are written to stderr when
 // the process ends: stage, seconds summed over every thread, calls. A judging worker is a process of its own and prints its own table.
@@ -10,7 +10,7 @@
 #include <string>
 #include <string_view>
 
-namespace cb::verify {
+namespace cb::base {
 
 namespace stage_timer {
 
@@ -46,4 +46,4 @@ private:
     std::chrono::steady_clock::time_point start_;
 };
 
-}  // namespace cb::verify
+}  // namespace cb::base

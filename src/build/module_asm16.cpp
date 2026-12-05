@@ -22,7 +22,7 @@ namespace cb::build::module::internal {
 
 namespace {
 
-// The code that writes, probes and checks the assembly (asm16, build/data, source/assembly, build/msc6) and this pass: a change to the
+// The code that writes, probes and checks the assembly (asm16, build/data, build/assembly, build/msc6) and this pass: a change to the
 // behaviour of any of them bumps it, so what an earlier build kept is not taken for what they would make now.
 constexpr std::string_view kAssemblyStamp = "build/module assembled16 cb 1; capstone 5";
 
@@ -154,12 +154,12 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
     const auto assemble_rounds = [&](const std::string& stem, Piece& piece) -> std::string {
         static const Regex error_line(R"(\((\d+)\): Error)");
         asm16::Function& f = *piece.f;
-        const std::map<std::uint32_t, source::assembly::Candidate> candidates = f.candidates();
-        std::set<source::assembly::Candidate> ok;
+        const std::map<std::uint32_t, build::assembly::Candidate> candidates = f.candidates();
+        std::set<build::assembly::Candidate> ok;
         if (!candidates.empty() && services.prober != nullptr) {
-            std::vector<source::assembly::Candidate> values;
+            std::vector<build::assembly::Candidate> values;
             for (const auto& [offset, candidate] : candidates) values.push_back(candidate);
-            ok = services.prober->probe(values, {}, {}, folder, source::assembly::Mode::Real16);
+            ok = services.prober->probe(values, {}, {}, folder, build::assembly::Mode::Real16);
         }
         std::set<std::uint32_t>& good = piece.good;
         good.clear();

@@ -1,4 +1,4 @@
-#include "build/floppy.hpp"
+#include "source/floppy.hpp"
 
 #include <algorithm>
 #include <format>
@@ -11,7 +11,7 @@
 #include "core/text.hpp"
 #include "formats/dos.hpp"
 
-namespace cb::build::floppy {
+namespace cb::source::floppy {
 
 namespace {
 
@@ -159,7 +159,7 @@ std::pair<Bytes, stdfs::path> boot_sector(const Environment& env) {
     const stdfs::path source = env.design_dir / "recon" / "bootdisk" / "msboot.asm";
     fs::make_dirs(env.state / "bootfloppy");
     const stdfs::path out = env.state / "bootfloppy" / "msboot.bin";
-    x86asm::Request request;
+    build::x86asm::Request request;
     request.cwd = stdfs::current_path().generic_string();
     request.args = {"-f", "bin", fs::to_text(source), "-o", fs::to_text(out)};
     request.read = [](const std::string& path) -> std::optional<Bytes> {   // (the source, and anything it includes, from the disk)
@@ -167,7 +167,7 @@ std::pair<Bytes, stdfs::path> boot_sector(const Environment& env) {
         if (!stdfs::is_regular_file(fs::from_text(path), ec)) return std::nullopt;
         return fs::read_file(fs::from_text(path));
     };
-    const x86asm::Result result = x86asm::assemble(request);
+    const build::x86asm::Result result = build::x86asm::assemble(request);
     if (result.exit != 0) throw ToolError("x86asm", static_cast<std::uint32_t>(result.exit), result.messages, "the boot sector did not assemble");
     for (const auto& [file, bytes] : result.files) fs::write_file(fs::from_text(file), bytes);
     return {fs::read_file(out), source};
@@ -292,4 +292,4 @@ cli::Command command(const Environment& environment) {
     return c;
 }
 
-}  // namespace cb::build::floppy
+}  // namespace cb::source::floppy

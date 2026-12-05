@@ -1,4 +1,4 @@
-// Tests of the java lane as the tree judge's lane (javajudge_lane.hpp), over the transpiler as the application assembles it
+// Tests of the java lane as the tree judge's lane (java_tree.hpp), over the transpiler as the application assembles it
 // (java/assembly) -- everything src has but the Java front end, which is javac's: the front end here serves the units recorded for
 // the fixtures (testdata/javajudge/units.json).
 //
@@ -7,7 +7,7 @@
 //   * the nine fixture classes judged on each back end give, class by class,
 //     the verdict, the gaps and the reason recorded in testdata/javajudge/verdicts.python.json. The host compiler and the JDK are needed; without them the test says so and passes nothing it did not check.
 
-#include "translate/javajudge_lane.hpp"
+#include "verify/lanes/java_tree.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -24,10 +24,12 @@
 #include "java/assembly.hpp"
 #include "translate/l2.hpp"
 
-namespace cb::translate::javajudge {
+namespace cb::verify::lanes {
 namespace {
 
 namespace stdfs = std::filesystem;
+namespace ir = translate::ir;
+namespace l2 = translate::l2;
 
 bool jl_tool_runs(const char* tool, const char* flag) {
     try {
@@ -39,8 +41,8 @@ bool jl_tool_runs(const char* tool, const char* flag) {
 
 bool jl_have_tools() { return jl_tool_runs("g++", "--version") && jl_tool_runs("javac", "-version") && jl_tool_runs("java", "-version"); }
 
-verify::lanes::JavaLane::Tools jl_tools() {
-    verify::lanes::JavaLane::Tools t;
+JavaLane::Tools jl_tools() {
+    JavaLane::Tools t;
     t.cxx = "g++";
     t.javac = "javac";
     t.java = "java";
@@ -55,18 +57,18 @@ java::assembly::FrontEnd jl_front_end(const Json& units) {
     };
 }
 
-CB_TEST("translate.javajudge_lane.a_back_end_asks_for_its_dialect", [] {
+CB_TEST("verify.java_tree.a_back_end_asks_for_its_dialect", [] {
     CB_CHECK(dialect_of(Backend::Cpp03).label == "C++03" && dialect_of(Backend::Cpp03).standard == "c++03");
     CB_CHECK(dialect_of(Backend::Cpp17).label == "C++17" && dialect_of(Backend::Cpp17).standard == "c++17");
-    CB_CHECK((verify::lanes::JavaLane::flags(dialect_of(Backend::Cpp17).standard) ==
+    CB_CHECK((JavaLane::flags(dialect_of(Backend::Cpp17).standard) ==
               std::vector<std::string>{"-std=c++17", "-fsyntax-only", "-w"}));
 });
 
-CB_TEST("translate.javajudge_lane.the_lane_is_given_the_dialect_it_converts_in", [] {
+CB_TEST("verify.java_tree.the_lane_is_given_the_dialect_it_converts_in", [] {
     fs::ScopedTempDir dir("cb_jj_lane");
     fs::write_text(dir.path() / "src" / "A.java", "public class A { }\n");
     std::vector<std::string> asked;
-    JavaTreeLane lane([] { return verify::lanes::JavaLane::Tools{}; }, [&](std::string_view label) {
+    JavaTreeLane lane([] { return JavaLane::Tools{}; }, [&](std::string_view label) {
         asked.emplace_back(label);
         return [](const stdfs::path&, const stdfs::path& out) {
             fs::write_text(out / "A.h", "class A { };\n");
@@ -77,7 +79,7 @@ CB_TEST("translate.javajudge_lane.the_lane_is_given_the_dialect_it_converts_in",
     CB_CHECK((lane.prepare(dir.path() / "src", dir.path() / "w17", Backend::Cpp17) == std::vector<std::string>{"A"}));
     CB_CHECK((asked == std::vector<std::string>{"C++03", "C++17"}));
     CB_CHECK_EQ(lane.gaps("A"), std::size_t{0});
-    CB_CHECK_THROWS_AS(UsageError, JavaTreeLane([] { return verify::lanes::JavaLane::Tools{}; }, nullptr).judge("A"));
+    CB_CHECK_THROWS_AS(UsageError, JavaTreeLane([] { return JavaLane::Tools{}; }, nullptr).judge("A"));
 });
 
 // The program in `folder` (src/, units.json, verdicts.python.json) judged on each back end and compared, class by class, with the
@@ -89,9 +91,9 @@ void jl_judge_against_golden(const stdfs::path& folder) {
     java::assembly::Assembly assembly(java::JavaData(testing::data_path("../config/java")), jl_front_end(units));
     const bool times = fs::get_env("CB_JAVAJUDGE_TIMES").has_value();
     JavaTreeLane lane(jl_tools, [&](std::string_view label) {
-        verify::lanes::JavaLane::Convert convert = assembly.converter(std::string(label));
+        JavaLane::Convert convert = assembly.converter(std::string(label));
         if (!times) return convert;
-        return verify::lanes::JavaLane::Convert([convert](const stdfs::path& in, const stdfs::path& out) {
+        return JavaLane::Convert([convert](const stdfs::path& in, const stdfs::path& out) {
             const auto t0 = std::chrono::steady_clock::now();
             auto done = convert(in, out);
             std::fprintf(stderr, "        (transpile %.2fs)\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
@@ -102,11 +104,11 @@ void jl_judge_against_golden(const stdfs::path& folder) {
         fs::ScopedTempDir work("cb_jj_judge");
         const auto started = std::chrono::steady_clock::now();
         const auto since = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count(); };
-        TreeOptions options{.workers = 2};
+        translate::javajudge::TreeOptions options{.workers = 2};
         if (times) {   // (what the proof run reads: the time of each step)
             options.log = [&](std::string_view line) { std::fprintf(stderr, "%7.2fs %.*s\n", since(), static_cast<int>(line.size()), line.data()); };
         }
-        const auto judged = judge_tree(lane, src, work.path(), backend, options);
+        const auto judged = translate::javajudge::judge_tree(lane, src, work.path(), backend, options);
         const Json& want = golden[std::string(backend_name(backend))];
         CB_CHECK_EQ(judged.size(), want.size());
         for (const auto& [name, j] : judged) {
@@ -120,14 +122,14 @@ void jl_judge_against_golden(const stdfs::path& folder) {
     }
 }
 
-CB_TEST("translate.javajudge_lane.fixtures_are_judged_as_recorded", [] {
+CB_TEST("verify.java_tree.fixtures_are_judged_as_recorded", [] {
     if (!jl_have_tools()) throw cb::testing::Skipped("needs a host g++ and a JDK");
     jl_judge_against_golden(testing::data_path("translate/testdata/javajudge"));
 });
 
 // More programs, made the same way and kept outside the checkout (the proof run's: CB_JAVAJUDGE_EXTRA is a folder of folders, each
 // with src/, units.json and verdicts.python.json).
-CB_TEST("translate.javajudge_lane.more_programs_are_judged_as_recorded", [] {
+CB_TEST("verify.java_tree.more_programs_are_judged_as_recorded", [] {
     const std::string extra = testing::opt_in("CB_JAVAJUDGE_EXTRA", "the folder of extra Java programs");
     if (!jl_have_tools()) throw testing::Skipped("needs a host g++ and a JDK");
     for (const auto& entry : stdfs::directory_iterator(fs::from_text(extra))) {
@@ -136,4 +138,4 @@ CB_TEST("translate.javajudge_lane.more_programs_are_judged_as_recorded", [] {
 });
 
 }  // namespace
-}  // namespace cb::translate::javajudge
+}  // namespace cb::verify::lanes
