@@ -8,8 +8,7 @@
 #include "live/client.h"
 #include "log.h"
 #include "pads/pads.h"
-
-#include <Xinput.h>
+#include "platform/platform.h"
 
 #include <algorithm>
 #include <array>
@@ -42,16 +41,6 @@ namespace input
         constexpr uint16_t kGuide = 0x0400; // XInputGetStateEx only
         constexpr int16_t kFull = 32767;
 
-        // XInputGetStateEx (xinput1_4.dll ordinal 100): XInputGetState with the Guide button (0x0400) reported.
-        using GetStateEx = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
-        GetStateEx LoadGetStateEx()
-        {
-            HMODULE dll = LoadLibraryW(L"xinput1_4.dll");
-            auto f = dll ? reinterpret_cast<GetStateEx>(GetProcAddress(dll, MAKEINTRESOURCEA(100))) : nullptr;
-            if (!f)
-                Log("Input: XInputGetStateEx not found; the controller's Guide button is not read (Home key: Guide)");
-            return f;
-        }
 
         // ---- Keystrokes ---------------------------------------------------------------------------------------------
         // Key bits: 0-15 the XINPUT_GAMEPAD buttons, 16/17 the triggers, 18-25 left-stick directions, 26-33 right-stick
@@ -301,11 +290,7 @@ namespace input
             float mouseSensitivity = 1.0f;
             uint64_t frame = 0;
             std::array<bool, kUsers> hostConnected{}; // a host controller at the latest read of each user
-            std::array<bool, kUsers> xinputConnected{}; // of those, an XInput one
-            // When an empty XInput slot may be asked again: XInputGetState on a slot without a controller opens the
-            // device stack each call (~0.1-1 ms; called every frame for each of 4 users by the title and the GPU
-            // thread), so empty slots are probed twice a second (Microsoft's guidance) instead.
-            std::array<std::chrono::steady_clock::time_point, kUsers> xinputProbe{};
+            std::array<bool, kUsers> xinputConnected{}; // of those, a platform controller (XInput on Windows)
             std::array<PadState, kUsers> lastState{};
             std::array<uint32_t, kUsers> packet{};
             std::array<KeystrokeState, kUsers> keystrokes{};
@@ -322,7 +307,6 @@ namespace input
             std::function<void(uint32_t)> guideHandler;
             std::function<bool()> textActive;          // SetTextInput
             std::function<void(char16_t)> textType;
-            GetStateEx getStateEx = nullptr;
         };
         State& G()
         {
@@ -384,17 +368,8 @@ namespace input
             }
             if (user >= kUsers)
                 return false;
-            XINPUT_STATE host{};
-            const auto now = std::chrono::steady_clock::now();
-            if (g.xinputConnected[user] || now >= g.xinputProbe[user])
-            {
-                g.hostConnected[user] = (g.getStateEx ? g.getStateEx(user, &host) : XInputGetState(user, &host)) ==
-                    ERROR_SUCCESS;
-                if (!g.hostConnected[user])
-                    g.xinputProbe[user] = now + std::chrono::milliseconds(500);
-            }
-            else
-                g.hostConnected[user] = false;
+            platform::Pad host;
+            g.hostConnected[user] = platform::ReadPad(int(user), host);
             g.xinputConnected[user] = g.hostConnected[user];
             if (!g.hostConnected[user])
             {
@@ -420,14 +395,14 @@ namespace input
             }
             if (g.hostConnected[user])
             {
-                pad.buttons = host.Gamepad.wButtons & ~kGuide;
-                pad.guide = (host.Gamepad.wButtons & kGuide) != 0;
-                pad.leftTrigger = host.Gamepad.bLeftTrigger;
-                pad.rightTrigger = host.Gamepad.bRightTrigger;
-                pad.thumbLX = host.Gamepad.sThumbLX;
-                pad.thumbLY = host.Gamepad.sThumbLY;
-                pad.thumbRX = host.Gamepad.sThumbRX;
-                pad.thumbRY = host.Gamepad.sThumbRY;
+                pad.buttons = host.buttons & ~kGuide;
+                pad.guide = (host.buttons & kGuide) != 0;
+                pad.leftTrigger = host.leftTrigger;
+                pad.rightTrigger = host.rightTrigger;
+                pad.thumbLX = host.leftX;
+                pad.thumbLY = host.leftY;
+                pad.thumbRX = host.rightX;
+                pad.thumbRY = host.rightY;
                 return true;
             }
             // The keyboard and mouse are the first user without a host controller (as of the latest polls).
@@ -589,8 +564,6 @@ namespace input
             pads::Start(); // PlayStation controllers (native/x360/system/pads)
         if (const char* s = std::getenv("CB_MOUSE_SENSITIVITY"); s && *s)
             g.mouseSensitivity = std::strtof(s, nullptr);
-        if (!g.scripted)
-            g.getStateEx = LoadGetStateEx();
     }
 
     bool GetState(uint32_t user, PadState& state, uint32_t& packetNumber)
@@ -619,8 +592,7 @@ namespace input
             return false;
         if (g.hostConnected[user])
         {
-            XINPUT_VIBRATION vibration{ left, right };
-            XInputSetState(user, &vibration);
+            platform::SetRumble(int(user), left, right);
         }
         return true;
     }

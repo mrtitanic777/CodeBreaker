@@ -5,15 +5,16 @@
 // change. Windows is the first implementation (platform/win32/). Plain C++ only: no system types. Modelled on the Native
 // dashboard's core/platform/platform.h.
 //
-// Moved so far: the program, time, files and volumes, guest memory, faults, threads, random bytes; hashes and ciphers need no
-// system at all (crypto/crypto.h). Still Windows in their own files, to come: the window and the GPU (gpu/: Direct3D 12
-// stays one backend), sound out (audio/host_output.cpp, XAudio2), controllers (input), the network (xam_net.cpp, xboxkrnl_nic.cpp:
+// Moved so far: the program, time, files and volumes, controllers, sound out, guest memory, faults, threads, random bytes;
+// hashes and ciphers need no system at all (crypto/crypto.h). Still Windows in their own files, to come: the window and the
+// GPU (gpu/: Direct3D 12 stays one backend), the keyboard and mouse (input.cpp's window messages), the network (xam_net.cpp, xboxkrnl_nic.cpp:
 // Winsock), the system UI's image decoding (WIC), and the debugging tools (kernel/profiler.cpp,
 // kernel/watchpoint.cpp: debug registers and thread sampling).
 
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -143,6 +144,45 @@ namespace platform
     // The machine's fixed and removable volumes that have a medium (optical, network and RAM drives are not storage).
     // `skipped` gets a line for each other one.
     std::vector<Volume> Volumes(std::vector<std::string>* skipped = nullptr);
+
+    // ---- controllers ----
+
+    // XINPUT_GAMEPAD: buttons (0x0400 the Guide button, where the system reports it), triggers 0-255, sticks.
+    struct Pad
+    {
+        uint16_t buttons = 0;
+        uint8_t leftTrigger = 0, rightTrigger = 0;
+        int16_t leftX = 0, leftY = 0, rightX = 0, rightY = 0;
+    };
+    // Controller `index` (0-3); false when none is connected there. Cheap to call every frame for every index (an
+    // empty slot is asked again only now and then).
+    bool ReadPad(int index, Pad& pad);
+    // Rumble, 0-65535 per motor (left: the low-frequency one). False when no controller is connected there.
+    bool SetRumble(int index, uint16_t left, uint16_t right);
+
+    // ---- sound ----
+
+    // Speaker positions (the bits of WAVEFORMATEXTENSIBLE's channel mask): a device's channels are its positions in
+    // ascending bit order.
+    namespace speaker
+    {
+        constexpr uint32_t kFrontLeft = 0x1, kFrontRight = 0x2, kFrontCenter = 0x4, kLowFrequency = 0x8;
+        constexpr uint32_t kBackLeft = 0x10, kBackRight = 0x20, kBackCenter = 0x100, kSideLeft = 0x200,
+                           kSideRight = 0x400;
+    }
+
+    // The output device as opened: its channels and their positions, its own mix rate (the stream's rate is converted
+    // to it by the system), the frames it buffers.
+    struct AudioDevice
+    {
+        uint32_t channels = 0, positions = 0, deviceRate = 0, bufferFrames = 0;
+    };
+    // Opens the default output device for a float stream at `rate` in the device's own channel layout, and starts it:
+    // `fill` is called on the platform's own high-priority thread for `frames` frames of interleaved samples (silence
+    // until it writes them) whenever the device needs more; it may be called before StartAudio returns. `mute`: the stream runs with the device's timing, silenced in the system's mixer. False
+    // with `error` set when there is no device.
+    bool StartAudio(uint32_t rate, bool mute, AudioDevice& device, std::function<void(float* out, uint32_t frames)> fill,
+                    std::string& error);
 
     // ---- guest memory ----
     //
