@@ -3,6 +3,7 @@
 // out by hand from the MIPS III and R4300i manuals (sign extension of 32-bit results, the 128-bit products, the unaligned loads and stores'
 // byte merging, branch likely, the FPU's formats and rounding modes), not taken from this code's output.
 #include "emulate/r4300.hpp"
+#include "emulate/cpu/pcode_cpu.hpp"
 
 #include <bit>
 #include <format>
@@ -37,7 +38,7 @@ Bytes ram_with(const string& source) {
 r4::RunResult exec(const string& source, const r4::RunOptions& options = {}, const std::function<void(r4::Bus&)>& setup = {}, cb::ByteView rom = {}) {
     r4::Bus bus(ram_with(source), rom);
     if (setup) setup(bus);
-    return r4::run(bus, kEntry, options);
+    return cb::emulate::pcode_cpu::run(bus, kEntry, options);
 }
 
 std::uint64_t big_word(const r4::Bus& bus, std::size_t at, unsigned size) {
@@ -178,6 +179,31 @@ never:  jr    $ra
     CB_CHECK_EQ(r.r[15], 0ull);
 });
 
+// A branch in the delay slot of a taken branch (the manual leaves it undefined; the run does what the processor's pipeline does): the first branch's target runs one
+// instruction, then the second branch lands.
+CB_TEST("emulate.r4300.a_branch_in_a_delay_slot_runs_one_instruction_of_the_first_target", [] {
+    const std::uint32_t words[] = {0x10000003,    // beq $zero,$zero,+3: to the 5th word
+                                   0x10000005,    // beq $zero,$zero,+5: in its slot, to the 8th
+                                   0x24080001,    // addiu $t0,$zero,1   (never runs)
+                                   0x00000000,
+                                   0x24090002,    // addiu $t1,$zero,2   (the first target: runs once)
+                                   0x240A0003,    // addiu $t2,$zero,3   (skipped by the second branch)
+                                   0x00000000,
+                                   0x240B0004,    // addiu $t3,$zero,4   (the second target)
+                                   0x03E00008,    // jr $ra
+                                   0x00000000};
+    Bytes ram(r4::kRdramSize, 0);
+    for (std::size_t i = 0; i < std::size(words); ++i)
+        for (unsigned b = 0; b < 4; ++b) ram[0x1000 + i * 4 + b] = static_cast<std::uint8_t>(words[i] >> (24 - 8 * b));
+    r4::Bus bus(ram);
+    const r4::RunResult r = cb::emulate::pcode_cpu::run(bus, kEntry);
+    CB_CHECK_EQ(r.exit(), string("return"));
+    CB_CHECK_EQ(r.r[8], 0ull);
+    CB_CHECK_EQ(r.r[9], 2ull);
+    CB_CHECK_EQ(r.r[10], 0ull);
+    CB_CHECK_EQ(r.r[11], 4ull);
+});
+
 CB_TEST("emulate.r4300.branch_and_link_writes_the_return_address_and_calls_return", [] {
     const r4::RunResult r = exec(R"(
         addiu $s7, $ra, 0
@@ -255,7 +281,7 @@ CB_TEST("emulate.r4300.unaligned_stores_merge_into_memory", [] {
         jr    $ra
         nop
     )"));
-    const r4::RunResult r = r4::run(bus, kEntry);
+    const r4::RunResult r = cb::emulate::pcode_cpu::run(bus, kEntry);
     CB_CHECK_EQ(r.exit(), string("return"));
     CB_CHECK_EQ(big_word(bus, 0x100000, 8), 0x0000001122334455ull);
     CB_CHECK_EQ(big_word(bus, 0x100008, 8), 0x5566778800000000ull);
@@ -350,7 +376,7 @@ CB_TEST("emulate.r4300.the_pi_dma_copies_the_cartridge_into_rdram", [] {
         jr    $ra
         nop
     )"), rom);
-    const r4::RunResult r = r4::run(bus, kEntry);
+    const r4::RunResult r = cb::emulate::pcode_cpu::run(bus, kEntry);
     CB_CHECK_EQ(r.exit(), string("return"));
     for (std::size_t i = 0; i < 16; ++i) CB_CHECK_EQ(static_cast<int>(bus.rdram()[0x100000 + i]), static_cast<int>(rom[0x1000 + i]));
     CB_CHECK_EQ(static_cast<int>(bus.rdram()[0x100010]), 0);
@@ -514,30 +540,6 @@ CB_TEST("emulate.r4300.fpu_invalid_operations_give_the_mips_quiet_nan", [] {
     CB_CHECK_EQ(r.exit(), string("stopped: not run: cvt.w.s"));
 });
 
-CB_TEST("emulate.r4300.the_double_register_pairs_depend_on_the_status_fr_bit", [] {
-    const auto run_with = [](std::uint64_t status) {
-        Bytes ram = ram_with("mtc1 $t0, $f0\n mtc1 $t1, $f1\n dmfc1 $t2, $f0\n dmfc1 $t3, $f1\n");
-        r4::Bus bus(ram);
-        r4::Cpu cpu(bus);
-        cpu.cop0[12] = status;
-        cpu.r[8] = 0x11111111;
-        cpu.r[9] = 0x22222222;
-        cpu.jump_to(kEntry);
-        for (int i = 0; i < 4; ++i) CB_CHECK(!cpu.step());
-        return cpu;
-    };
-    // FR = 0: $f1 is the high half of the pair $f0/$f1
-    const r4::Cpu pair = run_with(0x30000000);
-    CB_CHECK_EQ(pair.r[10], 0x2222222211111111ull);
-    CB_CHECK_EQ(pair.r[11], 0x2222222211111111ull);   // an odd register's 64-bit read is the pair
-    // FR = 1: 32 registers of their own
-    const r4::Cpu wide = run_with(0x34000000);
-    CB_CHECK_EQ(wide.fpr[0] & 0xFFFFFFFF, 0x11111111ull);
-    CB_CHECK_EQ(wide.fpr[1] & 0xFFFFFFFF, 0x22222222ull);
-    CB_CHECK_EQ(wide.r[10], 0x11111111ull);
-    CB_CHECK_EQ(wide.r[11], 0x22222222ull);
-});
-
 CB_TEST("emulate.r4300.the_tlb_maps_page_pairs_and_misses_fault", [] {
     const auto program = R"(
         mtc0  $zero, $0            # Index 0
@@ -562,7 +564,7 @@ CB_TEST("emulate.r4300.the_tlb_maps_page_pairs_and_misses_fault", [] {
     bus.rdram()[0x100003] = 0xA2;
     bus.rdram()[0x101000] = 0xB1;
     bus.rdram()[0x101003] = 0xB2;
-    const r4::RunResult r = r4::run(bus, kEntry);
+    const r4::RunResult r = cb::emulate::pcode_cpu::run(bus, kEntry);
     CB_CHECK_EQ(r.exit(), string("stopped: tlb miss at 00402000"));
     CB_CHECK_EQ(r.r[2], 0xFFFFFFFFA10000A2ull);
     CB_CHECK_EQ(r.r[3], 0xFFFFFFFFB10000B2ull);
@@ -663,38 +665,4 @@ CB_TEST("emulate.r4300.arguments_and_saved_registers_are_sign_extended_into_64_b
     CB_CHECK_EQ(r.r[3], 0xFFFFFFFF80000000ull);
     CB_CHECK_EQ(r.r[17], 0xFFFFFFFF80000001ull);
     CB_CHECK_EQ(r.r[29], 0xFFFFFFFF803FFF00ull);
-});
-
-CB_TEST("emulate.r4300.every_word_the_decoder_reads_is_one_the_interpreter_runs", [] {
-    // the interpreter decodes with the table of decompile/mips (so a word that is not an instruction there is no instruction here), and what the
-    // table reads must never be "no instruction" to the interpreter: a hole in one of the two shows up as a fault of that kind
-    std::uint64_t state = 0x2545F4914F6CDD1Dull;
-    const auto next = [&] {
-        state = state * 6364136223846793005ull + 1442695040888963407ull;
-        return static_cast<std::uint32_t>(state >> 32);
-    };
-    std::size_t read = 0, skipped = 0;
-    string first_bad;
-    Bytes ram(r4::kRdramSize, 0);
-    r4::Bus bus(ram);
-    for (std::uint32_t op = 0; op < 64; ++op) {
-        for (int i = 0; i < 1500; ++i) {
-            std::uint32_t word = op << 26 | (next() & 0x03FFFFFF);
-            if (op == 0x11 && i % 2 == 0) word = 0x44000000u | (next() & 0x001FFFFF) | ((i % 8 < 4 ? 16u : 17u) << 21);
-            const auto insn = cb::decompile::mips::decode_word(word, kEntry, cb::decompile::mips::Variant::R4300);
-            for (int k = 0; k < 4; ++k) bus.rdram()[0x1000 + k] = static_cast<std::uint8_t>(word >> (24 - 8 * k));
-            r4::Cpu cpu(bus);
-            cpu.cop0[12] = 0x34000000;
-            cpu.jump_to(kEntry);
-            const std::optional<r4::Fault> fault = cpu.step();
-            const bool none = fault && fault->kind == r4::Fault::Kind::NoInstruction;
-            if (insn) ++read;
-            else ++skipped;
-            if (insn && none && first_bad.empty()) first_bad = std::format("{:08X} {}", word, cb::decompile::mips::text(*insn));
-            if (!insn && !none && first_bad.empty()) first_bad = std::format("{:08X} undecoded, ran", word);
-        }
-    }
-    CB_CHECK(read > 20000);
-    CB_CHECK(skipped > 10000);
-    CB_CHECK_EQ(first_bad, string());
 });

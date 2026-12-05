@@ -308,7 +308,6 @@
 {"CB_ARM_NEON_RUNS", N, X, "ARM NEON tests: random cases per instruction (default 20000)", "tests"},
 {"CB_ARM_NEON_PROGRAMS", N, X, "ARM NEON tests: random programs (default 3000)", "tests"},
 {"CB_M68K_CORPUS", P, X, "68000 corpus test: the folder of recorded programs (opt-in)", "tests"},
-{"CB_M68K_TRACE", T, X, "68000 test: run this Genesis ROM and entry (rom,hex) (opt-in)", "tests"},
 {"CB_M68K_KEEP", P, X, "68000 writers test: keep what was written in this folder", "tests"},
 {"CB_SH2_KEEP", P, X, "SH-2 tests: keep what was written in this folder", "tests"},
 {"CB_LYNX_KEEP", P, X, "Lynx tests: keep what was written in this folder", "tests"},

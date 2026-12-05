@@ -364,7 +364,6 @@ Read only by tests and test harnesses: opt-in proofs, golden updates, sample fol
 | `CB_LYNX_KEEP` | path | Lynx tests: keep what was written in this folder *(tests)* |
 | `CB_M68K_CORPUS` | path | 68000 corpus test: the folder of recorded programs (opt-in) *(tests)* |
 | `CB_M68K_KEEP` | path | 68000 writers test: keep what was written in this folder *(tests)* |
-| `CB_M68K_TRACE` | text | 68000 test: run this Genesis ROM and entry (rom,hex) (opt-in) *(tests)* |
 | `CB_MSC6_SMALL_BENCH` | number | Microsoft C 6 bench: the number of timing calls (opt-in) *(tests)* |
 | `CB_N3DS_KEEP` | path | 3DS tests: keep what was written in this folder *(tests)* |
 | `CB_N64_ALL` | text | N64 tests: run every sample, not the short list *(tests)* |

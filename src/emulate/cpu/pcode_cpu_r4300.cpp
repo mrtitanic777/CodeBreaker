@@ -1,9 +1,10 @@
-// emulate/cpu/pcode_cpu_r4300.cpp -- the Nintendo 64 lane's R4300i on the one p-code emulator: emulate::r4300::run's call, on languages/mips64be.sla.
+// emulate/cpu/pcode_cpu_r4300.cpp -- the Nintendo 64 lane's R4300i on the one p-code emulator: the run of emulate::r4300's Bus, on languages/mips64beexact.sla (mips64be.sla with the R4300i's division by zero and LL/SC's link bit).
 //
 // The integer machine, the loads and stores (every access goes through the Bus at the physical address KSEG0/KSEG1 give), the branches (branch likely
 // included: the description skips the slot), and the faults (alignment, an unmapped or TLB-mapped address, overflow traps, trap instructions, break,
-// syscall, a word the R4300 has no instruction for) are carried. Coprocessor 0 and the FPU's control and compare are NOT yet: those instructions end the
-// run as "not run", which the own core does not.
+// syscall, a word the R4300 has no instruction for) are carried, as are coprocessor 0 (its registers, the TLB's 32 entries and the translation of a data address
+// through them, ERET), LL/SC's link bit (the description's, languages/mips64beexact.sla) and the FPU's control registers and rounding. An instruction FETCHED from a
+// TLB-mapped address ends the run as a TLB miss.
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -36,6 +37,30 @@ struct Mirror {
 Mirror& mirror() {
     thread_local Mirror m;
     return m;
+}
+
+// One entry of the TLB: a pair of pages (EntryLo0 and EntryLo1), the page size's mask, and the virtual page pair and ASID (EntryHi).
+struct TlbEntry {
+    std::uint32_t mask = 0;
+    std::uint64_t hi = 0, lo0 = 0, lo1 = 0;
+};
+
+// The physical address a mapped (KUSEG, KSEG2) virtual address is, through the entry that holds it, or nothing (no entry, an invalid page, or a store to one that is not
+// dirty: the processor takes a TLB exception for each, which the run reports as a miss).
+bool tlb_translate(const std::array<TlbEntry, 32>& tlb, std::uint64_t entry_hi, std::uint32_t va, bool write, std::uint32_t& physical) {
+    const std::uint32_t asid = static_cast<std::uint32_t>(entry_hi) & 0xFF;
+    for (const TlbEntry& e : tlb) {
+        const std::uint32_t span = e.mask | 0x1FFF;   // the page pair's size minus one
+        if (((va ^ static_cast<std::uint32_t>(e.hi)) & ~span) != 0) continue;
+        const bool global = (e.lo0 & e.lo1 & 1) != 0;
+        if (!global && (static_cast<std::uint32_t>(e.hi) & 0xFF) != asid) continue;
+        const std::uint64_t lo = (va & ((span >> 1) + 1)) != 0 ? e.lo1 : e.lo0;
+        if ((lo & 2) == 0 || (write && (lo & 4) == 0)) return false;   // invalid, or not dirty
+        const std::uint32_t page = span >> 1;                           // the page's size minus one
+        physical = (static_cast<std::uint32_t>((lo >> 6) & 0xFFFFF) << 12 & ~page) | (va & page);
+        return true;
+    }
+    return false;
 }
 
 std::int32_t sext16(std::uint32_t w) { return static_cast<std::int16_t>(w & 0xFFFF); }
@@ -100,10 +125,75 @@ unsigned access_size(unsigned op) {
     }
 }
 
+// The coprocessor 0 operation a word is (its function field) when it is one the run makes: TLBR, TLBWI, TLBWR, TLBP, ERET; else 0.
+unsigned tlb_or_eret(std::uint32_t w) {
+    const unsigned function = w & 63;
+    return function == 1 || function == 2 || function == 6 || function == 8 || function == 24 ? function : 0;
+}
+
+// NaNs in the encoding the R4300i uses (MIPS's, from before IEEE 754-2008: VR4300 User's Manual, "Floating-point exceptions", the invalid-operation result): a NaN is quiet
+// when the top bit of its fraction is CLEAR, so the default quiet NaN an invalid operation gives (no exception is enabled) is 0x7FBFFFFF, or 0x7FF7FFFFFFFFFFFF for a double.
+// The host's (and the description's) NaNs are the other way about, so the arithmetic is made here and NaN operands are found from their bits, before the host does any of it.
+constexpr std::uint32_t kDefaultNan32 = 0x7FBFFFFF;
+constexpr std::uint64_t kDefaultNan64 = 0x7FF7FFFFFFFFFFFF;
+bool is_nan(std::uint32_t b) { return (b & 0x7F800000u) == 0x7F800000u && (b & 0x007FFFFFu) != 0; }
+bool is_nan(std::uint64_t b) { return (b & 0x7FF0000000000000ull) == 0x7FF0000000000000ull && (b & 0x000FFFFFFFFFFFFFull) != 0; }
+bool is_signaling(std::uint32_t b) { return is_nan(b) && (b & 0x00400000u) != 0; }
+bool is_signaling(std::uint64_t b) { return is_nan(b) && (b & 0x0008000000000000ull) != 0; }
+
+// What an operation on these operands gives when one is a NaN: a signaling one is an invalid operation, a quiet one is passed on.
+template <class Bits>
+std::optional<Bits> nan_result(Bits a, Bits b, Bits default_nan) {
+    if (is_signaling(a) || is_signaling(b)) return default_nan;
+    if (is_nan(a)) return a;
+    if (is_nan(b)) return b;
+    return std::nullopt;
+}
+
+// ADD, SUB, MUL, DIV, SQRT, ABS, MOV, NEG (functions 0-7) on the bits of single or double operands; the result's bits.
+template <class Bits>
+Bits fpu_arithmetic(unsigned function, Bits a_bits, Bits b_bits) {
+    using Float = std::conditional_t<sizeof(Bits) == 4, float, double>;
+    constexpr Bits sign = Bits{1} << (sizeof(Bits) * 8 - 1);
+    constexpr Bits default_nan = sizeof(Bits) == 4 ? static_cast<Bits>(kDefaultNan32) : static_cast<Bits>(kDefaultNan64);
+    if (function == 5) return a_bits & ~sign;
+    if (function == 6) return a_bits;
+    if (function == 7) return a_bits ^ sign;
+    if (const std::optional<Bits> n = nan_result(a_bits, function == 4 ? a_bits : b_bits, default_nan)) return *n;
+    const Float a = std::bit_cast<Float>(a_bits), b = std::bit_cast<Float>(b_bits);
+    Float v = 0;
+    switch (function) {
+        case 0: v = a + b; break;
+        case 1: v = a - b; break;
+        case 2: v = a * b; break;
+        case 3: v = a / b; break;
+        default:
+            if (a < 0) return default_nan;   // the square root of a negative number
+            v = std::sqrt(a);
+            break;
+    }
+    return std::isnan(v) ? default_nan : std::bit_cast<Bits>(v);   // (0 / 0, infinity - infinity ...: invalid)
+}
+
+// A coprocessor 1 instruction the run makes itself (the control registers, the arithmetic and the conversions that follow a rounding mode): it cannot be the second half of a pair.
+bool fpu_made_here(std::uint32_t w) {
+    if ((w >> 26) != 0x11) return false;
+    const unsigned rs = (w >> 21) & 31, function = w & 63;
+    return rs == 2 || rs == 6 || ((rs == 16 || rs == 17) && (function <= 15 || function == 36 || function == 37));
+}
+
+// Whether an opcode stores (a store conditional only when its link holds: the caller says).
+bool is_store(unsigned op) {
+    switch (op) {
+        case 0x28: case 0x29: case 0x2A: case 0x2B: case 0x2C: case 0x2D: case 0x2E: case 0x38: case 0x39: case 0x3C: case 0x3D: case 0x3F: return true;
+        default: return false;
+    }
+}
+
 }  // namespace
 
 rc::RunResult run(rc::Bus& bus, std::uint32_t entry, const rc::RunOptions& options) {
-    sl::Emulator& emu = emulator_named("mips64be.sla");
+    sl::Emulator& emu = emulator_named("mips64beexact.sla");
     const std::size_t log_start = bus.log().size();
     const std::span<std::uint8_t> memory = bus.rdram();
     Mirror& mir = mirror();
@@ -121,15 +211,23 @@ rc::RunResult run(rc::Bus& bus, std::uint32_t entry, const rc::RunOptions& optio
 
     std::optional<rc::Fault::Kind> raised;
     std::string raised_text;
-    const auto physical = [](std::uint64_t address) { return static_cast<std::uint32_t>(address) & 0x1FFFFFFFu; };
+    std::array<std::uint64_t, 32> cop0{};   // as the boot code leaves it: COP0, COP1 and FR on (set below)
+    std::array<TlbEntry, 32> tlb{};
+    // (the translation of a KSEG0/KSEG1 address is its low 29 bits, of a mapped one the TLB's: a run checks an access before it makes it, so a miss here does not happen)
+    const auto translated = [&](std::uint64_t address, bool write) {
+        const std::uint32_t va = static_cast<std::uint32_t>(address);
+        std::uint32_t p = 0;
+        if (va >= 0x80000000u && va < 0xC0000000u) return va & 0x1FFFFFFFu;
+        return tlb_translate(tlb, cop0[10], va, write, p) ? p : va & 0x1FFFFFFFu;
+    };
     emu.onRead([&](std::string_view space, std::uint64_t addr, unsigned size, std::uint64_t& value) {
         if (!is_ram(space)) return false;
-        value = bus.read(physical(addr), size);
+        value = bus.read(translated(addr, false), size);
         return true;
     });
     emu.onWrite([&](std::string_view space, std::uint64_t addr, unsigned size, std::uint64_t value) {
         if (!is_ram(space)) return false;
-        const std::uint32_t phys = physical(addr);
+        const std::uint32_t phys = translated(addr, true);
         bus.write(phys, size, value);
         if (phys + size <= memory.size()) {   // (the program may run what it wrote)
             std::memcpy(mir.seen.data() + phys, memory.data() + phys, size);
@@ -176,7 +274,7 @@ rc::RunResult run(rc::Bus& bus, std::uint32_t entry, const rc::RunOptions& optio
     emu.setReg("lo", 0);
     for (unsigned i = 0; i < 32; ++i) emu.setReg("f" + std::to_string(i), 0);
     emu.setReg("fcsr", 0);
-    std::array<std::uint64_t, 32> cop0{};   // as the boot code leaves it: COP0, COP1 and FR on
+    emu.setReg("LLbit", 0);
     cop0[12] = 0x34000000;
     cop0[15] = 0x0B22;
     cop0[16] = 0x7006E463;
@@ -194,7 +292,7 @@ rc::RunResult run(rc::Bus& bus, std::uint32_t entry, const rc::RunOptions& optio
         return (static_cast<std::uint32_t>(memory[phys]) << 24) | (static_cast<std::uint32_t>(memory[phys + 1]) << 16) | (static_cast<std::uint32_t>(memory[phys + 2]) << 8) |
                static_cast<std::uint32_t>(memory[phys + 3]);
     };
-    // A branch in a delay slot, one instruction at a time as the own core runs it: `follow` is where the instruction now running hands over to, `then` the one after it.
+    // A branch in a delay slot, one instruction at a time as the processor runs it: `follow` is where the instruction now running hands over to, `then` the one after it.
     std::optional<std::uint32_t> follow, then;
     while (steps < options.max_steps) {
         if (follow) {
@@ -231,11 +329,15 @@ rc::RunResult run(rc::Bus& bus, std::uint32_t entry, const rc::RunOptions& optio
                 const std::uint32_t address = static_cast<std::uint32_t>(reg(rs)) + simm;
                 const bool unaligned_op = op == 0x22 || op == 0x26 || op == 0x2A || op == 0x2E || op == 0x1A || op == 0x1B || op == 0x2C || op == 0x2D;
                 if (!unaligned_op && (address & (size - 1)) != 0) return rc::Fault{rc::Fault::Kind::AddressError, at, address, {}, 0};
-                if ((address >> 29) != 4 && (address >> 29) != 5) return rc::Fault{rc::Fault::Kind::TlbMiss, at, address, {}, 0};
-                if (!bus.mapped(address & 0x1FFFFFFFu)) return rc::Fault{rc::Fault::Kind::BusError, at, address, {}, 0};
+                std::uint32_t p = address & 0x1FFFFFFFu;
+                if ((address >> 29) != 4 && (address >> 29) != 5) {   // (mapped: through the TLB)
+                    const bool writes = is_store(op) || ((op == 0x38 || op == 0x3C) && emu.reg("LLbit") != 0);
+                    if (!tlb_translate(tlb, cop0[10], address, writes, p)) return rc::Fault{rc::Fault::Kind::TlbMiss, at, address, {}, 0};
+                }
+                if (!bus.mapped(p)) return rc::Fault{rc::Fault::Kind::BusError, at, address, {}, 0};
             }
-            if ((op == 0x10 && (in_slot || (rs != 0 && rs != 1 && rs != 4 && rs != 5))) || op == 0x2F)
-                return rc::Fault{rc::Fault::Kind::NotRun, at, 0, insn->mnemonic, 0};   // coprocessor 0 and CACHE: not carried yet (the FPU is the description's)
+            if (op == 0x10 && (in_slot || (rs >= 16 ? tlb_or_eret(w) == 0 : (rs != 0 && rs != 1 && rs != 4 && rs != 5))))
+                return rc::Fault{rc::Fault::Kind::NotRun, at, 0, insn->mnemonic, 0};   // (a coprocessor 0 instruction the run does not make, or one in a delay slot)
             const bool add32 = op == 0x08 || (op == 0 && ((w & 0x3F) == 0x20 || (w & 0x3F) == 0x22));
             const bool add64 = op == 0x18 || (op == 0 && ((w & 0x3F) == 0x2C || (w & 0x3F) == 0x2E));
             if (add32 || add64) {
@@ -260,7 +362,12 @@ rc::RunResult run(rc::Bus& bus, std::uint32_t entry, const rc::RunOptions& optio
             out.fault = *fault;
             break;
         }
-        if ((word >> 26) == 0x10 && !is_branch(word)) {   // coprocessor 0 (the registers a program moves to and from), made here as the own core makes them
+        if ((word >> 26) == 0x2F) {   // CACHE: there is no cache
+            emu.setPc(sx32(pc + 4));
+            ++steps;
+            continue;
+        }
+        if ((word >> 26) == 0x10 && !is_branch(word)) {   // coprocessor 0 (the registers a program moves to and from, the TLB, ERET), made here
             const unsigned rs = (word >> 21) & 31, rt = (word >> 16) & 31, rd = (word >> 11) & 31;
             const auto read = [&](unsigned n) -> std::uint64_t {
                 if (n == 1) {   // Random counts down through the TLB's unwired entries
@@ -270,7 +377,51 @@ rc::RunResult run(rc::Bus& bus, std::uint32_t entry, const rc::RunOptions& optio
                 if (n == 9) return (cop0[9] + steps + 1) & 0xFFFFFFFFu;   // Count: one per instruction
                 return cop0[n];
             };
-            if (rs == 0) set_reg(rt, sx32(static_cast<std::uint32_t>(read(rd))));
+            if (rs >= 16) {
+                const auto entry_from_registers = [&](TlbEntry& e) {
+                    const std::uint64_t global = cop0[2] & cop0[3] & 1;   // (the global bit is the AND of both pages')
+                    e.mask = static_cast<std::uint32_t>(cop0[5]);
+                    e.hi = cop0[10];
+                    e.lo0 = (cop0[2] & ~std::uint64_t{1}) | global;
+                    e.lo1 = (cop0[3] & ~std::uint64_t{1}) | global;
+                };
+                switch (word & 63) {
+                    case 1: {   // TLBR
+                        const TlbEntry& e = tlb[cop0[0] & 31];
+                        cop0[5] = e.mask;
+                        cop0[10] = e.hi & ~std::uint64_t{0x1F00};
+                        cop0[2] = e.lo0;
+                        cop0[3] = e.lo1;
+                        break;
+                    }
+                    case 2: entry_from_registers(tlb[cop0[0] & 31]); break;   // TLBWI
+                    case 6: entry_from_registers(tlb[read(1) & 31]); break;   // TLBWR
+                    case 8: {                                                 // TLBP
+                        cop0[0] |= 0x80000000;
+                        for (unsigned i = 0; i < tlb.size(); ++i) {
+                            const std::uint32_t span = tlb[i].mask | 0x1FFF;
+                            const bool global = (tlb[i].lo0 & tlb[i].lo1 & 1) != 0;
+                            if (((static_cast<std::uint32_t>(cop0[10]) ^ static_cast<std::uint32_t>(tlb[i].hi)) & ~span) == 0 &&
+                                (global || (static_cast<std::uint32_t>(tlb[i].hi) & 0xFF) == (static_cast<std::uint32_t>(cop0[10]) & 0xFF))) {
+                                cop0[0] = i;
+                                break;
+                            }
+                        }
+                        break;
+                    }
+                    default: {   // ERET: to ErrorEPC when ERL is set, else to EPC; clears that bit and the link (it ends a branch's delay: nothing follows it)
+                        const bool erl = (cop0[12] & 4) != 0;
+                        const std::uint32_t to = static_cast<std::uint32_t>(erl ? cop0[30] : cop0[14]);
+                        cop0[12] &= ~std::uint64_t{erl ? 4u : 2u};
+                        emu.setReg("LLbit", 0);
+                        follow.reset();
+                        then.reset();
+                        emu.setPc(sx32(to));
+                        ++steps;
+                        continue;
+                    }
+                }
+            } else if (rs == 0) set_reg(rt, sx32(static_cast<std::uint32_t>(read(rd))));
             else if (rs == 1) set_reg(rt, read(rd));
             else {
                 const bool wide = rs == 5;
@@ -304,6 +455,15 @@ rc::RunResult run(rc::Bus& bus, std::uint32_t entry, const rc::RunOptions& optio
                 ++steps;
                 continue;
             }
+            if ((rs == 16 || rs == 17) && function <= 7) {   // ADD SUB MUL DIV SQRT ABS MOV NEG, with the MIPS NaNs
+                const std::string dest = "f" + std::to_string(fd);
+                const std::uint64_t a = emu.reg("f" + std::to_string(fs)), b = emu.reg("f" + std::to_string(rt));
+                if (rs == 16) emu.setReg(dest, (emu.reg(dest) & ~std::uint64_t{0xFFFFFFFFu}) | fpu_arithmetic<std::uint32_t>(function, static_cast<std::uint32_t>(a), static_cast<std::uint32_t>(b)));
+                else emu.setReg(dest, fpu_arithmetic<std::uint64_t>(function, a, b));
+                emu.setPc(sx32(pc + 4));
+                ++steps;
+                continue;
+            }
             if ((rs == 16 || rs == 17) && ((function >= 8 && function <= 15) || function == 36 || function == 37)) {
                 const std::uint64_t bits = emu.reg("f" + std::to_string(fs));
                 const double v = rs == 16 ? static_cast<double>(std::bit_cast<float>(static_cast<std::uint32_t>(bits))) : std::bit_cast<double>(bits);
@@ -317,7 +477,8 @@ rc::RunResult run(rc::Bus& bus, std::uint32_t entry, const rc::RunOptions& optio
                                                                            : (whole < -9223372036854775808.0 || whole >= 9223372036854775808.0));
                 if (out_of_range) {
                     out.end = rc::End::Stopped;
-                    out.fault = rc::Fault{rc::Fault::Kind::NotRun, pc, 0, "cvt", 0};
+                    const std::optional<decompile::mips::Insn> insn = decompile::mips::decode_word(word, pc, decompile::mips::Variant::R4300);
+                    out.fault = rc::Fault{rc::Fault::Kind::NotRun, pc, 0, insn ? insn->mnemonic : "cvt", 0};   // (converting a NaN or what does not fit: "unimplemented")
                     break;
                 }
                 const std::string name = "f" + std::to_string(fd);
@@ -328,7 +489,8 @@ rc::RunResult run(rc::Bus& bus, std::uint32_t entry, const rc::RunOptions& optio
                 continue;
             }
         }
-        if (is_branch(word) && (follow || is_branch(slot_word))) {
+        const bool slot_alone = is_branch(slot_word) || (slot_word >> 26) == 0x10 || (slot_word >> 26) == 0x2F || fpu_made_here(slot_word);   // (the run makes these itself)
+        if (is_branch(word) && (follow || slot_alone)) {
             if (const std::optional<Branch> branch = read_branch(word, pc, reg((word >> 21) & 31), reg((word >> 16) & 31), static_cast<std::uint32_t>(emu.reg("fcsr")))) {
                 const std::uint32_t sequential = follow ? *follow : pc + 4;   // what runs next if this branch changes nothing
                 follow.reset();
@@ -409,7 +571,5 @@ rc::RunResult run(rc::Bus& bus, std::uint32_t entry, const rc::RunOptions& optio
     out.io.assign(bus.log().begin() + static_cast<std::ptrdiff_t>(log_start), bus.log().end());
     return out;
 }
-
-rc::RunResult call(rc::Bus& bus, std::uint32_t entry, const rc::RunOptions& options) { return enabled() ? pcode_cpu::run(bus, entry, options) : rc::run(bus, entry, options); }
 
 }  // namespace cb::emulate::pcode_cpu

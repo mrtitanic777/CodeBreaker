@@ -43,7 +43,7 @@ The table names the one engine for each job, where it lives, and what is not yet
 | C back end | `translate/backends/c` on `translate::ir` | `src/translate/backends/c` | `c_java` is still a separate pair back end |
 | C++17 back end | `translate/backends/cpp17_tree` | `src/translate/backends/cpp17_tree` | `cpp03`, `csharp_cpp17` are separate |
 | C# back end | ILSpy's builders and writer | `src/dotnet/decompiler/csharp` | None: the old writer is deleted |
-| Emulate | The p-code emulator on SLEIGH descriptions | `src/decompile/engine/pcode_emulator.cc`, `src/emulate/cpu` | The 68000, ARM, AArch64, MIPS, PowerPC, SuperH and others are still hand-written |
+| Emulate | The p-code emulator on SLEIGH descriptions | `src/decompile/engine/pcode_emulator.cc`, `src/emulate/cpu` | AArch64, PowerPC, SuperH and the RSP are still hand-written (AArch64 and SuperH in part) |
 | Assemble, any processor | SLEIGH's assembler plus a dialect layer | `sleigh_assembler.cc`, `src/source/dialect`, `config/dialects` | x86 is x86asm; `build/a64_asm` and `build/mips_asm` stay as directive layers |
 | Assemble x86 | x86asm (NASM 3.02 with a MASM mode) | `src/build/x86asm` | OpenWatcom's `wasm` is still started |
 | Write a console's source | `source/console_writer` and one description per platform | `config/platforms/<name>.json` | Four machines keep a descriptor in `src/platforms` |
@@ -139,14 +139,15 @@ hand-written interpreter. On 2026-11-21 it was 1.1 to 2.7 times slower on the 68
 `pcode_emulator.cc` is the block run, tested against single steps for the 6502 and the Z80.
 
 Done 2026-11-27: the Z80, Game Boy (SM83), 6502, 6809, 65C816, HuC6280, CP1610, 8048, F8, TLCS-900/H and V810 lanes run only on it.
+Done 2026-12-04 and 2026-12-05: the ARM, Allegrex, Emotion Engine, 68000, PlayStation (R3000A) and N64 (R4300i) lanes run only on it.
 
 Where an old core had behaviour SLEIGH's description lacked, a second description (`z80exact.sla`, `tlcs900exact.sla`,
-`v810exact.sla`, built with `EXACT`) carries it. A core was deleted only after random programs and the whole homebrew corpus ran
+`v810exact.sla`, `mips32leexact.sla`, `mips64beexact.sla`, built with `EXACT`) carries it. A core was deleted only after random programs and the whole homebrew corpus ran
 the same on both (for example 400,000 random Z80 instructions and 2,151 edited Z80 programs, 0 differences).
 
 Still open:
 
-- The 68000, ARM, AArch64, MIPS, PowerPC, SuperH, Allegrex, EE, R4300, RSP and others are still hand-written.
+- AArch64, PowerPC, SuperH (both in part) and the RSP are still hand-written.
 - The RSP has no SLEIGH description yet.
 - Unicorn stays the x86 oracle unless the p-code emulator matches it.
 

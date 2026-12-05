@@ -249,6 +249,9 @@
 # 1101 00bb bbbt tttt iiii iiii iiii iiii
 :lld RT, OFF_BASE               is $(AMODE) & prime=52 & OFF_BASE & RT {        
     RT = *[ram]:8 OFF_BASE;
+@ifdef EXACT
+    LLbit = 1;
+@endif
 }
 # 1001 11bb bbbt tttt iiii iiii iiii iiii
 :lwu RT, OFF_BASE               is $(AMODE) & prime=39 & OFF_BASE & RT { 
@@ -257,8 +260,19 @@
 
 # 1111 00bb bbbt tttt iiii iiii iiii iiii
 :scd RTsrc, OFF_BASE            is $(AMODE) & prime=60 & OFF_BASE & RT & RTsrc {        
+@ifdef EXACT
+    local linked:1 = LLbit;
+    LLbit = 0;
+    if (linked == 0) goto <failed>;
     *[ram]:8 OFF_BASE = RTsrc;
     RT = 1;
+    goto inst_next;
+    <failed>
+    RT = 0;
+@else
+    *[ram]:8 OFF_BASE = RTsrc;
+    RT = 1;
+@endif
 }
 # 1111 11bb bbbt tttt iiii iiii iiii iiii
 :sd RTsrc, OFF_BASE             is $(AMODE) & prime=63 & OFF_BASE & RTsrc {
@@ -323,13 +337,44 @@
 ####
 # 0000 00ss ssst tttt 0000 0000 0001 1110
 :ddiv RSsrc, RTsrc              is $(AMODE) & REL6=0 & prime=0 & fct=30 & RSsrc & RTsrc & rd=0 & sa=0 {
+@ifdef EXACT
+    # (CodeBreaker: as DIV: a zero divisor gives LO 1 or -1 by the dividend's sign and HI the dividend; the most negative dividend over -1 is itself, remainder 0)
+    local n:8 = RSsrc;
+    local d:8 = RTsrc;
+    if (d == 0) goto <by_zero>;
+    if (d == -1) goto <minus_one>;
+    lo = n s/ d;
+    hi = n s% d;
+    goto inst_next;
+    <by_zero>
+    local neg:8 = zext(n s< 0);
+    lo = (neg * 2) - 1;
+    hi = n;
+    goto inst_next;
+    <minus_one>
+    lo = 0 - n;
+    hi = 0;
+@else
     lo = RSsrc s/ RTsrc;
     hi = RSsrc s% RTsrc;
+@endif
 }
 # 0000 00ss ssst tttt 0000 0000 0001 1111
 :ddivu RSsrc, RTsrc             is $(AMODE) & REL6=0 & prime=0 & fct=31 & RSsrc & RTsrc & rd=0 & sa=0 {
+@ifdef EXACT
+    local n:8 = RSsrc;
+    local d:8 = RTsrc;
+    if (d == 0) goto <by_zero>;
+    lo = n / d;
+    hi = n % d;
+    goto inst_next;
+    <by_zero>
+    lo = n | ~n;
+    hi = n;
+@else
     lo = RSsrc / RTsrc; 
     hi = RSsrc % RTsrc; 
+@endif
 }
 
 # 0000 00ss ssst tttt 0000 0000 0001 1100

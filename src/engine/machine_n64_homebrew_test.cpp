@@ -10,6 +10,7 @@
 #include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "emulate/cpu/pcode_cpu.hpp"
 #include "emulate/r4300.hpp"
 #include "engine/machine_n64.hpp"
 #include "formats/n64.hpp"
@@ -46,7 +47,7 @@ void judge(const std::filesystem::path& file) {
     emulate::r4300::Bus bus(rom.memory(), rom.data);
     emulate::r4300::RunOptions whole;
     whole.max_steps = 3000000;
-    const emulate::r4300::RunResult entry_run = emulate::r4300::run(bus, rom.load_address(), whole);
+    const emulate::r4300::RunResult entry_run = emulate::pcode_cpu::run(bus, rom.load_address(), whole);
     std::cout << file.filename().string() << " from the entry: " << entry_run.exit() << " after " << entry_run.steps << " steps, " << entry_run.io.size() << " register accesses\n";
     CB_CHECK(entry_run.end != emulate::r4300::End::Stopped || (entry_run.fault->kind != emulate::r4300::Fault::Kind::NoInstruction && entry_run.fault->kind != emulate::r4300::Fault::Kind::NotRun));
     std::cout << file.filename().string() << ": " << w.functions.size() << " functions, " << (w.same ? "identical" : "DIFFERENT") << ", " << same << " of " << runs << " runs the same;";

@@ -828,6 +828,15 @@ macro packflags(res) {
   res = (tf << 15) | (svf << 13) | (ipl << 8) | (xf << 4) | (nf << 3) | (zf << 2) | (vf << 1) | cf;
 }
 
+# The user byte of the status register alone (the CCR): the five condition codes; the system byte (T, S, the interrupt mask) is not the CCR's to change.
+macro unpackccr(in) {
+  XF = (in & 0x10)!=0;
+  NF = (in & 8)!=0;
+  ZF = (in & 4)!=0;
+  VF = (in & 2)!=0;
+  CF = (in & 1)!=0;
+}
+
 macro unpackflags(in) {
   TF = (in & 0x8000)!=0;
   SVF = (in & 0x2000)!=0;
@@ -993,7 +1002,7 @@ with : extGUARD=1 {
 :andi.w const16,e2w		is opbig=2 & op67=1 & $(DAT_ALTER_ADDR_MODES); const16; e2w		[ savmod2=savmod1; regtsan=regtfan; ]	{ and(const16, e2w); }
 :andi.l const32,e2l		is opbig=2 & op67=2 & $(DAT_ALTER_ADDR_MODES); const32; e2l		[ savmod2=savmod1; regtsan=regtfan; ]	{ and(const32, e2l); }
 
-:andi const8,"CCR"			is d16=0x23c; const8									{ packflags(SR); SR = SR & zext(const8); unpackflags(SR); }
+:andi const8,"CCR"			is d16=0x23c; const8									{ packflags(SR); SR = SR & zext(const8); unpackccr(SR); }
 :andi const16,SR			is opbig=0x2 & d8base=0x7c; const16 & SR				{ packflags(SR); SR = SR & const16; unpackflags(SR); }
 
 :asl.b cntreg,regdnb		is op=14 & cntreg & op8=1 & op67=0 & op34=0 & regdnb	{
@@ -1617,7 +1626,7 @@ subdiv: regdr:regdq		is regdq & regdr & divsz=1 & divsgn=1 {
 :eori.w const16,e2w		is opbig=10 & op67=1 & $(DAT_ALTER_ADDR_MODES); const16; e2w		[ savmod2=savmod1; regtsan=regtfan; ] { eor(const16, e2w); }
 :eori.l const32,e2l		is opbig=10 & op67=2 & $(DAT_ALTER_ADDR_MODES); const32; e2l		[ savmod2=savmod1; regtsan=regtfan; ] { eor(const32, e2l); }
 
-:eori const8,"CCR"		is d16=0xa3c; const8						{ packflags(SR); SR = SR ^ zext(const8); unpackflags(SR); }
+:eori const8,"CCR"		is d16=0xa3c; const8						{ packflags(SR); SR = SR ^ zext(const8); unpackccr(SR); }
 :eori const16,SR		is opbig=0x0a & d8base=0x7c; const16 & SR	{ packflags(SR); SR = SR ^ const16; unpackflags(SR); }
 
 
@@ -1700,7 +1709,7 @@ macro shiftCXFlags(cntreg) {
 :move.l eal,e2l			is (op=2 & $(DAT_ALTER_ADDR_MODES2))... & eal ; e2l	{ build eal; local tmp = eal; build e2l; e2l = tmp; resflags(tmp); logflags(); }
 
 :move "CCR",eaw			is (opbig=0x42 & op67=3 & $(DAT_ALTER_ADDR_MODES))... & eaw				{ packflags(SR); eaw = SR; }
-:move eaw,"CCR"			is (opbig=0x44 & op67=3 & $(DAT_ALTER_ADDR_MODES))... & eaw				{ unpackflags(eaw); }
+:move eaw,"CCR"			is (opbig=0x44 & op67=3 & $(DAT_ALTER_ADDR_MODES))... & eaw				{ unpackccr(eaw); }
 :move SR,eaw			is SR; (opbig=0x40 & op67=3 & $(DAT_ALTER_ADDR_MODES))... & eaw				{ packflags(SR); eaw = SR; }
 :move eaw,SR			is SR; (opbig=0x46 & op67=3 & $(DAT_ALTER_ADDR_MODES))... & eaw				{ SR = eaw; unpackflags(SR); }
 :move USP,regan			is opbig=0x4e & op37=13 & regan & USP			{ regan = USP; }
@@ -2143,7 +2152,7 @@ macro negResFlags(result) {
 :ori.b const8,e2b			is opbig=0 & op67=0 & $(DAT_ALTER_ADDR_MODES); const8; e2b		[ savmod2=savmod1; regtsan=regtfan; ] { or(const8,  e2b); }
 :ori.w const16,e2w			is opbig=0 & op67=1 & $(DAT_ALTER_ADDR_MODES); const16; e2w		[ savmod2=savmod1; regtsan=regtfan; ] { or(const16, e2w); }
 :ori.l const32,e2l			is opbig=0 & op67=2 & $(DAT_ALTER_ADDR_MODES); const32; e2l		[ savmod2=savmod1; regtsan=regtfan; ] { or(const32, e2l); }
-:ori const8,"CCR"			is opbig=0 & op37=7 & op02=4; const8			{ packflags(SR); SR=SR|zext(const8); unpackflags(SR); }
+:ori const8,"CCR"			is opbig=0 & op37=7 & op02=4; const8			{ packflags(SR); SR=SR|zext(const8); unpackccr(SR); }
 :ori const16,SR				is SR; opbig=0x00 & d8base=0x7c; const16			{ packflags(SR); SR=SR|const16; unpackflags(SR); }
 
 @ifndef CPU32

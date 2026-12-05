@@ -6,6 +6,7 @@
 // byte merges, the HI/LO results of the multiply and divide group), by writing the program in GNU as syntax and assembling it with
 // cb::decompile::mips.
 #include "emulate/mips.hpp"
+#include "emulate/cpu/pcode_cpu.hpp"
 
 #include <string>
 #include <vector>
@@ -64,7 +65,7 @@ struct Asm {
 // Run `program` (ending with `jr $ra; nop`) with the options.
 m::RunResult run_program(Asm& program, m::Bus& bus, const m::RunOptions& options = {}) {
     program.load(bus);
-    return m::run(bus, program.base, options);
+    return cb::emulate::pcode_cpu::run(bus, program.base, options);
 }
 
 }  // namespace
@@ -303,7 +304,7 @@ CB_TEST("emulate.mips.overflow_alignment_and_bus_errors_end_the_run", [] {
     {
         m::Bus bus;
         bus.write(0x80010000, 4, 0xFFFFFFFF);
-        const m::RunResult r = m::run(bus, 0x80010000);
+        const m::RunResult r = cb::emulate::pcode_cpu::run(bus, 0x80010000);
         CB_CHECK_EQ(r.exit(), std::string("stopped: no instruction at 80010000"));
     }
     {
@@ -315,7 +316,7 @@ CB_TEST("emulate.mips.overflow_alignment_and_bus_errors_end_the_run", [] {
     {
         m::Bus bus;   // a GTE command is not run
         bus.write(0x80010000, 4, 0x4A180001);
-        const m::RunResult r = m::run(bus, 0x80010000);
+        const m::RunResult r = cb::emulate::pcode_cpu::run(bus, 0x80010000);
         CB_CHECK_EQ(r.exit(), std::string("stopped: not run: rtps"));
     }
 });
@@ -457,7 +458,7 @@ CB_TEST("emulate.mips.the_run_record", [] {
     Asm q;
     q.line("jr $ra").line("addiu $v0, $zero, 1");
     q.load(again);
-    CHECK_U(std::get<std::uint64_t>(m::recorded(again, kCode).results.at("V0")), 1);
+    CHECK_U(std::get<std::uint64_t>(m::record(cb::emulate::pcode_cpu::run(again, kCode)).results.at("V0")), 1);
 });
 
 CB_TEST("emulate.mips.gte_commands_that_need_no_division", [] {
