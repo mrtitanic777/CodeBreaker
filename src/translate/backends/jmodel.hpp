@@ -40,6 +40,13 @@ inline constexpr std::string_view kObject = "java.lang.Object";
 
 // ---- the library --------------------------------------------------------------------------------------------------------
 
+// Which library a back end's runtime has. The C, Go and Rust writers' runtimes stop at what their tables list (Basic); the
+// C++17 runtime also has AutoCloseable and Closeable (their one method is close(), so a class that implements either
+// overrides it, and an anonymous one is an instance of the interface), and a user interface that inherits one library
+// functional interface through two others still has the one abstract method (Cpp17). The default is the one the C, Go and
+// Rust writers were written against.
+enum class Library { Basic, Cpp17 };
+
 // A method as javac would type it: its name, its parameters and its result.
 struct Signature {
     std::string name;
@@ -52,9 +59,11 @@ const std::vector<std::string>& library_supers(std::string_view qname);
 // The library exception and error types, in the table's order.
 const std::vector<std::string>& library_throwables();
 // The one abstract method of a library functional interface, as erased; null for another type.
-const Signature* library_functional(std::string_view qname);
+const Signature* library_functional(std::string_view qname, Library library = Library::Basic);
+// The qualified names of the library functional interfaces, in the table's order.
+const std::vector<std::string>& library_functionals(Library library = Library::Basic);
 // The methods of a library supertype a program class can override (the functional interfaces' one method last).
-const std::vector<Signature>& library_methods(std::string_view qname);
+const std::vector<Signature>& library_methods(std::string_view qname, Library library = Library::Basic);
 // The runtime's class name for a library class (the C and C++17 runtimes share it); none for a class it has no name for.
 std::optional<std::string_view> runtime_name(std::string_view qname);
 
@@ -112,14 +121,17 @@ ir::TypeP erase(const ir::TypeP& type);
 
 class Model {
 public:
-    explicit Model(std::span<ir::Node* const> units);
+    explicit Model(std::span<ir::Node* const> units, Library flavor = Library::Basic);
     Model(const Model&) = delete;
     Model& operator=(const Model&) = delete;
 
     // Every class, by qualified name (or made-up key), in the order found.
     const OrderedMap<std::string, ClassInfo*>& classes() const { return classes_; }
+    // Every class, in the order found.
+    std::vector<ClassInfo*> all() const;
     // Every package a unit declares.
     const std::vector<std::string>& packages() const { return packages_; }
+    Library library() const { return library_; }
 
     ClassInfo* info(std::string_view qname) const;
     ClassInfo* of_decl(const ir::Node* class_decl) const;
@@ -157,6 +169,7 @@ private:
     void find_supers(ClassInfo& cls);
     void find_captures(ClassInfo& cls);
 
+    Library library_;
     std::vector<std::unique_ptr<ClassInfo>> owned_;
     OrderedMap<std::string, ClassInfo*> classes_;
     std::unordered_map<const ir::Node*, ClassInfo*> by_decl_;

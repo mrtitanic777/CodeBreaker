@@ -50,7 +50,7 @@ void fixed_allocators(ProgramState& program) {
     for (const std::string& n : sorted_names(files)) {
         std::vector<std::string> lines = split_lines(files.at(n));
         const std::vector<std::string> code = split_lines(blank(files.at(n)));
-        for (const NamedDefinition& d : definitions_any(lines, code)) {
+        for (const NamedDefinition& d : definitions_any(code)) {
             const auto it = users.find(d.name);
             if (it == users.end()) continue;
             std::vector<std::string> structs;

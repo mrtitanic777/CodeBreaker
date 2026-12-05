@@ -202,7 +202,7 @@ void frames(Files& out, const OrderedMap<std::string, Fn>& fns, unsigned pointer
         if (!file.first.ends_with(".c")) continue;
         std::vector<std::string> lines = split_lines(file.second);
         std::vector<std::string> code = split_lines(base::ctext::blank(file.second));
-        const std::vector<NamedDefinition> defs = definitions_any(lines, code);
+        const std::vector<NamedDefinition> defs = definitions_any(code);
         for (auto def = defs.rbegin(); def != defs.rend(); ++def) {
             const std::size_t j = def->open;
             std::size_t k = def->last;

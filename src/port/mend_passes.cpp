@@ -6,14 +6,14 @@
 
 #include "base/ctext.hpp"
 #include "core/text.hpp"
-#include "port/csource.hpp"
+#include "port/c_source.hpp"
 #include "port/mend.hpp"
 
 namespace cb::port {
 
 using base::ctext::blank;
-using csource::definitions_any;
-using csource::FunctionSpan;
+using pre_ansi::definitions_any;
+using pre_ansi::NamedDefinition;
 
 namespace {
 
@@ -101,15 +101,15 @@ bool passed_on(MendState& st, Sources& out) {
     // The one pattern built from the program: the names of those functions, once per call.
     std::string names;
     for (const auto& entry : wide)
-        names += (names.empty() ? "" : "|") + csource::regex_escape(entry.first);
+        names += (names.empty() ? "" : "|") + pre_ansi::regex_quote(entry.first);
     const Regex call(R"(\b()" + names + R"()\s*\()");
 
     bool changed = false;
     for (const auto& [file, text] : out) {
         if (!file.ends_with(".c"))
             continue;
-        const std::vector<std::string> code = csource::split_lines(blank(text));
-        for (const FunctionSpan& def : definitions_any(code)) {
+        const std::vector<std::string> code = pre_ansi::split_lines(blank(text));
+        for (const NamedDefinition& def : definitions_any(code)) {
             const auto it = st.functions.find(def.name);
             if (it == st.functions.end())
                 continue;
@@ -125,12 +125,12 @@ bool passed_on(MendState& st, Sources& out) {
             for (std::size_t x = def.open; x <= def.last && x < code.size(); ++x) {
                 call.for_each_match(code[x], [&](const RegexMatch& m) {
                     const std::string callee(m.group(1));
-                    const auto spans = csource::call_args(std::string_view(code[x]).substr(m.start()), callee);
+                    const auto spans = pre_ansi::call_args(std::string_view(code[x]).substr(m.start()), callee);
                     if (!spans)
                         return true;
                     for (std::size_t k = 0; k < spans->size(); ++k) {
                         const std::string arg(text::trim(std::string_view(code[x]).substr(
-                            m.start() + (*spans)[k].start, (*spans)[k].end - (*spans)[k].start)));
+                            m.start() + (*spans)[k].begin, (*spans)[k].size())));
                         const auto place = mine.find(arg);
                         if (wide[callee].contains(k) && place != mine.end()) {
                             const std::size_t i = place->second;
@@ -167,7 +167,7 @@ bool stored_wide(MendState& st, Sources& out, const Rules& rules) {
         if (!f.ends_with(".c"))
             continue;
         const std::string code = blank(t);
-        const std::vector<std::string> code_lines = csource::split_lines(code);
+        const std::vector<std::string> code_lines = pre_ansi::split_lines(code);
         const PointerVariables pointers = pointer_variables(code);
         const auto tag_of = [](const std::map<std::string, std::set<std::string>>& table,
                                std::string_view var) -> std::optional<std::string> {
@@ -176,7 +176,7 @@ bool stored_wide(MendState& st, Sources& out, const Rules& rules) {
                 return std::nullopt;
             return *it->second.begin();
         };
-        for (const FunctionSpan& def : definitions_any(code_lines)) {
+        for (const NamedDefinition& def : definitions_any(code_lines)) {
             const auto it = st.functions.find(def.name);
             if (it == st.functions.end())
                 continue;
@@ -230,7 +230,7 @@ bool stored_wide(MendState& st, Sources& out, const Rules& rules) {
 
     std::vector<std::string> members_taken; // (and taken out again: v = s->v; return v;)
     for (const auto& entry : wide)
-        members_taken.push_back(csource::regex_escape(entry.second));
+        members_taken.push_back(pre_ansi::regex_quote(entry.second));
     std::sort(members_taken.begin(), members_taken.end());
     members_taken.erase(std::unique(members_taken.begin(), members_taken.end()), members_taken.end());
     if (members_taken.empty())
@@ -244,12 +244,12 @@ bool stored_wide(MendState& st, Sources& out, const Rules& rules) {
         if (!f.ends_with(".c"))
             continue;
         // (read afresh: an earlier file's mending may have changed this one's declarations)
-        std::vector<std::string> lines = csource::split_lines(out.at(f));
-        const std::vector<std::string> code = csource::split_lines(blank(out.at(f)));
-        std::vector<FunctionSpan> defs = definitions_any(code);
+        std::vector<std::string> lines = pre_ansi::split_lines(out.at(f));
+        const std::vector<std::string> code = pre_ansi::split_lines(blank(out.at(f)));
+        std::vector<NamedDefinition> defs = definitions_any(code);
         std::stable_sort(defs.begin(), defs.end(),
-                         [](const FunctionSpan& a, const FunctionSpan& b) { return a.first > b.first; });
-        for (const FunctionSpan& def : defs) {
+                         [](const NamedDefinition& a, const NamedDefinition& b) { return a.first > b.first; });
+        for (const NamedDefinition& def : defs) {
             const auto it = st.functions.find(def.name);
             if (it == st.functions.end())
                 continue;
@@ -266,21 +266,21 @@ bool stored_wide(MendState& st, Sources& out, const Rules& rules) {
             if (returned.size() != 1 || odd_return.test(body))
                 continue;
             const std::string v = *returned.begin();
-            if (!csource::name_regex(R"(\b@@\s*=\s*\w+\s*->\s*(?:)" + member_alternatives + R"()\s*;)", v).test(body))
+            if (!pre_ansi::name_regex(R"(\b@@\s*=\s*\w+\s*->\s*(?:)" + member_alternatives + R"()\s*;)", v).test(body))
                 continue;
-            const Regex local_decl = csource::name_regex(R"(^(\s*)(?:u?int16_t|int|short|unsigned)(\s+@@\s*;))", v);
+            const Regex local_decl = pre_ansi::name_regex(R"(^(\s*)(?:u?int16_t|int|short|unsigned)(\s+@@\s*;))", v);
             for (std::size_t x = def.open; x <= def.last && x < lines.size(); ++x)
                 lines[x] = local_decl.replace_all(lines[x], "$1intptr_t$2");
             me.ret = "intptr_t";
             me.ret_set = true;
             st.local_retypes[{f, def.name, v}] = "intptr_t";
             const Regex head_decl =
-                csource::name_regex(R"(^(\s*(?:static\s+)?)(?:u?int16_t|int|short|unsigned)(\s+@@\s*\())", def.name);
+                pre_ansi::name_regex(R"(^(\s*(?:static\s+)?)(?:u?int16_t|int|short|unsigned)(\s+@@\s*\())", def.name);
             for (std::size_t x = def.first; x <= def.open && x < lines.size(); ++x)
                 lines[x] = head_decl.replace_all(lines[x], "$1intptr_t$2");
-            out[f] = csource::join_lines(lines);
+            out[f] = pre_ansi::join_lines(lines);
             // (its declarations)
-            const Regex declaration = csource::name_regex(
+            const Regex declaration = pre_ansi::name_regex(
                 R"((?m)^(\s*(?:extern\s+|static\s+)?)(?:u?int16_t|int|short|unsigned)(\s+@@\s*\())", def.name);
             for (auto& [g, tg] : out) {
                 if (tg.empty() || g == f)
@@ -289,7 +289,7 @@ bool stored_wide(MendState& st, Sources& out, const Rules& rules) {
                 if (ng != tg)
                     tg = std::move(ng);
             }
-            lines = csource::split_lines(out.at(f));
+            lines = pre_ansi::split_lines(out.at(f));
             note(st.mended, "a function giving back what a member kept of an intptr_t parameter: intptr_t",
                  std::format("{} ({}: {})", f, def.name, v));
             changed = true;
@@ -311,7 +311,7 @@ std::optional<std::string> union_member_for(const Sources& out, std::string_view
     std::optional<std::string> body;
     for (const auto& entry : out) {
         const std::string code = blank(entry.second);
-        const std::size_t open = csource::find_tag_body(code, "union", tag);
+        const std::size_t open = pre_ansi::find_tag_body(code, "union", tag);
         if (open == std::string::npos)
             continue;
         int depth = 1;
@@ -330,18 +330,18 @@ std::optional<std::string> union_member_for(const Sources& out, std::string_view
     for (std::string_view decl : text::split(flat, ';')) {
         if (text::trim(decl).empty())
             continue;
-        const auto r = csource::declarators(text::trim(decl));
-        if (!r || r->declarators.size() != 1)
+        const auto r = pre_ansi::declarators(text::trim(decl));
+        if (!r || r->names.size() != 1)
             continue;
         const std::string base(text::trim(r->base));
         if (base.empty())
             continue;
         const bool plain = !base.starts_with("struct") && !base.starts_with("union");
-        if (!(plain || tagged.match(base) || r->declarators[0].text.find('*') != std::string::npos))
+        if (!(plain || tagged.match(base) || r->names[0].text.find('*') != std::string::npos))
             continue;
-        const std::string& name = r->declarators[0].name;
-        std::string type_text = csource::collapse_space(r->base);
-        type_text = std::string(text::trim(type_text)) + " " + text::replace_all(r->declarators[0].text, name, "");
+        const std::string& name = r->names[0].name;
+        std::string type_text = pre_ansi::collapse_space(r->base);
+        type_text = std::string(text::trim(type_text)) + " " + text::replace_all(r->names[0].text, name, "");
         members.emplace_back(name, text::replace_all(type_text, " ", ""));
     }
     std::string t = text::replace_all(text::replace_all(type, " ", ""), "const", "");

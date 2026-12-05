@@ -15,17 +15,18 @@ using ir::TypeP;
 
 TypeP object_type() { return ir::class_type(std::string(kObject)); }
 
-struct Library {
+struct Tables {
     std::unordered_map<std::string, std::vector<std::string>> supers;
     std::vector<std::string> throwables;
     std::vector<std::pair<std::string, Signature>> functional_list;   // in the table's order
+    std::vector<std::string> functional_names;                         // the same names alone
     std::unordered_map<std::string, std::size_t> functional_index;
     std::unordered_map<std::string, std::vector<Signature>> methods;
     std::unordered_map<std::string, std::string> runtime;
     std::vector<std::string> none;
     std::vector<Signature> no_methods;
 
-    Library() {
+    explicit Tables(bool cpp17) {
         const TypeP T = ir::typevar_type("T");
         const TypeP str = ir::class_type("java.lang.String");
         const TypeP obj = object_type();
@@ -85,8 +86,13 @@ struct Library {
         auto sam = [&](const std::string& q, std::string method, std::vector<TypeP> params, TypeP result) {
             functional_index[q] = functional_list.size();
             functional_list.push_back({q, Signature{std::move(method), std::move(params), std::move(result)}});
+            functional_names.push_back(q);
         };
         sam("java.lang.Runnable", "run", {}, v);
+        if (cpp17) {
+            sam("java.lang.AutoCloseable", "close", {}, v);
+            sam("java.io.Closeable", "close", {}, v);
+        }
         sam("java.util.function.Function", "apply", {T}, T);
         sam("java.util.function.BiFunction", "apply", {T, T}, T);
         sam("java.util.function.UnaryOperator", "apply", {T}, T);
@@ -154,9 +160,10 @@ struct Library {
     }
 };
 
-const Library& library() {
-    static const Library table;
-    return table;
+const Tables& library(Library flavor = Library::Basic) {
+    static const Tables basic(false);
+    static const Tables cpp17(true);
+    return flavor == Library::Cpp17 ? cpp17 : basic;
 }
 
 // The name of a class type; none for another kind of type.
@@ -203,27 +210,29 @@ bool is_static_method(const ir::MethodDecl& m) { return m.sym && m.sym->is_stati
 // ---- the library --------------------------------------------------------------------------------------------------------
 
 const std::vector<std::string>& library_supers(std::string_view qname) {
-    const Library& lib = library();
+    const Tables& lib = library();
     const auto it = lib.supers.find(std::string(qname));
     return it == lib.supers.end() ? lib.none : it->second;
 }
 
 const std::vector<std::string>& library_throwables() { return library().throwables; }
 
-const Signature* library_functional(std::string_view qname) {
-    const Library& lib = library();
+const std::vector<std::string>& library_functionals(Library flavor) { return library(flavor).functional_names; }
+
+const Signature* library_functional(std::string_view qname, Library flavor) {
+    const Tables& lib = library(flavor);
     const auto it = lib.functional_index.find(std::string(qname));
     return it == lib.functional_index.end() ? nullptr : &lib.functional_list[it->second].second;
 }
 
-const std::vector<Signature>& library_methods(std::string_view qname) {
-    const Library& lib = library();
+const std::vector<Signature>& library_methods(std::string_view qname, Library flavor) {
+    const Tables& lib = library(flavor);
     const auto it = lib.methods.find(std::string(qname));
     return it == lib.methods.end() ? lib.no_methods : it->second;
 }
 
 std::optional<std::string_view> runtime_name(std::string_view qname) {
-    const Library& lib = library();
+    const Tables& lib = library();
     const auto it = lib.runtime.find(std::string(qname));
     if (it == lib.runtime.end()) return std::nullopt;
     return std::string_view(it->second);
@@ -265,7 +274,7 @@ std::vector<ir::Node*> ClassInfo::fields() const {
 
 // ---- Model: the classes -------------------------------------------------------------------------------------------------
 
-Model::Model(std::span<ir::Node* const> units) {
+Model::Model(std::span<ir::Node* const> units, Library flavor) : library_(flavor) {
     for (ir::Node* u : units) {
         const auto* unit = ir::get<ir::Unit>(u);
         if (unit == nullptr) continue;
@@ -409,8 +418,8 @@ void Model::find_supers(ClassInfo& ci) {
         const std::string target = named != nullptr ? named->name : std::string(kObject);
         const ClassInfo* known = info(target);
         const bool library_interface =
-            known == nullptr && (library_functional(target) != nullptr ||
-                                 (!library_methods(target).empty() && target != kObject && target != "java.lang.Throwable"));
+            known == nullptr && (library_functional(target, library_) != nullptr ||
+                                 (!library_methods(target, library_).empty() && target != kObject && target != "java.lang.Throwable"));
         if ((known != nullptr && known->kind == "interface") || library_interface) {
             ci.base = std::string(kObject);
             ci.ifaces = {target};
@@ -491,6 +500,13 @@ void Model::name_anonymous() {
 
 // ---- Model: lookups -----------------------------------------------------------------------------------------------------
 
+std::vector<ClassInfo*> Model::all() const {
+    std::vector<ClassInfo*> out;
+    out.reserve(classes_.size());
+    for (const auto& entry : classes_) out.push_back(entry.second);
+    return out;
+}
+
 ClassInfo* Model::info(std::string_view qname) const {
     if (qname.empty()) return nullptr;
     const auto* found = classes_.find(std::string(qname));
@@ -544,7 +560,7 @@ bool Model::is_interface(std::string_view qname) const {
     static const std::set<std::string, std::less<>> interfaces = {
         "java.lang.Comparable", "java.lang.Iterable", "java.util.Iterator", "java.lang.CharSequence",
         "java.util.List", "java.util.Map", "java.util.Set", "java.util.Collection"};
-    return library_functional(qname) != nullptr || interfaces.contains(qname);
+    return library_functional(qname, library_) != nullptr || interfaces.contains(qname);
 }
 
 bool Model::subclassed(std::string_view qname) const {
@@ -603,7 +619,7 @@ std::optional<Override> Model::overrides(const ClassInfo& cls, const ir::Node* m
                 if (same) found = Override{std::move(declared), sm->ret};
             }
         } else {
-            for (const Signature& sig : library_methods(q)) {
+            for (const Signature& sig : library_methods(q, library_)) {
                 if (!m->name || sig.name != *m->name || sig.params.size() != own.size()) continue;
                 bool same = true;
                 for (std::size_t k = 0; k < own.size() && same; ++k) same = matches(sig.params[k], own[k]);
@@ -616,14 +632,20 @@ std::optional<Override> Model::overrides(const ClassInfo& cls, const ir::Node* m
 }
 
 std::optional<Signature> Model::functional(std::string_view qname) const {
-    if (const Signature* lib = library_functional(qname)) return *lib;
+    if (const Signature* lib = library_functional(qname, library_)) return *lib;
     const ClassInfo* ci = info(qname);
     if (ci == nullptr || ci->kind != "interface") return std::nullopt;
     std::vector<Signature> abstract;
     for (const std::string& q : ancestors(qname)) {
         const ClassInfo* sci = info(q);
         if (sci == nullptr) {
-            if (const Signature* lib = library_functional(q)) abstract.push_back(*lib);
+            if (const Signature* lib = library_functional(q, library_)) {
+                // (the C++17 writer's: an interface may declare again the method it inherits, still one method)
+                const bool known = library_ == Library::Cpp17 && std::any_of(abstract.begin(), abstract.end(), [&](const Signature& a) {
+                    return a.name == lib->name && a.params.size() == lib->params.size();
+                });
+                if (!known) abstract.push_back(*lib);
+            }
             continue;
         }
         if (sci->kind != "interface") continue;

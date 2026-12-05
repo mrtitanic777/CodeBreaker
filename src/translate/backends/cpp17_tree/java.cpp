@@ -30,7 +30,8 @@
 #include <unordered_map>
 #include <unordered_set>
 
-#include "translate/backends/cpp17_tree/jmodel.hpp"
+#include "translate/backends/cpp17_tree/cpp17tree.hpp"
+#include "translate/backends/jmodel.hpp"
 #if defined(_MSC_VER)
 #pragma warning(push, 3)
 #endif
@@ -42,8 +43,19 @@
 namespace cb::translate::cpp17tree {
 namespace {
 
+namespace jm = backends::jmodel;
 using jm::ClassInfo;
-using jm::OBJECT;
+const std::string OBJECT(jm::kObject);
+
+// The class's base as a string (empty: none), as this writer has always held it.
+std::string base_of(const ClassInfo* c) { return c->base.value_or(""); }
+
+// The program's declaration a resolved method or constructor symbol names: (its class, its MethodDecl), or (null, null).
+std::pair<ClassInfo*, NodeP> method_decl_of(const jm::Model& model, const SymP& s) {
+    if (!s) return {nullptr, nullptr};
+    const auto found = model.method_decl(*s);
+    return found ? std::pair<ClassInfo*, NodeP>{found->cls, found->method} : std::pair<ClassInfo*, NodeP>{nullptr, nullptr};
+}
 using E = std::pair<std::string, std::string>;     // (code, C++ type)
 
 const std::unordered_set<std::string>& keywords() {
@@ -124,9 +136,8 @@ const std::vector<std::pair<std::string, std::string>>& lib() {
                 if (e.first == q) return;
             m.push_back({q, py::rsplit(q, ".", 1).back()});
         };
-        for (auto& s : jm::sams()) setdefault(s.first);
-        for (auto& s : jm::lib_supers())
-            if (ends(s.first, "Exception") || ends(s.first, "Error") || s.first == "java.lang.Throwable") setdefault(s.first);
+        for (const std::string& q : jm::library_functionals(jm::Library::Cpp17)) setdefault(q);
+        for (const std::string& q : jm::library_throwables()) setdefault(q);
         return m;
     }();
     return v;
@@ -486,7 +497,7 @@ struct Program {
     std::set<std::string> seen;   // the C++ types the expressions of the file being written have
 
     Program(std::vector<NodeP> us, const std::string& mn) : units(std::move(us)), main(mn) {
-        model.reset(new jm::Model(units));
+        model.reset(new jm::Model(units, jm::Library::Cpp17));
         model->name_anonymous();
         for (auto* ci : model->all()) cnames.insert(ci->cname);
         for (auto* ci : model->all())
@@ -551,8 +562,10 @@ struct Program {
     std::pair<Strs, std::string> sig(ClassInfo* c, const NodeP& m) {
         std::vector<TypeP> ps;
         TypeP r;
-        if (!model->overrides(c, m, ps, r)) {
-            ps.clear();
+        if (const auto root = model->overrides(*c, m)) {
+            ps = root->params;
+            r = root->result;
+        } else {
             for (auto& p : nodes(m, "params")) ps.push_back(type(p));
             r = type(m, "ret");
         }
@@ -569,7 +582,7 @@ struct Program {
     };
     CallSig call_sig(const SymP& s) {
         CallSig cs;
-        auto d = model->method_decl(s);
+        auto d = method_decl_of(*model, s);
         if (d.second) {
             auto sg = sig(d.first, d.second);
             cs.params = sg.first;
@@ -585,7 +598,7 @@ struct Program {
 
     bool two_phase(ClassInfo* c) {
         if (c->kind == "interface" || c->kind == "enum" || c->anon || c->local || c->needs_outer) return c->kind != "interface";
-        if (c->base != OBJECT || (!c->ifaces.empty() && c->kind != "record")) return true;
+        if (base_of(c) != OBJECT || (!c->ifaces.empty() && c->kind != "record")) return true;
         if (model->subclassed(c->qname)) return true;
         for (auto& m : c->methods()) {
             NodeP body = node(m, "body");
@@ -672,7 +685,7 @@ struct Program {
         for (std::size_t g = 0; g < groups.size(); g++)
             for (auto* c : groups[g].classes) {
                 std::vector<std::string> sup(c->ifaces.begin(), c->ifaces.end());
-                if (!c->base.empty()) sup.push_back(c->base);
+                if (!base_of(c).empty()) sup.push_back(base_of(c));
                 for (auto& q : sup)
                     if (ClassInfo* b = model->info(q)) {
                         int to = group_of[b->cname];
@@ -852,7 +865,7 @@ struct Program {
             if (visited.count(c->qname)) return;
             visited.insert(c->qname);
             std::vector<std::string> sup;
-            if (!c->base.empty()) sup.push_back(c->base);
+            if (!base_of(c).empty()) sup.push_back(base_of(c));
             sup.insert(sup.end(), c->ifaces.begin(), c->ifaces.end());
             for (auto& q : sup)
                 if (ClassInfo* b = model->info(q)) visit(b);
@@ -860,8 +873,8 @@ struct Program {
         };
         std::vector<ClassInfo*> all = model->all();
         std::stable_sort(all.begin(), all.end(), [](ClassInfo* a, ClassInfo* b) {
-            if (a->decl->line < b->decl->line) return true;
-            if (b->decl->line < a->decl->line) return false;
+            if (a->node->line < b->node->line) return true;
+            if (b->node->line < a->node->line) return false;
             return a->cname < b->cname;
         });
         for (auto* c : all) visit(c);
@@ -871,12 +884,12 @@ struct Program {
     // ---------------------------------------------------------------- declarations
     Strs bases(ClassInfo* c) {
         Strs out;
-        if (!c->base.empty() && c->base != OBJECT) out.push_back(cls_name(c->base));
+        if (!base_of(c).empty() && base_of(c) != OBJECT) out.push_back(cls_name(base_of(c)));
         for (auto& q : c->ifaces) {
             if (q == "java.lang.Comparable") continue;   // compareTo is reached through natural()'s dynamic test
             out.push_back("virtual " + cls_name(q));
         }
-        if (c->kind == "interface" || out.empty() || c->base == OBJECT) out.insert(out.begin(), "virtual " + rt("Object"));
+        if (c->kind == "interface" || out.empty() || base_of(c) == OBJECT) out.insert(out.begin(), "virtual " + rt("Object"));
         for (auto& q : c->ifaces)
             if (q == "java.lang.Comparable") {
                 out.push_back("virtual " + rt("Comparable"));
@@ -912,7 +925,7 @@ Strs Program::reference_fields(ClassInfo* c) {
     const auto holds = [](const std::string& t) { return t.rfind("ref<", 0) == 0; };
     if (c->needs_outer) out.push_back("outer_");
     for (auto& cap : c->captures)
-        if (holds(ct(cap.second))) out.push_back("cap_" + ident(cap.first));
+        if (holds(ct(cap.type))) out.push_back("cap_" + ident(cap.name));
     for (auto& f : c->fields())
         if (sym(f) && !sstatic(sym(f)) && holds(ct(type(f)))) out.push_back(field_name(sname(sym(f))));
     return out;
@@ -928,7 +941,7 @@ Strs Program::struct_(ClassInfo* c) {
     Strs L{"struct " + c->cname + " : " + join(bases(c), ", ") + " {"};
     L.push_back("\tconst char16_t* jclass_() const override { return " + u16(binary_name(c)) + "; }");
     if (c->needs_outer) L.push_back("\t" + ct(mk_type("class", c->outer->qname)) + " outer_;");
-    for (auto& cap : c->captures) L.push_back("\t" + ct(cap.second) + " cap_" + ident(cap.first) + "{};");
+    for (auto& cap : c->captures) L.push_back("\t" + ct(cap.type) + " cap_" + ident(cap.name) + "{};");
     if (collected && c->kind != "interface") {
         L.push_back("\tjrt::gc::Tracked gc_tracked_{this};");
         L.push_back("\tvoid trace_(jrt::gc::Tracer& t) override;");
@@ -1023,7 +1036,7 @@ Strs Program::struct_(ClassInfo* c) {
                 for (size_t k = 1; k < an.size() && !giver; k++) {
                     ClassInfo* b = model->info(an[k]);
                     if (!b || b->kind == "interface") continue;
-                    for (auto& bm : b->methods(&name)) {
+                    for (auto& bm : b->methods(name)) {
                         if (str(raw(bm, "kind")) == "method" && node(bm, "body") && nodes(bm, "params").size() == arity && !(sym(bm) && sstatic(sym(bm)))) giver = b;
                     }
                 }
@@ -1038,14 +1051,14 @@ Strs Program::struct_(ClassInfo* c) {
             }
         }
     }
-    if (c->kind == "interface" && model->sam(c->qname)) L.push_back("\ttemplate <class L> struct Of;");
+    if (c->kind == "interface" && model->functional(c->qname)) L.push_back("\ttemplate <class L> struct Of;");
     L.push_back("};");
     if (c->kind == "interface") {
-        auto s = model->sam(c->qname);
+        auto s = model->functional(c->qname);
         if (s) {
             Strs cps;
             for (auto& p : s->params) cps.push_back(ct(jm::erase(p)));
-            std::string cr = ct(jm::erase(s->ret));
+            std::string cr = ct(jm::erase(s->result));
             Strs params, as;
             for (size_t i = 0; i < cps.size(); i++) {
                 params.push_back(cps[i] + " a" + std::to_string(i));
@@ -1068,19 +1081,19 @@ Strs Program::definitions(ClassInfo* c, Strs& in_header) {
     bool two = two_phase(c);
     bool clinit = needs_clinit(c);
     if (collected && c->kind != "interface") {
-        const bool has_base = !c->base.empty() && c->base != OBJECT;
+        const bool has_base = !base_of(c).empty() && base_of(c) != OBJECT;
         const Strs held = reference_fields(c);
         // the collector converts each held reference to an Object*, which needs the class of what it holds complete
-        for (auto& cap : c->captures) seen.insert(ct(cap.second));
+        for (auto& cap : c->captures) seen.insert(ct(cap.type));
         for (auto& f : c->fields())
             if (sym(f) && !sstatic(sym(f))) seen.insert(ct(type(f)));
         L.push_back("void " + c->cname + "::trace_(jrt::gc::Tracer& t) {");
-        if (has_base) L.push_back("\t" + cls_name(c->base) + "::trace_(t);");
+        if (has_base) L.push_back("\t" + cls_name(base_of(c)) + "::trace_(t);");
         if (!has_base && held.empty()) L.push_back("\t(void)t;");
         for (auto& f : held) L.push_back("\tt(" + f + ");");
         L.push_back("}");
         L.push_back("void " + c->cname + "::clear_() {");
-        if (has_base) L.push_back("\t" + cls_name(c->base) + "::clear_();");
+        if (has_base) L.push_back("\t" + cls_name(base_of(c)) + "::clear_();");
         for (auto& f : held) L.push_back("\t" + f + " = nullptr;");
         L.push_back("}");
         L.push_back("");
@@ -1094,9 +1107,9 @@ Strs Program::definitions(ClassInfo* c, Strs& in_header) {
         bool any_ctor = false;
         for (auto& m : c->methods()) any_ctor = any_ctor || str(raw(m, "kind")) == "ctor";
         if (!any_ctor) {                // an anonymous class: the super's constructor
-            std::string base = (!c->base.empty() && c->base != OBJECT) ? cls_name(c->base) : std::string();
+            std::string base = (!base_of(c).empty() && base_of(c) != OBJECT) ? cls_name(base_of(c)) : std::string();
             in_header.push_back("template <class... A> void " + c->cname + "::ctor_(A&&... a) {");
-            if (!base.empty() && !model->is_interface(c->base)) in_header.push_back("\t" + base + "::ctor_(std::forward<A>(a)...);");
+            if (!base.empty() && !model->is_interface(base_of(c))) in_header.push_back("\t" + base + "::ctor_(std::forward<A>(a)...);");
             in_header.push_back("\tfinit_();");
             in_header.push_back("}");
             in_header.push_back("");
@@ -1123,7 +1136,7 @@ Strs Program::definitions(ClassInfo* c, Strs& in_header) {
 // ---------------------------------------------------------------------------------------------- one method
 Method::Method(Program& prog, ClassInfo* c, const NodeP& md) : Emitter("\t"), p(prog), ci(c), m(md) {
     if (c)
-        for (auto& cap : c->captures) captures[cap.first] = "cap_" + ident(cap.first);
+        for (auto& cap : c->captures) captures[cap.name] = "cap_" + ident(cap.name);
     is_static = m && sym(m) && sstatic(sym(m));
 }
 
@@ -1142,11 +1155,11 @@ Strs Method::define(bool two, bool clinit) {
         if ((first && !ends(str(raw(first, "kind")), ":implicit")) || delegated) {
             auto c = ctor_call(first, "\t", two);
             L.insert(L.end(), c.begin(), c.end());
-        } else if (!ci->base.empty() && ci->base != OBJECT && ci->kind != "enum" && two) {
+        } else if (!base_of(ci).empty() && base_of(ci) != OBJECT && ci->kind != "enum" && two) {
             Strs forwarded;   // javac's constructor of an anonymous class takes the base's arguments and passes them on
             if (ci->anon)
                 for (auto& prm : nodes(m, "params")) forwarded.push_back(ident(sname(sym(prm))));
-            L.push_back("\t" + p.cls_name(ci->base) + "::ctor_(" + join(forwarded, ", ") + ");");
+            L.push_back("\t" + p.cls_name(base_of(ci)) + "::ctor_(" + join(forwarded, ", ") + ");");
         }
         if (!delegated) {
             if (two) L.push_back("\tfinit_();");
@@ -1197,10 +1210,10 @@ Strs Method::ctor_call(const NodeP& call, const std::string& ind, bool two) {
         if (ci->kind == "enum") given = "name_in, ordinal_in" + (given.empty() ? std::string() : ", " + given);   // (an enum constant's name and position go along)
         return {ind + "this->ctor_(" + given + ");"};
     }
-    std::string base = ci->base;
+    std::string base = base_of(ci);
     if (base == OBJECT || base.empty()) return {};
     if (node(call, "target")) throw Decline("qualified super(...)");
-    auto d = p.model->method_decl(s);
+    auto d = method_decl_of(*p.model, s);
     Strs ps;
     if (d.second)
         for (auto& x : nodes(d.second, "params")) ps.push_back(p.ct(type(x)));
@@ -1237,7 +1250,7 @@ Strs Method::finit() {
 
 Strs Method::clinit() {
     Strs L{"void " + ci->cname + "::clinit_() {", "\tif (inited_) return;", "\tinited_ = true;"};
-    ClassInfo* b = !ci->base.empty() ? p.model->info(ci->base) : nullptr;
+    ClassInfo* b = !base_of(ci).empty() ? p.model->info(base_of(ci)) : nullptr;
     if (b && p.needs_clinit(b)) L.push_back("\t" + b->cname + "::clinit_();");
     is_static = true;
     std::vector<NodeP> consts;
@@ -1245,12 +1258,12 @@ Strs Method::clinit() {
         if (is(x, "EnumConst")) consts.push_back(x);
     for (size_t k = 0; k < consts.size(); k++) {
         const NodeP& x = consts[k];
-        ClassInfo* sub = node(x, "body") ? p.model->by_decl(node(x, "body")) : nullptr;
+        ClassInfo* sub = node(x, "body") ? p.model->of_decl(node(x, "body")) : nullptr;
         std::string target = sub ? sub->cname : ci->cname;
         Strs ctor_ps;
         SymP ctor = sym(x, "ctor");
         if (ctor) {
-            auto d = p.model->method_decl(ctor);
+            auto d = method_decl_of(*p.model, ctor);
             if (d.second)
                 for (auto& q : nodes(d.second, "params")) ctor_ps.push_back(p.ct(type(q)));
             else
@@ -2216,7 +2229,7 @@ static bool read_from_storage(const std::string& code) {
 
 std::string Method::args(const std::vector<NodeP>& as, const Strs& params, const SymP& s) {
     bool varargs = s && py::truthy(s->varargs) && !params.empty();
-    bool lib = s && !p.model->method_decl(s).second;
+    bool lib = s && !method_decl_of(*p.model, s).second;
     if (varargs) {
         TypeP lt = as.empty() ? TypeP() : type(as.back());
         bool passes_array = as.size() == params.size() && lt && (tkind(lt) == "array" || tkind(lt) == "null");
@@ -2290,7 +2303,7 @@ E Method::x_call(const NodeP& e) {
             code = "jrt::" + (st ? std::string(st) : *lb) + "::" + name + "(" + a + ")";
         }
     } else if (is(t, "Super")) {
-        std::string base = !(!sowner(s).empty() && p.model->is_interface(sowner(s))) ? ci->base : sowner(s);
+        std::string base = !(!sowner(s).empty() && p.model->is_interface(sowner(s))) ? base_of(ci) : sowner(s);
         std::string prefix = this_x() == "this" ? std::string() : this_x() + "->";
         code = prefix + p.cls_name(base) + "::" + name + "(" + a + ")";
     } else {
@@ -2310,7 +2323,7 @@ E Method::x_call(const NodeP& e) {
 E Method::x_new(const NodeP& e) {
     TypeP t = type(e);
     if (node(e, "body")) {
-        ClassInfo* c = p.model->by_decl(node(e, "body"));
+        ClassInfo* c = p.model->of_decl(node(e, "body"));
         if (!c) throw std::runtime_error("KeyError: an anonymous class not in the model");
         return new_local(c, e);
     }
@@ -2348,8 +2361,8 @@ E Method::new_local(ClassInfo* c, const NodeP& e) {
         sets.push_back("o_->outer_ = " + (outer == "this" ? std::string("jrt::self(this)") : outer) + ";");
     }
     for (auto& cap : c->captures) {
-        E v = x_name_of(cap.first, cap.second);
-        sets.push_back("o_->cap_" + ident(cap.first) + " = " + v.first + ";");
+        E v = x_name_of(cap.name, cap.type);
+        sets.push_back("o_->cap_" + ident(cap.name) + " = " + v.first + ";");
     }
     Strs params;
     SymP s = sym(e);
@@ -2460,12 +2473,12 @@ E Method::string_switch_expr(const NodeP& e, const std::string& t) {
 // ---- lambdas and method references
 void Method::sam_of(const TypeP& t, std::string& name, Strs& ps, std::string& r) {
     if (!t || tkind(t) != "class") throw Decline("lambda without a functional interface type");
-    auto s = p.model->sam(tname(t));
+    auto s = p.model->functional(tname(t));
     if (!s) throw Decline("not a functional interface: " + tname(t));
     name = s->name;
     ps.clear();
     for (auto& x : s->params) ps.push_back(p.ct(jm::erase(x)));
-    r = p.ct(jm::erase(s->ret));
+    r = p.ct(jm::erase(s->result));
 }
 
 std::string Method::capture_list(bool inner_uses_self) {

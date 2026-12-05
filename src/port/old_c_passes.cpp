@@ -6,14 +6,15 @@
 #include "base/ctext.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
-#include "port/csource.hpp"
+#include "port/c_source.hpp"
+#include "port/old_c_scan.hpp"
 
 namespace cb::port {
 
 using base::ctext::blank;
-using csource::apply_edits;
-using csource::Edit;
-using csource::LineIndex;
+using pre_ansi::apply_edits;
+using pre_ansi::Edit;
+using pre_ansi::LineIndex;
 
 namespace {
 
@@ -98,7 +99,7 @@ std::string block_heads(std::string_view t, Notes& notes, std::string_view fname
         const auto n = text::parse_int<unsigned long long>(m.group(2));
         if (!n || *n < 2 || *n % 2 != 0)
             return true;
-        const std::string squeezed = text::replace_all(csource::collapse_space(operand), "( char", "(char");
+        const std::string squeezed = text::replace_all(pre_ansi::collapse_space(operand), "( char", "(char");
         const std::vector<std::string> names = word.find_all(char_pointer_pointer.replace_all(operand, ""));
         const bool chain_of_char_pointers = has(squeezed, "char **");
         const bool link_member = !names.empty() && ptr2.contains(names.back());
@@ -152,9 +153,9 @@ std::string block_heads(std::string_view t, Notes& notes, std::string_view fname
     std::set<std::size_t> seen;
     std::size_t made = 0;
     for (const Edit& e : edits) {
-        if (!seen.insert(e.start).second)
+        if (!seen.insert(e.begin).second)
             continue;
-        out.replace(e.start, e.end - e.start, e.text);
+        out.replace(e.begin, e.end - e.begin, e.text);
         ++made;
     }
     if (made != 0) {
@@ -173,9 +174,9 @@ std::string whole_word_stores(std::string_view t, Notes& notes, std::string_view
     static const Regex declared_list(R"(\bintptr_t\s+([^;(){}]*);)");
     static const Regex store(R"(\*\s*\(\s*(?:u?int16_t|int|short|unsigned)\s*\*\s*\)\s*(\w+)\s*=\s*(\w+)\s*;)");
 
-    std::vector<std::string> lines = csource::split_lines(t);
-    const std::vector<std::string> code = csource::split_lines(blank(t));
-    for (const csource::FunctionSpan& fn : csource::definitions_any(code)) {
+    std::vector<std::string> lines = pre_ansi::split_lines(t);
+    const std::vector<std::string> code = pre_ansi::split_lines(blank(t));
+    for (const pre_ansi::NamedDefinition& fn : pre_ansi::definitions_any(code)) {
         std::string body;
         for (std::size_t i = fn.first; i <= fn.last && i < code.size(); ++i)
             body += (i == fn.first ? "" : "\n") + code[i];
@@ -212,7 +213,7 @@ std::string whole_word_stores(std::string_view t, Notes& notes, std::string_view
             }
         }
     }
-    return csource::join_lines(lines);
+    return pre_ansi::join_lines(lines);
 }
 
 // ---- file_internals -----------------------------------------------------------------------------------
@@ -233,7 +234,7 @@ std::string file_internals(std::string_view t, Notes& notes, std::string_view fn
              "(dos_fflag)",
              std::format("{} ({})", fname, edits.size()));
     }
-    return apply_edits(t, std::move(edits));
+    return apply_edits(std::string(t), std::move(edits));
 }
 
 // ---- stdio_inits --------------------------------------------------------------------------------------
@@ -297,7 +298,7 @@ std::string word_copies(std::string_view t, Notes& notes, std::string_view fname
         });
         return true;
     });
-    return apply_edits(t, std::move(edits));
+    return apply_edits(std::string(t), std::move(edits));
 }
 
 // ---- word_unions --------------------------------------------------------------------------------------
@@ -345,7 +346,7 @@ void old_c_ways(Sources& out, Notes& notes) {
     if (!held.empty()) {
         std::string names;
         for (const std::string& h : held)
-            names += (names.empty() ? "" : "|") + csource::regex_escape(h);
+            names += (names.empty() ? "" : "|") + pre_ansi::regex_quote(h);
         // The one pattern of this pass that is built from the program (the members found above), once per call.
         const Regex read_as_pointer(
             R"(\(\s*((?:struct|union)\s+\w+\s*\*|char\s*\*)\s*\)\s*\(\s*(\*\s*\(\s*int16_t\s*\*\s*\)\s*&\s*[\w>\-.\s()*]*?->\s*(?:)" +
@@ -374,7 +375,7 @@ void old_c_ways(Sources& out, Notes& notes) {
             continue;
         const std::string t = text_ref;
         const std::string code = blank(t);
-        const std::vector<int> ds = csource::depths(csource::split_lines(code));
+        const std::vector<int> ds = pre_ansi::brace_depths(pre_ansi::split_lines(code));
         const LineIndex lines(code);
         std::vector<Edit> edits;
         string_literal_pointer.for_each_match(code, [&](const RegexMatch& m) {
@@ -386,7 +387,7 @@ void old_c_ways(Sources& out, Notes& notes) {
         });
         time_call.for_each_match(code, [&](const RegexMatch& m) {
             const std::string var(m.group(1));
-            if (csource::name_regex(R"(\b(?:long|int32_t|uint32_t)\s+(?:\w+\s*,\s*)*@@\b)", var).test(code)) {
+            if (pre_ansi::name_regex(R"(\b(?:long|int32_t|uint32_t)\s+(?:\w+\s*,\s*)*@@\b)", var).test(code)) {
                 edits.push_back({m.start(), m.end(), std::format("({} = (int32_t)time(NULL))", var)});
             }
             return true;
@@ -394,7 +395,7 @@ void old_c_ways(Sources& out, Notes& notes) {
         if (edits.empty())
             continue;
         const std::size_t count = edits.size();
-        text_ref = apply_edits(t, std::move(edits));
+        text_ref = apply_edits(std::string(t), std::move(edits));
         note(
             notes,
             "what old C allowed that today's does not: a string's text written to (an array of its own), time() into a "
@@ -416,8 +417,8 @@ void numbered_places(Sources& out, const std::vector<std::string>& extra, Notes&
     std::map<std::string, std::string, std::less<>> declarations; // name: its declaration, as the definition says it
     const std::string extra_text = text::join(extra, "\n");
     const auto read_declarations = [&](std::string_view t) {
-        const std::vector<std::string> lines = csource::split_lines(blank(t));
-        const std::vector<int> ds = csource::depths(lines);
+        const std::vector<std::string> lines = pre_ansi::split_lines(blank(t));
+        const std::vector<int> ds = pre_ansi::brace_depths(lines);
         for (std::size_t i = 0; i < lines.size(); ++i) {
             const auto m = global_def.match(lines[i]);
             if (!m || ds[i] != 0)
@@ -426,7 +427,7 @@ void numbered_places(Sources& out, const std::vector<std::string>& extra, Notes&
             if (lead.starts_with("extern") || lead.starts_with("typedef") || lead.starts_with('#'))
                 continue;
             declarations.emplace(std::string(m->group(2)),
-                                 std::string(text::trim(csource::collapse_space(m->group(1)))));
+                                 std::string(text::trim(pre_ansi::collapse_space(m->group(1)))));
         }
     };
     for (const auto& entry : out)
@@ -456,15 +457,15 @@ void numbered_places(Sources& out, const std::vector<std::string>& extra, Notes&
         });
         if (edits.empty())
             continue;
-        t = apply_edits(t, std::move(edits));
+        t = apply_edits(std::string(t), std::move(edits));
         std::vector<std::string> need;
         const std::string edited_code = blank(t);
         for (const std::string& variable : used) {
-            if (!csource::name_regex(R"((?m)^[^\n(]*\b@@\b[^\n(]*;)", variable).test(edited_code))
+            if (!pre_ansi::name_regex(R"((?m)^[^\n(]*\b@@\b[^\n(]*;)", variable).test(edited_code))
                 need.push_back(variable);
         }
         if (!need.empty()) {
-            std::vector<std::string> lines = csource::split_lines(t);
+            std::vector<std::string> lines = pre_ansi::split_lines(t);
             std::size_t at = 0;
             for (std::size_t i = 0; i < lines.size(); ++i) {
                 if (lines[i].starts_with("#include"))
@@ -474,7 +475,7 @@ void numbered_places(Sources& out, const std::vector<std::string>& extra, Notes&
             for (const std::string& variable : need)
                 externs.push_back("extern " + declarations.find(variable)->second + ";");
             lines.insert(lines.begin() + static_cast<std::ptrdiff_t>(at), externs.begin(), externs.end());
-            t = csource::join_lines(lines);
+            t = pre_ansi::join_lines(lines);
         }
         text_ref = std::move(t);
         note(notes, "a variable's place given as its number (the old data segment's): the variable",
@@ -499,8 +500,8 @@ void agree_wide(Sources& out, const std::vector<std::string>& extra, Notes& note
     std::set<std::string> wide;
     const auto find_wide = [&](std::string_view t) {
         const std::string code = blank(t);
-        const std::vector<std::string> lines = csource::split_lines(code);
-        const std::vector<int> ds = csource::depths(lines);
+        const std::vector<std::string> lines = pre_ansi::split_lines(code);
+        const std::vector<int> ds = pre_ansi::brace_depths(lines);
         for (std::size_t i = 0; i < lines.size(); ++i) {
             const auto m = wide_declaration.match(lines[i]);
             if (ds[i] != 0 || !m)
@@ -528,8 +529,8 @@ void agree_wide(Sources& out, const std::vector<std::string>& extra, Notes& note
             continue;
         const std::string t = text_ref;
         const std::string code = blank(t);
-        const std::vector<std::string> lines = csource::split_lines(code);
-        const std::vector<int> ds = csource::depths(lines);
+        const std::vector<std::string> lines = pre_ansi::split_lines(code);
+        const std::vector<int> ds = pre_ansi::brace_depths(lines);
         const LineIndex index(code);
         std::set<Edit> edits;
         declaration.for_each_match(code, [&](const RegexMatch& m) {
@@ -584,7 +585,7 @@ void agree_wide(Sources& out, const std::vector<std::string>& extra, Notes& note
         }
         if (edits.empty())
             continue;
-        text_ref = apply_edits(t, std::vector<Edit>(edits.begin(), edits.end()));
+        text_ref = apply_edits(std::string(t), std::vector<Edit>(edits.begin(), edits.end()));
         note(notes,
              "a variable intptr_t in some files (it holds a pointer), a number of 16 bits in another: intptr_t in all",
              name);
@@ -597,7 +598,7 @@ std::optional<std::string> widen_member(std::string_view text_in, std::string_vi
     static const Regex integer_list(R"((?m)\b((?:u?int16_t|int|short|unsigned))\s+([\w\s,]+?)\s*;)");
     static const Regex plain_word(R"(\w+)");
     const std::string code = blank(text_in);
-    const std::size_t body_at = csource::find_tag_body(code, "struct", tag);
+    const std::size_t body_at = pre_ansi::find_tag_body(code, "struct", tag);
     if (body_at == std::string::npos)
         return std::nullopt;
     const std::size_t end = code.find('}', body_at);
