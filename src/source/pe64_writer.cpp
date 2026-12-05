@@ -144,7 +144,7 @@ iw::Written write(ByteView file_bytes, std::string_view file_name, const std::fi
     }
     image.head = std::format("; {}.asm -- written by CodeBreaker from {}\n; {}, {} bytes, entry RVA 0x{:X}\n; imports {}", image.name, file_name,
                              options.kind.empty() ? std::string("64-bit Windows program") : options.kind, file.size(), opt.entry_point, imports.empty() ? "none" : imports);
-    return xw::write(image, folder);
+    return xw::write(image, folder, options.dialect);
 }
 
 iw::Written reconstruct(const std::filesystem::path& file, const std::filesystem::path& folder, const Options& options) {

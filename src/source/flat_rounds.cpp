@@ -8,6 +8,7 @@
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
+#include "source/x86_dialect.hpp"
 
 namespace cb::source::flat_rounds {
 
@@ -79,12 +80,27 @@ std::vector<std::size_t> error_lines(std::string_view said) {
     return out;
 }
 
+MasmFile write_masm(std::string_view nasm_text, const std::filesystem::path& work, std::string_view name) {
+    const x86_dialect::Printed printed = x86_dialect::to_masm(nasm_text);
+    MasmFile out;
+    out.source = work / (std::string(name) + ".masm.asm");
+    fs::write_file(out.source, as_bytes(printed.text));
+    out.verified = printed.verified;
+    out.as_bytes = printed.as_bytes;
+    out.note = printed.note;
+    return out;
+}
+
 ReportText report(const std::filesystem::path& program, const FlatReport& r) {
     const std::size_t n = std::max<std::size_t>(1, r.instructions);
     ReportText out;
     out.text = std::format("{}: {} instructions, {} ({}%) written as bytes; {} round{}; {}\n  source: {}\n", program.filename().string(), r.instructions,
                            r.raw, 100 * r.raw / n, r.rounds, r.rounds == 1 ? "" : "s",
                            r.same ? "builds back THE SAME" : r.built ? "built, differs" : "not built", fs::to_text(r.source));
+    if (r.masm) {
+        out.text += std::format("  masm:   {} ({}{}{})\n", fs::to_text(r.masm->source), r.masm->verified ? "assembles back to the same instructions in x86asm's MASM mode" : "not checked as a whole",
+                                r.masm->as_bytes ? std::format("; {} instructions as bytes", r.masm->as_bytes) : std::string(), r.masm->note.empty() ? std::string() : "; " + r.masm->note);
+    }
     out.exit_code = r.same ? 0 : 1;
     return out;
 }

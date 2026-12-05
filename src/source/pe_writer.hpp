@@ -53,6 +53,7 @@ struct Options {
     Stub stub = SearchStub{};
     FindStub find_stub;                                 // used for SearchStub; none: the stub's bytes are kept
     std::function<void(std::string_view)> say;          // progress, one line a round
+    x86_dialect::Dialect dialect = x86_dialect::Dialect::Nasm;   // the source is also written in this one (NASM is always written; MASM beside it as <name>.masm.asm)
 };
 
 // A section of the image: what the file says of it, and the writer's own facts.
@@ -141,6 +142,7 @@ struct Result {
     std::size_t raw = 0;                          // instructions written as bytes
     std::string log;
     std::size_t instructions = 0;
+    std::optional<flat_rounds::MasmFile> masm;    // with Options::dialect MASM
 
     flat_rounds::FlatReport report() const;
 };
@@ -150,7 +152,7 @@ struct Result {
 // writer's to blame.
 Result reconstruct(const std::filesystem::path& program, const std::filesystem::path& outdir, const Options& options);
 
-// What the command `pe-source <program> [--out DIR] [--stub SOURCE.ASM] [--keep-stub]` needs of its surroundings.
+// What the command `pe-source <program> [--out DIR] [--stub SOURCE.ASM] [--keep-stub] [--dialect nasm|masm]` needs of its surroundings.
 struct Environment {
     std::filesystem::path state;     // the default out folder is <state>/pe_source/<program name>
     FindStub find_stub;

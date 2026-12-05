@@ -56,6 +56,7 @@ struct Key {
 
 struct Options {
     std::function<void(std::string_view)> say;          // progress, one line a round
+    x86_dialect::Dialect dialect = x86_dialect::Dialect::Nasm;   // the source is also written in this one (NASM is always written; MASM beside it as <name>.masm.asm)
 };
 
 // One object of the LE with what the writer knows of its place in the file.
@@ -161,6 +162,7 @@ struct Result {
     std::size_t raw = 0;                          // instructions written as bytes
     std::string log;
     std::size_t instructions = 0;
+    std::optional<flat_rounds::MasmFile> masm;    // with Options::dialect MASM
 
     flat_rounds::FlatReport report() const;
 };
