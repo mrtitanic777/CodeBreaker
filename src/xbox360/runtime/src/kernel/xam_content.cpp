@@ -33,7 +33,7 @@
 #include "xui/system_ui.h"
 
 #include <array>
-#include <windows.h>
+#include "platform/platform.h"
 
 #include <algorithm>
 #include <atomic>
@@ -671,10 +671,8 @@ namespace
         if (gameType || type == 0x4000 || type == 0x5000)
             size += GetBe64(h, 0x3A1);
         PutBe64(item, 0x148, size);
-        WIN32_FILE_ATTRIBUTE_DATA attributes{};
-        if (GetFileAttributesExW(package.c_str(), GetFileExInfoStandard, &attributes))
-            PutBe64(item, 0x150, uint64_t(attributes.ftCreationTime.dwHighDateTime) << 32 |
-                                     attributes.ftCreationTime.dwLowDateTime);
+        if (const platform::FileInfo attributes = platform::StatPath(package); attributes.exists)
+            PutBe64(item, 0x150, attributes.created);
         std::memcpy(item.data() + 0x158, h.data() + 0x1691, 0x80); // UTF-16BE as stored
         const uint8_t transfer = h[0x1711];
         PutBe32(item, 0x1FC, (transfer & 0x04 ? 0x08u : 0u) | (transfer & 0x08 ? 0x10u : 0u) |
@@ -1001,9 +999,9 @@ GUEST_IMPORT(XamShowDeviceSelectorUI)
             continue;
         if (flags & 0x2000)
         {
-            ULARGE_INTEGER freeBytes{};
-            GetDiskFreeSpaceExW(dev.volume.c_str(), &freeBytes, nullptr, nullptr);
-            if (freeBytes.QuadPart < bytes)
+            uint64_t freeBytes = 0, totalBytes = 0;
+            platform::DiskSpace(dev.volume, freeBytes, totalBytes);
+            if (freeBytes < bytes)
                 continue;
         }
         offered.push_back(dev.id);
@@ -1029,9 +1027,9 @@ GUEST_IMPORT(XamShowDeviceSelectorUI)
             for (const uint32_t id : offered)
                 if (const auto dev = kernel::storage::Find(id))
                 {
-                    ULARGE_INTEGER freeBytes{}, totalBytes{};
-                    GetDiskFreeSpaceExW(dev->volume.c_str(), &freeBytes, &totalBytes, nullptr);
-                    choices.push_back({ dev->name, dev->kind, freeBytes.QuadPart, totalBytes.QuadPart });
+                    uint64_t freeBytes = 0, totalBytes = 0;
+                    platform::DiskSpace(dev->volume, freeBytes, totalBytes);
+                    choices.push_back({ dev->name, dev->kind, freeBytes, totalBytes });
                 }
             kernel::BeginOverlapped(overlapped);
             const bool shown = kernel::ShowDeviceSelectorUi(user, choices, [offered, deviceId, overlapped](int row) {
@@ -1964,8 +1962,8 @@ GUEST_IMPORT(XamContentGetAttributesInternal)
     const fs::path package = PackageOn(data.deviceId, mem.Read64(dataPtr + 0x138), mem.Read32(dataPtr + 0x140),
                                        data.type, data.fileName);
     std::lock_guard lock(g_contentMutex);
-    WIN32_FILE_ATTRIBUTE_DATA attributes{};
-    if (!GetFileAttributesExW(package.c_str(), GetFileExInfoStandard, &attributes))
+    const platform::FileInfo attributes = platform::StatPath(package);
+    if (!attributes.exists)
     {
         ctx.r3.u64 = Finish(overlapped, kErrorFileNotFound);
         return;
@@ -1982,11 +1980,10 @@ GUEST_IMPORT(XamContentGetAttributesInternal)
             Fatal("XamContentGetAttributesInternal: {} has no readable header (XAM then sums Data#### files)",
                   package.string());
     }
-    auto time = [](const FILETIME& t) { return uint64_t(t.dwHighDateTime) << 32 | t.dwLowDateTime; };
     mem.Write32(out + 0x00, 0x80);
-    mem.Write64(out + 0x04, time(attributes.ftCreationTime));
-    mem.Write64(out + 0x0C, time(attributes.ftLastAccessTime));
-    mem.Write64(out + 0x14, time(attributes.ftLastWriteTime));
+    mem.Write64(out + 0x04, attributes.created);
+    mem.Write64(out + 0x0C, attributes.accessed);
+    mem.Write64(out + 0x14, attributes.written);
     mem.Write32(out + 0x1C, uint32_t(size >> 32));
     mem.Write32(out + 0x20, uint32_t(size));
     ctx.r3.u64 = Finish(overlapped, kernel::kErrorSuccess);
@@ -2168,9 +2165,9 @@ namespace
         if (destId == data.deviceId)
             Fatal("{}: {} onto its own device {} (not established)", op, source.string(), destId);
         const uint64_t bytes = PackageBytes(source);
-        ULARGE_INTEGER freeBytes{};
-        GetDiskFreeSpaceExW(dest->volume.c_str(), &freeBytes, nullptr, nullptr);
-        if (bytes >= freeBytes.QuadPart)
+        uint64_t freeBytes = 0, totalBytes = 0;
+        platform::DiskSpace(dest->volume, freeBytes, totalBytes);
+        if (bytes >= freeBytes)
             return finish(kHresultDiskFull);
 
         const fs::path target = PackageOn(destId, xuid, title, data.type, data.fileName);

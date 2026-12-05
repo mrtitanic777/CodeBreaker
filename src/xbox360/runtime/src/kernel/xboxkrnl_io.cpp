@@ -1,5 +1,5 @@
 // xboxkrnl file I/O exports (Nt*File). Paths are resolved by vfs; files are guest objects behind handles with host
-// state (Win32 handle, current position). The host I/O is done during the call; an Event argument is signaled on
+// state (a platform file, current position). The host I/O is done during the call; an Event argument is signaled on
 // completion. On a handle opened for asynchronous I/O (no FILE_SYNCHRONOUS_IO_* option, i.e. XAPI's
 // FILE_FLAG_OVERLAPPED) a successful read or write still returns STATUS_PENDING, as the console's file system does
 // for such handles: the request is already complete when the caller looks at its IO_STATUS_BLOCK. TU46 depends on
@@ -9,8 +9,7 @@
 #include "kernel/objects.h"
 #include "vfs.h"
 #include "kernel/storage.h"
-
-#include <windows.h>
+#include "platform/platform.h"
 
 #include <algorithm>
 #include <array>
@@ -54,7 +53,7 @@ namespace
 
     struct FileState
     {
-        HANDLE host = INVALID_HANDLE_VALUE;
+        platform::File host = platform::kNoFile;
         std::filesystem::path path;
         bool directory = false;
         bool readOnly = true;
@@ -111,29 +110,20 @@ namespace
         NotifyDispatcherChange(event);
     }
 
-    uint64_t ToU64(FILETIME ft) { return uint64_t(ft.dwHighDateTime) << 32 | ft.dwLowDateTime; }
+    using HostAttributes = platform::FileInfo;
 
-    struct HostAttributes
-    {
-        bool exists = false;
-        bool directory = false;
-        uint64_t size = 0;
-        uint64_t creation = 0, access = 0, write = 0;
-    };
+    HostAttributes Stat(const std::filesystem::path& path) { return platform::StatPath(path); }
 
-    HostAttributes Stat(const std::filesystem::path& path)
+    // ASCII case folding (guest names and the host names listed to the guest are ASCII).
+    char Fold(char c) { return c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c; }
+    bool EqualsNoCase(std::string_view a, std::string_view b)
     {
-        HostAttributes a;
-        WIN32_FILE_ATTRIBUTE_DATA data;
-        if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data))
-            return a;
-        a.exists = true;
-        a.directory = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-        a.size = uint64_t(data.nFileSizeHigh) << 32 | data.nFileSizeLow;
-        a.creation = ToU64(data.ftCreationTime);
-        a.access = ToU64(data.ftLastAccessTime);
-        a.write = ToU64(data.ftLastWriteTime);
-        return a;
+        return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return Fold(x) == Fold(y); });
+    }
+    bool LessNoCase(std::string_view a, std::string_view b)
+    {
+        return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end(),
+                                            [](char x, char y) { return Fold(x) < Fold(y); });
     }
 
     uint32_t GuestAttributes(const HostAttributes& a)
@@ -146,10 +136,10 @@ namespace
     void WriteNetworkOpenInfo(uint32_t info, const HostAttributes& a)
     {
         auto& mem = guest::g_memory;
-        mem.Write64(info + 0x00, a.creation);
-        mem.Write64(info + 0x08, a.access);
-        mem.Write64(info + 0x10, a.write);
-        mem.Write64(info + 0x18, a.write);
+        mem.Write64(info + 0x00, a.created);
+        mem.Write64(info + 0x08, a.accessed);
+        mem.Write64(info + 0x10, a.written);
+        mem.Write64(info + 0x18, a.written);
         mem.Write64(info + 0x20, a.directory ? 0 : a.size);
         mem.Write64(info + 0x28, a.directory ? 0 : a.size);
         mem.Write32(info + 0x30, GuestAttributes(a));
@@ -179,13 +169,13 @@ namespace
         // Kernel devices that are not file systems: \Device\DeviceAuth (the console's device authentication, which
         // xam.xex opens at start-up and bug-checks without, 0x816E7FE8). A file object with no host file behind it;
         // its device controls are NtDeviceIoControlFile's.
-        if (_stricmp(guestPath.c_str(), "\\Device\\DeviceAuth") == 0)
+        if (EqualsNoCase(guestPath, "\\Device\\DeviceAuth"))
         {
             const uint32_t object = CreateOwnedObject(kFileObjectSize);
             InitializeDispatcherHeader(object, kObjectEventNotification, 1);
             {
                 std::lock_guard lock(g_filesMutex);
-                g_files[object] = { INVALID_HANDLE_VALUE, std::filesystem::path(guestPath), false, false, 0, access, true };
+                g_files[object] = { platform::kNoFile, std::filesystem::path(guestPath), false, false, 0, access, true };
             }
             SetObjectCleanup(object, [object] {
                 std::lock_guard lock(g_filesMutex);
@@ -242,26 +232,21 @@ namespace
         const bool directory = existing.exists ? existing.directory : (options & kFileDirectoryFile) != 0;
         if (!existing.exists && directory)
             std::filesystem::create_directories(resolved->host);
-        DWORD hostDisposition = OPEN_EXISTING;
-        if (!directory)
+        platform::OpenMode mode = platform::OpenMode::kExisting;
+        switch (disposition)
         {
-            switch (disposition)
-            {
-            case kFileSupersede: case kFileOverwriteIf: hostDisposition = CREATE_ALWAYS; break;
-            case kFileCreate: hostDisposition = CREATE_NEW; break;
-            case kFileOpenIf: hostDisposition = OPEN_ALWAYS; break;
-            case kFileOverwrite: hostDisposition = TRUNCATE_EXISTING; break;
-            default: hostDisposition = OPEN_EXISTING; break;
-            }
+        case kFileSupersede: case kFileOverwriteIf: mode = platform::OpenMode::kCreateAlways; break;
+        case kFileCreate: mode = platform::OpenMode::kCreateNew; break;
+        case kFileOpenIf: mode = platform::OpenMode::kOpenAlways; break;
+        case kFileOverwrite: mode = platform::OpenMode::kTruncateExisting; break;
+        default: break;
         }
         // A directory handle reads (lists, queries); write / delete rights on it fail with a sharing violation when
         // the folder is in use, e.g. the data directory that is the process's current directory (xam.xex opens the
         // hard drive's root, \Device\Harddisk0\Partition1\).
-        const DWORD hostAccess = resolved->readOnly || directory ? GENERIC_READ : (GENERIC_READ | GENERIC_WRITE | DELETE);
-        HANDLE host = CreateFileW(resolved->host.c_str(), hostAccess, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-            nullptr, hostDisposition, directory ? FILE_FLAG_BACKUP_SEMANTICS : FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (host == INVALID_HANDLE_VALUE)
-            Fatal("Host open of {} failed (error {})", resolved->host.string(), GetLastError());
+        const platform::File host = platform::OpenFile(resolved->host, !resolved->readOnly, mode, directory);
+        if (host == platform::kNoFile)
+            Fatal("Host open of {} failed ({})", resolved->host.string(), platform::LastError());
 
         // File objects are waitable like NT file objects: signaled when no I/O is outstanding.
         const uint32_t object = CreateOwnedObject(kFileObjectSize);
@@ -277,7 +262,7 @@ namespace
                 auto it = g_files.find(object);
                 if (it != g_files.end())
                 {
-                    CloseHandle(it->second.host);
+                    platform::CloseFile(it->second.host);
                     g_files.erase(it);
                 }
             });
@@ -322,10 +307,6 @@ GUEST_IMPORT(NtReadFile)
         if (requested != -2)
             offset = uint64_t(requested);
     }
-    OVERLAPPED ov{};
-    ov.Offset = DWORD(offset);
-    ov.OffsetHigh = DWORD(offset >> 32);
-    DWORD read = 0;
     // A read past the end of the file transfers the bytes that exist: the title may pass a buffer sized for the request
     // (a 128 KiB read at the tail of a small file, Forza Motorsport 4's .fev) that the guest allocator has not committed
     // in full, and the host call checks the whole buffer, not the part it fills.
@@ -336,22 +317,25 @@ GUEST_IMPORT(NtReadFile)
         length = uint32_t(std::min<uint64_t>(length, size > offset ? size - offset : 0));
     }
     guest::PrepareHostWrite(ctx.r8.u32, length); // ReadFile writes from kernel mode
-    if (!ReadFile(file->host, mem.Translate(ctx.r8.u32), length, &read, &ov) && GetLastError() != ERROR_HANDLE_EOF)
+    const int64_t done = platform::ReadFileAt(file->host, offset, mem.Translate(ctx.r8.u32), length);
+    if (done < 0)
     {
-        // Which pages of the buffer the host could not write (998: a page not committed or not writable).
-        const DWORD error = GetLastError();
+        // Which pages of the buffer the host could not write (a page not committed or not writable).
+        const std::string error = platform::LastError();
         std::string pages;
-        for (uint32_t a = ctx.r8.u32 & ~0xFFFu; a < ctx.r8.u32 + ctx.r9.u32 && pages.size() < 400; )
+        for (uint32_t a = ctx.r8.u32 & ~0xFFFu; a < ctx.r8.u32 + ctx.r9.u32 && pages.size() < 400; a += 0x1000)
         {
-            MEMORY_BASIC_INFORMATION info{};
-            VirtualQuery(mem.Translate(a), &info, sizeof(info));
-            const uint32_t end = a + uint32_t(std::min<SIZE_T>(info.RegionSize, 0x7FFFFFFF));
-            pages += std::format(" {:08X}-{:08X} state {:X} protect {:X};", a, end, info.State, info.Protect);
-            a = end > a ? end : a + 0x1000;
+            bool committed = false;
+            platform::Protection protection = platform::Protection::kNoAccess;
+            platform::QueryPage(mem.Translate(a), committed, protection);
+            if (!committed || protection != platform::Protection::kReadWrite)
+                pages += std::format(" {:08X} {};", a, !committed ? "not committed"
+                                                       : protection == platform::Protection::kReadOnly ? "read-only" : "no access");
         }
-        Fatal("Host read of {} failed (error {}): {} bytes at {:08X} (offset {});{}", file->path.string(), error,
+        Fatal("Host read of {} failed ({}): {} bytes at {:08X} (offset {});{}", file->path.string(), error,
               ctx.r9.u32, ctx.r8.u32, offset, pages);
     }
+    const uint32_t read = uint32_t(done);
     file->position = offset + read;
     // Reading at or beyond the end fails at once (also on an asynchronous handle; TU46 relies on ERROR_HANDLE_EOF for
     // an empty file read through an OVERLAPPED).
@@ -393,12 +377,10 @@ GUEST_IMPORT(NtWriteFile)
         else if (requested != -2)
             offset = uint64_t(requested);
     }
-    OVERLAPPED ov{};
-    ov.Offset = DWORD(offset);
-    ov.OffsetHigh = DWORD(offset >> 32);
-    DWORD written = 0;
-    if (!WriteFile(file->host, mem.Translate(ctx.r8.u32), ctx.r9.u32, &written, &ov) || written != ctx.r9.u32)
-        Fatal("Host write of {} bytes to {} failed (error {})", ctx.r9.u32, file->path.string(), GetLastError());
+    const int64_t done = platform::WriteFileAt(file->host, offset, mem.Translate(ctx.r8.u32), ctx.r9.u32);
+    if (done != int64_t(ctx.r9.u32))
+        Fatal("Host write of {} bytes to {} failed ({})", ctx.r9.u32, file->path.string(), platform::LastError());
+    const uint32_t written = ctx.r9.u32;
     file->position = offset + written;
     WriteIoStatus(iosb, kStatusSuccess, written);
     SignalEvent(ctx.r4.u32);
@@ -468,29 +450,25 @@ GUEST_IMPORT(NtSetInformationFile)
         ctx.r3.u64 = kStatusInvalidHandle;
         return;
     }
-    auto setHost = [&](FILE_INFO_BY_HANDLE_CLASS hostClass, void* data, DWORD size) {
+    auto setHost = [&](auto&& call) {
         if (file->readOnly || file->directory)
             Fatal("NtSetInformationFile class {} on a read-only file or directory ({})", cls, file->path.string());
-        if (!SetFileInformationByHandle(file->host, hostClass, data, size))
-            Fatal("NtSetInformationFile class {}: host call failed for {} (error {})", cls, file->path.string(),
-                GetLastError());
+        if (!call())
+            Fatal("NtSetInformationFile class {}: host call failed for {} ({})", cls, file->path.string(),
+                platform::LastError());
     };
     switch (cls)
     {
     case 4: // FileBasicInformation: CreationTime, LastAccessTime, LastWriteTime, ChangeTime (u64), FileAttributes
     {
         // A time of 0 leaves it unchanged (NT); attribute 0 leaves the attributes unchanged.
-        FILE_BASIC_INFO basic{};
-        basic.CreationTime.QuadPart = int64_t(mem.Read64(info + 0x00));
-        basic.LastAccessTime.QuadPart = int64_t(mem.Read64(info + 0x08));
-        basic.LastWriteTime.QuadPart = int64_t(mem.Read64(info + 0x10));
-        basic.ChangeTime.QuadPart = int64_t(mem.Read64(info + 0x18));
+        const uint64_t created = mem.Read64(info + 0x00), accessed = mem.Read64(info + 0x08);
+        const uint64_t lastWritten = mem.Read64(info + 0x10), changed = mem.Read64(info + 0x18);
         const uint32_t attributes = mem.Read32(info + 0x20);
         if (attributes & ~uint32_t(0x01 | 0x02 | 0x04 | 0x20 | 0x80))
             Fatal("NtSetInformationFile: file attributes {:08X} not implemented ({})", attributes, file->path.string());
-        basic.FileAttributes = attributes;
         if (!file->directory)
-            setHost(FileBasicInfo, &basic, sizeof(basic));
+            setHost([&] { return platform::SetFileBasics(file->host, created, accessed, lastWritten, changed, attributes); });
         break;
     }
     case 10: // FileRenameInformation: BOOLEAN ReplaceIfExists, HANDLE RootDirectory, ANSI_STRING FileName (inline)
@@ -518,10 +496,10 @@ GUEST_IMPORT(NtSetInformationFile)
                 status = kStatusAccessDenied;
             else if (!replace && Stat(resolved->host).exists)
                 status = kStatusObjectNameCollision;
-            else if (!MoveFileExW(file->path.c_str(), resolved->host.c_str(), replace ? MOVEFILE_REPLACE_EXISTING : 0))
+            else if (!platform::RenamePath(file->path, resolved->host, replace))
             {
-                Log("NtSetInformationFile: rename {} -> {} failed (error {})", file->path.string(), resolved->host.string(),
-                    GetLastError());
+                Log("NtSetInformationFile: rename {} -> {} failed ({})", file->path.string(), resolved->host.string(),
+                    platform::LastError());
                 status = kStatusAccessDenied;
             }
             else
@@ -536,15 +514,15 @@ GUEST_IMPORT(NtSetInformationFile)
     }
     case 13: // FileDispositionInformation: BOOLEAN DeleteFile (the file goes when its last handle closes)
     {
-        FILE_DISPOSITION_INFO disposition{ mem.Read8(info) != 0 };
+        const bool remove = mem.Read8(info) != 0;
         if (file->readOnly)
         {
             WriteIoStatus(iosb, kStatusAccessDenied, 0);
             ctx.r3.u64 = kStatusAccessDenied;
             return;
         }
-        if (!SetFileInformationByHandle(file->host, FileDispositionInfo, &disposition, sizeof(disposition)))
-            Fatal("NtSetInformationFile: delete disposition failed for {} (error {})", file->path.string(), GetLastError());
+        if (!platform::SetDeleteOnClose(file->host, remove))
+            Fatal("NtSetInformationFile: delete disposition failed for {} ({})", file->path.string(), platform::LastError());
         break;
     }
     case 14: // FilePositionInformation
@@ -552,16 +530,15 @@ GUEST_IMPORT(NtSetInformationFile)
         break;
     case 19: // FileAllocationInformation: AllocationSize (u64); a size below the end of file truncates
     {
-        FILE_ALLOCATION_INFO allocation{};
-        allocation.AllocationSize.QuadPart = int64_t(mem.Read64(info));
-        setHost(FileAllocationInfo, &allocation, sizeof(allocation));
+        // Space the file holds on disk is the host's business; only a size below the end of the file shows.
+        const uint64_t allocation = mem.Read64(info);
+        setHost([&] { return allocation >= Stat(file->path).size || platform::SetFileSize(file->host, allocation); });
         break;
     }
     case 20: // FileEndOfFileInformation: EndOfFile (u64)
     {
-        FILE_END_OF_FILE_INFO end{};
-        end.EndOfFile.QuadPart = int64_t(mem.Read64(info));
-        setHost(FileEndOfFileInfo, &end, sizeof(end));
+        const uint64_t end = mem.Read64(info);
+        setHost([&] { return platform::SetFileSize(file->host, end); });
         break;
     }
     default:
@@ -602,7 +579,7 @@ GUEST_IMPORT(NtFlushBuffersFile)
         return;
     }
     if (!file->readOnly && !file->directory)
-        FlushFileBuffers(file->host);
+        platform::FlushFile(file->host);
     WriteIoStatus(ctx.r4.u32, kStatusSuccess, 0);
     ctx.r3.u64 = kStatusSuccess;
 }
@@ -690,7 +667,7 @@ GUEST_IMPORT(NtQueryDirectoryFile)
                 file->entries.push_back(entry.path());
         }
         std::sort(file->entries.begin(), file->entries.end(), [](const auto& a, const auto& b)
-            { return _wcsicmp(a.filename().c_str(), b.filename().c_str()) < 0; });
+            { return LessNoCase(a.filename().string(), b.filename().string()); });
         file->nextEntry = 0;
     }
 
@@ -706,10 +683,10 @@ GUEST_IMPORT(NtQueryDirectoryFile)
         const HostAttributes a = Stat(path);
         mem.Write32(info + 0x00, 0);
         mem.Write32(info + 0x04, uint32_t(file->nextEntry));
-        mem.Write64(info + 0x08, a.creation);
-        mem.Write64(info + 0x10, a.access);
-        mem.Write64(info + 0x18, a.write);
-        mem.Write64(info + 0x20, a.write);
+        mem.Write64(info + 0x08, a.created);
+        mem.Write64(info + 0x10, a.accessed);
+        mem.Write64(info + 0x18, a.written);
+        mem.Write64(info + 0x20, a.written);
         mem.Write64(info + 0x28, a.directory ? 0 : a.size);
         mem.Write64(info + 0x30, a.directory ? 0 : a.size);
         mem.Write32(info + 0x38, GuestAttributes(a));
@@ -768,7 +745,7 @@ GUEST_IMPORT(NtQueryVolumeInformationFile)
         ctx.r3.u64 = kStatusInvalidHandle;
         return;
     }
-    const std::wstring root = file->path.root_path().wstring();
+    const std::filesystem::path root = platform::VolumeRoot(file->path);
     uint32_t written = 0, status = kStatusSuccess;
     auto putName = [&](uint32_t at, const std::string& name) {
         const uint32_t room = length > at ? length - at : 0;
@@ -787,14 +764,13 @@ GUEST_IMPORT(NtQueryVolumeInformationFile)
             status = kStatusInfoLengthMismatch;
             break;
         }
-        wchar_t label[MAX_PATH + 1] = {};
-        DWORD serial = 0;
-        GetVolumeInformationW(root.c_str(), label, MAX_PATH + 1, &serial, nullptr, nullptr, nullptr, 0);
+        platform::Volume volume;
+        platform::VolumeInfo(root, volume);
         std::string ansi;
-        for (const wchar_t* c = label; *c; c++)
-            ansi += *c < 0x80 ? char(*c) : '_';
+        for (const char16_t c : volume.label)
+            ansi += c < 0x80 ? char(c) : '_';
         mem.Write64(info + 0x00, 0);
-        mem.Write32(info + 0x08, serial);
+        mem.Write32(info + 0x08, volume.serial);
         mem.Write32(info + 0x0C, uint32_t(ansi.size()));
         mem.Write8(info + 0x10, 0);
         putName(0x11, ansi);
@@ -807,10 +783,10 @@ GUEST_IMPORT(NtQueryVolumeInformationFile)
             status = kStatusInfoLengthMismatch;
             break;
         }
-        ULARGE_INTEGER freeBytes{}, totalBytes{};
-        GetDiskFreeSpaceExW(file->path.parent_path().c_str(), &freeBytes, &totalBytes, nullptr);
-        mem.Write64(info + 0x00, totalBytes.QuadPart / kClusterSize);
-        mem.Write64(info + 0x08, freeBytes.QuadPart / kClusterSize);
+        uint64_t freeBytes = 0, totalBytes = 0;
+        platform::DiskSpace(file->path.parent_path(), freeBytes, totalBytes);
+        mem.Write64(info + 0x00, totalBytes / kClusterSize);
+        mem.Write64(info + 0x08, freeBytes / kClusterSize);
         mem.Write32(info + 0x10, kSectorsPerCluster);
         mem.Write32(info + 0x14, kSectorSize);
         written = 0x18;
@@ -887,7 +863,7 @@ GUEST_IMPORT(NtDeviceIoControlFile)
     }
     // DeviceAuth's request wait (0x474000, asynchronous with an APC, xam.xex 0x816E7948): the kernel completes it
     // when a device asks to be authenticated; none ever does here, so it stays pending.
-    if (code == 0x474000 && file->host == INVALID_HANDLE_VALUE)
+    if (code == 0x474000 && file->host == platform::kNoFile)
     {
         WriteIoStatus(iosb, 0x103, 0); // STATUS_PENDING
         ctx.r3.u64 = 0x103;

@@ -5,8 +5,8 @@
 // change. Windows is the first implementation (platform/win32/). Plain C++ only: no system types. Modelled on the Native
 // dashboard's core/platform/platform.h.
 //
-// Moved so far: the program, time, guest memory, faults, threads, random bytes. Still Windows in their own files, to come:
-// files and volumes (kernel/xboxkrnl_io.cpp, storage.cpp, stfs), the window and the GPU (gpu/: Direct3D 12 stays one
+// Moved so far: the program, time, files and volumes, guest memory, faults, threads, random bytes. Still Windows in their own
+// files, to come: the window and the GPU (gpu/: Direct3D 12 stays one
 // backend), sound out (audio/host_output.cpp, XAudio2), controllers (input), the network (xam_net.cpp, xboxkrnl_nic.cpp:
 // Winsock), hashing and ciphers (BCrypt), the system UI's image decoding (WIC), and the debugging tools (kernel/profiler.cpp,
 // kernel/watchpoint.cpp: debug registers and thread sampling).
@@ -79,6 +79,70 @@ namespace platform
     TimeZone CurrentTimeZone();
     // The user's clock is 24-hour.
     bool Uses24HourClock();
+
+    // ---- files ----
+    //
+    // A file stays open while other handles read, write, rename or delete it (the console's file system lets a title do
+    // all of these to a file it has open).
+
+    using File = intptr_t;
+    constexpr File kNoFile = -1;
+
+    enum class OpenMode
+    {
+        kExisting,         // it must exist
+        kCreateNew,        // it must not exist
+        kCreateAlways,     // made, or emptied
+        kOpenAlways,       // opened, or made
+        kTruncateExisting, // it must exist; emptied
+    };
+
+    // Opens a file for reading (and writing when `write`), or a directory (`directory`: for its handle, reading only).
+    File OpenFile(const std::filesystem::path& path, bool write, OpenMode mode, bool directory = false);
+    void CloseFile(File file);
+    // Bytes read at `offset` (fewer at the end of the file, 0 at or past it), or -1 on an error (LastError says which).
+    int64_t ReadFileAt(File file, uint64_t offset, void* buffer, size_t size);
+    // Bytes written at `offset`, or -1 on an error.
+    int64_t WriteFileAt(File file, uint64_t offset, const void* buffer, size_t size);
+    // The file's length: shortened or lengthened (zero-filled).
+    bool SetFileSize(File file, uint64_t size);
+    bool FlushFile(File file);
+    // FILETIMEs (0: left as it is) and FAT attributes (read-only 0x01, hidden 0x02, system 0x04, archive 0x20, normal 0x80;
+    // 0: left as they are).
+    bool SetFileBasics(File file, uint64_t created, uint64_t accessed, uint64_t written, uint64_t changed, uint32_t attributes);
+    // The file is deleted when its last handle closes (or not, `remove` false).
+    bool SetDeleteOnClose(File file, bool remove);
+    // Moves a file or directory to `to` (replacing a file there when `replace`).
+    bool RenamePath(const std::filesystem::path& from, const std::filesystem::path& to, bool replace);
+
+    struct FileInfo
+    {
+        bool exists = false;
+        bool directory = false;
+        uint64_t size = 0;
+        uint64_t created = 0, accessed = 0, written = 0; // FILETIME
+        uint32_t attributes = 0; // FAT attributes (read-only 0x01, hidden 0x02, system 0x04, directory 0x10, archive 0x20)
+    };
+    FileInfo StatPath(const std::filesystem::path& path);
+
+    // ---- volumes ----
+
+    // Free and total bytes of the volume holding `path`.
+    bool DiskSpace(const std::filesystem::path& path, uint64_t& freeBytes, uint64_t& totalBytes);
+    // The root of the volume holding `path` ("C:\"); empty when unknown.
+    std::filesystem::path VolumeRoot(const std::filesystem::path& path);
+    // A mounted volume: its root, label, serial number, and whether it is removable or on a USB bus.
+    struct Volume
+    {
+        std::filesystem::path root;
+        std::u16string label;
+        uint32_t serial = 0;
+        bool usb = false;
+    };
+    bool VolumeInfo(const std::filesystem::path& root, Volume& volume);
+    // The machine's fixed and removable volumes that have a medium (optical, network and RAM drives are not storage).
+    // `skipped` gets a line for each other one.
+    std::vector<Volume> Volumes(std::vector<std::string>* skipped = nullptr);
 
     // ---- guest memory ----
     //

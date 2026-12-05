@@ -6,11 +6,10 @@
 #include "kernel/profile_location.h"
 
 #include "log.h"
+#include "platform/platform.h"
 #include "settings.h"
 
-#include <windows.h>
-#include <winioctl.h>
-
+#include <algorithm>
 #include <cstring>
 #include <format>
 #include <fstream>
@@ -47,44 +46,40 @@ namespace kernel::storage
         // The volume (root path, "C:\") a path is on.
         fs::path VolumeOf(const fs::path& path)
         {
-            wchar_t volume[MAX_PATH] = {};
-            if (!GetVolumePathNameW(path.c_str(), volume, MAX_PATH))
-                Fatal("Storage: no volume for {} (error {})", path.string(), GetLastError());
+            fs::path volume = platform::VolumeRoot(path);
+            if (volume.empty())
+                Fatal("Storage: no volume for {} ({})", path.string(), platform::LastError());
             return volume;
         }
 
+        // Volume roots compare without case ("c:\" is "C:\").
+        bool SameVolume(const fs::path& a, const fs::path& b)
+        {
+            const std::string x = a.string(), y = b.string();
+            return std::equal(x.begin(), x.end(), y.begin(), y.end(),
+                              [](char p, char q) { return std::tolower(uint8_t(p)) == std::tolower(uint8_t(q)); });
+        }
+
         // The volume's serial number as the console's 0x14-byte field (hex, space padded): stable per PC volume.
-        std::array<uint8_t, 0x14> Serial(const fs::path& volume)
+        std::array<uint8_t, 0x14> Serial(uint32_t number)
         {
             std::array<uint8_t, 0x14> serial;
             serial.fill(' ');
-            DWORD number = 0;
-            if (GetVolumeInformationW(volume.c_str(), nullptr, 0, &number, nullptr, nullptr, nullptr, 0))
-            {
-                const std::string text = std::format("{:08X}", number);
-                std::memcpy(serial.data(), text.data(), text.size());
-            }
+            const std::string text = std::format("{:08X}", number);
+            std::memcpy(serial.data(), text.data(), text.size());
             return serial;
         }
 
-        // USB when the volume's disk sits on a USB bus (IOCTL_STORAGE_QUERY_PROPERTY: BusType); GetDriveType alone
-        // cannot tell, USB hard drives report DRIVE_FIXED .
-        bool OnUsbBus(const fs::path& volume)
+        std::array<uint8_t, 0x14> Serial(const fs::path& volume)
         {
-            const std::wstring device = L"\\\\.\\" + volume.wstring().substr(0, 2);
-            const HANDLE h = CreateFileW(device.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-                0, nullptr);
-            if (h == INVALID_HANDLE_VALUE)
-                return false;
-            STORAGE_PROPERTY_QUERY query{};
-            query.PropertyId = StorageDeviceProperty;
-            query.QueryType = PropertyStandardQuery;
-            alignas(8) uint8_t buffer[1024] = {};
-            DWORD bytes = 0;
-            const bool ok = DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, &query, sizeof(query), buffer,
-                sizeof(buffer), &bytes, nullptr) && bytes >= sizeof(STORAGE_DEVICE_DESCRIPTOR);
-            CloseHandle(h);
-            return ok && reinterpret_cast<const STORAGE_DEVICE_DESCRIPTOR*>(buffer)->BusType == BusTypeUsb;
+            platform::Volume info;
+            if (!platform::VolumeInfo(volume, info))
+            {
+                std::array<uint8_t, 0x14> blank;
+                blank.fill(' ');
+                return blank;
+            }
+            return Serial(info.serial);
         }
 
         // name.txt (UTF-16BE with a BOM, no terminator: a console's stick); empty if none.
@@ -135,47 +130,33 @@ namespace kernel::storage
             g_devices.push_back(hdd);
 
             uint32_t nextId = 3, usbIndex = 0, diskIndex = 1;
-            wchar_t drives[512] = {};
-            GetLogicalDriveStringsW(511, drives);
-            for (const wchar_t* d = drives; *d; d += wcslen(d) + 1)
+            std::vector<std::string> skipped;
+            const std::vector<platform::Volume> volumes = platform::Volumes(log ? &skipped : nullptr);
+            for (const std::string& line : skipped)
+                Log("Storage: {}", line);
+            for (const platform::Volume& found : volumes)
             {
-                const fs::path volume = d;
-                const UINT type = GetDriveTypeW(d);
-                if (type != DRIVE_FIXED && type != DRIVE_REMOVABLE)
-                {
-                    if (log)
-                        Log("Storage: {} skipped (drive type {}: optical, network and RAM drives are not storage "
-                            "devices)", volume.string(), type);
-                    continue;
-                }
-                if (_wcsicmp(volume.c_str(), hdd.volume.c_str()) == 0)
+                const fs::path& volume = found.root;
+                if (SameVolume(volume, hdd.volume))
                     continue; // the hard drive's own volume
-                wchar_t label[MAX_PATH] = {};
-                if (!GetVolumeInformationW(d, label, MAX_PATH, nullptr, nullptr, nullptr, nullptr, 0))
-                {
-                    if (log)
-                        Log("Storage: {} skipped (no medium: error {})", volume.string(), GetLastError());
-                    continue;
-                }
+                const std::u16string& label = found.label;
                 Device dev;
-                dev.serial = Serial(volume);
+                dev.serial = Serial(found.serial);
                 const auto same = std::find_if(previous.begin(), previous.end(), [&](const Device& p) {
-                    return p.id != kHardDriveId && _wcsicmp(p.volume.c_str(), volume.c_str()) == 0 &&
-                        p.serial == dev.serial;
+                    return p.id != kHardDriveId && SameVolume(p.volume, volume) && p.serial == dev.serial;
                 });
                 std::vector<Device> taken = previous;
                 taken.insert(taken.end(), g_devices.begin(), g_devices.end());
                 dev.id = same != previous.end() ? same->id : NextId(taken);
-                dev.kind = type == DRIVE_REMOVABLE || OnUsbBus(volume) ? kKindUsb : kKindHardDrive;
+                dev.kind = found.usb ? kKindUsb : kKindHardDrive;
                 dev.volume = volume;
                 // A stick a console formatted keeps its tree at the root; other drives get one hidden folder.
-                const DWORD contentAttributes = GetFileAttributesW((volume / "Content").c_str());
-                dev.consoleFormatted = fs::exists(volume / "name.txt") && contentAttributes != INVALID_FILE_ATTRIBUTES &&
-                    (contentAttributes & FILE_ATTRIBUTE_DIRECTORY) && (contentAttributes & FILE_ATTRIBUTE_HIDDEN);
+                const platform::FileInfo content = platform::StatPath(volume / "Content");
+                dev.consoleFormatted = fs::exists(volume / "name.txt") && content.directory && (content.attributes & 0x02);
                 dev.contentRoot = dev.consoleFormatted ? volume : volume / "xbox360recomped";
                 dev.name = NameFile(dev.contentRoot);
-                if (dev.name.empty() && label[0])
-                    dev.name.assign(label, label + wcslen(label));
+                if (dev.name.empty())
+                    dev.name = label;
                 dev.defaultName = dev.name.empty();
                 if (dev.defaultName)
                     dev.name = DefaultName(dev.kind);
@@ -199,11 +180,9 @@ namespace kernel::storage
         // XamSendMessageToLoadedApps(0x8000000F) are its own internal messages, not sent here.
         void Watch()
         {
-            DWORD lastMask = GetLogicalDrives();
             for (;;)
             {
-                Sleep(2000);
-                const DWORD mask = GetLogicalDrives();
+                platform::SleepMs(2000);
                 std::vector<Device> before, now;
                 {
                     std::lock_guard lock(g_mutex);
@@ -214,9 +193,6 @@ namespace kernel::storage
                 bool changed = now.size() != before.size();
                 for (size_t i = 0; !changed && i < now.size(); i++)
                     changed = key(now[i]) != key(before[i]);
-                if (!changed && mask == lastMask)
-                    continue;
-                lastMask = mask;
                 if (!changed)
                     continue;
                 for (const Device& d : before)
@@ -282,14 +258,14 @@ namespace kernel::storage
             put32(v, at, uint32_t(x >> 32));
             put32(v, at + 4, uint32_t(x));
         };
-        ULARGE_INTEGER freeBytes{}, totalBytes{};
-        if (!GetDiskFreeSpaceExW(device.volume.c_str(), &freeBytes, &totalBytes, nullptr))
-            Fatal("XDEVICE_DATA: cannot query free space of {} (error {})", device.volume.string(), GetLastError());
+        uint64_t freeBytes = 0, totalBytes = 0;
+        if (!platform::DiskSpace(device.volume, freeBytes, totalBytes))
+            Fatal("XDEVICE_DATA: cannot query free space of {} ({})", device.volume.string(), platform::LastError());
         std::vector<uint8_t> data(0x50, 0);
         put32(data, 0x00, device.id);
         put32(data, 0x04, device.kind);
-        put64(data, 0x08, totalBytes.QuadPart);
-        put64(data, 0x10, freeBytes.QuadPart);
+        put64(data, 0x08, totalBytes);
+        put64(data, 0x10, freeBytes);
         for (size_t i = 0; i < device.name.size() && i < 26; i++) // WCHAR[27], terminated at +0x4C
         {
             data[0x18 + i * 2] = uint8_t(device.name[i] >> 8);

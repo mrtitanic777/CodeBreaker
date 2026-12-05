@@ -24,7 +24,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <windows.h>
+#include "platform/platform.h"
 
 namespace fs = std::filesystem;
 
@@ -461,13 +461,11 @@ namespace kernel::stfs_mount
         // The first bytes of a file replaced (its size unchanged), through a handle that shares with others.
         bool WriteHeaderShared(const fs::path& file, const std::vector<uint8_t>& bytes)
         {
-            HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                   nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-            if (h == INVALID_HANDLE_VALUE)
+            const platform::File h = platform::OpenFile(file, true, platform::OpenMode::kExisting);
+            if (h == platform::kNoFile)
                 return false;
-            DWORD written = 0;
-            const bool ok = WriteFile(h, bytes.data(), DWORD(bytes.size()), &written, nullptr) && written == bytes.size();
-            CloseHandle(h);
+            const bool ok = platform::WriteFileAt(h, 0, bytes.data(), bytes.size()) == int64_t(bytes.size());
+            platform::CloseFile(h);
             return ok;
         }
     }
@@ -551,7 +549,7 @@ namespace kernel::stfs_mount
             if (header.size() < 0x344)
             {
                 if (error)
-                    *error = std::format("no package header (error {})", GetLastError());
+                    *error = std::format("no package header ({})", platform::LastError());
                 return {};
             }
             const uint32_t size = stfs::Be32(header.data() + 0x340);
@@ -566,33 +564,25 @@ namespace kernel::stfs_mount
         // The package's whole content replaced by `bytes` through a handle that shares with XAM's.
         bool WriteShared(const fs::path& file, const std::vector<uint8_t>& bytes)
         {
-            HANDLE h = CreateFileW(file.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                   nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-            if (h == INVALID_HANDLE_VALUE)
+            const platform::File h = platform::OpenFile(file, true, platform::OpenMode::kExisting);
+            if (h == platform::kNoFile)
                 return false;
-            DWORD written = 0;
-            const bool ok = WriteFile(h, bytes.data(), DWORD(bytes.size()), &written, nullptr) && written == bytes.size() &&
-                SetEndOfFile(h);
-            CloseHandle(h);
+            const bool ok = platform::WriteFileAt(h, 0, bytes.data(), bytes.size()) == int64_t(bytes.size()) &&
+                platform::SetFileSize(h, bytes.size());
+            platform::CloseFile(h);
             return ok;
         }
     }
 
     std::vector<uint8_t> ReadShared(const fs::path& file, uint64_t offset, uint32_t size)
     {
-        HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                               nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (h == INVALID_HANDLE_VALUE)
+        const platform::File h = platform::OpenFile(file, false, platform::OpenMode::kExisting);
+        if (h == platform::kNoFile)
             return {};
         std::vector<uint8_t> bytes(size);
-        OVERLAPPED at{};
-        at.Offset = DWORD(offset);
-        at.OffsetHigh = DWORD(offset >> 32);
-        DWORD read = 0;
-        if (!ReadFile(h, bytes.data(), size, &read, &at))
-            read = 0;
-        CloseHandle(h);
-        bytes.resize(read);
+        const int64_t read = platform::ReadFileAt(h, offset, bytes.data(), size);
+        platform::CloseFile(h);
+        bytes.resize(read > 0 ? size_t(read) : 0);
         return bytes;
     }
 
@@ -659,7 +649,7 @@ namespace kernel::stfs_mount
         if (!WriteShared(package, bytes))
         {
             if (error)
-                *error = std::format("cannot write the package file (error {})", GetLastError());
+                *error = std::format("cannot write the package file ({})", platform::LastError());
             return false;
         }
         header.assign(bytes.begin(), bytes.begin() + std::min<size_t>(bytes.size(), header.size()));
