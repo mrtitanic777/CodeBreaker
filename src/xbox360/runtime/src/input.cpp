@@ -250,12 +250,13 @@ namespace input
         //   E                  Y                    Left Shift         right stick click
         //   Tab                BACK                 P, Pause           START
         //   Home               Guide button
+        namespace key = platform::window::key;
         struct KeyBinding { int vk; uint16_t button; };
         constexpr KeyBinding kKeyboardMapping[] = {
-            { VK_UP, kDpadUp }, { VK_DOWN, kDpadDown }, { VK_LEFT, kDpadLeft }, { VK_RIGHT, kDpadRight },
-            { VK_SPACE, kA }, { VK_RETURN, kA }, { VK_ESCAPE, kB }, { VK_BACK, kB }, { 'Q', kB }, { 'C', kX }, { 'E', kY },
-            { VK_TAB, kBack }, { 'P', kStart }, { VK_PAUSE, kStart }, { VK_PRIOR, kLeftShoulder },
-            { VK_NEXT, kRightShoulder }, { VK_LCONTROL, kLeftThumb }, { VK_LSHIFT, kRightThumb },
+            { key::kUp, kDpadUp }, { key::kDown, kDpadDown }, { key::kLeft, kDpadLeft }, { key::kRight, kDpadRight },
+            { key::kSpace, kA }, { key::kReturn, kA }, { key::kEscape, kB }, { key::kBack, kB }, { 'Q', kB }, { 'C', kX },
+            { 'E', kY }, { key::kTab, kBack }, { 'P', kStart }, { key::kPause, kStart }, { key::kPageUp, kLeftShoulder },
+            { key::kPageDown, kRightShoulder }, { key::kLeftControl, kLeftThumb }, { key::kLeftShift, kRightThumb },
         };
         // Mouse motion per presented frame -> right-stick deflection: a step over the title's dead zone plus a
         // proportional part (CB_MOUSE_SENSITIVITY scales it).
@@ -264,7 +265,7 @@ namespace input
 
         struct Keyboard
         {
-            HWND hwnd = nullptr;
+            bool window = false; // the game window is open
             bool focused = false;
             bool captured = false;
             std::array<bool, 256> keys{};
@@ -317,9 +318,9 @@ namespace input
         // While a system UI's text box takes typing (SetTextInput), only these keys still act as buttons; Enter is
         // its Done (START) instead of A.
         constexpr KeyBinding kTextEntryMapping[] = {
-            { VK_UP, kDpadUp }, { VK_DOWN, kDpadDown }, { VK_LEFT, kDpadLeft }, { VK_RIGHT, kDpadRight },
-            { VK_ESCAPE, kB }, { VK_RETURN, kStart }, { VK_TAB, kBack }, { VK_PRIOR, kLeftShoulder },
-            { VK_NEXT, kRightShoulder },
+            { key::kUp, kDpadUp }, { key::kDown, kDpadDown }, { key::kLeft, kDpadLeft }, { key::kRight, kDpadRight },
+            { key::kEscape, kB }, { key::kReturn, kStart }, { key::kTab, kBack }, { key::kPageUp, kLeftShoulder },
+            { key::kPageDown, kRightShoulder },
         };
 
         PadState KeyboardPad(Keyboard& k, bool textEntry)
@@ -332,14 +333,14 @@ namespace input
                 for (const KeyBinding& b : kTextEntryMapping)
                     if (k.keys[b.vk])
                         pad.buttons |= b.button;
-                pad.guide = k.keys[VK_HOME];
+                pad.guide = k.keys[key::kHome];
                 return pad;
             }
             for (const KeyBinding& b : kKeyboardMapping)
                 if (k.keys[b.vk])
                     pad.buttons |= b.button;
             pad.buttons |= k.wheelButton;
-            pad.guide = k.keys[VK_HOME];
+            pad.guide = k.keys[key::kHome];
             pad.thumbLX = int16_t((k.keys['D'] ? kFull : 0) - (k.keys['A'] ? kFull : 0));
             pad.thumbLY = int16_t((k.keys['W'] ? kFull : 0) - (k.keys['S'] ? kFull : 0));
             pad.thumbRX = int16_t((k.keys['L'] ? kFull : 0) - (k.keys['J'] ? kFull : 0));
@@ -409,7 +410,7 @@ namespace input
             uint32_t keyboardUser = 0;
             while (keyboardUser < kUsers && g.hostConnected[keyboardUser])
                 keyboardUser++;
-            if (user == keyboardUser && g.keyboard.hwnd)
+            if (user == keyboardUser && g.keyboard.window)
             {
                 pad = KeyboardPad(g.keyboard, g.textActive && g.textActive());
                 return true;
@@ -495,17 +496,9 @@ namespace input
             if (k.captured == capture)
                 return;
             k.captured = capture;
-            if (capture)
+            platform::window::CaptureMouse(capture);
+            if (!capture)
             {
-                RECT rect;
-                GetClientRect(k.hwnd, &rect);
-                MapWindowPoints(k.hwnd, nullptr, reinterpret_cast<POINT*>(&rect), 2);
-                ClipCursor(&rect);
-                SetCursor(nullptr);
-            }
-            else
-            {
-                ClipCursor(nullptr);
                 k.leftButton = k.rightButton = false;
                 k.mouseDx = k.mouseDy = 0;
             }
@@ -820,115 +813,73 @@ namespace input
             }
     }
 
-    void SetWindow(HWND hwnd)
+    void WindowOpened()
     {
         State& g = G();
         std::lock_guard lock(g.mutex);
-        g.keyboard.hwnd = hwnd;
-        g.keyboard.focused = GetForegroundWindow() == hwnd;
-        RAWINPUTDEVICE mouse{ 0x01, 0x02, 0, hwnd }; // generic desktop, mouse
-        if (!RegisterRawInputDevices(&mouse, 1, sizeof(mouse)))
-            Log("Input: RegisterRawInputDevices failed ({}); mouse look unavailable", GetLastError());
+        g.keyboard.window = true;
+        g.keyboard.focused = platform::window::Focused();
     }
 
-    bool HandleWindowMessage(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
+    bool HandleWindowEvent(const platform::window::Event& e)
     {
+        using platform::window::EventType;
         State& g = G();
         std::lock_guard lock(g.mutex);
         Keyboard& k = g.keyboard;
-        switch (message)
+        switch (e.type)
         {
-        case WM_SETFOCUS:
+        case EventType::kFocus:
             k.focused = true;
             return false;
-        case WM_KILLFOCUS:
+        case EventType::kBlur:
             k.focused = false;
             k.keys = {};
             k.wheelUp = k.wheelDown = 0;
             SetCapture(k, false);
             return false;
-        case WM_CHAR:
+        case EventType::kCharacter:
             // Typing into a system UI's text box (the Guide's keyboard): characters and Backspace; Enter and Esc
             // stay buttons (KeyboardPad).
-            if (g.textActive && g.textType && wParam != '\r' && wParam != 0x1B && g.textActive())
+            if (g.textActive && g.textType && e.character != u'\r' && e.character != 0x1B && g.textActive())
             {
-                g.textType(char16_t(wParam));
+                g.textType(e.character);
                 return true;
             }
             return false;
-        case WM_KEYDOWN:
-        case WM_SYSKEYDOWN:
-        case WM_KEYUP:
-        case WM_SYSKEYUP:
-        {
-            const bool down = message == WM_KEYDOWN || message == WM_SYSKEYDOWN;
-            int vk = int(wParam);
-            if (vk == VK_SHIFT)
-                vk = MapVirtualKeyW(UINT(lParam >> 16) & 0xFF, MAPVK_VSC_TO_VK_EX);
-            else if (vk == VK_CONTROL)
-                vk = (lParam & (1 << 24)) ? VK_RCONTROL : VK_LCONTROL;
-            if (vk == VK_F1 && down)
+        case EventType::kKey:
+            if (e.key == key::kF1 && e.down)
                 SetCapture(k, false);
-            if (vk == VK_F9 && down && !(lParam & (1 << 30)) && mirror::Sending())
+            if (e.key == key::kF9 && e.down && !e.repeat && mirror::Sending())
                 mirror::Toggle(); // controller mirroring on / off (input_mirror.h)
-            if (vk >= 0 && vk < 256)
-                k.keys[vk] = down;
-            if (vk == VK_F4 && (lParam & (1 << 29)))
+            if (e.key >= 0 && e.key < 256)
+                k.keys[e.key] = e.down;
+            if (e.key == key::kF4 && e.alt)
                 return false; // Alt+F4 closes the window
-            return message == WM_SYSKEYDOWN || message == WM_SYSKEYUP ? vk != VK_MENU : true;
-        }
-        case WM_LBUTTONDOWN:
-            if (!k.captured)
+            return e.system ? e.key != key::kAlt : true;
+        case EventType::kMouseButton:
+            if (e.button == 1)
+                k.rightButton = e.down;
+            else if (!e.down)
+                k.leftButton = false;
+            else if (!k.captured)
                 SetCapture(k, true); // the capturing click is not a trigger press
             else
                 k.leftButton = true;
             return true;
-        case WM_LBUTTONUP:
-            k.leftButton = false;
-            return true;
-        case WM_RBUTTONDOWN:
-            k.rightButton = true;
-            return true;
-        case WM_RBUTTONUP:
-            k.rightButton = false;
-            return true;
-        case WM_MOUSEWHEEL:
-        {
-            const int notches = GET_WHEEL_DELTA_WPARAM(wParam) / WHEEL_DELTA;
+        case EventType::kWheel:
             if (k.captured || k.focused)
-                (notches > 0 ? k.wheelUp : k.wheelDown) += std::abs(notches);
+                (e.notches > 0 ? k.wheelUp : k.wheelDown) += std::abs(e.notches);
             return true;
-        }
-        case WM_SETCURSOR:
-            if (k.captured && LOWORD(lParam) == HTCLIENT)
-            {
-                SetCursor(nullptr);
-                return true;
-            }
-            return false;
-        case WM_SIZE:
-        case WM_MOVE:
+        case EventType::kMouseMotion:
             if (k.captured)
             {
-                SetCapture(k, false);
-                SetCapture(k, true);
+                k.mouseDx += e.dx;
+                k.mouseDy += e.dy;
             }
             return false;
-        case WM_INPUT:
-        {
-            RAWINPUT raw{};
-            UINT size = sizeof(raw);
-            if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER)) !=
-                    UINT(-1) && raw.header.dwType == RIM_TYPEMOUSE && k.captured &&
-                !(raw.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE))
-            {
-                k.mouseDx += raw.data.mouse.lLastX;
-                k.mouseDy += raw.data.mouse.lLastY;
-            }
-            return false; // DefWindowProc must still run for WM_INPUT
+        default:
+            return false;
         }
-        }
-        (void)hwnd;
-        return false;
     }
 }

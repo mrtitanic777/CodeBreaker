@@ -5,11 +5,11 @@
 // change. Windows is the first implementation (platform/win32/). Plain C++ only: no system types. Modelled on the Native
 // dashboard's core/platform/platform.h.
 //
-// Moved so far: the program, time, files and volumes, controllers, sound out, the network, guest memory, faults, threads,
-// random bytes; hashes and ciphers need no system at all (crypto/crypto.h). Still Windows in their own files, to come: the
-// window and the GPU (gpu/: Direct3D 12 stays one backend), the keyboard and mouse (input.cpp's window messages), the
-// system UI's image decoding (WIC), and the debugging tools (kernel/profiler.cpp, kernel/watchpoint.cpp: debug registers
-// and thread sampling).
+// Moved so far: the program, time, files and volumes, controllers, sound out, the network, the window with its keyboard and
+// mouse, guest memory, faults, threads, random bytes; hashes and ciphers need no system at all (crypto/crypto.h). Still
+// Windows in their own files: the GPU (gpu/: Direct3D 12 is the Windows backend; a software Xenos renderer is to come),
+// the system UI's host dialogs and image decoding (WIC), and the debugging tools (kernel/profiler.cpp,
+// kernel/watchpoint.cpp: debug registers and thread sampling).
 
 #include <cstddef>
 #include <cstdint>
@@ -183,6 +183,81 @@ namespace platform
     // with `error` set when there is no device.
     bool StartAudio(uint32_t rate, bool mute, AudioDevice& device, std::function<void(float* out, uint32_t frames)> fill,
                     std::string& error);
+
+    // ---- the window ----
+    //
+    // One window: the game's picture, its keys and its mouse. It is opened on one thread, whose Pump delivers its
+    // events to the handler; the GPU backend draws into it through NativeHandle (Direct3D 12's swap chain on Windows),
+    // a host without one shows CPU frames with PresentPixels.
+    namespace window
+    {
+        // Key numbers are Windows' virtual-key numbers ('A'-'Z', '0'-'9', and these), which a host with other numbers
+        // translates; left and right Shift and Ctrl are told apart, Alt is kAlt.
+        namespace key
+        {
+            constexpr int kBack = 0x08, kTab = 0x09, kReturn = 0x0D, kAlt = 0x12, kPause = 0x13, kEscape = 0x1B,
+                          kSpace = 0x20, kPageUp = 0x21, kPageDown = 0x22, kHome = 0x24, kLeft = 0x25, kUp = 0x26,
+                          kRight = 0x27, kDown = 0x28, kF1 = 0x70, kF4 = 0x73, kF9 = 0x78, kF11 = 0x7A,
+                          kLeftShift = 0xA0, kRightShift = 0xA1, kLeftControl = 0xA2, kRightControl = 0xA3;
+        }
+
+        enum class EventType
+        {
+            kFocus,       // the window has the keyboard
+            kBlur,        // it lost it
+            kKey,         // key, down, repeat, alt, system
+            kCharacter,   // character: typed text (after the keyboard layout)
+            kMouseButton, // button (0 left, 1 right), down
+            kWheel,       // notches (+ away from the player)
+            kMouseMotion, // dx, dy: raw relative motion (only while the mouse is captured)
+            kResized,     // the client area changed size (not minimized)
+            kPaint,       // the picture must be drawn again
+            kClose,       // the player closes the window
+        };
+        struct Event
+        {
+            EventType type;
+            int key = 0;
+            bool down = false, repeat = false;
+            bool alt = false;    // Alt was held
+            bool system = false; // a key the system sees with Alt (Windows' WM_SYSKEY*): unhandled ones reach it
+            char16_t character = 0;
+            int button = 0;
+            int notches = 0;
+            int32_t dx = 0, dy = 0;
+        };
+        // Returns true when the event was handled (the system does nothing more with it).
+        using Handler = std::function<bool(const Event&)>;
+
+        struct Options
+        {
+            std::string title;
+            uint32_t width = 0, height = 0; // the client area
+            uint64_t parent = 0;            // a host's window to fill as its child (a native handle's number), or 0
+        };
+        // Opens the window (hidden until Show) on the calling thread; false with `error` when it cannot.
+        bool Open(const Options& options, Handler handler, std::string& error);
+        void Show();
+        // The calling (window) thread: delivers the waiting events; Wait sleeps until an event comes, Wake is called
+        // (from any thread), or `timeoutMs` passes (-1: no limit).
+        void Pump();
+        void Wait(int timeoutMs);
+        void Wake();
+        bool Hosted(); // a child of the parent given to Open
+        bool Focused();
+        void ClientSize(uint32_t& width, uint32_t& height);
+        // Borderless full screen on the window's monitor; windowed again restores its size and place.
+        void SetFullscreen(bool fullscreen);
+        bool Fullscreen();
+        // The mouse kept inside the window and hidden, its motion coming as kMouseMotion; released on kBlur.
+        void CaptureMouse(bool capture);
+        bool MouseCaptured();
+        // The window's native handle (an HWND on Windows) for the GPU backend.
+        void* NativeHandle();
+        // A CPU frame (32-bit B8G8R8X8 rows `stride` bytes apart) scaled into the window keeping its aspect ratio,
+        // black around it.
+        void PresentPixels(const uint32_t* pixels, uint32_t width, uint32_t height, uint32_t stride);
+    }
 
     // ---- the network (IPv4, as the console's) ----
     //
