@@ -420,4 +420,48 @@ ir::Node* module_document32(Arena& arena, std::string_view module, const ct::Com
     return l2::module_node(arena, units);
 }
 
+std::string read_segments_where_used(std::string_view text) {
+    // `WORD unaff_DS = codebreaker_ds();` read once at the top: in real mode (Windows 1.x and 2.x) KERNEL moves the data segment while a call
+    // runs -- a heap that grows -- and puts the new one in DS, and in the DS each far frame saved, but not in a copy the function keeps; the
+    // original pushed DS where it made the far pointer (Windows 1.01 WRITE's CreateWindow, its class name in the moved segment). The
+    // segment is read where it is used, when nothing else is put in the copy and nothing takes its address.
+    std::string out(text);
+    for (const auto& [name, reader] : {std::pair<std::string_view, std::string_view>{"unaff_DS", "codebreaker_ds()"}, {"unaff_SS", "codebreaker_ss()"}}) {
+        const std::string tail = std::string(" ") + std::string(name) + " = " + std::string(reader) + ";";
+        const std::vector<std::string_view> lines = text::split(out, '\n');
+        std::optional<std::size_t> decl;
+        std::string type;
+        for (std::size_t i = 0; i < lines.size(); ++i) {
+            const std::string_view l = text::trim(lines[i]);
+            if (!l.ends_with(tail)) continue;
+            const std::string_view t = l.substr(0, l.size() - tail.size());
+            if (t.empty() || t.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789") != std::string_view::npos) continue;
+            decl = i;
+            type = std::string(t);
+            break;
+        }
+        if (!decl) continue;
+        bool kept = true;   // (another value put in it, or its address taken: left as it is)
+        for (std::size_t i = 0; i < lines.size() && kept; ++i) {
+            if (i == *decl) continue;
+            for (std::size_t at = lines[i].find(name); at != std::string_view::npos; at = lines[i].find(name, at + 1)) {
+                const std::string_view after = text::trim(lines[i].substr(at + name.size()));
+                const bool assigned = after.starts_with("=") && !after.starts_with("==");
+                const bool compound = after.size() > 1 && std::string_view("+-*/%&|^<>").find(after[0]) != std::string_view::npos && after[1] == '=' &&
+                                      !(after[0] == '<' || after[0] == '>');
+                const bool addressed = at > 0 && lines[i][at - 1] == '&' && (at < 2 || lines[i][at - 2] != '&');
+                if (assigned || compound || addressed || after.starts_with("++") || after.starts_with("--") ||
+                    (at >= 2 && (lines[i].substr(at - 2, 2) == "++" || lines[i].substr(at - 2, 2) == "--")))
+                    kept = false;
+            }
+        }
+        if (!kept) continue;
+        std::vector<std::string> rest;
+        for (std::size_t i = 0; i < lines.size(); ++i)
+            if (i != *decl) rest.emplace_back(lines[i]);
+        out = text::replace_identifiers(text::join(rest, "\n"), {{std::string(name), "((" + type + ")" + std::string(reader) + ")"}});
+    }
+    return out;
+}
+
 }  // namespace cb::build::module

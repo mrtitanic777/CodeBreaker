@@ -226,6 +226,9 @@ std::string name_function_pointer_stores(std::string_view text, const std::funct
 // current function's -- anchor "" -- or F's): that function's address, by its name.
 std::string name_segment_function_pointers(std::string_view text,
                                            const std::function<std::optional<std::string>(std::string_view anchor, std::uint64_t offset)>& lookup);
+// `WORD unaff_DS = codebreaker_ds();` (and SS) kept from the top of a function: read where it is used instead, as `((WORD)codebreaker_ds())`, unless
+// something else is put in it or its address is taken (real mode: the data segment moves while a call runs).
+std::string read_segments_where_used(std::string_view text);
 // The same where the selector is already written as the segment of a function (the decompiler does that for a loader fix-up):
 // `a = 0x1587; b = ((uint2)((uint4)(void __far *)&sub_10_009C >> 16));` -- the offset is then the offset of a function in sub_10_009C's segment, and is written
 // as that function's address. `lookup(anchor, offset)` gives the far function at that offset of the anchor's segment, or nothing.

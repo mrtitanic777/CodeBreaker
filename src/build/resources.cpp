@@ -21,6 +21,15 @@ namespace stdfs = std::filesystem;
 using Lines = std::vector<std::string>;
 using Ident = fr::Ident;
 
+// A device-independent bitmap: its header says its own size, 12 (OS/2's core header) or 40 to 124. Windows 1.x's bitmaps are its
+// device bitmaps (a type, the width, the height, bytes a row, planes, bits a pixel) and are no .bmp file.
+bool is_dib(ByteView data) {
+    if (data.size() < 4) return false;
+    const std::uint32_t size = static_cast<std::uint32_t>(data[0]) | static_cast<std::uint32_t>(data[1]) << 8 | static_cast<std::uint32_t>(data[2]) << 16 |
+                               static_cast<std::uint32_t>(data[3]) << 24;
+    return (size == 12 || (size >= 40 && size <= 124)) && data.size() >= size;
+}
+
 // The memory flags of a 16-bit resource: the bit, the word when it is set, the word when it is clear.
 struct MemoryFlag {
     std::uint16_t bit;
@@ -548,6 +557,8 @@ cb::Result<void> RcPlan::build() {
                 CB_TRY(raw(r, &How::fallback));
                 for (std::size_t m : members) CB_TRY(raw(found[m], &How::fallback));
             }
+        } else if (is_type(r, fr::kBitmap) && !is_dib(r.data)) {
+            CB_TRY(raw(r, &How::fallback));   // (Windows 1.x's own bitmap: no .bmp file says it -- its original bytes)
         } else if (is_type(r, fr::kBitmap)) {
             CB_TRY_ASSIGN(const std::string name, ident(r.name, mode_));
             emit({r.key()}, {std::format("{} BITMAP{} {}", name, memory(r.flags, mode_), payload(r, ".bmp", fr::bitmap_file(r.data)))},

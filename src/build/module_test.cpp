@@ -528,3 +528,17 @@ CB_TEST("build.module.loads_own_ds_before_says_the_caller_had_its_own_data_in_ds
     const std::vector<desc::Insn> other = desc::decode16(ByteView(Bytes{0xB8, 0x00, 0x00, 0xB8, 0x05, 0x00, 0x8E, 0xD8, 0xE8, 0x00, 0x00, 0xCB}), 0, false);
     CB_CHECK(!loads_own_ds_before(other, 4, {0}));
 });
+
+CB_TEST("build.module.read_segments_where_used_reads_ds_and_ss_at_each_use", [] {
+    // Windows 1.01 WRITE: the class name's segment for CreateWindow, after a call that may move the data segment
+    CB_CHECK_EQ(read_segments_where_used("{\n  int unaff_DS = codebreaker_ds();\n  f();\n  g(0x31a,unaff_DS);\n}"),
+                "{\n  f();\n  g(0x31a,((int)codebreaker_ds()));\n}");
+    CB_CHECK_EQ(read_segments_where_used("{\n  WORD unaff_SS = codebreaker_ss();\n  h(MK_FP(unaff_SS, 4));\n}"),
+                "{\n  h(MK_FP(((WORD)codebreaker_ss()), 4));\n}");
+    // another value put in it, or its address taken: as it was
+    for (const std::string same : {std::string("{\n  int unaff_DS = codebreaker_ds();\n  unaff_DS = 0;\n  g(unaff_DS);\n}"),
+                                   std::string("{\n  int unaff_DS = codebreaker_ds();\n  p(&unaff_DS);\n}"),
+                                   std::string("{\n  int unaff_DS = codebreaker_ds();\n  unaff_DS += 2;\n}")})
+        CB_CHECK_EQ(read_segments_where_used(same), same);
+    CB_CHECK_EQ(read_segments_where_used("{\n  int x = unaff_DS == 3;\n}"), "{\n  int x = unaff_DS == 3;\n}");
+});

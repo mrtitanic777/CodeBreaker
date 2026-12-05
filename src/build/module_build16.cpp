@@ -274,6 +274,7 @@ void compile_functions(Ctx16& c) {
             }
             return std::nullopt;
         });
+        if (real_mode_loader) c.texts[name] = read_segments_where_used(c.texts[name]);
         if (real_mode_loader && c.texts[name].find(" __export ") != std::string::npos) {
             const auto own = std::find_if(c.at.begin(), c.at.end(), [&](const auto& kv) { return kv.second == name; });
             if (own != c.at.end() && !exported.contains(own->first)) {

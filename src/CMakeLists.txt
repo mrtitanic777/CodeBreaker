@@ -413,6 +413,17 @@ if(WIN32)
   target_link_libraries(cb_x86cc PRIVATE cb_wcc_i86 cb_wcc_386)
 endif()
 target_link_libraries(cb_build PUBLIC cb_x86cc)
+# (what the compilers are made of, for the keys of cached compiles: build/x86cc/identity.cmake)
+file(GLOB_RECURSE CB_X86CC_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/build/x86cc/*")
+set(CB_X86CC_IDENTITY_DIR "${CMAKE_BINARY_DIR}/generated/x86cc")
+add_custom_command(OUTPUT "${CB_X86CC_IDENTITY_DIR}/identity.stamp" BYPRODUCTS "${CB_X86CC_IDENTITY_DIR}/x86cc_identity.hpp"
+  COMMAND "${CMAKE_COMMAND}" "-DROOT=${CMAKE_CURRENT_LIST_DIR}/build/x86cc" "-DOUT=${CB_X86CC_IDENTITY_DIR}/x86cc_identity.hpp"
+          -P "${CMAKE_CURRENT_LIST_DIR}/build/x86cc/identity.cmake"
+  COMMAND "${CMAKE_COMMAND}" -E touch "${CB_X86CC_IDENTITY_DIR}/identity.stamp"
+  DEPENDS ${CB_X86CC_FILES} VERBATIM)
+add_custom_target(cb_x86cc_identity DEPENDS "${CB_X86CC_IDENTITY_DIR}/identity.stamp")
+add_dependencies(cb_x86cc cb_x86cc_identity)
+target_include_directories(cb_x86cc PRIVATE "${CB_X86CC_IDENTITY_DIR}")
 # The proof of both tools against the captured runs (build/replay): a library of its own that only cb_tests and the replay programs
 # link (x86cc_replay / x86link_replay <corpus> <scratch> <watcom rel folder>), so codebreaker.exe does not carry it.
 add_library(cb_build_replay STATIC build/replay/replay_case.cpp build/replay/x86cc_replay.cpp build/replay/x86link_replay.cpp)

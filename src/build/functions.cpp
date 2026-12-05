@@ -1,4 +1,5 @@
 #include "build/functions.hpp"
+#include "build/x86cc/x86cc.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -596,6 +597,13 @@ std::string FunctionBuilder::tool_inputs(const Compiler& cc, std::string_view op
     };
     h.update(as_bytes("exe"));
     add_file(cc.exe);
+    // (and, where process::run gives wcc / wcc386 to the compilers built into this program, what those are made of: an edit to them
+    // makes every object again, as a new wcc.exe would)
+    if (const std::string stem = text::lower(fs::to_text(cc.exe.stem())); x86cc::available() && env::get("CB_WCC").value_or("") != "exe" &&
+                                                                         (stem == "wcc" || stem == "wcc386")) {
+        h.update(as_bytes("x86cc"));
+        h.update(as_bytes(x86cc::identity()));
+    }
     for (std::string_view folder_text_part : text::split(include, ';')) {
         if (folder_text_part.empty()) continue;
         const stdfs::path folder = fs::from_text(folder_text_part);
