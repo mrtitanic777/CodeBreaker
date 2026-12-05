@@ -101,7 +101,7 @@ std::string lower_first_character(const std::string& text) {
     if (first < 0x80) {
         if (first >= u'A' && first <= u'Z') result[0] = static_cast<char16_t>(first + (u'a' - u'A'));
     } else {
-        result[0] = static_cast<char16_t>(std::towlower(static_cast<wint_t>(first)));
+        result[0] = util::to_lower_invariant(first);
     }
     return util::utf8(result);
 }

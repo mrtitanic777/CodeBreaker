@@ -56,6 +56,7 @@ Bytes py_slice(const Bytes &b, int64_t start, int64_t stop);    // b[start:stop]
 
 // ---- paths and files (fs.cc) --------------------------------------------------------------------
 std::wstring abspath(const std::wstring &p);       // os.path.abspath
+wchar_t simple_lower(wchar_t c);                   // one character in lower case, the same on every system
 std::wstring normcase(const std::wstring &p);      // os.path.normcase
 std::wstring pkey(const std::wstring &p);          // MemFS.key: normcase(abspath(p))
 std::wstring path_join(const std::wstring &a, const std::vector<std::wstring> &parts);   // os.path.join

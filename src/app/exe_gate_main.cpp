@@ -570,7 +570,7 @@ int main(int argc, char** argv) {
         if (!env.repo.has_filename()) env.repo = env.repo.parent_path();
         env.cases = cases ? *cases : env.repo / "tests" / "exe_gate" / "cases.txt";
         env.golden = golden ? *golden : env.repo / "tests" / "exe_gate" / "golden";
-        env.scratch = env.repo / "work" / "exe_gate" / ("run-" + std::to_string(_getpid()));   // one gate at a time per process
+        env.scratch = env.repo / "work" / "exe_gate" / ("run-" + std::to_string(fs::process_id()));   // one gate at a time per process
         if (exe) env.exe = *exe;
         else {
             const stdfs::path rel = stdfs::path("build") / "codebreaker.exe";

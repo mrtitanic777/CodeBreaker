@@ -27,6 +27,11 @@ struct Verdict {
 // `x86`: the program is 32-bit (Visual C++ is run for that target). `c_language`: the text is C (the companion unit), read as C.
 Verdict check(std::string_view text, bool x86, const std::filesystem::path& work, bool c_language = false);
 
+// What reads the program, as text to key a kept verdict on: the compiler's kind, where it is and its version (for Visual C++ the newest
+// toolset of that Visual Studio, so 2022 and 18 differ, and a toolset update does too). "none" when no compiler is found. The same
+// program is judged differently by different compilers: a verdict kept for one is not the verdict of another.
+std::string compiler_identity(bool x86);
+
 // The same for a big program, read in parts: the text's first `header_lines` lines (what every function needs: the classes, the prototypes) and then,
 // each in a translation unit of its own, the lines `first..last` (1-based, inclusive) of one part. A compiler stops after a hundred errors in a unit, and
 // the parts are read side by side. `error_lines` are lines of the whole text; an error in the header is the header's own line.

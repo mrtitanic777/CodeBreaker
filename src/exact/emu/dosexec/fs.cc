@@ -50,6 +50,26 @@ static std::wstring wide(const std::string &s) {
 static std::filesystem::path host(const std::wstring &p) { return std::filesystem::path(utf8(p)); }
 #endif
 
+// One character in lower case as .NET's ToLowerInvariant and Windows' invariant locale make it for the scripts a DOS name can
+// hold (ASCII, Latin-1, Latin Extended-A, Greek, Cyrillic): the same on every system, where towlower follows the C library's
+// locale. Any other character is left as it is.
+wchar_t simple_lower(wchar_t c) {
+    const uint32_t u = uint32_t(c);
+    if (u < 0x80) return (u >= 'A' && u <= 'Z') ? wchar_t(u + 32) : c;
+    if (u >= 0xC0 && u <= 0xDE && u != 0xD7) return wchar_t(u + 32);
+    if (u >= 0x100 && u <= 0x137 && u != 0x130 && u != 0x131) return (u & 1) == 0 ? wchar_t(u + 1) : c;
+    if (u >= 0x139 && u <= 0x148) return (u & 1) == 1 ? wchar_t(u + 1) : c;
+    if (u >= 0x14A && u <= 0x177) return (u & 1) == 0 ? wchar_t(u + 1) : c;
+    if (u == 0x178) return wchar_t(0xFF);
+    if (u >= 0x179 && u <= 0x17E) return (u & 1) == 1 ? wchar_t(u + 1) : c;
+    if (u == 0x386) return wchar_t(0x3AC);
+    if (u >= 0x388 && u <= 0x38A) return wchar_t(u + 37);
+    if (u >= 0x391 && u <= 0x3AB && u != 0x3A2) return wchar_t(u + 32);
+    if (u >= 0x410 && u <= 0x42F) return wchar_t(u + 32);
+    if (u >= 0x400 && u <= 0x40F) return wchar_t(u + 80);
+    return c;
+}
+
 // ---- os.path ------------------------------------------------------------------------------------
 #ifdef _WIN32
 std::wstring abspath(const std::wstring &p) {
@@ -65,17 +85,10 @@ std::wstring abspath(const std::wstring &p) {
 }
 
 std::wstring normcase(const std::wstring &p) {
+    // (the case mapping is the same on every system: simple_lower, not the host's LCMapStringEx or towlower)
     std::wstring s = p;
-    for (auto &c : s)
-        if (c == L'/') c = L'\\';
-    if (s.empty())
-        return s;
-    int n = LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, s.c_str(), int(s.size()), nullptr, 0, nullptr, nullptr, 0);
-    if (n <= 0)
-        return s;
-    std::wstring o(size_t(n), L'\0');
-    LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, s.c_str(), int(s.size()), &o[0], n, nullptr, nullptr, 0);
-    return o;
+    for (auto &c : s) c = c == L'/' ? L'\\' : simple_lower(c);
+    return s;
 }
 #else
 std::wstring abspath(const std::wstring &p) {
@@ -92,7 +105,7 @@ std::wstring normcase(const std::wstring &p) {
     std::wstring s = p;
     for (auto &c : s) {
         if (c == L'/') c = L'\\';
-        else c = wchar_t(std::towlower(wint_t(c)));
+        else c = simple_lower(c);
     }
     return s;
 }
@@ -136,10 +149,10 @@ static std::wstring existing_case(const std::wstring &folder, const std::wstring
     std::error_code ec;
     if (std::filesystem::exists(host(folder) / utf8(name), ec)) return name;
     std::wstring lower = name;
-    for (auto &c : lower) c = wchar_t(std::towlower(wint_t(c)));
+    for (auto &c : lower) c = simple_lower(c);
     for (std::filesystem::directory_iterator it(host(folder), ec), end; !ec && it != end; it.increment(ec)) {
         std::wstring entry = wide(it->path().filename().string()), entry_lower = entry;
-        for (auto &c : entry_lower) c = wchar_t(std::towlower(wint_t(c)));
+        for (auto &c : entry_lower) c = simple_lower(c);
         if (entry_lower == lower) return entry;
     }
     return name;

@@ -65,19 +65,42 @@ LONG WINAPI report_crash(EXCEPTION_POINTERS* e) {
     // the faulting thread's stack, from the exception's context
     CONTEXT context = *e->ContextRecord;
     std::fprintf(stderr, "called from\n");
-    for (int depth = 0; depth < 32 && context.Rip != 0; ++depth) {
+#if defined(_M_X64) || defined(__x86_64__) || defined(_M_ARM64) || defined(__aarch64__)
+    // x64 and ARM64 describe every frame in the image's unwind tables
+#if defined(_M_X64) || defined(__x86_64__)
+    DWORD64& pc = context.Rip;
+    DWORD64& sp = context.Rsp;
+#else
+    DWORD64& pc = context.Pc;
+    DWORD64& sp = context.Sp;
+#endif
+    for (int depth = 0; depth < 32 && pc != 0; ++depth) {
         DWORD64 image_base = 0;
-        PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(context.Rip, &image_base, nullptr);
+        PRUNTIME_FUNCTION f = RtlLookupFunctionEntry(pc, &image_base, nullptr);
         if (f == nullptr) {   // (a leaf: its return address is on top of the stack)
-            context.Rip = *reinterpret_cast<DWORD64*>(context.Rsp);
-            context.Rsp += 8;
+            pc = *reinterpret_cast<DWORD64*>(sp);
+            sp += 8;
         } else {
             void* handler_data = nullptr;
             DWORD64 frame = 0;
-            RtlVirtualUnwind(UNW_FLAG_NHANDLER, image_base, context.Rip, f, &context, &handler_data, &frame, nullptr);
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, image_base, pc, f, &context, &handler_data, &frame, nullptr);
         }
-        if (context.Rip != 0) say_where(reinterpret_cast<const void*>(context.Rip));
+        if (pc != 0) say_where(reinterpret_cast<const void*>(pc));
     }
+#elif defined(_M_IX86) || defined(__i386__)
+    // x86 has no unwind tables: follow the chain of saved frame pointers (a frame is [saved ebp][return address])
+    auto frame = reinterpret_cast<const std::uintptr_t*>(static_cast<std::uintptr_t>(context.Ebp));
+    for (int depth = 0; depth < 32 && frame != nullptr; ++depth) {
+        const std::uintptr_t ret = frame[1];
+        if (ret == 0) break;
+        say_where(reinterpret_cast<const void*>(ret));
+        const auto next = reinterpret_cast<const std::uintptr_t*>(frame[0]);
+        if (next <= frame) break;   // the chain must climb
+        frame = next;
+    }
+#else
+    (void)context;   // an architecture whose frames this does not know: the faulting address above is all it says
+#endif
     std::fflush(stderr);
     return EXCEPTION_CONTINUE_SEARCH;
 }

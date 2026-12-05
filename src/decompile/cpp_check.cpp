@@ -61,7 +61,30 @@ std::optional<std::size_t> error_line(std::string_view line, bool msvc) {
     return text::parse_int<std::size_t>(head.substr(c1 + 1), 10);
 }
 
+// The newest toolset folder name under <Visual Studio>/VC/Tools/MSVC ("14.44.35207"), or "".
+std::string newest_toolset(const stdfs::path& vcvars_bat) {
+    std::error_code ec;
+    const stdfs::path root = vcvars_bat.parent_path().parent_path().parent_path() / "Tools" / "MSVC";   // <VS>/VC/Auxiliary/Build/vcvars64.bat
+    std::string newest;
+    for (stdfs::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+        const std::string name = fs::to_text(it->path().filename());
+        if (name > newest) newest = name;
+    }
+    return newest;
+}
+
 }  // namespace
+
+std::string compiler_identity(bool x86) {
+    if (const auto vc = vcvars(x86)) return "msvc|" + fs::to_text(*vc) + "|" + newest_toolset(*vc);
+    if (const auto cl = clang(); cl && !x86) {
+        std::error_code ec;
+        const auto size = stdfs::file_size(*cl, ec);
+        const auto time = stdfs::last_write_time(*cl, ec).time_since_epoch().count();
+        return "clang|" + fs::to_text(*cl) + "|" + std::to_string(ec ? 0 : size) + "|" + std::to_string(ec ? 0 : static_cast<long long>(time));
+    }
+    return "none";
+}
 
 Verdict check(std::string_view text, bool x86, const stdfs::path& work, bool c_language) { return check_parts(text, 0, {}, x86, work, c_language); }
 

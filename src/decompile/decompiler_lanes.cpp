@@ -295,7 +295,9 @@ NativeText lanes_native_text(translate::ir::Node* unit, bool x86, const std::fil
     if (check_on) {
         std::uint64_t h = 1469598103934665603ull;
         for (const char c : out.text) h = (h ^ static_cast<unsigned char>(c)) * 1099511628211ull;
-        key = std::format("{:016x}-{}-{}-v2", h, out.text.size(), x86 ? "x86" : "x64");
+        std::uint64_t compiler_hash = 1469598103934665603ull;   // (and the compiler that reads it: another Visual Studio or clang judges the same text differently)
+        for (const char c : cpp_check::compiler_identity(x86)) compiler_hash = (compiler_hash ^ static_cast<unsigned char>(c)) * 1099511628211ull;
+        key = std::format("{:016x}-{}-{}-{:08x}-v3", h, out.text.size(), x86 ? "x86" : "x64", static_cast<std::uint32_t>(compiler_hash ^ (compiler_hash >> 32)));
         const std::filesystem::path cached = work / ("tiers-" + key + ".txt");
         if (std::filesystem::exists(cached) && !fs::get_env("CB_CPP_CHECK_KEEP")) {   // (a study of the reasons reads the program again)
             const std::string listed = fs::read_text(cached);

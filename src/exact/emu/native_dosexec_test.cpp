@@ -2,6 +2,13 @@
 
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include <string>
+
+// (dosexec.h pulls in Unicorn's headers, which do not compile warning-free: the two functions are declared as it does)
+namespace cbd {
+wchar_t simple_lower(wchar_t c);
+std::wstring normcase(const std::wstring &p);
+}  // namespace cbd
 
 namespace {
 
@@ -95,4 +102,15 @@ CB_TEST("exact.emu.native_dosexec.the_real_executive_starts", [] {
     const nd::Opened opened = nd::open(nd::locate(config::current()));
     CB_CHECK(opened.usable());
     CB_CHECK(opened.why.empty());
+});
+
+// A MemFS key is the same text on every system: the case mapping is the table's, not the host's locale's.
+CB_TEST("exact.emu.native_dosexec.path_keys_fold_case_the_same_everywhere", [] {
+    CB_CHECK(cbd::normcase(L"C:/Dir/FILE.TXT") == L"c:\\dir\\file.txt");
+    CB_CHECK(cbd::simple_lower(L'\u00C9') == L'\u00E9');   // E acute
+    CB_CHECK(cbd::simple_lower(L'\u00D7') == L'\u00D7');   // the multiplication sign has no lower case
+    CB_CHECK(cbd::simple_lower(L'\u0416') == L'\u0436');   // Zhe
+    CB_CHECK(cbd::simple_lower(L'\u03A3') == L'\u03C3');   // Sigma
+    CB_CHECK(cbd::simple_lower(L'\u0100') == L'\u0101');
+    CB_CHECK(cbd::simple_lower(L'\u0101') == L'\u0101');
 });
