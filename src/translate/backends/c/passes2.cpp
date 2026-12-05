@@ -964,7 +964,9 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
             const std::string& other = by_off[atb];
             D* od = dfind(other);
             int64_t osize = od ? od->size : 0;
-            if (!(osize == d.size && std::find(run.begin(), run.end(), other) == run.end() && od && od->typ == d.typ && !lv.addressed(other))) break;
+            // (any type of the same width: Windows 1.01 CALC's first triangle for Polygon is a WORD and five ints -- kept apart, the compiler laid
+            // them out where it liked and Polygon read three points of other things)
+            if (!(osize == d.size && std::find(run.begin(), run.end(), other) == run.end() && od && !od->is_array && !lv.addressed(other))) break;
             run.push_back(other);
             atb -= d.size;
         }
@@ -973,9 +975,12 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
         std::string t = d.typ.empty() ? "int2" : d.typ;
         replace(d.line, "  " + t + " " + arr + " [" + std::to_string(run.size()) + "];");
         for (size_t k = 0; k < run.size(); k++) {
-            if (k) replace(dfind(run[k])->line, "");
+            const D* rd = dfind(run[k]);
+            const std::string own = rd->typ.empty() ? "int2" : rd->typ;
+            if (k) replace(rd->line, "");
             int kk = (int)k;
-            lv.rename(run[k], [arr, kk]() { return local_text(arr) + "[" + std::to_string(kk) + "]"; });
+            if (own == t) lv.rename(run[k], [arr, kk]() { return local_text(arr) + "[" + std::to_string(kk) + "]"; });
+            else lv.rename(run[k], [arr, kk, own]() { return "(*(" + pops(own + " *") + ")&" + local_text(arr) + "[" + std::to_string(kk) + "])"; });
             dpop(run[k]);
         }
         dset(arr, {d.off, d.size * (int64_t)run.size(), true, "  " + t + " " + arr + " [" + std::to_string(run.size()) + "];", d.typ});
