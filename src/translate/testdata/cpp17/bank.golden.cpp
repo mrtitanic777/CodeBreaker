@@ -121,7 +121,7 @@ int64_t Bank::simulate(int32_t seed) {
 	auto s = jrt::make<Bank_Savings>(jrt::concat(jrt::lit(u"s"), seed), (int64_t)(2000), 15);
 	int64_t failures = (int64_t)(0);
 	for (int32_t i = 0; i < 25; i++) {
-		x = (x * 6364136223846793005LL + 1442695040888963407LL);
+		x = (x * INT64_C(6364136223846793005) + INT64_C(1442695040888963407));
 		int64_t amt = (jrt::ushr(x, 33)) % 700;
 		try {
 			try {

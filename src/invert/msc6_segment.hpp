@@ -1,4 +1,4 @@
-// invert/msc6_segment.hpp -- what is read of a Microsoft C 6.0a code segment beside its single functions (cb/invert/msc6.hpp):
+// invert/msc6_segment.hpp -- what is read of a Microsoft C 6.0a code segment beside its single functions (invert/msc6.hpp):
 //
 //     infer_signatures   the parameters of a segment's internal functions, from how they are called: each callee's `retf N` (the exact parameter
 //                        bytes), the parameters its body loads far or as a long, and the far pointers pushed (a segment word, then an offset) at

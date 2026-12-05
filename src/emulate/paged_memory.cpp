@@ -5,13 +5,40 @@
 
 namespace cb::emulate::paged_memory {
 
-Memory::Memory(Regions regions) : regions_(std::move(regions)) {}
+Memory::Memory(Regions regions) : regions_(std::move(regions)) {
+    if (!regions_ || regions_->size() < 2) return;
+    sorted_.reserve(regions_->size());
+    for (std::uint32_t i = 0; i < regions_->size(); ++i)
+        if (!(*regions_)[i].bytes.empty()) sorted_.push_back(i);
+    std::ranges::sort(sorted_, {}, [&](std::uint32_t i) { return (*regions_)[i].address; });
+    for (std::size_t i = 1; i < sorted_.size(); ++i) {
+        const Region& before = (*regions_)[sorted_[i - 1]];
+        if (std::uint64_t{before.address} + before.bytes.size() > (*regions_)[sorted_[i]].address) {   // (overlapping: which one wins is the first listed)
+            sorted_.clear();
+            return;
+        }
+    }
+}
+
+const Region* Memory::find_region(std::uint32_t address) const {
+    if (!regions_) return nullptr;
+    const auto holds = [&](const Region& r) { return address >= r.address && address - r.address < r.bytes.size(); };
+    if (last_ != nullptr && holds(*last_)) return last_;
+    if (sorted_.empty()) {
+        for (const Region& r : *regions_)
+            if (holds(r)) return last_ = &r;
+        return nullptr;
+    }
+    // the last region starting at or before the address
+    const auto after = std::ranges::upper_bound(sorted_, address, {}, [&](std::uint32_t i) { return (*regions_)[i].address; });
+    if (after == sorted_.begin()) return nullptr;
+    const Region& r = (*regions_)[*(after - 1)];
+    return holds(r) ? (last_ = &r) : nullptr;
+}
 
 std::uint8_t Memory::base_byte(std::uint32_t address) const {
-    if (!regions_) return 0;
-    for (const Region& r : *regions_)
-        if (address >= r.address && address - r.address < r.bytes.size()) return r.bytes[address - r.address];
-    return 0;
+    const Region* r = find_region(address);
+    return r != nullptr ? r->bytes[address - r->address] : 0;
 }
 
 std::uint8_t Memory::byte(std::uint32_t address) const {
@@ -44,11 +71,10 @@ std::uint64_t Memory::read(std::uint32_t address, unsigned size) const {
 
 void Memory::read_block(std::uint32_t address, std::uint8_t* out, std::size_t size) const {
     if (regions_ && address % kPageSize + size <= kPageSize && !pages_.contains(address / kPageSize)) {   // (inside one page nothing wrote to: a loaded region's bytes)
-        for (const Region& r : *regions_)
-            if (address >= r.address && address - r.address + size <= r.bytes.size()) {
-                std::copy_n(r.bytes.begin() + (address - r.address), size, out);
-                return;
-            }
+        if (const Region* r = find_region(address); r != nullptr && address - r->address + size <= r->bytes.size()) {
+            std::copy_n(r->bytes.begin() + (address - r->address), size, out);
+            return;
+        }
     }
     for (std::size_t i = 0; i < size; ++i) out[i] = byte(address + static_cast<std::uint32_t>(i));
 }
@@ -59,10 +85,7 @@ void Memory::write(std::uint32_t address, unsigned size, std::uint64_t value) {
 
 bool Memory::covers(std::uint32_t address) const {
     if (pages_.contains(address / kPageSize)) return true;
-    if (!regions_) return false;
-    for (const Region& r : *regions_)
-        if (address >= r.address && address - r.address < r.bytes.size()) return true;
-    return false;
+    return find_region(address) != nullptr;
 }
 
 std::vector<std::pair<std::uint32_t, std::uint8_t>> Memory::changes(std::size_t limit) const {

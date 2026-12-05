@@ -14,6 +14,7 @@
 #include "core/log.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 #include "dotnet/decompiler/ilspycmd/ilspycmd_program.hpp"
 #include "formats/media.hpp"
 #include "formats/pe.hpp"
@@ -32,22 +33,7 @@ std::map<std::string, std::string> jr_dotnet_env() { return {{"DOTNET_ROLL_FORWA
 std::string jr_text(const Bytes& b) { return std::string(b.begin(), b.end()); }
 
 // A program found on PATH (with each of PATHEXT's extensions), as `which` finds it.
-std::optional<stdfs::path> jr_which(std::string_view name) {
-    const std::optional<std::string> path_var = fs::get_env("PATH");
-    if (!path_var) return std::nullopt;
-    const std::string pathext = text::lower(fs::get_env("PATHEXT").value_or(".COM;.EXE;.BAT;.CMD"));
-    std::vector<std::string_view> exts = text::split(pathext, ';');
-    exts.insert(exts.begin(), std::string_view());   // as given
-    for (const std::string_view dir : text::split(*path_var, ';')) {
-        if (dir.empty()) continue;
-        for (const std::string_view ext : exts) {
-            std::error_code ec;
-            const stdfs::path candidate = stdfs::path(std::string(dir)) / (std::string(name) + std::string(ext));
-            if (stdfs::is_regular_file(candidate, ec)) return candidate;
-        }
-    }
-    return std::nullopt;
-}
+std::optional<stdfs::path> jr_which(std::string_view name) { return fs::which(name); }
 
 bool jr_is_file(const stdfs::path& p) {
     std::error_code ec;

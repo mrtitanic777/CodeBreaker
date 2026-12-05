@@ -1,4 +1,4 @@
-// Tests of cb/base/tidy_state_command: `codebreaker tidy-state` over a state folder with stale parts and a cache the earlier implementation
+// Tests of base/tidy_state_command: `codebreaker tidy-state` over a state folder with stale parts and a cache the earlier implementation
 // (and ours) filled.
 #include "base/tidy_state_command.hpp"
 

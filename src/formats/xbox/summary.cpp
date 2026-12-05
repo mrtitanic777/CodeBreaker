@@ -99,7 +99,7 @@ SummaryFacts summary_xpr(ByteView file) {
     return out;
 }
 
-// An XACT wave bank's header facts. (The header is formats/xwb.hpp's; the full reader is cb/xna/xact.hpp.)
+// An XACT wave bank's header facts. (The header is formats/xwb.hpp's; the full reader is xna/xact.hpp.)
 SummaryFacts summary_wave_bank(ByteView file) {
     const xwb::Header h = xwb::read_header(file);
     return {{"version", std::to_string(h.version)}, {"byte order", h.big_endian ? "big" : "little"}, {"entries", std::to_string(h.entry_count)}, {"bank_name", h.name}};

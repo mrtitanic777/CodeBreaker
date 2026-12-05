@@ -1,4 +1,4 @@
-// Tests of the `origin` command (cb/analyze/origin.hpp's `command`) against the recorded output for the same files
+// Tests of the `origin` command (analyze/origin.hpp's `command`) against the recorded output for the same files
 // (testdata/commands/*.txt).
 #include <filesystem>
 #include <string>

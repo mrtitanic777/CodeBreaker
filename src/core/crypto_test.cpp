@@ -48,3 +48,31 @@ CB_TEST("core.crypto.crc32_adler32", [] {
     CB_CHECK_EQ(adler32(ByteView{}), 1u);
     CB_CHECK_EQ(adler32(text.subspan(5), adler32(text.first(5))), adler32(text));
 });
+
+CB_TEST("core.crypto.hmac_sha1_rfc2202", [] {
+    const auto mac = [](ByteView key, std::string_view data) { return to_hex(hmac_sha1(key, as_bytes(data))); };
+    CB_CHECK_EQ(mac(Bytes(20, 0x0b), "Hi There"), "b617318655057264e28bc0b6fb378c8ef146be00");                 // test case 1
+    CB_CHECK_EQ(mac(as_bytes("Jefe"), "what do ya want for nothing?"), "effcdf6ae5eb2fa2d27416d5f184df9c259a7c79");   // 2
+    CB_CHECK_EQ(mac(Bytes(80, 0xaa), "Test Using Larger Than Block-Size Key - Hash Key First"),
+                "aa4ae5e15272d00e95705637ce8a3b55ed402112");                                                    // 6: a key over one block
+    // the message may come in parts; MD5 is the same construction (RFC 2202 case 2)
+    const ByteView halves[] = {as_bytes("what do ya "), as_bytes("want for nothing?")};
+    CB_CHECK_EQ(to_hex(hmac(Hasher::Algorithm::Sha1, as_bytes("Jefe"), halves)), "effcdf6ae5eb2fa2d27416d5f184df9c259a7c79");
+    CB_CHECK_EQ(to_hex(hmac(Hasher::Algorithm::Md5, as_bytes("Jefe"), std::span<const ByteView>(halves))),
+                "750c783e6ab0b503eaa86e310a5db738");
+});
+
+CB_TEST("core.crypto.rc4_known_answers", [] {
+    CB_CHECK_EQ(to_hex(rc4(as_bytes("Key"), as_bytes("Plaintext"))), "bbf316e8d940af0ad3");
+    CB_CHECK_EQ(to_hex(rc4(as_bytes("Wiki"), as_bytes("pedia"))), "1021bf0420");
+    CB_CHECK_EQ(to_hex(rc4(as_bytes("Secret"), as_bytes("Attack at dawn"))), "45a01f645fc35b383552544b9bf5");
+    // one stream continues across calls, and applying it twice from a fresh start gives the input back
+    Rc4 in_pieces(as_bytes("Secret"));
+    Bytes data = to_bytes("Attack at dawn");
+    in_pieces.apply(ByteSpan(data).first(6));
+    in_pieces.apply(ByteSpan(data).subspan(6));
+    CB_CHECK_EQ(to_hex(data), "45a01f645fc35b383552544b9bf5");
+    CB_CHECK(Rc4(as_bytes("Secret")).process(data) == to_bytes("Attack at dawn"));
+    CB_CHECK_THROWS_AS(UsageError, (void)Rc4(ByteView{}));
+    CB_CHECK_THROWS_AS(UsageError, (void)Rc4(Bytes(257, 1)));
+});

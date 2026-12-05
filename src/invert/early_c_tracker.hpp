@@ -1,8 +1,8 @@
 // invert/early_c_tracker.hpp -- the register-value tracker of the Microsoft C 2.03 / 3.00 model: what each register holds, as the C expression
-// that computes it, while the walker steps through a function's instructions (cb/invert/early_c_walk.cpp) and the compiler's idioms (calls,
+// that computes it, while the walker steps through a function's instructions (invert/early_c_walk.cpp) and the compiler's idioms (calls,
 // 8087 sequences, longs, byte registers, structure copies, carries) are read off them (early_c_tracker.cpp).
 //
-// Internal to the early_c model: callers use cb/invert/early_c.hpp.
+// Internal to the early_c model: callers use invert/early_c.hpp.
 #pragma once
 
 #include <climits>

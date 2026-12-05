@@ -8,6 +8,7 @@
 
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "core/tools.hpp"
 #include "java/production.hpp"
 
 namespace {
@@ -22,8 +23,7 @@ bool jct_machine_has_the_tools(const jc::Environment& e) {
     if (!java) return false;
     std::error_code ec;
     const bool javac = stdfs::is_regular_file(java->parent_path() / "javac.exe", ec);
-    const stdfs::path vs = R"(C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\Llvm\x64\bin\clang.exe)";
-    return javac && (stdfs::is_regular_file(vs, ec) || e.config.path("clang").has_value());
+    return javac && (cb::tools::visual_studio_llvm("clang").has_value() || e.config.path("clang").has_value());
 }
 
 }  // namespace

@@ -19,6 +19,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -35,6 +36,17 @@ using State = std::map<std::string, std::int64_t>;
 // lines of text (the hardware accesses in order).
 using Effect = std::variant<std::int64_t, std::string, Bytes, std::vector<std::string>>;
 using Effects = std::vector<Effect>;
+
+// A lane keeps at most kLogCap lines of what a run did (its hardware accesses, its BIOS calls, the memory it changed). A
+// run that did more ends that list with one of these lines instead of silently stopping: both sides' lists then end the
+// same way, and a match between them is only a match of the first kLogCap lines -- judge_function() says so, as the
+// limit "calls-capped" (accesses and calls) or "writes-capped" (memory changes), which makes the verdict weak.
+inline constexpr std::size_t kLogCap = 4000;
+inline constexpr std::string_view kCallsCappedLine = "[more calls and accesses than the 4000 kept]";
+inline constexpr std::string_view kWritesCappedLine = "[more memory changes than the 4000 kept]";
+
+// The weak limits (stored codes) an effects list owes to a capped log in it: none when no list ends in a capped line.
+std::vector<std::string> capped_limits(const Effects& effects);
 
 // The stated sentence of a verdict when the rebuilt program is the original.
 inline constexpr std::string_view kSameImage = "the cartridge built from this source is the original, byte for byte";
@@ -80,7 +92,8 @@ public:
                                                                         const Written& written) const;
 
     // One function: Equivalent when the whole program is the original; else the first state from which the two
-    // programs' runs differ says Divergent, and the reason names the first place that differs ("RAM-differs").
+    // programs' runs differ says Divergent, and the reason names the first place that differs ("RAM-differs"). An
+// Equivalent verdict whose runs hit the log cap (kLogCap) carries the limits capped_limits() names: it is weak.
     store::Judgement judge_function(bool same, const std::filesystem::path& original, const std::filesystem::path& rebuilt,
                              std::uint32_t entry) const;
 

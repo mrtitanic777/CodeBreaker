@@ -1,4 +1,4 @@
-// Tests of cb/invert/known_differences.hpp: each seeded pattern on the divergence lines it was written for and on
+// Tests of invert/known_differences.hpp: each seeded pattern on the divergence lines it was written for and on
 // near misses, the table's order, and recording a new pattern. The inputs follow the old harness's cases (reviewed one by one).
 //
 // cb::Regex's `$` is the end of the text only, so "len+1\n" is not a trailing-pad hit. A divergence line is one line,

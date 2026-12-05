@@ -1,4 +1,4 @@
-// Tests of the helpers and pipeline steps of cb/port/old_c_data (old_c_scan, joins_next, global_definitions,
+// Tests of the helpers and pipeline steps of port/old_c_data (old_c_scan, joins_next, global_definitions,
 // loose_calls, gather_notes, rename_pascal_calls, declared_return_types, add_missing_includes, allocator_block_sizes,
 // array_sizes_of, guard_headers). The expected values were checked by hand.
 #include "core/testing.hpp"

@@ -62,6 +62,46 @@ std::size_t IHash::operator()(std::string_view s) const {
     return h;
 }
 
+// ---- hexadecimal and printable text -------------------------------------------------------------------
+
+namespace {
+std::string hex_digits(std::uint64_t v, int width, const char* digits) {
+    char buf[16];
+    int n = 0;
+    do {
+        buf[n++] = digits[v & 15];
+        v >>= 4;
+    } while (v != 0);
+    std::string out;
+    const std::size_t pad = width > n ? static_cast<std::size_t>(width - n) : 0;
+    out.reserve(pad + static_cast<std::size_t>(n));
+    out.append(pad, '0');
+    while (n > 0) out.push_back(buf[--n]);
+    return out;
+}
+}  // namespace
+
+std::string hex(std::uint64_t v, int width) { return hex_digits(v, width, "0123456789abcdef"); }
+std::string hex_upper(std::uint64_t v, int width) { return hex_digits(v, width, "0123456789ABCDEF"); }
+
+std::string signed_hex(std::int64_t v) {
+    if (v >= 0) return hex(static_cast<std::uint64_t>(v));
+    return "-" + hex(0 - static_cast<std::uint64_t>(v));
+}
+
+bool all_printable(ByteView b) {
+    return std::all_of(b.begin(), b.end(), [](std::uint8_t c) { return is_printable(c); });
+}
+
+std::string printable(ByteView b, char replacement) {
+    std::string out;
+    out.reserve(b.size());
+    for (const std::uint8_t c : b) out.push_back(is_printable(c) ? static_cast<char>(c) : replacement);
+    return out;
+}
+
+std::string printable(std::string_view s, char replacement) { return printable(as_bytes(s), replacement); }
+
 // ---- trimming and splitting ---------------------------------------------------------------------------
 
 bool is_space(char c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
@@ -198,6 +238,26 @@ std::string sanitize_identifier(std::string_view s) {
 bool is_identifier(std::string_view s) {
     if (s.empty() || !(is_alpha_(s[0]) || s[0] == '_')) return false;
     return std::all_of(s.begin() + 1, s.end(), [](char c) { return is_alpha_(c) || is_digit_(c) || c == '_'; });
+}
+
+std::string replace_identifiers(std::string_view s, const std::map<std::string, std::string>& names) {
+    if (names.empty()) return std::string(s);
+    const auto word_char = [](char c) { return is_alpha_(c) || is_digit_(c) || c == '_'; };
+    std::string out;
+    out.reserve(s.size());
+    for (std::size_t i = 0; i < s.size();) {
+        if (!word_char(s[i])) {
+            out += s[i++];
+            continue;
+        }
+        std::size_t j = i;
+        while (j < s.size() && word_char(s[j])) ++j;
+        const std::string word(s.substr(i, j - i));
+        const auto found = names.find(word);
+        out += found != names.end() ? found->second : word;
+        i = j;
+    }
+    return out;
 }
 
 // ---- numbers ------------------------------------------------------------------------------------------

@@ -17,12 +17,40 @@ constexpr Run kRuns[] = {
 #include "dotnet/decompiler/util/char_categories.inc"
 };
 
+struct CaseMap {
+    std::uint16_t unit;
+    std::uint16_t upper;
+    std::uint16_t lower;
+};
+
+constexpr CaseMap kCases[] = {
+#include "dotnet/decompiler/util/char_case.inc"
+};
+
+// the case entry of a code unit, or null when neither mapping changes it
+const CaseMap* find_case(char16_t c) {
+    const auto unit = static_cast<std::uint16_t>(c);
+    const auto it = std::lower_bound(std::begin(kCases), std::end(kCases), unit,
+                                     [](const CaseMap& m, std::uint16_t v) { return m.unit < v; });
+    return it != std::end(kCases) && it->unit == unit ? it : nullptr;
+}
+
 }  // namespace
 
 UnicodeCategory get_unicode_category(char16_t c) {
     const auto it = std::upper_bound(std::begin(kRuns), std::end(kRuns), static_cast<std::uint16_t>(c),
                                      [](std::uint16_t v, const Run& r) { return v < r.first; });
     return static_cast<UnicodeCategory>(std::prev(it)->category);
+}
+
+char16_t to_upper_invariant(char16_t c) {
+    const CaseMap* m = find_case(c);
+    return m ? static_cast<char16_t>(m->upper) : c;
+}
+
+char16_t to_lower_invariant(char16_t c) {
+    const CaseMap* m = find_case(c);
+    return m ? static_cast<char16_t>(m->lower) : c;
 }
 
 bool is_letter(char16_t c) { return static_cast<int>(get_unicode_category(c)) <= static_cast<int>(UnicodeCategory::OtherLetter); }

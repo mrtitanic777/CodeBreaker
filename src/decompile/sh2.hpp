@@ -124,12 +124,12 @@ std::string text(const Insn& insn, const AddressLabels& labels = {});
 std::string_view register_name(unsigned number);
 std::optional<unsigned> register_number(std::string_view text);
 
-// A numeric expression as the assembler reads it. ParseError for a malformed one, z80::UnknownLabel for a label not in `labels`.
+// A numeric expression as the assembler reads it. ParseError for a malformed one, asm_expr::UnknownLabel for a label not in `labels`.
 std::int64_t value(std::string_view expr, const NameLabels& labels, std::uint32_t pc = 0);
 
 // The two bytes of one instruction line. `labels` resolves names; `pc` is where the instruction will be. ParseError for text that is not
 // an instruction or one whose operand is out of reach (a branch too far, a displacement that is not a multiple of the size or does not fit
-// its field); z80::UnknownLabel for a label that is not there.
+// its field); asm_expr::UnknownLabel for a label that is not there.
 Bytes assemble(std::string_view line, std::uint32_t pc = 0, const NameLabels& labels = {}, Variant variant = Variant::Sh2);
 
 }  // namespace cb::decompile::sh2

@@ -1,4 +1,4 @@
-// Tests of cb/emulate/driver: real Windows 95 VxDs (BIOS, SPLITTER, SRAMMTD) loaded into flat memory and run from every entry point with
+// Tests of emulate/driver: real Windows 95 VxDs (BIOS, SPLITTER, SRAMMTD) loaded into flat memory and run from every entry point with
 // several inputs, compared with the recorded results of the same runs (testdata/driver.golden.json); the image's layout and relocation; the resolver; the run record; errors.
 //
 // Note: the seven registers the

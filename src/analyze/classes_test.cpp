@@ -1,4 +1,4 @@
-// Tests of cb/analyze/classes.hpp on a small 32-bit module written byte by byte: three virtual tables (one named by run-time type information
+// Tests of analyze/classes.hpp on a small 32-bit module written byte by byte: three virtual tables (one named by run-time type information
 // with a base, one by an MFC class record, one that states nothing and is inferred to derive from the first), a message map found the way MFC
 // lays it out and tied to its class through a getter, a C++ try/catch table, a `__try` scope table, and the report made of them.
 //

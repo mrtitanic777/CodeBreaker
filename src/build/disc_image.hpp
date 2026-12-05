@@ -8,7 +8,7 @@
 // 3-character extension; if two names in one folder end up the same the write is refused and the clashes are listed (DiscError),
 // instead of producing an image with two files of one name.
 //
-// Reading an image back (and floppy and hard-disk images) is cb/formats/media.hpp; the --list and --extract forms of the command go
+// Reading an image back (and floppy and hard-disk images) is formats/media.hpp; the --list and --extract forms of the command go
 // there:
 //
 //     disc <folder> <out.iso> [--volume NAME] [--boot IMG]

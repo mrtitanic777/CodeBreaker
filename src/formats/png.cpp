@@ -12,6 +12,7 @@
 #include "core/crypto.hpp"
 #include "core/error.hpp"
 #include "formats/deflate.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats::png {
 
@@ -42,10 +43,6 @@ struct Header {
     // The bytes of one row of `pixels` pixels (without its filter byte).
     std::size_t stride(std::size_t pixels) const { return (pixels * bits_per_pixel() + 7) / 8; }
 };
-
-std::uint32_t be32(ByteView v, std::size_t at) {
-    return (std::uint32_t{v[at]} << 24) | (std::uint32_t{v[at + 1]} << 16) | (std::uint32_t{v[at + 2]} << 8) | v[at + 3];
-}
 
 void put_be32(Bytes& out, std::uint32_t v) {
     for (int shift = 24; shift >= 0; shift -= 8) out.push_back(static_cast<std::uint8_t>(v >> shift));
@@ -312,7 +309,6 @@ Image decode(ByteView png, Rules rules) {
     }
     return img;
 }
-
 
 namespace {
 

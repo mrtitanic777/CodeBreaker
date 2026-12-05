@@ -11,6 +11,7 @@
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "decompile/m68k.hpp"
+#include "decompile/asm_expr.hpp"
 
 namespace m = cb::decompile::m68k;
 using std::string;
@@ -128,7 +129,7 @@ string asm_result(const string& line, std::uint32_t pc, const cb::decompile::Nam
             for (std::uint8_t c : m::assemble(line, pc, labels)) h += std::format("{:02x}", c);
             return h;
         }();
-    } catch (const cb::decompile::z80::UnknownLabel&) {
+    } catch (const cb::decompile::asm_expr::UnknownLabel&) {
         return "E:KeyError";
     } catch (const cb::Error&) {
         return "E:ValueError";

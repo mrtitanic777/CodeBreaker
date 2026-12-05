@@ -1,4 +1,4 @@
-// Tests of cb/symbols/x86 on instructions written out as bytes (16-bit and 32-bit x86), with and without detail. The
+// Tests of symbols/x86 on instructions written out as bytes (16-bit and 32-bit x86), with and without detail. The
 // encodings are the manual's: the expected text is Capstone's, and the offsets are where the manual puts the
 // displacement and the immediate.
 #include "symbols/x86.hpp"

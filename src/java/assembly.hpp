@@ -27,7 +27,7 @@
 #include "java/projects/package.hpp"
 #include "java/runtime.hpp"
 #include "java/transpile.hpp"
-#include "translate/backends/cpp03.hpp"
+#include "java/cpp03/cpp03.hpp"
 #include "translate/ir.hpp"
 
 namespace cb::java::assembly {
@@ -61,7 +61,7 @@ private:
     runtime::Runtime runtime_;
     profiles::ProfileSet profiles_;
     projects::ProjectSet projects_;
-    translate::backends::cpp03::Translator translator_;
+    cpp03::Translator translator_;
 };
 
 }  // namespace cb::java::assembly

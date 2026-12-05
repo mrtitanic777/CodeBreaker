@@ -1,4 +1,4 @@
-// Tests of the Java front end (cb/java/frontend.hpp). The goldens are checked in:
+// Tests of the Java front end (java/frontend.hpp). The goldens are checked in:
 // testdata/frontend/golden/<unit>.treedump.json is javac's typed tree of the unit (TreeDump's JSON) and <unit>.l2.json the L2 document
 // the lowering's L2 document for it. Features.java (testdata/frontend/src) has one of each
 // construct the lowering handles (generics, an enum with a body, a record, lambdas, a method reference, an anonymous class, switch

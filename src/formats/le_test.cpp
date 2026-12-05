@@ -1,4 +1,4 @@
-// Tests of cb/formats/le.hpp on real Windows 95 VxDs (testdata/): SPLITTER.VXD (one object, one page), BIOS.VXD (four objects,
+// Tests of formats/le.hpp on real Windows 95 VxDs (testdata/): SPLITTER.VXD (one object, one page), BIOS.VXD (four objects,
 // 33 pages, a service table) and, when the Windows 95 corpus is present, VMM32.VXD (a W3 container). The W4 page compression is
 // tested on bytes of the real drivers.
 //

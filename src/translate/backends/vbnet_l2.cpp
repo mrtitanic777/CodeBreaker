@@ -27,7 +27,6 @@ struct Ex {
 };
 
 [[noreturn]] void decline(const std::string& why) { throw Decline(why); }
-std::string lower(const std::string& s) { return text::lower(s); }
 
 bool is_keyword(const std::string& n) {
     static const std::set<std::string> words = {
@@ -41,7 +40,7 @@ bool is_keyword(const std::string& n) {
         "public", "raiseevent", "readonly", "redim", "rem", "removehandler", "resume", "return", "sbyte", "select", "set", "shadows", "shared", "short", "single",
         "static", "step", "stop", "string", "structure", "sub", "synclock", "then", "throw", "to", "true", "try", "trycast", "typeof", "uinteger", "ulong", "ushort",
         "using", "variant", "wend", "when", "while", "widening", "with", "withevents", "writeonly", "xor"};
-    return words.contains(lower(n));
+    return words.contains(text::lower(n));
 }
 std::string ident(const std::string& n) { return is_keyword(n) ? "[" + n + "]" : n; }
 
@@ -141,10 +140,10 @@ private:
         classes_[k.qname] = k;
         for (const ir::Node* m : c.members) {
             if (const auto* inner = ir::get<ir::ClassDecl>(m)) gather(*inner, lang);
-            if (const auto* md = ir::get<ir::MethodDecl>(m)) member_names_.insert(lower(md->name.value_or(md->sym ? md->sym->name : "")));
-            if (const auto* p = ir::get<ir::Property>(m)) member_names_.insert(lower(p->sym->name));
+            if (const auto* md = ir::get<ir::MethodDecl>(m)) member_names_.insert(text::lower(md->name.value_or(md->sym ? md->sym->name : "")));
+            if (const auto* p = ir::get<ir::Property>(m)) member_names_.insert(text::lower(p->sym->name));
         }
-        member_names_.insert(lower(c.name.value_or(simple(k.qname))));
+        member_names_.insert(text::lower(c.name.value_or(simple(k.qname))));
     }
     static std::string simple(const std::string& q) {
         const std::size_t d = q.rfind('.');
@@ -229,7 +228,7 @@ private:
 
     // ---- names
     std::string local_name(const std::string& n) {
-        std::string base = member_names_.contains(lower(n)) || classes_.contains(n) ? n + "_" : n;
+        std::string base = member_names_.contains(text::lower(n)) || classes_.contains(n) ? n + "_" : n;
         return ident(base);
     }
     static std::string field_name(const std::string& n) { return "f_" + n; }

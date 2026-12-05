@@ -7,7 +7,7 @@ rem Builds inputs\Sample twice (Sample.dll: AnyCPU, PE32; Sample64.dll: x64, PE3
 rem System.Reflection.Metadata) writes golden\<input>.metadata.txt; the installed ilspycmd 11.0 writes golden\<input>.il.txt
 rem (`ilspycmd -il`); the oracle oracle\TypeSystemDump (ILSpy 11.0's own type system, from NuGet) writes
 rem golden\<input>.typesystem.txt; the oracle oracle\DecompilerDump (ILSpy 11.0's ILReader and later stages) writes
-rem golden\<input>.ilast.txt; the oracle oracle\NetText writes decompiler\util\char_categories.inc and golden\numbers.txt. The builds happen in
+rem golden\<input>.ilast.txt; the oracle oracle\NetText writes decompiler\util\char_categories.inc, char_case.inc and golden\numbers.txt. The builds happen in
 rem work\ilspy-port\testdata-build.
 setlocal
 set HERE=%~dp0
@@ -35,6 +35,7 @@ for %%f in (Sample Sample64) do ilspycmd -il "%HERE%inputs\%%f.dll" > "%HERE%gol
 rem (the categories of the runtime ilspycmd 11.0 runs on, .NET 10: which characters it escapes follows them)
 set DOTNET_ROLL_FORWARD=LatestMajor
 "%W%\nettext\out\NetText.exe" categories "%HERE%..\decompiler\util\char_categories.inc" || exit /b 1
+"%W%\nettext\out\NetText.exe" case "%HERE%..\decompiler\util\char_case.inc" || exit /b 1
 set DOTNET_ROLL_FORWARD=
 "%W%\nettext\out\NetText.exe" numbers "%HERE%golden\numbers.txt" || exit /b 1
 rmdir /s /q "%W%"

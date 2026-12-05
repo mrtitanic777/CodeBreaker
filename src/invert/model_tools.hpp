@@ -28,7 +28,7 @@ int early_c_round_trip(const command::Environment& environment);
 int early_c_frame_probe(const command::Environment& environment);
 int early_c_order_probe(const command::Environment& environment);
 
-// `codebreaker invert <module>`: the module pass (cb/invert/module_pass.hpp) over a 16-bit module, its summary printed. `args` as the command line.
+// `codebreaker invert <module>`: the module pass (invert/module_pass.hpp) over a 16-bit module, its summary printed. `args` as the command line.
 int module(const command::Environment& environment, std::span<const std::string> args);
 
 }  // namespace cb::invert::tools

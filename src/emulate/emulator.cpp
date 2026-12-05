@@ -1,6 +1,6 @@
 // emulate/emulator.cpp -- see emulator.hpp.
 //
-// The hooks are the recorder's (cb/emulate/native_trace over emulate/tracer); this module lays the machine out, writes the frame, starts
+// The hooks are the recorder's (emulate/native_trace over emulate/tracer); this module lays the machine out, writes the frame, starts
 // each run and reads the result.
 // cb-unity: alone
 #include "emulate/emulator.hpp"

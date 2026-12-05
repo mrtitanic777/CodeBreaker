@@ -229,7 +229,7 @@ inline std::vector<Case> run_target(const J& st, const std::string& profile_dir)
                 return J::array({crc(r), ks});
             });
             const std::vector<std::string> lines = split_lines(t), code = split_lines(base::ctext::blank(t));
-            const auto da = definitions_any(lines, code);
+            const auto da = definitions_any(code);
             cs.attempt("definitions_any", key, [&] {
                 J out = J::array();
                 for (const auto& d : da) out.push_back(J::array({d.name, d.first, d.open, d.last}));
@@ -280,7 +280,7 @@ inline std::vector<Case> run_target(const J& st, const std::string& profile_dir)
         }
         cs.attempt("members", J::array({jtarget}), [&] {
             J out = J::object();
-            for (const auto& kv : struct_members(texts)) out[kv.first] = kv.second;
+            for (const auto& kv : struct_members(std::vector<std::string_view>(texts.begin(), texts.end()))) out[kv.first] = kv.second;
             return out;
         });
         cs.attempt("layouts", J::array({jtarget}), [&] { return layouts_json(lay_out_structs(texts, 2, 2)); });

@@ -17,7 +17,7 @@ namespace {
 DecompileRequest retromcp_request(const std::filesystem::path& jar) {
     DecompileRequest req;
     req.sources.push_back(jar);
-    req.options = {{"nco", "1"}, {"rbr", "0"}, {"asc", "1"}, {"ovr", "0"}, {"dgs", "1"}, {"ind", "\t"}};
+    req.options = {{"nco", "1"}, {"rbr", "0"}, {"asc", "1"}, {"ovr", "0"}, {"dgs", "1"}, {"ind", "\t"}, {"nls", "0"}};   // (the goldens were written on Windows: CRLF)
     return req;
 }
 

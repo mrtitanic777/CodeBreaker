@@ -13,7 +13,7 @@
 
 namespace cb::formats::nids {
 
-// Written by CMake (embed_nids.cmake) into the build folder: one entry per config/nids/*.nids.
+// Written by CMake (embed.cmake) into the build folder: one entry per config/nids/*.nids.
 struct EmbeddedNids {
     const char* file;
     const char* text;

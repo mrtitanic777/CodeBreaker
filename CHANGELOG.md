@@ -5,6 +5,26 @@ release is made. Each entry lists what a user notices: new commands and lanes, f
 
 ## Unreleased
 
+### Changed
+
+- **Xbox 360: the full runtime ships in CodeBreaker** (`src/xbox360/runtime`): the kernel and XAM, Xenos on Direct3D 12, XMA
+  audio, input, storage, the system UI and the LIVE client (off unless a server is named; no server ships). Converted games
+  build against it with no setting; `xbox360_runtime` still names another. Its build needs no Python. NOTICE lists what it
+  carries.
+- **A recompiled Xbox 360 game is one real exe, and reads no XEX** (runtime contract version 3). `recompile-project` writes
+  each module's image into the project's source (its `module_info.cpp`: the fields, imports and exports as C++, the decoded
+  image and the header copy the game reads compiled in from `image.bin` and `header.bin`), so the exe carries the game and
+  `assets/` holds no XEX. `codebreaker x360-image <xex> <out.x3m>` writes a system module's data (xam.xex, huduiskin.xex) for
+  the runtime. Games converted before must be converted again.
+- **Xbox 360: the runtime contract has a version.** A runtime's `x360.cmake` may state `set(X360_CONTRACT <n>)`; one that states
+  none is version 1, as every runtime so far is. A converted game's `CMakeLists.txt`, and `recompile-project --build` and
+  `--check` before they start, stop with a clear message on a runtime for another version. The contract and the plan to ship a
+  full runtime are in [docs/xbox360/runtime.md](docs/xbox360/runtime.md).
+- **Xbox 360: a contract test with no game.** The tests write a small Xbox 360 title of their own, byte by byte (a
+  PowerPC program in an XEX: `formats/xex_test_image.hpp`), and the slow test
+  `recompile.x360.a_made_up_title_builds_and_runs_against_the_runtime` converts it, builds it against the runtime and runs it:
+  it calls its kernel import and returns 42. Ports themselves read no XEX; the made-up one is only the recompiler's input.
+
 ## 3.0.0 — 2026-11-28 (refreshed 2026-11-29 and 2026-11-30)
 
 A major release: existing commands write different output (the 16-bit C in the period's own spellings, a 32-bit

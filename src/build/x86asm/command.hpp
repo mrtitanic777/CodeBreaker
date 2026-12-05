@@ -1,7 +1,7 @@
 // build/x86asm/command.hpp -- `codebreaker nasm <NASM's arguments>`: x86asm run on real files, as nasm.exe was.
 //
-// To register it, add to the command table in cb/app/native_commands.cpp (register_native_commands), and "nasm" to its kNative
-// list:
+// It is registered in the command table in app/native_commands.cpp (register_native_commands), and "nasm" is in the catalog
+// (app/commands_catalog.inc):
 //
 //     table.set("nasm", [](std::span<const std::string> args) -> int { return build::x86asm::run_nasm_command(args); });
 //

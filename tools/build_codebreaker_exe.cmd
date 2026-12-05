@@ -16,7 +16,7 @@ set B=%ROOT%\build
 set JOBS=%CB_BUILD_JOBS%
 if "%JOBS%"=="" set JOBS=%NUMBER_OF_PROCESSORS%
 if not defined VCINSTALLDIR set "PATH=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer;%PATH%"
-if not defined VCINSTALLDIR call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat" >nul
+call "%~dp0vcvars.cmd" || exit /b 1
 if not exist "%B%\build.ninja" cmake -S "%ROOT%\src" -B "%B%" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl || exit /b 1
 cmake --build "%B%" --target codebreaker decompiler pcodecheck -j %JOBS% || exit /b 1
 echo built %B%\codebreaker.exe

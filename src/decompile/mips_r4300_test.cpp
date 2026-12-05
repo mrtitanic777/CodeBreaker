@@ -4,6 +4,7 @@
 // form, the refusals (the R3000A's GTE and RFE are not R4300 instructions, and the R4300's doubleword instructions are not the R3000A's), the
 // big-endian bytes, and the round trip (every word that decodes is written as text that assembles to that word).
 #include "decompile/mips.hpp"
+#include "decompile/asm_expr.hpp"
 
 #include <format>
 #include <string>
@@ -217,7 +218,7 @@ CB_TEST("decompile.mips_r4300.pseudo_instructions_and_pairs", [] {
     CB_CHECK_EQ(assembled("lwc1 $f4, %lo(msg)($a0)", kBase, labels), 0xC4843456u);
     CB_CHECK_EQ(assembled("b loop", kBase, labels), 0x1000FFFBu);
     CB_CHECK_EQ(assembled("jal loop", kBase, labels), 0x0C0003FCu);
-    CB_CHECK_THROWS_AS(cb::decompile::z80::UnknownLabel, m::assemble("jal missing", kBase, {}, kR4300));
+    CB_CHECK_THROWS_AS(cb::decompile::asm_expr::UnknownLabel, m::assemble("jal missing", kBase, {}, kR4300));
     CB_CHECK_THROWS_AS(cb::Error, m::assemble("ld $a0, 0x10000($a1)", kBase, {}, kR4300));   // an offset that does not fit
 });
 

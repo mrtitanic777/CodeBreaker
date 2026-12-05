@@ -1,4 +1,4 @@
-// Tests of cb/formats/dos.hpp on real DOS programs from Windows 95 (testdata/): an EXEPACK-packed program (FIND.EXE, XCOPY.EXE),
+// Tests of formats/dos.hpp on real DOS programs from Windows 95 (testdata/): an EXEPACK-packed program (FIND.EXE, XCOPY.EXE),
 // a PKLITE-packed one run in the emulator (EXTRACT.EXE), a device driver (ASPI2HLP.SYS), an EXE that carries a driver header
 // (SETVER.EXE), a .COM file, and a DOS stub in front of a 32-bit PE (XCOPY32.EXE).
 //

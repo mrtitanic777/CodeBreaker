@@ -10,6 +10,7 @@
 
 #include "core/text.hpp"
 #include "decompile/mips.hpp"
+#include "core/intmath.hpp"
 
 namespace cb::decompile::sh2 {
 
@@ -282,10 +283,7 @@ const std::array<std::vector<const Def*>, 16>& by_top_nibble(Variant variant) {
     return tables[variant == Variant::Sh4 ? 1 : 0];
 }
 
-std::int32_t sign_extend(std::uint32_t v, unsigned bits) {
-    const std::uint32_t top = 1u << (bits - 1);
-    return static_cast<std::int32_t>((v ^ top) - top);
-}
+std::int32_t sign_extend(std::uint32_t v, unsigned bits) { return static_cast<std::int32_t>(cb::sext(v, bits)); }
 
 
 }  // namespace

@@ -370,10 +370,13 @@ LeDescription describe_le(const formats::le::Module& module, std::string_view na
         if (o.executable()) execs.insert(o.index);
     std::set<Va> starts;
     std::vector<std::pair<formats::le::Place, formats::le::Fixup>> fixups;
+    std::string unrelocated;
     try {
         fixups = module.fixups();
-    } catch (const FormatError&) {   // a damaged fix-up table: the objects are described as the file holds them
+    } catch (const FormatError& e) {   // a damaged fix-up table: the objects are described as the file holds them, and the description says so
         fixups.clear();
+        unrelocated = std::format("the fix-up table is damaged ({}); the code is described as the file holds it, unrelocated", e.what());
+        log::warn(std::format("describe_le: {}: {}", name, unrelocated));
     }
     for (const auto& [place, fixup] : fixups) {
         const auto it = images.find(place.object);
@@ -464,6 +467,7 @@ LeDescription describe_le(const formats::le::Module& module, std::string_view na
     for (const auto& dev_svc : order)
         lines.push_back(std::format("I\t{}\t{}\t-1", hx(services[dev_svc]), knowledge.driver_service_label(static_cast<std::uint32_t>(dev_svc.first), static_cast<std::uint32_t>(dev_svc.second))));
     for (const std::int64_t obj : execs) d.spans[obj] = {le_address(obj, 0), static_cast<std::int64_t>(images[obj].size())};
+    d.unrelocated = std::move(unrelocated);
     d.device = ddb && !ddb->name.empty() ? ddb->name : std::string(name);
     d.lines = std::move(lines);
     d.write();

@@ -1,8 +1,8 @@
-// emulate/allegrex.hpp -- the PSP, to run functions on: the Allegrex (emulate/mips_le) in the console's memory map, with the hardware's blocks named and
+// emulate/allegrex.hpp -- the PSP, to run functions on: the Allegrex (emulate/mips_le's registers, the p-code emulator's instructions) in the console's memory map, with the hardware's blocks named and
 // logged and the imported functions stubbed and logged.
 //
 //     allegrex::Bus bus(regions, {.imports = {{0x08804100, "sceDisplaySetMode"}}});
-//     allegrex::RunResult r = allegrex::run(bus, entry, {.a = {1, 2, 3, 4}});   // call a function as JAL would: run to its return
+//     allegrex::RunResult r = pcode_cpu::run(bus, entry, {.a = {1, 2, 3, 4}});   // call a function as JAL would: run to its return
 //     r.io, r.calls                                                              // what it did to the hardware, what it asked of the system
 //
 // The map: 32 MB of RAM at physical $08000000 (the user area from $08800000; seen again at $88000000 and $A8000000), 2 MB of video memory at $04000000, the scratchpad
@@ -13,7 +13,7 @@
 // An imported function is an 8-byte stub the loader fills in; a call to one is logged with its name (`sceDisplaySetMode(0,480,272,0)`) and returns 0 ($v0 = 0), and
 // the ones that end a program (sceKernelExitGame, sceKernelExitThread, sceKernelExitDeleteThread, sceKernelSelfStopUnloadModule) end the run ("stopped: syscall
 // sceKernelExitGame"). A SYSCALL the program executes itself is logged as `syscall <code>` and returns 0. The VFPU is not run (the run ends with "not run:
-// <mnemonic>"). A Bus, a Cpu and a run belong to one thread.
+// <mnemonic>"). A Bus and a run belong to one thread.
 #pragma once
 
 #include <array>
@@ -36,7 +36,7 @@ inline constexpr std::uint32_t kScratchpad = 0x00010000;
 inline constexpr std::uint32_t kScratchpadSize = 0x4000;
 inline constexpr std::uint32_t kVram = 0x04000000;
 inline constexpr std::uint32_t kVramSize = 0x00200000;
-// The return address run() gives: reaching it ends the run (an address of the kernel's mirror no program has code at).
+// The return address a run gives: reaching it ends the run (an address of the kernel's mirror no program has code at).
 inline constexpr std::uint32_t kReturnAddress = 0x89FFFF00;
 
 // One access to the hardware: a read or a write of 1, 2 or 4 bytes at a physical address.
@@ -72,7 +72,7 @@ public:
     Intercept intercept(mipsle::Cpu& cpu, std::string& stopped) override;
 
     // A read that logs nothing: the bytes of the scratchpad, the RAM, the video memory or a loaded region. False for the hardware (a read of it is logged) and for an address
-    // nothing answers. The adapter on the p-code emulator fetches instructions with it, and leaves any other fetch to this core.
+    // nothing answers. The adapter on the p-code emulator fetches instructions with it.
     bool peek(std::uint32_t address, unsigned size, std::uint64_t& value) const;
     // Whether the address is the stub of an imported function (a call to it is the bus's to answer, in intercept).
     bool is_stub(std::uint32_t address) const { return address >= stub_low_ && address <= stub_high_ && options_.imports.count(address) != 0; }
@@ -93,7 +93,7 @@ private:
     std::vector<Call> calls_;
 };
 
-// What run() starts from: $a0-$a3 and $s0-$s7 (the arguments and the callee-saved registers, absent: zero), $sp, $gp and $t0-$t7.
+// What a run starts from: $a0-$a3 and $s0-$s7 (the arguments and the callee-saved registers, absent: zero), $sp, $gp and $t0-$t7.
 struct RunOptions {
     std::uint64_t max_steps = kMaxSteps;
     std::array<std::uint32_t, 4> a{};
@@ -116,8 +116,5 @@ struct RunResult {
     std::vector<Call> calls;
     std::string exit() const;   // "return" | "stopped: <why>" | "limit"
 };
-
-// Call the function at `entry` as JAL would ($ra = kReturnAddress) and run it until it returns, stops, or takes `max_steps` instructions.
-RunResult run(Bus& bus, std::uint32_t entry, const RunOptions& options = {});
 
 }  // namespace cb::emulate::allegrex

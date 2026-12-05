@@ -1,4 +1,4 @@
-// Tests of cb/port/original_program (the program as its old compiler saw it) and cb/port/complaints. Expected values were reviewed by hand.
+// Tests of port/original_program (the program as its old compiler saw it) and port/complaints. Expected values were reviewed by hand.
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "port/complaints.hpp"

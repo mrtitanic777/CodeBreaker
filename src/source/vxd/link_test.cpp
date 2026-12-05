@@ -1,5 +1,5 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of cb/source/vxd/link. The source and the .DEF, and the body of a loadable object, are checked on a recovery made by hand over the
+// Tests of source/vxd/link. The source and the .DEF, and the body of a loadable object, are checked on a recovery made by hand over the
 // object table of splitter.vxd (the expected text was worked out from the rules in the header, not recorded). The tools are stand-ins: an
 // assembler that hands back a marker object, and linkers that hand back the original driver (so the rebuild must compare as byte exact) or
 // nothing (so each stage's failure is reported). The overlay is tried on the original's own bytes with a few of the recovered ones damaged,

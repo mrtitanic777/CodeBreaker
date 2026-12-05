@@ -18,7 +18,6 @@ namespace assembly = cb::source::assembly;
 
 namespace {
 
-constexpr std::uint16_t kSegmentUse32 = 0x2000;   // NE segment flag: a 32-bit code segment (GDI's 36 and 38, its flat thunks)
 // Source types of a relocation record.
 constexpr unsigned kSourceByte = 0, kSourceSelector = 2, kSourceFar = 3, kSourceOffset = 5;
 // What the loader allocates past the stored bytes is zeros it then fixes up: a far jump at the very end of a segment
@@ -270,7 +269,7 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
     // 16-bit code class all the same, each instruction as its bytes with its 32-bit spelling beside them: the linker
     // keeps a class's 16- and 32-bit segments apart, and a use32 segment went after all of the original's, renumbering
     // both (and it sets no 2000h flag in a Windows module either way -- docs/design/architecture.md, "Limits and open problems")
-    bits_ = (s.flags & kSegmentUse32) ? 32 : 16;
+    bits_ = ne::is_32bit_code(module.header(), s) ? 32 : 16;
     if (s.file_offset != 0) {
         // (a file cut short gives a shorter segment: the range check below says so)
         const ByteView data = module.data();

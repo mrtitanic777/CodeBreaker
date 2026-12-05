@@ -143,7 +143,7 @@ std::string report(std::string_view module_name, std::size_t segment, ByteView c
         const std::size_t from = std::min<std::size_t>(r.start, code.size());
         const std::size_t to = std::min<std::size_t>({static_cast<std::size_t>(r.end), static_cast<std::size_t>(r.start) + kReportPreview, code.size()});
         std::string preview;
-        for (std::size_t i = from; i < to; ++i) preview.push_back(code[i] >= 0x20 && code[i] < 0x7F ? static_cast<char>(code[i]) : '.');
+        for (std::size_t i = from; i < to; ++i) preview.push_back(cb::text::is_printable(code[i]) ? static_cast<char>(code[i]) : '.');
         out += std::format("  {:04x}-{:04x}  {:<4}  {:3}B  |{}|\n", r.start, r.end, kind_name(r.kind), r.end - r.start, preview);
     }
     return out;

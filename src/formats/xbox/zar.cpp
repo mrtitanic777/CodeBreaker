@@ -8,6 +8,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/io.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats::xbox::zar {
 
@@ -24,16 +25,6 @@ constexpr std::uint32_t kRootNameOffset = 0x7FFFFFFFu;
 constexpr std::size_t kCacheBlocks = 64;
 
 [[noreturn]] void damaged(std::string_view what) { throw FormatError(kReader, 0, std::string(what)); }
-
-std::uint64_t be64(ByteView b, std::size_t at) {
-    std::uint64_t v = 0;
-    for (std::size_t i = 0; i < 8; ++i) v = (v << 8) | b[at + i];
-    return v;
-}
-std::uint32_t be32(ByteView b, std::size_t at) {
-    return (std::uint32_t{b[at]} << 24) | (std::uint32_t{b[at + 1]} << 16) | (std::uint32_t{b[at + 2]} << 8) | b[at + 3];
-}
-std::uint16_t be16(ByteView b, std::size_t at) { return static_cast<std::uint16_t>((b[at] << 8) | b[at + 1]); }
 
 // The reference implementation folds ASCII A-Z only.
 std::string fold(std::string_view s) {

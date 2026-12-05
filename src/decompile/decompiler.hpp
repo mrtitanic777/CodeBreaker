@@ -5,7 +5,7 @@
 //     c_text::Compilable32 m = decompiler.compilable32(path);      // a 32-bit module made compilable (c_text, with this as its Services)
 //
 // One decompiler for everything. The native program (decompile/engine) knows processors, not file formats: this module
-// takes the file apart with the readers in cb/formats, describes it (decompile/describe), runs the native program on the
+// takes the file apart with the readers in formats, describes it (decompile/describe), runs the native program on the
 // description, takes what it said of each function besides its C (`/*@G ... */` notes: split_notes) and, for the lanes that
 // ask for it, has the L2 library's C back end write each function's C from its L2 document (c_from_l2).
 //
@@ -51,7 +51,7 @@
 #include "base/config.hpp"
 #include "store/converted.hpp"
 #include "base/corpus.hpp"
-#include "base/parallel.hpp"
+#include "base/budget.hpp"
 #include "core/arena.hpp"
 #include "core/bytes.hpp"
 #include "core/json_fwd.hpp"

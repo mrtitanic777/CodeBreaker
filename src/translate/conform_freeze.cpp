@@ -19,6 +19,7 @@
 #include "translate/frontends/python/package.hpp"
 #include "translate/judge_native_jvm.hpp"
 #include "translate/l2.hpp"
+#include "translate/capability.hpp"
 
 namespace cb::translate::conform {
 
@@ -124,8 +125,7 @@ Frozen cfz_python(Shared&, Arena&, const Case& c, const stdfs::path& work) {
     for (const std::string& r : runs) driver += "print(json.dumps(attempt(m." + r + ")))\n";
     fs::write_text(work / "py" / "driver.py", driver);
     process::ProcessSpec py;
-    const auto python = fs::get_env("CB_PYTHON");
-    py.argv = {python ? *python : std::string("python"), "-I", "-X", "utf8", fs::to_text(work / "py" / "driver.py"), fs::to_text(work / "py")};
+    py.argv = {capability::python_command(), "-I", "-X", "utf8", fs::to_text(work / "py" / "driver.py"), fs::to_text(work / "py")};
     py.timeout = std::chrono::minutes(2);
     const process::ProcessResult r = process::run(py);
     f.original.ok = true;

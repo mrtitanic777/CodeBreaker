@@ -1,4 +1,4 @@
-// Tests of cb/formats/xex_imports.hpp on real Xbox 360 modules (Minecraft builds under C:/Nexia360/Games: a test whose module or the
+// Tests of formats/xex_imports.hpp on real Xbox 360 modules (Minecraft builds under C:/Nexia360/Games: a test whose module or the
 // xex program is not on this machine is skipped). The `xex-imports` command's output is compared with what `codebreaker xex-imports`
 // printed for the same files (testdata/xex_cmd/imports_*.txt: stdout and `exit=N`).
 #include "formats/xex_imports.hpp"

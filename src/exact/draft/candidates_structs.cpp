@@ -1,5 +1,5 @@
 // The structs the pointers' fields make: `p->fN` (N the offset the model read) declared as a field of a struct p
-// points to. Part of cb/exact/draft/candidates.hpp.
+// points to. Part of exact/draft/candidates.hpp.
 #include <algorithm>
 #include <format>
 #include <map>

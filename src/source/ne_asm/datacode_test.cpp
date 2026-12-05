@@ -1,5 +1,5 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of cb/source/ne_asm/datacode: the two detectors on bytes and listings written out by hand (the expected regions were
+// Tests of source/ne_asm/datacode: the two detectors on bytes and listings written out by hand (the expected regions were
 // worked out from the rules, not recorded from a run), the merge of the two, the report, and the command on the real module
 // LZEXPAND.DLL with a listing of its own (canned, as objdump would print it: objdump is not needed).
 //

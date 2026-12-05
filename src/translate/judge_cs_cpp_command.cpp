@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <atomic>
 #include <mutex>
-#include <thread>
 #include <format>
 
 #include "core/arena.hpp"
@@ -11,8 +10,10 @@
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/log.hpp"
+#include "core/parallel.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 #include "translate/backends/csharp_cpp17.hpp"
 #include "translate/dotnet/judge.hpp"
 #include "translate/frontends/csharp/frontend.hpp"
@@ -27,42 +28,21 @@ namespace ir = cb::translate::ir;
 namespace {
 
 constexpr std::chrono::minutes kBuildTimeout{10};
-constexpr std::string_view kVsLlvm[] = {R"(C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\Llvm\x64\bin\clang++.exe)",
-                                        R"(C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\Llvm\x64\bin\clang++.exe)"};
-constexpr std::string_view kVcvars[] = {R"(C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat)",
-                                        R"(C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat)"};
 
 bool is_file(const stdfs::path& p) {
     std::error_code ec;
     return stdfs::is_regular_file(p, ec);
 }
 
-std::optional<stdfs::path> on_path(std::string_view exe) {
-    const auto path_var = fs::get_env("PATH");
-    if (!path_var) return std::nullopt;
-    for (const std::string_view dir : text::split(*path_var, ';')) {
-        const stdfs::path candidate = fs::from_text(dir) / std::string(exe);
-        if (!dir.empty() && is_file(candidate)) return candidate;
-    }
-    return std::nullopt;
-}
-
-std::optional<stdfs::path> vcvars() {
-    for (const std::string_view p : kVcvars) {
-        if (is_file(fs::from_text(p))) return fs::from_text(p);
-    }
-    return std::nullopt;
-}
+std::optional<stdfs::path> vcvars() { return tools::vcvars64(); }
 
 std::optional<Cxx> gcc() {
-    if (const auto p = on_path("g++.exe")) return Cxx{Compiler::Gcc, *p};
+    if (const auto p = tools::on_path("g++")) return Cxx{Compiler::Gcc, *p};
     return std::nullopt;
 }
 std::optional<Cxx> clang() {
-    for (const std::string_view p : kVsLlvm) {
-        if (is_file(fs::from_text(p))) return Cxx{Compiler::Clang, fs::from_text(p)};
-    }
-    if (const auto p = on_path("clang++.exe")) return Cxx{Compiler::Clang, *p};
+    if (const auto p = tools::visual_studio_llvm("clang++")) return Cxx{Compiler::Clang, *p};
+    if (const auto p = tools::on_path("clang++")) return Cxx{Compiler::Clang, *p};
     return std::nullopt;
 }
 std::optional<Cxx> msvc() {
@@ -89,7 +69,10 @@ bool build(const Cxx& cxx, const stdfs::path& runtime, const stdfs::path& source
                                         fs::to_text(*vcvars()), fs::to_text(runtime), fs::to_text(exe), fs::to_text(source.parent_path()), fs::to_text(source)));
         spec.argv = {"cmd", "/c", fs::to_text(bat)};
     } else {
-        spec.argv = {fs::to_text(cxx.exe), "-std=c++17", "-fwrapv", "-w", "-O1", "-Wa,-mbig-obj", "-I", fs::to_text(runtime), "-o", fs::to_text(exe), fs::to_text(source)};   // (a whole game is more sections than a plain object file holds)
+        spec.argv = {fs::to_text(cxx.exe), "-std=c++17", "-fwrapv", "-w", "-O1", "-I", fs::to_text(runtime), "-o", fs::to_text(exe), fs::to_text(source)};
+#ifdef _WIN32
+        spec.argv.insert(spec.argv.begin() + 5, "-Wa,-mbig-obj");   // (a whole game is more sections than a PE object file holds; ELF has no such limit)
+#endif
         if (cxx.kind == Compiler::Gcc) spec.argv.insert(spec.argv.end(), {"-static"});
     }
     const process::ProcessResult r = process::run(spec);
@@ -130,7 +113,10 @@ bool build_sources(const Cxx& cxx, const stdfs::path& runtime, const stdfs::path
     // Reading the runtime costs a compiler process seconds, and a program of hundreds of classes would read it hundreds of times: past a
     // few sources each, a process builds a batch of them (one source that includes the batch's), the batches' sizes balanced. A
     // program of a few sources is built one source to a process, which also shows that each source stands on its own.
-    const std::vector<std::string> flags = {"-std=c++17", "-fwrapv", "-w", "-O1", "-Wa,-mbig-obj", "-I", fs::to_text(runtime), "-I", fs::to_text(root)};
+    std::vector<std::string> flags = {"-std=c++17", "-fwrapv", "-w", "-O1", "-I", fs::to_text(runtime), "-I", fs::to_text(root)};
+#ifdef _WIN32
+    flags.insert(flags.begin() + 4, "-Wa,-mbig-obj");   // (PE object files only)
+#endif
     std::vector<stdfs::path> units = sources;
     if (sources.size() > static_cast<std::size_t>(jobs) * 4) {
         const std::size_t batches = static_cast<std::size_t>(jobs) * 4;
@@ -155,33 +141,27 @@ bool build_sources(const Cxx& cxx, const stdfs::path& runtime, const stdfs::path
     }
     std::vector<stdfs::path> objs;
     for (std::size_t i = 0; i < units.size(); i++) objs.push_back(objects / (std::to_string(i) + ".o"));
-    std::atomic<std::size_t> next{0};
     std::atomic<bool> failed{false};
     std::mutex lock;
     std::string errors;
-    const auto work = [&] {
-        for (;;) {
-            const std::size_t i = next.fetch_add(1);
-            if (i >= units.size() || failed) return;
-            process::ProcessSpec spec;
-            spec.err = process::Capture::Merge;
-            spec.timeout = std::chrono::duration_cast<std::chrono::milliseconds>(kBuildTimeout);
-            spec.cwd = root;
-            spec.argv = {fs::to_text(cxx.exe)};
-            spec.argv.insert(spec.argv.end(), flags.begin(), flags.end());
-            spec.argv.insert(spec.argv.end(), {"-c", "-o", fs::to_text(objs[i]), fs::to_text(units[i])});
-            const process::ProcessResult r = process::run(spec);
-            if (r.exit_code != 0 || !is_file(objs[i])) {
-                std::lock_guard<std::mutex> guard(lock);
-                errors += std::string(as_text(r.out));   // (the compiler's messages name the file, and the one a batch included)
-                failed = true;
-            }
+    // `jobs` compilers at a time; once one has failed the units not yet started are left (the ones running end)
+    parallel::ThreadPool pool(std::max(1u, std::min<unsigned>(jobs, static_cast<unsigned>(units.size()))));
+    parallel::parallel_for(pool, units.size(), [&](std::size_t i) {
+        if (failed) return;
+        process::ProcessSpec spec;
+        spec.err = process::Capture::Merge;
+        spec.timeout = std::chrono::duration_cast<std::chrono::milliseconds>(kBuildTimeout);
+        spec.cwd = root;
+        spec.argv = {fs::to_text(cxx.exe)};
+        spec.argv.insert(spec.argv.end(), flags.begin(), flags.end());
+        spec.argv.insert(spec.argv.end(), {"-c", "-o", fs::to_text(objs[i]), fs::to_text(units[i])});
+        const process::ProcessResult r = process::run(spec);
+        if (r.exit_code != 0 || !is_file(objs[i])) {
+            std::lock_guard<std::mutex> guard(lock);
+            errors += std::string(as_text(r.out));   // (the compiler's messages name the file, and the one a batch included)
+            failed = true;
         }
-    };
-    std::vector<std::thread> pool;
-    const unsigned n = std::max(1u, std::min<unsigned>(jobs, static_cast<unsigned>(units.size())));
-    for (unsigned k = 0; k < n; k++) pool.emplace_back(work);
-    for (std::thread& t : pool) t.join();
+    });
     if (failed) {
         log = errors;
         return false;

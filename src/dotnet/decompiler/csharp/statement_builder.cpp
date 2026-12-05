@@ -1,6 +1,6 @@
 // dotnet/decompiler/csharp/statement_builder.cpp -- see statement_builder.hpp.
 #include "dotnet/decompiler/csharp/statement_builder.hpp"
-#include "translate/frontends/cil/cil_names.hpp"
+#include "dotnet/cil/cil_names.hpp"
 #include "dotnet/decompiler/csharp/l2_body.hpp"
 
 #include <algorithm>
@@ -330,7 +330,7 @@ Statement* StatementBuilder::convert_from_l2(const translate::ir::Node& n, il::I
     // isinst is an `is`; initblk, cpblk and ckfinite have statements of their own (lift.cpp: the intrinsics' operands in order)
     if (const auto* cast = ir::get<ir::Cast>(&n); cast != nullptr && cast->conv == ir::ConvKind::TryCast) {
         il::ILInstruction* argument = instruction_of(cast->x);
-        const IType* type = translate::frontends::cil::clr_type(n.type);
+        const IType* type = dotnet::cil::clr_type(n.type);
         if (argument == nullptr || type == nullptr) return nullptr;
         return from(translate_is_statement(TypedUnaryFacts{&inst, argument, type}));
     }
@@ -345,7 +345,7 @@ Statement* StatementBuilder::convert_from_l2(const translate::ir::Node& n, il::I
             }
             if (args.size() != (finite ? 1u : 3u)) return nullptr;
             if (finite) return from(translate_ckfinite(MemoryBlockFacts{&inst, args[0], nullptr, nullptr, 0}));
-            const MemoryBlockFacts facts{&inst, args[0], args[1], args[2], translate::frontends::cil::unaligned_of(n)};
+            const MemoryBlockFacts facts{&inst, args[0], args[1], args[2], dotnet::cil::unaligned_of(n)};
             return from(copy ? translate_cpblk(facts) : translate_initblk(facts));
         }
     }

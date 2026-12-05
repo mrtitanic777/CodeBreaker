@@ -164,8 +164,14 @@ int xdk_match(std::span<const std::string> args, const Environment& environment)
     xdk_libraries::Services services;
     services.load_program = [&environment](const std::filesystem::path& p) { return program_text(p, environment); };
     services.load_signatures = [&environment](const std::filesystem::path& f) { return signatures_of(f, environment); };
+    // (the xdk_libs setting, else the lib/xbox folder of the xbox360_sdk setting, else where the XDK installs them)
     const std::string configured = environment.config.text("xdk_libs");
-    services.default_folder = fs::from_text(configured.empty() ? std::string(xdk_libraries::kDefaultLibraries) : configured);
+    if (!configured.empty())
+        services.default_folder = fs::from_text(configured);
+    else if (const auto sdk = environment.config.path("xbox360_sdk"))
+        services.default_folder = *sdk / "lib" / "xbox";
+    else
+        services.default_folder = fs::from_text(std::string(xdk_libraries::kDefaultLibraries));
     return xdk_libraries::run(args, services);
 }
 

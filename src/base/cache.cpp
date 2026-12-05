@@ -8,12 +8,16 @@
 #include <set>
 #include <tuple>
 
+// The crc32 instruction is used only on x64; every other architecture takes the table-driven path (same values).
+#if defined(__x86_64__) || defined(_M_X64)
+#define CB_CACHE_HARDWARE_CRC 1
 #if defined(_MSC_VER)
 #include <intrin.h>
 #else
 #include <cpuid.h>
 #endif
 #include <nmmintrin.h>
+#endif
 
 #include "base/sqlite.hpp"
 #include "core/crypto.hpp"
@@ -167,6 +171,7 @@ std::uint32_t entry_checksum_portable(ByteView data) {
     return ~crc;
 }
 
+#ifdef CB_CACHE_HARDWARE_CRC
 // The crc32 instruction's loop. GCC and Clang compile SSE4.2 code only in a function marked for it; MSVC in any.
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((target("sse4.2")))
@@ -183,7 +188,10 @@ static std::uint32_t entry_checksum_sse42(ByteView data) {
     return ~static_cast<std::uint32_t>(crc);
 }
 
+#endif
+
 std::uint32_t entry_checksum(ByteView data) {
+#ifdef CB_CACHE_HARDWARE_CRC
     static const bool hardware = [] {
 #if defined(_MSC_VER)
         int info[4];
@@ -195,6 +203,9 @@ std::uint32_t entry_checksum(ByteView data) {
 #endif
     }();
     return hardware ? entry_checksum_sse42(data) : entry_checksum_portable(data);
+#else
+    return entry_checksum_portable(data);
+#endif
 }
 
 namespace {

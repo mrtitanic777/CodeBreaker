@@ -1,4 +1,4 @@
-// Tests of cb/analyze/dos_functions.hpp: small real-mode programs written byte by byte (a call, a jump table, an installed
+// Tests of analyze/dos_functions.hpp: small real-mode programs written byte by byte (a call, a jump table, an installed
 // interrupt handler, a far pointer in data, a prologue nothing calls) and real DOS programs of Windows 95 (testdata/ of
 // formats: a .COM file, EXEPACKed and PKLITEd programs' siblings, a device driver, an EXE carrying a driver header).
 //

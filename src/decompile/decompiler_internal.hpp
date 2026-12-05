@@ -9,13 +9,14 @@
 
 #include "core/json_fwd.hpp"
 #include "decompile/decompiler.hpp"
+#include "core/text.hpp"
 
 namespace cb::decompile::decompiler::internal {
 
 // Lower-case hexadecimal, no padding (`%llx`); 8 digits (`%08llx`); upper-case padded to `width` (`%0*llX`).
-inline std::string hex(std::int64_t v) { return std::format("{:x}", static_cast<std::uint64_t>(v)); }
-inline std::string hex8(std::int64_t v) { return std::format("{:08x}", static_cast<std::uint64_t>(v)); }
-inline std::string upper_hex(std::int64_t v, int width) { return std::format("{:0{}X}", static_cast<std::uint64_t>(v), width); }
+inline std::string hex(std::int64_t v) { return cb::text::hex(static_cast<std::uint64_t>(v)); }
+inline std::string hex8(std::int64_t v) { return cb::text::hex(static_cast<std::uint64_t>(v), 8); }
+inline std::string upper_hex(std::int64_t v, int width) { return cb::text::hex_upper(static_cast<std::uint64_t>(v), width); }
 
 inline bool is_word_char(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
 inline bool is_lower_hex(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); }

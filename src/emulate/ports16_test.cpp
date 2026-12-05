@@ -136,8 +136,8 @@ CB_TEST("emulate.ports16.a_word_access_is_two_byte_accesses", [] {
 // DLAB on, and reads it back as a word (the second port's byte above the first's).
 CB_TEST("emulate.ports16.hooks_hand_in_and_out_to_the_devices", [] {
     const auto& uc = emu::unicorn::api();
-    uc_engine* engine = nullptr;
-    emu::unicorn::check(uc.uc_open(UC_ARCH_X86, UC_MODE_16, &engine), "uc_open");
+    const emu::unicorn::Handle handle(UC_ARCH_X86, UC_MODE_16);
+    uc_engine* engine = handle.get();
     const std::uint8_t code[] = {
         0xBA, 0xFD, 0x03, 0xEC, 0x88, 0xC3,    // mov dx,3FDh / in al,dx / mov bl,al
         0xBA, 0xF8, 0x03, 0xEC, 0x88, 0xC7,    // mov dx,3F8h / in al,dx / mov bh,al
@@ -168,5 +168,4 @@ CB_TEST("emulate.ports16.hooks_hand_in_and_out_to_the_devices", [] {
         };
         CB_CHECK(std::vector<LogEntry>(devices.log().begin(), devices.log().end()) == expected);
     }                                           // the hooks come off before the devices go
-    emu::unicorn::check(uc.uc_close(engine), "uc_close");
 });

@@ -7,6 +7,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "formats/probe.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats::dol {
 
@@ -15,10 +16,6 @@ namespace {
 constexpr std::string_view kReader = "dol";
 constexpr std::uint32_t kMem1Base = 0x80000000, kMem1End = 0x81800000;   // 24 MB of main memory, cached
 constexpr std::uint32_t kMem2Base = 0x90000000, kMem2End = 0x94000000;   // the Wii's second memory (64 MB)
-
-std::uint32_t be32(ByteView b, std::size_t at) {
-    return static_cast<std::uint32_t>(b[at]) << 24 | static_cast<std::uint32_t>(b[at + 1]) << 16 | static_cast<std::uint32_t>(b[at + 2]) << 8 | b[at + 3];
-}
 
 std::string section_name(std::size_t i) { return i < kTextSections ? std::format("text{}", i) : std::format("data{}", i - kTextSections); }
 

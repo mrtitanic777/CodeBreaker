@@ -13,6 +13,7 @@
 
 #include "core/crypto.hpp"
 #include "core/fs.hpp"
+#include "core/text.hpp"
 
 namespace cb::process::wlink_capture {
 
@@ -20,15 +21,10 @@ namespace stdfs = std::filesystem;
 
 namespace {
 
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
-
 // The variable as the child sees it: the spec's environment when it sets one, else this process's.
 std::optional<std::string> env_of(const ProcessSpec& spec, const std::string& name) {
     for (const auto& [k, v] : spec.env)
-        if (lower(k) == lower(name)) return v;
+        if (text::lower(k) == text::lower(name)) return v;
     return fs::get_env(name);
 }
 
@@ -97,14 +93,14 @@ struct Reader {
 
     void add(const std::string& as, const stdfs::path& file) {
         std::error_code ec;
-        const std::string key = lower(stdfs::weakly_canonical(file, ec).generic_string());
+        const std::string key = text::lower(stdfs::weakly_canonical(file, ec).generic_string());
         if (!is_file(file) || !seen.insert(key).second) return;
         inputs.emplace_back(as, file);
     }
 
     void read(const std::vector<std::string>& words, int depth) {
         for (std::size_t i = 0; i < words.size(); ++i) {
-            const std::string w = lower(words[i]);
+            const std::string w = text::lower(words[i]);
             auto next = [&]() -> std::optional<std::string> {
                 if (i + 1 >= words.size()) return std::nullopt;
                 return expand(spec, words[++i]);
@@ -132,7 +128,7 @@ struct Reader {
             } else if (w == "name" || w == "n") {
                 if (auto v = next()) outputs.push_back(*v);
             } else if ((w == "option" || w == "op") && i + 1 < words.size()) {
-                const std::string o = lower(words[i + 1]);
+                const std::string o = text::lower(words[i + 1]);
                 if (o.starts_with("map=")) outputs.push_back(words[i + 1].substr(4));
                 // the resources linked in (option resource=x.res, res=): an input too
                 for (const char* key : {"resource=", "res="})
@@ -186,7 +182,7 @@ std::unique_ptr<Pending> compile_before(const ProcessSpec& spec, const stdfs::pa
     std::set<std::string> seen;
     auto add = [&](const std::string& as, const stdfs::path& file) {
         std::error_code ec;
-        const std::string key = lower(stdfs::weakly_canonical(file, ec).generic_string());
+        const std::string key = text::lower(stdfs::weakly_canonical(file, ec).generic_string());
         if (is_file(file) && seen.insert(key).second) p->inputs.emplace_back(as, file);
     };
     std::vector<stdfs::path> header_dirs = {cwd};
@@ -197,7 +193,7 @@ std::unique_ptr<Pending> compile_before(const ProcessSpec& spec, const stdfs::pa
         const std::string& a = spec.argv[i];
         if (a.empty()) continue;
         if (a[0] == '-' || a[0] == '/') {
-            const std::string o = lower(a.substr(1));
+            const std::string o = text::lower(a.substr(1));
             if (o.starts_with("fo=")) object = a.substr(4);
             if (o.starts_with("i=")) {
                 const std::string list = a.substr(3);
@@ -216,10 +212,10 @@ std::unique_ptr<Pending> compile_before(const ProcessSpec& spec, const stdfs::pa
     }
     if (sources.empty()) return nullptr;
     for (const stdfs::path& dir : header_dirs) {
-        if (watcom && lower(dir.generic_string()).starts_with(lower(stdfs::path(*watcom).generic_string()))) continue;
+        if (watcom && text::lower(dir.generic_string()).starts_with(text::lower(stdfs::path(*watcom).generic_string()))) continue;
         std::error_code ec;
         for (const auto& e : stdfs::directory_iterator(dir, ec)) {
-            const std::string ext = lower(e.path().extension().string());
+            const std::string ext = text::lower(e.path().extension().string());
             if (ext == ".h" || ext == ".hpp" || ext == ".inc" || ext == ".gh") add(fs::to_text(e.path()), e.path());
         }
     }
@@ -244,7 +240,7 @@ std::unique_ptr<Pending> compile_before(const ProcessSpec& spec, const stdfs::pa
 std::unique_ptr<Pending> before(const ProcessSpec& spec) {
     try {
         if (spec.argv.empty()) return nullptr;
-        const std::string program = lower(stdfs::path(spec.argv[0]).filename().string());
+        const std::string program = text::lower(stdfs::path(spec.argv[0]).filename().string());
         if (program == "wcc.exe" || program == "wcc" || program == "wcc386.exe" || program == "wcc386") {
             const auto wcc_root = fs::get_env("CB_WCC_CAPTURE");
             if (!wcc_root || wcc_root->empty()) return nullptr;
@@ -261,7 +257,7 @@ std::unique_ptr<Pending> before(const ProcessSpec& spec) {
                 if (is_file(sys)) {
                     r.add(std::string("%WATCOM%/") + sub + "/wlsystem.lnk", sys);
                     for (const std::string& w : words_of(fs::read_text(sys)))   // (their libpaths, for the libraries they name)
-                        if (lower(w).find("%watcom%") != std::string::npos) r.libpaths.push_back(expand(spec, w));
+                        if (text::lower(w).find("%watcom%") != std::string::npos) r.libpaths.push_back(expand(spec, w));
                     break;
                 }
             }
@@ -319,7 +315,7 @@ void after(std::unique_ptr<Pending> pending, const ProcessSpec& spec, const Proc
         for (const char* name : {"WATCOM", "LIB", "INCLUDE"})
             if (auto v = env_of(spec, name)) env[name] = *v;
         nlohmann::json c;
-        c["program"] = lower(stdfs::path(spec.argv[0]).stem().string());   // wlink, wcc or wcc386
+        c["program"] = text::lower(stdfs::path(spec.argv[0]).stem().string());   // wlink, wcc or wcc386
         c["args"] = std::vector<std::string>(spec.argv.begin() + 1, spec.argv.end());
         c["cwd"] = pending->cwd.generic_string();
         c["env"] = env;

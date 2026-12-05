@@ -9,7 +9,7 @@
 //           D3DTexture resource whose packed Format dword (at 0x18) holds the nv2a texture format (bits 8-15), mip levels (16-19), and the log2
 //           width and height (20-23, 24-27); bit 2 marks a cube map. DXT surfaces are stored linearly, so they are sliced out and wrapped.
 //   XPR2 -- the Xbox 360, big-endian: "XPR2", header size, data size, a resource directory. The pixel data begins at the header size and is
-//           the 360's tiled, word-swapped DXT layout, handled by cb/formats/xbox/texture.hpp. The per-resource dimensions are not read, so
+//           the 360's tiled, word-swapped DXT layout, handled by formats/xbox/texture.hpp. The per-resource dimensions are not read, so
 //           the caller supplies them.
 //
 // Errors: FormatError for bytes that are neither; UnsupportedError for an XPR0 format that is not DXT (no DDS path), UsageError for an

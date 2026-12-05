@@ -20,17 +20,16 @@ constexpr u64 kCode = 0x10000;
 constexpr u64 kData = 0x100000, kDataBytes = 0x10000;   // (the data window of a Unicorn made with data = true)
 
 struct Unicorn {
-    uc_engine* uc = nullptr;
+    emu::unicorn::Handle handle{UC_ARCH_ARM64, UC_MODE_ARM};   // (opened and closed under the library lock)
+    uc_engine* uc = handle.get();
     explicit Unicorn(bool data = false) {
         const auto& u = emu::unicorn::api();
-        emu::unicorn::check(u.uc_open(UC_ARCH_ARM64, UC_MODE_ARM, &uc), "uc_open");
         emu::unicorn::check(u.uc_ctl(uc, UC_CTL_WRITE(UC_CTL_CPU_MODEL, 1), static_cast<int>(UC_CPU_ARM64_MAX)), "uc_ctl cpu model");
         emu::unicorn::check(u.uc_mem_map(uc, kCode, 0x1000, UC_PROT_ALL), "uc_mem_map");
         if (data) emu::unicorn::check(u.uc_mem_map(uc, kData, kDataBytes, UC_PROT_ALL), "uc_mem_map data");
         u64 cpacr = 3u << 20;   // FP and Advanced SIMD enabled
         u.uc_reg_write(uc, UC_ARM64_REG_CPACR_EL1, &cpacr);
     }
-    ~Unicorn() { emu::unicorn::api().uc_close(uc); }
     Unicorn(const Unicorn&) = delete;
     Unicorn& operator=(const Unicorn&) = delete;
 };

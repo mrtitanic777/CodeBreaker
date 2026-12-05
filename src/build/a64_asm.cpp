@@ -11,7 +11,7 @@
 #include "core/parallel.hpp"
 #include "core/text.hpp"
 #include "decompile/a64.hpp"
-#include "decompile/z80.hpp"
+#include "decompile/asm_expr.hpp"
 #include "decompile/labels.hpp"
 #include "source/dialect.hpp"
 #include "source/processors.hpp"
@@ -40,7 +40,7 @@ struct da {
         if (!lenient) {
             try {
                 return decompile::a64::assemble(line, pc, labels, false);
-            } catch (const decompile::z80::UnknownLabel& e) {
+            } catch (const decompile::asm_expr::UnknownLabel& e) {
                 throw ParseError("", 0, 0, std::string("undefined symbol '") + e.name() + "'");
             } catch (const Error&) {
             }

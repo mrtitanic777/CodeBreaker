@@ -18,7 +18,6 @@ namespace {
 constexpr std::uint32_t kNoLevel = 0xFFFFFFFFu;
 
 // A hexadecimal number as the report writes it: no prefix, a sign for a negative one.
-std::string cl_hex(std::int64_t v) { return std::format("{}{:x}", v < 0 ? "-" : "", v < 0 ? -v : v); }
 
 // The word at `va` as an address-sized number.
 std::optional<Va> cl_word(const Image& image, Va va) {
@@ -315,18 +314,18 @@ std::string macro_of(const Image& image, const MapEntry& e) {
     if (e.message == 0x111) {
         if (e.code == 0xFFFFFFFFLL || e.code == 0xFFFF) return "ON_UPDATE_COMMAND_UI" + range + "(" + ids + ", " + handler + ")";
         if (e.code == 0) return "ON_COMMAND" + range + "(" + ids + ", " + handler + ")";
-        return "ON_CONTROL" + range + "(0x" + cl_hex(e.code) + ", " + ids + ", " + handler + ")";
+        return "ON_CONTROL" + range + "(0x" + text::signed_hex(e.code) + ", " + ids + ", " + handler + ")";
     }
     if (e.message == 0x4E) {
         const std::int64_t c = (e.code >> 31) != 0 ? e.code - (std::int64_t(1) << 32) : e.code;   // (a notification code is signed)
         return "ON_NOTIFY" + range + "(" + std::to_string(c) + ", " + ids + ", " + handler + ")";
     }
-    if (e.message == 0xC000) return "ON_REGISTERED_MESSAGE(*(UINT *)0x" + cl_hex(e.signature > 0x10000 ? e.signature : e.id) + ", " + handler + ")";
+    if (e.message == 0xC000) return "ON_REGISTERED_MESSAGE(*(UINT *)0x" + text::signed_hex(e.signature > 0x10000 ? e.signature : e.id) + ", " + handler + ")";
     if (const auto name = dispatch::message_name(e.message)) {
         if (!(e.signature == 10 || e.signature == 11 || e.signature == 12)) return "ON_" + std::string(*name) + "() -> " + handler;
         return "ON_MESSAGE(" + std::string(*name) + ", " + handler + ")";
     }
-    std::string h = cl_hex(e.message);
+    std::string h = text::signed_hex(e.message);
     if (h.size() < 4) h = std::string(4 - h.size(), '0') + h;
     return "ON_MESSAGE(0x" + h + ", " + handler + ")";
 }
@@ -470,7 +469,7 @@ std::vector<Class> hierarchy(const Image& image, const Model& model, std::span<c
                 const auto next = runtime_named.find(*b);
                 b = next != runtime_named.end() ? next->second->base : std::nullopt;
             }
-            c.evidence.push_back("MFC class record at " + cl_hex(rc.at));
+            c.evidence.push_back("MFC class record at " + text::signed_hex(rc.at));
         }
         if (const auto lit = layouts.find(t.at); lit != layouts.end()) {
             c.layout = lit->second->name;
@@ -488,7 +487,7 @@ std::vector<Class> hierarchy(const Image& image, const Model& model, std::span<c
     std::map<Va, std::vector<Va>> installs;
     for (const Vtable& t : model.vtables)
         for (const Va f : t.installed_by) installs[f].push_back(t.at);
-    auto name_or = [&](Va at) { return out[at].name && !out[at].name->empty() ? *out[at].name : "class_" + cl_hex(at); };
+    auto name_or = [&](Va at) { return out[at].name && !out[at].name->empty() ? *out[at].name : "class_" + text::signed_hex(at); };
     for (std::size_t ti = 0; ti < model.vtables.size(); ++ti) {
         const Vtable& t = model.vtables[ti];
         Work& w = out[t.at];
@@ -510,17 +509,17 @@ std::vector<Class> hierarchy(const Image& image, const Model& model, std::span<c
         if (best) {
             w.c.bases = {name_or(best->second)};
             w.c.evidence.push_back(std::format("probably: {} of its first {} virtual functions are those of the table at {}", best->first.first, best->first.second,
-                                               cl_hex(best->second)));
+                                               text::signed_hex(best->second)));
         } else if (together.size() == 1) {
             const Va o = *together.begin();
             w.c.bases = {name_or(o)};
-            w.c.evidence.push_back("probably: installed in the same object, by the same function, as the table at " + cl_hex(o));
+            w.c.evidence.push_back("probably: installed in the same object, by the same function, as the table at " + text::signed_hex(o));
         }
     }
     std::sort(order.begin(), order.end());
     for (const Va at : order) {
         Work& w = out[at];
-        w.c.name = (w.name && !w.name->empty()) ? *w.name : "class_" + cl_hex(w.c.vtable);
+        w.c.name = (w.name && !w.name->empty()) ? *w.name : "class_" + text::signed_hex(w.c.vtable);
         result.push_back(std::move(w.c));
     }
     return result;
@@ -554,7 +553,7 @@ std::map<Va, std::string> method_names(std::span<const Class> classes) {
     std::map<std::string, Va> owner;   // a spelled class name -> the table that first took it
     for (const Class& c : classes) {
         std::string name = cl_identifier(c.name);
-        if (const auto it = owner.find(name); it != owner.end() && it->second != c.vtable) name += "_" + cl_hex(c.vtable);
+        if (const auto it = owner.find(name); it != owner.end() && it->second != c.vtable) name += "_" + text::signed_hex(c.vtable);
         owner.try_emplace(name, c.vtable);
         for (std::size_t slot = 0; slot < c.methods.size(); ++slot) out.try_emplace(c.methods[slot], std::format("{}__vf_{}", name, slot));
     }
@@ -787,7 +786,7 @@ Analysis analyse(const Inputs& in, std::span<const structures::Structure> struct
         for (const CxxTry& b : t.tries) {
             TryBlockFact tb;
             tb.states = std::format("{}..{}", b.low, b.high);
-            for (const CxxCatch& c : b.catches) tb.catches.push_back("catch (" + c.type + ") at " + cl_hex(c.handler));
+            for (const CxxCatch& c : b.catches) tb.catches.push_back("catch (" + c.type + ") at " + text::signed_hex(c.handler));
             f.try_blocks.push_back(std::move(tb));
         }
         a.facts.push_back(std::move(f));
@@ -862,12 +861,12 @@ Analysis analyse(const Inputs& in, std::span<const structures::Structure> struct
         }
         const std::string size = (c.size && *c.size != 0) ? std::to_string(*c.size) + " bytes" : "size unknown";
         const std::string evidence = !c.evidence.empty() ? "  [" + c.evidence[0] + "]" : "";
-        a.text.push_back("class " + c.name + bases + "  table " + cl_hex(c.vtable) + ", " + std::to_string(c.slots) + " virtual, " + size + evidence);
+        a.text.push_back("class " + c.name + bases + "  table " + text::signed_hex(c.vtable) + ", " + std::to_string(c.slots) + " virtual, " + size + evidence);
     }
     for (std::size_t q = 0; q < std::min<std::size_t>(3, model.maps.size()); ++q) {
         const MessageMap& m = model.maps[q];
         const std::optional<std::string> name = class_name_for(m);
-        a.text.push_back("message map " + cl_hex(m.at) + (name ? " of " + *name : std::string()) + ":");
+        a.text.push_back("message map " + text::signed_hex(m.at) + (name ? " of " + *name : std::string()) + ":");
         for (std::size_t i = 0; i < std::min<std::size_t>(8, m.entries.size()); ++i) a.text.push_back("    " + macro_of(image, m.entries[i]));
     }
     return a;

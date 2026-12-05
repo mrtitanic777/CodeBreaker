@@ -232,8 +232,6 @@ Written16 w16_write(Services& services, const SegmentImages& images, const std::
     return w;
 }
 
-std::string w16_hex(std::int64_t v) { return std::format("{:x}", v); }
-
 const std::string kNoL2 = "it has no L2";
 
 }  // namespace
@@ -683,15 +681,15 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
     if (ds_globals)
         for (const auto& [offset, g] : *ds_globals)
             macros.push_back("#define " + g.name + " (*(" + globals16::c_type(json::parse(g.type)) + " *)0x" +
-                             w16_hex(offset) + ")");
+                             text::signed_hex(offset) + ")");
     if (structs)
         for (const auto& [table, st] : *structs) macros.push_back(structs16::declaration(st));
     if (ds_arrays)
         for (const auto& [offset, a] : *ds_arrays)   // (an array: the place it starts, indexed)
-            macros.push_back("#define " + a.name + " ((" + globals16::c_type(json::parse(a.elem)) + " *)0x" + w16_hex(offset) + ")");
+            macros.push_back("#define " + a.name + " ((" + globals16::c_type(json::parse(a.elem)) + " *)0x" + text::signed_hex(offset) + ")");
     for (const std::int64_t offset : data_bytes)   // (bytes of it a far address points at: the place they start)
         if (!(ds_globals && ds_globals->contains(offset)) && !(ds_arrays && ds_arrays->contains(offset)))
-            macros.push_back(std::format("#define g_{:04x} ((uint1 __far *)MK_FP(codebreaker_ds(), 0x{}))", offset, w16_hex(offset)));
+            macros.push_back(std::format("#define g_{:04x} ((uint1 __far *)MK_FP(codebreaker_ds(), 0x{}))", offset, text::signed_hex(offset)));
     for (const std::int64_t seg : other_data) {   // (a segment's selector used as a value)
         if (std::any_of(used.begin(), used.end(), [&](const NamesUsed& u) { return u.segments.contains(seg); })) m.segments[seg] = d.images.at(seg);
     }
@@ -714,10 +712,10 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
         if (place.seg == static_cast<std::uint32_t>(d.data_segment) || (va >> 16) == 0) {
             // (segment 0: an address the core folded to a constant -- a table index after it copied a shared tail, LZEXPAND's sub_11_00AB
             // `cRam00000095` -- an offset through DS like the rest; it was declared nowhere and the C did not compile)
-            macros.push_back("#define " + key + " (*(" + ty + " *)0x" + w16_hex((va >> 16) == 0 ? (va & 0xFFFF) : place.off) + ")");
+            macros.push_back("#define " + key + " (*(" + ty + " *)0x" + text::signed_hex((va >> 16) == 0 ? (va & 0xFFFF) : place.off) + ")");
         } else if ((va >> 16) == 0x40) {
             // through the selector 0040h itself: the BIOS's data, which Windows keeps at that selector
-            macros.push_back("#define " + key + " (*(" + ty + " __far *)MK_FP(0x40, 0x" + w16_hex(va & 0xFFFF) + "))");
+            macros.push_back("#define " + key + " (*(" + ty + " __far *)MK_FP(0x40, 0x" + text::signed_hex(va & 0xFFFF) + "))");
             m.bios_data = true;
         } else if (selector_import != d.selector_imports.end()) {
             // a place in a segment the module gets as an import (KERNEL's __0040H: the BIOS data): the import's selector, which the loader
@@ -725,7 +723,7 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
             const describe::SelectorImport& import = selector_import->second;
             const bool segment = import.use == describe::SelectorUse::Segment;
             m.selector_imports[import.symbol] = segment ? "segment" : "offset";
-            macros.push_back("#define " + key + " (*(" + ty + " __far *)MK_FP(" + (segment ? "FP_SEG" : "FP_OFF") + "(&" + import.symbol + "), 0x" + w16_hex(va & 0xFFFF) + "))");
+            macros.push_back("#define " + key + " (*(" + ty + " __far *)MK_FP(" + (segment ? "FP_SEG" : "FP_OFF") + "(&" + import.symbol + "), 0x" + text::signed_hex(va & 0xFFFF) + "))");
         } else {
             bool far_in_seg = false;
             std::optional<std::string> far_name;
@@ -743,10 +741,10 @@ Module16 compilable16(Services& services, const std::filesystem::path& module, c
                 // in one of the module's code segments (a variable kept beside the code): that segment itself, by the selector of a far
                 // function in it -- not a copy of its bytes, which the code there would never see written
                 macros.push_back("#define " + key + " (*(" + ty + " __far *)(((uint4)(uint2)((uint4)(void __far *)&" + *far_name + " >> 16) << 16) | 0x" +
-                                 w16_hex(place.off) + "))");
+                                 text::signed_hex(place.off) + "))");
             } else if (image != d.images.end() && place.off < image->second.size()) {
                 m.segments[place.seg] = image->second;
-                macros.push_back("#define " + key + " (*(" + ty + " __far *)(codebreaker_segment_" + std::to_string(place.seg) + " + 0x" + w16_hex(place.off) + "))");
+                macros.push_back("#define " + key + " (*(" + ty + " __far *)(codebreaker_segment_" + std::to_string(place.seg) + " + 0x" + text::signed_hex(place.off) + "))");
             }
         }
     }

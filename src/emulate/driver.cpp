@@ -177,7 +177,7 @@ Record run(const Environment& env, const Image& image, std::uint32_t entry, cons
         if (value) uc.reg_write(id, *value);
     uc.reg_write(r.eflags, (uc.reg_read(r.eflags) & ~std::uint64_t{0x41}) | (options.flags & 0x41));
 
-    // The hooks are the recorder's (cb/emulate/tracer), attached in this order: the code (the driver's own, told from a call out), memory, the
+    // The hooks are the recorder's (emulate/tracer), attached in this order: the code (the driver's own, told from a call out), memory, the
     // INT 20h service calls, the ports; and a shadow stepped there too. The resolver is asked once per distinct service which register it
     // answers in.
     native_driver::Options o;

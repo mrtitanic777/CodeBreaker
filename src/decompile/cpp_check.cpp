@@ -9,6 +9,7 @@
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 
 namespace cb::decompile::cpp_check {
 
@@ -23,25 +24,16 @@ bool is_file(const stdfs::path& p) {
 
 // Visual Studio's environment batch for the target (CB_VCVARS names the 64-bit one; the 32-bit one is its sibling).
 std::optional<stdfs::path> vcvars(bool x86) {
-    std::vector<stdfs::path> candidates;
-    if (const auto env = fs::get_env("CB_VCVARS")) candidates.push_back(fs::from_text(*env));
-    for (const char* year : {"18", "2022"})
-        candidates.push_back(fs::from_text(std::string("C:/Program Files/Microsoft Visual Studio/") + year + "/Community/VC/Auxiliary/Build/vcvars64.bat"));
-    for (stdfs::path p : candidates) {
-        if (!is_file(p)) continue;
-        if (x86) p.replace_filename("vcvars32.bat");
-        if (is_file(p)) return p;
-    }
+    stdfs::path p;
+    if (const auto bat = tools::vcvars64()) p = *bat;
+    else return std::nullopt;
+    if (!is_file(p)) return std::nullopt;
+    if (x86) p.replace_filename("vcvars32.bat");
+    if (is_file(p)) return p;
     return std::nullopt;
 }
 
-std::optional<stdfs::path> clang() {
-    for (const char* year : {"18", "2022"}) {
-        const stdfs::path p = fs::from_text(std::string("C:/Program Files/Microsoft Visual Studio/") + year + "/Community/VC/Tools/Llvm/x64/bin/clang++.exe");
-        if (is_file(p)) return p;
-    }
-    return std::nullopt;
-}
+std::optional<stdfs::path> clang() { return tools::visual_studio_llvm("clang++"); }
 
 // The line a compiler message names: `file(123): error ...` (Visual C++, with `(123,5)` too) or `file:123:5: error:` (clang).
 std::optional<std::size_t> error_line(std::string_view line, bool msvc) {
@@ -69,7 +61,30 @@ std::optional<std::size_t> error_line(std::string_view line, bool msvc) {
     return text::parse_int<std::size_t>(head.substr(c1 + 1), 10);
 }
 
+// The newest toolset folder name under <Visual Studio>/VC/Tools/MSVC ("14.44.35207"), or "".
+std::string newest_toolset(const stdfs::path& vcvars_bat) {
+    std::error_code ec;
+    const stdfs::path root = vcvars_bat.parent_path().parent_path().parent_path() / "Tools" / "MSVC";   // <VS>/VC/Auxiliary/Build/vcvars64.bat
+    std::string newest;
+    for (stdfs::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+        const std::string name = fs::to_text(it->path().filename());
+        if (name > newest) newest = name;
+    }
+    return newest;
+}
+
 }  // namespace
+
+std::string compiler_identity(bool x86) {
+    if (const auto vc = vcvars(x86)) return "msvc|" + fs::to_text(*vc) + "|" + newest_toolset(*vc);
+    if (const auto cl = clang(); cl && !x86) {
+        std::error_code ec;
+        const auto size = stdfs::file_size(*cl, ec);
+        const auto time = stdfs::last_write_time(*cl, ec).time_since_epoch().count();
+        return "clang|" + fs::to_text(*cl) + "|" + std::to_string(ec ? 0 : size) + "|" + std::to_string(ec ? 0 : static_cast<long long>(time));
+    }
+    return "none";
+}
 
 Verdict check(std::string_view text, bool x86, const stdfs::path& work, bool c_language) { return check_parts(text, 0, {}, x86, work, c_language); }
 

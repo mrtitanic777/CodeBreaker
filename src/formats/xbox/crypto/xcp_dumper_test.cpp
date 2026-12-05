@@ -1,4 +1,4 @@
-// Tests of cb/formats/xbox/crypto/xcp_dumper.hpp on two small packages made for the tests (testdata/make_xcp_samples.py: a cabinet with the header
+// Tests of formats/xbox/crypto/xcp_dumper.hpp on two small packages made for the tests (testdata/make_xcp_samples.py: a cabinet with the header
 // reserve and the folder reserve an XCP has, encrypted piece by piece with a record each, and the same cabinet in the clear), against the recorded output
 // (testdata/xcp_goldens.txt: `codebreaker.exe crypto xcp_dumper --ignore --no-backup [-k KEY]`, which extracts with Windows'
 // expand.exe where the native tool reads the cabinet itself).

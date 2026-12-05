@@ -108,6 +108,7 @@ constexpr Mode kModes[] = {
     {"xbox", "edit",             "xex-edit",          std::nullopt},
     {"xbox", "crypto",           "crypto",            std::nullopt},
     {"xbox", "config",           "xenon-config",      std::nullopt},
+    {"xbox", "image",            "x360-image",        std::nullopt},
     {"xbox", "match",            "xdk-match",         std::nullopt},
     // cache: the clean-up command it takes in
     {"cache", "--tidy",          "tidy-state",        std::nullopt},
@@ -116,10 +117,9 @@ constexpr Mode kModes[] = {
 
 bool word_flag(std::string_view verb) { return verb == "corpus" || verb == "xbox"; }
 
-std::string lower(std::string_view s) { return text::lower(s); }
 
 bool ends_with_any(const std::string& name, std::initializer_list<std::string_view> suffixes) {
-    const std::string l = lower(name);
+    const std::string l = text::lower(name);
     for (const std::string_view s : suffixes)
         if (l.size() >= s.size() && l.compare(l.size() - s.size(), s.size(), s) == 0) return true;
     return false;
@@ -179,6 +179,17 @@ constexpr Extractor kExtractors[] = {
     {"xex-basic", "", ""},           {"unpack", "list", "extract"},
 };
 
+// A Windows 1.x boot image is a .BIN with the overlay of the same name (.OVL, any case) beside it.
+bool has_overlay(const std::string& path) {
+    const stdfs::path file = fs::from_text(path);
+    if (text::lower(file.extension().string()) != ".bin") return false;
+    const std::string want = text::lower(file.stem().string()) + ".ovl";
+    std::error_code ec;
+    for (const stdfs::directory_entry& entry : stdfs::directory_iterator(stdfs::absolute(file).parent_path(), ec))
+        if (text::lower(entry.path().filename().string()) == want) return true;
+    return false;
+}
+
 Route extract_with(std::string_view command, std::vector<std::string> args) {
     const bool list = has(args, "--list");
     if (list) args = without(args, "--list");
@@ -208,6 +219,9 @@ std::optional<Route> route_extract(std::span<const std::string> args, const Prob
         case Kind::Font: return extract_with("fonts", rest);
         case Kind::Xex: return extract_with("xex", rest);
         case Kind::Pe: return extract_with("unpack", rest);   // (a Windows program holds the one its packer packed)
+        case Kind::Ne:   // (a Windows 1.x boot image, WIN100.BIN with WIN100.OVL, holds the system's modules: the media reader's bundle)
+            if (has_overlay(inputs_of(args).front())) return extract_with("media", rest);
+            break;
         default: break;
     }
     throw UsageError(std::format("extract: cannot tell what to take out of '{}' (a cabinet, disc image, package, archive, font or packed program); name the kind: --cab, --media, --xbox-disc, --heavyiron, --gfx, --fonts, --system-ui, --basic or --unpack",
@@ -319,7 +333,7 @@ std::optional<Route> route_lookup(std::span<const std::string> args, const Probe
     if (in.empty()) return one("knowledge", std::move(rest));
     const std::string& first = in.front();
     if (first.starts_with('?') || first.find("@@") != std::string::npos) return one("demangle", std::move(rest));
-    const std::string l = lower(first);
+    const std::string l = text::lower(first);
     if (l.starts_with("0x") || (!l.empty() && l[0] >= '0' && l[0] <= '9')) return one("dos-interrupts", std::move(rest));
     if (probe(first) == Kind::Le) return one("driver-services", std::move(rest));
     return one("knowledge", std::move(rest)); // platform [kind [key]]
@@ -348,13 +362,13 @@ Kind classify_folder(const stdfs::path& dir) {
         std::error_code e2;
         if (!it->is_regular_file(e2)) continue;
         const std::string name = fs::to_text(it->path().filename());
-        if (ends_with_any(name, {".c", ".def", ".mak"}) || lower(name) == "makefile") c = true;
+        if (ends_with_any(name, {".c", ".def", ".mak"}) || text::lower(name) == "makefile") c = true;
         if (ends_with_any(name, {".asm"}) && !asm_found) {
             asm_found = true;
             try {
                 Bytes data = fs::read_file(it->path());
                 if (data.size() > 65536) data.resize(65536);
-                const std::string body = lower(std::string_view(reinterpret_cast<const char*>(data.data()), data.size()));
+                const std::string body = text::lower(std::string_view(reinterpret_cast<const char*>(data.data()), data.size()));
                 driver = body.find("declare_virtual_device") != std::string::npos || body.find("vxd") != std::string::npos;
             } catch (const std::exception&) {
             }

@@ -54,7 +54,10 @@ public:
 
 private:
     struct Kept {
-        Kept(std::string_view name) : env(name, cb::fs::get_env(name)) {}   // (not explicit: the array above is made from names)
+        // (not explicit: the array above is made from names) -- put back after the session; the state and its knowledge base are
+        // cleared for it, so that cb_init sets the session's own (a test run may have set them for itself)
+        Kept(std::string_view name)
+            : env(name, name == "CB_STATE" || name == "CB_KNOWLEDGE_DB" ? std::nullopt : cb::fs::get_env(name)) {}
         cb::fs::ScopedEnv env;
     };
     cb::fs::ScopedTempDir state_;

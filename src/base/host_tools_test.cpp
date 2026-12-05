@@ -1,4 +1,4 @@
-// Tests of cb/base/host_tools: how a JDK is recognised and which one wins (over folders made here; the scan of this computer is not tested).
+// Tests of base/host_tools: how a JDK is recognised and which one wins (over folders made here; the scan of this computer is not tested).
 #include "base/host_tools.hpp"
 
 #include "base/config.hpp"

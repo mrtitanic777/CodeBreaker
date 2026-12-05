@@ -1,4 +1,4 @@
-// Tests of the XACT readers (cb/xna/xact.hpp), against the recorded results for the same files (testdata/xact/):
+// Tests of the XACT readers (xna/xact.hpp), against the recorded results for the same files (testdata/xact/):
 //   Wave Bank / Music Wave Bank   the first 64 KB of Arcadecraft's two wave banks (every entry's format is in the header), their entry tables
 //   Sound Bank.xsb                Arcadecraft's sound bank whole: 106 cues over two wave banks
 //   test_bank_be / _le            wave banks written for the test (PCM, XMA and WMA streams) in each byte order, and what decode_bank wrote of

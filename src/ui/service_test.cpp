@@ -15,8 +15,8 @@
 #include "core/text.hpp"
 
 // Design notes:
-//   * errors are cb::Error types (UsageError for ValueError, IoError for OSError, NoSuchCall for LookupError); the
-//     wire still says ValueError / OSError / LookupError;
+//   * errors are cb::Error types, and the wire names the three a caller acts on by their class: UsageError, IoError and NoSuchCall
+//     (a subclass by its base: a NotFoundError is an IoError);
 //   * a call's owner is an argument of the call; only a tool that starts a job asks whom the call is answered for (AnsweringFor, set by the
 //     server around one tool's call);
 //   * the client's state (the service found last, when it was looked for) is a ServiceLink's, not module globals;
@@ -27,6 +27,15 @@ using namespace cb::ui::service;
 using namespace std::chrono_literals;
 
 namespace {
+
+// A launcher that prints its arguments and ends: the system's echo.
+std::vector<std::string> echo_launcher() {
+#ifdef _WIN32
+    return {"cmd.exe", "/c", "echo"};
+#else
+    return {"/bin/echo"};
+#endif
+}
 
 Environment environment_in(const std::filesystem::path& state, std::vector<std::string> launcher = {}) {
     Environment e;
@@ -235,9 +244,9 @@ CB_TEST("ui.service.a_call_by_name_is_answered_and_its_failures_are_said", [] {
     CB_CHECK_EQ(ok.at("value").at("owner").get<std::string>(), "pid-7");
 
     const Json no = service.answer_call({{"name", "nothing"}, {"args", Json::object()}});
-    CB_CHECK_EQ(no.at("kind").get<std::string>(), "LookupError");
-    CB_CHECK_EQ(service.answer_call({{"name", "bad"}}).at("kind").get<std::string>(), "ValueError");
-    CB_CHECK_EQ(service.answer_call({{"name", "files"}}).at("kind").get<std::string>(), "OSError");
+    CB_CHECK_EQ(no.at("kind").get<std::string>(), "NoSuchCall");
+    CB_CHECK_EQ(service.answer_call({{"name", "bad"}}).at("kind").get<std::string>(), "UsageError");
+    CB_CHECK_EQ(service.answer_call({{"name", "files"}}).at("kind").get<std::string>(), "IoError");
     const Json boom = service.answer_call({{"name", "boom"}});
     CB_CHECK_EQ(boom.at("kind").get<std::string>(), "FormatError");
     CB_CHECK(boom.at("error").get<std::string>().find("bad") != std::string::npos);
@@ -248,7 +257,11 @@ CB_TEST("ui.service.a_call_by_name_is_answered_and_its_failures_are_said", [] {
 
 CB_TEST("ui.service.a_job_runs_in_a_process_of_its_own_and_keeps_its_output", [] {
     fs::ScopedTempDir tmp("cb-service");
-    Jobs jobs({.folder = tmp.path() / "ui_jobs", .root = tmp.path(), .launcher = {"cmd.exe", "/c", "echo", "launched"}});
+    Jobs jobs({.folder = tmp.path() / "ui_jobs", .root = tmp.path(), .launcher = [] {
+                  std::vector<std::string> l = echo_launcher();
+                  l.push_back("launched");
+                  return l;
+              }()});
     const JobView started = jobs.launch("decompile", {"one.dll", "--out", "x.c"}, "one.dll", "", "pid-1");
     CB_CHECK_EQ(started.action, "decompile");
     CB_CHECK_EQ(started.module, "one.dll");
@@ -312,7 +325,7 @@ CB_TEST("ui.service.a_third_job_is_refused_and_stopping_ends_a_job", [] {
 
 CB_TEST("ui.service.starting_a_job_on_a_module", [] {
     fs::ScopedTempDir tmp("cb-service");
-    Environment e = environment_in(tmp.path(), {"cmd.exe", "/c", "echo"});
+    Environment e = environment_in(tmp.path(), echo_launcher());
     fs::write_text(tmp.path() / "corpus" / "One.DLL", "x");
     e.retail = [&](std::string_view name) -> std::optional<std::filesystem::path> {
         return name == "one.dll" ? std::optional(tmp.path() / "corpus" / "One.DLL") : std::nullopt;

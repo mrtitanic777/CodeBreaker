@@ -1,9 +1,6 @@
 // libs.hpp -- Unicorn and Capstone, as the recorder calls them.
 //
-// By default the entry points are the prebuilt DLLs' of cb/core (unicorn_api, capstone_api). The C-interface DLL
-// (cbtrace.dll, for the callers that still reach the recorder through ctypes or LoadLibrary) is handed engines made by
-// *their* Unicorn, so it calls that very DLL: `use_libraries()` points the table at the DLLs named by path, once,
-// before the first run.
+// The entry points are the prebuilt DLLs' of core (unicorn_api, capstone_api).
 #pragma once
 #include <atomic>
 #include <cstddef>
@@ -43,10 +40,10 @@ struct Tables {
     CsLib cs;
 };
 extern std::atomic<const Tables*> in_force;   // set once; read on every hook of every run
-const Tables& init_tables();                  // the cb/core DLLs' tables, made on first use
+const Tables& init_tables();                  // the core DLLs' tables, made on first use
 }  // namespace detail
 
-// The tables in force: the cb/core DLLs' unless use_libraries() named others. One acquire load on the fast path.
+// The tables in force: the core DLLs'. One acquire load on the fast path.
 inline const UcLib& ucl() {
     const detail::Tables* t = detail::in_force.load(std::memory_order_acquire);
     return (t != nullptr ? *t : detail::init_tables()).uc;
@@ -55,11 +52,6 @@ inline const CsLib& csl() {
     const detail::Tables* t = detail::in_force.load(std::memory_order_acquire);
     return (t != nullptr ? *t : detail::init_tables()).cs;
 }
-
-// Call the Unicorn and Capstone DLLs at these full paths instead (loading an already loaded path gives the same
-// module: the Unicorn whose engines the caller made). False, with `err` set, when one will not load or lacks an
-// entry point. Only the first call counts; the later ones answer as it did.
-bool use_libraries(const wchar_t* unicorn_dll, const wchar_t* capstone_dll, char* err, std::size_t errlen);
 
 // A register as the recorder reads it (a uint64 the value is read into, zero first).
 inline std::uint64_t reg(uc_engine* engine, int id) {

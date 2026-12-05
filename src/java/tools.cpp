@@ -15,6 +15,7 @@
 #include "core/log.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 #include "java/jar.hpp"
 #include "java/analyze.hpp"
 #include "java/assembly.hpp"
@@ -752,7 +753,7 @@ std::optional<stdfs::path> port_mingw32_prefix() {
         const stdfs::path bin = fs::from_text(std::string(text::trim(dir)));
         if (text::lower(fs::to_text(bin.filename())) == "bin") candidates.push_back(bin.parent_path());
     }
-    for (const char* root : {"C:\\msys64\\mingw32", "C:\\msys2\\mingw32", "D:\\msys64\\mingw32"}) candidates.push_back(fs::from_text(root));
+    if (const auto msys2 = cb::tools::msys2()) candidates.push_back(*msys2 / "mingw32");   // (CB_MSYS2 names one elsewhere)
     std::error_code ec;
     for (const stdfs::path& prefix : candidates) {
         const stdfs::path bin = prefix / "bin";

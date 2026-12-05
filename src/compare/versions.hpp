@@ -117,6 +117,9 @@ public:
     const std::vector<std::size_t>& callers_of(std::size_t index) const { return callers_[index]; }
 
     void add(Function f);
+    // A function the reader could not take in (its key and why): left out of the comparison, and kept here so the report says so.
+    void skip(std::string key, std::string reason) { skipped_.emplace_back(std::move(key), std::move(reason)); }
+    const std::vector<std::pair<std::string, std::string>>& skipped() const { return skipped_; }
     void finish();                       // after the last add(): the callers of each function
 
 private:
@@ -126,6 +129,7 @@ private:
     std::int64_t code_;
     std::string name_;
     std::vector<Function> functions_;
+    std::vector<std::pair<std::string, std::string>> skipped_;   // (key, reason), in the order met
     std::unordered_map<std::string, std::size_t, KeyHash, std::equal_to<>> index_;   // lookup only
     std::vector<std::vector<std::size_t>> callers_;
 };
@@ -267,6 +271,7 @@ struct ModuleRow {
     std::string name;
     ModuleStatus status = ModuleStatus::Compared;
     std::optional<std::int64_t> functions, bytes, identical, identical_code, changed, changed_code, added, removed;
+    std::optional<std::int64_t> skipped;   // functions of either build the reader left out (odd ones), when there were any
     std::optional<double> seconds;
     std::optional<std::string> error;
 };

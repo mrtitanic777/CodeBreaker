@@ -18,7 +18,7 @@
 // The wire is the one service.hpp's Client speaks and the terminal interface's client speaks: HTTP+JSON.
 //
 //     GET  /ping   -> {pid, port, root, state, started, idle_minutes, idle_for, calls, busy, jobs, stale}
-//     POST /call   {"name": N, "args": {...}, "owner": CLIENT} -> {"value": ...} or {"error": text, "kind": ValueError|OSError|LookupError|...}
+//     POST /call   {"name": N, "args": {...}, "owner": CLIENT} -> {"value": ...} or {"error": text, "kind": UsageError|IoError|NoSuchCall|...}
 //                  N is a call of the Service (functions, store.overview, store.latest, jobs.*, cli) or mcp.<tool>, any tool of the MCP server;
 //                  `owner` is whose jobs a job started is
 //     POST /stop   -> {"stopping": true}; it stops its jobs and exits
@@ -39,6 +39,7 @@
 #include "base/config.hpp"
 #include "base/corpus.hpp"
 #include "core/cli.hpp"
+#include "ui/mcp_program.hpp"
 #include "core/json_fwd.hpp"
 #include "ui/service.hpp"
 
@@ -97,6 +98,7 @@ struct Environment {
     config::Config config;
     std::shared_ptr<base::Corpus> corpus;   // the products' files; the configuration's own when null
     std::vector<std::string> launcher;      // what jobs, and the commands `cli` runs, are started as; default: this program (CB_MCP_LAUNCHER overrides)
+    mcp::Program program;                   // the command table and what a file is (app/mcp_program.hpp)
 };
 
 cli::Command command(const Environment& environment);

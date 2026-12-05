@@ -124,12 +124,12 @@ std::string text(const Insn& insn, const AddressLabels& labels = {});
 std::string operand_text(const Op& op, const AddressLabels& labels = {});
 
 // A numeric expression as the assembler reads it: decompile/z80's `value`, with `*` for the instruction's address.
-// ParseError for a malformed one, z80::UnknownLabel for a label not in `labels`.
+// ParseError for a malformed one, asm_expr::UnknownLabel for a label not in `labels`.
 std::int64_t value(std::string_view expr, const NameLabels& labels, std::uint32_t pc = 0);
 
 // The bytes of one instruction line (`labels` resolves names; `pc` is where the instruction will be). ParseError for
 // text that is not an instruction, or one whose branch or PC-relative operand is out of reach, an operand that
-// does not fit its field; z80::UnknownLabel (a ParseError) for a label that is not there.
+// does not fit its field; asm_expr::UnknownLabel (a ParseError) for a label that is not there.
 Bytes assemble(std::string_view line, std::uint32_t pc = 0, const NameLabels& labels = {});
 
 }  // namespace cb::decompile::m68k

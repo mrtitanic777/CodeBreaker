@@ -116,8 +116,6 @@ std::uint32_t fits_int32(std::uint64_t v, std::string_view what) {
     return static_cast<std::uint32_t>(v);
 }
 
-std::string hex_id(std::uint64_t id) { return std::format("{:016X}", id); }
-
 }  // namespace
 
 std::string_view type_name(std::uint32_t asset_type) {
@@ -187,7 +185,7 @@ const Asset* Archive::find(std::uint64_t id, std::optional<std::size_t> layer) c
             if (!where.empty()) where += ", ";
             where += std::to_string(a->layer);
         }
-        throw UsageError(std::format("asset {} is ambiguous: {} instances in layers {} (name a layer)", hex_id(id), found.size(), where));
+        throw UsageError(std::format("asset {} is ambiguous: {} instances in layers {} (name a layer)", text::hex_upper(id, 16), found.size(), where));
     }
     return found.front();
 }
@@ -198,8 +196,8 @@ ByteView asset_bytes(ByteView file, const Asset& asset) { return io::checked_ran
 
 Bytes replace(ByteView file, const Archive& archive, std::uint64_t id, ByteView new_data, std::optional<std::size_t> layer) {
     const std::vector<const Asset*> candidates = archive.find_all(id, layer);
-    if (!layer && candidates.size() > 1) throw UsageError(std::format("asset {} is ambiguous (several layers); name a layer", hex_id(id)));
-    if (candidates.empty()) throw UsageError(std::format("asset {} not found", hex_id(id)));
+    if (!layer && candidates.size() > 1) throw UsageError(std::format("asset {} is ambiguous (several layers); name a layer", text::hex_upper(id, 16)));
+    if (candidates.empty()) throw UsageError(std::format("asset {} not found", text::hex_upper(id, 16)));
     const Asset& target = *candidates.front();
     const Layer& owner = archive.layers()[target.layer];
 
@@ -283,16 +281,16 @@ std::optional<texture::Format> texture_format(std::uint8_t format_byte) {
 Result<Texture> decode_texture(ByteView file, const Archive& archive, std::uint64_t descriptor_id, std::optional<std::size_t> layer, bool force_opaque) {
     try {
         const Asset* desc_asset = archive.find(descriptor_id, layer);
-        if (!desc_asset) return UsageError(std::format("texture descriptor {} not found", hex_id(descriptor_id)));
+        if (!desc_asset) return UsageError(std::format("texture descriptor {} not found", text::hex_upper(descriptor_id, 16)));
         const TextureDescriptor d = texture_descriptor(asset_bytes(file, *desc_asset));
         const Asset* blob = archive.find(d.blob_id, desc_asset->layer);   // the descriptor's own layer first
         if (!blob) {
             const std::vector<const Asset*> anywhere = archive.find_all(d.blob_id);
             if (!anywhere.empty()) blob = anywhere.front();
         }
-        if (!blob) return UsageError(std::format("pixel blob {} not found", hex_id(d.blob_id)));
+        if (!blob) return UsageError(std::format("pixel blob {} not found", text::hex_upper(d.blob_id, 16)));
         const std::optional<texture::Format> format = texture_format(d.format_byte);
-        if (!format) return UnsupportedError(kReader, desc_asset->data_pos() + 0x33, std::format("texture {}: format 0x{:02X} is not decoded", hex_id(descriptor_id), d.format_byte));
+        if (!format) return UnsupportedError(kReader, desc_asset->data_pos() + 0x33, std::format("texture {}: format 0x{:02X} is not decoded", text::hex_upper(descriptor_id, 16), d.format_byte));
         texture::DecodeOptions options;
         options.tiled = true;
         options.swapped = true;
@@ -318,7 +316,7 @@ std::vector<VolumeEntry> volume_entries(const Archive& archive) {
     std::vector<VolumeEntry> out;
     std::map<std::string, std::size_t> position;   // the same name twice: the later asset, in the earlier place
     for (const Asset* a : archive.assets()) {
-        VolumeEntry e{std::format("layer{:02}/{}_{:08X}.bin", a->layer, hex_id(a->id), a->type), a->actual_size, a};
+        VolumeEntry e{std::format("layer{:02}/{}_{:08X}.bin", a->layer, text::hex_upper(a->id, 16), a->type), a->actual_size, a};
         const auto [it, fresh] = position.emplace(e.name, out.size());
         if (fresh) out.push_back(std::move(e));
         else out[it->second] = std::move(e);
@@ -336,7 +334,7 @@ namespace {
 
 std::string quote_tag(const std::array<char, 4>& tag) {
     std::string s = "'";
-    for (char c : tag) s += (c >= 0x20 && c < 0x7F) ? c : '.';
+    for (char c : tag) s += cb::text::is_printable(static_cast<unsigned char>(c)) ? c : '.';
     return s + "'";
 }
 
@@ -403,7 +401,7 @@ int command(const std::vector<std::string>& args) {
         for (const Tally& t : tally) out("  ${:08X} {:<18} {:>6} assets {:>12} bytes\n", t.type, type_name(t.type), t.count, t.bytes);
     } else if (cmd == "list") {
         for (const Asset* a : list) {
-            out("{}  ${:08X} {:<18} layer {:<3} {:>9} bytes (slot {}) at ${:X}\n", hex_id(a->id), a->type, type_name(a->type), a->layer, a->actual_size, a->slot_size, a->data_pos());
+            out("{}  ${:08X} {:<18} layer {:<3} {:>9} bytes (slot {}) at ${:X}\n", text::hex_upper(a->id, 16), a->type, type_name(a->type), a->layer, a->actual_size, a->slot_size, a->data_pos());
         }
     } else if (cmd == "layers") {
         for (std::size_t i = 0; i < archive.layers().size(); ++i) {
@@ -421,12 +419,12 @@ int command(const std::vector<std::string>& args) {
         out("{} asset ids are in more than one layer (name the layer when replacing one):\n", layers_of.size());
         for (auto& [id, v] : layers_of) {
             std::sort(v.begin(), v.end());
-            out("  {}  layers {}\n", hex_id(id), list_text(v));
+            out("  {}  layers {}\n", text::hex_upper(id, 16), list_text(v));
         }
     } else if (cmd == "extract" && words.size() > 2) {
         const std::filesystem::path folder = fs::from_text(words[2]);
         fs::make_dirs(folder);
-        for (const Asset* a : list) fs::write_file(folder / std::format("{}_{:08X}.bin", hex_id(a->id), a->type), asset_bytes(data, *a));
+        for (const Asset* a : list) fs::write_file(folder / std::format("{}_{:08X}.bin", text::hex_upper(a->id, 16), a->type), asset_bytes(data, *a));
         out("{} assets -> {}\n", list.size(), words[2]);
     } else if (cmd == "replace" && words.size() > 4) {
         const Bytes replacement = fs::read_file(fs::from_text(words[3]));
@@ -447,7 +445,7 @@ int command(const std::vector<std::string>& args) {
                 continue;
             }
             const texture::Image& image = t.value().image;
-            fs::write_file(folder / std::format("{}_{}x{}.png", hex_id(d->id), image.width, image.height), png_bytes(image));
+            fs::write_file(folder / std::format("{}_{}x{}.png", text::hex_upper(d->id, 16), image.width, image.height), png_bytes(image));
             ++ok;
         }
         out("{} textures decoded, {} skipped -> {}\n", ok, skipped, words[2]);

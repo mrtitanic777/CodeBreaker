@@ -11,6 +11,7 @@
 
 #include "core/error.hpp"
 #include "emulate/sh2.hpp"
+#include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
 #include "emulate/cpu/pcode_cpu.hpp"
@@ -23,11 +24,7 @@
 namespace cb::formats::detect {
 namespace {
 std::optional<std::vector<Detected>> info_dreamcast(const DetectInput& in) {
-    [[maybe_unused]] const ByteView file = in.file;
-    [[maybe_unused]] const ByteView head = in.head;
-    [[maybe_unused]] const ByteView h4 = clamped(head, 0, 4);
-    [[maybe_unused]] const std::uint64_t size = in.size;
-    [[maybe_unused]] const std::string_view name = in.name;
+    [[maybe_unused]] const auto [file, head, h4, size, name] = engine::lane_kit::detect_parts(in);
     if (dreamcast::is_disc_start(head) || name_ends_with(name, {".gdi", ".cdi"})) {   // a Dreamcast disc: "SEGA SEGAKATANA " starts the boot track's first sector (a .gdi names its tracks; a .cdi is searched)
         try {
             const dreamcast::Disc disc = name_ends_with(name, {".gdi"}) ? dreamcast::read(std::filesystem::path(std::string(name))) : dreamcast::parse(file);
@@ -51,9 +48,11 @@ namespace sh2 = emulate::sh2;
 namespace fm = formats::dreamcast;
 
 namespace dc_lane_detail {
+using lane_kit::fill_byte;
+using lane_kit::at;
 
 constexpr std::uint64_t kSteps = 20000;   // instructions a function may run in a comparison
-constexpr std::size_t kShown = 4000;      // lines kept of what a run did to memory and to the devices
+constexpr std::size_t kDiscsKept = 8;      // discs kept read (the original and the rebuilt one of a few modules)
 
 constexpr std::uint32_t kWork = 0x0C800000;         // the window of main RAM the comparison fills with a pattern
 constexpr std::size_t kWorkBytes = 0x10000;
@@ -68,15 +67,6 @@ constexpr std::uint32_t kFlash = 0x00200000;
 constexpr std::size_t kFlashSize = 0x20000;
 constexpr std::size_t kWatchedLow = 0x1000;         // main RAM from its start (the system-call vectors, the BIOS's variables)
 constexpr std::size_t kWatchedVideo = 0x10000;      // and the first part of video and sound memory
-
-std::uint8_t fill_byte(std::uint64_t i, std::int64_t seed) {
-    return static_cast<std::uint8_t>(((i * 7 + static_cast<std::uint64_t>(seed) * 13) ^ (i >> 3)) & (seed % 2 != 0 ? 0x0F : 0xFF));
-}
-
-std::int64_t at(const vl::State& s, const char* key) {
-    const auto it = s.find(key);
-    return it == s.end() ? 0 : it->second;
-}
 
 vl::State state_of(std::uint32_t a0, std::uint32_t a1, std::uint32_t a2, std::uint32_t a3, std::uint32_t s0, int fill, std::uint32_t f0, std::uint32_t f1,
                    std::uint32_t fpscr) {
@@ -100,20 +90,13 @@ void put_word(Bytes& out, std::uint32_t v) {
 
 // A disc read once: the rebuilt disc and the original are each asked for by every function and every state, and a .cdi or .gdi is not cheap to read.
 std::shared_ptr<const fm::Disc> disc_of(const stdfs::path& path) {
-    static std::mutex mutex;
-    static std::map<std::string, std::pair<std::pair<std::uintmax_t, std::int64_t>, std::shared_ptr<const fm::Disc>>> cache;
+    static lane_kit::LoadCache<fm::Disc> cache(kDiscsKept);
     std::error_code ec;
-    const std::pair<std::uintmax_t, std::int64_t> stamp = {stdfs::file_size(path, ec), static_cast<std::int64_t>(stdfs::last_write_time(path, ec).time_since_epoch().count())};
+    const std::string stamp = std::format("{}:{}", stdfs::file_size(path, ec), static_cast<std::int64_t>(stdfs::last_write_time(path, ec).time_since_epoch().count()));
     const std::string key = path.generic_string();
-    {
-        const std::lock_guard lock(mutex);
-        const auto it = cache.find(key);
-        if (it != cache.end() && it->second.first == stamp) return it->second.second;
-    }
+    if (const auto hit = cache.find(key, stamp)) return hit;
     auto disc = std::make_shared<const fm::Disc>(fm::read(path));
-    const std::lock_guard lock(mutex);
-    if (cache.size() > 8) cache.clear();
-    cache[key] = {stamp, disc};
+    cache.put(key, disc, stamp);
     return disc;
 }
 
@@ -187,12 +170,11 @@ vl::Effects outcome(const sh2::RunResult& run, const std::vector<Watched>& watch
     put_word(status, run.fpul);
     std::vector<std::string> changed;
     for (const Watched& w : watched)
-        for (std::size_t i = 0; i < w.before.size() && changed.size() < kShown; ++i)
-            if (w.before[i] != w.memory[i]) changed.push_back(std::format("{:08x}={:02x}", w.base + i, w.memory[i]));
+        for (std::size_t i = 0; i < w.before.size() && lane_kit::has_room(changed); ++i)
+            if (w.before[i] != w.memory[i]) lane_kit::add_change(changed, std::format("{:08x}={:02x}", w.base + i, w.memory[i]));
     std::vector<std::string> io;
     for (const sh2::BusAccess& x : run.io) {
-        io.push_back(std::format("{} {:x} {:x}", x.text(), x.address, x.value));
-        if (io.size() == kShown) break;
+        if (!lane_kit::add_line(io, std::format("{} {:x} {:x}", x.text(), x.address, x.value))) break;
     }
     return {vl::Effect(run.exit()), vl::Effect(std::move(results)), vl::Effect(std::move(saved)), vl::Effect(std::move(status)),
             vl::Effect(std::move(changed)), vl::Effect(std::move(io))};

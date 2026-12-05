@@ -1,5 +1,5 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of cb/source/vxd/from_source on the real drivers of formats/testdata (splitter.vxd: one object, 4096-byte pages; bios.vxd: four objects, 512-byte
+// Tests of source/vxd/from_source on the real drivers of formats/testdata (splitter.vxd: one object, 4096-byte pages; bios.vxd: four objects, 512-byte
 // pages). The expected values are the recorded ones (the build of splitter came back byte for byte the original's, one object, device id 0x0498 and an
 // identity page map, a 512-byte version resource) or are worked out from the rules in the module's header. The assemblers are not given: the readable
 // source is then not compiled, and the file is the LE writer's, which is what ships either way.

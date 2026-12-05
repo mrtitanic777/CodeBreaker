@@ -15,15 +15,23 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 
 #include "base/config.hpp"
+
+namespace cb::exact::draft {
+class InverseModel;
+}  // namespace cb::exact::draft
 
 namespace cb::exact::command {
 
 struct Environment {
     config::Config config;   // the checkout (profiles, kits), the state folder, where the DOS executive is
+    // The inverse model a toolchain profile's "inverse" names, for the draft stage (invert/draft_model.hpp: the models live above exact).
+    std::function<std::shared_ptr<draft::InverseModel>(std::string_view name)> inverse_model;
 };
 
 // The command. 0 when the stage says so; 2 for no stage or none given (the usage is printed).

@@ -1,4 +1,4 @@
-// Tests of cb/java/run.hpp, the Java transpiler's tool table: the declarations, the dispatch (including a tool provided from
+// Tests of java/run.hpp, the Java transpiler's tool table: the declarations, the dispatch (including a tool provided from
 // outside and the choices validated before it runs), and the tools that run in this tree (apimap, bugfix-ledger, debug,
 // reflect-factories) on the lane's real data, with the recorded output for the same inputs.
 //

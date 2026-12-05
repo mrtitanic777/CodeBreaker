@@ -8,6 +8,7 @@
 
 #include "core/error.hpp"
 #include "emulate/m6809.hpp"
+#include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
 #include "emulate/cpu/pcode_cpu_m6809.hpp"
@@ -21,11 +22,7 @@
 namespace cb::formats::detect {
 namespace {
 std::optional<std::vector<Detected>> info_vectrex(const DetectInput& in) {
-    [[maybe_unused]] const ByteView file = in.file;
-    [[maybe_unused]] const ByteView head = in.head;
-    [[maybe_unused]] const ByteView h4 = clamped(head, 0, 4);
-    [[maybe_unused]] const std::uint64_t size = in.size;
-    [[maybe_unused]] const std::string_view name = in.name;
+    [[maybe_unused]] const auto [file, head, h4, size, name] = engine::lane_kit::detect_parts(in);
     if (name_ends_with(name, {".vec", ".bin", ".gam"}) && starts_with(head, 0, "g GCE")) {   // a Vectrex cartridge: the header the BIOS reads starts `g GCE`
         try {
             const formats::vectrex::Rom rom = formats::vectrex::parse(file);
@@ -44,21 +41,13 @@ namespace stdfs = std::filesystem;
 namespace vl = verify::lanes;
 
 namespace vectrex_lane_detail {
+using lane_kit::fill_byte;
+using lane_kit::at;
 
 constexpr std::uint64_t kSteps = 20000;
-constexpr std::size_t kIoShown = 4000;
 constexpr std::size_t kRamSize = 0x400;   // $C800-$CBFF
 constexpr std::uint16_t kRamBase = 0xC800;
 constexpr std::uint16_t kStack = 0xCBFF;
-
-std::uint8_t fill_byte(std::uint64_t i, std::int64_t seed) {
-    return static_cast<std::uint8_t>(((i * 7 + static_cast<std::uint64_t>(seed) * 13) ^ (i >> 3)) & (seed % 2 != 0 ? 0x0F : 0xFF));
-}
-
-std::int64_t at(const vl::State& s, const char* key) {
-    const auto it = s.find(key);
-    return it == s.end() ? 0 : it->second;
-}
 
 vl::State vectrex_state(int a, int b, int x, int y, int u, int dp, int fill) { return {{"a", a}, {"b", b}, {"x", x}, {"y", y}, {"u", u}, {"dp", dp}, {"fill", fill}}; }
 
@@ -97,16 +86,15 @@ vl::Effects vectrex_effects(const stdfs::path& path, std::uint32_t entry, const 
     options.max_steps = kSteps;
     std::vector<std::string> calls;
     options.on_instruction = [&calls](const emulate::m6809::Registers& r) {
-        if (r.pc < 0xE000 || calls.size() >= kIoShown) return;
+        if (r.pc < 0xE000 || !lane_kit::has_room(calls)) return;
         static const std::map<std::uint32_t, std::string> bios = knowledge::standard().table_names("vectrex", "bios");   // (config/knowledge/vectrex/registers.json)
         const auto named = bios.find(r.pc);
-        calls.push_back(named != bios.end() ? named->second : std::format("BIOS_{:04X}", r.pc));
+        lane_kit::add_line(calls, named != bios.end() ? named->second : std::format("BIOS_{:04X}", r.pc));
     };
     const emulate::m6809::RunResult run = emulate::pcode_cpu::run(bus, static_cast<std::uint16_t>(entry), options);
     std::vector<std::string> io;
     for (const emulate::m6809::DeviceAccess& x : run.io) {
-        io.push_back(std::format("{} {:x} {:x}", x.kind == emulate::m6809::DeviceAccess::Kind::Read ? "r" : "w", x.address, x.value));
-        if (io.size() == kIoShown) break;
+        if (!lane_kit::add_line(io, std::format("{} {:x} {:x}", x.kind == emulate::m6809::DeviceAccess::Kind::Read ? "r" : "w", x.address, x.value))) break;
     }
     const auto number = [](std::uint64_t v) { return vl::Effect(static_cast<std::int64_t>(v)); };
     return {vl::Effect(run.exit()), number(run.regs.a), number(run.regs.b), number(run.regs.x), number(run.regs.y), number(run.regs.u), number(run.regs.s), number(run.regs.dp),

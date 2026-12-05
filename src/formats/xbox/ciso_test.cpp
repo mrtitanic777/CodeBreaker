@@ -1,4 +1,4 @@
-// Tests of cb/formats/xbox/ciso.hpp. The images this writes from the 88064-byte test volume are compared byte for byte with what the
+// Tests of formats/xbox/ciso.hpp. The images this writes from the 88064-byte test volume are compared byte for byte with what the
 // recorded writers' output for the same ISO: the CSO is 1964 bytes with SHA-1 8e95613e..., the CCI 1808 with
 // ab76c999...; reading them back gives the volume again.
 //

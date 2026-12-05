@@ -16,13 +16,11 @@
 #include <string>
 #include <vector>
 
+#include "build/owide/run.hpp"
+
 namespace cb::build::x86link {
 
-struct Run {
-    int exit_code = 0;
-    std::string out;   // what wlink.exe writes to stdout
-    std::string err;   // and to stderr
-};
+using Run = owide::Run;   // exit_code, out (wlink.exe's stdout) and err (its stderr)
 
 bool available();
 

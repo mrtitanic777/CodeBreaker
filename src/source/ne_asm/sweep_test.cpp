@@ -1,5 +1,5 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of cb/source/ne_asm/sweep: which modules of a corpus are NE and in what order, a module's record (with the assembler given by the test), and the
+// Tests of source/ne_asm/sweep: which modules of a corpus are NE and in what order, a module's record (with the assembler given by the test), and the
 // command's lines and totals, over LZEXPAND.DLL (the one NE module of the corpus the tests make) with the listing of scenario_a (a canned objdump).
 #include "source/ne_asm/sweep.hpp"
 

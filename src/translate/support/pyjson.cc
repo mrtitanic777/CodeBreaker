@@ -43,7 +43,7 @@ V kept(int64_t n) {
     std::lock_guard<std::mutex> lock(kept_mu);
     for (auto& kv : kept_values)
         if (kv.first == n) return copy_flat(kv.second);
-    raise("RuntimeError", "native/l2: value " + std::to_string(n) + " no longer kept");
+    raise("RuntimeError", "l2: value " + std::to_string(n) + " no longer kept");
 }
 
 struct Parser {

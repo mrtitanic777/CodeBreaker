@@ -9,6 +9,7 @@
 #include "core/random_file.hpp"
 #include "core/text.hpp"
 #include "formats/disc_image.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats::iso9660 {
 namespace {
@@ -20,11 +21,6 @@ constexpr std::size_t kRootRecordAt = 156;     // in a volume descriptor
 constexpr std::size_t kVolumeSizeAt = 80;      // in a volume descriptor (both-endian, 4 bytes)
 constexpr std::uint8_t kFlagDirectory = 0x02;
 constexpr std::uint8_t kFlagMultiExtent = 0x80;
-
-std::uint32_t le32(ByteView b, std::size_t at) {
-    return static_cast<std::uint32_t>(b[at]) | static_cast<std::uint32_t>(b[at + 1]) << 8 |
-           static_cast<std::uint32_t>(b[at + 2]) << 16 | static_cast<std::uint32_t>(b[at + 3]) << 24;
-}
 
 void put_both32(ByteSpan b, std::size_t at, std::uint32_t v) {
     for (int i = 0; i < 4; ++i) {

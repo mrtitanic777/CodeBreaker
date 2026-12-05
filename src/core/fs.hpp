@@ -130,6 +130,19 @@ private:
     std::optional<std::string> previous_;
 };
 
+// The file name of a program this build makes: "decompiler" is decompiler.exe on Windows, decompiler elsewhere.
+inline std::string program_file(std::string_view name) {
+#ifdef _WIN32
+    return std::string(name) + ".exe";
+#else
+    return std::string(name);
+#endif
+}
+
+// A program found on PATH: the first folder holding `name` (on Windows also `name` with each of PATHEXT's extensions; PATH is
+// split at ';' there and at ':' elsewhere).
+std::optional<std::filesystem::path> which(std::string_view name);
+
 // The value of an environment variable, if set.
 std::optional<std::string> get_env(std::string_view name);
 

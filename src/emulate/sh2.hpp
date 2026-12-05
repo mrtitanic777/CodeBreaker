@@ -9,7 +9,7 @@
 //     cpu.step();                                      // one instruction (a delayed branch and its delay slot are one step)
 //     sh2::RunResult r = sh2::run(bus, entry, {.a = {1, 2, 3, 4}});   // call a function as JSR would: run to its RTS
 //
-// Every instruction cb/decompile/sh2 decodes, run as the SH7604 runs it:
+// Every instruction decompile/sh2 decodes, run as the SH7604 runs it:
 //
 //   * a branch with a delay slot (BRA BSR BRAF BSRF JMP JSR RTS RTE BT/S BF/S) runs the instruction behind it first, which sees the registers
 //     the branch has not changed (BSR and JSR have set PR; the slot reads PC as its own address + 4); a branch in a delay slot, or an

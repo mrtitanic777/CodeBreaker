@@ -8,11 +8,13 @@
 
 #include <cstddef>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "core/bytes.hpp"
+#include "core/regex.hpp"
 #include "port/pre_ansi_types.hpp"
 
 namespace cb::port::pre_ansi {
@@ -46,6 +48,24 @@ std::string regex_quote(std::string_view s, bool spaces_flex = false);
 // The leading whitespace of a line.
 std::string_view indent_of(std::string_view line);
 
+// A pattern in which the placeholder "@@" stands for one identifier of the program (a variable, a function, a
+// parameter): the identifier is quoted and put in, and the pattern compiled. The name is part of the rule, so there is
+// no pattern to compile once; callers use this once per complaint of the compiler, never per character or per line
+// of a file. (NamedRegex, in old_c_scan.hpp, is the cached form for a pass that asks for many names.)
+Regex name_regex(std::string_view pattern, std::string_view name);
+// The same with two names: "@1@" and "@2@".
+Regex name_regex(std::string_view pattern, std::string_view first, std::string_view second);
+
+// The line (0-based) a byte offset of a text is on.
+class LineIndex {
+public:
+    explicit LineIndex(std::string_view text);
+    std::size_t line_of(std::size_t offset) const;
+
+private:
+    std::vector<std::size_t> starts_;
+};
+
 // ---- declarations -------------------------------------------------------------------------------------------------
 // s split at `sep`, but not inside () or [].
 std::vector<std::string_view> split_top(std::string_view s, char sep = ',');
@@ -77,12 +97,17 @@ struct Definition {
 // The old-style definitions of a file (`f(a, b) int a; { ... }`).
 std::vector<Definition> definitions(const std::vector<std::string>& lines, const std::vector<std::string>& code);
 
+// A function defined in a text. Lines are 0-based; `first` is the line before the name when the type stands alone
+// there (old style), `last` the line of the closing '}' (the file's last line when the braces never close).
 struct NamedDefinition {
     std::string name;
     std::size_t first = 0, open = 0, last = 0;
 };
-// The function definitions of a file, old style or new.
-std::vector<NamedDefinition> definitions_any(const std::vector<std::string>& lines, const std::vector<std::string>& code);
+// The function definitions of a file in new style (`int f(int a)` with the '{' on the next line, as the port writes
+// them), from its blanked code lines.
+std::vector<NamedDefinition> definitions_any(const std::vector<std::string>& code);
+// The old-style definitions of a file, as `definitions` finds them, without reading their parameters' types.
+std::vector<NamedDefinition> old_definitions(const std::vector<std::string>& code);
 
 // ---- calls ---------------------------------------------------------------------------------------------------------
 struct Span {
@@ -92,6 +117,13 @@ struct Span {
 // The arguments of the first call of `fn` on the line. With `partial`, a call that goes on to the next line gives
 // the arguments whole on this one.
 std::optional<std::vector<Span>> call_args(std::string_view line, std::string_view fn, bool partial = false);
+// The innermost call on the line with an argument at `col`.
+struct CallAt {
+    std::string function;
+    std::size_t index = 0;   // which argument
+    Span span;
+};
+std::optional<CallAt> call_at(std::string_view line, std::size_t col);
 // The arguments of every call of `fn` in a body, a call that runs out of text giving those it had.
 std::vector<std::vector<Span>> calls_of(std::string_view body, std::string_view fn);
 // Where every call of `fn` starts in the text (the name a whole word, then optional whitespace and '('), in order.
@@ -104,9 +136,50 @@ std::string abstract_type(std::string_view decl, std::string_view name);
 // Whether a parameter is only ever tested (if (p), !p, p && q): a pointer given for it may be p != 0.
 bool only_tested(std::string_view body, std::string_view name);
 
+// Whether the variable is computed with as a number somewhere in the code (n /= 2, n * v, n << 1, n & 7, n % k,
+// compared with a constant, an index).
+bool used_as_number(std::string_view code, std::string_view var);
+
+// ---- a text read once ------------------------------------------------------------------------------------------------
+// A text with its code blanked and its functions found, kept so that the questions asked of one text during a round of
+// mending are answered from one reading of it.
+class SourceIndex {
+public:
+    explicit SourceIndex(std::string text);
+
+    const std::string& text() const { return text_; }
+    const std::string& code() const { return code_; }   // the text with its literals and comments blanked
+    const std::vector<std::string>& code_lines() const { return code_lines_; }
+    // Every function: new style first, then old style (a definition with its parameters declared after the head).
+    const std::vector<NamedDefinition>& functions() const { return functions_; }
+    // The function line `line` (1-based, as a compiler counts) is in.
+    const NamedDefinition* enclosing(std::size_t line) const;
+    // Whether the function declares `var` itself, as a parameter or a local.
+    bool declares_local(const NamedDefinition& fn, std::string_view var) const;
+
+private:
+    std::string text_;
+    std::string code_;
+    std::vector<std::string> code_lines_;
+    std::vector<NamedDefinition> functions_;
+};
+
 // ---- structures -----------------------------------------------------------------------------------------------------
-// {member: [the structures that have it]} of every structure the texts define, members in order of first sight.
-OrderedMap<std::string, std::vector<std::string>> struct_members(const std::vector<std::string>& texts);
+// {member: [the structures that have it]} of every structure the texts define, as "struct tag" / "union tag". A member
+// keeps the place it was first seen at, and its structures the order of the texts (insertion order is the meaning:
+// the first structure that has the member and is visible to a file is the one a cast names).
+using StructMembers = OrderedMap<std::string, std::vector<std::string>>;
+StructMembers struct_members(const std::vector<std::string_view>& texts);
+
+// The offset just after the '{' of the first `struct tag {` (or `union tag {`; `keyword` says which) in blanked code, or
+// npos.
+std::size_t find_tag_body(std::string_view code, std::string_view keyword, std::string_view tag);
+
+// The struct and union tags a type may name bare.
+using TagSet = std::set<std::string, std::less<>>;
+// A type as a compiler wrote it, for a cast or a declaration of the port's (MSVC leaves out the word struct): the tags
+// in `tags` get their `struct` back.
+std::string ctype(std::string_view type, const TagSet& tags = {});
 
 // ---- literals ---------------------------------------------------------------------------------------------------------
 // The bytes of a C string literal ("a\0b" "c") as the compiler made them: the escapes read, the terminating 0 left

@@ -22,6 +22,7 @@
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "translate/l2.hpp"
+#include "translate/rules/java_csharp.hpp"
 
 namespace {
 
@@ -68,7 +69,7 @@ const cb::java::apimap::Registry& harness_registry() {
 cb::Json harness_answer(std::span<ir::Node* const> units, bool java, const std::optional<stdfs::path>& out) {
     dcs::L2CSharpOptions options;
     if (java) {
-        options.java_registry = &harness_registry();
+        options.restate_java = cb::translate::rules::java_csharp::csharp_restater(harness_registry());
         options.runtime_dir = cb::testing::data_path("../config/translate/dotnet/runtime");
     }
     cb::Json answer = cb::Json::object();

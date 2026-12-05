@@ -1,5 +1,5 @@
 // cb-unity: alone (file-local names that other files in a batch also use)
-// decompile/sh4_test.cpp -- the SH-4 variant of cb/decompile/sh2: words worked out by hand from the SH7750 manual's instruction formats
+// decompile/sh4_test.cpp -- the SH-4 variant of decompile/sh2: words worked out by hand from the SH7750 manual's instruction formats
 // (the FPU, the control registers, the cache and TLB instructions), the little-endian reading, the other spellings the assembler takes, and the
 // round trip (every word that decodes is written as text that assembles to that word).
 #include "decompile/sh2.hpp"

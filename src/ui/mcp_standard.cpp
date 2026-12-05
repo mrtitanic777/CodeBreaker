@@ -52,19 +52,7 @@ engine::LaneKit& Context::kit() {
 }  // namespace wiring
 
 std::shared_ptr<base::Corpus> standard_corpus(const config::Config& config) {
-    base::FormatProbes probes;
-    probes.lane = [](const std::filesystem::path& p) -> std::optional<base::Lane> {
-        const std::optional<formats::detect::Lane> l = formats::detect::lane(p);
-        if (!l) return std::nullopt;
-        switch (*l) {
-        case formats::detect::Lane::Pe: return base::Lane::Pe;
-        case formats::detect::Lane::Ne: return base::Lane::Ne;
-        case formats::detect::Lane::Le: return base::Lane::Le;
-        case formats::detect::Lane::Dos: return base::Lane::Dos;
-        }
-        return std::nullopt;
-    };
-    return std::make_shared<base::Corpus>(config.products(), std::move(probes));
+    return std::make_shared<base::Corpus>(config.products(), base::standard_probes());
 }
 
 namespace wiring {
@@ -119,8 +107,12 @@ service::Environment standard_environment(const config::Config& config, const ba
     return env;
 }
 
-Services standard_services(const config::Config& config, const base::Corpus& corpus) {
+Services standard_services(const config::Config& config, const base::Corpus& corpus, const Program& program) {
     Services s;
+    s.usage = program.usage;
+    s.command_names = program.command_names;
+    s.command_help = program.command_help;
+    s.reach_describe = program.reach_describe;
     s.state = config.state();
     s.converted = config.converted_root();
     s.root = config.checkout_root();

@@ -37,7 +37,7 @@ struct Mix : virtual Object {
 	void clear_() override;
 	static inline int32_t LIMIT = 10;
 	static inline int32_t counter{};
-	static inline int64_t total = 5LL;
+	static inline int64_t total = INT64_C(5);
 	static inline ref<String> label{};
 	int32_t base{};
 	static inline bool inited_ = false;
@@ -233,7 +233,7 @@ void Mix::main(ref<Array<ref<String>>> args) {
 			sum += x;
 		}
 	}
-	jrt::nn(jrt::System::out_())->println(jrt::concat(sum, jrt::lit(u" "), Mix::mix(1234567LL, 5, 7.9, u'x', (int8_t)(3)), jrt::lit(u" "), Mix::label, Mix::counter, Mix::total));
+	jrt::nn(jrt::System::out_())->println(jrt::concat(sum, jrt::lit(u" "), Mix::mix(INT64_C(1234567), 5, 7.9, u'x', (int8_t)(3)), jrt::lit(u" "), Mix::label, Mix::counter, Mix::total));
 	auto b = std::make_shared<Mix_Box>(jrt::lit(u"boxed"));
 	int32_t j2xo11{};
 	ref<String> j2xo12{};

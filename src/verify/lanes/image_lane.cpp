@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <format>
+#include <set>
+#include <variant>
 
 #include "core/crypto.hpp"
 #include "core/fs.hpp"
@@ -89,6 +91,20 @@ std::pair<std::filesystem::path, std::filesystem::path> ImageLane::subjects_of(c
     return {module_path, written.built};
 }
 
+std::vector<std::string> capped_limits(const Effects& effects) {
+    bool calls = false, writes = false;
+    for (const Effect& e : effects) {
+        const auto* lines = std::get_if<std::vector<std::string>>(&e);
+        if (!lines || lines->empty()) continue;
+        calls = calls || lines->back() == kCallsCappedLine;
+        writes = writes || lines->back() == kWritesCappedLine;
+    }
+    std::vector<std::string> limits;
+    if (writes) limits.push_back(std::string(store::word(store::WeakLimit::WritesCapped)));
+    if (calls) limits.push_back(std::string(store::word(store::WeakLimit::CallsCapped)));
+    return limits;
+}
+
 store::Judgement ImageLane::judge_function(bool same, const std::filesystem::path& original,
                                     const std::filesystem::path& rebuilt, std::uint32_t entry) const {
     store::Judgement j;
@@ -97,11 +113,15 @@ store::Judgement ImageLane::judge_function(bool same, const std::filesystem::pat
         j.detail = spec_.same;
         return j;
     }
+    std::set<std::string> capped;   // the limits any state's runs owed to the log cap
     for (const State& state : spec_.states) {
         const Effects a = spec_.effects(original, entry, state);
         const Effects b = spec_.effects(rebuilt, entry, state);
-        if (a == b)
+        if (a == b) {
+            for (std::string& limit : capped_limits(a))
+                capped.insert(std::move(limit));
             continue;
+        }
         // The first place that differs, by the names the lane gave them. Runs that differ only in how many places they
         // show (a lane's fault) have no such place.
         std::string place = "effects";
@@ -117,6 +137,7 @@ store::Judgement ImageLane::judge_function(bool same, const std::filesystem::pat
         return j;
     }
     j.verdict = store::Verdict::Equivalent;
+    j.limits.assign(capped.begin(), capped.end());
     j.detail = std::format("the same effects from {} register states", spec_.states.size());
     return j;
 }

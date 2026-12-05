@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "base/config.hpp"
 #include "core/cli.hpp"
 #include "core/crypto.hpp"
 #include "core/fs.hpp"
@@ -45,9 +46,11 @@ inline std::string tree_manifest(const std::filesystem::path& folder) {
     return out;
 }
 
-// A real Xbox 360 title the tests may read when it is on this machine (Minecraft under C:/Nexia360/Games), else nullopt.
+// A real Xbox 360 title the tests may read when it is on this machine (Minecraft in the games folder: config::xbox360_games), else nullopt.
 inline std::optional<std::filesystem::path> game_file(const char* relative) {
-    const std::filesystem::path path = std::filesystem::path("C:/Nexia360/Games") / relative;
+    const std::optional<std::filesystem::path> games = config::xbox360_games(config::current());
+    if (!games) return std::nullopt;
+    const std::filesystem::path path = *games / relative;
     std::error_code ec;
     if (!std::filesystem::is_regular_file(path, ec)) return std::nullopt;
     return path;

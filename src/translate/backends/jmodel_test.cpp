@@ -1,4 +1,4 @@
-// Tests of cb/translate/backends/jmodel: the object model of a Java program, on a program built the way the Java front end
+// Tests of translate/backends/jmodel: the object model of a Java program, on a program built the way the Java front end
 // builds one (resolved symbols, typed expressions) -- the classes below, in package p:
 //
 //     interface Shape { double area(); }                       class Circle implements Shape { double area() {..} }
@@ -356,4 +356,17 @@ CB_TEST("translate.jmodel.literals", [] {
     CB_CHECK(!jm::constant_init(field(ir::make(prog.arena, ir::Lit{}), ir::i32_type())));
     CB_CHECK(!jm::constant_init(field(nullptr, ir::i32_type())));
     CB_CHECK(!jm::constant_init(field(lit(5), jm_cls("java.lang.Integer"))));
+});
+
+CB_TEST("translate.jmodel.library_cpp17_flavor", [] {
+    // the C, Go and Rust writers' library has no AutoCloseable or Closeable; the C++17 writer's has, each with its one close()
+    CB_CHECK(jm::library_functional("java.lang.AutoCloseable") == nullptr);
+    CB_CHECK(jm::library_methods("java.io.Closeable").empty());
+    const jm::Signature* close = jm::library_functional("java.io.Closeable", jm::Library::Cpp17);
+    CB_CHECK(close != nullptr && close->name == "close" && close->params.empty());
+    CB_CHECK(jm::library_methods("java.lang.AutoCloseable", jm::Library::Cpp17).size() == 1);
+    CB_CHECK(jm::library_functionals().size() + 2 == jm::library_functionals(jm::Library::Cpp17).size());
+    CB_CHECK(jm::library_functionals(jm::Library::Cpp17)[1] == "java.lang.AutoCloseable");
+    // everything else is the same table
+    CB_CHECK(jm::library_functional("java.util.Comparator", jm::Library::Cpp17)->name == "compare");
 });

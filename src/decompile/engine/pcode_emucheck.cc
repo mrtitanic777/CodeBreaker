@@ -4,7 +4,7 @@
 //       Loads the binary at <base>, starts at <entry> (or at the 16-bit little-endian vector stored at ADDR) and runs <steps>
 //       instructions with I/O reads answering 0. Prints the first N instructions as a register trace (the registers each one
 //       changed), then the hottest addresses, the user operations that had no meaning, and the final registers.
-//   pcode_emucheck unicorn <x86.sla> <16|32> <binary> <steps> [--unicorn path/unicorn.dll] [--quiet]
+//   pcode_emucheck unicorn <x86.sla> <16|32> <binary> <steps> [--quiet]
 //       Runs the same x86 code on the p-code emulator and on Unicorn (CodeBreaker's x86 oracle) and compares the general registers,
 //       the arithmetic flags and a window of stack and data after every instruction.
 #include <algorithm>
@@ -20,10 +20,8 @@
 #include "decompile/engine/pcode_emulator.hh"
 
 #ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
 #pragma warning(push, 0)
-#include <unicorn/unicorn.h>
+#include "core/unicorn_api.hpp"
 #include <unicorn/x86.h>
 #pragma warning(pop)
 #endif
@@ -333,37 +331,13 @@ int run(int argc, char** argv) {
 
 #ifdef _WIN32
 // ---------------------------------------------------------------- the x86 comparison against Unicorn
-struct Uc {
-    decltype(&uc_open) open = nullptr;
-    decltype(&uc_close) close = nullptr;
-    decltype(&uc_mem_map) mem_map = nullptr;
-    decltype(&uc_mem_write) mem_write = nullptr;
-    decltype(&uc_mem_read) mem_read = nullptr;
-    decltype(&uc_reg_write) reg_write = nullptr;
-    decltype(&uc_reg_read) reg_read = nullptr;
-    decltype(&uc_emu_start) emu_start = nullptr;
-    decltype(&uc_strerror) strerror_ = nullptr;
-};
-
 int unicornCompare(int argc, char** argv) {
     if (argc < 6) return 2;
-    std::string dll;
     bool quiet = false;
     for (int i = 6; i < argc; ++i) {
-        if (std::string(argv[i]) == "--unicorn" && i + 1 < argc) dll = argv[++i];
-        else if (std::string(argv[i]) == "--quiet") quiet = true;
+        if (std::string(argv[i]) == "--quiet") quiet = true;
     }
-    if (dll.empty()) dll = "src/third_party/bin/unicorn.dll";
-    HMODULE lib = LoadLibraryA(dll.c_str());
-    if (!lib) {
-        std::fprintf(stderr, "cannot load %s\n", dll.c_str());
-        return 2;
-    }
-    Uc u;
-#define LOADF(field, name) u.field = reinterpret_cast<decltype(u.field)>(GetProcAddress(lib, #name))
-    LOADF(open, uc_open); LOADF(close, uc_close); LOADF(mem_map, uc_mem_map); LOADF(mem_write, uc_mem_write); LOADF(mem_read, uc_mem_read);
-    LOADF(reg_write, uc_reg_write); LOADF(reg_read, uc_reg_read); LOADF(emu_start, uc_emu_start); LOADF(strerror_, uc_strerror);
-#undef LOADF
+    const auto& u = cb::emu::unicorn::api();   // the program's one Unicorn binding (core/unicorn_api.hpp)
     const int bits = std::atoi(argv[3]);
     const std::vector<std::uint8_t> code = readFile(argv[4]);
     const std::uint64_t steps = std::strtoull(argv[5], nullptr, 0);
@@ -377,16 +351,16 @@ int unicornCompare(int argc, char** argv) {
 
     sl::Emulator emu(argv[2], {{"addrsize", bits == 16 ? 0 : 1}, {"opsize", bits == 16 ? 0 : 1}});
     uc_engine* uc = nullptr;
-    if (u.open(UC_ARCH_X86, bits == 16 ? UC_MODE_16 : UC_MODE_32, &uc) != UC_ERR_OK) {
+    if (u.uc_open(UC_ARCH_X86, bits == 16 ? UC_MODE_16 : UC_MODE_32, &uc) != UC_ERR_OK) {
         std::fprintf(stderr, "uc_open failed\n");
         return 2;
     }
-    u.mem_map(uc, mapBase, mapSize, UC_PROT_ALL);
-    u.mem_write(uc, codeBase, code.data(), code.size());
+    u.uc_mem_map(uc, mapBase, mapSize, UC_PROT_ALL);
+    u.uc_mem_write(uc, codeBase, code.data(), code.size());
     emu.load(codeBase, code.data(), code.size());
     std::vector<std::uint8_t> data(0x800);
     for (std::size_t i = 0; i < data.size(); ++i) data[i] = static_cast<std::uint8_t>(i * 7 + 3);
-    u.mem_write(uc, dataBase, data.data(), data.size());
+    u.uc_mem_write(uc, dataBase, data.data(), data.size());
     emu.load(dataBase, data.data(), data.size());
 
     struct R { const char* name; int uc; };
@@ -396,11 +370,11 @@ int unicornCompare(int argc, char** argv) {
                                   static_cast<std::uint32_t>(dataBase), static_cast<std::uint32_t>(dataBase + 0x100)};
     for (int i = 0; i < 8; ++i) {
         std::uint32_t v = init[i];
-        u.reg_write(uc, regs[i].uc, &v);
+        u.uc_reg_write(uc, regs[i].uc, &v);
         emu.setReg(regs[i].name, v);
     }
     std::uint32_t eflags = 2;
-    u.reg_write(uc, UC_X86_REG_EFLAGS, &eflags);
+    u.uc_reg_write(uc, UC_X86_REG_EFLAGS, &eflags);
     struct F { const char* name; unsigned bit; };
     const F flags[] = {{"CF", 0}, {"PF", 2}, {"AF", 4}, {"ZF", 6}, {"SF", 7}, {"DF", 10}, {"OF", 11}};
     emu.setPc(codeBase);
@@ -412,20 +386,20 @@ int unicornCompare(int argc, char** argv) {
         const std::uint64_t at = emu.pc();
         const std::string text = emu.text(at);
         std::uint64_t pcu = at;
-        const uc_err e1 = u.emu_start(uc, pcu, 0x7ffffff0, 0, 1);
+        const uc_err e1 = u.uc_emu_start(uc, pcu, 0x7ffffff0, 0, 1);
         const sl::Emulator::Status st = emu.step();
         if (e1 != UC_ERR_OK || st != sl::Emulator::Status::Ok) {
             std::printf("step %llu at %llx (%s): unicorn %s, emulator status %d %s\n", static_cast<unsigned long long>(s), static_cast<unsigned long long>(at), text.c_str(),
-                        u.strerror_(e1), static_cast<int>(st), emu.lastError().c_str());
+                        u.uc_strerror(e1), static_cast<int>(st), emu.lastError().c_str());
             break;
         }
         ++instructions;
         std::string diff;
         std::vector<std::string> flagBad;
         std::uint32_t ucv[8], ef = 0, eip = 0;
-        for (int i = 0; i < 8; ++i) u.reg_read(uc, regs[i].uc, &ucv[i]);
-        u.reg_read(uc, UC_X86_REG_EFLAGS, &ef);
-        u.reg_read(uc, UC_X86_REG_EIP, &eip);
+        for (int i = 0; i < 8; ++i) u.uc_reg_read(uc, regs[i].uc, &ucv[i]);
+        u.uc_reg_read(uc, UC_X86_REG_EFLAGS, &ef);
+        u.uc_reg_read(uc, UC_X86_REG_EIP, &eip);
         for (int i = 0; i < 8; ++i) {
             ++regCompares;
             const std::uint32_t mine = static_cast<std::uint32_t>(emu.reg(regs[i].name));
@@ -455,9 +429,9 @@ int unicornCompare(int argc, char** argv) {
         }
         // memory: 256 bytes under the stack top, 0x800 of data
         std::vector<std::uint8_t> a(0x100), b2(0x100), c(data.size()), d(data.size());
-        u.mem_read(uc, stackTop - 0x100, a.data(), a.size());
+        u.uc_mem_read(uc, stackTop - 0x100, a.data(), a.size());
         emu.read(stackTop - 0x100, b2.data(), b2.size());
-        u.mem_read(uc, dataBase, c.data(), c.size());
+        u.uc_mem_read(uc, dataBase, c.data(), c.size());
         emu.read(dataBase, d.data(), d.size());
         ++regCompares;
         if (a != b2 || c != d) {
@@ -498,7 +472,7 @@ int unicornCompare(int argc, char** argv) {
     for (const auto& [m, n] : byInstruction) std::printf("  differing mnemonic %s x%llu\n", m.c_str(), static_cast<unsigned long long>(n));
     if (!emu.unimplementedOps().empty())
         for (const auto& [n, c] : emu.unimplementedOps()) std::printf("  unimplemented user op %s x%llu\n", n.c_str(), static_cast<unsigned long long>(c));
-    u.close(uc);
+    u.uc_close(uc);
     return realMismatch ? 1 : 0;
 }
 #endif

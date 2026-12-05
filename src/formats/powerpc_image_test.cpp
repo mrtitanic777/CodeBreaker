@@ -1,5 +1,5 @@
-// Tests of cb/formats/powerpc_image.hpp. natalsu.exe is a real Xbox 360 image (the dashboard's natalsu, unpacked from its .xex; it is
-// held as it sits in memory); natalsu.golden.txt is the recorded description of it (gen_powerpc_image_golden.py).
+// Tests of formats/powerpc_image.hpp. natalsu.exe is a real Xbox 360 image (the dashboard's natalsu, unpacked from its .xex; it is
+// held as it sits in memory); natalsu.golden.txt is the recorded description of it (recorded from the retired Python reader, kept as it is).
 // The run-time type information and the file layout are tested on a small image made here, whose every word is written out.
 #include "formats/powerpc_image.hpp"
 

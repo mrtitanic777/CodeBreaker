@@ -7,38 +7,21 @@
 
 #include "core/crypto.hpp"
 #include "dotnet/decompiler/metadata/metadata_extensions.hpp"
+#include "core/text.hpp"
 
 namespace cb::dotnet::decompiler::metadata {
 namespace {
-
-std::string_view trim(std::string_view s) {
-    auto white = [](char c) { return c == ' ' || (c >= '\t' && c <= '\r'); };
-    while (!s.empty() && white(s.front())) s.remove_prefix(1);
-    while (!s.empty() && white(s.back())) s.remove_suffix(1);
-    return s;
-}
-
-std::vector<std::string_view> split(std::string_view s, char sep) {
-    std::vector<std::string_view> parts;
-    std::size_t start = 0;
-    while (true) {
-        const std::size_t at = s.find(sep, start);
-        parts.push_back(s.substr(start, at == std::string_view::npos ? std::string_view::npos : at - start));
-        if (at == std::string_view::npos) return parts;
-        start = at + 1;
-    }
-}
 
 constexpr std::uint32_t kFlagPublicKey = 0x0001, kFlagRetargetable = 0x0100, kFlagWindowsRuntime = 0x0200;
 
 }  // namespace
 
 AssemblyVersion AssemblyVersion::parse(std::string_view text) {
-    const std::vector<std::string_view> parts = split(text, '.');
+    const std::vector<std::string_view> parts = text::split(text, '.');
     if (parts.size() < 2 || parts.size() > 4) throw UsageError(std::format("Version string portion was too short or too long: {}", text));
     int v[4] = {0, 0, -1, -1};
     for (std::size_t i = 0; i < parts.size(); ++i) {
-        const std::string_view p = trim(parts[i]);
+        const std::string_view p = text::trim(parts[i]);
         if (p.empty()) throw UsageError(std::format("Input string was not in a correct format: {}", text));
         long long n = 0;
         for (const char c : p) {
@@ -66,14 +49,14 @@ std::string AssemblyVersion::to_string() const {
 AssemblyNameReference AssemblyNameReference::parse(std::string_view full_name) {
     if (full_name.empty()) throw UsageError("Name can not be empty");
     AssemblyNameReference name;
-    const std::vector<std::string_view> tokens = split(full_name, ',');
+    const std::vector<std::string_view> tokens = text::split(full_name, ',');
     for (std::size_t i = 0; i < tokens.size(); ++i) {
-        const std::string_view token = trim(tokens[i]);
+        const std::string_view token = text::trim(tokens[i]);
         if (i == 0) {
             name.name_ = std::string(token);
             continue;
         }
-        const std::vector<std::string_view> parts = split(token, '=');
+        const std::vector<std::string_view> parts = text::split(token, '=');
         if (parts.size() != 2) throw UsageError("Malformed name");
         std::string key(parts[0]);
         std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });

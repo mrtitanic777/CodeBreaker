@@ -69,8 +69,8 @@ Built build(Arena& arena, std::span<ir::Node* const> units, const stdfs::path& o
         if (f.path.ends_with(".c")) sources.push_back(f.path);
     }
     built.sources = src;
-    const stdfs::path clang = fs::from_text(std::string(kClang));
-    const std::string compiler = options.compiler ? fs::to_text(*options.compiler) : (stdfs::is_regular_file(clang) ? std::string(kClang) : "gcc");
+    const std::optional<stdfs::path> clang = vs_clang();
+    const std::string compiler = options.compiler ? fs::to_text(*options.compiler) : (clang ? fs::to_text(*clang) : "gcc");
     const auto command = [&](const std::string& source, const std::string& object) {
         process::ProcessSpec spec;
         spec.argv.push_back(compiler);
@@ -130,6 +130,9 @@ Built build(Arena& arena, std::span<ir::Node* const> units, const stdfs::path& o
     process::ProcessSpec link;
     link.argv.push_back(compiler);
     for (const std::string& arg : {"@" + fs::to_text(response), std::string("-o"), fs::to_text(exe)}) link.argv.push_back(arg);
+#ifndef _WIN32
+    link.argv.emplace_back("-lm");   // (the runtime's floor, ceil, sqrt and log: libm is its own library there)
+#endif
     link.err = process::Capture::Merge;
     link.timeout = options.timeout;
     process::ProcessResult linked;

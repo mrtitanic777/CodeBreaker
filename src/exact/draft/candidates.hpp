@@ -2,7 +2,7 @@
 // the frame's chars and buffers, the library's helpers, and every rewrite applied to make the candidates a compiler is
 // given.
 //
-// The inverse model prints a function as C in the layout cb/exact/draft/text.hpp reads. The passes of shapes and forms
+// The inverse model prints a function as C in the layout exact/draft/text.hpp reads. The passes of shapes and forms
 // rewrite it as the statements the compiler gave; what is left here is what needs the whole function and the
 // project: the structs the pointers' fields make, the longs two words make, the frame's filler, the declarations of
 // the data and routines the text names, and the list of variants the compiler is to decide between. `candidates` runs

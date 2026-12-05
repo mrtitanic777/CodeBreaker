@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <format>
 
 #include "core/error.hpp"
@@ -90,5 +91,73 @@ std::uint32_t adler32(ByteView data, std::uint32_t seed) {
     }
     return (b << 16) | a;
 }
+
+Bytes hmac(Hasher::Algorithm algorithm, ByteView key, std::span<const ByteView> parts) {
+    const std::size_t block = algorithm == Hasher::Algorithm::Sha512 ? 128 : 64;
+    Bytes k(key.begin(), key.end());
+    if (k.size() > block) {
+        Hasher h(algorithm);
+        h.update(key);
+        k = h.finish();
+    }
+    k.resize(block, 0);
+    Bytes inner(block), outer(block);
+    for (std::size_t i = 0; i < block; ++i) {
+        inner[i] = k[i] ^ 0x36;
+        outer[i] = k[i] ^ 0x5C;
+    }
+    Hasher in(algorithm);
+    in.update(inner);
+    for (ByteView p : parts) in.update(p);
+    const Bytes digest = in.finish();
+    Hasher out(algorithm);
+    out.update(outer);
+    out.update(digest);
+    return out.finish();
+}
+
+Sha1Digest hmac_sha1(ByteView key, ByteView data) {
+    const Bytes d = hmac(Hasher::Algorithm::Sha1, key, std::span<const ByteView>(&data, 1));
+    Sha1Digest out{};
+    CB_ASSERT(d.size() == out.size(), "digest size");
+    std::copy(d.begin(), d.end(), out.begin());
+    return out;
+}
+
+Rc4::Rc4(ByteView key) {
+    if (key.empty() || key.size() > 256) throw UsageError(std::format("an RC4 key is 1 to 256 bytes, not {}", key.size()));
+    for (std::size_t i = 0; i < 256; ++i) s_[i] = static_cast<std::uint8_t>(i);
+    std::uint8_t j = 0;
+    for (std::size_t i = 0; i < 256; ++i) {
+        j = static_cast<std::uint8_t>(j + s_[i] + key[i % key.size()]);
+        std::swap(s_[i], s_[j]);
+    }
+}
+
+void Rc4::apply(ByteSpan data) {
+    std::uint8_t s[256];   // the state in locals: the compiler keeps i, j and the table in registers and cache
+    std::memcpy(s, s_.data(), 256);
+    std::uint8_t i = i_, j = j_;
+    for (std::uint8_t& byte : data) {
+        i = static_cast<std::uint8_t>(i + 1);
+        const std::uint8_t si = s[i];
+        j = static_cast<std::uint8_t>(j + si);
+        const std::uint8_t sj = s[j];
+        s[i] = sj;
+        s[j] = si;
+        byte ^= s[static_cast<std::uint8_t>(si + sj)];
+    }
+    std::memcpy(s_.data(), s, 256);
+    i_ = i;
+    j_ = j;
+}
+
+Bytes Rc4::process(ByteView data) {
+    Bytes out(data.begin(), data.end());
+    apply(out);
+    return out;
+}
+
+Bytes rc4(ByteView key, ByteView data) { return Rc4(key).process(data); }
 
 }  // namespace cb::crypto

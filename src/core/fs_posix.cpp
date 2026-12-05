@@ -1,5 +1,5 @@
 // cb-unity: alone
-// The POSIX implementation of cb/core/fs.hpp: paths are UTF-8 bytes, files are opened with open(2), a MappedFile is mmap(2).
+// The POSIX implementation of core/fs.hpp: paths are UTF-8 bytes, files are opened with open(2), a MappedFile is mmap(2).
 #ifndef _WIN32
 
 #include <dirent.h>

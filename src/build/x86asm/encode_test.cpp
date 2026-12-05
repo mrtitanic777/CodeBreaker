@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "core/testing.hpp"
+#include "core/text.hpp"
 
 namespace encode_test_impl {
 using namespace cb::build::x86asm;
@@ -57,15 +58,7 @@ public:
 
 // ---- the operand reader ----
 
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
-std::string trim(std::string_view s) {
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
-    return std::string(s);
-}
+std::string trim(std::string_view s) { return std::string(cb::text::trim(s)); }
 
 int find_reg(const std::string& name) {
     for (int r = EXPR_REG_START; r < REG_ENUM_LIMIT; ++r) {
@@ -230,7 +223,7 @@ struct Builder {
             r.skip();
             std::size_t q = r.p;
             while (q < r.s.size() && std::isalnum(static_cast<unsigned char>(r.s[q]))) ++q;
-            const std::string w = lower(r.s.substr(r.p, q - r.p));
+            const std::string w = cb::text::lower(r.s.substr(r.p, q - r.p));
             OpFlags sz = 0;
             const int sreg = w.empty() ? 0 : find_reg(w);
             if (sreg && is_sreg(sreg) && q < r.s.size() && r.s[q] == ':') {
@@ -257,7 +250,7 @@ struct Builder {
             if (r.s[r.p] == '-') { ++r.p; sign = -1; continue; }
             std::size_t q = r.p;
             while (q < r.s.size() && (std::isalnum(static_cast<unsigned char>(r.s[q])) || r.s[q] == '_')) ++q;
-            const std::string w = lower(r.s.substr(r.p, q - r.p));
+            const std::string w = cb::text::lower(r.s.substr(r.p, q - r.p));
             const int reg = w.empty() ? 0 : find_reg(w);
             if (reg) {
                 r.p = q;
@@ -329,7 +322,7 @@ struct Builder {
 
     // A standalone `{rn-sae}`/`{sae}` after an operand belongs to the previous operand (parser.c: EXPR_RDSAE).
     void rounding_deco(Operand& prev, int prev_index, const std::string& text) {
-        const std::string d = lower(trim(text));
+        const std::string d = cb::text::lower(trim(text));
         int code = 0;
         bool er = true;
         if (d == "{sae}") { code = BRC_SAE; er = false; }
@@ -362,7 +355,7 @@ struct Builder {
         while (!text.empty() && text.back() == '}') {
             const std::size_t open = text.rfind('{');
             if (open == std::string::npos) break;
-            const std::string d = lower(text.substr(open + 1, text.size() - open - 2));
+            const std::string d = cb::text::lower(text.substr(open + 1, text.size() - open - 2));
             if (d == "z") deco_flags |= static_cast<DecoFlags>(deco::Z_MASK);
             else if (find_reg(d) && is_reg_class(opf::REG_CLASS_OPMASK, find_reg(d))) deco_flags |= static_cast<DecoFlags>(deco::val_opmask(static_cast<OpFlags>(kRegVals[static_cast<std::size_t>(find_reg(d))])));
             else if (d.rfind("1to", 0) == 0) {
@@ -384,7 +377,7 @@ struct Builder {
         for (;;) {
             std::size_t q = 0;
             while (q < text.size() && (std::isalnum(static_cast<unsigned char>(text[q])) || text[q] == '_')) ++q;
-            const std::string w = lower(text.substr(0, q));
+            const std::string w = cb::text::lower(text.substr(0, q));
             OpFlags sz = 0;
             const char next = q < text.size() ? text[q] : '\0';
             if (size_word(w, sz) && (next == ' ' || next == '[')) {
@@ -423,7 +416,7 @@ struct Builder {
         } else if (mref) {
             fail("segment override without memory");
         } else {
-            const std::string w = lower(text);
+            const std::string w = cb::text::lower(text);
             const int reg = find_reg(w);
             if (reg) {
                 op.type &= opf::TO | opf::COLON;
@@ -496,7 +489,7 @@ bool build(const std::string& line, int bits, Insn& ins, std::string& why, bool 
     for (;;) {
         std::size_t q = 0;
         while (q < rest.size() && (std::isalnum(static_cast<unsigned char>(rest[q])) || rest[q] == '{' || rest[q] == '}')) ++q;
-        const std::string w = lower(rest.substr(0, q));
+        const std::string w = cb::text::lower(rest.substr(0, q));
         int pfx = 0, slot = -1;
         if (w == "lock") { pfx = P_LOCK; slot = PPS_LOCK; }
         else if (w == "rep") { pfx = P_REP; slot = PPS_REP; }
@@ -545,7 +538,7 @@ bool build(const std::string& line, int bits, Insn& ins, std::string& why, bool 
 
     std::size_t q = 0;
     while (q < rest.size() && !std::isspace(static_cast<unsigned char>(rest[q]))) ++q;
-    const std::string mnem = lower(rest.substr(0, q));
+    const std::string mnem = cb::text::lower(rest.substr(0, q));
     b.ins.opcode = find_opcode(mnem);
     if (b.ins.opcode == I_none) {
         why = "unknown instruction " + mnem;
@@ -561,7 +554,7 @@ bool build(const std::string& line, int bits, Insn& ins, std::string& why, bool 
             }
             // A far pair `seg:offset` (not a segment override: that is before a `[`).
             const std::size_t colon = part.find(':');
-            if (colon != std::string::npos && part.find('[') == std::string::npos && !find_reg(lower(trim(part.substr(0, colon))))) {
+            if (colon != std::string::npos && part.find('[') == std::string::npos && !find_reg(cb::text::lower(trim(part.substr(0, colon))))) {
                 if (n + 2 > MAX_OPERANDS) { why = "too many operands"; return false; }
                 Operand first = b.operand(part.substr(0, colon), n, true);
                 first.type |= opf::COLON;

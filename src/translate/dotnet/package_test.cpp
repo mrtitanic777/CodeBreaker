@@ -21,6 +21,15 @@ bool contains(const Haystack& haystack, const Needle& needle) {
 namespace dn = cb::translate::dotnet;
 namespace stdfs = std::filesystem;
 
+// One line as Console.WriteLine ends it on this system.
+static std::string console_line(std::string text) {
+#ifdef _WIN32
+    return text + "\r\n";
+#else
+    return text + "\n";
+#endif
+}
+
 void touch(const stdfs::path& p, const std::string& text = "x") {
     stdfs::create_directories(p.parent_path());
     std::ofstream(p, std::ios::binary) << text;
@@ -225,14 +234,14 @@ CB_TEST("translate.dotnet.real.errors_options_and_timeout", [] {
     dn::CompileOptions uses;
     uses.references = {dir.path() / "lib.dll"};
     CB_CHECK(build(*sdk, dir.path(), "uses", "class P { static void Main() { System.Console.WriteLine(Lib.Twice(21)); } }\n", uses).ok);
-    CB_CHECK_EQ(sdk->run(dir.path() / "uses.dll").out, std::string("42\r\n"));
+    CB_CHECK_EQ(sdk->run(dir.path() / "uses.dll").out, console_line("42"));
     const std::string two = "class A { static void Main() { System.Console.WriteLine(\"A\"); } }\n"
                             "class B { static void Main() { System.Console.WriteLine(\"B\"); } }\n";
     CB_CHECK(!build(*sdk, dir.path(), "two", two).ok);   // two entry points
     dn::CompileOptions pick;
     pick.main = "B";
     CB_CHECK(build(*sdk, dir.path(), "two", two, pick).ok);
-    CB_CHECK_EQ(sdk->run(dir.path() / "two.dll").out, std::string("B\r\n"));
+    CB_CHECK_EQ(sdk->run(dir.path() / "two.dll").out, console_line("B"));
     // an exit code, UTF-8 output, a path with a space, and a program that outlives its timeout
     CB_CHECK(build(*sdk, dir.path() / "sp ace", "mixed",
                    "class P { static int Main(string[] a) { System.Console.OutputEncoding = System.Text.Encoding.UTF8; "
@@ -240,7 +249,7 @@ CB_TEST("translate.dotnet.real.errors_options_and_timeout", [] {
               .ok);
     const auto mixed = sdk->run(dir.path() / "sp ace" / "mixed.dll");
     CB_CHECK_EQ(mixed.exit_code.value(), std::uint32_t{3});
-    CB_CHECK_EQ(mixed.out, std::string("h\xC3\xA9llo \xE4\xB8\x96\r\n"));
+    CB_CHECK_EQ(mixed.out, console_line("h\xC3\xA9llo \xE4\xB8\x96"));
     dn::RunOptions quick;
     quick.args = {"sleep"};
     quick.timeout = std::chrono::seconds(1);

@@ -1,4 +1,4 @@
-// Tests of cb/translate/ir: the type model (what `==` and the helpers say of a type), symbols, and trees -- built the way a
+// Tests of translate/ir: the type model (what `==` and the helpers say of a type), symbols, and trees -- built the way a
 // front end builds them (here the Java method `int f(int a) { if (a > 0) { return a * 2; } return -a; }`, and a C#
 // property, a lambda, a switch expression and a `new` with all its slots) and read back the way a pass reads them: walked
 // in source order, rewired in place, cloned. Every kind of node is made by name and named back, which is how L2 documents

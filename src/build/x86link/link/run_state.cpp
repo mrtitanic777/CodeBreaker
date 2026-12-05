@@ -1,4 +1,4 @@
-// cb/run_state.cpp -- see run_state.hpp. One run at a time: the in-process host holds a lock (build/x86link/x86link.cpp).
+// build/x86link/link/run_state.cpp -- see run_state.hpp. One run at a time: the in-process host holds a lock (build/x86link/x86link.cpp).
 #include "build/x86link/link/run_state.hpp"
 
 #include "build/x86link/link/linkstd.h"

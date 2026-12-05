@@ -4,7 +4,7 @@
 //     std::vector<ir::Node*> units = frontend::lower_program(arena, java_dir, tools);          // what assembly::FrontEnd gives
 //     ir::Node* unit = frontend::lower_unit(arena, tree_json, "net/minecraft/src/Block.java");   // one compilation unit
 //
-// Step one is javac's, driven from here: `TreeDump` (codebreaker/translate/frontends/java/TreeDump.java, compiled once into the state folder
+// Step one is javac's, driven from here: `TreeDump` (config/translate/frontends/java/TreeDump.java, compiled once into the state folder
 // and keyed by its source and the JDK) runs javac over the source tree -- parse and attribute, no class files -- and writes every node of every
 // compilation unit with what javac resolved: each expression's type, the declaration each name, call and `new` refers to (with the overload
 // chosen). A node is a JSON object: "k" its kind (javac's Tree.Kind name: METHOD_INVOCATION, IF, PLUS ...), "l" and "c" its line and column,

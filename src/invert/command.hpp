@@ -8,9 +8,9 @@
 // Every tool is native: early-c (the bytes of MS C 2.03 / 3.00 back to C), early-c-check / early-c-round-trip / the frame and order probes (the early model put
 // to the compiler of its time), early-c-forward (the forward model against a quad file and its object), quads, quad-align, omf, known-differences,
 // early-c-frame (the frame model against the compiler's own frames), the small readers of Microsoft C 6.0a (msc6-templates, msc6-walk, msc6-function,
-// msc6-registers: cb/invert/msc6_small), the larger one (msc6, msc6-idioms: cb/invert/msc6) and the Microsoft C/C++ 2.0 model (msvc2, msvc2-forward:
+// msc6-registers: invert/msc6_small), the larger one (msc6, msc6-idioms: invert/msc6) and the Microsoft C/C++ 2.0 model (msvc2, msvc2-forward:
 // invert/msvc2). The module pass (`invert <16-bit module>`) runs the models over a module's functions and puts each reading to the compiler
-// (cb/invert/module_pass).
+// (invert/module_pass).
 //
 // What a tool puts a model's text to is a compiler, and a compiler is the environment's: where one is not set up the tool says so and goes without.
 //

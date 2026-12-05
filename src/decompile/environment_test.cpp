@@ -1,5 +1,5 @@
 // cb-unity: alone (helpers named for what they do here)
-// Tests of cb/decompile/environment.hpp on real modules (formats/testdata, symbols/testdata): LZ32.DLL (a 32-bit library that exports 12
+// Tests of decompile/environment.hpp on real modules (formats/testdata, symbols/testdata): LZ32.DLL (a 32-bit library that exports 12
 // functions by name, with 10 imports), LZEXPAND.DLL (a 16-bit library), and natalsu.exe (a PowerPC image). The expected values were
 // recorded from the same files (the argument tables, the OpenWatcom table, the analysis, the names and the driver services)
 // when this was written.

@@ -13,6 +13,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 #include "core16_types.hpp"
 #include "emulate/unicorn_uc.hpp"
 #include "formats/pe.hpp"
@@ -306,18 +307,6 @@ std::optional<Gpr> gpr(std::string_view name) {
     return it->second;
 }
 
-std::string upper(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    return out;
-}
-
-std::string_view trimmed(std::string_view s) {
-    while (!s.empty() && s.front() == ' ') s.remove_prefix(1);
-    while (!s.empty() && s.back() == ' ') s.remove_suffix(1);
-    return s;
-}
-
 // "0x2a", "42", "-0x10": the number, wrapped to 64 bits.
 std::optional<std::uint64_t> number(std::string_view s) {
     const bool negative = s.starts_with("-");
@@ -331,7 +320,7 @@ std::optional<std::uint64_t> number(std::string_view s) {
 }  // namespace
 
 std::optional<Win64Lane::Operand> Win64Lane::operand(std::string_view text) {
-    text = trimmed(text);
+    text = text::trim(text, " ");
     if (text.empty()) return std::nullopt;
     Operand o;
     static constexpr std::pair<std::string_view, unsigned> kSizes[] = {{"byte ptr ", 1}, {"word ptr ", 2}, {"dword ptr ", 4}, {"qword ptr ", 8}};
@@ -349,9 +338,9 @@ std::optional<Win64Lane::Operand> Win64Lane::operand(std::string_view text) {
         while (!inner.empty()) {
             const std::size_t plus = inner.find(" + "), less = inner.find(" - ");
             const std::size_t cut = std::min(plus, less);
-            const std::string_view term = trimmed(inner.substr(0, cut));
+            const std::string_view term = text::trim(inner.substr(0, cut), " ");
             if (const std::size_t star = term.find('*'); star != std::string_view::npos) {
-                const std::string r = upper(term.substr(0, star));
+                const std::string r = text::upper(term.substr(0, star));
                 const std::optional<std::uint64_t> scale = number(term.substr(star + 1));
                 if (!gpr(r) || !scale || minus) return std::nullopt;
                 o.index = r;
@@ -359,7 +348,7 @@ std::optional<Win64Lane::Operand> Win64Lane::operand(std::string_view text) {
             } else if (const std::optional<std::uint64_t> n = number(term)) {
                 o.imm += minus ? ~*n + 1 : *n;
             } else {
-                const std::string r = upper(term);
+                const std::string r = text::upper(term);
                 if ((r != "RIP" && !gpr(r)) || minus) return std::nullopt;
                 (o.base.empty() ? o.base : o.index) = r;
             }
@@ -374,7 +363,7 @@ std::optional<Win64Lane::Operand> Win64Lane::operand(std::string_view text) {
         o.imm = *n;
         return o;
     }
-    const std::string r = upper(text);
+    const std::string r = text::upper(text);
     const std::optional<Gpr> g = gpr(r);
     if (!g) return std::nullopt;
     o.kind = Operand::Kind::Reg;
@@ -385,7 +374,7 @@ std::optional<Win64Lane::Operand> Win64Lane::operand(std::string_view text) {
 
 std::vector<std::optional<Win64Lane::Operand>> Win64Lane::operands(std::string_view op_str) {
     std::vector<std::optional<Operand>> out;
-    if (trimmed(op_str).empty()) return out;
+    if (text::trim(op_str, " ").empty()) return out;
     for (std::string_view part : text::split(op_str, ',')) out.push_back(operand(part));
     return out;
 }
@@ -990,7 +979,12 @@ store::Judgement Win64Lane::judge_function(const Context& context, const Item& i
 
 std::optional<build::functions::X64Tools> Win64Lane::find_tools(const std::vector<stdfs::path>& roots) {
     std::vector<stdfs::path> where = roots;
-    if (where.empty()) where = {"C:/Program Files/Microsoft Visual Studio", "C:/Program Files (x86)/Microsoft Visual Studio"};
+    if (where.empty()) {
+        // (the Program Files folders the environment names; and the folder the locator's Visual Studio is in, which may be elsewhere)
+        for (const char* name : {"ProgramFiles", "ProgramFiles(x86)"})
+            if (const auto pf = fs::get_env(name); pf && !pf->empty()) where.push_back(fs::from_text(*pf) / "Microsoft Visual Studio");
+        if (const auto vs = tools::visual_studio()) where.push_back(vs->parent_path().parent_path());
+    }
     // (versions compare as numbers, part by part: 14.51.36231 after 14.9)
     const auto parts = [](const std::string& v) {
         std::vector<long> out;

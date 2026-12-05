@@ -11,7 +11,7 @@
 #include "core/regex.hpp"
 #include "core/text.hpp"
 #include "port/c_source.hpp"
-#include "port/csource.hpp"
+#include "port/c_source.hpp"
 #include "port/struct_layout.hpp"
 
 namespace cb::port::pre_ansi::views_detail {
@@ -26,10 +26,10 @@ inline std::string stem_of(std::string_view name) {
 }
 
 // Every run of white space one space.
-inline std::string squeeze(std::string_view s) { return csource::collapse_space(s); }
+inline std::string squeeze(std::string_view s) { return pre_ansi::collapse_space(s); }
 
 // A regex with the program's name (an identifier) in it where the pattern says "@@".
-inline Regex rx_name(std::string_view pattern, std::string_view name) { return csource::name_regex(pattern, name); }
+inline Regex rx_name(std::string_view pattern, std::string_view name) { return pre_ansi::name_regex(pattern, name); }
 
 // A regex with a structure's type in it where the pattern says "@T@": `struct s` is `struct\s+s`.
 inline Regex rx_tag(std::string_view pattern, std::string_view tag) {

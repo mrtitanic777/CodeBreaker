@@ -1,4 +1,4 @@
-// Tests of cb/build/xex_edit.hpp on real Xbox 360 modules (Minecraft builds under C:/Nexia360/Games: a test whose module or the xex program
+// Tests of build/xex_edit.hpp on real Xbox 360 modules (Minecraft builds under C:/Nexia360/Games: a test whose module or the xex program
 // is not on this machine is skipped). The command's output and the files it writes are compared with what `codebreaker xex-edit ...`
 // printed and wrote (testdata/xex_edit/edit.txt: each case's stdout and exit code; edit_files.txt: "name size sha1" of every file it wrote).
 //

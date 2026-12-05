@@ -1,4 +1,4 @@
-// Tests of cb/decompile/cpp_text_x64 on two classes written out as the RTTI reader gives them and C as the x64 decompiler writes it:
+// Tests of decompile/cpp_text_x64 on two classes written out as the RTTI reader gives them and C as the x64 decompiler writes it:
 // Base (a destructor, a pure virtual function, one more) and Derived : Base (overrides the first two, inherits the third, adds a
 // fourth), and a constructor of Derived that stores Base's table and then its own.
 #include "decompile/cpp_text_x64.hpp"

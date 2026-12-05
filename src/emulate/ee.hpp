@@ -2,7 +2,7 @@
 // its units named and logged and the kernel's system calls stubbed and logged.
 //
 //     ee::Bus bus(regions);                                   // the program's loaded pieces (formats/ps2: the ELF's segments)
-//     ee::RunResult r = ee::run(bus, entry, {.a = {1, 2, 3, 4}});   // call a function as JAL would: run to its return
+//     ee::RunResult r = pcode_cpu::run(bus, entry, {.a = {1, 2, 3, 4}});   // call a function as JAL would: run to its return
 //     r.io, r.syscalls                                        // what it did to the hardware, what it asked of the kernel
 //
 // The map: 32 MB of RAM at physical $00000000 (seen at $00000000, $20000000 uncached, $30100000 uncached accelerated, $80000000, $A0000000), the scratchpad (16 KB at
@@ -15,7 +15,7 @@
 //
 // A SYSCALL is a kernel call numbered in $v1: it is logged with its name and $a0-$a3 (formats/ps2: `syscall_name`) and returns 0, except GetMemorySize (the 32 MB),
 // SetupThread (its stack argument) and SetupHeap (its heap argument); Exit, ExitThread, ExitDeleteThread, LoadExecPS2 and ExecPS2 end the run ("stopped: syscall
-// Exit"). A Bus, a Cpu and a run belong to one thread.
+// Exit"). A Bus and a run belong to one thread.
 #pragma once
 
 #include <array>
@@ -33,7 +33,7 @@ inline constexpr std::uint64_t kMaxSteps = 200000;
 inline constexpr std::uint32_t kRamSize = 0x02000000;
 inline constexpr std::uint32_t kScratchpad = 0x70000000;
 inline constexpr std::uint32_t kScratchpadSize = 0x4000;
-// The return address run() gives: reaching it ends the run (a word of the BIOS no program has code at).
+// The return address a run gives: reaching it ends the run (a word of the BIOS no program has code at).
 inline constexpr std::uint32_t kReturnAddress = 0xBFC0FF00;
 
 // One access to a register: a read or a write of 1, 2, 4, 8 or 16 bytes at a physical address.
@@ -64,7 +64,7 @@ public:
     bool syscall(mipsle::Cpu& cpu, std::uint32_t code, std::string& stopped) override;
 
     // A read that logs nothing: the bytes of the scratchpad, the RAM, the IOP's RAM, the BIOS or a loaded region. False for a register (a read of it is logged) and for an
-    // address nothing answers. The adapter on the p-code emulator fetches instructions with it, and leaves any other fetch to this core.
+    // address nothing answers. The adapter on the p-code emulator fetches instructions with it.
     bool peek(std::uint32_t address, unsigned size, std::uint64_t& value) const;
 
     const paged_memory::Memory& memory() const { return memory_; }
@@ -83,7 +83,7 @@ private:
     std::uint32_t timer_ = 0;
 };
 
-// What run() starts from: $a0-$a3 and $s0-$s7 (the arguments and the callee-saved registers, absent: zero), $sp, $gp and $t0-$t7.
+// What a run starts from: $a0-$a3 and $s0-$s7 (the arguments and the callee-saved registers, absent: zero), $sp, $gp and $t0-$t7.
 struct RunOptions {
     std::uint64_t max_steps = kMaxSteps;
     std::array<std::uint32_t, 4> a{};
@@ -107,8 +107,5 @@ struct RunResult {
     std::vector<Syscall> syscalls;
     std::string exit() const;                    // "return" | "stopped: <why>" | "limit"
 };
-
-// Call the function at `entry` as JAL would ($ra = kReturnAddress) and run it until it returns, stops, or takes `max_steps` instructions.
-RunResult run(Bus& bus, std::uint32_t entry, const RunOptions& options = {});
 
 }  // namespace cb::emulate::ee

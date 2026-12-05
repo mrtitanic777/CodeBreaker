@@ -9,6 +9,7 @@
 #include "emulate/r4300.hpp"
 #include "emulate/rdp.hpp"
 #include "emulate/rsp.hpp"
+#include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
 #include "emulate/cpu/pcode_cpu.hpp"
@@ -21,11 +22,7 @@
 namespace cb::formats::detect {
 namespace {
 std::optional<std::vector<Detected>> info_n64(const DetectInput& in) {
-    [[maybe_unused]] const ByteView file = in.file;
-    [[maybe_unused]] const ByteView head = in.head;
-    [[maybe_unused]] const ByteView h4 = clamped(head, 0, 4);
-    [[maybe_unused]] const std::uint64_t size = in.size;
-    [[maybe_unused]] const std::string_view name = in.name;
+    [[maybe_unused]] const auto [file, head, h4, size, name] = engine::lane_kit::detect_parts(in);
     if (const std::optional<n64::ByteOrder> order = size >= n64::kBootSize ? n64::order_of(head) : std::nullopt; order && head.size() >= n64::kHeaderSize) {   // a Nintendo 64 ROM: the PI configuration word $80371240, in one of three byte orders
         const Bytes z64 = n64::Rom::convert(head.first(n64::kHeaderSize), *order, n64::ByteOrder::Z64);
         const auto word = [&](std::size_t at) { return static_cast<std::uint32_t>(z64[at]) << 24 | static_cast<std::uint32_t>(z64[at + 1]) << 16 | static_cast<std::uint32_t>(z64[at + 2]) << 8 | z64[at + 3]; };
@@ -46,23 +43,15 @@ namespace stdfs = std::filesystem;
 namespace vl = verify::lanes;
 
 namespace n64_lane_detail {
+using lane_kit::fill_byte;
+using lane_kit::at;
 
 constexpr std::uint64_t kSteps = 20000;   // instructions a function may run in a comparison
 constexpr std::uint64_t kRspSteps = 200000;   // instructions a microcode task the function starts may run
 constexpr std::size_t kListsShown = 4000;     // RDP commands kept of a run
-constexpr std::size_t kShown = 4000;      // register accesses and memory changes kept of a run
 // RDRAM a run may be handed pointers into: seeded from `fill`, above the program (1 MB from the load address) and the stack.
 constexpr std::uint32_t kWork = 0x80600000;
 constexpr std::size_t kWorkBytes = 0x10000;
-
-std::uint8_t fill_byte(std::uint64_t i, std::int64_t seed) {
-    return static_cast<std::uint8_t>(((i * 7 + static_cast<std::uint64_t>(seed) * 13) ^ (i >> 3)) & (seed % 2 != 0 ? 0x0F : 0xFF));
-}
-
-std::int64_t at(const vl::State& s, const char* key) {
-    const auto it = s.find(key);
-    return it == s.end() ? 0 : it->second;
-}
 
 vl::State make_state(std::uint32_t a0, std::uint32_t a1, std::uint32_t a2, std::uint32_t a3, std::uint32_t s0, int fill) {
     return {{"a0", a0}, {"a1", a1}, {"a2", a2}, {"a3", a3}, {"s0", s0}, {"fill", fill}};
@@ -113,17 +102,16 @@ vl::Effects effects(const stdfs::path& path, std::uint32_t entry, const vl::Stat
     const emulate::r4300::RunResult run = cb::emulate::pcode_cpu::call(bus, entry, options);
     // what the run changed in RDRAM and SP memory (the program is in RDRAM: its own bytes are not an effect unless the run rewrote them)
     std::vector<std::string> changed;
-    for (std::size_t i = 0; i < ram.size() && changed.size() < kShown; ++i)
-        if (ram_before[i] != bus.rdram()[i]) changed.push_back(std::format("{:08x}={:02x}", i, bus.rdram()[i]));
-    for (std::size_t i = 0; i < sp_before.size() && changed.size() < kShown; ++i)
-        if (sp_before[i] != bus.sp_memory()[i]) changed.push_back(std::format("{:08x}={:02x}", emulate::r4300::kDmem + i, bus.sp_memory()[i]));
+    for (std::size_t i = 0; i < ram.size() && lane_kit::has_room(changed); ++i)
+        if (ram_before[i] != bus.rdram()[i]) lane_kit::add_change(changed, std::format("{:08x}={:02x}", i, bus.rdram()[i]));
+    for (std::size_t i = 0; i < sp_before.size() && lane_kit::has_room(changed); ++i)
+        if (sp_before[i] != bus.sp_memory()[i]) lane_kit::add_change(changed, std::format("{:08x}={:02x}", emulate::r4300::kDmem + i, bus.sp_memory()[i]));
     Bytes saved;
     for (std::size_t i = 16; i < 24; ++i)
         for (int shift = 56; shift >= 0; shift -= 8) saved.push_back(static_cast<std::uint8_t>(run.r[i] >> shift));
     std::vector<std::string> io;
     for (const emulate::r4300::BusAccess& x : run.io) {
-        io.push_back(std::format("{} {:x} {:x}", x.text(), x.address, x.value));
-        if (io.size() == kShown) break;
+        if (!lane_kit::add_line(io, std::format("{} {:x} {:x}", x.text(), x.address, x.value))) break;
     }
     const auto number = [](std::uint64_t v) { return vl::Effect(static_cast<std::int64_t>(v)); };
     return {vl::Effect(run.exit()), number(run.r[2]), number(run.r[3]), vl::Effect(std::move(saved)), number(run.r[29]), number(run.hi), number(run.lo), number(run.fpr[0]),

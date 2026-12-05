@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <fstream>
 #include <mutex>
-#include <process.h>
 #include <nlohmann/json.hpp>
 
 #include "core/arena.hpp"
@@ -186,7 +185,7 @@ void Library::record(std::string_view fn, std::string_view arguments, int status
     static std::ofstream file;
     std::lock_guard hold(lock);
     if (!file.is_open()) {
-        file.open(fs::from_text(*folder) / ("calls-" + std::to_string(static_cast<unsigned long>(_getpid())) + ".jsonl"), std::ios::binary | std::ios::app);
+        file.open(fs::from_text(*folder) / ("calls-" + std::to_string(fs::process_id()) + ".jsonl"), std::ios::binary | std::ios::app);
         if (!file) return;
     }
     Json line = Json::object();

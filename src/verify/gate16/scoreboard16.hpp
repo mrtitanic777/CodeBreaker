@@ -53,7 +53,7 @@ using Masked = authored::match16::Masked;
 // `text`: (name, occurrences) for each pattern that does, in the fixed order of the patterns.
 std::vector<std::pair<std::string, std::size_t>> count_patterns(std::string_view text);
 
-// OpenWatcom's switches for Microsoft's (tests/msc8 keeps the same mapping).
+// OpenWatcom's switches for Microsoft's.
 std::vector<std::string> watcom_flags(std::string_view microsoft_switches);
 
 // The code alike, a fix-up's bytes (either side's) aside.

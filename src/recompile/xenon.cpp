@@ -12,6 +12,7 @@
 #include "core/log.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 #include "recompile/discover.hpp"
 #include "recompile/emit.hpp"
 #include "recompile/pcode_emit.hpp"
@@ -101,7 +102,6 @@ OutLine parse_out_line(std::string_view line) {
 
 constexpr std::array<std::string_view, 2> kSkipTests = {"ppc_testing_native_thunks", "seq_jumptable_constants"};
 
-std::string first_line(std::string_view s) { return std::string(s.substr(0, s.find('\n'))); }
 
 }  // namespace
 
@@ -206,16 +206,7 @@ xenon_engine::Run Xenon::run_recomp(const std::vector<std::string>& args) {
 
 stdfs::path Xenon::visual_studio() const {
     if (config_.visual_studio && !config_.visual_studio->empty()) return *config_.visual_studio;
-    const std::string program_files = fs::get_env("ProgramFiles(x86)").value_or("C:\\Program Files (x86)");
-    const stdfs::path vswhere = fs::from_text(program_files) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe";
-    std::error_code ec;
-    if (stdfs::is_regular_file(vswhere, ec)) {
-        const Run r = run_program(config_, {vswhere.string(), "-latest", "-prerelease", "-products", "*", "-requires",
-                                   "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"},
-                                  std::nullopt, nullptr, config_.tool_timeout);
-        const std::string_view out = text::trim(r.out);
-        if (!out.empty()) return fs::from_text(first_line(out));
-    }
+    if (const auto found = tools::visual_studio()) return *found;
     throw ToolError("vswhere", 0, "", "no Visual Studio with the C++ x64 tools found (setting visual_studio)");
 }
 

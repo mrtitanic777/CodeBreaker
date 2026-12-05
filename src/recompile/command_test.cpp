@@ -1,4 +1,4 @@
-// Tests of the Xbox 360 recompiler's commands (cb/recompile/command.hpp) on a real Xbox 360 program (LoganMinecraftTest.xex under
+// Tests of the Xbox 360 recompiler's commands (recompile/command.hpp) on a real Xbox 360 program (LoganMinecraftTest.xex under
 // C:/Nexia360/Games: each test is skipped when it, the xex program, or -- for the Xbox 360 runtime -- the built XenonRecomp is not on this
 // machine), against the recorded output on the same program (testdata/command/):
 //

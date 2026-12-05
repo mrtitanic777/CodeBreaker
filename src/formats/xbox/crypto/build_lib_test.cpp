@@ -1,4 +1,4 @@
-// Tests of cb/formats/xbox/crypto/build_lib.hpp: the header layouts, patch tables, the jump the 4BL's loader is rewritten with, the
+// Tests of formats/xbox/crypto/build_lib.hpp: the header layouts, patch tables, the jump the 4BL's loader is rewritten with, the
 // in-place bootloader operations (size, RC4, the SE's hash, the signature), the 4BL signing, the SE's LZX wrappers around a codec of
 // the test's own, the first source that has content, and the Free60 tool wrappers' failure paths. Keys are generated here (a 2048-bit
 // private key by the operating system's generator); every signature is checked by recomputing what it signs.

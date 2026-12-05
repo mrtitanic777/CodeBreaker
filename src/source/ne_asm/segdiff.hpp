@@ -6,7 +6,7 @@
 // functions together (their mutual calls resolve to real displacements instead of masked relocations), then diffs against
 // the shipped bytes.
 //
-// The comparison is mask-aware on both sides: ours masks the OMF fix-up sites (cb/formats/omf); the shipped side masks the
+// The comparison is mask-aware on both sides: ours masks the OMF fix-up sites (formats/omf); the shipped side masks the
 // NE relocation sites (following the fix-up chains). Absolute addresses legitimately differ between builds, so masking them
 // is what makes a true opcode-stream match possible.
 //

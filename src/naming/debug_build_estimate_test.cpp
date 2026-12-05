@@ -1,5 +1,5 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of cb/symbols/debug_build_estimate on the real 16-bit module LZEXPAND.DLL with the canned listings of its segments 1 and 2 that
+// Tests of symbols/debug_build_estimate on the real 16-bit module LZEXPAND.DLL with the canned listings of its segments 1 and 2 that
 // source/ne_asm's tests carry (scenario_a.rows, scenario_b.rows: objdump's lines, so objdump is not needed). The "debug build" is the same
 // module with listings changed in the ways a debug build differs from the retail one: another constant (High), another instruction (the
 // instruction names are alike, not the same: Aligned, Probable, Guess), a function with no counterpart. Expected values were worked out by hand

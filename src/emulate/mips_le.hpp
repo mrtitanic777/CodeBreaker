@@ -2,9 +2,8 @@
 // PlayStation 2's R5900 (the Emotion Engine) and the PSP's Allegrex. The machine around it -- the memory map, the registers that are logged,
 // the system calls -- is the console's own (emulate/ee, emulate/allegrex): this is the processor, over a `Port` the machine implements.
 //
-//     mipsle::Cpu cpu(mipsle::Model::R5900, port);
+//     mipsle::Cpu cpu(mipsle::Model::R5900, port);      // the registers (the p-code adapter, emulate/cpu/pcode_cpu_mipsle, runs the instructions on them)
 //     cpu.jump_to(entry);
-//     while (!(fault = cpu.step())) {}
 //
 // What it runs, as user-mode programs use it (the decoder is decompile/mips, `Variant::R5900` and `Variant::Allegrex`):
 //
@@ -24,7 +23,7 @@
 // Not run (the run ends with "not run: <mnemonic>"): the VU0's macro-mode arithmetic and the VFPU, the multimedia multiplies, divides and
 // multiply-accumulates (PMULT* PDIV* PMADD* PMSUB* PHMADH PHMSBH PMFHL PMTHL), the TLB instructions, ERET, and the Allegrex's cache and
 // internal-register moves. An exception is not delivered: a SYSCALL goes to the machine (`Port::syscall`), a BREAK, a trap, an overflow, an
-// unaligned access or an address nothing answers ends the run with its reason. A Cpu and a run belong to one thread.
+// unaligned access or an address nothing answers ends the run with its reason.
 #pragma once
 
 #include <array>
@@ -102,16 +101,10 @@ public:
     // Start at `address`: pc there, the instruction after it next (no branch pending).
     void jump_to(std::uint32_t address) { pc = address; next_pc = address + 4; }
 
-    // Execute the instruction at pc. nullopt: it ran. A Fault: it did not finish (the step is not counted; for a Break or Syscall pc is already
-    // past it).
-    std::optional<Fault> step();
-
     Port& port() { return *port_; }
     U128 reg128(unsigned n) const { return {r[n], rh[n]}; }
 
 private:
-    struct Exec;
-    friend struct Exec;
     Model model_;
     Port* port_;
 };

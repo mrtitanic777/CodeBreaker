@@ -35,6 +35,7 @@
 #include "decompile/a64.hpp"
 #include "verify/stage_timer.hpp"
 #include "emulate/a64.hpp"
+#include "formats/read.hpp"
 
 namespace cb::source::console_writer::switch_code {
 
@@ -49,10 +50,8 @@ constexpr iw::Spelling kLocal{"L_", 6};
 constexpr iw::Spelling kData{"D_", 6};
 constexpr iw::Spelling kBss{"B_", 6};
 
-std::uint32_t le32(ByteView b, std::size_t at) {
-    return static_cast<std::uint32_t>(b[at]) | static_cast<std::uint32_t>(b[at + 1]) << 8 | static_cast<std::uint32_t>(b[at + 2]) << 16 | static_cast<std::uint32_t>(b[at + 3]) << 24;
-}
-std::uint64_t le64(ByteView b, std::size_t at) { return static_cast<std::uint64_t>(le32(b, at)) | static_cast<std::uint64_t>(le32(b, at + 4)) << 32; }
+using cb::formats::le32;
+using cb::formats::le64;
 
 bool printable(std::uint8_t b) { return b >= 32 && b < 127 && b != '"' && b != '\\'; }
 

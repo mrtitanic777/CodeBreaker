@@ -5,7 +5,7 @@
 // /lib/c1, /lib/c2, /bin/as, /bin/ld. A XENIX system with that compiler survives for the Altos ACS 8600 (Bitsavers;
 // binaries/altos-8600-xenix, git-ignored). This runs one of its programs, the way the DOS executive runs an MS-DOS
 // one and isis an ISIS-II one: enough of the machine and of the system to compile a file. The machine is Unicorn
-// (the prebuilt unicorn.dll beside the program, cb/core/unicorn_api.hpp).
+// (the prebuilt unicorn.dll beside the program, core/unicorn_api.hpp).
 //
 // The program file is a Version 7 a.out for the 8086: 16 bytes of header (magic 0109h: text and data in segments of
 // their own; 0107h and 0108h: in one), text, data. A system call is `out 8800h, ax` - the Altos traps the port - with

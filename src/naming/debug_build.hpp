@@ -84,10 +84,8 @@ Match match_module(const formats::ne::Module& retail, const SignatureIndex& inde
 Match recover(const formats::ne::Module& retail, const formats::ne::Module& debug_build, std::string_view map_text,
               const source::ne_asm::segment::SharedOrdinals& ordinals, const source::ne_asm::fixups::Objdump& objdump = source::ne_asm::fixups::run_objdump);
 
-// names.json: the names as a JSON object, keys sorted as text, one entry a line. ParseError reads it back; the names are a segment -> offset -> name table
-// ready for `segment::Seg`'s overrides.
+// names.json: the names as a JSON object, keys sorted as text, one entry a line (source::ne_asm::segment::parse_overrides reads it back).
 std::string to_json(const Names& names);
-std::map<std::size_t, source::ne_asm::segment::NameOverrides> parse_overrides(std::string_view names_json);
 
 // ---- the command ------------------------------------------------------------------------------------------------------------
 

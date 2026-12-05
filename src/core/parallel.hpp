@@ -1,5 +1,13 @@
 // core/parallel.hpp -- threads are the default way CodeBreaker runs things side by side.
 //
+// THE LAYERING: this header is the PRIMITIVE -- the worker count, the ThreadPool, parallel_for / parallel_map. Use it
+// for plain data-parallel loops where every item runs and the first exception ends the call. jobs/pool.hpp is the
+// POLICY layer on top of it (keys, retry-alone of a crashing share, `crashed` results, results as each item finishes,
+// the knowledge recording carried to the workers, and `isolated()` subprocesses with timeouts): reach for it when an
+// item can fail on its own and the batch must go on, or the work waits on another program. Its thread loop
+// (jobs::detail::run_tasks) is a ThreadPool of this header. A new raw std::thread pool is the third way: do not.
+// A single dedicated thread (a timeout runner, a process-output reader, a server) is not a pool and stays a thread.
+//
 // ThreadPool runs submitted tasks on a fixed set of threads; parallel_for / parallel_map spread a range over a
 // pool (the calling thread helps, so calling them from inside a pool task cannot deadlock). The first
 // exception a task throws is rethrown to the caller once the range has finished. workers() is the one number
@@ -52,6 +60,8 @@ class ThreadPool {
 public:
     // `threads` workers; 0 means workers().
     explicit ThreadPool(std::size_t threads = 0);
+    // `on_start` runs first on each of the threads, on that thread (it must not throw).
+    ThreadPool(std::size_t threads, std::function<void()> on_start);
     ThreadPool(const ThreadPool&) = delete;
     ThreadPool& operator=(const ThreadPool&) = delete;
     ~ThreadPool();   // finishes queued tasks, then joins
@@ -73,6 +83,7 @@ public:
 
 private:
     void run();
+    std::function<void()> on_start_;
     std::mutex mutex_;
     std::condition_variable wake_;
     std::deque<std::function<void()>> queue_;

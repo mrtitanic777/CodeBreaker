@@ -13,6 +13,7 @@
 #include "core/fs.hpp"
 #include "formats/pe.hpp"
 #include "source/x64_writer.hpp"
+#include "formats/read.hpp"
 
 namespace cb::source::pe64_writer {
 
@@ -22,9 +23,7 @@ namespace pe = formats::pe;
 
 namespace {
 
-std::uint32_t le32(ByteView b, std::size_t at) {
-    return static_cast<std::uint32_t>(b[at]) | static_cast<std::uint32_t>(b[at + 1]) << 8 | static_cast<std::uint32_t>(b[at + 2]) << 16 | static_cast<std::uint32_t>(b[at + 3]) << 24;
-}
+using cb::formats::le32;
 
 // The label a name is made into: the characters NASM takes (a mangled name has `?` and `@`, which it does).
 std::string label_of(const std::string& name) {

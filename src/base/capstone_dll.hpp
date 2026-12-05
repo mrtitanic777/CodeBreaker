@@ -2,11 +2,11 @@
 //
 // CodeBreaker ships capstone.dll and unicorn.dll beside its executable (docs/development/cpp-guide.md, section 16, decision 1); nothing is
 // read from Python's site-packages. Code that wants a function table loads them through cb::disasm::capstone::api()
-// / cb::emu::unicorn::api() (cb/core); this is for the callers that need the file's path itself (a decoder that
+// / cb::emu::unicorn::api() (core); this is for the callers that need the file's path itself (a decoder that
 // opens the DLL with its own binding, a diagnostic that says which copy it used).
 //
 // Found, in order: the environment variable named below, when it names a file; then the places DynLib looks
-// (cb/core/dynlib.hpp: beside the executable, its third_party/bin, CB_THIRD_PARTY_BIN, the build tree's copy).
+// (core/dynlib.hpp: beside the executable, its third_party/bin, CB_THIRD_PARTY_BIN, the build tree's copy).
 #pragma once
 #include <filesystem>
 

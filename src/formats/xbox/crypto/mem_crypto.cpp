@@ -7,6 +7,7 @@
 #include "core/error.hpp"
 #include "core/io.hpp"
 #include "formats/xbox/crypto/xecrypt.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats::xbox::crypto {
 
@@ -44,12 +45,6 @@ struct Wide {
         }
     }
 };
-
-std::uint64_t be64(ByteView v, std::size_t at) {
-    std::uint64_t r = 0;
-    for (std::size_t i = 0; i < 8; ++i) r = (r << 8) | v[at + i];
-    return r;
-}
 
 void put_be64(std::uint8_t* out, std::uint64_t v) {
     for (int i = 7; i >= 0; --i) {

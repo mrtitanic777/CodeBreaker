@@ -20,6 +20,7 @@
 #include "core/text.hpp"
 #include "decompile/engine/sleigh_assembler.hh"
 #include "decompile/ppc.hpp"
+#include "decompile/asm_expr.hpp"
 
 namespace cb::source::isa {
 namespace {
@@ -381,7 +382,7 @@ public:
     Result<std::int64_t> value(std::string_view expr, const build::Labels& labels, std::int64_t pc) const override {
         try {
             return dp::value(expr, labels, static_cast<std::uint32_t>(pc));
-        } catch (const dz::UnknownLabel& e) {
+        } catch (const decompile::asm_expr::UnknownLabel& e) {
             return Failure(build::UndefinedSymbolError(e.name()));
         } catch (const ParseError& e) {
             return Failure(e.clone());

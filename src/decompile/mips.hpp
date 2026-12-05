@@ -147,13 +147,13 @@ std::optional<unsigned> register_number(std::string_view text);
 // The number of an FPU register written "$f12" (nullopt for anything else).
 std::optional<unsigned> fpu_register_number(std::string_view text);
 
-// A numeric expression as the assembler reads it. ParseError for a malformed one, z80::UnknownLabel for a label not in
+// A numeric expression as the assembler reads it. ParseError for a malformed one, asm_expr::UnknownLabel for a label not in
 // `labels`.
 std::int64_t value(std::string_view expr, const NameLabels& labels, std::uint32_t pc = 0);
 
 // The bytes of one instruction line (a pseudo-instruction may be two words). `labels` resolves names; `pc` is where the
 // instruction will be. ParseError for text that is not an instruction or one whose operand is out of reach (a branch too far,
-// an immediate that does not fit its field, a jump into another 256 MB region); z80::UnknownLabel for a label that is not there.
+// an immediate that does not fit its field, a jump into another 256 MB region); asm_expr::UnknownLabel for a label that is not there.
 Bytes assemble(std::string_view line, std::uint32_t pc = 0, const NameLabels& labels = {}, Variant variant = Variant::R3000A);
 
 }  // namespace cb::decompile::mips

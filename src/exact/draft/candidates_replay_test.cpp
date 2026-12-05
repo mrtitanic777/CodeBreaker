@@ -22,6 +22,7 @@
 #include <set>
 #include <sstream>
 
+#include "core/crypto.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
@@ -51,20 +52,7 @@ std::string replay_unescape(std::string_view s) {
     return out;
 }
 
-std::uint32_t replay_crc32(std::string_view s) {
-    static const auto table = [] {
-        std::array<std::uint32_t, 256> t{};
-        for (std::uint32_t i = 0; i < 256; ++i) {
-            std::uint32_t c = i;
-            for (int k = 0; k < 8; ++k) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-            t[i] = c;
-        }
-        return t;
-    }();
-    std::uint32_t c = 0xFFFFFFFFu;
-    for (const unsigned char b : s) c = table[(c ^ b) & 0xFF] ^ (c >> 8);
-    return c ^ 0xFFFFFFFFu;
-}
+std::uint32_t replay_crc32(std::string_view s) { return crypto::crc32(as_bytes(s)); }
 
 // A text of bytes as JSON with non-ASCII escaped.
 std::string replay_json(std::string_view s) {

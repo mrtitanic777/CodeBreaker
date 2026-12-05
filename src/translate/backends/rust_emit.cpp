@@ -10,6 +10,7 @@
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 
 namespace cb::translate::backends::rust_emit {
 
@@ -137,22 +138,16 @@ bool re_is_file(const stdfs::path& p) {
 
 std::optional<stdfs::path> re_find(const char* env_name, const char* stem) {
 #ifdef _WIN32
-    constexpr char kSeparator = ';';
     const std::string exe = std::string(stem) + ".exe";
     const char* home_var = "USERPROFILE";
 #else
-    constexpr char kSeparator = ':';
     const std::string exe = stem;
     const char* home_var = "HOME";
 #endif
     if (env_name != nullptr) {
         if (const auto env = fs::get_env(env_name); env && re_is_file(fs::from_text(*env))) return fs::from_text(*env);
     }
-    if (const auto path_var = fs::get_env("PATH")) {
-        for (const std::string_view dir : text::split(*path_var, kSeparator)) {
-            if (!dir.empty() && re_is_file(fs::from_text(dir) / exe)) return fs::from_text(dir) / exe;
-        }
-    }
+    if (const auto found = tools::on_path(stem)) return found;
     if (const auto home = fs::get_env(home_var)) {
         const stdfs::path cargo = fs::from_text(*home) / ".cargo" / "bin" / exe;
         if (re_is_file(cargo)) return cargo;

@@ -1,4 +1,4 @@
-// Tests of the `ppc-calls` command (cb/analyze/ppc_calls.hpp's `command`) on a real Xbox 360 module (LoganMinecraftTest.xex under
+// Tests of the `ppc-calls` command (analyze/ppc_calls.hpp's `command`) on a real Xbox 360 module (LoganMinecraftTest.xex under
 // C:/Nexia360/Games: skipped when it or the xex program is not on this machine), against what `codebreaker ppc-calls ... -o` printed and
 // wrote (testdata/ppc_calls/logan.txt and logan.tsv, recorded).
 //

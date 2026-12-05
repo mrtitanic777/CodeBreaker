@@ -1,7 +1,7 @@
 // exact/draft/shapes.hpp -- the control flow a compiler gives a statement, read back into the statement: a
 // comparison's value, the returns, the loops and their tests, a switch's arms, the gotos the model leaves.
 //
-// Every pass is a rewrite of a draft's text (the layout cb/exact/draft/text.hpp reads: a statement to a line, blocks
+// Every pass is a rewrite of a draft's text (the layout exact/draft/text.hpp reads: a statement to a line, blocks
 // indented, tests parenthesised, `L_xxx:` labels alone on a line). A pass given a text gives back the rewritten text
 // (the same text when it finds nothing to rewrite); a pass that is only one *variant* of the draft - the compiler may
 // or may not have laid the code out the way the pass reads it - gives back `std::nullopt` when it changes nothing, so

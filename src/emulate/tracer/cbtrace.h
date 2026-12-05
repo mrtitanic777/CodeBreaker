@@ -1,8 +1,9 @@
-/* cbtrace.h -- the C interface of CodeBreaker's run recorder (cbtrace.dll).
+/* cbtrace.h -- the C interface of CodeBreaker's run recorder (emulate/native_trace, native_driver, native_shadow and
+ * native_win16 call it in-process).
  *
  * The recorder is the per-instruction half of a 32-bit function trace:
  * the hooks Unicorn calls while one 32-bit function runs.  The host lays the machine out,
- * writes the frame, starts each run (uc_emu_start) and puts memory back afterwards; this DLL
+ * writes the frame, starts each run (uc_emu_start) and puts memory back afterwards; the recorder
  * attaches its hooks to the host's own Unicorn handle, in the order of the run, and
  * keeps the record those hooks made: the instruction path and texts, the calls, the memory
  * reads and writes, the pages mapped on demand, the imports entered (each answered by a
@@ -12,19 +13,15 @@
  * argument count and which of its parameters give something back (the resolver below; the
  * answer is a lookup, kept for the rest of the run).
  *
- * Plain C: nothing here depends on the host language.  Unicorn and Capstone are the DLLs the host
- * loaded, found by path at cbt_init, so a run and its decoded text are the same as the host's own.
+ * Plain C: nothing here depends on the host language.  Unicorn and Capstone are the prebuilt DLLs of core,
+ * the host's own, so a run and its decoded text are the same as the host's.
  */
 #ifndef CBTRACE_H
 #define CBTRACE_H
 
 #include <stdint.h>
 
-#ifdef _WIN32
-#define CBT_API __declspec(dllexport)
-#else
-#define CBT_API __attribute__((visibility("default")))
-#endif
+#define CBT_API   /* (linked in: nothing is exported) */
 
 #ifdef __cplusplus
 extern "C" {
@@ -106,8 +103,6 @@ typedef struct cbt_result {
 } cbt_result;
 
 CBT_API int cbt_version(void);
-/* Load the Unicorn and Capstone DLLs the host loaded (full paths).  0, or nonzero with `err` set. */
-CBT_API int cbt_init(const wchar_t *unicorn_dll, const wchar_t *capstone_dll, char *err, int32_t errlen);
 /* Unicorn's id for a register name as Capstone spells it, upper-cased (x86_const UC_X86_REG_<NAME>). */
 CBT_API void cbt_register(const char *name, int32_t uc_id);
 /* A code range as it is in the file; its decoded instructions are kept for the life of the

@@ -1,5 +1,5 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of cb/source/ne_asm/fixups on the real 16-bit module LZEXPAND.DLL (formats/testdata): the fix-up sites of its segments are
+// Tests of source/ne_asm/fixups on the real 16-bit module LZEXPAND.DLL (formats/testdata): the fix-up sites of its segments are
 // the recorded ones, read back by hand against the relocation tables (the chain of a record visits every site that
 // holds the link to the next one); a few records are rewritten to reach the label kinds the module does not use; the listing is
 // made with a stand-in for objdump (a canned text), and with the real one when it is installed.

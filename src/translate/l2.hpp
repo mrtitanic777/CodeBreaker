@@ -2,7 +2,7 @@
 //
 // L2 is the JSON every producer and consumer of the IR exchanges (the schema is config/translate/l2.schema.json,
 // docs/design/l2.md): one node is an object with a "node" member naming its kind, its line and column, and one
-// member per slot. This file reads and writes that form over the typed tree of cb/translate/ir.hpp -- the edge of the
+// member per slot. This file reads and writes that form over the typed tree of translate/ir.hpp -- the edge of the
 // program; between the edges the tree is typed nodes.
 //
 //     Arena arena;

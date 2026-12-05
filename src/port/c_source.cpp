@@ -5,10 +5,10 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <functional>
 
 #include "base/ctext.hpp"
 #include "core/error.hpp"
-#include "core/fs.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 
@@ -142,6 +142,23 @@ std::string regex_quote(std::string_view s, bool spaces_flex) {
 }
 
 std::string_view indent_of(std::string_view line) { return line.substr(0, line.size() - text::ltrim(line).size()); }
+
+Regex name_regex(std::string_view pattern, std::string_view name) {
+    return Regex(text::replace_all(pattern, "@@", regex_quote(name)));
+}
+
+Regex name_regex(std::string_view pattern, std::string_view first, std::string_view second) {
+    return Regex(text::replace_all(text::replace_all(pattern, "@1@", regex_quote(first)), "@2@", regex_quote(second)));
+}
+
+LineIndex::LineIndex(std::string_view text) : starts_{0} {
+    for (std::size_t i = 0; i < text.size(); ++i)
+        if (text[i] == '\n') starts_.push_back(i + 1);
+}
+
+std::size_t LineIndex::line_of(std::size_t offset) const {
+    return static_cast<std::size_t>(std::upper_bound(starts_.begin(), starts_.end(), offset) - starts_.begin()) - 1;
+}
 
 // ---- declarations -------------------------------------------------------------------------------------------------
 
@@ -315,31 +332,56 @@ bool ret_is_type(std::string_view ret) {
 
 }  // namespace
 
-std::vector<Definition> definitions(const std::vector<std::string>& lines, const std::vector<std::string>& code) {
+namespace {
+
+// An old-style definition as the scan finds it: the head's pieces, before anyone reads the parameters' types.
+struct OldHead {
+    std::string name;
+    std::string ret;                     // the return type as written (a type standing alone on the line before: that)
+    std::vector<std::string> params;
+    std::vector<std::string> decls;      // the declaration lines between the head and the '{'
+    std::size_t line = 0;                // the line of the name
+    std::size_t first = 0, open = 0, last = 0;
+};
+
+// The line of the '}' that closes the '{' on line `open`; the file's last line when the braces never close.
+std::size_t closing_line(const std::vector<std::string>& code, std::size_t open) {
+    std::size_t k = open;
+    int d = 0;
+    while (k < code.size()) {
+        for (char c : code[k]) d += (c == '{') - (c == '}');
+        if (d == 0) break;
+        ++k;
+    }
+    return std::min(k, code.size() - 1);
+}
+
+// `name(a, b)` at the top, its parameters declared on the lines after, then the '{' (the type of the function may be
+// on the line before the name).
+std::vector<OldHead> old_heads(const std::vector<std::string>& code) {
     static const Regex head(R"(^([\w\s*]*?)([A-Za-z_]\w*)\s*\(([^()]*)\)\s*$)");
     // a type standing alone on the line before the name: char *\nf(a)  (or one of the library's: FILE *)
     static const Regex type_line(
         R"(\s*(?:static\s+)?(?:(?:unsigned|signed|long|short|int|char|void|float|double|struct\s+\w+|union\s+\w+)\s*)+\**\s*|\s*(?:static\s+)?[A-Z_][A-Z0-9_]*\s*\*+\s*)");
-    static const Regex storage_words(R"(\b(?:register|auto|static|extern|const|volatile)\b)");
     static const Regex param_name(R"([A-Za-z_]\w*)");
 
-    std::vector<Definition> out;
+    std::vector<OldHead> out;
     const std::vector<int> ds = brace_depths(code);
     std::size_t i = 0;
-    while (i < lines.size()) {
+    while (i < code.size()) {
         std::optional<RegexMatch> m;
         if (ds[i] == 0 && !text::ltrim(code[i]).starts_with('#')) m = head.match(text::rtrim(code[i]));
         if (!m || is_keyword(m->group(2)) || !ret_is_type(m->group(1))) {
             ++i;
             continue;
         }
-        std::vector<std::string> params;
+        OldHead h;
         for (std::string_view p : text::split(m->group(3), ',')) {
             p = text::trim(p);
-            if (!p.empty()) params.emplace_back(p);
+            if (!p.empty()) h.params.emplace_back(p);
         }
-        const bool names_only = std::all_of(params.begin(), params.end(), [&](const std::string& p) { return param_name.full_match(p).has_value(); });
-        if (!names_only || (params.size() == 1 && params[0] == "void")) {
+        const bool names_only = std::all_of(h.params.begin(), h.params.end(), [&](const std::string& p) { return param_name.full_match(p).has_value(); });
+        if (!names_only || (h.params.size() == 1 && h.params[0] == "void")) {
             ++i;
             continue;
         }
@@ -348,72 +390,78 @@ std::vector<Definition> definitions(const std::vector<std::string>& lines, const
             type_line.full_match(code[i - 1]))
             first = i - 1;
         std::size_t j = i + 1;
-        std::vector<std::string> decls;
-        while (j < lines.size() && !text::trim(code[j]).starts_with('{')) {
+        while (j < code.size() && !text::trim(code[j]).starts_with('{')) {
             const std::string_view s = text::trim(code[j]);
             if (!s.empty() && !s.ends_with(';')) break;
-            if (!s.empty()) decls.emplace_back(s);
+            if (!s.empty()) h.decls.emplace_back(s);
             ++j;
         }
-        if (j >= lines.size() || !text::trim(code[j]).starts_with('{')) {
+        if (j >= code.size() || !text::trim(code[j]).starts_with('{')) {
             ++i;
             continue;
         }
+        h.name = std::string(m->group(2));
+        h.ret = std::string(first == i ? text::trim(m->group(1)) : text::trim(code[first]));
+        h.line = i;
+        h.first = first;
+        h.open = j;
+        h.last = closing_line(code, j);
+        i = h.last + 1;
+        out.push_back(std::move(h));
+    }
+    return out;
+}
+
+}  // namespace
+
+std::vector<NamedDefinition> old_definitions(const std::vector<std::string>& code) {
+    std::vector<NamedDefinition> out;
+    for (const OldHead& h : old_heads(code)) out.push_back({h.name, h.first, h.open, h.last});
+    return out;
+}
+
+std::vector<Definition> definitions([[maybe_unused]] const std::vector<std::string>& lines, const std::vector<std::string>& code) {
+    static const Regex storage_words(R"(\b(?:register|auto|static|extern|const|volatile)\b)");
+    std::vector<Definition> out;
+    for (OldHead& h : old_heads(code)) {
         std::map<std::string, std::string> types;
-        for (const std::string& d : decls) {
+        for (const std::string& d : h.decls) {
             auto r = declarators(d);
             if (!r) continue;
             std::string base = r->base;
             if (text::trim(storage_words.replace_all(base, "")).empty()) base = std::string(text::trim(base + " int"));
             for (const Declarator& dn : r->names) types[dn.name] = std::string(text::trim(base + " " + dn.text));
         }
-        std::string ret(first == i ? text::trim(m->group(1)) : text::trim(code[first]));
+        std::string ret = std::move(h.ret);
         const bool is_static = ret.starts_with("static") && (ret.size() == 6 || !is_word_char(ret[6]));
         if (ret.starts_with("static")) ret = std::string(text::ltrim(std::string_view(ret).substr(6)));
         ret = std::string(text::trim(ret));
         Fn fn;
-        fn.name = std::string(m->group(2));
+        fn.name = std::move(h.name);
         fn.ret = ret;
         fn.is_static = is_static;
-        fn.line = i + 1;
-        for (const std::string& p : params) {
+        fn.line = h.line + 1;
+        for (const std::string& p : h.params) {
             auto t = types.find(p);
             fn.params.push_back({p, t != types.end() ? t->second : "int " + p});
             if (t == types.end()) fn.implicit.insert(p);
         }
-        std::size_t k = j;
-        int d = 0;
-        while (k < lines.size()) {
-            for (char c : code[k]) d += (c == '{') - (c == '}');
-            if (d == 0) break;
-            ++k;
-        }
-        k = std::min(k, lines.size() - 1);   // (a file that never closes the brace: its last line)
-        out.push_back({std::move(fn), first, j, k});
-        i = k + 1;
+        out.push_back({std::move(fn), h.first, h.open, h.last});
     }
     return out;
 }
 
-std::vector<NamedDefinition> definitions_any(const std::vector<std::string>& lines, const std::vector<std::string>& code) {
+std::vector<NamedDefinition> definitions_any(const std::vector<std::string>& code) {
     static const Regex head(R"(^[\w\s*]*?\b([A-Za-z_]\w*)\s*\([^;]*\)\s*$)");
     std::vector<NamedDefinition> out;
     const std::vector<int> ds = brace_depths(code);
     std::size_t i = 0;
-    while (i < lines.size()) {
+    while (i < code.size()) {
         std::optional<RegexMatch> m;
         if (ds[i] == 0) m = head.match(code[i]);
-        if (m && !is_keyword(m->group(1)) && i + 1 < lines.size() && text::trim(code[i + 1]).starts_with('{')) {
-            const std::size_t j = i + 1;
-            std::size_t k = j;
-            int d = 0;
-            while (k < lines.size()) {
-                for (char c : code[k]) d += (c == '{') - (c == '}');
-                if (d == 0) break;
-                ++k;
-            }
-            k = std::min(k, lines.size() - 1);
-            out.push_back({std::string(m->group(1)), i, j, k});
+        if (m && !is_keyword(m->group(1)) && i + 1 < code.size() && text::trim(code[i + 1]).starts_with('{')) {
+            const std::size_t k = closing_line(code, i + 1);
+            out.push_back({std::string(m->group(1)), i, i + 1, k});
             i = k + 1;
         } else {
             ++i;
@@ -464,6 +512,36 @@ std::optional<std::vector<Span>> call_args(std::string_view line, std::string_vi
     }
     if (d == 0 || (partial && d >= 1 && !spans.empty())) return spans;
     return std::nullopt;
+}
+
+std::optional<CallAt> call_at(std::string_view line, std::size_t col) {
+    std::optional<CallAt> best;
+    std::size_t i = 0;
+    while (i < line.size()) {
+        if (!is_word_char(line[i])) {
+            ++i;
+            continue;
+        }
+        std::size_t j = i;
+        while (j < line.size() && is_word_char(line[j])) ++j;
+        const std::string_view word = line.substr(i, j - i);
+        std::size_t paren = j;
+        while (paren < line.size() && text::is_space(line[paren])) ++paren;
+        if (ident_start(word.front()) && paren < line.size() && line[paren] == '(') {
+            if (!is_keyword(word)) {
+                if (auto spans = call_args(line.substr(i), word, true)) {
+                    for (std::size_t k = 0; k < spans->size(); ++k) {
+                        const Span s{(*spans)[k].begin + i, (*spans)[k].end + i};
+                        if (s.begin <= col && col <= s.end && (!best || s.size() < best->span.size())) best = CallAt{std::string(word), k, s};
+                    }
+                }
+            }
+            i = paren + 1;   // (the next call is looked for after this one's '(')
+        } else {
+            i = j;
+        }
+    }
+    return best;
 }
 
 std::vector<std::size_t> call_starts(std::string_view text, std::string_view fn) {
@@ -597,12 +675,48 @@ bool only_tested(std::string_view body, std::string_view name) {
     return uses > 0;
 }
 
+bool used_as_number(std::string_view code, std::string_view var) {
+    return name_regex(R"(\b@@\s*(?:[*/%^|]=|<<=|>>=|[/%]|<<|>>|\*(?!\s*\))|&(?!&)|\|(?!\|)))", var).test(code) ||
+           name_regex(R"((?:[\w)\]]\s*(?:[*/%]|<<|>>)|[*/%]=|<<=|>>=)\s*@@\b)", var).test(code) ||
+           // (compared with a number; (off + n) & ~n)
+           name_regex(R"(\(?\s*\b@@\s*(?:[+\-]=?[^;)]*)?\)?\s*(?:[<>]=?)\s*-?\s*(?:[1-9]|0\b))", var).test(code) ||
+           name_regex(R"(\b@@\s*[+\-]\s*\w+\s*\)\s*[&|])", var).test(code) ||
+           // (an index)
+           name_regex(R"(\[\s*(?:\+\+|--)?\s*@@\s*(?:\+\+|--)?\s*\])", var).test(code);
+}
+
+// ---- a text read once ---------------------------------------------------------------------------------------------
+
+SourceIndex::SourceIndex(std::string text) : text_(std::move(text)) {
+    code_ = base::ctext::blank(text_);
+    code_lines_ = split_lines(code_);
+    functions_ = definitions_any(code_lines_);
+    for (NamedDefinition& f : old_definitions(code_lines_)) functions_.push_back(std::move(f));
+}
+
+const NamedDefinition* SourceIndex::enclosing(std::size_t line) const {
+    if (line == 0) return nullptr;
+    for (const NamedDefinition& f : functions_) {   // (new style first; an old-style one, kept so)
+        if (f.first <= line - 1 && line - 1 <= f.last) return &f;
+    }
+    return nullptr;
+}
+
+bool SourceIndex::declares_local(const NamedDefinition& fn, std::string_view var) const {
+    std::string body;
+    for (std::size_t i = fn.first; i <= fn.last && i < code_lines_.size(); ++i) {
+        body += code_lines_[i];
+        body += '\n';
+    }
+    return name_regex(R"(\b(?:u?int16_t|int|unsigned|intptr_t)\s+(?:[^;(){}]*,\s*)?@@\b\s*[;,)=])", var).search(body).has_value();
+}
+
 // ---- structures -----------------------------------------------------------------------------------------------------
 
-OrderedMap<std::string, std::vector<std::string>> struct_members(const std::vector<std::string>& texts) {
+StructMembers struct_members(const std::vector<std::string_view>& texts) {
     static const Regex head(R"(\b(struct|union)\s+(\w+)\s*\{)");
-    OrderedMap<std::string, std::vector<std::string>> out;
-    for (const std::string& t : texts) {
+    StructMembers out;
+    for (std::string_view t : texts) {
         const std::string code = base::ctext::blank(t);
         head.for_each_match(code, [&](const RegexMatch& m) {
             const std::size_t open = m.end() - 1;
@@ -618,6 +732,32 @@ OrderedMap<std::string, std::vector<std::string>> struct_members(const std::vect
         });
     }
     return out;
+}
+
+std::size_t find_tag_body(std::string_view code, std::string_view keyword, std::string_view tag) {
+    auto skip_space = [&](std::size_t at) {
+        while (at < code.size() && text::is_space(code[at])) ++at;
+        return at;
+    };
+    for (std::size_t at = find_word(code, keyword); at != std::string_view::npos; at = find_word(code, keyword, at + 1)) {
+        const std::size_t name_at = skip_space(at + keyword.size());
+        if (name_at == at + keyword.size() || code.substr(name_at, tag.size()) != tag) continue;
+        const std::size_t brace = skip_space(name_at + tag.size());
+        if (brace < code.size() && code[brace] == '{') return brace + 1;
+    }
+    return std::string_view::npos;
+}
+
+std::string ctype(std::string_view type, const TagSet& tags) {
+    static const Regex aka(R"(\s*\(aka '[^']*'\))");
+    static const Regex bare_word(R"((?<!struct )(?<!union )\b(\w+)\b)");
+    std::string t = text::replace_all(text::replace_all(type, "__cdecl ", ""), "__cdecl", "");
+    t = aka.replace_all(t, "");
+    t = bare_word.replace_all(t, [&](const RegexMatch& m) {
+        const std::string_view w = m.group(1);
+        return tags.contains(w) ? "struct " + std::string(w) : std::string(w);
+    });
+    return std::string(text::trim(collapse_space(t)));
 }
 
 // ---- literals ---------------------------------------------------------------------------------------------------------

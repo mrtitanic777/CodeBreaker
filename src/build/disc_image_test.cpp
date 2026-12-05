@@ -1,4 +1,4 @@
-// Tests of cb/build/disc_image.hpp: the images the writer makes from the test trees (testdata/disc: real DOS and Windows files and some
+// Tests of build/disc_image.hpp: the images the writer makes from the test trees (testdata/disc: real DOS and Windows files and some
 // awkward names) are the ones `codebreaker disc` made, byte for byte but for the date the volume was written (testdata/disc_golden:
 // the command's output, and the size and SHA-1 of each image with those two dates zeroed). The trees get fixed modification times
 // first.

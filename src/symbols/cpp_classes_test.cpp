@@ -1,4 +1,4 @@
-// Tests of cb/symbols/cpp_classes on images written out word by word in the layout Microsoft's PowerPC compilers use for
+// Tests of symbols/cpp_classes on images written out word by word in the layout Microsoft's PowerPC compilers use for
 // run-time type information (type descriptors in .data; hierarchy descriptors, locators and virtual tables in .rdata). A real
 // Xbox 360 program is too large to keep as test data; the layout here is the one the module's comment describes, and every
 // expected answer was worked out by hand from it. The classes: CBase (two virtual functions), CDerived (overrides nothing

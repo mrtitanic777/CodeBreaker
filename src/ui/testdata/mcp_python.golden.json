@@ -187,7 +187,7 @@
   "result": {
    "content": [
     {
-     "text": "Error executing tool disasm: ValueError: find.exe: not a 32-bit module, a 16-bit module or a driver",
+     "text": "Error executing tool disasm: find.exe: not a 32-bit module, a 16-bit module or a driver",
      "type": "text"
     }
    ],

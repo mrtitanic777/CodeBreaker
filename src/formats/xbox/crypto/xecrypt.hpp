@@ -25,6 +25,7 @@
 #include <string_view>
 
 #include "core/bytes.hpp"
+#include "core/crypto.hpp"
 #include "core/error.hpp"
 #include "formats/xbox/crypto/xecrypt_bn.hpp"
 
@@ -122,16 +123,11 @@ inline Bytes hmac_md5(ByteView key, ByteView data) { return hmac_md5(key, PartSp
 class Rc4 {
 public:
     explicit Rc4(ByteView key);
-    Bytes encrypt(ByteView data) { return run(enc_, data); }
-    Bytes decrypt(ByteView data) { return run(dec_, data); }
+    Bytes encrypt(ByteView data) { return enc_.process(data); }
+    Bytes decrypt(ByteView data) { return dec_.process(data); }
 
 private:
-    struct State {
-        std::array<std::uint8_t, 256> s{};
-        std::uint8_t i = 0, j = 0;
-    };
-    static Bytes run(State& st, ByteView data);
-    State enc_, dec_;
+    cb::crypto::Rc4 enc_, dec_;
 };
 
 // One-shot: the whole of `data` under a fresh RC4 of `key`.

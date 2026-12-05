@@ -2668,18 +2668,15 @@ fn cb_jfloat(cb_v: anytype) []const u8 {
     }
 };
 
-std::optional<std::filesystem::path> find_tool(const char* env, const char* relative, const char* exe) {
+std::optional<std::filesystem::path> find_tool(const char* env, const char* relative, const char* program) {
     namespace stdfs = std::filesystem;
     const auto is_file = [](const stdfs::path& p) {
         std::error_code ec;
         return stdfs::is_regular_file(p, ec);
     };
     if (const auto e = fs::get_env(env); e && is_file(fs::from_text(*e))) return fs::from_text(*e);
-    if (const auto own = toolfind::in_toolchains(relative)) return *own;
-    if (const auto path = fs::get_env("PATH"))
-        for (const std::string_view dir : text::split(*path, ';'))
-            if (!dir.empty() && is_file(fs::from_text(dir) / exe)) return fs::from_text(dir) / exe;
-    return std::nullopt;
+    if (const auto own = toolfind::windows_toolchain_program(relative)) return *own;
+    return toolfind::on_path(program);
 }
 
 }  // namespace
@@ -2689,8 +2686,8 @@ std::vector<File> files(std::span<ir::Node* const> units, Dialect dialect) {
     return emitter.run();
 }
 
-std::optional<std::filesystem::path> find_gfortran() { return find_tool("CB_GFORTRAN", "msys2/mingw64/bin/gfortran.exe", "gfortran.exe"); }
-std::optional<std::filesystem::path> find_gnatmake() { return find_tool("CB_GNATMAKE", "msys2/mingw64/bin/gnatmake.exe", "gnatmake.exe"); }
-std::optional<std::filesystem::path> find_zig() { return find_tool("CB_ZIG", "zig/zig.exe", "zig.exe"); }
+std::optional<std::filesystem::path> find_gfortran() { return find_tool("CB_GFORTRAN", "msys2/mingw64/bin/gfortran.exe", "gfortran"); }
+std::optional<std::filesystem::path> find_gnatmake() { return find_tool("CB_GNATMAKE", "msys2/mingw64/bin/gnatmake.exe", "gnatmake"); }
+std::optional<std::filesystem::path> find_zig() { return find_tool("CB_ZIG", "zig/zig.exe", "zig"); }
 
 }  // namespace cb::translate::backends::proc_l2

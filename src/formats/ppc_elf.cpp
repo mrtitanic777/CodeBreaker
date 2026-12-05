@@ -11,6 +11,7 @@
 #include "core/fs.hpp"
 #include "formats/gen/elfbe.hpp"
 #include "formats/probe.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats::ppc_elf {
 
@@ -19,10 +20,6 @@ namespace {
 constexpr std::string_view kReader = "ppc_elf";
 constexpr std::size_t kMaxSection = std::size_t{512} << 20;
 
-std::uint16_t be16(ByteView b, std::size_t at) { return static_cast<std::uint16_t>(b[at] << 8 | b[at + 1]); }
-std::uint32_t be32(ByteView b, std::size_t at) {
-    return static_cast<std::uint32_t>(b[at]) << 24 | static_cast<std::uint32_t>(b[at + 1]) << 16 | static_cast<std::uint32_t>(b[at + 2]) << 8 | b[at + 3];
-}
 void put32(Bytes& b, std::size_t at, std::uint32_t v) {
     b[at] = static_cast<std::uint8_t>(v >> 24);
     b[at + 1] = static_cast<std::uint8_t>(v >> 16);

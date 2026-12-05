@@ -7,6 +7,7 @@
 #include "core/text.hpp"
 #include "dotnet/decompiler/csharp/l2_syntax_builder.hpp"
 #include "java/decompiler/lower_l2.hpp"
+#include "translate/rules/java_csharp.hpp"
 
 namespace cb::translate::dotnet::pairs {
 
@@ -66,7 +67,7 @@ Verdict Pairs::java_to_csharp(const stdfs::path& src_dir, const std::string& mai
     std::vector<ir::Node*> units = cb::java::frontend::lower_program(arena, src_dir, java.tools);
     for (ir::Node* u : units) ir::get<ir::Unit>(u)->lang = "java";
     cs::L2CSharpOptions options;
-    options.java_registry = java.registry;
+    if (java.registry != nullptr) options.restate_java = rules::java_csharp::csharp_restater(*java.registry);
     options.runtime_dir = java.runtime_dir;
     cs::L2CSharpProgram out(units, options);
     const std::vector<stdfs::path> paths = out.write(work / "cs");
@@ -109,7 +110,7 @@ Verdict Pairs::jvm_to_csharp(const stdfs::path& src_dir, const std::string& main
     request.options = {{"rsy", "1"}};   // (the compiler's synthetic members are not the program's: Java 17's $values(), an enum body's access constructor)
     const cb::java::decompiler::lower_l2::Lowered lowered = cb::java::decompiler::lower_l2::decompile(request, arena, {.jdk = java.jdk->jvm.parent_path().parent_path()});
     cs::L2CSharpOptions options;
-    options.java_registry = java.registry;
+    if (java.registry != nullptr) options.restate_java = rules::java_csharp::csharp_restater(*java.registry);
     options.runtime_dir = java.runtime_dir;
     cs::L2CSharpProgram out(lowered.units, options);
     const std::vector<stdfs::path> paths = out.write(work / "cs");

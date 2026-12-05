@@ -8,6 +8,7 @@
 
 #include "core/error.hpp"
 #include "emulate/tlcs900.hpp"
+#include "engine/lane_kit_shared.hpp"
 #include "engine/lane_registry.hpp"
 #include "engine/machine_lanes.hpp"
 #include "emulate/cpu/pcode_cpu_tlcs900.hpp"
@@ -20,11 +21,7 @@
 namespace cb::formats::detect {
 namespace {
 std::optional<std::vector<Detected>> info_ngp(const DetectInput& in) {
-    [[maybe_unused]] const ByteView file = in.file;
-    [[maybe_unused]] const ByteView head = in.head;
-    [[maybe_unused]] const ByteView h4 = clamped(head, 0, 4);
-    [[maybe_unused]] const std::uint64_t size = in.size;
-    [[maybe_unused]] const std::string_view name = in.name;
+    [[maybe_unused]] const auto [file, head, h4, size, name] = engine::lane_kit::detect_parts(in);
     if (name_ends_with(name, {".ngp", ".ngc", ".npc"}) && size >= 64) {   // a Neo Geo Pocket cartridge: the SNK licence text, then the start address; the lane reads it with the TLCS-900/H core
         try {
             const formats::ngp::Rom rom = formats::ngp::parse(file);
@@ -45,9 +42,10 @@ namespace vl = verify::lanes;
 namespace et = emulate::tlcs900;
 
 namespace ngp_lane_detail {
+using lane_kit::fill_byte;
+using lane_kit::at;
 
 constexpr std::uint64_t kSteps = 20000;
-constexpr std::size_t kIoShown = 4000;
 constexpr std::uint32_t kWorkRam = 0x004000;
 constexpr std::size_t kWorkRamSize = 0x3000;      // $004000-$006FFF: the program's RAM, the battery-backed RAM and the BIOS's variables
 constexpr std::uint32_t kZ80Ram = 0x007000;
@@ -56,15 +54,6 @@ constexpr std::uint32_t kBiosBase = 0xFF0000;
 constexpr std::uint32_t kBiosStubs = 0xFF0100;    // vector n's stub: the `ret` at kBiosStubs + n
 constexpr std::uint32_t kBiosTable = 0xFFFE00;    // 64 entries of 4 bytes
 constexpr unsigned kBiosVectors = 64;
-
-std::uint8_t fill_byte(std::uint64_t i, std::int64_t seed) {
-    return static_cast<std::uint8_t>(((i * 7 + static_cast<std::uint64_t>(seed) * 13) ^ (i >> 3)) & (seed % 2 != 0 ? 0x0F : 0xFF));
-}
-
-std::int64_t at(const vl::State& s, const char* key) {
-    const auto it = s.find(key);
-    return it == s.end() ? 0 : it->second;
-}
 
 vl::State ngp_state(int a, int b, int c, int d, int fill) { return {{"a", a}, {"b", b}, {"c", c}, {"d", d}, {"fill", fill}}; }
 
@@ -138,17 +127,15 @@ vl::Effects ngp_effects(const stdfs::path& path, std::uint32_t entry, const vl::
     options.max_steps = kSteps;
     std::vector<std::string> calls;   // the BIOS: a call through the vector table, by number
     options.on_instruction = [&calls](const et::Registers& r) {
-        if (r.pc >= kBiosStubs && r.pc < kBiosStubs + kBiosVectors && calls.size() < kIoShown) calls.push_back(std::format("BIOS_VECTOR_{}", r.pc - kBiosStubs));
+        if (r.pc >= kBiosStubs && r.pc < kBiosStubs + kBiosVectors && lane_kit::has_room(calls)) lane_kit::add_line(calls, std::format("BIOS_VECTOR_{}", r.pc - kBiosStubs));
     };
     const et::RunResult run = emulate::pcode_cpu::run(bus, entry, options);
     std::vector<std::string> io;
     for (const et::DeviceAccess& x : run.io) {
-        io.push_back(std::format("{} {} {} {:x}", x.kind == et::DeviceAccess::Kind::Read ? "r" : "w", place(x.address), x.size, x.value));
-        if (io.size() == kIoShown) break;
+        if (!lane_kit::add_line(io, std::format("{} {} {} {:x}", x.kind == et::DeviceAccess::Kind::Read ? "r" : "w", place(x.address), x.size, x.value))) break;
     }
     for (const et::SoftwareInterrupt& s : run.swis) {
-        if (calls.size() == kIoShown) break;
-        calls.push_back(std::format("SWI_{} fn={} {:x} {:x} {:x} {:x}", s.number, s.function, s.regs[0], s.regs[1], s.regs[2], s.regs[3]));
+        if (!lane_kit::add_line(calls, std::format("SWI_{} fn={} {:x} {:x} {:x} {:x}", s.number, s.function, s.regs[0], s.regs[1], s.regs[2], s.regs[3]))) break;
     }
     vl::Effects out;
     out.push_back(vl::Effect(run.exit()));

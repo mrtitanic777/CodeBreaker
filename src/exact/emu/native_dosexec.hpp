@@ -32,8 +32,8 @@ dos::Limits limits_from_environment(double fast_limit = 20);
 struct Places {
     std::filesystem::path unicorn;
 };
-// Where the Unicorn the executive runs on is: CB_UNICORN_DLL, else src/third_party/bin/unicorn.dll of the checkout. (The
-// executive itself is linked in: exact/emu/dosexec.)
+// Where the Unicorn the executive runs on is: CB_UNICORN_DLL, else src/third_party/bin/unicorn.dll of the checkout (off Windows,
+// the libunicorn.so the build put where the programs are: DynLib::search_dirs). (The executive itself is linked in: exact/emu/dosexec.)
 Places locate(const config::Config& config);
 
 struct Opened {

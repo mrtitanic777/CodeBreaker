@@ -1,5 +1,5 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of cb/store/functions (where the function store is and how it is opened) and cb/store/versions_ledger (what `codebreaker versions` asks of
+// Tests of store/functions (where the function store is and how it is opened) and store/versions_ledger (what `codebreaker versions` asks of
 // the corpus, the store and the body store), on a store made in a temporary folder.
 //
 // Design notes: the verdict vocabulary (ORDER, TITLE, WEAK, IDENTIFIED, SCORED, classify) is verify/verdicts's and is

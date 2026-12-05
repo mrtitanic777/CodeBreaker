@@ -1,10 +1,10 @@
 // cb-unity: alone
-// Tests of cb/ui/mcp_server: the wire (initialize, the 32 tool listings, the prompt, the resource template, errors) against the recorded
+// Tests of ui/mcp_server: the wire (initialize, the 32 tool listings, the prompt, the resource template, errors) against the recorded
 // answers over stdio (testdata/mcp_python.golden.json); the tools called through the
 // wire on real files and on stand-ins of the services; the helpers (paging, cutting, JSON lengths); the HTTP transport's checks.
 //
 // Design notes:
-//   * the tools' failures are cb::Error types (UsageError for the wire's ValueError, IoError for OSError); the wire's words are the same;
+//   * the tools' failures are cb::Error types, named on the wire by their class (UsageError, IoError);
 //   * what the tools read of the rest of the program comes in as `Services` (the ledger, the analyses, the decompiler, the version comparison
 //     and the function store's names answer their documents; a tool whose service is not given says so);
 //   * stdio answers each request on a thread of its own as the library does; the HTTP transport serves POST /mcp as server-sent events and
@@ -212,7 +212,7 @@ CB_TEST("ui.mcp.a_wire_client_sends_only_the_arguments_it_was_given", [] {
     const Json none = f.service.answer_call(Json{{"name", "mcp.jobs"}, {"args", Json::object()}, {"owner", "x"}});
     CB_CHECK(none.contains("value"));
     const Json bad = f.service.answer_call(Json{{"name", "mcp.job"}, {"args", Json{{"job_id", "nothing"}}}, {"owner", "x"}});
-    CB_CHECK_EQ(bad.at("kind").get<std::string>(), "ValueError");   // (the job is not there: not "key 'offset' not found")
+    CB_CHECK_EQ(bad.at("kind").get<std::string>(), "UsageError");   // (the job is not there: not "key 'offset' not found")
     const Json missing = f.service.answer_call(Json{{"name", "mcp.job"}, {"args", Json::object()}, {"owner", "x"}});
     CB_CHECK(missing.contains("error"));   // (job_id has no default)
 });

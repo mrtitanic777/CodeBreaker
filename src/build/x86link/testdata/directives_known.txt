@@ -1,7 +1,7 @@
 # The directive corpus cases (test-inputs/x86link/directives, made by work/x86link4/dircorpus.py) where the in-process
-# linker is not the same as wlink.exe. Empty since 2026-11-20 (wave 5 of the typed rewrite): every case of the 1,930 is
-# the same in-process (182 were not, before: state an earlier link in the process left, memory not cleared, the link's
+# linker is not the same as wlink.exe, or cannot be compared. From 2026-11-20 (wave 5 of the typed rewrite) every case of
+# the 1,930 was the same in-process (182 were not, before: state an earlier link in the process left, memory not cleared, the link's
 # time in a PE's debug directory). replay_test.cpp fails on any case that differs and is not listed here; a case listed
-# here that has become the same is said, to be taken off.
+# here that has become the same is said, to be taken off. The two below lost their recorded output on 2026-12-03.
 0420c608abe53c12 sys-dos4gnz: its recorded output (out_sys.exe) was lost on 2026-12-03 and cannot be captured again (it was linked when rel had no wstub.exe)
 64a4028950c2b255 sys-dos4g: the same

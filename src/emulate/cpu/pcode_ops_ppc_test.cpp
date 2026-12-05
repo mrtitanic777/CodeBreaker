@@ -499,10 +499,10 @@ std::vector<Case> float_cases() {
                          return r;
                      }, 1});
     };
-    unary("vrfin", 522, [](float x) { return std::nearbyintf(x); });
-    unary("vrfiz", 586, [](float x) { return std::truncf(x); });
-    unary("vrfip", 650, [](float x) { return std::ceilf(x); });
-    unary("vrfim", 714, [](float x) { return std::floorf(x); });
+    unary("vrfin", 522, [](float x) { return std::nearbyint(x); });
+    unary("vrfiz", 586, [](float x) { return std::trunc(x); });
+    unary("vrfip", 650, [](float x) { return std::ceil(x); });
+    unary("vrfim", 714, [](float x) { return std::floor(x); });
     // conversions with the scale in the vA field
     c.push_back({"vcfsx", [] { return vx(842, kD, 7, kB); }, [](const V&, const V& b, const V&, std::uint32_t&, unsigned) {
                      V r{};

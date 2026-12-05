@@ -1,4 +1,4 @@
-// recompile/xenon_engine.hpp -- XenonRecomp and XenonAnalyse in-process: the fork in cb/recompile/xenonrecomp, built as the
+// recompile/xenon_engine.hpp -- XenonRecomp and XenonAnalyse in-process: the fork in recompile/xenonrecomp, built as the
 // libraries LibXenonRecomp and LibXenonAnalyseMain and linked into the program. No XenonRecomp.exe is built or started.
 //
 //     const Run r = recomp({config_toml, context_header});     // a title (or the instruction tests: {objs_folder, out_folder})

@@ -9,7 +9,7 @@
 //  - overlay imports are merged into the traced module's (the overlay's slots get landing places too), whether or not the traced module has
 //    imports of its own.
 //  - the section a function's offsets are taken from is the section it is in, so a second section of the same name has its own functions.
-//  - the trace is a typed record (cb/emulate/native_trace's TraceRecord inside Trace): mnemonics are keyed by address, not by "0x%x" text.
+//  - the trace is a typed record (emulate/native_trace's TraceRecord inside Trace): mnemonics are keyed by address, not by "0x%x" text.
 //  - a text selector that is no number is a UsageError.
 #include "emulate/emulator.hpp"
 

@@ -1,5 +1,5 @@
 // cb-unity: alone
-// Tests of the `facts` command (cb/engine/show.hpp): the output over a binary's database against the recorded output
+// Tests of the `facts` command (engine/show.hpp): the output over a binary's database against the recorded output
 // over the same database file (testdata/commands/tracert.facts.sqlite: facts given by hand to tracert.exe's database). <STATE> and <BIN> stand for the folders. The one line that depends on where the binary is (the `binary` fact
 // holds its path, so its size depends on the path's length) is left out of the comparisons.
 #include <filesystem>

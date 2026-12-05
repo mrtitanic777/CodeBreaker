@@ -11,6 +11,7 @@
 #include "formats/disc_image.hpp"
 #include "formats/iso9660.hpp"
 #include "formats/probe.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats::saturn {
 
@@ -21,10 +22,6 @@ constexpr std::string_view kHardwareId = "SEGA SEGASATURN ";
 constexpr std::size_t kRawHeader = disc::kRawHeader;
 using disc::raw_sync;
 constexpr std::uint32_t kDefaultLoad = 0x06004000;
-
-std::uint32_t be32(ByteView b, std::size_t at) {
-    return static_cast<std::uint32_t>(b[at]) << 24 | static_cast<std::uint32_t>(b[at + 1]) << 16 | static_cast<std::uint32_t>(b[at + 2]) << 8 | b[at + 3];
-}
 
 bool has_id(ByteView d, std::size_t at) { return d.size() >= at + kHardwareId.size() && std::memcmp(d.data() + at, kHardwareId.data(), kHardwareId.size()) == 0; }
 

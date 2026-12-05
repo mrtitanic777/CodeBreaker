@@ -30,7 +30,7 @@ CB_TEST("java.bytecode.tree.a_jar_written_again_decompiles_as_before", [] {
     fs::write_file(out, z.finish());
     java::decompiler::DecompileRequest req;
     req.sources.push_back(out);
-    req.options = {{"nco", "1"}, {"rbr", "0"}, {"asc", "1"}, {"ovr", "0"}, {"dgs", "1"}, {"ind", "\t"}};
+    req.options = {{"nco", "1"}, {"rbr", "0"}, {"asc", "1"}, {"ovr", "0"}, {"dgs", "1"}, {"ind", "\t"}, {"nls", "0"}};   // (the golden was written on Windows: CRLF)
     const auto texts = java::decompiler::decompile(req).java_texts();
     const std::filesystem::path golden = testing::data_path("java/decompiler/testdata/java/gradle-wrapper");
     int same = 0, total = 0;

@@ -6,7 +6,7 @@
 // dialog Enter is pressed (Continue); Setup then shows its License Agreement page. That page on the screen is a pass;
 // Windows back at the DOS prompt, an error box, or Windows' screen with nothing on it is a fail.
 //
-// Everything a run copies (the CD, the disk -- 650 MB) is made in a folder of its own (cb/base/runs.hpp:
+// Everything a run copies (the CD, the disk -- 650 MB) is made in a folder of its own (base/runs.hpp:
 // <state>/phase3/runs/) and gone when the run ends -- a killed run's, by the next run once it is a day old; only the
 // last screen of each tag is kept (<state>/phase3/shots/<tag>.png), for whoever looks at a failure.
 //

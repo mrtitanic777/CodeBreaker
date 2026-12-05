@@ -12,6 +12,7 @@
 #include "base/config.hpp"
 #include "base/corpus.hpp"
 #include "core/cli.hpp"
+#include "ui/mcp_program.hpp"
 #include "core/json.hpp"
 
 namespace cb::ui::report {
@@ -22,6 +23,7 @@ std::string html(const Json& triage);
 struct Environment {
     config::Config config;
     std::shared_ptr<base::Corpus> corpus;   // the configuration's own when null
+    mcp::Program program;                   // the command table and what a file is (app/mcp_program.hpp)
 };
 cli::Command command(const Environment& environment);
 

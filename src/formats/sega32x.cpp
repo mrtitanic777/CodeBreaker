@@ -8,6 +8,7 @@
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "formats/probe.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats::sega32x {
 
@@ -15,10 +16,6 @@ namespace {
 
 constexpr std::string_view kReader = "sega32x";
 constexpr std::size_t kVectorCount = 256;
-
-std::uint32_t be32(ByteView b, std::size_t at) {
-    return static_cast<std::uint32_t>(b[at]) << 24 | static_cast<std::uint32_t>(b[at + 1]) << 16 | static_cast<std::uint32_t>(b[at + 2]) << 8 | b[at + 3];
-}
 
 std::string field(ByteView b, std::size_t at, std::size_t n) {
     std::string s = text::from_latin1(b.subspan(at, n));

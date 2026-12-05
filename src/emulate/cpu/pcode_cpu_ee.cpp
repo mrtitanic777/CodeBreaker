@@ -1,5 +1,5 @@
 // cb-unity: alone (file-local names that other files in a batch also use)
-// emulate/cpu/pcode_cpu_ee.cpp -- the PlayStation 2 lane's Emotion Engine on the one p-code emulator: emulate::ee::run's call, on languages/mips64le.sla and the shared run of
+// emulate/cpu/pcode_cpu_ee.cpp -- the PlayStation 2 lane's Emotion Engine on the one p-code emulator: the run of emulate::ee's Bus, on languages/mips64le.sla and the shared run of
 // pcode_cpu_mipsle.cpp. What the run does is the lane's own start (the registers a function is called with, Status as the kernel leaves it) and end (the result's fields).
 #include "emulate/cpu/pcode_cpu_ee.hpp"
 
@@ -41,7 +41,5 @@ ee::RunResult run(ee::Bus& bus, std::uint32_t entry, const ee::RunOptions& optio
     result.syscalls.assign(bus.syscalls().begin() + static_cast<std::ptrdiff_t>(calls_before), bus.syscalls().end());
     return result;
 }
-
-ee::RunResult call(ee::Bus& bus, std::uint32_t entry, const ee::RunOptions& options) { return enabled() ? pcode_cpu::run(bus, entry, options) : ee::run(bus, entry, options); }
 
 }  // namespace cb::emulate::pcode_cpu

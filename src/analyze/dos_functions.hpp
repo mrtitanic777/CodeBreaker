@@ -32,7 +32,7 @@
 // Whether a function is far or near, and how many bytes of arguments it removes, is read from its own return
 // instructions, not from how it was found.
 //
-// Needs capstone.dll (cb/core/capstone_api.hpp): NotFoundError without it.
+// Needs capstone.dll (core/capstone_api.hpp): NotFoundError without it.
 #pragma once
 
 #include <cstdint>

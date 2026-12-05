@@ -39,6 +39,7 @@ None of these come with CodeBreaker. Only use files you have the right to use.
 | Original programs to study | `corpus`, `corpora` | Your work folder |
 | SDKs, driver kits and debug symbols from the program's time | `reference` | Your work folder |
 | Windows 95 Setup disc, boot disk and installed disk image | `win95_setup_iso`, `win95_boot`, `win95_installed_hd` | Your work folder |
+| Xbox 360 games, for the tests that read a real title | `xbox360_games` (or `CB_GAMES`) | Any folder |
 
 ### Compilers and build tools
 

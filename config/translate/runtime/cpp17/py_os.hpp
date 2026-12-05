@@ -22,6 +22,13 @@
 #include <direct.h>
 #include <io.h>
 #include <sys/utime.h>
+#else
+#include <fcntl.h>
+#include <unistd.h>
+// (glibc's <sys/stat.h> makes st_atime, st_mtime and st_ctime macros for its timespec fields; os.stat_result's fields have those names)
+#undef st_atime
+#undef st_mtime
+#undef st_ctime
 #endif
 
 namespace py {
@@ -38,6 +45,22 @@ PY_OS_ERROR(NotADirectoryError)
 
 namespace fs_ = std::filesystem;
 inline fs_::path fspath_(const str& p) { return fs_::u8path(p.utf8()); }
+// 64-bit positions in a FILE (the C runtime's own names: _ftelli64 on Windows, ftello elsewhere)
+inline int64_t ftell64_(FILE* f) {
+#ifdef _WIN32
+    return _ftelli64(f);
+#else
+    return static_cast<int64_t>(ftello(f));
+#endif
+}
+inline int fseek64_(FILE* f, int64_t off, int whence) {
+#ifdef _WIN32
+    return _fseeki64(f, off, whence);
+#else
+    return fseeko(f, static_cast<off_t>(off), whence);
+#endif
+}
+
 inline str pystr_(const fs_::path& p) { return str(p.u8string()); }
 
 // ------------------------------------------------------------------------------------------ files
@@ -77,10 +100,10 @@ class file {
         std::string s;
         std::FILE* f = h().f;
         // (a regular file: its remaining size is known, so the string is made once and read into directly)
-        int64_t here = _ftelli64(f);
-        if (here >= 0 && _fseeki64(f, 0, SEEK_END) == 0) {
-            int64_t end = _ftelli64(f);
-            _fseeki64(f, here, SEEK_SET);
+        int64_t here = ftell64_(f);
+        if (here >= 0 && fseek64_(f, 0, SEEK_END) == 0) {
+            int64_t end = ftell64_(f);
+            fseek64_(f, here, SEEK_SET);
             if (end > here) resize_uninit_(s, static_cast<size_t>(end - here));
             size_t got = s.empty() ? 0 : std::fread(&s[0], 1, s.size(), f);
             s.resize(got);
@@ -268,10 +291,10 @@ class file {
         x.buf.clear();
         x.bpos = 0;
         if (whence == 0 && off < 0) throw ValueError("negative seek position " + std::to_string(off));
-        _fseeki64(x.f, off, whence == 0 ? SEEK_SET : whence == 1 ? SEEK_CUR : SEEK_END);
-        return static_cast<int64_t>(_ftelli64(x.f));
+        fseek64_(x.f, off, whence == 0 ? SEEK_SET : whence == 1 ? SEEK_CUR : SEEK_END);
+        return static_cast<int64_t>(ftell64_(x.f));
     }
-    int64_t tell() const { return static_cast<int64_t>(_ftelli64(h().f)); }
+    int64_t tell() const { return static_cast<int64_t>(ftell64_(h().f)); }
     void flush() const { std::fflush(h().f); }
     void close() const {
         if (h_ && h_->f) {
@@ -443,6 +466,7 @@ inline stat_result stat(const str& p) {
     }
     auto nl = fs_::hard_link_count(q, ec);
     r.st_nlink = ec ? 1 : static_cast<int64_t>(nl);
+#ifdef _WIN32
     auto t = fs_::last_write_time(q, ec);
     if (!ec) {
         int64_t ticks = std::chrono::duration_cast<std::chrono::duration<int64_t, std::ratio<1, 10000000>>>(t.time_since_epoch()).count();   // 100 ns since 1601
@@ -450,13 +474,23 @@ inline stat_result stat(const str& p) {
         r.st_mtime = static_cast<double>(sec) + static_cast<double>(nsec) * 1e-9;
         r.st_mtime_ns = sec * 1000000000LL + nsec;
     }
-#ifdef _WIN32
     struct _stat64 cs;
     if (_wstat64(q.c_str(), &cs) == 0) {
         r.st_atime = static_cast<double>(cs.st_atime);
         r.st_ctime = static_cast<double>(cs.st_ctime);
         r.st_atime_ns = static_cast<int64_t>(cs.st_atime) * 1000000000LL;
         r.st_ctime_ns = static_cast<int64_t>(cs.st_ctime) * 1000000000LL;
+    }
+#else
+    struct ::stat cs;   // (the file times to the nanosecond, as CPython reads them)
+    if (::stat(q.c_str(), &cs) == 0) {
+        auto ns = [](const struct timespec& ts) { return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + ts.tv_nsec; };
+        r.st_atime_ns = ns(cs.st_atim);
+        r.st_mtime_ns = ns(cs.st_mtim);
+        r.st_ctime_ns = ns(cs.st_ctim);
+        r.st_atime = static_cast<double>(cs.st_atim.tv_sec) + static_cast<double>(cs.st_atim.tv_nsec) * 1e-9;
+        r.st_mtime = static_cast<double>(cs.st_mtim.tv_sec) + static_cast<double>(cs.st_mtim.tv_nsec) * 1e-9;
+        r.st_ctime = static_cast<double>(cs.st_ctim.tv_sec) + static_cast<double>(cs.st_ctim.tv_nsec) * 1e-9;
     }
 #endif
     return r;
@@ -489,6 +523,19 @@ inline void utime_ns(const str& p, int64_t atime_ns, int64_t mtime_ns) {
             _wchmod(wp.c_str(), _S_IREAD);
             if (rc != 0) raise_os_(std::error_code(5, std::system_category()), p);
         }
+#else
+        (void)asec;
+        (void)msec;
+        auto ts = [](int64_t t) {
+            struct timespec s;
+            s.tv_sec = static_cast<time_t>(t / 1000000000LL);
+            s.tv_nsec = static_cast<long>(t % 1000000000LL);
+            if (s.tv_nsec < 0) { s.tv_nsec += 1000000000L; s.tv_sec -= 1; }
+            return s;
+        };
+        const struct timespec times[2] = {ts(atime_ns), ts(mtime_ns)};
+        if (::utimensat(AT_FDCWD, fspath_(p).c_str(), times, 0) != 0) raise_os_(std::error_code(errno, std::generic_category()), p);
+        return;
 #endif
     }
     const int64_t ticks = (mtime_ns / 100) + 116444736000000000LL;   // (100 ns since 1601)

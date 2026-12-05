@@ -25,6 +25,7 @@
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
+#include "translate/rules/java_csharp.hpp"
 
 namespace {
 
@@ -770,7 +771,7 @@ const cb::java::apimap::Registry& l2u_registry() {
 
 cs::L2CSharpOptions l2u_java_options() {
     cs::L2CSharpOptions options;
-    options.java_registry = &l2u_registry();
+    options.restate_java = cb::translate::rules::java_csharp::csharp_restater(l2u_registry());
     options.runtime_dir = cb::testing::data_path("../config/translate/dotnet/runtime");
     return options;
 }

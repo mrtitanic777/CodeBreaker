@@ -11,9 +11,9 @@ namespace stdfs = std::filesystem;
 namespace {
 
 // The translator's front stage: the front end's units, then the project's IR fixes on them.
-translate::backends::cpp03::Lowering assembly_lowering(FrontEnd front_end) {
+cpp03::Lowering assembly_lowering(FrontEnd front_end) {
     return [front_end = std::move(front_end)](Arena& arena, const transpile::TranslateRequest& request) {
-        translate::backends::cpp03::Lowered lowered;
+        cpp03::Lowered lowered;
         lowered.units = front_end(arena, request.java_dir);
         lowered.patched = request.project.ir_patches(arena, lowered.units, request.platform);
         return lowered;

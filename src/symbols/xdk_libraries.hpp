@@ -41,7 +41,7 @@ namespace cb::symbols::xdk_libraries {
 // A change in how the libraries are read (a mask: the bits left out), part of the stamp of the signatures.
 inline constexpr int kReaderRevision = 3;
 
-// Where the XDK installs its libraries, when no folder is configured.
+// Where the XDK's installer puts its libraries, when neither xdk_libs nor xbox360_sdk is set.
 inline constexpr std::string_view kDefaultLibraries = "C:\\Program Files (x86)\\Microsoft Xbox 360 SDK\\lib\\xbox";
 
 // A library file's name (as it is in the folder) and its functions, as symbols/libraries reads them: each one's

@@ -12,7 +12,7 @@ def esc(s):
     return s.replace(BS, BS + BS).replace(DQ, BS + DQ)
 
 
-out = ['// cb/build/x86asm/macros_std.cpp -- the standard macros NASM preloads (macros/*.mac and version.mac, as macros.pl reads them:',
+out = ['// build/x86asm/macros_std.cpp -- the standard macros NASM preloads (macros/*.mac and version.mac, as macros.pl reads them:',
        '// comments and blank lines removed, runs of white space squeezed to one space, continuation lines joined), kept as data.',
        '// One line per entry; the preprocessor feeds them to itself as source lines.', '',
        '#include "cb/build/x86asm/preproc.hpp"', '', 'namespace cb::build::x86asm {', '', 'namespace {', '']

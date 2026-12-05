@@ -9,6 +9,7 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "formats/probe.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats::jaguar {
 
@@ -19,11 +20,6 @@ constexpr std::uint16_t kCoffMagic = 0x0150;   // the 68000's, big-endian
 constexpr std::size_t kCoffHeader = 20;
 constexpr std::size_t kSectionHeader = 40;
 constexpr std::uint32_t kStypBss = 0x80;
-
-std::uint32_t be32(ByteView d, std::size_t at) {
-    return static_cast<std::uint32_t>(d[at]) << 24 | static_cast<std::uint32_t>(d[at + 1]) << 16 | static_cast<std::uint32_t>(d[at + 2]) << 8 | d[at + 3];
-}
-std::uint16_t be16(ByteView d, std::size_t at) { return static_cast<std::uint16_t>(d[at] << 8 | d[at + 1]); }
 
 bool is_coff(ByteView d) { return d.size() >= kCoffHeader && be16(d, 0) == kCoffMagic && be16(d, 2) != 0 && be16(d, 2) <= 32; }
 

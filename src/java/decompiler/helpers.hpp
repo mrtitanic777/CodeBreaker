@@ -1,7 +1,7 @@
 // java/decompiler/helpers.hpp -- the passes that shape a method's statement tree after it is built, one class of static functions each: loops made into
-// while/for/do-while (MergeHelper), ifs merged and reordered (IfHelper), labels and break/continue edges (LabelHelper, LowBreakHelper, ExitHelper),
-// sequences flattened (SequenceHelper), single blocks inlined (InlineSingleBlockHelper), loops lifted or removed (LoopExtractHelper,
-// EliminateLoopsHelper), and the expression-level rewrites: string concatenation (ConcatenationHelper), boolean/comparison forms
+// while/for/do-while (MergeHelper), ifs merged and reordered (IfHelper), labels and break/continue edges (LabelHelper, ExitHelper),
+// sequences flattened (SequenceHelper), single blocks inlined (InlineSingleBlockHelper), loops lifted (LoopExtractHelper),
+// and the expression-level rewrites: string concatenation (ConcatenationHelper), boolean/comparison forms
 // (SecondaryFunctionsHelper), the stack-variable simplifications, array initializers and 1.4 class literals (SimplifyExprentsHelper), ++/-- (PPandMMHelper)
 // and the IDEA not-null checks (IdeaNotNullHelper).
 //
@@ -9,9 +9,9 @@
 //     bool changed = IfHelper::merge_all_ifs(root);           // true: something was merged; the caller repeats until it is not
 //
 // Ported from Fernflower (de.fernflower.modules.decompiler: MergeHelper, IfHelper, LabelHelper, ExitHelper, SequenceHelper, LoopExtractHelper,
-// InlineSingleBlockHelper, LowBreakHelper, ClearStructHelper, EliminateLoopsHelper, ConcatenationHelper, SecondaryFunctionsHelper,
+// InlineSingleBlockHelper, ClearStructHelper, ConcatenationHelper, SecondaryFunctionsHelper,
 // SimplifyExprentsHelper, PPandMMHelper, IdeaNotNullHelper, SwitchHelper), Copyright 2000-2015 JetBrains s.r.o., Apache License 2.0 (see NOTICE in this
-// folder). The original's SwitchHelper is an empty class: it has no counterpart here. Statements, edges and expressions are arena objects (context.hpp):
+// folder). The original's SwitchHelper is an empty class: it has no counterpart here, nor have LowBreakHelper and EliminateLoopsHelper (the second is never called: its call in the original is commented out, and the first only served it). Statements, edges and expressions are arena objects (context.hpp):
 // pointers, == is identity. The original's identity-hashed sets and maps are insertion-ordered (LinkedSet / LinkedMap); its HashSet<Integer> that is only
 // looked up is a std::set.
 #pragma once
@@ -125,21 +125,6 @@ private:
     static Statement* get_min_continue_closure(StatEdge* edge);
 };
 
-// Break edges whose label can go: the closure lowered to the nearest statement a plain break reaches.
-class LowBreakHelper {
-public:
-    static void low_break_labels(Statement* root);
-    static bool is_break_edge_labeled(Statement* source, Statement* closure);
-    static Statement* get_min_closure(Statement* closure, Statement* source);
-
-private:
-    static void low_break_labels_rec(Statement* stat);
-    static bool is_ok_closure(Statement* closure, Statement* source, Statement* stat);
-    static void lift_break_labels(Statement* stat);
-    static Statement* get_max_break_lift(Statement* stat, StatEdge* edge);
-    static Statement* get_next_break_lift(Statement* stat, StatEdge* edge);
-};
-
 // Exits (return/throw/break) folded into their branches; redundant returns removed; the return of an initializer.
 class ExitHelper {
 public:
@@ -198,19 +183,6 @@ private:
     static void extract_if_block(DoStatement* loop, IfStatement* ifstat);
 };
 
-// Loops that run once removed (their breaks made to leave the enclosing statement).
-class EliminateLoopsHelper {
-public:
-    static bool eliminate_loops(Statement* root);
-
-private:
-    static bool eliminate_loops_rec(Statement* stat);
-    static bool is_loop_redundant(DoStatement* loop);
-    static Statement* get_max_break_lift(Statement* stat, StatEdge* edge, std::map<int, bool>& stat_labeled, Statement* max);
-    static Statement* get_next_break_lift(Statement* stat, StatEdge* edge, std::map<int, bool>& stat_labeled, Statement* max);
-    static void eliminate_loop(Statement* loop, Statement* parentloop);
-};
-
 // StringBuilder/StringBuffer append chains made into `a + b + c`.
 class ConcatenationHelper {
 public:
@@ -251,7 +223,7 @@ class SimplifyExprentsHelper {
 public:
     explicit SimplifyExprentsHelper(bool first_invocation) : first_invocation_(first_invocation) {}
 
-    // `ssa` and `cl` may be null (EliminateLoopsHelper calls it that way).
+    // `ssa` and `cl` may be null.
     bool simplify_stack_vars_statement(Statement* stat, std::set<int>& set_reordered_ifs, SSAConstructorSparseEx* ssa, const StructClass* cl);
 
     // The pattern of an inlined 1.4 class literal (parsed once by the original's static initializer: do the same at startup in the .cpp).

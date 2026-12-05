@@ -1,4 +1,4 @@
-// Tests of cb/symbols/c_library: a small table in the file's layout, and the project's own table (config/symbols/c_library.json).
+// Tests of symbols/c_library: a small table in the file's layout, and the project's own table (config/symbols/c_library.json).
 #include "symbols/c_library.hpp"
 
 #include "core/error.hpp"

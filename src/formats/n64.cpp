@@ -10,16 +10,13 @@
 #include "core/fs.hpp"
 #include "formats/format_builtin.hpp"
 #include "formats/probe.hpp"
+#include "formats/read.hpp"
 
 namespace cb::formats::n64 {
 
 namespace {
 
 constexpr std::string_view kReader = "n64";
-
-std::uint32_t be32(ByteView d, std::size_t at) {
-    return static_cast<std::uint32_t>(d[at]) << 24 | static_cast<std::uint32_t>(d[at + 1]) << 16 | static_cast<std::uint32_t>(d[at + 2]) << 8 | d[at + 3];
-}
 
 std::uint32_t swap_pairs(std::uint32_t w) { return (w & 0xFF00FF00u) >> 8 | (w & 0x00FF00FFu) << 8; }
 std::uint32_t reverse_bytes(std::uint32_t w) { return swap_pairs(w) << 16 | swap_pairs(w) >> 16; }

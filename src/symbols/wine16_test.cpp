@@ -1,4 +1,4 @@
-// Tests of cb/symbols/wine16: the .spec lines of Wine's 16-bit modules (the shapes Wine's files have, plus the shapes
+// Tests of symbols/wine16: the .spec lines of Wine's 16-bit modules (the shapes Wine's files have, plus the shapes
 // that are not lines at all), and a Wine `dlls` folder made in a temporary folder.
 //
 // White space and digits are ASCII (Wine's files are ASCII), and the bytes of a non-ASCII letter are letters of a name, so a

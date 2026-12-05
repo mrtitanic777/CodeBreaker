@@ -1,4 +1,4 @@
-// Tests of cb/decompile/decompiler.hpp. The native program is stood in for by cb_fake_decompiler.exe (decompile/fake_decompiler_main.cpp), which
+// Tests of decompile/decompiler.hpp. The native program is stood in for by cb_fake_decompiler.exe (decompile/fake_decompiler_main.cpp), which
 // reads the description as the real one does and writes the blocks, notes and bodies the real one writes -- and, when told to, dies on a
 // function, fails on one, or writes the notes. The L2 library is stood in for by a function that answers as the real one does (a text and the
 // facts it found; a decline; an error). What is asked of the rest of CodeBreaker (`Environment`) is answered with nothing.
@@ -754,6 +754,9 @@ CB_TEST("decompile.decompiler.c_from_l2", [] {
     missing_facts.path = ct::ModuleFacts::Path::Win16;
     CB_CHECK_EQ(f.decompiler.c_from_l2("printed", missing, std::nullopt, &missing_facts).value(), "printed");
     CB_CHECK(missing_facts.left.has_value() && dt_has(*missing_facts.left, "int partial(void)"));
+    CB_CHECK(!missing.from_l2);
+    CB_CHECK(missing.l2_fallback.starts_with("KeyError"));   // (the fallback is recorded, not silent)
+    CB_CHECK(declined.l2_fallback.empty());                  // (a decline by the back end's own account is not a fault)
     ct::FunctionNotes broken;
     broken.l2 = f.decompiler.node_of(Json::parse(dt_document("broken")));
     CB_CHECK_THROWS_AS(nl::LibraryError, f.decompiler.c_from_l2("printed", broken, std::nullopt, nullptr));
@@ -790,7 +793,7 @@ CB_TEST("decompile.decompiler.settings", [] {
     cb::fs::ScopedTempDir dir("cb-decompiler-settings");
     cb::fs::write_text(dir.path() / "settings.json", R"({"decompiler_bin": "tools/bin", "struct_recovery": "32", "threads": 4})");
     const dc::Settings s = dc::Settings::from_config(cb::config::Config::load(dir.path()));
-    CB_CHECK(cb::fs::same_path(s.program, dir.path() / "tools" / "bin" / "decompiler.exe"));
+    CB_CHECK(cb::fs::same_path(s.program, dir.path() / "tools" / "bin" / cb::fs::program_file("decompiler")));
     CB_CHECK(cb::fs::same_path(s.languages, dir.path() / "src" / "decompile" / "engine" / "languages") || cb::fs::get_env("CB_LANGUAGES_DIR").has_value());
     CB_CHECK(cb::fs::same_path(s.checkout, dir.path()));
     CB_CHECK_EQ(s.struct_recovery, "32");

@@ -7,7 +7,7 @@
 // for which statement; what the output is).
 //
 // The executive itself is exact/emu/dosexec (linked in on Windows: the PSP, the MCB arena, program load, INT 20h/21h over the MemFS or
-// the disk, EXEC, the console and the clock, and the DPMI host of cb/exact/emu/dpmi). What is here is what surrounds it:
+// the disk, EXEC, the console and the clock, and the DPMI host). What is here is what surrounds it:
 //
 //   * `Executive`  loads the DLL and runs a program - the arguments in a `RunSpec`, what it did in a `Result` - handing it
 //                  the `MemFS` and taking back what the run changed in it;
@@ -235,8 +235,9 @@ struct Limits {
 
 class Executive {
 public:
-    // Start the executive (exact/emu/dosexec, linked in) on the Unicorn at `unicorn_dll`. NotFoundError when that file is
-    // missing; ToolError when it is not Unicorn or the executive cannot start; UnsupportedError where the executive is not
+    // Start the executive (exact/emu/dosexec, linked in) on the program's one Unicorn binding (core/unicorn_api.hpp); `unicorn_dll` only has
+    // to exist (the binding is the library beside the program, not a copy loaded from this path). NotFoundError when that file is
+    // missing; ToolError when the binding cannot load or the executive cannot start; UnsupportedError where the executive is not
     // built (it is Windows-only).
     static std::unique_ptr<Executive> load(const std::filesystem::path& unicorn_dll, const Limits& limits = {});
     ~Executive();

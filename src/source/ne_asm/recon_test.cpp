@@ -1,5 +1,5 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of cb/source/ne_asm/recon: the MASM text of an instruction, the db and data lines, the body of a function, the listings the divergers are found
+// Tests of source/ne_asm/recon: the MASM text of an instruction, the db and data lines, the body of a function, the listings the divergers are found
 // from, and the loop that pins what the assembler will not encode. The assembler is given by the test (it takes a source and answers with what MASM
 // would), over LZEXPAND.DLL's first code segment with the listing of scenario_a (a canned objdump). The expected text was worked out from the module's
 // rules; the run on a real MASM, byte for byte, is in the report of the change.

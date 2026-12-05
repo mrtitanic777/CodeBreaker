@@ -16,11 +16,9 @@
 namespace cb::decompile::describe::detail {
 
 // "%x" of a number (a negative one with a minus sign, as the description files have always shown them)
-inline std::string hx(Va v) {
-    return v < 0 ? std::format("-{:x}", static_cast<unsigned long long>(-v)) : std::format("{:x}", static_cast<unsigned long long>(v));
-}
+inline std::string hx(Va v) { return cb::text::signed_hex(v); }
 // "%0<width>X"
-inline std::string hex_upper(Va v, int width) { return std::format("{:0{}X}", static_cast<unsigned long long>(v), width); }
+inline std::string hex_upper(Va v, int width) { return cb::text::hex_upper(static_cast<std::uint64_t>(v), width); }
 
 inline bool eq_any(std::string_view s, std::initializer_list<std::string_view> xs) {
     for (std::string_view x : xs)

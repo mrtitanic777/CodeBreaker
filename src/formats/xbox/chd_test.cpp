@@ -1,4 +1,4 @@
-// Tests of cb/formats/xbox/chd.hpp. detect.identify takes a "MComprHD" header with version 5 (cb/formats/detect covers that);
+// Tests of formats/xbox/chd.hpp. detect.identify takes a "MComprHD" header with version 5 (formats/detect covers that);
 // the header reader itself is checked here against the recorded answers for a v5 header made for the purpose
 // (testdata/assets/make_asset_goldens: zlib and lzma, 4.7 GB logical, 19584-byte hunks), and against the cases that are refused.
 //

@@ -56,6 +56,8 @@ public:
 
     // The directory of dotnet.exe on PATH (nullopt for none).
     static std::optional<std::filesystem::path> find_dot_net_exe_directory();
+    // Whether that .NET has a shared runtime (shared/Microsoft.NETCore.App/<major>.*) of this major version.
+    static bool has_shared_runtime(int major);
 
 private:
     struct PackageInfo {

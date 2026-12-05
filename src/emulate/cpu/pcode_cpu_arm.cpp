@@ -1,4 +1,4 @@
-// emulate/cpu/pcode_cpu_arm.cpp -- the ARM lanes' CPU on the one p-code emulator: emulate::arm::run's call, on languages/ARM4t_le.sla (the GBA, the DS's ARM7), ARM5t_le.sla (the DS's
+// emulate/cpu/pcode_cpu_arm.cpp -- the ARM lanes' CPU on the one p-code emulator (the run of emulate::arm's Bus), on languages/ARM4t_le.sla (the GBA, the DS's ARM7), ARM5t_le.sla (the DS's
 // ARM9), ARM6_le.sla (the 3DS), ARM7_le.sla (the Vita) and ARM4t_be.sla (the 3DO: big-endian words).
 //
 // Carried here: the state (ARM or Thumb: the description's TMode context follows BX, loads into the pc, BLX and, from the ARMv7, an ARM data-processing write of the pc), the
@@ -8,7 +8,8 @@
 // and the preload hint (the machine's registers are the bus's), and the registers and flags as the own core hands them back. What the own core refuses stays refused (a
 // 32-bit Thumb instruction it only decodes, an encoding the manual leaves UNPREDICTABLE). Where the description is wrong the adapter does the work itself, and says so at
 // the place: the saturating and absolute-difference instructions, LDRSB (literal) and the pc-based halfword and doubleword transfers, LDRD (literal)'s register order and
-// negative offset, a block transfer that lists its base. Nothing runs on the own core.
+// negative offset, a block transfer that lists its base. (The "own core" these comments name is the interpreter that was here, retired when the emulator matched it:
+// its behaviour is what is kept.)
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -394,7 +395,7 @@ ar::RunResult run(ar::Bus& bus, std::uint32_t entry, const ar::RunOptions& optio
     };
     emu.setPc(entry & ~1u);
 
-    ar::Cpu scratch(bus);   // (the BIOS's answers read and write a Cpu's registers)
+    std::array<std::uint32_t, 4> bios_regs{};   // (the BIOS's answers read and write r0-r3)
     ar::RunResult out;
     out.end = ar::End::Limit;
     std::uint64_t steps = 0;
@@ -668,11 +669,11 @@ ar::RunResult run(ar::Bus& bus, std::uint32_t entry, const ar::RunOptions& optio
             if (bus.paged()) {   // (a kernel call: logged, answered with success)
                 emu.setReg("r0", 0);
             } else {
-                for (unsigned i = 0; i < 4; ++i) scratch.r[i] = call.args[i];
-                ar::bios_answer(scratch, call.function);
+                bios_regs = call.args;
+                ar::bios_answer(bus, bios_regs, call.function);
                 ++mir.run;   // (a BIOS call that moves memory may have written code: every page is read again)
                 last_loaded = 1;
-                for (unsigned i = 0; i < 4; ++i) emu.setReg(arm_r[i], scratch.r[i]);
+                for (unsigned i = 0; i < 4; ++i) emu.setReg(arm_r[i], bios_regs[i]);
             }
             emu.setPc(pc + insn->length);
             ++steps;
@@ -960,10 +961,6 @@ ar::RunResult run(ar::Bus& bus, std::uint32_t entry, const ar::RunOptions& optio
     arm_handover().steps += steps;
     out.io.assign(bus.log().begin() + static_cast<std::ptrdiff_t>(log_start), bus.log().end());
     return out;
-}
-
-ar::RunResult call(ar::Bus& bus, std::uint32_t entry, const ar::RunOptions& options) {
-    return enabled() ? pcode_cpu::run(bus, entry, options) : ar::run(bus, entry, options);
 }
 
 }  // namespace cb::emulate::pcode_cpu

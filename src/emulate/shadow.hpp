@@ -20,7 +20,7 @@
 // conditions possibly short of all there are, and says so in `run().lost`. Whatever goes wrong inside the shadow ends the shadow (`off`),
 // never the run.
 //
-// The x86 shadows are the recorder's (cb/emulate/native_shadow over emulate/tracer): a run in Unicorn steps them from the hooks. Their
+// The x86 shadows are the recorder's (emulate/native_shadow over emulate/tracer): a run in Unicorn steps them from the hooks. Their
 // results are the same types (native_shadow::Run), so the path explorer reads either kind alike.
 #pragma once
 

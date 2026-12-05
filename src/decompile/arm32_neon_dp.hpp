@@ -1,6 +1,6 @@
 // decompile/arm32_neon_dp.hpp -- the Advanced SIMD data-processing instructions and the transfers between the core registers and the NEON scalars, read from the ARM ARM (A7.4
-// the encoding tables, A8.8 each instruction) into the fields an executor needs. One decoder is read by the own core (emulate/arm32_neon_dp.cpp, per-lane scalar code) and by the
-// one emulator's adapter (engine/pcode_neon_arm32.cpp, over the lane library); neither shares a line of arithmetic with the other, and Unicorn's cortex-a15 checks both.
+// the encoding tables, A8.8 each instruction) into the fields an executor needs. The decoder is read by the
+// one emulator's adapter (emulate/cpu/pcode_neon_arm32.cpp, over the lane library), which Unicorn's cortex-a15 checks.
 //
 // Input is the ARM word: a Thumb instruction has its first halfword's 111U 1111 turned to ARM's 1111 001U (t2::neon_arm_word). A word that is no instruction of these classes, or
 // one the manual leaves UNDEFINED (an odd register number of a quadword form, a reserved size), decodes to nothing.

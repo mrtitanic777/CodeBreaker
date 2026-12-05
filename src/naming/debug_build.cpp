@@ -213,25 +213,6 @@ std::string to_json(const Names& names) {
     return out + "\n}";
 }
 
-std::map<std::size_t, segment::NameOverrides> parse_overrides(std::string_view names_json) {
-    Json parsed;
-    try {
-        parsed = Json::parse(names_json);
-    } catch (const std::exception& e) {
-        throw ParseError("names.json", 1, 1, e.what());
-    }
-    if (!parsed.is_object()) throw ParseError("names.json", 1, 1, "a JSON object of \"seg:off\" -> name was expected");
-    std::map<std::size_t, segment::NameOverrides> out;
-    for (const auto& [key, value] : parsed.items()) {
-        const std::size_t colon = key.find(':');
-        const auto seg = colon == std::string::npos ? std::nullopt : text::parse_int<std::size_t>(std::string_view(key).substr(0, colon), 10);
-        const auto off = colon == std::string::npos ? std::nullopt : text::parse_int<std::uint32_t>(std::string_view(key).substr(colon + 1), 16);
-        if (!seg || !off || !value.is_string()) throw ParseError("names.json", 1, 1, "the entry '" + key + "' is not \"seg:off\" -> name");
-        out[*seg][*off] = value.get<std::string>();
-    }
-    return out;
-}
-
 int main(const Environment& env, std::span<const std::string> args) {
     const cli::Command command{
         "debug-names",

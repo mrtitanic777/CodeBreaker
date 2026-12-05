@@ -22,6 +22,7 @@
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
+#include "core/tools.hpp"
 
 namespace {
 
@@ -286,15 +287,7 @@ CB_TEST("translate.javajudge.judge_tree", [] {
 
 namespace {
 
-stdfs::path on_path(const std::string& program) {
-    const auto path = cb::fs::get_env("PATH").value_or("");
-    for (const auto dir : cb::text::split(path, ';')) {
-        const stdfs::path candidate = cb::fs::from_text(dir) / (program + ".exe");
-        std::error_code ec;
-        if (!dir.empty() && stdfs::is_regular_file(candidate, ec)) return candidate;
-    }
-    return {};
-}
+stdfs::path on_path(const std::string& program) { return cb::tools::on_path(program).value_or(stdfs::path()); }
 
 // The program the made-up translation "is": a batch file that prints what the Java program would, as told by JRT_MAIN.
 stdfs::path translation(const stdfs::path& dir, const std::string& harness_lines, const std::string& main_line) {

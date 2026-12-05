@@ -32,6 +32,34 @@ const std::map<std::uint32_t, string>& no_names() {
 
 }  // namespace
 
+std::map<std::string, std::string> writable_names(const std::map<std::string, std::string>& found, const std::set<std::string>& used) {
+    std::map<std::string, std::size_t> times;
+    for (const auto& [symbol, name] : found) ++times[name];
+    std::map<std::string, std::string> out;
+    std::set<std::string> taken;   // the names given so far
+    std::vector<std::pair<std::string, std::string>> clashing;   // (symbol, name): a name that is not free alone
+    for (const auto& [symbol, name] : found) {
+        if (!text::is_identifier(name) || found.contains(name)) continue;   // (no C name, or the name of an import by number: none known)
+        if (times[name] == 1 && !used.contains(name)) {
+            out[symbol] = name;
+            taken.insert(name);
+        } else {
+            clashing.emplace_back(symbol, name);
+        }
+    }
+    // a name two modules export (INQUIRE of KEYBOARD and of MOUSE), or one a function of the module has: written with its module
+    // (KEYBOARD_INQUIRE), the module being the symbol's part before its number
+    for (const auto& [symbol, name] : clashing) {
+        const std::size_t cut = symbol.rfind('_');
+        if (cut == std::string::npos || cut == 0) continue;
+        const std::string qualified = symbol.substr(0, cut) + "_" + name;
+        if (!text::is_identifier(qualified) || used.contains(qualified) || found.contains(qualified) || taken.contains(qualified)) continue;
+        out[symbol] = qualified;
+        taken.insert(qualified);
+    }
+    return out;
+}
+
 std::string module_stem(std::string_view module) {
     const size_t slash = module.find_last_of("/\\");
     const string base = text::upper(slash == string_view::npos ? module : module.substr(slash + 1));

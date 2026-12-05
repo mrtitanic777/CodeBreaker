@@ -84,7 +84,13 @@ std::vector<CallSite> call_sites(std::string_view code, const std::function<bool
 std::string apply_edits(std::string text, std::vector<Edit> edits, bool unique) {
     std::sort(edits.begin(), edits.end(), [](const Edit& a, const Edit& b) { return b < a; });
     if (unique) edits.erase(std::unique(edits.begin(), edits.end()), edits.end());
-    for (const Edit& e : edits) text.replace(e.begin, e.end - e.begin, e.text);
+    for (const Edit& e : edits) {
+        // (offsets past the text, or an end before its begin, are held to the text: an edit pass's bug is not hidden by
+        // this, only made harmless)
+        const std::size_t begin = std::min(e.begin, text.size());
+        const std::size_t end = std::min(std::max(e.end, begin), text.size());
+        text.replace(begin, end - begin, e.text);
+    }
     return text;
 }
 

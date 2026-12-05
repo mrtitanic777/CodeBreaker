@@ -23,13 +23,12 @@ using Bytes = std::vector<Byte>;
 using Sign = vec::Sign;
 
 struct Engine {
-    uc_engine* uc = nullptr;
-    Engine(uc_arch arch, uc_mode mode) {
+    emu::unicorn::Handle handle;   // (opened and closed under the library lock)
+    uc_engine* uc;
+    Engine(uc_arch arch, uc_mode mode) : handle(arch, mode), uc(handle.get()) {
         const auto& u = emu::unicorn::api();
-        emu::unicorn::check(u.uc_open(arch, mode, &uc), "uc_open");
         emu::unicorn::check(u.uc_mem_map(uc, 0x10000, 0x10000, UC_PROT_ALL), "uc_mem_map");
     }
-    ~Engine() { emu::unicorn::api().uc_close(uc); }
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
 };

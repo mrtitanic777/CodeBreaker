@@ -1,4 +1,4 @@
-# cb/decompile/engine: CodeBreaker's decompiler engine -- decompiler.cc and pcodecheck.cc (ours) around the decompiler core
+# decompile/engine: CodeBreaker's decompiler engine -- decompiler.cc and pcodecheck.cc (ours) around the decompiler core
 # in core/ (C++, Apache-2.0 -- see core/LICENSE and core/NOTICE; CodeBreaker's fork, docs/design/decompiler-fork.md), and the
 # language files in languages/. Part of src's one build (included from cb/CMakeLists.txt):
 #
@@ -37,7 +37,7 @@ target_compile_definitions(cb_decompiler PUBLIC NO_GZIP _CRT_SECURE_NO_WARNINGS)
 if(WIN32)
   target_compile_definitions(cb_decompiler PUBLIC _WINDOWS WINDOWS)
 endif()
-target_link_libraries(cb_decompiler PUBLIC cb_zlib)   # (the zlib of cb/third_party/zlib)
+target_link_libraries(cb_decompiler PUBLIC cb_zlib)   # (the zlib of third_party/zlib)
 if(MSVC)
   target_compile_options(cb_decompiler PRIVATE /w /EHsc /bigobj)
 else()
@@ -79,14 +79,14 @@ endif()
 target_link_libraries(sleigh_asmcheck PRIVATE cb_decompiler)
 # The one emulator's check: pcode_emucheck run <file.sla> <binary> <base> <entry> <steps>; pcode_emucheck unicorn <x86.sla> <16|32> <binary> <steps>
 add_executable(pcode_emucheck EXCLUDE_FROM_ALL "${DECOMPILER_DIR}/pcode_emucheck.cc")
-set_target_properties(pcode_emucheck PROPERTIES CXX_STANDARD 17 MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_target_properties(pcode_emucheck PROPERTIES CXX_STANDARD 20 MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 target_include_directories(pcode_emucheck PRIVATE "${CB_NATIVE_ROOT}" "${CB_NATIVE_ROOT}/third_party/include")
 if(MSVC)
   target_compile_options(pcode_emucheck PRIVATE /EHsc /bigobj /w)
 else()
   target_compile_options(pcode_emucheck PRIVATE ${CB_FLAGS_QUIET})
 endif()
-target_link_libraries(pcode_emucheck PRIVATE cb_decompiler)
+target_link_libraries(pcode_emucheck PRIVATE cb_decompiler cb_core)   # (cb_core: the one Unicorn binding, core/unicorn_api.hpp)
 foreach(t decompiler pcodecheck)
   if(MSVC)
     target_link_libraries(${t} PRIVATE cb_decompiler)

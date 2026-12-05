@@ -1,4 +1,4 @@
-// Tests of cb/base/config: settings.json, the defaults, the CB_<KEY> overrides, and what is built from them.
+// Tests of base/config: settings.json, the defaults, the CB_<KEY> overrides, and what is built from them.
 #include "base/config.hpp"
 
 #include "core/error.hpp"

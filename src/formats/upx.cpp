@@ -25,15 +25,6 @@ constexpr std::size_t kHeaderSize = 32;
 // output still grows past it as it is really produced, up to the claimed size, which kMaxClaimedBytes caps).
 constexpr std::uint64_t kReserveRatio = 64;
 
-std::uint32_t le32(ByteView b, std::size_t at) {
-    return static_cast<std::uint32_t>(b[at]) | static_cast<std::uint32_t>(b[at + 1]) << 8 | static_cast<std::uint32_t>(b[at + 2]) << 16 |
-           static_cast<std::uint32_t>(b[at + 3]) << 24;
-}
-std::uint16_t le16(ByteView b, std::size_t at) { return static_cast<std::uint16_t>(b[at] | b[at + 1] << 8); }
-std::uint64_t le64(ByteView b, std::size_t at) { return le32(b, at) | static_cast<std::uint64_t>(le32(b, at + 4)) << 32; }
-std::uint32_t be32(ByteView b, std::size_t at) {
-    return static_cast<std::uint32_t>(b[at]) << 24 | static_cast<std::uint32_t>(b[at + 1]) << 16 | static_cast<std::uint32_t>(b[at + 2]) << 8 | b[at + 3];
-}
 void put_le(std::span<std::uint8_t> b, std::size_t at, std::uint64_t v, int n) {
     for (int k = 0; k < n; ++k) b[at + static_cast<std::size_t>(k)] = static_cast<std::uint8_t>(v >> (8 * k));
 }

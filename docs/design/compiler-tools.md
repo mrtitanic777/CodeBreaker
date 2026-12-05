@@ -187,7 +187,8 @@ Inputs are kept once, by content. There are two corpora, and the in-process link
   formats, and every option and directive of `wlink`'s grammar, each linked once by OpenWatcom's own `wlink.exe`.
 
 Test `x86link.replay.the_directive_corpus_is_the_same_but_the_known_cases` fails on any case that differs and is not listed in
-`testdata/directives_known.txt`. That list is empty since 2026-11-20.
+`testdata/directives_known.txt`. Since 2026-11-20 every case links the same; the list holds only the two cases whose
+recorded output was lost on 2026-12-03.
 
 ### Phases
 

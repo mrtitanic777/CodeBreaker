@@ -1,7 +1,7 @@
 // dotnet/decompiler/csharp/expression_builder.cpp -- see expression_builder.hpp.
 #include "dotnet/decompiler/csharp/expression_builder.hpp"
 #include "dotnet/decompiler/csharp/l2_body.hpp"
-#include "translate/frontends/cil/cil_names.hpp"
+#include "dotnet/cil/cil_names.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -4235,7 +4235,7 @@ TranslatedExpression ExpressionBuilder::error_expression(const std::string& mess
 // The instruction is what the ILAst annotation names (the C# transforms read it); the node is annotated beside it.
 std::optional<TranslatedExpression> ExpressionBuilder::translate_from_l2(const translate::ir::Node& n, ILInstruction& inst, TranslationContext context) {
     namespace ir = translate::ir;
-    namespace cil = translate::frontends::cil;
+    namespace cil = dotnet::cil;
     const auto from = [&](TranslatedExpression e, Expression* annotated = nullptr) {
         (annotated != nullptr ? annotated : e.expression)->add_annotation(make<L2NodeAnnotation>(&n));
         return e;

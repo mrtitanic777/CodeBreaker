@@ -1,4 +1,4 @@
-// Tests of cb/java/finalize, prune and init_driver against the recorded results for the
+// Tests of java/finalize, prune and init_driver against the recorded results for the
 // same inputs: testdata/{finalize,tree,init}.golden.json.
 #include <nlohmann/json.hpp>
 
