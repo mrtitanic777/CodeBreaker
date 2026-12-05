@@ -194,6 +194,23 @@ CB_TEST("decompile.describe.returns", [] {
     CB_CHECK_EQ(dsc::returns(branchy, 0).pops, 2);
 });
 
+CB_TEST("decompile.describe.a_function_framed_by_windows_1_s_helper_returns_as_the_helper_does", [] {
+    // Windows 1.01 USER's GetDC: `call FARFRAME / db 0, 1 / ... / ret`; FARFRAME (here at 8) reads the two bytes, and its tail removes
+    // 2 * 1 bytes of arguments and returns far for the function
+    const std::vector<std::uint8_t> helper = {0x8C, 0xD8, 0x90, 0x5B, 0x2E, 0x8B, 0x17, 0x43, 0x43, 0x45, 0x55, 0x8B, 0xEC,
+                                              0xFF, 0xD3, 0x59, 0x5D, 0x5B, 0x07, 0x03, 0xE1, 0x06, 0x53, 0xCB};
+    std::vector<std::uint8_t> bytes = {0xE8, 0x05, 0x00, 0x00, 0x01, 0x90, 0xC3, 0x90};   // call 8 / db 0, 1 / nop / ret
+    bytes.insert(bytes.end(), helper.begin(), helper.end());
+    const dsc::Return r = dsc::returns(dsc::Code16(Bytes(bytes.begin(), bytes.end())), 0);
+    CB_CHECK(r.kind && *r.kind == dsc::Distance::Far);
+    CB_CHECK_EQ(r.pops, 2);
+    // a call to anything else is not the helper: its own `ret` stands
+    std::vector<std::uint8_t> other = {0xE8, 0x05, 0x00, 0x00, 0x01, 0x90, 0xC3, 0x90, 0x90, 0xC3};
+    const dsc::Return o = dsc::returns(dsc::Code16(Bytes(other.begin(), other.end())), 0);
+    CB_CHECK(o.kind && *o.kind == dsc::Distance::Near);
+    CB_CHECK_EQ(o.pops, 0);
+});
+
 CB_TEST("decompile.describe.prologues_and_windows_far_prologue", [] {
     // ret / padding / push bp, mov bp, sp: a function standing after an end
     const dsc::Code16 code = code_of({0xC3, 0x90, 0xCC, 0x55, 0x8B, 0xEC, 0x5D, 0xC3});

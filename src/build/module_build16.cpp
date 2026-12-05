@@ -389,7 +389,7 @@ void decide_forced(Ctx16& c) {
         const auto sg = c.segment_of.find(n);
         if (!c.stems.contains(n) || c.forced.contains(n) || sg == c.segment_of.end()) continue;
         const auto info = c.segs.find(sg->second);
-        if (info != c.segs.end() && !info->second.is_data() && (info->second.flags & 0x2000)) {
+        if (info != c.segs.end() && formats::ne::is_32bit_code(c.ne.header(), info->second)) {
             c.forced.insert(n);
             c.evidence(n, std::format("in a 32-bit code segment ({}): not 16-bit C", sg->second));
         }
@@ -950,6 +950,14 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         b.entry = "none, as in the original";
     }
     lines.push_back("file data.obj");   // first: the data segment starts with it
+    // A segment none of whose functions is its instructions has no frame (module_asm16): its C is linked as it is and is kept as C as much as
+    // a frame's -- the gate runs it beside the original too. (Without this a module none of whose functions is forced to its instructions
+    // linked all of its C and ran none of it.)
+    for (const std::string& n : c.order) {
+        const auto stem = c.stems.find(n);
+        if (stem != c.stems.end() && !stem->second.starts_with("asm/") && !b.rejected.contains(n) && !b.assembled.contains(n) && !b.moved_c.contains(n))
+            b.placed_c.insert(n);
+    }
     std::set<std::string> used_c = b.placed_c;
     used_c.insert(b.moved_c.begin(), b.moved_c.end());
     const bool uses_interrupts = std::any_of(used_c.begin(), used_c.end(), [&](const std::string& n) {

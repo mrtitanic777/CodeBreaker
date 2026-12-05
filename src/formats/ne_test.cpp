@@ -227,6 +227,21 @@ CB_TEST("formats.ne.a_boot_image_chain_finds_every_module_and_each_stands_alone"
     CB_CHECK(ne::boot_image_chain(testdata("lz32.dll")).empty());   // a PE: its e_lfanew finds no NE header
 });
 
+CB_TEST("formats.ne.flag_2000h_is_32_bit_code_only_from_windows_3_on", [] {
+    ne::Header win1;   // Windows 1.01's CALC: linker 4.0, no expected version; its code segment's F130 is discard priority 15
+    win1.linker_version = 4;
+    win1.expected_windows_version = std::uint16_t{0};
+    ne::Header win95;  // Windows 95's GDI: linker 5.60, made for Windows 4.0
+    win95.linker_version = 5;
+    win95.expected_windows_version = std::uint16_t{0x0400};
+    const ne::Segment priority{.flags = 0xF130}, thunks{.flags = 0x2D50}, plain{.flags = 0x1D50}, data{.flags = 0x2D51};
+    CB_CHECK(!ne::is_32bit_code(win1, priority));
+    CB_CHECK(!ne::is_32bit_code(win1, thunks));
+    CB_CHECK(ne::is_32bit_code(win95, thunks));
+    CB_CHECK(!ne::is_32bit_code(win95, plain));
+    CB_CHECK(!ne::is_32bit_code(win95, data));   // a data segment is never code
+});
+
 CB_TEST("formats.ne.errors", [] {
     CB_CHECK_THROWS_AS(FormatError, ne::Module::open(Bytes{1, 2, 3}));
     CB_CHECK_THROWS_AS(FormatError, ne::Module::open(testdata("lz32.dll")));  // a PE: no NE signature
