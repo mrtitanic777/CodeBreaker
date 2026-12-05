@@ -52,7 +52,12 @@ private:
     std::uint8_t byte(std::uint32_t address) const;
     void put(std::uint32_t address, std::uint8_t value);
 
+    // The loaded region holding an address (the first listed, as a scan would find it), or null.
+    const Region* find_region(std::uint32_t address) const;
+
     Regions regions_;
+    std::vector<std::uint32_t> sorted_;      // indices into *regions_ by address, when no two regions overlap (else empty: a scan finds the first)
+    mutable const Region* last_ = nullptr;   // the region the last lookup found
     std::unordered_map<std::uint32_t, std::unique_ptr<Page>> pages_;
 };
 

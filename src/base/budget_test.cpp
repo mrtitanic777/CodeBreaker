@@ -99,6 +99,15 @@ CB_TEST("base.budget.slots_hold_at_least_one_and_no_more_than_the_workers", [] {
     CB_CHECK(s.held() >= 1);   // an empty temp folder: nothing else holds its slots
 });
 
+CB_TEST("base.budget.a_job_start_after_another_does_not_sample_the_processors_again", [] {
+    CleanEnv env;
+    fs::ScopedTempDir dir("cbslots");
+    { budget::Slots first(limits_in(dir, 3), 100, 1, "test"); }   // (the first start takes the sample)
+    const auto begin = std::chrono::steady_clock::now();
+    for (int i = 0; i < 4; ++i) budget::Slots again(limits_in(dir, 3), 100, 1, "test");
+    CB_CHECK(std::chrono::steady_clock::now() - begin < 800ms);   // four samples of 250 ms would take a second
+});
+
 CB_TEST("base.budget.a_running_job_grows_into_free_slots_up_to_the_workers", [] {
     CleanEnv env;
     fs::ScopedTempDir dir("cbslots");

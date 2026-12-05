@@ -4,6 +4,7 @@
 #include <charconv>
 #include <cmath>
 #include <format>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -108,6 +109,43 @@ std::optional<double> idle_cores(std::chrono::milliseconds sample) {
     return core::cpu_count() * static_cast<double>(idle1 - idle0) / static_cast<double>(total1 - total0);
 }
 
+namespace {
+
+// The idle reading a job start wants, without the 250 ms sample each time: the processor times the process saw last time
+// are the start of this reading, so a start soon after another measures over the time between them. Only a first reading,
+// or one whose last is old (the machine has changed since), takes the sample.
+std::optional<double> recent_idle_cores() {
+    using Clock = std::chrono::steady_clock;
+    constexpr auto kMinSpan = std::chrono::milliseconds(50);   // (a shorter span says little: reuse the last answer)
+    constexpr auto kMaxAge = std::chrono::seconds(5);
+    static std::mutex mu;
+    static Clock::time_point at{};
+    static std::uint64_t idle0 = 0, total0 = 0;
+    static std::optional<double> last;
+    const std::lock_guard<std::mutex> lock(mu);
+    const auto now = Clock::now();
+    if (at != Clock::time_point{} && now - at < kMinSpan) return last;
+    if (at == Clock::time_point{} || now - at > kMaxAge) {
+        last = idle_cores();
+        at = Clock::now();
+        idle0 = cpu_ticks_idle_and_total(total0);
+        return last;
+    }
+    std::uint64_t total1 = 0;
+    const std::uint64_t idle1 = cpu_ticks_idle_and_total(total1);
+    if (total1 <= total0) {
+        last = std::nullopt;
+    } else {
+        last = core::cpu_count() * static_cast<double>(idle1 - idle0) / static_cast<double>(total1 - total0);
+        idle0 = idle1;
+        total0 = total1;
+    }
+    at = now;
+    return last;
+}
+
+}  // namespace
+
 std::optional<int> memory_allows(const Limits& limits, int mb_each) {
     const double available = core::available_gb();
     if (available < 0) return std::nullopt;
@@ -135,7 +173,7 @@ Slots::Slots(const Limits& limits, int want_slots, int mb_each, std::string_view
     int want = std::min(std::max(1, want_slots), cap);
     if (const auto by_memory = memory_allows(limits, mb_each)) want = std::min(want, std::max(1, *by_memory));
     if (want > 1) {   // (and no more than the processors free)
-        if (const auto idle = idle_cores()) want = std::min(want, std::max(1, static_cast<int>(*idle + 0.5)));
+        if (const auto idle = recent_idle_cores()) want = std::min(want, std::max(1, static_cast<int>(*idle + 0.5)));
     }
     fs::make_dirs(limits.slot_dir);
     std::chrono::milliseconds waited{0};
@@ -164,7 +202,7 @@ int Slots::count() const { return std::max(1, held()); }
 bool Slots::grow(double idle_needed) {
     if (held() >= impl_->cap) return false;
     if (const auto by_memory = memory_allows(impl_->limits, impl_->mb_each); by_memory && *by_memory < 1) return false;
-    if (const auto idle = idle_cores(); idle && *idle < idle_needed) return false;
+    if (const auto idle = recent_idle_cores(); idle && *idle < idle_needed) return false;
     for (int tried = 0; tried < impl_->cap; ++tried) {   // (a slot this object holds is locked, so it is passed over like another's)
         const int i = (impl_->next + tried) % impl_->cap;
         Slot slot;
