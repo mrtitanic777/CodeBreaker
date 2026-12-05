@@ -55,7 +55,7 @@ void EnumProcessor::clear_enum(ClassWrapper* wrapper) {
 
 // FIXME (the original's): move to a util class (see also InitializerProcessor)
 Statement* EnumProcessor::find_first_data(Statement* stat) {
-    if (stat == nullptr) throw std::runtime_error("NullPointerException");   // (a constructor that failed to decompile: the original throws here too)
+    if (stat == nullptr) throw std::runtime_error("a value is missing");   // (a constructor that failed to decompile: the original throws here too)
     if (stat->get_exprents().has_value()) return stat;
 
     if (stat->is_labeled()) return nullptr;

@@ -266,7 +266,7 @@ Outcome ca_python_cpp17(Job& job) {
 // ---- Java as C++03: the console lane's back end, its bodies from the frozen L2 ---------------------------------------------------------------
 
 // The Java lane's converter (the Xbox 360 path) with the program's frozen L2 as its front end: the class model comes from the source beside the
-// L2, the bodies from the L2. The result is built for the host with the runtime's stdout switched on (J2X_HOST_STDOUT: the console build's
+// L2, the bodies from the L2. The result is built for the host with the runtime's stdout switched on (CBJ_HOST_STDOUT: the console build's
 // System.out is a stub that writes nothing; the switch changes nothing for it).
 Outcome ca_java_cpp03(Job& job) {
     const auto cxx = judge_cs_cpp::find_cxx("");

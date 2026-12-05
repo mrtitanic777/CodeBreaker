@@ -165,7 +165,7 @@ CB_TEST("java.port.what_is_not_a_java_program_is_said", [] {
     CB_CHECK(plan(dir.path() / "broken.jar", Platform::Pc).problem.find("cannot be read") != std::string::npos);
 });
 
-CB_TEST("java.port.a_retromcp_workspace_is_converted_whole_from_any_folder_inside_it", [] {
+CB_TEST("java.port.a_minecraft_workspace_is_converted_whole_from_any_folder_inside_it", [] {
     fs::ScopedTempDir dir{"cb_port_rmcp"};
     const stdfs::path root = dir.path() / "ws";
     fs::write_text(root / "options.cfg", "setup=in-20100213\n");
@@ -179,7 +179,7 @@ CB_TEST("java.port.a_retromcp_workspace_is_converted_whole_from_any_folder_insid
     for (const stdfs::path& dropped : {mc, mc / "src" / "net" / "minecraft", root, mc / "src_original"}) {
         const Plan p = plan(dropped, Platform::Pc);
         CB_CHECK(p.problem.empty());
-        CB_CHECK(p.kind == SourceKind::RetroMcpWorkspace);
+        CB_CHECK(p.kind == SourceKind::MinecraftWorkspace);
         CB_CHECK(p.workspace && *p.workspace == root);
         CB_CHECK(p.java_src && *p.java_src == mc / "src");
         CB_CHECK_EQ(p.java_files, std::size_t{2});
@@ -195,7 +195,7 @@ CB_TEST("java.port.a_retromcp_workspace_is_converted_whole_from_any_folder_insid
 });
 
 CB_TEST("java.port.the_bar_gives_each_step_its_real_share", [] {
-    // a RetroMCP workspace's run on PC: convert, Content, build -- the build is most of it, so the bar is not at the half when it begins
+    // a Minecraft workspace's run on PC: convert, Content, build -- the build is most of it, so the bar is not at the half when it begins
     const std::vector<std::string> steps = {"Convert the Java to C++ for PC", "Copy the game's textures and resources into Content",
                                             "Build it with CMake (when CMake is installed)"};
     double total = 0;

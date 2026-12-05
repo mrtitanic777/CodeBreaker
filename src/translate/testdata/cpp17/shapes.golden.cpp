@@ -147,9 +147,9 @@ int32_t Shapes::sides(ref<Object> o) {
 		return 4 + jrt::nn(sq)->side() * 0;
 	}
 	ref<Shapes_Rect> r{};
-	int32_t j2xo1{};
-	int32_t j2xo2{};
-	if ((jrt::isa<Shapes_Rect>(o) && (r = jrt::cast<Shapes_Rect>(o)) != nullptr) && (j2xo1 = jrt::nn(r)->w(), j2xo2 = jrt::nn(r)->h(), j2xo1 != j2xo2)) {
+	int32_t cbj_o1{};
+	int32_t cbj_o2{};
+	if ((jrt::isa<Shapes_Rect>(o) && (r = jrt::cast<Shapes_Rect>(o)) != nullptr) && (cbj_o1 = jrt::nn(r)->w(), cbj_o2 = jrt::nn(r)->h(), cbj_o1 != cbj_o2)) {
 		return 4;
 	}
 	if (jrt::isa<Shapes_Circle>(o)) {
@@ -164,9 +164,9 @@ int32_t Shapes::rectArea(int32_t w, int32_t h) {
 }
 
 bool Shapes::sameRect(int32_t a, int32_t b) {
-	ref<Shapes_Rect> j2xo1{};
-	ref<Shapes_Rect> j2xo2{};
-	return (j2xo1 = jrt::make<Shapes_Rect>(a & 15, b & 15), j2xo2 = jrt::make<Shapes_Rect>(b & 15, a & 15), jrt::nn(j2xo1)->equals(j2xo2));
+	ref<Shapes_Rect> cbj_o1{};
+	ref<Shapes_Rect> cbj_o2{};
+	return (cbj_o1 = jrt::make<Shapes_Rect>(a & 15, b & 15), cbj_o2 = jrt::make<Shapes_Rect>(b & 15, a & 15), jrt::nn(cbj_o1)->equals(cbj_o2));
 }
 
 ref<String> Shapes::rectText(int32_t a, int32_t b) {
@@ -222,38 +222,38 @@ int32_t Shapes::countKinds(int32_t n) {
 }
 
 void Shapes::main(ref<Array<ref<String>>> args) {
-	ref<Shapes_Circle> j2xo1{};
-	ref<Shapes_Rect> j2xo2{};
-	ref<Shapes_Square> j2xo3{};
-	ref<Shapes_Rect> j2xo4{};
-	ref<List> shapes = (j2xo1 = std::make_shared<Shapes_Circle>(1.5), j2xo2 = jrt::make<Shapes_Rect>(3, 4), j2xo3 = std::make_shared<Shapes_Square>(5), j2xo4 = jrt::make<Shapes_Rect>(2, 2), jrt::List::of(j2xo1, j2xo2, j2xo3, j2xo4));
+	ref<Shapes_Circle> cbj_o1{};
+	ref<Shapes_Rect> cbj_o2{};
+	ref<Shapes_Square> cbj_o3{};
+	ref<Shapes_Rect> cbj_o4{};
+	ref<List> shapes = (cbj_o1 = std::make_shared<Shapes_Circle>(1.5), cbj_o2 = jrt::make<Shapes_Rect>(3, 4), cbj_o3 = std::make_shared<Shapes_Square>(5), cbj_o4 = jrt::make<Shapes_Rect>(2, 2), jrt::List::of(cbj_o1, cbj_o2, cbj_o3, cbj_o4));
 	double sum = (double)(0);
 	for (ref<Shapes_Shape> s : jrt::each<Shapes_Shape>(shapes)) {
-		ref<String> j2xo5{};
-		ref<Shapes_Size> j2xo6{};
-		int32_t j2xo7{};
-		jrt::nn(jrt::System::out_())->println((j2xo5 = jrt::nn(s)->describe(), j2xo6 = Shapes::classify(jrt::nn(s)->area()), j2xo7 = Shapes::sides(s), jrt::concat(j2xo5, jrt::lit(u" -> "), j2xo6, jrt::lit(u" sides="), j2xo7)));
+		ref<String> cbj_o5{};
+		ref<Shapes_Size> cbj_o6{};
+		int32_t cbj_o7{};
+		jrt::nn(jrt::System::out_())->println((cbj_o5 = jrt::nn(s)->describe(), cbj_o6 = Shapes::classify(jrt::nn(s)->area()), cbj_o7 = Shapes::sides(s), jrt::concat(cbj_o5, jrt::lit(u" -> "), cbj_o6, jrt::lit(u" sides="), cbj_o7)));
 		sum += jrt::nn(s)->area();
 	}
 	jrt::nn(jrt::System::out_())->println(jrt::concat(jrt::lit(u"total "), sum));
-	ref<Shapes_Rect> j2xo8{};
-	ref<Shapes_Circle> j2xo9{};
-	ref<Shapes_Rect> j2xo10{};
-	ref<Shapes_Rect> j2xo11{};
-	bool j2xo12{};
-	jrt::nn(jrt::System::out_())->println((j2xo8 = jrt::make<Shapes_Rect>(1, 2), j2xo9 = std::make_shared<Shapes_Circle>(0.5), j2xo12 = (j2xo10 = jrt::make<Shapes_Rect>(1, 2), j2xo11 = jrt::make<Shapes_Rect>(1, 2), jrt::nn(j2xo10)->equals(j2xo11)), jrt::concat(j2xo8, jrt::lit(u" "), j2xo9, jrt::lit(u" "), j2xo12)));
+	ref<Shapes_Rect> cbj_o8{};
+	ref<Shapes_Circle> cbj_o9{};
+	ref<Shapes_Rect> cbj_o10{};
+	ref<Shapes_Rect> cbj_o11{};
+	bool cbj_o12{};
+	jrt::nn(jrt::System::out_())->println((cbj_o8 = jrt::make<Shapes_Rect>(1, 2), cbj_o9 = std::make_shared<Shapes_Circle>(0.5), cbj_o12 = (cbj_o10 = jrt::make<Shapes_Rect>(1, 2), cbj_o11 = jrt::make<Shapes_Rect>(1, 2), jrt::nn(cbj_o10)->equals(cbj_o11)), jrt::concat(cbj_o8, jrt::lit(u" "), cbj_o9, jrt::lit(u" "), cbj_o12)));
 	for (int32_t k = 0; k < 4; k++) {
 		jrt::nn(jrt::System::out_())->print(jrt::concat(Shapes::sizeWord(k), jrt::lit(u",")));
 	}
 	jrt::nn(jrt::System::out_())->println();
-	ref<String> j2xo13{};
-	ref<String> j2xo14{};
-	ref<String> j2xo15{};
-	jrt::nn(jrt::System::out_())->println((j2xo13 = Shapes::dayKind(jrt::lit(u"sun")), j2xo14 = Shapes::dayKind(jrt::lit(u"wed")), j2xo15 = Shapes::dayKind(jrt::lit(u"xyz")), jrt::concat(j2xo13, jrt::lit(u" "), j2xo14, jrt::lit(u" "), j2xo15)));
+	ref<String> cbj_o13{};
+	ref<String> cbj_o14{};
+	ref<String> cbj_o15{};
+	jrt::nn(jrt::System::out_())->println((cbj_o13 = Shapes::dayKind(jrt::lit(u"sun")), cbj_o14 = Shapes::dayKind(jrt::lit(u"wed")), cbj_o15 = Shapes::dayKind(jrt::lit(u"xyz")), jrt::concat(cbj_o13, jrt::lit(u" "), cbj_o14, jrt::lit(u" "), cbj_o15)));
 	try {
 		jrt::make<Shapes_Rect>(-1, 2);
-	} catch (jrt::JavaThrow& j2x_t16) {
-		if (auto e = jrt::as<IllegalArgumentException>(j2x_t16.t)) {
+	} catch (jrt::JavaThrow& cbj_t16) {
+		if (auto e = jrt::as<IllegalArgumentException>(cbj_t16.t)) {
 			jrt::nn(jrt::System::out_())->println(jrt::concat(jrt::lit(u"caught "), jrt::nn(e)->getMessage()));
 		} else {
 			throw;
@@ -263,9 +263,9 @@ void Shapes::main(ref<Array<ref<String>>> args) {
 }
 
 ref<String> Shapes_Shape::describe() {
-	ref<String> j2xo1{};
-	ref<String> j2xo2{};
-	return (j2xo1 = this->name(), j2xo2 = jrt::String::format(jrt::lit(u"%.2f"), jrt::box(this->area())), jrt::concat(j2xo1, jrt::lit(u" with area "), j2xo2));
+	ref<String> cbj_o1{};
+	ref<String> cbj_o2{};
+	return (cbj_o1 = this->name(), cbj_o2 = jrt::String::format(jrt::lit(u"%.2f"), jrt::box(this->area())), jrt::concat(cbj_o1, jrt::lit(u" with area "), cbj_o2));
 }
 
 Shapes_Circle::Shapes_Circle(double r) {

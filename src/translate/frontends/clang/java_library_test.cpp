@@ -1,19 +1,19 @@
 // cb-unity: alone (test helpers named for this module)
-// Tests of j2x, the Java runtime in C++ read back as Java's library.
+// Tests of java_library, the Java runtime in C++ read back as Java's library.
 //
 // The real inputs: the Java lane's C++ for six classes (Vec3D, MathHelper, AxisAlignedBB, Base, Sub, and the RoundTrip driver, whose
-// C++ holds every shape the pass maps: JavaString and JCat, JArray, System::out, j2xToInt, sequencing temporaries ...), read by clang
-// into L2 (testdata/j2x_<class>.pre.json). testdata/j2x_<class>.post.json is the checked-in result for each unit; the pass must give the same document. testdata/j2x_roundtrip_src is the Java of those classes:
+// C++ holds every shape the pass maps: JavaString and JCat, JArray, System::out, cbjToInt, sequencing temporaries ...), read by clang
+// into L2 (testdata/java_library_<class>.pre.json). testdata/java_library_<class>.post.json is the checked-in result for each unit; the pass must give the same document. testdata/java_library_roundtrip_src is the Java of those classes:
 // the whole round trip (the Java lane's C++, read back through this pass, the Java back end, javac and the JVM) is run natively with
 // the units read from the goldens, and must give the expected verdict (equivalent, idiomatic tier) and the same Java text
-// (testdata/j2x_RoundTripped.java.txt).
+// (testdata/java_library_RoundTripped.java.txt).
 //
 // Behaviour pinned here:
 //   * a symbol is lifted once and its uses keep sharing it;
 //   * a class type keeps what the lowering knew of it beyond name and arguments;
 //   * the types in a list (`implements`, `throws`, a catch's types, a call's type arguments) are lifted;
 //   * `new JArray(n)` of a type that is not an array is left as it is, not made an array creation with no element type.
-#include "translate/frontends/clang/j2x.hpp"
+#include "translate/frontends/clang/java_library.hpp"
 
 #include <algorithm>
 #include <map>
@@ -30,7 +30,7 @@
 
 namespace {
 
-namespace j2x = cb::translate::frontends::clang::j2x;
+namespace java_library = cb::translate::frontends::clang::java_library;
 namespace ir = cb::translate::ir;
 namespace jj = cb::translate::judge_native_jvm;
 namespace l2 = cb::translate::l2;
@@ -38,15 +38,15 @@ namespace stdfs = std::filesystem;
 using cb::Arena;
 using cb::Json;
 
-const char* const kJ2xClasses[] = {"Vec3D", "MathHelper", "AxisAlignedBB", "Base", "Sub", "RoundTrip"};
+const char* const kCbjClasses[] = {"Vec3D", "MathHelper", "AxisAlignedBB", "Base", "Sub", "RoundTrip"};
 
 // A document without what carries no information (nulls, false flags, empty lists), keys in order.
-Json j2xt_normal(const Json& j) {
+Json cbj_t_normal(const Json& j) {
     if (j.is_object()) {
         std::map<std::string, Json> sorted;
         for (const auto& [k, v] : j.items()) {
             if (v.is_null() || (v.is_boolean() && !v.get<bool>()) || (v.is_array() && v.empty())) continue;
-            sorted.emplace(k, j2xt_normal(v));
+            sorted.emplace(k, cbj_t_normal(v));
         }
         Json out = Json::object();
         for (auto& [k, v] : sorted) out[k] = std::move(v);
@@ -54,18 +54,18 @@ Json j2xt_normal(const Json& j) {
     }
     if (j.is_array()) {
         Json out = Json::array();
-        for (const Json& v : j) out.push_back(j2xt_normal(v));
+        for (const Json& v : j) out.push_back(cbj_t_normal(v));
         return out;
     }
     return j;
 }
 
-std::string j2xt_difference(const Json& a, const Json& b, const std::string& path) {
+std::string cbj_t_difference(const Json& a, const Json& b, const std::string& path) {
     if (a == b) return {};
     if (a.is_object() && b.is_object()) {
         for (const auto& [k, v] : a.items()) {
             if (!b.contains(k)) return path + "/" + k + ": only in the first: " + v.dump().substr(0, 200);
-            if (std::string d = j2xt_difference(v, b.at(k), path + "/" + k); !d.empty()) return d;
+            if (std::string d = cbj_t_difference(v, b.at(k), path + "/" + k); !d.empty()) return d;
         }
         for (const auto& [k, v] : b.items()) {
             if (!a.contains(k)) return path + "/" + k + ": only in the second: " + v.dump().substr(0, 200);
@@ -74,54 +74,54 @@ std::string j2xt_difference(const Json& a, const Json& b, const std::string& pat
     if (a.is_array() && b.is_array()) {
         if (a.size() != b.size()) return path + ": " + std::to_string(a.size()) + " items against " + std::to_string(b.size());
         for (std::size_t i = 0; i < a.size(); ++i) {
-            if (std::string d = j2xt_difference(a[i], b[i], path + "/" + std::to_string(i)); !d.empty()) return d;
+            if (std::string d = cbj_t_difference(a[i], b[i], path + "/" + std::to_string(i)); !d.empty()) return d;
         }
     }
     return path + ": " + a.dump().substr(0, 200) + " against " + b.dump().substr(0, 200);
 }
 
-std::string j2xt_data(const std::string& name) { return "translate/frontends/clang/testdata/" + name; }
+std::string cbj_t_data(const std::string& name) { return "translate/frontends/clang/testdata/" + name; }
 
-Json j2xt_load(const std::string& name) { return cb::json::load(cb::testing::data_path(j2xt_data(name))); }
+Json cbj_t_load(const std::string& name) { return cb::json::load(cb::testing::data_path(cbj_t_data(name))); }
 
 }  // namespace
 
-CB_TEST("translate.j2x.units_lift_to_the_recorded_document", [] {
+CB_TEST("translate.java_library.units_lift_to_the_recorded_document", [] {
     std::size_t changed = 0;
-    for (const char* cls : kJ2xClasses) {
+    for (const char* cls : kCbjClasses) {
         Arena arena;
-        const Json pre = j2xt_load(std::string("j2x_") + cls + ".pre.json");
-        const Json post = j2xt_normal(j2xt_load(std::string("j2x_") + cls + ".post.json"));
+        const Json pre = cbj_t_load(std::string("java_library_") + cls + ".pre.json");
+        const Json post = cbj_t_normal(cbj_t_load(std::string("java_library_") + cls + ".post.json"));
         ir::Node* unit = l2::from_json(arena, pre);
         ir::Node* units[] = {unit};
-        j2x::lift(arena, units);
-        const Json lifted = j2xt_normal(l2::to_json(*unit));
-        CB_CHECK_EQ(j2xt_difference(lifted, post, ""), std::string());
-        changed += j2xt_normal(pre) != lifted;
+        java_library::lift(arena, units);
+        const Json lifted = cbj_t_normal(l2::to_json(*unit));
+        CB_CHECK_EQ(cbj_t_difference(lifted, post, ""), std::string());
+        changed += cbj_t_normal(pre) != lifted;
         CB_CHECK(ir::unsupported(unit).empty());
     }
     CB_CHECK_EQ(changed, std::size_t(6));   // (every one had something to lift)
 });
 
-CB_TEST("translate.j2x.the_driver_has_no_runtime_left", [] {
+CB_TEST("translate.java_library.the_driver_has_no_runtime_left", [] {
     Arena arena;
-    ir::Node* unit = l2::from_json(arena, j2xt_load("j2x_RoundTrip.pre.json"));
+    ir::Node* unit = l2::from_json(arena, cbj_t_load("java_library_RoundTrip.pre.json"));
     ir::Node* units[] = {unit};
     const auto count_temps = [](ir::Node* root) {
         std::size_t n = 0;
         for (ir::Node* node : ir::walk(root)) {
-            if (const auto* l = ir::get<ir::Local>(node); l != nullptr && l->sym && l->sym->name.starts_with("j2xo")) ++n;
+            if (const auto* l = ir::get<ir::Local>(node); l != nullptr && l->sym && l->sym->name.starts_with("cbj_o")) ++n;
         }
         return n;
     };
     const std::size_t temps_before = count_temps(unit);
-    j2x::lift(arena, units);
+    java_library::lift(arena, units);
     std::size_t concat = 0, println = 0;
     for (ir::Node* n : ir::walk(unit)) {
         if (ir::is<ir::Concat>(n)) ++concat;
         if (const auto* c = ir::get<ir::Call>(n); c != nullptr && c->sym) {
             println += c->sym->owner == "java.io.PrintStream";
-            CB_CHECK(c->sym->name != "j2xToInt" && c->sym->name != "j2xUshr");
+            CB_CHECK(c->sym->name != "cbjToInt" && c->sym->name != "cbjUshr");
         }
         if (n->type) CB_CHECK(!(std::holds_alternative<ir::ClassType>(n->type->body) && std::get<ir::ClassType>(n->type->body).name == "JavaString"));
     }
@@ -131,33 +131,33 @@ CB_TEST("translate.j2x.the_driver_has_no_runtime_left", [] {
     CB_CHECK_EQ(count_temps(unit), std::size_t(10));   // (those whose use is not a comma of assignments stay)
 });
 
-CB_TEST("translate.j2x.types", [] {
+CB_TEST("translate.java_library.types", [] {
     const ir::TypeP string = ir::class_type("java.lang.String");
-    for (const char* name : {"JavaString", "JCat", "std.string", "std.basic_string", "StringBuilder"}) CB_CHECK(j2x::lift_type(ir::class_type(name)) == string);
-    CB_CHECK(j2x::lift_type(ir::class_type("JArray", {ir::class_type("JavaString")})) == ir::array_of(string));
-    CB_CHECK(j2x::lift_type(ir::class_type("JArray", {ir::class_type("JArray", {ir::i32_type()})})) == ir::array_of(ir::i32_type(), 2));
-    CB_CHECK(j2x::lift_type(ir::class_type("System._PrintStream")) == ir::class_type("java.io.PrintStream"));
+    for (const char* name : {"JavaString", "JCat", "std.string", "std.basic_string", "StringBuilder"}) CB_CHECK(java_library::lift_type(ir::class_type(name)) == string);
+    CB_CHECK(java_library::lift_type(ir::class_type("JArray", {ir::class_type("JavaString")})) == ir::array_of(string));
+    CB_CHECK(java_library::lift_type(ir::class_type("JArray", {ir::class_type("JArray", {ir::i32_type()})})) == ir::array_of(ir::i32_type(), 2));
+    CB_CHECK(java_library::lift_type(ir::class_type("System._PrintStream")) == ir::class_type("java.io.PrintStream"));
     // a string literal's char array is the string; any other array keeps its element, lifted
-    CB_CHECK(j2x::lift_type(ir::array_of(ir::prim_type(ir::Prim::Char))) == string);
-    CB_CHECK(j2x::lift_type(ir::array_of(ir::class_type("JavaString"))) == ir::array_of(string));
+    CB_CHECK(java_library::lift_type(ir::array_of(ir::prim_type(ir::Prim::Char))) == string);
+    CB_CHECK(java_library::lift_type(ir::array_of(ir::class_type("JavaString"))) == ir::array_of(string));
     // a pointer to an array or a string is the reference; a pointer to anything else stays a pointer
-    CB_CHECK(j2x::lift_type(ir::pointer_to(ir::class_type("JavaString"))) == string);
-    CB_CHECK(j2x::lift_type(ir::pointer_to(ir::class_type("JArray", {ir::i32_type()}))) == ir::array_of(ir::i32_type()));
-    CB_CHECK(j2x::lift_type(ir::pointer_to(ir::class_type("JavaString"), ir::AddressSpace::Far)) == string);
-    CB_CHECK(j2x::lift_type(ir::pointer_to(ir::class_type("Vec3D"))) == ir::pointer_to(ir::class_type("Vec3D")));
+    CB_CHECK(java_library::lift_type(ir::pointer_to(ir::class_type("JavaString"))) == string);
+    CB_CHECK(java_library::lift_type(ir::pointer_to(ir::class_type("JArray", {ir::i32_type()}))) == ir::array_of(ir::i32_type()));
+    CB_CHECK(java_library::lift_type(ir::pointer_to(ir::class_type("JavaString"), ir::AddressSpace::Far)) == string);
+    CB_CHECK(java_library::lift_type(ir::pointer_to(ir::class_type("Vec3D"))) == ir::pointer_to(ir::class_type("Vec3D")));
     // a class keeps its arguments, lifted, and what else it says of itself
     ir::ClassType list{.name = "std.vector", .args = {ir::class_type("JavaString")}, .nullable = true};
-    const ir::TypeP lifted = j2x::lift_type(ir::make_type(list));
+    const ir::TypeP lifted = java_library::lift_type(ir::make_type(list));
     const auto& got = std::get<ir::ClassType>(lifted->body);
     CB_CHECK(got.args.size() == 1 && got.args[0] == string && got.nullable);
     // what has nothing to lift is the same object, and nothing stays nothing
     const ir::TypeP plain = ir::class_type("Vec3D");
-    CB_CHECK(j2x::lift_type(plain).get() == plain.get());
-    CB_CHECK(!j2x::lift_type(ir::TypeP()));
-    CB_CHECK(j2x::lift_type(ir::i32_type()) == ir::i32_type());
+    CB_CHECK(java_library::lift_type(plain).get() == plain.get());
+    CB_CHECK(!java_library::lift_type(ir::TypeP()));
+    CB_CHECK(java_library::lift_type(ir::i32_type()) == ir::i32_type());
 });
 
-CB_TEST("translate.j2x.statics_lose_their_prefix_and_init_statics_is_the_static_initialiser", [] {
+CB_TEST("translate.java_library.statics_lose_their_prefix_and_init_statics_is_the_static_initialiser", [] {
     Arena arena;
     const auto field = [&](const char* name, bool is_static) {
         ir::FieldDecl f;
@@ -184,7 +184,7 @@ CB_TEST("translate.j2x.statics_lose_their_prefix_and_init_statics_is_the_static_
     unit.types = {ir::make(arena, std::move(box))};
     ir::Node* node = ir::make(arena, std::move(unit));
     ir::Node* units[] = {node};
-    j2x::lift(arena, units);
+    java_library::lift(arena, units);
     const auto* cls = ir::get<ir::ClassDecl>(ir::get<ir::Unit>(node)->types[0]);
     CB_CHECK_EQ(cls->members.size(), std::size_t(4));
     CB_CHECK_EQ(ir::get<ir::FieldDecl>(cls->members[0])->sym->name, std::string("count"));
@@ -192,20 +192,20 @@ CB_TEST("translate.j2x.statics_lose_their_prefix_and_init_statics_is_the_static_
     CB_CHECK(ir::get<ir::MethodDecl>(cls->members[3])->kind == "static_init");
 });
 
-CB_TEST("translate.j2x.bind_sets_the_hook", [] {
+CB_TEST("translate.java_library.bind_sets_the_hook", [] {
     jj::Host host;
     CB_CHECK(!host.lift_java_runtime);
-    j2x::bind(host);
+    java_library::bind(host);
     CB_CHECK(static_cast<bool>(host.lift_java_runtime));
     Arena arena;
-    ir::Node* unit = l2::from_json(arena, j2xt_load("j2x_Vec3D.pre.json"));
+    ir::Node* unit = l2::from_json(arena, cbj_t_load("java_library_Vec3D.pre.json"));
     ir::Node* units[] = {unit};
     host.lift_java_runtime(arena, units);
-    CB_CHECK_EQ(j2xt_difference(j2xt_normal(l2::to_json(*unit)), j2xt_normal(j2xt_load("j2x_Vec3D.post.json")), ""), std::string());
+    CB_CHECK_EQ(cbj_t_difference(cbj_t_normal(l2::to_json(*unit)), cbj_t_normal(cbj_t_load("java_library_Vec3D.post.json")), ""), std::string());
 });
 
 // The types in a list are lifted like the ones in a slot.
-CB_TEST("translate.j2x.types_in_lists_are_lifted", [] {
+CB_TEST("translate.java_library.types_in_lists_are_lifted", [] {
     Arena arena;
     const ir::TypeP runtime_string = ir::class_type("JavaString"), string = ir::class_type("java.lang.String");
     ir::MethodDecl method;
@@ -228,7 +228,7 @@ CB_TEST("translate.j2x.types_in_lists_are_lifted", [] {
     unit.types = {ir::make(arena, std::move(cls))};
     ir::Node* node = ir::make(arena, std::move(unit));
     ir::Node* units[] = {node};
-    j2x::lift(arena, units);
+    java_library::lift(arena, units);
     const auto* c = ir::get<ir::ClassDecl>(ir::get<ir::Unit>(node)->types[0]);
     CB_CHECK(c->implements.size() == 1 && c->implements[0] == string);
     const auto* m = ir::get<ir::MethodDecl>(c->members[0]);
@@ -241,7 +241,7 @@ CB_TEST("translate.j2x.types_in_lists_are_lifted", [] {
 
 // JArray counts its references, so clang gives a copy of one (and a move, and the covariant conversion) as a constructor call: in Java
 // it is the same array, and `new JArray<int>(n)` stays an array creation.
-CB_TEST("translate.j2x.a_jarray_copy_is_the_same_array", [] {
+CB_TEST("translate.java_library.a_jarray_copy_is_the_same_array", [] {
     Arena arena;
     const ir::TypeP runtime_array = ir::class_type("JArray", {ir::i32_type()});
     const ir::SymP local = ir::make_sym(ir::SymKind::Local, "a", std::nullopt, false, runtime_array);
@@ -263,7 +263,7 @@ CB_TEST("translate.j2x.a_jarray_copy_is_the_same_array", [] {
     unit.types = {ir::make(arena, std::move(cls))};
     ir::Node* node = ir::make(arena, std::move(unit));
     ir::Node* units[] = {node};
-    j2x::lift(arena, units);
+    java_library::lift(arena, units);
     const auto* method = ir::get<ir::MethodDecl>(ir::get<ir::ClassDecl>(ir::get<ir::Unit>(node)->types[0])->members[0]);
     const auto* body = ir::get<ir::Block>(std::get<ir::Node*>(method->body));
     ir::Node* copied = ir::get<ir::ExprStmt>(body->stmts[0])->expr;
@@ -273,8 +273,8 @@ CB_TEST("translate.j2x.a_jarray_copy_is_the_same_array", [] {
 });
 
 // The round trip, whole, with the hook the native judge needs: Java classes -> (the Java lane's C++, read by clang: the units come
-// from the goldens here) -> j2x -> the Java back end -> javac -> the JVM, judged against the original Java.
-CB_TEST("translate.j2x.the_native_round_trip_judge_gives_the_expected_verdict", [] {
+// from the goldens here) -> java_library -> the Java back end -> javac -> the JVM, judged against the original Java.
+CB_TEST("translate.java_library.the_native_round_trip_judge_gives_the_expected_verdict", [] {
     const stdfs::path jdk = "C:/Program Files/Java/jdk-21/bin";
     const std::string javac_text = cb::fs::get_env("CB_JAVAC").value_or((jdk / "javac.exe").string());
     const std::string java_text = cb::fs::get_env("CB_JAVA").value_or((jdk / "java.exe").string());
@@ -286,21 +286,21 @@ CB_TEST("translate.j2x.the_native_round_trip_judge_gives_the_expected_verdict", 
     jj::Host host;
     host.jdk = {javac_text, java_text};
     host.runtime_sources = cb::testing::data_path("../config/translate/backends/java_runtime");
-    const stdfs::path state = cb::testing::data_path("../work/j2x-tests");
+    const stdfs::path state = cb::testing::data_path("../work/java-library-tests");
     cb::fs::make_dirs(state);
     host.state_folder = state / "state";
     host.java_options.library = &libc;
     host.java_options.idiomatic = cb::translate::backends::java_objects::factory(&libc);
     // the Java lane's C++ is read from the goldens: each class's unit by the stem of the file asked for
     host.lower = [](Arena& arena, const jj::LoweringRequest& request) -> ir::Node* {
-        return l2::from_json(arena, j2xt_load("j2x_" + request.path.stem().string() + ".pre.json"));
+        return l2::from_json(arena, cbj_t_load("java_library_" + request.path.stem().string() + ".pre.json"));
     };
     host.java_to_cpp = [](const stdfs::path&, const stdfs::path&) { return std::string(); };
-    j2x::bind(host);
+    java_library::bind(host);
 
     std::vector<stdfs::path> files;
-    const stdfs::path src = cb::testing::data_path(j2xt_data("j2x_roundtrip_src/sample"));
-    for (const char* cls : kJ2xClasses) files.push_back(src / (std::string(cls) + ".java"));
+    const stdfs::path src = cb::testing::data_path(cbj_t_data("java_library_roundtrip_src/sample"));
+    for (const char* cls : kCbjClasses) files.push_back(src / (std::string(cls) + ".java"));
     const stdfs::path work = state / "roundtrip";
     stdfs::remove_all(work, ec);
     const jj::Verdict v = jj::roundtrip(host, files, "sample.RoundTrip", work);
@@ -309,7 +309,7 @@ CB_TEST("translate.j2x.the_native_round_trip_judge_gives_the_expected_verdict", 
     CB_CHECK_EQ(v.tier.value_or(""), std::string("idiomatic"));
     CB_CHECK(v.notes.empty());
     // and it is the checked-in Java
-    std::string golden = cb::fs::read_text(cb::testing::data_path(j2xt_data("j2x_RoundTripped.java.txt")));
+    std::string golden = cb::fs::read_text(cb::testing::data_path(cbj_t_data("java_library_RoundTripped.java.txt")));
     std::string wrote = v.java.value_or("");
     golden.erase(std::remove(golden.begin(), golden.end(), '\r'), golden.end());
     wrote.erase(std::remove(wrote.begin(), wrote.end(), '\r'), wrote.end());

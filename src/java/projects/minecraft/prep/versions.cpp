@@ -39,7 +39,7 @@ namespace {
 
 // ---- org.json's accessors: the exceptions are std::runtime_error (a JSONException) ----
 
-[[noreturn]] void json_fail(const std::string& what) { throw std::runtime_error("JSONException: " + what); }
+[[noreturn]] void json_fail(const std::string& what) { throw std::runtime_error("bad JSON: " + what); }
 
 const Json& require(const Json& obj, const char* key) {
     if (!obj.is_object() || !obj.contains(key)) json_fail(std::string("JSONObject[\"") + key + "\"] not found.");
@@ -138,7 +138,7 @@ std::vector<std::string> split_colon(const std::string& s) {
 
 std::string lib_path(const std::string& name, const std::optional<std::string>& classifier_suffix) {
     const std::vector<std::string> artifact = split_colon(name);
-    if (artifact.size() < 3) throw std::runtime_error("ArrayIndexOutOfBoundsException: library name \"" + name + "\" has fewer than three parts");
+    if (artifact.size() < 3) throw std::runtime_error("array index out of range: library name \"" + name + "\" has fewer than three parts");
     std::string group = artifact[0];
     std::replace(group.begin(), group.end(), '.', '/');
     return group + "/" + artifact[1] + "/" + artifact[2] + "/" + artifact[1] + "-" + artifact[2] +
@@ -195,7 +195,7 @@ Os parse_os(const std::string& name) {
     if (name == "windows") return Os::Windows;
     if (name == "osx") return Os::Osx;
     if (name == "unknown") return Os::Unknown;
-    throw std::runtime_error("IllegalArgumentException: No enum constant org.mcphackers.mcp.tools.OS." + name);
+    throw std::runtime_error("unknown operating system: " + name);
 }
 
 const Host& host() { return host_storage(); }
@@ -274,7 +274,7 @@ Rule Rule::from(const Json& obj) {
     const std::string action = req_string(obj, "action");
     if (action == "allow") r.action = Action::Allow;
     else if (action == "disallow") r.action = Action::Disallow;
-    else throw std::runtime_error("IllegalArgumentException: No enum constant Rule.Action." + action);
+    else throw std::runtime_error("unknown rule action: " + action);
     if (const Json* o = opt_object(obj, "os")) r.os = OSInfo::from(*o);
     if (const Json* f = opt_object(obj, "features")) {
         for (auto it = f->begin(); it != f->end(); ++it) {
@@ -362,7 +362,7 @@ std::optional<std::string> DependDownload::get_artifact_url(const std::optional<
     if (artifact->url) return *artifact->url;
     std::string url_base = "https://libraries.minecraft.net/";
     if (url) {
-        if (url->empty()) throw std::runtime_error("StringIndexOutOfBoundsException: a library's url is empty");
+        if (url->empty()) throw std::runtime_error("string index out of range: a library's url is empty");
         url_base = url->back() == '/' ? *url : *url + "/";
     }
     return url_base + lib_path(name, artifact->name);
@@ -637,7 +637,7 @@ DownloadData::DownloadData(Side side, const stdfs::path& libraries, const stdfs:
     }
     const Artifact* server_artifact = artifact_of("server");
     if (includes_server(side) && server_artifact != nullptr) {
-        if (!server_artifact->url) throw std::runtime_error("NullPointerException: the server download has no url");
+        if (!server_artifact->url) throw std::runtime_error("a value is missing: the server download has no url");
         const bool zip = server_artifact->url->size() >= 4 && server_artifact->url->compare(server_artifact->url->size() - 4, 4, ".zip") == 0;
         stdfs::path server_out = server;
         if (zip) server_out = server.parent_path() / "minecraft_server.zip";
@@ -752,10 +752,10 @@ void DownloadData::perform_download(const Listener& listener) {
             file_lock = slot;
         }
         const std::lock_guard<std::mutex> one_at_a_time(*file_lock);
-        if (!stdfs::exists(file) || (dl.verify && !(dl.hash ? *dl.hash == get_sha1(file) : throw std::runtime_error("NullPointerException: no hash for " + dl.url)))) {
+        if (!stdfs::exists(file) || (dl.verify && !(dl.hash ? *dl.hash == get_sha1(file) : throw std::runtime_error("a value is missing: no hash for " + dl.url)))) {
             const stdfs::path parent = file.parent_path();
             if (!parent.empty()) stdfs::create_directories(parent);
-            if (dl.url.empty()) throw std::runtime_error("NullPointerException: no url for " + file.string());
+            if (dl.url.empty()) throw std::runtime_error("a value is missing: no url for " + file.string());
             http::get_to_file(dl.url, file, http_);
             if (dl.hash && *dl.hash != get_sha1(file)) {   // (what arrived is not what the manifest names: never kept)
                 std::error_code ignored;

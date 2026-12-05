@@ -39,10 +39,10 @@ CB_TEST("java.debug.write", [] {
 CB_TEST("java.debug.scan_markers", [] {
     cb::fs::ScopedTempDir tmp("cbdebug");
     const stdfs::path dir = tmp.path();
-    cb::fs::write_text(dir / "b.cpp", "int x;\r\nvoid f() {}  // J2X-DEBUG[leak-impl]\nint y;  // J2X-DEBUG[once] and J2X-DEBUG[net]\n");
-    cb::fs::write_text(dir / "a.h", "// J2X-DEBUG[once]\n// J2X-DEBUG[Bad] J2X-DEBUG[ok-1]\n// J2X-DEBUG[] x\n// J2X-DEBUG[unterminated\n");
-    cb::fs::write_text(dir / "c.txt", "J2X-DEBUG[ignored]\n");                 // wrong extension
-    cb::fs::write_text(dir / "sub" / "d.cpp", "J2X-DEBUG[nested]\n");            // not scanned: top level only
+    cb::fs::write_text(dir / "b.cpp", "int x;\r\nvoid f() {}  // CBJ-DEBUG[leak-impl]\nint y;  // CBJ-DEBUG[once] and CBJ-DEBUG[net]\n");
+    cb::fs::write_text(dir / "a.h", "// CBJ-DEBUG[once]\n// CBJ-DEBUG[Bad] CBJ-DEBUG[ok-1]\n// CBJ-DEBUG[] x\n// CBJ-DEBUG[unterminated\n");
+    cb::fs::write_text(dir / "c.txt", "CBJ-DEBUG[ignored]\n");                 // wrong extension
+    cb::fs::write_text(dir / "sub" / "d.cpp", "CBJ-DEBUG[nested]\n");            // not scanned: top level only
     cb::fs::write_text(dir / "plain.cpp", "no marker here\n");
 
     auto found = debug::scan_debug_markers(dir);

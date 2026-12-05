@@ -9,8 +9,8 @@
 namespace GL13 {
 	const int GL_TEXTURE0 = 0x84C0, GL_TEXTURE1 = 0x84C1, GL_TEXTURE2 = 0x84C2, GL_TEXTURE3 = 0x84C3;
 	const int GL_ACTIVE_TEXTURE = 0x84E0, GL_CLIENT_ACTIVE_TEXTURE = 0x84E1, GL_MAX_TEXTURE_UNITS = 0x84E2;
-	inline void glActiveTexture(int texture) { j2xgl::glActiveTexture(texture); }
-	inline void glClientActiveTexture(int texture) { j2xgl::glClientActiveTexture(texture); }
-	inline void glMultiTexCoord2f(int target, float s, float t) { j2xgl::glMultiTexCoord2f(target, s, t); }
+	inline void glActiveTexture(int texture) { cbj_gl::glActiveTexture(texture); }
+	inline void glClientActiveTexture(int texture) { cbj_gl::glClientActiveTexture(texture); }
+	inline void glMultiTexCoord2f(int target, float s, float t) { cbj_gl::glMultiTexCoord2f(target, s, t); }
 }
 #endif // GL13_H

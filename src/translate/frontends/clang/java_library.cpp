@@ -1,4 +1,4 @@
-#include "translate/frontends/clang/j2x.hpp"
+#include "translate/frontends/clang/java_library.hpp"
 
 #include <algorithm>
 #include <map>
@@ -6,7 +6,7 @@
 #include <string>
 #include <utility>
 
-namespace cb::translate::frontends::clang::j2x {
+namespace cb::translate::frontends::clang::java_library {
 
 namespace ir = cb::translate::ir;
 using ir::Node;
@@ -17,69 +17,69 @@ namespace {
 
 // ---- the Java library's names ---------------------------------------------------------------------------------------------
 
-const TypeP& j2x_string() {
+const TypeP& cbj_string() {
     static const TypeP t = ir::class_type("java.lang.String");
     return t;
 }
-const TypeP& j2x_system() {
+const TypeP& cbj_system() {
     static const TypeP t = ir::class_type("java.lang.System");
     return t;
 }
-const TypeP& j2x_printstream() {
+const TypeP& cbj_printstream() {
     static const TypeP t = ir::class_type("java.io.PrintStream");
     return t;
 }
-const TypeP& j2x_math() {
+const TypeP& cbj_math() {
     static const TypeP t = ir::class_type("java.lang.Math");
     return t;
 }
 
 // The runtime's names for java.lang.String (and the C++ strings the lowering of the runtime's own code uses).
-bool j2x_is_string_class(const std::string& name) {
+bool cbj_is_string_class(const std::string& name) {
     return name == "JavaString" || name == "JCat" || name == "std.string" || name == "std.basic_string" || name == "StringBuilder";
 }
 
 // The runtime's saturating casts and Math helpers by the Java method they are.
-const std::map<std::string, std::string>& j2x_math_names() {
+const std::map<std::string, std::string>& cbj_math_names() {
     static const std::map<std::string, std::string> names = {
         {"javaMathSqrt", "sqrt"}, {"javaMathRound", "round"}, {"javaMathSignum", "signum"}, {"javaMathRandom", "random"}};
     return names;
 }
 
-bool j2x_is_array(const TypeP& t) { return t && std::holds_alternative<ir::ArrayType>(t->body); }
-bool j2x_is_ref_pointer(const TypeP& t) {
+bool cbj_is_array(const TypeP& t) { return t && std::holds_alternative<ir::ArrayType>(t->body); }
+bool cbj_is_ref_pointer(const TypeP& t) {
     const auto* p = t ? std::get_if<ir::PtrType>(&t->body) : nullptr;
     return p != nullptr && p->ref;
 }
-bool j2x_is_integer_of_32_or_64_bits(const TypeP& t) {
+bool cbj_is_integer_of_32_or_64_bits(const TypeP& t) {
     const auto* p = t ? std::get_if<ir::PrimType>(&t->body) : nullptr;
     return p != nullptr && (p->prim == ir::Prim::I32 || p->prim == ir::Prim::I64 || p->prim == ir::Prim::U32 || p->prim == ir::Prim::U64);
 }
-bool j2x_is_plain_char(const TypeP& t) {
+bool cbj_is_plain_char(const TypeP& t) {
     const auto* p = t ? std::get_if<ir::PrimType>(&t->body) : nullptr;
     return p != nullptr && p->prim == ir::Prim::Char;
 }
 
 // An expression with its parentheses taken off.
-Node* j2x_strip(Node* e) {
+Node* cbj_strip(Node* e) {
     while (const auto* p = ir::get<ir::Paren>(e)) e = p->x;
     return e;
 }
 
-const ir::Unary* j2x_unary_op(const Node* e, std::string_view op) {
+const ir::Unary* cbj_unary_op(const Node* e, std::string_view op) {
     const auto* u = ir::get<ir::Unary>(e);
     return u != nullptr && u->op == op ? u : nullptr;
 }
 
-const ir::Binary* j2x_comma(const Node* e) {
+const ir::Binary* cbj_comma(const Node* e) {
     const auto* b = ir::get<ir::Binary>(e);
     return b != nullptr && b->op == "," ? b : nullptr;
 }
 
 // An argument bound to a reference parameter (a `&` typed ref): the value it binds.
-Node* j2x_value(Node* arg) {
-    Node* x = j2x_strip(arg);
-    if (const auto* u = j2x_unary_op(x, "&"); u != nullptr && j2x_is_ref_pointer(x->type)) return u->x;
+Node* cbj_value(Node* arg) {
+    Node* x = cbj_strip(arg);
+    if (const auto* u = cbj_unary_op(x, "&"); u != nullptr && cbj_is_ref_pointer(x->type)) return u->x;
     return arg;
 }
 
@@ -88,9 +88,9 @@ Node* j2x_value(Node* arg) {
 ir::TypeP lift_type(const ir::TypeP& type) {
     if (!type) return type;
     if (const auto* c = std::get_if<ir::ClassType>(&type->body)) {
-        if (j2x_is_string_class(c->name)) return j2x_string();
+        if (cbj_is_string_class(c->name)) return cbj_string();
         if (c->name == "JArray" && !c->args.empty()) return ir::array_of(lift_type(c->args[0]));
-        if (c->name == "System._PrintStream") return j2x_printstream();
+        if (c->name == "System._PrintStream") return cbj_printstream();
         ir::ClassType lifted = *c;
         bool changed = false;
         for (TypeP& a : lifted.args) {
@@ -102,14 +102,14 @@ ir::TypeP lift_type(const ir::TypeP& type) {
     }
     if (const auto* p = std::get_if<ir::PtrType>(&type->body)) {
         TypeP to = lift_type(p->to);
-        if (j2x_is_array(to) || to == j2x_string()) return to;   // (a pointer to an array or String: the reference)
+        if (cbj_is_array(to) || to == cbj_string()) return to;   // (a pointer to an array or String: the reference)
         if (to.get() == p->to.get()) return type;
         ir::PtrType lifted = *p;
         lifted.to = std::move(to);
         return ir::make_type(std::move(lifted));
     }
     if (const auto* a = std::get_if<ir::ArrayType>(&type->body)) {
-        if (j2x_is_plain_char(a->elem)) return j2x_string();   // a string literal's char[N]
+        if (cbj_is_plain_char(a->elem)) return cbj_string();   // a string literal's char[N]
         TypeP elem = lift_type(a->elem);
         if (elem.get() == a->elem.get()) return type;
         ir::ArrayType lifted = *a;
@@ -123,9 +123,9 @@ namespace {
 
 // ---- the pass ---------------------------------------------------------------------------------------------------------------
 
-class J2xLift {
+class CbjLift {
 public:
-    explicit J2xLift(Arena& arena) : arena_(arena) {}
+    explicit CbjLift(Arena& arena) : arena_(arena) {}
 
     // A static field s_x is x again (the C++ back end's prefix), where no field x exists.
     void names(const ir::Unit& unit) {
@@ -161,7 +161,7 @@ public:
                     }
                 }
                 // the converter's class-initialisation flag: the JVM keeps that state itself
-                if (const auto* f = ir::get<ir::FieldDecl>(m); f != nullptr && f->sym && f->sym->name == "j2xInitStarted") continue;
+                if (const auto* f = ir::get<ir::FieldDecl>(m); f != nullptr && f->sym && f->sym->name == "cbjInitStarted") continue;
                 members.push_back(m);
             }
             c->members = std::move(members);
@@ -178,15 +178,15 @@ private:
         return {};
     }
 
-    // initStatics() lifted to a Java `static { }`: the converter's once-guard (`if (j2xInitStarted) return; j2xInitStarted = true;`)
+    // initStatics() lifted to a Java `static { }`: the converter's once-guard (`if (cbjInitStarted) return; cbjInitStarted = true;`)
     // and its on-first-use calls of other classes' initStatics() go -- Java initialises classes itself, and a static initialiser
     // cannot return.
     static void drop_class_init_machinery(ir::Suite& body) {
         const auto drop = [](std::vector<Node*>& stmts) {
             std::erase_if(stmts, [](const Node* s) {
-                if (const auto* i = ir::get<ir::If>(s)) return named(i->cond) == "j2xInitStarted";
+                if (const auto* i = ir::get<ir::If>(s)) return named(i->cond) == "cbjInitStarted";
                 if (const auto* x = ir::get<ir::ExprStmt>(s)) {
-                    if (const auto* a = ir::get<ir::Assign>(x->expr)) return named(a->target) == "j2xInitStarted";
+                    if (const auto* a = ir::get<ir::Assign>(x->expr)) return named(a->target) == "cbjInitStarted";
                     return named(x->expr) == "initStatics";
                 }
                 return false;
@@ -269,7 +269,7 @@ private:
 
     Node* rewrite(Node* n) {
         if (auto* k = ir::get<ir::Lit>(n)) {
-            if (std::holds_alternative<std::string>(k->value)) n->type = j2x_string();
+            if (std::holds_alternative<std::string>(k->value)) n->type = cbj_string();
             return n;
         }
         if (ir::is<ir::Cast>(n)) return x_cast(n);
@@ -285,24 +285,24 @@ private:
 
     Node* x_cast(Node* e) {
         const auto* cast = ir::get<ir::Cast>(e);
-        Node* x = j2x_strip(cast->x);
+        Node* x = cbj_strip(cast->x);
         if (x == nullptr) return e;
         const auto* lit = ir::get<ir::Lit>(x);
         const bool to_pointer = e->type && std::holds_alternative<ir::PtrType>(e->type->body);
-        if (e->type == j2x_string() || (lit != nullptr && std::holds_alternative<std::string>(lit->value)) || (x->type == j2x_string() && to_pointer))
+        if (e->type == cbj_string() || (lit != nullptr && std::holds_alternative<std::string>(lit->value)) || (x->type == cbj_string() && to_pointer))
             return x;   // (a string's decay or conversion: the string)
-        if (j2x_is_array(e->type) && j2x_is_array(x->type)) return x;
+        if (cbj_is_array(e->type) && cbj_is_array(x->type)) return x;
         return e;
     }
 
     Node* x_select(Node* e) {
         const auto* select = ir::get<ir::Select>(e);
-        Node* obj = j2x_strip(select->obj);
+        Node* obj = cbj_strip(select->obj);
         if (obj == nullptr || !select->sym) return e;
-        if (select->sym->name == "_s" && (obj->type == j2x_string() || ir::is<ir::Concat>(obj))) return obj;
+        if (select->sym->name == "_s" && (obj->type == cbj_string() || ir::is<ir::Concat>(obj))) return obj;
         if (select->sym->name == "length") {
-            if (j2x_is_array(obj->type)) return make(ir::Length{.arr = obj}, ir::i32_type(), e);
-            if (const auto* u = j2x_unary_op(obj, "*"); u != nullptr && u->x != nullptr && j2x_is_array(u->x->type))
+            if (cbj_is_array(obj->type)) return make(ir::Length{.arr = obj}, ir::i32_type(), e);
+            if (const auto* u = cbj_unary_op(obj, "*"); u != nullptr && u->x != nullptr && cbj_is_array(u->x->type))
                 return make(ir::Length{.arr = u->x}, ir::i32_type(), e);
         }
         return e;
@@ -312,8 +312,8 @@ private:
         const auto* name = ir::get<ir::Name>(e);
         const SymP& s = name->sym;
         if (s && s->kind == ir::SymKind::Global && s->owner == "System" && (s->name == "out" || s->name == "err")) {
-            Node* type_name = ir::make(arena_, ir::TypeName{}, j2x_system());
-            return make(ir::Select{.obj = type_name, .sym = ir::make_sym(ir::SymKind::Field, s->name, "java.lang.System", true, j2x_printstream())}, j2x_printstream(), e);
+            Node* type_name = ir::make(arena_, ir::TypeName{}, cbj_system());
+            return make(ir::Select{.obj = type_name, .sym = ir::make_sym(ir::SymKind::Field, s->name, "java.lang.System", true, cbj_printstream())}, cbj_printstream(), e);
         }
         return e;
     }
@@ -321,9 +321,9 @@ private:
     Node* x_unary(Node* e) {
         const auto* u = ir::get<ir::Unary>(e);
         if (u->x == nullptr || !u->x->type) return e;
-        const bool array_or_string = j2x_is_array(u->x->type) || u->x->type == j2x_string();
+        const bool array_or_string = cbj_is_array(u->x->type) || u->x->type == cbj_string();
         if (u->op == "*" && array_or_string) return u->x;   // (*arr / *str: the reference itself)
-        if (u->op == "&" && j2x_is_ref_pointer(e->type) && array_or_string) return u->x;
+        if (u->op == "&" && cbj_is_ref_pointer(e->type) && array_or_string) return u->x;
         return e;
     }
 
@@ -332,27 +332,27 @@ private:
         const ir::PtrType* ptr = e->type ? std::get_if<ir::PtrType>(&e->type->body) : nullptr;
         const TypeP base = ptr != nullptr ? ptr->to : e->type;
         const std::string owner = k->sym ? k->sym->owner.value_or("") : "";
-        if (j2x_is_string_class(owner) || base == j2x_string()) {
-            if (k->args.empty()) return make(ir::Lit{.value = std::string()}, j2x_string(), e);
+        if (cbj_is_string_class(owner) || base == cbj_string()) {
+            if (k->args.empty()) return make(ir::Lit{.value = std::string()}, cbj_string(), e);
             if (k->args.size() == 1) {
-                Node* a = j2x_strip(j2x_value(k->args[0]));
-                if (a != nullptr && (a->type == j2x_string() || ir::is<ir::Concat>(a) || ir::is<ir::Lit>(a))) {
-                    if (owner == "JCat") return make(ir::Concat{}, j2x_string(), e);
+                Node* a = cbj_strip(cbj_value(k->args[0]));
+                if (a != nullptr && (a->type == cbj_string() || ir::is<ir::Concat>(a) || ir::is<ir::Lit>(a))) {
+                    if (owner == "JCat") return make(ir::Concat{}, cbj_string(), e);
                     return a;
                 }
             }
         }
-        if (owner == "JCat" && k->args.empty()) return make(ir::Concat{}, j2x_string(), e);
-        if (owner.starts_with("JArray") || j2x_is_array(base)) {
-            if (j2x_is_array(base) && k->args.size() == 1 && j2x_is_integer_of_32_or_64_bits(k->args[0]->type)) {
+        if (owner == "JCat" && k->args.empty()) return make(ir::Concat{}, cbj_string(), e);
+        if (owner.starts_with("JArray") || cbj_is_array(base)) {
+            if (cbj_is_array(base) && k->args.size() == 1 && cbj_is_integer_of_32_or_64_bits(k->args[0]->type)) {
                 const auto& array = std::get<ir::ArrayType>(base->body);
                 return make(ir::NewArray{.elem = array.elem, .dims = {k->args[0]}}, base, e);
             }
             // a copy, a move or the covariant conversion (JArray counts its references, so these are constructors): in Java the same
             // array, another reference to it
             if (k->args.size() == 1) {
-                Node* a = j2x_value(k->args[0]);
-                if (j2x_is_array(j2x_strip(a)->type)) return a;
+                Node* a = cbj_value(k->args[0]);
+                if (cbj_is_array(cbj_strip(a)->type)) return a;
             }
         }
         return e;
@@ -363,39 +363,39 @@ private:
         const SymP& s = call->sym;
         const std::string name = s ? s->name : "";
         std::vector<Node*> args;
-        for (Node* a : call->args) args.push_back(j2x_value(a));   // (the runtime's helpers take const T&: the value)
-        Node* target = call->target != nullptr ? j2x_strip(call->target) : nullptr;
+        for (Node* a : call->args) args.push_back(cbj_value(a));   // (the runtime's helpers take const T&: the value)
+        Node* target = call->target != nullptr ? cbj_strip(call->target) : nullptr;
 
         if (s && name == "operator+" && target != nullptr &&
-            (s->owner == "JCat" || ir::is<ir::Concat>(target) || (target->type == j2x_string() && (!s->owner || s->owner == "JCat")))) {
+            (s->owner == "JCat" || ir::is<ir::Concat>(target) || (target->type == cbj_string() && (!s->owner || s->owner == "JCat")))) {
             ir::Concat concat;
             if (const auto* t = ir::get<ir::Concat>(target)) concat.parts = t->parts;
             else concat.parts.push_back(target);
             if (!args.empty()) {
-                Node* a = j2x_strip(args[0]);
-                if (const auto* u = j2x_unary_op(a, "&")) a = j2x_strip(u->x);
+                Node* a = cbj_strip(args[0]);
+                if (const auto* u = cbj_unary_op(a, "&")) a = cbj_strip(u->x);
                 concat.parts.push_back(a);
             }
-            return make(std::move(concat), j2x_string(), e);
+            return make(std::move(concat), cbj_string(), e);
         }
-        if (name == "operator[]" && call->target != nullptr && j2x_is_array(call->target->type) && !args.empty())
+        if (name == "operator[]" && call->target != nullptr && cbj_is_array(call->target->type) && !args.empty())
             return make(ir::Index{.arr = call->target, .index = args[0]}, e->type, e);
-        if (call->target == nullptr && !args.empty() && (name == "j2xToInt" || name == "j2xToLong"))
-            return make(ir::Cast{.x = args[0]}, name == "j2xToInt" ? ir::i32_type() : ir::prim_type(ir::Prim::I64), e);
-        if (call->target == nullptr && name == "j2xUshr" && args.size() >= 2) return make(ir::Binary{.op = ">>>", .left = args[0], .right = args[1]}, e->type, e);
+        if (call->target == nullptr && !args.empty() && (name == "cbjToInt" || name == "cbjToLong"))
+            return make(ir::Cast{.x = args[0]}, name == "cbjToInt" ? ir::i32_type() : ir::prim_type(ir::Prim::I64), e);
+        if (call->target == nullptr && name == "cbjUshr" && args.size() >= 2) return make(ir::Binary{.op = ">>>", .left = args[0], .right = args[1]}, e->type, e);
         if (call->target == nullptr && s) {
-            if (const auto it = j2x_math_names().find(name); it != j2x_math_names().end()) {
+            if (const auto it = cbj_math_names().find(name); it != cbj_math_names().end()) {
                 SymP method = ir::make_sym(ir::SymKind::Method, it->second, "java.lang.Math", true);
                 method->params = s->params;
                 method->ret = s->ret;
-                Node* type_name = ir::make(arena_, ir::TypeName{}, j2x_math());
+                Node* type_name = ir::make(arena_, ir::TypeName{}, cbj_math());
                 return make(ir::Call{.target = type_name, .sym = method, .args = args}, e->type, e);
             }
         }
-        if ((name == "println" || name == "print") && call->target != nullptr && call->target->type == j2x_printstream()) {
+        if ((name == "println" || name == "print") && call->target != nullptr && call->target->type == cbj_printstream()) {
             if (!args.empty()) {
-                Node* a = j2x_strip(args[0]);
-                if (const auto* u = j2x_unary_op(a, "&")) a = u->x;
+                Node* a = cbj_strip(args[0]);
+                if (const auto* u = cbj_unary_op(a, "&")) a = u->x;
                 args = {a};
             }
             SymP method = ir::make_sym(ir::SymKind::Method, name, "java.io.PrintStream", false);
@@ -407,7 +407,7 @@ private:
     }
 
     // ---- the sequencing temporaries
-    // `int j2xo1 = 0; ...; S((j2xo1 = a, j2xo2 = b, X))` -> `int j2xo1 = a; ...; S(X)`.
+    // `int cbj_o1 = 0; ...; S((cbj_o1 = a, cbj_o2 = b, X))` -> `int cbj_o1 = a; ...; S(X)`.
     struct Comma {
         Node* node = nullptr;
         Node** slot = nullptr;   // where it (with the parentheses round it) sits; null when it is the statement itself
@@ -420,7 +420,7 @@ private:
             find_comma(slot, p->x, found);   // (the slot that holds the parentheses)
             return;
         }
-        if (j2x_comma(node) != nullptr) {
+        if (cbj_comma(node) != nullptr) {
             found = Comma{node, slot};
             return;
         }
@@ -430,8 +430,8 @@ private:
     }
 
     static void flatten_commas(Node* e, std::vector<Node*>& out) {
-        e = j2x_strip(e);
-        if (const auto* b = j2x_comma(e)) {
+        e = cbj_strip(e);
+        if (const auto* b = cbj_comma(e)) {
             flatten_commas(b->left, out);
             flatten_commas(b->right, out);
         } else {
@@ -446,7 +446,7 @@ private:
             std::size_t j = i;
             while (j < out.size()) {
                 const auto* local = ir::get<ir::Local>(out[j]);
-                if (local == nullptr || !local->sym || !local->sym->name.starts_with("j2xo")) break;
+                if (local == nullptr || !local->sym || !local->sym->name.starts_with("cbj_o")) break;
                 temps[local->sym->name] = j;
                 ++j;
             }
@@ -461,14 +461,14 @@ private:
                     bool all = assigns.size() == temps.size();
                     for (Node* a : assigns) {
                         const auto* assign = ir::get<ir::Assign>(a);
-                        const auto* target = assign != nullptr && !assign->op ? ir::get<ir::Name>(j2x_strip(assign->target)) : nullptr;
+                        const auto* target = assign != nullptr && !assign->op ? ir::get<ir::Name>(cbj_strip(assign->target)) : nullptr;
                         all = all && target != nullptr && target->sym && temps.contains(target->sym->name);
                     }
                     if (all) {
                         std::vector<Node*> order;
                         for (Node* a : assigns) {
                             const auto* assign = ir::get<ir::Assign>(a);
-                            Node* local = out[temps.at(ir::get<ir::Name>(j2x_strip(assign->target))->sym->name)];
+                            Node* local = out[temps.at(ir::get<ir::Name>(cbj_strip(assign->target))->sym->name)];
                             ir::get<ir::Local>(local)->init = assign->value;
                             order.push_back(local);
                         }
@@ -492,7 +492,7 @@ private:
 }  // namespace
 
 void lift(Arena& arena, std::span<ir::Node* const> units) {
-    J2xLift pass(arena);
+    CbjLift pass(arena);
     for (const Node* u : units) {
         if (const auto* unit = ir::get<ir::Unit>(u)) pass.names(*unit);
     }
@@ -505,4 +505,4 @@ void bind(judge_native_jvm::Host& host) {
     host.lift_java_runtime = [](Arena& arena, std::span<ir::Node* const> units) { lift(arena, units); };
 }
 
-}  // namespace cb::translate::frontends::clang::j2x
+}  // namespace cb::translate::frontends::clang::java_library

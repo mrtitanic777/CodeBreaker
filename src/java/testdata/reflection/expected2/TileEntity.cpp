@@ -12,8 +12,8 @@ TileEntity* TileEntity_createByReflection(Class* c)
 
 
 void TileEntity::init() {
-	addMapping(j2xClassOf(typeid(TileEntityFurnace)), "Furnace");
-	addMapping(j2xClassOf(typeid(TileEntityChest)), "Chest");
+	addMapping(cbjClassOf(typeid(TileEntityFurnace)), "Furnace");
+	addMapping(cbjClassOf(typeid(TileEntityChest)), "Chest");
 }
 
 TileEntity* TileEntity::createAndLoadEntity(NBTTagCompound* var0) {

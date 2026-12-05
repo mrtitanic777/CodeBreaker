@@ -28,7 +28,7 @@ void put(const path& root, const std::string& rel, const std::string& content = 
 
 std::string get(const path& root, const std::string& rel) { return fs::read_text(root / path(rel)); }
 
-// The mangled forms RetroMCP made of Indev 20100213 array parameters (Fernflower's body keeps `varN`).
+// The mangled forms the original tool made of Indev 20100213 array parameters (Fernflower's body keeps `varN`).
 const char* kMangled =
     "class A {\n"
     "  void f(Block[] block;4, int x) { var4/* $VF was: block;4 */.foo(); }\n"
@@ -188,8 +188,8 @@ CB_TEST("java.jar.find_java", [] {
 });
 
 CB_TEST("java.jar.decompile_without_a_version_set_up", [] {
-    // no setup asked for, nothing in the workspace: no sides to decompile, so no source (the native preparation itself is proven against RetroMCP's
-    // workspaces of six versions, which need the network: work/retire-retromcp)
+    // no setup asked for, nothing in the workspace: no sides to decompile, so no source (the native preparation itself is proven against the original tool's
+    // workspaces of six versions, which need the network: the retirement check)
     fs::ScopedTempDir tmp("cb_jar_test");
     jar::DecompileOptions options;
     options.setup = false;

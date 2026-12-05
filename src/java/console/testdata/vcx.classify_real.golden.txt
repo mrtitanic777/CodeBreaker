@@ -15,7 +15,7 @@ Base|none: Game (misc)
 Mid|none: Game (misc)
 Entity|none: Entities\Base
 EntityPlayer|none: Entities\Player
-j2x_thing|none: Runtime
+cbj_thing|none: Runtime
 stdafx|none: Runtime
 Packet5Foo|none: Network\Packets
 ItemStack|none: Items & Inventory\Items
@@ -79,7 +79,7 @@ Base|empty: Game (misc)
 Mid|empty: Game (misc)
 Entity|empty: Entities\Base
 EntityPlayer|empty: Entities\Player
-j2x_thing|empty: Runtime
+cbj_thing|empty: Runtime
 stdafx|empty: Runtime
 Packet5Foo|empty: Network\Packets
 ItemStack|empty: Items & Inventory\Items
@@ -143,7 +143,7 @@ Base|chain: Game (misc)
 Mid|chain: Game (misc)
 Entity|chain: Entities\Base
 EntityPlayer|chain: Entities\Player
-j2x_thing|chain: Runtime
+cbj_thing|chain: Runtime
 stdafx|chain: Runtime
 Packet5Foo|chain: Network\Packets
 ItemStack|chain: Items & Inventory\Items
@@ -207,7 +207,7 @@ Base|cycle: Game (misc)
 Mid|cycle: Game (misc)
 Entity|cycle: Entities\Base
 EntityPlayer|cycle: Entities\Player
-j2x_thing|cycle: Runtime
+cbj_thing|cycle: Runtime
 stdafx|cycle: Runtime
 Packet5Foo|cycle: Network\Packets
 ItemStack|cycle: Items & Inventory\Items
@@ -271,7 +271,7 @@ Base|self: Game (misc)
 Mid|self: Game (misc)
 Entity|self: Entities\Base
 EntityPlayer|self: Entities\Player
-j2x_thing|self: Runtime
+cbj_thing|self: Runtime
 stdafx|self: Runtime
 Packet5Foo|self: Network\Packets
 ItemStack|self: Items & Inventory\Items
@@ -335,7 +335,7 @@ Base|emptyparent: Game (misc)
 Mid|emptyparent: Game (misc)
 Entity|emptyparent: Entities\Base
 EntityPlayer|emptyparent: Entities\Player
-j2x_thing|emptyparent: Runtime
+cbj_thing|emptyparent: Runtime
 stdafx|emptyparent: Runtime
 Packet5Foo|emptyparent: Network\Packets
 ItemStack|emptyparent: Items & Inventory\Items
@@ -399,7 +399,7 @@ Base|deep: Game (misc)
 Mid|deep: Game (misc)
 Entity|deep: Entities\Base
 EntityPlayer|deep: Entities\Player
-j2x_thing|deep: Runtime
+cbj_thing|deep: Runtime
 stdafx|deep: Runtime
 Packet5Foo|deep: Network\Packets
 ItemStack|deep: Items & Inventory\Items
@@ -463,7 +463,7 @@ Base|long: Game (misc)
 Mid|long: Game (misc)
 Entity|long: Entities\Base
 EntityPlayer|long: Entities\Player
-j2x_thing|long: Runtime
+cbj_thing|long: Runtime
 stdafx|long: Runtime
 Packet5Foo|long: Network\Packets
 ItemStack|long: Items & Inventory\Items

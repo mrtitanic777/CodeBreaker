@@ -105,7 +105,7 @@ std::vector<ToolDecl> declare() {
          {pos("out_dir", "directory of converted .cpp/.h"), opt("--cc", "compiler (default settings.json host_cxx, else g++)", "EXE"),
           opt("--std", "C++ standard", "STD", "c++03"), opt("--out", "worklist output path", "FILE")},
          {}},
-        {"bugfix-ledger", "catalog every FIXED BUG / J2X-BUGFIX marker of the converter's sources into BUGFIX_LEDGER.md", kJudge,
+        {"bugfix-ledger", "catalog every FIXED BUG / CBJ-BUGFIX marker of the converter's sources into BUGFIX_LEDGER.md", kJudge,
          {opt("--repo", "folder whose layers are scanned (default: the Java lane's folder)", "DIR"),
           opt("--out", "output path (default <state>/java/BUGFIX_LEDGER.md)", "FILE")},
          {}},
@@ -171,11 +171,11 @@ std::vector<ToolDecl> declare() {
          {pos("out_dir", "converted output folder, rewritten in place")}, {}},
         {"applet-ping", "neutralise the applet host ping in setLevel so the world is set unconditionally on console", kRewrite,
          {pos("out_dir", "converted output folder, rewritten in place")}, {}},
-        {"ui-mark", "tag every UI function with a greppable J2X-UI marker and an index", kRewrite,
+        {"ui-mark", "tag every UI function with a greppable CBJ-UI marker and an index", kRewrite,
          {pos("dir", "converted C++ tree to mark"), flag("--dry-run", "report what would be marked without editing"),
           opt("--extra", "comma-separated extra UI class names", "NAMES")},
          {}},
-        {"keybind-mark", "tag every hardcoded keyboard key press with a greppable J2X-KEYBIND marker and KEYBIND_INDEX.md", kRewrite,
+        {"keybind-mark", "tag every hardcoded keyboard key press with a greppable CBJ-KEYBIND marker and KEYBIND_INDEX.md", kRewrite,
          {pos("dir", "converted C++ tree to mark"), flag("--dry-run", "report what would be tagged without editing")}, {}},
         {"scan-project", "from one folder of a decompiled game, find its jar, sound resources, Java source and language file", kRewrite,
          {pos("folder", "the folder to scan")}, {}},
@@ -207,12 +207,12 @@ int debug_tool(const cli::Args& a) {
     if (off) {
         out_line(std::format("Emitted debug files with DEBUG_ENABLED=0 (opt-in off): {}", names));
     } else {
-        out_line(std::format("Emitted {} (master toggle DEBUG_ENABLED=1; J2X-DEBUG markers).", names));
+        out_line(std::format("Emitted {} (master toggle DEBUG_ENABLED=1; CBJ-DEBUG markers).", names));
     }
     const auto markers = debug::scan_debug_markers(dir);
     std::string tags;
     for (const auto& [tag, sites] : markers) tags += (tags.empty() ? "" : ", ") + tag;   // (the map is sorted)
-    out_line(std::format("  J2X-DEBUG marker tags present: {} ({})", markers.size(), tags.substr(0, 100)));
+    out_line(std::format("  CBJ-DEBUG marker tags present: {} ({})", markers.size(), tags.substr(0, 100)));
     return kOk;
 }
 

@@ -1,7 +1,7 @@
 // ControllerConfig.h -- CodeBreaker-emitted controller mapping (edit platform.config.json + re-emit).
 // The Input platform layer (Input.reference) reads these to map the 360 pad to the PC controls.
-#ifndef J2X_CONTROLLER_CONFIG_H
-#define J2X_CONTROLLER_CONFIG_H
+#ifndef CBJ_CONTROLLER_CONFIG_H
+#define CBJ_CONTROLLER_CONFIG_H
 
 // Stick layout: legacy_southpaw   (Default / Southpaw / Legacy / Legacy-Southpaw)
 #define CTRL_LAYOUT_LEGACY_SOUTHPAW 1
@@ -28,4 +28,4 @@
 #define CTRL_BIND_SPRINT       RSTICK_CLICK   // Sprint
 #define CTRL_BIND_GUI_CURSOR   LSTICK         // Virtual cursor in menus
 
-#endif // J2X_CONTROLLER_CONFIG_H
+#endif // CBJ_CONTROLLER_CONFIG_H

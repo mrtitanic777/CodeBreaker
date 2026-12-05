@@ -121,11 +121,11 @@ CB_TEST("java.run.choices_and_missing_tools", [] {
 
 CB_TEST("java.run.debug_tool", [] {
     fs::ScopedTempDir tmp("jrun");
-    const std::string markers = "  J2X-DEBUG marker tags present: 20 (assert, crash-hard, crash-impl, crash-soft, dbg, every, leak-free, "
+    const std::string markers = "  CBJ-DEBUG marker tags present: 20 (assert, crash-hard, crash-impl, crash-soft, dbg, every, leak-free, "
                                 "leak-free-impl, leak-impl, leak-n)\n";
     const Ran on = jrun({"debug", fs::to_text(tmp.path() / "dbg")});
     CB_CHECK_EQ(on.code, 0);
-    CB_CHECK_EQ(on.out, "Emitted Debug.h, Debug.cpp, DEBUG.md (master toggle DEBUG_ENABLED=1; J2X-DEBUG markers).\n" + markers);
+    CB_CHECK_EQ(on.out, "Emitted Debug.h, Debug.cpp, DEBUG.md (master toggle DEBUG_ENABLED=1; CBJ-DEBUG markers).\n" + markers);
     CB_CHECK(fs::read_text(tmp.path() / "dbg" / "Debug.h").find("#define DEBUG_ENABLED 1") != std::string::npos);
     const Ran off = jrun({"debug", fs::to_text(tmp.path() / "dbg_off"), "--off"});
     CB_CHECK_EQ(off.out, "Emitted debug files with DEBUG_ENABLED=0 (opt-in off): Debug.h, Debug.cpp, DEBUG.md\n" + markers);

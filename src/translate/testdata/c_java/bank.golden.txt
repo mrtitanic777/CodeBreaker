@@ -229,11 +229,11 @@ int64_t Bank_simulate(int32_t seed) {
 jstring* Bank_wordFreq(jstring* text) {
 	jobject* counts = jrt_HashMap_new_();
 	{
-		jarray* j2x_a1 = jrt_String_split_Str(text, jrt_lit(&lit_3, u" ", 1));
+		jarray* cbj_a1 = jrt_String_split_Str(text, jrt_lit(&lit_3, u" ", 1));
 		{
-			int32_t j2x_i2 = 0;
-			for (; j2x_i2 < JLEN(j2x_a1); j2x_i2++) {
-				jstring* w = JA(jstring*, j2x_a1, j2x_i2);
+			int32_t cbj_i2 = 0;
+			for (; cbj_i2 < JLEN(cbj_a1); cbj_i2++) {
+				jstring* w = JA(jstring*, cbj_a1, cbj_i2);
 				if (jrt_String_isEmpty_(w)) {
 					continue;
 				}
@@ -243,9 +243,9 @@ jstring* Bank_wordFreq(jstring* text) {
 	}
 	jrt_StringBuilder* sb = jrt_StringBuilder_new_();
 	{
-		jobject* j2x_it3 = jrt_Set_iterator_(jrt_Map_entrySet_(counts));
-		for (; jrt_Iterator_hasNext_(j2x_it3); ) {
-			jobject* e = jrt_Iterator_next_(j2x_it3);
+		jobject* cbj_it3 = jrt_Set_iterator_(jrt_Map_entrySet_(counts));
+		for (; jrt_Iterator_hasNext_(cbj_it3); ) {
+			jobject* e = jrt_Iterator_next_(cbj_it3);
 			jrt_StringBuilder* jrt_o1 = NULL;
 			jobject* jrt_o2 = NULL;
 			jrt_StringBuilder_append_C((jrt_o1 = jrt_StringBuilder_append_C(jrt_StringBuilder_append_Str(sb, (jstring*)jrt_cast((jobject*)jrt_MapEntry_getKey_(e), &jrt_String_class)), u'='), jrt_o2 = jrt_MapEntry_getValue_(e), jrt_StringBuilder_append_O(jrt_o1, jrt_o2)), u' ');
@@ -280,9 +280,9 @@ int32_t Bank_hashOrder(int32_t n) {
 	}
 	int32_t h = 0;
 	{
-		jobject* j2x_it4 = jrt_Set_iterator_(jrt_Map_keySet_(m));
-		for (; jrt_Iterator_hasNext_(j2x_it4); ) {
-			jstring* k = (jstring*)jrt_cast((jobject*)jrt_Iterator_next_(j2x_it4), &jrt_String_class);
+		jobject* cbj_it4 = jrt_Set_iterator_(jrt_Map_keySet_(m));
+		for (; jrt_Iterator_hasNext_(cbj_it4); ) {
+			jstring* k = (jstring*)jrt_cast((jobject*)jrt_Iterator_next_(cbj_it4), &jrt_String_class);
 			h = h * 31 + jrt_String_hashCode_(k);
 		}
 	}

@@ -79,11 +79,11 @@ CB_TEST("java.minecraft.platform_coverage.type_usage_count", [] {
 
 CB_TEST("java.minecraft.platform_coverage.scan_stub_markers", [] {
     fs::ScopedTempDir dir("cb-cov");
-    fs::write_text(dir.path() / "B.h", "int x;\nvoid f() {} // J2X-STUB[net-socket]: no-op placeholder  \n");
+    fs::write_text(dir.path() / "B.h", "int x;\nvoid f() {} // CBJ-STUB[net-socket]: no-op placeholder  \n");
     fs::write_text(dir.path() / "A.cpp",
-                   "// J2X-STUB[video-1]: first\n// J2X-STUB[net-socket]: second\n// J2X-STUB[BAD TAG]: x\n"
-                   "J2X-STUB[a]  :   spaced note\n// J2X-STUB[x] no colon\n");
-    fs::write_text(dir.path() / "notes.txt", "// J2X-STUB[ignored]: not a source file");
+                   "// CBJ-STUB[video-1]: first\n// CBJ-STUB[net-socket]: second\n// CBJ-STUB[BAD TAG]: x\n"
+                   "CBJ-STUB[a]  :   spaced note\n// CBJ-STUB[x] no colon\n");
+    fs::write_text(dir.path() / "notes.txt", "// CBJ-STUB[ignored]: not a source file");
     const pc::StubMarkers m = pc::scan_stub_markers(dir.path());
     // tags in the order met (A.cpp before B.h), sites in order
     CB_CHECK_EQ(m.size(), std::size_t{3});
@@ -104,7 +104,7 @@ CB_TEST("java.minecraft.platform_coverage.scan_stub_markers", [] {
 
 CB_TEST("java.minecraft.platform_coverage.stub_marker_notes_are_clipped_to_100_bytes", [] {
     fs::ScopedTempDir dir("cb-cov");
-    fs::write_text(dir.path() / "A.h", "// J2X-STUB[long]: " + std::string(150, 'x') + "\n");
+    fs::write_text(dir.path() / "A.h", "// CBJ-STUB[long]: " + std::string(150, 'x') + "\n");
     const pc::StubMarkers m = pc::scan_stub_markers(dir.path());
     CB_CHECK_EQ(m.at("long")[0].note.size(), std::size_t{100});
 });
@@ -189,7 +189,7 @@ CB_TEST("java.minecraft.platform_coverage.no_reference_marks_nothing_reusable", 
 
 CB_TEST("java.minecraft.platform_coverage.report_sections", [] {
     CovTree t;
-    fs::write_text(t.out / "Stubby.h", "void f() {} // J2X-STUB[video-x]: placeholder\n");
+    fs::write_text(t.out / "Stubby.h", "void f() {} // CBJ-STUB[video-x]: placeholder\n");
     const auto results = pc::analyze(t.out, t.ref, cov_runtime_files());
     const std::string md = pc::render_report(results, t.ref, pc::scan_stub_markers(t.out));
     CB_CHECK(md.starts_with("# PLATFORM_COVERAGE.md -- platform-layer coverage & decisions\n"));
@@ -204,7 +204,7 @@ CB_TEST("java.minecraft.platform_coverage.report_sections", [] {
     CB_CHECK(cov_test_has(md, "**Reference implementation:** `GL11.reference.*`, `Shaders.reference.*`"));
     CB_CHECK(cov_test_has(md, "- ⚠️ HALF-PIXEL OFFSET"));
     CB_CHECK(cov_test_has(md, "### Platform types referenced"));
-    CB_CHECK(cov_test_has(md, "## J2X-STUB markers -- the explicit placeholder surface (1)"));
+    CB_CHECK(cov_test_has(md, "## CBJ-STUB markers -- the explicit placeholder surface (1)"));
     CB_CHECK(cov_test_has(md, "| `video-x` | 1 | `Stubby.h:1` -- placeholder |"));
     // no SDK was scanned
     CB_CHECK(cov_test_has(md, "> No SDK was scanned, so requirements could not be auto-detected."));
@@ -222,7 +222,7 @@ CB_TEST("java.minecraft.platform_coverage.report_without_a_reference_says_so", [
     const auto results = pc::analyze(t.out, std::nullopt, {"GL11.h"});
     const std::string md = pc::render_report(results, std::nullopt, {});
     CB_CHECK(cov_test_has(md, "> NOTE: the Alpha reference layer was not found, so nothing could be marked REUSABLE."));
-    CB_CHECK(!cov_test_has(md, "J2X-STUB markers"));
+    CB_CHECK(!cov_test_has(md, "CBJ-STUB markers"));
     const std::string md2 = pc::render_report(results, t.dir.path() / "no_such_reference", {});
     CB_CHECK(cov_test_has(md2, "> NOTE: the Alpha reference layer was not found"));
 });

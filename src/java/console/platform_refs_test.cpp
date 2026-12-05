@@ -126,16 +126,16 @@ CB_TEST("java.platform_refs.entry_points_name_the_detected_class", [] {
     CB_CHECK(refs_has(x360, "RubyDung::main(args);"));
     CB_CHECK(refs_has(x360, "#include \"RubyDung.h\""));
     CB_CHECK(refs_has(x360, "(Detected main class: RubyDung."));
-    CB_CHECK(refs_has(x360, "j2x_initAll();"));
+    CB_CHECK(refs_has(x360, "cbj_initAll();"));
     CB_CHECK(refs_has(x360, "Display::create();"));
-    CB_CHECK(refs_has(x360, "DbgPrintF(\"[J2X] static init done; calling game main\\n\");"));   // a C escape, not a newline
+    CB_CHECK(refs_has(x360, "DbgPrintF(\"[CodeBreaker] static init done; calling game main\\n\");"));   // a C escape, not a newline
     CB_CHECK(!refs_has(x360, "Minecraft"));   // no game hardcoding
     CB_CHECK(!refs_has(x360, "@MAIN@"));
 
     const std::string pc = pr::generate_pc_entry_point("Game");
     CB_CHECK(refs_has(pc, "Game::main(args);"));
     CB_CHECK(refs_has(pc, "#include \"Game.h\""));
-    CB_CHECK(refs_has(pc, "j2xThreadsWait();"));
+    CB_CHECK(refs_has(pc, "cbjThreadsWait();"));
     CB_CHECK(refs_has(pc, "SDL_SetMainReady();"));
     CB_CHECK(!refs_has(pc, "@MAIN@"));
 });
@@ -164,7 +164,7 @@ CB_TEST("java.platform_refs.runnable_entry_constructs_with_default_arguments", [
     CB_CHECK(refs_has(pc, "Minecraft* _game = new Minecraft(new Canvas(), NULL, SCREEN_WIDTH, SCREEN_HEIGHT, false, 0, 0, NULL);"));
     CB_CHECK(refs_has(pc, "#include \"Canvas.h\""));
     CB_CHECK(!refs_has(pc, "@CANVAS@"));
-    CB_CHECK(refs_has(pc, "_game->run();") && refs_has(pc, "j2xThreadsWait();") && refs_has(pc, "SDL_SetMainReady();"));
+    CB_CHECK(refs_has(pc, "_game->run();") && refs_has(pc, "cbjThreadsWait();") && refs_has(pc, "SDL_SetMainReady();"));
     CB_CHECK(refs_has(pc, "#define SCREEN_WIDTH 854"));
     CB_CHECK(!refs_has(pc, "HeapTrack") && !refs_has(pc, "Display::create") && !refs_has(pc, "@NAME@"));
     CB_CHECK(!refs_has(pc, "@SESSION@") && !refs_has(pc, "_game->session"));   // no session field: nothing
@@ -412,10 +412,10 @@ CB_TEST("java.platform_refs.the_pc_direct3d9_layer_is_the_shared_renderer", [] {
     // the renderer is the Xbox 360's own file, word for word below the banner
     const std::string gl = fs::read_text(out.path() / "GL11.cpp");
     CB_CHECK(refs_has(refs_lf(out.path() / "GL11.cpp"), refs_lf(refs_real_reference() / "GL11.reference.cpp")));
-    CB_CHECK(refs_has(fs::read_text(out.path() / "GL11.h"), "namespace GL11 = j2xgl;"));
-    CB_CHECK(refs_has(fs::read_text(out.path() / "GLU.h"), "namespace GLU = j2xgl;"));
-    CB_CHECK(refs_has(fs::read_text(out.path() / "GL13.h"), "j2xgl::glActiveTexture"));
-    CB_CHECK(refs_has(fs::read_text(out.path() / "ARBMultitexture.h"), "j2xgl::glActiveTexture"));
+    CB_CHECK(refs_has(fs::read_text(out.path() / "GL11.h"), "namespace GL11 = cbj_gl;"));
+    CB_CHECK(refs_has(fs::read_text(out.path() / "GLU.h"), "namespace GLU = cbj_gl;"));
+    CB_CHECK(refs_has(fs::read_text(out.path() / "GL13.h"), "cbj_gl::glActiveTexture"));
+    CB_CHECK(refs_has(fs::read_text(out.path() / "ARBMultitexture.h"), "cbj_gl::glActiveTexture"));
     // the backend is the Xbox 360's Direct3D 9 one, the GL core knows no API
     CB_CHECK(refs_has(refs_lf(out.path() / "GpuD3D9.cpp"), refs_lf(refs_real_reference() / "GpuD3D9.reference.cpp")));
     CB_CHECK(!refs_has(gl, "IDirect3D") && !refs_has(gl, "D3DRS_") && refs_has(gl, "gpu::draw("));
@@ -423,8 +423,8 @@ CB_TEST("java.platform_refs.the_pc_direct3d9_layer_is_the_shared_renderer", [] {
     CB_CHECK(!stdfs::exists(out.path() / "GL13.cpp") && stdfs::exists(out.path() / "GLU.cpp"));   // (GL13 is header-only here)
     // the window and device are the PC's Direct3D 9 Display; Direct3D and the D3DX stand-in come with it
     CB_CHECK(refs_has(fs::read_text(out.path() / "Display.cpp"), "Direct3DCreate9"));
-    CB_CHECK(refs_has(fs::read_text(out.path() / "Common.h"), "#include \"J2xD3DX9.h\""));
-    CB_CHECK(refs_has(fs::read_text(out.path() / "J2xD3DX9.h"), "D3DCompile"));
+    CB_CHECK(refs_has(fs::read_text(out.path() / "Common.h"), "#include \"CbjD3DX9.h\""));
+    CB_CHECK(refs_has(fs::read_text(out.path() / "CbjD3DX9.h"), "D3DCompile"));
     // the PC's other platform files stand; nothing of the 360's beyond the renderer comes along
     CB_CHECK(refs_has(fs::read_text(out.path() / "Input.h"), "config/java/platform/pc/reference/Input.reference.h"));
     CB_CHECK(!stdfs::exists(out.path() / "Textures.h") && !stdfs::exists(out.path() / "Shaders.h") && !stdfs::exists(out.path() / "XactAudio.h"));
@@ -452,8 +452,8 @@ CB_TEST("java.platform_refs.the_pc_direct3d11_layer_is_the_shared_renderer_on_it
     CB_CHECK(refs_has(fs::read_text(out.path() / "Display.cpp"), "D3D_DRIVER_TYPE_WARP"));
     CB_CHECK(stdfs::exists(out.path() / "Gpu.h") && stdfs::exists(out.path() / "GpuShaders.h"));
     // nothing of Direct3D 9: no backend, no D3DX stand-in, the PC's own Common.h (with the layer's diagnostics)
-    CB_CHECK(!stdfs::exists(out.path() / "GpuD3D9.cpp") && !stdfs::exists(out.path() / "J2xD3DX9.h"));
-    CB_CHECK(refs_has(fs::read_text(out.path() / "Common.h"), "#define J2X_UNHANDLED"));
+    CB_CHECK(!stdfs::exists(out.path() / "GpuD3D9.cpp") && !stdfs::exists(out.path() / "CbjD3DX9.h"));
+    CB_CHECK(refs_has(fs::read_text(out.path() / "Common.h"), "#define CBJ_UNHANDLED"));
     CB_CHECK(!refs_has(fs::read_text(out.path() / "Common.h"), "d3d9"));
     for (const char* f : {"GL11.cpp", "GLU.cpp", "Display.cpp", "GpuD3D11.cpp", "GL11.h"})
         CB_CHECK(!refs_has(fs::read_text(out.path() / f), "<GL/gl.h>") && !refs_has(fs::read_text(out.path() / f), "d3d9.h"));
@@ -484,8 +484,8 @@ CB_TEST("java.platform_refs.the_pc_direct3d10_and_12_layers_are_the_shared_rende
         // no other API's backend, no D3DX stand-in, the PC's own Common.h
         for (const char* other : {"GpuD3D9.cpp", "GpuD3D10.cpp", "GpuD3D11.cpp", "GpuD3D12.cpp"})
             CB_CHECK(std::string(other) == api.backend || !stdfs::exists(out.path() / other));
-        CB_CHECK(!stdfs::exists(out.path() / "J2xD3DX9.h"));
-        CB_CHECK(refs_has(fs::read_text(out.path() / "Common.h"), "#define J2X_UNHANDLED"));
+        CB_CHECK(!stdfs::exists(out.path() / "CbjD3DX9.h"));
+        CB_CHECK(refs_has(fs::read_text(out.path() / "Common.h"), "#define CBJ_UNHANDLED"));
         for (const char* f : {"GL11.cpp", "GLU.cpp", "Display.cpp", "GL11.h"})
             CB_CHECK(!refs_has(fs::read_text(out.path() / f), "<GL/gl.h>") && !refs_has(fs::read_text(out.path() / f), "d3d9.h"));
     }

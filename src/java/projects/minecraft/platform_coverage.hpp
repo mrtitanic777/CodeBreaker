@@ -51,9 +51,9 @@ std::span<const Subsystem> subsystems();
 
 // ---- the placeholder surface ----------------------------------------------------------------------------------------
 //
-// Every no-op/placeholder in the emitted stubs AND the hand-written references carries a `// J2X-STUB[tag]: ...` marker.
+// Every no-op/placeholder in the emitted stubs AND the hand-written references carries a `// CBJ-STUB[tag]: ...` marker.
 // Scanning for it enumerates the ENTIRE placeholder surface, so a no-op that turns out to be load-bearing (the
-// glPolygonOffset z-fight class) is never left silently undone -- `grep -rn J2X-STUB` is the audit list; the report
+// glPolygonOffset z-fight class) is never left silently undone -- `grep -rn CBJ-STUB` is the audit list; the report
 // folds it in by tag.
 
 struct StubSite {
@@ -65,7 +65,7 @@ struct StubSite {
 // Tag -> its sites, tags in the order they were first met (files by name, lines in order).
 using StubMarkers = OrderedMap<std::string, std::vector<StubSite>>;
 
-// Every J2X-STUB marker in the *.cpp and *.h files directly in `output_dir`.
+// Every CBJ-STUB marker in the *.cpp and *.h files directly in `output_dir`.
 StubMarkers scan_stub_markers(const std::filesystem::path& output_dir);
 
 // ---- what a header provides, and what the game uses --------------------------------------------------------------------
@@ -114,7 +114,7 @@ std::vector<Coverage> analyze(const std::filesystem::path& output_dir,
                               const std::optional<std::filesystem::path>& reference_dir = std::nullopt,
                               const std::set<std::string>& runtime_files = {});
 
-// The `## J2X-STUB markers` section of the report (empty when there are none), as report lines.
+// The `## CBJ-STUB markers` section of the report (empty when there are none), as report lines.
 std::vector<std::string> render_stub_markers(const StubMarkers& markers);
 
 // The PLATFORM_COVERAGE.md text. `sdk_caps` is what xdk_scan found in the installed SDK (requirements and

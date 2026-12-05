@@ -187,14 +187,14 @@ CB_TEST("translate.javajudge.the_harness", [] {
     CB_CHECK_EQ(h.cases.find("1.0")->method, std::string("Calc.Inner.up"));
     CB_CHECK_EQ(h.cases.find("1.0")->result_type, std::string("String"));
     // the source: the package, the class, the helpers, one try per case in the format of the result's type
-    CB_CHECK(h.source.starts_with("package p;\npublic class J2XProbe {\n"));
+    CB_CHECK(h.source.starts_with("package p;\npublic class CBJProbe {\n"));
     CB_CHECK(h.source.find("static String fs(String v)") != std::string::npos);
     CB_CHECK(h.source.find("  public static void main(String[] a) {\n") != std::string::npos);
     CB_CHECK(h.source.find("    try { out(\"0.0\", fi(Calc.add(1, 1))); } catch (Throwable t) { out(\"0.0\", \"throw\"); }\n") != std::string::npos);
     CB_CHECK(h.source.find("    try { out(\"1.1\", fs(Calc.Inner.up(\"2\"))); } catch (Throwable t) { out(\"1.1\", \"throw\"); }\n") != std::string::npos);
     CB_CHECK(h.source.ends_with("  }\n}\n"));
     // the default package has no package line
-    CB_CHECK(jj::harness(methods, "", fake_inputs()).source.starts_with("public class J2XProbe {\n"));
+    CB_CHECK(jj::harness(methods, "", fake_inputs()).source.starts_with("public class CBJProbe {\n"));
     // no methods: a harness with a main that does nothing
     const jj::Harness none = jj::harness({}, "", fake_inputs());
     CB_CHECK(none.cases.empty());
@@ -292,7 +292,7 @@ stdfs::path on_path(const std::string& program) { return cb::tools::on_path(prog
 // The program the made-up translation "is": a batch file that prints what the Java program would, as told by JRT_MAIN.
 stdfs::path translation(const stdfs::path& dir, const std::string& harness_lines, const std::string& main_line) {
     const stdfs::path bat = dir / "program.bat";
-    cb::fs::write_text(bat, "@echo off\r\nif \"%JRT_MAIN%\"==\"J2XProbe\" goto probe\r\necho " + main_line + "\r\ngoto end\r\n:probe\r\n" + harness_lines + ":end\r\n");
+    cb::fs::write_text(bat, "@echo off\r\nif \"%JRT_MAIN%\"==\"CBJProbe\" goto probe\r\necho " + main_line + "\r\ngoto end\r\n:probe\r\n" + harness_lines + ":end\r\n");
     return bat;
 }
 

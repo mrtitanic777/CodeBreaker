@@ -1,5 +1,5 @@
 ^(Debug|HeapTrack|ThreadPool|Stack)$	Debug
-^(JavaRT|JavaString|JArray|JList|JObject|JMap|JSet|JCat|Runnable|Iterator|Class|Runtime|j2x_\w*|stdafx|Common|ReflectionFactory)$	Runtime
+^(JavaRT|JavaString|JArray|JList|JObject|JMap|JSet|JCat|Runnable|Iterator|Class|Runtime|cbj_\w*|stdafx|Common|ReflectionFactory)$	Runtime
 ^(Kernel|KernelConfig|ControllerConfig|SDKConfig)$	Platform\Config
 ^(Save360|ContentStorage|STFS\w*)$	Platform\Storage (STFS)
 ^(GL\d*|GLU|GLContext|GLAllocation|ARB\w+|NV\w+|BufferUtils|Display|DisplayMode|Sys|Project|Frustrum)$	Platform\Video (GL->D3D9)

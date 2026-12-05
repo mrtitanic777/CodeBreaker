@@ -164,7 +164,7 @@ public:
 
 private:
     bool has(Form f) const { return forms_.contains(f); }
-    std::string fresh(std::string_view stem) { return std::format("j2x_{}{}", stem, ++n_); }
+    std::string fresh(std::string_view stem) { return std::format("cbj_{}{}", stem, ++n_); }
     SymP local(std::string_view stem, TypeP type) {
         return ir::make_sym(ir::SymKind::Local, fresh(stem), owner_, false, std::move(type));
     }

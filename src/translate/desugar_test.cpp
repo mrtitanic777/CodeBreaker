@@ -106,19 +106,19 @@ CB_TEST("translate.desugar.foreach_over_an_array", [] {
     Node* method = nullptr;
     Node* unit = b.method_in_unit({b.decl(sum, b.lit(0)), loop, b.ret(b.name(sum))}, &method);
     CB_CHECK_EQ(lower(b, unit), std::size_t(1));
-    // { int sum = 0; { int[] j2x_a1 = xs; for (int j2x_i2 = 0; j2x_i2 < j2x_a1.length; j2x_i2++) { int x = j2x_a1[j2x_i2]; sum += x; } } return sum; }
+    // { int sum = 0; { int[] cbj_a1 = xs; for (int cbj_i2 = 0; cbj_i2 < cbj_a1.length; cbj_i2++) { int x = cbj_a1[cbj_i2]; sum += x; } } return sum; }
     const std::vector<Node*> body = body_of(method);
     CB_CHECK_EQ(body.size(), std::size_t(3));
     const auto* pair = as<ir::Block>(body[1]);
     CB_CHECK(pair != nullptr && pair->stmts.size() == 2);
     const auto* copy = as<ir::Local>(pair->stmts[0]);
     CB_CHECK(copy != nullptr);
-    CB_CHECK_EQ(copy->sym->name, std::string("j2x_a1"));
+    CB_CHECK_EQ(copy->sym->name, std::string("cbj_a1"));
     CB_CHECK(copy->type == ints);
     CB_CHECK(as<ir::Name>(copy->init)->sym == xs);   // the array is evaluated once, into the temporary
     const auto* f = as<ir::For>(pair->stmts[1]);
     CB_CHECK(f != nullptr);
-    CB_CHECK_EQ(as<ir::Local>(f->init.at(0))->sym->name, std::string("j2x_i2"));
+    CB_CHECK_EQ(as<ir::Local>(f->init.at(0))->sym->name, std::string("cbj_i2"));
     CB_CHECK_EQ(as<ir::Binary>(f->cond)->op, std::string("<"));
     CB_CHECK(as<ir::Length>(as<ir::Binary>(f->cond)->right) != nullptr);
     CB_CHECK(f->cond->type == ir::bool_type());
@@ -130,7 +130,7 @@ CB_TEST("translate.desugar.foreach_over_an_array", [] {
     CB_CHECK(element->sym == x);   // the loop's own variable keeps its symbol
     const auto* at = as<ir::Index>(element->init);
     CB_CHECK(at != nullptr && element->init->type == ir::i32_type());
-    CB_CHECK_EQ(as<ir::Name>(std::get<Node*>(at->index))->sym->name, std::string("j2x_i2"));
+    CB_CHECK_EQ(as<ir::Name>(std::get<Node*>(at->index))->sym->name, std::string("cbj_i2"));
     CB_CHECK_EQ(count_kind(unit, "ForEach"), std::size_t(0));
     // nothing left to lower
     CB_CHECK_EQ(lower(b, unit), std::size_t(0));
@@ -149,7 +149,7 @@ CB_TEST("translate.desugar.foreach_over_an_iterable", [] {
         const auto* f = as<ir::For>(body[0]);   // no set-up: the loop stands alone
         CB_CHECK(f != nullptr);
         const auto* it = as<ir::Local>(f->init.at(0));
-        CB_CHECK_EQ(it->sym->name, std::string("j2x_it1"));
+        CB_CHECK_EQ(it->sym->name, std::string("cbj_it1"));
         CB_CHECK_EQ(ir::to_text(*it->type), std::string("java.util.Iterator<") + ir::to_text(**element_type) + ">");
         const auto* start = as<ir::Call>(it->init);
         CB_CHECK_EQ(start->sym->name, std::string("iterator"));
@@ -221,13 +221,13 @@ CB_TEST("translate.desugar.switch_expression_as_a_value", [] {
     Node* method = nullptr;
     Node* unit = b.method_in_unit({b.decl(r, sw)}, &method);
     CB_CHECK_EQ(lower(b, unit), std::size_t(1));
-    // int r; j2x_sw1: switch (k) { case 1: { r = 10; break j2x_sw1; } default: { r = 20; break j2x_sw1; } }
+    // int r; cbj_sw1: switch (k) { case 1: { r = 10; break cbj_sw1; } default: { r = 20; break cbj_sw1; } }
     const std::vector<Node*> body = body_of(method);
     CB_CHECK_EQ(body.size(), std::size_t(2));
     CB_CHECK(as<ir::Local>(body[0])->init == nullptr);
     CB_CHECK(as<ir::Local>(body[0])->sym == r);
     const auto* lab = as<ir::Labeled>(body[1]);
-    CB_CHECK(lab != nullptr && lab->label == "j2x_sw1");
+    CB_CHECK(lab != nullptr && lab->label == "cbj_sw1");
     const auto* st = as<ir::Switch>(std::get<Node*>(lab->body));
     CB_CHECK(st != nullptr && st->cases.size() == 2);
     const auto* first = as<ir::Case>(st->cases[0]);
@@ -237,7 +237,7 @@ CB_TEST("translate.desugar.switch_expression_as_a_value", [] {
     const auto* assign = as<ir::Assign>(as<ir::ExprStmt>(arm->stmts[0])->expr);
     CB_CHECK(assign != nullptr && !assign->op && as<ir::Name>(assign->target)->sym == r);
     CB_CHECK_EQ(std::get<std::int64_t>(as<ir::Lit>(assign->value)->value), std::int64_t(10));
-    CB_CHECK(as<ir::Break>(arm->stmts[1])->label == "j2x_sw1");
+    CB_CHECK(as<ir::Break>(arm->stmts[1])->label == "cbj_sw1");
     CB_CHECK(as<ir::Case>(st->cases[1])->is_default);
     CB_CHECK_EQ(count_kind(unit, "SwitchExpr"), std::size_t(0));
     CB_CHECK_EQ(count_kind(unit, "Yield"), std::size_t(0));
@@ -262,7 +262,7 @@ CB_TEST("translate.desugar.switch_expression_returned_and_assigned", [] {
     const auto* wrap = as<ir::Block>(body[2]);
     CB_CHECK(wrap != nullptr && wrap->stmts.size() == 3);
     const auto* tmp = as<ir::Local>(wrap->stmts[0]);
-    CB_CHECK(tmp->sym->name.starts_with("j2x_sw"));
+    CB_CHECK(tmp->sym->name.starts_with("cbj_sw"));
     CB_CHECK(as<ir::Labeled>(wrap->stmts[1]) != nullptr);
     CB_CHECK(as<ir::Name>(as<ir::Return>(wrap->stmts[2])->expr)->sym == tmp->sym);
 });
@@ -285,7 +285,7 @@ CB_TEST("translate.desugar.switch_expression_inside_an_expression", [] {
         CB_CHECK(as<ir::ExprStmt>(wrap->stmts[2]) != nullptr);
         CB_CHECK_EQ(count_kind(body[0], "SwitchExpr"), std::size_t(0));
         const auto* arg = as<ir::Name>(as<ir::Call>(as<ir::ExprStmt>(wrap->stmts[2])->expr)->args.at(0));
-        CB_CHECK(arg != nullptr && arg->sym->name.starts_with("j2x_sw"));
+        CB_CHECK(arg != nullptr && arg->sym->name.starts_with("cbj_sw"));
     }
     // another call among the operands: the order of effects would change, so it is left for the back end to decline
     {
@@ -317,14 +317,14 @@ CB_TEST("translate.desugar.switch_on_a_string", [] {
         CB_CHECK_EQ(lower(b, unit), std::size_t(1));
         const std::vector<Node*> body = body_of(method);
         CB_CHECK_EQ(body.size(), std::size_t(2));
-        // { String j2x_s2 = s; j2x_sw1: { if (j2x_s2.equals("a")) {...} else if (j2x_s2.equals("b") || j2x_s2.equals("c")) {...} else {...} } }
+        // { String cbj_s2 = s; cbj_sw1: { if (cbj_s2.equals("a")) {...} else if (cbj_s2.equals("b") || cbj_s2.equals("c")) {...} else {...} } }
         const auto* wrap = as<ir::Block>(body[1]);
         CB_CHECK(wrap != nullptr && wrap->stmts.size() == 2);
         const auto* sel = as<ir::Local>(wrap->stmts[0]);
-        CB_CHECK_EQ(sel->sym->name, std::string("j2x_s2"));   // (the label is numbered first)
+        CB_CHECK_EQ(sel->sym->name, std::string("cbj_s2"));   // (the label is numbered first)
         CB_CHECK(as<ir::Name>(sel->init)->sym == s);
         const auto* lab = as<ir::Labeled>(wrap->stmts[1]);
-        CB_CHECK(lab != nullptr && lab->label == "j2x_sw1");
+        CB_CHECK(lab != nullptr && lab->label == "cbj_sw1");
         const auto* chain = as<ir::Block>(std::get<Node*>(lab->body));
         const auto* first = as<ir::If>(chain->stmts.at(0));
         CB_CHECK(first != nullptr);
@@ -337,7 +337,7 @@ CB_TEST("translate.desugar.switch_on_a_string", [] {
         // the breaks leaving the switch name its label
         bool labelled = false;
         for (Node* x : ir::walk(body[1])) {
-            if (const auto* br = ir::get<ir::Break>(x)) labelled = br->label == "j2x_sw1";
+            if (const auto* br = ir::get<ir::Break>(x)) labelled = br->label == "cbj_sw1";
         }
         CB_CHECK(labelled);
         CB_CHECK_EQ(count_kind(body[1], "Switch"), std::size_t(0));

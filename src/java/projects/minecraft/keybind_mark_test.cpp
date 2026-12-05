@@ -25,7 +25,7 @@ const char* kMinecraft =
     "\tif (Keyboard::getEventKey() == Keyboard::KEY_F1) { toggleHud(); }   \n"
     "\tif (Keyboard::isKeyDown(Keyboard::KEY_F3) && Keyboard::isKeyDown(Keyboard::KEY_S)) { reload(); }\n"
     "\tif (Keyboard::getEventKey() == Keyboard::KEY_F12) { }\n"
-    "\tif (Keyboard::getEventKey()==Keyboard::KEY_1) { slot(0); } // J2X-KEYBIND[KEY_1=hotbar slot 1 | already]\n"
+    "\tif (Keyboard::getEventKey()==Keyboard::KEY_1) { slot(0); } // CBJ-KEYBIND[KEY_1=hotbar slot 1 | already]\n"
     "\tif (Keyboard::getEventKey() == KEY_F2) { }\n"       // not a Keyboard:: site
     "}\n";
 
@@ -104,18 +104,18 @@ CB_TEST("java.minecraft.keybind_mark.mark_and_index", [] {
     // lines and the header are as they were
     const std::string want_mc =
         "void Minecraft::runTick() {\n"
-        "\tif (Keyboard::getEventKey() == Keyboard::KEY_F1) { toggleHud(); }   // J2X-KEYBIND[KEY_F1=hide GUI / HUD" + std::string(kTail) + "\n"
-        "\tif (Keyboard::isKeyDown(Keyboard::KEY_F3) && Keyboard::isKeyDown(Keyboard::KEY_S)) { reload(); }   // J2X-KEYBIND["
+        "\tif (Keyboard::getEventKey() == Keyboard::KEY_F1) { toggleHud(); }   // CBJ-KEYBIND[KEY_F1=hide GUI / HUD" + std::string(kTail) + "\n"
+        "\tif (Keyboard::isKeyDown(Keyboard::KEY_F3) && Keyboard::isKeyDown(Keyboard::KEY_S)) { reload(); }   // CBJ-KEYBIND["
         "KEY_F3=toggle debug overlay (F3 panel) KEY_S=reload chunks (with F3 held)" + std::string(kTail) + "\n"
-        "\tif (Keyboard::getEventKey() == Keyboard::KEY_F12) { }   // J2X-KEYBIND[KEY_F12=(unknown action -- inspect the branch)" + std::string(kTail) + "\n"
-        "\tif (Keyboard::getEventKey()==Keyboard::KEY_1) { slot(0); } // J2X-KEYBIND[KEY_1=hotbar slot 1 | already]\n"
+        "\tif (Keyboard::getEventKey() == Keyboard::KEY_F12) { }   // CBJ-KEYBIND[KEY_F12=(unknown action -- inspect the branch)" + std::string(kTail) + "\n"
+        "\tif (Keyboard::getEventKey()==Keyboard::KEY_1) { slot(0); } // CBJ-KEYBIND[KEY_1=hotbar slot 1 | already]\n"
         "\tif (Keyboard::getEventKey() == KEY_F2) { }\n"
         "}\n";
     CB_CHECK_EQ(fs::read_text(src / "Minecraft.cpp"), want_mc);
     CB_CHECK_EQ(fs::read_text(src / "gui" / "GuiScreen.cpp"),
                 std::string("void GuiScreen::keyTyped(char c, int k) {\n"
                             "\tif (k == Keyboard::KEY_ESCAPE) { }\n"
-                            "\tif (Keyboard::isKeyDown( Keyboard::KEY_F5 )) { thirdPerson(); }   // J2X-KEYBIND[KEY_F5=toggle third-person view") +
+                            "\tif (Keyboard::isKeyDown( Keyboard::KEY_F5 )) { thirdPerson(); }   // CBJ-KEYBIND[KEY_F5=toggle third-person view") +
                     kTail + "\n}\n");
     CB_CHECK_EQ(fs::read_text(src / "Minecraft.h"), "if (Keyboard::isKeyDown(Keyboard::KEY_F8)) { }\n");
 
@@ -125,7 +125,7 @@ CB_TEST("java.minecraft.keybind_mark.mark_and_index", [] {
                 "# KEYBIND_INDEX.md -- every hardcoded keyboard action (route to controller OR menu)\n"
                 "\n"
                 "Minecraft binds these actions to physical keys. The console has NO keyboard, so each site is DEAD until re-routed. "
-                "Every site carries a greppable `// J2X-KEYBIND[...]` marker (`grep -rn \"J2X-KEYBIND\" .`). Decide, per key, whether "
+                "Every site carries a greppable `// CBJ-KEYBIND[...]` marker (`grep -rn \"CBJ-KEYBIND\" .`). Decide, per key, whether "
                 "it becomes a **controller button** or a **menu toggle** (a GameSettings option, like Show FPS -> the debug panel), "
                 "then wire it and clear the marker.\n"
                 "\n"

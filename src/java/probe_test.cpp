@@ -108,7 +108,7 @@ struct Fixture {
         fs::write_text(cpp / "Calc.h", kCalcHeader);
         fs::write_text(cpp / "Calc.cpp", calc_cpp(correct));
         fs::write_text(cpp / "stdafx.h", "#pragma once\n");
-        fs::write_text(cpp / "JavaRT.h", "#pragma once\n#include <string>\n#include <typeinfo>\ntypedef std::string JavaString;\ninline void j2xRegisterBase(const char*, const char*) {}\n");
+        fs::write_text(cpp / "JavaRT.h", "#pragma once\n#include <string>\n#include <typeinfo>\ntypedef std::string JavaString;\ninline void cbjRegisterBase(const char*, const char*) {}\n");
         probe::stage_sources(java, staged);
     }
 };
@@ -330,8 +330,8 @@ CB_TEST("java.probe.harness_text", [] {
     const ir::JClass& calc = *tree.lookup("Calc");
     const auto methods = probe::probeable(tree, calc, kCalcHeader, f.cpp);
 
-    const std::string java = probe::java_harness("Calc", methods, "demo.calc", "J2XProbe_Calc");
-    CB_CHECK(java.starts_with("package demo.calc;\npublic class J2XProbe_Calc {\n  static void out(String k, String v)"));
+    const std::string java = probe::java_harness("Calc", methods, "demo.calc", "CBJProbe_Calc");
+    CB_CHECK(java.starts_with("package demo.calc;\npublic class CBJProbe_Calc {\n  static void out(String k, String v)"));
     CB_CHECK(has(java, "  static String dump_Calc(Calc o) { if (o == null) return \"null\"; return \"\" + \"value:\" + fi(o.value); }"));
     CB_CHECK(has(java, "    try { out(\"0.0\", fi(Calc.add(0, 1))); } catch (Throwable t) { out(\"0.0\", \"throw\"); }"));
     CB_CHECK(has(java, "out(\"1.1\", fs(Calc.greet(\"a\")));"));
@@ -342,8 +342,8 @@ CB_TEST("java.probe.harness_text", [] {
 
     // only the cases asked for
     const std::set<std::string> only = {"0.0", "4.1"};
-    const std::string some = probe::java_harness("Calc", methods, std::nullopt, "J2XProbe_Calc", &only);
-    CB_CHECK(some.starts_with("public class J2XProbe_Calc {"));
+    const std::string some = probe::java_harness("Calc", methods, std::nullopt, "CBJProbe_Calc", &only);
+    CB_CHECK(some.starts_with("public class CBJProbe_Calc {"));
     CB_CHECK(has(some, "\"0.0\""));
     CB_CHECK(!has(some, "\"0.1\""));
     CB_CHECK(has(some, "\"4.1\""));
@@ -352,7 +352,7 @@ CB_TEST("java.probe.harness_text", [] {
     const std::string cpp = probe::cpp_harness("Calc", methods, keep, {"Calc"}, {"Other"}, {{"Calc", "Base"}});
     CB_CHECK(cpp.starts_with("#include \"stdafx.h\"\n#include \"JavaRT.h\"\n#include \"Calc.h\"\n#include \"Other.h\"\n#include \"Base.h\"\n#include <cstdio>\n"));
     CB_CHECK(has(cpp, "static std::string dump_Calc(Calc* o) { if (o == NULL) return \"null\"; return std::string() + \"value:\" + fi(o->value); }"));
-    CB_CHECK(has(cpp, "int main() {\n\tj2xRegisterBase(typeid(Calc).name(), typeid(Base).name());\n\tCalc::initStatics();\n"));
+    CB_CHECK(has(cpp, "int main() {\n\tcbjRegisterBase(typeid(Calc).name(), typeid(Base).name());\n\tCalc::initStatics();\n"));
     CB_CHECK(has(cpp, "\t{ out(\"0.0\", fi(Calc::add(0, 1))); }\n"));
     CB_CHECK(has(cpp, "\t{ out(\"1.1\", fs(Calc::greet(JavaString(\"a\")))); }\n"));
     CB_CHECK(has(cpp, "\t{ Calc* o = new Calc(0); o->bump(); out(\"3.0\", dump_Calc(o)); }\n"));
@@ -362,8 +362,8 @@ CB_TEST("java.probe.harness_text", [] {
 
 CB_TEST("java.probe.program_files", [] {
     fs::ScopedTempDir dir("probefiles");
-    fs::write_text(dir.path() / "j2x_rtti.cpp", "void f() {\n  j2xRegisterBase(typeid(Zombie).name(), typeid(Mob).name());\n  j2xRegisterBase(typeid(Mob).name(), typeid(Entity).name());\n}\n");
-    fs::write_text(dir.path() / "j2x_init.cpp", "void g() {\n\tEntity::initStatics();\n  Mob::initStatics();\n // Old::initStatics();\n}\n");
+    fs::write_text(dir.path() / "cbj_rtti.cpp", "void f() {\n  cbjRegisterBase(typeid(Zombie).name(), typeid(Mob).name());\n  cbjRegisterBase(typeid(Mob).name(), typeid(Entity).name());\n}\n");
+    fs::write_text(dir.path() / "cbj_init.cpp", "void g() {\n\tEntity::initStatics();\n  Mob::initStatics();\n // Old::initStatics();\n}\n");
     const auto edges = probe::read_ancestry(dir.path());
     CB_CHECK(edges == (std::vector<std::pair<std::string, std::string>>{{"Zombie", "Mob"}, {"Mob", "Entity"}}));
     CB_CHECK(probe::read_init_order(dir.path()) == (std::vector<std::string>{"Entity", "Mob"}));
@@ -417,7 +417,7 @@ CB_TEST("java.probe.the_whole_probe", [] {
     const probe::Compiled compiled = probe::compile_java(tree, todo, f.work, tools);
     PROBE_REQUIRE(compiled.contains("Calc"));
     CB_CHECK(compiled.at("Calc").ok());
-    CB_CHECK_EQ(compiled.at("Calc").main_class, "demo.calc.J2XProbe_Calc");
+    CB_CHECK_EQ(compiled.at("Calc").main_class, "demo.calc.CBJProbe_Calc");
     const probe::RunResult good = probe::run(tree, f.cpp, calc, f.work, tools, &compiled);
     CB_CHECK_EQ(good.why, "");
     CB_CHECK_EQ(good.methods.size(), std::size_t{5});

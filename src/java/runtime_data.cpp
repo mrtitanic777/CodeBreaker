@@ -466,8 +466,8 @@ void Runtime::build_stubs() {
         .constants = {{"BIG_ENDIAN", 1}, {"LITTLE_ENDIAN", 0}},
         // the machine's own order, asked of the machine: big-endian on the Xbox 360's PowerPC, little-endian on a PC. A fixed big
         // answer packed every vertex colour of Beta's Tessellator byte-reversed on PC (red grass, leaves and water).
-        .ret_fns = {{"nativeOrder", "int", "j2xNativeOrder()"}},
-        .prelude = {"inline int j2xNativeOrder() { const unsigned int one = 1; return *(const unsigned char*)&one ? 0 : 1; }   // LITTLE_ENDIAN 0, BIG_ENDIAN 1"}});
+        .ret_fns = {{"nativeOrder", "int", "cbjNativeOrder()"}},
+        .prelude = {"inline int cbjNativeOrder() { const unsigned int one = 1; return *(const unsigned char*)&one ? 0 : 1; }   // LITTLE_ENDIAN 0, BIG_ENDIAN 1"}});
     put_file("RandomAccessFile.h", verbatim::kRandomAccessFileHeader);
     add_class_stub("Writer.h", {
         .name = "Writer",
@@ -499,12 +499,12 @@ void Runtime::build_stubs() {
         .void_methods = {"set", "setTime", "add"},
         .ret_methods = {{"getTime", "void*", "0"}},
         .ctors = false,
-        .extra = {"long long _j2xms;",
-                  "Calendar() : _j2xms((long long)time(0) * 1000LL) {}",
+        .extra = {"long long _cbj_ms;",
+                  "Calendar() : _cbj_ms((long long)time(0) * 1000LL) {}",
                   "static Calendar* getInstance() { return new Calendar(); }",
-                  "void setTimeInMillis(long long ms) { _j2xms = ms; }",
-                  "long long getTimeInMillis() { return _j2xms; }",
-                  "int get(int field) { time_t t = (time_t)(_j2xms / 1000LL); struct tm* lt = localtime(&t); if (!lt) return 0; "
+                  "void setTimeInMillis(long long ms) { _cbj_ms = ms; }",
+                  "long long getTimeInMillis() { return _cbj_ms; }",
+                  "int get(int field) { time_t t = (time_t)(_cbj_ms / 1000LL); struct tm* lt = localtime(&t); if (!lt) return 0; "
                   "switch (field) { case 1: return lt->tm_year + 1900; case 2: return lt->tm_mon; case 5: return lt->tm_mday; "
                   "case 6: return lt->tm_yday + 1; case 7: return lt->tm_wday + 1; case 10: return lt->tm_hour % 12; case 11: return lt->tm_hour; "
                   "case 12: return lt->tm_min; case 13: return lt->tm_sec; } return 0; }",
@@ -573,7 +573,7 @@ void Runtime::build_stubs() {
     add_class_stub("Panel.h", {
         .name = "Panel",
         .void_methods = kAwtVoid,
-        .ret_methods = {{"getWidth", "int", "J2X_COMPONENT_WIDTH()"}, {"getHeight", "int", "J2X_COMPONENT_HEIGHT()"},
+        .ret_methods = {{"getWidth", "int", "CBJ_COMPONENT_WIDTH()"}, {"getHeight", "int", "CBJ_COMPONENT_HEIGHT()"},
             {"getGraphics", "Graphics*", "0"}},
         .bases = {"Component"},
         .includes = {"Component"},
@@ -582,7 +582,7 @@ void Runtime::build_stubs() {
     add_class_stub("Frame.h", {
         .name = "Frame",
         .void_methods = plus(kAwtVoid, {"setTitle", "setResizable", "dispose", "show", "hide", "toFront", "setIconImage", "setMenuBar", "setLocationRelativeTo", "setLocation", "setUndecorated", "setState", "setExtendedState"}),
-        .ret_methods = {{"getWidth", "int", "J2X_COMPONENT_WIDTH()"}, {"getHeight", "int", "J2X_COMPONENT_HEIGHT()"},
+        .ret_methods = {{"getWidth", "int", "CBJ_COMPONENT_WIDTH()"}, {"getHeight", "int", "CBJ_COMPONENT_HEIGHT()"},
             {"getGraphics", "Graphics*", "0"}, {"getInsets", "void*", "0"},
             {"getTitle", "std::string", "std::string()"}},
         .bases = {"Component"},
@@ -626,28 +626,28 @@ void Runtime::build_stubs() {
     add_class_stub("Graphics.h", {
         .name = "Graphics",
         .void_methods = {"drawImage", "dispose", "setColor", "fillRect", "drawString"},
-        .trailer = {"inline Graphics* j2xSharedGraphics() { static Graphics _g; return &_g; }"}});
+        .trailer = {"inline Graphics* cbjSharedGraphics() { static Graphics _g; return &_g; }"}});
     add_class_stub("Cursor.h", {.name = "Cursor"});
     put_file("Class.h", verbatim::kClassHeader);
     add_class_stub("Robot.h", {
         .name = "Robot",
-        .extra = {"void mouseMove(int x, int y) { J2X_ROBOT_MOUSE_MOVE(x, y); }"},
-        .prelude = {"#ifndef J2X_ROBOT_MOUSE_MOVE", "#define J2X_ROBOT_MOUSE_MOVE(x, y) ((void)(x), (void)(y))", "#endif"}});
+        .extra = {"void mouseMove(int x, int y) { CBJ_ROBOT_MOUSE_MOVE(x, y); }"},
+        .prelude = {"#ifndef CBJ_ROBOT_MOUSE_MOVE", "#define CBJ_ROBOT_MOUSE_MOVE(x, y) ((void)(x), (void)(y))", "#endif"}});
     add_class_stub("URL.h", {
         .name = "URL",
-        .ret_methods = {{"openConnection", "URLConnection*", "J2X_URL_OPEN_CONNECTION(this)"},
-            {"openStream", "InputStream*", "J2X_URL_OPEN_STREAM(this)"},
+        .ret_methods = {{"openConnection", "URLConnection*", "CBJ_URL_OPEN_CONNECTION(this)"},
+            {"openStream", "InputStream*", "CBJ_URL_OPEN_STREAM(this)"},
             {"toString", "std::string", "std::string()"}, {"getPath", "std::string", "std::string()"},
             {"getFile", "std::string", "std::string()"}, {"getProtocol", "std::string", "std::string()"},
             {"getHost", "std::string", "std::string()"}, {"getQuery", "std::string", "std::string()"},
             {"getPort", "int", "-1"}, {"getDefaultPort", "int", "-1"}, {"toURI", "void*", "0"}},
         .ctors = false,
         .forward_decls = {"InputStream", "URLConnection"},
-        .extra = {"std::string _j2xpath;", "explicit URL(...) {}   // explicit: a string reaches URL only through the path ctor below", "URL(const std::string& p) : _j2xpath(p) {}",
+        .extra = {"std::string _cbj_path;", "explicit URL(...) {}   // explicit: a string reaches URL only through the path ctor below", "URL(const std::string& p) : _cbj_path(p) {}",
                   // new URL(context, spec): a spec with its own scheme stands alone, else it replaces what follows the context's last '/'
-                  "URL(URL* c, const std::string& s) : _j2xpath(s.find(\"://\") != std::string::npos || !c ? s : c->_j2xpath.substr(0, c->_j2xpath.rfind('/') + 1) + s) {}",
-                  "const std::string& j2xResourcePath() const { return _j2xpath; }"},
-        .prelude = {"#ifndef J2X_URL_OPEN_CONNECTION", "#define J2X_URL_OPEN_CONNECTION(u) 0", "#define J2X_URL_OPEN_STREAM(u) 0", "#endif"}});
+                  "URL(URL* c, const std::string& s) : _cbj_path(s.find(\"://\") != std::string::npos || !c ? s : c->_cbj_path.substr(0, c->_cbj_path.rfind('/') + 1) + s) {}",
+                  "const std::string& cbjResourcePath() const { return _cbj_path; }"},
+        .prelude = {"#ifndef CBJ_URL_OPEN_CONNECTION", "#define CBJ_URL_OPEN_CONNECTION(u) 0", "#define CBJ_URL_OPEN_STREAM(u) 0", "#endif"}});
     add_canonical("DecimalFormat.h");
     add_class_stub("ImageObserver.h", {.name = "ImageObserver"});
     put_file("Inflater.h", verbatim::kInflaterHeader);
@@ -704,14 +704,14 @@ void Runtime::build_stubs() {
         .name = "URI",
         .ctors = false,
         .includes = {"URL"},
-        .extra = {"std::string _j2xpath;", "URI(...) {}", "URI(const std::string& p) : _j2xpath(p) {}", "URL* toURL(...) { return new URL(_j2xpath); }", "JavaString getPath(...) { return JavaString(_j2xpath); }", "JavaString toString(...) { return JavaString(_j2xpath); }"}});
+        .extra = {"std::string _cbj_path;", "URI(...) {}", "URI(const std::string& p) : _cbj_path(p) {}", "URL* toURL(...) { return new URL(_cbj_path); }", "JavaString getPath(...) { return JavaString(_cbj_path); }", "JavaString toString(...) { return JavaString(_cbj_path); }"}});
     add_canonical("File.h");
     add_class_stub("Applet.h", {
         .name = "Applet",
         .void_methods = {"validate", "setLayout", "add", "repaint", "requestFocus", "setVisible", "resize", "init", "start", "stop", "remove", "removeAll", "setSize", "setBackground", "setForeground", "addKeyListener", "addMouseListener", "addMouseMotionListener", "addFocusListener", "addComponentListener", "setFocusable", "setFocusTraversalKeysEnabled", "enableInputMethods"},
         .ret_methods = {{"getParameter", "std::string", "std::string()"}, {"getDocumentBase", "URL*", "0"},
-            {"getCodeBase", "URL*", "0"}, {"getWidth", "int", "J2X_COMPONENT_WIDTH()"},
-            {"getHeight", "int", "J2X_COMPONENT_HEIGHT()"}, {"getGraphics", "Graphics*", "0"},
+            {"getCodeBase", "URL*", "0"}, {"getWidth", "int", "CBJ_COMPONENT_WIDTH()"},
+            {"getHeight", "int", "CBJ_COMPONENT_HEIGHT()"}, {"getGraphics", "Graphics*", "0"},
             {"isActive", "bool", "false"}, {"isDisplayable", "bool", "false"}, {"getParent", "void*", "0"}},
         .bases = {"Component"},
         .includes = {"Component"},
@@ -719,7 +719,7 @@ void Runtime::build_stubs() {
     add_class_stub("Canvas.h", {
         .name = "Canvas",
         .void_methods = kAwtVoid,
-        .ret_methods = {{"getWidth", "int", "J2X_COMPONENT_WIDTH()"}, {"getHeight", "int", "J2X_COMPONENT_HEIGHT()"},
+        .ret_methods = {{"getWidth", "int", "CBJ_COMPONENT_WIDTH()"}, {"getHeight", "int", "CBJ_COMPONENT_HEIGHT()"},
             {"getGraphics", "Graphics*", "0"}, {"getBufferStrategy", "BufferStrategy*", "0"}},
         .bases = {"Component"},
         .includes = {"Component"},
@@ -728,13 +728,13 @@ void Runtime::build_stubs() {
     add_class_stub("Component.h", {
         .name = "Component",
         .void_methods = kAwtVoid,
-        .ret_methods = {{"getWidth", "int", "J2X_COMPONENT_WIDTH()"}, {"getHeight", "int", "J2X_COMPONENT_HEIGHT()"},
+        .ret_methods = {{"getWidth", "int", "CBJ_COMPONENT_WIDTH()"}, {"getHeight", "int", "CBJ_COMPONENT_HEIGHT()"},
             {"getGraphics", "Graphics*", "0"}},
         .includes = {"Point"},
         .forward_decls = {"Graphics"},
-        .extra = {"Point* getLocationOnScreen() { static Point _p; _p.x = J2X_COMPONENT_SCREEN_X(); _p.y = J2X_COMPONENT_SCREEN_Y(); return &_p; }"},
-        .prelude = {"#ifndef J2X_COMPONENT_WIDTH", "#define J2X_COMPONENT_WIDTH() 0", "#define J2X_COMPONENT_HEIGHT() 0", "#endif",
-                    "#ifndef J2X_COMPONENT_SCREEN_X", "#define J2X_COMPONENT_SCREEN_X() 0", "#define J2X_COMPONENT_SCREEN_Y() 0", "#endif"}});
+        .extra = {"Point* getLocationOnScreen() { static Point _p; _p.x = CBJ_COMPONENT_SCREEN_X(); _p.y = CBJ_COMPONENT_SCREEN_Y(); return &_p; }"},
+        .prelude = {"#ifndef CBJ_COMPONENT_WIDTH", "#define CBJ_COMPONENT_WIDTH() 0", "#define CBJ_COMPONENT_HEIGHT() 0", "#endif",
+                    "#ifndef CBJ_COMPONENT_SCREEN_X", "#define CBJ_COMPONENT_SCREEN_X() 0", "#define CBJ_COMPONENT_SCREEN_Y() 0", "#endif"}});
     add_class_stub("FileDialog.h", {
         .name = "FileDialog",
         .void_methods = {"setVisible", "setMode", "setDirectory", "setFile", "setFilenameFilter", "setLocationRelativeTo"},
@@ -766,8 +766,8 @@ void Runtime::build_stubs() {
     add_class_stub("PointerInfo.h", {
         .name = "PointerInfo",
         .includes = {"Point"},
-        .extra = {"Point* getLocation() { static Point _p; _p.x = J2X_POINTER_X(); _p.y = J2X_POINTER_Y(); return &_p; }"},
-        .prelude = {"#ifndef J2X_POINTER_X", "#define J2X_POINTER_X() 0", "#define J2X_POINTER_Y() 0", "#endif"}});
+        .extra = {"Point* getLocation() { static Point _p; _p.x = CBJ_POINTER_X(); _p.y = CBJ_POINTER_Y(); return &_p; }"},
+        .prelude = {"#ifndef CBJ_POINTER_X", "#define CBJ_POINTER_X() 0", "#define CBJ_POINTER_Y() 0", "#endif"}});
     add_ns_stub("MouseInfo.h", {
         .name = "MouseInfo",
         .ret_fns = {{"getPointerInfo", "PointerInfo", "PointerInfo()"}},
@@ -788,8 +788,8 @@ void Runtime::build_stubs() {
         .name = "BufferedImage",
         .void_methods = {"setRGB", "flush"},
         .ret_methods = {{"getWidth", "int", "0"}, {"getHeight", "int", "0"}, {"getRGB", "int", "0"}, {"getData", "void*", "0"},
-            {"getRaster", "Raster", "Raster()"}, {"getGraphics", "Graphics*", "j2xSharedGraphics()"},
-            {"createGraphics", "Graphics*", "j2xSharedGraphics()"}},
+            {"getRaster", "Raster", "Raster()"}, {"getGraphics", "Graphics*", "cbjSharedGraphics()"},
+            {"createGraphics", "Graphics*", "cbjSharedGraphics()"}},
         .includes = {"Raster", "Graphics"}});
 
     members_.insert_or_assign("Matcher", StubMembers{.parent = std::nullopt, .methods = {{"matches", "bool"}, {"find", "bool"}, {"lookingAt", "bool"}, {"group", "JavaString"}, {"groupCount", "int"},

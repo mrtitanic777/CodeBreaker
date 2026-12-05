@@ -10,7 +10,7 @@
 // Turn the printed `0x........` call-site addresses into function names with the linker MAP file
 // (MinecraftBeta.map) or the .pdb -- find the address in the map's "Address" column.
 //
-// Toggle with J2X_HEAPTRACK in HeapTrack.cpp (default OFF) or J2X_HEAPTRACK=1 in the vcxproj
+// Toggle with CBJ_HEAPTRACK in HeapTrack.cpp (default OFF) or CBJ_HEAPTRACK=1 in the vcxproj
 // PreprocessorDefinitions. When OFF the whole thing compiles out, the default new/delete are used, and
 // every function below is a no-op stub -- so callers (Main's HeapTrack::start()) need no #ifdef.
 //

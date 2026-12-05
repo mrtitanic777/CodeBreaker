@@ -9,7 +9,7 @@
 #include <cstring>
 #include <cstdio>
 
-InputStream* J2X_getResourceAsStream(const char* name);   // the runtime's resource loader
+InputStream* CBJ_getResourceAsStream(const char* name);   // the runtime's resource loader
 
 namespace {
 
@@ -118,7 +118,7 @@ BufferedImage* read(InputStream* in) {
 }
 
 BufferedImage* read(URL* u) {
-	return u ? read(J2X_getResourceAsStream(u->j2xResourcePath().c_str())) : NULL;
+	return u ? read(CBJ_getResourceAsStream(u->cbjResourcePath().c_str())) : NULL;
 }
 
 BufferedImage* read(File* f) {

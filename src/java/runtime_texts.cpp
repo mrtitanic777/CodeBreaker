@@ -504,7 +504,7 @@ struct ContextCapabilities {
 		OpenGL30(false), OpenGL31(false), OpenGL32(false), OpenGL33(false), GL_ARB_compatibility(false) {}
 };
 namespace GLContext {
-	// J2X-BUGFIX glcontext-caps-ref: getCapabilities() returns a REFERENCE to the shared static, matching LWJGL
+	// CBJ-BUGFIX glcontext-caps-ref: getCapabilities() returns a REFERENCE to the shared static, matching LWJGL
 	// where the game does `GLContext.getCapabilities().GL_ARB_x` (member access via `.`). Returning a POINTER
 	// made every faithful `.GL_ARB_x` site fail ("left of '.' must have class type ... use '->'").
 	inline ContextCapabilities& getCapabilities() { static ContextCapabilities _c; return _c; }
@@ -530,25 +530,25 @@ R"CBJRT(#ifndef CLASS_H
 #endif
 #include "URL.h"                                          // getResource returns a path-carrying URL
 class InputStream;
-InputStream* J2X_getResourceAsStream(const char* name);   // FileIO.cpp: "/x.png" -> game:\Content\x.png
+InputStream* CBJ_getResourceAsStream(const char* name);   // FileIO.cpp: "/x.png" -> game:\Content\x.png
 
-// Program-lifetime registry of every Class ever materialised (shared by j2xClassOf below and
-// Class::getSuperclass). Lets getSuperclass turn a base NAME (from _j2xBases) back into a Class*.
+// Program-lifetime registry of every Class ever materialised (shared by cbjClassOf below and
+// Class::getSuperclass). Lets getSuperclass turn a base NAME (from _cbjBases) back into a Class*.
 class Class;
-inline std::vector<Class*>& _j2xClassReg() { static std::vector<Class*> reg; return reg; }
-// The same registry by type, for j2xClassOf: a lookup is a tree search, not a walk of every class. FIXED BUG classof-linear-scan:
+inline std::vector<Class*>& _cbjClassReg() { static std::vector<Class*> reg; return reg; }
+// The same registry by type, for cbjClassOf: a lookup is a tree search, not a walk of every class. FIXED BUG classof-linear-scan:
 // Beta 1.8's terrain generator calls this.worldObj.getClass() (javac's null check of an inlined constant) once per block column;
 // the walk under the lock made a new world take minutes. (type_info::before orders types; C++03, so the Xbox 360 compiler takes it.)
-struct _J2xTypeLess { bool operator()(const std::type_info* a, const std::type_info* b) const { return a->before(*b) != 0; } };
-inline std::map<const std::type_info*, Class*, _J2xTypeLess>& _j2xClassIndex() {
-	static std::map<const std::type_info*, Class*, _J2xTypeLess> index;
+struct _CbjTypeLess { bool operator()(const std::type_info* a, const std::type_info* b) const { return a->before(*b) != 0; } };
+inline std::map<const std::type_info*, Class*, _CbjTypeLess>& _cbjClassIndex() {
+	static std::map<const std::type_info*, Class*, _CbjTypeLess> index;
 	return index;
 }
-// FIXED BUG classreg-multithread-race: j2xClassOf/getSuperclass touch this shared registry from the
+// FIXED BUG classreg-multithread-race: cbjClassOf/getSuperclass touch this shared registry from the
 // main thread (RTTI on every tick) AND the MP network reader thread (packet reflection). Serialize
-// the lookup+append with one program-wide CS. Uncontended in single-thread SP. (j2xPrepopulateClassReg,
-// emitted into j2x_rtti.cpp and called at boot before threads start, keeps it read-only in practice.)
-inline CRITICAL_SECTION* _j2xClassRegCS() {
+// the lookup+append with one program-wide CS. Uncontended in single-thread SP. (cbjPrepopulateClassReg,
+// emitted into cbj_rtti.cpp and called at boot before threads start, keeps it read-only in practice.)
+inline CRITICAL_SECTION* _cbjClassRegCS() {
 	static CRITICAL_SECTION cs;
 	static volatile long init = 0;
 	if (init != 2) {
@@ -582,7 +582,7 @@ public:
 	bool equals(const Class& o) const { return *this == o; }
 	bool operator==(const Class& o) const { return _ti == o._ti || (_ti && o._ti && *_ti == *o._ti); }
 	bool operator!=(const Class& o) const { return !(*this == o); }
-	// A Java `.class` literal maps to a STABLE Class* (j2xClassOf, below); `getClass()` stays a Class
+	// A Java `.class` literal maps to a STABLE Class* (cbjClassOf, below); `getClass()` stays a Class
 	// value. These let `getClass() == Foo.class` (value == Class*) compare by TYPE, not pointer.
 	bool operator==(const Class* o) const { return o && *this == *o; }
 	bool operator!=(const Class* o) const { return !(o && *this == *o); }
@@ -602,12 +602,12 @@ public:
 	// ZERO of EVERY creature type -> the SpawnerAnimals mob cap `count <= maxNumberOfCreature*chunks/256`
 	// was ALWAYS satisfied -> unbounded mob spawning (thousands of entities, 2 fps, heap pressure). Now a
 	// real Java IS-A via the ancestry registry (which includes INTERFACES, e.g. EntityZombie -> IMob):
-	// `A.isAssignableFrom(B)` is true iff B is-a A. j2xClassOf() passes a Class* here.
+	// `A.isAssignableFrom(B)` is true iff B is-a A. cbjClassOf() passes a Class* here.
 	bool isAssignableFrom(const Class* o) const {
-		return _ti && o && o->_ti && _j2xIsA(o->_ti->name(), _ti->name());
+		return _ti && o && o->_ti && _cbjIsA(o->_ti->name(), _ti->name());
 	}
 	bool isAssignableFrom(const Class& o) const {
-		return _ti && o._ti && _j2xIsA(o._ti->name(), _ti->name());
+		return _ti && o._ti && _cbjIsA(o._ti->name(), _ti->name());
 	}
 	bool isAssignableFrom(...) const { return false; }   // fallback for any other call shape
 	// FIXED BUG getsuperclass-stub-no-firstperson-hand: was `return 0`, so RenderManager::
@@ -615,15 +615,15 @@ public:
 	// (an EntityPlayerSP; RenderPlayer is registered for EntityPlayer) returned NULL -> the first-person
 	// hand/arm (ItemRenderer: `if(var15 != NULL) drawFirstPersonHand()`) was silently skipped, and any
 	// entity whose exact class isn't directly registered fell back to no/served-wrong renderer. Real
-	// superclass via the ancestry registry: _j2xBases()[me][0] is the EXTENDS parent (pipeline emits the
-	// parent edge before interfaces), resolved back to a Class* through _j2xClassReg().
+	// superclass via the ancestry registry: _cbjBases()[me][0] is the EXTENDS parent (pipeline emits the
+	// parent edge before interfaces), resolved back to a Class* through _cbjClassReg().
 	Class* getSuperclass() {
 		if (!_ti) return 0;
-		std::map<std::string, std::vector<std::string> >::iterator it = _j2xBases().find(_ti->name());
-		if (it == _j2xBases().end() || it->second.empty()) return 0;
+		std::map<std::string, std::vector<std::string> >::iterator it = _cbjBases().find(_ti->name());
+		if (it == _cbjBases().end() || it->second.empty()) return 0;
 		const std::string& sup = it->second[0];                 // [0] = extends parent (interfaces follow)
-		CRITICAL_SECTION* _cs = _j2xClassRegCS(); EnterCriticalSection(_cs);
-		std::vector<Class*>& reg = _j2xClassReg();
+		CRITICAL_SECTION* _cs = _cbjClassRegCS(); EnterCriticalSection(_cs);
+		std::vector<Class*>& reg = _cbjClassReg();
 		for (std::size_t i = 0; i < reg.size(); ++i) {
 			const std::type_info* rt = reg[i]->rawType();
 			if (rt && sup == rt->name()) { LeaveCriticalSection(_cs); return reg[i]; }
@@ -643,23 +643,23 @@ public:
 	// readTextureImage crashed on NULL->close()). Routes "/terrain.png","/title/mojang.png",... to
 	// game:\Content\... via FileIO. const std::string& accepts JavaString (extends std::string) and
 	// const char* literals; the variadic fallback keeps any other call shape compiling.
-	InputStream* getResourceAsStream(const std::string& name) { return J2X_getResourceAsStream(name.c_str()); }
+	InputStream* getResourceAsStream(const std::string& name) { return CBJ_getResourceAsStream(name.c_str()); }
 	InputStream* getResourceAsStream(...) { return 0; }
 	operator Class*() { return this; }                     // usable where a Class* is expected
 };
 
 // A Java `.class` literal must be a STABLE, non-dangling Class object (Java Class objects are
-// process-lifetime singletons). j2xClassOf returns a Class* into a program-lifetime registry keyed
+// process-lifetime singletons). cbjClassOf returns a Class* into a program-lifetime registry keyed
 // by std::type_info, so the SAME type always yields the SAME pointer -- `EntityList::addMapping(
 // EntityPig.class, ...)` stores a valid pointer (NOT the address of a destroyed temporary, the old
 // `Class(typeid(X))` dangling bug) and `a.class == b.class` is correct pointer identity.
-inline Class* j2xClassOf(const std::type_info& ti) {
-	CRITICAL_SECTION* _cs = _j2xClassRegCS(); EnterCriticalSection(_cs);
-	std::map<const std::type_info*, Class*, _J2xTypeLess>& index = _j2xClassIndex();
-	std::map<const std::type_info*, Class*, _J2xTypeLess>::iterator it = index.find(&ti);
+inline Class* cbjClassOf(const std::type_info& ti) {
+	CRITICAL_SECTION* _cs = _cbjClassRegCS(); EnterCriticalSection(_cs);
+	std::map<const std::type_info*, Class*, _CbjTypeLess>& index = _cbjClassIndex();
+	std::map<const std::type_info*, Class*, _CbjTypeLess>::iterator it = index.find(&ti);
 	if (it != index.end()) { Class* found = it->second; LeaveCriticalSection(_cs); return found; }
 	Class* c = new Class(ti);                              // shared registry (see getSuperclass); leaked = program-lifetime
-	_j2xClassReg().push_back(c);
+	_cbjClassReg().push_back(c);
 	index[&ti] = c;
 	LeaveCriticalSection(_cs);
 	return c;
@@ -768,7 +768,7 @@ FileInputStream::FileInputStream(File* f) : _data(0), _size(0), _pos(0) { _load(
 
 // Class.getResourceAsStream: the file under the current folder, or null when there is none (as Java,
 // when the resource is not on the classpath)
-InputStream* J2X_getResourceAsStream(const char* name) {
+InputStream* CBJ_getResourceAsStream(const char* name) {
 	while (name && (*name == '/' || *name == '\\')) ++name;
 	if (!name || !*name) return 0;
 	std::string path(name);

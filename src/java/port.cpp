@@ -8,7 +8,7 @@
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "java/console/project_scan.hpp"
-#include "java/console/retromcp.hpp"
+#include "java/console/mc_workspace.hpp"
 #include "formats/zip.hpp"
 
 namespace cb::java::port {
@@ -69,7 +69,7 @@ std::string_view kind_title(SourceKind kind) {
     switch (kind) {
         case SourceKind::JavaTree: return "a Java source folder";
         case SourceKind::GameFolder: return "a decompiled game folder";
-        case SourceKind::RetroMcpWorkspace: return "a RetroMCP workspace";
+        case SourceKind::MinecraftWorkspace: return "a Minecraft workspace";
         case SourceKind::SourceJar: return "a jar of Java source";
         case SourceKind::ClassJar: return "a game jar";
         case SourceKind::Unknown: break;
@@ -140,11 +140,11 @@ Plan plan(const stdfs::path& input_in, Platform platform, const std::optional<st
     p.root = out_root ? stdfs::absolute(*out_root, ec).lexically_normal() : p.input.parent_path() / (fs::to_text(p.input.filename().stem()) + "-converted");
     p.project = p.root / p.name;
 
-    const std::optional<console::retromcp::Workspace> workspace =
-        stdfs::exists(p.input, ec) && !(stdfs::is_regular_file(p.input, ec) && pt_is_jar(p.input)) ? console::retromcp::find(p.input) : std::nullopt;
+    const std::optional<console::mc_workspace::Workspace> workspace =
+        stdfs::exists(p.input, ec) && !(stdfs::is_regular_file(p.input, ec) && pt_is_jar(p.input)) ? console::mc_workspace::find(p.input) : std::nullopt;
     if (workspace) {
-        // a RetroMCP workspace, dropped anywhere inside: the project's whole src/ (never src_original), its jar, the libraries, the version
-        p.kind = SourceKind::RetroMcpWorkspace;
+        // a Minecraft workspace, dropped anywhere inside: the project's whole src/ (never src_original), its jar, the libraries, the version
+        p.kind = SourceKind::MinecraftWorkspace;
         p.workspace = workspace->root;
         p.java_src = workspace->java_src;
         p.java_files = workspace->java_files;

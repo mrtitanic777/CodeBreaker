@@ -115,7 +115,7 @@ void Writer::free_owned_reassign(const ir::Node* e_, Lines& out, std::string_vie
     }
     const std::string freed = std::format("delete this->{};", tgt->sym->name);
     if (fresh && !(!out.empty() && text::trim(out.back()) == freed)) {
-        out.push_back(std::format("{}delete this->{};   // J2X no-gc-reassign-leak: free the previous owned {}", ind, tgt->sym->name,
+        out.push_back(std::format("{}delete this->{};   // CBJ no-gc-reassign-leak: free the previous owned {}", ind, tgt->sym->name,
                                   tgt->sym->name));
     }
 }
@@ -129,7 +129,7 @@ void Writer::free_owned_return(const ir::Local& s, std::string_view ct, std::str
     for (const auto& chain : own_impl::uses(after_, *s.sym)) {
         if (!own_impl::transient_use(chain)) return;
     }
-    out.push_back(std::format("{}J2X_ScopedFreeElems<{}<{}*> > _j2xfree_{}({});   // J2X no-gc-return-leak: free the heap elements {}() "
+    out.push_back(std::format("{}CBJ_ScopedFreeElems<{}<{}*> > _cbj_free_{}({});   // CBJ no-gc-return-leak: free the heap elements {}() "
                               "handed back (caller-frees; Java GC'd them)",
                               ind, m->group(1), m->group(2), name, name, ic->sym->name));
 }
@@ -164,11 +164,11 @@ void Writer::hoist_owned_args(const ir::Node* root, Lines& out, std::string_view
         const std::string& elem = cat.scalar_methods.at(inner->sym->name);
         const auto [code, ct] = expr(n);
         const int k = ++arg_temps_;
-        out.push_back(std::format("{}{}* _j2xarg_{} = {};", ind, elem, k, code));
-        out.push_back(std::format("{}J2X_ScopedDelete<{} > _j2xargd_{}(_j2xarg_{});   // J2X no-gc-arg-leak: free the heap {} that {}() "
+        out.push_back(std::format("{}{}* _cbj_arg_{} = {};", ind, elem, k, code));
+        out.push_back(std::format("{}CBJ_ScopedDelete<{} > _cbj_argd_{}(_cbj_arg_{});   // CBJ no-gc-arg-leak: free the heap {} that {}() "
                                   "returned ({}() only reads it)",
                                   ind, elem, k, k, elem, inner->sym->name, outer->sym->name));
-        subst_[n] = Code{std::format("_j2xarg_{}", k), ct};
+        subst_[n] = Code{std::format("_cbj_arg_{}", k), ct};
     };
     own_impl::with_ancestors(root, stack, visit);
 }
@@ -184,12 +184,12 @@ void Writer::review(const ir::Node* e, Lines& out, std::string_view ind) {
         return false;
     });
     if (!reflective) return;
-    out.push_back(std::format("{}// J2X-REVIEW[reflection-unsupported]: {}() has no C++ equivalent -- the runtime stub returns NULL. Replace "
+    out.push_back(std::format("{}// CBJ-REVIEW[reflection-unsupported]: {}() has no C++ equivalent -- the runtime stub returns NULL. Replace "
                               "with a hand-written factory (a class-keyed switch / registry), then null-check the result.",
                               ind, *reflective));
     note(Category::Risk, Severity::High, "reflection-unsupported",
          std::format("reflection {}() has no C++ equivalent -- stub returns NULL; needs a hand-written factory "
-                     "(J2X-REVIEW[reflection-unsupported])",
+                     "(CBJ-REVIEW[reflection-unsupported])",
                      *reflective));
 }
 

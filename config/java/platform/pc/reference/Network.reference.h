@@ -9,6 +9,6 @@
 class URL;
 class URLConnection;
 class InputStream;
-URLConnection* j2xUrlOpenConnection(URL* u);
-InputStream* j2xUrlOpenStream(URL* u);
+URLConnection* cbjUrlOpenConnection(URL* u);
+InputStream* cbjUrlOpenStream(URL* u);
 #endif // NETWORK_H

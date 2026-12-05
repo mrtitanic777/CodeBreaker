@@ -51,15 +51,15 @@
 	}
 	static bool registered = false;
 	if (!registered) { registered = true; std::atexit(release_at_exit); }
-	j2xgl::glInit();
-	j2xgl::glViewport(0, 0, w, h);
+	cbj_gl::glInit();
+	cbj_gl::glViewport(0, 0, w, h);
 //@end
 //@define destroy_device: //@hole destroy_device_1
 //@define resize_flag_deep: 				g_needResize = true;
 //@define present_comment: // Present the frame. A removed device is said once; the game goes on (drawing nothing) rather than dying.
 //@define present_body
 	if (!g_swap) return;
-	j2xgl::glFlush();   // the layer's pending batch and this frame's new display-list buffers
+	cbj_gl::glFlush();   // the layer's pending batch and this frame's new display-list buffers
 //@hole present_body_1
 	if ((hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) && !g_removed) {
 		g_removed = true;
@@ -70,7 +70,7 @@
 //@define save_frame_body
 	std::vector<unsigned int> px;
 	int w = 0, h = 0;
-	if (!j2xgl::gpu::readFrame(px, w, h) || px.empty()) return;
+	if (!cbj_gl::gpu::readFrame(px, w, h) || px.empty()) return;
 	SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 24, SDL_PIXELFORMAT_BGR24);
 	if (!s) return;
 	for (int y = 0; y < h; ++y) {       // ARGB words -> B, G, R bytes
@@ -84,6 +84,6 @@
 	SDL_FreeSurface(s);
 	std::fprintf(stderr, "[display] frame saved to %s\n", file);
 //@end
-//@define flush_for_shot: 	if (shoot || scripted_shot) j2xgl::glFlush();   // (a shot is the frame as drawn so far, the layer's pending batch in it)
+//@define flush_for_shot: 	if (shoot || scripted_shot) cbj_gl::glFlush();   // (a shot is the frame as drawn so far, the layer's pending batch in it)
 //@define fullscreen_comment: // Full screen is the desktop-sized borderless window (the swap chain stays windowed: no exclusive mode to lose on alt-tab).
 //@define vsync_fn: void setVSyncEnabled(bool on) { g_vsync = on; }   // (Present's sync interval, frame by frame)

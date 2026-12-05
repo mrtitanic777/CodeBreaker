@@ -152,7 +152,7 @@ struct DecompileRequest {
     std::function<void(ClassNode* root)> on_class_written;
 };
 
-// Saves `result` into `folder` as RetroMCP's DirectoryResultSaver does: an archive's entries (its classes as Java, its other files as they are, its
+// Saves `result` into `folder` as the original tool's DirectoryResultSaver does: an archive's entries (its classes as Java, its other files as they are, its
 // directories) at their own paths under the folder, a loose class at its path; the archive's manifest is not written (the saver's createArchive does
 // nothing). Returns how many classes were written.
 int save_into_folder(const DecompileResult& result, const std::filesystem::path& folder);

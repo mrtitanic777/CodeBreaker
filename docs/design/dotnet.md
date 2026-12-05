@@ -415,7 +415,7 @@ above are dated results from outside the repository.
 - **Stage 15, step 4 is not finished.** Open: raw generic types from the bytecode where C# needs the arguments (`modern`'s raw
   `Iterator`, `JumpKit`'s raw `Op<T>`, `LocalKit`'s `List.of` with no inferred type).
 - **Methods Fernflower cannot decompile:** `CollectionKit`, `LibraryKit`, `TryKit`.
-- **Also open:** RetroMCP's jar through the lowering, and the Java back end reading these units (item 4 in [engines](engines.md)).
+- **Also open:** the original tool's jar through the lowering, and the Java back end reading these units (item 4 in [engines](engines.md)).
 - **What does not build in the harness is the input's own:** `cs_back` declares a property `Item` beside an indexer, `cs_corpus` and
   `cs_own` hold several `Main`s, `cs_gen`'s `Exercise` holds a pointer (declined), and Minecraft's `NoiseMain` needs classes its
   units lack.

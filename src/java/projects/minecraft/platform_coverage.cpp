@@ -180,9 +180,9 @@ std::string_view cov_clip(std::string_view s, std::size_t max_bytes) {
     return s.substr(0, n);
 }
 
-// `J2X-STUB[tag]: note` somewhere in the line: the tag and the trimmed note.
+// `CBJ-STUB[tag]: note` somewhere in the line: the tag and the trimmed note.
 std::optional<std::pair<std::string_view, std::string_view>> cov_stub_marker(std::string_view line) {
-    constexpr std::string_view kMark = "J2X-STUB[";
+    constexpr std::string_view kMark = "CBJ-STUB[";
     for (std::size_t at = line.find(kMark); at != std::string_view::npos; at = line.find(kMark, at + 1)) {
         std::size_t p = at + kMark.size();
         const std::size_t tag_start = p;
@@ -202,7 +202,7 @@ StubMarkers scan_stub_markers(const stdfs::path& output_dir) {
     StubMarkers out;
     for (const std::string& name : cov_source_names(output_dir)) {
         const auto content = cov_read(output_dir / fs::from_text(name));
-        if (!content || content->find("J2X-STUB") == std::string::npos) continue;
+        if (!content || content->find("CBJ-STUB") == std::string::npos) continue;
         std::size_t line_no = 0;
         std::size_t start = 0;
         while (start <= content->size()) {
@@ -363,11 +363,11 @@ std::vector<std::string> render_stub_markers(const StubMarkers& markers) {
     for (const auto& kv : markers) total += kv.second.size();
     L.push_back("---");
     L.push_back("");
-    L.push_back(std::format("## J2X-STUB markers -- the explicit placeholder surface ({})", total));
+    L.push_back(std::format("## CBJ-STUB markers -- the explicit placeholder surface ({})", total));
     L.push_back("");
     L.push_back(
         "Every no-op / default-return in the emitted stubs and the hand-written references is marked "
-        "`// J2X-STUB[tag]: ...` at the exact function. `grep -rn \"J2X-STUB\" .` is the full audit list; grouped by "
+        "`// CBJ-STUB[tag]: ...` at the exact function. `grep -rn \"CBJ-STUB\" .` is the full audit list; grouped by "
         "tag here. A no-op is only safe if its effect is cosmetic -- verify the load-bearing ones (the "
         "glPolygonOffset z-fight class of bug lived in an unmarked no-op).");
     L.push_back("");

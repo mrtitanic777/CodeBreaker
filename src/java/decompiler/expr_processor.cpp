@@ -133,7 +133,7 @@ void ExprProcessor::process_statement(RootStatement* root, const StructClass* cl
                 if (set_finally_long_range_entry_paths.contains(node->id + "##" + nd->id)) {
                     ndentrypoints.push_back(node->id);
                 } else if (!set_finally_short_range_entry_points.contains(nd->id) && dgraph->map_long_range_finally_paths.contains(node->id)) {
-                    if (ndentrypoints.empty()) throw std::runtime_error("NoSuchElementException");
+                    if (ndentrypoints.empty()) throw std::runtime_error("no such element");
                     ndentrypoints.pop_back();   // currentEntrypoint should not be null at this point
                 }
 
@@ -483,7 +483,7 @@ void ExprProcessor::process_block(BasicBlockStatement* stat, PrimitiveExprsList&
                     if (instr.opcode == cc::opc_invokedynamic && bootstrap != nullptr) {
                         const std::vector<const PooledConstant*>& bootstrap_arguments = bootstrap->method_arguments(static_cast<std::size_t>(invoke_constant->index1));
                         const LinkConstant* content_method_handle = dynamic_cast<const LinkConstant*>(bootstrap_arguments.at(1));
-                        if (content_method_handle == nullptr) throw std::runtime_error("ClassCastException");
+                        if (content_method_handle == nullptr) throw std::runtime_error("a value has the wrong type");
                         dynamic_invokation_type = content_method_handle->index1;
                     }
 

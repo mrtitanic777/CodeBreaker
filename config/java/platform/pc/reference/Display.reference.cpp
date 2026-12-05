@@ -20,25 +20,25 @@ namespace {
 	bool g_parented = false;
 }
 
-int j2xDisplayWidth() { return Display::getWidth(); }    // AWT components report the window (stdafx.h)
-int j2xDisplayHeight() { return Display::getHeight(); }
+int cbjDisplayWidth() { return Display::getWidth(); }    // AWT components report the window (stdafx.h)
+int cbjDisplayHeight() { return Display::getHeight(); }
 
 // The AWT mouse (stdafx.h): the window's place on the screen, the pointer on the screen, and Robot.mouseMove -- what Indev's
-// MouseHelper looks around with (it recentres the pointer every frame). A J2X_HIDDEN test run never moves the person's mouse.
-int j2xWindowScreenX() { int x = 0, y = 0; if (g_win) SDL_GetWindowPosition(g_win, &x, &y); return x; }
-int j2xWindowScreenY() { int x = 0, y = 0; if (g_win) SDL_GetWindowPosition(g_win, &x, &y); return y; }
+// MouseHelper looks around with (it recentres the pointer every frame). A CBJ_HIDDEN test run never moves the person's mouse.
+int cbjWindowScreenX() { int x = 0, y = 0; if (g_win) SDL_GetWindowPosition(g_win, &x, &y); return x; }
+int cbjWindowScreenY() { int x = 0, y = 0; if (g_win) SDL_GetWindowPosition(g_win, &x, &y); return y; }
 // While the game looks around (its cursor hidden: Input::awtLooking) the pointer is where Robot last put it plus the raw motion since
 // (SDL's relative mode), and Robot's move only sets that place: reading the desktop cursor and warping it back each frame raced
-// Windows' own cursor updates and stuttered the camera. Otherwise (menus) it is the desktop cursor. A J2X_HIDDEN test run never reads
+// Windows' own cursor updates and stuttered the camera. Otherwise (menus) it is the desktop cursor. A CBJ_HIDDEN test run never reads
 // or moves the person's mouse: its pointer rests at the window's centre, moved only by scripted motion.
 static int g_robot_x = 0, g_robot_y = 0;
 static bool g_robot_set = false;
-static bool j2xPointerVirtual() { return Input::awtLooking() || std::getenv("J2X_HIDDEN") != 0; }
-static void j2xPointerAt(int* x, int* y) {
-	if (j2xPointerVirtual()) {
+static bool cbjPointerVirtual() { return Input::awtLooking() || std::getenv("CBJ_HIDDEN") != 0; }
+static void cbjPointerAt(int* x, int* y) {
+	if (cbjPointerVirtual()) {
 		if (!g_robot_set) {
-			g_robot_x = j2xWindowScreenX() + Display::getWidth() / 2;
-			g_robot_y = j2xWindowScreenY() + Display::getHeight() / 2;
+			g_robot_x = cbjWindowScreenX() + Display::getWidth() / 2;
+			g_robot_y = cbjWindowScreenY() + Display::getHeight() / 2;
 		}
 		int dx = 0, dy = 0;
 		Input::awtMotion(&dx, &dy);
@@ -48,14 +48,14 @@ static void j2xPointerAt(int* x, int* y) {
 		SDL_GetGlobalMouseState(x, y);
 	}
 }
-int j2xPointerX() { int x = 0, y = 0; j2xPointerAt(&x, &y); return x; }
-int j2xPointerY() { int x = 0, y = 0; j2xPointerAt(&x, &y); return y; }
-void j2xRobotMouseMove(int x, int y) {
+int cbjPointerX() { int x = 0, y = 0; cbjPointerAt(&x, &y); return x; }
+int cbjPointerY() { int x = 0, y = 0; cbjPointerAt(&x, &y); return y; }
+void cbjRobotMouseMove(int x, int y) {
 	g_robot_x = x;
 	g_robot_y = y;
 	g_robot_set = true;
 	Input::awtRecentred();
-	if (!j2xPointerVirtual() && g_win && (SDL_GetWindowFlags(g_win) & SDL_WINDOW_INPUT_FOCUS)) SDL_WarpMouseGlobal(x, y);   // (a menu: the real cursor)
+	if (!cbjPointerVirtual() && g_win && (SDL_GetWindowFlags(g_win) & SDL_WINDOW_INPUT_FOCUS)) SDL_WarpMouseGlobal(x, y);   // (a menu: the real cursor)
 }
 
 namespace Display {
@@ -84,7 +84,7 @@ void create() {
 	int w = g_mode.getWidth() > 0 ? g_mode.getWidth() : 854;
 	int h = g_mode.getHeight() > 0 ? g_mode.getHeight() : 480;
 	g_win = SDL_CreateWindow(g_title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h,
-	                         SDL_WINDOW_OPENGL | (std::getenv("J2X_HIDDEN") ? SDL_WINDOW_HIDDEN : SDL_WINDOW_SHOWN) | SDL_WINDOW_RESIZABLE);   // (J2X_HIDDEN: a test run off-screen)
+	                         SDL_WINDOW_OPENGL | (std::getenv("CBJ_HIDDEN") ? SDL_WINDOW_HIDDEN : SDL_WINDOW_SHOWN) | SDL_WINDOW_RESIZABLE);   // (CBJ_HIDDEN: a test run off-screen)
 	if (!g_win) {
 		std::fprintf(stderr, "[display] SDL_CreateWindow failed: %s\n", SDL_GetError());
 		return;
@@ -127,8 +127,8 @@ void swapBuffers() {
 }
 
 // The automation hook -- a look at what the port does without a person at the screen (tests, CI).
-//   J2X_SHOT_FRAME=N        save frame N as j2x_shot.bmp in the working folder
-//   J2X_SCRIPT="F:cmd;..."  at frame F run cmd: `click X Y` (left button, window pixels from the top
+//   CBJ_SHOT_FRAME=N        save frame N as cbj_shot.bmp in the working folder
+//   CBJ_SCRIPT="F:cmd;..."  at frame F run cmd: `click X Y` (left button, window pixels from the top
 //                           left), `key NAME` (an SDL key name: Escape, Return, W...), `hold NAME` /
 //                           `release NAME`, `move DX DY` (relative mouse), `shot FILE.bmp`, `quit`
 static void save_frame(const char* file) {
@@ -159,7 +159,7 @@ static void run_command(const std::string& cmd) {
 	char a[64] = {0};
 	int x = 0, y = 0;
 	if (std::sscanf(cmd.c_str(), "click %d %d", &x, &y) == 2) {
-		if (!std::getenv("J2X_HIDDEN")) SDL_WarpMouseInWindow(g_win, x, y);   // (hidden: the person's mouse is left alone; the event carries x, y)
+		if (!std::getenv("CBJ_HIDDEN")) SDL_WarpMouseInWindow(g_win, x, y);   // (hidden: the person's mouse is left alone; the event carries x, y)
 		SDL_Event e;
 		std::memset(&e, 0, sizeof(e));
 		e.type = SDL_MOUSEMOTION; e.motion.x = x; e.motion.y = y;
@@ -193,9 +193,9 @@ static void automate() {
 	static int frame = 0, shot_at = -2;
 	static std::vector<std::pair<int, std::string> > script;
 	if (shot_at == -2) {
-		const char* s = std::getenv("J2X_SHOT_FRAME");
+		const char* s = std::getenv("CBJ_SHOT_FRAME");
 		shot_at = s ? std::atoi(s) : -1;
-		const char* sc = std::getenv("J2X_SCRIPT");
+		const char* sc = std::getenv("CBJ_SCRIPT");
 		std::string all = sc ? sc : "";
 		size_t pos = 0;
 		while (pos < all.size()) {
@@ -210,7 +210,7 @@ static void automate() {
 	}
 	if (!g_win) return;
 	++frame;
-	if (frame == shot_at) save_frame("j2x_shot.bmp");
+	if (frame == shot_at) save_frame("cbj_shot.bmp");
 	for (size_t i = 0; i < script.size(); ++i)
 		if (script[i].first == frame) run_command(script[i].second);
 }
@@ -222,7 +222,7 @@ void update() {
 }
 
 bool isCloseRequested() { return g_close; }
-bool isActive() { return g_active || std::getenv("J2X_SCRIPT") != 0; }   // a scripted run never pauses
+bool isActive() { return g_active || std::getenv("CBJ_SCRIPT") != 0; }   // a scripted run never pauses
 bool isCreated() { return g_win != 0; }
 
 int getWidth() {

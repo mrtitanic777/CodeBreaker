@@ -1,5 +1,5 @@
 // java.lang.Thread on the PC: a real std::thread per start(), as in Java. The program ends when its last
-// non-daemon thread does (the generated main waits: j2xThreadsWait). The game creates its window and GL
+// non-daemon thread does (the generated main waits: cbjThreadsWait). The game creates its window and GL
 // context on the thread that calls Display.create(), so rendering stays on that one thread.
 #ifndef THREAD_H
 #define THREAD_H
@@ -12,7 +12,7 @@
 #include "Runnable.h"
 #include "JArray.h"          // the heap hooks: a started thread attaches to the collector
 
-namespace j2xthreads {
+namespace cbj_threads {
 	inline std::mutex& lock() { static std::mutex m; return m; }
 	inline std::condition_variable& done() { static std::condition_variable c; return c; }
 	inline int& live() { static int n = 0; return n; }               // running non-daemon threads
@@ -26,14 +26,14 @@ protected:
 	std::thread _t;
 	std::string _name;
 	static void _entry(Thread* t) {
-		j2xAttachThread();                       // the collector scans this thread's stack from here on,
-		j2xThreadStarting(-1);                   // so collections need not wait for it any more
+		cbjAttachThread();                       // the collector scans this thread's stack from here on,
+		cbjThreadStarting(-1);                   // so collections need not wait for it any more
 		t->run();
 		t->_alive = false;
 		if (!t->_daemon) {
-			std::lock_guard<std::mutex> g(j2xthreads::lock());
-			--j2xthreads::live();
-			j2xthreads::done().notify_all();
+			std::lock_guard<std::mutex> g(cbj_threads::lock());
+			--cbj_threads::live();
+			cbj_threads::done().notify_all();
 		}
 	}
 public:
@@ -47,16 +47,16 @@ public:
 		if (_alive || _t.joinable()) return;
 		_alive = true;
 		if (!_daemon) {
-			std::lock_guard<std::mutex> g(j2xthreads::lock());
-			++j2xthreads::live();
+			std::lock_guard<std::mutex> g(cbj_threads::lock());
+			++cbj_threads::live();
 		}
 		// Until the new thread runs, this object and std::thread's state are reachable only through the OS thread's start
 		// argument, which the collector does not see: collections wait for _entry.
-		j2xThreadStarting(1);
+		cbjThreadStarting(1);
 		try {
 			_t = std::thread(_entry, this);
 		} catch (...) {
-			j2xThreadStarting(-1);
+			cbjThreadStarting(-1);
 			throw;
 		}
 	}
@@ -77,8 +77,8 @@ public:
 };
 
 // main(): wait for every non-daemon thread, as the JVM does before it exits
-inline void j2xThreadsWait() {
-	std::unique_lock<std::mutex> g(j2xthreads::lock());
-	j2xthreads::done().wait(g, [] { return j2xthreads::live() == 0; });
+inline void cbjThreadsWait() {
+	std::unique_lock<std::mutex> g(cbj_threads::lock());
+	cbj_threads::done().wait(g, [] { return cbj_threads::live() == 0; });
 }
 #endif // THREAD_H

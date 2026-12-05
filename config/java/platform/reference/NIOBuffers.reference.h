@@ -52,7 +52,7 @@ struct NioBacking {
 	char* bytes;
 	int   cap;               // capacity in BYTES
 	int   ref;
-	// J2X-BUGFIX uninit-array: `new char[n]()` value-initializes to zero -- Java's ByteBuffer.allocateDirect
+	// CBJ-BUGFIX uninit-array: `new char[n]()` value-initializes to zero -- Java's ByteBuffer.allocateDirect
 	// guarantees a zeroed buffer, and code that reads before writing would otherwise see indeterminate bytes.
 	explicit NioBacking(int nbytes) : bytes(nbytes > 0 ? new char[nbytes]() : 0), cap(nbytes > 0 ? nbytes : 0), ref(1) {}
 	void addRef() { ++ref; }
@@ -90,7 +90,7 @@ public:
 	int   limit() const { return _limB >> _shift; }
 	int   remaining() const { return (_limB - _posB) >> _shift; }
 
-	// J2X-BUGFIX buffer-base-api: java.nio declares clear/flip/rewind/mark/position(int)/limit(int)
+	// CBJ-BUGFIX buffer-base-api: java.nio declares clear/flip/rewind/mark/position(int)/limit(int)
 	// on Buffer itself (returning Buffer), and the converter faithfully casts a typed view UP to
 	// Buffer* before calling them -- `((Buffer*)floatBuf)->flip().limit(16)`, `((Buffer*)ib)->clear()`.
 	// Without these on the base, every such call failed C2039 ("clear is not a member of Buffer").
@@ -213,7 +213,7 @@ public:
 		}
 		return *this;
 	}
-	// J2X-BUGFIX buffer-put-overloads: java.nio.IntBuffer.put(int[]) bulk (Textures uploads an int
+	// CBJ-BUGFIX buffer-put-overloads: java.nio.IntBuffer.put(int[]) bulk (Textures uploads an int
 	// pixel array: `pixels->asIntBuffer()->put(rawPixels)`), and absolute put(index,int).
 	IntBuffer& put(const JArray<int>& src) { return put(src, 0, src.length); }
 	IntBuffer& put(int idx, int v) { int o = idx << 2; if (_b && o + 4 <= _b->cap) *(int*)(_b->bytes + o) = v; return *this; }
@@ -254,7 +254,7 @@ public:
 		}
 		return *this;
 	}
-	// J2X-BUGFIX buffer-put-overloads: java.nio.FloatBuffer.put(float[]) bulk (RubyDung fog color:
+	// CBJ-BUGFIX buffer-put-overloads: java.nio.FloatBuffer.put(float[]) bulk (RubyDung fog color:
 	// `fogColor->put((JArrayInit<float>(), r,g,b,1.0F))` -- JArrayInit converts to JArray<float>),
 	// and absolute put(index,float) (Tessellator: `vertexBuffer->put(i*3+0, x).put(i*3+1, y)...`).
 	FloatBuffer& put(const JArray<float>& src) { return put(src, 0, src.length); }

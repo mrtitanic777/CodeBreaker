@@ -20,7 +20,7 @@
 //     out, it says nothing about the translation.
 //   * the translation: a generated harness linked against the whole emitted program (every .cpp compiled once per module, into an
 //     archive the linker takes what it needs from), run natively after the linked classes' static initialisers in the order
-//     j2x_init.cpp gives.
+//     cbj_init.cpp gives.
 //
 // An input on which the Java side throws is not run on the C++ side (Java's exception is C++'s undefined behaviour) and not counted.
 // A class is judged on the methods it could run and says how many those were.
@@ -181,13 +181,13 @@ std::string cpp_harness(std::string_view cls_name, const std::vector<Probeable>&
                         const std::vector<std::string>& init_order, const std::set<std::string>& extra_headers,
                         const std::vector<std::pair<std::string, std::string>>& ancestry);
 
-// (class, base) for every class of the program, from j2x_rtti.cpp; the classes in the order j2x_init.cpp runs their static initialisers.
+// (class, base) for every class of the program, from cbj_rtti.cpp; the classes in the order cbj_init.cpp runs their static initialisers.
 std::vector<std::pair<std::string, std::string>> read_ancestry(const std::filesystem::path& cpp_dir);
 std::vector<std::string> read_init_order(const std::filesystem::path& cpp_dir);
 
 // ---- building and running --------------------------------------------------------------------------------------------------
 
-// The whole emitted program as one archive in `work/probe/libj2x.a`, every .cpp compiled once (side by side): the harnesses link
+// The whole emitted program as one archive in `work/probe/libcbj.a`, every .cpp compiled once (side by side): the harnesses link
 // against it and the linker takes what each needs. A unit that does not compile is left out (its class is "does not compile"
 // anyway). nullopt if the archive cannot be made. `jobs` 0 means cb::parallel::workers().
 std::optional<std::filesystem::path> library(const Toolchain& tools, const std::filesystem::path& cpp_dir, const std::filesystem::path& work,

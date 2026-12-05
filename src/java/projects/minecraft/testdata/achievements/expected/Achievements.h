@@ -1,6 +1,6 @@
 // Achievements.h -- CodeBreaker-emitted achievement ids + unlock seam. See ACHIEVEMENTS.md.
-#ifndef J2X_ACHIEVEMENTS_H
-#define J2X_ACHIEVEMENTS_H
+#ifndef CBJ_ACHIEVEMENTS_H
+#define CBJ_ACHIEVEMENTS_H
 
 // Platform achievement ids (match the title config / XLAST project).
 #define ACH_OPEN_INVENTORY           1
@@ -15,4 +15,4 @@
 // the online service (queues offline); off-hardware it is a no-op returning true.
 bool Achievement_Unlock(int userIndex, int achievementId);
 
-#endif // J2X_ACHIEVEMENTS_H
+#endif // CBJ_ACHIEVEMENTS_H

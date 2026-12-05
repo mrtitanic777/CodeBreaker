@@ -1,4 +1,4 @@
-// The OpenGL 1.x GRAPHICS LAYER -- namespace `j2xgl`, also named GL11 (what the game calls) and d3d9 (what the Xbox 360's platform
+// The OpenGL 1.x GRAPHICS LAYER -- namespace `cbj_gl`, also named GL11 (what the game calls) and d3d9 (what the Xbox 360's platform
 // files call). One layer for every graphics API: GL11.cpp is GL's whole state machine and knows no API; a backend (Gpu.h)
 // draws with one -- GpuD3D9.cpp on Direct3D 9 (the Xbox 360, and the PC with --graphics d3d9), GpuD3D10.cpp, GpuD3D11.cpp and
 // GpuD3D12.cpp on Direct3D 10, 11 and 12 (the PC with --graphics d3d10, d3d11, d3d12). A converted game's LWJGL OpenGL 1.x calls
@@ -23,10 +23,10 @@
 //     colour current at the call when the list set none), SELECTION (glRenderMode(GL_SELECT) with a real pick-volume test);
 //   * textures: GL_RGBA/RGB/BGRA/BGR/ALPHA/LUMINANCE/LUMINANCE_ALPHA in bytes or packed ints, mip levels, sub-images, wrap and
 //     filter state, glCopyTexSubImage2D and glReadPixels from the frame.
-// A call it has no way to honour reports itself once (J2X_UNHANDLED) instead of doing nothing silently.
+// A call it has no way to honour reports itself once (CBJ_UNHANDLED) instead of doing nothing silently.
 //
 // The platform's Display makes the device and hands it to the backend (GpuD3D9.h: d3d9::glSetDevice; GpuD3D10.h, GpuD3D11.h,
-// GpuD3D12.h: j2xgl::gpu::attachD3D10/11/12), then calls glInit; after a device reset it calls glOnDeviceReset.
+// GpuD3D12.h: cbj_gl::gpu::attachD3D10/11/12), then calls glInit; after a device reset it calls glOnDeviceReset.
 //
 // C++03: the Xbox 360's compiler builds this file.
 #ifndef GL11_H
@@ -36,7 +36,7 @@
 #include "JavaRT.h"
 #include "NIOBuffers.h"      // ByteBuffer / ShortBuffer / IntBuffer / FloatBuffer
 
-namespace j2xgl {
+namespace cbj_gl {
 	// ------------------------------------------------------------------ enum tokens (GL 1.1, and what the layer honours beyond it)
 	const int GL_FALSE = 0, GL_TRUE = 1;
 	const int GL_POINTS = 0x0000, GL_LINES = 0x0001, GL_LINE_LOOP = 0x0002, GL_LINE_STRIP = 0x0003;
@@ -262,6 +262,6 @@ namespace j2xgl {
 }
 
 // The game calls GL11::glX; the Xbox 360's platform files call d3d9::glX. Both are this layer.
-namespace GL11 = j2xgl;
-namespace d3d9 = j2xgl;
+namespace GL11 = cbj_gl;
+namespace d3d9 = cbj_gl;
 #endif // GL11_H

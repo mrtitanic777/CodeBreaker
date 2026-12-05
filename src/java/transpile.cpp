@@ -260,7 +260,7 @@ Summary Conversion::run() {
     stdfs::create_directories(out_dir_);
 
     // On the 360 emulator a C++ `throw` is a no-op that does not unwind: every emitted throw is tagged with its site (JavaRT.h's
-    // J2X_GUEST_THROW), so a fired landmine names its file:line in the debug log. The 360 also runs NO OpenGL: every GL call of the
+    // CBJ_GUEST_THROW), so a fired landmine names its file:line in the debug log. The 360 also runs NO OpenGL: every GL call of the
     // converted game goes to the Direct3D 9 layer (d3d9).
     const bool xbox360 = platform == "xbox360";
 
@@ -298,7 +298,7 @@ Summary Conversion::run() {
     types::TypeResolver resolver =
         corpus::build_resolver(classes, {.value_types = options_.value_types, .profile = &chosen.type, .runtime = &services_.runtime, .markers = dropped.markers});
     // Classes whose constructor makes a virtual call that Java would dispatch to the override (Block's isOpaqueCube, Entity's entityInit):
-    // built in two phases, `(new C())->j2xInit(args)` (twophase.hpp).
+    // built in two phases, `(new C())->cbjInit(args)` (twophase.hpp).
     two_phase_ = twophase::compute(classes, resolver.data().values);
     if (!two_phase_.empty()) say(std::format("[resolve] {} class(es) built in two phases (virtual calls in constructors)", two_phase_.size()));
     say(std::format("[resolve] done ({} known classes, {} interfaces, {} enums)", resolver.data().known.size(), resolver.data().interfaces.size(),
@@ -351,7 +351,7 @@ Summary Conversion::run() {
     typemap::NameSet init_classes;   // the concrete classes whose initStatics() does real work
     emit_classes(classes, resolver, profile, translated, finalizing, platform_label, init_classes);
 
-    // The ORDERED STATIC-INIT DRIVER: a single j2x_initAll() calls each class's initStatics() in dependency order (C++ gives no cross-TU
+    // The ORDERED STATIC-INIT DRIVER: a single cbj_initAll() calls each class's initStatics() in dependency order (C++ gives no cross-TU
     // static-init order: the static-init-order crash class).
     init_driver::write_init_driver(out_dir_, init_classes, classes, profile.static_init_order);
 
@@ -380,17 +380,17 @@ Summary Conversion::run() {
     if (!applied.empty()) say(std::format("[overlay] {} project overlay file(s) re-applied from {}", applied.size(), fs::to_text(*overlay_dir)));
 
     // TWO-PHASE CONSTRUCTION: every `new C(args)` of a two-phase class -- the emitted code's, the generated factories', the reference layer's and the
-    // overlays' -- becomes `(new C())->j2xInit(args)`. The last of the rewrites, so nothing after it makes a plain `new C(...)` again.
+    // overlays' -- becomes `(new C())->cbjInit(args)`. The last of the rewrites, so nothing after it makes a plain `new C(...)` again.
     const twophase::RunResult constructed = twophase::run(out_dir_, two_phase_);
     if (constructed.sites != 0) {
-        say(std::format("[twophase] {} construction site(s) across {} file(s) -> (new C())->j2xInit(...)", constructed.sites, constructed.files.size()));
+        say(std::format("[twophase] {} construction site(s) across {} file(s) -> (new C())->cbjInit(...)", constructed.sites, constructed.files.size()));
     }
     std::vector<std::string> stale;
     for (const std::string& c : two_phase_) {
         const std::optional<std::string> text = textutil::try_read_text(out_dir_ / fs::from_text(c + ".cpp"));
-        if (text && text->find(c + "::j2xInit(") == std::string::npos) stale.push_back(c);
+        if (text && text->find(c + "::cbjInit(") == std::string::npos) stale.push_back(c);
     }
-    if (!stale.empty()) say("[twophase] WARNING: " + text::join(stale, ", ") + " has no j2xInit (an overlay replaced it?) -- it will not link");
+    if (!stale.empty()) say("[twophase] WARNING: " + text::join(stale, ", ") + " has no cbjInit (an overlay replaced it?) -- it will not link");
 
     // The project's markers over the final code (Minecraft: keyboard keys the console does not have).
     project.after_construction(out_dir_, platform_key, progress_);
@@ -429,7 +429,7 @@ Summary Conversion::run() {
     // from one place. Concise and rate-limited.
     if (options_.emit_debug) {
         debug::write_debug(out_dir_);
-        say("[debug] emitted Debug.h/.cpp + DEBUG.md (master toggle DEBUG_ENABLED; J2X-DEBUG markers)");
+        say("[debug] emitted Debug.h/.cpp + DEBUG.md (master toggle DEBUG_ENABLED; CBJ-DEBUG markers)");
     } else {
         say("[debug] debug support NOT emitted (opt-in disabled)");
     }
@@ -453,7 +453,7 @@ Summary Conversion::run() {
         say(std::string("[apimap] skipped: ") + e.what());
     }
 
-    // The bug-fix ledger is regenerated from the live FIXED BUG / J2X-BUGFIX markers in the converter's authored sources (the converter's repo is the
+    // The bug-fix ledger is regenerated from the live FIXED BUG / CBJ-BUGFIX markers in the converter's authored sources (the converter's repo is the
     // source of truth, not the tree), so BUGFIX_LEDGER.md stays in sync and no game-breaking fix is forgotten.
     if (options_.bugfix_ledger) {
         try {
@@ -473,7 +473,7 @@ Summary Conversion::run() {
     std::ranges::stable_sort(most_common, [](const auto& a, const auto& b) { return a.second > b.second; });
     if (most_common.size() > 8) most_common.resize(8);
     for (const auto& [why, count] : most_common) declined_note += std::format(", {} {}", why, count);
-    say(std::format("[translate] {} method bodies from the IR; {} untranslated (J2X-GAP{})", translated.methods_written, declined_total, declined_note));
+    say(std::format("[translate] {} method bodies from the IR; {} untranslated (CBJ-GAP{})", translated.methods_written, declined_total, declined_note));
 
     const auto by_category = summary_.ledger.totals_by_category();
     const auto by_severity = summary_.ledger.totals_by_severity();

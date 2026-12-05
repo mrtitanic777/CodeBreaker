@@ -32,7 +32,7 @@ const char* kGuiScreenCpp =
     "}\n"                                                           // 9
     "int GuiScreen::proto(int a);\n"                                // 10 prototype
     "void Plain::update() { }\n"                                    // 11 not a UI class
-    "void GuiScreen::keyTyped(char c, int k) {   // J2X-UI[GuiScreen::keyTyped]\n"   // 12 already marked
+    "void GuiScreen::keyTyped(char c, int k) {   // CBJ-UI[GuiScreen::keyTyped]\n"   // 12 already marked
     "\tfoo(GuiScreen::bar(1),\n"                                    // 13 a call continued on the next line
     "\t\t2);\n"                                                     // 14
     "}\n";                                                          // 15
@@ -131,29 +131,29 @@ CB_TEST("java.minecraft.ui_mark.mark_and_index", [] {
 
     CB_CHECK_EQ(fs::read_text(src / "GuiScreen.cpp"),
                 "#include \"GuiScreen.h\"\n"
-                "void GuiScreen::drawScreen(int x, int y, float a)  // J2X-UI[GuiScreen::drawScreen]\n"
+                "void GuiScreen::drawScreen(int x, int y, float a)  // CBJ-UI[GuiScreen::drawScreen]\n"
                 "{\n"
                 "\tthis->drawBackground();\n"
                 "\tGuiScreen::drawRect(0, 0, 1, 1);\n"
                 "}\n"
-                "GuiScreen::~GuiScreen()  // J2X-UI[GuiScreen::~GuiScreen]\n"
+                "GuiScreen::~GuiScreen()  // CBJ-UI[GuiScreen::~GuiScreen]\n"
                 "{\n"
                 "}\n"
                 "int GuiScreen::proto(int a);\n"
                 "void Plain::update() { }\n"
-                "void GuiScreen::keyTyped(char c, int k) {   // J2X-UI[GuiScreen::keyTyped]\n"
+                "void GuiScreen::keyTyped(char c, int k) {   // CBJ-UI[GuiScreen::keyTyped]\n"
                 "\tfoo(GuiScreen::bar(1),\n"
                 "\t\t2);\n"
                 "}\n");
     CB_CHECK_EQ(fs::read_text(src / "GuiMainMenu.cpp"),
-                "void GuiMainMenu::initGui(  // J2X-UI[GuiMainMenu::initGui]\n"
+                "void GuiMainMenu::initGui(  // CBJ-UI[GuiMainMenu::initGui]\n"
                 "\tint a)\n"
                 "{\n"
                 "\tGuiMainMenu::helper();\n"
                 "}\n");
     CB_CHECK_EQ(fs::read_text(src / "Widget.cpp"),
-                "void Widget::a() { GuiScreen::b(); }  // J2X-UI[GuiScreen::b]\n"
-                "void Widget::c()  // J2X-UI[Widget::c]\n"
+                "void Widget::a() { GuiScreen::b(); }  // CBJ-UI[GuiScreen::b]\n"
+                "void Widget::c()  // CBJ-UI[Widget::c]\n"
                 "{\n"
                 "}\n");
 
@@ -161,7 +161,7 @@ CB_TEST("java.minecraft.ui_mark.mark_and_index", [] {
     CB_CHECK_EQ(fs::read_text(src / "UI_INDEX.md"),
                 "# UI_INDEX.md -- catalogue of every UI function\n"
                 "\n"
-                "Every UI method carries a greppable `// J2X-UI[Class::method]` marker; `grep -rn \"J2X-UI\" .` lists them all. "
+                "Every UI method carries a greppable `// CBJ-UI[Class::method]` marker; `grep -rn \"CBJ-UI\" .` lists them all. "
                 "Regenerate after each UI merge.\n"
                 "\n"
                 "- UI classes: **7**   UI methods marked: **6**\n"
@@ -214,7 +214,7 @@ CB_TEST("java.minecraft.ui_mark.extra_classes_and_empty_index", [] {
     const Result r = run(tmp.path(), false, {"CustomPanel"});
     CB_CHECK_EQ(r.marked.size(), std::size_t{1});
     CB_CHECK_EQ(fs::read_text(tmp.path() / "Panel.cpp"),
-                "void CustomPanel::paint() {  // J2X-UI[CustomPanel::paint]\n}\nvoid Other::paint() {\n}\n");
+                "void CustomPanel::paint() {  // CBJ-UI[CustomPanel::paint]\n}\nvoid Other::paint() {\n}\n");
 
     // the index needs a place: a source folder that does not exist has none, an explicit folder is made
     CB_CHECK_THROWS_AS(cb::NotFoundError, (void)run(tmp.path() / "nowhere"));
@@ -227,7 +227,7 @@ CB_TEST("java.minecraft.ui_mark.extra_classes_and_empty_index", [] {
     CB_CHECK(none.classes.empty() && none.marked.empty());
     CB_CHECK_EQ(render_index(none),
                 "# UI_INDEX.md -- catalogue of every UI function\n\n"
-                "Every UI method carries a greppable `// J2X-UI[Class::method]` marker; `grep -rn \"J2X-UI\" .` lists them all. "
+                "Every UI method carries a greppable `// CBJ-UI[Class::method]` marker; `grep -rn \"CBJ-UI\" .` lists them all. "
                 "Regenerate after each UI merge.\n\n"
                 "- UI classes: **0**   UI methods marked: **0**\n\n");
 });

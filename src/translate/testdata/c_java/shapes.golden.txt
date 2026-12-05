@@ -223,20 +223,20 @@ Shapes_Size* Shapes_classify(double area) {
 jstring* Shapes_sizeWord(int32_t k) {
 	Shapes_Size* s = (Shapes_Size*)jrt_cast((jobject*)JA(jobject*, Shapes_Size_values(), jrt_Math_floorMod_II(k, 3)), &Shapes_Size_class);
 	{
-		jstring* j2x_sw1 = NULL;
+		jstring* cbj_sw1 = NULL;
 		switch (jrt_Enum_ordinal_(s)) {
 		case 0:
 		{
 			{
-				j2x_sw1 = jrt_lit(&lit_1, u"s", 1);
-				goto j2x_sw2_brk;
+				cbj_sw1 = jrt_lit(&lit_1, u"s", 1);
+				goto cbj_sw2_brk;
 			}
 		}
 		case 1:
 		{
 			{
-				j2x_sw1 = jrt_lit(&lit_2, u"m", 1);
-				goto j2x_sw2_brk;
+				cbj_sw1 = jrt_lit(&lit_2, u"m", 1);
+				goto cbj_sw2_brk;
 			}
 		}
 		case 2:
@@ -244,14 +244,14 @@ jstring* Shapes_sizeWord(int32_t k) {
 			{
 				jstring* big = jrt_lit(&lit_3, u"L", 1);
 				{
-					j2x_sw1 = jrt_concat(2, jrt_str_O((jobject*)big), jrt_str_O((jobject*)big));
-					goto j2x_sw2_brk;
+					cbj_sw1 = jrt_concat(2, jrt_str_O((jobject*)big), jrt_str_O((jobject*)big));
+					goto cbj_sw2_brk;
 				}
 			}
 		}
 		}
-		j2x_sw2_brk:;
-		return j2x_sw1;
+		cbj_sw2_brk:;
+		return cbj_sw1;
 	}
 }
 
@@ -293,30 +293,30 @@ int32_t Shapes_rectHash(int32_t a, int32_t b) {
 
 jstring* Shapes_dayKind(jstring* day) {
 	{
-		jstring* j2x_sw3 = NULL;
+		jstring* cbj_sw3 = NULL;
 		{
-			jstring* j2x_s5 = (day);
+			jstring* cbj_s5 = (day);
 			{
-				if (jrt_String_equals_O(jrt_lit(&lit_4, u"sat", 3), (jobject*)j2x_s5) || jrt_String_equals_O(jrt_lit(&lit_5, u"sun", 3), (jobject*)j2x_s5)) {
+				if (jrt_String_equals_O(jrt_lit(&lit_4, u"sat", 3), (jobject*)cbj_s5) || jrt_String_equals_O(jrt_lit(&lit_5, u"sun", 3), (jobject*)cbj_s5)) {
 					{
-						j2x_sw3 = jrt_lit(&lit_6, u"weekend", 7);
-						goto j2x_sw4_brk;
+						cbj_sw3 = jrt_lit(&lit_6, u"weekend", 7);
+						goto cbj_sw4_brk;
 					}
-				} else if (jrt_String_equals_O(jrt_lit(&lit_7, u"mon", 3), (jobject*)j2x_s5) || jrt_String_equals_O(jrt_lit(&lit_8, u"tue", 3), (jobject*)j2x_s5) || jrt_String_equals_O(jrt_lit(&lit_9, u"wed", 3), (jobject*)j2x_s5) || jrt_String_equals_O(jrt_lit(&lit_10, u"thu", 3), (jobject*)j2x_s5) || jrt_String_equals_O(jrt_lit(&lit_11, u"fri", 3), (jobject*)j2x_s5)) {
+				} else if (jrt_String_equals_O(jrt_lit(&lit_7, u"mon", 3), (jobject*)cbj_s5) || jrt_String_equals_O(jrt_lit(&lit_8, u"tue", 3), (jobject*)cbj_s5) || jrt_String_equals_O(jrt_lit(&lit_9, u"wed", 3), (jobject*)cbj_s5) || jrt_String_equals_O(jrt_lit(&lit_10, u"thu", 3), (jobject*)cbj_s5) || jrt_String_equals_O(jrt_lit(&lit_11, u"fri", 3), (jobject*)cbj_s5)) {
 					{
-						j2x_sw3 = jrt_lit(&lit_12, u"weekday", 7);
-						goto j2x_sw4_brk;
+						cbj_sw3 = jrt_lit(&lit_12, u"weekday", 7);
+						goto cbj_sw4_brk;
 					}
 				} else {
 					{
-						j2x_sw3 = jrt_lit(&lit_13, u"unknown", 7);
-						goto j2x_sw4_brk;
+						cbj_sw3 = jrt_lit(&lit_13, u"unknown", 7);
+						goto cbj_sw4_brk;
 					}
 				}
 			}
-			j2x_sw4_brk:;
+			cbj_sw4_brk:;
 		}
-		return j2x_sw3;
+		return cbj_sw3;
 	}
 }
 
@@ -326,40 +326,40 @@ int32_t Shapes_countKinds(int32_t n) {
 		int32_t i = 0;
 		for (; i < n % 20; i++) {
 			{
-				jobject* j2x_sw6 = NULL;
+				jobject* cbj_sw6 = NULL;
 				switch (i % 3) {
 				case 0:
 				{
 					{
-						j2x_sw6 = (jobject*)Shapes_Circle_new((double)(i));
-						goto j2x_sw7_brk;
+						cbj_sw6 = (jobject*)Shapes_Circle_new((double)(i));
+						goto cbj_sw7_brk;
 					}
 				}
 				case 1:
 				{
 					{
-						j2x_sw6 = (jobject*)Shapes_Rect_new(i, i + 1);
-						goto j2x_sw7_brk;
+						cbj_sw6 = (jobject*)Shapes_Rect_new(i, i + 1);
+						goto cbj_sw7_brk;
 					}
 				}
 				default:
 				{
 					{
-						j2x_sw6 = (jobject*)Shapes_Square_new(i);
-						goto j2x_sw7_brk;
+						cbj_sw6 = (jobject*)Shapes_Square_new(i);
+						goto cbj_sw7_brk;
 					}
 				}
 				}
-				j2x_sw7_brk:;
-				jrt_List_add_O(shapes, j2x_sw6);
+				cbj_sw7_brk:;
+				jrt_List_add_O(shapes, cbj_sw6);
 			}
 		}
 	}
 	int32_t total = 0;
 	{
-		jobject* j2x_it8 = jrt_List_iterator_(shapes);
-		for (; jrt_Iterator_hasNext_(j2x_it8); ) {
-			jobject* s = jrt_Iterator_next_(j2x_it8);
+		jobject* cbj_it8 = jrt_List_iterator_(shapes);
+		for (; jrt_Iterator_hasNext_(cbj_it8); ) {
+			jobject* s = jrt_Iterator_next_(cbj_it8);
 			total += Shapes_sides(s);
 		}
 	}
@@ -374,9 +374,9 @@ void Shapes_main(jarray* args) {
 	jobject* volatile shapes = (jrt_o1 = Shapes_Circle_new(1.5), jrt_o2 = Shapes_Rect_new(3, 4), jrt_o3 = Shapes_Square_new(5), jrt_o4 = Shapes_Rect_new(2, 2), jrt_List_of(4, (jobject*)jrt_o1, (jobject*)jrt_o2, (jobject*)jrt_o3, (jobject*)jrt_o4));
 	volatile double sum = (double)(0);
 	{
-		jobject* volatile j2x_it9 = jrt_List_iterator_(shapes);
-		for (; jrt_Iterator_hasNext_(j2x_it9); ) {
-			jobject* volatile s = jrt_Iterator_next_(j2x_it9);
+		jobject* volatile cbj_it9 = jrt_List_iterator_(shapes);
+		for (; jrt_Iterator_hasNext_(cbj_it9); ) {
+			jobject* volatile s = jrt_Iterator_next_(cbj_it9);
 			jstring* volatile jrt_o5 = NULL;
 			jstring* volatile jrt_o6 = NULL;
 			jstring* volatile jrt_o7 = NULL;

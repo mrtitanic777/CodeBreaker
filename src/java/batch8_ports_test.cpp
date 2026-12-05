@@ -50,9 +50,9 @@ CB_TEST("java.batch8.side_effect_in_branch_pure_and_nested_guards", [] {
 
 // test_beta_fixes TestSilentDispatchCommentChain.test_interior_comment_does_not_truncate_chain
 CB_TEST("java.batch8.silent_dispatch_with_a_comment_and_a_terminal", [] {
-    // a comment between two else-ifs must NOT hide the terminal J2X_UNHANDLED (the glEnableClientState false positive)
+    // a comment between two else-ifs must NOT hide the terminal CBJ_UNHANDLED (the glEnableClientState false positive)
     const std::string cpp = "void f(int c) {\n  if (c == GL_A) x=1; else if (c == GL_B) x=2;\n  // an explanatory comment mid-chain\n"
-                            "  else if (c == GL_C) x=3;\n  else J2X_UNHANDLED(\"f\", c);\n}\n";
+                            "  else if (c == GL_C) x=3;\n  else CBJ_UNHANDLED(\"f\", c);\n}\n";
     CB_CHECK(b8_fire("silent-dispatch", "f.cpp", cpp).empty());
     const std::string silent = "void f(int c) {\n  if (c == GL_A) x=1; else if (c == GL_B) x=2;\n  else if (c == GL_C) x=3;\n}\n";
     CB_CHECK_EQ(b8_fire("silent-dispatch", "f.cpp", silent).size(), static_cast<std::size_t>(1));

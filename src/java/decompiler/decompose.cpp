@@ -65,7 +65,7 @@ void DominatorEngine::calc_idoms() {
                 }
             }
 
-            if (idom == 0) throw std::runtime_error("NullPointerException: no immediate dominator");
+            if (idom == 0) throw std::runtime_error("a value is missing: no immediate dominator");
 
             const std::optional<int> oldidom = col_ordered_idoms_.put_with_key(idom, id);
             if (!oldidom || *oldidom != idom) changed = true;
@@ -79,7 +79,7 @@ bool DominatorEngine::is_dominator(int node, int dom) const {
     while (node != dom) {
         const int idom = col_ordered_idoms_.get_with_key(node);
 
-        if (idom == 0) throw std::runtime_error("NullPointerException: no immediate dominator");
+        if (idom == 0) throw std::runtime_error("a value is missing: no immediate dominator");
 
         if (idom == node) {
             return false;   // root node
@@ -109,7 +109,7 @@ void DominatorTreeExceptionFilter::initialize() {
 
 bool DominatorTreeExceptionFilter::accept_statement_pair(int head, int exit) const {
     const IdMapH<int>* filter = map_exception_range_unique_exit_.get(head);
-    if (filter == nullptr) throw std::runtime_error("NullPointerException: no filter");
+    if (filter == nullptr) throw std::runtime_error("a value is missing: no filter");
 
     for (const auto& [handler, filter_exit] : filter->entries()) {
         const int* dom = map_exception_doms_.get(handler);

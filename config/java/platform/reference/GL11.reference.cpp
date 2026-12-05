@@ -19,12 +19,12 @@
 #include "stdafx.h"     // MUST be first: the Xbox 360 project uses /Yu precompiled headers
 #include "GL11.h"
 #include "Gpu.h"        // the backend: GpuD3D9.cpp or GpuD3D11.cpp
-#include "Common.h"     // DbgPrintF / J2X_UNHANDLED / J2X_NOOP
+#include "Common.h"     // DbgPrintF / CBJ_UNHANDLED / CBJ_NOOP
 #include <vector>
 #include <string.h>
 #include <math.h>
 
-namespace j2xgl {
+namespace cbj_gl {
 
 // =========================================================================== the vertex every draw goes through
 // gpu::Vertex: position, normal, colour, two texture coordinates, and the flat-shading copies. Flat shading
@@ -275,11 +275,11 @@ static gpu::Blend _blendArg(int f) {
 		case GL_DST_COLOR: return gpu::kDstColor;
 		case GL_ONE_MINUS_DST_COLOR: return gpu::kInvDstColor;
 		case GL_SRC_ALPHA_SATURATE: return gpu::kSrcAlphaSat;
-		default: J2X_UNHANDLED("glBlendFunc", f); return gpu::kOne;
+		default: CBJ_UNHANDLED("glBlendFunc", f); return gpu::kOne;
 	}
 }
 static gpu::Compare _cmp(int f) {
-	if (f < GL_NEVER || f > GL_ALWAYS) { J2X_UNHANDLED("glDepthFunc", f); return gpu::kLess; }
+	if (f < GL_NEVER || f > GL_ALWAYS) { CBJ_UNHANDLED("glDepthFunc", f); return gpu::kLess; }
 	return (gpu::Compare)(f - GL_NEVER);   // (GL_NEVER..GL_ALWAYS is the backend's order)
 }
 
@@ -405,7 +405,7 @@ static void _drawInputs(bool bakedEye, const float* tint, int listTex, bool list
 	memcpy(vc + 116, g.object, 64);
 	memcpy(vc + 132, g.eye, 64);
 	if (g_texGen[1].on[0] || g_texGen[1].on[1] || g_texGen[1].on[2] || g_texGen[1].on[3])
-		J2X_UNHANDLED("texture coordinate generation on unit 1 (unit 0 only)", 1);
+		CBJ_UNHANDLED("texture coordinate generation on unit 1 (unit 0 only)", 1);
 
 	const int texId[kUnits] = { useListTex ? listTex : g_bound[0], g_bound[1] };
 	const bool texOn[kUnits] = { useListTex ? listTexOn : g_caps.tex[0], g_caps.tex[1] };
@@ -483,10 +483,10 @@ static void _gather(int mode, const GLVert* v, int n, std::vector<GLVert>& tris,
 			if (mode == GL_LINE_LOOP && n > 2) { _put(lines, v[n - 1], v[0]); _put(lines, v[0], v[0]); }
 			break;
 		case GL_POINTS:
-			J2X_NOOP("points: no game in the corpus draws them");
+			CBJ_NOOP("points: no game in the corpus draws them");
 			break;
 		default:
-			J2X_UNHANDLED("glBegin/glDrawArrays mode", mode);
+			CBJ_UNHANDLED("glBegin/glDrawArrays mode", mode);
 			break;
 	}
 }
@@ -615,19 +615,19 @@ void glOnDeviceReset() { gpu::forgetState(); }   // (every draw sends the whole 
 
 // =========================================================================== matrix ops
 void glMatrixMode(int mode) {
-	if (mode != GL_MODELVIEW && mode != GL_PROJECTION && mode != GL_TEXTURE) { J2X_UNHANDLED("glMatrixMode", mode); return; }
+	if (mode != GL_MODELVIEW && mode != GL_PROJECTION && mode != GL_TEXTURE) { CBJ_UNHANDLED("glMatrixMode", mode); return; }
 	if (mode != g_matMode) _stateChange();
 	g_matMode = mode;
 }
 static void _matrixChanged() { if (g_matMode != GL_MODELVIEW) _stateChange(); }   // (modelview changes are baked per run)
 void glPushMatrix() {
 	std::vector<Mat>& s = _cur();
-	if ((int)s.size() >= kMaxStack) { J2X_UNHANDLED("glPushMatrix: stack overflow", g_matMode); return; }
+	if ((int)s.size() >= kMaxStack) { CBJ_UNHANDLED("glPushMatrix: stack overflow", g_matMode); return; }
 	s.push_back(_top(s));
 }
 void glPopMatrix() {
 	std::vector<Mat>& s = _cur();
-	if (s.size() <= 1) { J2X_UNHANDLED("glPopMatrix: stack underflow", g_matMode); return; }
+	if (s.size() <= 1) { CBJ_UNHANDLED("glPopMatrix: stack underflow", g_matMode); return; }
 	_matrixChanged();
 	s.pop_back();
 }
@@ -659,7 +659,7 @@ void glRotatef(float angle, float x, float y, float z) {
 	glMultMatrixf(m);
 }
 void glOrtho(double l, double r, double b, double t, double n, double f) {
-	if (l == r || b == t || n == f) { J2X_UNHANDLED("glOrtho: empty volume", 0); return; }
+	if (l == r || b == t || n == f) { CBJ_UNHANDLED("glOrtho: empty volume", 0); return; }
 	const float m[16] = { (float)(2 / (r - l)), 0, 0, 0,
 	                      0, (float)(2 / (t - b)), 0, 0,
 	                      0, 0, (float)(-2 / (f - n)), 0,
@@ -667,7 +667,7 @@ void glOrtho(double l, double r, double b, double t, double n, double f) {
 	glMultMatrixf(m);
 }
 void glFrustum(double l, double r, double b, double t, double n, double f) {
-	if (l == r || b == t || n == f || n <= 0 || f <= 0) { J2X_UNHANDLED("glFrustum: invalid volume", 0); return; }
+	if (l == r || b == t || n == f || n <= 0 || f <= 0) { CBJ_UNHANDLED("glFrustum: invalid volume", 0); return; }
 	const float m[16] = { (float)(2 * n / (r - l)), 0, 0, 0,
 	                      0, (float)(2 * n / (t - b)), 0, 0,
 	                      (float)((r + l) / (r - l)), (float)((t + b) / (t - b)), (float)(-(f + n) / (f - n)), -1,
@@ -694,7 +694,7 @@ void glGetFloat(int pname, FloatBuffer* buf) {
 		return;
 	}
 	if (pname == GL_FOG_COLOR) { for (int i = 0; i < 4; ++i) buf->put(buf->position() + i, g_fogColor[i]); return; }
-	J2X_UNHANDLED("glGetFloat", pname);
+	CBJ_UNHANDLED("glGetFloat", pname);
 }
 int glGetInteger(int pname) {
 	switch (pname) {
@@ -707,7 +707,7 @@ int glGetInteger(int pname) {
 		case GL_UNPACK_ALIGNMENT: return g_unpackAlign;
 		case GL_PACK_ALIGNMENT: return g_packAlign;
 		case GL_VIEWPORT: return g_vpX;
-		default: J2X_UNHANDLED("glGetInteger", pname); return 0;
+		default: CBJ_UNHANDLED("glGetInteger", pname); return 0;
 	}
 }
 void glGetInteger(int pname, IntBuffer* buf) {
@@ -728,12 +728,12 @@ static GLVert _current(float x, float y, float z) {
 	return v;
 }
 void glBegin(int mode) {
-	if (g_beginMode != -1) J2X_UNHANDLED("glBegin inside glBegin", mode);
+	if (g_beginMode != -1) CBJ_UNHANDLED("glBegin inside glBegin", mode);
 	g_beginMode = mode;
 	g_imm.clear();
 }
 void glEnd() {
-	if (g_beginMode == -1) { J2X_UNHANDLED("glEnd without glBegin", 0); return; }
+	if (g_beginMode == -1) { CBJ_UNHANDLED("glEnd without glBegin", 0); return; }
 	if (!g_imm.empty()) _submit(g_beginMode, &g_imm[0], (int)g_imm.size(), true, false);
 	g_beginMode = -1;
 	g_imm.clear();
@@ -784,8 +784,8 @@ static void _setCap(int cap, bool on) {
 	bool* flag = _capFlag(cap);
 	if (!flag) {
 		if (cap == GL_DITHER || cap == GL_LINE_SMOOTH || cap == GL_POINT_SMOOTH || cap == GL_POLYGON_SMOOTH || cap == GL_STENCIL_TEST)
-			J2X_NOOP("dither / smoothing / stencil: no visible effect the corpus relies on");
-		else J2X_UNHANDLED(on ? "glEnable" : "glDisable", cap);
+			CBJ_NOOP("dither / smoothing / stencil: no visible effect the corpus relies on");
+		else CBJ_UNHANDLED(on ? "glEnable" : "glDisable", cap);
 		return;
 	}
 	if (*flag == on) return;
@@ -817,13 +817,13 @@ void glColorMask(bool r, bool g, bool b, bool a) {
 void glCullFace(int mode) { _stateChange(); g_cullFace = mode; }
 void glFrontFace(int mode) { _stateChange(); g_frontFace = mode; }
 void glAlphaFunc(int func, float ref) {
-	if (func < GL_NEVER || func > GL_ALWAYS) { J2X_UNHANDLED("glAlphaFunc", func); return; }
+	if (func < GL_NEVER || func > GL_ALWAYS) { CBJ_UNHANDLED("glAlphaFunc", func); return; }
 	_stateChange();
 	g_alphaFunc = func;
 	g_alphaRef = _clamp01(ref);
 }
 void glShadeModel(int mode) {
-	if (mode != GL_FLAT && mode != GL_SMOOTH) { J2X_UNHANDLED("glShadeModel", mode); return; }
+	if (mode != GL_FLAT && mode != GL_SMOOTH) { CBJ_UNHANDLED("glShadeModel", mode); return; }
 	const bool flat = (mode == GL_FLAT);
 	if (flat == g_flat) return;
 	_stateChange();
@@ -840,19 +840,19 @@ void glClear(int mask) {
 	const bool stencil = (mask & GL_STENCIL_BUFFER_BIT) != 0;
 	if (!g_depthMask) depth = false;
 	if (!g_colorMask[0] && !g_colorMask[1] && !g_colorMask[2] && !g_colorMask[3]) color = false;
-	else if (color && !(g_colorMask[0] && g_colorMask[1] && g_colorMask[2] && g_colorMask[3])) J2X_UNHANDLED("glClear under a partial colour mask (clears every channel)", 0);
+	else if (color && !(g_colorMask[0] && g_colorMask[1] && g_colorMask[2] && g_colorMask[3])) CBJ_UNHANDLED("glClear under a partial colour mask (clears every channel)", 0);
 	if (!color && !depth && !stencil) return;
 	gpu::clear(color, depth, stencil, g_clearR, g_clearG, g_clearB, g_clearA, g_clearDepth, _renderState());
 }
-void glHint(int, int) { J2X_NOOP("hints are hints"); }
+void glHint(int, int) { CBJ_NOOP("hints are hints"); }
 void glPolygonOffset(float factor, float units) { _stateChange(); g_polyFactor = factor; g_polyUnits = units; }
-void glLineWidth(float) { J2X_NOOP("Direct3D draws one-pixel lines"); }
-void glPointSize(float) { J2X_NOOP("points are not drawn"); }
+void glLineWidth(float) { CBJ_NOOP("Direct3D draws one-pixel lines"); }
+void glPointSize(float) { CBJ_NOOP("points are not drawn"); }
 void glColorMaterial(int face, int mode) {
 	(void)face;   // (one material for both faces: two-sided lighting is off)
 	if (mode == GL_AMBIENT || mode == GL_DIFFUSE || mode == GL_AMBIENT_AND_DIFFUSE) { _stateChange(); g_colorMaterialMode = mode; }
-	else if (mode == GL_EMISSION || mode == GL_SPECULAR) J2X_UNHANDLED("glColorMaterial: emission / specular", mode);
-	else J2X_UNHANDLED("glColorMaterial", mode);
+	else if (mode == GL_EMISSION || mode == GL_SPECULAR) CBJ_UNHANDLED("glColorMaterial: emission / specular", mode);
+	else CBJ_UNHANDLED("glColorMaterial", mode);
 }
 
 // =========================================================================== fog and lighting
@@ -863,15 +863,15 @@ void glFogf(int pname, float param) {
 		case GL_FOG_END: g_fogEnd = param; break;
 		case GL_FOG_DENSITY: g_fogDensity = param < 0 ? 0 : param; break;
 		case GL_FOG_MODE: glFogi(pname, (int)param); break;
-		case GL_FOG_INDEX: J2X_NOOP("colour-index fog: RGBA mode only"); break;
-		default: J2X_UNHANDLED("glFogf", pname); break;
+		case GL_FOG_INDEX: CBJ_NOOP("colour-index fog: RGBA mode only"); break;
+		default: CBJ_UNHANDLED("glFogf", pname); break;
 	}
 }
 void glFogi(int pname, int param) {
 	if (pname != GL_FOG_MODE) { glFogf(pname, (float)param); return; }
 	_stateChange();
 	if (param == GL_LINEAR || param == GL_EXP || param == GL_EXP2) g_fogMode = param;
-	else J2X_UNHANDLED("glFogi(GL_FOG_MODE)", param);
+	else CBJ_UNHANDLED("glFogi(GL_FOG_MODE)", param);
 }
 void glFog(int pname, FloatBuffer* p) {
 	if (!p) return;
@@ -883,7 +883,7 @@ void glFog(int pname, FloatBuffer* p) {
 static Light* _light(int light) { return (light == GL_LIGHT0) ? &g_light[0] : (light == GL_LIGHT1) ? &g_light[1] : 0; }
 void glLight(int light, int pname, FloatBuffer* p) {
 	Light* L = _light(light);
-	if (!L || !p) { J2X_UNHANDLED("glLight: light", light); return; }
+	if (!L || !p) { CBJ_UNHANDLED("glLight: light", light); return; }
 	_stateChange();
 	const int at = p->position();
 	float v[4];
@@ -902,20 +902,20 @@ void glLight(int light, int pname, FloatBuffer* p) {
 		}
 		case GL_DIFFUSE: memcpy(L->diffuse, v, 16); break;
 		case GL_AMBIENT: memcpy(L->ambient, v, 16); break;
-		case GL_SPECULAR: memcpy(L->specular, v, 16); J2X_NOOP("specular: no game in the corpus lights with it"); break;
-		default: J2X_UNHANDLED("glLight", pname); break;
+		case GL_SPECULAR: memcpy(L->specular, v, 16); CBJ_NOOP("specular: no game in the corpus lights with it"); break;
+		default: CBJ_UNHANDLED("glLight", pname); break;
 	}
 }
 void glLightf(int light, int pname, float param) {
-	if (!_light(light)) { J2X_UNHANDLED("glLightf: light", light); return; }
+	if (!_light(light)) { CBJ_UNHANDLED("glLightf: light", light); return; }
 	if (pname == GL_CONSTANT_ATTENUATION || pname == GL_LINEAR_ATTENUATION || pname == GL_QUADRATIC_ATTENUATION ||
 	    pname == GL_SPOT_EXPONENT || pname == GL_SPOT_CUTOFF) {
 		if (!(pname == GL_CONSTANT_ATTENUATION && param == 1.0f) && !(pname == GL_SPOT_CUTOFF && param == 180.0f) &&
 		    !((pname == GL_LINEAR_ATTENUATION || pname == GL_QUADRATIC_ATTENUATION || pname == GL_SPOT_EXPONENT) && param == 0.0f))
-			J2X_UNHANDLED("glLightf: attenuation / spot (GL's defaults only)", pname);
+			CBJ_UNHANDLED("glLightf: attenuation / spot (GL's defaults only)", pname);
 		return;
 	}
-	J2X_UNHANDLED("glLightf", pname);
+	CBJ_UNHANDLED("glLightf", pname);
 }
 void glLightModel(int pname, FloatBuffer* p) {
 	if (!p) return;
@@ -932,24 +932,24 @@ void glLightModelf(int pname, float param) {
 	// it changes no pixel, either way. Indev turns it on.
 	if (pname == GL_LIGHT_MODEL_LOCAL_VIEWER) return;
 	if (pname == GL_LIGHT_MODEL_TWO_SIDE) {
-		if (param != 0.0f) J2X_UNHANDLED("glLightModel: two-sided lighting", pname);
+		if (param != 0.0f) CBJ_UNHANDLED("glLightModel: two-sided lighting", pname);
 		return;
 	}
-	J2X_UNHANDLED("glLightModelf", pname);
+	CBJ_UNHANDLED("glLightModelf", pname);
 }
 void glLightModeli(int pname, int param) { glLightModelf(pname, (float)param); }
 // =========================================================================== texture coordinate generation
 static int _texGenCoord(int coord) { return coord == GL_S ? 0 : coord == GL_T ? 1 : coord == GL_R ? 2 : coord == GL_Q ? 3 : -1; }
 void glTexGeni(int coord, int pname, int param) {
 	const int i = _texGenCoord(coord);
-	if (i < 0 || pname != GL_TEXTURE_GEN_MODE) { J2X_UNHANDLED("glTexGeni", pname); return; }
-	if (param != GL_OBJECT_LINEAR && param != GL_EYE_LINEAR) { J2X_UNHANDLED("glTexGeni mode (sphere map)", param); return; }
+	if (i < 0 || pname != GL_TEXTURE_GEN_MODE) { CBJ_UNHANDLED("glTexGeni", pname); return; }
+	if (param != GL_OBJECT_LINEAR && param != GL_EYE_LINEAR) { CBJ_UNHANDLED("glTexGeni mode (sphere map)", param); return; }
 	_stateChange();
 	g_texGen[g_activeUnit].mode[i] = param;
 }
 void glTexGen(int coord, int pname, FloatBuffer* params) {
 	const int i = _texGenCoord(coord);
-	if (i < 0 || !params || (pname != GL_OBJECT_PLANE && pname != GL_EYE_PLANE)) { J2X_UNHANDLED("glTexGen", pname); return; }
+	if (i < 0 || !params || (pname != GL_OBJECT_PLANE && pname != GL_EYE_PLANE)) { CBJ_UNHANDLED("glTexGen", pname); return; }
 	_stateChange();
 	const int at = params->position();
 	float p[4];
@@ -964,8 +964,8 @@ void glTexGen(int coord, int pname, FloatBuffer* params) {
 }
 
 void glTexEnvi(int target, int pname, int param) {
-	if (target != GL_TEXTURE_ENV || pname != GL_TEXTURE_ENV_MODE) { J2X_UNHANDLED("glTexEnvi", pname); return; }
-	if (param != GL_MODULATE && param != GL_REPLACE && param != GL_ADD && param != GL_DECAL) { J2X_UNHANDLED("glTexEnvi mode", param); return; }
+	if (target != GL_TEXTURE_ENV || pname != GL_TEXTURE_ENV_MODE) { CBJ_UNHANDLED("glTexEnvi", pname); return; }
+	if (param != GL_MODULATE && param != GL_REPLACE && param != GL_ADD && param != GL_DECAL) { CBJ_UNHANDLED("glTexEnvi mode", param); return; }
 	_stateChange();
 	g_texEnv[g_activeUnit] = param;
 }
@@ -1018,15 +1018,15 @@ void glTexParameteri(int, int pname, int param) {
 		case GL_TEXTURE_MIN_FILTER: t->minF = param; break;
 		case GL_TEXTURE_MAG_FILTER: t->magF = param; break;
 		case GL_TEXTURE_MAX_LEVEL: case GL_TEXTURE_BASE_LEVEL: case GL_GENERATE_MIPMAP:
-			J2X_NOOP("the levels uploaded are the levels sampled"); break;
-		default: J2X_UNHANDLED("glTexParameteri", pname); break;
+			CBJ_NOOP("the levels uploaded are the levels sampled"); break;
+		default: CBJ_UNHANDLED("glTexParameteri", pname); break;
 	}
 }
 void glTexParameterf(int target, int pname, float param) { glTexParameteri(target, pname, (int)param); }
 void glPixelStorei(int pname, int param) {
 	if (pname == GL_UNPACK_ALIGNMENT) g_unpackAlign = (param == 1 || param == 2 || param == 4 || param == 8) ? param : 4;
 	else if (pname == GL_PACK_ALIGNMENT) g_packAlign = (param == 1 || param == 2 || param == 4 || param == 8) ? param : 4;
-	else J2X_UNHANDLED("glPixelStorei", pname);
+	else CBJ_UNHANDLED("glPixelStorei", pname);
 }
 
 // --------------------------------------------------------------------------- pixel conversion: GL formats -> ARGB
@@ -1069,7 +1069,7 @@ static bool _ensureTexture(GLTex* t, int w, int h, int levels) {
 	if (!gpu::ready() || w <= 0 || h <= 0) return false;
 	if (t->tex && t->w == w && t->h == h && t->levels >= levels) return true;
 	gpu::Texture made = gpu::createTexture(w, h, levels);
-	if (!made) { DbgPrintF("[J2X] %s: a %dx%d texture could not be made\n", gpu::name(), w, h); return t->tex != 0; }
+	if (!made) { DbgPrintF("[CodeBreaker] %s: a %dx%d texture could not be made\n", gpu::name(), w, h); return t->tex != 0; }
 	if (t->tex && t->w == w && t->h == h) {   // carry the levels already uploaded over to the deeper texture
 		for (int l = 0; l < t->levels && l < levels; ++l) {
 			std::vector<unsigned int> px;
@@ -1088,9 +1088,9 @@ static int _levelSize(int base, int level) { int s = base >> level; return s > 0
 static void _writePixels(GLTex* t, int level, int xoff, int yoff, int w, int h, int format, int type, const unsigned char* src, int avail) {
 	if (!t || !t->tex || w <= 0 || h <= 0) return;
 	const int bpp = _bytesPerPixel(format, type);
-	if (!bpp) { J2X_UNHANDLED("glTexImage2D format", format); return; }
+	if (!bpp) { CBJ_UNHANDLED("glTexImage2D format", format); return; }
 	const int stride = _rowBytes(w, bpp, g_unpackAlign);
-	if (src && avail < stride * (h - 1) + w * bpp) { J2X_UNHANDLED("glTexImage2D: the buffer holds less than the image", avail); return; }
+	if (src && avail < stride * (h - 1) + w * bpp) { CBJ_UNHANDLED("glTexImage2D: the buffer holds less than the image", avail); return; }
 	std::vector<unsigned int> px((size_t)w * h, 0u);   // (GL: a null image allocates, contents undefined)
 	if (src)
 		for (int y = 0; y < h; ++y) {
@@ -1107,8 +1107,8 @@ static void _texImage(int level, int w, int h, int format, int type, const unsig
 		if (!t->tex || t->w != w || t->h != h) { _releaseTex(*t); t->levels = 0; }
 		if (!_ensureTexture(t, w, h, t->levels > 1 ? t->levels : 1)) return;
 	} else {
-		if (!t->tex) { J2X_UNHANDLED("glTexImage2D: a mip level before level 0", level); return; }
-		if (_levelSize(t->w, level) != w || _levelSize(t->h, level) != h) { J2X_UNHANDLED("glTexImage2D: level size", level); return; }
+		if (!t->tex) { CBJ_UNHANDLED("glTexImage2D: a mip level before level 0", level); return; }
+		if (_levelSize(t->w, level) != w || _levelSize(t->h, level) != h) { CBJ_UNHANDLED("glTexImage2D: level size", level); return; }
 		if (!_ensureTexture(t, t->w, t->h, level + 1)) return;
 	}
 	_writePixels(t, level, 0, 0, w, h, format, type, src, avail);
@@ -1117,7 +1117,7 @@ static void _texSubImage(int level, int xoff, int yoff, int w, int h, int format
 	GLTex* t = _boundTex();
 	if (!t || !t->tex || !src) return;
 	if (level >= t->levels || xoff < 0 || yoff < 0 || xoff + w > _levelSize(t->w, level) || yoff + h > _levelSize(t->h, level)) {
-		J2X_UNHANDLED("glTexSubImage2D: outside the texture", level);
+		CBJ_UNHANDLED("glTexSubImage2D: outside the texture", level);
 		return;
 	}
 	_stateChange();
@@ -1151,7 +1151,7 @@ void glCopyTexSubImage2D(int, int level, int xoff, int yoff, int x, int y, int w
 	int fw = 0, fh = 0;
 	if (!_readFrame(frame, fw, fh)) return;
 	if (level >= t->levels || xoff < 0 || yoff < 0 || xoff + w > _levelSize(t->w, level) || yoff + h > _levelSize(t->h, level)) {
-		J2X_UNHANDLED("glCopyTexSubImage2D: outside the texture", level);
+		CBJ_UNHANDLED("glCopyTexSubImage2D: outside the texture", level);
 		return;
 	}
 	std::vector<unsigned int> px((size_t)w * h);
@@ -1169,11 +1169,11 @@ static void _readPixels(int x, int y, int w, int h, int format, int type, unsign
 	if (!dst || w <= 0 || h <= 0) return;
 	const int bpp = _bytesPerPixel(format, type);
 	if (!bpp || (type != GL_UNSIGNED_BYTE && type != GL_UNSIGNED_INT_8_8_8_8_REV && type != GL_UNSIGNED_INT_8_8_8_8)) {
-		J2X_UNHANDLED("glReadPixels format/type", format);
+		CBJ_UNHANDLED("glReadPixels format/type", format);
 		return;
 	}
 	const int stride = _rowBytes(w, bpp, g_packAlign);
-	if (avail < stride * (h - 1) + w * bpp) { J2X_UNHANDLED("glReadPixels: the buffer is smaller than the image", avail); return; }
+	if (avail < stride * (h - 1) + w * bpp) { CBJ_UNHANDLED("glReadPixels: the buffer is smaller than the image", avail); return; }
 	std::vector<unsigned int> frame;
 	int fw = 0, fh = 0;
 	if (!_readFrame(frame, fw, fh)) return;
@@ -1216,7 +1216,7 @@ void glReadPixels(int x, int y, int w, int h, int format, int type, IntBuffer* p
 // =========================================================================== multitexture
 static int _unit(int texture) {
 	const int u = texture - GL_TEXTURE0;
-	if (u < 0 || u >= kUnits) { J2X_UNHANDLED("texture unit", texture); return -1; }
+	if (u < 0 || u >= kUnits) { CBJ_UNHANDLED("texture unit", texture); return -1; }
 	return u;
 }
 void glActiveTexture(int texture) { const int u = _unit(texture); if (u >= 0 && u != g_activeUnit) { _stateChange(); g_activeUnit = u; } }
@@ -1233,8 +1233,8 @@ static Array* _clientArray(int cap) {
 		default: return 0;
 	}
 }
-void glEnableClientState(int cap) { Array* a = _clientArray(cap); if (a) a->on = true; else J2X_UNHANDLED("glEnableClientState", cap); }
-void glDisableClientState(int cap) { Array* a = _clientArray(cap); if (a) a->on = false; else J2X_UNHANDLED("glDisableClientState", cap); }
+void glEnableClientState(int cap) { Array* a = _clientArray(cap); if (a) a->on = true; else CBJ_UNHANDLED("glEnableClientState", cap); }
+void glDisableClientState(int cap) { Array* a = _clientArray(cap); if (a) a->on = false; else CBJ_UNHANDLED("glDisableClientState", cap); }
 void glVertexPointer(int size, int stride, FloatBuffer* buf) { _setArray(g_va, size, GL_FLOAT, stride, buf ? buf->base() : 0); }
 void glColorPointer(int size, int stride, FloatBuffer* buf) { _setArray(g_ca_, size, GL_FLOAT, stride, buf ? buf->base() : 0); }
 void glColorPointer(int size, int stride, ByteBuffer* buf) { _setArray(g_ca_, size, GL_UNSIGNED_BYTE, stride, buf ? buf->base() : 0); }
@@ -1247,10 +1247,10 @@ void glNormalPointer(int stride, ByteBuffer* buf) { _setArray(g_na, 3, GL_BYTE, 
 void glNormalPointer(int stride, FloatBuffer* buf) { _setArray(g_na, 3, GL_FLOAT, stride, buf ? buf->base() : 0); }
 // The VBO-offset forms: the layer reports no vertex buffer objects, so these are reached only if a game ignores that; treating an
 // offset as a pointer would read wild memory, so they say so instead.
-void glVertexPointer(int, int, int, long long)   { J2X_UNHANDLED("glVertexPointer(VBO offset)", 0); }
-void glColorPointer(int, int, int, long long)    { J2X_UNHANDLED("glColorPointer(VBO offset)", 0); }
-void glTexCoordPointer(int, int, int, long long) { J2X_UNHANDLED("glTexCoordPointer(VBO offset)", 0); }
-void glNormalPointer(int, int, long long)        { J2X_UNHANDLED("glNormalPointer(VBO offset)", 0); }
+void glVertexPointer(int, int, int, long long)   { CBJ_UNHANDLED("glVertexPointer(VBO offset)", 0); }
+void glColorPointer(int, int, int, long long)    { CBJ_UNHANDLED("glColorPointer(VBO offset)", 0); }
+void glTexCoordPointer(int, int, int, long long) { CBJ_UNHANDLED("glTexCoordPointer(VBO offset)", 0); }
+void glNormalPointer(int, int, long long)        { CBJ_UNHANDLED("glNormalPointer(VBO offset)", 0); }
 
 static float _comp(const char* p, int type, int i) {
 	switch (type) {
@@ -1319,8 +1319,8 @@ static GLVert _fetch(int idx, bool& colorArray) {
 }
 static bool _arraysUsable(int count) {
 	if (count <= 0) return false;
-	if (count > kMaxVerts) { DbgPrintF("[J2X] draw of %d vertices refused (a corrupted count)\n", count); return false; }
-	if (!g_va.on || !g_va.ptr) { J2X_UNHANDLED("draw with no vertex array", 0); return false; }
+	if (count > kMaxVerts) { DbgPrintF("[CodeBreaker] draw of %d vertices refused (a corrupted count)\n", count); return false; }
+	if (!g_va.on || !g_va.ptr) { CBJ_UNHANDLED("draw with no vertex array", 0); return false; }
 	return true;
 }
 void glDrawArrays(int mode, int first, int count) {
@@ -1366,7 +1366,7 @@ void glInterleavedArrays(int format, int stride, Buffer* pointer) {
 		case GL_T2F_N3F_V3F: tc = 2; nc = 3; vc = 3; break;
 		case GL_T2F_C4F_N3F_V3F: tc = 2; cc = 4; nc = 3; vc = 3; break;
 		case GL_T4F_C4F_N3F_V4F: tc = 4; cc = 4; nc = 3; vc = 4; break;
-		default: J2X_UNHANDLED("glInterleavedArrays", format); return;
+		default: CBJ_UNHANDLED("glInterleavedArrays", format); return;
 	}
 	const int cbytes = cc ? (ctype == GL_UNSIGNED_BYTE ? 4 : cc * 4) : 0;
 	const int total = tc * 4 + cbytes + nc * 4 + vc * 4;
@@ -1394,7 +1394,7 @@ static void _freeListVBs(GLList& L) {
 }
 void glNewList(int list, int mode) {
 	if (list <= 0) return;
-	if (g_recording) { J2X_UNHANDLED("glNewList inside glNewList", list); return; }
+	if (g_recording) { CBJ_UNHANDLED("glNewList inside glNewList", list); return; }
 	_stateChange();
 	while ((int)g_lists.size() <= list) g_lists.push_back(GLList());
 	GLList& L = g_lists[list];
@@ -1423,14 +1423,14 @@ static void _createListVBs(GLList& L) {
 		if (b.vb || b.verts.empty()) continue;
 		b.vb = gpu::createBuffer(&b.verts[0], (int)b.verts.size());
 		if (b.vb) b.count = (int)b.verts.size();
-		else DbgPrintF("[J2X] %s: a buffer of %d vertices could not be made\n", gpu::name(), (int)b.verts.size());
+		else DbgPrintF("[CodeBreaker] %s: a buffer of %d vertices could not be made\n", gpu::name(), (int)b.verts.size());
 		std::vector<GLVert>().swap(b.verts);   // the GPU holds it now
 	}
 }
 // A first build (the world loading) is made at the frame's end with every other list built that frame: one scene step for all.
 // A re-build of a list already on screen (a block edit) is made now, so it never blanks for a frame.
 void glEndList() {
-	if (!g_recording) { J2X_UNHANDLED("glEndList without glNewList", 0); return; }
+	if (!g_recording) { CBJ_UNHANDLED("glEndList without glNewList", 0); return; }
 	GLList& L = g_lists[g_recording];
 	if (g_recordSetColor) L.inheritColor = false;
 	L.setsColor = g_recordSetColor;
@@ -1474,7 +1474,7 @@ static void _pumpPendingVBs() {
 }
 void glCallList(int list) {
 	if (list <= 0 || list >= (int)g_lists.size() || !g_lists[list].used) return;
-	if (g_recording) { J2X_UNHANDLED("glCallList inside glNewList (nested lists)", list); return; }
+	if (g_recording) { CBJ_UNHANDLED("glCallList inside glNewList (nested lists)", list); return; }
 	_stateChange();
 	GLList& L = g_lists[list];
 	if (g_renderMode == GL_RENDER && gpu::ready()) {
@@ -1521,7 +1521,7 @@ static void _writeHit() {
 	if (!g_selBuf) return;
 	const int cap = g_selBuf->capacity();
 	const int need = 3 + (int)g_names.size();
-	if (g_selWritten + need > cap) { J2X_UNHANDLED("glSelectBuffer overflow", cap); return; }
+	if (g_selWritten + need > cap) { CBJ_UNHANDLED("glSelectBuffer overflow", cap); return; }
 	const unsigned int zmin = (unsigned int)(g_hitMinZ * 4294967295.0), zmax = (unsigned int)(g_hitMaxZ * 4294967295.0);
 	g_selBuf->put(g_selWritten + 0, (int)g_names.size());
 	g_selBuf->put(g_selWritten + 1, (int)zmin);
@@ -1536,12 +1536,12 @@ void glPushName(int name) { if (g_renderMode == GL_SELECT) _writeHit(); g_names.
 void glPopName() { if (g_renderMode == GL_SELECT) _writeHit(); if (!g_names.empty()) g_names.pop_back(); }
 void glLoadName(int name) {
 	if (g_renderMode == GL_SELECT) _writeHit();
-	if (g_names.empty()) { J2X_UNHANDLED("glLoadName on an empty name stack", name); return; }
+	if (g_names.empty()) { CBJ_UNHANDLED("glLoadName on an empty name stack", name); return; }
 	g_names.back() = name;
 }
 void glSelectBuffer(IntBuffer* buf) { g_selBuf = buf; }
 int glRenderMode(int mode) {
-	if (mode != GL_RENDER && mode != GL_SELECT) { J2X_UNHANDLED("glRenderMode", mode); return 0; }
+	if (mode != GL_RENDER && mode != GL_SELECT) { CBJ_UNHANDLED("glRenderMode", mode); return 0; }
 	_stateChange();
 	int result = 0;
 	if (g_renderMode == GL_SELECT) { _writeHit(); result = g_hitCount; }
@@ -1558,10 +1558,10 @@ JavaString glGetString(int name) {
 		case GL_RENDERER: return JavaString(gpu::name());
 		case GL_VERSION: return JavaString(std::string("1.3.0 CodeBreaker ") + gpu::name());
 		case GL_EXTENSIONS: return JavaString("GL_ARB_multitexture");
-		default: J2X_UNHANDLED("glGetString", name); return JavaString("");
+		default: CBJ_UNHANDLED("glGetString", name); return JavaString("");
 	}
 }
 void glFlush() { _flushBatch(); _pumpPendingVBs(); }
 void glFinish() { glFlush(); }
 
-} // namespace j2xgl
+} // namespace cbj_gl

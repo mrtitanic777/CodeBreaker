@@ -9,7 +9,7 @@ them and `codebreaker java <tool> --help` gives each one's options.
 
 | Question | Answer |
 |---|---|
-| What goes in | A jar, a decompiled game folder, a Java source folder or a RetroMCP workspace |
+| What goes in | A jar, a decompiled game folder, a Java source folder or a Minecraft workspace |
 | What comes out | A C++ project for the PC (CMake) or for Xbox 360 (Visual Studio), built when the tools are there |
 | The main command | `codebreaker java port INPUT` |
 | What you need | A JDK 11 or newer, and a C++ compiler. An Xbox 360 build also needs the Xbox 360 SDK |
@@ -25,13 +25,13 @@ Pick the row that matches what you have:
 
 | You have | Use | You get |
 |---|---|---|
-| A jar, a decompiled game folder, a Java source folder or a RetroMCP workspace | `java port INPUT` | A C++ project for the PC (CMake) or for Xbox 360 (Visual Studio), built when the tools are there |
+| A jar, a decompiled game folder, a Java source folder or a Minecraft workspace | `java port INPUT` | A C++ project for the PC (CMake) or for Xbox 360 (Visual Studio), built when the tools are there |
 | Java source and a target platform | `java convert SRC OUT` | C++03 files (`.h` and `.cpp`) with a conversion report |
 | `.class` files or a `.jar` of any program | `java fernflower SOURCE OUT` | Java source, from CodeBreaker's own Fernflower |
 | A Minecraft version id | `java decompile VERSION WORKSPACE` | The version's Java source, downloaded, remapped, decompiled and patched |
 | Java source | `convert FILE --to LANG` | C, C++17, C#, Go or Rust, proved by running both ([Translator](../design/translator.md)) |
 
-The window's Convert page also takes a Java game's folder (a RetroMCP workspace, a decompiled game or a Java source tree). It runs
+The window's Convert page also takes a Java game's folder (a Minecraft workspace, a decompiled game or a Java source tree). It runs
 `java port` for the PC with C++03 output, then builds the project. A `.jar` is not taken there: use the commands above.
 
 The steps `java port` takes:
@@ -101,7 +101,7 @@ Its `--edition` forces the Minecraft profile (rubydung, indev, infdev, alpha, be
   nothing, a virtual call in a constructor, a cross-file static initialiser and a raw cast over a binary buffer.
   - Java guarantees what C++ does not, and these are the places the guarantee is lost.
 - **`java worklist OUT`** compiles every `.cpp` with the host compiler and lists the failures, worst last.
-- **Static initialisers** run in dependency order from one generated `j2x_initAll()`, because C++ gives no order across files.
+- **Static initialisers** run in dependency order from one generated `cbj_initAll()`, because C++ gives no order across files.
 - **Classes are checked beside the JVM.** A folder of Java source is a module of the Java kind, and each class is compiled alone.
   - Its methods with plain parameters run on the same inputs in the JVM and natively, with exact comparison.
   - `check FILE --java` goes from Java to C++ and back to Java on the JVM and compares the two.
@@ -162,7 +162,7 @@ No game code (no decompiled `net.minecraft` tree), no game assets, and no platfo
 - On the author's machine those inputs live in the ignored folder `test-inputs/java` (`original_java`, `original_java_beta`,
   `PlatformSDKs`, `overlays`).
 - Third-party class and API names appear as data so they can be recognised and translated.
-- `java decompile` takes the version list, jars and assets from the network. The code that does it is a port of RetroMCP's setup
+- `java decompile` takes the version list, jars and assets from the network. The code that does it is a port of the original tool's setup
   (MIT licence, files beside it in `src/java/projects/minecraft/prep`).
 
 ## Limits

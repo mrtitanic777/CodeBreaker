@@ -7,7 +7,7 @@
 // size, and a lost device (the lock screen, a UAC prompt, a display-mode change) waits until Windows hands it back, then resets
 // it. Textures and display lists are in the managed pool, which a reset keeps. A windowed Direct3D 8 device waits for the
 // screen by its swap effect (COPY_VSYNC), so turning vsync on or off is a reset too.
-#define J2X_WITH_GDI   // (windows.h's GDI types, which stdafx.h keeps out of the game's files)
+#define CBJ_WITH_GDI   // (windows.h's GDI types, which stdafx.h keeps out of the game's files)
 #include "stdafx.h"
 #include "Display.h"
 #include "Input.h"
@@ -66,7 +66,7 @@ namespace {
 	// Reset the device to the current window size; true when it is usable again. The backend sets its state again after.
 	bool reset_device() {
 		if (!g_dev) return false;
-		j2xgl::gpu::endSceneD3D8();
+		cbj_gl::gpu::endSceneD3D8();
 		int w = 0, h = 0;
 		SDL_GetWindowSize(g_win, &w, &h);
 		if (w < 1) w = 1;
@@ -77,7 +77,7 @@ namespace {
 			DbgPrintF("[display] device Reset failed: 0x%08x\n", (unsigned)hr);
 			return false;
 		}
-		j2xgl::gpu::resizedD3D8(w, h);
+		cbj_gl::gpu::resizedD3D8(w, h);
 		Input::setDisplaySize(w, h);
 		g_needResize = false;
 		g_saidLost = false;
@@ -93,21 +93,21 @@ namespace {
 	}
 }
 
-int j2xDisplayWidth() { return Display::getWidth(); }    // AWT components report the window (stdafx.h)
-int j2xDisplayHeight() { return Display::getHeight(); }
+int cbjDisplayWidth() { return Display::getWidth(); }    // AWT components report the window (stdafx.h)
+int cbjDisplayHeight() { return Display::getHeight(); }
 
 // The AWT mouse (stdafx.h): the same as the OpenGL Display's -- the window's place on the screen, the pointer, Robot.mouseMove. A
-// J2X_HIDDEN test run never reads or moves the person's mouse.
-int j2xWindowScreenX() { int x = 0, y = 0; if (g_win) SDL_GetWindowPosition(g_win, &x, &y); return x; }
-int j2xWindowScreenY() { int x = 0, y = 0; if (g_win) SDL_GetWindowPosition(g_win, &x, &y); return y; }
+// CBJ_HIDDEN test run never reads or moves the person's mouse.
+int cbjWindowScreenX() { int x = 0, y = 0; if (g_win) SDL_GetWindowPosition(g_win, &x, &y); return x; }
+int cbjWindowScreenY() { int x = 0, y = 0; if (g_win) SDL_GetWindowPosition(g_win, &x, &y); return y; }
 static int g_robot_x = 0, g_robot_y = 0;
 static bool g_robot_set = false;
-static bool j2xPointerVirtual() { return Input::awtLooking() || std::getenv("J2X_HIDDEN") != 0; }
-static void j2xPointerAt(int* x, int* y) {
-	if (j2xPointerVirtual()) {
+static bool cbjPointerVirtual() { return Input::awtLooking() || std::getenv("CBJ_HIDDEN") != 0; }
+static void cbjPointerAt(int* x, int* y) {
+	if (cbjPointerVirtual()) {
 		if (!g_robot_set) {
-			g_robot_x = j2xWindowScreenX() + Display::getWidth() / 2;
-			g_robot_y = j2xWindowScreenY() + Display::getHeight() / 2;
+			g_robot_x = cbjWindowScreenX() + Display::getWidth() / 2;
+			g_robot_y = cbjWindowScreenY() + Display::getHeight() / 2;
 		}
 		int dx = 0, dy = 0;
 		Input::awtMotion(&dx, &dy);
@@ -117,14 +117,14 @@ static void j2xPointerAt(int* x, int* y) {
 		SDL_GetGlobalMouseState(x, y);
 	}
 }
-int j2xPointerX() { int x = 0, y = 0; j2xPointerAt(&x, &y); return x; }
-int j2xPointerY() { int x = 0, y = 0; j2xPointerAt(&x, &y); return y; }
-void j2xRobotMouseMove(int x, int y) {
+int cbjPointerX() { int x = 0, y = 0; cbjPointerAt(&x, &y); return x; }
+int cbjPointerY() { int x = 0, y = 0; cbjPointerAt(&x, &y); return y; }
+void cbjRobotMouseMove(int x, int y) {
 	g_robot_x = x;
 	g_robot_y = y;
 	g_robot_set = true;
 	Input::awtRecentred();
-	if (!j2xPointerVirtual() && g_win && (SDL_GetWindowFlags(g_win) & SDL_WINDOW_INPUT_FOCUS)) SDL_WarpMouseGlobal(x, y);
+	if (!cbjPointerVirtual() && g_win && (SDL_GetWindowFlags(g_win) & SDL_WINDOW_INPUT_FOCUS)) SDL_WarpMouseGlobal(x, y);
 }
 
 namespace Display {
@@ -153,7 +153,7 @@ void create() {
 	const int w = g_mode.getWidth() > 0 ? g_mode.getWidth() : 854;
 	const int h = g_mode.getHeight() > 0 ? g_mode.getHeight() : 480;
 	g_win = SDL_CreateWindow(g_title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, h,
-	                         (std::getenv("J2X_HIDDEN") ? SDL_WINDOW_HIDDEN : SDL_WINDOW_SHOWN) | SDL_WINDOW_RESIZABLE);   // (J2X_HIDDEN: a test run off-screen)
+	                         (std::getenv("CBJ_HIDDEN") ? SDL_WINDOW_HIDDEN : SDL_WINDOW_SHOWN) | SDL_WINDOW_RESIZABLE);   // (CBJ_HIDDEN: a test run off-screen)
 	if (!g_win) {
 		std::fprintf(stderr, "[display] SDL_CreateWindow failed: %s\n", SDL_GetError());
 		std::exit(3);
@@ -187,21 +187,21 @@ void create() {
 		std::fprintf(stderr, "[display] Direct3D 8 CreateDevice failed: 0x%08x\n", (unsigned)hr);
 		std::exit(3);
 	}
-	if (!j2xgl::gpu::attachD3D8(g_dev, w, h)) {
+	if (!cbj_gl::gpu::attachD3D8(g_dev, w, h)) {
 		std::fprintf(stderr, "[display] the Direct3D 8 renderer could not start\n");
 		std::exit(3);
 	}
 	static bool registered = false;
 	if (!registered) { registered = true; std::atexit(release_at_exit); }
-	j2xgl::glInit();
-	j2xgl::glViewport(0, 0, w, h);
+	cbj_gl::glInit();
+	cbj_gl::glViewport(0, 0, w, h);
 	Input::setDisplaySize(w, h);
 }
 
 void setParent(const void* parent) { g_parented = parent != 0; }
 
 void destroy() {
-	j2xgl::gpu::detachD3D8();
+	cbj_gl::gpu::detachD3D8();
 	release(g_dev);
 	release(g_d3d);
 	if (g_win) SDL_DestroyWindow(g_win);
@@ -230,21 +230,21 @@ void processMessages() {
 // Present the frame. A lost device skips the present; device_ready() brings it back.
 void swapBuffers() {
 	if (!g_dev) return;
-	j2xgl::glFlush();   // the layer's pending batch and this frame's new display-list buffers
-	j2xgl::gpu::endSceneD3D8();
+	cbj_gl::glFlush();   // the layer's pending batch and this frame's new display-list buffers
+	cbj_gl::gpu::endSceneD3D8();
 	const HRESULT hr = g_dev->Present(0, 0, 0, 0);
 	if (hr == D3DERR_DEVICELOST && !g_saidLost) { g_saidLost = true; DbgPrintF("[display] device lost; waiting for it\n"); }
 	device_ready();
 }
 
 // The automation hook -- a look at what the port does without a person at the screen (tests, CI). The same commands as the
-// OpenGL Display: J2X_SHOT_FRAME=N saves frame N as j2x_shot.bmp; J2X_SCRIPT="F:cmd;..." runs `click X Y`, `key NAME`, `hold NAME`,
+// OpenGL Display: CBJ_SHOT_FRAME=N saves frame N as cbj_shot.bmp; CBJ_SCRIPT="F:cmd;..." runs `click X Y`, `key NAME`, `hold NAME`,
 // `release NAME`, `move DX DY`, `resize W H`, `shot FILE.bmp`,
 // `quit` at frame F.
 static void save_frame(const char* file) {
 	std::vector<unsigned int> px;
 	int w = 0, h = 0;
-	if (!j2xgl::gpu::readFrame(px, w, h) || px.empty()) return;
+	if (!cbj_gl::gpu::readFrame(px, w, h) || px.empty()) return;
 	SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 24, SDL_PIXELFORMAT_BGR24);
 	if (!s) return;
 	for (int y = 0; y < h; ++y) {       // ARGB words -> B, G, R bytes
@@ -273,7 +273,7 @@ static void run_command(const std::string& cmd) {
 	char a[64] = {0};
 	int x = 0, y = 0;
 	if (std::sscanf(cmd.c_str(), "click %d %d", &x, &y) == 2) {
-		if (!std::getenv("J2X_HIDDEN")) SDL_WarpMouseInWindow(g_win, x, y);
+		if (!std::getenv("CBJ_HIDDEN")) SDL_WarpMouseInWindow(g_win, x, y);
 		SDL_Event e;
 		std::memset(&e, 0, sizeof(e));
 		e.type = SDL_MOUSEMOTION; e.motion.x = x; e.motion.y = y;
@@ -311,9 +311,9 @@ static void automate() {
 	static int frame = 0, shot_at = -2;
 	static std::vector<std::pair<int, std::string> > script;
 	if (shot_at == -2) {
-		const char* s = std::getenv("J2X_SHOT_FRAME");
+		const char* s = std::getenv("CBJ_SHOT_FRAME");
 		shot_at = s ? std::atoi(s) : -1;
-		const char* sc = std::getenv("J2X_SCRIPT");
+		const char* sc = std::getenv("CBJ_SCRIPT");
 		std::string all = sc ? sc : "";
 		size_t pos = 0;
 		while (pos < all.size()) {
@@ -332,8 +332,8 @@ static void automate() {
 	bool scripted_shot = false;
 	for (size_t i = 0; i < script.size(); ++i)
 		if (script[i].first == frame && script[i].second.compare(0, 5, "shot ") == 0) scripted_shot = true;
-	if (shoot || scripted_shot) j2xgl::glFlush();   // (a shot is the frame as drawn so far, the layer's pending batch in it)
-	if (shoot) save_frame("j2x_shot.bmp");
+	if (shoot || scripted_shot) cbj_gl::glFlush();   // (a shot is the frame as drawn so far, the layer's pending batch in it)
+	if (shoot) save_frame("cbj_shot.bmp");
 	for (size_t i = 0; i < script.size(); ++i)
 		if (script[i].first == frame) run_command(script[i].second);
 }
@@ -345,7 +345,7 @@ void update() {
 }
 
 bool isCloseRequested() { return g_close; }
-bool isActive() { return g_active || std::getenv("J2X_SCRIPT") != 0; }   // a scripted run never pauses
+bool isActive() { return g_active || std::getenv("CBJ_SCRIPT") != 0; }   // a scripted run never pauses
 bool isCreated() { return g_win != 0; }
 
 int getWidth() {

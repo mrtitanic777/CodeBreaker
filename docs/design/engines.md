@@ -66,17 +66,17 @@ child to crash. These are built in:
 - **The DOS executive** runs Microsoft C 6.0a, MASM, ML and Visual C++ 1.52, and DOS programs. It is the only way DOS tools run,
   and a run it cannot finish fails with its reason.
 - **The .NET decompiler** replaced `ilspycmd`. The `ilspycmd` setting still runs a program it names, for comparison.
-- **Fernflower and the Minecraft preparation** replaced RetroMCP. `codebreaker java fernflower <jar> <dir>` runs the decompiler on
+- **Fernflower and the Minecraft preparation** replaced the original Minecraft tooling. `codebreaker java fernflower <jar> <dir>` runs the decompiler on
   any jar.
 - **XenonRecomp and the XEX engine** are libraries of the program, not started as `XenonRecomp.exe` or `xex.exe`.
 
-### How the RetroMCP replacement was checked
+### How the replacement was checked
 
-With Minecraft's options, every class of the Gradle wrapper (31) and of RetroMCP's own jar (585) came out byte for byte as the
+With Minecraft's options, every class of the Gradle wrapper (31) and of the original tool's own jar (585) came out byte for byte as the
 original writes it (2026-11-20).
 
-`codebreaker java decompile <version>` gave 6,545 of 6,551 source files of six versions as RetroMCP writes them. In the other six,
-RetroMCP's own output depends on the JVM's identity hashes; ours is the text of its ordered build.
+`codebreaker java decompile <version>` gave 6,545 of 6,551 source files of six versions as the original tool writes them. In the other six,
+the original tool's own output depends on the JVM's identity hashes; ours is the text of its ordered build.
 
 ### Still separate programs
 

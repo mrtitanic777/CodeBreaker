@@ -1,5 +1,5 @@
-// J2X-ALWAYS-LINK
-// J2xGc.cpp -- the converted program's garbage collector (PLATFORM COMPANION, PC: Windows x86 and x64; MinGW GCC, Clang, MSVC).
+// CBJ-ALWAYS-LINK
+// CbjGc.cpp -- the converted program's garbage collector (PLATFORM COMPANION, PC: Windows x86 and x64; MinGW GCC, Clang, MSVC).
 //
 // Java frees an object when nothing reaches it; the converted program keeps Java's raw-pointer object model (a field read is a
 // load, a call is a call), so the collector works underneath it: it REPLACES the program's global operator new/delete, every
@@ -9,12 +9,12 @@
 // The design, the alternatives and the measurements: docs/design/java-runtime.md.
 //
 // Roots: the program image's writable sections (statics), and the registers and stack of every attached thread. A thread
-// attaches on its first allocation, when a Thread starts it, or through the attach hook (JArray.h's j2xHeapHooks); it is
+// attaches on its first allocation, when a Thread starts it, or through the attach hook (JArray.h's cbjHeapHooks); it is
 // detached once it has ended. While a Thread is being started, collections wait (its object is reachable only through the new
 // OS thread's start argument until the thread runs).
 //
-// Switches (environment): J2X_GC=0 never collects; J2X_GC_LOG=1 prints each collection (its pause, the live bytes before and
-// after, what reached them, what the heap holds from the OS) to stderr; J2X_GC_LOG=2 also where the process's private memory
+// Switches (environment): CBJ_GC=0 never collects; CBJ_GC_LOG=1 prints each collection (its pause, the live bytes before and
+// after, what reached them, what the heap holds from the OS) to stderr; CBJ_GC_LOG=2 also where the process's private memory
 // is, at each collection and at each new high.
 #include "JArray.h"
 
@@ -36,12 +36,12 @@
 #include <setjmp.h>
 #if defined(_MSC_VER)
 #include <intrin.h>
-#define J2XGC_NOINLINE __declspec(noinline)
+#define CBJGC_NOINLINE __declspec(noinline)
 #else
-#define J2XGC_NOINLINE __attribute__((noinline))
+#define CBJGC_NOINLINE __attribute__((noinline))
 #endif
 
-namespace j2xgc {
+namespace cbj_gc {
 
 typedef unsigned long long U64;
 typedef std::size_t Size;
@@ -577,7 +577,7 @@ void startWorld() {
 		if (g_thr[i].suspended) { ResumeThread(g_thr[i].h); g_thr[i].suspended = false; }
 }
 
-J2XGC_NOINLINE void scanSelf() {
+CBJGC_NOINLINE void scanSelf() {
 	// The callee-saved registers, onto this frame. (RtlCaptureContext on x86 follows EBP to its caller's frame, and an
 	// optimized x86 build has no frame pointer: it read through whatever EBP held. setjmp saves exactly those registers.)
 #if defined(_WIN64)
@@ -709,7 +709,7 @@ void heapStats() {                                       // what the heap holds 
 	for (Seg* s = g_largeFree; s; s = s->next) g_cachedBytes += s->bytes;
 }
 
-// J2X_GC_LOG=2: where the process's private memory is, the heap's and the rest (the five largest other allocations, a thread's
+// CBJ_GC_LOG=2: where the process's private memory is, the heap's and the rest (the five largest other allocations, a thread's
 // stack marked), and the process's threads.
 bool g_logMap = false;
 void printMap() {
@@ -755,7 +755,7 @@ void printMap() {
 	std::fprintf(stderr, "; %u threads (%u attached entries)\n", threads, g_nthr);
 }
 
-// J2X_GC_LOG=2 also watches the process: each new high of its private memory (by 32 MB) is printed with what the heap holds.
+// CBJ_GC_LOG=2 also watches the process: each new high of its private memory (by 32 MB) is printed with what the heap holds.
 DWORD WINAPI watchMemory(void*) {
 	Size high = 0;
 	for (;;) {
@@ -822,15 +822,15 @@ void init() {
 	g_l1 = (Seg***)osAlloc(kL1 * sizeof(Seg**));
 	g_minThreshold = sizeof(void*) == 8 ? (Size)64 << 20 : (Size)32 << 20;
 	g_threshold = g_minThreshold;
-	g_enabled = !envIs("J2X_GC", '0');
-	g_log = envIs("J2X_GC_LOG", '1') || envIs("J2X_GC_LOG", '2');
-	g_logMap = envIs("J2X_GC_LOG", '2');
+	g_enabled = !envIs("CBJ_GC", '0');
+	g_log = envIs("CBJ_GC_LOG", '1') || envIs("CBJ_GC_LOG", '2');
+	g_logMap = envIs("CBJ_GC_LOG", '2');
 	if (g_logMap) CloseHandle(CreateThread(0, 0, watchMemory, 0, 0, 0));
 	addImageRoots();
 	EnterCriticalSection(&g_cs);
 	attachLocked();                                      // the thread that runs the static initializers: the main thread
 	LeaveCriticalSection(&g_cs);
-	J2xHeapHooks& h = j2xHeapHooks();
+	CbjHeapHooks& h = cbjHeapHooks();
 	h.allocAtomic = hookAllocAtomic;
 	h.collect = hookCollect;
 	h.attachThread = hookAttach;
@@ -839,7 +839,7 @@ void init() {
 }
 
 // The slow path: large or aligned blocks, a thread's first allocation, an empty cache.
-J2XGC_NOINLINE void* allocSlow(Size n, bool atomic, Size align) {
+CBJGC_NOINLINE void* allocSlow(Size n, bool atomic, Size align) {
 	init();
 	void* p = 0;
 	EnterCriticalSection(&g_cs);
@@ -933,30 +933,30 @@ inline void* allocOrThrow(Size n, Size align) {
 	return p;
 }
 
-}  // namespace j2xgc
+}  // namespace cbj_gc
 
 // ---- the replaced global operators ----
-void* operator new(std::size_t n) { return j2xgc::allocOrThrow(n, 0); }
-void* operator new[](std::size_t n) { return j2xgc::allocOrThrow(n, 0); }
-void* operator new(std::size_t n, const std::nothrow_t&) noexcept { return j2xgc::alloc(n, false, 0); }
-void* operator new[](std::size_t n, const std::nothrow_t&) noexcept { return j2xgc::alloc(n, false, 0); }
-void operator delete(void* p) noexcept { j2xgc::release(p); }
-void operator delete[](void* p) noexcept { j2xgc::release(p); }
-void operator delete(void* p, const std::nothrow_t&) noexcept { j2xgc::release(p); }
-void operator delete[](void* p, const std::nothrow_t&) noexcept { j2xgc::release(p); }
-void operator delete(void* p, std::size_t) noexcept { j2xgc::release(p); }
-void operator delete[](void* p, std::size_t) noexcept { j2xgc::release(p); }
+void* operator new(std::size_t n) { return cbj_gc::allocOrThrow(n, 0); }
+void* operator new[](std::size_t n) { return cbj_gc::allocOrThrow(n, 0); }
+void* operator new(std::size_t n, const std::nothrow_t&) noexcept { return cbj_gc::alloc(n, false, 0); }
+void* operator new[](std::size_t n, const std::nothrow_t&) noexcept { return cbj_gc::alloc(n, false, 0); }
+void operator delete(void* p) noexcept { cbj_gc::release(p); }
+void operator delete[](void* p) noexcept { cbj_gc::release(p); }
+void operator delete(void* p, const std::nothrow_t&) noexcept { cbj_gc::release(p); }
+void operator delete[](void* p, const std::nothrow_t&) noexcept { cbj_gc::release(p); }
+void operator delete(void* p, std::size_t) noexcept { cbj_gc::release(p); }
+void operator delete[](void* p, std::size_t) noexcept { cbj_gc::release(p); }
 #if defined(__cpp_aligned_new)
-void* operator new(std::size_t n, std::align_val_t a) { return j2xgc::allocOrThrow(n, (std::size_t)a); }
-void* operator new[](std::size_t n, std::align_val_t a) { return j2xgc::allocOrThrow(n, (std::size_t)a); }
-void* operator new(std::size_t n, std::align_val_t a, const std::nothrow_t&) noexcept { return j2xgc::alloc(n, false, (std::size_t)a); }
-void* operator new[](std::size_t n, std::align_val_t a, const std::nothrow_t&) noexcept { return j2xgc::alloc(n, false, (std::size_t)a); }
-void operator delete(void* p, std::align_val_t) noexcept { j2xgc::release(p); }
-void operator delete[](void* p, std::align_val_t) noexcept { j2xgc::release(p); }
-void operator delete(void* p, std::size_t, std::align_val_t) noexcept { j2xgc::release(p); }
-void operator delete[](void* p, std::size_t, std::align_val_t) noexcept { j2xgc::release(p); }
-void operator delete(void* p, std::align_val_t, const std::nothrow_t&) noexcept { j2xgc::release(p); }
-void operator delete[](void* p, std::align_val_t, const std::nothrow_t&) noexcept { j2xgc::release(p); }
+void* operator new(std::size_t n, std::align_val_t a) { return cbj_gc::allocOrThrow(n, (std::size_t)a); }
+void* operator new[](std::size_t n, std::align_val_t a) { return cbj_gc::allocOrThrow(n, (std::size_t)a); }
+void* operator new(std::size_t n, std::align_val_t a, const std::nothrow_t&) noexcept { return cbj_gc::alloc(n, false, (std::size_t)a); }
+void* operator new[](std::size_t n, std::align_val_t a, const std::nothrow_t&) noexcept { return cbj_gc::alloc(n, false, (std::size_t)a); }
+void operator delete(void* p, std::align_val_t) noexcept { cbj_gc::release(p); }
+void operator delete[](void* p, std::align_val_t) noexcept { cbj_gc::release(p); }
+void operator delete(void* p, std::size_t, std::align_val_t) noexcept { cbj_gc::release(p); }
+void operator delete[](void* p, std::size_t, std::align_val_t) noexcept { cbj_gc::release(p); }
+void operator delete(void* p, std::align_val_t, const std::nothrow_t&) noexcept { cbj_gc::release(p); }
+void operator delete[](void* p, std::align_val_t, const std::nothrow_t&) noexcept { cbj_gc::release(p); }
 #endif
 
 #endif // _WIN32 && !_XBOX

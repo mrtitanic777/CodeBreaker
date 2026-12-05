@@ -30,7 +30,7 @@ namespace Display {
 
 static IDirect3D9*       s_d3d = 0;
 static IDirect3DDevice9* s_dev = 0;
-// J2X-BUGFIX fb-720p-default: default to the 360's minimum HD mode (1280x720), NOT 854x480. The device-create
+// CBJ-BUGFIX fb-720p-default: default to the 360's minimum HD mode (1280x720), NOT 854x480. The device-create
 // path forces a 720p BACKBUFFER, but the game reads displayWidth/Height via getDisplayMode().getWidth() and may
 // read it BEFORE that force runs -- getting 854x480 and then rendering into the top-left 2/3 of the 720p buffer
 // (854x480 is exactly 2/3 of 1280x720 -> the "squished into the corner" symptom). A 720p default makes the read
@@ -46,9 +46,9 @@ void setDisplayMode(const DisplayMode& mode) { if (!s_created) s_mode = mode; }
 
 void create() {
 	if (s_created) return;
-	DbgPrintF("[J2X] Display create begin\n");
+	DbgPrintF("[CodeBreaker] Display create begin\n");
 	s_d3d = Direct3DCreate9(D3D_SDK_VERSION);
-	if (!s_d3d) { DbgPrintF("[J2X] Direct3DCreate9 FAILED (null)\n"); return; }
+	if (!s_d3d) { DbgPrintF("[CodeBreaker] Direct3DCreate9 FAILED (null)\n"); return; }
 
 	int w = s_mode.getWidth()  > 0 ? s_mode.getWidth()  : 854;
 	int h = s_mode.getHeight() > 0 ? s_mode.getHeight() : 480;
@@ -56,10 +56,10 @@ void create() {
 	// Xbox 360 HD REQUIRES a minimum 1280x720 frame buffer (a smaller one fails certification and
 	// gets hardware-scaled, clipping the lower world). Force 720p and REPORT it as the display mode so
 	// the game's projection/viewport (which reads getDisplayMode()) matches the backbuffer. Matches the
-	// working hand-port's InitD3D. [J2X-BUGFIX fb-720p]
+	// working hand-port's InitD3D. [CBJ-BUGFIX fb-720p]
 	if (w < 1280 || h < 720) { w = 1280; h = 720; s_mode = DisplayMode(w, h); }
 #endif
-	DbgPrintF("[J2X] backbuffer %dx%d\n", w, h);
+	DbgPrintF("[CodeBreaker] backbuffer %dx%d\n", w, h);
 
 	D3DPRESENT_PARAMETERS pp;
 	ZeroMemory(&pp, sizeof(pp));
@@ -79,10 +79,10 @@ void create() {
 	HRESULT hr = s_d3d->CreateDevice(0, D3DDEVTYPE_HAL, NULL,
 	                                 D3DCREATE_HARDWARE_VERTEXPROCESSING, &pp, &s_dev);
 	if (FAILED(hr)) {
-		DbgPrintF("[J2X] CreateDevice FAILED hr=0x%08x\n", (unsigned)hr);
+		DbgPrintF("[CodeBreaker] CreateDevice FAILED hr=0x%08x\n", (unsigned)hr);
 		s_d3d->Release(); s_d3d = 0; return;
 	}
-	DbgPrintF("[J2X] CreateDevice OK; device is up\n");
+	DbgPrintF("[CodeBreaker] CreateDevice OK; device is up\n");
 
 	// Hand the device to the GL emulator and initialize GL state, then set the viewport to the
 	// backbuffer size and open the first scene (Display::update EndScene/Present/BeginScene per frame).
@@ -101,13 +101,13 @@ void create() {
 }
 
 void swapBuffers() {
-	d3d9::glFlush();   // [J2X-PERF] drain the coalesced entity batch before presenting the frame
+	d3d9::glFlush();   // [CBJ-PERF] drain the coalesced entity batch before presenting the frame
 	if (s_dev) { d3d9::sceneEnd(); s_dev->Present(NULL, NULL, NULL, NULL); d3d9::sceneBegin(); }
 }
 
 void update() {
 	static int frame = 0;
-	if (frame < 3) DbgPrintF("[J2X] render loop alive: presenting frame %d\n", frame);
+	if (frame < 3) DbgPrintF("[CodeBreaker] render loop alive: presenting frame %d\n", frame);
 	++frame;
 	// System notifications FIRST, before input and before the present. This is the one point a converted
 	// game reaches every frame, so it is where the console's notification queue gets drained -- and while

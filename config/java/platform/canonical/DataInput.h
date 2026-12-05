@@ -43,7 +43,7 @@ public:
 	// exceptions DO NOT UNWIND on the 360, so a readFully that pushed readUnsignedByte()'s EOF-zero would ZERO
 	// the whole destination past EOF -- silently wiping the caller's data (this blanked the RubyDung ground).
 	// Instead: stop at the first EOF and LEAVE THE REMAINDER OF dst UNCHANGED, matching the "buffer intact on
-	// failure" outcome the catch would have produced. [J2X-BUGFIX readfully-eof-zeros-dest]
+	// failure" outcome the catch would have produced. [CBJ-BUGFIX readfully-eof-zeros-dest]
 	void readFully(unsigned char* dst, int len) {
 		for (int i = 0; i < len; ++i) { int c = readByteOrEof(); if (c < 0) break; dst[i] = (unsigned char)c; }
 	}

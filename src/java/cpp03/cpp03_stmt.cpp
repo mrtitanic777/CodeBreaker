@@ -127,7 +127,7 @@ void Writer::write_statement(const ir::Node* s, Lines& out, std::string_view ind
     } else if (const auto* lb = ir::get<ir::Labeled>(s)) {
         write_labeled(*lb, out, ind);
     } else if (const auto* sy = ir::get<ir::Sync>(s)) {   // as the text path: the lock is dropped, and marked
-        emit(std::format("/* J2X-REVIEW[synchronized-dropped]: was synchronized({}) -- add a lock if this state is touched by another "
+        emit(std::format("/* CBJ-REVIEW[synchronized-dropped]: was synchronized({}) -- add a lock if this state is touched by another "
                          "thread (network/pool) */ {{",
                          comment_safe(expr(sy->lock).code)));
         block(sy->body, out, ind);
@@ -170,16 +170,16 @@ void Writer::write_statement(const ir::Node* s, Lines& out, std::string_view ind
         const int n = fin_.back().first;
         if (rt->expr != nullptr) {
             const auto [code, it] = expr(rt->expr);
-            emit(std::format("j2xRet{} = {};", n, unbox(coerce(code, ret), it, ret)));
+            emit(std::format("cbjRet{} = {};", n, unbox(coerce(code, ret), it, ret)));
         }
-        emit(std::format("j2xFin{} = 1; goto j2xFinally{};", n, n));
+        emit(std::format("cbjFin{} = 1; goto cbjFinally{};", n, n));
     } else if ((ir::is<ir::Break>(s) || ir::is<ir::Continue>(s)) && !fin_.empty() && loops_ == fin_.back().second &&
                [&] {
                    const auto& label = ir::is<ir::Break>(s) ? ir::get<ir::Break>(s)->label : ir::get<ir::Continue>(s)->label;
                    return !label || label->empty();   // an unlabelled jump
                }()) {
         const int n = fin_.back().first;
-        emit(std::format("j2xFin{} = {}; goto j2xFinally{};", n, ir::is<ir::Break>(s) ? 2 : 3, n));
+        emit(std::format("cbjFin{} = {}; goto cbjFinally{};", n, ir::is<ir::Break>(s) ? 2 : 3, n));
     } else if (const auto* ret_s = ir::get<ir::Return>(s)) {
         if (ret_s->expr != nullptr) {
             review(ret_s->expr, out, ind);
@@ -350,8 +350,8 @@ void Writer::finally_with_jumps(const ir::Try& s, Lines& out, std::string_view i
     const int n = ++fin_count_;
     const std::string pad(ind);
     out.push_back(pad + "{");
-    out.push_back(std::format("{}\tint j2xFin{} = 0;", ind, n));
-    if (ret != "void" && !two_phase) out.push_back(std::format("{}\t{} j2xRet{};", ind, detail::strip_const_ref(ret), n));
+    out.push_back(std::format("{}\tint cbjFin{} = 0;", ind, n));
+    if (ret != "void" && !two_phase) out.push_back(std::format("{}\t{} cbjRet{};", ind, detail::strip_const_ref(ret), n));
     fin_.emplace_back(n, loops_);
     try {
         out.push_back(pad + "\ttry {");
@@ -365,7 +365,7 @@ void Writer::finally_with_jumps(const ir::Try& s, Lines& out, std::string_view i
         throw;
     }
     fin_.pop_back();
-    out.push_back(std::format("{}\tj2xFinally{}:;", ind, n));
+    out.push_back(std::format("{}\tcbjFinally{}:;", ind, n));
     out.push_back(pad + "\t{");
     block(s.finally_body, out, pad + "\t");
     out.push_back(pad + "\t}");
@@ -375,13 +375,13 @@ void Writer::finally_with_jumps(const ir::Try& s, Lines& out, std::string_view i
     for (const ir::Node* c : s.catches) {
         if (always && !is_abrupt(ir::get<ir::Catch>(c)->body)) always = false;
     }
-    const std::string test = always ? "" : std::format("if (j2xFin{} == 1) ", n);
+    const std::string test = always ? "" : std::format("if (cbjFin{} == 1) ", n);
     if (two_phase) out.push_back(std::format("{}\t{}return this;", ind, test));
     else if (ret == "void") out.push_back(std::format("{}\t{}return;", ind, test));
-    else out.push_back(std::format("{}\t{}return j2xRet{};", ind, test, n));
+    else out.push_back(std::format("{}\t{}return cbjRet{};", ind, test, n));
     if (loops_ != 0) {
-        out.push_back(std::format("{}\tif (j2xFin{} == 2) break;", ind, n));
-        out.push_back(std::format("{}\tif (j2xFin{} == 3) continue;", ind, n));
+        out.push_back(std::format("{}\tif (cbjFin{} == 2) break;", ind, n));
+        out.push_back(std::format("{}\tif (cbjFin{} == 3) continue;", ind, n));
     }
     out.push_back(pad + "}");
 }
@@ -454,9 +454,9 @@ std::optional<std::string> Writer::kept_call(const ir::Node* e_) {
                 !data.known.contains(name))
                 return std::nullopt;
             // the call as written, for its method and arguments. Writing it may hold operands in sequenced temporaries
-            // (`(j2xo1 = new X(..), j2xo2 = .., j2xo1->m(j2xo2))`): when the form is not the plain one, the writer is put back as
+            // (`(cbj_o1 = new X(..), cbj_o2 = .., cbj_o1->m(cbj_o2))`): when the form is not the plain one, the writer is put back as
             // it was, so the statement's own writing evaluates them again. FIXED BUG kept-call-lost-temps: the temporaries stayed
-            // registered and the statement wrote `j2xo1->m(j2xo2)` with j2xo1 still NULL (every rail placed: BlockRail's
+            // registered and the statement wrote `cbj_o1->m(cbj_o2)` with cbj_o1 still NULL (every rail placed: BlockRail's
             // (new RailLogic(..)).func_792_a(world.isBlockIndirectlyGettingPowered(..), b); RenderMinecart's chest).
             const auto saved_subst = subst_;
             const Lines saved_pending = pending_;
@@ -470,7 +470,7 @@ std::optional<std::string> Writer::kept_call(const ir::Node* e_) {
                 temps_ = saved_temps;
                 return std::nullopt;
             }
-            const std::string tmp = std::format("_j2xleak{}", leaks_++);
+            const std::string tmp = std::format("_cbj_leak{}", leaks_++);
             const std::string decl = !m->group(2).empty() ? std::format("{} {}({});", name, tmp, m->group(2)) : std::format("{} {};", name, tmp);
             note(Category::Rule, Severity::Med, "leak-temp-stackified",
                  std::format("leak fixed: throwaway `(new {}(...))->{}(...)` -> scoped stack object (Java GC temp leaked every call)", name,

@@ -56,7 +56,7 @@ void init_class14_builder() {
 
 ClassNode* root_class(const std::string& name) {
     ClassesProcessor* proc = DecompilerContext::current().class_processor;
-    if (proc == nullptr) throw std::runtime_error("NullPointerException: no class processor");
+    if (proc == nullptr) throw std::runtime_error("a value is missing: no class processor");
     ClassNode** found = proc->get_map_root_classes().get(name);
     return found == nullptr ? nullptr : *found;
 }

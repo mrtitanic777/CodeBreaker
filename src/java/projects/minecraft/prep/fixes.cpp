@@ -230,7 +230,7 @@ std::optional<Exceptions> load_exceptions(const std::filesystem::path& file) {
     Exceptions exceptions;
     const auto lines = read_all_lines(file);
     if (!lines) {
-        std::fprintf(stderr, "java.io.IOException: cannot read %s\n", file.string().c_str());
+        std::fprintf(stderr, "cannot read %s\n", file.string().c_str());
         return std::nullopt;
     }
     for (std::string line : *lines) {
@@ -274,7 +274,7 @@ std::optional<Access> load_access(const std::filesystem::path& file) {
     Access access;
     const auto lines = read_all_lines(file);
     if (!lines) {
-        std::fprintf(stderr, "java.io.IOException: cannot read %s\n", file.string().c_str());
+        std::fprintf(stderr, "cannot read %s\n", file.string().c_str());
         return std::nullopt;
     }
     for (std::string line : *lines) {

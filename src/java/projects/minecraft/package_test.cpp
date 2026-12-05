@@ -100,7 +100,7 @@ CB_TEST("java.minecraft.package.after_construction_tags_key_presses", [] {
     CB_CHECK(out.lines.empty());   // not the console: untouched
     m.after_construction(tmp.path(), "xbox360", out.sink());
     CB_CHECK(out.has("[keybind] tagged 1 keyboard key-press site(s)"));
-    CB_CHECK(cb::fs::read_text(tmp.path() / "Minecraft.cpp").find("J2X-KEYBIND[KEY_F1=") != std::string::npos);
+    CB_CHECK(cb::fs::read_text(tmp.path() / "Minecraft.cpp").find("CBJ-KEYBIND[KEY_F1=") != std::string::npos);
     CB_CHECK(std::filesystem::exists(tmp.path() / "KEYBIND_INDEX.md"));
 });
 

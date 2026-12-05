@@ -45,8 +45,8 @@ public final class RoundTripped {
         Base(int var1, int var2) {
             scale = 2;
             {
-                int j2xD0_var1 = var1;
-                size = j2xD0_var1 * scale;
+                int cbjD0_var1 = var1;
+                size = cbjD0_var1 * scale;
             }
             scale += var2;
         }
@@ -99,10 +99,10 @@ public final class RoundTripped {
             int total = 0;
             for (int i = 0; i < 12; ++i) {
                 total += fib(i);
-                int j2xo1 = i;
-                int j2xo2 = fib(i);
-                long j2xo3 = mix(123456789L * (long) i, i);
-                System.out.println(new String("" + "fib " + j2xo1 + " = " + j2xo2 + " mix " + j2xo3));
+                int cbj_o1 = i;
+                int cbj_o2 = fib(i);
+                long cbj_o3 = mix(123456789L * (long) i, i);
+                System.out.println(new String("" + "fib " + cbj_o1 + " = " + cbj_o2 + " mix " + cbj_o3));
             }
             System.out.println(new String("" + "total " + total));
             Vec3D a = new Vec3D(1.0, 2.0, 3.0);
@@ -115,22 +115,22 @@ public final class RoundTripped {
             System.out.println(new String("" + "intermediate " + (n == null ? "null" : "set")));
             for (int i_2 = -3; i_2 <= 3; ++i_2) {
                 double x = (double) i_2 * 1.75;
-                double j2xo4 = x;
-                int j2xo5 = MathHelper.floor_double(x);
-                float j2xo6 = MathHelper.sqrt_float((float) (i_2 * i_2));
-                System.out.println(new String("" + "floor " + j2xo4 + " = " + j2xo5 + " sqrt " + j2xo6));
+                double cbj_o4 = x;
+                int cbj_o5 = MathHelper.floor_double(x);
+                float cbj_o6 = MathHelper.sqrt_float((float) (i_2 * i_2));
+                System.out.println(new String("" + "floor " + cbj_o4 + " = " + cbj_o5 + " sqrt " + cbj_o6));
             }
             AxisAlignedBB box1 = new AxisAlignedBB(0.0, 0.0, 0.0, 1.0, 1.0, 1.0);
             AxisAlignedBB box2 = new AxisAlignedBB(0.5, 0.5, 0.5, 2.0, 2.0, 2.0);
             AxisAlignedBB box3 = new AxisAlignedBB(1.5, 0.0, 0.0, 2.0, 1.0, 1.0);
-            boolean j2xo7 = box1.intersectsWith(box2);
-            boolean j2xo8 = box1.intersectsWith(box3);
-            System.out.println(new String("" + "intersects " + j2xo7 + " " + j2xo8));
+            boolean cbj_o7 = box1.intersectsWith(box2);
+            boolean cbj_o8 = box1.intersectsWith(box3);
+            System.out.println(new String("" + "intersects " + cbj_o7 + " " + cbj_o8));
             Base base = new Base(5, 3);
             System.out.println(new String("" + "base " + base.size + " " + base.scale));
-            int j2xo9 = Sub.build(4);
-            int j2xo10 = Sub.build(-2);
-            System.out.println(new String("" + "sub " + j2xo9 + " " + j2xo10));
+            int cbj_o9 = Sub.build(4);
+            int cbj_o10 = Sub.build(-2);
+            System.out.println(new String("" + "sub " + cbj_o9 + " " + cbj_o10));
         }
 
     }

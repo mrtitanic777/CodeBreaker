@@ -22,7 +22,7 @@
 #include "java/console/assets.hpp"
 #include "java/console/platform_config.hpp"
 #include "java/console/project_layout.hpp"
-#include "java/console/retromcp.hpp"
+#include "java/console/mc_workspace.hpp"
 #include "java/console/project_scan.hpp"
 #include "java/console/sdk.hpp"
 #include "java/console/vcxproj.hpp"
@@ -113,7 +113,7 @@ public:
 
     // The JDK: the java the decompiler finds, and javac beside it (else on PATH); the libraries the game is attributed against.
     frontend::DumpTools dump_tools() { return production::dump_tools(config(), data_, libraries_); }
-    // The program's own library jars (a RetroMCP workspace's), for the front end's classpath: set before the transpiler is first asked for.
+    // The program's own library jars (a Minecraft workspace's), for the front end's classpath: set before the transpiler is first asked for.
     void use_libraries(std::vector<stdfs::path> libraries) { libraries_ = std::move(libraries); }
 
 private:
@@ -787,7 +787,7 @@ int port_tool(const ContextP& ctx, const cli::Args& a) {
     const bool want_build = !a.flag("no-build");
     jt_out(std::format("{} -> C++ for {}", jt_native(p.input), port::platform_title(*platform)));
     jt_out(std::format("  input: {}", port::kind_title(p.kind)));
-    if (p.kind == port::SourceKind::RetroMcpWorkspace) {
+    if (p.kind == port::SourceKind::MinecraftWorkspace) {
         jt_out(std::format("  workspace: {} (Minecraft {})", jt_native(*p.workspace), p.mc_version.empty() ? "?" : p.mc_version));
         jt_out(std::format("  source: {} ({} .java file(s))", jt_native(*p.java_src), p.java_files));
         if (p.jar) jt_out("  jar: " + jt_native(*p.jar));
@@ -837,11 +837,11 @@ int port_tool(const ContextP& ctx, const cli::Args& a) {
         }
     }
 
-    // 1b. RetroMCP's mapping slips: a field mapped on a class that only inherits it leaves references the source does not declare. The
+    // 1b. The original tooling's mapping slips: a field mapped on a class that only inherits it leaves references the source does not declare. The
     // conversion reads a repaired copy (the workspace is left as it is).
-    if (p.kind == port::SourceKind::RetroMcpWorkspace && p.workspace) {
-        const std::vector<console::retromcp::FieldRepair> repairs =
-            console::retromcp::find_field_repairs(*p.workspace / "conf" / "mappings.tiny", java_dir,
+    if (p.kind == port::SourceKind::MinecraftWorkspace && p.workspace) {
+        const std::vector<console::mc_workspace::FieldRepair> repairs =
+            console::mc_workspace::find_field_repairs(*p.workspace / "conf" / "mappings.tiny", java_dir,
                                                   fs::to_text(java_dir).find("minecraft_server") != std::string::npos ? "server" : "client");
         if (!repairs.empty()) {
             for (const auto& r : repairs)
@@ -849,7 +849,7 @@ int port_tool(const ContextP& ctx, const cli::Args& a) {
             const stdfs::path repaired = p.root / "_source";
             std::error_code ec;
             stdfs::remove_all(repaired, ec);
-            const std::size_t files = console::retromcp::write_repaired_source(java_dir, repaired, repairs);
+            const std::size_t files = console::mc_workspace::write_repaired_source(java_dir, repaired, repairs);
             jt_out(std::format("  {} file(s) repaired -> {}", files, jt_native(repaired)));
             java_dir = repaired;
         }
@@ -890,17 +890,17 @@ int port_tool(const ContextP& ctx, const cli::Args& a) {
         as.normalize_png = xbox;
         const console::assets::RunResult res = console::assets::run(*p.jar, p.project / "Content", as);
         jt_out(std::format("  {} asset(s) -> {}", res.written.size(), jt_native(p.project / "Content")));
-        // a RetroMCP workspace's downloaded sounds and music (game/assets, by its index) as the minecraft.net/resources/ tree the game
+        // a Minecraft workspace's downloaded sounds and music (game/assets, by its index) as the minecraft.net/resources/ tree the game
         // asks for: the PC network layer serves it from Content/resources (Network.cpp)
-        if (p.kind == port::SourceKind::RetroMcpWorkspace) {
-            if (const std::optional<console::retromcp::Workspace> ws = console::retromcp::find(p.input)) {
-                // what the workspace never downloaded (Indev's music: RetroMCP's launcher fetches it from the address the index names) is
+        if (p.kind == port::SourceKind::MinecraftWorkspace) {
+            if (const std::optional<console::mc_workspace::Workspace> ws = console::mc_workspace::find(p.input)) {
+                // what the workspace never downloaded (Indev's music: the original tool's launcher fetches it from the address the index names) is
                 // fetched the same way, checked against the index's hash, and kept in the workspace so it is fetched once
-                const console::retromcp::Fetch fetch = [](const std::string& url) {
+                const console::mc_workspace::Fetch fetch = [](const std::string& url) {
                     const Bytes body = http::get(url);
                     return std::string(body.begin(), body.end());
                 };
-                const console::retromcp::ResourceCopy rc = console::retromcp::copy_resources(*ws, p.project / "Content" / "resources", fetch);
+                const console::mc_workspace::ResourceCopy rc = console::mc_workspace::copy_resources(*ws, p.project / "Content" / "resources", fetch);
                 for (const std::string& f : rc.failed) jt_out("  not fetched: " + f);
                 jt_out(std::format("  {} sound and music file(s) -> {}{}{}", rc.copied, jt_native(p.project / "Content" / "resources"),
                                    rc.fetched > 0 ? std::format("  ({} fetched into the workspace first)", rc.fetched) : std::string(),

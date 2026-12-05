@@ -22,10 +22,10 @@
 static bool             g_mounted = false;     // did the STFS package mount as "Save:"?
 static Save360PresentFn g_present = 0;          // guide-UI present pump for the blocking device/signin waits
 // The RESOLVED save-root string form ("Save:" vs "Save:\") that actually took a probe write. Set in
-// Save360_Init after XContentCreate; Save360_SaveRoot returns it once mounted. [J2X hardening save-writable-probe]
+// Save360_Init after XContentCreate; Save360_SaveRoot returns it once mounted. [CBJ hardening save-writable-probe]
 static char             g_saveRoot[16] = "Save:";
 #ifdef _XBOX
-// J2X-BUGFIX save-mount-race: thread-safe idempotent gate for Save360_Init (0=unmounted, 1=mounting,
+// CBJ-BUGFIX save-mount-race: thread-safe idempotent gate for Save360_Init (0=unmounted, 1=mounting,
 // 2=mounted). A racing caller (e.g. a background autosave that reaches boot) which loses the CAS waits out
 // the winner instead of double-entering the device selector / XContentCreate. Console-only (host boot is
 // single-threaded).
@@ -67,7 +67,7 @@ static DWORD Save360_WaitOverlapped(XOVERLAPPED* ov) {
 	return result;
 }
 
-// J2X-BUGFIX save-writable-probe: write + delete a probe file at "<root>_wtest" to confirm the mounted volume
+// CBJ-BUGFIX save-writable-probe: write + delete a probe file at "<root>_wtest" to confirm the mounted volume
 // actually ACCEPTS a write (not just that the package opened) -- a full/write-protected/oddly-mounted volume
 // can open yet reject CreateFile, silently dropping every save. No separator is inserted: the two candidate
 // roots ("Save:" and "Save:\") intentionally probe different path forms, and we keep whichever the volume
@@ -89,7 +89,7 @@ bool Save360_Init() {
 
 #ifdef _XBOX
 	// Thread-safe idempotent gate: CAS 0->1 claims the mount; a racing caller that loses waits out the winner
-	// rather than double-entering the device selector / XContentCreate. See g_mountState. [J2X hardening]
+	// rather than double-entering the device selector / XContentCreate. See g_mountState. [CBJ hardening]
 	if (InterlockedCompareExchange(&g_mountState, 1, 0) != 0) {
 		for (int i = 0; i < 3000; ++i) { if (g_mountState != 1) break; Sleep(10); }   // ~30s: wait out the in-progress mount
 		return (g_mountState == 2);
@@ -145,7 +145,7 @@ bool Save360_Init() {
 		// Verify the mounted volume actually ACCEPTS a write before declaring durable saves on. XContentCreate
 		// success only means the package opened; a full / write-protected / oddly-mounted volume can open yet
 		// reject CreateFile, silently dropping every later save. Probe the "Save:" form first, then the
-		// trailing-separator "Save:\" form, and publish only the one that took the write. [J2X hardening]
+		// trailing-separator "Save:\" form, and publish only the one that took the write. [CBJ hardening]
 		if      (_probeWritable("Save:"))   strcpy(g_saveRoot, "Save:");
 		else if (_probeWritable("Save:\\")) strcpy(g_saveRoot, "Save:\\");
 		else {

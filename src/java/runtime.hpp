@@ -8,7 +8,7 @@
 //     (byte codecs, the string and collection types, File, the regex engine ...), read verbatim;
 //   * texts -- headers written out in this module (the GL11 stub, java.lang.Class, the Inflater ...);
 //   * stubs -- symbol-only classes and namespaces made from a specification (`NsStub`, `ClassStub`): every method is a
-//     no-op or returns a default, marked `J2X-STUB[...]` so one grep lists the whole placeholder surface.
+//     no-op or returns a default, marked `CBJ-STUB[...]` so one grep lists the whole placeholder surface.
 //
 // A `Runtime` is built from the lane's data folder and answers the same for the life of the process: the files, the
 // member types of the stub classes (for the translator's `.` / `->` decisions), and `generate_files`, which applies a
@@ -111,7 +111,7 @@ public:
     std::vector<std::string> unwired_canonicals() const;
 
     // The full file set for a conversion: the runtime headers with the standard's rewrites and the platform's banners
-    // and timers applied, plus stdafx.h/.cpp and, where no platform layer supplies it, j2x_host_io.cpp. A fresh set on
+    // and timers applied, plus stdafx.h/.cpp and, where no platform layer supplies it, cbj_host_io.cpp. A fresh set on
     // every call, so one session can convert with different settings.
     std::map<std::string, std::string, std::less<>> generate_files(const GenerateOptions& options = {}) const;
 

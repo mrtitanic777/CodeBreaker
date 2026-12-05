@@ -17,7 +17,7 @@
 //                               user picks and the emitter records.
 //
 // The choices live in `platform.config.json` (defaults written on first run); re-emit after editing. The emitted code
-// carries `// J2X-STUB[...]` markers wherever a choice degrades to a no-op, so the master audit (`grep -rn J2X-STUB`)
+// carries `// CBJ-STUB[...]` markers wherever a choice degrades to a no-op, so the master audit (`grep -rn CBJ-STUB`)
 // still finds it. A `PLATFORM_CHOICES.md` shows the full menu with the current pick marked, so every option is visible
 // and switchable in one place.
 //

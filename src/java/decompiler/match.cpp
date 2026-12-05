@@ -146,7 +146,7 @@ bool equal_match_values(const MatchValue& a, const MatchValue& b) {
 
 std::string match_value_string(const MatchValue& v) {
     struct V {
-        std::string operator()(std::monostate) const { throw std::runtime_error("NullPointerException"); }
+        std::string operator()(std::monostate) const { throw std::runtime_error("a value is missing"); }
         std::string operator()(std::int32_t x) const { return std::to_string(x); }
         std::string operator()(std::int64_t x) const { return std::to_string(x); }
         std::string operator()(float x) const { return std::to_string(x); }
@@ -160,7 +160,7 @@ std::string match_value_string(const MatchValue& v) {
 
 bool MatchNode::RuleValue::is_variable() const {
     const std::string str_value = match_value_string(value);
-    if (str_value.empty()) throw std::out_of_range("StringIndexOutOfBoundsException");
+    if (str_value.empty()) throw std::out_of_range("string index out of range");
     return str_value.front() == '$' && str_value.back() == '$';
 }
 
@@ -184,7 +184,7 @@ void MatchEngine::parse(const std::string& description) {
         if (!properties.empty() && properties[0].empty()) {
             properties.erase(properties.begin());
         }
-        if (properties.empty()) throw std::out_of_range("IndexOutOfBoundsException");
+        if (properties.empty()) throw std::out_of_range("index out of range");
 
         const int node_type = properties[0] == "statement" ? MatchNode::MATCHNODE_STATEMENT : MatchNode::MATCHNODE_EXPRENT;
 

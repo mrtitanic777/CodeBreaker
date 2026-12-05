@@ -1,7 +1,7 @@
 {
  "node": "Unit",
  "package": "",
- "path": "c:\\users\\mrtit\\documents\\github\\codebreaker\\.claude\\worktrees\\agent-a266aa9dbab93f9e2\\state\\work\\j2x-proof\\w\\cpp\\roundtrip.cpp",
+ "path": "c:\\users\\mrtit\\documents\\github\\codebreaker\\.claude\\worktrees\\agent-a266aa9dbab93f9e2\\state\\work\\java-library-proof\\w\\cpp\\roundtrip.cpp",
  "target": {
   "char_signed": true,
   "language": "c++",
@@ -503,7 +503,7 @@
             "node": "Call",
             "sym": {
              "kind": "function",
-             "name": "j2xToLong",
+             "name": "cbjToLong",
              "owner": "JavaRT.h",
              "params": [
               {
@@ -987,7 +987,7 @@
            "node": "Local",
            "sym": {
             "kind": "local",
-            "name": "j2xo1",
+            "name": "cbj_o1",
             "owner": "main",
             "type": {
              "kind": "i32"
@@ -1012,7 +1012,7 @@
            "node": "Local",
            "sym": {
             "kind": "local",
-            "name": "j2xo2",
+            "name": "cbj_o2",
             "owner": "main",
             "type": {
              "kind": "i32"
@@ -1046,7 +1046,7 @@
            "node": "Local",
            "sym": {
             "kind": "local",
-            "name": "j2xo3",
+            "name": "cbj_o3",
             "owner": "main",
             "type": {
              "kind": "i64"
@@ -1128,7 +1128,7 @@
                          "node": "Name",
                          "sym": {
                           "kind": "local",
-                          "name": "j2xo1",
+                          "name": "cbj_o1",
                           "owner": "main",
                           "type": {
                            "kind": "i32"
@@ -1171,7 +1171,7 @@
                          "node": "Name",
                          "sym": {
                           "kind": "local",
-                          "name": "j2xo2",
+                          "name": "cbj_o2",
                           "owner": "main",
                           "type": {
                            "kind": "i32"
@@ -1250,7 +1250,7 @@
                         "node": "Name",
                         "sym": {
                          "kind": "local",
-                         "name": "j2xo3",
+                         "name": "cbj_o3",
                          "owner": "main",
                          "type": {
                           "kind": "i64"
@@ -1318,7 +1318,7 @@
                            "node": "Call",
                            "sym": {
                             "kind": "function",
-                            "name": "j2xToLong",
+                            "name": "cbjToLong",
                             "owner": "JavaRT.h",
                             "params": [
                              {
@@ -1430,7 +1430,7 @@
                           "node": "Name",
                           "sym": {
                            "kind": "local",
-                           "name": "j2xo3",
+                           "name": "cbj_o3",
                            "owner": "main",
                            "type": {
                             "kind": "i64"
@@ -1548,7 +1548,7 @@
                             "node": "Name",
                             "sym": {
                              "kind": "local",
-                             "name": "j2xo2",
+                             "name": "cbj_o2",
                              "owner": "main",
                              "type": {
                               "kind": "i32"
@@ -1666,7 +1666,7 @@
                               "node": "Name",
                               "sym": {
                                "kind": "local",
-                               "name": "j2xo1",
+                               "name": "cbj_o1",
                                "owner": "main",
                                "type": {
                                 "kind": "i32"
@@ -4768,7 +4768,7 @@
            "node": "Local",
            "sym": {
             "kind": "local",
-            "name": "j2xo4",
+            "name": "cbj_o4",
             "owner": "main",
             "type": {
              "kind": "f64"
@@ -4793,7 +4793,7 @@
            "node": "Local",
            "sym": {
             "kind": "local",
-            "name": "j2xo5",
+            "name": "cbj_o5",
             "owner": "main",
             "type": {
              "kind": "i32"
@@ -4827,7 +4827,7 @@
            "node": "Local",
            "sym": {
             "kind": "local",
-            "name": "j2xo6",
+            "name": "cbj_o6",
             "owner": "main",
             "type": {
              "kind": "f32"
@@ -4909,7 +4909,7 @@
                          "node": "Name",
                          "sym": {
                           "kind": "local",
-                          "name": "j2xo4",
+                          "name": "cbj_o4",
                           "owner": "main",
                           "type": {
                            "kind": "f64"
@@ -4952,7 +4952,7 @@
                          "node": "Name",
                          "sym": {
                           "kind": "local",
-                          "name": "j2xo5",
+                          "name": "cbj_o5",
                           "owner": "main",
                           "type": {
                            "kind": "i32"
@@ -5032,7 +5032,7 @@
                         "node": "Name",
                         "sym": {
                          "kind": "local",
-                         "name": "j2xo6",
+                         "name": "cbj_o6",
                          "owner": "main",
                          "type": {
                           "kind": "f32"
@@ -5176,7 +5176,7 @@
                          "node": "Name",
                          "sym": {
                           "kind": "local",
-                          "name": "j2xo6",
+                          "name": "cbj_o6",
                           "owner": "main",
                           "type": {
                            "kind": "f32"
@@ -5289,7 +5289,7 @@
                             "node": "Name",
                             "sym": {
                              "kind": "local",
-                             "name": "j2xo5",
+                             "name": "cbj_o5",
                              "owner": "main",
                              "type": {
                               "kind": "i32"
@@ -5393,7 +5393,7 @@
                              "node": "Name",
                              "sym": {
                               "kind": "local",
-                              "name": "j2xo4",
+                              "name": "cbj_o4",
                               "owner": "main",
                               "type": {
                                "kind": "f64"
@@ -6124,7 +6124,7 @@
         "node": "Local",
         "sym": {
          "kind": "local",
-         "name": "j2xo7",
+         "name": "cbj_o7",
          "owner": "main",
          "type": {
           "kind": "bool"
@@ -6149,7 +6149,7 @@
         "node": "Local",
         "sym": {
          "kind": "local",
-         "name": "j2xo8",
+         "name": "cbj_o8",
          "owner": "main",
          "type": {
           "kind": "bool"
@@ -6229,7 +6229,7 @@
                      "node": "Name",
                      "sym": {
                       "kind": "local",
-                      "name": "j2xo7",
+                      "name": "cbj_o7",
                       "owner": "main",
                       "type": {
                        "kind": "bool"
@@ -6347,7 +6347,7 @@
                      "node": "Name",
                      "sym": {
                       "kind": "local",
-                      "name": "j2xo8",
+                      "name": "cbj_o8",
                       "owner": "main",
                       "type": {
                        "kind": "bool"
@@ -6475,7 +6475,7 @@
                       "node": "Name",
                       "sym": {
                        "kind": "local",
-                       "name": "j2xo8",
+                       "name": "cbj_o8",
                        "owner": "main",
                        "type": {
                         "kind": "bool"
@@ -6574,7 +6574,7 @@
                         "node": "Name",
                         "sym": {
                          "kind": "local",
-                         "name": "j2xo7",
+                         "name": "cbj_o7",
                          "owner": "main",
                          "type": {
                           "kind": "bool"
@@ -7392,7 +7392,7 @@
         "node": "Local",
         "sym": {
          "kind": "local",
-         "name": "j2xo9",
+         "name": "cbj_o9",
          "owner": "main",
          "type": {
           "kind": "i32"
@@ -7417,7 +7417,7 @@
         "node": "Local",
         "sym": {
          "kind": "local",
-         "name": "j2xo10",
+         "name": "cbj_o10",
          "owner": "main",
          "type": {
           "kind": "i32"
@@ -7497,7 +7497,7 @@
                      "node": "Name",
                      "sym": {
                       "kind": "local",
-                      "name": "j2xo9",
+                      "name": "cbj_o9",
                       "owner": "main",
                       "type": {
                        "kind": "i32"
@@ -7566,7 +7566,7 @@
                      "node": "Name",
                      "sym": {
                       "kind": "local",
-                      "name": "j2xo10",
+                      "name": "cbj_o10",
                       "owner": "main",
                       "type": {
                        "kind": "i32"
@@ -7669,7 +7669,7 @@
                        "node": "Name",
                        "sym": {
                         "kind": "local",
-                        "name": "j2xo10",
+                        "name": "cbj_o10",
                         "owner": "main",
                         "type": {
                          "kind": "i32"
@@ -7787,7 +7787,7 @@
                          "node": "Name",
                          "sym": {
                           "kind": "local",
-                          "name": "j2xo9",
+                          "name": "cbj_o9",
                           "owner": "main",
                           "type": {
                            "kind": "i32"

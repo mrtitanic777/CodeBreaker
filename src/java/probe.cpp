@@ -146,7 +146,7 @@ std::optional<std::string> read_header(const stdfs::path& cpp_dir, const std::st
     return text::sanitize_utf8(fs::read_text(path));
 }
 
-std::string harness_class_name(std::string_view cls) { return "J2XProbe_" + std::string(cls); }
+std::string harness_class_name(std::string_view cls) { return "CBJProbe_" + std::string(cls); }
 
 // ---- running tools ----------------------------------------------------------------------------------------------------
 
@@ -755,9 +755,9 @@ std::string cpp_harness(std::string_view cls_name, const std::vector<Probeable>&
     for (const std::string& l : lines_of(kCppHelpers)) lines.push_back(l);
     for (std::string& l : dumpers(methods, Lang::Cpp)) lines.push_back(std::move(l));
     lines.push_back("int main() {");
-    // The game registers each class's bases at boot (j2x_rtti.cpp) so that instanceof sees subclasses; without that a harness
+    // The game registers each class's bases at boot (cbj_rtti.cpp) so that instanceof sees subclasses; without that a harness
     // that links a class whose constructor tests `x instanceof Base` takes the wrong branch.
-    for (const auto& [derived, base] : ancestry) lines.push_back(std::format("\tj2xRegisterBase(typeid({}).name(), typeid({}).name());", derived, base));
+    for (const auto& [derived, base] : ancestry) lines.push_back(std::format("\tcbjRegisterBase(typeid({}).name(), typeid({}).name());", derived, base));
     for (const std::string& c : init_order) lines.push_back(std::format("\t{}::initStatics();", c));
     for (std::size_t mi = 0; mi < methods.size(); ++mi) {
         const auto all_cases = cases(flat_types(methods[mi].slots, methods[mi].made));
@@ -775,10 +775,10 @@ std::string cpp_harness(std::string_view cls_name, const std::vector<Probeable>&
 }
 
 std::vector<std::pair<std::string, std::string>> read_ancestry(const stdfs::path& cpp_dir) {
-    static const Regex kBase(R"(j2xRegisterBase\(typeid\((\w+)\)\.name\(\), typeid\((\w+)\)\.name\(\)\);)");
+    static const Regex kBase(R"(cbjRegisterBase\(typeid\((\w+)\)\.name\(\), typeid\((\w+)\)\.name\(\)\);)");
     std::error_code ec;
-    if (!stdfs::is_regular_file(cpp_dir / "j2x_rtti.cpp", ec)) return {};
-    const std::string source = text::sanitize_utf8(fs::read_text(cpp_dir / "j2x_rtti.cpp"));
+    if (!stdfs::is_regular_file(cpp_dir / "cbj_rtti.cpp", ec)) return {};
+    const std::string source = text::sanitize_utf8(fs::read_text(cpp_dir / "cbj_rtti.cpp"));
     std::vector<std::pair<std::string, std::string>> out;
     kBase.for_each_match(source, [&](const RegexMatch& m) {
         out.emplace_back(std::string(m.group(1)), std::string(m.group(2)));
@@ -790,8 +790,8 @@ std::vector<std::pair<std::string, std::string>> read_ancestry(const stdfs::path
 std::vector<std::string> read_init_order(const stdfs::path& cpp_dir) {
     static const Regex kInit(R"(^\s*(\w+)::initStatics\(\);)", RegexFlags::Multiline);
     std::error_code ec;
-    if (!stdfs::is_regular_file(cpp_dir / "j2x_init.cpp", ec)) return {};
-    const std::string source = text::sanitize_utf8(fs::read_text(cpp_dir / "j2x_init.cpp"));
+    if (!stdfs::is_regular_file(cpp_dir / "cbj_init.cpp", ec)) return {};
+    const std::string source = text::sanitize_utf8(fs::read_text(cpp_dir / "cbj_init.cpp"));
     std::vector<std::string> out;
     kInit.for_each_match(source, [&](const RegexMatch& m) {
         out.emplace_back(m.group(1));
@@ -804,7 +804,7 @@ std::vector<std::string> read_init_order(const stdfs::path& cpp_dir) {
 
 std::optional<stdfs::path> library(const Toolchain& tools, const stdfs::path& cpp_dir, const stdfs::path& work, std::size_t jobs) {
     const stdfs::path folder = work / "probe" / "_objects";
-    const stdfs::path lib = work / "probe" / "libj2x.a";
+    const stdfs::path lib = work / "probe" / "libcbj.a";
     std::error_code ec;
     if (stdfs::is_regular_file(lib, ec)) return lib;
     fs::make_dirs(folder);
@@ -901,7 +901,7 @@ NativeBuild build_native(const Toolchain& tools, const stdfs::path& cpp_dir, con
     }
     out.ok = true;
     if (stdfs::is_regular_file(map, ec)) {
-        static const Regex kMember(R"(libj2x\.a\(([A-Za-z_]\w*)\.o\))");
+        static const Regex kMember(R"(libcbj\.a\(([A-Za-z_]\w*)\.o\))");
         std::set<std::string> linked_classes;
         kMember.for_each_match(text::sanitize_utf8(fs::read_text(map)), [&](const RegexMatch& m) {
             linked_classes.emplace(m.group(1));
@@ -1032,7 +1032,7 @@ std::optional<std::map<std::string, std::string>> java_again(const SourceTree& t
 
 bool built_in_two_phases(const stdfs::path& cpp_dir, const std::string& name) {
     const std::optional<std::string> header = read_header(cpp_dir, name);
-    return header && header->find(" j2xInit(") != std::string::npos;
+    return header && header->find(" cbjInit(") != std::string::npos;
 }
 
 // The classes the harness names besides the class itself (made as arguments, compared as results).

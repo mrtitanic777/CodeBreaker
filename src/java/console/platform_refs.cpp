@@ -254,7 +254,7 @@ std::string generate_entry_point(std::string_view main_class) {
 #include "JavaRT.h"
 #include "Common.h"       // DbgPrintF -- the boot-trace sink that surfaces on the 360/emulator
 #include "Display.h"      // the Direct3D 9 device owner -- created FIRST (see below)
-#include "j2x_init.h"     // generated: void j2x_initAll();
+#include "cbj_init.h"     // generated: void cbj_initAll();
 #include "HeapTrack.h"    // heap-leak watchdog -- start()s the monitor that prints the PASS/FAIL verdict
 #include "@MAIN@.h"
 
@@ -268,21 +268,21 @@ void __cdecl main() {
     Display::create();
     // Start the heap-leak watchdog's monitor thread NOW (its operator new/delete hooks already track
     // every allocation; this launches the 2.5s reporter that prints "[HEAP] LEAK VERDICT: PASS/FAIL").
-    // Compiles to a no-op when J2X_HEAPTRACK=0. This is what surfaces the leak result on the emulator.
+    // Compiles to a no-op when CBJ_HEAPTRACK=0. This is what surfaces the leak result on the emulator.
     HeapTrack::start();
     // Boot trace via DbgPrintF (mirrors through HostPathDevice::ResolvePath, the channel that
     // always surfaces on this console/emulator). Brackets the two transitions that black-screen
     // a launch: did static init finish, and did the game's own main() get control.
-    DbgPrintF("[J2X] entry: device up; running ordered static init\n");
+    DbgPrintF("[CodeBreaker] entry: device up; running ordered static init\n");
     // Ordered static init: every class's Java static{} blocks + static field initializers,
     // in dependency order (prevents the static-init-order null-vtable crash class).
-    j2x_initAll();
-    DbgPrintF("[J2X] static init done; calling game main\n");
+    cbj_initAll();
+    DbgPrintF("[CodeBreaker] static init done; calling game main\n");
 
     // Hand off to the game's own entry point. No command-line args on console.
     JArray<JavaString> args(0);   // Java String[] -> JArray<JavaString> (JavaString is a value type)
     @MAIN@::main(args);
-    DbgPrintF("[J2X] game main returned (exited)\n");
+    DbgPrintF("[CodeBreaker] game main returned (exited)\n");
 }
 )cpp";
     return refs_fill(std::string(kTemplate), {{"@MAIN@", main_class}});
@@ -297,17 +297,17 @@ std::string generate_pc_entry_point(std::string_view main_class) {
 #include "JavaRT.h"
 #include "Common.h"
 #include "Thread.h"
-#include "j2x_init.h"
+#include "cbj_init.h"
 #include "@MAIN@.h"
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 #include <string>
 #ifdef _WIN32
 #include <direct.h>
-#define j2x_chdir _chdir
+#define cbj_chdir _chdir
 #else
 #include <unistd.h>
-#define j2x_chdir chdir
+#define cbj_chdir chdir
 #endif
 
 int main(int argc, char** argv) {
@@ -315,15 +315,15 @@ int main(int argc, char** argv) {
     char* base = SDL_GetBasePath();
     if (base) {
         std::string content = std::string(base) + "Content";
-        if (j2x_chdir(content.c_str()) != 0) j2x_chdir(base);
+        if (cbj_chdir(content.c_str()) != 0) cbj_chdir(base);
         SDL_free(base);
     }
-    DbgPrintF("[J2X] running ordered static init\n");
-    j2x_initAll();
+    DbgPrintF("[CodeBreaker] running ordered static init\n");
+    cbj_initAll();
     JArray<JavaString> args(argc > 1 ? argc - 1 : 0);
     for (int i = 1; i < argc; ++i) args[i - 1] = JavaString(argv[i]);
     @MAIN@::main(args);
-    j2xThreadsWait();
+    cbjThreadsWait();
     return 0;
 }
 )cpp";
@@ -369,7 +369,7 @@ std::string generate_runnable_entry_point(const ir::JClass& cls) {
 #include "JavaRT.h"
 #include "Common.h"       // DbgPrintF -- boot-trace sink that surfaces on the 360/emulator
 #include "Display.h"      // the Direct3D 9 device owner -- created FIRST (device race, see below)
-#include "j2x_init.h"     // generated: void j2x_initAll();
+#include "cbj_init.h"     // generated: void cbj_initAll();
 #include "HeapTrack.h"    // heap-leak watchdog -- prints the PASS/FAIL verdict
 #include "@NAME@.h"
 
@@ -380,13 +380,13 @@ void __cdecl main() {
     // (the "already active D3D device" assertion). The shell's own later Display.create() no-ops.
     Display::create();
     HeapTrack::start();
-    DbgPrintF("[J2X] entry: device up; running ordered static init\n");
-    j2x_initAll();
-    DbgPrintF("[J2X] static init done; constructing @NAME@\n");
+    DbgPrintF("[CodeBreaker] entry: device up; running ordered static init\n");
+    cbj_initAll();
+    DbgPrintF("[CodeBreaker] static init done; constructing @NAME@\n");
     @NAME@* _game = new @NAME@(@ARGS@);
-    DbgPrintF("[J2X] running game shell (Runnable.run)\n");
+    DbgPrintF("[CodeBreaker] running game shell (Runnable.run)\n");
     _game->run();
-    DbgPrintF("[J2X] game run() returned (exited)\n");
+    DbgPrintF("[CodeBreaker] game run() returned (exited)\n");
 }
 )cpp";
     return refs_fill(std::string(kTemplate), {{"@NAME@", cls.name}, {"@ARGS@", runnable_ctor_args(cls)}});
@@ -403,17 +403,17 @@ std::string generate_pc_runnable_entry_point(const ir::JClass& cls, std::span<co
 #include "JavaRT.h"
 #include "Common.h"
 #include "Thread.h"
-#include "j2x_init.h"
+#include "cbj_init.h"
 #include "@NAME@.h"
 @CANVAS@#define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
 #include <string>
 #ifdef _WIN32
 #include <direct.h>
-#define j2x_chdir _chdir
+#define cbj_chdir _chdir
 #else
 #include <unistd.h>
-#define j2x_chdir chdir
+#define cbj_chdir chdir
 #endif
 
 // the window the shell is made with (the applet's size), unless the platform's Common.h says otherwise
@@ -429,15 +429,15 @@ int main(int, char**) {
     char* base = SDL_GetBasePath();
     if (base) {
         std::string content = std::string(base) + "Content";
-        if (j2x_chdir(content.c_str()) != 0) j2x_chdir(base);
+        if (cbj_chdir(content.c_str()) != 0) cbj_chdir(base);
         SDL_free(base);
     }
-    DbgPrintF("[J2X] running ordered static init\n");
-    j2x_initAll();
-    DbgPrintF("[J2X] constructing @NAME@\n");
+    DbgPrintF("[CodeBreaker] running ordered static init\n");
+    cbj_initAll();
+    DbgPrintF("[CodeBreaker] constructing @NAME@\n");
     @NAME@* _game = new @NAME@(@ARGS@);
 @SESSION@    _game->run();
-    j2xThreadsWait();
+    cbjThreadsWait();
     return 0;
 }
 )cpp";
@@ -628,7 +628,7 @@ Emitted emit_references(const stdfs::path& out_dir, const stdfs::path& reference
                 if (repl == base) continue;
                 const std::string guard = text::upper(repl) + "_H";
                 refs_write(out_dir, repl + ".h",
-                           std::format("// J2X: {0}.h is provided by the hand-written {1} platform reference.\n"
+                           std::format("// CBJ: {0}.h is provided by the hand-written {1} platform reference.\n"
                                        "#ifndef {2}\n#define {2}\n#include \"{1}.h\"\n#endif // {2}\n",
                                        repl, base, guard));
                 files_written.push_back(repl + ".h (-> " + base + ".h)");

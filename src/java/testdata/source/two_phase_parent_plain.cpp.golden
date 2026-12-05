@@ -16,29 +16,29 @@ TwoPh::TwoPh()
 {
 }
 
-TwoPh* TwoPh::j2xInit()
+TwoPh* TwoPh::cbjInit()
 {
 	// inst TwoPh
 	// ctor0p
 	return this;
 }
 
-TwoPh* TwoPh::j2xInit(int hp)
+TwoPh* TwoPh::cbjInit(int hp)
 {
 	// inst TwoPh
 	// ctor1p
 	return this;
 }
 
-TwoPh* TwoPh::j2xInit(int a, int b)
+TwoPh* TwoPh::cbjInit(int a, int b)
 {
 	// ctor2p
 	return this;
 }
 
-TwoPh* TwoPh::j2xInit(Gap* g)
+TwoPh* TwoPh::cbjInit(Gap* g)
 {
-	// J2X-GAP: constructor TwoPh(Gap* g) was not translated (see the ledger)
+	// CBJ-GAP: constructor TwoPh(Gap* g) was not translated (see the ledger)
 	throw new UnsupportedOperationException();
 }
 
@@ -53,7 +53,7 @@ void TwoPh::init()
 	// body TwoPh.init/0
 }
 
-bool TwoPh::j2xInitStarted = false;
+bool TwoPh::cbjInitStarted = false;
 
 void TwoPh::initStatics()
 {

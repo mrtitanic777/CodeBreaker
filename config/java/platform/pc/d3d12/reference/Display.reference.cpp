@@ -7,7 +7,7 @@
 //@end
 //@define device_notes_1
 // The device is the card's (feature level 11_0 and up), else WARP, Windows' own software rasterizer (a virtual machine or a
-// remote desktop without a Direct3D @V@ card still runs the game). J2X_D3D_DEBUG=1 turns on Direct3D @V@'s debug layer (the
+// remote desktop without a Direct3D @V@ card still runs the game). CBJ_D3D_DEBUG=1 turns on Direct3D @V@'s debug layer (the
 // Graphics Tools feature of Windows), whose messages go to the debugger. A resized window resizes the swap chain's buffers and
 // the depth buffer; a removed device (a driver update or crash) is reported, as Direct3D @V@ cannot get it back without
 // remaking every texture.
@@ -19,9 +19,9 @@
 //@end
 //@define device_helpers_1: 	// a live device leaves that to the driver as Windows tears the process down, and Direct3D @V@'s has been seen to hang there.
 //@define device_helpers_2: 	// Resize the swap chain's buffers to the window (the backend waits for the GPU and remakes its targets).
-//@define resize_device_1: 		if (!j2xgl::gpu::resizeD3D@V@(w, h)) DbgPrintF("[display] the resized targets could not be made\n");
+//@define resize_device_1: 		if (!cbj_gl::gpu::resizeD3D@V@(w, h)) DbgPrintF("[display] the resized targets could not be made\n");
 //@define create_device_1_1
-	if (std::getenv("J2X_D3D_DEBUG")) {   // Direct3D @V@'s validation (before the device is made)
+	if (std::getenv("CBJ_D3D_DEBUG")) {   // Direct3D @V@'s validation (before the device is made)
 		ID3D@V@Debug* debug = 0;
 		if (SUCCEEDED(D3D@V@GetDebugInterface(__uuidof(ID3D@V@Debug), (void**)&debug)) && debug) { debug->EnableDebugLayer(); debug->Release(); }
 //@end
@@ -71,10 +71,10 @@
 		std::fprintf(stderr, "[display] CreateSwapChainForHwnd failed: 0x%08x\n", (unsigned)hr);
 		std::exit(3);
 	}
-	if (!j2xgl::gpu::attachD3D@V@(g_dev, g_queue, g_swap, w, h)) {
+	if (!cbj_gl::gpu::attachD3D@V@(g_dev, g_queue, g_swap, w, h)) {
 //@end
 //@define destroy_device_1
-	j2xgl::gpu::detachD3D@V@();
+	cbj_gl::gpu::detachD3D@V@();
 	release(g_swap); release(g_queue); release(g_dev);
 //@end
-//@define present_body_1: 	const HRESULT hr = (HRESULT)j2xgl::gpu::presentD3D@V@(g_vsync ? 1 : 0);
+//@define present_body_1: 	const HRESULT hr = (HRESULT)cbj_gl::gpu::presentD3D@V@(g_vsync ? 1 : 0);

@@ -1,5 +1,5 @@
-#ifndef J2X_REGEX_H
-#define J2X_REGEX_H
+#ifndef CBJ_REGEX_H
+#define CBJ_REGEX_H
 // java.util.regex, the part the games use: literals, `.`, classes `[a-z0-9_]` (and `[^...]`), the escapes
 // \d \w \s \D \W \S and escaped metacharacters, groups `( )` (capturing) and `(?: )`, alternation `|`,
 // the quantifiers ? * + {n} {n,} {n,m} (greedy), and the anchors ^ $. A backtracking matcher over the
@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-class J2xRegex {
+class CbjRegex {
 	// Nodes and sequences live in two pools and refer to each other by index (a node type holding vectors
 	// of itself is not allowed before C++17).
 	struct Node {
@@ -34,7 +34,7 @@ public:
 	int ngroups;
 	bool ok;
 
-	explicit J2xRegex(const std::string& p) : _top(-1), ngroups(0), ok(true) {
+	explicit CbjRegex(const std::string& p) : _top(-1), ngroups(0), ok(true) {
 		size_t i = 0;
 		Node top;
 		top.kind = Node::GROUP;
@@ -254,4 +254,4 @@ private:
 		return r;
 	}
 };
-#endif // J2X_REGEX_H
+#endif // CBJ_REGEX_H

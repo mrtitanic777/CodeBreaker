@@ -1,7 +1,7 @@
 {
  "node": "Unit",
  "package": "",
- "path": "c:\\users\\mrtit\\documents\\github\\codebreaker\\.claude\\worktrees\\agent-a266aa9dbab93f9e2\\state\\work\\j2x-proof\\w\\cpp\\base.cpp",
+ "path": "c:\\users\\mrtit\\documents\\github\\codebreaker\\.claude\\worktrees\\agent-a266aa9dbab93f9e2\\state\\work\\java-library-proof\\w\\cpp\\base.cpp",
  "target": {
   "char_signed": true,
   "language": "c++",
@@ -591,7 +591,7 @@
           "node": "Local",
           "sym": {
            "kind": "local",
-           "name": "j2xD0_var1",
+           "name": "cbjD0_var1",
            "owner": "Base",
            "type": {
             "kind": "i32"
@@ -658,7 +658,7 @@
              "node": "Name",
              "sym": {
               "kind": "local",
-              "name": "j2xD0_var1",
+              "name": "cbjD0_var1",
               "owner": "Base",
               "type": {
                "kind": "i32"
@@ -856,36 +856,6 @@
      }
     },
     {
-     "body": {
-      "col": 7,
-      "line": 29,
-      "node": "Block",
-      "stmts": []
-     },
-     "col": 7,
-     "kind": "dtor",
-     "line": 29,
-     "mods": [
-      "public",
-      "virtual"
-     ],
-     "name": "~Base",
-     "node": "MethodDecl",
-     "params": [],
-     "ret": {
-      "kind": "void"
-     },
-     "sym": {
-      "kind": "method",
-      "name": "~Base",
-      "owner": "Base",
-      "params": [],
-      "ret": {
-       "kind": "void"
-      }
-     }
-    },
-    {
      "col": 6,
      "line": 18,
      "mods": [
@@ -931,7 +901,7 @@
       "stmts": []
      },
      "col": 12,
-     "kind": "method",
+     "kind": "static_init",
      "line": 33,
      "mods": [
       "public",

@@ -78,7 +78,7 @@ public class Widget extends Base implements Tickable {
                 "\tstatic Vec3D* origin();\n"
                 "\n"
                 "\tstatic void initStatics();\n"
-                "\tstatic bool j2xInitStarted;   // initStatics() has begun: Java's class-initialisation state\n"
+                "\tstatic bool cbjInitStarted;   // initStatics() has begun: Java's class-initialisation state\n"
                 "};\n"
                 "\n"
                 "#endif // WIDGET_H");
@@ -120,7 +120,7 @@ CB_TEST("java.header.constant_enum", [] {
                 "\tstatic const int RED = 0;\n"
                 "\tstatic const int GREEN = 1;\n"
                 "\tstatic const int NULL_ = 2;\n"   // NULL is a macro: the member gets a trailing underscore
-                "\tstatic const int _J2X_COUNT = 3;\n"
+                "\tstatic const int _CBJ_COUNT = 3;\n"
                 "};\n"
                 "\n"
                 "#endif // COLOR_H");
@@ -161,10 +161,10 @@ CB_TEST("java.header.typed_enum", [] {
                 "\n"
                 "\tvirtual int getHardness();\n"
                 "\tint ordinal();\n"
-                "\tstatic JArray<Mat* > _j2x_values;\n"
+                "\tstatic JArray<Mat* > _cbj_values;\n"
                 "\tstatic JArray<Mat* >& values();\n"
                 "\tstatic void initStatics();\n"
-                "\tstatic bool j2xInitStarted;   // initStatics() has begun: Java's class-initialisation state\n"
+                "\tstatic bool cbjInitStarted;   // initStatics() has begun: Java's class-initialisation state\n"
                 "};\n"
                 "\n"
                 "#endif // MAT_H");
@@ -192,8 +192,8 @@ CB_TEST("java.header.two_phase_rule_of_three_and_ledger", [] {
     CB_CHECK(h.find("class Thing;\n") != std::string::npos);
     CB_CHECK(h.find("class Holder {\npublic:\n"
                     "\tHolder();\n"
-                    "\tHolder* j2xInit(Thing* t);\n"
-                    "\tHolder* j2xInit();\n"
+                    "\tHolder* cbjInit(Thing* t);\n"
+                    "\tHolder* cbjInit();\n"
                     "\tvirtual ~Holder();\n"
                     "\n"
                     "\tThing* thing;\n"
@@ -201,7 +201,7 @@ CB_TEST("java.header.two_phase_rule_of_three_and_ledger", [] {
                     "\tsigned char other;\n"
                     "\n"
                     "\tstatic void initStatics();\n"
-                    "\tstatic bool j2xInitStarted;   // initStatics() has begun: Java's class-initialisation state\n"
+                    "\tstatic bool cbjInitStarted;   // initStatics() has begun: Java's class-initialisation state\n"
                     "\n"
                     "private:\n"
                     "\t// owns heap; copying disabled so a copy cannot double-free (Rule of Three)\n"
@@ -231,7 +231,7 @@ CB_TEST("java.header.mi_forwards_are_declared_concretely", [] {
     ir::JClass cls = cb::java::parse::parse_source("public class Both extends Base implements Sized { }");
     cls.mi_forwards.push_back({&iface.methods[0], "Base"});
     const std::string h = hd::render_header(cls, sample_resolver());
-    CB_CHECK(h.find("\n\tstatic void initStatics();\n\tstatic bool j2xInitStarted;   // initStatics() has begun: Java's class-initialisation state\n\n\tvirtual int size(Thing* t);\n};") != std::string::npos);
+    CB_CHECK(h.find("\n\tstatic void initStatics();\n\tstatic bool cbjInitStarted;   // initStatics() has begun: Java's class-initialisation state\n\n\tvirtual int size(Thing* t);\n};") != std::string::npos);
     CB_CHECK(h.find("class Thing;\n") != std::string::npos);   // the forwarded method's types are dependencies too
 });
 

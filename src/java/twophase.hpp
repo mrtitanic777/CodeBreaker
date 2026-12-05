@@ -6,10 +6,10 @@
 // isOpaqueCube() into opaqueCubeLookup (every transparent block came out opaque: wrong light and culling), Entity's
 // calls entityInit(), World's createChunkProvider() -- so a plain C++ constructor gets them wrong.
 //
-// For those classes (the set `compute` finds) every Java constructor becomes a method `C* C::j2xInit(params)`; the
-// C++ constructor `C::C()` only zeroes the fields. j2xInit calls the parent's j2xInit first (Java's super(...)),
+// For those classes (the set `compute` finds) every Java constructor becomes a method `C* C::cbjInit(params)`; the
+// C++ constructor `C::C()` only zeroes the fields. cbjInit calls the parent's cbjInit first (Java's super(...)),
 // then runs the field initialisers and the body, and returns `this`. It runs on a fully built C++ object, so its
-// virtual calls reach the override as in Java. Creating an object is then `(new C())->j2xInit(args)` --
+// virtual calls reach the override as in Java. Creating an object is then `(new C())->cbjInit(args)` --
 // `rewrite_news` turns every `new C(args)` in the emitted tree (and in the probe's harness) into that.
 #pragma once
 
@@ -39,12 +39,12 @@ struct Rewritten {
     std::size_t count = 0;
 };
 
-// `new C(args)` -> `(new C())->j2xInit(args)` for each C in names; nested constructions in args are rewritten too.
+// `new C(args)` -> `(new C())->cbjInit(args)` for each C in names; nested constructions in args are rewritten too.
 // Leaves alone a `new C()` already in that form and `new C[n]` (an array).
 Rewritten rewrite_news(std::string_view text, const NameSet& names);
 
-// A stack object `C tmp(args);` / `C tmp;` (the leak-temporary rewrite makes these, named _j2xleakN) ->
-// `C tmp; tmp.j2xInit(args);`.
+// A stack object `C tmp(args);` / `C tmp;` (the leak-temporary rewrite makes these, named _cbj_leakN) ->
+// `C tmp; tmp.cbjInit(args);`.
 Rewritten rewrite_stack(std::string_view text, const NameSet& names);
 
 struct RunResult {

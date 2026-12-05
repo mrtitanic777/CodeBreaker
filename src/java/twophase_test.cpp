@@ -167,7 +167,7 @@ CB_TEST("java.twophase.a_parent_cycle_does_not_hang", [] {
 CB_TEST("java.twophase.rewrite_news_is_balanced_and_idempotent", [] {
     const tp::Rewritten once = tp::rewrite_news("x = new Block(f(a, b), (c)); y = new Block[4]; z = new BlockX(1);", {"Block"});
     CB_CHECK_EQ(once.count, static_cast<std::size_t>(1));
-    CB_CHECK_EQ(once.text, "x = (new Block())->j2xInit(f(a, b), (c)); y = new Block[4]; z = new BlockX(1);");
+    CB_CHECK_EQ(once.text, "x = (new Block())->cbjInit(f(a, b), (c)); y = new Block[4]; z = new BlockX(1);");
     const tp::Rewritten again = tp::rewrite_news(once.text, {"Block"});
     CB_CHECK_EQ(again.count, static_cast<std::size_t>(0));
     CB_CHECK_EQ(again.text, once.text);
@@ -177,9 +177,9 @@ CB_TEST("java.twophase.rewrite_news_handles_nesting_strings_and_spacing", [] {
     const tp::NameSet names = {"A", "BlockGlass"};
     const tp::Rewritten nested = tp::rewrite_news("p = new A(new A(1), \"a)b(\", ')');", names);
     CB_CHECK_EQ(nested.count, static_cast<std::size_t>(2));
-    CB_CHECK_EQ(nested.text, "p = (new A())->j2xInit((new A())->j2xInit(1), \"a)b(\", ')');");
+    CB_CHECK_EQ(nested.text, "p = (new A())->cbjInit((new A())->cbjInit(1), \"a)b(\", ')');");
     const tp::Rewritten spaced = tp::rewrite_news("q = new \tBlockGlass (7);", names);
-    CB_CHECK_EQ(spaced.text, "q = (new BlockGlass())->j2xInit(7);");
+    CB_CHECK_EQ(spaced.text, "q = (new BlockGlass())->cbjInit(7);");
     CB_CHECK_EQ(tp::rewrite_news("r = renew A(1); s = anew A(2);", names).count, static_cast<std::size_t>(0));   // not the keyword
     CB_CHECK_EQ(tp::rewrite_news("t = new A(1", names).count, static_cast<std::size_t>(0));   // an unclosed call is left alone
     CB_CHECK_EQ(tp::rewrite_news("no construction here", names).text, "no construction here");
@@ -187,15 +187,15 @@ CB_TEST("java.twophase.rewrite_news_handles_nesting_strings_and_spacing", [] {
 });
 
 CB_TEST("java.twophase.rewrite_stack_temporaries", [] {
-    const tp::Rewritten r = tp::rewrite_stack("{ Block _j2xleak0(3); _j2xleak0.go(); }", {"Block"});
+    const tp::Rewritten r = tp::rewrite_stack("{ Block _cbj_leak0(3); _cbj_leak0.go(); }", {"Block"});
     CB_CHECK_EQ(r.count, static_cast<std::size_t>(1));
-    CB_CHECK_EQ(r.text, "{ Block _j2xleak0; _j2xleak0.j2xInit(3); _j2xleak0.go(); }");
-    const tp::Rewritten bare = tp::rewrite_stack("Block _j2xleak12;\nBlock _j2xleak13 ( f(1) , 2 ) ;\n", {"Block"});
+    CB_CHECK_EQ(r.text, "{ Block _cbj_leak0; _cbj_leak0.cbjInit(3); _cbj_leak0.go(); }");
+    const tp::Rewritten bare = tp::rewrite_stack("Block _cbj_leak12;\nBlock _cbj_leak13 ( f(1) , 2 ) ;\n", {"Block"});
     CB_CHECK_EQ(bare.count, static_cast<std::size_t>(2));
-    CB_CHECK_EQ(bare.text, "Block _j2xleak12; _j2xleak12.j2xInit();\nBlock _j2xleak13; _j2xleak13.j2xInit( f(1) , 2 );\n");
+    CB_CHECK_EQ(bare.text, "Block _cbj_leak12; _cbj_leak12.cbjInit();\nBlock _cbj_leak13; _cbj_leak13.cbjInit( f(1) , 2 );\n");
     // not a stack temporary: a pointer, a reference, a template argument, a scoped name, another type, another variable name
-    for (const char* text : {"Block* _j2xleak0;", "Block& _j2xleak0 = x;", "std::vector<Block _j2xleak0;", "N::Block _j2xleak0;",
-                             "Other _j2xleak0;", "Block local;", "XBlock _j2xleak0;"}) {
+    for (const char* text : {"Block* _cbj_leak0;", "Block& _cbj_leak0 = x;", "std::vector<Block _cbj_leak0;", "N::Block _cbj_leak0;",
+                             "Other _cbj_leak0;", "Block local;", "XBlock _cbj_leak0;"}) {
         CB_CHECK_EQ(tp::rewrite_stack(text, {"Block"}).count, static_cast<std::size_t>(0));
         CB_CHECK_EQ(tp::rewrite_stack(text, {"Block"}).text, text);
     }
@@ -206,18 +206,18 @@ CB_TEST("java.twophase.run_rewrites_the_emitted_tree_byte_for_byte", [] {
     const std::string crlf_site = "void f() {\r\n\tBlock* b = new Block(1);\r\n}\r\n";   // CRLF line ends are kept
     cb::fs::write_text(tmp.path() / "A.cpp", crlf_site);
     cb::fs::write_text(tmp.path() / "B.h", "Block* make();\n");                           // no site: not written
-    cb::fs::write_text(tmp.path() / "C.cpp", "Block _j2xleak0(2);\nauto x = new Block(3);\n");
+    cb::fs::write_text(tmp.path() / "C.cpp", "Block _cbj_leak0(2);\nauto x = new Block(3);\n");
     cb::fs::write_text(tmp.path() / "notes.txt", "new Block(1)\n");                       // not a source file
     const tp::RunResult r = tp::run(tmp.path(), {"Block"});
     CB_CHECK_EQ(r.sites, static_cast<std::size_t>(3));
     CB_CHECK_EQ(cb::text::join(r.files, ","), "A.cpp,C.cpp");
-    CB_CHECK_EQ(cb::fs::read_text(tmp.path() / "A.cpp"), "void f() {\r\n\tBlock* b = (new Block())->j2xInit(1);\r\n}\r\n");
+    CB_CHECK_EQ(cb::fs::read_text(tmp.path() / "A.cpp"), "void f() {\r\n\tBlock* b = (new Block())->cbjInit(1);\r\n}\r\n");
     CB_CHECK_EQ(cb::fs::read_text(tmp.path() / "B.h"), "Block* make();\n");
-    CB_CHECK_EQ(cb::fs::read_text(tmp.path() / "C.cpp"), "Block _j2xleak0; _j2xleak0.j2xInit(2);\nauto x = (new Block())->j2xInit(3);\n");
+    CB_CHECK_EQ(cb::fs::read_text(tmp.path() / "C.cpp"), "Block _cbj_leak0; _cbj_leak0.cbjInit(2);\nauto x = (new Block())->cbjInit(3);\n");
     CB_CHECK_EQ(cb::fs::read_text(tmp.path() / "notes.txt"), "new Block(1)\n");
     // a construction already rewritten is left as it is
     const tp::RunResult again = tp::run(tmp.path(), {"Block"});
-    CB_CHECK_EQ(cb::fs::read_text(tmp.path() / "A.cpp"), "void f() {\r\n\tBlock* b = (new Block())->j2xInit(1);\r\n}\r\n");
+    CB_CHECK_EQ(cb::fs::read_text(tmp.path() / "A.cpp"), "void f() {\r\n\tBlock* b = (new Block())->cbjInit(1);\r\n}\r\n");
     CB_CHECK(!again.files.empty() && again.files[0] == "C.cpp");   // (only the stack temporary of C.cpp matches again)
     CB_CHECK_EQ(tp::run(tmp.path(), {}).sites, static_cast<std::size_t>(0));   // no two-phase classes: nothing
 });

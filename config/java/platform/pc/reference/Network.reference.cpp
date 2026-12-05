@@ -78,10 +78,10 @@ bool read_resource(const std::string& name, std::string& bytes) {
 }
 }
 
-URLConnection* j2xUrlOpenConnection(URL*) { return new OfflineConnection(); }
+URLConnection* cbjUrlOpenConnection(URL*) { return new OfflineConnection(); }
 
-InputStream* j2xUrlOpenStream(URL* u) {
-	const std::string spec = u ? u->j2xResourcePath() : std::string();
+InputStream* cbjUrlOpenStream(URL* u) {
+	const std::string spec = u ? u->cbjResourcePath() : std::string();
 	const size_t base = std::strlen(kResourcesUrl);
 	if (spec.compare(0, base, kResourcesUrl) != 0) throw new IOException();   // anything else: no network, as Java with none
 	const std::string name = percent_decoded(spec.substr(base));

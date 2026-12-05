@@ -32,7 +32,7 @@ double ValueV::len()
 	// body ValueV.len/0
 }
 
-bool ValueV::j2xInitStarted = false;
+bool ValueV::cbjInitStarted = false;
 
 void ValueV::initStatics()
 {

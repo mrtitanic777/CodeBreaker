@@ -21,7 +21,7 @@ using Progress = std::function<void(std::string_view)>;
 
 // The top-level symbols a translation unit DEFINES: class and struct names, the owner class of every `X::` method definition, and
 // free-function names (`<ret> name(args) {`). It lets the prune keep an implementation file whose symbols live code links against
-// even when NO file #includes it (FileInputStream's constructor and the free function J2X_getResourceAsStream both live in
+// even when NO file #includes it (FileInputStream's constructor and the free function CBJ_getResourceAsStream both live in
 // FileIO.cpp; Level and ImageIO reference them by name, not by including FileIO.h). Over-extraction only over-KEEPS (safe): the goal
 // is never to miss a real link dependency. Only DEFINITIONS match (a trailing `{`), so a usage like `std::vector v;` or
 // `d3d9::glClear(...);` is not captured -- otherwise every file would "provide" std and d3d9 and nothing could be pruned. The text
@@ -38,13 +38,13 @@ std::vector<std::string> coalesce_forwarders(const std::filesystem::path& out_di
 
 // The full-product prune: an automatic dead-subsystem cut, no curated library list. The ROOTS are the converted game corpus
 // (`game_classes`), the entry and build spine (stdafx, JavaRT, JavaString, JArray, JList, JMap, JSet, JObject, JCat, Common,
-// j2x_init, j2x_rtti, Main) and any file marked `J2X-ALWAYS-LINK`. A file is KEPT if either
+// cbj_init, cbj_rtti, Main) and any file marked `CBJ-ALWAYS-LINK`. A file is KEPT if either
 //   (1) it is #include-reachable from a root (a header drags its .cpp partner, the same translation unit), or
 //   (2) it DEFINES a symbol that live code references by name (the cross-named implementation case; see defined_symbols).
 // Everything else -- whole platform bundles (audio, net) and unused java.* stubs the game never touches -- is a dead island and is
 // deleted. Soundness: rule (1) keeps a file's own #includes (the closure leaves no include dangling); rule (2) keeps any translation
 // unit that supplies a symbol live code links against (no unresolved externals). The residual is link-only side effects with no name
-// reference at all (HeapTrack's operator new), handled by the J2X-ALWAYS-LINK marker.
+// reference at all (HeapTrack's operator new), handled by the CBJ-ALWAYS-LINK marker.
 //
 // `overlay_files` are the relative paths a project overlay just wrote. They are roots by DEFINITION: a human put the file there
 // deliberately, which outranks include-reachability. Without them every overlay-ADDED file was silently deleted on every convert --

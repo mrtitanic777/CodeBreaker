@@ -19,7 +19,7 @@ class Random;                                            // shuffle(list, Random
 // for ANY 3-way Java comparator by construction, and matches Java's stable ordering. Comparator::
 // compare takes JObject; the list element type converts to JObject implicitly (void* / typed
 // pointers / boxed values all do).
-namespace _j2x_coll {
+namespace _cbj_coll {
 	struct _CmpLess {
 		Comparator* c;
 		_CmpLess(Comparator* cc) : c(cc) {}
@@ -50,7 +50,7 @@ namespace _j2x_coll {
 struct Collections {
 	template<class T> static void sort(JList<T>& list, Comparator* cmp) {
 		if (list.size() < 2) { return; }
-		_j2x_coll::_stable_merge_sort(&list[0], (std::size_t)list.size(), _j2x_coll::_CmpLess(cmp));
+		_cbj_coll::_stable_merge_sort(&list[0], (std::size_t)list.size(), _cbj_coll::_CmpLess(cmp));
 	}
 	template<class T> static void sort(JList<T>& list) { std::sort(list.begin(), list.end()); }
 	template<class T> static void reverse(JList<T>& list) { std::reverse(list.begin(), list.end()); }

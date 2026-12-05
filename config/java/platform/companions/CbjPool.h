@@ -1,4 +1,4 @@
-// J2xPool.h -- size-bucketed slab pool for high-churn small objects (PLATFORM COMPANION, header-only).
+// CbjPool.h -- size-bucketed slab pool for high-churn small objects (PLATFORM COMPANION, header-only).
 //
 // WHY: the no-GC 360 port allocates/frees huge numbers of tiny objects per second (scheduled ticks =
 // NextTickListEntry + their two std::set nodes; ~120k live, churning). On the Xbox 360 heap (BaseHeap,
@@ -9,11 +9,11 @@
 // heap, so they neither churn nor fragment it.
 //
 // USE:
-//   * STL container nodes (std::set/std::map):  std::set<T, Cmp, J2xPoolAlloc<T> >   (dealloc knows the size)
-//   * a hot heap class:                         put  J2X_POOLED_NEW_DELETE(ClassName)  in its body
+//   * STL container nodes (std::set/std::map):  std::set<T, Cmp, CbjPoolAlloc<T> >   (dealloc knows the size)
+//   * a hot heap class:                         put  CBJ_POOLED_NEW_DELETE(ClassName)  in its body
 // Thread-safe (a CRITICAL_SECTION); first use is single-threaded (world create) so the lazy init is safe.
-#ifndef J2X_POOL_H
-#define J2X_POOL_H
+#ifndef CBJ_POOL_H
+#define CBJ_POOL_H
 #if defined(_XBOX)
 #include <xtl.h>        // Xbox 360 XDK: CRITICAL_SECTION / Interlocked* / Sleep (there is no <windows.h>)
 #else
@@ -21,7 +21,7 @@
 #endif
 #include <cstdlib>
 
-namespace J2xPool {
+namespace CbjPool {
 	enum { MAXSZ = 160, ALIGN = 8, NBUCKETS = (MAXSZ / ALIGN) + 1, SLAB = 1 << 18 };  // slabs of 256KB
 
 	struct Pool {
@@ -81,30 +81,30 @@ namespace J2xPool {
 }
 
 // std::allocator adapter -- deallocate() gets the element count, so the size is always known.
-template<class T> struct J2xPoolAlloc {
+template<class T> struct CbjPoolAlloc {
 	typedef T value_type; typedef T* pointer; typedef const T* const_pointer;
 	typedef T& reference; typedef const T& const_reference;
 	typedef size_t size_type; typedef ptrdiff_t difference_type;
-	template<class U> struct rebind { typedef J2xPoolAlloc<U> other; };
-	J2xPoolAlloc() {}
-	J2xPoolAlloc(const J2xPoolAlloc&) {}
-	template<class U> J2xPoolAlloc(const J2xPoolAlloc<U>&) {}
+	template<class U> struct rebind { typedef CbjPoolAlloc<U> other; };
+	CbjPoolAlloc() {}
+	CbjPoolAlloc(const CbjPoolAlloc&) {}
+	template<class U> CbjPoolAlloc(const CbjPoolAlloc<U>&) {}
 	pointer address(reference x) const { return &x; }
 	const_pointer address(const_reference x) const { return &x; }
-	pointer allocate(size_type n, const void* = 0) { return (pointer)J2xPool::alloc(n * sizeof(T)); }
-	void deallocate(pointer p, size_type n) { J2xPool::freeSized(p, n * sizeof(T)); }
+	pointer allocate(size_type n, const void* = 0) { return (pointer)CbjPool::alloc(n * sizeof(T)); }
+	void deallocate(pointer p, size_type n) { CbjPool::freeSized(p, n * sizeof(T)); }
 	void construct(pointer p, const T& v) { ::new((void*)p) T(v); }
 	void destroy(pointer p) { p->~T(); (void)p; }
 	size_type max_size() const { return (size_type)(-1) / sizeof(T); }
-	bool operator==(const J2xPoolAlloc&) const { return true; }
-	bool operator!=(const J2xPoolAlloc&) const { return false; }
+	bool operator==(const CbjPoolAlloc&) const { return true; }
+	bool operator!=(const CbjPoolAlloc&) const { return false; }
 };
 
 // Per-class fixed-size pooling. operator delete has no size in C++03, so we hardcode sizeof(Class).
-#define J2X_POOLED_NEW_DELETE(Class) \
-	static void* operator new(size_t n)   { return J2xPool::alloc(n); } \
-	static void  operator delete(void* p) { J2xPool::freeSized(p, sizeof(Class)); } \
+#define CBJ_POOLED_NEW_DELETE(Class) \
+	static void* operator new(size_t n)   { return CbjPool::alloc(n); } \
+	static void  operator delete(void* p) { CbjPool::freeSized(p, sizeof(Class)); } \
 	static void* operator new(size_t, void* p) { return p; } \
 	static void  operator delete(void*, void*) {}
 
-#endif // J2X_POOL_H
+#endif // CBJ_POOL_H

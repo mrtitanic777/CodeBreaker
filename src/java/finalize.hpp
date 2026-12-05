@@ -30,7 +30,7 @@ struct Options {
     // table; this applies it by rewriting the call sites so the emitted code contains Direct3D 9, not OpenGL.
     bool gl_to_d3d9 = false;
     // On the 360 emulator a C++ `throw` is a no-op that does not unwind (a landmine): tag every emitted throw with its site
-    // (JavaRT.h's J2X_GUEST_THROW) so a fired one names its file:line in the debug log.
+    // (JavaRT.h's CBJ_GUEST_THROW) so a fired one names its file:line in the debug log.
     bool trace_throws = false;
     // The project's last word on the text (Minecraft: GL picking -> a raycast), before the namespace rename; none: no project.
     const projects::Project* project = nullptr;
@@ -43,7 +43,7 @@ struct Options {
 // touched: `#include "GL11.h"` is left alone.
 std::string convert_gl_to_d3d9(std::string_view text, std::span<const std::string_view> namespaces = kGlNamespaces);
 
-// Prefix every LINE-LEADING `throw` statement with a separate `J2X_GUEST_THROW();` statement so a fired throw names its file:line.
+// Prefix every LINE-LEADING `throw` statement with a separate `CBJ_GUEST_THROW();` statement so a fired throw names its file:line.
 // Robust by simplicity: it inserts a whole statement BEFORE the throw and never touches the throw's own text, so it cannot be fooled
 // by a `;` inside a string literal (`throw new X("]);")`), a multi-line throw expression, or nested parentheses -- the three things
 // that break any "find the statement end" approach. Only throws that begin their line are instrumented (the converter writes braced

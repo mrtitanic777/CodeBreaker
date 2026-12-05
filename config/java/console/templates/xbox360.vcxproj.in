@@ -102,7 +102,7 @@
        RETAIL Xbox 360 system libraries (d3d9.lib, xapilib.lib, ...) and the retail static CRT, NEVER the
        *d.lib debug runtimes. The debug D3D/XAM/audio runtimes require devkit-only kernel services; on a
        retail console they either fail to init or (in an emulator) trip validation asserts like
-       "*VdGlobalDevice == NULL". App-level debugging is a SEPARATE axis: J2X_DEBUG turns on our own trace
+       "*VdGlobalDevice == NULL". App-level debugging is a SEPARATE axis: CBJ_DEBUG turns on our own trace
        log / HeapTrack (see companions/Common.h) with ZERO dependency on Microsoft's _DEBUG libraries.
        Kept debuggable via Optimization=Disabled + full PDB. See docs/xbox360/java-ports.md, "Build". -->
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Xbox 360'">
@@ -117,7 +117,7 @@
       <BufferSecurityCheck>false</BufferSecurityCheck>
       <PrecompiledHeaderOutputFile>$(OutDir)$(ProjectName).pch</PrecompiledHeaderOutputFile>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
-      <PreprocessorDefinitions>NDEBUG;_XBOX;J2X_DEBUG</PreprocessorDefinitions>
+      <PreprocessorDefinitions>NDEBUG;_XBOX;CBJ_DEBUG</PreprocessorDefinitions>
     </ClCompile>
     <Link>
       <GenerateDebugInformation>true</GenerateDebugInformation>
@@ -126,7 +126,7 @@
     </Link>
   </ItemDefinitionGroup>
   <!-- CodeAnalysis: PREfast static analysis. Also retail-linked (same rationale as Debug above) so an
-       accidental deploy of this config still runs on a retail/RGH console. J2X_DEBUG keeps app tracing on. -->
+       accidental deploy of this config still runs on a retail/RGH console. CBJ_DEBUG keeps app tracing on. -->
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='CodeAnalysis|Xbox 360'">
     <ClCompile>
       <PrecompiledHeader>Use</PrecompiledHeader>
@@ -139,7 +139,7 @@
       <BufferSecurityCheck>false</BufferSecurityCheck>
       <PrecompiledHeaderOutputFile>$(OutDir)$(ProjectName).pch</PrecompiledHeaderOutputFile>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
-      <PreprocessorDefinitions>NDEBUG;_XBOX;J2X_DEBUG</PreprocessorDefinitions>
+      <PreprocessorDefinitions>NDEBUG;_XBOX;CBJ_DEBUG</PreprocessorDefinitions>
     </ClCompile>
     <Link>
       <GenerateDebugInformation>true</GenerateDebugInformation>

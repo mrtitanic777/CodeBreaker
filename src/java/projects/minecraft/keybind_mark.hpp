@@ -1,5 +1,5 @@
 // java/projects/minecraft/keybind_mark.hpp -- find every HARDCODED keyboard key-press handler in the converted
-// C++ and tag it with a greppable `// J2X-KEYBIND[KEY -> action]` marker, then write KEYBIND_INDEX.md.
+// C++ and tag it with a greppable `// CBJ-KEYBIND[KEY -> action]` marker, then write KEYBIND_INDEX.md.
 //
 // Minecraft drives a lot of actions off physical keyboard keys (F1 hide-GUI, F2 screenshot, F3 debug overlay, F5
 // third-person, F8 cinematic camera, F11 fullscreen, ESC pause, number keys = hotbar, shift = sneak...). There is
@@ -9,7 +9,7 @@
 // per key -- instead of hand-wiring them one at a time (e.g. the Show-FPS -> debug-panel merge).
 //
 // It does NOT rewrite the branch logic (the route decision is deferred): it only annotates and indexes, exactly
-// like ui_mark. Idempotent -- a line already carrying a J2X-KEYBIND marker is left alone. It runs at the end of
+// like ui_mark. Idempotent -- a line already carrying a CBJ-KEYBIND marker is left alone. It runs at the end of
 // every xbox360 conversion, and is also exposed as `codebreaker java keybind-mark`.
 #pragma once
 
@@ -45,7 +45,7 @@ struct Result {
     std::optional<std::filesystem::path> index; // the index file written (run() only, and not on a dry run)
 };
 
-// Append `// J2X-KEYBIND[KEY_x=action | keyboard is DEAD on console -- ROUTE TO: controller button OR menu toggle]`
+// Append `// CBJ-KEYBIND[KEY_x=action | keyboard is DEAD on console -- ROUTE TO: controller button OR menu toggle]`
 // to each keyboard key-press line of the `.cpp` files under `src_dir`. A dry run only reports.
 Result mark(const std::filesystem::path& src_dir, bool dry_run = false);
 

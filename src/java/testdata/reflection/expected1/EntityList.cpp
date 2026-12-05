@@ -15,12 +15,12 @@ Entity* EntityList_createByReflection(Class* c, World* a0)
 
 
 void EntityList::registerAll() {
-	addMapping(j2xClassOf(typeid(EntityPig)), "Pig", 90);
-	addMapping(j2xClassOf(typeid(EntityCow)), "Cow", 92);
+	addMapping(cbjClassOf(typeid(EntityPig)), "Pig", 90);
+	addMapping(cbjClassOf(typeid(EntityCow)), "Cow", 92);
 	addIdClassMapping(Class(typeid(EntitySheep)), 91);
-	addMapping(j2xClassOf(typeid(EntityPig)), "PigAgain", 93);
-	addMapping(j2xClassOf(typeid(World)), "NotAnEntity", 1);
-	registerHelper(j2xClassOf(typeid(Ignored)));
+	addMapping(cbjClassOf(typeid(EntityPig)), "PigAgain", 93);
+	addMapping(cbjClassOf(typeid(World)), "NotAnEntity", 1);
+	registerHelper(cbjClassOf(typeid(Ignored)));
 }
 
 Entity* EntityList::createEntityByName(JavaString var0, World* var1) {

@@ -1,11 +1,11 @@
 #ifndef PATTERN_H
 #define PATTERN_H
-// java.util.regex.Pattern over J2xRegex (Regex.h); see there for what is supported.
+// java.util.regex.Pattern over CbjRegex (Regex.h); see there for what is supported.
 #include "Matcher.h"
 
 class Pattern {
 	JavaString _p;
-	J2xRegex _re;
+	CbjRegex _re;
 public:
 	explicit Pattern(const JavaString& p) : _p(p), _re(p) {}
 	static Pattern* compile(const JavaString& p) { return new Pattern(p); }

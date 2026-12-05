@@ -23,10 +23,10 @@ constexpr std::string_view kCommonCrt = R"SDX(#include <cstdio>
 )SDX";
 
 // NOGDI keeps wingdi.h's Polygon(), Rectangle() ... from hiding a game class of that name; a platform file that needs GDI's
-// types (the Direct3D 9 layer: d3d9.h) defines J2X_WITH_GDI before it includes stdafx.h.
+// types (the Direct3D 9 layer: d3d9.h) defines CBJ_WITH_GDI before it includes stdafx.h.
 constexpr std::string_view kHostWindows = R"SDX(#if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
-#if !defined(J2X_WITH_GDI)
+#if !defined(CBJ_WITH_GDI)
 #define NOGDI
 #endif
 #include <windows.h>
@@ -34,22 +34,22 @@ constexpr std::string_view kHostWindows = R"SDX(#if defined(_WIN32)
 )SDX";
 
 constexpr std::string_view kHostMinmax = R"SDX(#if !defined(max) && !defined(min)
-template<class T> struct j2x_num { enum { r = 1 }; };                // char, short, int -> int
-template<> struct j2x_num<long long> { enum { r = 2 }; };
-template<> struct j2x_num<float> { enum { r = 3 }; };
-template<> struct j2x_num<double> { enum { r = 4 }; };
-template<int R> struct j2x_numtype { typedef int type; };
-template<> struct j2x_numtype<2> { typedef long long type; };
-template<> struct j2x_numtype<3> { typedef float type; };
-template<> struct j2x_numtype<4> { typedef double type; };
-template<class A, class B> struct j2x_wider {
-	typedef typename j2x_numtype<((int)j2x_num<A>::r > (int)j2x_num<B>::r ? (int)j2x_num<A>::r : (int)j2x_num<B>::r)>::type type;
+template<class T> struct cbj_num { enum { r = 1 }; };                // char, short, int -> int
+template<> struct cbj_num<long long> { enum { r = 2 }; };
+template<> struct cbj_num<float> { enum { r = 3 }; };
+template<> struct cbj_num<double> { enum { r = 4 }; };
+template<int R> struct cbj_numtype { typedef int type; };
+template<> struct cbj_numtype<2> { typedef long long type; };
+template<> struct cbj_numtype<3> { typedef float type; };
+template<> struct cbj_numtype<4> { typedef double type; };
+template<class A, class B> struct cbj_wider {
+	typedef typename cbj_numtype<((int)cbj_num<A>::r > (int)cbj_num<B>::r ? (int)cbj_num<A>::r : (int)cbj_num<B>::r)>::type type;
 };
-template<class A, class B> inline typename j2x_wider<A, B>::type max(A a, B b) {
-	typedef typename j2x_wider<A, B>::type W; return (W)a > (W)b ? (W)a : (W)b;
+template<class A, class B> inline typename cbj_wider<A, B>::type max(A a, B b) {
+	typedef typename cbj_wider<A, B>::type W; return (W)a > (W)b ? (W)a : (W)b;
 }
-template<class A, class B> inline typename j2x_wider<A, B>::type min(A a, B b) {
-	typedef typename j2x_wider<A, B>::type W; return (W)a < (W)b ? (W)a : (W)b;
+template<class A, class B> inline typename cbj_wider<A, B>::type min(A a, B b) {
+	typedef typename cbj_wider<A, B>::type W; return (W)a < (W)b ? (W)a : (W)b;
 }
 #endif
 )SDX";
@@ -240,22 +240,22 @@ StdafxConfig stdafx_config(PlatformId id) {
                     {},
                     "#ifdef _MSC_VER\n" + std::string(kMsvcWarnings) + "#endif\n",
                     "// AWT components are as big as the SDL window (Display.cpp)\n"
-                    "int j2xDisplayWidth();\nint j2xDisplayHeight();\n"
-                    "#define J2X_COMPONENT_WIDTH() j2xDisplayWidth()\n"
-                    "#define J2X_COMPONENT_HEIGHT() j2xDisplayHeight()\n"
+                    "int cbjDisplayWidth();\nint cbjDisplayHeight();\n"
+                    "#define CBJ_COMPONENT_WIDTH() cbjDisplayWidth()\n"
+                    "#define CBJ_COMPONENT_HEIGHT() cbjDisplayHeight()\n"
                     "// the AWT mouse a game looks around with (Indev: Robot recentres the pointer): the window's place on the screen,\n"
                     "// the pointer, and Robot's move are the SDL window's and the mouse's (Display.cpp)\n"
-                    "int j2xWindowScreenX();\nint j2xWindowScreenY();\nint j2xPointerX();\nint j2xPointerY();\nvoid j2xRobotMouseMove(int x, int y);\n"
-                    "#define J2X_COMPONENT_SCREEN_X() j2xWindowScreenX()\n"
-                    "#define J2X_COMPONENT_SCREEN_Y() j2xWindowScreenY()\n"
-                    "#define J2X_POINTER_X() j2xPointerX()\n"
-                    "#define J2X_POINTER_Y() j2xPointerY()\n"
-                    "#define J2X_ROBOT_MOUSE_MOVE(x, y) j2xRobotMouseMove(x, y)\n"
+                    "int cbjWindowScreenX();\nint cbjWindowScreenY();\nint cbjPointerX();\nint cbjPointerY();\nvoid cbjRobotMouseMove(int x, int y);\n"
+                    "#define CBJ_COMPONENT_SCREEN_X() cbjWindowScreenX()\n"
+                    "#define CBJ_COMPONENT_SCREEN_Y() cbjWindowScreenY()\n"
+                    "#define CBJ_POINTER_X() cbjPointerX()\n"
+                    "#define CBJ_POINTER_Y() cbjPointerY()\n"
+                    "#define CBJ_ROBOT_MOUSE_MOVE(x, y) cbjRobotMouseMove(x, y)\n"
                     "// the network: offline -- a connection that fails as Java's does with none (Network.cpp)\n"
                     "class URL; class URLConnection; class InputStream;\n"
-                    "URLConnection* j2xUrlOpenConnection(URL* u);\nInputStream* j2xUrlOpenStream(URL* u);\n"
-                    "#define J2X_URL_OPEN_CONNECTION(u) j2xUrlOpenConnection(u)\n"
-                    "#define J2X_URL_OPEN_STREAM(u) j2xUrlOpenStream(u)\n",
+                    "URLConnection* cbjUrlOpenConnection(URL* u);\nInputStream* cbjUrlOpenStream(URL* u);\n"
+                    "#define CBJ_URL_OPEN_CONNECTION(u) cbjUrlOpenConnection(u)\n"
+                    "#define CBJ_URL_OPEN_STREAM(u) cbjUrlOpenStream(u)\n",
                     true};
         case PlatformId::Ps3:
             return {{"#include <cell/cell_fs.h>", "#include <sys/process.h>", "#include <sys/ppu_thread.h>",

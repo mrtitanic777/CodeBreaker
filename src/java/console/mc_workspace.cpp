@@ -1,5 +1,5 @@
-// java/console/retromcp.cpp -- see retromcp.hpp.
-#include "java/console/retromcp.hpp"
+// java/console/mc_workspace.cpp -- see mc_workspace.hpp.
+#include "java/console/mc_workspace.hpp"
 
 #include <algorithm>
 #include <array>
@@ -15,7 +15,7 @@
 #include "core/fs.hpp"
 #include "core/text.hpp"
 
-namespace cb::java::console::retromcp {
+namespace cb::java::console::mc_workspace {
 
 namespace stdfs = std::filesystem;
 
@@ -253,15 +253,15 @@ namespace {
 
 bool rm_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '$'; }
 
-// The fields a decompiled class declares at its top level (one tab in: RetroMCP's layout), and the class it extends.
-struct RmClass {
+// The fields a decompiled class declares at its top level (one tab in: the original tool's layout), and the class it extends.
+struct WsClass {
     std::set<std::string> fields;
     std::string parent;
 };
 
-RmClass rm_scan_class(const std::string& text, const std::string& name) {
+WsClass rm_scan_class(const std::string& text, const std::string& name) {
     static const std::set<std::string> kModifiers = {"public", "protected", "private", "static", "final", "transient", "volatile"};
-    RmClass c;
+    WsClass c;
     for (std::string_view line : text::lines(text)) {
         if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
         if (c.parent.empty() && !line.starts_with("\t") && !line.starts_with(" ")) {   // the class line: `... class Name extends Parent ...`
@@ -317,13 +317,13 @@ std::string rm_rewrite(const std::string& text, const std::string& named, const 
 std::vector<FieldRepair> find_field_repairs(const stdfs::path& tiny, const stdfs::path& java_src, const std::string& side) {
     std::error_code ec;
     if (!stdfs::is_regular_file(tiny, ec)) return {};
-    std::map<std::string, RmClass> classes;    // by simple name (RetroMCP's classes are one package, net.minecraft.src, but keep the first)
+    std::map<std::string, WsClass> classes;    // by simple name (the original tool's classes are one package, net.minecraft.src, but keep the first)
     std::set<std::string> declared_anywhere;
     std::string all;                            // every file's text: what the references are looked for in
     for (const stdfs::path& f : rm_java_files(java_src)) {
         const std::string text = fs::read_text(f);
         const std::string name = fs::to_text(f.stem());
-        RmClass c = rm_scan_class(text, name);
+        WsClass c = rm_scan_class(text, name);
         declared_anywhere.insert(c.fields.begin(), c.fields.end());
         classes.emplace(name, std::move(c));
         all += text;
@@ -398,7 +398,7 @@ ResourceCopy copy_resources(const Workspace& workspace, const stdfs::path& dest,
         return done;
     }
     const stdfs::path objects = workspace.asset_index->parent_path().parent_path() / "objects";
-    // "objects" is the index's own list; RetroMCP's indexes keep what it adds (the music) under "custom"
+    // "objects" is the index's own list; the original tool's indexes keep what it adds (the music) under "custom"
     for (const char* section : {"objects", "custom"}) {
         if (!index.contains(section) || !index[section].is_object()) continue;
         for (const auto& [name, entry] : index[section].items()) {
@@ -435,4 +435,4 @@ ResourceCopy copy_resources(const Workspace& workspace, const stdfs::path& dest,
     return done;
 }
 
-}  // namespace cb::java::console::retromcp
+}  // namespace cb::java::console::mc_workspace

@@ -42,7 +42,7 @@
 #include <vector>
 
 // === java.io.InputStream / OutputStream =======================================
-// FIXED BUG / J2X-BUGFIX 2026-08-13 inputstream-odr: InputStream is the ONE canonical definition in InputStream.h --
+// FIXED BUG / CBJ-BUGFIX 2026-08-13 inputstream-odr: InputStream is the ONE canonical definition in InputStream.h --
 // defining it here too (under the same guard) caused a per-TU ODR/vtable mismatch that made
 // FileInputStream::read()/available() dispatch to the base stub (0), so every resource load came back
 // empty. Include the canonical one; FileInputStream (below) overrides its typed virtuals.
@@ -58,14 +58,14 @@
 // Win32-backed. Adds (vs the OLD JavaIO.h) length()/renameTo()/getName()/getParent()/listFiles-lite
 // the NEW faithful chunk saver expects. mkdirs() is made RECURSIVE here (the old single-level
 // CreateDirectory was a documented pitfall -- ChunkLoader needs <x36>\<z36> nesting).
-// FIXED BUG / J2X-BUGFIX 2026-08-13 file-odr: File is the ONE canonical definition in File.h (game TUs include
+// FIXED BUG / CBJ-BUGFIX 2026-08-13 file-odr: File is the ONE canonical definition in File.h (game TUs include
 // that header). Defining it here too folded the vtable -> listFiles()/exists() dispatched wrong.
 #include "File.h"
 
 // === FileInputStream / FileOutputStream (CreateFile on the mounted drive) ======
 // Eager slurp on open (chunk-sized data; same as the old port). Works on game:\ (read-only assets)
 // and Save:\ (STFS save mount) once Save360_Init has mounted the container.
-// FIXED BUG / J2X-BUGFIX 2026-08-13 filestream-odr: FileInputStream is ONE canonical definition in FileInputStream.h
+// FIXED BUG / CBJ-BUGFIX 2026-08-13 filestream-odr: FileInputStream is ONE canonical definition in FileInputStream.h
 // (game TUs include that stub-header). Defining it here too made the linker fold two vtables and pick the
 // stub's -> read()/available() dispatched to InputStream base (0) -> every resource load returned empty.
 #include "FileInputStream.h"
@@ -89,7 +89,7 @@
 // avoid a double definition (CompressedStreamTools is the only GZIP user; saves are raw/uncompressed).
 
 // === BufferedReader (options.txt) =============================================
-// J2X-BUGFIX odr-duplicate-def: BufferedReader had TWO structurally different definitions -- this one
+// CBJ-BUGFIX odr-duplicate-def: BufferedReader had TWO structurally different definitions -- this one
 // (over InputStream, std::string readLine) and the canonical one in BufferedReader.h (over Reader,
 // JavaString readLine, virtual). Same name, different layout/vtable -> across TUs the linker keeps one
 // arbitrarily and the other TU calls it with a mismatched layout (the C4743 / silent-corruption class).
@@ -102,6 +102,6 @@
 // (Class.h member, currently `return 0`). Wire that member to call this. `name` is a JAR-style
 // resource path ("/terrain.png", "/gui/gui.png"); resolve to game:\Content\<name> (leading '/'
 // dropped, '/' -> '\'). Returns a real FileInputStream (NULL only on bad name).
-InputStream* J2X_getResourceAsStream(const char* name);
+InputStream* CBJ_getResourceAsStream(const char* name);
 
 #endif // FILEIO_H

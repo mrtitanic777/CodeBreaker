@@ -8,7 +8,7 @@
 // The device is kept through the things that take a windowed Direct3D 9 device away: a resized window resets it to the new size,
 // and a lost device (the lock screen, a UAC prompt, a display-mode change) waits until Windows hands it back, then resets it. Every
 // resource the layer makes is in the managed pool, which a reset keeps, so textures and display lists survive both.
-#define J2X_WITH_GDI   // (d3d9.h needs the GDI types stdafx.h keeps out of the game's files)
+#define CBJ_WITH_GDI   // (d3d9.h needs the GDI types stdafx.h keeps out of the game's files)
 //@end
 //@define gpu_include: #include "GpuD3D9.h"
 //@define api_globals

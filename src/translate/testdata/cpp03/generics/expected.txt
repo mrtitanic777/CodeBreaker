@@ -1,12 +1,12 @@
 generics|03|desugar	4
 generics|03|0|body|Generics.B>	null
-generics|03|1|body|Generics.max	["JObject best = xs.get(0);", "for (Iterator<JObject> j2x_it1 = xs.iterator(); j2x_it1.hasNext(); ) {", "\tJObject x = j2x_it1.next();", "\tif(x.compareTo(best) > 0) {", "\t\tbest = x;", "\t}", "}", "return best;"]
-generics|03|2|body|Generics.countMatching	["int n = 0;", "for (Iterator<JObject> j2x_it2 = xs.iterator(); j2x_it2.hasNext(); ) {", "\tJObject x = j2x_it2.next();", "\tif(p.test(x)) {", "\t\tn++;", "\t}", "}", "return n;"]
+generics|03|1|body|Generics.max	["JObject best = xs.get(0);", "for (Iterator<JObject> cbj_it1 = xs.iterator(); cbj_it1.hasNext(); ) {", "\tJObject x = cbj_it1.next();", "\tif(x.compareTo(best) > 0) {", "\t\tbest = x;", "\t}", "}", "return best;"]
+generics|03|2|body|Generics.countMatching	["int n = 0;", "for (Iterator<JObject> cbj_it2 = xs.iterator(); cbj_it2.hasNext(); ) {", "\tJObject x = cbj_it2.next();", "\tif(p.test(x)) {", "\t\tn++;", "\t}", "}", "return n;"]
 generics|03|3|body|Generics.boxed	null
-generics|03|4|body|Generics.pairText	["Pair<int, JavaString> p = Pair<int, JavaString>(a, b);", "JavaString j2xo1 = JavaString();", "JObject j2xo2 = JObject();", "return (j2xo1 = p.swap().toString(), j2xo2 = p.first(), (JCat() + j2xo1 + j2xo2));"]
+generics|03|4|body|Generics.pairText	["Pair<int, JavaString> p = Pair<int, JavaString>(a, b);", "JavaString cbj_o1 = JavaString();", "JObject cbj_o2 = JObject();", "return (cbj_o1 = p.swap().toString(), cbj_o2 = p.first(), (JCat() + cbj_o1 + cbj_o2));"]
 generics|03|5|body|Generics.maxOf	["JList<int> xs = JList<int>();", "xs.add(a);", "xs.add(b);", "xs.add(a ^ b);", "return Generics::max(xs);"]
 generics|03|6|body|Generics.maxWord	null
-generics|03|7|body|Generics.stackSum	["Stack<int> st = Stack<int>();", "for (int i = 0; i < n % 40; i++) {", "\tst.push(i * i);", "}", "int sum = 0;", "for (Iterator<int> j2x_it3 = st.iterator(); j2x_it3.hasNext(); ) {", "\tint v = (j2x_it3.next()).intValue();", "\tsum = sum * 3 + v;", "}", "return sum;"]
+generics|03|7|body|Generics.stackSum	["Stack<int> st = Stack<int>();", "for (int i = 0; i < n % 40; i++) {", "\tst.push(i * i);", "}", "int sum = 0;", "for (Iterator<int> cbj_it3 = st.iterator(); cbj_it3.hasNext(); ) {", "\tint v = (cbj_it3.next()).intValue();", "\tsum = sum * 3 + v;", "}", "return sum;"]
 generics|03|8|body|Generics.visit	null
 generics|03|9|body|Generics.hits	null
 generics|03|10|body|Generics.innerHits	["return (new Generics())->hits(n);"]
@@ -33,7 +33,7 @@ generics|17|0|body|Generics.B>	null
 generics|17|1|body|Generics.max	["JObject best = xs.get(0);", "for (JObject x : xs) {", "\tif(x.compareTo(best) > 0) {", "\t\tbest = x;", "\t}", "}", "return best;"]
 generics|17|2|body|Generics.countMatching	["int n = 0;", "for (JObject x : xs) {", "\tif(p.test(x)) {", "\t\tn++;", "\t}", "}", "return n;"]
 generics|17|3|body|Generics.boxed	null
-generics|17|4|body|Generics.pairText	["Pair<int, JavaString> p = Pair<int, JavaString>(a, b);", "JavaString j2xo1 = JavaString();", "JObject j2xo2 = JObject();", "return (j2xo1 = p.swap().toString(), j2xo2 = p.first(), (JCat() + j2xo1 + j2xo2));"]
+generics|17|4|body|Generics.pairText	["Pair<int, JavaString> p = Pair<int, JavaString>(a, b);", "JavaString cbj_o1 = JavaString();", "JObject cbj_o2 = JObject();", "return (cbj_o1 = p.swap().toString(), cbj_o2 = p.first(), (JCat() + cbj_o1 + cbj_o2));"]
 generics|17|5|body|Generics.maxOf	["JList<int> xs = JList<int>();", "xs.add(a);", "xs.add(b);", "xs.add(a ^ b);", "return Generics::max(xs);"]
 generics|17|6|body|Generics.maxWord	null
 generics|17|7|body|Generics.stackSum	null

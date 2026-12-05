@@ -1,5 +1,5 @@
 // Debug.cpp -- backend for the single debug file (CodeBreaker-emitted). See Debug.h.
-// J2X-ALWAYS-LINK: the debug facility is a developer tool that must ship whenever debug is enabled even
+// CBJ-ALWAYS-LINK: the debug facility is a developer tool that must ship whenever debug is enabled even
 // if no game code references it yet (you add Debug:: log calls while chasing a bug). The dead-subsystem
 // prune treats this file as a reachability ROOT and never cuts it. NOTE: the boot/error trace the port
 // relies on (DbgPrintF) lives in Common.h and is independent of this file.
@@ -34,7 +34,7 @@
 
 static const char* const kCatName[DBGC_COUNT] = { "BUG", "LEAK", "CRASH", "NET", "PERF" };
 
-void Debug_Printf(int cat, const char* file, int line, const char* fmt, ...)  // J2X-DEBUG[printf]
+void Debug_Printf(int cat, const char* file, int line, const char* fmt, ...)  // CBJ-DEBUG[printf]
 {
     char msg[512];
     va_list ap; va_start(ap, fmt);
@@ -52,7 +52,7 @@ void Debug_Printf(int cat, const char* file, int line, const char* fmt, ...)  //
 struct ThrottleRec { const void* key; unsigned last; };
 static ThrottleRec g_thr[256];
 static int g_thrN = 0;
-bool Debug_Throttle(const void* siteKey, unsigned intervalMs)  // J2X-DEBUG[throttle-impl]
+bool Debug_Throttle(const void* siteKey, unsigned intervalMs)  // CBJ-DEBUG[throttle-impl]
 {
     unsigned now = DBG_NOW_MS();
     for (int i = 0; i < g_thrN; ++i)
@@ -67,17 +67,17 @@ bool Debug_Throttle(const void* siteKey, unsigned intervalMs)  // J2X-DEBUG[thro
 // ---- leak tally: accumulate, summarize -- never a line per alloc ----
 static unsigned long g_liveBytes = 0, g_peakBytes = 0;
 static long g_liveCount = 0, g_totalAllocs = 0;
-void Debug_LeakTrack(void* p, unsigned long size, const char*, int)  // J2X-DEBUG[leak-impl]
+void Debug_LeakTrack(void* p, unsigned long size, const char*, int)  // CBJ-DEBUG[leak-impl]
 {
     if (!p) return;
     g_liveBytes += size; ++g_liveCount; ++g_totalAllocs;
     if (g_liveBytes > g_peakBytes) g_peakBytes = g_liveBytes;
 }
-void Debug_LeakFree(void* p) { if (p && g_liveCount > 0) --g_liveCount; }  // J2X-DEBUG[leak-free-impl]
+void Debug_LeakFree(void* p) { if (p && g_liveCount > 0) --g_liveCount; }  // CBJ-DEBUG[leak-free-impl]
 
 // ---- net tally: accumulate loss/latency, summarize ----
 static long g_pktLost = 0, g_pktTotal = 0, g_rttSum = 0, g_rttN = 0;
-void Debug_NetTally(int lost, int total, int rttMs)  // J2X-DEBUG[net-impl]
+void Debug_NetTally(int lost, int total, int rttMs)  // CBJ-DEBUG[net-impl]
 {
     g_pktLost += lost; g_pktTotal += total;
     if (rttMs >= 0) { g_rttSum += rttMs; ++g_rttN; }
@@ -90,7 +90,7 @@ void Debug_NetTally(int lost, int total, int rttMs)  // J2X-DEBUG[net-impl]
     }
 }
 
-void Debug_Summary()  // J2X-DEBUG[summary-impl]
+void Debug_Summary()  // CBJ-DEBUG[summary-impl]
 {
     char out[320];
     snprintf(out, sizeof(out),
@@ -106,7 +106,7 @@ void Debug_Summary()  // J2X-DEBUG[summary-impl]
     }
 }
 
-void Debug_HardCrash(const char* file, int line, const char* fmt, ...)  // J2X-DEBUG[crash-impl]
+void Debug_HardCrash(const char* file, int line, const char* fmt, ...)  // CBJ-DEBUG[crash-impl]
 {
     char msg[512];
     va_list ap; va_start(ap, fmt);

@@ -235,15 +235,15 @@ bool isCreated() { return true; }
 
 void setNativeCursor(const void* cursor) {
 	// a cursor (Indev's empty one) means the game is looking around: relative mode hides and holds the pointer and gives raw motion;
-	// NULL gives the cursor back (a menu). A J2X_HIDDEN test run never takes the person's mouse.
+	// NULL gives the cursor back (a menu). A CBJ_HIDDEN test run never takes the person's mouse.
 	g_awt_look = cursor != 0;
 	g_awt_dx = g_awt_dy = 0;
-	if (!std::getenv("J2X_HIDDEN")) SDL_SetRelativeMouseMode(cursor ? SDL_TRUE : SDL_FALSE);
+	if (!std::getenv("CBJ_HIDDEN")) SDL_SetRelativeMouseMode(cursor ? SDL_TRUE : SDL_FALSE);
 }
 
 void setGrabbed(bool grabbed) {
 	g_grabbed = grabbed;
-	if (!std::getenv("J2X_HIDDEN")) SDL_SetRelativeMouseMode(grabbed ? SDL_TRUE : SDL_FALSE);   // (a hidden test run never takes the mouse)
+	if (!std::getenv("CBJ_HIDDEN")) SDL_SetRelativeMouseMode(grabbed ? SDL_TRUE : SDL_FALSE);   // (a hidden test run never takes the mouse)
 	g_dx = g_dy = 0;
 }
 
@@ -253,7 +253,7 @@ void setCursorPosition(int x, int y) {
 	g_x = x;
 	g_y = y;
 	SDL_Window* w = SDL_GetMouseFocus();
-	if (w && !g_grabbed && !std::getenv("J2X_HIDDEN")) SDL_WarpMouseInWindow(w, x, g_h - 1 - y);
+	if (w && !g_grabbed && !std::getenv("CBJ_HIDDEN")) SDL_WarpMouseInWindow(w, x, g_h - 1 - y);
 }
 
 int getDX() { int d = g_dx; g_dx = 0; return d; }

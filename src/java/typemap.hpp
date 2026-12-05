@@ -49,7 +49,7 @@ const NameSet& primitives();
 // arithmetic are unaffected. This retired the old SIGNED_BYTE_FIELDS whitelist: if a specific scalar byte ever
 // needs to be UNSIGNED, add it to TypeProfile::unsigned_byte_scalar_fields (none are known).
 // Java `char` is UNSIGNED: `unsigned char`, the same unit JavaString's bytes and charAt (cast to unsigned char)
-// give. J2X-BUGFIX char-unsigned: as C++ `char` (signed) every char of 128-255 -- the section sign of colour codes,
+// give. CBJ-BUGFIX char-unsigned: as C++ `char` (signed) every char of 128-255 -- the section sign of colour codes,
 // extended Latin -- was negative in arithmetic, comparisons and (int) casts; the behavioural judge found
 // (int)(char)255 = -1. Values past 255 cannot occur: strings here are 8-bit.
 const NameMap& java_to_cpp();
@@ -100,14 +100,14 @@ const NameSet& runtime_enum_like();
 // TRIG is DOUBLE, not float. Java's Math.sin/cos/tan are double, and the game calls them on LARGE arguments -- e.g.
 // sin(System.currentTimeMillis()/100.0) for the pulsing block-highlight alpha. `sinf` cannot range-reduce an
 // argument that large (it returns NaN on the 360 PPC CRT), which packed the highlight's alpha to 0 -> invisible.
-// `sin` (double, native on PPC -> no perf cost) reduces correctly. J2X-BUGFIX trig-double-precision.
-// J2X-BUGFIX sqrt-double-precision: Math.sqrt returns DOUBLE in Java. Mapping it to sqrtf (float) made
+// `sin` (double, native on PPC -> no perf cost) reduces correctly. CBJ-BUGFIX trig-double-precision.
+// CBJ-BUGFIX sqrt-double-precision: Math.sqrt returns DOUBLE in Java. Mapping it to sqrtf (float) made
 // `atan2(Math.sqrt(...), doubleExpr)` an ambiguous (float,double) overload (RenderGlobal). A bare `sqrt` doesn't
 // fix it either: MSVC's <math.h> has a float sqrt(float) overload, so a float argument still yields float. The
 // JavaRT.h shim javaMathSqrt(double) forces the promotion. MathHelper.sqrt_float is a separate key and stays sqrtf.
 // Math.round(x) returns an integer (round-half-up); an overloaded free-function shim in the prelude (int for float,
 // long long for double) -- there is no single C stdlib call with Java's semantics.
-// Math.PI is a member, not a method -> the literal is inlined. A DOUBLE, as in Java. J2X-BUGFIX math-pi-double: it
+// Math.PI is a member, not a method -> the literal is inlined. A DOUBLE, as in Java. CBJ-BUGFIX math-pi-double: it
 // was the float 3.1415927F, so `(float)Math.sin(i * Math.PI * 2.0D / 65536.0D)` (MathHelper's SIN_TABLE) was computed
 // with a single-precision PI and every MathHelper.sin/cos of a non-zero angle came out a few ulps off Java's.
 const NameMap& math_api();

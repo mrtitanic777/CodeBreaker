@@ -412,7 +412,7 @@ CB_TEST("java.minecraft.achievements.run_without_art_says_why", [] {
     CB_CHECK(report.find("> NOTE: delivery is **local** -- unlocks are tracked locally only") != std::string::npos);
     CB_CHECK(report.find("- Title ID: **0x00000000**\n") != std::string::npos);
     const std::string code = fs::read_text(tmp.path() / "out" / "Achievements.cpp");
-    CB_CHECK(code.find("// J2X-STUB[achievements-local]: local delivery -- track locally, no online write.") != std::string::npos);
+    CB_CHECK(code.find("// CBJ-STUB[achievements-local]: local delivery -- track locally, no online write.") != std::string::npos);
     CB_CHECK(code.find("XUserWriteAchievements") == std::string::npos);
 });
 
@@ -515,7 +515,7 @@ CB_TEST("java.minecraft.achievements.emitters_without_entries", [] {
                 "  <Configuration>\n    <Achievements>\n    </Achievements>\n  </Configuration>\n</XLASTProject>\n");
     const auto code = emit_code(m, tmp.path());
     CB_CHECK_EQ(code.size(), std::size_t{2});
-    CB_CHECK(fs::read_text(code[0]).find("#define J2X_ACHIEVEMENTS_H\n\n// Platform achievement ids (match the title config / XLAST project).\n\n// Unlock") !=
+    CB_CHECK(fs::read_text(code[0]).find("#define CBJ_ACHIEVEMENTS_H\n\n// Platform achievement ids (match the title config / XLAST project).\n\n// Unlock") !=
              std::string::npos);
 });
 

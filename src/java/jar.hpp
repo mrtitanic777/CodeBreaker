@@ -1,8 +1,8 @@
 // java/jar.hpp -- a Minecraft version decompiled to Java source, natively.
 //
-// The preparation RetroMCP used to do (download the version, remap its classes with its mappings, fix them up, patch the source) is CodeBreaker's
-// own (java/projects/minecraft/prep), and the decompiler is CodeBreaker's Fernflower (java/decompiler): no Java and no RetroMCP. The workspace is
-// RetroMCP's layout (<workspace>/minecraft/src, <workspace>/minecraft_server/src ...), so what read it before reads it still.
+// The preparation the original tool used to do (download the version, remap its classes with its mappings, fix them up, patch the source) is CodeBreaker's
+// own (java/projects/minecraft/prep), and the decompiler is CodeBreaker's Fernflower (java/decompiler): no Java and no outside tooling. The workspace is
+// The workspace has the usual layout (<workspace>/minecraft/src, <workspace>/minecraft_server/src ...), so what read it before reads it still.
 //
 //     fs::path src = jar::decompile("a1.2.6", workspace, {.settings = settings, .on_output = show});
 #pragma once
@@ -58,7 +58,7 @@ struct DecompileOptions {
 std::filesystem::path decompile(std::string_view version, const std::filesystem::path& workspace,
                                 const DecompileOptions& options);
 
-// RetroMCP names an array parameter from its JVM descriptor in some versions (Indev 20100213: `Block[] block;4`,
+// The original tooling names an array parameter from its JVM descriptor in some versions (Indev 20100213: `Block[] block;4`,
 // `byte[] [B4`), which is not Java, while Fernflower's body still calls it `var4` (`var4/* $VF was: block;4 */`).
 // The parameter takes the name the body uses. Renames them in every .java under `src` (bytes are kept as they
 // are; only a file that had one is rewritten) and returns how many parameters were renamed.

@@ -1,7 +1,7 @@
-#ifndef J2X_THREADPOOL_H
-#define J2X_THREADPOOL_H
+#ifndef CBJ_THREADPOOL_H
+#define CBJ_THREADPOOL_H
 // ============================================================================
-// j2x_pool -- a tiny, self-contained worker pool for the Xbox 360 (Xenon: 3 cores x 2 HW
+// cbj_pool -- a tiny, self-contained worker pool for the Xbox 360 (Xenon: 3 cores x 2 HW
 // threads = HW threads 0..5). The main game loop runs on HW0, XACT audio on HW5; HW1..4 are
 // idle. This pool spins up workers pinned to the idle HW threads (default: 2 and 4, one per
 // free physical core) so the heavy, parallelizable game work (chunk meshing, world gen) can
@@ -22,7 +22,7 @@
 // ============================================================================
 #include "stdafx.h"   // xtl.h: CreateThread / XSetThreadProcessor / CRITICAL_SECTION / CreateSemaphore / Interlocked*
 
-namespace j2x_pool {
+namespace cbj_pool {
 
 typedef void (*JobFn)(void* arg);
 
@@ -125,6 +125,6 @@ inline void stop() {
 	s.started = false;
 }
 
-} // namespace j2x_pool
+} // namespace cbj_pool
 
-#endif // J2X_THREADPOOL_H
+#endif // CBJ_THREADPOOL_H

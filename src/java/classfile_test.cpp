@@ -44,7 +44,7 @@ CB_TEST("java.classfile.real_classes_come_back_byte_for_byte", [] {
     CB_CHECK_EQ(r.mismatched, 0u);
     CB_CHECK_EQ(r.code_mismatched, 0u);
     // the decompiler engine's own jar when it has been built here: hundreds of classes of every kind (switches, wide, invokedynamic)
-    const std::filesystem::path big = testing::data_path("../work/fernflower-src/retromcp.jar");
+    const std::filesystem::path big = testing::data_path("../work/fernflower-src/workspace_tool.jar");
     std::error_code ec;
     if (std::filesystem::is_regular_file(big, ec)) {
         const CfRound b = cf_round_trip(big);

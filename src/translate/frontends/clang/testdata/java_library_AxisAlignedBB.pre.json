@@ -1,7 +1,7 @@
 {
  "node": "Unit",
  "package": "",
- "path": "c:\\users\\mrtit\\documents\\github\\codebreaker\\.claude\\worktrees\\agent-a266aa9dbab93f9e2\\state\\work\\j2x-proof\\w\\cpp\\axisalignedbb.cpp",
+ "path": "c:\\users\\mrtit\\documents\\github\\codebreaker\\.claude\\worktrees\\agent-a266aa9dbab93f9e2\\state\\work\\java-library-proof\\w\\cpp\\axisalignedbb.cpp",
  "target": {
   "char_signed": true,
   "language": "c++",
@@ -1004,6 +1004,36 @@
      }
     },
     {
+     "body": {
+      "col": 16,
+      "line": 25,
+      "node": "Block",
+      "stmts": []
+     },
+     "col": 16,
+     "kind": "dtor",
+     "line": 25,
+     "mods": [
+      "public",
+      "virtual"
+     ],
+     "name": "~AxisAlignedBB",
+     "node": "MethodDecl",
+     "params": [],
+     "ret": {
+      "kind": "void"
+     },
+     "sym": {
+      "kind": "method",
+      "name": "~AxisAlignedBB",
+      "owner": "AxisAlignedBB",
+      "params": [],
+      "ret": {
+       "kind": "void"
+      }
+     }
+    },
+    {
      "col": 9,
      "line": 17,
      "mods": [
@@ -1649,7 +1679,7 @@
       "stmts": []
      },
      "col": 21,
-     "kind": "static_init",
+     "kind": "method",
      "line": 37,
      "mods": [
       "public",

@@ -11,21 +11,21 @@
 // Java's Double.toString / Float.toString -- what `"" + d`, StringBuilder.append(d) and String.valueOf(d)
 // print: the SHORTEST decimal that reads back to the same double (float), always with a fraction digit,
 // plain for 1e-3 <= |v| < 1e7 ("100.25", "0.001", "1000000.0"), else "d.dddE<exp>" ("1.0E7", "1.5E-4");
-// "NaN", "Infinity", "-0.0". J2X-BUGFIX java-number-text: C++ streams print 0.0 as "0" and 1000000.0 as
+// "NaN", "Infinity", "-0.0". CBJ-BUGFIX java-number-text: C++ streams print 0.0 as "0" and 1000000.0 as
 // "1e+06" (Vec3D.toString(), every float in a debug/chat string); found by the behavioural judge.
 #if defined(_MSC_VER)
-#define J2X_FMT(buf, ...) sprintf_s(buf, sizeof(buf), __VA_ARGS__)     // MSVC: no C4996 for sprintf
+#define CBJ_FMT(buf, ...) sprintf_s(buf, sizeof(buf), __VA_ARGS__)     // MSVC: no C4996 for sprintf
 #else
-#define J2X_FMT(buf, ...) std::sprintf(buf, __VA_ARGS__)
+#define CBJ_FMT(buf, ...) std::sprintf(buf, __VA_ARGS__)
 #endif
-inline std::string j2xNumberText(double v, bool single) {
+inline std::string cbjNumberText(double v, bool single) {
 	if (v != v) return "NaN";
 	if (v - v != v - v) return v > 0 ? "Infinity" : "-Infinity";
 	if (v == 0) return (1.0 / v < 0) ? "-0.0" : "0.0";
 	char buf[40];
 	int p = 1;
 	for (; p <= 17; ++p) {                              // the fewest significant digits that read back the same
-		J2X_FMT(buf, "%.*e", p - 1, v);
+		CBJ_FMT(buf, "%.*e", p - 1, v);
 		double back = std::strtod(buf, 0);
 		if (single ? ((float)back == (float)v) : (back == v)) break;
 	}
@@ -50,7 +50,7 @@ inline std::string j2xNumberText(double v, bool single) {
 		}
 	} else {
 		char e10[16];
-		J2X_FMT(e10, "E%d", exp10);
+		CBJ_FMT(e10, "E%d", exp10);
 		out = digits.substr(0, 1) + "." + (digits.size() > 1 ? digits.substr(1) : std::string("0")) + e10;
 	}
 	return neg ? "-" + out : out;
@@ -194,7 +194,7 @@ public:
 	// In the replacement, $n is group n and \x is x, as in Java.
 	JavaString replaceAll(const std::string& re, const std::string& rep) const { return _replace(re, rep, true); }
 	JavaString replaceFirst(const std::string& re, const std::string& rep) const { return _replace(re, rep, false); }
-	bool matches(const std::string& re) const { std::vector<int> g; return J2xRegex(re).matchAll(*this, g); }
+	bool matches(const std::string& re) const { std::vector<int> g; return CbjRegex(re).matchAll(*this, g); }
 	// String.split(regex): as Java, trailing empty strings are dropped ("a:b:".split(":") is [a, b]) and a
 	// zero-width match at the start makes no leading empty one; "".split(x) is [""].
 	JArray<JavaString> split(const std::string& re) const {
@@ -202,7 +202,7 @@ public:
 		if (empty()) {
 			parts.push_back(JavaString(""));
 		} else {
-			J2xRegex rx(re);
+			CbjRegex rx(re);
 			std::vector<int> g;
 			size_type start = 0;
 			int from = 0;
@@ -223,7 +223,7 @@ public:
 		return r;
 	}
 	JavaString _replace(const std::string& re, const std::string& rep, bool all) const {
-		J2xRegex rx(re);
+		CbjRegex rx(re);
 		std::vector<int> g;
 		std::string out;
 		size_type last = 0;
@@ -266,10 +266,10 @@ public:
 	JavaString operator+(long v) const { std::ostringstream o; o << v; return JavaString((const std::string&)*this + o.str()); }
 	JavaString operator+(long long v) const { std::ostringstream o; o << v; return JavaString((const std::string&)*this + o.str()); }
 	JavaString operator+(unsigned v) const { std::ostringstream o; o << v; return JavaString((const std::string&)*this + o.str()); }
-	JavaString operator+(double v) const { return JavaString((const std::string&)*this + j2xNumberText(v, false)); }
+	JavaString operator+(double v) const { return JavaString((const std::string&)*this + cbjNumberText(v, false)); }
 	// a Java byte (signed char) prints its number, as Java does ("" + b), not a character
 	JavaString operator+(signed char v) const { std::ostringstream o; o << (int)v; return JavaString((const std::string&)*this + o.str()); }
-	JavaString operator+(float v) const { return JavaString((const std::string&)*this + j2xNumberText(v, true)); }
+	JavaString operator+(float v) const { return JavaString((const std::string&)*this + cbjNumberText(v, true)); }
 	JavaString operator+(char v) const { return JavaString((const std::string&)*this + std::string(1, v)); }
 	// a Java char (unsigned char) appends the character, not its number (it would promote to operator+(int))
 	JavaString operator+(unsigned char v) const { return JavaString((const std::string&)*this + std::string(1, (char)v)); }

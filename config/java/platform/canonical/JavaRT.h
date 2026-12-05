@@ -21,41 +21,41 @@
 // On the target console/emulator a C++ `throw` is a NO-OP that does NOT unwind: execution falls
 // through the throw with corrupted state (a null result, a half-updated object) and crashes later,
 // far from the cause. `throw` is therefore the single most recurring source of hard-to-locate
-// crashes on this port. The converter prefixes EVERY emitted `throw` with J2X_GUEST_THROW() so the
+// crashes on this port. The converter prefixes EVERY emitted `throw` with CBJ_GUEST_THROW() so the
 // instant a landmine actually fires, the debug log names its exact file:line -- turning the opaque
 // "Guest attempted to throw a C++ exception!" into an actionable location. Stays silent until a
 // throw truly executes (correct paths never throw), so it costs nothing in the common case.
 #if defined(_XBOX) || defined(_WIN32)
 extern "C" unsigned long __cdecl DbgPrint(const char* Format, ...);   // kernel debug print (Nexia360 surfaces this)
-inline void j2x_guest_throw_trace(const char* f, int line) {
+inline void cbj_guest_throw_trace(const char* f, int line) {
 	// Route through DbgPrint, NOT OutputDebugStringA: Nexia360 SWALLOWS the OutputDebugString channel but
 	// DOES surface DbgPrint (that's how the visible "(DbgPrint)" [BOOT]/[INIT] lines appear). Using
 	// OutputDebugStringA here made every [THROW] invisible in the log.
 	DbgPrint("[THROW] %s:%d -- guest throw (no-op on target!)\n", f, line);
 }
 #else
-inline void j2x_guest_throw_trace(const char*, int) {}   // host build (converter self-tests): no-op
+inline void cbj_guest_throw_trace(const char*, int) {}   // host build (converter self-tests): no-op
 #endif
-#define J2X_GUEST_THROW() ::j2x_guest_throw_trace(__FILE__, __LINE__)
+#define CBJ_GUEST_THROW() ::cbj_guest_throw_trace(__FILE__, __LINE__)
 
 // Java's (int) and (long) of a float or double SATURATE -- NaN gives 0, out of range gives the nearest
 // limit -- where C++'s are undefined (x86 gives 0x80000000). The converter writes every (int)x and
 // (long long)x of an expression as these; any other operand converts as the C++ cast would.
-// J2X-BUGFIX float-int-cast-saturate: MathHelper.sin(1000000F) indexed SIN_TABLE[(int)(x * 10430.378F)
+// CBJ-BUGFIX float-int-cast-saturate: MathHelper.sin(1000000F) indexed SIN_TABLE[(int)(x * 10430.378F)
 // & 0xffff] with a C++-overflowed int, reading entry 0 where Java reads entry 65535.
-template<class T> inline int j2xToInt(const T& v) { return (int)v; }
-inline int j2xToInt(float v) {
+template<class T> inline int cbjToInt(const T& v) { return (int)v; }
+inline int cbjToInt(float v) {
 	return v != v ? 0 : v >= 2147483647.0f ? 2147483647 : v <= -2147483648.0f ? (-2147483647 - 1) : (int)v;
 }
-inline int j2xToInt(double v) {
+inline int cbjToInt(double v) {
 	return v != v ? 0 : v >= 2147483647.0 ? 2147483647 : v <= -2147483648.0 ? (-2147483647 - 1) : (int)v;
 }
-template<class T> inline long long j2xToLong(const T& v) { return (long long)v; }
-inline long long j2xToLong(float v) {
+template<class T> inline long long cbjToLong(const T& v) { return (long long)v; }
+inline long long cbjToLong(float v) {
 	return v != v ? 0 : v >= 9223372036854775807.0f ? 9223372036854775807LL
 	     : v <= -9223372036854775808.0f ? (-9223372036854775807LL - 1) : (long long)v;
 }
-inline long long j2xToLong(double v) {
+inline long long cbjToLong(double v) {
 	return v != v ? 0 : v >= 9223372036854775807.0 ? 9223372036854775807LL
 	     : v <= -9223372036854775808.0 ? (-9223372036854775807LL - 1) : (long long)v;
 }
@@ -66,7 +66,7 @@ inline double javaMathRandom() { return (double)rand() / ((double)RAND_MAX + 1.0
 template<class T> inline T javaMathSignum(T v) { return v > 0 ? (T)1 : (v < 0 ? (T)-1 : (T)0); }
 // java.lang.Math.sqrt(x): ALWAYS double, like Java. A bare `sqrt(floatExpr)` picks MSVC's float overload,
 // so `atan2(Math.sqrt(f), d)` would be an ambiguous atan2(float, double) (C2668). The double parameter
-// forces the promotion at the call. J2X-BUGFIX sqrt-double-precision.
+// forces the promotion at the call. CBJ-BUGFIX sqrt-double-precision.
 inline double javaMathSqrt(double v) { return sqrt(v); }
 // java.lang.Math.round(x): round-half-up to an integer (int for float, long long for double)
 inline int javaMathRound(float v) { return (int)floorf(v + 0.5F); }
@@ -79,8 +79,8 @@ template<class T> inline T _javart_parse(const std::string& s) {
 
 // Java `>>>` (unsigned/logical right shift). C++ `>>` on a signed value is arithmetic (sign-extends),
 // so we shift the value reinterpreted as unsigned. Overloaded for the two integer widths Java uses.
-inline int j2xUshr(int v, int n) { return (int)((unsigned int)v >> n); }
-inline long long j2xUshr(long long v, int n) { return (long long)((unsigned long long)v >> n); }
+inline int cbjUshr(int v, int n) { return (int)((unsigned int)v >> n); }
+inline long long cbjUshr(long long v, int n) { return (long long)((unsigned long long)v >> n); }
 
 // Java string concatenation builder. Java's `"x" + n + obj` mixes a String with any
 // type; C++ can't `+` a string literal with an int/float/object. The converter rewrites
@@ -93,9 +93,9 @@ inline long long j2xUshr(long long v, int n) { return (long long)((unsigned long
 struct JCat {
 	std::string _s;
 	template<class T> JCat& operator+(const T& v) { std::ostringstream o; o << v; _s += o.str(); return *this; }
-	JCat& operator+(double v) { _s += j2xNumberText(v, false); return *this; }      // as Java prints a double
+	JCat& operator+(double v) { _s += cbjNumberText(v, false); return *this; }      // as Java prints a double
 	JCat& operator+(signed char v) { std::ostringstream o; o << (int)v; _s += o.str(); return *this; }  // a byte: its number
-	JCat& operator+(float v) { _s += j2xNumberText(v, true); return *this; }        // ... and a float
+	JCat& operator+(float v) { _s += cbjNumberText(v, true); return *this; }        // ... and a float
 	JCat& operator+(bool v) { _s += (v ? "true" : "false"); return *this; }   // Java prints true/false
 	JCat& operator+(const char* v) { if (v) _s += v; return *this; }
 	JCat& operator+(const std::string& v) { _s += v; return *this; }
@@ -125,9 +125,9 @@ struct StringBuilder {
 	StringBuilder(int /*capacity*/) {}
 	StringBuilder(const JavaString& s) : _s(s) {}
 	template<class T> StringBuilder* append(const T& v) { std::ostringstream o; o << v; _s += o.str(); return this; }
-	StringBuilder* append(double v) { _s += j2xNumberText(v, false); return this; }
+	StringBuilder* append(double v) { _s += cbjNumberText(v, false); return this; }
 	StringBuilder* append(signed char v) { std::ostringstream o; o << (int)v; _s += o.str(); return this; }
-	StringBuilder* append(float v) { _s += j2xNumberText(v, true); return this; }
+	StringBuilder* append(float v) { _s += cbjNumberText(v, true); return this; }
 	StringBuilder* append(bool v) { _s += (v ? "true" : "false"); return this; }   // Java prints true/false
 	StringBuilder* append(char v) { _s += v; return this; }
 	StringBuilder* append(const char* v) { if (v) _s += v; return this; }
@@ -161,19 +161,19 @@ template<class T> struct JArrayInit {
 // --- Java instanceof is IS-A, not exact-type. C++ typeid gives the EXACT dynamic type, so a plain
 // `*ti == typeid(T)` makes `x instanceof Block` FALSE for every Block SUBCLASS (BlockOreStorage, ...) --
 // which silently broke every recipe/entity/GUI instanceof. We can't dynamic_cast from the type-erased
-// void*, so the converter registers each class's direct base(s)/interface(s) (j2xRegisterBase, emitted
-// into j2x_initAll's RTTI prelude) and is<T>() walks that ancestry. Keyed by type_info::name() so it is
+// void*, so the converter registers each class's direct base(s)/interface(s) (cbjRegisterBase, emitted
+// into cbj_initAll's RTTI prelude) and is<T>() walks that ancestry. Keyed by type_info::name() so it is
 // stable across translation units. ---
-inline std::map<std::string, std::vector<std::string> >& _j2xBases() {
+inline std::map<std::string, std::vector<std::string> >& _cbjBases() {
 	static std::map<std::string, std::vector<std::string> > m; return m;
 }
-inline void j2xRegisterBase(const char* cls, const char* base) { _j2xBases()[cls].push_back(base); }
-inline bool _j2xIsA(const std::string& obj, const std::string& tgt) {
+inline void cbjRegisterBase(const char* cls, const char* base) { _cbjBases()[cls].push_back(base); }
+inline bool _cbjIsA(const std::string& obj, const std::string& tgt) {
 	if (obj == tgt) return true;
-	std::map<std::string, std::vector<std::string> >::iterator it = _j2xBases().find(obj);
-	if (it == _j2xBases().end()) return false;
+	std::map<std::string, std::vector<std::string> >::iterator it = _cbjBases().find(obj);
+	if (it == _cbjBases().end()) return false;
 	for (std::size_t k = 0; k < it->second.size(); ++k)
-		if (_j2xIsA(it->second[k], tgt)) return true;
+		if (_cbjIsA(it->second[k], tgt)) return true;
 	return false;
 }
 
@@ -184,39 +184,39 @@ inline bool _j2xIsA(const std::string& obj, const std::string& tgt) {
 // `Object` stays void* (opaque refs don't need this).
 // --- Java value equality for objects. A HashMap/HashSet keyed by objects (Chunk's tile entities by
 // ChunkPosition, a set of ChunkCoordIntPair) finds a key by its equals()/hashCode(), not by identity. The
-// converter registers each class that defines them (j2xRegisterValue, emitted into j2x_rtti.cpp); JObject's
+// converter registers each class that defines them (cbjRegisterValue, emitted into cbj_rtti.cpp); JObject's
 // equality and map order use them, and an unregistered class keeps Object's identity. FIXED BUG
 // object-key-identity: Alpha's dungeon chest was never found again (getBlockTileEntity -> NULL, a crash). ---
 struct JObject;
-typedef bool (*j2xEqFn)(void* self, const JObject& other);
-typedef int (*j2xHashFn)(void* self);
-struct j2xValueOps { j2xEqFn eq; j2xHashFn hash; };
-inline std::map<std::string, j2xValueOps>& _j2xValueOps() {
-	static std::map<std::string, j2xValueOps> m; return m;
+typedef bool (*cbjEqFn)(void* self, const JObject& other);
+typedef int (*cbjHashFn)(void* self);
+struct cbjValueOps { cbjEqFn eq; cbjHashFn hash; };
+inline std::map<std::string, cbjValueOps>& _cbjValueOps() {
+	static std::map<std::string, cbjValueOps> m; return m;
 }
-inline void j2xRegisterValue(const char* cls, j2xEqFn eq, j2xHashFn hash) {
-	j2xValueOps ops = { eq, hash };
-	_j2xValueOps()[cls] = ops;
+inline void cbjRegisterValue(const char* cls, cbjEqFn eq, cbjHashFn hash) {
+	cbjValueOps ops = { eq, hash };
+	_cbjValueOps()[cls] = ops;
 }
-inline const j2xValueOps* _j2xValueOfName(const std::string& cls) {
-	std::map<std::string, j2xValueOps>::iterator v = _j2xValueOps().find(cls);
-	if (v != _j2xValueOps().end()) return &v->second;
-	std::map<std::string, std::vector<std::string> >::iterator b = _j2xBases().find(cls);
-	if (b == _j2xBases().end()) return 0;
+inline const cbjValueOps* _cbjValueOfName(const std::string& cls) {
+	std::map<std::string, cbjValueOps>::iterator v = _cbjValueOps().find(cls);
+	if (v != _cbjValueOps().end()) return &v->second;
+	std::map<std::string, std::vector<std::string> >::iterator b = _cbjBases().find(cls);
+	if (b == _cbjBases().end()) return 0;
 	for (std::size_t k = 0; k < b->second.size(); ++k)          // inherited from a base
-		if (const j2xValueOps* o = _j2xValueOfName(b->second[k])) return o;
+		if (const cbjValueOps* o = _cbjValueOfName(b->second[k])) return o;
 	return 0;
 }
-inline const j2xValueOps* _j2xValueOf(const std::type_info* ti) {   // read-only: safe from any thread
-	if (!ti || _j2xValueOps().empty()) return 0;
-	return _j2xValueOfName(ti->name());
+inline const cbjValueOps* _cbjValueOf(const std::type_info* ti) {   // read-only: safe from any thread
+	if (!ti || _cbjValueOps().empty()) return 0;
+	return _cbjValueOfName(ti->name());
 }
 
 // Integer.valueOf(i): an int that remembers it is a boxed Integer. It is an int everywhere an int is wanted (an enum promotes to
 // int: arithmetic, comparisons, int variables and parameters), but it boxes into a JObject as an Integer, 0 included -- a plain int
 // 0 boxes to null (null is spelled NULL, an int 0). FIXED BUG integer-zero-null: Beta's DataWatcher maps Byte.class to
 // Integer.valueOf(0); stored as null, every Byte watcher was "Unknown data type" and the first dropped item ended the game.
-enum J2xBoxedInt { J2X_BOXED_INT_MIN = (-2147483647 - 1), J2X_BOXED_INT_MAX = 2147483647 };
+enum CbjBoxedInt { CBJ_BOXED_INT_MIN = (-2147483647 - 1), CBJ_BOXED_INT_MAX = 2147483647 };
 
 struct JObject {
 	int kind;                         // 0 null, 1 int, 2 char, 4 String, 5 ptr, 6 String[], 7 bool, 8 real
@@ -232,7 +232,7 @@ struct JObject {
 	// box-getclass-null: Beta's DataWatcher.addObject looks every value's class up in a Byte/Short/Integer/Float/String table; with no
 	// class it threw "Unknown data type" while the player was made and the game shut down. Every other use of `ti` is kind 5's.
 	JObject(int v) : kind(v ? 1 : 0), i(v), d(0), p(0), ti(v ? &typeid(int) : 0) {}        // 0 == null (NULL is 0); else boxed int
-	JObject(J2xBoxedInt v) : kind(1), i((int)v), d(0), p(0), ti(&typeid(int)) {}          // Integer.valueOf(v): a boxed Integer, 0 included
+	JObject(CbjBoxedInt v) : kind(1), i((int)v), d(0), p(0), ti(&typeid(int)) {}          // Integer.valueOf(v): a boxed Integer, 0 included
 	JObject(long long v) : kind(v ? 1 : 0), i(v), d(0), p(0), ti(v ? &typeid(long long) : 0) {}  // boxed long
 	JObject(long v) : kind(v ? 1 : 0), i(v), d(0), p(0), ti(v ? &typeid(int) : 0) {}
 	JObject(unsigned int v) : kind(v ? 1 : 0), i(v), d(0), p(0), ti(v ? &typeid(int) : 0) {}
@@ -278,7 +278,7 @@ struct JObject {
 	bool isStringArray() const { return kind == 6; }
 	// instanceof <Class>: exact dynamic-type match OR is-a via the converter-registered ancestry.
 	template<class T> bool is() const {
-		return kind == 5 && ti && (*ti == typeid(T) || _j2xIsA(ti->name(), typeid(T).name()));
+		return kind == 5 && ti && (*ti == typeid(T) || _cbjIsA(ti->name(), typeid(T).name()));
 	}
 	// named extractors (Java unbox: ((Integer)o).intValue(), ((Character)o).charValue(), ...). Integral
 	// kinds read `i`; Float/Double read `d`. Each round-trips the primitive it was boxed from.
@@ -296,7 +296,7 @@ struct JObject {
 	// Object.equals(...): compare by boxed value / pointer identity (Java Object.equals default).
 	bool equals(const JObject& o) const {
 		if (kind == 5 && p && o.kind == 5 && o.p && p != o.p)        // the object's own equals(), if it has one
-			if (const j2xValueOps* v = _j2xValueOf(ti)) return v->eq(p, o);
+			if (const cbjValueOps* v = _cbjValueOf(ti)) return v->eq(p, o);
 		return kind == o.kind && i == o.i && p == o.p && (kind != 4 || s == o.s);
 	}
 	bool equals(const JavaString& o) const { return kind == 4 && s == o; }
@@ -310,7 +310,7 @@ struct JObject {
 	// (std::find) work now that raw lists hold JObject (boxed primitives + pointers), like raw maps.
 	bool operator==(const JObject& o) const { return equals(o); }
 	bool operator!=(const JObject& o) const { return !equals(o); }
-	// map-key order. J2X-BUGFIX jobject-string-key: MUST branch on kind and order String keys by their
+	// map-key order. CBJ-BUGFIX jobject-string-key: MUST branch on kind and order String keys by their
 	// VALUE (s). The old `p < o.p || (p==o.p && i<o.i)` ignored `s`, and every boxed String has p==0 &&
 	// i==0 -> ALL string keys compared EQUAL -> collapsed into ONE std::map bucket. That silently
 	// corrupted every String-keyed JMap: RenderEngine.textureMap (getTexture returned a wrong/stale id
@@ -321,8 +321,8 @@ struct JObject {
 		if (kind != o.kind) return kind < o.kind;
 		if (kind == 4) return s < o.s;             // String / boxed char array: order by value
 		if (kind == 5 && p && o.p && p != o.p) {   // objects with equals()/hashCode(): by hash, equal ones as one
-			const j2xValueOps* a = _j2xValueOf(ti);
-			const j2xValueOps* b = _j2xValueOf(o.ti);
+			const cbjValueOps* a = _cbjValueOf(ti);
+			const cbjValueOps* b = _cbjValueOf(o.ti);
 			if (a || b) {
 				int ha = a ? a->hash(p) : (int)(std::size_t)p, hb = b ? b->hash(o.p) : (int)(std::size_t)o.p;
 				if (ha != hb) return ha < hb;
@@ -346,11 +346,11 @@ inline JavaString::JavaString(const JObject& o) : std::string(o.s), _null(o.kind
 // A String[] is boxed in its own slot (kind 6, `sa`), so `(String[])o` reads it from there; any other array type has none.
 // FIXED BUG string-array-unbox: `(String[])o` came back empty, so every crafting recipe whose shape is a String[] (Indev's
 // tools, weapons and armour: 45 of its 64) was 0 x 0 and never matched.
-template<class T> inline void j2xUnboxStringArray(JArray<T>&, const JArray<JavaString>&) {}
-inline void j2xUnboxStringArray(JArray<JavaString>& out, const JArray<JavaString>& boxed) { out = boxed; }
+template<class T> inline void cbjUnboxStringArray(JArray<T>&, const JArray<JavaString>&) {}
+inline void cbjUnboxStringArray(JArray<JavaString>& out, const JArray<JavaString>& boxed) { out = boxed; }
 // unbox a boxed array: `(int[])o` -> the stored JArray (empty if o didn't box a JArray<T>).
 template<class T> JArray<T>::JArray(const JObject& o) : _buf(0), length(0) {
-	if (o.kind == 6) j2xUnboxStringArray(*this, o.sa);
+	if (o.kind == 6) cbjUnboxStringArray(*this, o.sa);
 	else if (o.kind == 5 && o.p && o.ti && *o.ti == typeid(JArray<T>)) *this = *(const JArray<T>*)o.p;
 }
 // unbox a boxed Map: `(Map)o` -> the stored JMap (empty if o didn't box a JMap<K,V>).
@@ -361,7 +361,7 @@ template<class K, class V> JMap<K, V>::JMap(const JObject& o) : _null(o.kind == 
 // keeps a boxed collection on the heap), so `((List)map.get(k)).add(x)` adds to the map's list, not to a copy.
 // A null or other box gives a null collection. FIXED BUG boxed-collection-copy: Minecraft's SoundPool added
 // every sound to a temporary list, so the pool stayed empty and the game was silent.
-template<class C> C& j2xUnboxRef(const JObject& o) {
+template<class C> C& cbjUnboxRef(const JObject& o) {
 	if (o.kind == 5 && o.p && o.ti && *o.ti == typeid(C)) return *(C*)o.p;
 	static C none;
 	none = C(0LL);
@@ -385,33 +385,33 @@ struct Iterator {
 	void remove() {}                                     // no-op (source already snapshotted)
 };
 // list/set .iterator()  (each element boxed into a JObject)
-template<class C> inline Iterator* j2xIter(const C& c) {
+template<class C> inline Iterator* cbjIter(const C& c) {
 	Iterator* it = new Iterator();
 	for (typename C::const_iterator i = c.begin(); i != c.end(); ++i) it->_v.push_back(JObject(*i));
 	return it;
 }
 // map.values().iterator()  /  map.keySet().iterator()
-template<class M> inline Iterator* j2xValues(const M& m) {
+template<class M> inline Iterator* cbjValues(const M& m) {
 	Iterator* it = new Iterator();
 	for (typename M::const_iterator i = m.begin(); i != m.end(); ++i) it->_v.push_back(JObject(i->second));
 	return it;
 }
-template<class M> inline Iterator* j2xKeys(const M& m) {
+template<class M> inline Iterator* cbjKeys(const M& m) {
 	Iterator* it = new Iterator();
 	for (typename M::const_iterator i = m.begin(); i != m.end(); ++i) it->_v.push_back(JObject(i->first));
 	return it;
 }
 
 // Java reference-identity `this == o` inside equals(Object o), where o is a nullable Object param -> a
-// JObject (value or pointer) boxing the argument. j2xIdentEq compares the receiver pointer to the boxed
+// JObject (value or pointer) boxing the argument. cbjIdentEq compares the receiver pointer to the boxed
 // pointer (true iff o boxes `this`) -- exactly Java's `==`. A free operator== can't do this (both sides
 // are pointers, and an overloaded operator needs a class-type parameter -> C2803), so the converter
 // rewrites `this == <Object var>` to this call. (argo's J_JsonArray/J_JsonObject/... equals shortcut.)
-template<class T> inline bool j2xIdentEq(const T* a, const JObject& b) { return b.kind == 5 && b.p == (const void*)a; }
-template<class T> inline bool j2xIdentEq(const T* a, const JObject* b) { return b != 0 && b->kind == 5 && b->p == (const void*)a; }
+template<class T> inline bool cbjIdentEq(const T* a, const JObject& b) { return b.kind == 5 && b.p == (const void*)a; }
+template<class T> inline bool cbjIdentEq(const T* a, const JObject* b) { return b != 0 && b->kind == 5 && b->p == (const void*)a; }
 // `a == b` of two boxes (an Integer kept boxed because it is compared with null, against a plain int that boxes here): objects by
 // identity, boxed values by value -- the fast path decompiled code puts before equals() (MCHashEntry.equals).
-inline bool j2xIdentEq(const JObject& a, const JObject& b) {
+inline bool cbjIdentEq(const JObject& a, const JObject& b) {
 	if (a.kind == 5 || b.kind == 5) return a.kind == b.kind && a.p == b.p;
 	return a.kind == b.kind && a.i == b.i && a.d == b.d && (a.kind != 4 || a.s == b.s);
 }
@@ -425,7 +425,7 @@ inline std::ostream& operator<<(std::ostream& o, const JObject& j) {
 		case 2: return o << (char)j.i;
 		case 4: return o << j.s;
 		case 7: return o << (j.i ? "true" : "false");
-		case 8: return o << j2xNumberText(j.d, false);
+		case 8: return o << cbjNumberText(j.d, false);
 		case 0: return o << "null";
 		default: return o << "[object]";
 	}
@@ -450,7 +450,7 @@ namespace System {
 		long long s = c.QuadPart / f.QuadPart, r = c.QuadPart % f.QuadPart;   // overflow-safe ns
 		return s * 1000000000LL + (r * 1000000000LL) / f.QuadPart;
 	}
-	inline void gc() { j2xCollect(); }                 // a collection now, where the platform has a collector (JArray.h)
+	inline void gc() { cbjCollect(); }                 // a collection now, where the platform has a collector (JArray.h)
 	inline void exit(int) {}
 	inline JavaString getProperty(const std::string&) { return JavaString(); }
 	inline JavaString getProperty(const std::string&, const std::string& def) { return JavaString(def); }
@@ -466,7 +466,7 @@ namespace Integer {
 	const int MIN_VALUE = (-2147483647 - 1);
 	inline int parseInt(const std::string& s) { return _javart_parse<int>(s); }
 	inline int parseInt(const std::string& s, int) { return _javart_parse<int>(s); }
-	inline J2xBoxedInt valueOf(int v) { return (J2xBoxedInt)v; }   // boxes as an Integer, 0 included (see J2xBoxedInt)
+	inline CbjBoxedInt valueOf(int v) { return (CbjBoxedInt)v; }   // boxes as an Integer, 0 included (see CbjBoxedInt)
 	inline int valueOf(const std::string& s) { return _javart_parse<int>(s); }
 	inline std::string toString(int v) { std::ostringstream o; o << v; return o.str(); }
 	inline std::string toString(int v, int) { std::ostringstream o; o << v; return o.str(); }  // radix ignored (stub)
@@ -487,15 +487,15 @@ namespace Double {
 	inline double valueOf(double v) { return v; }
 	inline bool isNaN(double v) { return v != v; }
 	inline bool isInfinite(double v) { return v != 0.0 && v * 2.0 == v; }   // only +/-inf: x*2==x (NaN fails, 0 excluded)
-	inline std::string toString(double v) { return j2xNumberText(v, false); }
+	inline std::string toString(double v) { return cbjNumberText(v, false); }
 }
 // java.lang.String STATIC methods (String.valueOf / String.format). The String TYPE maps to
 // JavaString; this namespace holds only the statics, accessed as String::valueOf(...) (no clash).
 namespace String {
 	template<class T> inline JavaString valueOf(const T& v) { std::ostringstream o; o << v; return JavaString(o.str()); }
-	inline JavaString valueOf(double v) { return JavaString(j2xNumberText(v, false)); }
+	inline JavaString valueOf(double v) { return JavaString(cbjNumberText(v, false)); }
 	inline JavaString valueOf(signed char v) { std::ostringstream o; o << (int)v; return JavaString(o.str()); }
-	inline JavaString valueOf(float v) { return JavaString(j2xNumberText(v, true)); }
+	inline JavaString valueOf(float v) { return JavaString(cbjNumberText(v, true)); }
 	template<class A> inline JavaString valueOf(const A& a, int, int) { std::ostringstream o; o << a; return JavaString(o.str()); }  // String.valueOf(char[], off, len) (stub)
 	inline JavaString valueOf(const JArray<unsigned char>& a, int off, int n) {   // String.valueOf(char[], off, len)
 		std::string s; for (int i = 0; i < n; ++i) s += (char)a[off + i]; return JavaString(s);
@@ -508,14 +508,14 @@ namespace String {
 	// java.util.Formatter's common forms: %[index$][flags][width][.precision]conversion with s S d x X o f e E g c b n %, flags - 0 + space
 	// (',' read and ignored). FIXED BUG format-noop: String.format returned the pattern itself -- Beta's achievement hint read
 	// "Press '%1$s' to open your inventory.". C++03, so the Xbox 360 build takes it as well.
-	inline std::string j2xFormatPad(const std::string& body, int width, bool left, bool zero) {
+	inline std::string cbjFormatPad(const std::string& body, int width, bool left, bool zero) {
 		if (width <= 0 || (int)body.size() >= width) return body;
 		const std::string fill((std::size_t)(width - (int)body.size()), zero ? '0' : ' ');
 		if (left) return body + std::string(fill.size(), ' ');
 		if (zero && !body.empty() && (body[0] == '-' || body[0] == '+')) return body.substr(0, 1) + fill + body.substr(1);
 		return fill + body;
 	}
-	inline std::string j2xFormatText(const JObject& o) {
+	inline std::string cbjFormatText(const JObject& o) {
 		char buf[64];
 		switch (o.kind) {
 			case 0: return "null";
@@ -566,11 +566,11 @@ namespace String {
 				}
 				case 'c': body = std::string(1, (char)arg.i); break;
 				case 'b': case 'B': body = arg.kind == 0 ? "false" : (arg.kind == 7 ? (arg.i ? "true" : "false") : "true"); break;
-				case 'S': { body = j2xFormatText(arg); for (std::size_t q = 0; q < body.size(); ++q) body[q] = (char)toupper((unsigned char)body[q]); break; }
-				default: body = j2xFormatText(arg); break;   // s and anything else
+				case 'S': { body = cbjFormatText(arg); for (std::size_t q = 0; q < body.size(); ++q) body[q] = (char)toupper((unsigned char)body[q]); break; }
+				default: body = cbjFormatText(arg); break;   // s and anything else
 			}
 			if ((conv == 's' || conv == 'S') && precision >= 0 && (int)body.size() > precision) body = body.substr(0, (std::size_t)precision);
-			out += j2xFormatPad(body, width, left, zero && conv != 's' && conv != 'S');
+			out += cbjFormatPad(body, width, left, zero && conv != 's' && conv != 'S');
 		}
 		return JavaString(out);
 	}
@@ -593,7 +593,7 @@ namespace Float {
 	const float NEGATIVE_INFINITY = -3.4e38f;
 	inline float parseFloat(const std::string& s) { return _javart_parse<float>(s); }
 	inline float valueOf(float v) { return v; }
-	inline std::string toString(float v) { return j2xNumberText(v, true); }
+	inline std::string toString(float v) { return cbjNumberText(v, true); }
 	inline bool isNaN(float v) { return v != v; }
 	inline int floatToRawIntBits(float v) { union { float f; int i; } u; u.f = v; return u.i; }
 	inline float intBitsToFloat(int v) { union { float f; int i; } u; u.i = v; return u.f; }
@@ -643,8 +643,8 @@ namespace Arrays {
 }
 
 // A dereference where Java would throw NullPointerException and a catch is waiting for it: the
-// translator wraps the receiver (j2xNN<NullPointerException>(p)->f), so C++ throws Java's exception
+// translator wraps the receiver (cbjNN<NullPointerException>(p)->f), so C++ throws Java's exception
 // to that catch instead of crashing. E is complete where it is used (the .cpp includes it).
-template<class E, class T> inline T* j2xNN(T* p) { if (!p) throw new E(); return p; }
+template<class E, class T> inline T* cbjNN(T* p) { if (!p) throw new E(); return p; }
 
 #endif // JAVART_H

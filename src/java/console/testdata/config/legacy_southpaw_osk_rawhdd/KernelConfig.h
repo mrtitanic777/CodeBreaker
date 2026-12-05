@@ -1,6 +1,6 @@
 // KernelConfig.h -- CodeBreaker-emitted 360 kernel-call selection (edit platform.config.json + re-emit).
-#ifndef J2X_KERNEL_CONFIG_H
-#define J2X_KERNEL_CONFIG_H
+#ifndef CBJ_KERNEL_CONFIG_H
+#define CBJ_KERNEL_CONFIG_H
 
 // text-input medium: osk
 #define KERNEL_KEYBOARD_OSK 1
@@ -13,4 +13,4 @@ bool Kernel_SelectDevice();               // pick + remember the storage device 
 bool Kernel_OpenSave(const char* rootName); // mount the writable save root
 void Kernel_CloseSave();
 
-#endif // J2X_KERNEL_CONFIG_H
+#endif // CBJ_KERNEL_CONFIG_H

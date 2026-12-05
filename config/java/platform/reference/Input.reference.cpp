@@ -217,7 +217,7 @@ void menuSnapCursor(int centerX, int centerY, int guiW, int guiH, int dispW, int
 	g_cursorX = cx; g_cursorY = cy;
 }
 
-// [J2X-BUGFIX fps-look-scale] Real seconds elapsed since the previous poll(). poll() runs once per render
+// [CBJ-BUGFIX fps-look-scale] Real seconds elapsed since the previous poll(). poll() runs once per render
 // frame, so this is the frame time -- used to make right-stick look frame-rate independent. Uses the 64-bit
 // performance counter (smooth at hundreds of fps, where GetTickCount's ~1ms granularity would jitter).
 // Clamps to a sane window: the first call and any long stall (load, pause) must not fling the camera.
@@ -338,7 +338,7 @@ void poll() {
 		// Right stick -> look delta (EntityRenderer applies the Java sensitivity curve; don't bake it in).
 		// Right-stick-up = look up, right = look right, with NO inversion (invert-look is not a Beta
 		// feature yet; the base signs are already correct so nothing to negate).
-		// [J2X-BUGFIX fps-look-scale] Scale by REAL elapsed seconds so turn speed is frame-rate independent
+		// [CBJ-BUGFIX fps-look-scale] Scale by REAL elapsed seconds so turn speed is frame-rate independent
 		// (Release_LTCG runs uncapped at hundreds of fps). Accumulate as float -> sub-pixel remainder is kept.
 		float lookDt = _lookDtSeconds();
 		g_dx += rx * InputConfig::LOOK_PIXELS_PER_SECOND * lookDt;
@@ -426,7 +426,7 @@ void poll() {
 			g_cursorX = (int)s_fx;  g_cursorY = (int)s_fy;
 		} else {
 			// ===================== NON-CONTAINER GUI (menus) =====================
-			// J2X-BUGFIX console-menu-nav: the console has NO mouse or keyboard, so the controller must drive
+			// CBJ-BUGFIX console-menu-nav: the console has NO mouse or keyboard, so the controller must drive
 			// menus BY CONSTRUCTION. The LEFT STICK moves a free cursor here (exactly like the container path):
 			// the game's drawScreen passes Mouse::getX/getY to each GuiButton, so the hovered button HIGHLIGHTS,
 			// and A -> a click at the cursor -> GuiButton::mousePressed -> actionPerformed. That is the STANDARD
@@ -462,7 +462,7 @@ void poll() {
 		bool prevStart = (g_prevButtons & XINPUT_GAMEPAD_START) != 0;
 		if (vA && !prevA) { g_btnDown[0] = true; pushBtnEvent(0, true,  g_cursorX, g_cursorY, 0); }  // A press -> left click
 		if (!vA && prevA) {                      pushBtnEvent(0, false, g_cursorX, g_cursorY, 0); }  // A release
-		// J2X-BUGFIX gui-right-click: X -> RIGHT click (mouse button 1) INSIDE a container GUI, so the player
+		// CBJ-BUGFIX gui-right-click: X -> RIGHT click (mouse button 1) INSIDE a container GUI, so the player
 		// can grab HALF a stack / place ONE item at a time, matching PC right-click. This is distinct from the
 		// IN-GAME map where X is intentionally unmapped -- here it only fires on container screens (this GUI
 		// path). Without it a controller can only left-click whole stacks in inventory/chest/furnace/crafting.
@@ -530,7 +530,7 @@ void setNativeCursor(void* /*cursor*/) {}
 
 void setGrabbed(bool grabbed) {
 	if (grabbed && !g_grabbed) {
-		// J2X-BUGFIX cross-screen-resync: transitioning from a GUI to in-game. A face button physically HELD
+		// CBJ-BUGFIX cross-screen-resync: transitioning from a GUI to in-game. A face button physically HELD
 		// while the menu closes has a DIFFERENT in-game meaning than in the GUI (B = back/ESCAPE in a menu,
 		// but B = Q/drop in-game). The in-game keys go through setKey(), which edge-detects against
 		// g_prevKeyDown -- and those keys are never driven during the GUI period, so g_prevKeyDown is false for

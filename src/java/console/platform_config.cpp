@@ -472,8 +472,8 @@ std::string controller_header(const Config& cfg) {
     std::vector<std::string> L = {
         "// ControllerConfig.h -- CodeBreaker-emitted controller mapping (edit platform.config.json + re-emit).",
         "// The Input platform layer (Input.reference) reads these to map the 360 pad to the PC controls.",
-        "#ifndef J2X_CONTROLLER_CONFIG_H",
-        "#define J2X_CONTROLLER_CONFIG_H",
+        "#ifndef CBJ_CONTROLLER_CONFIG_H",
+        "#define CBJ_CONTROLLER_CONFIG_H",
         "",
         std::format("// Stick layout: {}   (Default / Southpaw / Legacy / Legacy-Southpaw)", layout_name(c.layout)),
         std::format("#define CTRL_LAYOUT_{} 1", text::upper(layout_name(c.layout))),
@@ -491,7 +491,7 @@ std::string controller_header(const Config& cfg) {
                                 it == binds.end() ? std::string("NONE") : it->second, a.label));
     }
     L.push_back("");
-    L.push_back("#endif // J2X_CONTROLLER_CONFIG_H");
+    L.push_back("#endif // CBJ_CONTROLLER_CONFIG_H");
     L.push_back("");
     return text::join(L, "\n");
 }
@@ -501,8 +501,8 @@ KernelFiles kernel_files(const Config& cfg) {
     const Storage st = cfg.storage;
     std::vector<std::string> h = {
         "// KernelConfig.h -- CodeBreaker-emitted 360 kernel-call selection (edit platform.config.json + re-emit).",
-        "#ifndef J2X_KERNEL_CONFIG_H",
-        "#define J2X_KERNEL_CONFIG_H",
+        "#ifndef CBJ_KERNEL_CONFIG_H",
+        "#define CBJ_KERNEL_CONFIG_H",
         "",
         std::format("// text-input medium: {}", keyboard_name(kb)),
         std::format("#define KERNEL_KEYBOARD_{} 1", text::upper(keyboard_name(kb))),
@@ -515,7 +515,7 @@ KernelFiles kernel_files(const Config& cfg) {
         "bool Kernel_OpenSave(const char* rootName); // mount the writable save root",
         "void Kernel_CloseSave();",
         "",
-        "#endif // J2X_KERNEL_CONFIG_H",
+        "#endif // CBJ_KERNEL_CONFIG_H",
         "",
     };
 
@@ -563,7 +563,7 @@ KernelFiles kernel_files(const Config& cfg) {
              ""});
     } else {
         add({"bool Kernel_ShowKeyboard(const wchar_t*, const wchar_t* deflt, wchar_t* out, int outCount)",
-             "{   // J2X-STUB[kernel-keyboard]: no text entry -- returns the default string unchanged.",
+             "{   // CBJ-STUB[kernel-keyboard]: no text entry -- returns the default string unchanged.",
              "    if (out && outCount > 0) { if (deflt) wcsncpy(out, deflt, outCount); else out[0]=0; }",
              "    return true;",
              "}",
@@ -624,7 +624,7 @@ KernelFiles kernel_files(const Config& cfg) {
     } else {
         add({"bool Kernel_SelectDevice() { return true; }",
              "bool Kernel_OpenSave(const char*)",
-             "{   // J2X-STUB[kernel-storage]: memory-only -- worlds do NOT persist across reboots.",
+             "{   // CBJ-STUB[kernel-storage]: memory-only -- worlds do NOT persist across reboots.",
              "    return true; }",
              "void Kernel_CloseSave() {}",
              ""});

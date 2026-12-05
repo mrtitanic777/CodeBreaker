@@ -15,7 +15,7 @@
 #include "java/production.hpp"
 #include "translate/backends/java_libc.hpp"
 #include "translate/backends/java_objects.hpp"
-#include "translate/frontends/clang/j2x.hpp"
+#include "translate/frontends/clang/java_library.hpp"
 #include "translate/frontends/clang/lower.hpp"
 
 namespace cb::translate::judge_c_java {
@@ -123,7 +123,7 @@ ProductionHost make_host(const Environment& environment) {
         for (const auto& [why, count] : done.declined) reasons.push_back(std::format("{}: {}", why, count));
         return text::join(reasons, "; ");
     };
-    translate::frontends::clang::j2x::bind(host);
+    translate::frontends::clang::java_library::bind(host);
     return {std::move(host), state};
 }
 

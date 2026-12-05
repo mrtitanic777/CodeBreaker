@@ -1,12 +1,12 @@
-// J2xD3DX9.h -- the part of D3DX 9 the shared Direct3D 9 layer (GL11.cpp, GLU.cpp) uses, for the PC.
+// CbjD3DX9.h -- the part of D3DX 9 the shared Direct3D 9 layer (GL11.cpp, GLU.cpp) uses, for the PC.
 //
 // Windows ships Direct3D 9 (d3d9.dll) but not D3DX: d3dx9_43.dll came only with the 2010 DirectX redistributable, and the
 // Windows SDK that MSVC and clang-cl use has no d3dx9.h at all. So on the PC the layer gets the same names from here, written
 // to the same definitions (row vectors, v' = v * M; the RH projections as D3DX documents them), and shader compiling goes to
 // D3DCompile in d3dcompiler_47.dll, which every Windows since 8.1 carries. The Xbox 360 build uses the XDK's own d3dx9.h and
 // never sees this file.
-#ifndef J2X_D3DX9_H
-#define J2X_D3DX9_H
+#ifndef CBJ_D3DX9_H
+#define CBJ_D3DX9_H
 
 #include <d3d9.h>
 #include <d3dcompiler.h>
@@ -217,4 +217,4 @@ inline HRESULT D3DXCompileShader(const char* src, UINT len, const void* /*define
 	return compile(src, len, 0, 0, 0, entry, profile, flags, 0, code, errors);
 }
 
-#endif // J2X_D3DX9_H
+#endif // CBJ_D3DX9_H

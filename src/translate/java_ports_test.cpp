@@ -201,9 +201,9 @@ CB_TEST("java.emitted.a_buffer_position_chain_is_the_buffer", [] {
                                                         " public void f() { b.position(0).limit(b.capacity()); }\n"
                                                         " public static ByteBuffer g(int n) { return ByteBuffer.allocateDirect(n).order(ByteOrder.nativeOrder()); } }"}});
     const std::string& cpp = done.cpp.at("Buf");
-    CB_CHECK(jpo_has(cpp, "IntBuffer* j2xo1 = NULL;"));
-    CB_CHECK(jpo_has(cpp, "j2xo1 = &(this->b->position(0))"));
-    CB_CHECK(jpo_has(cpp, "j2xo1->limit(j2xo2)"));
+    CB_CHECK(jpo_has(cpp, "IntBuffer* cbj_o1 = NULL;"));
+    CB_CHECK(jpo_has(cpp, "cbj_o1 = &(this->b->position(0))"));
+    CB_CHECK(jpo_has(cpp, "cbj_o1->limit(cbj_o2)"));
     CB_CHECK(jpo_has(cpp, "= ByteBuffer::allocateDirect(n)"));   // a pointer already: no address taken
     CB_CHECK(!jpo_has(cpp, "&(ByteBuffer::allocateDirect"));
 });
@@ -282,7 +282,7 @@ CB_TEST("java.emitted.runtime_getruntime_chains_with_an_arrow", [] {
     CB_CHECK(!jpo_has(cpp, "getRuntime().maxMemory"));   // the `.` form is gone
 });
 
-// Java's (int)/(long) of a float or double saturates (NaN -> 0), so every such cast of an emitted class is j2xToInt / j2xToLong.
+// Java's (int)/(long) of a float or double saturates (NaN -> 0), so every such cast of an emitted class is cbjToInt / cbjToLong.
 // The emitted class is compiled and run, and the saturated values are Java's.
 CB_TEST("java.emitted.out_of_range_casts_saturate_like_java", [] {
     jpo_ready("emitted-cpp");
@@ -290,7 +290,7 @@ CB_TEST("java.emitted.out_of_range_casts_saturate_like_java", [] {
     const JpoConverted done = jpo_convert({{"Casts.java", "public class Casts {\n\tpublic static int toInt(float var0) {\n\t\treturn (int)(var0 * 10430.378F);\n\t}\n\n"
                                                            "\tpublic static int toIntD(double var0) {\n\t\treturn (int)(var0 * 1.0E10D);\n\t}\n\n"
                                                            "\tpublic static long toLong(double var0) {\n\t\treturn (long)(var0 * 1.0E19D);\n\t}\n}\n"}});
-    CB_CHECK(jpo_has(done.cpp.at("Casts"), "j2xToInt("));
+    CB_CHECK(jpo_has(done.cpp.at("Casts"), "cbjToInt("));
     const stdfs::path dir = done.out->path();
     fs::write_text(dir / "main_casts.cpp",
                    "#include \"stdafx.h\"\n#include \"JavaRT.h\"\n#include \"Casts.h\"\n#include <cstdio>\n#include <limits>\n"
@@ -385,7 +385,7 @@ CB_TEST("java.emitted.host_compile_fixes_text", [] {
     // a member reached through a receiver is not the scope name: Session.inventory is a String; the inherited EntityPlayer.inventory (a pointer) must not decide it
     CB_CHECK(jpo_has(probe, "var3->inventory.length()"));
     // sized new with an indexed size
-    CB_CHECK(jpo_has(probe, "j2x_newarr2<Probe* >(this->logo[0].length(), this->logo.length)"));
+    CB_CHECK(jpo_has(probe, "cbj_newarr2<Probe* >(this->logo[0].length(), this->logo.length)"));
     CB_CHECK(jpo_has(probe, "JArray<unsigned char >(0) : this->bytes"));   // the text after ']' is kept
     // the null arm of a value return is the value type's own null, whatever grouping the writer chose
     CB_CHECK(jpo_has(probe, ": JavaString();") || jpo_has(probe, ": JavaString());"));
@@ -734,7 +734,7 @@ CB_TEST("java.pc_platform.the_pc_layer_replaces_the_stubs", [] {
     const std::string main = fs::read_text(out / "Main.cpp");
     CB_CHECK(jpo_has(main, "int main(int argc, char** argv)") && jpo_has(main, "Spin::main(args)"));
     CB_CHECK(!jpo_has(fs::read_text(out / "GL11.h"), "#include <GL/"));   // no GL macros in the API
-    CB_CHECK(jpo_has(fs::read_text(out / "stdafx.h"), "J2X_COMPONENT_WIDTH() j2xDisplayWidth()"));
+    CB_CHECK(jpo_has(fs::read_text(out / "stdafx.h"), "CBJ_COMPONENT_WIDTH() cbjDisplayWidth()"));
     CB_CHECK(jpo_has(fs::read_text(out / "CMakeLists.txt"), "add_executable(Spin"));
 });
 
@@ -772,7 +772,7 @@ CB_TEST("java.pc_platform.it_builds_and_runs", [] {
     process::ProcessSpec spec;
     spec.argv = {fs::to_text(out / "spin.exe")};
     spec.cwd = out;
-    spec.env = {{"J2X_SCRIPT", "2:shot frame.bmp"}};
+    spec.env = {{"CBJ_SCRIPT", "2:shot frame.bmp"}};
     spec.timeout = std::chrono::seconds(120);
     const process::ProcessResult r = process::run(spec);
     CB_CHECK(r.ok());
@@ -845,7 +845,7 @@ public class Noise {
     process::ProcessSpec spec;
     spec.argv = {fs::to_text(out / "noise.exe")};
     spec.cwd = out;
-    spec.env = {{"J2X_AUDIO_DUMP", "mix.wav"}, {"SDL_AUDIODRIVER", "dummy"}, {"PATH", fs::to_text(mingw64 / "bin") + ";" + fs::get_env("PATH").value_or("")}};
+    spec.env = {{"CBJ_AUDIO_DUMP", "mix.wav"}, {"SDL_AUDIODRIVER", "dummy"}, {"PATH", fs::to_text(mingw64 / "bin") + ";" + fs::get_env("PATH").value_or("")}};
     spec.timeout = std::chrono::seconds(120);
     const process::ProcessResult r = process::run(spec);
     CB_CHECK(r.ok());
@@ -861,7 +861,7 @@ public class Noise {
 });
 
 // ================================================================================================================================================
-// Method-rename collisions, the files written, the translation applied, and constructors becoming j2xinit, with the real front end:
+// Method-rename collisions, the files written, the translation applied, and constructors becoming cbj_init, with the real front end:
 // the Java in, the files out.
 
 // Java allows a field `isRunning` and a method `isRunning(...)`; C++ does not: the method is renamed.
@@ -947,8 +947,8 @@ CB_TEST("java.edition_convert.a_version_hint_selects_the_edition", [] {
     CB_CHECK_EQ(run.summary.profile, "minecraft_alpha");
 });
 
-// A class whose constructor calls an overridable method is built in two phases: a field-zeroing C() and a j2xInit(...) per Java constructor.
-CB_TEST("java.twophase.the_constructors_become_j2xinit", [] {
+// A class whose constructor calls an overridable method is built in two phases: a field-zeroing C() and a cbjInit(...) per Java constructor.
+CB_TEST("java.twophase.the_constructors_become_cbj_init", [] {
     jpo_ready("two-phase");
     const JpoConverted done = jpo_convert({
         {"Block.java",
@@ -965,12 +965,12 @@ CB_TEST("java.twophase.the_constructors_become_j2xinit", [] {
         {"Plain.java", "public class Plain {\n\tpublic int v;\n\n\tpublic Plain(int var1) {\n\t\tthis.v = var1;\n\t}\n\n\tpublic int get() {\n\t\treturn this.v;\n\t}\n}\n"},
     });
     const std::string h = fs::read_text(done.out->path() / "BlockGlass.h");
-    CB_CHECK(jpo_has(h, "BlockGlass();") && jpo_has(h, "BlockGlass* j2xInit(int var1);"));
+    CB_CHECK(jpo_has(h, "BlockGlass();") && jpo_has(h, "BlockGlass* cbjInit(int var1);"));
     const std::string& cpp = done.cpp.at("BlockGlass");
-    CB_CHECK(jpo_has(cpp, "Block::j2xInit(var1, 2);") && jpo_has(cpp, "return this;"));
+    CB_CHECK(jpo_has(cpp, "Block::cbjInit(var1, 2);") && jpo_has(cpp, "return this;"));
     const std::string& block = done.cpp.at("Block");
-    CB_CHECK(jpo_has(block, "Block::j2xInit(var1);"));              // this(var1)
-    CB_CHECK(jpo_has(block, "(new BlockGlass())->j2xInit("));
+    CB_CHECK(jpo_has(block, "Block::cbjInit(var1);"));              // this(var1)
+    CB_CHECK(jpo_has(block, "(new BlockGlass())->cbjInit("));
     CB_CHECK(jpo_has(done.cpp.at("Plain"), "Plain::Plain(int var1)"));   // a class without the virtual call keeps its constructors
 });
 
@@ -1569,7 +1569,7 @@ CB_TEST("java.cpp17.inside_the_transpiler_beside_cpp03", [] {
     CB_CHECK(jpo_has(t17, ": xs)"));                  // a range-for
     CB_CHECK(jpo_has(t17, "[&]() ->"));               // the switch expression
     CB_CHECK(jpo_has(t17, "auto* t = new Tally"));
-    CB_CHECK(!jpo_has(t17, "J2X-GAP") && !jpo_has(t03, "J2X-GAP"));   // cpp03 has it too, desugared
+    CB_CHECK(!jpo_has(t17, "CBJ-GAP") && !jpo_has(t03, "CBJ-GAP"));   // cpp03 has it too, desugared
     jpo_need_gxx();
     const stdfs::path out = c17.out->path();
     const std::string failed = jpo_gxx({"-std=c++17", "-fsyntax-only", "-w", "-iquote", fs::to_text(out), fs::to_text(out / "Tally.cpp")}, out);

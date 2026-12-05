@@ -15,7 +15,7 @@
 //                                                                           the route of its own kind)
 //
 //   a C# or Python source file, with a language asked for                   Opening, Translating (through the hub), Checking (both run, outputs compared)
-//   a Java game's folder: a RetroMCP workspace (or any folder inside it),   Opening (the source root, jar, libraries and entry found: java/port.hpp),
+//   a Java game's folder: a Minecraft workspace (or any folder inside it),   Opening (the source root, jar, libraries and entry found: java/port.hpp),
 //   a decompiled game folder with its source, a Java source tree            Translating (the whole source to C++03 for PC, with Content: `java port`),
 //                                                                           Writing, then Building (CMake, in the output folder: the program)
 //
@@ -731,7 +731,7 @@ Plan cv_plan_source(const cap::Language& language, const std::string& target) {
 
 // ---- a Java game's folder ----------------------------------------------------------------------------------------------------------------
 
-// A folder with a Java game's source (java/port.hpp finds it: a RetroMCP workspace from any folder inside it, a decompiled game folder, a source
+// A folder with a Java game's source (java/port.hpp finds it: a Minecraft workspace from any folder inside it, a decompiled game folder, a source
 // tree) is converted whole: `java port` for PC, without the build, into the work folder. A folder with no Java source has no plan here.
 std::optional<Plan> cv_plan_java_folder(const stdfs::path& input, const std::string& target) {
     std::error_code ec;
@@ -740,8 +740,8 @@ std::optional<Plan> cv_plan_java_folder(const stdfs::path& input, const std::str
     if (!p.problem.empty() || !p.java_src) return std::nullopt;   // (no source in it: a game folder that would need the network to decompile)
     Plan plan;
     switch (p.kind) {
-        case java::port::SourceKind::RetroMcpWorkspace:
-            plan.what = std::format("RetroMCP workspace (Minecraft {}, {} Java files)", p.mc_version.empty() ? "?" : p.mc_version, p.java_files);
+        case java::port::SourceKind::MinecraftWorkspace:
+            plan.what = std::format("Minecraft workspace (Minecraft {}, {} Java files)", p.mc_version.empty() ? "?" : p.mc_version, p.java_files);
             break;
         case java::port::SourceKind::GameFolder: plan.what = "decompiled game folder (Java source)"; break;
         default: plan.what = "folder of Java source code"; break;
@@ -767,8 +767,8 @@ std::optional<Plan> cv_plan_java_folder(const stdfs::path& input, const std::str
         r.check();
         if (code != 0) throw std::runtime_error(std::format("The Java to C++ conversion stopped (exit {}); run `codebreaker java port` on the folder for the details.", code));
         r.count(1, 1, std::format("{} Java files", p.java_files));
-        r.note(p.kind == java::port::SourceKind::RetroMcpWorkspace
-                   ? std::format("Converted the whole RetroMCP workspace (Minecraft {}): {} Java files from {}, against {} libraries.", p.mc_version, p.java_files,
+        r.note(p.kind == java::port::SourceKind::MinecraftWorkspace
+                   ? std::format("Converted the whole Minecraft workspace (Minecraft {}): {} Java files from {}, against {} libraries.", p.mc_version, p.java_files,
                                  fs::to_text(*p.java_src), p.libraries.size())
                    : std::string());
     };
@@ -784,8 +784,8 @@ std::optional<Plan> cv_plan_java_folder(const stdfs::path& input, const std::str
             }
         });
         r.check();
-        const std::string converted = p.kind == java::port::SourceKind::RetroMcpWorkspace
-                                          ? std::format("Converted the whole RetroMCP workspace (Minecraft {}): {} Java files. ", p.mc_version, p.java_files)
+        const std::string converted = p.kind == java::port::SourceKind::MinecraftWorkspace
+                                          ? std::format("Converted the whole Minecraft workspace (Minecraft {}): {} Java files. ", p.mc_version, p.java_files)
                                           : std::format("Converted {} Java files. ", p.java_files);
         switch (b.status) {
             case java::tools::PcBuild::Status::NoCMake:

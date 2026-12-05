@@ -10,17 +10,17 @@
 //
 // The device's scene is the backend's: opened at the first draw or clear, closed before anything locks a surface or a buffer
 // (Direct3D 7's drivers may not allow that inside a scene) and before the Display shows the frame.
-#define J2X_WITH_GDI   // (ddraw.h needs the GDI types stdafx.h keeps out of the game's files)
+#define CBJ_WITH_GDI   // (ddraw.h needs the GDI types stdafx.h keeps out of the game's files)
 #include "stdafx.h"
 #include "GpuD3D7.h"
 #include "GpuFixed.h"
-#include "Common.h"     // DbgPrintF / J2X_UNHANDLED
+#include "Common.h"     // DbgPrintF / CBJ_UNHANDLED
 #include <ddraw.h>
 #include <d3d.h>
 #include <vector>
 #include <string.h>
 
-namespace j2xgl {
+namespace cbj_gl {
 namespace gpu {
 
 using fixed::Mat;
@@ -147,7 +147,7 @@ static void _apply(const Plan& p, const RenderState& rs, const Bindings& b) {
 	bool blend = rs.blend;
 	int src = rs.srcBlend, dst = rs.dstBlend;
 	if ((rs.colorWrite & 7u) == 0) { blend = true; src = kZero; dst = kOne; }   // (no colour written: the target's kept)
-	else if ((rs.colorWrite & 7u) != 7u && !s_saidMask) { s_saidMask = true; J2X_UNHANDLED("a partial colour mask on Direct3D 7 (every channel is written)", 0); }
+	else if ((rs.colorWrite & 7u) != 7u && !s_saidMask) { s_saidMask = true; CBJ_UNHANDLED("a partial colour mask on Direct3D 7 (every channel is written)", 0); }
 	_rs(D3DRENDERSTATE_ALPHABLENDENABLE, blend ? TRUE : FALSE);
 	if (blend) {
 		_rs(D3DRENDERSTATE_SRCBLEND, (DWORD)(D3DBLEND_ZERO + src));
@@ -248,7 +248,7 @@ static bool s_saidGen = false;
 static bool _prepare(Plan& p, const RenderState& rs, const Constants& c, const Bindings& b) {
 	fixed::plan(p, rs, c, b, g_w, g_h);
 	if (p.skip) return false;
-	if (p.partialGen && !s_saidGen) { s_saidGen = true; J2X_UNHANDLED("texture coordinate generation on s or t alone on Direct3D 7 (those get 0)", 0); }
+	if (p.partialGen && !s_saidGen) { s_saidGen = true; CBJ_UNHANDLED("texture coordinate generation on s or t alone on Direct3D 7 (those get 0)", 0); }
 	_scene();
 	_apply(p, rs, b);
 	return true;
@@ -269,7 +269,7 @@ bool attachD3D7(IDirectDraw7* dd, IDirect3D7* d3d, IDirect3DDevice7* device, IDi
 		g_maxTexture = caps.dwMaxTextureWidth < caps.dwMaxTextureHeight ? caps.dwMaxTextureWidth : caps.dwMaxTextureHeight;
 	}
 	forgetState();
-	DbgPrintF("[J2X] Direct3D 7: fixed-function pipeline ready (textures up to %u, %s)\n", (unsigned)g_maxTexture, g_pow2Only ? "powers of two only" : "any size");
+	DbgPrintF("[CodeBreaker] Direct3D 7: fixed-function pipeline ready (textures up to %u, %s)\n", (unsigned)g_maxTexture, g_pow2Only ? "powers of two only" : "any size");
 	return true;
 }
 void setTargetD3D7(IDirectDrawSurface7* target, int w, int h) {
@@ -440,7 +440,7 @@ void clear(bool color, bool depth, bool stencil, float r, float g, float b, floa
 // restored when surfaces are lost); the software device's in system memory.
 Texture createTexture(int w, int h, int levels) {
 	if (!g_dd || w <= 0 || h <= 0) return 0;
-	if (g_pow2Only && ((w & (w - 1)) || (h & (h - 1)))) J2X_UNHANDLED("a texture whose size is not a power of two, on a Direct3D 7 card that needs one", 0);
+	if (g_pow2Only && ((w & (w - 1)) || (h & (h - 1)))) CBJ_UNHANDLED("a texture whose size is not a power of two, on a Direct3D 7 card that needs one", 0);
 	endSceneD3D7();
 	DDSURFACEDESC2 sd;
 	memset(&sd, 0, sizeof(sd));
@@ -457,7 +457,7 @@ Texture createTexture(int w, int h, int levels) {
 	sd.ddpfPixelFormat.dwRGBAlphaBitMask = 0xFF000000;   // (the layer's ARGB words, as they lie in memory)
 	IDirectDrawSurface7* top = 0;
 	if (FAILED(g_dd->CreateSurface(&sd, &top, 0)) || !top) {
-		DbgPrintF("[J2X] Direct3D 7: a %dx%d texture could not be made\n", w, h);
+		DbgPrintF("[CodeBreaker] Direct3D 7: a %dx%d texture could not be made\n", w, h);
 		return 0;
 	}
 	TextureObject* t = new TextureObject;
@@ -530,4 +530,4 @@ bool readFrame(std::vector<unsigned int>& argb, int& w, int& h) {
 }
 
 }  // namespace gpu
-}  // namespace j2xgl
+}  // namespace cbj_gl

@@ -7,7 +7,7 @@
 #ifndef GPU_SHADERS_H
 #define GPU_SHADERS_H
 
-namespace j2xgl {
+namespace cbj_gl {
 namespace gpu {
 
 // The constants (gpu::Constants), as each backend declares them -- Direct3D 9 as c-registers, Direct3D 10 to 12 as constant
@@ -84,6 +84,6 @@ static const char* const kGlFragmentStage =
 	"}\n";
 
 }  // namespace gpu
-}  // namespace j2xgl
+}  // namespace cbj_gl
 
 #endif // GPU_SHADERS_H

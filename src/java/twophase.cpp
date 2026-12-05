@@ -209,12 +209,12 @@ Rewritten rewrite_news(std::string_view text, const NameSet& names) {
         const std::size_t end = close_paren(text, open + 1);
         if (end == std::string_view::npos) continue;
         const std::string_view args = text.substr(open + 1, end - open - 2);
-        if (text::trim(args).empty() && text.substr(end).starts_with(")->j2xInit(")) continue;   // already in that form
+        if (text::trim(args).empty() && text.substr(end).starts_with(")->cbjInit(")) continue;   // already in that form
         const Rewritten inner = rewrite_news(args, names);
         out.text.append(text.substr(pos, at - pos));
         out.text += "(new ";
         out.text.append(name);
-        out.text += "())->j2xInit(";
+        out.text += "())->cbjInit(";
         out.text += inner.text;
         out.text += ')';
         pos = end;
@@ -243,10 +243,10 @@ Rewritten rewrite_stack(std::string_view text, const NameSet& names) {
         const std::size_t next = id_end;
         i = id_end;
         if (!boundary || !names.contains(type_name)) continue;
-        // `C _j2xleakN` ...
+        // `C _cbj_leakN` ...
         if (next >= text.size() || !text::is_space(text[next])) continue;
         std::size_t v = skip_blanks(text, next);
-        static constexpr std::string_view kLeak = "_j2xleak";
+        static constexpr std::string_view kLeak = "_cbj_leak";
         if (!text.substr(v).starts_with(kLeak)) continue;
         std::size_t v_end = v + kLeak.size();
         const std::size_t digits = v_end;
@@ -272,7 +272,7 @@ Rewritten rewrite_stack(std::string_view text, const NameSet& names) {
         }
         if (match_end == std::string_view::npos) continue;
         out.text.append(text.substr(pos, start - pos));
-        out.text += std::string(type_name) + " " + std::string(var) + "; " + std::string(var) + ".j2xInit(" + std::string(args) + ");";
+        out.text += std::string(type_name) + " " + std::string(var) + "; " + std::string(var) + ".cbjInit(" + std::string(args) + ");";
         pos = match_end;
         i = match_end;
         ++out.count;

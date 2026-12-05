@@ -255,7 +255,7 @@ CB_TEST("java.rules.leak_loop_reassign", [] {
 
 CB_TEST("java.rules.side_effect_in_branch", [] {
     auto f = fire("side-effect-in-branch", "A.cpp", "void A::f()\n{\n\tif (isSolid(x))\n\t{\n\t\tloadTexture(t);\n\t\treturn;\n\t}\n}\n");
-    CB_CHECK(f.size() == 1 && f[0].line == 3 && f[0].severity == Severity::Low && mentions(f[0], "J2X-REVIEW[side-effect-in-branch]"));
+    CB_CHECK(f.size() == 1 && f[0].line == 3 && f[0].severity == Severity::Low && mentions(f[0], "CBJ-REVIEW[side-effect-in-branch]"));
     CB_CHECK(f[0].snippet.starts_with("if (isSolid(x))"));
     // an error/edge guard is the expected path
     CB_CHECK(fire("side-effect-in-branch", "A.cpp", "if (FAILED(hr))\n{\n\tlog(hr);\n\treturn;\n}\n").empty());
@@ -270,7 +270,7 @@ CB_TEST("java.rules.side_effect_in_branch", [] {
     // a braceless body is low-risk
     CB_CHECK(fire("side-effect-in-branch", "A.cpp", "if (ok) loadTexture(t);\nreturn;\n").empty());
     // already tagged
-    CB_CHECK(fire("side-effect-in-branch", "A.cpp", "if (ok)\n{\n\t// J2X-REVIEW[side-effect-in-branch]\n\tloadTexture(t);\n\treturn;\n}\n").size() == 0);
+    CB_CHECK(fire("side-effect-in-branch", "A.cpp", "if (ok)\n{\n\t// CBJ-REVIEW[side-effect-in-branch]\n\tloadTexture(t);\n\treturn;\n}\n").size() == 0);
     // a field assignment is a side effect too
     CB_CHECK_EQ(fire("side-effect-in-branch", "A.cpp", "if (ok)\n{\n\tthis->x = new Foo;\n\treturn;\n}\n").size(), static_cast<std::size_t>(1));
 });
@@ -278,7 +278,7 @@ CB_TEST("java.rules.side_effect_in_branch", [] {
 // ---- debug-bypass ----------------------------------------------------------------------------------------------------------
 
 CB_TEST("java.rules.debug_bypass", [] {
-    const std::string cpp = "void A::f()\n{\n\tprintf(\"x\");\n\tDBG_LOG(\"y\");\n\tOutputDebugStringA(\"z\"); // J2X-REVIEW\n\tstd::cout << 1;\n\tsnprintf(b, 4, \"%d\", 1);\n}\n";
+    const std::string cpp = "void A::f()\n{\n\tprintf(\"x\");\n\tDBG_LOG(\"y\");\n\tOutputDebugStringA(\"z\"); // CBJ-REVIEW\n\tstd::cout << 1;\n\tsnprintf(b, 4, \"%d\", 1);\n}\n";
     const auto f = fire("debug-bypass", "A.cpp", cpp);
     CB_CHECK_EQ(f.size(), static_cast<std::size_t>(2));
     CB_CHECK(f[0].line == 3 && f[0].snippet == "printf(\"x\");" && f[0].severity == Severity::Low);
@@ -374,10 +374,10 @@ CB_TEST("java.rules.silent_dispatch", [] {
     const std::string chain = "void A::f(int pname)\n{\n\tif (pname == GL_FOG_START) x = 1;\n\telse if (pname == GL_FOG_END) x = 2;\n";
     auto f = fire("silent-dispatch", "A.cpp", chain + "}\n");
     CB_CHECK(f.size() == 1 && f[0].line == 3 && f[0].severity == Severity::High && mentions(f[0], "dispatch on 'pname' (2 cases)"));
-    CB_CHECK(mentions(f[0], "J2X_UNHANDLED(\"<fn>\", pname)"));
+    CB_CHECK(mentions(f[0], "CBJ_UNHANDLED(\"<fn>\", pname)"));
     CB_CHECK_EQ(fire("silent-dispatch", "A.cpp", chain + "\telse if (pname == GL_FOG_MODE) x = 3;\n}\n")[0].message.find("(3 cases)") != std::string::npos, true);
-    CB_CHECK(fire("silent-dispatch", "A.cpp", chain + "\telse J2X_UNHANDLED(\"f\", pname);\n}\n").empty());
-    CB_CHECK(fire("silent-dispatch", "A.cpp", chain + "\telse J2X_NOOP(\"on purpose\");\n}\n").empty());
+    CB_CHECK(fire("silent-dispatch", "A.cpp", chain + "\telse CBJ_UNHANDLED(\"f\", pname);\n}\n").empty());
+    CB_CHECK(fire("silent-dispatch", "A.cpp", chain + "\telse CBJ_NOOP(\"on purpose\");\n}\n").empty());
     CB_CHECK(fire("silent-dispatch", "A.cpp", chain + "\telse x = 0;\n}\n").empty());   // a terminal else
     CB_CHECK(fire("silent-dispatch", "A.cpp", "if (rc == AAA) x = 1;\n").empty());     // a lone if
     CB_CHECK(fire("silent-dispatch", "A.cpp", "if (rc == AA) x = 1;\nelse if (rc == BB) x = 2;\n").empty());   // constants are three characters or more
