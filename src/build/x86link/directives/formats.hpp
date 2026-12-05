@@ -39,6 +39,7 @@ bool ProcOS2Export(Link& link);
 bool ProcOS2Segment(Link& link);
 bool ProcOS2Alignment(Link& link);
 bool ProcResAlignment(Link& link);   // CodeBreaker: OPTION RESALIGNMENT
+bool ProcRealMode(Link& link);       // CodeBreaker: OPTION REALMODE
 bool ProcOS2HeapSize(Link& link);
 bool ProcOS2NoRelocs(Link& link);
 bool ProcOS2Format(Link& link);

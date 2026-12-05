@@ -969,9 +969,9 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         const ByteView file = c.ne.data();
         const std::size_t ne_at = c.ne.ne_offset();
         const std::uint32_t expected = ne_at + 0x40 <= file.size() ? static_cast<std::uint32_t>(file[ne_at + 0x3E]) | static_cast<std::uint32_t>(file[ne_at + 0x3F]) << 8 : 0;
-        // (LINK 4, Windows 1 and 2's, knew no such field: what is there is no version, and a module of theirs expects none -- which
-        // keeps the linker from giving its segments a protected-mode privilege level, which Windows 1's loader reads otherwise)
-        if (c.ne.header().linker_version < 5) lines.push_back("option version=0.0");
+        // (LINK 4, Windows 1 and 2's, knew no such field: what is there is no version, and a module of theirs expects none -- and is
+        // for a real-mode loader: no protected-mode privilege level in its segments' flags, which Windows 1's loader reads otherwise)
+        if (c.ne.header().linker_version < 5) lines.push_back("option version=0.0, realmode");
         else if (expected != 0) lines.push_back(std::format("option version={}.{}", expected >> 8, expected & 0xFF));
         if (header.flags & 0x0008) lines.push_back("option protmode");
         if (!(header.flags & 0x0300)) lines.push_back("option noapptype");

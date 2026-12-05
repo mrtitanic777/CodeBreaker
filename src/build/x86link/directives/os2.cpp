@@ -217,6 +217,14 @@ bool ProcEntryOffsets(Link& link) {
     return true;
 }
 
+// CodeBreaker: segments for a real-mode loader (Windows 1 or 2): no protected-mode privilege level in their flags -- Windows 1's loader
+// takes those bits for its own (a demand-loaded segment with them never loads: SOUND.DRV). Asked for, not implied by the version: wlink
+// writes them for `system windows1` as well.
+bool ProcRealMode(Link& link) {
+    link.FmtData.u.os2fam.real_mode = true;
+    return true;
+}
+
 bool ProcNoStdCall(Link& link) {
     link.FmtData.u.pe.no_stdcall = true;
     return true;
@@ -314,6 +322,7 @@ constexpr Entry MainOptions[] = {
     {"SELECTORFixups",      ProcSelectorFixups,         MK_NE},
     {"STUBVERBatim",        ProcStubVerbatim,           MK_NE},
     {"ENTRYOFFsets",        ProcEntryOffsets,           MK_NE},
+    {"REALMODE",            ProcRealMode,               MK_NE},
     {"RESALIGNment",        ProcResAlignment,           MK_NE},
     {"NOSTDCall",           ProcNoStdCall,              MK_PE},
     {"RWReloccheck",        ProcRWRelocCheck,           MK_WIN_NE},

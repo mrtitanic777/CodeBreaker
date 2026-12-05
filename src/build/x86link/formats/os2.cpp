@@ -348,9 +348,9 @@ static void WriteOS2Data(Link& link,  unsigned_32 stub_len, os2_exe_header *exe_
         if( group->totalsize == 0 )
             continue;   // DANGER DANGER DANGER <--!!!
         segrec.info = group->segflags;
-        // CodeBreaker: a module for Windows 1 or 2 (one expecting a Windows before 3.0) has no protected-mode privilege level in its
+        // CodeBreaker: a module for a real-mode loader (OPTION REALMODE: Windows 1 or 2) has no protected-mode privilege level in its
         // segments' flags: Windows 1's loader takes those bits for its own (a demand-loaded segment with them never loads: SOUND.DRV)
-        if( (link.FmtData.type & MK_WIN_NE) && link.FmtData.ver_specified && link.FmtData.major < 3 )
+        if( (link.FmtData.type & MK_WIN_NE) && link.FmtData.u.os2fam.real_mode )
             segrec.info = static_cast<decltype( segrec.info )>( segrec.info & ~SEG_PMODE_DPL_3 );
         // write segment
         segrec.min = __ROUND_UP_SIZE_EVEN( group->totalsize );

@@ -122,6 +122,7 @@ struct fmt_os2fam_data {
     boolbit                 selector_fixups : 1;    // CodeBreaker: see OPTION SELECTORFIXUPS
     boolbit                 stub_verbatim : 1;      // CodeBreaker: see OPTION STUBVERBATIM
     boolbit                 entry_offsets : 1;      // CodeBreaker: see OPTION ENTRYOFFSETS
+    boolbit                 real_mode : 1;          // CodeBreaker: see OPTION REALMODE
 };
 
 // linker specific OS/2 data
