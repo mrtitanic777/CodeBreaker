@@ -1,8 +1,8 @@
 // recompile/x360_real_test.cpp -- the two slow checks that build and run real programs (set CB_SLOW_TESTS=1; each is skipped
 // otherwise, or when a tool or the game is not on this machine):
 //
-//  - the runtime's xex::ReadImage (runtime/src/xex.cpp in the folder of the setting xbox360_runtime, the path XAM's data reads take), built with
-//    clang-cl by its runtime/test,
+//  - the runtime's xex::ReadImage (src/xex.cpp of the runtime, src/xbox360/runtime or the setting xbox360_runtime: the path XAM's data reads
+//    take), built with clang-cl by its test/,
 //    gives the xex engine's basefile of a real XEX at the base its header states, with every resource inside it and the resources the engine lists;
 //  - Xenia's PowerPC instruction tests through XenonRecomp (assembled with the PowerPC binutils, recompiled, built, run): no mismatch;
 //  - the runtime contract (docs/xbox360/runtime.md, 2.6): a small title made here (formats/xex_test_image.hpp), converted by
@@ -24,6 +24,7 @@
 #include "core/testing.hpp"
 #include "core/text.hpp"
 #include "formats/command_test_kit.hpp"
+#include "formats/x360_module_image.hpp"
 #include "formats/xex.hpp"
 #include "formats/xex_test_image.hpp"
 #include "recompile/command.hpp"
@@ -47,13 +48,15 @@ xenon::Config x3r_config(const cb::config::Config& settings, const stdfs::path& 
     return c;
 }
 
-// How the runtime's ReadImage of `path` differs from the xex engine's basefile of it; the problems, none when it agrees.
+// How the runtime's ReadImage of `path`'s module image (written here, as recompile-project writes it) differs from the xex engine's
+// basefile of `path`; the problems, none when it agrees.
 std::vector<std::string> x3r_read_image_problems(const stdfs::path& program, const stdfs::path& path, const stdfs::path& work,
                                                  const cb::formats::xex::Tools& tools) {
     std::vector<std::string> problems;
-    const stdfs::path out = work / "image.bin";
+    const stdfs::path out = work / "image.bin", module_image = work / "module.x3m";
+    cb::formats::x360image::convert(path, module_image);
     cb::process::ProcessSpec read;
-    read.argv = {cb::fs::to_text(program), cb::fs::to_text(path), cb::fs::to_text(out)};
+    read.argv = {cb::fs::to_text(program), cb::fs::to_text(module_image), cb::fs::to_text(out)};
     const cb::process::ProcessResult r = cb::process::run(read);
     if (!r.ok()) return {"ReadImage failed: " + x3r_text(r.err)};
     const std::string printed = x3r_text(r.out);   // (the pieces below are views into it)
@@ -105,9 +108,9 @@ CB_TEST("recompile.x360.the_runtimes_read_image_is_the_xex_engines_basefile", []
         throw cb::testing::Skipped(std::string("needs clang-cl: ") + e.what());
     }
     const stdfs::path build = dir.path() / "build";
-    const stdfs::path source = settings.path("xbox360_runtime").value_or(stdfs::path()) / "runtime" / "test";
+    const stdfs::path source = cb::recompile::x360project::choose_runtime(settings.path("xbox360_runtime"), settings.checkout_root()) / "test";
     if (!stdfs::is_regular_file(source / "CMakeLists.txt")) {
-        throw cb::testing::Skipped("needs the Xbox 360 runtime (the setting xbox360_runtime)");
+        throw cb::testing::Skipped("needs the Xbox 360 runtime's test/ (src/xbox360/runtime or the setting xbox360_runtime)");
     }
     for (const std::vector<std::string>& argv : {
              std::vector<std::string>{"cmake", "-S", cb::fs::to_text(source), "-B", cb::fs::to_text(build), "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release",
@@ -201,10 +204,8 @@ CB_TEST("recompile.x360.a_made_up_title_builds_and_runs_against_the_runtime", []
     (void)cb::testing::opt_in("CB_SLOW_TESTS", "the slow Xbox 360 recompile tests");
     namespace xt = cb::formats::xex_test;
     const cb::config::Config settings = cb::config::Config::load(cb::config::current().main_checkout());
-    const stdfs::path runtime = settings.path("xbox360_runtime").value_or(stdfs::path());
-    if (runtime.empty() || cb::recompile::x360project::runtime_problem(runtime)) {
-        throw cb::testing::Skipped("needs the Xbox 360 runtime (the setting xbox360_runtime)");
-    }
+    const stdfs::path runtime = cb::recompile::x360project::choose_runtime(settings.path("xbox360_runtime"), settings.checkout_root());
+    if (const auto problem = cb::recompile::x360project::runtime_problem(runtime)) throw cb::testing::Skipped(*problem);
     cb::fs::ScopedTempDir dir("cb-x360-made-up-title");
     try {
         xenon::Xenon(x3r_config(settings, dir.path() / "state")).clang_cl();

@@ -8,7 +8,7 @@
 
 CodeBreaker turns an Xbox 360 game into a C++ project. To *run*, that project needs a runtime: the code that stands in for
 the console's kernel, its system software (XAM), its graphics chip, its sound chip, its controllers, its storage and Xbox
-LIVE. Today that runtime lives only in a private folder (`Dashboard\Shared`), so nobody else can build a playable port.
+LIVE. It now ships in CodeBreaker (`src/xbox360/runtime`, 2.1); until 2026-12-04 it lived only in the owner's private folder.
 
 This page plans how everyone can, with no Microsoft material shipped. It has three parts:
 
@@ -130,19 +130,20 @@ environment variables); it may implement the GPU on another API. None of that is
 `src/xbox360/runtime/`, inside the one Xbox 360 home that [the engine page](README.md) (design point 1) already plans:
 
 ```text
-src/xbox360/
-  image/ content/ media/ crypto/    the planned engine parts (step 4 of the engine page)
-  recompile/                         the Xbox 360 facts of the recompiler
-  runtime/                           NEW: the runtime a converted game links
-    x360.cmake                         the contract, version 1
-    kernel/  xam/                      HLE of xboxkrnl and XAM
-    gpu/  audio/  input/               Xenos on D3D12, XMA, controllers
-    storage/                           game:, devices, saves, profiles (STFS through formats)
-    live/                              the LIVE client only (the server stays private)
-    ui/                                xui and guide (assets from the user's system update)
-    tables/                            clean-room facts + the loader for the converter's output
-    tests/
+src/xbox360/runtime/                 the runtime a converted game links (as it is today)
+  x360.cmake                           the contract (version 2): x360_title(), the shared runtime build, the images beside the program
+  runtime_lib/                         the runtime as one static library, built once per register settings and compiler
+  src/                                 kernel/ (xboxkrnl, XAM), gpu/ (Xenos on D3D12), audio/ (XMA), input, memory, modules,
+                                       xex.cpp (the module-image loader), main.cpp (the title host)
+  ppc_shared/                          the indirect-call table every recompiled module shares
+  system/                              xui/ guide/ (the system UI, assets from the user's system update), live/ (the client
+                                       only), stfs/, pads/, transition/
+  tools/                               gen_import_stubs.cmake, gen_ordinal_names.cmake (cmake -P: no Python)
+  test/                                xex_image_test (the module-image reader against the xex engine's basefile)
 ```
+
+Its build output goes to `build/x360-runtime/runtime-<key>` in CodeBreaker's checkout (`X360_BUILD_ROOT`), never into the
+source tree.
 
 **How it fits the layering.** The runtime is not part of `codebreaker.exe`. It is a library built into each game by
 `x360.cmake`, with clang-cl, in the game's own build. So:
@@ -153,8 +154,8 @@ src/xbox360/
 - In `src/CMakeLists.txt` the runtime's sources are not part of any CodeBreaker library. Only its unit tests that need no game
   (kernel objects, the shader translator, the XMA decoder, STFS, XUR) join the
   normal test build, behind the same Clang check.
-- The setting `xbox360_runtime` stays. Its default becomes `src/xbox360/runtime` in the checkout or next to `codebreaker.exe`
-  in a release. Pointing it elsewhere (the owner's private copy, someone else's runtime) keeps working: that is what the contract
+- The setting `xbox360_runtime` stays. Unset, CodeBreaker uses `src/xbox360/runtime` in its checkout
+  (`x360project::choose_runtime`). Pointing it elsewhere (the owner's private copy, someone else's runtime) keeps working: that is what the contract
   is for.
 
 ### 2.2 Built out from the owner's runtime
@@ -212,20 +213,25 @@ Decided by the owner on 2026-12-04: a port is a native Windows program. It has n
 game's or the console's. Every game is recompiled. CodeBreaker reads the game's XEX once, when it converts the game, and writes
 everything the runtime needs from it into the project:
 
-| What the runtime reads from `default.xex` today | Where it comes from in version 2 |
-|---|---|
-| The image (data, resources) decoded from the XEX | The image's data, written into the project at conversion (a generated table, or a binary file beside the program: chosen in phase 4 by build speed). The code is C++ already; code bytes are kept only where a game reads its own code as data |
-| Image base and size, entry point, default stack size, title ID, TLS | Fields of `module_info.cpp` |
-| Import records (library, ordinal, slot, thunk) | A generated import table: the slots are filled before the entry point runs; the thunks are C++ calls already |
-| The export table (modules that export) | A generated table |
-| The copy of the XEX header (loader entry, `XexGetModuleHandle`, `XexGetProcedureAddress`, `XexGetModuleSection`) | A loader entry built from `module_info.cpp` with the fields games read |
-| `.pdata` (exception dispatch) | A generated table |
-| The title's other modules (`HostLoader.dll`, ...) | The same, one set per module |
-| The user's `xam.xex` tables | Clean-room tables (2.4) |
+How it is done: CodeBreaker writes one **module image** (`.x3m`, `src/formats/x360_module_image.hpp`) per module, and the
+runtime only copies it into guest memory (`src/xbox360/runtime/src/xex.cpp`). No XEX parsing, decryption or decompression is
+left in the runtime.
 
-`assets\` then holds the game's own data files and no `default.xex`. This changes the code interface (1.2), so it is contract
-version 2. It lands with the runtime's move (phase 4): the private runtime cannot change before then, so CodeBreaker writes
-version-1 projects until the move.
+| What the runtime read from `default.xex` | Where it comes from in version 2 |
+|---|---|
+| The decoded image (code bytes, data, resources) | The module image's image bytes |
+| Image base and size, entry point, default stack size, title ID, TLS | The module image's header fields |
+| Import records (library, ordinal, slot, thunk) | Merged by (library, ordinal) at conversion and stored in the module image |
+| The export table (modules that export) | Read at conversion, stored in the module image |
+| The XEX header the guest reads in memory (its loader entry's `XexHeaderBase`, `RtlImageXexHeaderField`, `XexGetModuleSection`) | Stored in the module image as data; the runtime copies it into guest memory as before, never parses it |
+| Resources (the SPA, sections) | Stored in the module image |
+| The title's other modules (`HostLoader.dll`, ...) | One module image each: `image/<path>.x3m` |
+| The user's `xam.xex` and `huduiskin.xex` data | Module images the user writes from their own system update (`codebreaker x360-image`), until the clean-room tables (2.4) replace them |
+
+The project's `image/` folder holds `default.x3m` and the other modules' images; `x360.cmake` copies it beside the program,
+which loads `image\default.x3m` and finds the game's files in `assets\` (no XEX there). This changed the code interface (1.2),
+so it is contract version 2: CodeBreaker writes version-2 projects, the runtime in `src/xbox360/runtime` states
+`set(X360_CONTRACT 2)`, and a runtime that states no version (or 1) is refused with a clear message.
 
 The recompiler's *input* stays the game as it comes (its XEX, package or disc). The tests make a small XEX of their own for that
 input, so they need no game and no Microsoft file; no program a user runs ever reads it.
@@ -314,7 +320,7 @@ the SDK's value wins on the user's machine.
 | 1 | This design and the licence audit | The owner's review | — |
 | 2 | Contract version 1 in CodeBreaker: `X360_CONTRACT` checked by the generated `CMakeLists.txt`, the contract test on a synthetic title against the owner's private runtime | The gate; Minecraft and Up build unchanged | Done 2026-12-04: the version check (`x360project::stated_contract`, `runtime_problem`, the generated `CMakeLists.txt`); the made-up title passes against the owner's private runtime; PAC-MAN Championship Edition converts (6,548 functions), builds and runs on it unchanged |
 | 3 | The converter (`codebreaker xbox sdk-import`) and the clean-room tables | Tables equal on the reference SDK 21256; the runtime's hard-coded offsets checked | — |
-| 4 | Clean-up of the owner's runtime (2.2) in its own folder first, then the move into `src/xbox360/runtime`, then contract version 2: no XEX at run time (2.5) | All of 2.6; Minecraft, Up, PAC-MAN frames as before | Decided: the whole runtime, both folders |
+| 4 | Clean-up of the owner's runtime (2.2), the move into `src/xbox360/runtime`, then contract version 2: no XEX at run time (2.5) | All of 2.6; Minecraft, Up, PAC-MAN frames as before | Moved 2026-12-04 (without the old Python LIVE server, its Python tests and the duplicate nlohmann/json; the build's Python scripts ported to CMake); contract version 2 written: CodeBreaker writes module images, the runtime reads only them |
 | 5 | Running with nothing of Microsoft's (2.4) | The synthetic title and one real game with no `xam.xex` and no system update | — |
 | 6 | The gaps (2.3), game by game | Each new game's `--check` with no unimplemented import it calls in its first minutes | — |
 | 7 | The LIVE client in public builds: off unless a server is named; it speaks the protocol of the owner's private server | The live client tests against the private server on the owner's machine | The server never ships |

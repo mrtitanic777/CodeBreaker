@@ -67,6 +67,16 @@ Third-party code compiled into CodeBreaker's programs, each under its own licenc
                                  the Xenia contributors; ppc_tests/xenia/LICENSE)
   - src/recompile/switches.cpp the switch-table scanner of the Xbox 360 ports (by the same author as the
                                ports' runtime)
+  - src/xbox360/runtime        the Xbox 360 runtime of the ports (kernel, XAM, GPU, audio, input, the system UI
+                               and its formats), the owner's and the runtime's co-author's own code. Its authors read
+                               Xenia, Xenia Canary, Nexia360 and rexglue (each BSD-3-Clause) for behaviour and
+                               layouts, and each file names what it followed; Xenia's licence is
+                               src/xbox360/runtime/LICENSE-Xenia.txt. It carries:
+                               - src/audio/wmapro_tables.inc: the WMA Pro codebooks, generated from FFmpeg's
+                                 libavcodec/wmaprodata.h (LGPL-2.1-or-later; src/audio/COPYING.LGPL-2.1). A data
+                                 file of its own: it can be replaced and the runtime rebuilt with it.
+                               - The PIRS package public key and the profile account-file keys, long published
+                                 and carried by Xbox 360 tools for years, kept so packages and profiles open.
   - src/translate/support/pyre.cc
                                error messages and checks that follow CPython's Lib/re/_parser.py (Python Software
                                Foundation License 2; src/translate/support/LICENSE-CPython.txt)

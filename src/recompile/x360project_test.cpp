@@ -48,6 +48,10 @@ struct Fake {
         rc.runtime = "C:/runtime";
         rc.codebreaker = "C:/cb";
         rc.write_basic = [](const stdfs::path& xex, const stdfs::path& out) { fs::write_file(out, fs::read_file(xex)); };
+        rc.write_image = [](const stdfs::path& xex, const stdfs::path& out) {
+            fs::make_dirs(out.parent_path());
+            fs::write_text(out, "IMAGE of " + fs::read_text(xex));
+        };
         rc.write_switch_tables = [](const stdfs::path& file, const stdfs::path&, const std::optional<std::string>& analysed) {
             fs::write_text(file, analysed ? "[analysed]\n" : "[none]\n");
             return Recompiler::SwitchTables{5, analysed ? 2u : 0u};
@@ -135,9 +139,9 @@ CB_TEST("recompile.x360project.scaffold_writes_the_project", [] {
                 "endif()\ninclude(\"${X360_RUNTIME_DIR}/x360.cmake\")\n"
                 "# The runtime contract (docs/xbox360/runtime.md): a runtime states its version in x360.cmake; one that states none is version 1.\n"
                 "if (NOT DEFINED X360_CONTRACT)\n    set(X360_CONTRACT 1)\nendif()\n"
-                "if (NOT X360_CONTRACT EQUAL 1)\n"
+                "if (NOT X360_CONTRACT EQUAL 2)\n"
                 "    message(FATAL_ERROR \"The Xbox 360 runtime at \\\"${X360_RUNTIME_DIR}\\\" follows contract version ${X360_CONTRACT}, and this game "
-                "was converted for version 1. Set xbox360_runtime to a runtime for version 1, or convert the game again with a CodeBreaker that "
+                "was converted for version 2. Set xbox360_runtime to a runtime for version 2, or convert the game again with a CodeBreaker that "
                 "matches the runtime.\")\n"
                 "endif()\n"
                 "x360_title(pac_man_c_e \"${CMAKE_CURRENT_SOURCE_DIR}/src/ppc\" \"${CMAKE_CURRENT_SOURCE_DIR}/src/module_info.cpp\")\n");
@@ -148,10 +152,12 @@ CB_TEST("recompile.x360project.scaffold_writes_the_project", [] {
     CB_CHECK(has(build_bat, "if defined CB_BUILD_JOBS (cmake --build build -j %CB_BUILD_JOBS% || exit /b 1)"));
     CB_CHECK(has(fs::read_text(out / "Play-pac_man_c_e.bat"), "start \"\" \"%~dp0build\\pac_man_c_e.exe\" \"%~dp0assets\"\r\n"));
 
-    // the title folder: its files (a folder too), the program in basic form, never the one the title came with
+    // the title folder: its files (a folder too) and no XEX; the program loads the module image of the basic form
     CB_CHECK_EQ(fs::read_text(out / "assets" / "media" / "a.bin"), "a");
     CB_CHECK_EQ(fs::read_text(out / "assets" / "readme.txt"), "hello");
-    CB_CHECK_EQ(fs::read_text(out / "assets" / "default.xex"), "XEX2 fake");
+    CB_CHECK(!stdfs::exists(out / "assets" / "default.xex"));
+    CB_CHECK(!stdfs::exists(out / "assets" / "DEFAULT.XEX"));
+    CB_CHECK_EQ(fs::read_text(out / "image" / "default.x3m"), "IMAGE of XEX2 fake");
 });
 
 CB_TEST("recompile.x360project.without_the_runtime_the_project_is_written_and_says_what_is_missing", [] {
@@ -167,7 +173,7 @@ CB_TEST("recompile.x360project.without_the_runtime_the_project_is_written_and_sa
     const stdfs::path folder = fake.dir.path() / "runtime";
     const auto missing = cb::recompile::x360project::runtime_problem(folder);
     CB_CHECK(missing && has(*missing, fs::to_text(folder)) && has(*missing, "xbox360_runtime"));
-    fs::write_text(folder / "x360.cmake", "");
+    fs::write_text(folder / "x360.cmake", "set(X360_CONTRACT 2)\n");
     CB_CHECK(!cb::recompile::x360project::runtime_problem(folder));
 });
 
@@ -181,11 +187,11 @@ CB_TEST("recompile.x360project.the_runtime_states_its_contract_version", [] {
 
     Fake fake;
     const stdfs::path folder = fake.dir.path() / "runtime";
-    fs::write_text(folder / "x360.cmake", "set(X360_CONTRACT 1)\n");
-    CB_CHECK(!cb::recompile::x360project::runtime_problem(folder));
     fs::write_text(folder / "x360.cmake", "set(X360_CONTRACT 2)\n");
-    const auto newer = cb::recompile::x360project::runtime_problem(folder);
-    CB_CHECK(newer && has(*newer, "contract version 2") && has(*newer, "for version 1") && has(*newer, fs::to_text(folder)));
+    CB_CHECK(!cb::recompile::x360project::runtime_problem(folder));
+    fs::write_text(folder / "x360.cmake", "# a runtime from before the contract: version 1\n");
+    const auto older = cb::recompile::x360project::runtime_problem(folder);
+    CB_CHECK(older && has(*older, "contract version 1") && has(*older, "for version 2") && has(*older, fs::to_text(folder)));
     fs::write_text(folder / "x360.cmake", "set(X360_CONTRACT ${SOMETHING})\n");
     const auto odd = cb::recompile::x360project::runtime_problem(folder);
     CB_CHECK(odd && has(*odd, "not a version number"));
@@ -226,8 +232,9 @@ CB_TEST("recompile.x360project.the_other_modules_of_a_title_are_translated_and_l
     CB_CHECK(has(title_cpp, "kExtraModules[] = { &g_module_bin_tier0_360_dll, nullptr };"));
     CB_CHECK(has(title_cpp, "    0x82ABCDEF, // __savegprlr_14\n    nullptr,\n    kExtraModules,\n};"));
 
-    // the program the runtime loads is the module in basic form; the others are as they were
-    CB_CHECK_EQ(fs::read_text(out / "assets" / "bin" / "Tier0_360.dll"), "XEX2 program");
+    // the program loads the translated module's image and its XEX leaves the title folder; the others are as they were
+    CB_CHECK(!stdfs::exists(out / "assets" / "bin" / "Tier0_360.dll"));
+    CB_CHECK_EQ(fs::read_text(out / "image" / "bin" / "Tier0_360.dll.x3m"), "IMAGE of XEX2 program");
     CB_CHECK_EQ(fs::read_text(out / "assets" / "bin" / "data.xex"), "XEX2 resources");
     CB_CHECK(has(fs::read_text(out / "reports" / "modules.txt"), "module bin/Tier0_360.dll: 2 functions, 7 switch tables\n"));
     CB_CHECK(has(fs::read_text(out / "reports" / "modules.txt"), "module bin/data.xex: not a PowerPC program"));

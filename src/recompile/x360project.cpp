@@ -278,10 +278,10 @@ void sync_folder(const stdfs::path& src, const stdfs::path& dst) {
 namespace {
 
 // Every module the title ships besides default.xex (an XEX file in its folder, any depth) that is a PowerPC program, translated
-// into recomp/modules/<key>/ with its own configuration and symbol suffix; the module's image in `game` is replaced by its basic
-// form (what the runtime loads). Returns the keys; the module_info of each is written here, the title's by the caller.
-std::vector<std::string> translate_modules(const Recompiler& rc, const stdfs::path& recomp, const stdfs::path& game, const stdfs::path& reports,
-                                           std::string& report) {
+// into recomp/modules/<key>/ with its own configuration and symbol suffix; its module image goes to images/<path>.x3m (what the
+// program loads) and the XEX leaves `game`. Returns the keys; the module_info of each is written here, the title's by the caller.
+std::vector<std::string> translate_modules(const Recompiler& rc, const stdfs::path& recomp, const stdfs::path& game, const stdfs::path& images,
+                                           const stdfs::path& reports, std::string& report) {
     std::vector<std::string> keys;
     if (!rc.has_native_code) return keys;
     std::vector<stdfs::path> files;
@@ -311,7 +311,8 @@ std::vector<std::string> translate_modules(const Recompiler& rc, const stdfs::pa
             const Translated t = translate(rc, basic, work, key, "_" + key, reports / ("recompile." + key + ".log"));
             fs::write_text(work / "module_info.cpp",
                            module_info_source(rc.savegprlr_14_address(basic), fs::to_text(file.filename()), "g_module_" + key, "_" + key, relative, {}));
-            copy_keeping_time(basic, file);
+            rc.write_image(basic, images / (relative + ".x3m"));
+            stdfs::remove(file);
             keys.push_back(key);
             report += std::format("module {}: {} functions, {} switch tables\n", relative, t.functions, t.switches);
         } catch (const Error& e) {
@@ -340,7 +341,7 @@ ScaffoldInfo scaffold(const Recompiler& rc, const stdfs::path& xex_path, const s
     fs::write_text(out_dir / ("Build-" + name + ".bat"), build_script(name, rc.visual_studio));
     fs::write_text(out_dir / ("Play-" + name + ".bat"), play_script(name));
 
-    // the title folder: its files, and default.xex in basic form
+    // the title folder: its files, without its XEX (the program reads the module images in image/)
     if (title_files) {
         for (const auto& entry : stdfs::directory_iterator(*title_files)) {
             if (text::iequals(fs::to_text(entry.path().filename()), "default.xex")) continue;
@@ -349,11 +350,15 @@ ScaffoldInfo scaffold(const Recompiler& rc, const stdfs::path& xex_path, const s
             else copy_keeping_time(entry.path(), target);
         }
     }
-    copy_keeping_time(basic, game / "default.xex");
+    const stdfs::path images = out_dir / "image";
+    std::error_code ec;
+    stdfs::remove_all(images, ec);   // no stale module image is left
+    stdfs::remove(game / "default.xex", ec);   // (a project converted for contract version 1 had it)
+    rc.write_image(basic, images / "default.x3m");
 
     // the other modules the title ships (HostLoader.dll, tier0_360.dll, ...): each one translated, linked and named
     std::string report;
-    const std::vector<std::string> extras = translate_modules(rc, recomp, game, reports, report);
+    const std::vector<std::string> extras = translate_modules(rc, recomp, game, images, reports, report);
     if (!report.empty()) fs::write_text(reports / "modules.txt", report);
     fs::write_text(recomp / "module_info.cpp", module_info_source(rc.savegprlr_14_address(basic), "default.xex", "g_titleModule", "", "", extras));
     return {name, out_dir, main.functions, main.switches, main.unimplemented, extras.size()};
@@ -381,8 +386,14 @@ std::optional<int> stated_contract(std::string_view x360_cmake) {
     return 1;
 }
 
+stdfs::path choose_runtime(const std::optional<stdfs::path>& setting, const stdfs::path& checkout) {
+    if (setting && !setting->empty()) return *setting;
+    return checkout / "src" / "xbox360" / "runtime";
+}
+
 std::optional<std::string> runtime_problem(const stdfs::path& runtime) {
-    constexpr std::string_view kFix = "Set xbox360_runtime in CodeBreaker's settings to the folder with x360.cmake, then run this command again.";
+    constexpr std::string_view kFix = "Set xbox360_runtime in CodeBreaker's settings to the folder with x360.cmake (or leave it unset for "
+                                      "CodeBreaker's own, src/xbox360/runtime), then run this command again.";
     if (runtime.empty()) return std::format("The game was converted, but building it needs the Xbox 360 runtime, which is not set. {}", kFix);
     std::error_code ec;
     const stdfs::path cmake = runtime / "x360.cmake";

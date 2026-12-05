@@ -64,6 +64,7 @@
     {"xex-imports", "xex-imports <module.xex>", "its imports: library, ordinal, name, function or variable, slot, thunk"},
     {"xbox-disc", "xbox-disc files|read|unpack <image> ...", "an Xbox 360 disc image's files: listed, one read, all unpacked"},
     {"xex-basic", "xex-basic <file.xex> <out.xex>", "the unencrypted, basic-compressed form XenonRecomp reads"},
+    {"x360-image", "x360-image <file.xex> <out.x3m>", "the module image (.x3m) an Xbox 360 port loads in place of the XEX; a system module's, for the data the runtime reads"},
     {"xenon-config", "xenon-config <basic.xex> <out.toml>", "a module's XenonRecomp configuration (--out-dir, --switch-tables, --file-path)"},
     {"switch-tables", "switch-tables <basic.xex> <out.toml>", "its switch tables (with XenonAnalyse's)"},
     {"corpus-executables", "corpus-executables", "every corpus executable: its format, a tab, its path"},

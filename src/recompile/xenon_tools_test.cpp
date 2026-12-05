@@ -129,7 +129,7 @@ CB_TEST("recompile.xenon_tools.bad_arguments_and_missing_files_are_errors", [] {
     CB_CHECK_THROWS_AS(Error, (void)run_one(xt::switch_tables_command(s.environment), {w + "/nothing.xex", w + "/o.toml"}));
     CB_CHECK_THROWS_AS(Error, (void)run_one(xt::xex_basic_command(s.environment), {w + "/nothing.xex", w + "/o.xex"}));
     CB_CHECK(!stdfs::exists(s.dir.path() / "o.toml"));
-    CB_CHECK_EQ(xt::commands(s.environment).size(), std::size_t{3});
+    CB_CHECK_EQ(xt::commands(s.environment).size(), std::size_t{4});
 });
 
 }  // namespace xenon_tools_test

@@ -56,6 +56,8 @@ struct Recompiler {
 
     // `xex` as an unencrypted XEX with basic compression, the form XenonRecomp reads.
     std::function<void(const std::filesystem::path& xex, const std::filesystem::path& out)> write_basic;
+    // The module image (.x3m, formats/x360_module_image.hpp) of `xex`: what the program loads instead of the XEX.
+    std::function<void(const std::filesystem::path& xex, const std::filesystem::path& out)> write_image;
     struct SwitchTables {
         std::size_t found = 0;              // the tables the finder located by itself
         std::size_t added = 0;              // those XenonAnalyse's output added
@@ -108,7 +110,7 @@ ScaffoldInfo scaffold(const Recompiler& recompiler, const std::filesystem::path&
 // The version of the runtime contract (docs/xbox360/runtime.md, "The runtime contract") the projects written here are for. A
 // runtime's x360.cmake states its own with `set(X360_CONTRACT <n>)`; one that states none was written before the contract and is
 // version 1.
-inline constexpr int kRuntimeContract = 1;
+inline constexpr int kRuntimeContract = 2;   // 2: the program reads no XEX, only the module images written here (2.5)
 
 // The contract version the text of a runtime's x360.cmake states: 1 when it states none, nullopt when its value is not a number.
 std::optional<int> stated_contract(std::string_view x360_cmake);
@@ -116,6 +118,10 @@ std::optional<int> stated_contract(std::string_view x360_cmake);
 // Why a project cannot be built with the runtime in `runtime`: it is not set, the folder has no x360.cmake, or its x360.cmake
 // states another contract version. Empty when it can be.
 std::optional<std::string> runtime_problem(const std::filesystem::path& runtime);
+
+// The runtime a project builds against: the setting xbox360_runtime when it is set, else the runtime in CodeBreaker's own tree
+// (src/xbox360/runtime under `checkout`).
+std::filesystem::path choose_runtime(const std::optional<std::filesystem::path>& setting, const std::filesystem::path& checkout);
 
 struct BuildResult {
     bool ok = false;

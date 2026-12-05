@@ -6,6 +6,7 @@
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/process.hpp"
+#include "formats/x360_module_image.hpp"
 #include "formats/xex.hpp"
 #include "recompile/disassemble.hpp"
 #include "recompile/xenon.hpp"
@@ -46,6 +47,18 @@ cli::Command xex_basic_command(const Environment& environment) {
             const stdfs::path out = fs::from_text(args.required("out"));
             if (out.has_parent_path()) fs::make_dirs(out.parent_path());
             formats::xex::write_basic(tools_of(environment.config), fs::from_text(args.required("xex")), out);
+            return 0;
+        },
+        {}, "Xbox 360", ""};
+}
+
+cli::Command x360_image_command(const Environment&) {
+    return cli::Command{
+        "x360-image",
+        "the module image (.x3m) of an .xex: what a port loads instead of the XEX (a system module's, for its data)",
+        {cli::Positional{"xex", "the .xex"}, cli::Positional{"out", "the .x3m to write"}},
+        [](const cli::Args& args) {
+            formats::x360image::convert(fs::from_text(args.required("xex")), fs::from_text(args.required("out")));
             return 0;
         },
         {}, "Xbox 360", ""};
@@ -110,7 +123,7 @@ cli::Command switch_tables_command(const Environment& environment) {
 }
 
 std::vector<cli::Command> commands(const Environment& environment) {
-    return {xex_basic_command(environment), xenon_config_command(environment), switch_tables_command(environment)};
+    return {xex_basic_command(environment), x360_image_command(environment), xenon_config_command(environment), switch_tables_command(environment)};
 }
 
 }  // namespace cb::recompile::xenon_tools

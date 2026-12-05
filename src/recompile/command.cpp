@@ -16,6 +16,7 @@
 #include "core/parallel.hpp"
 #include "core/text.hpp"
 #include "decompile/vmx128.hpp"
+#include "formats/x360_module_image.hpp"
 #include "formats/xex.hpp"
 #include "formats/xex_imports.hpp"
 #include "recompile/disassemble.hpp"
@@ -86,11 +87,12 @@ x360project::Recompiler make_recompiler(const Environment& environment, xenon::X
         r.visual_studio = tool.visual_studio();
     } catch (const ToolError&) {   // the Build script names it; a title can still be recompiled without
     }
-    r.runtime = config.path("xbox360_runtime").value_or(stdfs::path());
+    r.runtime = x360project::choose_runtime(config.path("xbox360_runtime"), config.checkout_root());
     r.codebreaker = config.checkout_root();
     r.write_basic = [&environment](const stdfs::path& xex, const stdfs::path& out) {
         formats::xex::write_basic(xex_tools(environment.config), xex, out);
     };
+    r.write_image = [](const stdfs::path& xex, const stdfs::path& out) { formats::x360image::convert(xex, out); };
     r.write_switch_tables = [&environment](const stdfs::path& file, const stdfs::path& basic, const std::optional<std::string>& analysed) {
         const pi::Image image = read_image(basic, environment);
         const rcfg::WrittenTables written = rcfg::write_switch_tables(file, code_image(image), analysed);
