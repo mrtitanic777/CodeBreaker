@@ -8,6 +8,7 @@
 
 #include "app/convert.hpp"
 #include "base/config.hpp"
+#include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/log.hpp"
@@ -91,7 +92,7 @@ int run_command(std::span<const std::string> args) {
     Request request;
     request.converted_root = converted_root();
     std::string to = "original";
-    bool list_languages = false;
+    bool list_languages = false, help = false;
     for (std::size_t i = 0; i < args.size(); ++i) {
         if (args[i] == "--out" && i + 1 < args.size()) {
             request.out_dir = fs::from_text(args[++i]);
@@ -99,14 +100,16 @@ int run_command(std::span<const std::string> args) {
             to = args[++i];
         } else if (args[i] == "--languages") {
             list_languages = true;
+        } else if (args[i] == "--help" || args[i] == "-h") {
+            help = true;
         } else if (request.input.empty() && !args[i].starts_with("--")) {
             request.input = fs::from_text(args[i]);
         } else {
             out_text(kCvUsage);
-            return 2;
+            return kExitUsage;
         }
     }
-    if (request.input.empty()) {
+    if (request.input.empty() || help) {   // (--help says it on stdout and succeeds; a missing FILE is a mistake in the command)
         out_text(
             "usage: codebreaker convert FILE [--to LANG] [--out DIR] [--languages]\n\n"
             "Turn one file back into source code, as the CodeBreaker window does. The stages the file passes through and the share of the\n"
@@ -117,11 +120,11 @@ int run_command(std::span<const std::string> args) {
             "file's own source and is for programs). The translator is asked which languages it can write for FILE; the translation is built and\n"
             "run beside the original, and the run is done only when both do the same (otherwise it fails and nothing is kept). --languages\n"
             "lists the languages the translator can write for FILE, with the reason for each it cannot, and converts nothing.\n");
-        return 2;
+        return help ? kExitOk : kExitUsage;
     }
     if (list_languages) {   // what the translator can write for this file, asked of the translator (nothing is converted)
         out_text("The languages for " + fs::to_text(request.input.filename()) + ":\n" + cv_choices(request.input));
-        return 0;
+        return kExitOk;
     }
     {
         // a language the translator has never heard of is a mistake in the command: list the choices
@@ -129,7 +132,7 @@ int run_command(std::span<const std::string> args) {
         if (translate::capability::find_target(list, to) == nullptr) {
             out_text("convert: unknown language \"" + to + "\". The choices for this file:\n" + cv_choices(request.input));
             out_text(kCvUsage);
-            return 2;
+            return kExitUsage;
         }
         to = translate::capability::find_target(list, to)->id;
     }
@@ -152,16 +155,16 @@ int run_command(std::span<const std::string> args) {
             out("100%  Done\n{} files written to {}\n", done.files, fs::to_text(done.output));
             if (!done.language.empty()) out("Language: {}\n", done.language);
             if (!done.checked.empty()) out("Checked: {}\n", done.checked);
-            return 0;
+            return kExitOk;
         case State::Unsupported:
             out("Unsupported: {}\n", done.message);
-            return 3;
+            return kExitNotFound;
         case State::Cancelled:
             out("Cancelled\n");
             return 130;
         default:
             out("Failed: {}\n", done.message);
-            return 1;
+            return kExitFailed;
     }
 }
 

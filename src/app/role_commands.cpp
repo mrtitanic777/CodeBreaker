@@ -147,13 +147,18 @@ int list_processors() {
         s += std::format("  {:<9} {}{}\n            also: {}; syntax: {}\n", p.name, p.summary, p.assemble ? "" : " (read only)", aka, p.syntax);
     }
     out_text(s);
-    return 0;
+    return kExitOk;
 }
 
 int disassemble(const base::Corpus& corpus, std::span<const std::string> args) {
     const Words w = take(args, {"--cpu", "--at", "--count", "--offset", "--base", "--length", "--out", "-o"}, {"--list", "--help", "--sleigh", "--source"});
     if (w.flags.contains("--list")) return list_processors();
-    if (w.rest.size() != 1 || w.flags.contains("--help")) throw UsageError("disassemble FILE [--at ADDR] [--count N] | disassemble FILE --cpu NAME [--offset N] [--length N] [--base ADDR] [--count N] [--out FILE] | disassemble --list");
+    constexpr const char* usage = "disassemble FILE [--at ADDR] [--count N] | disassemble FILE --cpu NAME [--offset N] [--length N] [--base ADDR] [--count N] [--out FILE] | disassemble --list";
+    if (w.flags.contains("--help")) {   // (said on stdout, and a success, as every command's --help is)
+        out_text(std::string(usage) + "\n");
+        return kExitOk;
+    }
+    if (w.rest.size() != 1) throw UsageError(usage);
     const stdfs::path file = w.rest[0];
     if (!stdfs::is_regular_file(file)) throw NotFoundError(file, 0);
     const std::size_t count = value(w, "--count") ? static_cast<std::size_t>(number("--count", *value(w, "--count"))) : 0;
@@ -184,7 +189,7 @@ int disassemble(const base::Corpus& corpus, std::span<const std::string> args) {
         const std::string body = answer.value("listing", "") + "\n";
         if (out) fs::write_text(*out, head + body);
         else out_text(head + body);
-        return 0;
+        return kExitOk;
     }
     // a console's ROM: the processor its lane runs on
     if (!cpu) {
@@ -205,7 +210,7 @@ int disassemble(const base::Corpus& corpus, std::span<const std::string> args) {
         const std::string text = px::source_described(*cpu, ByteView(data).subspan(off, len), b0);
         if (out) fs::write_text(*out, text);
         else out_text(text);
-        return 0;
+        return kExitOk;
     }
     const std::size_t offset = value(w, "--offset") ? static_cast<std::size_t>(number("--offset", *value(w, "--offset"))) : dos_offset;
     if (offset > data.size()) throw UsageError(std::format("--offset {} is past the end of the file ({} bytes)", offset, data.size()));
@@ -218,16 +223,21 @@ int disassemble(const base::Corpus& corpus, std::span<const std::string> args) {
         if (at < base || at - base > length) throw UsageError(std::format("--at {:X} is not in the bytes read ({:X}..{:X})", at, base, base + length));
         const std::size_t skip = static_cast<std::size_t>(at - base);
         print_lines(read(*cpu, ByteView(data).subspan(offset + skip, length - skip), at), out);
-        return 0;
+        return kExitOk;
     }
     print_lines(read(*cpu, ByteView(data).subspan(offset, length), base), out);
-    return 0;
+    return kExitOk;
 }
 
 int assemble(std::span<const std::string> args) {
     const Words w = take(args, {"--cpu", "--out", "-o"}, {"--list", "--help", "--sleigh"});
     if (w.flags.contains("--list")) return list_processors();
-    if (w.rest.size() != 1 || w.flags.contains("--help")) throw UsageError("assemble SOURCE --cpu NAME [-o OUT]   (assemble --list: the processors; x86 NASM is the default for .asm/.nasm)");
+    constexpr const char* usage = "assemble SOURCE --cpu NAME [-o OUT]   (assemble --list: the processors; x86 NASM is the default for .asm/.nasm)";
+    if (w.flags.contains("--help")) {
+        out_text(std::string(usage) + "\n");
+        return kExitOk;
+    }
+    if (w.rest.size() != 1) throw UsageError(usage);
     const stdfs::path src = w.rest[0];
     if (!stdfs::is_regular_file(src)) throw NotFoundError(src, 0);
     std::string cpu_name;
@@ -248,7 +258,7 @@ int assemble(std::span<const std::string> args) {
     if (auto o = value(w, "--out", "-o")) out = *o;
     fs::write_file(out, image.data);
     out_text(std::format("{}: {} bytes ({}{})\n", fs::to_text(out), image.data.size(), cpu.name, image.base ? std::format(", from {:X}", image.base) : std::string()));
-    return 0;
+    return kExitOk;
 }
 
 // What OpenWatcom's compilers and linker read from the environment (WATCOM, INCLUDE, WLINK_LNK, LIB), for `target`, over the
@@ -267,8 +277,12 @@ std::map<std::string, std::string> watcom_environment(toolchain::watcom::Target 
 
 int compile(std::span<const std::string> args) {
     const Words w = take(args, {"--target"}, {"--help"});
-    if (w.rest.empty() || w.flags.contains("--help"))
-        throw UsageError("compile SOURCE.c [--target i86|i386] [compiler arguments, as wcc's]   (C, compiled in this program by OpenWatcom's wcc / wcc386)");
+    constexpr const char* usage = "compile SOURCE.c [--target i86|i386] [compiler arguments, as wcc's]   (C, compiled in this program by OpenWatcom's wcc / wcc386)";
+    if (w.flags.contains("--help")) {
+        out_text(std::string(usage) + "\n");
+        return kExitOk;
+    }
+    if (w.rest.empty()) throw UsageError(usage);
     const std::string target = text::lower(value(w, "--target").value_or("i386"));
     build::x86cc::Target t;
     if (target == "i86" || target == "x86-16" || target == "16") t = build::x86cc::Target::i86;
@@ -378,7 +392,7 @@ int decompile_console(const stdfs::path& file, std::string_view lane, const px::
     if (out) fs::write_text(*out, text);
     else out_text(text);
     err_text(std::format("{}: {} functions found, {} decompiled\n", fs::to_text(file.filename()), functions.size(), run.order.size()));
-    return 0;
+    return kExitOk;
 }
 
 }  // namespace

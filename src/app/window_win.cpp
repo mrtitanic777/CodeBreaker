@@ -59,6 +59,7 @@
 #include "app/window_shell_win.hpp"
 #include "base/config.hpp"
 #include "base/corpus.hpp"
+#include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/process.hpp"
@@ -66,6 +67,9 @@
 #include "core/text.hpp"
 
 namespace cb::app::window {
+
+// The window (or the picture of it) could not be made on this computer: the same number a mistake in the command line gets.
+constexpr int kWwExitCannotStart = kExitUsage;
 
 namespace {
 
@@ -789,7 +793,7 @@ bool WwApp::create_window() {
 }
 
 int WwApp::run() {
-    if (FAILED(OleInitialize(nullptr))) return 2;
+    if (FAILED(OleInitialize(nullptr))) return kWwExitCannotStart;
     set_app_identity();   // (this process is "CodeBreaker" to the taskbar and the notification centre)
     taskbar_message_ = RegisterWindowMessageW(L"TaskbarButtonCreated");
     recent_ = recent::load(recent::store_file(convert::settings_file()));
@@ -797,14 +801,14 @@ int WwApp::run() {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);   // (the manifest says it too; this covers a copy without it)
     if (!painter_.ok()) {
         err_text("codebreaker: Direct2D is not available\n");
-        return 2;
+        return kWwExitCannotStart;
     }
     theme_ = settings::remembered_theme();
     model_.developer_tools = settings::remembered_developer_tools();
     model_.platforms = convert::platform_summary();
     model_.drop_hint = convert::drop_hint();
     set_language_list(convert::targets_for({}));
-    if (!create_window()) return 2;
+    if (!create_window()) return kWwExitCannotStart;
     refresh_recent();
     SetTimer(hwnd_, kWwMinuteTimer, kWwMinuteMs, nullptr);
     SetTimer(hwnd_, kWwScoresTimer, kWwScoresMs, nullptr);
@@ -4353,21 +4357,21 @@ bool ww_save_png(IWICImagingFactory* wic, IWICBitmap* bitmap, UINT width, UINT h
 }
 
 int ww_screenshot(const WwShot& shot) {
-    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 2;
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return kWwExitCannotStart;
     Painter painter;
     if (!painter.ok()) {
         err_text("codebreaker: Direct2D is not available\n");
-        return 2;
+        return kWwExitCannotStart;
     }
     ComPtr<IWICImagingFactory> wic;
-    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(wic.put())))) return 2;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(wic.put())))) return kWwExitCannotStart;
     const bool dark = shot.theme.empty() ? ww_system_dark() : shot.theme == "dark";
     const UINT px_w = static_cast<UINT>(shot.width * shot.scale), px_h = static_cast<UINT>(shot.height * shot.scale);
     ComPtr<IWICBitmap> bitmap;
-    if (FAILED(wic->CreateBitmap(px_w, px_h, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, bitmap.put()))) return 2;
+    if (FAILED(wic->CreateBitmap(px_w, px_h, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, bitmap.put()))) return kWwExitCannotStart;
     ComPtr<ID2D1RenderTarget> target;
     D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-    if (FAILED(painter.d2d()->CreateWicBitmapRenderTarget(bitmap.get(), props, target.put()))) return 2;
+    if (FAILED(painter.d2d()->CreateWicBitmapRenderTarget(bitmap.get(), props, target.put()))) return kWwExitCannotStart;
     target->SetDpi(96.0f * shot.scale, 96.0f * shot.scale);
     const Model model = ww_model_for(shot.state, dark, shot.board_root, shot.board_focus, shot.board_width);
     const Layout layout = compute_layout(model.view, shot.width, shot.height, kRailWidth, extras_for(model, model.view));
@@ -4377,13 +4381,13 @@ int ww_screenshot(const WwShot& shot) {
     look.rounded_corners = true;
     target->BeginDraw();
     painter.paint(target.get(), model, layout, look);
-    if (FAILED(target->EndDraw())) return 2;
+    if (FAILED(target->EndDraw())) return kWwExitCannotStart;
     if (!ww_save_png(wic.get(), bitmap.get(), px_w, px_h, widen(shot.path))) {
         err_text(std::string("codebreaker: cannot write ") + shot.path + "\n");
-        return 1;
+        return kExitFailed;
     }
     out("{}\n", shot.path);
-    return 0;
+    return kExitOk;
 }
 
 // `app --board-scan IMAGE [--board-out FOLDER]`: the board with no window (what the window's worker does): extracted or reloaded, with the real counts printed.
@@ -4496,10 +4500,10 @@ int ww_board_scan(const stdfs::path& image, const std::string& out_folder) {
                 }
             }
         }
-        return 0;
+        return kExitOk;
     } catch (const std::exception& e) {
         err_text(std::string("codebreaker app --board-scan: ") + e.what() + "\n");
-        return 1;
+        return kExitFailed;
     }
 }
 
@@ -4521,7 +4525,7 @@ int ww_board_convert_one(const std::string& file, const std::string& board_folde
     std::replace_if(message.begin(), message.end(), [](char c) { return c == '\t' || c == '\r' || c == '\n'; }, ' ');
     const char* const state = outcome.state == convert::State::Done ? "done" : outcome.state == convert::State::Unsupported ? "refused" : "failed";
     out("\nBOARDRESULT\t{}\t{}\t{}\t{}\n", state, outcome.files, fs::to_text(outcome.output), message);
-    return 0;
+    return kExitOk;
 }
 
 // `app --board-batch N --board-out BOARD [--board-jobs J]`: convert the next N binaries, what really ran first, J at a time, each in its own process, keeping each real result as it ends.
@@ -4532,12 +4536,12 @@ int ww_board_batch(std::size_t count, const std::string& board_folder, std::size
         std::optional<board::Board> b = board::load(fs::from_text(board_folder));
         if (!b) {
             err_text("codebreaker app --board-batch: no board there\n");
-            return 1;
+            return kExitFailed;
         }
         const std::optional<board::Index> index = board::load_index(*b);
         if (!index) {
             err_text("codebreaker app --board-batch: the board has no index\n");
-            return 1;
+            return kExitFailed;
         }
         const std::optional<board::Signals> signals = board::load_signals(*b);
         const std::optional<board::Measured> measured = board::load_measured(b->root);
@@ -4640,10 +4644,10 @@ int ww_board_batch(std::size_t count, const std::string& board_folder, std::size
         for (std::size_t i = 0; i < std::clamp<std::size_t>(jobs, 1, 16); ++i) workers.emplace_back(worker);
         for (std::thread& t : workers) t.join();
         out("converted {}  cannot convert {}  failed {}  of {} (with {} more waiting)\n", done, refused, failed, total, order.size() - total);
-        return 0;
+        return kExitOk;
     } catch (const std::exception& e) {
         err_text(std::string("codebreaker app --board-batch: ") + e.what() + "\n");
-        return 1;
+        return kExitFailed;
     }
 }
 
@@ -4652,7 +4656,7 @@ int ww_board_trace(const std::string& trace, const std::string& disk, const std:
     try {
         if (board_folder.empty() || disk.empty()) {
             err_text("codebreaker app --board-trace: needs --board-trace-disk and --board-out\n");
-            return 2;
+            return kExitUsage;
         }
         const stdfs::path root = fs::from_text(board_folder), source = fs::from_text(disk);
         stdfs::path installed = source;
@@ -4667,7 +4671,7 @@ int ww_board_trace(const std::string& trace, const std::string& disk, const std:
         const std::optional<board::Measured> m = board::read_trace(fs::read_text(fs::from_text(trace)), images);
         if (!m) {
             err_text("codebreaker app --board-trace: that is not a calltrace file with a clock\n");
-            return 1;
+            return kExitFailed;
         }
         board::save_measured(root, *m);
         out("{} installed PE images; {:.1f} s of guest time; {} indirect transfers\n", images.size(), m->seconds, board::count_words(m->transfers));
@@ -4688,10 +4692,10 @@ int ww_board_trace(const std::string& trace, const std::string& disk, const std:
                 for (std::size_t k = 0; k < p.kind_scale.size(); ++k) out("  model scale, {}: {:.4f}\n", kKinds[k], p.kind_scale[k]);
             }
         }
-        return 0;
+        return kExitOk;
     } catch (const std::exception& e) {
         err_text(std::string("codebreaker app --board-trace: ") + e.what() + "\n");
-        return 1;
+        return kExitFailed;
     }
 }
 
@@ -4715,6 +4719,9 @@ bool ww_start_detached_copy(const std::string& file, const std::string& board) {
 
 bool available() { return true; }
 
+// What `codebreaker app` says for --help (on stdout, exit 0) and for a mistake in its command line (on stderr, exit 2).
+constexpr const char* kWwAppUsage = "usage: codebreaker app [FILE] [--screenshot OUT.png [--state welcome|idle|working|done|unsupported|failed|language|translating|tools|settings|advanced|recent|batch|preview|dragout|functions|check|compare|palette|board|board-expanded|board-flow|board-trace|board-library|board-library-hover|board-library-function|board-filter|board-inspect|board-hover|board-orphans|board-history|board-leaders|board-leaders-compare|board-leaders-bytes|board-leaders-search|board-compare|board-c-identical|board-c-near|board-c-nocompile|board-c-unscored|board-deck|board-empty|board-scanning] [--board FOLDER] [--theme light|dark] [--size WxH] [--scale N]] [--board IMAGE] [--board-scan IMAGE [--board-out FOLDER]] [--board-trace TRACE --board-trace-disk IMAGE --board-out FOLDER]\n";
+
 int run(std::span<const std::string> args, bool no_command_given) {
     (void)no_command_given;
     WwShot shot;
@@ -4735,7 +4742,7 @@ int run(std::span<const std::string> args, bool no_command_given) {
             const std::size_t x = v.find('x');
             if (x == std::string::npos) {
                 err_text("codebreaker app: --size takes WIDTHxHEIGHT\n");
-                return 2;
+                return kExitUsage;
             }
             shot.width = static_cast<float>(std::atoi(v.substr(0, x).c_str()));
             shot.height = static_cast<float>(std::atoi(v.substr(x + 1).c_str()));
@@ -4764,11 +4771,14 @@ int run(std::span<const std::string> args, bool no_command_given) {
             board_trace_disk = value();
         } else if (a == "--in-process") {
             in_process = true;
+        } else if (a == "--help" || a == "-h") {
+            out_text(kWwAppUsage);
+            return kExitOk;
         } else if (!a.starts_with("--") && open_file.empty()) {
             open_file = a;
         } else {
-            err_text("usage: codebreaker app [FILE] [--screenshot OUT.png [--state welcome|idle|working|done|unsupported|failed|language|translating|tools|settings|advanced|recent|batch|preview|dragout|functions|check|compare|palette|board|board-expanded|board-flow|board-trace|board-library|board-library-hover|board-library-function|board-filter|board-inspect|board-hover|board-orphans|board-history|board-leaders|board-leaders-compare|board-leaders-bytes|board-leaders-search|board-compare|board-c-identical|board-c-near|board-c-nocompile|board-c-unscored|board-deck|board-empty|board-scanning] [--board FOLDER] [--theme light|dark] [--size WxH] [--scale N]] [--board IMAGE] [--board-scan IMAGE [--board-out FOLDER]] [--board-trace TRACE --board-trace-disk IMAGE --board-out FOLDER]\n");
-            return 2;
+            err_text(kWwAppUsage);
+            return kExitUsage;
         }
     }
     if (!board_one.empty()) return ww_board_convert_one(board_one, board_out);
@@ -4778,7 +4788,7 @@ int run(std::span<const std::string> args, bool no_command_given) {
     if (screenshot) {
         if (shot.path.empty() || shot.width < 200 || shot.height < 200 || shot.scale < 0.5f || shot.scale > 4.0f) {
             err_text("codebreaker app: --screenshot needs a file name; --size at least 200x200; --scale between 0.5 and 4\n");
-            return 2;
+            return kExitUsage;
         }
         return ww_screenshot(shot);
     }
@@ -4788,7 +4798,7 @@ int run(std::span<const std::string> args, bool no_command_given) {
         DWORD ids[4] = {};
         const DWORD attached = GetConsoleProcessList(ids, static_cast<DWORD>(std::size(ids)));
         if (attached >= 2) {
-            if (ww_start_detached_copy(open_file, open_board_image)) return 0;
+            if (ww_start_detached_copy(open_file, open_board_image)) return kExitOk;
         } else if (attached == 1) {
             ShowWindow(GetConsoleWindow(), SW_HIDE);
             FreeConsole();

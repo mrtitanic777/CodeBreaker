@@ -32,7 +32,7 @@
 #include "build/x86asm/command.hpp"
 #include "exact/emu/dos_run_command.hpp"
 #include "build/period16.hpp"
-#include "build/xex_edit.hpp"
+#include "source/xex_edit.hpp"
 #include "core/json.hpp"
 #include "formats/fonts.hpp"
 #include "formats/gfx.hpp"
@@ -63,6 +63,7 @@
 #include "invert/production.hpp"
 #include "java/tools.hpp"
 #include "recompile/command.hpp"
+#include "recompile/sdk_import.hpp"
 #include "recompile/xenon_tools.hpp"
 #include "engine/source_commands.hpp"
 #include "source/dos_writer.hpp"
@@ -162,7 +163,12 @@ int unpack_command(std::span<const std::string> argv) {
     std::vector<std::string> args(argv.begin(), argv.end());
     const bool list = !args.empty() && args[0] == "list";
     if (!args.empty() && (args[0] == "list" || args[0] == "extract")) args.erase(args.begin());
-    if (args.empty() || args.size() > 2) throw UsageError("usage: unpack list FILE | unpack [extract] FILE [OUT]");
+    constexpr const char* usage = "usage: unpack list FILE | unpack [extract] FILE [OUT]";
+    if (args.size() == 1 && (args[0] == "--help" || args[0] == "-h")) {   // (said on stdout, and a success, as every command's --help is)
+        out("{}\n", usage);
+        return kExitOk;
+    }
+    if (args.empty() || args.size() > 2) throw UsageError(usage);
     const std::filesystem::path input = fs::from_text(args[0]);
     const Bytes file = fs::read_file(input);
     if (list) {
@@ -171,7 +177,7 @@ int unpack_command(std::span<const std::string> argv) {
         out("{}: packed by UPX (header version {}, format {}), method {}, level {}, filter {:#04x} (cto {:#04x})\n", fs::to_text(input.filename()),
             h->version, h->format, h->method, h->level, h->filter, h->filter_cto);
         out("  {} bytes packed, {} unpacked; the original file was {} bytes\n", h->c_len, h->u_len, h->u_file_size);
-        return 0;
+        return kExitOk;
     }
     if (!upx::find_pack_header(file))   // (a program its packer did not pack: nothing in it to take out)
         throw FormatError("upx", 0, fs::to_text(input.filename()) + " is not packed (no UPX pack header): there is nothing to unpack; `inspect` describes it");
@@ -184,11 +190,15 @@ int unpack_command(std::span<const std::string> argv) {
     out("{}: unpacked, {} bytes{}: {}\n", fs::to_text(input.filename()), u.file.size(),
         u.file.size() > program ? std::format(" (the program {}, then the {} bytes of data after it, as they were)", program, u.file.size() - program) : "",
         fs::to_text(written));
-    return 0;
+    return kExitOk;
 }
 
 int cab_command(std::span<const std::string> argv) {
     namespace cab = formats::cab;
+    if (argv.size() == 1 && (argv[0] == "--help" || argv[0] == "-h")) {
+        out_text(kCabUsage);
+        return kExitOk;
+    }
     const bool store = std::find(argv.begin(), argv.end(), "--store") != argv.end();
     std::vector<std::string> args;
     for (const std::string& a : argv)
@@ -213,7 +223,7 @@ int cab_command(std::span<const std::string> argv) {
                 total += e.size;
             }
             out("{} files, {} bytes\n", c.files.size(), total);
-            return 0;
+            return kExitOk;
         }
         if (args.size() >= 3 && args[0] == "extract") {
             std::optional<std::vector<std::string>> names;
@@ -229,7 +239,7 @@ int cab_command(std::span<const std::string> argv) {
                     missing = true;
                 }
             out("extracted {} files to {}\n", done.size(), args[2]);
-            return missing ? 1 : 0;
+            return missing ? kExitFailed : kExitOk;
         }
         if (args.size() == 1 && args[0] != "list" && args[0] != "extract" && args[0] != "create") {   // the one-input form: whichever way it goes
             const std::filesystem::path in = std::filesystem::absolute(fs::from_text(args[0])).lexically_normal();
@@ -243,18 +253,18 @@ int cab_command(std::span<const std::string> argv) {
                 const std::uint64_t size = cab::write(files, target, options);
                 out("wrote {}: {} files, {} bytes\n", fs::to_text(target), files.size(), size);
                 out("Output: {}\n", fs::to_text(target.parent_path()));
-                return 0;
+                return kExitOk;
             }
             if (std::filesystem::is_regular_file(in)) {
                 const std::filesystem::path target = in.parent_path() / fs::to_text(in.stem());
                 const std::vector<cab::Extracted> done = cab::extract(in, target, std::nullopt);
                 out("extracted {} files to {}\n", done.size(), fs::to_text(target));
                 out("Output: {}\n", fs::to_text(target));
-                return 0;
+                return kExitOk;
             }
             flush_out();
             err("cab: no such file or folder: {}\n", args[0]);
-            return 1;
+            return kExitFailed;
         }
         if (args.size() >= 3 && args[0] == "create") {
             const std::vector<GatheredFile> gathered = gather(std::span(args).subspan(2));
@@ -264,15 +274,15 @@ int cab_command(std::span<const std::string> argv) {
             options.compression = store ? cab::Compression::None : cab::Compression::MsZip;
             const std::uint64_t size = cab::write(files, fs::from_text(args[1]), options);
             out("wrote {}: {} files, {} bytes\n", args[1], files.size(), size);
-            return 0;
+            return kExitOk;
         }
     } catch (const Error& problem) {
         flush_out();
         err("cab: {}\n", problem.what());
-        return 1;
+        return kExitFailed;
     }
     err_text(kCabUsage);
-    return 2;
+    return kExitUsage;
 }
 
 // A command whose surroundings (tools, corpus scans) are found only when it runs: `make` builds it then, and it runs as
@@ -350,15 +360,15 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
 
     // demangle <name> ...: each name readable, or said to be not readable
     table.set("demangle", [](std::span<const std::string> args) -> int {
-        if (args.empty()) {
+        if (args.empty() || args[0] == "--help" || args[0] == "-h") {
             out("usage: codebreaker demangle <name> [<name> ...]\n");
-            return 2;
+            return args.empty() ? kExitUsage : kExitOk;   // (--help is a success)
         }
         for (const std::string& name : args) {
             if (symbols::demangle::parse(name) || !name.starts_with('?')) out("{}\n", symbols::demangle::readable(name));
             else out("{}  (not readable)\n", name);
         }
-        return 0;
+        return kExitOk;
     });
 
     // dos-interrupts [<interrupt> [<AH> [<AL>]]]: the knowledge base's DOS and BIOS interrupt services (config/symbols/dos_interrupts.json)
@@ -368,9 +378,9 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
 
     // dos-functions <program> [--all]: the functions found in a real-mode program, and the interrupt services it calls
     table.set("dos-functions", [corpus](std::span<const std::string> args) -> int {
-        if (args.empty()) {
+        if (args.empty() || args[0] == "--help" || args[0] == "-h") {
             out("usage: codebreaker dos-functions <program> [--all]\n");
-            return 2;
+            return args.empty() ? kExitUsage : kExitOk;
         }
         const std::filesystem::path path = corpus->resolve(args[0]);
         const std::string name = fs::to_text(path.filename());
@@ -379,7 +389,7 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
         const bool all = std::find(args.begin(), args.end(), "--all") != args.end();
         const symbols::dos_interrupts::ServiceTable& services = symbols::dos_interrupts::ServiceTable::standard();
         for (const std::string& line : analyze::dos_functions::report(name, program, analysis, all, services)) out("{}\n", line);
-        return 0;
+        return kExitOk;
     });
 
     // cab list|extract|create: Microsoft cabinets, with no outside tool
@@ -472,6 +482,7 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
     // xbox-disc, xex-basic, xenon-config, switch-tables, corpus-executables (were the codebreaker_native extension's)
     table.set(formats::xbox::disc_command::command());
     for (cli::Command& c : recompile::xenon_tools::commands(recompile::xenon_tools::Environment{config})) table.set(std::move(c));
+    table.set(recompile::sdk_import::command(recompile::command::Environment{config}));   // x360-sdk-import (docs/xbox360/runtime.md 3)
     table.set(app::corpus_executables::command(app::corpus_executables::Environment{corpus}));
 
     // recompile, recompile-project, xenon-recompile: Xbox 360 PowerPC code as C/C++ and the projects around it
@@ -519,7 +530,7 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
 
     // xex-imports, xex-edit, ppc-calls, system-ui: Xbox 360 modules through the xex engine; imports named from the console's ordinals
     table.set(formats::xex_imports::command({xex_tools, console_ordinal_names(config)}));
-    table.set(build::xex_edit::command({xex_tools}));
+    table.set(source::xex_edit::command({xex_tools}));
     table.set(analyze::ppc_calls::command({xex_tools, console_ordinal_names(config)}));
     table.set(formats::xbox::system_ui::command({}));
 

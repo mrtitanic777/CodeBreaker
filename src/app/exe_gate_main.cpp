@@ -518,9 +518,11 @@ bool only_known_tests(const std::string& failures, const std::set<std::string>& 
     return any;
 }
 
+constexpr const char* kUsageLine = "usage: cb_exe_gate [--exe EXE] [--repo DIR] [--cases FILE] [--golden DIR] [--corpus DIR] [--jobs N] [--filter TEXT] [--update] [--keep] [--list]\n";
+
 int usage(const char* why) {
-    std::fprintf(stderr, "cb_exe_gate: %s\nusage: cb_exe_gate [--exe EXE] [--repo DIR] [--cases FILE] [--golden DIR] [--corpus DIR] [--jobs N] [--filter TEXT] [--update] [--keep] [--list]\n", why);
-    return 2;
+    std::fprintf(stderr, "cb_exe_gate: %s\n%s", why, kUsageLine);
+    return kExitUsage;
 }
 
 }  // namespace
@@ -555,6 +557,10 @@ int main(int argc, char** argv) {
             else if (a == "--update") env.update = true;
             else if (a == "--keep") env.keep = true;
             else if (a == "--list") list_only = true;
+            else if (a == "--help" || a == "-h") {   // (said on stdout, and a success, as every other command's --help is)
+                std::fputs(kUsageLine, stdout);
+                return kExitOk;
+            }
             else if (a == "--unit") unit = fs::from_text(value());
             else if (a == "--shards") unit_shards = std::max(1, std::stoi(value()));
             else return usage(("unknown option " + a).c_str());
@@ -607,7 +613,7 @@ int main(int argc, char** argv) {
             if (filter.empty() || c.name.find(filter) != std::string::npos) picked.push_back(&c);
         if (list_only) {
             for (const Case* c : picked) std::printf("%s\n", c->name.c_str());
-            return 0;
+            return kExitOk;
         }
         fs::make_dirs(env.golden);
 
@@ -923,9 +929,9 @@ int main(int argc, char** argv) {
                 std::fprintf(stderr, "cb_exe_gate: the record of this gate could not be written (%s)\n", e.what());
             }
         }
-        return passed_all ? 0 : 1;
+        return passed_all ? kExitOk : kExitFailed;
     } catch (const std::exception& e) {
         std::fprintf(stderr, "cb_exe_gate: %s\n", e.what());
-        return 2;
+        return kExitUsage;
     }
 }
