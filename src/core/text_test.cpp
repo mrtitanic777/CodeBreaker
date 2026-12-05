@@ -98,6 +98,16 @@ CB_TEST("core.text.identifiers", [] {
     CB_CHECK(!t::is_identifier("a b"));
 });
 
+CB_TEST("core.text.replace_identifiers_replaces_whole_identifiers_only", [] {
+    const std::map<std::string, std::string> names = {{"USER_91", "GetDlgItem"}, {"sub_00401010", "CreateThing"}};
+    CB_CHECK_EQ(t::replace_identifiers("a = USER_91(x); USER_912(y); XUSER_91(z); sub_00401010();", names),
+                "a = GetDlgItem(x); USER_912(y); XUSER_91(z); CreateThing();");
+    CB_CHECK_EQ(t::replace_identifiers("no names: USER_91", {}), "no names: USER_91");
+    CB_CHECK_EQ(t::replace_identifiers("", names), "");
+    CB_CHECK_EQ(t::replace_identifiers("USER_91", names), "GetDlgItem");   // the whole text is one name
+    CB_CHECK_EQ(t::replace_identifiers("0xUSER_91 USER_91.x", names), "0xUSER_91 GetDlgItem.x");   // `.` ends a word, a digit before it does not
+});
+
 CB_TEST("core.text.parse_int", [] {
     CB_CHECK_EQ(*t::parse_int<int>("42"), 42);
     CB_CHECK_EQ(*t::parse_int<int>("-42"), -42);

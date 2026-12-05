@@ -114,6 +114,9 @@ std::string printable(std::string_view s, char replacement = '.');
 std::string sanitize_identifier(std::string_view s);
 // True for [A-Za-z_][A-Za-z0-9_]*.
 bool is_identifier(std::string_view s);
+// `s` with each identifier that is a key of `names` written as its value. Whole identifiers only: "USER_91" is not
+// replaced inside "XUSER_91", "USER_912" or "0xUSER_91"; `.` and other punctuation end one.
+std::string replace_identifiers(std::string_view s, const std::map<std::string, std::string>& names);
 
 // ---- numbers ------------------------------------------------------------------------------------------
 // Text to integer: the whole text must be the number (no whitespace, no trailing junk), else nullopt. A

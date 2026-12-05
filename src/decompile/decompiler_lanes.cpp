@@ -34,6 +34,7 @@
 #include "symbols/c_library.hpp"
 #include "symbols/cpp_classes.hpp"
 #include "symbols/dos_interrupts.hpp"
+#include "symbols/ordinals.hpp"
 #include "translate/backends/cpp17_tree/native.hpp"
 #include "translate/l2.hpp"
 
@@ -873,6 +874,12 @@ AsC Decompiler::as_c(const std::filesystem::path& module) {
         texts = std::move(r.texts);
         order = std::move(r.order);
         total = r.description->names.size();
+        // imports by number by their real names (KERNEL_19 -> GlobalUnlock), from the exporting module's own tables, where the name is free:
+        // as the source form writes them (source/module_writer)
+        std::set<std::string> used;
+        for (const auto& [va, name] : r.description->names) used.insert(name);
+        const std::map<std::string, std::string> real = symbols::ordinals::writable_names(r.description->import_names, used);
+        for (auto& [name, body] : texts) body = text::replace_identifiers(body, real);
     } else if (kind == Lane::Pe && formats::pe::Image::open(module).header().machine == kMachineX86 && [&] {
                    // a 32-bit C++ program (the classes its run-time type information names): its class model as L2, written by the C++17 back end
                    if (fs::get_env("CB_CPP_TEXT").value_or("") == "1") return false;

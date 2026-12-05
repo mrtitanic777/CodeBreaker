@@ -36,14 +36,6 @@ CB_TEST("source.module_writer.a_status_says_how_much_was_exercised_why_it_is_wea
     CB_CHECK_EQ(std::string(why("anything else")), "anything else");
 });
 
-CB_TEST("source.module_writer.an_import_is_written_by_its_real_name_where_that_name_is_free", [] {
-    const std::map<std::string, std::string> found = {{"USER_91", "GetDlgItem"}, {"USER_92", "SetFocus"}, {"KERNEL_5", "SetFocus"}, {"X_1", "Foo"}, {"Y_2", "Y_2"}};
-    // SetFocus is two imports' (and so neither's); Foo is a function of the module's; Y_2 is the name of another import by number
-    CB_CHECK((unique_import_names(found, {"Foo"}) == std::map<std::string, std::string>{{"USER_91", "GetDlgItem"}}));
-    CB_CHECK_EQ(unique_import_names(found, {}).size(), 2u);   // GetDlgItem, and Foo now that the module has no function of that name
-    CB_CHECK(unique_import_names({}, {}).empty());
-});
-
 CB_TEST("source.module_writer.a_console_import_is_named_from_the_libraries_numbers", [] {
     CB_CHECK(parse_console_import("import0_ord_16") && parse_console_import("import0_ord_16")->library == 0 && parse_console_import("import0_ord_16")->number == "16");
     CB_CHECK_EQ(parse_console_import("import12_ord_7")->library, 12u);
@@ -54,15 +46,6 @@ CB_TEST("source.module_writer.a_console_import_is_named_from_the_libraries_numbe
     // 17 is no C name; 3 and 4 give the same name (so neither gets it); the third library is not there; 5's name is a function of the module's
     const auto names = console_import_names(symbols, libraries, {"Taken"});
     CB_CHECK((names == std::map<std::string, std::string>{{"import0_ord_16", "XamGetSystemVersion"}}));
-});
-
-CB_TEST("source.module_writer.spell_replaces_whole_identifiers_only", [] {
-    const std::map<std::string, std::string> names = {{"USER_91", "GetDlgItem"}, {"sub_00401010", "CreateThing"}};
-    CB_CHECK_EQ(spell("a = USER_91(x); USER_912(y); XUSER_91(z); sub_00401010();", names), "a = GetDlgItem(x); USER_912(y); XUSER_91(z); CreateThing();");
-    CB_CHECK_EQ(spell("no names: USER_91", {}), "no names: USER_91");
-    CB_CHECK_EQ(spell("", names), "");
-    CB_CHECK_EQ(spell("USER_91", names), "GetDlgItem");   // the whole text is one name
-    CB_CHECK_EQ(spell("0xUSER_91 USER_91.x", names), "0xUSER_91 GetDlgItem.x");   // `.` ends a word, a digit before it does not
 });
 
 CB_TEST("source.module_writer.a_recovered_name_replaces_a_placeholder_where_it_is_free", [] {

@@ -240,6 +240,26 @@ bool is_identifier(std::string_view s) {
     return std::all_of(s.begin() + 1, s.end(), [](char c) { return is_alpha_(c) || is_digit_(c) || c == '_'; });
 }
 
+std::string replace_identifiers(std::string_view s, const std::map<std::string, std::string>& names) {
+    if (names.empty()) return std::string(s);
+    const auto word_char = [](char c) { return is_alpha_(c) || is_digit_(c) || c == '_'; };
+    std::string out;
+    out.reserve(s.size());
+    for (std::size_t i = 0; i < s.size();) {
+        if (!word_char(s[i])) {
+            out += s[i++];
+            continue;
+        }
+        std::size_t j = i;
+        while (j < s.size() && word_char(s[j])) ++j;
+        const std::string word(s.substr(i, j - i));
+        const auto found = names.find(word);
+        out += found != names.end() ? found->second : word;
+        i = j;
+    }
+    return out;
+}
+
 // ---- numbers ------------------------------------------------------------------------------------------
 
 std::string format_double(double v) {

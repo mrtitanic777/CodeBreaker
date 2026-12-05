@@ -32,6 +32,15 @@ const std::map<std::uint32_t, string>& no_names() {
 
 }  // namespace
 
+std::map<std::string, std::string> writable_names(const std::map<std::string, std::string>& found, const std::set<std::string>& used) {
+    std::map<std::string, std::size_t> times;
+    for (const auto& [symbol, name] : found) ++times[name];
+    std::map<std::string, std::string> out;
+    for (const auto& [symbol, name] : found)
+        if (text::is_identifier(name) && times[name] == 1 && !used.contains(name) && !found.contains(name)) out[symbol] = name;
+    return out;
+}
+
 std::string module_stem(std::string_view module) {
     const size_t slash = module.find_last_of("/\\");
     const string base = text::upper(slash == string_view::npos ? module : module.substr(slash + 1));

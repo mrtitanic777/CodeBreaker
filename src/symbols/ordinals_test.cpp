@@ -77,6 +77,15 @@ CB_TEST("symbols.ordinals.module_stem", [] {
     CB_CHECK_EQ(ord::module_stem(""), "");
 });
 
+CB_TEST("symbols.ordinals.an_import_is_written_by_its_real_name_where_that_name_is_free", [] {
+    const std::map<std::string, std::string> found = {{"USER_91", "GetDlgItem"}, {"USER_92", "SetFocus"}, {"KERNEL_5", "SetFocus"},
+                                                      {"X_1", "Foo"},           {"Y_2", "Y_2"},         {"Z_3", "??1CString@@QAE@XZ"}};
+    // SetFocus is two imports' (and so neither's); Foo is a function of the module's; Y_2 is the name of another import by number; Z_3's is no C name
+    CB_CHECK((ord::writable_names(found, {"Foo"}) == std::map<std::string, std::string>{{"USER_91", "GetDlgItem"}}));
+    CB_CHECK_EQ(ord::writable_names(found, {}).size(), 2u);   // GetDlgItem, and Foo now that the module has no function of that name
+    CB_CHECK(ord::writable_names({}, {}).empty());
+});
+
 CB_TEST("symbols.ordinals.the_modules_own_table_names_it_first", [] {
     FakeExports corpus;
     corpus.tables["USER"] = {{{91, "GETDLGITEM"}, {92, "?Odd@@YAXXZ"}}, "user.exe"};
