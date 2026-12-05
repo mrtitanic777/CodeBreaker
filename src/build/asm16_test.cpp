@@ -309,6 +309,31 @@ CB_TEST("build.asm16.a_code_segment_of_strings_has_no_instructions", [] {
     CB_CHECK(!asm16::Function(c, q, answer_symbols, decoders).insns().empty());
 });
 
+// A near entry to a far function of the segment (Windows 1.01 USER's 1:87A1: `lea bx, [3B69h] / jmp 87E7`, the helper `pop ax / push
+// cs / push ax / jmp bx`) names the function it enters: rebuilt from C and placed elsewhere, the number ran the filler where it was.
+CB_TEST("build.asm16.a_near_entry_through_the_far_helper_names_its_function", [] {
+    const Bytes code{0x8D, 0x1E, 0x0C, 0x00, 0xE9, 0x00, 0x00, 0x58, 0x0E, 0x50, 0xFF, 0xE3, 0xCB};
+    const ne::Module m = ne::Module::open(tiny_ne(code, {}));
+    platforms::DecoderSet decoders;
+    asm16::Request r;
+    r.seg = 1;
+    r.start = 0;
+    r.end = 7;
+    r.publics = {{0, "_f1_0"}};
+    const asm16::Function f(m, r, answer_symbols, decoders);
+    CB_CHECK_EQ(f.why(), std::string());
+    CB_CHECK(has(*f.text(), "dw   offset _f1_c"));
+    CB_CHECK(!has(*f.text(), "lea"));
+    // a lea not followed by the helper keeps its number
+    const Bytes plain{0x8D, 0x1E, 0x0C, 0x00, 0xC3};
+    const ne::Module p = ne::Module::open(tiny_ne(plain, {}));
+    asm16::Request q = r;
+    q.end = 5;
+    const asm16::Function g(p, q, answer_symbols, decoders);
+    CB_CHECK_EQ(g.why(), std::string());
+    CB_CHECK(!has(*g.text(), "offset _f1_c"));
+});
+
 CB_TEST("build.asm16.a_code_segment_that_is_not_there_is_refused", [] {
     // the module's data segment is no code: a request into it finds no bytes to follow
     const ne::Module& m = lzexpand();
@@ -343,7 +368,7 @@ CB_TEST("build.asm16.a_far_call_to_an_import_with_an_addend_is_named_with_it", [
     // without the addend it is the plain name
     const ne::Module plain = ne::Module::open(tiny_ne(code, {{3, 0x01, 4, 1, 15}}));
     const asm16::Function g(plain, r, answer_symbols, decoders);
-    CB_CHECK(g.text().has_value());
+    CB_CHECK_EQ(g.why(), std::string());
     CB_CHECK(has(*g.text(), "        call far ptr _IMP_KERNEL_15\n"));
 });
 

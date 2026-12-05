@@ -533,7 +533,12 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
                     }
                 }
             } else if (!covered) {
-                ins_[at] = Insn{Bytes(ins.bytes.begin(), ins.bytes.begin() + ins.size), mn, ins.op_str, std::nullopt};
+                if (const std::optional<std::string> name = near_entry_target(at, ByteView(ins.bytes.data(), ins.size), symbol_for, static_cast<std::uint16_t>(seg))) {
+                    externs_.emplace(*name, Linkage::Far);
+                    sites_[at] = Directive{4, std::format("db   08Dh, 0{:02X}h\n        dw   offset {}", ins.bytes[1], *name)};
+                } else {
+                    ins_[at] = Insn{Bytes(ins.bytes.begin(), ins.bytes.begin() + ins.size), mn, ins.op_str, std::nullopt};
+                }
             }
             if (mn == "ret" || mn == "retf" || mn == "iret" || mn == "jmp" || mn == "ljmp" || mn == "hlt") break;   // the code does not go on past it
             at += ins.size;
@@ -599,6 +604,30 @@ void Function::build(const ne::Module& module, const Request& request, const Sym
 std::uint16_t Function::blob_u16(std::uint32_t at) const {
     CB_ASSERT(at + 1 < blob_.size(), "asm16: a word read past the segment");
     return static_cast<std::uint16_t>(blob_[at] | (blob_[at + 1] << 8));
+}
+
+// A near entry to a far function of its own segment takes the function's address with `lea` and jumps to a helper that makes the near
+// return address far (Windows 1.01 USER's 1:87A1: `lea bx, [3B69h] / jmp 87E7`, and at 87E7 `pop ax / push cs / push ax / jmp bx`). The
+// address is the function's, by its name: rebuilt from C and placed elsewhere, the number would run the filler where it was.
+std::optional<std::string> Function::near_entry_target(std::uint32_t at, ByteView bytes, const SymbolFor& symbol_for, std::uint16_t seg) const {
+    if (bits_ != 16 || bytes.size() != 4 || bytes[0] != 0x8D || (bytes[1] & 0xC7) != 0x06) return std::nullopt;   // lea r16, [disp16]
+    const std::uint32_t next = at + 4;
+    std::uint32_t helper;
+    if (next + 2 <= blob_.size() && blob_[next] == 0xEB) {
+        helper = (next + 2 + static_cast<std::int8_t>(blob_[next + 1])) & 0xFFFF;
+    } else if (next + 3 <= blob_.size() && blob_[next] == 0xE9) {
+        helper = (next + 3 + static_cast<std::int16_t>(blob_u16(next + 1))) & 0xFFFF;
+    } else {
+        return std::nullopt;
+    }
+    if (helper + 3 > blob_.size()) return std::nullopt;
+    const std::uint8_t pop = blob_[helper];
+    if (pop < 0x58 || pop > 0x5F || blob_[helper + 1] != 0x0E || blob_[helper + 2] != pop - 8) return std::nullopt;   // pop r / push cs / push r
+    const std::uint32_t target = blob_u16(at + 2);
+    for (const Hole& h : holes_) {
+        if (h.start == target) return h.symbol;
+    }
+    return named(symbol_for(FunctionRef{seg, target}));
 }
 
 // The same far pointers where the frame is written as bytes (code not followed, a table): a selector fix-up to one of

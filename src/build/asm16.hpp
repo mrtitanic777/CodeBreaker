@@ -182,6 +182,7 @@ private:
     void far_pointer_offsets(const platforms::Decoder& md, const SymbolFor& symbol_for,
                              const std::map<std::uint32_t, std::uint16_t>& selectors, std::uint16_t seg);
     void raw_far_pointers(const SymbolFor& symbol_for, const std::map<std::uint32_t, std::uint16_t>& internal_selector);
+    std::optional<std::string> near_entry_target(std::uint32_t at, ByteView bytes, const SymbolFor& symbol_for, std::uint16_t seg) const;
     std::optional<std::uint16_t> pointer_selector(const platforms::Decoder& md, std::uint32_t at, const Insn& ins,
                                                   const std::map<std::uint32_t, std::uint16_t>& selectors) const;
     bool stays_inside(std::uint32_t at, std::uint32_t lo, std::uint32_t hi) const;

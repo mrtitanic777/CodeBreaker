@@ -24,7 +24,7 @@ namespace {
 
 // The code that writes, probes and checks the assembly (asm16, build/data, build/assembly, build/msc6) and this pass: a change to the
 // behaviour of any of them bumps it, so what an earlier build kept is not taken for what they would make now.
-constexpr std::string_view kAssemblyStamp = "build/module assembled16 cb 2; capstone 5";
+constexpr std::string_view kAssemblyStamp = "build/module assembled16 cb 3; capstone 5";
 
 std::string with_underscores_for_slashes(std::string s) {
     std::replace(s.begin(), s.end(), '/', '_');
