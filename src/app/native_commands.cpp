@@ -101,19 +101,7 @@ formats::xex_imports::OrdinalNames console_ordinal_names(const config::Config&) 
 
 // The corpus over the configuration's products: the lane of a file from cb::formats::detect.
 std::shared_ptr<base::Corpus> corpus_of(const config::Config& config) {
-    base::FormatProbes probes;
-    probes.lane = [](const std::filesystem::path& p) -> std::optional<base::Lane> {
-        const std::optional<formats::detect::Lane> l = formats::detect::lane(p);
-        if (!l) return std::nullopt;
-        switch (*l) {
-        case formats::detect::Lane::Pe: return base::Lane::Pe;
-        case formats::detect::Lane::Ne: return base::Lane::Ne;
-        case formats::detect::Lane::Le: return base::Lane::Le;
-        case formats::detect::Lane::Dos: return base::Lane::Dos;
-        }
-        return std::nullopt;
-    };
-    return std::make_shared<base::Corpus>(config.products(), std::move(probes));
+    return std::make_shared<base::Corpus>(config.products(), base::standard_probes());
 }
 
 // The first word that is not `--corpus` or its name: the command.

@@ -179,6 +179,17 @@ constexpr Extractor kExtractors[] = {
     {"xex-basic", "", ""},           {"unpack", "list", "extract"},
 };
 
+// A Windows 1.x boot image is a .BIN with the overlay of the same name (.OVL, any case) beside it.
+bool has_overlay(const std::string& path) {
+    const stdfs::path file = fs::from_text(path);
+    if (text::lower(file.extension().string()) != ".bin") return false;
+    const std::string want = text::lower(file.stem().string()) + ".ovl";
+    std::error_code ec;
+    for (const stdfs::directory_entry& entry : stdfs::directory_iterator(stdfs::absolute(file).parent_path(), ec))
+        if (text::lower(entry.path().filename().string()) == want) return true;
+    return false;
+}
+
 Route extract_with(std::string_view command, std::vector<std::string> args) {
     const bool list = has(args, "--list");
     if (list) args = without(args, "--list");
@@ -208,6 +219,9 @@ std::optional<Route> route_extract(std::span<const std::string> args, const Prob
         case Kind::Font: return extract_with("fonts", rest);
         case Kind::Xex: return extract_with("xex", rest);
         case Kind::Pe: return extract_with("unpack", rest);   // (a Windows program holds the one its packer packed)
+        case Kind::Ne:   // (a Windows 1.x boot image, WIN100.BIN with WIN100.OVL, holds the system's modules: the media reader's bundle)
+            if (has_overlay(inputs_of(args).front())) return extract_with("media", rest);
+            break;
         default: break;
     }
     throw UsageError(std::format("extract: cannot tell what to take out of '{}' (a cabinet, disc image, package, archive, font or packed program); name the kind: --cab, --media, --xbox-disc, --heavyiron, --gfx, --fonts, --system-ui, --basic or --unpack",

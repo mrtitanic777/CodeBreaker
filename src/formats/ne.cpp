@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <format>
+#include <map>
+#include <set>
 #include <unordered_set>
 
 #include "core/fs.hpp"
@@ -344,24 +346,47 @@ std::vector<Resource> Module::resources() const {
 
 // ---- modules inside larger files -----------------------------------------------------------------------
 
-std::vector<std::pair<std::uint64_t, std::string>> embedded(ByteView data, std::uint64_t start) {
-    std::vector<std::pair<std::uint64_t, std::string>> out;
+namespace {
+
+// The module name of a plausible NE header at `i` (a capitalised name of 1 to 8 letters and digits after sane table
+// offsets), or nullopt. A module with no segments (a font resource module) passes only when `segmentless` allows it.
+std::optional<std::string> plausible_header(ByteView data, std::uint64_t i, bool segmentless) {
+    if (i + 0x40 > data.size() || data[i] != 'N' || data[i + 1] != 'E') return std::nullopt;
     auto is_alpha = [](std::uint8_t c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'); };
     auto is_digit = [](std::uint8_t c) { return c >= '0' && c <= '9'; };
+    const std::uint16_t nseg = u16(data, i + 0x1C), segtab = u16(data, i + 0x22), resnm = u16(data, i + 0x26);
+    if (!((segmentless || 0 < nseg) && nseg < 255 && 0x40 <= segtab && segtab < 0x100 && segtab <= resnm && resnm < 0x1000 &&
+          i + resnm < data.size()))
+        return std::nullopt;
+    const std::uint8_t len = data[i + resnm];
+    const ByteView name = clamped(data, i + resnm + 1, len);
+    const bool plausible = 0 < len && len <= 8 && !name.empty() && is_alpha(name[0]) &&
+                           std::all_of(name.begin(), name.end(), [&](std::uint8_t c) { return (is_alpha(c) || is_digit(c)) && !(c >= 'a' && c <= 'z'); });
+    return plausible ? std::optional<std::string>(text::from_latin1(name)) : std::nullopt;
+}
+
+}  // namespace
+
+std::vector<std::pair<std::uint64_t, std::string>> embedded(ByteView data, std::uint64_t start) {
+    std::vector<std::pair<std::uint64_t, std::string>> out;
     auto at = find(data, "NE", start);
     while (at && *at + 0x40 <= data.size()) {
         const std::uint64_t i = *at;
-        const std::uint16_t nseg = u16(data, i + 0x1C), segtab = u16(data, i + 0x22), resnm = u16(data, i + 0x26);
-        if (0 < nseg && nseg < 255 && 0x40 <= segtab && segtab < 0x100 && segtab <= resnm && resnm < 0x1000 &&
-            i + resnm < data.size()) {
-            const std::uint8_t len = data[i + resnm];
-            const ByteView name = clamped(data, i + resnm + 1, len);
-            const bool plausible =
-                0 < len && len <= 8 && !name.empty() && is_alpha(name[0]) &&
-                std::all_of(name.begin(), name.end(), [&](std::uint8_t c) { return (is_alpha(c) || is_digit(c)) && !(c >= 'a' && c <= 'z'); });
-            if (plausible) out.emplace_back(i, text::from_latin1(name));
-        }
+        if (std::optional<std::string> name = plausible_header(data, i, false)) out.emplace_back(i, std::move(*name));
         at = find(data, "NE", i + 2);
+    }
+    return out;
+}
+
+std::vector<std::pair<std::uint64_t, std::string>> boot_image_chain(ByteView resident) {
+    std::vector<std::pair<std::uint64_t, std::string>> out;
+    if (resident.size() < 0x40 || resident[0] != 'M' || resident[1] != 'Z') return out;
+    std::uint64_t at = u32(resident, 0x3C);
+    while (const std::optional<std::string> name = plausible_header(resident, at, true)) {
+        out.emplace_back(at, *name);
+        const std::uint64_t next = std::uint64_t{u16(resident, at + 0x08)} << 4;   // (the CRC field: the next header's paragraph)
+        if (next <= at) break;
+        at = next;
     }
     return out;
 }
@@ -370,12 +395,29 @@ std::vector<std::pair<std::string, Module>> open_boot_image(ByteView resident, B
     std::vector<std::pair<std::string, Module>> out;
     Bytes both(resident.begin(), resident.end());
     append(both, overlay);
+    // the chain finds every module, a font module without segments too; a scan for headers adds any the chain missed
+    std::map<std::uint64_t, std::string> headers;
+    for (const auto& [offset, name] : boot_image_chain(resident)) headers.emplace(offset, name);
+    for (const auto& [offset, name] : embedded(resident)) headers.emplace(offset, name);
     std::unordered_set<std::string> seen;  // membership only
-    for (const auto& [offset, name] : embedded(resident)) {
+    for (const auto& [offset, name] : headers) {
         if (!seen.insert(name).second) continue;
         out.emplace_back(name, Module::parse_boot_module(both, offset, resident.size()));
     }
     return out;
+}
+
+std::string boot_module_file_name(const Module& module) {
+    // Windows' own system libraries ship as .EXE files (KERNEL.EXE, GDI.EXE, USER.EXE, MSDOSD.EXE), the other libraries of a boot image
+    // are its device drivers (SYSTEM, KEYBOARD, MOUSE, DISPLAY, SOUND, COMM: .DRV), a module of resources alone is a font file (.FON)
+    static const std::set<std::string, std::less<>> kSystemLibraries = {"KERNEL", "GDI", "USER", "MSDOSD"};
+    const std::string name = module.module_name();
+    const char* extension = ".EXE";
+    if (module.header().segment_count == 0)
+        extension = ".FON";
+    else if ((module.header().flags & 0x8000) != 0 && !kSystemLibraries.contains(name))
+        extension = ".DRV";
+    return name + extension;
 }
 
 std::vector<std::pair<std::string, Module>> open_boot_image_files(const std::filesystem::path& resident,
@@ -458,7 +500,11 @@ Bytes Module::standalone() const {
         if (auto count = (s.flags & kRelocInfo) ? try_get<std::uint16_t>(d, end) : std::nullopt) end += 2 + 8 * std::uint64_t{*count};
         const ByteView blob = clamped(d, s.file_offset, end - s.file_offset);
         out.patch_u16(0x40 + h.segment_table + 8 * i, place(out, blob, shift));
+        // A boot image keeps something else in a segment's minimum allocation, and in its length what the module's own minimum
+        // allocation was (the data padded with zeros to it): a segment of the standalone file is allocated its length.
+        if (overlay_at_) out.patch_u16(0x40 + h.segment_table + 8 * i + 6, u16(d, o + h.segment_table + 8 * i + 2));
     }
+    if (overlay_at_) out.patch_u32(0x40 + 0x08, 0);   // (a boot image's CRC field links to the next module's header)
     if (h.resource_table != h.resident_names_table) {
         const auto res = resources();
         const eng::Tree tree = read_ne(d, o, base_, overlay_at_, "resources");

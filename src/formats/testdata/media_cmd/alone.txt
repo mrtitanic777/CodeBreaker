@@ -1,12 +1,13 @@
-bundle volume 'alone.bin': 11 files, 0 folders, 179829 bytes
-    modules              11
+bundle volume 'alone.bin': 12 files, 0 folders, 183109 bytes
+    modules              12
        30895                    KERNEL.EXE
-        1234                    SYSTEM.EXE
-        1847                    KEYBOARD.EXE
-        2643                    MOUSE.EXE
-       13408                    DISPLAY.EXE
-         400                    SOUND.EXE
-        3180                    COMM.EXE
+        1234                    SYSTEM.DRV
+        1847                    KEYBOARD.DRV
+        2643                    MOUSE.DRV
+       13408                    DISPLAY.DRV
+         400                    SOUND.DRV
+        3180                    COMM.DRV
+        3280                    FONTS.FON
        33438                    GDI.EXE
        68688                    USER.EXE
          192                    MSDOSD.EXE

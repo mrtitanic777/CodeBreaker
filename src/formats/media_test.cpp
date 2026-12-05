@@ -233,19 +233,21 @@ CB_TEST("formats.media.windows_1_boot_image_is_a_bundle_of_modules", [] {
     const auto v = only_volume(media_data("alone.bin"));
     CB_CHECK(v->kind() == media::VolumeKind::Bundle);
     CB_CHECK_EQ(v->label(), std::string("alone.bin"));
-    CB_CHECK_EQ(*v->boot()[0].number, 11);
+    CB_CHECK_EQ(*v->boot()[0].number, 12);   // (FONTS too: a module of resources alone, found by the chain of headers)
     const auto& files = v->files();
-    CB_CHECK_EQ(files.size(), 11u);
+    CB_CHECK_EQ(files.size(), 12u);
     CB_CHECK_EQ(files[0].path, std::string("KERNEL.EXE"));
     CB_CHECK_EQ(files[0].size, 30895u);
     CB_CHECK_EQ(files[0].start, 1024u);   // where the module's header is in the image
     CB_CHECK_EQ(files[0].when, std::string());
-    CB_CHECK_EQ(files[8].path, std::string("USER.EXE"));
-    CB_CHECK_EQ(files[8].size, 68688u);
-    CB_CHECK_EQ(files[10].path, std::string("MSDOS.EXE"));
-    CB_CHECK_EQ(sig(v->read(files[0])), std::string("30895/ebb69384"));
-    CB_CHECK_EQ(sig(v->read(files[1])), std::string("1234/e39a0264"));
-    CB_CHECK_EQ(sig(v->read(files[9])), std::string("192/c0b1d0d3"));
+    CB_CHECK_EQ(files[1].path, std::string("SYSTEM.DRV"));   // each named for its kind
+    CB_CHECK_EQ(files[7].path, std::string("FONTS.FON"));
+    CB_CHECK_EQ(files[9].path, std::string("USER.EXE"));
+    CB_CHECK_EQ(files[9].size, 68688u);
+    CB_CHECK_EQ(files[11].path, std::string("MSDOS.EXE"));
+    CB_CHECK_EQ(sig(v->read(files[0])), std::string("30895/78b3884d"));
+    CB_CHECK_EQ(sig(v->read(files[1])), std::string("1234/c37a489b"));
+    CB_CHECK_EQ(sig(v->read(files[10])), std::string("192/8da964b2"));
     Bytes kernel = v->read(files[0]);
     CB_CHECK(kernel.size() > 2 && kernel[0] == 'M' && kernel[1] == 'Z');   // an ordinary one-file executable
     media::Entry gone;

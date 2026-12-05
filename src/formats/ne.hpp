@@ -160,9 +160,20 @@ private:
 // from `start` and checking that what follows looks like a header with a plausible name.
 std::vector<std::pair<std::uint64_t, std::string>> embedded(ByteView data, std::uint64_t start = 0x40);
 
-// The modules of a Windows 1.x boot image, in file order (a name met twice keeps its first module). `overlay` is
-// the demand-loaded half; without it only what is loaded at start can be read.
+// The module headers of a Windows 1.x boot image (WIN100.BIN) as Setup chained them: the first is where the MZ header's
+// e_lfanew says, and each header's CRC field holds the paragraph of the next. (offset, module name), in chain order; empty
+// when the file does not start with such a chain.
+std::vector<std::pair<std::uint64_t, std::string>> boot_image_chain(ByteView resident);
+
+// The modules of a Windows 1.x boot image, in file order (a name met twice keeps its first module): those of the chain
+// (boot_image_chain), and any other header a scan finds (embedded). `overlay` is the demand-loaded half (WIN100.OVL: every
+// segment and resource not loaded at start, and the non-resident name tables); without it only what is loaded at start can
+// be read.
 std::vector<std::pair<std::string, Module>> open_boot_image(ByteView resident, ByteView overlay);
+
+// A file name for a boot image's module, its module name and the extension of its kind: KERNEL.EXE, DISPLAY.DRV, FONTS.FON. (Setup
+// installed DISPLAY from one of several drivers, EGAHIRES.DRV or CGA.DRV ...: the image keeps only the module name.)
+std::string boot_module_file_name(const Module& module);
 // The same from files; `overlay` defaults to the file of the same name ending .OVL beside `resident`.
 std::vector<std::pair<std::string, Module>> open_boot_image_files(const std::filesystem::path& resident,
                                                                   const std::optional<std::filesystem::path>& overlay = std::nullopt);

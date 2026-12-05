@@ -6,7 +6,10 @@
 // does not fit.
 #include "formats/ne.hpp"
 
+#include <array>
+
 #include "core/fs.hpp"
+#include "core/io.hpp"
 #include "core/testing.hpp"
 
 using namespace cb;
@@ -147,6 +150,81 @@ CB_TEST("formats.ne.embedded_modules_and_boot_images", [] {
     for (std::size_t i = 0; i < plain.size(); ++i)
         if (plain[i].flags & ne::kPreload) CB_CHECK_EQ(boot[i].file_offset, plain[i].file_offset);
     CB_CHECK(ne::embedded(testdata("lz32.dll")).empty());  // a PE has no NE module inside
+});
+
+namespace {
+
+// The header of a small module at the writer's end: `segments` entries (offset in paragraphs, length, flags, minimum allocation), no
+// resources, no imports, an empty entry table; `next` the paragraph of the next header (a boot image's CRC field), `nonresident` where its
+// non-resident names are, in paragraphs. Each header is 0x40 bytes and its tables follow it.
+void put_header(io::ByteWriter& out, std::string_view name, std::uint16_t flags, std::uint16_t next, std::uint32_t nonresident, std::uint16_t nonresident_size,
+                const std::vector<std::array<std::uint16_t, 4>>& segments) {
+    const std::size_t at = out.size();
+    const auto nseg = static_cast<std::uint16_t>(segments.size());
+    const std::uint16_t segtab = 0x40, resn = static_cast<std::uint16_t>(segtab + 8 * nseg);
+    const auto modref = static_cast<std::uint16_t>(resn + 1 + name.size() + 2 + 1), imptab = modref, entoff = static_cast<std::uint16_t>(imptab + 1);
+    out.bytes(as_bytes("NE"));
+    out.u8(5), out.u8(0), out.u16(entoff), out.u16(1), out.u32(next), out.u16(flags), out.u16(0), out.u16(0), out.u16(0);
+    out.u32(0), out.u32(0), out.u16(nseg), out.u16(0), out.u16(nonresident_size);
+    out.u16(segtab), out.u16(resn), out.u16(resn), out.u16(modref), out.u16(imptab), out.u32(nonresident), out.u16(0), out.u16(4), out.u16(0);
+    out.zeros(at + 0x40 - out.size());
+    for (const auto& s : segments)
+        for (const std::uint16_t v : s) out.u16(v);
+    out.u8(static_cast<std::uint8_t>(name.size())), out.bytes(as_bytes(name)), out.u16(0), out.u8(0);   // resident names
+    out.u8(0);                                                                                             // imported names
+    out.u8(0);                                                                                             // entry table
+}
+
+}  // namespace
+
+// A Windows 1.x boot image as Setup writes it (the layout read from WIN100.BIN and WIN100.OVL): the MZ header's e_lfanew finds the first
+// module, each header's CRC field the next one's paragraph. A segment loaded at start is in the resident file, one loaded on demand in the
+// overlay, each at its paragraph there; the non-resident names are in the overlay. A segment's length holds its minimum allocation (the data
+// padded to it) and its minimum allocation something else.
+CB_TEST("formats.ne.a_boot_image_chain_finds_every_module_and_each_stands_alone", [] {
+    io::ByteWriter resident;
+    resident.zeros(0x40);
+    resident.patch_u16(0, 0x5A4D);
+    resident.patch_u32(0x3C, 0x40);
+    put_header(resident, "MOUSE", 0x8005, 0x10, 0x3, 9, {{0x2, 4, 0x0000, 0x0999}});   // its code on demand: in the overlay at 0x20
+    resident.zeros(0x100 - resident.size());
+    put_header(resident, "FONTS", 0x8004, 0, 0x4, 9, {});   // no segments: a font module, which a scan for headers passes over
+    // the overlay: MOUSE's code at 0x20, the descriptions (non-resident name 0) at 0x30 and 0x40
+    io::ByteWriter overlay;
+    overlay.zeros(0x20);
+    overlay.bytes(Bytes{0xCB, 0x90, 0x90, 0x90});
+    overlay.zeros(0x30 - overlay.size());
+    overlay.bytes(as_bytes("\x05" "mouse")), overlay.u16(0), overlay.u8(0);
+    overlay.zeros(0x40 - overlay.size());
+    overlay.bytes(as_bytes("\x05" "fonts")), overlay.u16(0), overlay.u8(0);
+    const Bytes bin = resident.take(), ovl = overlay.take();
+
+    const auto chain = ne::boot_image_chain(bin);
+    CB_CHECK_EQ(chain.size(), std::size_t{2});
+    CB_CHECK_EQ(chain[0].first, std::uint64_t{0x40});
+    CB_CHECK_EQ(chain[0].second, "MOUSE");
+    CB_CHECK_EQ(chain[1].first, std::uint64_t{0x100});
+    CB_CHECK_EQ(chain[1].second, "FONTS");
+    CB_CHECK_EQ(ne::embedded(bin).size(), std::size_t{1});   // (the scan alone misses FONTS)
+
+    const auto modules = ne::open_boot_image(bin, ovl);
+    CB_CHECK_EQ(modules.size(), std::size_t{2});
+    CB_CHECK_EQ(ne::boot_module_file_name(modules[0].second), "MOUSE.DRV");
+    CB_CHECK_EQ(ne::boot_module_file_name(modules[1].second), "FONTS.FON");
+    CB_CHECK_EQ(modules[0].second.nonresident_names().at(0).name, "mouse");
+
+    // standing alone: the code from the overlay, a minimum allocation of the segment's length, no link to a next header
+    const ne::Module alone = ne::Module::open(modules[0].second.standalone());
+    const auto segs = alone.segments();
+    CB_CHECK_EQ(segs.size(), std::size_t{1});
+    CB_CHECK_EQ(segs[0].length, std::uint32_t{4});
+    CB_CHECK_EQ(segs[0].min_alloc, std::uint32_t{4});
+    CB_CHECK_EQ(alone.data()[segs[0].file_offset], std::uint8_t{0xCB});
+    CB_CHECK_EQ(alone.header().crc, std::uint32_t{0});
+    CB_CHECK_EQ(alone.nonresident_names().at(0).name, "mouse");
+    CB_CHECK_EQ(ne::Module::open(modules[1].second.standalone()).module_name(), "FONTS");
+
+    CB_CHECK(ne::boot_image_chain(testdata("lz32.dll")).empty());   // a PE: its e_lfanew finds no NE header
 });
 
 CB_TEST("formats.ne.errors", [] {
