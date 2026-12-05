@@ -124,7 +124,7 @@ int32_t TextStats::mix(int32_t a, int32_t b) {
 
 int64_t TextStats::mixLong(int64_t a, int32_t s) {
 	clinit_();
-	return (a << (s & 63)) ^ (jrt::ushr(a, ((s + 3) & 63))) ^ (a * 1000003LL);
+	return (a << (s & 63)) ^ (jrt::ushr(a, ((s + 3) & 63))) ^ (a * INT64_C(1000003));
 }
 
 int32_t TextStats::safeDiv(int32_t a, int32_t b) {
@@ -213,7 +213,7 @@ void TextStats::main(ref<Array<ref<String>>> args) {
 	ref<String> j2xo1{};
 	int32_t j2xo2{};
 	int64_t j2xo3{};
-	jrt::nn(jrt::System::out_())->println((j2xo1 = TextStats::sortedDigits(907153), j2xo2 = TextStats::mix(12345, 678), j2xo3 = TextStats::mixLong(-987654321LL, 9), jrt::concat(j2xo1, jrt::lit(u" "), j2xo2, jrt::lit(u" "), j2xo3)));
+	jrt::nn(jrt::System::out_())->println((j2xo1 = TextStats::sortedDigits(907153), j2xo2 = TextStats::mix(12345, 678), j2xo3 = TextStats::mixLong(INT64_C(-987654321), 9), jrt::concat(j2xo1, jrt::lit(u" "), j2xo2, jrt::lit(u" "), j2xo3)));
 	int32_t j2xo4{};
 	int32_t j2xo5{};
 	int32_t j2xo6{};

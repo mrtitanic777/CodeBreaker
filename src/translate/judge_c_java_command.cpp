@@ -25,8 +25,9 @@ namespace jj = cb::translate::judge_native_jvm;
 
 namespace {
 
-// clang's target is fixed: LLP64 Windows x64, the data model the judge's own native build runs with.
-constexpr std::string_view kTriple = "x86_64-pc-windows-msvc";
+// clang's target is this machine's own (LLP64 on Windows x64, LP64 on Linux): the native build the translation is judged against
+// runs here, with this system's C headers, and the front end reads the same data model from the same triple.
+constexpr std::string_view kTriple = translate::frontends::clang::ctypes::kHostTriple;
 constexpr std::chrono::minutes kClangTimeout{5};
 
 bool jc_is_file(const stdfs::path& p) {

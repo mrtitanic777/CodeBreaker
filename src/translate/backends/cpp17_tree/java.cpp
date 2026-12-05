@@ -1928,7 +1928,8 @@ E Method::x_lit(const NodeP& e) {
     if (v.is_none()) return E("nullptr", "nullptr_t");
     if (k == "bool") return E(py::truthy(v) ? "true" : "false", "bool");
     if (k == "i32") return E(v.as_int() != -2147483648LL ? std::to_string(v.as_int()) : "(-2147483647 - 1)", "int32_t");
-    if (k == "i64") return E(v.as_int() != INT64_MIN ? std::to_string(v.as_int()) + "LL" : "(-9223372036854775807LL - 1)", "int64_t");
+    // (INT64_C, not LL: long long is not int64_t on LP64 Linux, and a long long argument makes jrt's overloads ambiguous there)
+    if (k == "i64") return E(v.as_int() != INT64_MIN ? "INT64_C(" + std::to_string(v.as_int()) + ")" : "(INT64_C(-9223372036854775807) - 1)", "int64_t");
     if (k == "f32" || k == "f64") {
         double f = 0;
         if (!lit_float(e, f)) throw std::runtime_error("TypeError: float() argument must be a string or a number");

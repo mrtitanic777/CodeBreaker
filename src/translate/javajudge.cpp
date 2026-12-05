@@ -289,8 +289,14 @@ namespace {
 
 std::string without_cr(std::string s) { return text::replace_all(s, "\r\n", "\n"); }
 
-// A program's path as Windows wants it on a command line (a batch file does not take forward slashes).
-std::string windows_path(const stdfs::path& p) { return text::replace_all(fs::to_text(p), "/", "\\"); }
+// A program's path as this system wants it on a command line (a Windows batch file does not take forward slashes).
+std::string windows_path(const stdfs::path& p) {
+#ifdef _WIN32
+    return text::replace_all(fs::to_text(p), "/", "\\");
+#else
+    return fs::to_text(p);   // (elsewhere a backslash is part of a name, not a separator)
+#endif
+}
 
 }  // namespace
 
