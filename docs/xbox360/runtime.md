@@ -252,6 +252,30 @@ input, so they need no game and no Microsoft file; no program a user runs ever r
 | Contract test: a made-up title (`formats/xex_test_image.hpp`: a PowerPC program and its XEX written byte by byte, no Microsoft code) converted by `recompile-project`, built against the runtime and run headless: it calls its kernel import and its main thread returns 42 (`recompile.x360.a_made_up_title_builds_and_runs_against_the_runtime`) | the runtime, clang-cl | the slow tests (`CB_SLOW_TESTS=1`); the gate once the runtime is in CodeBreaker |
 | Real games (Minecraft, Up, PAC-MAN): frames in 60 s, no new unimplemented imports | The owner's games | The owner's machine, at milestones |
 
+### 2.7 The platform layer (toward NexiaOS)
+
+A game's exe asks the system it runs on for things through one header, `src/xbox360/runtime/src/platform/platform.h`: plain
+C++ types, no system ones. Windows is its first implementation (`src/platform/win32/`); another host (NexiaOS first, Linux
+after it) implements the same functions and the kernel, XAM, the GPU and the rest do not change. It follows the Native
+dashboard's plan (`Dashboard/Native/docs/nexiaos_backend.md`, stage 2: `core/platform/platform.h`), which the runtime's NexiaOS
+port shares: Native already draws on the CPU (its software `mini11`) and plays its sound through one mixed stream, which is
+what a NexiaOS host offers first.
+
+What is behind it, slice by slice:
+
+| Slice | What | State |
+|---|---|---|
+| 1 | The program (its path, the fatal box, the console, environment, priority, ending the process), time (ticks, the counter, FILETIME, the time zone, the 24-hour clock, the 1 ms timer), guest memory (the 4 GiB space, the three physical windows and the call table as one reservation of regions; commit, protect, query), faults (one handler type for access violations, guard pages, single steps; the host stack of a fatal report), threads (start, suspend, resume, join, priority), random bytes | Done 2026-12-04: `memory.cpp`, `write_tracking.cpp`, `audio/mmio_trap.cpp`, `main.cpp`, `log.cpp`, the kernel's threads, timers, time stamp bundle and time zone settings |
+| 2 | Files and volumes: the title's files, the hard drive's content, STFS packages, disk space (`kernel/xboxkrnl_io.cpp`, `storage.cpp`, `stfs_mount.cpp`, `system/stfs`) | To do |
+| 3 | Hashing and ciphers in plain C++ (SHA-1, HMAC, AES, DES, RC4, RSA), as Native did: no BCrypt (`kernel/xboxkrnl_crypt*.cpp`, `profile_store.cpp`, `system/stfs/sign.cpp`) | To do |
+| 4 | Controllers and sound out: a pad read (XInput on Windows) and one mixed float stream the platform plays (XAudio2 on Windows), as Native's `platform::ReadPad` / `StartAudio` | To do |
+| 5 | The network: the console side's sockets (`kernel/xam_net.cpp`, `xboxkrnl_nic.cpp`) through `platform::net`, Native's API. The LIVE client (`system/live`) is the PC's own service code and keeps its own sockets, as in Native | To do |
+| 6 | The window and the picture: a window, its keys, and a present of a CPU frame; Direct3D 12 stays the Windows GPU backend, and a NexiaOS host draws with a software Xenos renderer first (the far end, as Native's software `mini11` was for its dashboards) | To do |
+| — | Stay Windows-only, on purpose: the debugging tools (`kernel/profiler.cpp` samples threads, `kernel/watchpoint.cpp` sets debug registers), the system UI's WIC image decoding until slice 6 brings a decoder of its own, and the Native-dashboard window handoff (`system/transition`) | — |
+
+The build picks one host's files (`runtime_lib/CMakeLists.txt`: `src/platform/win32/` only on Windows). The test of each slice
+is the same as for any runtime change: the made-up title and the owner's games run as before.
+
 ## 3. The XDK converter
 
 ### 3.1 What it is

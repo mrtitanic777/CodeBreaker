@@ -1,7 +1,7 @@
 #include <cstring>
 #include "kernel/objects.h"
 
-#include <windows.h>
+#include "platform/platform.h"
 
 #include <algorithm>
 #include <condition_variable>
@@ -28,9 +28,7 @@ namespace kernel
 
         int64_t NowFileTime()
         {
-            FILETIME ft;
-            GetSystemTimeAsFileTime(&ft);
-            return int64_t(uint64_t(ft.dwHighDateTime) << 32 | ft.dwLowDateTime);
+            return int64_t(platform::FileTimeNow());
         }
 
         uint32_t CurrentThreadObject()

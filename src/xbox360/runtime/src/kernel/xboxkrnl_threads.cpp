@@ -3,7 +3,9 @@
 #include "kernel/kernel.h"
 #include "kernel/objects.h"
 
-#include <windows.h>
+#include "platform/platform.h"
+
+#include <immintrin.h>
 
 #include <mutex>
 #include <vector>
@@ -92,9 +94,7 @@ GUEST_IMPORT(KeQueryPerformanceFrequency)
 // VOID KeQuerySystemTime(PLARGE_INTEGER CurrentTime): FILETIME (100 ns since 1601, UTC).
 GUEST_IMPORT(KeQuerySystemTime)
 {
-    FILETIME ft;
-    GetSystemTimeAsFileTime(&ft);
-    guest::g_memory.Write64(ctx.r3.u32, uint64_t(ft.dwHighDateTime) << 32 | ft.dwLowDateTime);
+    guest::g_memory.Write64(ctx.r3.u32, platform::FileTimeNow());
 }
 
 // ULONGLONG KeQueryInterruptTime(): 100 ns units since boot, the interrupt time the clock interrupt publishes in
@@ -143,10 +143,10 @@ namespace
             {
                 if (previousOut)
                     mem.Write32(previousOut, previous);
-                ::SuspendThread(GetCurrentThread());
+                platform::Suspend(thread->hostHandle);
             }
             else
-                ::SuspendThread(thread->hostHandle);
+                platform::Suspend(thread->hostHandle);
         }
         return previous;
     }
@@ -163,7 +163,7 @@ namespace
             if (!thread->started)
                 kernel::StartThread(thread);
             else if (!thread->finished)
-                ::ResumeThread(thread->hostHandle);
+                platform::Resume(thread->hostHandle);
         }
         return previous;
     }
@@ -177,9 +177,9 @@ namespace
         for (uint32_t spins = 0; !mem.CompareExchange32(lock, 0, prcb); spins++)
         {
             if (spins < 1000)
-                YieldProcessor();
+                _mm_pause();
             else
-                SwitchToThread();
+                platform::YieldThread();
         }
     }
 

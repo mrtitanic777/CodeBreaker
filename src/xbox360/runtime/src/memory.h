@@ -166,7 +166,6 @@ namespace guest
         // NtAllocateEncryptedMemory's range (the console's hypervisor-encrypted pages, 64 KiB each; xam.xex).
         PageHeap encrypted{ 0x8C000000, 0x90000000, 0x10000 };
         PhysicalAllocator physical;
-        void* physicalSection_ = nullptr;
 
         void Reserve();
         // Commits backing pages for a physical range (visible through every physical window).

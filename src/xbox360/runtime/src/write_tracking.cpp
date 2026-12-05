@@ -3,10 +3,11 @@
 
 #include "log.h"
 
-#include <windows.h>
+#include "platform/platform.h"
 
 #include <algorithm>
 #include <atomic>
+#include <mutex>
 
 namespace guest
 {
@@ -17,8 +18,8 @@ namespace guest
         std::atomic<uint64_t> g_stale[kTrackWords];
         std::atomic<uint64_t> g_watched[kTrackWords];
         // Orders watching and unwatching (the protection and both bits change together). Held only around
-        // VirtualProtect and the bits, never while touching guest memory, so no fault arrives while it is held.
-        SRWLOCK g_trackLock = SRWLOCK_INIT;
+        // the protection change and the bits, never while touching guest memory, so no fault arrives while it is held.
+        std::mutex g_trackLock;
 
         uint64_t Mask(uint32_t bit, uint32_t n) { return (n == 64 ? ~0ull : ((1ull << n) - 1)) << bit; }
 
@@ -42,15 +43,13 @@ namespace guest
 
         // The pages in every window. Each window's view maps physical 0 at the window's base (the 4 KiB window's
         // offset is applied by Translate, not by its view).
-        void ProtectPages(uint32_t page, uint32_t count, DWORD protect)
+        void ProtectPages(uint32_t page, uint32_t count, platform::Protection protection)
         {
             for (uint32_t window : { kPhysicalWindow64k, kPhysicalWindow16m, kPhysicalWindow4k })
             {
-                DWORD old;
-                if (!VirtualProtect(g_memory.base + window + (uint64_t(page) << kTrackPageShift),
-                                    SIZE_T(count) << kTrackPageShift, protect, &old))
-                    Fatal("Write tracking: VirtualProtect of physical pages {:X}+{:X} failed ({})", page, count,
-                          GetLastError());
+                if (!platform::Protect(g_memory.base + window + (uint64_t(page) << kTrackPageShift), size_t(count) << kTrackPageShift,
+                                       protection))
+                    Fatal("Write tracking: protecting physical pages {:X}+{:X} failed ({})", page, count, platform::LastError());
             }
         }
 
@@ -67,7 +66,7 @@ namespace guest
                 uint32_t run = 1;
                 while (p + run < end && Bit(g_watched, p + run))
                     run++;
-                ProtectPages(p, run, PAGE_READWRITE);
+                ProtectPages(p, run, platform::Protection::kReadWrite);
                 SetBits(g_watched, p, run, false);
                 SetBits(g_stale, p, run, true);
                 p += run;
@@ -92,23 +91,23 @@ namespace guest
 
         // The CPU's first write to a watched page, on any thread: lift the watch and retry the instruction (an atomic
         // one included). A write fault on a page that is writable by now (another thread lifted it first) retries too.
-        LONG CALLBACK WriteTrackingHandler(EXCEPTION_POINTERS* info)
+        platform::FaultAction WriteTrackingHandler(platform::Fault& fault)
         {
-            const EXCEPTION_RECORD* record = info->ExceptionRecord;
-            if (record->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || record->NumberParameters < 2 ||
-                record->ExceptionInformation[0] != 1)
-                return EXCEPTION_CONTINUE_SEARCH;
-            const void* target = reinterpret_cast<const void*>(record->ExceptionInformation[1]);
+            if (fault.kind != platform::FaultKind::kAccessViolation || !fault.write)
+                return platform::FaultAction::kPass;
             uint32_t page;
-            if (!PhysicalPageOf(target, page))
-                return EXCEPTION_CONTINUE_SEARCH;
-            AcquireSRWLockExclusive(&g_trackLock);
-            Unwatch(page, 1);
-            ReleaseSRWLockExclusive(&g_trackLock);
-            MEMORY_BASIC_INFORMATION region;
-            if (VirtualQuery(target, &region, sizeof(region)) && region.Protect == PAGE_READWRITE)
-                return EXCEPTION_CONTINUE_EXECUTION;
-            return EXCEPTION_CONTINUE_SEARCH;
+            if (!PhysicalPageOf(fault.address, page))
+                return platform::FaultAction::kPass;
+            {
+                std::lock_guard lock(g_trackLock);
+                Unwatch(page, 1);
+            }
+            bool committed = false;
+            platform::Protection protection = platform::Protection::kNoAccess;
+            if (platform::QueryPage(fault.address, committed, protection) && committed &&
+                protection == platform::Protection::kReadWrite)
+                return platform::FaultAction::kContinue;
+            return platform::FaultAction::kPass;
         }
 
         void PageRange(uint32_t physical, uint32_t size, uint32_t& first, uint32_t& count)
@@ -126,8 +125,7 @@ namespace guest
             return;
         SetBits(g_stale, 0, kTrackPages, true);
         // First in line: ahead of the guest fault handler, which treats any other fault in guest memory as fatal.
-        if (!AddVectoredExceptionHandler(1, WriteTrackingHandler))
-            Fatal("Write tracking: AddVectoredExceptionHandler failed");
+        platform::AddFaultHandler(WriteTrackingHandler, true);
     }
 
     bool WriteTracking() { return g_tracking.load(std::memory_order_relaxed); }
@@ -157,7 +155,7 @@ namespace guest
         }
         if (!any)
             return;
-        AcquireSRWLockExclusive(&g_trackLock);
+        std::lock_guard lock(g_trackLock);
         for (uint32_t p = first, end = first + count; p < end;)
         {
             if (!Bit(g_stale, p))
@@ -170,13 +168,12 @@ namespace guest
                 run++;
             // Protected before the stale bit is cleared and the copy recorded: a write from now on faults (stale
             // again), and one before it reaches the copy, which runs on the GPU later.
-            ProtectPages(p, run, PAGE_READONLY);
+            ProtectPages(p, run, platform::Protection::kReadOnly);
             SetBits(g_watched, p, run, true);
             SetBits(g_stale, p, run, false);
             runs.emplace_back(p, run);
             p += run;
         }
-        ReleaseSRWLockExclusive(&g_trackLock);
     }
 
     void PrepareHostWrite(uint32_t address, uint32_t size)
@@ -185,8 +182,7 @@ namespace guest
             return;
         uint32_t first, count;
         PageRange(WindowToPhysical(address), size, first, count);
-        AcquireSRWLockExclusive(&g_trackLock);
+        std::lock_guard lock(g_trackLock);
         Unwatch(first, count);
-        ReleaseSRWLockExclusive(&g_trackLock);
     }
 }

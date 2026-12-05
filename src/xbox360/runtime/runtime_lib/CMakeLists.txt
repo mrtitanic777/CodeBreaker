@@ -27,6 +27,10 @@ set(X360_XENON "${X360_CODEBREAKER}/src/recompile/xenonrecomp")
 set(X360_LIBRARIES "${X360_ROOT}/system")
 
 file(GLOB_RECURSE runtime_sources CONFIGURE_DEPENDS "${X360_RUNTIME}/src/*.cpp")
+# The platform layer (src/platform/platform.h): one host's implementation is built, Windows's in src/platform/win32/.
+if (NOT WIN32)
+    list(FILTER runtime_sources EXCLUDE REGEX "/src/platform/win32/")
+endif()
 include("${X360_LIBRARIES}/xui/xui.cmake")
 include("${X360_LIBRARIES}/live/live.cmake")
 include("${X360_LIBRARIES}/stfs/stfs.cmake")

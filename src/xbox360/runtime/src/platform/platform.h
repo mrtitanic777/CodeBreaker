@@ -1,0 +1,180 @@
+#pragma once
+
+// What the runtime needs from the system it runs on (docs/xbox360/runtime.md, 2.7): the runtime's code asks the system
+// through here, so another host (NexiaOS, Linux) implements this file's functions and the kernel, XAM and the rest do not
+// change. Windows is the first implementation (platform/win32/). Plain C++ only: no system types. Modelled on the Native
+// dashboard's core/platform/platform.h.
+//
+// Moved so far: the program, time, guest memory, faults, threads, random bytes. Still Windows in their own files, to come:
+// files and volumes (kernel/xboxkrnl_io.cpp, storage.cpp, stfs), the window and the GPU (gpu/: Direct3D 12 stays one
+// backend), sound out (audio/host_output.cpp, XAudio2), controllers (input), the network (xam_net.cpp, xboxkrnl_nic.cpp:
+// Winsock), hashing and ciphers (BCrypt), the system UI's image decoding (WIC), and the debugging tools (kernel/profiler.cpp,
+// kernel/watchpoint.cpp: debug registers and thread sampling).
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace platform
+{
+    // ---- the program ----
+
+    // The file the runtime is linked into (the title's program, or the title DLL Native Dashboard loads), and where its code
+    // starts (host addresses in reports are offsets from it).
+    std::filesystem::path ProgramPath();
+    uintptr_t ProgramBase();
+    // The error box of a fatal error (the program ends after it).
+    void ShowFatalError(const std::string& text);
+    // The program writes to a console window (started from one, or given one).
+    bool HasConsole();
+    // When the console window is the program's own (it opened with the program and closes with it): asks for a key first,
+    // so its text can be read.
+    void PauseIfOwnConsole();
+    // Ends the process at once with `code` (no static destructors: the runtime's threads keep running until then).
+    [[noreturn]] void EndProcess(int code);
+    // Debugger output (nothing where there is none).
+    void DebugOutput(const std::string& line);
+    // An environment variable (nullopt: not set), and setting one for this process and the processes it starts.
+    std::optional<std::string> GetEnv(const std::string& name);
+    void SetEnv(const std::string& name, const std::string& value);
+    // The emulated console is the foreground workload: the process runs above normal priority.
+    void RaiseProcessPriority();
+    // A host code address as "<module>+<offset>" (the module's file name; "?" outside every module).
+    std::string CodeAddressName(const void* address);
+    // Bytes from the system's cryptographic random source.
+    void RandomBytes(void* out, size_t size);
+
+    // ---- time ----
+
+    // Milliseconds since some fixed start (does not wrap).
+    uint64_t TickCount();
+    // A high-resolution counter and its ticks per second.
+    uint64_t PerformanceCounter();
+    uint64_t PerformanceFrequency();
+    // FILETIME: 100 ns intervals since 1601-01-01 UTC.
+    uint64_t FileTimeNow();
+    // Sleeps and timed waits wake within about a millisecond (the system's default can be 15.6 ms).
+    void RequestFineTimer();
+    void SleepMs(uint32_t ms);
+    // Gives the rest of the time slice to another ready thread.
+    void YieldThread();
+
+    // A calendar date and time (SYSTEMTIME): month 1-12, day of week 0 = Sunday.
+    struct DateTime
+    {
+        uint16_t year = 1601, month = 1, dayOfWeek = 1, day = 1, hour = 0, minute = 0, second = 0, milliseconds = 0;
+    };
+    // The machine's time zone (TIME_ZONE_INFORMATION): biases in minutes (UTC = local + bias), `standardDate` /
+    // `daylightDate` the changes (month 0: none).
+    struct TimeZone
+    {
+        int32_t bias = 0, standardBias = 0, daylightBias = 0;
+        std::u16string standardName, daylightName;
+        DateTime standardDate{ 0, 0, 0, 0 }, daylightDate{ 0, 0, 0, 0 };
+        bool daylightAdjustmentOff = false; // the user turned daylight saving's adjustment off
+    };
+    TimeZone CurrentTimeZone();
+    // The user's clock is 24-hour.
+    bool Uses24HourClock();
+
+    // ---- guest memory ----
+    //
+    // The guest's 4 GiB, its physical memory seen through three windows, and the indirect-call table after them
+    // (memory.h) are one reservation of host address space, laid out as consecutive regions.
+
+    enum class Protection
+    {
+        kNoAccess,
+        kReadOnly,
+        kReadWrite,
+    };
+
+    struct GuestRegion
+    {
+        uint64_t size = 0;
+        // false: address space with nothing behind it, committed later (Commit); true: a view of physical memory, the whole
+        // of it (every view shows the same pages), read-write.
+        bool physicalView = false;
+    };
+
+    // Reserves the regions one after the other; the physical memory every view shows is `physicalSize` bytes, zero-filled,
+    // backed only where touched. The start of the first region, or nullptr with `error` set.
+    uint8_t* ReserveGuestSpace(const std::vector<GuestRegion>& regions, uint64_t physicalSize, std::string& error);
+    // A view of the physical memory outside the guest space (the GPU's heap opens it). Null when it cannot be made.
+    void* PhysicalMemoryView();
+    // Commits pages of a reserved region (zero-filled the first time), changes their protection (`guard`: the first touch
+    // faults once, as PAGE_GUARD), or gives them back. False on failure.
+    bool Commit(void* address, size_t size, Protection protection, bool guard = false);
+    bool Protect(void* address, size_t size, Protection protection, bool guard = false);
+    void Decommit(void* address, size_t size);
+    // Whether the page holding `address` is committed, and its protection.
+    bool QueryPage(const void* address, bool& committed, Protection& protection);
+    // The last call's system error, as text.
+    std::string LastError();
+
+    // ---- faults ----
+
+    enum class FaultKind
+    {
+        kAccessViolation,
+        kGuardPage,
+        kSingleStep,     // the trap flag or a debug register
+        kStackOverflow,
+        kIllegalInstruction,
+        kOther,
+    };
+
+    struct Fault
+    {
+        FaultKind kind = FaultKind::kOther;
+        uint32_t code = 0;            // the system's own code for it (for the log)
+        const void* pc = nullptr;     // the faulting instruction
+        bool write = false;           // an access violation: a write
+        bool execute = false;         // an access violation: running code there
+        const void* address = nullptr; // an access violation: the address touched
+        uint64_t debugStatus = 0;     // a single step: DR6
+        bool singleStep = false;      // in and out: the trap flag (set: one more instruction, then kSingleStep)
+        void* system = nullptr;       // the system's own record (HostStack walks it)
+    };
+
+    enum class FaultAction
+    {
+        kContinue,   // handled: run on (with `singleStep` applied)
+        kPass,       // not this handler's: the next one, then the system's
+    };
+
+    using FaultHandler = FaultAction (*)(Fault& fault);
+    // Handlers run in the faulting thread, the last added first when `first`.
+    void AddFaultHandler(FaultHandler handler, bool first = true);
+    // The faulting thread's host stack as " +<offset>" frames in the program (for a fatal error's report).
+    std::string HostStack(const Fault& fault);
+
+    // ---- threads ----
+
+    using Thread = void*;
+
+    enum class ThreadPriority
+    {
+        kNormal,
+        kAboveNormal,
+        kHighest,
+        kTimeCritical,
+    };
+
+    // Starts `entry(parameter)` on a new thread with `stackSize` bytes of stack (reserved, committed as it grows),
+    // suspended when `suspended` (Resume starts it). Null on failure. The handle is the caller's until Release.
+    Thread StartThread(void (*entry)(void*), void* parameter, size_t stackSize, bool suspended = false);
+    // A handle to the calling thread that other threads can use (Suspend, Resume, SetPriority, Join); Release it.
+    Thread CurrentThread();
+    void Release(Thread thread);
+    // Waits for the thread to end: true when it has, false when `timeoutMs` passed first (kForever: no limit).
+    constexpr uint32_t kForever = 0xFFFFFFFF;
+    bool Join(Thread thread, uint32_t timeoutMs = kForever);
+    // Suspend counts, as the system keeps them: the previous count, or -1 on failure.
+    int Suspend(Thread thread);
+    int Resume(Thread thread);
+    bool SetPriority(Thread thread, ThreadPriority priority);
+}

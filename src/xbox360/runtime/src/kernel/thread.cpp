@@ -2,7 +2,7 @@
 #include "kernel/objects.h"
 #include "modules.h"
 
-#include <windows.h>
+#include "platform/platform.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -61,7 +61,7 @@ namespace kernel
             return ctx;
         }
 
-        DWORD WINAPI HostThreadMain(void* parameter)
+        void HostThreadMain(void* parameter)
         {
             auto* thread = static_cast<GuestThread*>(parameter);
             PPCContext* ctx = Attach(thread);
@@ -103,7 +103,6 @@ namespace kernel
                 NotifyDispatcherChange(thread->threadObject);
             }
             thread->finished = true;
-            return 0;
         }
     }
 
@@ -421,24 +420,22 @@ namespace kernel
     void StartHostThread(std::function<void()> body)
     {
         auto* heapBody = new std::function<void()>(std::move(body));
-        auto entry = [](void* parameter) -> DWORD
+        auto entry = [](void* parameter)
             {
                 std::unique_ptr<std::function<void()>> f(static_cast<std::function<void()>*>(parameter));
                 (*f)();
-                return 0;
             };
-        HANDLE handle = ::CreateThread(nullptr, 16 * 1024 * 1024, entry, heapBody, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+        platform::Thread handle = platform::StartThread(entry, heapBody, 16 * 1024 * 1024);
         if (handle == nullptr)
-            Fatal("Unable to create a runtime host thread (error {})", GetLastError());
-        ::CloseHandle(handle);
+            Fatal("Unable to create a runtime host thread ({})", platform::LastError());
+        platform::Release(handle);
     }
 
     PPCContext* AttachHostThread(GuestThread* thread)
     {
-        HANDLE self = nullptr;
-        if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &self, 0, FALSE,
-                DUPLICATE_SAME_ACCESS))
-            Fatal("AttachHostThread: DuplicateHandle failed ({})", GetLastError());
+        platform::Thread self = platform::CurrentThread();
+        if (!self)
+            Fatal("AttachHostThread: no handle to the thread ({})", platform::LastError());
         thread->hostHandle = self;
         thread->started = true;
         return Attach(thread);
@@ -449,13 +446,12 @@ namespace kernel
         if (thread->started.exchange(true))
             return;
         // Recompiled code nests one host call per guest call, so give it a large host stack.
-        constexpr SIZE_T kHostStackSize = 16 * 1024 * 1024;
-        HANDLE handle = ::CreateThread(nullptr, kHostStackSize, HostThreadMain, thread,
-            STACK_SIZE_PARAM_IS_A_RESERVATION | CREATE_SUSPENDED, nullptr);
+        constexpr size_t kHostStackSize = 16 * 1024 * 1024;
+        platform::Thread handle = platform::StartThread(HostThreadMain, thread, kHostStackSize, true);
         if (handle == nullptr)
-            Fatal("Unable to create host thread (error {})", GetLastError());
+            Fatal("Unable to create host thread ({})", platform::LastError());
         thread->hostHandle = handle;
         ArmWatchpoint(handle);
-        ::ResumeThread(handle);
+        platform::Resume(handle);
     }
 }

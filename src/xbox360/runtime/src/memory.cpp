@@ -4,7 +4,7 @@
 #include "pool.h"
 #include "ppc_lookup.h"
 
-#include <windows.h>
+#include "platform/platform.h"
 
 #include <algorithm>
 
@@ -16,18 +16,13 @@ namespace guest
     {
         constexpr uint32_t kNullGuardSize = 0x10000; // the first 64 KiB are never allocatable
 
-        DWORD ToHostProtect(uint32_t protect)
+        platform::Protection ToHostProtect(uint32_t protect)
         {
-            DWORD host;
             if (protect & (kPageReadWrite | kPageExecuteReadWrite))
-                host = PAGE_READWRITE;
-            else if (protect & (kPageReadOnly | kPageExecuteRead | kPageExecute))
-                host = PAGE_READONLY;
-            else
-                host = PAGE_NOACCESS;
-            if ((protect & kPageGuard) && host != PAGE_NOACCESS)
-                host |= PAGE_GUARD;
-            return host;
+                return platform::Protection::kReadWrite;
+            if (protect & (kPageReadOnly | kPageExecuteRead | kPageExecute))
+                return platform::Protection::kReadOnly;
+            return platform::Protection::kNoAccess;
         }
     }
 
@@ -350,70 +345,38 @@ namespace guest
 
     void Memory::Reserve()
     {
-        // Windows 10 placeholder APIs (looked up at run time; present since version 1803).
-        using VirtualAlloc2Fn = PVOID(WINAPI*)(HANDLE, PVOID, SIZE_T, ULONG, ULONG, MEM_EXTENDED_PARAMETER*, ULONG);
-        using MapViewOfFile3Fn = PVOID(WINAPI*)(HANDLE, HANDLE, PVOID, ULONG64, SIZE_T, ULONG, ULONG, MEM_EXTENDED_PARAMETER*, ULONG);
-        HMODULE kernelbase = GetModuleHandleW(L"kernelbase.dll");
-        auto virtualAlloc2 = reinterpret_cast<VirtualAlloc2Fn>(GetProcAddress(kernelbase, "VirtualAlloc2"));
-        auto mapViewOfFile3 = reinterpret_cast<MapViewOfFile3Fn>(GetProcAddress(kernelbase, "MapViewOfFile3"));
-        if (!virtualAlloc2 || !mapViewOfFile3)
-            Fatal("Windows 10 version 1803 or newer is required (VirtualAlloc2/MapViewOfFile3 not found)");
-        const HANDLE process = GetCurrentProcess();
-
-        // One placeholder for the whole 4 GiB plus the indirect-call table after it (ppc_lookup.h), split into the table,
-        // [0, A0000000) and the three 512 MiB physical windows.
-        base = static_cast<uint8_t*>(virtualAlloc2(process, nullptr, PPC_FUNC_TABLE_OFFSET + PPC_FUNC_TABLE_SIZE,
-            MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, nullptr, 0));
-        if (base == nullptr)
-            Fatal("Unable to reserve the 4 GiB guest address space and the function table (error {})", GetLastError());
+        // One reservation for the whole 4 GiB plus the indirect-call table after it (ppc_lookup.h): [0, A0000000), the three
+        // 512 MiB physical windows, the 64 KiB past 4 GiB that the offset 4 KiB window reaches (beyond physical memory: never
+        // mapped), then the table.
         static_assert(PPC_FUNC_TABLE_OFFSET == kAddressSpaceSize + kHostTailSize);
-        if (!VirtualFree(base, SIZE_T(PPC_FUNC_TABLE_OFFSET), MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER) ||
-            !virtualAlloc2(process, base + PPC_FUNC_TABLE_OFFSET, SIZE_T(PPC_FUNC_TABLE_SIZE),
-                MEM_RESERVE | MEM_REPLACE_PLACEHOLDER, PAGE_NOACCESS, nullptr, 0))
-            Fatal("Unable to reserve the indirect-call table (error {})", GetLastError());
-        for (uint64_t split : { uint64_t(kPhysicalWindow64k), uint64_t(kPhysicalWindow16m), uint64_t(kPhysicalWindow4k) })
-        {
-            const uint64_t start = split == kPhysicalWindow64k ? 0 : split - kPhysicalSize;
-            if (!VirtualFree(base + start, SIZE_T(split - start), MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER))
-                Fatal("Unable to split the guest address-space placeholder at {:08X} (error {})", split, GetLastError());
-        }
-        if (!virtualAlloc2(process, base, kPhysicalWindow64k, MEM_RESERVE | MEM_REPLACE_PLACEHOLDER, PAGE_NOACCESS, nullptr, 0))
-            Fatal("Unable to reserve the guest virtual range (error {})", GetLastError());
-        // The 64 KiB past 4 GiB that the offset 4 KiB window reaches (beyond physical memory: never mapped).
-        if (!VirtualFree(base + kPhysicalWindow4k, kPhysicalSize, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER) ||
-            !virtualAlloc2(process, base + kAddressSpaceSize, kHostTailSize, MEM_RESERVE | MEM_REPLACE_PLACEHOLDER,
-                PAGE_NOACCESS, nullptr, 0))
-            Fatal("Unable to reserve the end of the guest address space (error {})", GetLastError());
-
-        // Physical memory: one pagefile-backed section, committed as a whole (SEC_COMMIT; host RAM is only used for
-        // pages that are touched). Fully committed, its view can also be opened by Direct3D 12 as a heap
-        // (OpenExistingHeapFromAddress rejects SEC_RESERVE views), so the GPU reads and writes guest memory directly.
-        physicalSection_ = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE | SEC_COMMIT, 0, kPhysicalSize, nullptr);
-        if (physicalSection_ == nullptr)
-            Fatal("Unable to create the physical memory section (error {})", GetLastError());
-        for (uint32_t window : { kPhysicalWindow64k, kPhysicalWindow16m, kPhysicalWindow4k })
-        {
-            if (!mapViewOfFile3(physicalSection_, process, base + window, 0, kPhysicalSize, MEM_REPLACE_PLACEHOLDER,
-                    PAGE_READWRITE, nullptr, 0))
-                Fatal("Unable to map the physical window at {:08X} (error {})", window, GetLastError());
-        }
+        static_assert(kPhysicalWindow16m == kPhysicalWindow64k + kPhysicalSize && kPhysicalWindow4k == kPhysicalWindow16m + kPhysicalSize);
+        static_assert(uint64_t(kPhysicalWindow4k) + kPhysicalSize == kAddressSpaceSize);
+        const std::vector<platform::GuestRegion> regions = {
+            { kPhysicalWindow64k, false },
+            { kPhysicalSize, true },
+            { kPhysicalSize, true },
+            { kPhysicalSize, true },
+            { kHostTailSize, false },
+            { PPC_FUNC_TABLE_SIZE, false },
+        };
+        std::string error;
+        base = platform::ReserveGuestSpace(regions, kPhysicalSize, error);
+        if (base == nullptr)
+            Fatal("Unable to reserve the guest address space and the function table: {}", error);
         Log("Guest memory reserved at host {:p} (physical windows at A0000000/C0000000/E0000000)", static_cast<void*>(base));
     }
 
     void* Memory::HostView()
     {
-        static void* view = [this] {
-            void* v = MapViewOfFile(physicalSection_, FILE_MAP_ALL_ACCESS, 0, 0, kPhysicalSize);
-            if (v == nullptr)
-                Fatal("Unable to map a host view of physical memory (error {})", GetLastError());
-            return v;
-        }();
+        void* view = platform::PhysicalMemoryView();
+        if (view == nullptr)
+            Fatal("Unable to map a host view of physical memory ({})", platform::LastError());
         return view;
     }
 
     void Memory::CommitPhysical(uint32_t physical, uint32_t size)
     {
-        // The section is committed as a whole; allocations only reserve address ranges in the allocator.
+        // The physical memory is committed as a whole; allocations only reserve address ranges in the allocator.
         (void)physical;
         (void)size;
     }
@@ -422,28 +385,27 @@ namespace guest
     {
         if (size == 0)
             return;
-        if (VirtualAlloc(base + address, size, MEM_COMMIT, ToHostProtect(protect)) == nullptr)
-            Fatal("Unable to commit guest memory {:08X}+{:X} (error {})", address, size, GetLastError());
+        if (!platform::Commit(base + address, size, ToHostProtect(protect), (protect & kPageGuard) != 0))
+            Fatal("Unable to commit guest memory {:08X}+{:X} ({})", address, size, platform::LastError());
     }
 
     void Memory::HostDecommit(uint32_t address, uint32_t size)
     {
         if (size != 0)
-            VirtualFree(base + address, size, MEM_DECOMMIT);
+            platform::Decommit(base + address, size);
     }
 
     void Memory::HostProtect(uint32_t address, uint32_t size, uint32_t protect)
     {
-        DWORD old;
-        if (size != 0 && !VirtualProtect(base + address, size, ToHostProtect(protect), &old))
-            Fatal("Unable to protect guest memory {:08X}+{:X} (error {})", address, size, GetLastError());
+        if (size != 0 && !platform::Protect(base + address, size, ToHostProtect(protect), (protect & kPageGuard) != 0))
+            Fatal("Unable to protect guest memory {:08X}+{:X} ({})", address, size, platform::LastError());
     }
 
     void Memory::CommitFunctionTable(uint32_t guestStart, uint32_t guestSize)
     {
         uint8_t* first = base + PPC_FUNC_TABLE_OFFSET + uint64_t(guestStart) * 2;
-        if (VirtualAlloc(first, SIZE_T(guestSize) * 2, MEM_COMMIT, PAGE_READWRITE) == nullptr)
-            Fatal("Unable to commit the indirect-call table for {:08X}+{:X} (error {})", guestStart, guestSize, GetLastError());
+        if (!platform::Commit(first, size_t(guestSize) * 2, platform::Protection::kReadWrite))
+            Fatal("Unable to commit the indirect-call table for {:08X}+{:X} ({})", guestStart, guestSize, platform::LastError());
     }
 
     bool Memory::FunctionTableAddress(const void* host, uint32_t& guest) const

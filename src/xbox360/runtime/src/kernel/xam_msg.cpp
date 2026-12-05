@@ -20,7 +20,7 @@
 #include "settings.h"
 #include "xui/system_ui.h"
 
-#include <windows.h>
+#include "platform/platform.h"
 
 #include <algorithm>
 #include <chrono>
@@ -333,14 +333,12 @@ namespace
             if (const auto earned = kernel::profile::ReadAchievement(xuid, kernel::TitleId(), id);
                 earned && (earned->flags & kAchievementAchieved))
                 continue;
-            FILETIME now;
-            GetSystemTimeAsFileTime(&now);
             kernel::profile::AchievementRecord record;
             record.id = id;
             record.imageId = it->imageId;
             record.gamerscore = it->gamerscore;
             record.flags = it->flags | kAchievementAchieved;
-            record.unlockTime = uint64_t(now.dwHighDateTime) << 32 | now.dwLowDateTime;
+            record.unlockTime = platform::FileTimeNow();
             record.label = kernel::spa::String(it->labelId);
             record.description = kernel::spa::String(it->descriptionId);
             record.unachieved = kernel::spa::String(it->unachievedId);

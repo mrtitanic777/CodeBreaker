@@ -3,7 +3,7 @@
 //
 // Usage: <title>.exe [title folder]
 // The title folder holds the title's files as the disc or package has them, without its XEX files (the
-// program reads its modules from image\*.x3m beside it); it is the title's game: device. Without
+// program carries its modules' images); it is the title's game: device. Without
 // an argument it is assets\ beside the program or in the nearest parent of the
 // executable that has it. console_settings.ini and content/ (the hard drive: saves, profiles) are
 // kept there too. A nand/ folder, the console's flash files from the user's own NAND dump, is
@@ -18,10 +18,9 @@
 #include "guide/guide.h"
 #include "kernel/storage.h"
 #include "modules.h"
+#include "platform/platform.h"
 #include "settings.h"
 #include "vfs.h"
-
-#include <windows.h>
 
 #include <filesystem>
 #include <format>
@@ -32,74 +31,37 @@ extern const modules::RecompiledModule g_titleModule;
 
 namespace
 {
-    // The module this runtime is in: the title's program, or the title module Native Dashboard loaded
-    // (title_module.cpp).
-    HMODULE ProgramModule()
-    {
-        static const HMODULE self = [] {
-            HMODULE m = nullptr;
-            GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                               reinterpret_cast<LPCWSTR>(&ProgramModule), &m);
-            return m;
-        }();
-        return self;
-    }
-
-    // The host call stack at a fault, as offsets into the program: its frames are the recompiled functions
-    // (sub_<address>), so symbolized it is the guest call chain, also where the guest's LR does not say it (code
-    // the runtime called, an APC or a callback). llvm-symbolizer --obj=<program> --relative-address reads them.
-    std::string HostStack(const CONTEXT& faulting)
-    {
-        CONTEXT context = faulting;
-        const auto module = reinterpret_cast<uintptr_t>(ProgramModule());
-        std::string out;
-        for (int i = 0; i < 24 && context.Rip; i++)
-        {
-            out += std::format(" +{:X}", context.Rip - module);
-            DWORD64 imageBase = 0;
-            RUNTIME_FUNCTION* entry = RtlLookupFunctionEntry(context.Rip, &imageBase, nullptr);
-            if (!entry)
-                break;
-            void* handlerData = nullptr;
-            DWORD64 frame = 0;
-            RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, context.Rip, entry, &context, &handlerData, &frame, nullptr);
-        }
-        return out;
-    }
-
     // Reports a fault inside the guest address space with the guest address and the guest call site.
-    LONG CALLBACK GuestFaultHandler(EXCEPTION_POINTERS* info)
+    platform::FaultAction GuestFaultHandler(platform::Fault& fault)
     {
-        const auto* record = info->ExceptionRecord;
         const auto* thread = kernel::CurrentThread();
-        const bool fatalCode = record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION ||
-            record->ExceptionCode == EXCEPTION_STACK_OVERFLOW || record->ExceptionCode == EXCEPTION_ILLEGAL_INSTRUCTION;
-        const void* target = record->NumberParameters >= 2 ? reinterpret_cast<const void*>(record->ExceptionInformation[1]) : nullptr;
+        const bool violation = fault.kind == platform::FaultKind::kAccessViolation;
+        const bool fatalCode = violation || fault.kind == platform::FaultKind::kStackOverflow ||
+            fault.kind == platform::FaultKind::kIllegalInstruction;
+        const void* target = fault.address;
         // Inside Native Dashboard's process (logging::InHostProcess): the dashboard's own threads and its exceptions
         // are its business; only the title's threads and faults in guest memory are ours.
-        if (logging::InHostProcess() && !thread && !(record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION &&
-                                                     guest::g_memory.IsGuestPointer(target)))
-            return EXCEPTION_CONTINUE_SEARCH;
+        if (logging::InHostProcess() && !thread && !(violation && guest::g_memory.IsGuestPointer(target)))
+            return platform::FaultAction::kPass;
         uint32_t tableSlot = 0;
-        if (record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && guest::g_memory.FunctionTableAddress(target, tableSlot))
+        if (violation && guest::g_memory.FunctionTableAddress(target, tableSlot))
             Fatal("Indirect call to {:08X}, outside every recompiled module, on thread {} (lr={:08X}, r1={:08X})",
                 tableSlot, thread ? thread->id : 0,
                 thread && thread->context ? uint32_t(thread->context->lr) : 0,
                 thread && thread->context ? thread->context->r1.u32 : 0);
-        if (fatalCode && !(record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && guest::g_memory.IsGuestPointer(target)))
+        if (fatalCode && !(violation && guest::g_memory.IsGuestPointer(target)))
             Fatal("Host exception {:08X} at rip {:p} (program +{:X}; target {:p}) on guest thread {} (lr={:08X}, "
-                "r1={:08X}; host stack{})", uint32_t(record->ExceptionCode), record->ExceptionAddress,
-                reinterpret_cast<uintptr_t>(record->ExceptionAddress) - reinterpret_cast<uintptr_t>(ProgramModule()),
+                "r1={:08X}; host stack{})", fault.code, fault.pc,
+                reinterpret_cast<uintptr_t>(fault.pc) - platform::ProgramBase(),
                 target, thread ? thread->id : 0,
                 thread && thread->context ? uint32_t(thread->context->lr) : 0,
-                thread && thread->context ? thread->context->r1.u32 : 0, HostStack(*info->ContextRecord));
-        if (record->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || target == nullptr)
-            return EXCEPTION_CONTINUE_SEARCH;
-        static const char* kinds[] = { "read", "write", "?", "?", "?", "?", "?", "?", "execute" };
+                thread && thread->context ? thread->context->r1.u32 : 0, platform::HostStack(fault));
+        if (!violation || target == nullptr)
+            return platform::FaultAction::kPass;
         // The recompiled function the fault is in: the one whose host code starts nearest below rip.
         uint32_t function = 0;
         uintptr_t best = 0;
-        const auto rip = reinterpret_cast<uintptr_t>(record->ExceptionAddress);
+        const auto rip = reinterpret_cast<uintptr_t>(fault.pc);
         for (const modules::LoadedModule* m : modules::All())
             if (m->recompiled)
                 for (const PPCFuncMapping* f = m->recompiled->mappings; f->host; f++)
@@ -110,19 +72,17 @@ namespace
                     }
         Fatal("Guest memory {} fault at {:08X} in guest function {:08X} (host +{:X}) on thread {} (last guest call "
             "site lr={:08X}, r1={:08X}; stack {}; host stack{})",
-            kinds[record->ExceptionInformation[0] & 0xF], guest::g_memory.ToGuest(target), function, rip - best,
+            fault.write ? "write" : fault.execute ? "execute" : "read", guest::g_memory.ToGuest(target), function, rip - best,
             thread ? thread->id : 0,
             thread && thread->context ? uint32_t(thread->context->lr) : 0,
             thread && thread->context ? thread->context->r1.u32 : 0,
             thread && thread->context ? kernel::GuestBacktrace(*thread->context) : std::string(),
-            HostStack(*info->ContextRecord));
+            platform::HostStack(fault));
     }
 
     std::filesystem::path ProgramDirectory()
     {
-        wchar_t exePath[MAX_PATH];
-        GetModuleFileNameW(ProgramModule(), exePath, MAX_PATH);
-        return std::filesystem::path(exePath).parent_path();
+        return platform::ProgramPath().parent_path();
     }
 
     // The title's files: the first argument, else assets\ beside the program or in a parent folder (recompile-project's layout).
@@ -150,9 +110,9 @@ int RunTitleHost(const std::filesystem::path& folder)
     // not starve the guest threads, the command processor and the audio feeders (late frames, 100+ ms frames).
     // CB_NORMAL_PRIORITY=1 keeps the default.
     if (const char* v = std::getenv("CB_NORMAL_PRIORITY"); !(v && v[0] == '1'))
-        SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
+        platform::RaiseProcessPriority();
     std::filesystem::current_path(folder);
-    AddVectoredExceptionHandler(1, GuestFaultHandler);
+    platform::AddFaultHandler(GuestFaultHandler, true);
     LoadSettings(folder.string());
 
     // The title's own files are its game: device (and the disc drive it was read from).
@@ -206,7 +166,7 @@ int RunTitleHost(const std::filesystem::path& folder)
             int idle = 0;
             for (;;)
             {
-                Sleep(1000);
+                platform::SleepMs(1000);
                 const uint64_t frame = gpu::SwapCount();
                 idle = frame == lastFrame ? idle + 1 : 0;
                 lastFrame = frame;
@@ -227,7 +187,7 @@ int RunTitleHost(const std::filesystem::path& folder)
     {
         const char* frames = std::getenv("CB_REPLAY_FRAMES");
         gpu::ReplayTrace(trace, frames ? std::strtoull(frames, nullptr, 10) : 0);
-        TerminateProcess(GetCurrentProcess(), 0);
+        platform::EndProcess(0);
     }
     // CB_SHADER_TEST=1: the GPU's verification instead of the title (gpu/shader_tests.cpp: the shader translator, the
     // output merger and resolves; gpu/renderer.cpp SelfTest: the display gamma and present pass, then the texture untile
@@ -238,7 +198,7 @@ int RunTitleHost(const std::filesystem::path& folder)
         failures += gpu::RunRendererTests();
         Log("GPU tests: {} failures", failures);
         logging::PauseIfOwnConsole();
-        TerminateProcess(GetCurrentProcess(), UINT(failures));
+        platform::EndProcess(failures);
     }
     // CB_KERNEL_TEST=2 (kernel/kernel_tests.cpp): the kernel checks a title's program can run (1 is the dashboard's
     // whole set) run instead of the title; the exit code is the number of failed checks (the results are in CB_LOG).
@@ -246,7 +206,7 @@ int RunTitleHost(const std::filesystem::path& folder)
     {
         const int failures = kernel::RunKernelTests(test[0] == '2');
         logging::PauseIfOwnConsole();
-        TerminateProcess(GetCurrentProcess(), UINT(failures));
+        platform::EndProcess(failures);
     }
     kernel::ThreadParams params;
     params.stackSize = title.defaultStackSize;
@@ -255,7 +215,7 @@ int RunTitleHost(const std::filesystem::path& folder)
     params.processType = kernel::kProcessTypeTitle;
     kernel::GuestThread* mainThread = kernel::CreateThread(params);
     kernel::StartThread(mainThread);
-    WaitForSingleObject(mainThread->hostHandle, INFINITE);
+    platform::Join(mainThread->hostHandle);
     Log("{} main thread exited with {:08X}", g_titleModule.name, mainThread->exitCode);
     logging::PauseIfOwnConsole();
     // The runtime's host threads (command processor, vblank, audio, presenter) never stop; returning from main would

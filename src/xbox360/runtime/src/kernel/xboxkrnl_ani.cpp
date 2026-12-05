@@ -5,7 +5,7 @@
 #include "kernel/kernel.h"
 #include "modules.h"
 
-#include <windows.h>
+#include "platform/platform.h"
 
 #include <mutex>
 
@@ -41,7 +41,7 @@ namespace kernel
                 params.startContext = how ? 1 : 0;
                 GuestThread* stopper = CreateThread(params);
                 StartThread(stopper);
-                WaitForSingleObject(stopper->hostHandle, INFINITE);
+                platform::Join(stopper->hostHandle);
             };
             // 17559's ordinal 2 waits for the animation (0) or ends it (1). 1888 ... 9199's only sets the request on
             // the player's object (2241 0x98011198: +40 finish at the end, +41 now) and does nothing before the player
@@ -50,7 +50,7 @@ namespace kernel
             int requests = 0;
             do
                 runStop(terminate), requests++;
-            while (WaitForSingleObject(player->hostHandle, 100) == WAIT_TIMEOUT);
+            while (!platform::Join(player->hostHandle, 100));
             if (requests > 1)
                 Log("Boot animation: its stop request was made {} times", requests);
             Log("Boot animation ended (player thread exit code {:08X})", player->exitCode);

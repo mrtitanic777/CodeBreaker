@@ -7,8 +7,7 @@
 #include "pool.h"
 #include "settings.h"
 
-#include <windows.h>
-#include <timeapi.h>
+#include "platform/platform.h"
 
 #include <map>
 #include <thread>
@@ -79,10 +78,8 @@ namespace kernel
         {
             auto& mem = guest::g_memory;
             const uint64_t interrupt100ns = guest_clock::Nanoseconds() / 100; // src/guest_clock.h
-            FILETIME ft;
-            GetSystemTimeAsFileTime(&ft);
             mem.Write64(g_timeStampBundle + 0x00, interrupt100ns);
-            mem.Write64(g_timeStampBundle + 0x08, uint64_t(ft.dwHighDateTime) << 32 | ft.dwLowDateTime);
+            mem.Write64(g_timeStampBundle + 0x08, platform::FileTimeNow());
             mem.Write32(g_timeStampBundle + 0x10, uint32_t(interrupt100ns / 10000));
         }
     }
@@ -207,17 +204,15 @@ namespace kernel
 
         g_timeStampBundle = mem.SystemAlloc(0x18);
         g_kernelVariables[kKeTimeStampBundle] = g_timeStampBundle;
-        LARGE_INTEGER boot, frequency;
-        QueryPerformanceCounter(&boot);
-        QueryPerformanceFrequency(&frequency);
-        UpdateTimeStampBundle(boot.QuadPart, frequency.QuadPart);
-        std::thread([b = uint64_t(boot.QuadPart), f = uint64_t(frequency.QuadPart)]
+        const uint64_t boot = platform::PerformanceCounter(), frequency = platform::PerformanceFrequency();
+        UpdateTimeStampBundle(boot, frequency);
+        std::thread([boot, frequency]
             {
-                timeBeginPeriod(1);
+                platform::RequestFineTimer();
                 for (;;)
                 {
-                    Sleep(1);
-                    UpdateTimeStampBundle(b, f);
+                    platform::SleepMs(1);
+                    UpdateTimeStampBundle(boot, frequency);
                 }
             }).detach();
 

@@ -3,10 +3,9 @@
 #include "live/client.h"
 #include "transition/transition.h"
 
-#include <windows.h>
+#include "platform/platform.h"
 
 #include <atomic>
-#include <conio.h>
 
 namespace logging
 {
@@ -15,14 +14,7 @@ namespace logging
     const std::string& DefaultFile()
     {
         static const std::string name = [] {
-            char path[MAX_PATH] = {};
-            HMODULE self = nullptr;
-            GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                               reinterpret_cast<LPCSTR>(&DefaultFile), &self);
-            GetModuleFileNameA(self, path, MAX_PATH);
-            std::string stem = path;
-            if (const size_t slash = stem.find_last_of("\\/"); slash != std::string::npos)
-                stem = stem.substr(slash + 1);
+            std::string stem = platform::ProgramPath().filename().string();
             if (const size_t dot = stem.find('.'); dot != std::string::npos)
                 stem = stem.substr(0, dot);
             return (stem.empty() ? std::string("x360") : stem) + ".log";
@@ -39,13 +31,13 @@ namespace logging
                                        std::getenv("XBOX360RECOMP_DASH_RELAUNCH") ? "a" : "w");
         // CB_LOG_TIME=1: each line starts with the milliseconds since the first one (finding hitches).
         static const bool timed = [] { const char* v = std::getenv("CB_LOG_TIME"); return v && v[0] == '1'; }();
-        static const ULONGLONG start = GetTickCount64();
+        static const uint64_t start = platform::TickCount();
         std::lock_guard lock(mutex);
         std::fprintf(stderr, "%s\n", line.c_str());
         if (file)
         {
             if (timed)
-                std::fprintf(file, "[%7llu] ", GetTickCount64() - start);
+                std::fprintf(file, "[%7llu] ", static_cast<unsigned long long>(platform::TickCount() - start));
             std::fprintf(file, "%s\n", line.c_str());
             std::fflush(file);
         }
@@ -66,13 +58,10 @@ namespace logging
         // A Windows program has no console (CMakeLists: /SUBSYSTEM:WINDOWS): the error goes in a box (not in headless
         // test runs, which must not wait), above a transition's black cover (taken away first).
         const char* headless = std::getenv("CB_HEADLESS");
-        if (GetConsoleWindow() || (headless && headless[0] == '1'))
+        if (platform::HasConsole() || (headless && headless[0] == '1'))
             return;
         transition::Uncover();
-        const std::string text = message + "\n\nThe log is " + DefaultFile() + " in the title's folder.";
-        std::wstring wide(size_t(MultiByteToWideChar(CP_UTF8, 0, text.data(), int(text.size()), nullptr, 0)), L'\0');
-        MultiByteToWideChar(CP_UTF8, 0, text.data(), int(text.size()), wide.data(), int(wide.size()));
-        MessageBoxW(nullptr, wide.c_str(), L"Xbox 360", MB_OK | MB_ICONERROR | MB_TOPMOST);
+        platform::ShowFatalError(message + "\n\nThe log is " + DefaultFile() + " in the title's folder.");
     }
 
     namespace
@@ -90,23 +79,17 @@ namespace logging
         {
             handler(code);   // the host program ends this process (or starts its dashboard again and ends it)
             for (;;)
-                Sleep(INFINITE);
+                platform::SleepMs(platform::kForever);
         }
         if (code == kEndConsoleOff)
             code = 0;
-        TerminateProcess(GetCurrentProcess(), code);
-        std::_Exit(int(code));
+        platform::EndProcess(int(code));
     }
 
     void PauseIfOwnConsole()
     {
         if (InHostProcess())
             return;   // in Native Dashboard's process: no console of ours
-        DWORD processes[2];
-        if (GetConsoleProcessList(processes, 2) == 1)
-        {
-            std::fprintf(stderr, "\nPress any key to close this window.\n");
-            _getch();
-        }
+        platform::PauseIfOwnConsole();
     }
 }

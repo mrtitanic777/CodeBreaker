@@ -3,7 +3,7 @@
 #include "log.h"
 #include "memory.h"
 
-#include <windows.h>
+#include "platform/platform.h"
 
 #include <array>
 #include <cstring>
@@ -15,7 +15,6 @@ namespace audio
     namespace
     {
         constexpr uint32_t kPageSize = 0x1000;
-        constexpr uint64_t kTrapFlag = 0x100;
 
         struct Trap
         {
@@ -35,11 +34,10 @@ namespace audio
         };
         thread_local Pending t_pending;
 
-        void Protect(Trap& trap, DWORD protect)
+        void Protect(Trap& trap, platform::Protection protection)
         {
-            DWORD old = 0;
-            if (!VirtualProtect(trap.host, kPageSize, protect, &old))
-                Fatal("MMIO trap: VirtualProtect({:08X}) failed ({})", trap.guestPage, GetLastError());
+            if (!platform::Protect(trap.host, kPageSize, protection))
+                Fatal("MMIO trap: protecting {:08X} failed ({})", trap.guestPage, platform::LastError());
         }
 
         // Reports the word at the fault (even when its value did not change: writing the same kick bits again is a
@@ -69,50 +67,49 @@ namespace audio
             return nullptr;
         }
 
-        LONG CALLBACK TrapHandler(EXCEPTION_POINTERS* info)
+        // A store to a trapped page: the page is opened, the store runs as one single step, then the handler sees the word and
+        // the page closes again.
+        platform::FaultAction TrapHandler(platform::Fault& fault)
         {
-            const DWORD code = info->ExceptionRecord->ExceptionCode;
-            if (code == EXCEPTION_ACCESS_VIOLATION && info->ExceptionRecord->NumberParameters >= 2
-                && info->ExceptionRecord->ExceptionInformation[0] == 1)
+            if (fault.kind == platform::FaultKind::kAccessViolation && fault.write)
             {
-                Trap* trap = FindTrap(info->ExceptionRecord->ExceptionInformation[1]);
+                Trap* trap = FindTrap(uintptr_t(fault.address));
                 if (!trap)
-                    return EXCEPTION_CONTINUE_SEARCH;
+                    return platform::FaultAction::kPass;
                 if (t_pending.trap)
                     Fatal("MMIO trap: nested store to {:08X} while one is pending", trap->guestPage);
                 trap->mutex.lock(); // released after the single step
-                Protect(*trap, PAGE_READWRITE);
+                Protect(*trap, platform::Protection::kReadWrite);
                 t_pending.trap = trap;
-                t_pending.faultOffset = uint32_t(info->ExceptionRecord->ExceptionInformation[1] - uintptr_t(trap->host));
-                info->ContextRecord->EFlags |= kTrapFlag;
-                return EXCEPTION_CONTINUE_EXECUTION;
+                t_pending.faultOffset = uint32_t(uintptr_t(fault.address) - uintptr_t(trap->host));
+                fault.singleStep = true;
+                return platform::FaultAction::kContinue;
             }
-            if (code == EXCEPTION_SINGLE_STEP && t_pending.trap)
+            if (fault.kind == platform::FaultKind::kSingleStep && t_pending.trap)
             {
                 Trap& trap = *t_pending.trap;
                 const uint32_t faultOffset = t_pending.faultOffset;
                 t_pending.trap = nullptr;
-                info->ContextRecord->EFlags &= ~kTrapFlag;
+                fault.singleStep = false;
                 Dispatch(trap, faultOffset);
-                Protect(trap, PAGE_READONLY);
+                Protect(trap, platform::Protection::kReadOnly);
                 trap.mutex.unlock();
-                return EXCEPTION_CONTINUE_EXECUTION;
+                return platform::FaultAction::kContinue;
             }
-            return EXCEPTION_CONTINUE_SEARCH;
+            return platform::FaultAction::kPass;
         }
     }
 
     void InstallMmioWriteTrap(uint32_t guestPage, MmioWriteHandler handler)
     {
-        static const bool installed = [] { return AddVectoredExceptionHandler(1, TrapHandler) != nullptr; }();
-        if (!installed)
-            Fatal("MMIO trap: AddVectoredExceptionHandler failed");
+        static const bool installed = [] { platform::AddFaultHandler(TrapHandler, true); return true; }();
+        (void)installed;
         auto* trap = new Trap;
         trap->guestPage = guestPage;
         trap->host = guest::g_memory.Translate(guestPage);
         trap->handler = handler;
         std::memcpy(trap->shadow.data(), trap->host, kPageSize);
-        Protect(*trap, PAGE_READONLY);
+        Protect(*trap, platform::Protection::kReadOnly);
         g_traps.push_back(trap);
     }
 
@@ -125,11 +122,13 @@ namespace audio
             return;
         }
         std::lock_guard lock(trap->mutex);
-        DWORD old = 0;
-        VirtualProtect(trap->host, kPageSize, PAGE_READWRITE, &old);
+        bool committed = false;
+        platform::Protection old = platform::Protection::kReadWrite;
+        platform::QueryPage(trap->host, committed, old);
+        platform::Protect(trap->host, kPageSize, platform::Protection::kReadWrite);
         guest::g_memory.Write32(guestAddress, value);
         std::memcpy(trap->shadow.data() + (guestAddress - trap->guestPage), trap->host + (guestAddress - trap->guestPage), 4);
-        if (old != PAGE_READWRITE)
-            VirtualProtect(trap->host, kPageSize, old, &old);
+        if (old != platform::Protection::kReadWrite)
+            platform::Protect(trap->host, kPageSize, old);
     }
 }

@@ -11,7 +11,7 @@
 
 #include "kernel/objects.h"
 
-#include <windows.h>
+#include "platform/platform.h"
 
 #include <condition_variable>
 #include <map>
@@ -38,9 +38,7 @@ namespace
 
     uint64_t SystemTime()
     {
-        FILETIME ft;
-        GetSystemTimeAsFileTime(&ft);
-        return uint64_t(ft.dwHighDateTime) << 32 | ft.dwLowDateTime;
+        return platform::FileTimeNow();
     }
 
     struct Entry

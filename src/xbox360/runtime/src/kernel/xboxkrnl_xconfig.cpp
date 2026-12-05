@@ -13,7 +13,7 @@
 #include "settings.h"
 #include "xui/host.h"
 
-#include <windows.h>
+#include "platform/platform.h"
 
 #include <format>
 #include <fstream>
@@ -36,14 +36,14 @@ namespace
     }
 
     // Short zone name as the console stores it (4 characters, e.g. "PST"): the initials of the Windows name.
-    Bytes ZoneAbbreviation(const wchar_t* name)
+    Bytes ZoneAbbreviation(const std::u16string& name)
     {
         Bytes out(4, 0);
         size_t n = 0;
         bool wordStart = true;
-        for (const wchar_t* c = name; *c && n < 4; c++)
+        for (auto c = name.begin(); c != name.end() && n < 4; ++c)
         {
-            if (*c == L' ')
+            if (*c == u' ')
                 wordStart = true;
             else if (wordStart)
             {
@@ -55,9 +55,9 @@ namespace
     }
 
     // Transition rule as the console stores it: month, week (5 = last), day of week, hour; zero without DST.
-    Bytes ZoneDate(const SYSTEMTIME& t)
+    Bytes ZoneDate(const platform::DateTime& t)
     {
-        return { uint8_t(t.wMonth), uint8_t(t.wDay), uint8_t(t.wDayOfWeek), uint8_t(t.wHour) };
+        return { uint8_t(t.month), uint8_t(t.day), uint8_t(t.dayOfWeek), uint8_t(t.hour) };
     }
 
     // XCONFIG_USER_TIME_ZONE_* (settings 1-7): the console's time zone is the PC's (biases in minutes, UTC = local +
@@ -65,18 +65,17 @@ namespace
     // table does.
     Bytes TimeZoneSetting(uint32_t setting)
     {
-        TIME_ZONE_INFORMATION tz;
-        GetTimeZoneInformation(&tz);
-        const bool dst = tz.StandardDate.wMonth != 0;
+        const platform::TimeZone tz = platform::CurrentTimeZone();
+        const bool dst = tz.standardDate.month != 0;
         switch (setting)
         {
-        case 1: return BigEndian32(uint32_t(tz.Bias));
-        case 2: return ZoneAbbreviation(tz.StandardName);
-        case 3: return dst ? ZoneAbbreviation(tz.DaylightName) : Bytes(4, 0);
-        case 4: return dst ? ZoneDate(tz.StandardDate) : Bytes(4, 0);
-        case 5: return dst ? ZoneDate(tz.DaylightDate) : Bytes(4, 0);
-        case 6: return BigEndian32(dst ? uint32_t(tz.StandardBias) : 0);
-        default: return BigEndian32(dst ? uint32_t(tz.DaylightBias) : 0);
+        case 1: return BigEndian32(uint32_t(tz.bias));
+        case 2: return ZoneAbbreviation(tz.standardName);
+        case 3: return dst ? ZoneAbbreviation(tz.daylightName) : Bytes(4, 0);
+        case 4: return dst ? ZoneDate(tz.standardDate) : Bytes(4, 0);
+        case 5: return dst ? ZoneDate(tz.daylightDate) : Bytes(4, 0);
+        case 6: return BigEndian32(dst ? uint32_t(tz.standardBias) : 0);
+        default: return BigEndian32(dst ? uint32_t(tz.daylightBias) : 0);
         }
     }
 
@@ -87,11 +86,9 @@ namespace
     {
         constexpr uint32_t kDstOff = 0x2, kTwentyFourHourClock = 0x8, kDashboardInitialized = 0x40;
         uint32_t flags = kDashboardInitialized;
-        DYNAMIC_TIME_ZONE_INFORMATION tz;
-        if (GetDynamicTimeZoneInformation(&tz) != TIME_ZONE_ID_INVALID && tz.DynamicDaylightTimeDisabled)
+        if (platform::CurrentTimeZone().daylightAdjustmentOff)
             flags |= kDstOff;
-        wchar_t clock[4] = {};
-        if (GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_ITIME, clock, 4) && clock[0] == L'1')
+        if (platform::Uses24HourClock())
             flags |= kTwentyFourHourClock;
         return flags;
     }
