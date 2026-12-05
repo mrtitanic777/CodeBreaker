@@ -3,8 +3,9 @@
 // The integer machine, the loads and stores (every access goes through the Bus at the physical address KSEG0/KSEG1 give), the branches (branch likely
 // included: the description skips the slot), and the faults (alignment, an unmapped or TLB-mapped address, overflow traps, trap instructions, break,
 // syscall, a word the R4300 has no instruction for) are carried, as are coprocessor 0 (its registers, the TLB's 32 entries and the translation of a data address
-// through them, ERET), LL/SC's link bit (the description's, languages/mips64beexact.sla) and the FPU's control registers and rounding. An instruction FETCHED from a
-// TLB-mapped address ends the run as a TLB miss.
+// through them, ERET), LL/SC's link bit (the description's, languages/mips64beexact.sla) and the FPU's control registers and rounding. The FPU's register file follows Status.FR: set, 32 64-bit registers; clear, 16 64-bit registers formed
+// from the even/odd pairs (a double lives in the even register's number: its low word is in the even register, its high word in the odd one; a single in an odd register is a pair's
+// high word). An instruction FETCHED from a TLB-mapped address goes through the TLB as a data access does: a miss or an invalid page ends the run as a TLB miss.
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -26,6 +27,8 @@ namespace sl = cb::decompile::sleigh;
 namespace {
 
 constexpr std::uint32_t kBlock = 0x1000;
+constexpr const char* kFNames[32] = {"f0",  "f1",  "f2",  "f3",  "f4",  "f5",  "f6",  "f7",  "f8",  "f9",  "f10", "f11", "f12", "f13", "f14", "f15",
+                                     "f16", "f17", "f18", "f19", "f20", "f21", "f22", "f23", "f24", "f25", "f26", "f27", "f28", "f29", "f30", "f31"};
 constexpr std::uint64_t kViews[2] = {0xFFFFFFFF80000000ull, 0xFFFFFFFFA0000000ull};
 constexpr const char* kNames[32] = {"zero", "at", "v0", "v1", "a0", "a1", "a2", "a3", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7",
                                     "s0",   "s1", "s2", "s3", "s4", "s5", "s6", "s7", "t8", "t9", "k0", "k1", "gp", "sp", "s8", "ra"};
@@ -182,6 +185,12 @@ bool fpu_made_here(std::uint32_t w) {
     return rs == 2 || rs == 6 || ((rs == 16 || rs == 17) && (function <= 15 || function == 36 || function == 37));
 }
 
+// A coprocessor 1 instruction or an FPU load or store: the ones that read or write the FPU's registers.
+bool is_fpu_word(std::uint32_t w) {
+    const unsigned op = w >> 26;
+    return op == 0x11 || op == 0x31 || op == 0x35 || op == 0x39 || op == 0x3D;
+}
+
 // Whether an opcode stores (a store conditional only when its link holds: the caller says).
 bool is_store(unsigned op) {
     switch (op) {
@@ -263,6 +272,33 @@ rc::RunResult run(rc::Bus& bus, std::uint32_t entry, const rc::RunOptions& optio
     const auto set_reg = [&](unsigned i, std::uint64_t v) {
         if (i != 0) emu.setReg(refs[i], v);
     };
+    // The FPU's registers. The description's f0..f31 are 64 bits each and independent (Status.FR set). With FR clear they are a VIEW of 16 pairs: f(2k) holds the pair's 64 bits (so a
+    // double, and a single in an even register, read as they are) and f(2k+1) its high word (a single in an odd register); an instruction the description runs is run on the view
+    // and its change folded back into the pair (`fold`), and the made-here arithmetic reads and writes through fpu_read64 / fpu_write64 / fpu_write32.
+    const auto& frefs = reg_refs(emu, kFNames);
+    const auto fr_clear = [&] { return (cop0[12] & 0x04000000u) == 0; };
+    const auto fget = [&](unsigned n) { return emu.reg(frefs[n]); };
+    const auto fset = [&](unsigned n, std::uint64_t v) { emu.setReg(frefs[n], v); };
+    const auto normalize = [&] {   // (FR clear) the odd registers show their pair's high word
+        for (unsigned k = 0; k < 32; k += 2) fset(k + 1, fget(k) >> 32);
+    };
+    const auto fpu_read64 = [&](unsigned n) { return fr_clear() ? fget(n & ~1u) : fget(n); };
+    const auto fpu_write64 = [&](unsigned n, std::uint64_t v) {
+        if (fr_clear()) {
+            fset(n & ~1u, v);
+            fset(n | 1u, v >> 32);
+        } else {
+            fset(n, v);
+        }
+    };
+    const auto fpu_write32 = [&](unsigned n, std::uint32_t v) {
+        if (fr_clear() && (n & 1) != 0) {
+            fset(n & ~1u, (fget(n & ~1u) & 0xFFFFFFFFull) | static_cast<std::uint64_t>(v) << 32);
+            fset(n, v);
+        } else {
+            fset(n, (fget(n) & ~std::uint64_t{0xFFFFFFFFu}) | v);
+        }
+    };
     for (unsigned i = 1; i < 32; ++i) emu.setReg(refs[i], 0);
     for (unsigned i = 0; i < 4; ++i) set_reg(4 + i, sx32(options.a[i]));
     for (unsigned i = 0; i < 8; ++i) set_reg(16 + i, sx32(options.s[i]));
@@ -309,17 +345,28 @@ rc::RunResult run(rc::Bus& bus, std::uint32_t entry, const rc::RunOptions& optio
             stop(rc::Fault::Kind::AddressError, pc, pc);
             break;
         }
-        const std::uint32_t phys = pc & 0x1FFFFFFFu;
-        if ((pc >> 29) != 4 && (pc >> 29) != 5) {   // (the TLB: not carried)
-            stop(rc::Fault::Kind::TlbMiss, pc, pc);
+        // The fetch: KSEG0 and KSEG1 are the first 512 MB; any other address (KUSEG, KSEG2, KSEG3) goes through the TLB as a data access does, a miss or an invalid page being the
+        // TLB exception the run reports as a miss. The description fetches from its own memory at the virtual address, so what is fetched from a mapped page is put there.
+        const auto fetch = [&](std::uint32_t va, std::uint32_t& physical, std::uint32_t& w) -> std::optional<rc::Fault> {
+            if ((va >> 29) == 4 || (va >> 29) == 5) physical = va & 0x1FFFFFFFu;
+            else if (!tlb_translate(tlb, cop0[10], va, false, physical)) return rc::Fault{rc::Fault::Kind::TlbMiss, va, va, {}, 0};
+            if (physical + 4 > memory.size()) return rc::Fault{rc::Fault::Kind::BusError, va, va, {}, 0};
+            w = read_word(physical);
+            if ((va >> 29) != 4 && (va >> 29) != 5) emu.write(sx32(va), memory.data() + physical, 4);
+            return std::nullopt;
+        };
+        std::uint32_t phys = 0, word = 0;
+        if (const std::optional<rc::Fault> fault = fetch(pc, phys, word)) {
+            stop(fault->kind, pc, pc);
             break;
         }
-        if (phys + 8 > memory.size()) {
+        if (((pc >> 29) == 4 || (pc >> 29) == 5) && phys + 8 > memory.size()) {
             stop(rc::Fault::Kind::BusError, pc, pc);
             break;
         }
-        const std::uint32_t word = read_word(phys);
-        const std::uint32_t slot_word = is_branch(word) && phys + 8 <= memory.size() ? read_word(phys + 4) : 0;
+        std::uint32_t slot_word = 0, slot_phys = phys + 4;
+        std::optional<rc::Fault> slot_fault;   // the delay slot's fetch failed (the branch itself ran): reported with the branch
+        if (is_branch(word)) slot_fault = fetch(pc + 4, slot_phys, slot_word);
         const auto check = [&](std::uint32_t w, std::uint32_t at, bool in_slot) -> std::optional<rc::Fault> {
             const std::optional<decompile::mips::Insn> insn = decompile::mips::decode_word(w, at, decompile::mips::Variant::R4300);
             if (!insn) return rc::Fault{rc::Fault::Kind::NoInstruction, at, 0, {}, 0};
@@ -456,17 +503,16 @@ rc::RunResult run(rc::Bus& bus, std::uint32_t entry, const rc::RunOptions& optio
                 continue;
             }
             if ((rs == 16 || rs == 17) && function <= 7) {   // ADD SUB MUL DIV SQRT ABS MOV NEG, with the MIPS NaNs
-                const std::string dest = "f" + std::to_string(fd);
-                const std::uint64_t a = emu.reg("f" + std::to_string(fs)), b = emu.reg("f" + std::to_string(rt));
-                if (rs == 16) emu.setReg(dest, (emu.reg(dest) & ~std::uint64_t{0xFFFFFFFFu}) | fpu_arithmetic<std::uint32_t>(function, static_cast<std::uint32_t>(a), static_cast<std::uint32_t>(b)));
-                else emu.setReg(dest, fpu_arithmetic<std::uint64_t>(function, a, b));
+                if (fr_clear()) normalize();
+                if (rs == 16) fpu_write32(fd, fpu_arithmetic<std::uint32_t>(function, static_cast<std::uint32_t>(fget(fs)), static_cast<std::uint32_t>(fget(rt))));
+                else fpu_write64(fd, fpu_arithmetic<std::uint64_t>(function, fpu_read64(fs), fpu_read64(rt)));
                 emu.setPc(sx32(pc + 4));
                 ++steps;
                 continue;
             }
             if ((rs == 16 || rs == 17) && ((function >= 8 && function <= 15) || function == 36 || function == 37)) {
-                const std::uint64_t bits = emu.reg("f" + std::to_string(fs));
-                const double v = rs == 16 ? static_cast<double>(std::bit_cast<float>(static_cast<std::uint32_t>(bits))) : std::bit_cast<double>(bits);
+                if (fr_clear()) normalize();
+                const double v = rs == 16 ? static_cast<double>(std::bit_cast<float>(static_cast<std::uint32_t>(fget(fs)))) : std::bit_cast<double>(fpu_read64(fs));
                 // (ROUND TRUNC CEIL FLOOR name their mode, to a long for 8-11 and to a word for 12-15 -- the description rounds ties away from zero, the R4300 to even)
                 const unsigned mode = function >= 8 && function <= 15 ? ((function & 3) == 0 ? 0u : (function & 3) == 1 ? 1u : (function & 3) == 2 ? 2u : 3u)
                                                                        : static_cast<unsigned>(emu.reg("fcsr")) & 3;
@@ -481,9 +527,8 @@ rc::RunResult run(rc::Bus& bus, std::uint32_t entry, const rc::RunOptions& optio
                     out.fault = rc::Fault{rc::Fault::Kind::NotRun, pc, 0, insn ? insn->mnemonic : "cvt", 0};   // (converting a NaN or what does not fit: "unimplemented")
                     break;
                 }
-                const std::string name = "f" + std::to_string(fd);
-                if (convert == 36) emu.setReg(name, (emu.reg(name) & ~std::uint64_t{0xFFFFFFFFu}) | static_cast<std::uint32_t>(static_cast<std::int32_t>(whole)));
-                else emu.setReg(name, static_cast<std::uint64_t>(static_cast<std::int64_t>(whole)));
+                if (convert == 36) fpu_write32(fd, static_cast<std::uint32_t>(static_cast<std::int32_t>(whole)));
+                else fpu_write64(fd, static_cast<std::uint64_t>(static_cast<std::int64_t>(whole)));
                 emu.setPc(sx32(pc + 4));
                 ++steps;
                 continue;
@@ -519,7 +564,7 @@ rc::RunResult run(rc::Bus& bus, std::uint32_t entry, const rc::RunOptions& optio
         if (is_branch(word) && !half) {
             const std::uint64_t before = link_reg > 0 ? reg(static_cast<unsigned>(link_reg)) : 0;
             if (link_reg > 0) set_reg(static_cast<unsigned>(link_reg), sx32(pc + 8));
-            const std::optional<rc::Fault> fault = check(slot_word, pc + 4, true);
+            const std::optional<rc::Fault> fault = slot_fault ? slot_fault : check(slot_word, pc + 4, true);
             if (link_reg > 0) set_reg(static_cast<unsigned>(link_reg), before);
             if (fault) {
                 if (link_reg > 0) set_reg(static_cast<unsigned>(link_reg), sx32(pc + 8));
@@ -531,16 +576,32 @@ rc::RunResult run(rc::Bus& bus, std::uint32_t entry, const rc::RunOptions& optio
             }
         }
         std::uint8_t saved[4] = {};
-        if (half) {   // the step limit falls between the branch and its slot: the branch alone runs
+        const bool zeroed = half && !slot_fault;
+        if (zeroed) {   // the step limit falls between the branch and its slot: the branch alone runs
             const std::uint8_t zero4[4] = {};
-            for (unsigned i = 0; i < 4; ++i) saved[i] = memory[phys + 4 + i];
-            for (const std::uint64_t base : kViews) emu.write(base + phys + 4, zero4, 4);
+            for (unsigned i = 0; i < 4; ++i) saved[i] = memory[slot_phys + i];
+            emu.write(sx32(pc + 4), zero4, 4);
         }
         raised.reset();
         current_word = word;
+        // (FR clear: the description runs on the view of the pairs, and what it changed is folded back into them)
+        const bool on_view = fr_clear() && (is_fpu_word(word) || (is_branch(word) && !half && is_fpu_word(slot_word)));
+        std::array<std::uint64_t, 32> before{};
+        if (on_view) {
+            normalize();
+            for (unsigned n = 0; n < 32; ++n) before[n] = fget(n);
+        }
         const sl::Emulator::Status status = emu.step();
-        if (half)
-            for (const std::uint64_t base : kViews) emu.write(base + phys + 4, saved, 4);
+        if (on_view) {
+            for (unsigned k = 0; k < 32; k += 2) {
+                std::uint64_t pair = before[k];
+                if (fget(k) != before[k]) pair = fget(k);
+                if (fget(k + 1) != before[k + 1]) pair = (pair & 0xFFFFFFFFull) | (fget(k + 1) & 0xFFFFFFFFull) << 32;
+                fset(k, pair);
+                fset(k + 1, pair >> 32);
+            }
+        }
+        if (zeroed) emu.write(sx32(pc + 4), saved, 4);
         if (status != sl::Emulator::Status::Ok) {
             stop(rc::Fault::Kind::NoInstruction, pc, 0);
             break;
@@ -562,6 +623,7 @@ rc::RunResult run(rc::Bus& bus, std::uint32_t entry, const rc::RunOptions& optio
             ++steps;
         }
     }
+    if (fr_clear()) normalize();
     for (unsigned i = 0; i < 32; ++i) out.r[i] = reg(i);
     for (unsigned i = 0; i < 32; ++i) out.fpr[i] = emu.reg("f" + std::to_string(i));
     out.hi = emu.reg("hi");

@@ -19,7 +19,8 @@
 //     there is no cache (CACHE does nothing: KSEG0 and KSEG1 are one memory);
 //   * FPU arithmetic uses the host's IEEE operations in round-to-nearest whatever FCR31's rounding mode says (the integer conversions obey it), and the FPU's exception flags are
 //     not set; an operation the R4300 reports as "unimplemented" (a conversion of a NaN or a value out of range) ends the run as one the core does not run;
-//   * an instruction fetched from a TLB-mapped address (not KSEG0 or KSEG1) ends the run as a TLB miss; data accesses are translated.
+//   * an instruction fetch, like a data access, goes through the TLB outside KSEG0 and KSEG1; a miss and an invalid page both end the run as a TLB miss (the run does not tell the
+//     refill from the invalid exception).
 //
 // The machine: 8 MB of RDRAM at physical $00000000 (the console has 4 MB, 8 MB with the Expansion Pak), the RCP's register blocks (RDRAM,
 // SP, DP, MI, VI, AI, PI, RI, SI: every access is logged with its physical address; a register keeps what was written to it and reads back

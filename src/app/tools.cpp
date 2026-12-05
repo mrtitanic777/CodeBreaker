@@ -30,6 +30,7 @@ const std::vector<LeftOut> kLeftOut = {
     {"app", "it is the window itself"},
     {"mcp", "it is a server that talks to an assistant over its standard input and output, which a form cannot be on the other end of"},
     {"nasm", "it is the assembler for scripts and tests, with NASM's own command line"},
+    {"x360-sdk-import", "it reads the user's own Xbox 360 SDK folder once and writes only to the state folder; there is no file to drop (the command line has it)"},
     {"boot-image", "it takes the original WIN100.BIN and the rebuilt modules to put in it, a list a person types (the command line has it)"},
     {"disassemble", "it reads at an address or with a processor a person types (the command line and the assistant's disasm have it)"},
     {"assemble", "it needs the processor the source is for, typed (the command line has it; Rebuild from source assembles a source folder)"},

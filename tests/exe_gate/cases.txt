@@ -228,7 +228,7 @@ knowledge-platform: knowledge --load cpc
 tidy-dry: tidy-state --dry @mask="(?m)^Converted/.*$" @needs=toolchains
 tidy-stray: tidy-state --dry --stray @mask="(?m)^Converted/.*$" @needs=toolchains
 progress-once: progress --once @mask="\[\d\d:\d\d:\d\d\]" @needs=corpus
-settings: settings @mask="(?m)^ +(?:ok|--|!!) .*(?:\n +(?:ok|--|!!) .*)*|^ +w95_key .*$" @needs=toolchains
+settings: settings @mask="(?m)^ +(?:ok|--|!!) .*(?:\n +(?:ok|--|!!) .*)*|^ +(?:w95_key|corpora|kits|qemu|regress_minecraft) .*$" @needs=toolchains
 serve-status: serve --status
 serve-stop: serve --stop
 serve-help: serve --help

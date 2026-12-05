@@ -90,7 +90,7 @@ CB_TEST("symbols.knowledge_tables.prototype_rows_survive_the_trip_through_the_ba
 CB_TEST("symbols.knowledge_tables.signatures_of_the_real_files", [] {
     TestKnowledge t;
     const auto rows16 = symbols::signatures(*t.kb, "ne");
-    CB_CHECK_EQ(rows16.size(), std::size_t{6970});
+    CB_CHECK_EQ(rows16.size(), std::size_t{8497});
     CB_CHECK_EQ(symbols::signatures(*t.kb, "pe").size(), std::size_t{9143});
     // a signature matches its own leading bytes (the code of the first 16-bit row, as far as the mask allows)
     const auto& first = rows16.front();
