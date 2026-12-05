@@ -638,7 +638,12 @@ struct Locals {
             if (!locs.empty()) region += "\n  ";
         }
         std::set<std::string> names;
-        for (auto& v : locs) names.insert(sym_name(v));
+        for (auto& v : locs) {
+            names.insert(sym_name(v));
+            // (and the far pointer far_locals made of a near one and the segment beside it: `char __far *_pcStack_e`)
+            const auto d = now->decls.find(loc_name(v));
+            if (d != now->decls.end() && d->second.find(" __far *_" + loc_name(v)) != std::string::npos) names.insert("_" + loc_name(v));
+        }
         for (auto& np : nodes)
             if (seen.count(id(np.e)) && x_bare_name(np.e, std::nullopt) && names.count(name_of(np.e))) refs.push_back({np.e, name_of(np.e), "plain"});
         for (auto& np : nodes) {
@@ -910,7 +915,7 @@ void p_stack_segment_stores(Nodes& nodes, const std::set<std::string>&) {
 }
 
 void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
-    static const re::Regex LOCAL16("(?m)^  (\\w+?)(\\d)?(\\s*\\*+\\s*|\\s+)(\\w*Stack_([0-9a-f]+))( \\[(\\d+)\\])?;\\s*$");
+    static const re::Regex LOCAL16("(?m)^  (\\w+?)(\\d)?(\\s+__far\\s*\\*+\\s*|\\s*\\*+\\s*|\\s+)(\\w*Stack_([0-9a-f]+))( \\[(\\d+)\\])?;\\s*$");
     std::vector<X> locs = live_locals();
     if (locs.empty()) return;
     Locals lv(nodes, locs);
@@ -943,7 +948,8 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
     for (auto& mm : LOCAL16.finditer(region)) {
         std::string typ = mm.group(1), width = mm.has(2) ? mm.group(2) : "", stars = py::strip(mm.has(3) ? mm.group(3) : ""), name = mm.group(4),
                     off = mm.group(5), count = mm.has(7) ? mm.group(7) : "";
-        int64_t elem = !stars.empty() ? 2 : !width.empty() ? elem_of_width(width, 2) : elem16(typ);
+        // (a far pointer -- `char __far *_pcStack_e`, Windows 1.01 NOTEPAD's -- is four bytes: inside a buffer's bytes it is folded into the buffer too)
+        int64_t elem = stars.find("__far") != std::string::npos ? 4 : !stars.empty() ? 2 : !width.empty() ? elem_of_width(width, 2) : elem16(typ);
         int64_t size = !count.empty() ? py::int_parse(count, 10) * elem : elem;
         dset(name, {py::int_parse(off, 16), size, !count.empty(), mm.group(0), typ + width + (stars.empty() ? "" : " " + stars)});
     }

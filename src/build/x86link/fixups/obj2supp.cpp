@@ -1145,7 +1145,9 @@ static void PatchData(Link& link,  fix_relo_data *fix )
         }
         if( !( (link.FmtData.type & MK_WIN_NE)
           && ( (fix->type & FIX_LOADER_RES)
-          || link.FmtData.u.os2fam.entry_offsets && MovableExportAt(link, fix->target_addr ) ) ) ) {
+          || link.FmtData.u.os2fam.entry_offsets && !fix->additive && MovableExportAt(link, fix->target_addr ) ) ) ) {
+            /* (an additive one left as it is -- a jump table's `dw offset label`, the segment and the label's offset -- is not an export's
+             * entry, even where an export begins the segment: CARDFILE's) */
             PatchOffset(link,  fix, FindRealAddr(link,  fix ), false );
             if( (link.FmtData.type & (MK_ELF | MK_QNX | MK_PE | MK_OS2_FLAT | MK_WIN_VXD | MK_NOVELL | MK_PHAR_REX | MK_RAW)) == 0
               || (link.FmtData.type & MK_OS2_LX)
