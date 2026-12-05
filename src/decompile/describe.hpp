@@ -342,6 +342,10 @@ Return returns(const Code16& code, std::int64_t off, std::int64_t limit = 600, s
 // as an instruction. How the function returns (far, twice the second byte) is returns()'s.
 std::vector<std::int64_t> frame_helper_calls(ByteView code);
 void frame_helper_calls_as_enter(Bytes& code);
+// Does the function at `off` start by calling Windows 1.x's far frame helper, the one with the Windows prologue (`mov ax, ds / nop`, then
+// `inc bp / push bp / mov bp, sp / push ds / mov ds, ax`)? Read in the original's bytes (`images` has the call made `enter`). Such a
+// function loads its module's DS as an export's prologue does: its C is `__export` (Windows 1.01 USER's GetFocus, called by MSDOS).
+bool framed_by_windows_prologue(ByteView original, std::int64_t off);
 
 // Is ins[k] a return that is a jump (the instructions straight before it push exactly what it takes off)?
 bool jump_by_return(const std::vector<Insn>& ins, std::size_t k, const std::set<std::int64_t>& targets = {});

@@ -182,6 +182,16 @@ std::vector<std::int64_t> frame_helper_calls(ByteView code) {
     return out;
 }
 
+bool framed_by_windows_prologue(ByteView original, std::int64_t off) {
+    const std::int64_t n = static_cast<std::int64_t>(original.size());
+    if (off < 0 || off + 5 > n || original[static_cast<std::size_t>(off)] != 0xE8) return false;
+    const auto at = static_cast<std::size_t>(off);
+    const std::int64_t helper = (off + 3 + static_cast<std::int16_t>(original[at + 1] | (original[at + 2] << 8))) & 0xFFFF;
+    if (helper + 3 > n || frame_helper_return(original, helper) != Distance::Far) return false;
+    const auto h = static_cast<std::size_t>(helper);
+    return (original[h] == 0x8C && original[h + 1] == 0xD8 && original[h + 2] == 0x90) || (original[h] == 0x1E && original[h + 1] == 0x58 && original[h + 2] == 0x90);
+}
+
 void frame_helper_calls_as_enter(Bytes& code) {
     for (const std::int64_t p : frame_helper_calls(code)) {
         const std::size_t at = static_cast<std::size_t>(p);

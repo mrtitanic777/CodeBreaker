@@ -169,6 +169,7 @@ struct Item16 {
     std::optional<Va> dgroup;
     std::optional<FunctionNotes> known;
     bool by_selector = false;
+    bool framed_export = false;   // (framed by the far helper with the Windows prologue: describe::framed_by_windows_prologue)
     bool callee_pops = false;
     SelectorImports selector_values;
     OrderedMap<std::string, std::string> extra;   // what the module decided of it since ("frame_slots" ...): plans by key
@@ -205,6 +206,7 @@ Written16 w16_write(Services& services, const SegmentImages& images, const std::
     std::optional<ByteView> code;
     if (const auto it = images.find(item.seg); it != images.end()) code = ByteView(it->second);
     ModuleFacts facts = module_facts16(code, item.off, item.end, item.distance, item.model, item.dgroup, far_return, item.seg);
+    if (item.framed_export) facts.exported = true;
     facts.selector_structs = item.by_selector;
     facts.callee_pops = item.callee_pops;
     facts.without_notes = true;   // (the module's C: no notes above a function)
@@ -543,6 +545,7 @@ void Compile16::make_items() {
         item.dgroup = dgroup;
         if (const auto it = d.notes.find(name); it != d.notes.end()) item.known = it->second;
         item.by_selector = by_selector;
+        if (const auto it = d.segment_bytes.find(place.seg); it != d.segment_bytes.end()) item.framed_export = describe::framed_by_windows_prologue(it->second, place.off);
         item.callee_pops = callee_pops.contains(va);
         item.selector_values = d.selector_imports;   // what the module says that every function is written with: its imports used for their value
         item.ds_globals = ds_globals;
@@ -618,7 +621,8 @@ void Compile16::stub_unmade() {
         const SegOff place = d.where_map.at(va);
         std::optional<ByteView> code;
         if (const auto it = images.find(place.seg); it != images.end()) code = ByteView(it->second);
-        const ModuleFacts facts = module_facts16(code, place.off, ends.contains(va) ? ends[va] : place.off, std::nullopt, std::nullopt, dgroup, false, place.seg);
+        ModuleFacts facts = module_facts16(code, place.off, ends.contains(va) ? ends[va] : place.off, std::nullopt, std::nullopt, dgroup, false, place.seg);
+        if (const auto it = d.segment_bytes.find(place.seg); it != d.segment_bytes.end() && describe::framed_by_windows_prologue(it->second, place.off)) facts.exported = true;
         const std::optional<conventions::Parsed> parsed = conventions::parse(model);
         const bool far = parsed && parsed->distance == conventions::Distance::Far &&
                          (parsed->convention == conventions::Convention::Stdcall || parsed->convention == conventions::Convention::Cdecl);

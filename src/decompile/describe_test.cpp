@@ -222,6 +222,10 @@ CB_TEST("decompile.describe.a_function_framed_by_windows_1_s_helper_returns_as_t
     Bytes framed(near_fn.begin(), near_fn.end());
     dsc::frame_helper_calls_as_enter(framed);
     CB_CHECK(Bytes(framed.begin(), framed.begin() + 3) == (Bytes{0xC8, 0x10, 0x00}));
+    // the far helper has the Windows prologue (`mov ax, ds / nop`): a function it frames loads its DS as an export does; the near one not
+    CB_CHECK(dsc::framed_by_windows_prologue(cb::ByteView(bytes.data(), bytes.size()), 0));
+    CB_CHECK(!dsc::framed_by_windows_prologue(cb::ByteView(near_fn.data(), near_fn.size()), 0));
+    CB_CHECK(!dsc::framed_by_windows_prologue(cb::ByteView(bytes.data(), bytes.size()), 8));   // (not a call)
 });
 
 CB_TEST("decompile.describe.an_entry_that_jumps_to_a_helper_call_returns_as_the_helper_does", [] {
