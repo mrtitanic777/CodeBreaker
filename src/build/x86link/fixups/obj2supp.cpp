@@ -1064,6 +1064,17 @@ static offset FindRealAddr(Link& link,  fix_relo_data *fix )
     return( off );
 }
 
+// CodeBreaker (OPTION ENTRYOFFSETS): an exported function of a movable segment begins at this place
+static bool MovableExportAt(Link& link, const addr_type& addr )
+{
+    for( const entry_export *exp = link.FmtData.u.os2fam.exports; exp != nullptr; exp = exp->next ) {
+        if( exp->isexported && exp->ismovable && exp->addr.seg == addr.seg && exp->addr.off == addr.off ) {
+            return( true );
+        }
+    }
+    return( false );
+}
+
 static void PatchData(Link& link,  fix_relo_data *fix )
 /*****************************************/
 {
@@ -1119,8 +1130,22 @@ static void PatchData(Link& link,  fix_relo_data *fix )
         fix->done = true;
     }
     if( (fix->type & FIX_BASE) == 0 ) {     // it's offset only
+        if( (link.FmtData.type & MK_WIN_NE) && link.FmtData.u.os2fam.entry_offsets ) {
+            /*
+             * CodeBreaker: the export the place names with what it holds (`dw offset CLOCKWNDPROC` comes as the segment and 36h):
+             * through the entry table it is that export's own entry, with nothing added
+             */
+            addr_type   at = fix->target_addr;
+            at.off += fix->value;
+            if( fix->additive && MovableExportAt(link, at ) ) {
+                fix->target_addr = at;
+                fix->value = 0;
+                fix->additive = false;
+            }
+        }
         if( !( (link.FmtData.type & MK_WIN_NE)
-          && (fix->type & FIX_LOADER_RES) ) ) {
+          && ( (fix->type & FIX_LOADER_RES)
+          || link.FmtData.u.os2fam.entry_offsets && MovableExportAt(link, fix->target_addr ) ) ) ) {
             PatchOffset(link,  fix, FindRealAddr(link,  fix ), false );
             if( (link.FmtData.type & (MK_ELF | MK_QNX | MK_PE | MK_OS2_FLAT | MK_WIN_VXD | MK_NOVELL | MK_PHAR_REX | MK_RAW)) == 0
               || (link.FmtData.type & MK_OS2_LX)

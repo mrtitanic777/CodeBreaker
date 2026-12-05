@@ -222,6 +222,8 @@ OrderedMap<std::string, std::string> kept_as_asm(std::string_view text, std::str
 // filler, behind it: BEAR306 and sub_25_0429 of USER, registered as window procedures that way, stopped the boot for that reason and no other.
 // `lookup` gives the name of the far function whose address (selector << 16 | offset) is the value, or nothing. The two stores are consecutive lines, in either order.
 std::string name_function_pointer_stores(std::string_view text, const std::function<std::optional<std::string>(std::uint64_t)>& lookup);
+// `MK_FP(codebreaker_cs(), N)` where a far function of the same segment begins at N: that function's address, by its name.
+std::string name_own_segment_function_pointers(std::string_view text, const std::function<std::optional<std::string>(std::uint64_t offset)>& lookup);
 // The same where the selector is already written as the segment of a function (the decompiler does that for a loader fix-up):
 // `a = 0x1587; b = ((uint2)((uint4)(void __far *)&sub_10_009C >> 16));` -- the offset is then the offset of a function in sub_10_009C's segment, and is written
 // as that function's address. `lookup(anchor, offset)` gives the far function at that offset of the anchor's segment, or nothing.

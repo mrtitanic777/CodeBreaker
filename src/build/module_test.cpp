@@ -84,6 +84,24 @@ CB_TEST("build.module.name_function_offsets_beside_selectors_names_the_function_
     CB_CHECK_EQ(name_function_offsets_beside_selectors(selector + "  axStack_1c[3] = 0x1587;\n", lookup), selector + "  axStack_1c[3] = (uint2)(uint4)(void __far *)&BEAR306;\n");
     const std::string other = "  a = 0x1588;\n" + selector + "  b = 0x1588;\n  c = ((uint2)((uint4)(void __far *)&sub_11_0000 >> 16));\n";
     CB_CHECK_EQ(name_function_offsets_beside_selectors(other, lookup), other);
+    // Windows 1.01 CLOCK: the SDK's WORD and DWORD, into a place written through a pointer
+    const std::string sdk = "  *(WORD *)((BYTE *)(p) + 0x4) = ((WORD)((DWORD)(void __far *)&sub_10_009C >> 16));";
+    CB_CHECK_EQ(name_function_offsets_beside_selectors("  *(WORD *)((BYTE *)(p) + 0x2) = 0x1587;\n" + sdk, lookup),
+                "  *(WORD *)((BYTE *)(p) + 0x2) = (WORD)(DWORD)(void __far *)&BEAR306;\n" + sdk);
+});
+
+CB_TEST("build.module.name_own_segment_function_pointers_names_the_function_at_that_offset", [] {
+    const auto lookup = [](std::uint64_t offset) -> std::optional<std::string> {
+        if (offset == 0) return "ABOUT";
+        if (offset == 0x36) return "CLOCKWNDPROC";
+        return std::nullopt;
+    };
+    CB_CHECK_EQ(name_own_segment_function_pointers("x = KERNEL_51(MK_FP(codebreaker_cs(), 0),a5);", lookup), "x = KERNEL_51((void __far *)&ABOUT,a5);");
+    CB_CHECK_EQ(name_own_segment_function_pointers("f(MK_FP(codebreaker_cs(), 0x36), MK_FP(codebreaker_cs(), 0))", lookup),
+                "f((void __far *)&CLOCKWNDPROC, (void __far *)&ABOUT)");
+    // no function there, or not a number: unchanged
+    for (const std::string same : {"f(MK_FP(codebreaker_cs(), 0x37))", "f(MK_FP(codebreaker_cs(), n))", "f(MK_FP(codebreaker_cs(), ", ""})
+        CB_CHECK_EQ(name_own_segment_function_pointers(same, lookup), same);
 });
 
 CB_TEST("build.module.kept_as_asm_reads_module_function_and_reason", [] {

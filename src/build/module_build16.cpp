@@ -285,6 +285,14 @@ void compile_functions(Ctx16& c) {
                 return at->second;
             });
         }
+            // (and a far pointer made of its own segment and the offset where a far function of that segment begins)
+            if (const auto home = c.segment_of.find(name); home != c.segment_of.end()) {
+                c.texts[name] = name_own_segment_function_pointers(c.texts[name], [&](std::uint64_t offset) -> std::optional<std::string> {
+                    const auto at = c.at.find(Place{static_cast<std::uint32_t>(home->second), static_cast<std::uint32_t>(offset)});
+                    if (at == c.at.end() || c.m.near.contains(at->second) || !c.segment_of.contains(at->second)) return std::nullopt;
+                    return at->second;
+                });
+            }
         {
             const std::size_t before = c.texts[name].size();
             c.texts[name] = unspecified_entry_result(std::move(c.texts[name]));
@@ -1040,6 +1048,9 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     lines.push_back(std::format("option alignment={}", 1u << header.alignment_shift));
     if (segment_number_fixups(c.ne)) lines.push_back("option selectorfixups");
     // ... and where the original's was: its code segments first, by their numbers (segment n is the original's segment n -- what reaches one by its
+    // ... and where the original leaves an exported function's offset to the loader, through the entry table (LINK 4: Windows 1.01's
+    // MakeProcInstance(About) pairs it with the entry's segment), ours does as well
+    else if (entry_offset_fixups(c.ne)) lines.push_back("option entryoffsets");
     // number finds it), what the build adds (CODE<n>X, the runtime's _TEXT) after them
     std::vector<std::uint32_t> code_numbers, data_numbers;   // (data_numbers: the ones that are not code)
     for (const auto& [n, sg] : c.segs) (sg.is_data() ? data_numbers : code_numbers).push_back(n);

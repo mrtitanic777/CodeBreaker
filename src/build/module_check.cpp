@@ -213,8 +213,9 @@ std::string name_function_offsets_beside_selectors(std::string_view text,
         std::uint64_t value = 0;   // an offset store
         std::string anchor;        // a selector store: the function whose segment it is
         bool selector = false;
+        std::string_view word_type = "uint2", long_type = "uint4";   // (as the selector store spells them: the SDK's WORD and DWORD in Windows 1.x's C)
     };
-    constexpr std::string_view kSelector = " = ((uint2)((uint4)(void __far *)&";
+    constexpr std::string_view kSelectors[][3] = {{" = ((uint2)((uint4)(void __far *)&", "uint2", "uint4"}, {" = ((WORD)((DWORD)(void __far *)&", "WORD", "DWORD"}};
     constexpr std::string_view kSelectorEnd = " >> 16));";
     const auto parse = [&](std::string_view line) -> std::optional<Line> {
         const std::size_t first = line.find_first_not_of(' ');
@@ -223,22 +224,30 @@ std::string name_function_offsets_beside_selectors(std::string_view text,
         const auto word = [](std::string_view s) {   // (a name, or an element of an array of words, perhaps in the frame structure: `codebreaker_frame.axStack_26[1]`)
             return !s.empty() && std::all_of(s.begin(), s.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '[' || c == ']' || c == '.'; });
         };
+        // (a store's target: a word, or any place written through a pointer -- Windows 1.01 CLOCK's window class,
+        // `*(WORD *)((BYTE *)(...) + 0x2) = 0x36;` -- with no second assignment in it)
+        const auto place = [&](std::string_view s) { return word(s) || (!s.empty() && s.find(" = ") == std::string_view::npos && s.find(';') == std::string_view::npos); };
         Line out;
         out.indent = line.substr(0, first);
-        if (const std::size_t at = rest.find(kSelector); at != std::string_view::npos && rest.ends_with(kSelectorEnd)) {
-            out.target = rest.substr(0, at);
-            const std::size_t from = at + kSelector.size();
-            const std::string_view anchor = rest.substr(from, rest.size() - from - kSelectorEnd.size());
-            if (!word(out.target) || !word(anchor)) return std::nullopt;
-            out.anchor = std::string(anchor);
-            out.selector = true;
-            return out;
+        for (const auto& spelled : kSelectors) {
+            const std::string_view selector = spelled[0];
+            if (const std::size_t at = rest.find(selector); at != std::string_view::npos && rest.ends_with(kSelectorEnd)) {
+                out.target = rest.substr(0, at);
+                const std::size_t from = at + selector.size();
+                const std::string_view anchor = rest.substr(from, rest.size() - from - kSelectorEnd.size());
+                if (!place(out.target) || !word(anchor)) return std::nullopt;
+                out.anchor = std::string(anchor);
+                out.selector = true;
+                out.word_type = spelled[1];
+                out.long_type = spelled[2];
+                return out;
+            }
         }
         const std::size_t eq = rest.find(" = 0x");
         if (eq == std::string_view::npos || !rest.ends_with(';')) return std::nullopt;
         out.target = rest.substr(0, eq);
         const std::string_view digits = rest.substr(eq + 5, rest.size() - eq - 6);
-        if (!word(out.target) || digits.empty() || digits.size() > 4) return std::nullopt;
+        if (!place(out.target) || digits.empty() || digits.size() > 4) return std::nullopt;
         const std::optional<std::uint64_t> value = text::parse_int<std::uint64_t>(digits, 16);
         if (!value) return std::nullopt;
         out.value = *value;
@@ -254,9 +263,44 @@ std::string name_function_offsets_beside_selectors(std::string_view text,
         const Line& selector = a->selector ? *a : *b;
         const std::optional<std::string> fn = lookup(selector.anchor, offset.value);
         if (!fn) continue;
-        out[a->selector ? i + 1 : i] = std::string(offset.indent) + std::string(offset.target) + " = (uint2)(uint4)(void __far *)&" + *fn + ";";
+        out[a->selector ? i + 1 : i] = std::string(offset.indent) + std::string(offset.target) + " = (" + std::string(selector.word_type) + ")(" +
+                                      std::string(selector.long_type) + ")(void __far *)&" + *fn + ";";
     }
     return text::join(out, "\n");
+}
+
+std::string name_own_segment_function_pointers(std::string_view text, const std::function<std::optional<std::string>(std::uint64_t offset)>& lookup) {
+    // `MK_FP(codebreaker_cs(), N)`: a far pointer made of the function's own segment and a number -- where a function begins, that function's
+    // address (Windows 1.01 CLOCK's MakeProcInstance(About): as the number, the loader had no fix-up to give About's entry for)
+    static constexpr std::string_view kHead = "MK_FP(codebreaker_cs(), ";
+    std::string out;
+    std::size_t from = 0;
+    while (true) {
+        const std::size_t at = text.find(kHead, from);
+        if (at == std::string_view::npos) break;
+        const std::size_t num = at + kHead.size();
+        const std::size_t close = text.find(')', num);
+        std::optional<std::string> fn;
+        if (close != std::string_view::npos) {
+            const std::string_view digits = text.substr(num, close - num);
+            const bool hex = digits.starts_with("0x");
+            const std::string_view body = hex ? digits.substr(2) : digits;
+            const auto is_digit = [hex](char c) { return hex ? std::isxdigit(static_cast<unsigned char>(c)) != 0 : std::isdigit(static_cast<unsigned char>(c)) != 0; };
+            if (!body.empty() && body.size() <= 5 && std::all_of(body.begin(), body.end(), is_digit)) {
+                if (const auto value = text::parse_int<std::uint64_t>(body, hex ? 16 : 10)) fn = lookup(*value);
+            }
+        }
+        out.append(text.substr(from, at - from));
+        if (fn) {
+            out += "(void __far *)&" + *fn;
+            from = close + 1;
+        } else {
+            out.append(kHead);
+            from = num;
+        }
+    }
+    out.append(text.substr(from));
+    return out;
 }
 
 void whole_file_image(const stdfs::path& original, const stdfs::path& image) {

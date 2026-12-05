@@ -132,6 +132,17 @@ bool segment_number_fixups(const formats::ne::Module& ne) {
 }
 
 std::optional<std::uint32_t> resident_limit_of(ByteView code) {
+bool entry_offset_fixups(const formats::ne::Module& ne) {
+    for (const formats::ne::Segment& s : ne.segments()) {
+        if (!(s.flags & formats::ne::kRelocInfo) || s.file_offset == 0) continue;
+        for (const formats::ne::Relocation& r : ne.relocations(s)) {
+            const auto* own = std::get_if<formats::ne::InternalRef>(&r.target);
+            if ((r.flags & 3) == 0 && own != nullptr && own->segment == 0xFF && r.source == 5) return true;
+        }
+    }
+    return false;
+}
+
     // mov cx, N / push cs / push dx / push cx / push dx
     static constexpr std::uint8_t kTail[5] = {0x0E, 0x52, 0x51, 0x52, 0x0E};
     for (std::size_t at = 0; at + 8 < code.size(); ++at) {

@@ -208,6 +208,14 @@ bool ProcSelectorFixups(Link& link) {
     return true;
 }
 
+// CodeBreaker: an offset of an exported function of a movable segment left to the loader, through the entry table, as LINK 4 left it (in
+// real mode the loader writes its entry's offset, to go beside the entry's segment: filled in by the linker, Windows 1.01 CLOCK registered
+// its window procedure at the entry's segment and the function's own offset)
+bool ProcEntryOffsets(Link& link) {
+    link.FmtData.u.os2fam.entry_offsets = true;
+    return true;
+}
+
 bool ProcNoStdCall(Link& link) {
     link.FmtData.u.pe.no_stdcall = true;
     return true;
@@ -304,6 +312,7 @@ constexpr Entry MainOptions[] = {
     {"NOAPPType",           ProcNoAppType,              MK_NE},
     {"SELECTORFixups",      ProcSelectorFixups,         MK_NE},
     {"STUBVERBatim",        ProcStubVerbatim,           MK_NE},
+    {"ENTRYOFFsets",        ProcEntryOffsets,           MK_NE},
     {"NOSTDCall",           ProcNoStdCall,              MK_PE},
     {"RWReloccheck",        ProcRWRelocCheck,           MK_WIN_NE},
     {"SELFrelative",        ProcSelfRelative,           MK_OS2_LX},
