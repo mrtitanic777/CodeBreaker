@@ -91,7 +91,11 @@ public:
                 own.segment_bytes[g.index] = Bytes(bytes.begin(), bytes.end());
             }
             const std::optional<std::int64_t> forwarded = decompile::describe::forwards(own, entry->segment, entry->offset, decompile::describe::Distance::Far);
-            const decompile::describe::Code16 code16{Bytes(code.begin(), code.end())};
+            // (memory past the file's bytes is zeros when loaded, and a linker leaves trailing zeros out of the file: Windows 1.01 GDI's
+            // GetTextMetrics ends its segment with `retf 6` whose last byte, 00, is not in the file -- read short, it had no return)
+            Bytes loaded(code.begin(), code.end());
+            if (segment->min_alloc > loaded.size()) loaded.resize(std::min<std::size_t>(segment->min_alloc, 0x10000), 0);
+            const decompile::describe::Code16 code16{std::move(loaded)};
             const decompile::describe::Return ret = decompile::describe::returns(code16, entry->offset);
             aa::ExportReturn r;
             if (forwarded && *forwarded >= 0) r.forwarded = static_cast<std::uint32_t>(*forwarded);

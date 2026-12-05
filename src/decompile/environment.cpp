@@ -157,7 +157,11 @@ std::optional<api::Win16Exports::Found> CorpusModules::find(std::string_view mod
     const auto code_of = [&](const formats::ne::Segment& s) -> Bytes {
         if (s.file_offset >= file.size()) return {};
         const ByteView part = file.subspan(s.file_offset, std::min<std::uint64_t>(s.length, file.size() - s.file_offset));
-        return Bytes(part.begin(), part.end());
+        Bytes code(part.begin(), part.end());
+        // (memory past the file's bytes is zeros when loaded, and a linker leaves trailing zeros out of the file: Windows 1.01 GDI's
+        // GetTextMetrics ends its segment with `retf 6` whose last byte, 00, is not in the file -- read short, it had no return)
+        if (s.min_alloc > code.size()) code.resize(std::min<std::size_t>(s.min_alloc, 0x10000), 0);
+        return code;
     };
     // (a thunk that puts a word of its own under the return address and goes on: what its callers push is what the body removes less
     // what it added -- Win95 USER.471, lstrcmpi, read as its body's `retf 0Ah` gave the C two arguments too many)

@@ -211,6 +211,18 @@ CB_TEST("decompile.describe.a_function_framed_by_windows_1_s_helper_returns_as_t
     CB_CHECK_EQ(o.pops, 0);
 });
 
+CB_TEST("decompile.describe.an_entry_that_jumps_to_a_helper_call_returns_as_the_helper_does", [] {
+    // Windows 1.01 USER's ClientToScreen: `mov cl, 26h / mov al, 1 / jmp body`, the body `call FARFRAME / db 0, 2 / ... / ret`: far, four bytes
+    const std::vector<std::uint8_t> helper = {0x8C, 0xD8, 0x90, 0x5B, 0x2E, 0x8B, 0x17, 0x43, 0x43, 0x45, 0x55, 0x8B, 0xEC,
+                                              0xFF, 0xD3, 0x59, 0x5D, 0x5B, 0x07, 0x03, 0xE1, 0x06, 0x53, 0xCB};
+    // 0: mov cl, 26h / 2: mov al, 1 / 4: jmp 8 / 6: nop nop / 8: call 10h / db 0, 2 / 0Dh: nop / 0Eh: ret / 0Fh: nop / 10h: the helper
+    std::vector<std::uint8_t> bytes = {0xB1, 0x26, 0xB0, 0x01, 0xEB, 0x02, 0x90, 0x90, 0xE8, 0x05, 0x00, 0x00, 0x02, 0x90, 0xC3, 0x90};
+    bytes.insert(bytes.end(), helper.begin(), helper.end());
+    const dsc::Return r = dsc::returns(dsc::Code16(Bytes(bytes.begin(), bytes.end())), 0);
+    CB_CHECK(r.kind && *r.kind == dsc::Distance::Far);
+    CB_CHECK_EQ(r.pops, 4);
+});
+
 CB_TEST("decompile.describe.a_frame_helper_call_is_read_as_the_frame_it_makes", [] {
     // call 8 / db 1, 2 (a word of locals, two of arguments) / nop / ret, then the helper: `enter 0Ch, 0 / nop` -- DS, the local, SI, DI, the
     // argument count and the return into the helper below BP

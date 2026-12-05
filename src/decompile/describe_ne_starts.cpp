@@ -217,11 +217,18 @@ Return returns(const Code16& code, std::int64_t off, std::int64_t limit, std::op
     // Windows 1.x's frame helper (USER's and GDI's FARFRAME): a function starts `call helper` with two bytes after the call -- the words of
     // locals, the words of arguments -- and its own `ret` goes back into the helper, which removes the arguments and returns for it
     // (`add sp, cx / push es / push bx / retf`). GetDC is `call FARFRAME / db 0, 1`: far, two bytes.
-    if (0 <= off && off + 5 <= len && bytes[static_cast<std::size_t>(off)] == 0xE8) {
-        const std::int64_t helper = (off + 3 + static_cast<std::int16_t>(bytes[static_cast<std::size_t>(off) + 1] | (bytes[static_cast<std::size_t>(off) + 2] << 8))) & 0xFFFF;
-        if (const std::optional<Distance> kind = frame_helper_return(bytes, helper); kind && (!want || *kind == *want))
-            return {*kind, 2 * static_cast<std::int64_t>(bytes[static_cast<std::size_t>(off) + 4])};
-    }
+    // (met anywhere on the way, not only first: ClientToScreen and ScreenToClient share one body, each entry a few instructions that jump to
+    // its `call helper` -- read past the call, the body's own `ret` into the helper made them near functions of unknown size)
+    std::map<std::int64_t, std::optional<Distance>> helpers;   // target of a near call -> how the helper there returns, if it is one
+    const auto through_helper = [&](std::int64_t at) -> std::optional<Return> {
+        if (!(0 <= at && at + 5 <= len) || bytes[static_cast<std::size_t>(at)] != 0xE8) return std::nullopt;
+        const std::int64_t helper = (at + 3 + static_cast<std::int16_t>(bytes[static_cast<std::size_t>(at) + 1] | (bytes[static_cast<std::size_t>(at) + 2] << 8))) & 0xFFFF;
+        auto [it, fresh] = helpers.try_emplace(helper);
+        if (fresh) it->second = frame_helper_return(bytes, helper);
+        if (!it->second) return std::nullopt;
+        return Return{*it->second, 2 * static_cast<std::int64_t>(bytes[static_cast<std::size_t>(at) + 4])};
+    };
+    if (const std::optional<Return> framed = through_helper(off); framed && (!want || framed->kind == want)) return *framed;
     // The code is followed, not read straight down: functions share epilogues (Windows exports beside each other jump
     // into one `retf 8` that may lie BEFORE them), and straight down from a jump is often someone else's code and
     // someone else's return. The nearest return by the paths the function takes is its own.
@@ -238,6 +245,10 @@ Return returns(const Code16& code, std::int64_t off, std::int64_t limit, std::op
         if (!insp) continue;
         const Insn& ins = *insp;
         ++n;
+        if (const std::optional<Return> framed = through_helper(at)) {
+            if (!want || framed->kind == want) return *framed;
+            continue;
+        }
         if (ins.mn == "ret" || ins.mn == "retf" || ins.mn == "lret") {
             const Distance kind = ins.mn == "ret" ? Distance::Near : Distance::Far;
             const std::int64_t pop = ins.op_str.empty() ? 0 : number_of(ins.op_str).value_or(0);
@@ -249,6 +260,8 @@ Return returns(const Code16& code, std::int64_t off, std::int64_t limit, std::op
         if (ins.op_str.size() > 2 && ins.op_str.starts_with("0x") &&
             std::all_of(ins.op_str.begin() + 2, ins.op_str.end(), [](unsigned char c) { return std::isalnum(c) != 0; }))
             target = number_of(ins.op_str);
+        else if (!ins.op_str.empty() && std::all_of(ins.op_str.begin(), ins.op_str.end(), [](unsigned char c) { return std::isdigit(c) != 0; }))
+            target = number_of(ins.op_str);   // (below 10 the decoder writes the place in decimal: `jmp 8`)
         if (ins.mn == "push" && target && off < *target && *target < len) {
             // a return address it pushes -- the stubs push the place of a `retf N` (KRNL386's LoadResource: push 13Dh ...
             // jmp worker; at 13Dh, retf 4) -- only when a return is what is there: a constant pushed as an argument is not
