@@ -1,8 +1,8 @@
 // recompile/xenon_tools.hpp -- the four commands the Xbox 360 projects of other tools run to prepare a title for XenonRecomp and a port:
 //
 //     xex-basic <file.xex> <out.xex>                    the unencrypted, basic-compressed form XenonRecomp reads
-//     x360-image <file.xex> <out.x3m>                   the module image a port loads instead of the XEX (formats/x360_module_image.hpp;
-//                                                       a system module's, for the data the runtime reads from it)
+//     x360-image <file.xex> <out.x3m>                   a module image file (formats/x360_module_image.hpp): a system module's
+//                                                       (xam.xex, huduiskin.xex), for the data the runtime reads from it
 //     xenon-config <basic.xex> <out.toml> [--out-dir D] [--switch-tables F] [--file-path F]
 //                                                       the XenonRecomp configuration of a module (config.hpp's `make`)
 //     switch-tables <basic.xex> <out.toml>              its switch tables: the finder's (switches.hpp), with XenonAnalyse's added for

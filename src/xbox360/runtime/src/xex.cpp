@@ -8,8 +8,8 @@
 #include <iterator>
 #include <utility>
 
-// The runtime reads no XEX (docs/xbox360/runtime.md, 2.5): CodeBreaker writes each module's image when it converts the game
-// (formats/x360_module_image.hpp, the .x3m layout), and this file only reads that layout back.
+// The runtime reads no XEX (docs/xbox360/runtime.md, 2.5): a game's modules are compiled into the program (xex.h's Image), and
+// a system module's data comes from a module image file (formats/x360_module_image.hpp, the .x3m layout) this file reads.
 namespace xex
 {
     namespace
@@ -106,6 +106,31 @@ namespace xex
                 Fatal("{}: bytes after the module's image; convert the game again", path);
             return p;
         }
+    }
+
+    Module Load(const Image& image, const std::string& name)
+    {
+        Module m;
+        m.header.assign(image.header, image.header + image.headerSize);
+        m.imageBase = image.imageBase;
+        m.imageSize = image.imageSize;
+        m.entryPoint = image.entryPoint;
+        m.defaultStackSize = image.defaultStackSize;
+        m.titleId = image.titleId;
+        m.tls = image.tls;
+        for (uint32_t i = 0; i < image.importCount; i++)
+            m.imports.push_back({ image.imports[i].library, image.imports[i].ordinal, image.imports[i].slot, image.imports[i].thunk });
+        for (uint32_t i = 0; i < image.exportCount; i++)
+            m.exports[image.exports[i].ordinal] = image.exports[i].address;
+        if (m.imageBase == 0)
+            Fatal("{}: a module image with no image base", name);
+        auto& mem = guest::g_memory;
+        mem.HostCommit(m.imageBase, m.imageSize);
+        memcpy(mem.Translate(m.imageBase), image.bytes, m.imageSize);
+        Log("Loaded {}: base {:08X} size {:X} entry {:08X} title {:08X} stack {:X} tls slots {} imports {} exports {}",
+            name, m.imageBase, m.imageSize, m.entryPoint, m.titleId, m.defaultStackSize, m.tls.slotCount, m.imports.size(),
+            m.exports.size());
+        return m;
     }
 
     HostImage ReadImage(const std::string& path)

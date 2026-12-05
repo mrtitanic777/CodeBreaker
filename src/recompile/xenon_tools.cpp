@@ -55,7 +55,7 @@ cli::Command xex_basic_command(const Environment& environment) {
 cli::Command x360_image_command(const Environment&) {
     return cli::Command{
         "x360-image",
-        "the module image (.x3m) of an .xex: what a port loads instead of the XEX (a system module's, for its data)",
+        "the module image (.x3m) of an .xex: a system module's (xam.xex, huduiskin.xex), for the data the runtime reads",
         {cli::Positional{"xex", "the .xex"}, cli::Positional{"out", "the .x3m to write"}},
         [](const cli::Args& args) {
             formats::x360image::convert(fs::from_text(args.required("xex")), fs::from_text(args.required("out")));

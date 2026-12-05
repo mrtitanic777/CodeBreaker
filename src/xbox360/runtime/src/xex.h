@@ -5,9 +5,11 @@
 #include <string>
 #include <vector>
 
-// The runtime's module loader. The runtime reads no XEX (docs/xbox360/runtime.md, 2.5): CodeBreaker writes each module as a
-// module image (.x3m: CodeBreaker's formats/x360_module_image.hpp) when it converts the game, with the decoded image, the copy of
-// the XEX header the guest reads, and the imports, exports and resources; this file places it in guest memory.
+// The runtime's module loader. The runtime reads no XEX (docs/xbox360/runtime.md, 2.5): when CodeBreaker converts a game it
+// writes each module's image into the program's own source (the module's module_image.cpp: the decoded image, the copy of the
+// XEX header the guest reads, the imports and exports), so the program carries its game; this file places it in guest memory.
+// A system module's data the runtime reads (xam.xex's, huduiskin.xex's) comes from the user's own system update instead, as a
+// module image file (.x3m: CodeBreaker's formats/x360_module_image.hpp, written by `codebreaker x360-image`).
 namespace xex
 {
     struct Import
@@ -39,7 +41,42 @@ namespace xex
         std::map<uint16_t, uint32_t> exports; // ordinal -> guest address
     };
 
-    // Reads a module image (.x3m) and copies its image into guest memory at its base address. Exits on a file it cannot read.
+    // A module's image compiled into the program (CodeBreaker writes it as the module's module_image.cpp).
+    struct ImageImport
+    {
+        const char* library;
+        uint16_t ordinal;
+        uint32_t slot;
+        uint32_t thunk;
+    };
+
+    struct ImageExport
+    {
+        uint16_t ordinal;
+        uint32_t address;
+    };
+
+    struct Image
+    {
+        uint32_t imageBase;
+        uint32_t imageSize;
+        uint32_t entryPoint;
+        uint32_t defaultStackSize;
+        uint32_t titleId;
+        TlsInfo tls;
+        const uint8_t* header;   // the XEX header, up to the PE data
+        uint32_t headerSize;
+        const ImageImport* imports;
+        uint32_t importCount;
+        const ImageExport* exports;
+        uint32_t exportCount;
+        const uint8_t* bytes;    // imageSize bytes
+    };
+
+    // Copies a compiled-in image into guest memory at its base address (`name` is for the log).
+    Module Load(const Image& image, const std::string& name);
+
+    // Reads a module image file (.x3m) and copies its image into guest memory at its base address. Exits on a file it cannot read.
     Module Load(const std::string& path);
 
     // A module's image in host memory, for reading data out of a module the runtime does not load (the runtime replaces

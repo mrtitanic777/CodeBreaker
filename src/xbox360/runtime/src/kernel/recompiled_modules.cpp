@@ -192,15 +192,10 @@ namespace kernel
         std::lock_guard lock(g_titleModulesMutex);
         if (const modules::LoadedModule* loaded = modules::FindByName(described->name))
             return loaded;
-        const std::filesystem::path image = modules::ImageDirectory() /
-            (std::string(described->path ? described->path : described->name) + ".x3m");
-        std::error_code ec;
-        if (!std::filesystem::exists(image, ec))
-            Fatal("{}: the image of the title's module {} is missing; convert the game again", image.string(), described->name);
         // Its imports of other title modules load those first (modules.cpp asks through LoadTitleDependency).
         PPCContext* outer = g_loadContext;
         g_loadContext = &ctx;
-        const modules::LoadedModule& loaded = modules::Load(image.string(), *described);
+        const modules::LoadedModule& loaded = modules::Load(*described);
         g_loadContext = outer;
         if (const uint32_t entry = loaded.xex.entryPoint)
         {

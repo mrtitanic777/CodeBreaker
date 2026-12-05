@@ -131,7 +131,7 @@ environment variables); it may implement the GPU on another API. None of that is
 
 ```text
 src/xbox360/runtime/                 the runtime a converted game links (as it is today)
-  x360.cmake                           the contract (version 2): x360_title(), the shared runtime build, the images beside the program
+  x360.cmake                           the contract (version 3): x360_title(), the shared runtime build
   runtime_lib/                         the runtime as one static library, built once per register settings and compiler
   src/                                 kernel/ (xboxkrnl, XAM), gpu/ (Xenos on D3D12), audio/ (XMA), input, memory, modules,
                                        xex.cpp (the module-image loader), main.cpp (the title host)
@@ -207,31 +207,33 @@ The runtime must start with only the user's game. What it reads from Microsoft's
 | Console keyvault for signing CON saves | Unchanged: optional, user's own, read in place. Without it, saves are written unsigned, as today |
 | Account keys, PIRS key | Kept in the source (decided) |
 
-### 2.5 No XEX at run time (contract version 2)
+### 2.5 No XEX at run time: the game is part of the exe (contract version 3)
 
-Decided by the owner on 2026-12-04: a port is a native Windows program. It has no XEX loader and never reads an XEX file, the
-game's or the console's. Every game is recompiled. CodeBreaker reads the game's XEX once, when it converts the game, and writes
-everything the runtime needs from it into the project:
+Decided by the owner on 2026-12-04: a recompiled game is a real native program, one exe. It has no XEX loader and never reads
+an XEX file, the game's or the console's, and it needs no file beside it but the game's own media. Every game is recompiled.
+CodeBreaker reads the game's XEX once, when it converts the game, and writes everything the runtime needs from it into the
+project's source, so it is compiled into the exe:
 
-How it is done: CodeBreaker writes one **module image** (`.x3m`, `src/formats/x360_module_image.hpp`) per module, and the
-runtime only copies it into guest memory (`src/xbox360/runtime/src/xex.cpp`). No XEX parsing, decryption or decompression is
+How it is done: each module's `module_info.cpp` (the title's in `src/`, each other module's in `src/modules/<key>/`) carries
+its image as a `xex::Image` (the runtime's `src/xex.h`): the fields and the import and export tables written out as C++, and
+the decoded image and the XEX header compiled in from `image.bin` and `header.bin` beside it with `#embed` (Clang). The runtime
+only copies the image into guest memory (`src/xbox360/runtime/src/xex.cpp`). No XEX parsing, decryption or decompression is
 left in the runtime.
 
-| What the runtime read from `default.xex` | Where it comes from in version 2 |
+| What the runtime read from `default.xex` | Where it comes from in version 3 |
 |---|---|
-| The decoded image (code bytes, data, resources) | The module image's image bytes |
-| Image base and size, entry point, default stack size, title ID, TLS | The module image's header fields |
-| Import records (library, ordinal, slot, thunk) | Merged by (library, ordinal) at conversion and stored in the module image |
-| The export table (modules that export) | Read at conversion, stored in the module image |
-| The XEX header the guest reads in memory (its loader entry's `XexHeaderBase`, `RtlImageXexHeaderField`, `XexGetModuleSection`) | Stored in the module image as data; the runtime copies it into guest memory as before, never parses it |
-| Resources (the SPA, sections) | Stored in the module image |
-| The title's other modules (`HostLoader.dll`, ...) | One module image each: `image/<path>.x3m` |
-| The user's `xam.xex` and `huduiskin.xex` data | Module images the user writes from their own system update (`codebreaker x360-image`), until the clean-room tables (2.4) replace them |
+| The decoded image (code bytes, data, resources) | `image.bin`, compiled into the exe |
+| Image base and size, entry point, default stack size, title ID, TLS | The `xex::Image` fields in `module_info.cpp` |
+| Import records (library, ordinal, slot, thunk) | Merged by (library, ordinal) at conversion, written out as a table |
+| The export table (modules that export) | Read at conversion, written out as a table |
+| The XEX header the guest reads in memory (its loader entry's `XexHeaderBase`, `RtlImageXexHeaderField`, `XexGetModuleSection`, the resources) | `header.bin`, compiled in; the runtime copies it into guest memory as before, never parses it |
+| The title's other modules (`HostLoader.dll`, ...) | Each one's own `module_info.cpp`, `image.bin` and `header.bin`, linked into the same exe |
+| The user's `xam.xex` and `huduiskin.xex` data | Module image files (`.x3m`, `src/formats/x360_module_image.hpp`) the user writes from their own system update (`codebreaker x360-image`), until the clean-room tables (2.4) replace them |
 
-The project's `image/` folder holds `default.x3m` and the other modules' images; `x360.cmake` copies it beside the program,
-which loads `image\default.x3m` and finds the game's files in `assets\` (no XEX there). This changed the code interface (1.2),
-so it is contract version 2: CodeBreaker writes version-2 projects, the runtime in `src/xbox360/runtime` states
-`set(X360_CONTRACT 2)`, and a runtime that states no version (or 1) is refused with a clear message.
+The exe finds the game's files in `assets\` (no XEX there). Version 2 (a few hours on 2026-12-04) put the module images in
+files beside the program instead; version 3 compiles them in. This changed the code interface (1.2), so CodeBreaker writes
+version-3 projects, the runtime in `src/xbox360/runtime` states `set(X360_CONTRACT 3)`, and a runtime for another version is
+refused with a clear message.
 
 The recompiler's *input* stays the game as it comes (its XEX, package or disc). The tests make a small XEX of their own for that
 input, so they need no game and no Microsoft file; no program a user runs ever reads it.
@@ -320,7 +322,7 @@ the SDK's value wins on the user's machine.
 | 1 | This design and the licence audit | The owner's review | — |
 | 2 | Contract version 1 in CodeBreaker: `X360_CONTRACT` checked by the generated `CMakeLists.txt`, the contract test on a synthetic title against the owner's private runtime | The gate; Minecraft and Up build unchanged | Done 2026-12-04: the version check (`x360project::stated_contract`, `runtime_problem`, the generated `CMakeLists.txt`); the made-up title passes against the owner's private runtime; PAC-MAN Championship Edition converts (6,548 functions), builds and runs on it unchanged |
 | 3 | The converter (`codebreaker xbox sdk-import`) and the clean-room tables | Tables equal on the reference SDK 21256; the runtime's hard-coded offsets checked | — |
-| 4 | Clean-up of the owner's runtime (2.2), the move into `src/xbox360/runtime`, then contract version 2: no XEX at run time (2.5) | All of 2.6; Minecraft, Up, PAC-MAN frames as before | Moved 2026-12-04 (without the old Python LIVE server, its Python tests and the duplicate nlohmann/json; the build's Python scripts ported to CMake); contract version 2 written: CodeBreaker writes module images, the runtime reads only them |
+| 4 | Clean-up of the owner's runtime (2.2), the move into `src/xbox360/runtime`, then contract version 3: no XEX at run time, the game compiled into the exe (2.5) | All of 2.6; Minecraft, Up, PAC-MAN frames as before | Moved 2026-12-04 (without the old Python LIVE server, its Python tests and the duplicate nlohmann/json; the build's Python scripts ported to CMake); contract version 3: each module's image compiled into the exe, the runtime reads no XEX |
 | 5 | Running with nothing of Microsoft's (2.4) | The synthetic title and one real game with no `xam.xex` and no system update | — |
 | 6 | The gaps (2.3), game by game | Each new game's `--check` with no unimplemented import it calls in its first minutes | — |
 | 7 | The LIVE client in public builds: off unless a server is named; it speaks the protocol of the owner's private server | The live client tests against the private server on the owner's machine | The server never ships |

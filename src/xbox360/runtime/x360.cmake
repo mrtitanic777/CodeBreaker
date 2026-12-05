@@ -17,7 +17,7 @@ if (NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
 endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(X360_CONTRACT 2)
+set(X360_CONTRACT 3)
 
 set(X360_ROOT "${CMAKE_CURRENT_LIST_DIR}")
 set(X360_RUNTIME "${X360_ROOT}")
@@ -167,15 +167,6 @@ namespace kernel
     else()
         message(WARNING "No dxcompiler.dll found (Windows SDK): shaders compile with FXC.")
     endif()
-    # The module images CodeBreaker wrote (<project>/image: default.x3m and one per other module): beside the program, which
-    # reads no XEX (contract version 2, docs/xbox360/runtime.md 2.5).
-    set(image_dir "${CMAKE_CURRENT_SOURCE_DIR}/image")
-    if (NOT EXISTS "${image_dir}/default.x3m")
-        message(FATAL_ERROR "${image_dir} has no default.x3m: convert the game again with recompile-project.")
-    endif()
-    add_custom_command(TARGET ${target} POST_BUILD
-        COMMAND "${CMAKE_COMMAND}" -E copy_directory_if_different "${image_dir}" "$<TARGET_FILE_DIR:${target}>/image"
-        COMMENT "The module images beside ${target}")
     # a Windows program: the log is <program>.log beside the title's files; a fatal error shows a box
     target_link_options(${target} PRIVATE /DEBUG /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup)
 

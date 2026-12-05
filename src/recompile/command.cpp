@@ -92,7 +92,7 @@ x360project::Recompiler make_recompiler(const Environment& environment, xenon::X
     r.write_basic = [&environment](const stdfs::path& xex, const stdfs::path& out) {
         formats::xex::write_basic(xex_tools(environment.config), xex, out);
     };
-    r.write_image = [](const stdfs::path& xex, const stdfs::path& out) { formats::x360image::convert(xex, out); };
+    r.module_image = [](const stdfs::path& xex) { return formats::x360image::from_xex_bytes(fs::read_file(xex)); };
     r.write_switch_tables = [&environment](const stdfs::path& file, const stdfs::path& basic, const std::optional<std::string>& analysed) {
         const pi::Image image = read_image(basic, environment);
         const rcfg::WrittenTables written = rcfg::write_switch_tables(file, code_image(image), analysed);

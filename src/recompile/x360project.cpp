@@ -50,11 +50,12 @@ bool same_content(const stdfs::path& a, const stdfs::path& b) {
     return fs::read_file(a) == fs::read_file(b);
 }
 
-// One module's description for the runtime. The title's carries the list of its extra modules (`extras`: the keys of the
-// modules `translate_modules` made), and every extra module its file name and the path it is found at (relative to the title
-// folder, '/' separated); an extra module's library is built with its own ppc_config.h and its fixed symbols carry `suffix`.
+// One module's description for the runtime, with its image (`image`: write_image_source's C++). The title's carries the list of its
+// extra modules (`extras`: the keys of the modules `translate_modules` made), and every extra module its file name and the path it
+// is found at (relative to the title folder, '/' separated); an extra module's library is built with its own ppc_config.h and its
+// fixed symbols carry `suffix`.
 std::string module_info_source(std::uint32_t savegprlr_14, std::string_view file_name, std::string_view variable, std::string_view suffix,
-                               std::string_view path, const std::vector<std::string>& extras) {
+                               std::string_view path, const std::vector<std::string>& extras, std::string_view image) {
     std::string text = R"(// @WHAT@ described to the runtime (modules.h), built with its own generated ppc_config.h.
 // Written by CodeBreaker (cb/recompile/x360project.cpp).
 #include "ppc_config.h"
@@ -63,7 +64,7 @@ std::string module_info_source(std::uint32_t savegprlr_14, std::string_view file
 #include "modules.h"
 
 extern PPCFuncMapping PPCFuncMappings@SUFFIX@[];
-@EXTERN@
+@EXTERN@@IMAGE@
 extern const modules::RecompiledModule @VARIABLE@ = {
     "@FILE@",
     uint32_t(PPC_IMAGE_BASE),
@@ -72,6 +73,7 @@ extern const modules::RecompiledModule @VARIABLE@ = {
     uint32_t(PPC_CODE_SIZE),
     PPCFuncMappings@SUFFIX@,
     @ADDRESS@, // __savegprlr_14@TAIL@
+    &kImage,
 };
 )";
     std::string externs, list;
@@ -81,11 +83,9 @@ extern const modules::RecompiledModule @VARIABLE@ = {
     }
     if (!extras.empty()) externs = std::format("{}static const modules::RecompiledModule* const kExtraModules[] = {{ {}nullptr }};\n", externs, list);
     text = text::replace_first(text, "@EXTERN@", externs);
-    // the path and the list of extra modules follow the address only when there is one (a title without them is as it was)
-    std::string tail;
-    if (!path.empty() || !extras.empty())
-        tail = std::format("\n    {},\n    {},", path.empty() ? "nullptr" : std::format("\"{}\"", path), extras.empty() ? "nullptr" : "kExtraModules");
-    text = text::replace_first(text, "@TAIL@", tail);
+    text = text::replace_first(text, "@IMAGE@", std::string("\n") + std::string(image));
+    text = text::replace_first(text, "@TAIL@",
+                               std::format("\n    {},\n    {},", path.empty() ? "nullptr" : std::format("\"{}\"", path), extras.empty() ? "nullptr" : "kExtraModules"));
     text = text::replace_first(text, "@WHAT@", variable == "g_titleModule" ? "The recompiled title" : "A recompiled module of the title");
     text = text::replace_first(text, "@FILE@", file_name);
     text = text::replace_first(text, "@VARIABLE@", variable);
@@ -278,10 +278,10 @@ void sync_folder(const stdfs::path& src, const stdfs::path& dst) {
 namespace {
 
 // Every module the title ships besides default.xex (an XEX file in its folder, any depth) that is a PowerPC program, translated
-// into recomp/modules/<key>/ with its own configuration and symbol suffix; its module image goes to images/<path>.x3m (what the
-// program loads) and the XEX leaves `game`. Returns the keys; the module_info of each is written here, the title's by the caller.
-std::vector<std::string> translate_modules(const Recompiler& rc, const stdfs::path& recomp, const stdfs::path& game, const stdfs::path& images,
-                                           const stdfs::path& reports, std::string& report) {
+// into recomp/modules/<key>/ with its own configuration and symbol suffix, its image compiled in with its module_info, and the XEX
+// leaves `game`. Returns the keys; the module_info of each is written here, the title's by the caller.
+std::vector<std::string> translate_modules(const Recompiler& rc, const stdfs::path& recomp, const stdfs::path& game, const stdfs::path& reports,
+                                           std::string& report) {
     std::vector<std::string> keys;
     if (!rc.has_native_code) return keys;
     std::vector<stdfs::path> files;
@@ -309,9 +309,9 @@ std::vector<std::string> translate_modules(const Recompiler& rc, const stdfs::pa
                 continue;
             }
             const Translated t = translate(rc, basic, work, key, "_" + key, reports / ("recompile." + key + ".log"));
-            fs::write_text(work / "module_info.cpp",
-                           module_info_source(rc.savegprlr_14_address(basic), fs::to_text(file.filename()), "g_module_" + key, "_" + key, relative, {}));
-            rc.write_image(basic, images / (relative + ".x3m"));
+            const std::string image = write_image_source(rc.module_image(basic), work);
+            fs::write_text(work / "module_info.cpp", module_info_source(rc.savegprlr_14_address(basic), fs::to_text(file.filename()),
+                                                                        "g_module_" + key, "_" + key, relative, {}, image));
             stdfs::remove(file);
             keys.push_back(key);
             report += std::format("module {}: {} functions, {} switch tables\n", relative, t.functions, t.switches);
@@ -325,6 +325,50 @@ std::vector<std::string> translate_modules(const Recompiler& rc, const stdfs::pa
 }
 
 }  // namespace
+
+std::string write_image_source(const formats::x360image::ModuleImage& m, const stdfs::path& dir) {
+    fs::make_dirs(dir);
+    fs::write_file(dir / "image.bin", m.image);
+    fs::write_file(dir / "header.bin", m.header);
+    std::string imports, exports;
+    for (const formats::x360image::Import& i : m.imports)
+        imports += std::format("    {{ \"{}\", {}, 0x{:08X}, 0x{:08X} }},\n", i.library, i.ordinal, i.slot, i.thunk);
+    for (const auto& [ordinal, address] : m.exports) exports += std::format("    {{ {}, 0x{:08X} }},\n", ordinal, address);
+    std::string text = R"(// The module's image, compiled into the program (the runtime's xex.h): the decoded image and the XEX header the guest reads,
+// from image.bin and header.bin beside this file, and its imports (library, ordinal, slot, thunk) and exports (ordinal, address).
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wc23-extensions"
+alignas(16) static const uint8_t kImageBytes[] = {
+#embed "image.bin"
+};
+static const uint8_t kHeaderBytes[] = {
+#embed "header.bin"
+};
+#pragma clang diagnostic pop
+)";
+    if (!imports.empty()) text += "static const xex::ImageImport kImports[] = {\n" + imports + "};\n";
+    if (!exports.empty()) text += "static const xex::ImageExport kExports[] = {\n" + exports + "};\n";
+    text += std::format(R"(static const xex::Image kImage = {{
+    .imageBase = 0x{:08X},
+    .imageSize = 0x{:X},
+    .entryPoint = 0x{:08X},
+    .defaultStackSize = 0x{:X},
+    .titleId = 0x{:08X},
+    .tls = {{ {}, 0x{:08X}, 0x{:X}, 0x{:X} }},
+    .header = kHeaderBytes,
+    .headerSize = sizeof kHeaderBytes,
+    .imports = {},
+    .importCount = {},
+    .exports = {},
+    .exportCount = {},
+    .bytes = kImageBytes,
+}};
+)",
+                        m.image_base, m.image_size, m.entry_point, m.default_stack_size, m.title_id, m.tls_slots, m.tls_raw_data_address,
+                        m.tls_data_size, m.tls_raw_data_size, imports.empty() ? "nullptr" : "kImports", m.imports.size(),
+                        exports.empty() ? "nullptr" : "kExports", m.exports.size());
+    return text;
+}
 
 ScaffoldInfo scaffold(const Recompiler& rc, const stdfs::path& xex_path, const stdfs::path& out_dir_in, const std::string& name_in,
                       const std::optional<stdfs::path>& title_files) {
@@ -341,7 +385,7 @@ ScaffoldInfo scaffold(const Recompiler& rc, const stdfs::path& xex_path, const s
     fs::write_text(out_dir / ("Build-" + name + ".bat"), build_script(name, rc.visual_studio));
     fs::write_text(out_dir / ("Play-" + name + ".bat"), play_script(name));
 
-    // the title folder: its files, without its XEX (the program reads the module images in image/)
+    // the title folder: its files, without its XEX (the program carries its image)
     if (title_files) {
         for (const auto& entry : stdfs::directory_iterator(*title_files)) {
             if (text::iequals(fs::to_text(entry.path().filename()), "default.xex")) continue;
@@ -350,17 +394,17 @@ ScaffoldInfo scaffold(const Recompiler& rc, const stdfs::path& xex_path, const s
             else copy_keeping_time(entry.path(), target);
         }
     }
-    const stdfs::path images = out_dir / "image";
     std::error_code ec;
-    stdfs::remove_all(images, ec);   // no stale module image is left
-    stdfs::remove(game / "default.xex", ec);   // (a project converted for contract version 1 had it)
-    rc.write_image(basic, images / "default.x3m");
+    stdfs::remove_all(out_dir / "image", ec);   // (a project converted for contract version 2 had its module images there)
+    stdfs::remove(game / "default.xex", ec);    // (and one for version 1 the XEX)
+    const std::string image = write_image_source(rc.module_image(basic), recomp);
 
     // the other modules the title ships (HostLoader.dll, tier0_360.dll, ...): each one translated, linked and named
     std::string report;
-    const std::vector<std::string> extras = translate_modules(rc, recomp, game, images, reports, report);
+    const std::vector<std::string> extras = translate_modules(rc, recomp, game, reports, report);
     if (!report.empty()) fs::write_text(reports / "modules.txt", report);
-    fs::write_text(recomp / "module_info.cpp", module_info_source(rc.savegprlr_14_address(basic), "default.xex", "g_titleModule", "", "", extras));
+    fs::write_text(recomp / "module_info.cpp",
+                   module_info_source(rc.savegprlr_14_address(basic), "default.xex", "g_titleModule", "", "", extras, image));
     return {name, out_dir, main.functions, main.switches, main.unimplemented, extras.size()};
 }
 

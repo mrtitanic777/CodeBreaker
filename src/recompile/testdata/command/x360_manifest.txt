@@ -1,8 +1,9 @@
 Play-logan.bat 153 4a989f7011f7c65d0a10012653bd3b9fa51b6699
-image/default.x3m 2894621 c558d1f2138af714ad1b6c616ddd2bddbb440f0f
 src/default.xex 2891776 5db6833ff9cf1abf93ab0023b88e1c4f10eba9f4
+src/header.bin 8192 0feeb946a7341e186c818c1fb60dcf5ab733183b
+src/image.bin 2883584 8455391e3af3ee8593c866d48b41cd2f5bbcf9e9
 src/logan.toml 59677 6eaff59d1b9d3e0bcfd8dc3a94a27fe6a5b6b5ac
-src/module_info.cpp 529 36355852ee7379e3c190b05b7c20b100efe1c578
+src/module_info.cpp 7958 144a14d319da02c06c076d321f92c1b3a4f0d027
 src/ppc/ppc_config.h 348 2d4034137ed8c32dbf88c620fb154a36cfef17f4
 src/ppc/ppc_context.h 46601 668fbe63a314b25e85fde4c43720f4dda1c8a2e8
 src/ppc/ppc_func_mapping.cpp 183474 cf1e1e21b2ef065972484e4369460912f4008274

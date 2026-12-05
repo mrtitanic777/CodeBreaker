@@ -1,5 +1,7 @@
 // formats/x360_module_image.hpp -- an Xbox 360 module as a port runs it: everything the runtime needs from the module's XEX,
-// written once by CodeBreaker when it converts the game, so a port reads no XEX at run time (docs/xbox360/runtime.md, 2.5).
+// taken once by CodeBreaker when it converts the game, so a port reads no XEX at run time (docs/xbox360/runtime.md, 2.5). A game's
+// modules are compiled into its exe from this (recompile/x360project.hpp: write_image_source); a system module's data the runtime
+// reads (xam.xex's, huduiskin.xex's, from the user's own system update) is an .x3m file.
 //
 // An .x3m file holds the module's decoded image (decrypted, decompressed), the copy of its XEX header the guest reads through its
 // loader entry (XexHeaderBase, RtlImageXexHeaderField), and what the loader takes from the header: base, size, entry point,

@@ -171,12 +171,35 @@ namespace modules
         FillTable(kernel::kDynamicExportStart, kernel::kDynamicExportEnd - kernel::kDynamicExportStart);
     }
 
+    namespace
+    {
+        const LoadedModule& Place(std::unique_ptr<LoadedModule> m, const std::string& path, const RecompiledModule& recompiled);
+    }
+
+    const LoadedModule& Load(const RecompiledModule& recompiled)
+    {
+        if (!recompiled.image)
+            Fatal("{}: the program has no image of it compiled in", recompiled.name);
+        auto m = std::make_unique<LoadedModule>();
+        m->recompiled = &recompiled;
+        m->path = recompiled.name;
+        m->xex = xex::Load(*recompiled.image, recompiled.name);
+        return Place(std::move(m), recompiled.name, recompiled);
+    }
+
     const LoadedModule& Load(const std::string& path, const RecompiledModule& recompiled)
     {
         auto m = std::make_unique<LoadedModule>();
         m->recompiled = &recompiled;
         m->path = path;
         m->xex = xex::Load(path);
+        return Place(std::move(m), path, recompiled);
+    }
+
+    namespace
+    {
+    const LoadedModule& Place(std::unique_ptr<LoadedModule> m, const std::string& path, const RecompiledModule& recompiled)
+    {
         if (m->xex.imageBase != recompiled.imageBase || m->xex.imageSize != recompiled.imageSize)
             Fatal("{} does not match the recompiled {} (base {:08X} size {:X}, expected {:08X} size {:X})", path,
                 recompiled.name, m->xex.imageBase, m->xex.imageSize, recompiled.imageBase, recompiled.imageSize);
@@ -209,6 +232,7 @@ namespace modules
         std::lock_guard lock(g_mutex);
         g_modules.push_back(std::move(m));
         return *g_modules.back();
+    }
     }
 
     void Unload(const LoadedModule& module)

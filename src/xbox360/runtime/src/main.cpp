@@ -143,11 +143,6 @@ namespace
     }
 }
 
-std::filesystem::path modules::ImageDirectory()
-{
-    return ProgramDirectory() / "image";
-}
-
 // Runs the title in `folder` until it ends (title_module.cpp: Native Dashboard runs it in its own process).
 int RunTitleHost(const std::filesystem::path& folder)
 {
@@ -181,7 +176,7 @@ int RunTitleHost(const std::filesystem::path& folder)
     kernel::InitializeAudio();
     kernel::InitializeGuide();
 
-    const modules::LoadedModule& loaded = modules::Load((modules::ImageDirectory() / "default.x3m").string(), g_titleModule);
+    const modules::LoadedModule& loaded = modules::Load(g_titleModule);
     const xex::Module& title = loaded.xex;
     kernel::SetTitleModules(g_titleModule.extras);   // the title's other modules, loaded by XexLoadImage by name
     kernel::SetExecutable(loaded.handle, loaded.xexHeader, title.titleId, title.tls.slotCount, title.tls.dataSize,

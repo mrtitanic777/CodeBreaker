@@ -11,10 +11,11 @@ release is made. Each entry lists what a user notices: new commands and lanes, f
   audio, input, storage, the system UI and the LIVE client (off unless a server is named; no server ships). Converted games
   build against it with no setting; `xbox360_runtime` still names another. Its build needs no Python. NOTICE lists what it
   carries.
-- **Xbox 360 ports read no XEX** (runtime contract version 2). `recompile-project` writes each module as a module image
-  (`image/*.x3m`: the decoded image, the header copy the game reads, imports, exports, resources) and leaves no XEX in
-  `assets/`; the program loads only those. `codebreaker x360-image <xex> <out.x3m>` writes one, for a system module's data.
-  Games converted before must be converted again.
+- **A recompiled Xbox 360 game is one real exe, and reads no XEX** (runtime contract version 3). `recompile-project` writes
+  each module's image into the project's source (its `module_info.cpp`: the fields, imports and exports as C++, the decoded
+  image and the header copy the game reads compiled in from `image.bin` and `header.bin`), so the exe carries the game and
+  `assets/` holds no XEX. `codebreaker x360-image <xex> <out.x3m>` writes a system module's data (xam.xex, huduiskin.xex) for
+  the runtime. Games converted before must be converted again.
 - **Xbox 360: the runtime contract has a version.** A runtime's `x360.cmake` may state `set(X360_CONTRACT <n>)`; one that states
   none is version 1, as every runtime so far is. A converted game's `CMakeLists.txt`, and `recompile-project --build` and
   `--check` before they start, stop with a clear message on a runtime for another version. The contract and the plan to ship a

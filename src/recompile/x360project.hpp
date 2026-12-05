@@ -14,12 +14,13 @@
 //                             alone (the one recompiler, recompile/driver, reads the title itself)
 //       src/ppc/              the C++ (one statement per guest instruction), regenerated: only changed files are
 //                             rewritten, so a rebuild recompiles only those
-//       src/module_info.cpp   the title described to the runtime (modules.h: g_titleModule)
+//       src/module_info.cpp   the title described to the runtime (modules.h: g_titleModule), with its image: the fields, imports
+//                             and exports written out, the decoded image and the XEX header the guest reads compiled in from
+//                             src/image.bin and src/header.bin (#embed), so the program carries its game and reads no XEX
 //       src/modules/<key>/    each other PowerPC module the title ships (HostLoader.dll, tier0_360.dll): its configuration, switch
-//                             tables, ppc/ and module_info.cpp, with symbols suffixed _<key>; linked into the program, loaded by
-//                             XexLoadImage by name
-//       assets/               the title folder the program runs: its files (--title-files) and default.xex in basic form;
-//                             it is the title's game: device
+//                             tables, ppc/, module_info.cpp, image.bin and header.bin, with symbols suffixed _<key>; linked into
+//                             the program, loaded by XexLoadImage by name
+//       assets/               the title folder the program runs: its files (--title-files), no XEX; it is the title's game: device
 //       build/                the CMake build: build/<name>.exe
 //       reports/recompile.log what XenonRecomp said
 //       Build-<name>.bat      configures and builds with clang-cl and Ninja
@@ -41,6 +42,7 @@
 #include <string_view>
 #include <vector>
 
+#include "formats/x360_module_image.hpp"
 #include "recompile/xenon_engine.hpp"
 #include "core/ordered_map.hpp"
 
@@ -56,8 +58,8 @@ struct Recompiler {
 
     // `xex` as an unencrypted XEX with basic compression, the form XenonRecomp reads.
     std::function<void(const std::filesystem::path& xex, const std::filesystem::path& out)> write_basic;
-    // The module image (.x3m, formats/x360_module_image.hpp) of `xex`: what the program loads instead of the XEX.
-    std::function<void(const std::filesystem::path& xex, const std::filesystem::path& out)> write_image;
+    // The module image of `xex` (formats/x360_module_image.hpp): what the program carries instead of the XEX.
+    std::function<formats::x360image::ModuleImage(const std::filesystem::path& xex)> module_image;
     struct SwitchTables {
         std::size_t found = 0;              // the tables the finder located by itself
         std::size_t added = 0;              // those XenonAnalyse's output added
@@ -110,7 +112,12 @@ ScaffoldInfo scaffold(const Recompiler& recompiler, const std::filesystem::path&
 // The version of the runtime contract (docs/xbox360/runtime.md, "The runtime contract") the projects written here are for. A
 // runtime's x360.cmake states its own with `set(X360_CONTRACT <n>)`; one that states none was written before the contract and is
 // version 1.
-inline constexpr int kRuntimeContract = 2;   // 2: the program reads no XEX, only the module images written here (2.5)
+// 2: the program read no XEX, only module image files beside it; 3: each module's image is compiled into the program (2.5).
+inline constexpr int kRuntimeContract = 3;
+
+// A module's image as part of the program's source: image.bin and header.bin written into `dir` (compiled in with #embed) and
+// the C++ that describes it, `static const xex::Image kImage` (the runtime's xex.h), for the module's module_info.cpp.
+std::string write_image_source(const formats::x360image::ModuleImage& image, const std::filesystem::path& dir);
 
 // The contract version the text of a runtime's x360.cmake states: 1 when it states none, nullopt when its value is not a number.
 std::optional<int> stated_contract(std::string_view x360_cmake);

@@ -12,7 +12,7 @@
 
 // The recompiled modules of the process. On the console the kernel and XAM load several modules into one address
 // space (bootanim.xex, dash.xex and its plugins, a title); here each is a XenonRecomp library linked into the program,
-// whose guest image is loaded at run time from its module image (.x3m), which CodeBreaker wrote when it converted the game. All modules share one indirect-call table
+// its guest image compiled in with it (xex.h's Image, which CodeBreaker writes when it converts the game). All modules share one indirect-call table
 // (ppc_lookup.h), so guest code can call into any of them through a function pointer.
 namespace modules
 {
@@ -28,10 +28,13 @@ namespace modules
         const PPCFuncMapping* mappings; // terminated by a null host function
         uint32_t saveGprLr14;      // __savegprlr_14 (exception unwinding finds saved LRs through it); 0 if none
         // A title's other module (recompile-project: HostLoader.dll, tier0_360.dll): where its file was under the title
-        // folder ('/' separated); its module image is ImageDirectory()/<path>.x3m. Null for the title itself and for system modules.
+        // folder ('/' separated). Null for the title itself and for system modules.
         const char* path = nullptr;
         // The title's module_info lists its other modules here (a null-terminated array); null for any other module.
         const RecompiledModule* const* extras = nullptr;
+        // The module's image, compiled into the program (its module_image.cpp); null for a system module, whose image is a
+        // file from the user's own system update.
+        const xex::Image* image = nullptr;
     };
 
     struct LoadedModule
@@ -49,12 +52,10 @@ namespace modules
     // after guest::g_memory.Reserve().
     void Initialize();
 
-    // The folder of the program's module images (CodeBreaker writes them; x360.cmake puts them beside the program):
-    // image/ beside the program (or the title DLL), the title's as default.x3m.
-    std::filesystem::path ImageDirectory();
-
-    // Loads a module's image (.x3m) into guest memory, checks it against the recompiled code, installs its functions in the
+    // Loads a module's image into guest memory, checks it against the recompiled code, installs its functions in the
     // indirect-call table, binds its imports to the runtime and gives it a loader entry (HMODULE). Exits on mismatch.
+    // The first takes the image compiled into the program (recompiled.image), the second a module image file (.x3m).
+    const LoadedModule& Load(const RecompiledModule& recompiled);
     const LoadedModule& Load(const std::string& path, const RecompiledModule& recompiled);
 
     // Removes a module loaded with Load: its functions leave the indirect-call table (an image at the same address can
