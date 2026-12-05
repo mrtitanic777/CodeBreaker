@@ -146,9 +146,11 @@ private:
     mutable std::map<std::string, std::shared_ptr<const ModuleExports::Table>> corpus_;   // by stem: what the modules say, read once
 };
 
-// {symbol: name} for a module's imports by number (`found`: KERNEL_19 -> GlobalUnlock) that can be written by their
-// real name: the name is a C name found only once, no function of the module has it (`used`), and it is not itself
-// the symbol of an import by number.
+// {symbol: name} for a module's imports by number (`found`: KERNEL_19 -> GlobalUnlock), each written by its real name
+// where that name is free: a C name found only once, no function of the module has it (`used`), and it is not itself
+// the symbol of an import by number. A name that is not free alone (two modules export INQUIRE, or the module has a
+// function of that name) is written with its module, the symbol's part before its number: KEYBOARD_1 -> KEYBOARD_INQUIRE,
+// where that is free.
 std::map<std::string, std::string> writable_names(const std::map<std::string, std::string>& found, const std::set<std::string>& used);
 
 // ---- reading definition files and import libraries (to make ordinal_names.json) --------------------------------
