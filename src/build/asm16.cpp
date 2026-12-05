@@ -1038,7 +1038,11 @@ std::vector<std::uint32_t> differences(ByteView code, ByteView mask, const Funct
 
 std::optional<std::string> check_piece(ByteView object, const Function& f, std::uint32_t lo, std::uint32_t hi) {
     const toolchain::msc6::Code code = toolchain::msc6::object_code(object);
-    if (code.code.size() != hi - lo) return std::format("{} bytes, the original {}", code.code.size(), hi - lo);
+    if (code.code.size() != hi - lo) {
+        // (where they part: an instruction encoded otherwise -- the bytes after it all move)
+        const std::vector<std::uint32_t> bad = differences_in(code.code, code.mask, f, lo, hi);
+        return std::format("{} bytes, the original {}{}", code.code.size(), hi - lo, bad.empty() ? std::string() : std::format(" (first differs at {:04x})", bad.front()));
+    }
     // the places the loader sets are those of the piece: the function's own table, with the range narrowed
     const std::vector<std::uint32_t> bad = differences_in(code.code, code.mask, f, lo, hi);
     if (!bad.empty()) return std::format("differs at {:04x}", bad.front());
@@ -1048,7 +1052,10 @@ std::optional<std::string> check_piece(ByteView object, const Function& f, std::
 std::optional<std::string> check(ByteView object, const Function& f) {
     const toolchain::msc6::Code code = toolchain::msc6::object_code(object);
     const std::size_t want = f.end() - f.start();
-    if (code.code.size() != want) return std::format("{} bytes, the original {}", code.code.size(), want);
+    if (code.code.size() != want) {
+        const std::vector<std::uint32_t> bad = differences(code.code, code.mask, f);
+        return std::format("{} bytes, the original {}{}", code.code.size(), want, bad.empty() ? std::string() : std::format(" (first differs at {:04x})", bad.front()));
+    }
     const std::vector<std::uint32_t> bad = differences(code.code, code.mask, f);
     if (!bad.empty()) return std::format("differs at {:04x}", bad.front());
     return std::nullopt;

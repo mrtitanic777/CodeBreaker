@@ -65,6 +65,14 @@ std::set<std::uint32_t> good_from_text(std::string_view s) {
     return good;
 }
 
+// A prefix byte: segment override, operand or address size, lock, repeat.
+bool is_prefix(std::uint8_t b) {
+    switch (b) {
+    case 0x26: case 0x2E: case 0x36: case 0x3E: case 0x64: case 0x65: case 0x66: case 0x67: case 0xF0: case 0xF2: case 0xF3: return true;
+    default: return false;
+    }
+}
+
 }  // namespace
 
 std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
@@ -167,7 +175,10 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
             if (ok.contains(candidate)) good.insert(offset);
         }
         for (const auto& [offset, instruction] : f.insns()) {
-            if (instruction.target) good.insert(offset);
+            // (a branch the assembler writes as the original wrote it -- not one behind a prefix: bytes decoded as code, Windows 1.01 USER's
+            // "TitleText" read as `gs: js`, 3 bytes, would come back as a near jump of 4 and move all after it)
+            const bool prefixed = !instruction.bytes.empty() && is_prefix(instruction.bytes.front());
+            if (instruction.target && !prefixed) good.insert(offset);
         }
         std::string why = "no rounds";
         for (int round = 0; round < 40; ++round) {
@@ -210,7 +221,9 @@ std::map<std::string, asm16::Import> assemble16(AssemblyJob& job) {
                 why = std::format("differs at {:04x}", place);
             } else {
                 // longer or shorter: the first instruction whose bytes do not line up is blamed
-                why = std::format("{} bytes, the original {}", made.code.size(), f.end() - f.start());
+                const std::vector<std::uint32_t> parted = asm16::differences(made.code, made.mask, f);
+                why = std::format("{} bytes, the original {}{}", made.code.size(), f.end() - f.start(),
+                                  parted.empty() ? std::string() : std::format(" (first differs at {:04x})", parted.front()));
                 for (std::uint32_t a : good) {   // (ascending)
                     const std::size_t n = f.insns().at(a).bytes.size();
                     const ByteView mine = clamped(made.code, a - f.start(), n), theirs = clamped(f.blob(), a, n);

@@ -194,6 +194,8 @@ CB_TEST("build.asm16.check_against_the_original", [] {
     CB_CHECK_EQ(asm16::check(object_of(flipped), f).value_or("<none>"), "differs at 0004");
     Bytes shorter(want.begin(), want.end() - 1);
     CB_CHECK_EQ(asm16::check(object_of(shorter), f).value_or("<none>"), "173 bytes, the original 174");
+    shorter[1] ^= 0xFF;   // (and where they part)
+    CB_CHECK_EQ(asm16::check(object_of(shorter), f).value_or("<none>"), "173 bytes, the original 174 (first differs at 0005)");
     // the loader's fix-ups are the linker's to set: a different byte there is no difference (the mask says so as well)
     Bytes fixed = want;
     fixed[37 - 4 + 2] ^= 0x55;   // inside the 4-byte far call's operand
