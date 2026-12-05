@@ -243,6 +243,13 @@ std::string name_function_offsets_beside_selectors(std::string_view text,
                 return out;
             }
         }
+        // (a function at offset 0 of its segment comes as a plain 0: Windows 1.01 CARDFILE's INDEXWNDPROC)
+        if (rest.ends_with(" = 0;")) {
+            out.target = rest.substr(0, rest.size() - 5);
+            if (!place(out.target)) return std::nullopt;
+            out.value = 0;
+            return out;
+        }
         const std::size_t eq = rest.find(" = 0x");
         if (eq == std::string_view::npos || !rest.ends_with(';')) return std::nullopt;
         out.target = rest.substr(0, eq);
@@ -269,25 +276,51 @@ std::string name_function_offsets_beside_selectors(std::string_view text,
     return text::join(out, "\n");
 }
 
-std::string name_own_segment_function_pointers(std::string_view text, const std::function<std::optional<std::string>(std::uint64_t offset)>& lookup) {
-    // `MK_FP(codebreaker_cs(), N)`: a far pointer made of the function's own segment and a number -- where a function begins, that function's
-    // address (Windows 1.01 CLOCK's MakeProcInstance(About): as the number, the loader had no fix-up to give About's entry for)
-    static constexpr std::string_view kHead = "MK_FP(codebreaker_cs(), ";
+std::string name_segment_function_pointers(std::string_view text,
+                                           const std::function<std::optional<std::string>(std::string_view anchor, std::uint64_t offset)>& lookup) {
+    // `MK_FP(<segment>, N)`: a far pointer made of a code segment and a number -- where a function begins, that function's address. The segment is
+    // the function's own (`codebreaker_cs()`, anchor "": Windows 1.01 CLOCK's MakeProcInstance(About)) or another function's (`&FNOPEN >> 16`:
+    // CARDFILE's dialog procedures beside FNOPEN); as the number, the loader had no fix-up to give the function's entry for.
+    static constexpr std::string_view kHead = "MK_FP(", kOwn = "codebreaker_cs()";
+    static constexpr std::string_view kSelectors[][2] = {{"((WORD)((DWORD)(void __far *)&", " >> 16))"}, {"((uint2)((uint4)(void __far *)&", " >> 16))"}};
+    const auto word_char = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
     std::string out;
     std::size_t from = 0;
     while (true) {
         const std::size_t at = text.find(kHead, from);
         if (at == std::string_view::npos) break;
-        const std::size_t num = at + kHead.size();
-        const std::size_t close = text.find(')', num);
+        const std::size_t seg = at + kHead.size();
         std::optional<std::string> fn;
-        if (close != std::string_view::npos) {
-            const std::string_view digits = text.substr(num, close - num);
-            const bool hex = digits.starts_with("0x");
-            const std::string_view body = hex ? digits.substr(2) : digits;
-            const auto is_digit = [hex](char c) { return hex ? std::isxdigit(static_cast<unsigned char>(c)) != 0 : std::isdigit(static_cast<unsigned char>(c)) != 0; };
-            if (!body.empty() && body.size() <= 5 && std::all_of(body.begin(), body.end(), is_digit)) {
-                if (const auto value = text::parse_int<std::uint64_t>(body, hex ? 16 : 10)) fn = lookup(*value);
+        std::size_t close = std::string_view::npos;
+        std::optional<std::string_view> anchor;
+        std::size_t after = std::string_view::npos;
+        if (text.substr(seg).starts_with(kOwn)) {
+            anchor = std::string_view();
+            after = seg + kOwn.size();
+        } else {
+            for (const auto& spelled : kSelectors) {
+                if (!text.substr(seg).starts_with(spelled[0])) continue;
+                const std::size_t name = seg + spelled[0].size();
+                std::size_t end = name;
+                while (end < text.size() && word_char(text[end])) ++end;
+                if (end > name && text.substr(end).starts_with(spelled[1])) {
+                    anchor = text.substr(name, end - name);
+                    after = end + spelled[1].size();
+                }
+                break;
+            }
+        }
+        if (anchor && text.substr(after).starts_with(", ")) {
+            const std::size_t num = after + 2;
+            close = text.find(')', num);
+            if (close != std::string_view::npos) {
+                const std::string_view digits = text.substr(num, close - num);
+                const bool hex = digits.starts_with("0x");
+                const std::string_view body = hex ? digits.substr(2) : digits;
+                const auto is_digit = [hex](char c) { return hex ? std::isxdigit(static_cast<unsigned char>(c)) != 0 : std::isdigit(static_cast<unsigned char>(c)) != 0; };
+                if (!body.empty() && body.size() <= 5 && std::all_of(body.begin(), body.end(), is_digit)) {
+                    if (const auto value = text::parse_int<std::uint64_t>(body, hex ? 16 : 10)) fn = lookup(*anchor, *value);
+                }
             }
         }
         out.append(text.substr(from, at - from));
@@ -296,7 +329,7 @@ std::string name_own_segment_function_pointers(std::string_view text, const std:
             from = close + 1;
         } else {
             out.append(kHead);
-            from = num;
+            from = seg;
         }
     }
     out.append(text.substr(from));

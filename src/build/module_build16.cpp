@@ -299,10 +299,12 @@ void compile_functions(Ctx16& c) {
                 if (at == c.at.end() || c.m.near.contains(at->second) || !c.segment_of.contains(at->second)) return std::nullopt;
                 return at->second;
             });
-            // (and a far pointer made of its own segment and the offset where a far function of that segment begins)
+            // (and a far pointer made of its own segment, or another function's, and the offset where a far function of that segment begins)
             if (const auto home = c.segment_of.find(name); home != c.segment_of.end()) {
-                c.texts[name] = name_own_segment_function_pointers(c.texts[name], [&](std::uint64_t offset) -> std::optional<std::string> {
-                    const auto at = c.at.find(Place{static_cast<std::uint32_t>(home->second), static_cast<std::uint32_t>(offset)});
+                c.texts[name] = name_segment_function_pointers(c.texts[name], [&](std::string_view anchor, std::uint64_t offset) -> std::optional<std::string> {
+                    const auto seg = anchor.empty() ? c.segment_of.find(name) : c.segment_of.find(std::string(anchor));
+                    if (seg == c.segment_of.end()) return std::nullopt;
+                    const auto at = c.at.find(Place{static_cast<std::uint32_t>(seg->second), static_cast<std::uint32_t>(offset)});
                     if (at == c.at.end() || c.m.near.contains(at->second) || !c.segment_of.contains(at->second)) return std::nullopt;
                     return at->second;
                 });

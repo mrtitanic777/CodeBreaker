@@ -88,20 +88,33 @@ CB_TEST("build.module.name_function_offsets_beside_selectors_names_the_function_
     const std::string sdk = "  *(WORD *)((BYTE *)(p) + 0x4) = ((WORD)((DWORD)(void __far *)&sub_10_009C >> 16));";
     CB_CHECK_EQ(name_function_offsets_beside_selectors("  *(WORD *)((BYTE *)(p) + 0x2) = 0x1587;\n" + sdk, lookup),
                 "  *(WORD *)((BYTE *)(p) + 0x2) = (WORD)(DWORD)(void __far *)&BEAR306;\n" + sdk);
-});
-
-CB_TEST("build.module.name_own_segment_function_pointers_names_the_function_at_that_offset", [] {
-    const auto lookup = [](std::uint64_t offset) -> std::optional<std::string> {
-        if (offset == 0) return "ABOUT";
-        if (offset == 0x36) return "CLOCKWNDPROC";
+    // Windows 1.01 CARDFILE: a function at offset 0 of its segment, as a plain 0
+    const auto at_zero = [](const std::string& anchor, std::uint64_t offset) -> std::optional<std::string> {
+        if (anchor == "INDEXWNDPROC" && offset == 0) return "INDEXWNDPROC";
         return std::nullopt;
     };
-    CB_CHECK_EQ(name_own_segment_function_pointers("x = KERNEL_51(MK_FP(codebreaker_cs(), 0),a5);", lookup), "x = KERNEL_51((void __far *)&ABOUT,a5);");
-    CB_CHECK_EQ(name_own_segment_function_pointers("f(MK_FP(codebreaker_cs(), 0x36), MK_FP(codebreaker_cs(), 0))", lookup),
+    const std::string cls = "      a1[2] = ((WORD)((DWORD)(void __far *)&INDEXWNDPROC >> 16));";
+    CB_CHECK_EQ(name_function_offsets_beside_selectors("      a1[1] = 0;\n" + cls, at_zero), "      a1[1] = (WORD)(DWORD)(void __far *)&INDEXWNDPROC;\n" + cls);
+});
+
+CB_TEST("build.module.name_segment_function_pointers_names_the_function_at_that_offset", [] {
+    const auto lookup = [](std::string_view anchor, std::uint64_t offset) -> std::optional<std::string> {
+        if (anchor.empty() && offset == 0) return "ABOUT";
+        if (anchor.empty() && offset == 0x36) return "CLOCKWNDPROC";
+        if (anchor == "FNOPEN" && offset == 0x720) return "FNSAVE";
+        return std::nullopt;
+    };
+    // Windows 1.01 CARDFILE: another function's segment
+    CB_CHECK_EQ(name_segment_function_pointers("x = KERNEL_51(MK_FP(((WORD)((DWORD)(void __far *)&FNOPEN >> 16)), 0x720),param_1);", lookup),
+                "x = KERNEL_51((void __far *)&FNSAVE,param_1);");
+    const std::string elsewhere = "KERNEL_51(MK_FP(((WORD)((DWORD)(void __far *)&FNOPEN >> 16)), 0x721),a)";
+    CB_CHECK_EQ(name_segment_function_pointers(elsewhere, lookup), elsewhere);
+    CB_CHECK_EQ(name_segment_function_pointers("x = KERNEL_51(MK_FP(codebreaker_cs(), 0),a5);", lookup), "x = KERNEL_51((void __far *)&ABOUT,a5);");
+    CB_CHECK_EQ(name_segment_function_pointers("f(MK_FP(codebreaker_cs(), 0x36), MK_FP(codebreaker_cs(), 0))", lookup),
                 "f((void __far *)&CLOCKWNDPROC, (void __far *)&ABOUT)");
     // no function there, or not a number: unchanged
     for (const std::string same : {"f(MK_FP(codebreaker_cs(), 0x37))", "f(MK_FP(codebreaker_cs(), n))", "f(MK_FP(codebreaker_cs(), ", ""})
-        CB_CHECK_EQ(name_own_segment_function_pointers(same, lookup), same);
+        CB_CHECK_EQ(name_segment_function_pointers(same, lookup), same);
 });
 
 CB_TEST("build.module.kept_as_asm_reads_module_function_and_reason", [] {
