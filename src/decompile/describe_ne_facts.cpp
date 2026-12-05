@@ -694,8 +694,21 @@ std::optional<std::int64_t> forwards(const NeDescription& d, std::int64_t seg, s
         return i.mn == "mov" && i.op_str.size() > 4 && eq_any(std::string_view(i.op_str).substr(0, 4), {"ax, ", "bx, ", "cx, ", "dx, "}) &&
                is_hex_lit(std::string_view(i.op_str).substr(4));
     };
-    while (b < ins.size() && (ins[b].mn == "into" || mov_const(ins[b]))) {
+    // (or its address taken with `lea`: Windows 1.01 USER's near entries to far functions of their own segment, `lea bx, [1344h] /
+    // jmp 87E7`, and at 87E7 `pop ax / push cs / push ax / jmp bx`)
+    const auto lea_const = [](const Insn& i) -> std::optional<std::int64_t> {   // lea (ax|bx|cx|dx|si|di), [0x<hex>]
+        if (i.mn != "lea" || i.op_str.size() < 8 || !eq_any(std::string_view(i.op_str).substr(0, 4), {"ax, ", "bx, ", "cx, ", "dx, ", "si, ", "di, "}))
+            return std::nullopt;
+        std::string_view m = std::string_view(i.op_str).substr(4);
+        if (m.starts_with("word ptr ")) m.remove_prefix(9);
+        if (!m.starts_with("[") || !m.ends_with("]")) return std::nullopt;
+        m = m.substr(1, m.size() - 2);
+        if (!is_hex_lit(m)) return std::nullopt;
+        return hex_of(m);
+    };
+    while (b < ins.size() && (ins[b].mn == "into" || mov_const(ins[b]) || lea_const(ins[b]))) {
         if (ins[b].mn == "mov") loaded[ins[b].op_str.substr(0, 2)] = hex_of(std::string_view(ins[b].op_str).substr(4)).value_or(0);
+        if (ins[b].mn == "lea") loaded[ins[b].op_str.substr(0, 2)] = lea_const(ins[b]).value_or(0);
         ++b;
     }
     const std::size_t n = ins.size() - b;
@@ -717,6 +730,7 @@ std::optional<std::int64_t> forwards(const NeDescription& d, std::int64_t seg, s
     for (std::size_t q = 0; q < std::min<std::size_t>(n, static_cast<std::size_t>(words)); ++q) ret.push_back(at_i(q).op_str);
     std::size_t k = static_cast<std::size_t>(words);
     std::int64_t added = 0, taken = 0;
+    bool made_far = false;   // (a near return address made far by a `push cs` beneath it: the body ends in `retf`)
     // (and the caller's arguments it takes off, before adding its own or among them -- USER's 1:014C pops one, pushes 0 and 1
     // or 5 (a `jcxz` choosing), puts the return address back, sets slots in the stack and goes to 1:3E1E: its callers' stack
     // came out four bytes short in the gate; Win95 USER.88 (EndDialog) `pop ecx / pop ax / cwde / push eax / push ecx`, its
@@ -748,6 +762,9 @@ std::optional<std::int64_t> forwards(const NeDescription& d, std::int64_t seg, s
         if (q.mn == "pop") {
             if (!wide_reg(q.op_str) || std::find(ret.begin(), ret.end(), q.op_str) != ret.end()) return std::nullopt;
             taken += (q.op_str.starts_with("e") && q.op_str.size() == 3) ? 2 : 1;
+        } else if (q.mn == "push" && q.op_str == "cs" && kind == Distance::Near && k + 1 < n && at_i(k + 1).mn == "push" &&
+                   at_i(k + 1).op_str == ret.back()) {
+            made_far = true;   // (no argument: the segment half of the return address)
         } else if (q.mn == "push") {   // (a 32-bit push is two words: GDI.612's `push 0` is 66 68 00000000)
             const bool pre66 = (q.bytes.size() > 0 && q.bytes[0] == 0x66) || (q.bytes.size() > 1 && q.bytes[1] == 0x66);
             added += pre66 ? 2 : 1;
@@ -762,7 +779,7 @@ std::optional<std::int64_t> forwards(const NeDescription& d, std::int64_t seg, s
     for (std::size_t q = k; q < std::min(n, k + static_cast<std::size_t>(words)); ++q)
         if (at_i(q).mn == "push") back.push_back(at_i(q).op_str);
     const std::vector<std::string> rev(ret.rbegin(), ret.rend());
-    if (back != rev || !added || k + static_cast<std::size_t>(words) >= n) return std::nullopt;
+    if (back != rev || !(added || made_far) || k + static_cast<std::size_t>(words) >= n) return std::nullopt;
     k += static_cast<std::size_t>(words);
     while (k + 1 < n && quiet(at_i(k))) ++k;   // (slots set beneath, then the jump)
     if (k >= n) return std::nullopt;
@@ -798,7 +815,7 @@ std::optional<std::int64_t> forwards(const NeDescription& d, std::int64_t seg, s
     } else {
         return std::nullopt;
     }
-    const std::int64_t pop = returns(d.loaded(tseg), toff, 600, kind).pops;
+    const std::int64_t pop = returns(d.loaded(tseg), toff, 600, made_far ? Distance::Far : kind).pops;
     if (pop < 0) return std::nullopt;   // (none met)
     return std::max<std::int64_t>(0, pop - 2 * added + 2 * taken);
 }
@@ -1414,6 +1431,25 @@ std::map<Va, std::int64_t> results(const NeDescription& d) {
     return out;
 }
 
+// A near entry to a far function of its own segment: the target's address put in a register, a near jump to a helper that
+// makes the near return address far -- `pop ax / push cs / push ax / jmp bx` (Windows 1.01 USER's 1:87A1, `lea bx, [1344h] /
+// jmp 87E7`). Its callers call it near; what it removes is what the far function's `retf` does.
+bool enters_far(const Code16& code, std::int64_t off) {
+    const Insn* first = code.one(off);
+    if (first == nullptr || !eq_any(first->mn, {"lea", "mov"})) return false;
+    const Insn* jump = code.one(first->end());
+    if (jump == nullptr || jump->mn != "jmp") return false;
+    const std::optional<std::int64_t> to = number_of(jump->op_str);
+    if (!to) return false;
+    const std::int64_t at = *to & 0xFFFF;
+    const Insn* pop = code.one(at);
+    if (pop == nullptr || pop->mn != "pop") return false;
+    const Insn* cs = code.one(pop->end());
+    if (cs == nullptr || cs->mn != "push" || cs->op_str != "cs") return false;
+    const Insn* back = code.one(cs->end());
+    return back != nullptr && back->mn == "push" && back->op_str == pop->op_str;
+}
+
 // The description line for a function at `va`.
 std::string model_line(const NeDescription& d, Va va, const std::string& name, Distance dflt) {
     const SegOff w = where(va);
@@ -1436,6 +1472,7 @@ std::string model_line(const NeDescription& d, Va va, const std::string& name, D
     // to the caller -- unless it took them off by hand first (USER's IsChild: `pop ax; pop dx` its return address, `pop bx;
     // pop cx` its two arguments, `push dx; push ax` the return address back, then a plain `retf`).
     Distance kd = kind.value_or(dflt);
+    if (enters_far(code, off)) kd = Distance::Near, kind = Distance::Near;
     if (const auto fwd = forwards(d, seg, off, kd)) {
         pop = *fwd;
         if (kd == Distance::Far) kind = Distance::Far;

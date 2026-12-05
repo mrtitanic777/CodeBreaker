@@ -353,6 +353,8 @@ std::map<SegOff, Remover> callers_say(const NeDescription& d);
 // Bytes of arguments a thunk's caller has removed, for a thunk that puts more arguments under its return address and
 // jumps on; nullopt when it is not such a thunk.
 std::optional<std::int64_t> forwards(const NeDescription& d, std::int64_t seg, std::int64_t off, Distance kind);
+// A near entry to a far function of its own segment (`lea bx, [x] / jmp h`, h: `pop ax / push cs / push ax / jmp bx`).
+bool enters_far(const Code16& code, std::int64_t off);
 // Bytes of arguments a function takes off the stack itself at its start, or nullopt.
 std::optional<std::int64_t> popped_by_hand(const Code16& code, std::int64_t off, Distance kind);
 // The bytes of arguments a function reads through BP, or nullopt when it keeps no such frame.

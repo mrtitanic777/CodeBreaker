@@ -278,6 +278,11 @@ CB_TEST("decompile.describe.the_small_readers", [] {
     const dsc::Code16 by_hand = code_of({0x58, 0x5B, 0x59, 0x53, 0x50, 0xCB});
     CB_CHECK_EQ(dsc::popped_by_hand(by_hand, 0, dsc::Distance::Far).value_or(-1), 2);
     CB_CHECK(!dsc::popped_by_hand(by_hand, 0, dsc::Distance::Near));
+    // lea bx, [0010h] / jmp 0006 / pop ax / push cs / push ax / jmp bx: a near entry to the far function at 10h
+    const dsc::Code16 near_to_far = code_of({0x8D, 0x1E, 0x10, 0x00, 0xEB, 0x00, 0x58, 0x0E, 0x50, 0xFF, 0xE3});
+    CB_CHECK(dsc::enters_far(near_to_far, 0));
+    CB_CHECK(!dsc::enters_far(near_to_far, 6));   // (the helper itself)
+    CB_CHECK(!dsc::enters_far(code_of({0x8D, 0x1E, 0x10, 0x00, 0xEB, 0x00, 0x58, 0x1E, 0x50, 0xFF, 0xE3}), 0));   // push ds: no
     // push ax / push bx / mov ax, ds / add ax, 8 / mov ds, ax / xor si, si / pop bx / pop ax / ret: moves DS:SI on
     const dsc::Code16 helper = code_of({0x50, 0x53, 0x8C, 0xD8, 0x05, 0x08, 0x00, 0x8E, 0xD8, 0x31, 0xF6, 0x5B, 0x58, 0xC3});
     CB_CHECK(dsc::register_helper(helper, 0));
