@@ -116,6 +116,10 @@ jobs:
       - uses: actions/setup-dotnet@v4   # the .NET 9 runtime the .NET decompiler's goldens resolved their references against
         with:
           dotnet-version: '9.0.x'
+      - uses: actions/setup-java@v4   # the Java lane's front end reads JDK 21's trees (the runner's own java is 17)
+        with:
+          distribution: temurin
+          java-version: '21'
       # (Capstone 5.0.7 and Unicorn 2.1.4, built once by tools/build_linux.sh: Ubuntu's packages are other versions)
       - uses: actions/cache/restore@v4
         id: deps
