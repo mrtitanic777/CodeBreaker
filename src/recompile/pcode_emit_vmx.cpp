@@ -206,8 +206,50 @@ const std::map<std::string, Form, std::less<>>& forms() {
             return R("simde_mm_set1_epi16(short(" + std::to_string(v) + "))");
         }};
         t["vectorMaximumSignedWord"] = ibin("simde_mm_max_epi32");
+        t["vectorMinimumSignedWord"] = ibin("simde_mm_min_epi32");   // (PAC-MAN Championship Edition; XenonRecomp wrote nothing for it)
+        // (the byte, word and unsigned-saturate forms Bomberman LIVE and others use, and their kin: XenonRecomp's forms)
+        t["vectorAddSignedByteSaturate"] = ibin("simde_mm_adds_epi8");
+        t["vectorAverageUnsignedByte"] = ibin("simde_mm_avg_epu8");
+        t["vectorCompareGreaterThanSignedByte"] = ibin("simde_mm_cmpgt_epi8");
+        t["vectorCompareGreaterThanConditionRegisterSignedHalfWord"] = ibin("simde_mm_cmpgt_epi16");   // vcmpgtsh
+        t["vectorCompareGreaterThanSignedWord"] = ibin("simde_mm_cmpgt_epi32");
+        t["vectorCompareGreaterThanUnsignedWord"] = Form{2, false, [](const Args& a, const std::string&) {
+            return std::optional<std::string>("[&] { PPCVRegister x = " + P(a[0].value) + ", y = " + P(a[1].value) +
+                                              ", d; for (int i = 0; i < 4; i++) d.u32[i] = x.u32[i] > y.u32[i] ? 0xFFFFFFFFu : 0u; return __builtin_bit_cast(__uint128_t, d); }()");
+        }};
+        t["vectorMaximumSignedByte"] = ibin("simde_mm_max_epi8");
+        t["vectorMaximumUnsignedByte"] = ibin("simde_mm_max_epu8");
+        t["vectorMaximumUnsignedWord"] = ibin("simde_mm_max_epu32");
+        t["vectorMinimumSignedByte"] = ibin("simde_mm_min_epi8");
+        t["vectorMinimumUnsignedByte"] = ibin("simde_mm_min_epu8");
+        t["vectorMinimumUnsignedWord"] = ibin("simde_mm_min_epu32");
+        t["vectorShiftRightAlgebraicByte"] = ishift(1, "int8_t", ">>");
+        t["vectorShiftRightByte"] = ishift(1, "uint8_t", ">>");
+        t["vectorSubtractUnsignedByteModulo"] = ibin("simde_mm_sub_epi8");
+        t["vectorSubtractUnsignedWordModulo"] = ibin("simde_mm_sub_epi32");
+        t["vectorSubtractUnsignedByteSaturate"] = ibin("simde_mm_subs_epu8");
+        t["vectorSubtractUnsignedHalfWordSaturate"] = ibin("simde_mm_subs_epu16");
+        t["vectorSubtractUnsignedWordSaturate"] = Form{2, false, [](const Args& a, const std::string&) {
+            return std::optional<std::string>("[&] { PPCVRegister x = " + P(a[0].value) + ", y = " + P(a[1].value) +
+                                              ", d; for (int i = 0; i < 4; i++) d.u32[i] = x.u32[i] > y.u32[i] ? x.u32[i] - y.u32[i] : 0u; return __builtin_bit_cast(__uint128_t, d); }()");
+        }};
+        t["vectorSubtractSignedWordSaturate"] = Form{2, false, [](const Args& a, const std::string&) {
+            return std::optional<std::string>("[&] { PPCVRegister x = " + P(a[0].value) + ", y = " + P(a[1].value) +
+                                              ", d; for (int i = 0; i < 4; i++) { const int64_t t = int64_t(x.s32[i]) - int64_t(y.s32[i]); "
+                                              "d.s32[i] = t > INT_MAX ? INT_MAX : t < INT_MIN ? INT_MIN : int32_t(t); } return __builtin_bit_cast(__uint128_t, d); }()");
+        }};
         t["vectorAverageSignedByte"] = ibin("simde_mm_avg_epi8");
         t["vectorAverageSignedHalfWord"] = ibin("simde_mm_avg_epi16");
+        t["vectorAverageSignedWord"] = Form{2, false, [](const Args& a, const std::string&) {   // (MS. PAC-MAN)
+            return std::optional<std::string>("[&] { PPCVRegister x = " + P(a[0].value) + ", y = " + P(a[1].value) +
+                                              ", d; for (int i = 0; i < 4; i++) d.s32[i] = int32_t((int64_t(x.s32[i]) + int64_t(y.s32[i]) + 1) >> 1); "
+                                              "return __builtin_bit_cast(__uint128_t, d); }()");
+        }};
+        t["vectorAverageUnsignedWord"] = Form{2, false, [](const Args& a, const std::string&) {
+            return std::optional<std::string>("[&] { PPCVRegister x = " + P(a[0].value) + ", y = " + P(a[1].value) +
+                                              ", d; for (int i = 0; i < 4; i++) d.u32[i] = uint32_t((uint64_t(x.u32[i]) + uint64_t(y.u32[i]) + 1) >> 1); "
+                                              "return __builtin_bit_cast(__uint128_t, d); }()");
+        }};
         t["vectorMergeHighWord"] = ibin("simde_mm_unpackhi_epi32", true);
         t["vectorMergeHighHalfWord"] = ibin("simde_mm_unpackhi_epi16", true);
         t["vectorMergeHighByte"] = ibin("simde_mm_unpackhi_epi8", true);

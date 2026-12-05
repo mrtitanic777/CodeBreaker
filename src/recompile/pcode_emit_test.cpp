@@ -71,7 +71,7 @@ CB_TEST("recompile.pcode_emit.what_the_recompiler_writes_itself_is_declined", []
     CB_CHECK_EQ(pe_declined(0x4E800020), std::string("a return"));                                                   // blr
     CB_CHECK_EQ(pe_declined(0x4E800420), std::string("an indirect branch"));                                         // bctr
     CB_CHECK_EQ(pe_declined(0x419A0010), std::string("a branch"));                                                   // beq cr6
-    CB_CHECK_EQ(pe_declined(0x10000402), std::string("the user operation vectorAverageUnsignedByte"));          // vmaddfp128
+    CB_CHECK_EQ(pe_declined(0x10000308), std::string("the user operation vectorMultiplyEvenSignedByte"));        // vmulesb v0,v0,v0
     CB_CHECK(pe_declined(0x7C651828) != std::string("(written)"));                                                   // lwarx r3,r5,r3: the reservation
     // mtfsf 0xFF,f1: the FPSCR's controls are ctx.fpscr's (the rounding mode), set as the context sets them
     CB_CHECK(pe_text(0xFDFE0D8E).value_or("").find("ctx.fpscr.storeFromGuest(") != std::string::npos);
@@ -132,6 +132,7 @@ CB_TEST("recompile.pcode_emit.the_user_operations_are_the_runtimes", [] {
     CB_CHECK(text(0x7C651828).find("ctx.r3.u64 = (ctx.reserved.u32 = ") != std::string::npos);   // (its comma expression keeps its parentheses)
     CB_CHECK(text(0x7C65192D).find("__sync_bool_compare_and_swap(") != std::string::npos);  // stwcx. r3,r5,r3
     CB_CHECK(text(0x7C0004AC).find("(declined)") == std::string::npos);                     // sync: nothing to do
+    CB_CHECK(text(0x4C00012C).find("(declined)") == std::string::npos);                     // isync: nothing to do
     CB_CHECK_EQ(text(0x7FFFFB78), std::string("\tPPC_SPIN_HINT();\n"));                     // db16cyc
     CB_CHECK(text(0x7C6C42E6).find("PPC_QUERY_TIMEBASE()") != std::string::npos);           // mftb r3
     // a vector operation: XenonRecomp's SIMDe form on the context's vectors, flagged for the VMX flush mode
