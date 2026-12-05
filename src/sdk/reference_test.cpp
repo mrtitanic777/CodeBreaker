@@ -105,13 +105,19 @@ CB_TEST("sdk.abi.no_name_of_a_release_is_gone", [] {
             if (e.kind == "function") now.insert(e.name);
     std::ifstream in(reference_checkout() / "tools" / "sdk" / "abi_baseline.txt");
     std::size_t names = 0;
+    std::set<std::string> baseline;
     for (std::string line; std::getline(in, line);) {
         while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
         if (line.empty() || line[0] == '#') continue;
         ++names;
+        baseline.insert(line);
         if (!now.contains(line)) ::cb::testing::record_failure(__FILE__, __LINE__, line + " was exported by a release and is gone from include/cb");
     }
     CB_CHECK(names > 0);
+    // every exported function is in the baseline too, so none goes unchecked: a function added to include/cb is listed under its
+    // SDK version in tools/sdk/abi_baseline.txt in the same change
+    for (const std::string& name : now)
+        if (!baseline.contains(name)) ::cb::testing::record_failure(__FILE__, __LINE__, name + " is exported by include/cb but not in tools/sdk/abi_baseline.txt");
 });
 
 CB_TEST("sdk.includes.only_public_faces", [] {

@@ -70,6 +70,14 @@ std::string opt_in(std::string_view variable, std::string_view what);
 // `path` when it exists; otherwise the test is skipped as Missing, naming it and `what` it is.
 std::filesystem::path require(const std::filesystem::path& path, std::string_view what);
 
+// CB_REQUIRE_INPUTS lists what the machine running the tests must have, as comma-separated phrases that appear in a skip's reason
+// ("a JDK", "the .NET SDK"; the reason is what the test passed to Skipped or require, "needs <phrase>"). A test skipped as Missing
+// for a listed phrase (case does not matter) fails instead. Continuous integration lists what it provides (.github/workflows/build.yml),
+// so that a tool or corpus that went missing there is a failure and not a skip. `required_inputs` splits the list; `skip_is_required`
+// says whether a skip's reason names a listed phrase.
+std::vector<std::string> required_inputs(const std::string& list);
+bool skip_is_required(const std::string& reason, const std::vector<std::string>& required);
+
 // Whether `relative` (a path under <source>/src, as data_path takes it) names a file kept outside the repository
 // (tests/kept_outside.txt), and so may be missing.
 bool kept_outside(std::string_view relative);

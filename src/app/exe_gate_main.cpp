@@ -489,18 +489,25 @@ std::string head_commit(const stdfs::path& repo) {
     return {};
 }
 
-// The known failures (tests/exe_gate/known_failures.txt): a case's name, or "test NAME" for a unit test, one a line; '#' starts a comment.
+// The known failures (tests/exe_gate/known_failures.txt): a case's name, or "test NAME" for a unit test, one a line, then `# the reason it fails`;
+// a line starting with '#' is a comment. An entry without a reason is refused: a failure nobody can explain is not known.
 std::set<std::string> read_known(const stdfs::path& file) {
     std::set<std::string> out;
-    try {
-        if (!stdfs::exists(file)) return out;
-        const std::string body = fs::read_text(file);
-        for (std::string_view line : text::lines(body)) {
-            if (const std::size_t hash = line.find('#'); hash != std::string_view::npos) line = line.substr(0, hash);
-            line = text::trim(line);
-            if (!line.empty()) out.emplace(line);
+    if (!stdfs::exists(file)) return out;
+    const std::string body = fs::read_text(file);
+    int lineno = 0;
+    for (std::string_view line : text::lines(body)) {
+        ++lineno;
+        std::string_view reason;
+        if (const std::size_t hash = line.find('#'); hash != std::string_view::npos) {
+            reason = text::trim(line.substr(hash + 1));
+            line = line.substr(0, hash);
         }
-    } catch (const std::exception&) {   // isolation boundary: without the list every failure counts
+        line = text::trim(line);
+        if (line.empty()) continue;
+        if (reason.empty())
+            throw ParseError(fs::to_text(file), lineno, 1, "known failure `" + std::string(line) + "` has no reason: write `NAME  # why it fails` (and who or what fixes it)");
+        out.emplace(line);
     }
     return out;
 }

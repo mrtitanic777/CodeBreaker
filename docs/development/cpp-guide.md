@@ -233,6 +233,11 @@ CB_TEST("formats.pe.exports", [] {
   `beside_checkout`. A test never just returns when it can't run: it calls `testing::require(path, "what it is")` or throws
   `testing::Skipped("needs ...")`, so it is counted as skipped, with the reason. `cb_tests --strict` (or `CB_TEST_STRICT=1`) fails such a
   skip, to prove a machine has everything.
+- `CB_REQUIRE_INPUTS` makes chosen skips fail on a machine that must have what they need. It lists phrases (comma-separated) that
+  appear in a skip's reason: with `CB_REQUIRE_INPUTS="needs a JDK"`, a test that skips with "needs a JDK ..." fails. CI sets it
+  (.github/workflows/build.yml) to what its runners provide: the JDK 21 on every job, and on the Linux job also the .NET SDK, g++ and
+  objdump. The corpora, the games and the period toolchains are not on a runner, so their skips stay skips. Add a phrase there when a
+  job gains a tool, and name a test's need the same way each time (`needs a JDK`) so one phrase catches them all.
 - A proof or benchmark that runs only when asked reads its input with `testing::opt_in("CB_...", "what to set it to")`. The summary counts
   these apart from the missing ones, and `--strict` doesn't fail them.
 - Use `fs::ScopedTempDir` for files, `testing::CapturedStd` to check output, `testing::rooted` for a path that only needs the right shape, and

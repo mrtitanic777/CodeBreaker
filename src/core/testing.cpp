@@ -5,6 +5,7 @@
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/sys.hpp"
+#include "core/text.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -225,13 +226,36 @@ bool windows_only(std::string_view reason) {
 #endif
 }
 
+// CB_REQUIRE_INPUTS: comma-separated phrases, each naming something the machine running the tests must have ("a JDK", "the .NET SDK").
+// A test skipped as Missing whose reason contains one of them (case does not matter) fails: continuous integration lists what it provides,
+// so that a corpus or tool that went missing there is a failure, not a skip.
+std::vector<std::string> required_inputs(const std::string& list) {
+    std::vector<std::string> out;
+    for (std::size_t from = 0; from <= list.size();) {
+        const std::size_t comma = std::min(list.find(',', from), list.size());
+        std::string item = list.substr(from, comma - from);
+        const auto blank = [](char c) { return c == ' ' || c == '\t'; };
+        while (!item.empty() && blank(item.front())) item.erase(item.begin());
+        while (!item.empty() && blank(item.back())) item.pop_back();
+        if (!item.empty()) out.push_back(text::lower(item));
+        from = comma + 1;
+    }
+    return out;
+}
+
+bool skip_is_required(const std::string& reason, const std::vector<std::string>& required) {
+    const std::string lowered = text::lower(reason);
+    return std::any_of(required.begin(), required.end(), [&](const std::string& r) { return lowered.find(r) != std::string::npos; });
+}
+
 int run_all(int argc, char** argv) {
     std::string filter;
     std::string xml_path;
     bool list_only = false, times = false;
     bool strict = env::flag("CB_TEST_STRICT");   // --strict: a test skipped for want of something it needs fails
+    const std::vector<std::string> required = required_inputs(env::get("CB_REQUIRE_INPUTS").value_or(""));   // what this machine must have
     std::string weights_path, times_file;
-    std::set<std::string> areas;         // --area a,b: only the tests of these areas (a test whose file is not known is always run)
+    std::set<std::string> areas;        // --area a,b: only the tests of these areas (a test whose file is not known is always run)
     std::size_t shard = 0, shards = 1;   // --shard K/N: every Nth test of the sorted list, from K (the gate runs N processes)
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -333,6 +357,7 @@ int run_all(int argc, char** argv) {
             if (skip_reason.empty()) skip_reason = "(no reason given)";
             skip_kind = s.kind;
             if (strict && skip_kind == SkipKind::Missing) run.failures.push_back({"", 0, "--strict: " + skip_reason});
+            else if (skip_kind == SkipKind::Missing && skip_is_required(skip_reason, required)) run.failures.push_back({"", 0, "CB_REQUIRE_INPUTS: " + skip_reason});
         } catch (const std::exception& e) {
             run.failures.push_back({"", 0, std::string("uncaught exception: ") + e.what()});
         } catch (...) {

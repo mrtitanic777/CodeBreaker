@@ -324,6 +324,7 @@ Read only by tests and test harnesses: opt-in proofs, golden updates, sample fol
 | `CB_DN_IL_IN` | path | IL dump: the assembly (opt-in) *(tests)* |
 | `CB_DN_IL_OUT` | path | IL dump: the file to write (opt-in) *(tests)* |
 | `CB_DN_IL_STEPS` | number | IL dump: how many transforms to run before the dump (opt-in) *(tests)* |
+| `CB_DOTNET_FRAMEWORK_ALL` | flag | C# decompiler tests: decompile every type of the .NET Framework assemblies (mscorlib, System, System.Core, System.Xml; about 2 minutes; opt-in) *(tests)* |
 | `CB_DRIVER_KIT` | path | Driver build test: the Windows 95 DDK include folder (opt-in) *(tests)* |
 | `CB_DRIVER_WRITER_FILES` | list | Driver writer test: the drivers to write, separated by ; (opt-in) *(tests)* |
 | `CB_DRIVER_WRITER_OUT` | path | Driver writer test: the folder to write under (opt-in) *(tests)* |
@@ -404,6 +405,7 @@ Read only by tests and test harnesses: opt-in proofs, golden updates, sample fol
 | `CB_REGOLD` | flag | Tests: rewrite a text golden from the actual output (review the diff) *(tests)* |
 | `CB_REGOLD_CONVERT` | flag | Java transpile test: rewrite its goldens *(tests)* |
 | `CB_REGOLD_RUNTIME` | text | Java runtime test: rewrite its golden (opt-in) *(tests)* |
+| `CB_REQUIRE_INPUTS` | text | Tests: comma-separated phrases of a skip reason ("a JDK"): a test skipped for one fails (what continuous integration provides) *(tests)* |
 | `CB_SCALA_OUT` | path | Scala tests: write the corpus output to this folder *(tests)* |
 | `CB_SDK_REFERENCE_UPDATE` | flag | SDK test: rewrite the reference page *(tests)* |
 | `CB_SH2_KEEP` | path | SH-2 tests: keep what was written in this folder *(tests)* |
