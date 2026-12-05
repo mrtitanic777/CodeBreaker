@@ -20,6 +20,7 @@
 #include "base/config.hpp"
 #include "base/corpus.hpp"
 #include "core/cli.hpp"
+#include "ui/mcp_program.hpp"
 
 namespace cb::ui::mcp_command {
 
@@ -27,6 +28,7 @@ struct Environment {
     config::Config config;
     std::shared_ptr<base::Corpus> corpus;   // the products' files; the configuration's own when null
     std::vector<std::string> launcher;      // what the tools' jobs, and the service, are started as; default: CB_MCP_LAUNCHER, else this program
+    mcp::Program program;                   // the command table and what a file is (app/mcp_program.hpp)
 };
 
 cli::Command command(const Environment& environment);

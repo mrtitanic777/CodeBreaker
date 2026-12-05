@@ -119,8 +119,12 @@ service::Environment standard_environment(const config::Config& config, const ba
     return env;
 }
 
-Services standard_services(const config::Config& config, const base::Corpus& corpus) {
+Services standard_services(const config::Config& config, const base::Corpus& corpus, const Program& program) {
     Services s;
+    s.usage = program.usage;
+    s.command_names = program.command_names;
+    s.command_help = program.command_help;
+    s.reach_describe = program.reach_describe;
     s.state = config.state();
     s.converted = config.converted_root();
     s.root = config.checkout_root();

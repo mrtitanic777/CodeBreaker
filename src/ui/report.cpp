@@ -181,7 +181,7 @@ int rp_run(const Environment& environment, const cli::Args& args) {
     service::Environment service_environment = mcp::standard_environment(config, *corpus);
     service::Service service(std::move(service_environment));
     service::ServiceLink link(service, {.mode = service::mode_of_environment(), .start = true});
-    mcp::Server server(service, link, mcp::standard_services(config, *corpus), mcp::Options{.writes = false});
+    mcp::Server server(service, link, mcp::standard_services(config, *corpus, environment.program), mcp::Options{.writes = false});
     const Json answer = server.handle(Json{{"jsonrpc", "2.0"}, {"id", 1}, {"method", "tools/call"}, {"params", Json{{"name", "triage"}, {"arguments", Json{{"module", module}}}}}});
     const Json result = answer.value("result", Json::object());
     const Json content = result.value("content", Json::array());

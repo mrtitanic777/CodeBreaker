@@ -1,4 +1,4 @@
-// translate/frontends/cil/lower.cpp -- the ILAst into L2 (see cil.hpp; the mapping is docs/design/dotnet.md, "The ILAst in L2", section 1).
+// dotnet/cil/lower.cpp -- the ILAst into L2 (see cil.hpp; the mapping is docs/design/dotnet.md, "The ILAst in L2", section 1).
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -11,11 +11,11 @@
 #include "dotnet/decompiler/typesystem/tuple_type.hpp"
 #include "dotnet/decompiler/typesystem/type_provider.hpp"
 #include "dotnet/decompiler/typesystem/types.hpp"
-#include "translate/frontends/cil/cil.hpp"
-#include "translate/frontends/cil/cil_names.hpp"
-#include "translate/frontends/cil/flat_map.hpp"
+#include "dotnet/cil/cil.hpp"
+#include "dotnet/cil/cil_names.hpp"
+#include "dotnet/cil/flat_map.hpp"
 
-namespace cb::translate::frontends::cil {
+namespace cb::dotnet::cil {
 
 namespace cil_lowering {
 
@@ -1222,4 +1222,4 @@ ir::Node* Lowering::function(const cb::dotnet::decompiler::il::ILFunction& funct
     return s_->function(function);
 }
 
-}  // namespace cb::translate::frontends::cil
+}  // namespace cb::dotnet::cil

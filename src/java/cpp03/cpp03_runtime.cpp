@@ -1,10 +1,10 @@
-// translate/backends/cpp03_runtime.cpp -- what the runtime's own headers declare: the return type of a method, the type and
+// java/cpp03/cpp03_runtime.cpp -- what the runtime's own headers declare: the return type of a method, the type and
 // spelling of a field. The C++03 back end asks these where the converter's resolver does not know a library member.
 
 #include "core/text.hpp"
-#include "translate/backends/cpp03_internal.hpp"
+#include "java/cpp03/cpp03_internal.hpp"
 
-namespace cb::translate::backends::cpp03 {
+namespace cb::java::cpp03 {
 
 namespace runtime_impl {
 
@@ -82,4 +82,4 @@ std::optional<std::pair<std::string, std::string>> Context::runtime_field(std::s
     return field_memo_.emplace(key, found).first->second;
 }
 
-}  // namespace cb::translate::backends::cpp03
+}  // namespace cb::java::cpp03

@@ -1,12 +1,12 @@
-// translate/backends/cpp03_stmt.cpp -- the C++03 back end's statements: blocks, locals, loops, switch, try / catch / finally (see
+// java/cpp03/cpp03_stmt.cpp -- the C++03 back end's statements: blocks, locals, loops, switch, try / catch / finally (see
 // cpp03.hpp). Each writes lines of C++ into `out`, indented by `ind` (a run of tabs).
 
 #include <format>
 
 #include "core/text.hpp"
-#include "translate/backends/cpp03_internal.hpp"
+#include "java/cpp03/cpp03_internal.hpp"
 
-namespace cb::translate::backends::cpp03 {
+namespace cb::java::cpp03 {
 
 namespace typemap = cb::java::typemap;
 
@@ -490,4 +490,4 @@ std::optional<std::string> Writer::kept_call(const ir::Node* e_) {
     return std::nullopt;
 }
 
-}  // namespace cb::translate::backends::cpp03
+}  // namespace cb::java::cpp03

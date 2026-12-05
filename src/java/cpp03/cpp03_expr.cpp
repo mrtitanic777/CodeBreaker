@@ -1,4 +1,4 @@
-// translate/backends/cpp03_expr.cpp -- the C++03 back end's expressions: each writes (C++ text, C++ type) (see cpp03.hpp). Calls are in
+// java/cpp03/cpp03_expr.cpp -- the C++03 back end's expressions: each writes (C++ text, C++ type) (see cpp03.hpp). Calls are in
 // cpp03_call.cpp.
 
 #include <cmath>
@@ -6,9 +6,9 @@
 
 #include "core/text.hpp"
 #include "java/emit/naming.hpp"
-#include "translate/backends/cpp03_internal.hpp"
+#include "java/cpp03/cpp03_internal.hpp"
 
-namespace cb::translate::backends::cpp03 {
+namespace cb::java::cpp03 {
 
 namespace naming = cb::java::emit::naming;
 namespace typemap = cb::java::typemap;
@@ -465,4 +465,4 @@ Code Writer::write_new_array(const ir::Node& e, const ir::NewArray& n) {
     throw Decline("multi-dimensional array");
 }
 
-}  // namespace cb::translate::backends::cpp03
+}  // namespace cb::java::cpp03

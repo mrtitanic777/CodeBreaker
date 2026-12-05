@@ -77,6 +77,8 @@
 #include "app/versions_command.hpp"
 #include "naming/identify.hpp"
 #include "symbols/program_commands.hpp"
+#include "app/mcp_program.hpp"
+#include "invert/draft_model.hpp"
 #include "ui/mcp_command.hpp"
 #include "ui/report.hpp"
 #include "ui/serve.hpp"
@@ -456,7 +458,7 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
     table.set(production->driver_judge());
 
     // exact <PROJECT> <stage> ...: the exact-match stages (toolchains, library, carve, names, ledger, draft, ...)
-    table.set("exact", exact::command::runner(exact::command::Environment{config}));
+    table.set("exact", exact::command::runner(exact::command::Environment{config, invert::draft_model::inverse_model_named}));
     table.set(exact::emu::dos_run::command());   // (CodeBreaker's own DOS executive)
 
     // analyze <module> ...: the analyses of a module and the facts they file
@@ -498,10 +500,10 @@ void register_native_commands(CommandTable& table, std::shared_ptr<base::Corpus>
     table.set("xna", xna::command::runner(xna::command::Environment{config}));
 
     // mcp, serve: the MCP server and the local service the terminal UI talks to (the wire protocol the UI client speaks)
-    table.set(ui::mcp_command::command(ui::mcp_command::Environment{config, corpus, {}}));
-    table.set(ui::serve::command(ui::serve::Environment{config, corpus, {}}));
+    table.set(ui::mcp_command::command(ui::mcp_command::Environment{config, corpus, {}, mcp_program()}));
+    table.set(ui::serve::command(ui::serve::Environment{config, corpus, {}, mcp_program()}));
     // report: one page about a program to read or share (the triage tool's reading, as HTML)
-    table.set(ui::report::command(ui::report::Environment{config, corpus}));
+    table.set(ui::report::command(ui::report::Environment{config, corpus, mcp_program()}));
 
     // invert ...: the inverse models (Microsoft C 6, MSVC 2, early C) and the module pass, with the period compilers
     lazy_runner(table, "invert", [&config, corpus] { return invert::command::runner(invert::command::production(config, corpus)); });

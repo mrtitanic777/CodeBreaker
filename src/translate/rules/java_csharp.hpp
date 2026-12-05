@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "core/arena.hpp"
+#include "dotnet/decompiler/csharp/l2_syntax_builder.hpp"
 #include "java/apimap.hpp"
 #include "translate/ir.hpp"
 
@@ -46,5 +47,8 @@ struct Result {
 // The Java units (Unit::lang "java") restated for the C# back end; units of any other language are passed through as they are. The
 // registry must outlive the call.
 Result lower(Arena& arena, std::span<ir::Node* const> units, const cb::java::apimap::Registry& registry);
+
+// `lower` over `registry` as the C# back end takes it (L2CSharpOptions::restate_java). The registry must outlive the restater.
+cb::dotnet::decompiler::csharp::JavaRestater csharp_restater(const cb::java::apimap::Registry& registry);
 
 }  // namespace cb::translate::rules::java_csharp

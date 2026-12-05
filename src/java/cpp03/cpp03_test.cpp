@@ -14,7 +14,7 @@
 //   * `new T[]{}` (an initialiser with no elements) is declined, not written `(JArrayInit<T >(), )`;
 //   * the text of a decline reason for a type is the IR's own spelling of the type;
 //   * a float literal is printed by the shortest-digits rule: fixed notation from 1e-4 up to 1e16, scientific outside.
-#include "translate/backends/cpp03.hpp"
+#include "java/cpp03/cpp03.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -34,7 +34,7 @@
 
 namespace {
 
-namespace c3 = cb::translate::backends::cpp03;
+namespace c3 = cb::java::cpp03;
 namespace ir = cb::translate::ir;
 namespace jir = cb::java::ir;
 namespace jtypes = cb::java::types;

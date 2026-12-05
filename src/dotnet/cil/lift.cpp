@@ -1,4 +1,4 @@
-// translate/frontends/cil/lift.cpp -- L2 back into the ILAst (see cil.hpp): the inverse of lower.cpp, node by node.
+// dotnet/cil/lift.cpp -- L2 back into the ILAst (see cil.hpp): the inverse of lower.cpp, node by node.
 #include <algorithm>
 #include <bit>
 #include <cstring>
@@ -9,11 +9,11 @@
 #include "dotnet/decompiler/il/instructions.hpp"
 #include "dotnet/decompiler/typesystem/tuple_type.hpp"
 #include "dotnet/decompiler/typesystem/type_provider.hpp"
-#include "translate/frontends/cil/cil.hpp"
-#include "translate/frontends/cil/cil_names.hpp"
-#include "translate/frontends/cil/flat_map.hpp"
+#include "dotnet/cil/cil.hpp"
+#include "dotnet/cil/cil_names.hpp"
+#include "dotnet/cil/flat_map.hpp"
 
-namespace cb::translate::frontends::cil {
+namespace cb::dotnet::cil {
 
 namespace cil_lifting {
 
@@ -799,4 +799,4 @@ cb::dotnet::decompiler::il::ILFunction* Lifting::function(const ir::Node* root, 
     return f;
 }
 
-}  // namespace cb::translate::frontends::cil
+}  // namespace cb::dotnet::cil

@@ -1,4 +1,4 @@
-// translate/backends/cpp03_own.cpp -- the no-GC ownership rules of the C++03 back end: Java's collector, by hand. A throwaway
+// java/cpp03/cpp03_own.cpp -- the no-GC ownership rules of the C++03 back end: Java's collector, by hand. A throwaway
 // owned scalar is freed where it is replaced, a container whose elements nobody keeps is freed on scope exit, a temporary passed to
 // a callee that only reads it is freed after the call (see cpp03.hpp).
 
@@ -6,9 +6,9 @@
 
 #include "core/text.hpp"
 #include "java/emit/ownership.hpp"
-#include "translate/backends/cpp03_internal.hpp"
+#include "java/cpp03/cpp03_internal.hpp"
 
-namespace cb::translate::backends::cpp03 {
+namespace cb::java::cpp03 {
 
 using cb::java::ledger::Category;
 using cb::java::ledger::Severity;
@@ -195,4 +195,4 @@ void Writer::review(const ir::Node* e, Lines& out, std::string_view ind) {
 
 std::string Writer::cond(const ir::Node* e) { return expr(strip_paren(e)).code; }
 
-}  // namespace cb::translate::backends::cpp03
+}  // namespace cb::java::cpp03

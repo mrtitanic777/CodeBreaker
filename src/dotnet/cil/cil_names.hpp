@@ -1,4 +1,4 @@
-// translate/frontends/cil/cil_names.hpp -- the CIL lane's tables, both ways: ILAst enums and the L2 names and slots they become
+// dotnet/cil/cil_names.hpp -- the CIL lane's tables, both ways: ILAst enums and the L2 names and slots they become
 // (lower.cpp and lift.cpp read the same table, so a mapping cannot be written one way only). Internal to the lane.
 #pragma once
 
@@ -10,7 +10,7 @@
 #include "dotnet/decompiler/il/instructions.hpp"
 #include "translate/ir.hpp"
 
-namespace cb::translate::frontends::cil {
+namespace cb::dotnet::cil {
 
 namespace il_ns = cb::dotnet::decompiler::il;
 namespace ts_ns = cb::dotnet::decompiler::typesystem;
@@ -267,4 +267,4 @@ inline std::uint8_t unaligned_of(const ir::Node& n) {
     return 0;
 }
 
-}  // namespace cb::translate::frontends::cil
+}  // namespace cb::dotnet::cil

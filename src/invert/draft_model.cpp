@@ -1,15 +1,21 @@
-#include "exact/draft/early_c_model.hpp"
+#include "invert/draft_model.hpp"
 
 #include <format>
 
 #include "core/error.hpp"
 #include "invert/early_c.hpp"
 
-namespace cb::exact::draft {
+namespace cb::invert::draft_model {
 
 namespace {
 
 namespace ec = cb::invert::early_c;
+using exact::draft::ModelCapabilities;
+using exact::draft::ModelLast;
+using exact::draft::Reading;
+using exact::draft::Recovery;
+using exact::draft::Structuring;
+using exact::draft::SwitchHook;
 
 // What the draft stage reads of a recovery besides the statements: the model's own return type and locals, handed back to `to_c`.
 struct EarlyState {
@@ -100,9 +106,9 @@ private:
 
 std::shared_ptr<EarlyCModel> early_c_model() { return std::make_shared<EarlyCImpl>(); }
 
-std::shared_ptr<InverseModel> inverse_model_named(std::string_view name) {
+std::shared_ptr<exact::draft::InverseModel> inverse_model_named(std::string_view name) {
     if (name == "early_c") return early_c_model();
     throw UsageError(std::format("no inverse model '{}' in this build (have: early_c)", name));
 }
 
-}  // namespace cb::exact::draft
+}  // namespace cb::invert::draft_model

@@ -1,9 +1,9 @@
-// translate/backends/cpp03_analysis.cpp -- the questions the C++03 back end's writers ask of a tree: does evaluating this change
+// java/cpp03/cpp03_analysis.cpp -- the questions the C++03 back end's writers ask of a tree: does evaluating this change
 // anything, in what order must its operands be evaluated, does this statement leave normally (see cpp03.hpp).
 
-#include "translate/backends/cpp03_internal.hpp"
+#include "java/cpp03/cpp03_internal.hpp"
 
-namespace cb::translate::backends::cpp03 {
+namespace cb::java::cpp03 {
 
 using detail::any_node;
 using detail::for_each_node;
@@ -155,4 +155,4 @@ bool leaves(std::span<const ir::Node* const> stmts) {
     return false;
 }
 
-}  // namespace cb::translate::backends::cpp03
+}  // namespace cb::java::cpp03

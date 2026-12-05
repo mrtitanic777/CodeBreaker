@@ -1,13 +1,13 @@
-// translate/backends/cpp03_ctor.cpp -- constructors, field initialisers, initialiser blocks and method bodies from the IR: the entry
+// java/cpp03/cpp03_ctor.cpp -- constructors, field initialisers, initialiser blocks and method bodies from the IR: the entry
 // points the body source calls (see cpp03.hpp).
 
 #include <algorithm>
 #include <format>
 
 #include "core/text.hpp"
-#include "translate/backends/cpp03_internal.hpp"
+#include "java/cpp03/cpp03_internal.hpp"
 
-namespace cb::translate::backends::cpp03 {
+namespace cb::java::cpp03 {
 
 using detail::block_stmts;
 using detail::need_sym;
@@ -196,4 +196,4 @@ Lines method_body(Dialect dialect, Context& ctx, const ir::Node& cls_node, const
     return make_writer(dialect, ctx, cls_node, &method, parsed)->body();
 }
 
-}  // namespace cb::translate::backends::cpp03
+}  // namespace cb::java::cpp03

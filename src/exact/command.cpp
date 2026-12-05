@@ -11,7 +11,6 @@
 #include "core/text.hpp"
 #include "exact/carve.hpp"
 #include "exact/draft/bind.hpp"
-#include "exact/draft/early_c_model.hpp"
 #include "exact/emu/native_dosexec.hpp"
 #include "exact/habits/newcomp.hpp"
 #include "exact/habits/oldcomp.hpp"
@@ -128,7 +127,7 @@ public:
         services_->toolchains = toolchains_.get();
         services_->carve = carve::service();
         // the draft stage: the inverse model the profile names, and the prover bound to each project (its compiles, judge, aim and rewrites)
-        services_->inverse_model = draft::inverse_model_named;
+        services_->inverse_model = environment.inverse_model;
         services_->prover_for = draft::bound_prover;
         // the comparers a project's "equivalent" names: the habits of another state of the compiler
         services_->equivalents["codebreaker.exact.habits.newcomp:equivalent"] = [](ByteView want, ByteView got, const std::set<std::uint32_t>& holes, std::uint32_t helper_data) {

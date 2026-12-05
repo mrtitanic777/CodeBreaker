@@ -1,11 +1,10 @@
 // ui/mcp_symbols.cpp -- the rest of what the MCP tools read of the program: the names of a module's functions and imports, the runtime libraries and
 // the compiler of a module, the numbered exports' names, naming a function, the function store's stored reconstructions, the coverage ledger and what a
-// running sweep is doing, the command table, the source tree and what a file is.
+// running sweep is doing and the source tree. (The command table and what a file is come from the program above ui: app/mcp_program.cpp.)
 //
 // Each is a function of `Services`; the tools page, cut and combine the documents these make (mcp_tools.cpp). The documents are the ones the tools show.
 //
 // Design notes:
-//   * the command table is the catalog of app (a command's synopsis and summary);
 //   * the version of the program is a fixed "3.0.0".
 #include <algorithm>
 #include <chrono>
@@ -15,17 +14,12 @@
 #include <string>
 #include <vector>
 
-#include "app/commands.hpp"
-#include "app/verbs.hpp"
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "coverage/ledger.hpp"
-#include "coverage/reach.hpp"
-#include "app/reach_command.hpp"
 #include "store/function_store.hpp"
 #include "java/corpus.hpp"
-#include "platforms/package.hpp"
 #include "source/placement.hpp"
 #include "store/functions.hpp"
 #include "store/proposals.hpp"
@@ -202,19 +196,6 @@ void fill_symbols(Services& services, const std::shared_ptr<Context>& context) {
         const progress::Snapshot s = progress::snapshot([context](progress::Clock::time_point now) { return sy_read_store(context->config(), context->corpus(), context->profiles(), now); });
         return sy_progress_json(s);
     };
-    // the command table
-    services.usage = [] { return app::CommandTable().usage(); };
-    services.command_names = [] {
-        std::vector<std::string> names;
-        for (const app::CommandDoc& d : app::command_docs()) names.emplace_back(d.name);
-        return names;
-    };
-    services.command_help = [](std::string_view command) -> std::optional<std::pair<std::string, std::string>> {
-        const app::CommandDoc* d = app::find_command_doc(command);
-        if (d == nullptr) return std::nullopt;
-        if (app::verbs::is_verb(d->name)) return std::pair<std::string, std::string>{"codebreaker " + std::string(d->name), app::verbs::help(d->name)};   // a verb: what it picks, its options, its old names
-        return std::pair<std::string, std::string>{"codebreaker " + std::string(d->name), std::string(d->synopsis) + "\n\n" + std::string(d->summary) + "\n"};
-    };
     // the source tree
     services.tree_root = [context]() -> std::optional<std::filesystem::path> { return context->corpus().design_dir().parent_path(); };
     services.placement = [context](std::string_view name, const std::filesystem::path& file) -> std::pair<std::string, std::string> {
@@ -223,16 +204,6 @@ void fill_symbols(Services& services, const std::shared_ptr<Context>& context) {
             source::placement::load_table(context->config().checkout_root() / "config" / "source" / "placement.json", context->corpus().current()));
         const source::placement::Decision d = placement.resolve(name, file, context->corpus().lane(file));
         return {d.folder, std::string(source::placement::how_name(d.how))};
-    };
-    // what a file is
-    auto registry = std::shared_ptr<platforms::Registry>(app::reach_command::standard_registry());
-    services.reach_describe = [registry](const std::filesystem::path& p) -> Json {
-        coverage::reach::Services reach;
-        reach.identify_platform = coverage::reach::identify_with(*registry);
-        const coverage::reach::Described d = coverage::reach::describe(p, reach);
-        Json out{{"found", d.found}, {"platform", d.platform}, {"lane", d.lane ? Json(*d.lane) : Json(nullptr)}, {"family", d.family}};
-        if (!d.language.empty()) out["language"] = d.language;   // (a native program: the language it was written in, with the evidence at `triage`)
-        return out;
     };
     services.java_classes = [](const std::filesystem::path& p) { return static_cast<std::int64_t>(java::corpus::discover(p).size()); };
     services.version = [] { return std::string("3.0.0"); };

@@ -1,13 +1,13 @@
-// translate/backends/cpp03_call.cpp -- the C++03 back end's calls: the program's own methods, the runtime's, java.lang.Object's, varargs
+// java/cpp03/cpp03_call.cpp -- the C++03 back end's calls: the program's own methods, the runtime's, java.lang.Object's, varargs
 // (see cpp03.hpp).
 
 #include <format>
 
 #include "core/text.hpp"
 #include "java/emit/ownership.hpp"
-#include "translate/backends/cpp03_internal.hpp"
+#include "java/cpp03/cpp03_internal.hpp"
 
-namespace cb::translate::backends::cpp03 {
+namespace cb::java::cpp03 {
 
 namespace ownership = cb::java::emit::ownership;
 namespace typemap = cb::java::typemap;
@@ -195,4 +195,4 @@ std::string Writer::library_return(std::string_view owner, std::string_view name
     return ctype(ret_type, cb::java::types::Use::Return);
 }
 
-}  // namespace cb::translate::backends::cpp03
+}  // namespace cb::java::cpp03

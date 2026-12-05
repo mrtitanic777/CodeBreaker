@@ -1,14 +1,14 @@
-// translate/backends/cpp03_bodies.cpp -- the C++03 back end as the converter's body source: it finds each member the source emitter asks
+// java/cpp03/cpp03_bodies.cpp -- the C++03 back end as the converter's body source: it finds each member the source emitter asks
 // for in the lowered units, writes it, and counts what it wrote and why it declined the rest (see cpp03.hpp).
 
 #include <algorithm>
 #include <format>
 
 #include "core/text.hpp"
-#include "translate/backends/cpp03_internal.hpp"
+#include "java/cpp03/cpp03_internal.hpp"
 #include "translate/desugar.hpp"
 
-namespace cb::translate::backends::cpp03 {
+namespace cb::java::cpp03 {
 
 using cb::java::emit::source::CtorBody;
 using cb::java::emit::source::CtorCall;
@@ -65,8 +65,8 @@ Lines keep_nulls(Lines lines) {
 
 Bodies::Bodies(Context& ctx, Arena& arena, std::span<ir::Node* const> units, Dialect dialect) : ctx_(ctx), dialect_(dialect) {
     // The forms the C++17 writer has a word for stay; every other modern form is lowered to what C++ can say.
-    static constexpr desugar::Form kKeep17[] = {desugar::Form::ForEach, desugar::Form::SwitchExpr};
-    desugared_ = desugar::run(arena, units, dialect == Dialect::Cpp17 ? std::span<const desugar::Form>(kKeep17) : std::span<const desugar::Form>());
+    static constexpr translate::desugar::Form kKeep17[] = {translate::desugar::Form::ForEach, translate::desugar::Form::SwitchExpr};
+    desugared_ = translate::desugar::run(arena, units, dialect == Dialect::Cpp17 ? std::span<const translate::desugar::Form>(kKeep17) : std::span<const translate::desugar::Form>());
     for (const ir::Node* un : units) {
         const auto* u = ir::get<ir::Unit>(un);
         if (u == nullptr) throw Decline("a program holding something that is no Unit");
@@ -278,4 +278,4 @@ std::optional<std::vector<std::string>> Bodies::body(const jir::JClass& cls, con
     return dialect_ == Dialect::Cpp17 ? bodies_impl::keep_nulls(std::move(lines)) : lines;
 }
 
-}  // namespace cb::translate::backends::cpp03
+}  // namespace cb::java::cpp03

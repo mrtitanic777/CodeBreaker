@@ -1,13 +1,13 @@
-// translate/backends/cpp03_cpp17.cpp -- the C++17 dialect of the C++03 back end: the same writer with the forms C++17 has a word for
+// java/cpp03/cpp03_cpp17.cpp -- the C++17 dialect of the C++03 back end: the same writer with the forms C++17 has a word for
 // (see cpp03.hpp).
 
 #include <format>
 
 #include "core/arena.hpp"
 #include "core/text.hpp"
-#include "translate/backends/cpp03_internal.hpp"
+#include "java/cpp03/cpp03_internal.hpp"
 
-namespace cb::translate::backends::cpp03 {
+namespace cb::java::cpp03 {
 
 using detail::need_sym;
 
@@ -176,4 +176,4 @@ Code Writer17::dispatch(const ir::Node* e) {
     return Writer::dispatch(e);
 }
 
-}  // namespace cb::translate::backends::cpp03
+}  // namespace cb::java::cpp03

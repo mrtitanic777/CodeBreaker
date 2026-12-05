@@ -39,6 +39,7 @@
 #include "base/config.hpp"
 #include "base/corpus.hpp"
 #include "core/cli.hpp"
+#include "ui/mcp_program.hpp"
 #include "core/json_fwd.hpp"
 #include "ui/service.hpp"
 
@@ -97,6 +98,7 @@ struct Environment {
     config::Config config;
     std::shared_ptr<base::Corpus> corpus;   // the products' files; the configuration's own when null
     std::vector<std::string> launcher;      // what jobs, and the commands `cli` runs, are started as; default: this program (CB_MCP_LAUNCHER overrides)
+    mcp::Program program;                   // the command table and what a file is (app/mcp_program.hpp)
 };
 
 cli::Command command(const Environment& environment);

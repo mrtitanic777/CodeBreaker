@@ -1,4 +1,4 @@
-// translate/backends/cpp03_internal.hpp -- what the modules of the C++03 back end share and nobody else needs.
+// java/cpp03/cpp03_internal.hpp -- what the modules of the C++03 back end share and nobody else needs.
 #pragma once
 
 #include <functional>
@@ -7,9 +7,9 @@
 #include <string_view>
 #include <unordered_set>
 
-#include "translate/backends/cpp03.hpp"
+#include "java/cpp03/cpp03.hpp"
 
-namespace cb::translate::backends::cpp03::detail {
+namespace cb::java::cpp03::detail {
 
 // ---- reading the tree
 // The statement or expression a slot holds. A bare list of statements is not something the Java front end makes: a Decline.
@@ -68,4 +68,4 @@ const std::map<std::string, std::string, std::less<>>& class_literal_types();
 const std::set<std::string, std::less<>>& npe_catchers();
 const std::set<std::string, std::less<>>& pure_owners();
 
-}  // namespace cb::translate::backends::cpp03::detail
+}  // namespace cb::java::cpp03::detail

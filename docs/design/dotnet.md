@@ -133,7 +133,7 @@ any lowering (the port's own dump, without L2, is the same text).
 ## The ILAst in L2
 
 Stages 13 and 14 put the .NET decompiler on L2. ILSpy's stages 4 to 6 are the one CIL analysis. After the whole transform pipeline a
-method's ILAst is lowered into L2 (`translate/frontends/cil`, the "CIL lane"), and ILSpy's builders (stage 9) read L2 to write C#.
+method's ILAst is lowered into L2 (`dotnet/cil`, the "CIL lane"), and ILSpy's builders (stage 9) read L2 to write C#.
 
 Decided 2026-11-26: nothing is kept on the side. What the builders read is in L2: stack types, signedness, lifting, the call form,
 conversion kinds, the type system's entities, IL offsets. L2 grew slots for what it did not have. The same back end writes C# for

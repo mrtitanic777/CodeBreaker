@@ -53,7 +53,7 @@ int layer_of(std::string_view area) {
 // C and C++17 through (native_l2), the two back ends on the tree, and their helpers (jmodel, the Java object model the C++17 tree shares with
 // the C, Go and Rust Java writers). Together they include nothing above core.
 std::string area_of(std::string_view rel) {
-    for (std::string_view l2 : {"translate/ir/", "translate/ir.hpp", "translate/ir.cpp", "translate/l2.hpp", "translate/l2.cpp", "translate/native_l2.",
+    for (std::string_view l2 : {"translate/ir/", "translate/ir.hpp", "translate/ir.cpp", "translate/ir_index.", "translate/rewrite.", "translate/desugar.", "translate/l2.hpp", "translate/l2.cpp", "translate/native_l2.",
                                 "translate/support/", "translate/backends/c/", "translate/backends/c.hpp", "translate/backends/c.cpp",
                                 "translate/backends/cpp17_tree/", "translate/backends/jmodel."})
         if (rel.starts_with(l2)) return "l2";

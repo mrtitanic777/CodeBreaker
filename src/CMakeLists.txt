@@ -14,7 +14,7 @@
 cmake_minimum_required(VERSION 3.20)
 project(codebreaker_native LANGUAGES CXX C)
 
-option(CB_ASAN "build with /fsanitize=address (the test target is run under it once per module before merge)" OFF)
+option(CB_ASAN "build with AddressSanitizer: /fsanitize=address on MSVC, -fsanitize=address elsewhere (the test target is run under it once per module before merge)" OFF)
 
 # the programs go straight into the build folder (<checkout>/build): build/codebreaker.exe, and the programs and DLLs beside it
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
@@ -89,8 +89,13 @@ function(cb_apply_flags target)
   endif()
   target_compile_options(${target} PRIVATE ${CB_FLAGS_STRICT})
   if(CB_ASAN)
-    target_compile_options(${target} PRIVATE /fsanitize=address /Z7)   # /Z7: debug info in each object, so the shared precompiled header works
-    target_link_options(${target} PUBLIC /INCREMENTAL:NO /DEBUG)   # /DEBUG: a .pdb, so the sanitizer names the functions in its stacks
+    if(MSVC AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+      target_compile_options(${target} PRIVATE /fsanitize=address /Z7)   # /Z7: debug info in each object, so the shared precompiled header works
+      target_link_options(${target} PUBLIC /INCREMENTAL:NO /DEBUG)   # /DEBUG: a .pdb, so the sanitizer names the functions in its stacks
+    else()   # GCC, Clang, clang-cl's GNU driver and MinGW: the GNU spelling
+      target_compile_options(${target} PRIVATE -fsanitize=address -fno-omit-frame-pointer -g)
+      target_link_options(${target} PUBLIC -fsanitize=address)
+    endif()
   endif()
   cb_speed_up(${target})
 endfunction()
@@ -207,16 +212,28 @@ set_property(GLOBAL PROPERTY CB_AREAS "")
 set(CB_ENGINE_DIRS
   decompile/engine exact/emu/dosexec translate/support translate/frontends/python/pyfront formats/xex
   recompile/xenonrecomp app/memcap third_party build/x86link build/x86cc build/owide build/replay)
+# The L2 hub (app/layers_test.cpp, area_of): the typed tree, its index, rewriting helpers and desugaring, and its documents, the library facade every caller writes C and C++17
+# through (native_l2), the C and C++17 back ends on the tree and the Java object model they share. It lives in translate/ but is
+# its own library, cb_l2, a layer below everything that emits into it (the decompiler included), so translate's library is not
+# needed by the layers under it.
+file(GLOB CB_L2_SOURCES CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_LIST_DIR}/translate/backends/c/*.cpp" "${CMAKE_CURRENT_LIST_DIR}/translate/backends/cpp17_tree/*.cpp")
+foreach(f translate/ir.cpp translate/ir_index.cpp translate/rewrite.cpp translate/desugar.cpp translate/l2.cpp translate/native_l2.cpp translate/backends/c.cpp translate/backends/jmodel.cpp)
+  list(APPEND CB_L2_SOURCES "${CMAKE_CURRENT_LIST_DIR}/${f}")
+endforeach()
+list(FILTER CB_L2_SOURCES EXCLUDE REGEX "_test\\.cpp$")
 function(cb_area dir)
+  string(REGEX REPLACE "([][+.*()^$?|{}\\])" "\\\\\\1" area_root_re "${CMAKE_CURRENT_LIST_DIR}")   # the checkout path as a literal inside a regex
   file(GLOB_RECURSE sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/${dir}/*.cpp")
   file(GLOB_RECURSE tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/${dir}/*_test.cpp")
   list(FILTER sources EXCLUDE REGEX "(_test|_main)\\.cpp$")
   list(FILTER sources EXCLUDE REGEX "/testdata/")   # test inputs, not the area's code
   list(FILTER tests EXCLUDE REGEX "/testdata/")
   foreach(engine IN LISTS CB_ENGINE_DIRS)
-    list(FILTER sources EXCLUDE REGEX "^${CMAKE_CURRENT_LIST_DIR}/${engine}/")
-    list(FILTER tests EXCLUDE REGEX "^${CMAKE_CURRENT_LIST_DIR}/${engine}/")
+    list(FILTER sources EXCLUDE REGEX "^${area_root_re}/${engine}/")
+    list(FILTER tests EXCLUDE REGEX "^${area_root_re}/${engine}/")
   endforeach()
+  list(REMOVE_ITEM sources ${CB_L2_SOURCES})   # (cb_l2's, though they sit in translate/)
   add_library(cb_${dir} STATIC ${sources})
   cb_apply_flags(cb_${dir})
   cb_unity(cb_${dir} "${sources}")
@@ -330,14 +347,14 @@ endif()
 
 # (zlib for the jar and PNG readers of java/console is the cb_zlib above)
 cb_area(java)
-target_link_libraries(cb_java PUBLIC cb_core cb_base cb_translate cb_decompile cb_formats PRIVATE cb_zlib)   # (cb_base: the configuration the tools are made from; cb_decompile: the Minecraft decompiler of `java decompile`; cb_formats: the imports of a built PC program, whose runtime DLLs are copied beside it -- static libraries may be cyclic)
+target_link_libraries(cb_java PUBLIC cb_core cb_base cb_l2 cb_decompile cb_formats PRIVATE cb_zlib)   # (cb_base: the configuration the tools are made from; cb_decompile: the Minecraft decompiler of `java decompile`; cb_formats: the imports of a built PC program, whose runtime DLLs are copied beside it -- static libraries may be cyclic)
 
 
 # The decompiler engine (decompile/engine): cb_decompiler, and decompiler.exe and pcodecheck.exe, which cb::decompile and
 # cb::emulate::pcode start (they are built beside the program and its tests).
 include("${CMAKE_CURRENT_LIST_DIR}/decompile/engine/CMakeLists.txt")
 cb_area(decompile)
-target_link_libraries(cb_decompile PUBLIC cb_core cb_base cb_formats cb_platforms cb_analyze cb_build cb_translate cb_symbols cb_knowledge cb_toolchain)   # (cb_symbols, cb_knowledge, cb_base: environment.cpp reads the argument sizes, ordinal and driver tables the base keeps; cb_platforms: the Capstone decoder; cb_analyze: the DOS functions; cb_build: the relocation places of a data segment; cb_translate: the L2 library client and the module model c_text writes)
+target_link_libraries(cb_decompile PUBLIC cb_core cb_base cb_formats cb_platforms cb_analyze cb_build cb_l2 cb_symbols cb_knowledge cb_toolchain)   # (cb_symbols, cb_knowledge, cb_base: environment.cpp reads the argument sizes, ordinal and driver tables the base keeps; cb_platforms: the Capstone decoder; cb_analyze: the DOS functions; cb_build: the relocation places of a data segment; cb_l2: the L2 library client and the module model c_text writes)
 
 cb_area(analyze)
 target_link_libraries(cb_analyze PUBLIC cb_core cb_base cb_formats cb_knowledge cb_symbols cb_decompile cb_jobs cb_emulate cb_recompile)   # (cb_recompile: function discovery and the disassembler of the ppc-calls command; cb_formats: the PE reader image.hpp takes; cb_base, cb_knowledge: the fact table; cb_symbols: the convention facts)
@@ -346,7 +363,7 @@ target_link_libraries(cb_analyze PUBLIC cb_core cb_base cb_formats cb_knowledge 
 include("${CMAKE_CURRENT_LIST_DIR}/exact/emu/dosexec/CMakeLists.txt")
 cb_area(exact)
 target_link_libraries(cb_exact PUBLIC cb_dosexec cb_toolchain)
-target_link_libraries(cb_exact PUBLIC cb_core cb_base cb_formats cb_java cb_invert)   # (cb_invert: the early-C model the draft stage reads the code with, draft/early_c_model)   # (omf_object: an OMF module as the lanes' object record; cb_java: the zip reader of the pre-release Pascal kit, command.cpp -- static libraries may be cyclic)
+target_link_libraries(cb_exact PUBLIC cb_core cb_base cb_formats cb_java)   # (omf_object: an OMF module as the lanes' object record; cb_java: the zip reader of the pre-release Pascal kit, command.cpp -- static libraries may be cyclic)
 
 cb_area(compare)
 target_link_libraries(cb_compare PUBLIC cb_core cb_base cb_formats cb_platforms cb_analyze cb_decompile cb_jobs)   # (the readers and the corpus, the decoder, the function starts of each kind, the pool of the product comparison)
@@ -419,7 +436,7 @@ target_link_libraries(cb_recompile PUBLIC cb_core cb_base cb_platforms cb_format
 # The recompiler's own pieces (the p-code translator, disassembler, the title project) and the source writers (placement, assembly,
 # the NE assembly tools).
 cb_area(source)
-target_link_libraries(cb_source PUBLIC cb_core cb_base cb_formats cb_decompiler cb_naming cb_toolchain)   # (cb_decompiler: the SLEIGH reader of source/processors)
+target_link_libraries(cb_source PUBLIC cb_core cb_base cb_formats cb_decompiler cb_toolchain)   # (cb_decompiler: the SLEIGH reader of source/processors)
 
 cb_area(invert)
 target_link_libraries(cb_invert PUBLIC cb_core cb_base cb_formats cb_platforms cb_build cb_decompile cb_symbols cb_exact cb_toolchain)   # (cb_platforms: the 16-bit decoder the models decode with)
@@ -441,7 +458,7 @@ target_link_libraries(cb_xna PUBLIC cb_core cb_base cb_formats cb_java cb_decomp
 # .NET: the ECMA-335 metadata reader (dotnet/metadata) and the decompiler ported from ILSpy (dotnet/decompiler):
 # docs/design/dotnet.md.
 cb_area(dotnet)
-target_link_libraries(cb_dotnet PUBLIC cb_core cb_formats cb_translate)   # (cb_translate: the C# builders read a method body as L2, csharp/l2_body, through the CIL lane translate/frontends/cil, which links cb_dotnet back: static libraries may be cyclic)
+target_link_libraries(cb_dotnet PUBLIC cb_core cb_formats cb_l2)   # (cb_l2: the C# builders read a method body as L2, csharp/l2_body, through the CIL lane dotnet/cil)
 
 # The translator's back ends, front ends and the whole-program judge; the interface's helpers (the window is
 # app/window_*: docs/development/cpp-guide.md, section 16).
@@ -450,8 +467,12 @@ include("${CMAKE_CURRENT_LIST_DIR}/translate/frontends/python/pyfront/CMakeLists
 # pysupport: Python's value semantics (py::V, str, json, re) and the L2 schema check, which the back ends on the typed tree use (translate/support).
 include("${CMAKE_CURRENT_LIST_DIR}/translate/support/CMakeLists.txt")
 
+add_library(cb_l2 STATIC ${CB_L2_SOURCES})
+cb_apply_flags(cb_l2)
+cb_unity(cb_l2 "${CB_L2_SOURCES}")
+target_link_libraries(cb_l2 PUBLIC cb_core cb_pysupport)
 cb_area(translate)
-target_link_libraries(cb_translate PUBLIC cb_core cb_pyfront cb_pysupport cb_java cb_verify cb_dotnet)   # (cb_dotnet: the CIL lane lowers the .NET decompiler's ILAst, translate/frontends/cil; cb_java: the API-mapping registry java_libc and csharp_java read; cb_java links cb_translate back: static libraries may be cyclic)
+target_link_libraries(cb_translate PUBLIC cb_l2 cb_core cb_pyfront cb_pysupport cb_java cb_verify cb_dotnet)   # (cb_dotnet: the .NET decompiler, its CIL lane and its C# writer; cb_java: the API-mapping registry java_libc and csharp_java read; cb_java links cb_translate back: static libraries may be cyclic)
 cb_area(ui)
 target_link_libraries(cb_ui PUBLIC cb_core cb_naming)
 
@@ -474,7 +495,7 @@ target_link_libraries(cb_store PUBLIC cb_core cb_base cb_engine cb_verify cb_com
 
 target_link_libraries(cb_source PUBLIC cb_core cb_base cb_formats cb_platforms cb_analyze cb_symbols cb_translate cb_build cb_decompile cb_compare cb_engine cb_verify cb_exact)   # (cb_platforms: the one Capstone decoder, for the VxD disassembly; cb_analyze, cb_symbols, cb_translate: the DOS writer reads the functions, the interrupts' names and builds an L2 assembly -- static libraries may be cyclic)
 
-target_link_libraries(cb_ui PUBLIC cb_core cb_base cb_engine cb_verify cb_coverage cb_symbols cb_analyze cb_decompile cb_compare cb_store cb_knowledge cb_app cb_platforms cb_source cb_java cb_formats ${CB_SOCKET_LIBS})   # (the ledger, the function store and the verdict vocabulary the service answers from; ws2_32: its client; cb_symbols: the demangler and the names of the MCP server; cb_analyze: its disassembly; cb_decompile, cb_engine: its decompiler; cb_compare, cb_store: the version comparison; cb_app: the command table; cb_platforms, cb_java: what a file is; cb_source: the source tree -- static libraries may be cyclic)
+target_link_libraries(cb_ui PUBLIC cb_core cb_base cb_engine cb_verify cb_coverage cb_symbols cb_analyze cb_decompile cb_compare cb_store cb_knowledge cb_platforms cb_source cb_java cb_formats ${CB_SOCKET_LIBS})   # (the ledger, the function store and the verdict vocabulary the service answers from; ws2_32: its client; cb_symbols: the demangler and the names of the MCP server; cb_analyze: its disassembly; cb_decompile, cb_engine: its decompiler; cb_compare, cb_store: the version comparison; cb_java: what a file is; cb_source: the source tree -- static libraries may be cyclic)
 target_link_libraries(cb_verify PUBLIC cb_core cb_base cb_formats cb_platforms cb_emulate cb_jobs cb_decompile cb_engine PRIVATE cb_zlib ${CB_SOCKET_LIBS})   # (cb_engine: the function store reconstruct fills -- static libraries may be cyclic)
 
 

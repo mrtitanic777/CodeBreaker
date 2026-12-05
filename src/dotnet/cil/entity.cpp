@@ -1,11 +1,11 @@
-// translate/frontends/cil/entity.cpp -- ClrEntity and the lane's literal texts (see cil.hpp).
+// dotnet/cil/entity.cpp -- ClrEntity and the lane's literal texts (see cil.hpp).
 #include <charconv>
 
 #include "dotnet/decompiler/typesystem/type_system.hpp"
-#include "translate/frontends/cil/cil.hpp"
-#include "translate/frontends/cil/cil_names.hpp"
+#include "dotnet/cil/cil.hpp"
+#include "dotnet/cil/cil_names.hpp"
 
-namespace cb::translate::frontends::cil {
+namespace cb::dotnet::cil {
 
 std::string ClrEntity::key() const {
     namespace ts = ts_ns;
@@ -100,4 +100,4 @@ std::optional<cb::dotnet::decompiler::util::Decimal> decimal_from(std::string_vi
     return d;
 }
 
-}  // namespace cb::translate::frontends::cil
+}  // namespace cb::dotnet::cil

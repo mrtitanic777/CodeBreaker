@@ -1,4 +1,4 @@
-// translate/frontends/cil/flat_map.hpp -- the lane's lookup tables: open addressing keyed by a pointer or an integer, the slots in one
+// dotnet/cil/flat_map.hpp -- the lane's lookup tables: open addressing keyed by a pointer or an integer, the slots in one
 // array. The lowering and the lifting look an object up for every instruction (its type, member, variable, span); a node-based
 // std::unordered_map costs an allocation per entry and a byte-wise hash per look-up, a cost paid for every node made.
 //
@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace cb::translate::frontends::cil {
+namespace cb::dotnet::cil {
 
 // K is a pointer or an unsigned integer; its zero (null) is the empty slot, so it is never a key.
 template <class K, class V> class FlatMap {
@@ -92,4 +92,4 @@ private:
     std::size_t size_ = 0;
 };
 
-}  // namespace cb::translate::frontends::cil
+}  // namespace cb::dotnet::cil

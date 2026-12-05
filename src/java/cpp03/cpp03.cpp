@@ -1,14 +1,14 @@
-// translate/backends/cpp03.cpp -- the C++03 back end's context, its type bridge and the tables its writers share (see cpp03.hpp).
+// java/cpp03/cpp03.cpp -- the C++03 back end's context, its type bridge and the tables its writers share (see cpp03.hpp).
 
-#include "translate/backends/cpp03.hpp"
+#include "java/cpp03/cpp03.hpp"
 
 #include <algorithm>
 
 #include "core/text.hpp"
 #include "java/emit/ownership.hpp"
-#include "translate/backends/cpp03_internal.hpp"
+#include "java/cpp03/cpp03_internal.hpp"
 
-namespace cb::translate::backends::cpp03 {
+namespace cb::java::cpp03 {
 
 namespace ownership = cb::java::emit::ownership;
 namespace typemap = cb::java::typemap;
@@ -337,4 +337,4 @@ std::string Writer::name(std::string_view n) const {
     return detail::cpp_keywords().contains(n) ? std::string(n) + "_" : std::string(n);
 }
 
-}  // namespace cb::translate::backends::cpp03
+}  // namespace cb::java::cpp03

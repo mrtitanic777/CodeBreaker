@@ -188,27 +188,27 @@ CB_TEST("naming.debug_build.names_json_round_trips", [] {
     const db::Names names = {{{1, 0x90}, "A"}, {{10, 0x10}, "B"}, {{2, 0xFE}, "C\"q"}};
     const std::string text = db::to_json(names);
     CB_CHECK_EQ(text, "{\n\"10:0010\": \"B\",\n\"1:0090\": \"A\",\n\"2:00fe\": \"C\\\"q\"\n}");   // keys sorted as text ('0' sorts before ':')
-    const auto overrides = db::parse_overrides(text);
+    const auto overrides = cb::source::ne_asm::segment::parse_overrides(text);
     CB_CHECK_EQ(overrides.size(), 3U);
     CB_CHECK_EQ(overrides.at(1).at(0x90), "A");
     CB_CHECK_EQ(overrides.at(10).at(0x10), "B");
     CB_CHECK_EQ(overrides.at(2).at(0xFE), "C\"q");
     CB_CHECK_EQ(db::to_json({}), "{}");
-    CB_CHECK(db::parse_overrides("{}").empty());
+    CB_CHECK(cb::source::ne_asm::segment::parse_overrides("{}").empty());
     CB_CHECK_EQ((db::FunctionKey{12, 0x2A}).text(), "12:002a");
     CB_CHECK_EQ((db::FunctionKey{1, 0x12345}).text(), "1:12345");
     // not a names file
-    CB_CHECK_THROWS_AS(cb::ParseError, (void)db::parse_overrides("{"));
-    CB_CHECK_THROWS_AS(cb::ParseError, (void)db::parse_overrides("[1, 2]"));
-    CB_CHECK_THROWS_AS(cb::ParseError, (void)db::parse_overrides("{\"nocolon\": \"x\"}"));
-    CB_CHECK_THROWS_AS(cb::ParseError, (void)db::parse_overrides("{\"1:zz\": \"x\"}"));
-    CB_CHECK_THROWS_AS(cb::ParseError, (void)db::parse_overrides("{\"1:0010\": 7}"));
+    CB_CHECK_THROWS_AS(cb::ParseError, (void)cb::source::ne_asm::segment::parse_overrides("{"));
+    CB_CHECK_THROWS_AS(cb::ParseError, (void)cb::source::ne_asm::segment::parse_overrides("[1, 2]"));
+    CB_CHECK_THROWS_AS(cb::ParseError, (void)cb::source::ne_asm::segment::parse_overrides("{\"nocolon\": \"x\"}"));
+    CB_CHECK_THROWS_AS(cb::ParseError, (void)cb::source::ne_asm::segment::parse_overrides("{\"1:zz\": \"x\"}"));
+    CB_CHECK_THROWS_AS(cb::ParseError, (void)cb::source::ne_asm::segment::parse_overrides("{\"1:0010\": 7}"));
 });
 
 CB_TEST("naming.debug_build.the_overrides_name_the_functions_of_a_segment", [] {
     // what the file feeds the disassembler: the segment's own names for its anonymous functions
     const ne::Module module = lz();
-    const auto overrides = db::parse_overrides("{\n\"1:0090\": \"Renamed\"\n}");
+    const auto overrides = cb::source::ne_asm::segment::parse_overrides("{\n\"1:0090\": \"Renamed\"\n}");
     const sg::Seg seg(module, 1, ordinals(), overrides.at(1), objdump_with(rows_file("scenario_a.rows"), {}));
     CB_CHECK_EQ(seg.name_at(0x90), "Renamed");
     CB_CHECK_EQ(seg.name_at(0xC0), "sub_00c0");

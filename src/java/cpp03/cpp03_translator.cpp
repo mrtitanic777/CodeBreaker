@@ -1,8 +1,8 @@
-// translate/backends/cpp03_translator.cpp -- the C++03 / C++17 back end as the converter's BodyTranslator (see cpp03.hpp).
+// java/cpp03/cpp03_translator.cpp -- the C++03 / C++17 back end as the converter's BodyTranslator (see cpp03.hpp).
 
-#include "translate/backends/cpp03.hpp"
+#include "java/cpp03/cpp03.hpp"
 
-namespace cb::translate::backends::cpp03 {
+namespace cb::java::cpp03 {
 
 namespace transpile = cb::java::transpile;
 
@@ -61,4 +61,4 @@ transpile::TranslatedBodies Translator::translate(const transpile::TranslateRequ
     return out;
 }
 
-}  // namespace cb::translate::backends::cpp03
+}  // namespace cb::java::cpp03

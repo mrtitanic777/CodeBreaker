@@ -1,4 +1,4 @@
-// translate/backends/cpp03_text.cpp -- the C++ text rules of the C++03 back end: literals, boxing, null (see cpp03.hpp).
+// java/cpp03/cpp03_text.cpp -- the C++ text rules of the C++03 back end: literals, boxing, null (see cpp03.hpp).
 
 #include <algorithm>
 #include <charconv>
@@ -6,9 +6,9 @@
 
 #include "core/text.hpp"
 #include "java/emit/std_transforms.hpp"
-#include "translate/backends/cpp03_internal.hpp"
+#include "java/cpp03/cpp03_internal.hpp"
 
-namespace cb::translate::backends::cpp03 {
+namespace cb::java::cpp03 {
 
 namespace detail {
 
@@ -178,4 +178,4 @@ std::string keep_null(std::string_view text) {
     });
 }
 
-}  // namespace cb::translate::backends::cpp03
+}  // namespace cb::java::cpp03

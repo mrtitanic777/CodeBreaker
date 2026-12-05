@@ -1,4 +1,4 @@
-// translate/frontends/cil/cil.hpp -- the CIL lane: ILSpy's structured ILAst (dotnet/decompiler/il, after the transform pipeline) lowered
+// dotnet/cil/cil.hpp -- the CIL lane: ILSpy's structured ILAst (dotnet/decompiler/il, after the transform pipeline) lowered
 // into the translator's IR losslessly, and lifted back.
 //
 //     Arena arena;
@@ -29,7 +29,7 @@
 #include <memory>
 #include <string>
 
-#include "translate/frontends/cil/flat_map.hpp"
+#include "dotnet/cil/flat_map.hpp"
 #include "translate/ir.hpp"
 
 namespace cb::dotnet::decompiler::il {
@@ -45,7 +45,9 @@ class IMember;
 class IParameter;
 }  // namespace cb::dotnet::decompiler::typesystem
 
-namespace cb::translate::frontends::cil {
+namespace cb::dotnet::cil {
+
+namespace ir = cb::translate::ir;
 
 // A CLR type-system object: an IType (kind Type), IMethod (Method), IField (Field), IProperty or IEvent (Property, Event: an IMember),
 // IParameter (Parameter). It holds the object only; the object belongs to the decompiler's type system (or to the ILArena of the
@@ -175,4 +177,4 @@ private:
     std::unique_ptr<State> s_;
 };
 
-}  // namespace cb::translate::frontends::cil
+}  // namespace cb::dotnet::cil

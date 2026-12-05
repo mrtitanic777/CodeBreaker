@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <nlohmann/json.hpp>
 
+#include "app/mcp_program.hpp"
 #include "decompile/decompiler.hpp"
 #include "base/config.hpp"
 #include "base/corpus.hpp"
@@ -37,7 +38,7 @@ struct SvcFixture {
     std::shared_ptr<base::Corpus> corpus = standard_corpus(config);
     service::Service service{standard_environment(config, *corpus)};
     service::ServiceLink link{service, {.mode = service::Mode::Off, .start = false, .local = true, .owner = "pid-test"}};
-    Server server{service, link, standard_services(config, *corpus)};
+    Server server{service, link, standard_services(config, *corpus, app::mcp_program())};
 
     // The recorded answers name imports from the Windows 95 corpus: a machine without it skips them.
     bool has_corpus() const {
@@ -60,7 +61,7 @@ std::string data(const char* name) { return testing::data_path(std::string("form
 
 CB_TEST("ui.mcp.standard_services_fill_every_service", [] {
     SvcFixture f;
-    const Services s = standard_services(f.config, *f.corpus);
+    const Services s = standard_services(f.config, *f.corpus, app::mcp_program());
     CB_CHECK(s.retail && s.lane && s.tree_root && s.placement && s.locate && s.java_classes);
     CB_CHECK(s.inspect && s.strings && s.hexdump && s.resource_body && s.reach_describe);
     CB_CHECK(s.ledger && s.progress && s.names && s.identified && s.ordinal_name && s.stored_candidates && s.set_name && s.modules_with_body);

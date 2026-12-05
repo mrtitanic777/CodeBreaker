@@ -29,6 +29,7 @@
 #include "translate/frontends/csharp/frontend.hpp"
 #include "translate/judge_py_cpp_command.hpp"
 #include "translate/translate_file_managed.hpp"
+#include "translate/rules/java_csharp.hpp"
 
 namespace cb::translate::translate_file {
 
@@ -542,7 +543,7 @@ Result tf_java(const std::string& to, const stdfs::path& input, const stdfs::pat
         for (ir::Node* unit : units) ir::get<ir::Unit>(unit)->lang = "java";
         const java::apimap::Registry registry = java::apimap::Registry::load(backends::cpp17::api_maps_dir());
         cs::L2CSharpOptions options;   // Java's library through the rule set java (translate/rules/java_csharp)
-        options.java_registry = &registry;
+        options.restate_java = rules::java_csharp::csharp_restater(registry);
         options.runtime_dir = environment.config.checkout_root() / "config" / "translate" / "dotnet" / "runtime";
         cs::L2CSharpProgram written(units, options);
         csharp_files = written.write(judged / "cs");

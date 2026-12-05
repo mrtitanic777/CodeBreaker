@@ -41,6 +41,7 @@
 #include "translate/judge_cs_cpp_command.hpp"
 #include "translate/judge_native_jvm.hpp"
 #include "translate/native_l2.hpp"
+#include "translate/rules/java_csharp.hpp"
 
 namespace cb::translate::conform {
 
@@ -192,7 +193,7 @@ Outcome ca_csharp_csharp(Job& job) {
 
 Outcome ca_java_csharp(Job& job) {
     cs::L2CSharpOptions options;   // Java's library through the rule set java (translate/rules/java_csharp)
-    options.java_registry = &job.shared.java_registry();
+    options.restate_java = rules::java_csharp::csharp_restater(job.shared.java_registry());
     options.runtime_dir = job.config_root() / "translate" / "dotnet" / "runtime";
     cs::L2CSharpProgram program(job.units, options);
     return ca_csharp_run(job, program, job.program.main);

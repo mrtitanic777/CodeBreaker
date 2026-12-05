@@ -13,7 +13,6 @@
 #include "exact/batch.hpp"
 #include "exact/compare.hpp"
 #include "exact/draft/candidates.hpp"
-#include "exact/draft/early_c_model.hpp"
 #include "exact/draft/forms.hpp"
 #include "exact/draft/prove.hpp"
 #include "exact/draft/shapes.hpp"
