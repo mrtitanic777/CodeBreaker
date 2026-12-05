@@ -7,6 +7,7 @@
 #include "kernel/overlapped.h"
 #include "settings.h"
 #include "xex.h"
+#include "../../tables/locale.h"
 
 #include <algorithm>
 #include <atomic>
@@ -236,6 +237,11 @@ namespace
     {
         const std::filesystem::path path = DataDirectory() / "SystemUpdate" / "converted" / "xam.xex";
         const xex::HostImage& xam = kernel::XamImage();
+        if (xam.bytes.empty())
+        {
+            Log("XAM online schema: none (no xam.xex module image); Xbox LIVE stays off");
+            return;
+        }
         const uint8_t* descriptor = xam.At(kXamOnlineSchemaDescriptor, 8);
         if (descriptor == nullptr)
             Fatal("{} is not xam.xex 2.0.17559 (no online schema descriptor at {:08X})", path.string(),
@@ -256,7 +262,8 @@ namespace
 }
 
 // xam.xex's image, read once from its module image (written from the user's system update): XAM's data the runtime hands
-// out as is (online schema, resource sections).
+// out as is (online schema, resource sections, sort weights). Optional: without it the image is empty, and each user
+// falls back (no Xbox LIVE schema, no default pictures, code-point sort order).
 const xex::HostImage& kernel::XamImage()
 {
     static xex::HostImage image;
@@ -264,29 +271,27 @@ const xex::HostImage& kernel::XamImage()
     std::call_once(once, [] {
         const std::filesystem::path path = DataDirectory() / "SystemUpdate" / "converted" / "xam.xex.x3m";
         if (!std::filesystem::exists(path))
-            Fatal("{} is missing (XAM's data: online schema, resources). Write it from your system update: "
+        {
+            Log("{} is missing: no XAM data (online schema, resources). Write it from your system update for those: "
                 "codebreaker x360-image SystemUpdate/flash/$flash_xam.xex \"{}\"", path.string(), path.string());
+            return;
+        }
         image = xex::ReadImage(path.string());
     });
     return image;
 }
 
 // DWORD XamGetOnlineCountryFeatures(BYTE Country) (XAM 0x816A1BB0): the Xbox LIVE features of an online country, from
-// XAM's table at 0x81A82000 (46 rows of 8 bytes: country byte, 3 bytes, be32 feature bits); 0x80000000 for a
-// country not listed. Read from the user's xam.xex. The dash tests bits 2 and 3 (hub items per country).
+// XAM's table (tables/locale.h, 46 rows); 0x80000000 for a country not listed. The dash tests bits 2 and 3 (hub items
+// per country).
 GUEST_IMPORT(XamGetOnlineCountryFeatures)
 {
-    constexpr uint32_t kTable = 0x81A82000, kRows = 0x2E;
-    const uint8_t* table = kernel::XamImage().At(kTable, kRows * 8);
-    if (table == nullptr)
-        Fatal("XamGetOnlineCountryFeatures: xam.xex has no country table at {:08X}", kTable);
     const uint8_t country = uint8_t(ctx.r3.u32);
     ctx.r3.u64 = 0x80000000;
-    for (uint32_t i = 0; i < kRows; i++)
-        if (table[i * 8] == country)
+    for (const tables::CountryFeatures& row : tables::kCountryFeatures)
+        if (row.country == country)
         {
-            const uint8_t* f = table + i * 8 + 4;
-            ctx.r3.u64 = uint32_t(f[0]) << 24 | uint32_t(f[1]) << 16 | uint32_t(f[2]) << 8 | f[3];
+            ctx.r3.u64 = row.features;
             break;
         }
 }
@@ -298,6 +303,8 @@ namespace kernel
     std::vector<uint8_t> OnlineSchemaBlob()
     {
         std::call_once(g_schemaOnce, LoadOnlineSchema);
+        if (g_schemaDescriptor == 0)
+            return {};
         auto& mem = guest::g_memory;
         const uint32_t data = mem.Read32(g_schemaDescriptor), size = mem.Read32(g_schemaDescriptor + 4);
         const uint8_t* p = mem.Translate(data);

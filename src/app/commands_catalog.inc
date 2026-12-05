@@ -65,6 +65,7 @@
     {"xbox-disc", "xbox-disc files|read|unpack <image> ...", "an Xbox 360 disc image's files: listed, one read, all unpacked"},
     {"xex-basic", "xex-basic <file.xex> <out.xex>", "the unencrypted, basic-compressed form XenonRecomp reads"},
     {"x360-image", "x360-image <file.xex> <out.x3m>", "the module image (.x3m) of a system module (xam.xex, huduiskin.xex): the data the Xbox 360 runtime reads from it"},
+    {"x360-sdk-import", "x360-sdk-import [--sdk DIR] [--force]", "facts read from your own Xbox 360 SDK (export ordinals, constants, structure layouts), written to your state folder only"},
     {"xenon-config", "xenon-config <basic.xex> <out.toml>", "a module's XenonRecomp configuration (--out-dir, --switch-tables, --file-path)"},
     {"switch-tables", "switch-tables <basic.xex> <out.toml>", "its switch tables (with XenonAnalyse's)"},
     {"corpus-executables", "corpus-executables", "every corpus executable: its format, a tab, its path"},

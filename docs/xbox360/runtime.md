@@ -194,7 +194,7 @@ the run with specifics today, so a game says what it needs.
 | Input | Kinect (NUI), the chatpad, guitars and other peripherals reported as absent |
 | LIVE | Online play needs a server; the server is private, so a public build is offline unless the user names a server in `console_settings.ini` (`liveServer`, empty by default in public builds) |
 | System UI | Needs the user's system update for its XUI assets; with none, a plain fallback UI is still to be written |
-| Without user files | Six kernel files read the user's `xam.xex` (tables inside it). Each needs a clean-room table or a fallback (2.4) |
+| Without user files | Done 2026-12-05 for the tables: the language, country, country-feature and URI tables are clean-room (`runtime/tables/`), and the module image of `xam.xex` is optional. What still comes only from it: the Xbox LIVE schema (none: LIVE stays off), the default pictures (`XamGetDefaultImage` fails as for a missing one), the `xam.xex` resource sections and the Unicode sort weights (code-point order without them) |
 
 ### 2.4 Running with nothing of Microsoft's
 
@@ -202,7 +202,7 @@ The runtime must start with only the user's game. What it reads from Microsoft's
 
 | Today | With the engine |
 |---|---|
-| Tables read out of the user's `xam.xex` (`kernel::XamImage`) | Clean-room tables in `runtime/tables/`, checked against the SDK converter's output where it has them. The runtime reads no XEX, the system's included (2.5) |
+| Tables read out of the user's `xam.xex` (`kernel::XamImage`) | Clean-room tables in `runtime/tables/` (done 2026-12-05: `locale.h`, `uri.h`), checked against the SDK converter's output where it has them. The runtime reads no XEX, the system's included (2.5). `kernel::XamImage` is optional: without the module image it is empty and each user falls back (2.3) |
 | XUI scenes, skins and fonts from the user's system update | A small own fallback UI (message box, keyboard, sign-in) drawn with own assets |
 | Console keyvault for signing CON saves | Unchanged: optional, user's own, read in place. Without it, saves are written unsigned, as today |
 | Account keys, PIRS key | Kept in the source (decided) |
@@ -228,7 +228,7 @@ left in the runtime.
 | The export table (modules that export) | Read at conversion, written out as a table |
 | The XEX header the guest reads in memory (its loader entry's `XexHeaderBase`, `RtlImageXexHeaderField`, `XexGetModuleSection`, the resources) | `header.bin`, compiled in; the runtime copies it into guest memory as before, never parses it |
 | The title's other modules (`HostLoader.dll`, ...) | Each one's own `module_info.cpp`, `image.bin` and `header.bin`, linked into the same exe |
-| The user's `xam.xex` and `huduiskin.xex` data | Module image files (`.x3m`, `src/formats/x360_module_image.hpp`) the user writes from their own system update (`codebreaker x360-image`), until the clean-room tables (2.4) replace them |
+| The user's `xam.xex` and `huduiskin.xex` data | Module image files (`.x3m`, `src/formats/x360_module_image.hpp`) the user writes from their own system update (`codebreaker x360-image`), optional: XAM's tables are clean-room (2.4); only its blobs (schema, resources, sort weights) still come from there |
 
 The exe finds the game's files in `assets\` (no XEX there). Version 2 (a few hours on 2026-12-04) put the module images in
 files beside the program instead; version 3 compiles them in. This changed the code interface (1.2), so CodeBreaker writes
@@ -280,10 +280,17 @@ is the same as for any runtime change: the made-up title and the owner's games r
 
 ### 3.1 What it is
 
-A command, `codebreaker xbox sdk-import`, that reads the Xbox 360 SDK the user installed (the existing setting `xbox360_sdk`,
-found by `config/tools/xbox360_sdk.json` through `%XEDK%` or `Program Files\Microsoft Xbox 360 SDK`) and writes generated
-tables into the user's data folder (not the checkout, not a release): `<user data>/xbox360/sdk-<version>/`. The runtime's
-build and the runtime's tests read them from there when they exist.
+A command, `codebreaker xbox sdk-import` (`x360-sdk-import`, `src/recompile/sdk_import.cpp`; done 2026-12-05), that reads
+the Xbox 360 SDK the user installed (`--sdk`, else the existing setting `xbox360_sdk`, found by
+`config/tools/xbox360_sdk.json` through `%XEDK%` or `Program Files\Microsoft Xbox 360 SDK`) and writes generated tables into
+the user's state folder (not the checkout, not a release): `<state>/xbox360/sdk-<version>/` (`--out` for another place).
+
+It writes four files: `manifest.json` (the SDK version, the counts, the fingerprint), `exports.json` (module, ordinal, name),
+`constants.json` (name, value) and `structs.json` (name, size, alignment, field offsets). Its readers are its own: a COFF
+archive reader for the import libraries (only the import-by-number members), and a small C preprocessor and declaration
+reader for the headers, with the console compiler's macros (`_XBOX`, `_M_PPCBE`, no `__cplusplus`), `#pragma pack`, MSVC
+bit-field units and unions; a record it cannot size is left out. On the reference SDK 21256 it reads 2,388 ordinals of 3
+modules, about 12,500 constants and 1,570 structures in under two seconds; with nothing changed it does not read again.
 
 Rules:
 
@@ -292,6 +299,9 @@ Rules:
 - Its output carries the SDK version (21256 for the reference SDK) and a hash of the files it read, so a rebuild knows when
   to run again (cache on real inputs).
 - With no SDK, it says so and stops; everything else keeps working on the clean-room tables.
+
+Done so far of 3.2: the export ordinals, the structure layouts and the constants. The prototypes, the Xenos enums, and the
+reference cases run through the SDK's tools are still to come.
 
 ### 3.2 What it generates, and from where
 
@@ -320,10 +330,17 @@ to play.
 | Structure offsets and sizes | Observed in games' and XAM's own code (the runtime's comments already say where), cross-checked with Xenia | facts, BSD-3 cross-check |
 | Constants (error codes, notifications, setting IDs) | Observed in titles; Xenia's tables | facts, BSD-3 cross-check |
 | Xenos registers, formats, microcode fields | The runtime's own hardware notes, Xenia, freedreno (the Adreno family) | facts, BSD-3/MIT cross-check |
-| Tables the owner's runtime reads from `xam.xex` today | Re-derived and written as facts | facts |
+| Tables the owner's runtime reads from `xam.xex` today | Re-derived and written as facts: `locale.h` (languages, countries, country features), `uri.h` (XamLaunchURI's schemes) | facts |
 
-When the converter has run, a test compares every clean-room entry with the SDK's. A difference is a bug in the table, and
-the SDK's value wins on the user's machine.
+Done 2026-12-05: `locale.h`, `uri.h`, `layouts.h` (the sizes and offsets of the 14 structures the runtime shares with titles
+and XAM) and `constants.h` (the 52 SDK constants the runtime names). Each header is plain data with no dependency, so the
+runtime and CodeBreaker's tests both include it.
+
+Where an SDK is installed (`XEDK` set), `src/recompile/sdk_tables_test.cpp` compares the clean-room entries with what the
+converter reads from it, in place: every constant, every size and offset in `layouts.h`, and every ordinal name of the
+knowledge base the SDK also has. A difference is a bug in the table, and the SDK's value wins on the user's machine. On SDK
+21256 every constant and layout agrees; of the ordinal names, 1,717 of 1,783 agree and the other 66 are renames of later
+system updates or the import libraries' C names (`sprintf` for `RtlSprintf`), so that check allows under 5%.
 
 ## Where each fact comes from
 
@@ -345,7 +362,7 @@ the SDK's value wins on the user's machine.
 |---:|---|---|---|
 | 1 | This design and the licence audit | The owner's review | — |
 | 2 | Contract version 1 in CodeBreaker: `X360_CONTRACT` checked by the generated `CMakeLists.txt`, the contract test on a synthetic title against the owner's private runtime | The gate; Minecraft and Up build unchanged | Done 2026-12-04: the version check (`x360project::stated_contract`, `runtime_problem`, the generated `CMakeLists.txt`); the made-up title passes against the owner's private runtime; PAC-MAN Championship Edition converts (6,548 functions), builds and runs on it unchanged |
-| 3 | The converter (`codebreaker xbox sdk-import`) and the clean-room tables | Tables equal on the reference SDK 21256; the runtime's hard-coded offsets checked | — |
+| 3 | The converter (`codebreaker xbox sdk-import`) and the clean-room tables | Tables equal on the reference SDK 21256; the runtime's hard-coded offsets checked | Done 2026-12-05: the converter (ordinals, constants, layouts); `runtime/tables/` (`locale.h`, `uri.h`, `layouts.h`, `constants.h`) with the SDK comparison test; `xam.xex`'s module image optional. Still to come: prototypes, Xenos enums, the tool-driven reference cases (3.2) |
 | 4 | Clean-up of the owner's runtime (2.2), the move into `src/xbox360/runtime`, then contract version 3: no XEX at run time, the game compiled into the exe (2.5) | All of 2.6; Minecraft, Up, PAC-MAN frames as before | Moved 2026-12-04 (without the old Python LIVE server, its Python tests and the duplicate nlohmann/json; the build's Python scripts ported to CMake); contract version 3: each module's image compiled into the exe, the runtime reads no XEX |
 | 5 | Running with nothing of Microsoft's (2.4) | The synthetic title and one real game with no `xam.xex` and no system update | — |
 | 6 | The gaps (2.3), game by game | Each new game's `--check` with no unimplemented import it calls in its first minutes | — |
