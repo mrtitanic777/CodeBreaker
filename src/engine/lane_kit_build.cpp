@@ -328,6 +328,11 @@ build::module::Services LaneKit::module_services() {
                     out.headers[f.name] = p->header;
                 }
             }
+            for (const symbols::names::FunctionName& g : named.data)
+                if (text::is_identifier(g.name)) {
+                    out.globals[text::lower(g.key)] = g.name;
+                    out.sources[text::lower(g.key)] = g.source;
+                }
             for (const symbols::names::ImportName& i : named.imports)
                 if (i.ordinal && text::is_identifier(i.name)) {
                     out.imports[{text::upper(i.module), *i.ordinal}] = i.name;

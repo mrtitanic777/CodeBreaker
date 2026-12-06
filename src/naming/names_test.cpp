@@ -409,6 +409,24 @@ CB_TEST("naming.names.debug_symbols_are_used_only_for_the_build_they_are_of", []
     CB_CHECK(!moved.debug_names(w.lz16).contains(at(4, 0x40)));
 });
 
+CB_TEST("naming.names.the_symbols_of_the_data_segment_name_its_variables", [] {
+    World w;
+    // lzexpand.dll's automatic data segment is its segment 12; the file is the build's (segment 2's exports agree), so its variables are named
+    w.put_reference("LZEXPAND.SYM", sym_file({{2, "_LZCODE", {{0x0, "LZINIT"}, {0x2EE, "LZSEEK"}, {0x3D6, "LZREAD"}, {0x100, "_Helper"}}, false},
+                                              {12, "DGROUP", {{0x10, "_cbBuffer"}, {0x12, "_hBuffer"}}, false}}));
+    cb::naming::names::Namer namer(w.services());
+    const nm::ModuleNames got = namer.of_module(w.lz16);
+    CB_CHECK_EQ(got.data.size(), 2U);
+    CB_CHECK_EQ(got.data[0].key, "12:0010");
+    CB_CHECK_EQ(got.data[0].name, "cbBuffer");
+    CB_CHECK_EQ(got.data[0].source, "debug symbols (LZEXPAND.SYM)");
+    CB_CHECK_EQ(got.data[1].name, "hBuffer");
+    for (const nm::FunctionName& f : got.functions) CB_CHECK(f.name != "Helper" || f.key == "2:0100");   // (a function's symbol is no variable)
+    // no symbol file: no variables
+    World bare;
+    CB_CHECK(cb::naming::names::Namer(bare.services()).of_module(bare.lz16).data.empty());
+});
+
 CB_TEST("naming.names.symbols_of_another_build_name_nothing", [] {
     World w;
     const auto at = [](unsigned seg, unsigned off) { return static_cast<nm::Address>(cb::core16::address(seg, off)); };

@@ -804,6 +804,14 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
             const auto recovered = known.functions.find(std::format("{}:{:04x}", place->second.seg, place->second.off));
             if (recovered != known.functions.end()) in.names[name] = recovered->second;
         }
+        // the data segment's variables (g_0064, the decompiler's name for the word at 0x64) by the symbol file's names
+        const std::string data_prefix = std::format("{}:", c.autodata);
+        for (const auto& [key, name] : known.globals)
+            if (key.starts_with(data_prefix))
+                if (const auto off = text::parse_int<std::uint32_t>(std::string_view(key).substr(data_prefix.size()), 16)) {
+                    const std::string global = std::format("g_{:04x}", *off);
+                    if (c.mheader.find("#define " + global + " ") != std::string::npos) in.names[global] = name;   // (one the C has)
+                }
     }
     if (b.resources && b.resources->rc && b.resources->link_res) {
         in.rc = b.resources->rc;
@@ -853,8 +861,10 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
     b.source_named_locals = form.named_locals;
     b.source_renamed_imports = 0;
     b.source_renamed_functions = 0;
+    b.source_renamed_globals = 0;
     for (const auto& [from, to] : form.renamed) {
         if (imports.contains(from)) ++b.source_renamed_imports;
+        else if (from.starts_with("g_")) ++b.source_renamed_globals;
         else ++b.source_renamed_functions;
     }
 }

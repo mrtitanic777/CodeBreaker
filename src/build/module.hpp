@@ -180,7 +180,7 @@ struct Built {
     // 16-bit: the module's source form (build/source_form.hpp): where, the names it gives the build's placeholders, objects whose
     // making was not noted, and what checking it found ("" = wmake links the same image; nullopt = not checked)
     std::optional<std::filesystem::path> source_form;
-    std::size_t source_renamed_imports = 0, source_renamed_functions = 0, source_named_parameters = 0, source_named_locals = 0;
+    std::size_t source_renamed_imports = 0, source_renamed_functions = 0, source_renamed_globals = 0, source_named_parameters = 0, source_named_locals = 0;
     std::vector<std::string> source_missing;
     std::optional<std::string> source_check;
 
@@ -268,6 +268,7 @@ struct GateResult {
 struct ReadableNames {
     std::map<std::pair<std::string, std::uint32_t>, std::string> imports;
     std::map<std::string, std::string> functions;
+    std::map<std::string, std::string> globals;   // the automatic data segment's variables by "segment:offset" (a symbol file's names)
     // an exported function's parameters as the SDK headers declare it ({the export's name: (type, name) in the header's order})
     std::map<std::string, std::vector<std::pair<std::string, std::string>>> parameters;
     // where each name is from, as `names` says it: {MODULE.ordinal or "seg:off": source}; {export: the header that declares it}

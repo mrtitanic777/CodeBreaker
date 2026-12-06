@@ -340,7 +340,8 @@ struct Namer::Impl {
 
         symbols::names::ModuleNames result;
         const base::Lane lane_of = lane_or_dos(module);
-        for (const symbols::names::Address address : starts(module)) {
+        const std::vector<symbols::names::Address> function_starts = starts(module);
+        for (const symbols::names::Address address : function_starts) {
             const std::string key = symbols::names::function_key(lane_of, address);
             const auto shared = from_bodies.find(key);
             const auto mine = own_found.find(address);
@@ -374,6 +375,14 @@ struct Namer::Impl {
 
         if (l == base::Lane::Ne) {
             const ne::Module m = ne::Module::open_file(module);
+            // the automatic data segment's variables, as the module's symbol file names them (a place there no function starts at)
+            if (const std::uint16_t autodata = m.header().autodata_segment; autodata != 0) {
+                const std::set<symbols::names::Address> functions(function_starts.begin(), function_starts.end());
+                const symbols::names::Address first = static_cast<symbols::names::Address>(core16::address(autodata, 0));
+                for (const auto& [address, found] : own_found)
+                    if (first <= address && address < first + 0x10000 && !functions.contains(address) && found.source.starts_with("debug symbols"))
+                        result.data.push_back({address, symbols::names::function_key(lane_of, address), found.name, found.source, std::nullopt});
+            }
             const std::vector<std::string> refs = m.module_refs();
             std::set<std::pair<std::string, std::string>> seen;   // (module, name) already listed
             std::set<std::pair<std::string, std::uint32_t>> by_number;   // the functions imported by number, sorted
@@ -552,10 +561,12 @@ int Namer::execute(const cli::Args& a) {
         cb::out("import {:<12} {:<6} {:<40} {}\n", i.module, i.ordinal ? std::to_string(*i.ordinal) : std::string(), shown.substr(0, 40), i.source);
         bump(by_kind, !i.ordinal ? "by name" : i.source != "(none)" ? "by number, named" : "by number, no name");
     }
+    for (const symbols::names::FunctionName& g : names.data) cb::out("data   {:<10} {:<40} {}\n", g.key, g.name.substr(0, 40), g.source);
     std::stable_sort(by_source.begin(), by_source.end(), [](const auto& x, const auto& y) { return x.second > y.second; });
     std::sort(by_kind.begin(), by_kind.end());
     cb::out("{}: {} functions -- {}\n", text::lower(fs::to_text(path.filename())), names.functions.size(), joined(by_source));
     cb::out("{} imports -- {}\n", names.imports.size(), joined(by_kind));
+    if (!names.data.empty()) cb::out("{} variables of the data segment named by its symbol file\n", names.data.size());
     const auto l = self.lane(path);
     if ((l == base::Lane::Pe || l == base::Lane::Ne) && self.s.compiler) {
         const symbols::runtime_library::CompilerInfo info = self.s.compiler(path);
