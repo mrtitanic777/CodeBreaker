@@ -1,5 +1,5 @@
 // GpuD3D9.cpp -- the GL layer's Direct3D 9 backend (Gpu.h): the Xbox 360 (Xenos, the XDK's d3d9/d3dx9) and the PC (Windows'
-// d3d9.dll; J2xD3DX9.h stands in for D3DX). It carries out what GL11.cpp decided: GL's fixed-function pipeline is the shared HLSL
+// d3d9.dll; CbjD3DX9.h stands in for D3DX). It carries out what GL11.cpp decided: GL's fixed-function pipeline is the shared HLSL
 // in GpuShaders.h (Xenos has no fixed-function pipeline, so the PC runs the same shaders), wrapped here in shader model 3.
 //
 // Lessons the Xbox 360 taught, kept for both targets:
@@ -12,25 +12,25 @@
 // C++03: the Xbox 360's compiler builds this file.
 
 #ifndef _XBOX
-#define J2X_WITH_GDI   // (the PC: d3d9.h needs the GDI types stdafx.h keeps out of the game's files)
+#define CBJ_WITH_GDI   // (the PC: d3d9.h needs the GDI types stdafx.h keeps out of the game's files)
 #endif
 #include "stdafx.h"     // MUST be first: the Xbox 360 project uses /Yu precompiled headers
 #include "GpuD3D9.h"
 #include "GpuShaders.h"
-#include "Common.h"     // Direct3D 9 + D3DX (the XDK's, or J2xD3DX9.h on the PC); DbgPrintF / J2X_UNHANDLED
+#include "Common.h"     // Direct3D 9 + D3DX (the XDK's, or CbjD3DX9.h on the PC); DbgPrintF / CBJ_UNHANDLED
 #include <string>
 #include <vector>
 #include <string.h>
 
 #ifdef _XBOX
-  #define J2X_TEXPOOL  D3DPOOL_MANAGED       // 360: the pool is ignored (unified memory); MANAGED is a benign token
-  #define J2X_TEXFMT   D3DFMT_LIN_A8R8G8B8   // the UNTILED twin of A8R8G8B8: a linear copy lays out as the GPU samples
+  #define CBJ_TEXPOOL  D3DPOOL_MANAGED       // 360: the pool is ignored (unified memory); MANAGED is a benign token
+  #define CBJ_TEXFMT   D3DFMT_LIN_A8R8G8B8   // the UNTILED twin of A8R8G8B8: a linear copy lays out as the GPU samples
 #else
-  #define J2X_TEXPOOL  D3DPOOL_MANAGED       // PC: managed (a system-memory copy, so a device reset keeps it)
-  #define J2X_TEXFMT   D3DFMT_A8R8G8B8
+  #define CBJ_TEXPOOL  D3DPOOL_MANAGED       // PC: managed (a system-memory copy, so a device reset keeps it)
+  #define CBJ_TEXFMT   D3DFMT_A8R8G8B8
 #endif
 
-namespace j2xgl {
+namespace cbj_gl {
 
 // =========================================================================== device and scene
 static IDirect3DDevice9* g_dev = 0;
@@ -127,14 +127,14 @@ static void _buildShaders() {
 	ID3DXBuffer* err = 0;
 	HRESULT hr = D3DXCompileShader(vs.c_str(), (UINT)vs.size(), 0, 0, "main", "vs_3_0", 0, &code, &err, 0);
 	if (SUCCEEDED(hr) && code) g_dev->CreateVertexShader((const DWORD*)code->GetBufferPointer(), &g_vs);
-	else if (err) DbgPrintF("[J2X] VS compile: %s\n", (const char*)err->GetBufferPointer());
-	else DbgPrintF("[J2X] VS D3DXCompileShader hr=0x%08x\n", (unsigned)hr);
+	else if (err) DbgPrintF("[CodeBreaker] VS compile: %s\n", (const char*)err->GetBufferPointer());
+	else DbgPrintF("[CodeBreaker] VS D3DXCompileShader hr=0x%08x\n", (unsigned)hr);
 	if (code) { code->Release(); code = 0; }
 	if (err) { err->Release(); err = 0; }
 	hr = D3DXCompileShader(ps.c_str(), (UINT)ps.size(), 0, 0, "main", "ps_3_0", 0, &code, &err, 0);
 	if (SUCCEEDED(hr) && code) g_dev->CreatePixelShader((const DWORD*)code->GetBufferPointer(), &g_ps);
-	else if (err) DbgPrintF("[J2X] PS compile: %s\n", (const char*)err->GetBufferPointer());
-	else DbgPrintF("[J2X] PS D3DXCompileShader hr=0x%08x\n", (unsigned)hr);
+	else if (err) DbgPrintF("[CodeBreaker] PS compile: %s\n", (const char*)err->GetBufferPointer());
+	else DbgPrintF("[CodeBreaker] PS D3DXCompileShader hr=0x%08x\n", (unsigned)hr);
 	if (code) code->Release();
 	if (err) err->Release();
 	static const D3DVERTEXELEMENT9 decl[] = {   // gpu::Vertex
@@ -148,8 +148,8 @@ static void _buildShaders() {
 		D3DDECL_END()
 	};
 	g_dev->CreateVertexDeclaration(decl, &g_decl);
-	DbgPrintF((g_vs && g_ps && g_decl) ? "[J2X] Direct3D 9: shaders + declaration ready\n"
-	                                   : "[J2X] Direct3D 9: shader build FAILED (see above)\n");
+	DbgPrintF((g_vs && g_ps && g_decl) ? "[CodeBreaker] Direct3D 9: shaders + declaration ready\n"
+	                                   : "[CodeBreaker] Direct3D 9: shader build FAILED (see above)\n");
 }
 
 // =========================================================================== what is on the device
@@ -341,9 +341,9 @@ Texture createTexture(int w, int h, int levels) {
 	HRESULT hr;
 	{
 		OutOfScene out;   // (the 360 makes resources only out of a scene)
-		hr = g_dev->CreateTexture((UINT)w, (UINT)h, (UINT)levels, 0, J2X_TEXFMT, J2X_TEXPOOL, &made, 0);
+		hr = g_dev->CreateTexture((UINT)w, (UINT)h, (UINT)levels, 0, CBJ_TEXFMT, CBJ_TEXPOOL, &made, 0);
 	}
-	if (FAILED(hr) || !made) { DbgPrintF("[J2X] CreateTexture %dx%d failed: 0x%08x\n", w, h, (unsigned)hr); return 0; }
+	if (FAILED(hr) || !made) { DbgPrintF("[CodeBreaker] CreateTexture %dx%d failed: 0x%08x\n", w, h, (unsigned)hr); return 0; }
 	TextureObject* t = new TextureObject;
 	t->tex = made; t->w = w; t->h = h; t->levels = levels;
 	return t;
@@ -388,7 +388,7 @@ bool readTexture(Texture t, int level, std::vector<unsigned int>& argb, int& w, 
 bool readFrame(std::vector<unsigned int>& out, int& fw, int& fh) {
 #ifdef _XBOX
 	(void)out; (void)fw; (void)fh;
-	J2X_UNHANDLED("reading the frame (glReadPixels / glCopyTexSubImage2D) on the Xbox 360", 0);
+	CBJ_UNHANDLED("reading the frame (glReadPixels / glCopyTexSubImage2D) on the Xbox 360", 0);
 	return false;
 #else
 	if (!g_dev) return false;
@@ -416,4 +416,4 @@ bool readFrame(std::vector<unsigned int>& out, int& fw, int& fh) {
 }
 
 }  // namespace gpu
-}  // namespace j2xgl
+}  // namespace cbj_gl

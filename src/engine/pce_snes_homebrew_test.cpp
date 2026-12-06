@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <iostream>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "engine/machine_pce.hpp"
@@ -22,7 +23,7 @@ namespace {
 
 std::optional<stdfs::path> sample(std::string_view relative) {
     stdfs::path root = cb::testing::beside_checkout("homebrew-samples");
-    if (const auto env = fs::get_env("CB_HOMEBREW_SAMPLES"); env && !env->empty()) root = fs::from_text(*env);
+    if (const auto env = env::path("CB_HOMEBREW_SAMPLES")) root = *env;
     const stdfs::path file = root / std::string(relative);
     if (!stdfs::is_regular_file(file)) return std::nullopt;
     return file;

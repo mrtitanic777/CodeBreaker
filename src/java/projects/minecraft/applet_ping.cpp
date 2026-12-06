@@ -34,7 +34,7 @@ const Regex& ping_survivor() {
 }
 
 constexpr std::string_view kNote =
-    "   // J2X applet-ping-bypass: console has no applet -- getDocumentBase()->openStream() is a NULL-returning stub "
+    "   // CBJ applet-ping-bypass: console has no applet -- getDocumentBase()->openStream() is a NULL-returning stub "
     "and readLine() on it FAULTS (an access violation, NOT caught by try/catch). Drop the ping and set the level "
     "directly (matches the OG Indev hand-port). [generator: applet_ping]";
 

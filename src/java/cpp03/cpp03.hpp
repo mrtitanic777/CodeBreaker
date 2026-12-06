@@ -6,7 +6,7 @@
 // `Bodies` is the converter's `emit::source::BodySource`: the source emitter asks it per member.
 //
 // It declines rather than guesses: anything it does not handle is a `Decline`, and the converter writes an explicit, ledgered gap
-// there (J2X-GAP: the body throws UnsupportedOperationException). Whether what it writes is right is decided by the judge, class by
+// there (CBJ-GAP: the body throws UnsupportedOperationException). Whether what it writes is right is decided by the judge, class by
 // class. The C++17 dialect (`Dialect::Cpp17`) is the same writer with the forms C++17 has a word for.
 //
 //     cpp03::Context ctx(resolver, type_profile, runtime, classes);        // the conversion's facts
@@ -54,7 +54,7 @@ namespace cb::java::cpp03 {
 namespace ir = cb::translate::ir;
 namespace jir = cb::java::ir;
 
-// This back end does not write that body; the converter's text path (or a J2X-GAP) does. The reason is the message. It is thrown
+// This back end does not write that body; the converter's text path (or a CBJ-GAP) does. The reason is the message. It is thrown
 // from deep inside a body and caught where one member is isolated from the rest (Bodies), never anywhere else: a Result at every
 // expression would say nothing the exception does not.
 class Decline : public Error {
@@ -172,7 +172,7 @@ public:
     // The names the writer has declared so far (name -> C++ type) and the names written as something else (inlined constructors).
     std::unordered_map<std::string, std::string> vars;
     std::unordered_map<std::string, std::string> alias;
-    bool two_phase = false;       // writing a j2xInit: `return;` is `return this;`
+    bool two_phase = false;       // writing a cbjInit: `return;` is `return this;`
     std::string ret;              // the C++ return type
 
 protected:
@@ -192,7 +192,7 @@ protected:
     // finally; after it, the recorded jump is made.
     void finally_with_jumps(const ir::Try& s, Lines& out, std::string_view ind);
     // A try and its catches (no finally). Where a catch is one a NullPointerException reaches, every dereference in the try is
-    // null-checked to throw Java's exception (j2xNN), so C++ catches it where Java would, instead of crashing.
+    // null-checked to throw Java's exception (cbjNN), so C++ catches it where Java would, instead of crashing.
     void try_catch(const ir::Try& s, Lines& out, std::string_view ind);
     void note(cb::java::ledger::Category category, cb::java::ledger::Severity severity, std::string_view rule, std::string text);
     // Two call statements written as the console needs them, or none (see cpp03_stmt.cpp).
@@ -204,7 +204,7 @@ protected:
     void free_owned_return(const ir::Local& s, std::string_view ct, std::string_view name, Lines& out, std::string_view ind);
     void hoist_owned_args(const ir::Node* root, Lines& out, std::string_view ind);
     // Reflection has no C++ equivalent -- the runtime's stubs return NULL -- so a statement using it is marked for a hand-written
-    // factory (J2X-REVIEW, and a HIGH ledger entry).
+    // factory (CBJ-REVIEW, and a HIGH ledger entry).
     void review(const ir::Node* e, Lines& out, std::string_view ind);
 
     // ---- expressions
@@ -258,13 +258,13 @@ protected:
     int loops_ = 0;                                         // loops and switches around the statement
     std::vector<std::pair<int, int>> fin_;                  // enclosing finally-with-jumps: (n, loops)
     int fin_count_ = 0;
-    int leaks_ = 0;                                         // _j2xleakN stack temporaries written
+    int leaks_ = 0;                                         // _cbj_leakN stack temporaries written
     std::span<const ir::Node* const> after_;                // the statements after the one being written
     std::unordered_map<const ir::Node*, Code> subst_;       // an expression already written into a temporary
     Lines pending_;                                         // declarations the current statement needs first
     bool order_ = false;                                    // in a statement: keep Java's operand order
     int temps_ = 0;
-    int arg_temps_ = 0;                                     // _j2xarg_N owned temporaries hoisted
+    int arg_temps_ = 0;                                     // _cbj_arg_N owned temporaries hoisted
     bool owning_ = false;
     bool lvalue_ = false;
     std::set<std::string> nullable_boxed_;                  // boxed locals (Integer, Byte ...) the method compares with null: kept JObject                                   // the expression being written is assigned to (an Index there stays an lvalue)
@@ -347,7 +347,7 @@ std::string keep_null(std::string_view text);
 // ---------------------------------------------------------------------------------------------- constructors and initialisers
 // A constructor from the IR: the call it began with (`super`, `this` or none), the arguments of it, and the body lines. Ordinary
 // classes: super(args) is the base initialiser, so its arguments come back separately; this(args) is inlined (C++03 has no
-// delegation). Two-phase classes: super(args) is Parent::j2xInit(args), this(args) is C::j2xInit(args), the instance initialisers
+// delegation). Two-phase classes: super(args) is Parent::cbjInit(args), this(args) is C::cbjInit(args), the instance initialisers
 // are the caller's.
 struct CtorParts {
     std::optional<std::string> kind;

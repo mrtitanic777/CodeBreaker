@@ -33,7 +33,7 @@
 #include <string>
 
 #include "core/ordered_map.hpp"
-#include "core16_types.hpp"
+#include "core/core16_types.hpp"
 #include "symbols/cpp_classes.hpp"
 
 namespace cb::decompile::cpp_text_x64 {

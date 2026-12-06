@@ -2,7 +2,7 @@
 // and the project's fixes applied after it, and the conversion a lane asks for (a dialect, no platform, no report). The units the
 // translator writes bodies from are the front end's; here it serves none, which the back end declines body by body -- what is
 // checked is what the assembly does: who is asked, with what, and what a conversion leaves. The whole path with the units of real
-// Java is javajudge_lane_test's (translate).
+// Java is verify/lanes/java_tree_test's.
 
 #include "java/assembly.hpp"
 

@@ -46,7 +46,7 @@
 #include "core/bytes.hpp"
 #include "formats/le.hpp"
 #include "platforms/decoder.hpp"
-#include "source/assembly.hpp"
+#include "build/assembly.hpp"
 #include "source/dos_writer.hpp"
 #include "translate/l2.hpp"
 
@@ -138,7 +138,7 @@ public:
     std::vector<std::pair<std::string, std::string>> classes() const;
     // The instructions whose text assembles to the original's bytes. Jumps and calls inside an object are not probed (their bytes depend on
     // where things are); the build as a whole checks those.
-    std::set<Place> probe(assembly::Prober& prober, const std::filesystem::path& outdir);
+    std::set<Place> probe(build::assembly::Prober& prober, const std::filesystem::path& outdir);
     // Which instructions written as mnemonics did not come back as the original's bytes in `built`, and which objects differ.
     struct Differences {
         std::set<Place> bad;

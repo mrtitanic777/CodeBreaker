@@ -4,6 +4,7 @@
 
 #include "source/console_writer.hpp"
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "formats/gb.hpp"
@@ -55,7 +56,7 @@ std::string golden(std::string_view name) {
 
 // The text the writer wrote against the golden file. (CB_UPDATE_GOLDEN=1 writes the file instead, to be read through before it is checked in.)
 void check_golden(std::string_view name, const std::string& actual) {
-    if (fs::get_env("CB_UPDATE_GOLDEN")) fs::write_file(testing::data_path("source/testdata/writers/" + std::string(name)), as_bytes(actual));
+    if (env::flag("CB_UPDATE_GOLDEN")) fs::write_file(testing::data_path("source/testdata/writers/" + std::string(name)), as_bytes(actual));
     CB_CHECK_EQ(actual, golden(name));
 }
 

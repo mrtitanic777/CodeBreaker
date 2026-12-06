@@ -17,16 +17,16 @@ namespace {
 namespace stdfs = std::filesystem;
 
 // a receiver lvalue: var, var->field, this->field, var[i], var[i]->field, ..., and any of them null-checked first,
-// j2xNN<NullPointerException>(var15)->entityClass (Beta's SpawnerAnimals: a missed site there spawned every mob as NULL)
+// cbjNN<NullPointerException>(var15)->entityClass (Beta's SpawnerAnimals: a missed site there spawned every mob as NULL)
 constexpr const char* kRecv =
-    R"RX(((?:j2xNN<\w+>\(\s*(?:this\s*->\s*)?[A-Za-z_]\w*(?:\s*->\s*[A-Za-z_]\w*|\s*\[[^\]]*\])*\s*\)|(?:this\s*->\s*)?[A-Za-z_]\w*)(?:\s*->\s*[A-Za-z_]\w*|\s*\[[^\]]*\])*))RX";
+    R"RX(((?:cbjNN<\w+>\(\s*(?:this\s*->\s*)?[A-Za-z_]\w*(?:\s*->\s*[A-Za-z_]\w*|\s*\[[^\]]*\])*\s*\)|(?:this\s*->\s*)?[A-Za-z_]\w*)(?:\s*->\s*[A-Za-z_]\w*|\s*\[[^\]]*\])*))RX";
 
 // A reflection instantiation with a ctor arg (EntityList / SpawnerAnimals / MapStorage):
-//   (Entity*)recv->getConstructor((JArrayInit<Class* >(), j2xClassOf(typeid(World)))).newInstance((JArrayInit<JObject >(), var1))
-// groups: 1 the cast type, 2 the receiver, 3 the `, j2xClassOf(typeid(T))` list, 4 the constructor argument(s).
+//   (Entity*)recv->getConstructor((JArrayInit<Class* >(), cbjClassOf(typeid(World)))).newInstance((JArrayInit<JObject >(), var1))
+// groups: 1 the cast type, 2 the receiver, 3 the `, cbjClassOf(typeid(T))` list, 4 the constructor argument(s).
 const Regex& world_arg_re() {
     static const Regex re(std::string(R"RX(\(\s*([A-Za-z_]\w*)\s*\*\s*\)\s*)RX") + kRecv +
-                          R"RX(\s*->\s*getConstructor\s*\(\s*\(\s*JArrayInit<[^>]*>\(\)((?:\s*,\s*(?:Class|j2xClassOf)\(typeid\(\s*\w+\s*\)\))+)\s*\)\s*\)\s*\.\s*newInstance\s*\(\s*\(\s*JArrayInit<[^>]*>\(\)\s*,\s*(.+?)\)\s*\))RX");
+                          R"RX(\s*->\s*getConstructor\s*\(\s*\(\s*JArrayInit<[^>]*>\(\)((?:\s*,\s*(?:Class|cbjClassOf)\(typeid\(\s*\w+\s*\)\))+)\s*\)\s*\)\s*\.\s*newInstance\s*\(\s*\(\s*JArrayInit<[^>]*>\(\)\s*,\s*(.+?)\)\s*\))RX");
     return re;
 }
 
@@ -37,11 +37,11 @@ const Regex& plain_re() {
     return re;
 }
 
-// X.class -> j2xClassOf(typeid(X)) (or the older Class(typeid(X))); the dynamic getClass() form ...(typeid(*(var)))
+// X.class -> cbjClassOf(typeid(X)) (or the older Class(typeid(X))); the dynamic getClass() form ...(typeid(*(var)))
 // is excluded by \w+. The generated factory compares `*c == Class(typeid(X))` (a runtime Class value), which is
 // correct whichever spelling the registration table used.
 const Regex& typeid_re() {
-    static const Regex re(R"RX((?:Class|j2xClassOf)\(typeid\(\s*(\w+)\s*\)\))RX");
+    static const Regex re(R"RX((?:Class|cbjClassOf)\(typeid\(\s*(\w+)\s*\)\))RX");
     return re;
 }
 
@@ -103,13 +103,13 @@ std::vector<std::string> concrete_classes(std::string_view text, const std::set<
     return out;
 }
 
-// Drop `// J2X-REVIEW[reflection-unsupported]` lines whose next code line now calls a generated factory -- the
+// Drop `// CBJ-REVIEW[reflection-unsupported]` lines whose next code line now calls a generated factory -- the
 // concern is resolved, so the greppable tag should go.
 std::string strip_resolved_comments(std::string_view text) {
     const std::vector<std::string_view> lines = text::split(text, '\n');
     std::vector<std::string_view> kept;
     for (std::size_t i = 0; i < lines.size(); ++i) {
-        if (has(lines[i], "J2X-REVIEW[reflection-unsupported]")) {
+        if (has(lines[i], "CBJ-REVIEW[reflection-unsupported]")) {
             const std::string_view next = i + 1 < lines.size() ? lines[i + 1] : std::string_view();
             if (has(next, "_createByReflection(")) continue;
         }
@@ -213,7 +213,7 @@ bool header_has_constructor(std::string_view header_text, std::string_view cls, 
 }
 
 bool header_has_two_phase_init(std::string_view header_text, std::string_view cls, std::size_t argc) {
-    const std::string head = std::string(cls) + "* j2xInit";
+    const std::string head = std::string(cls) + "* cbjInit";
     for (std::string_view line : text::lines(header_text)) {
         line = text::trim(line);
         if (line.starts_with("virtual ")) line = text::trim(line.substr(8));
@@ -273,10 +273,10 @@ ProcessResult process(std::string_view text_in, std::string_view registry, const
             lines.push_back(std::format("\t// {}: no constructor of {} argument(s) -- newInstance() fails in Java too", x, arg_types.size()));
             continue;
         }
-        // FIXED BUG two-phase-factory: a class whose constructor became j2xInit (Beta's entities: EntityPig(World)) was left out,
+        // FIXED BUG two-phase-factory: a class whose constructor became cbjInit (Beta's entities: EntityPig(World)) was left out,
         // so every spawn got NULL and crashed in SpawnerAnimals.
         if (how == Construction::TwoPhase)
-            lines.push_back(std::format("\tif (*c == Class(typeid({}))) return (new {}())->j2xInit({});", x, x, callargs));
+            lines.push_back(std::format("\tif (*c == Class(typeid({}))) return (new {}())->cbjInit({});", x, x, callargs));
         else
             lines.push_back(std::format("\tif (*c == Class(typeid({}))) return new {}({});", x, x, callargs));
     }
@@ -336,8 +336,8 @@ std::string header_text(const std::vector<FactoryRef>& factories) {
     std::vector<std::string> lines = {
         "// ReflectionFactory.h -- CodeBreaker-generated. Declares the reflection factories so any file can",
         "// construct a registered class by its Class* (replacing Java newInstance()).",
-        "#ifndef J2X_REFLECTION_FACTORY_H",
-        "#define J2X_REFLECTION_FACTORY_H",
+        "#ifndef CBJ_REFLECTION_FACTORY_H",
+        "#define CBJ_REFLECTION_FACTORY_H",
         "",
         classes,
     };
@@ -348,7 +348,7 @@ std::string header_text(const std::vector<FactoryRef>& factories) {
         std::string decl = std::format("{}* {}({});", f.ret, f.name, params);
         if (seen.insert(decl).second) lines.push_back(std::move(decl));
     }
-    lines.insert(lines.end(), {"", "#endif // J2X_REFLECTION_FACTORY_H", ""});
+    lines.insert(lines.end(), {"", "#endif // CBJ_REFLECTION_FACTORY_H", ""});
     return text::join(lines, "\n");
 }
 

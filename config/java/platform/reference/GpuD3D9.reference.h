@@ -14,7 +14,7 @@
 struct IDirect3DDevice9;
 #endif
 
-namespace j2xgl {
+namespace cbj_gl {
 	void glSetDevice(IDirect3DDevice9* dev);   // after CreateDevice and after every Reset (reads the backbuffer size)
 	IDirect3DDevice9* device();
 	void sceneBegin();                         // the frame's scene (Display: around each frame)

@@ -10,7 +10,7 @@
 
 namespace d3d8 { struct IDirect3DDevice8; }
 
-namespace j2xgl {
+namespace cbj_gl {
 namespace gpu {
 	bool attachD3D8(d3d8::IDirect3DDevice8* device, int w, int h);   // the device and its back buffer's size
 	void resizedD3D8(int w, int h);    // after a Reset to a new back buffer size

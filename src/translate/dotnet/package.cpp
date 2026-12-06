@@ -4,6 +4,7 @@
 #include <format>
 
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
@@ -138,7 +139,7 @@ std::optional<std::string> newest_version_dir(const stdfs::path& folder, std::st
 }
 
 std::optional<Sdk> Sdk::find() {
-    if (const auto set = fs::get_env("CB_DOTNET"); set && !set->empty() && is_file(fs::from_text(*set)))
+    if (const auto set = env::get("CB_DOTNET"); set && !set->empty() && is_file(fs::from_text(*set)))
         return at(fs::from_text(*set));
     if (const auto on_path = find_on_path()) return at(*on_path);
     if (const stdfs::path standard = fs::from_text(kStandardInstall); is_file(standard)) return at(standard);

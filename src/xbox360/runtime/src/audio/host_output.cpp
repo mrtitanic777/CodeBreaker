@@ -1,14 +1,11 @@
-// WASAPI shared-mode output of the console's 5.1 mix (see host_output.h).
+// The console's 5.1 mix to the platform's output device (see host_output.h): a queue the render driver fills and the
+// device's thread drains, mapped onto the device's speakers.
 
 #include "audio/host_output.h"
 
 #include "gpu/gpu.h"
 #include "log.h"
-
-#include <windows.h>
-#include <audioclient.h>
-#include <mmdeviceapi.h>
-#include <ksmedia.h>
+#include "platform/platform.h"
 
 #include <array>
 #include <atomic>
@@ -25,19 +22,16 @@ namespace audio
     namespace
     {
         // Source speakers in render-driver order.
-        constexpr std::array<DWORD, kChannels> kSourceSpeakers = {
-            SPEAKER_FRONT_LEFT, SPEAKER_FRONT_RIGHT, SPEAKER_FRONT_CENTER,
-            SPEAKER_LOW_FREQUENCY, SPEAKER_BACK_LEFT, SPEAKER_BACK_RIGHT,
+        namespace sp = platform::speaker;
+        constexpr std::array<uint32_t, kChannels> kSourceSpeakers = {
+            sp::kFrontLeft, sp::kFrontRight, sp::kFrontCenter, sp::kLowFrequency, sp::kBackLeft, sp::kBackRight,
         };
         constexpr uint32_t kQueueCapacity = kSampleRate / 2; // samples (0.5 s)
 
         struct Output
         {
-            IAudioClient* client = nullptr;
-            IAudioRenderClient* render = nullptr;
-            HANDLE event = nullptr;
             uint32_t deviceChannels = 0;
-            DWORD deviceMask = 0;
+            uint32_t deviceMask = 0;
             uint32_t deviceRate = 0;
             uint32_t bufferFrames = 0;
             // matrix[device channel][source channel]
@@ -54,19 +48,19 @@ namespace audio
         uint64_t g_underrun = 0;   // device samples played as silence because the queue ran dry (after the start)
         uint64_t g_played = 0;
 
-        std::string SpeakerName(DWORD speaker)
+        std::string SpeakerName(uint32_t speaker)
         {
             switch (speaker)
             {
-            case SPEAKER_FRONT_LEFT: return "FL";
-            case SPEAKER_FRONT_RIGHT: return "FR";
-            case SPEAKER_FRONT_CENTER: return "FC";
-            case SPEAKER_LOW_FREQUENCY: return "LFE";
-            case SPEAKER_BACK_LEFT: return "BL";
-            case SPEAKER_BACK_RIGHT: return "BR";
-            case SPEAKER_SIDE_LEFT: return "SL";
-            case SPEAKER_SIDE_RIGHT: return "SR";
-            case SPEAKER_BACK_CENTER: return "BC";
+            case sp::kFrontLeft: return "FL";
+            case sp::kFrontRight: return "FR";
+            case sp::kFrontCenter: return "FC";
+            case sp::kLowFrequency: return "LFE";
+            case sp::kBackLeft: return "BL";
+            case sp::kBackRight: return "BR";
+            case sp::kSideLeft: return "SL";
+            case sp::kSideRight: return "SR";
+            case sp::kBackCenter: return "BC";
             default: return std::format("0x{:X}", speaker);
             }
         }
@@ -76,14 +70,14 @@ namespace audio
         // the ITU-R BS.775 coefficients (centre and surround at -3 dB into the front pair, LFE dropped).
         void BuildMatrix(Output& o)
         {
-            std::vector<DWORD> speakers;
-            for (DWORD bit = 1; bit != 0 && speakers.size() < o.deviceChannels; bit <<= 1)
+            std::vector<uint32_t> speakers;
+            for (uint32_t bit = 1; bit != 0 && speakers.size() < o.deviceChannels; bit <<= 1)
                 if (o.deviceMask & bit)
                     speakers.push_back(bit);
             while (speakers.size() < o.deviceChannels)
                 speakers.push_back(0); // channels without a position stay silent
             o.matrix.assign(o.deviceChannels, {});
-            auto index = [&](DWORD speaker) -> int {
+            auto index = [&](uint32_t speaker) -> int {
                 for (size_t i = 0; i < speakers.size(); i++)
                     if (speakers[i] == speaker)
                         return int(i);
@@ -93,28 +87,28 @@ namespace audio
             const bool mono = o.deviceChannels == 1;
             for (uint32_t source = 0; source < kChannels; source++)
             {
-                DWORD speaker = kSourceSpeakers[source];
+                const uint32_t speaker = kSourceSpeakers[source];
                 int target = index(speaker);
-                if (target < 0 && speaker == SPEAKER_BACK_LEFT)
-                    target = index(SPEAKER_SIDE_LEFT);
-                if (target < 0 && speaker == SPEAKER_BACK_RIGHT)
-                    target = index(SPEAKER_SIDE_RIGHT);
+                if (target < 0 && speaker == sp::kBackLeft)
+                    target = index(sp::kSideLeft);
+                if (target < 0 && speaker == sp::kBackRight)
+                    target = index(sp::kSideRight);
                 if (target >= 0)
                 {
                     o.matrix[target][source] = 1.0f;
                     continue;
                 }
-                if (speaker == SPEAKER_LOW_FREQUENCY)
+                if (speaker == sp::kLowFrequency)
                     continue;
-                const int left = index(SPEAKER_FRONT_LEFT), right = index(SPEAKER_FRONT_RIGHT);
+                const int left = index(sp::kFrontLeft), right = index(sp::kFrontRight);
                 const int center = mono ? 0 : -1;
                 if (center >= 0)
                 {
-                    o.matrix[center][source] += speaker == SPEAKER_FRONT_CENTER ? 1.0f : kMinus3dB;
+                    o.matrix[center][source] += speaker == sp::kFrontCenter ? 1.0f : kMinus3dB;
                     continue;
                 }
-                const bool toLeft = speaker == SPEAKER_FRONT_CENTER || speaker == SPEAKER_BACK_LEFT;
-                const bool toRight = speaker == SPEAKER_FRONT_CENTER || speaker == SPEAKER_BACK_RIGHT;
+                const bool toLeft = speaker == sp::kFrontCenter || speaker == sp::kBackLeft;
+                const bool toRight = speaker == sp::kFrontCenter || speaker == sp::kBackRight;
                 if (toLeft && left >= 0)
                     o.matrix[left][source] += kMinus3dB;
                 if (toRight && right >= 0)
@@ -132,23 +126,12 @@ namespace audio
             }
         }
 
-        void RenderThread()
+        // The device's thread: `frames` frames of the queue, mapped onto its speakers.
+        void Fill(float* out, uint32_t frames)
         {
-            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
             Output& o = g_output;
-            std::vector<float> source;
-            for (;;)
+            static std::vector<float> source;
             {
-                WaitForSingleObject(o.event, INFINITE);
-                UINT32 padding = 0;
-                if (FAILED(o.client->GetCurrentPadding(&padding)))
-                    continue;
-                const uint32_t frames = o.bufferFrames - padding;
-                if (frames == 0)
-                    continue;
-                BYTE* data = nullptr;
-                if (FAILED(o.render->GetBuffer(frames, &data)))
-                    continue;
                 // Underruns play silence for the missing samples.
                 source.assign(size_t(frames) * kChannels, 0.0f);
                 {
@@ -190,7 +173,6 @@ namespace audio
                             g_queueCount, g_underrun, g_dropped);
                     }
                 }
-                float* out = reinterpret_cast<float*>(data);
                 for (uint32_t i = 0; i < frames; i++)
                 {
                     const float* in = &source[size_t(i) * kChannels];
@@ -202,15 +184,9 @@ namespace audio
                         out[size_t(i) * o.deviceChannels + d] = v;
                     }
                 }
-                o.render->ReleaseBuffer(frames, 0);
             }
         }
 
-        bool Fail(const char* what, HRESULT hr)
-        {
-            Log("Audio: no host output ({} failed, 0x{:08X}); the audio clock runs from a timer", what, uint32_t(hr));
-            return false;
-        }
     }
 
     bool StartHostOutput()
@@ -224,76 +200,32 @@ namespace audio
             Log("Audio: host output off ({}); the audio clock runs from a timer", setting && setting[0] == '0' ? "CB_AUDIO=0" : "headless");
             return false;
         }
-        HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        if (FAILED(hr) && hr != RPC_E_CHANGED_MODE)
-            return Fail("CoInitializeEx", hr);
-        IMMDeviceEnumerator* enumerator = nullptr;
-        hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&enumerator));
-        if (FAILED(hr))
-            return Fail("MMDeviceEnumerator", hr);
-        IMMDevice* device = nullptr;
-        hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
-        enumerator->Release();
-        if (FAILED(hr))
-            return Fail("GetDefaultAudioEndpoint", hr);
+        // CB_AUDIO_MUTE=1 (tests): the stream runs with the device's timing but is muted in the system's mixer, so
+        // measurements do not play through the speakers. Nothing else changes.
+        const char* mute = std::getenv("CB_AUDIO_MUTE");
+        const bool muted = mute && mute[0] == '1';
         Output& o = g_output;
-        hr = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&o.client));
-        device->Release();
-        if (FAILED(hr))
-            return Fail("IAudioClient", hr);
-        WAVEFORMATEX* mix = nullptr;
-        hr = o.client->GetMixFormat(&mix);
-        if (FAILED(hr))
-            return Fail("GetMixFormat", hr);
-        o.deviceChannels = mix->nChannels;
-        o.deviceRate = mix->nSamplesPerSec;
-        o.deviceMask = mix->wFormatTag == WAVE_FORMAT_EXTENSIBLE ? reinterpret_cast<WAVEFORMATEXTENSIBLE*>(mix)->dwChannelMask
-                     : o.deviceChannels == 1 ? SPEAKER_FRONT_CENTER : SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT;
-        CoTaskMemFree(mix);
-
-        // 48 kHz float in the device's channel layout; Windows resamples to the device rate when they differ.
-        WAVEFORMATEXTENSIBLE format{};
-        format.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
-        format.Format.nChannels = WORD(o.deviceChannels);
-        format.Format.nSamplesPerSec = kSampleRate;
-        format.Format.wBitsPerSample = 32;
-        format.Format.nBlockAlign = WORD(o.deviceChannels * 4);
-        format.Format.nAvgBytesPerSec = kSampleRate * format.Format.nBlockAlign;
-        format.Format.cbSize = sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX);
-        format.Samples.wValidBitsPerSample = 32;
-        format.dwChannelMask = o.deviceMask;
-        format.SubFormat = KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
-        constexpr REFERENCE_TIME kBufferDuration = 20 * 10000; // 20 ms device buffer
-        hr = o.client->Initialize(AUDCLNT_SHAREMODE_SHARED,
-            AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
-            kBufferDuration, 0, &format.Format, nullptr);
-        if (FAILED(hr))
-            return Fail("IAudioClient::Initialize", hr);
-        o.event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-        UINT32 bufferFrames = 0;
-        if (FAILED(hr = o.client->SetEventHandle(o.event)) || FAILED(hr = o.client->GetBufferSize(&bufferFrames)))
-            return Fail("SetEventHandle/GetBufferSize", hr);
-        o.bufferFrames = bufferFrames;
-        hr = o.client->GetService(IID_PPV_ARGS(&o.render));
-        if (FAILED(hr))
-            return Fail("IAudioRenderClient", hr);
-        BuildMatrix(o);
-        // CB_AUDIO_MUTE=1 (tests): the stream runs with the device's timing but this session is muted in the Windows
-        // mixer, so measurements do not play through the speakers. Nothing else changes.
-        if (const char* mute = std::getenv("CB_AUDIO_MUTE"); mute && mute[0] == '1')
+        // The matrix is built from the device StartAudio reports; until it is (g_active), the device plays the
+        // silence the platform hands Fill.
+        platform::AudioDevice device;
+        std::string error;
+        if (!platform::StartAudio(kSampleRate, muted, device,
+                                  [](float* out, uint32_t frames) {
+                                      if (g_active)
+                                          Fill(out, frames);
+                                  },
+                                  error))
         {
-            ISimpleAudioVolume* volume = nullptr;
-            if (SUCCEEDED(o.client->GetService(IID_PPV_ARGS(&volume))))
-            {
-                volume->SetMute(TRUE, nullptr);
-                volume->Release();
-                Log("Audio: host output muted (CB_AUDIO_MUTE=1)");
-            }
+            Log("Audio: no host output ({}); the audio clock runs from a timer", error);
+            return false;
         }
-        std::thread(RenderThread).detach();
-        hr = o.client->Start();
-        if (FAILED(hr))
-            return Fail("IAudioClient::Start", hr);
+        o.deviceChannels = device.channels;
+        o.deviceMask = device.positions;
+        o.deviceRate = device.deviceRate;
+        o.bufferFrames = device.bufferFrames;
+        BuildMatrix(o);
+        if (muted)
+            Log("Audio: host output muted (CB_AUDIO_MUTE=1)");
         g_active = true;
         Log("Audio: host output {}", DescribeHostOutput());
         return true;

@@ -3720,7 +3720,7 @@
             "col": 9,
             "sym": {
              "kind": "local",
-             "name": "j2x_sw1",
+             "name": "cbj_sw1",
              "owner": "Modern.name",
              "type": {
               "kind": "class",
@@ -3736,7 +3736,7 @@
             "node": "Labeled",
             "line": 23,
             "col": 16,
-            "label": "j2x_sw2",
+            "label": "cbj_sw2",
             "body": {
              "node": "Switch",
              "line": 23,
@@ -3832,7 +3832,7 @@
                      },
                      "sym": {
                       "kind": "local",
-                      "name": "j2x_sw1",
+                      "name": "cbj_sw1",
                       "owner": "Modern.name",
                       "type": {
                        "kind": "class",
@@ -3856,7 +3856,7 @@
                    "node": "Break",
                    "line": 24,
                    "col": 25,
-                   "label": "j2x_sw2"
+                   "label": "cbj_sw2"
                   }
                  ]
                 }
@@ -3925,7 +3925,7 @@
                      },
                      "sym": {
                       "kind": "local",
-                      "name": "j2x_sw1",
+                      "name": "cbj_sw1",
                       "owner": "Modern.name",
                       "type": {
                        "kind": "class",
@@ -3949,7 +3949,7 @@
                    "node": "Break",
                    "line": 25,
                    "col": 27,
-                   "label": "j2x_sw2"
+                   "label": "cbj_sw2"
                   }
                  ]
                 }
@@ -4022,7 +4022,7 @@
                        },
                        "sym": {
                         "kind": "local",
-                        "name": "j2x_sw1",
+                        "name": "cbj_sw1",
                         "owner": "Modern.name",
                         "type": {
                          "kind": "class",
@@ -4083,7 +4083,7 @@
                      "node": "Break",
                      "line": 26,
                      "col": 42,
-                     "label": "j2x_sw2"
+                     "label": "cbj_sw2"
                     }
                    ]
                   }
@@ -4108,7 +4108,7 @@
              },
              "sym": {
               "kind": "local",
-              "name": "j2x_sw1",
+              "name": "cbj_sw1",
               "owner": "Modern.name",
               "type": {
                "kind": "class",
@@ -4228,7 +4228,7 @@
             "col": 9,
             "sym": {
              "kind": "local",
-             "name": "j2x_it3",
+             "name": "cbj_it3",
              "owner": "Modern.sum",
              "type": {
               "kind": "class",
@@ -4338,7 +4338,7 @@
             },
             "sym": {
              "kind": "local",
-             "name": "j2x_it3",
+             "name": "cbj_it3",
              "owner": "Modern.sum",
              "type": {
               "kind": "class",
@@ -4408,7 +4408,7 @@
                },
                "sym": {
                 "kind": "local",
-                "name": "j2x_it3",
+                "name": "cbj_it3",
                 "owner": "Modern.sum",
                 "type": {
                  "kind": "class",
@@ -4856,7 +4856,7 @@
             "col": 9,
             "sym": {
              "kind": "local",
-             "name": "j2x_sw4",
+             "name": "cbj_sw4",
              "owner": "Modern.words",
              "type": {
               "kind": "class",
@@ -4879,7 +4879,7 @@
               "col": 16,
               "sym": {
                "kind": "local",
-               "name": "j2x_s6",
+               "name": "cbj_s6",
                "owner": "Modern.words",
                "type": {
                 "kind": "class",
@@ -4922,7 +4922,7 @@
               "node": "Labeled",
               "line": 41,
               "col": 16,
-              "label": "j2x_sw5",
+              "label": "cbj_sw5",
               "body": {
                "node": "Block",
                "line": 41,
@@ -4982,7 +4982,7 @@
                      },
                      "sym": {
                       "kind": "local",
-                      "name": "j2x_s6",
+                      "name": "cbj_s6",
                       "owner": "Modern.words",
                       "type": {
                        "kind": "class",
@@ -5034,7 +5034,7 @@
                      },
                      "sym": {
                       "kind": "local",
-                      "name": "j2x_s6",
+                      "name": "cbj_s6",
                       "owner": "Modern.words",
                       "type": {
                        "kind": "class",
@@ -5077,7 +5077,7 @@
                         },
                         "sym": {
                          "kind": "local",
-                         "name": "j2x_sw4",
+                         "name": "cbj_sw4",
                          "owner": "Modern.words",
                          "type": {
                           "kind": "class",
@@ -5101,7 +5101,7 @@
                       "node": "Break",
                       "line": 41,
                       "col": 46,
-                      "label": "j2x_sw5"
+                      "label": "cbj_sw5"
                      }
                     ]
                    }
@@ -5139,7 +5139,7 @@
                         },
                         "sym": {
                          "kind": "local",
-                         "name": "j2x_sw4",
+                         "name": "cbj_sw4",
                          "owner": "Modern.words",
                          "type": {
                           "kind": "class",
@@ -5163,7 +5163,7 @@
                       "node": "Break",
                       "line": 41,
                       "col": 63,
-                      "label": "j2x_sw5"
+                      "label": "cbj_sw5"
                      }
                     ]
                    }
@@ -5189,7 +5189,7 @@
              },
              "sym": {
               "kind": "local",
-              "name": "j2x_sw4",
+              "name": "cbj_sw4",
               "owner": "Modern.words",
               "type": {
                "kind": "class",
@@ -7103,7 +7103,7 @@
             "col": 9,
             "sym": {
              "kind": "local",
-             "name": "j2x_a7",
+             "name": "cbj_a7",
              "owner": "Modern.main",
              "type": {
               "kind": "array",
@@ -7184,7 +7184,7 @@
               "col": 9,
               "sym": {
                "kind": "local",
-               "name": "j2x_i8",
+               "name": "cbj_i8",
                "owner": "Modern.main",
                "type": {
                 "kind": "i32"
@@ -7221,7 +7221,7 @@
               },
               "sym": {
                "kind": "local",
-               "name": "j2x_i8",
+               "name": "cbj_i8",
                "owner": "Modern.main",
                "type": {
                 "kind": "i32"
@@ -7248,7 +7248,7 @@
                },
                "sym": {
                 "kind": "local",
-                "name": "j2x_a7",
+                "name": "cbj_a7",
                 "owner": "Modern.main",
                 "type": {
                  "kind": "array",
@@ -7279,7 +7279,7 @@
                },
                "sym": {
                 "kind": "local",
-                "name": "j2x_i8",
+                "name": "cbj_i8",
                 "owner": "Modern.main",
                 "type": {
                  "kind": "i32"
@@ -7332,7 +7332,7 @@
                  },
                  "sym": {
                   "kind": "local",
-                  "name": "j2x_a7",
+                  "name": "cbj_a7",
                   "owner": "Modern.main",
                   "type": {
                    "kind": "array",
@@ -7352,7 +7352,7 @@
                  },
                  "sym": {
                   "kind": "local",
-                  "name": "j2x_i8",
+                  "name": "cbj_i8",
                   "owner": "Modern.main",
                   "type": {
                    "kind": "i32"

@@ -122,6 +122,14 @@ void AddToExportList(Link& link,  entry_export *exp )
     size_t              len;
     size_t              currlen;
 
+    // An object's export (EXPDEF, from __export) of a symbol the directives already export by ordinal is that export, as
+    // Microsoft's LINK takes it: Windows 1.01 GDI's SETBITMAPDIMENSION is @163 by the directive and `_SETBITMAPDIMENSION`
+    // by its __export, and two entries for one function took ordinals the original leaves empty.
+    if( exp->ordinal == 0 && exp->sym != nullptr && (exp->sym->info & SYM_EXPORTED) && exp->sym->e.export_ != nullptr
+        && static_cast<entry_export *>( exp->sym->e.export_ )->ordinal != 0 ) {
+        FreeAnExport(link,  exp );
+        return;
+    }
     place = nullptr;
     len = strlen( exp->name.u.ptr );
     for( owner = &link.FmtData.u.os2fam.exports; (curr = *owner) != nullptr; owner = &curr->next ) {

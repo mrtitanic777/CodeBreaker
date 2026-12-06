@@ -7,6 +7,7 @@
 #include <format>
 #include <set>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
@@ -145,10 +146,10 @@ std::optional<stdfs::path> re_find(const char* env_name, const char* stem) {
     const char* home_var = "HOME";
 #endif
     if (env_name != nullptr) {
-        if (const auto env = fs::get_env(env_name); env && re_is_file(fs::from_text(*env))) return fs::from_text(*env);
+        if (const auto env = env::get(env_name); env && re_is_file(fs::from_text(*env))) return fs::from_text(*env);
     }
     if (const auto found = tools::on_path(stem)) return found;
-    if (const auto home = fs::get_env(home_var)) {
+    if (const auto home = env::get(home_var)) {
         const stdfs::path cargo = fs::from_text(*home) / ".cargo" / "bin" / exe;
         if (re_is_file(cargo)) return cargo;
     }
@@ -166,7 +167,7 @@ Built build(const Package& package, const stdfs::path& out, const BuildOptions& 
     fs::make_dirs(out / "runtime");
     fs::write_text(src, package.text);
     if (!package.runtime_file.empty()) fs::write_text(out / "runtime" / package.runtime_file, fs::read_text(package.runtime_dir / package.runtime_file));
-    const auto keep = fs::get_env("CB_RUST_KEEP");
+    const auto keep = env::get("CB_RUST_KEEP");
     if (keep) {
         fs::make_dirs(fs::from_text(*keep));
         fs::write_text(fs::from_text(*keep) / "program.rs", package.text);

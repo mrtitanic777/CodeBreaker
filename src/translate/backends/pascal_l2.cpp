@@ -12,6 +12,7 @@
 #include <map>
 #include <set>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "core/tools.hpp"
@@ -1484,7 +1485,7 @@ std::optional<std::filesystem::path> find_fpc() {
         std::error_code ec;
         return stdfs::is_regular_file(p, ec);
     };
-    if (const auto env = fs::get_env("CB_FPC"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
+    if (const auto env = env::get("CB_FPC"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
     if (const auto found = tools::on_path("fpc")) return found;
     // the project's own toolchains folder (toolchains/fpc/bin/<target>/fpc.exe), found from the working folder upwards
     {

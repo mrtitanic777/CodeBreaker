@@ -42,12 +42,12 @@ void Names::main(ref<Array<ref<String>>> args) {
 	ref<Supplier> sr = jrt::fn<Supplier>([=]() -> ref<Object> { return jrt::box(register_ + self + a_b); });
 	ref<IntUnaryOperator> twice = jrt::fn<IntUnaryOperator>([=](int32_t x) -> int32_t { return x + register_; });
 	ref<String> s = jrt::lit(u"\x00e9\xd83d\xde00x\t1");
-	ref<Integer> j2xo1{};
-	int32_t j2xo2{};
-	int32_t j2xo3{};
-	int32_t j2xo4{};
-	int32_t j2xo5{};
-	jrt::nn(jrt::System::out_())->println((j2xo1 = jrt::cast<Integer>(jrt::nn(sr)->get()), j2xo2 = jrt::nn(twice)->applyAsInt(1), j2xo3 = Names::sizeof_(4), j2xo4 = jrt::nn(s)->length(), j2xo5 = (int32_t)(jrt::nn(s)->charAt(1)), jrt::concat(j2xo1, jrt::lit(u" "), j2xo2, jrt::lit(u" "), j2xo3, jrt::lit(u" "), j2xo4, jrt::lit(u" "), j2xo5)));
+	ref<Integer> cbj_o1{};
+	int32_t cbj_o2{};
+	int32_t cbj_o3{};
+	int32_t cbj_o4{};
+	int32_t cbj_o5{};
+	jrt::nn(jrt::System::out_())->println((cbj_o1 = jrt::cast<Integer>(jrt::nn(sr)->get()), cbj_o2 = jrt::nn(twice)->applyAsInt(1), cbj_o3 = Names::sizeof_(4), cbj_o4 = jrt::nn(s)->length(), cbj_o5 = (int32_t)(jrt::nn(s)->charAt(1)), jrt::concat(cbj_o1, jrt::lit(u" "), cbj_o2, jrt::lit(u" "), cbj_o3, jrt::lit(u" "), cbj_o4, jrt::lit(u" "), cbj_o5)));
 }
 
 // ==== main.cpp ====

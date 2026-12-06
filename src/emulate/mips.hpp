@@ -1,30 +1,21 @@
-// emulate/mips.hpp -- the PlayStation's R3000A, to run functions on (small, deterministic, and it logs what a function does to the
-// machine's devices and to the BIOS).
+// emulate/mips.hpp -- the PlayStation's machine: the bus (2 MB of RAM, the scratchpad, devices; it logs what a function does to the devices and to the BIOS), the run's
+// options and result, the faults, and the run record. The processor is the p-code core's (emulate/cpu/pcode_cpu.hpp: pcode_cpu::run, on the R3000A description).
 //
 //     mips::Bus bus(ram_image);                          // 2 MB RAM, scratchpad, devices; map(lo, hi, read, write) hands ranges to callbacks
-//     mips::Cpu cpu(bus);
-//     cpu.step();                                        // one instruction
-//     mips::RunResult r = mips::run(bus, entry, {.a = {1, 2, 3, 4}});   // call a function as JAL would: run to its return
+//     mips::RunResult r = pcode_cpu::run(bus, entry, {.a = {1, 2, 3, 4}});   // call a function as JAL would: run to its return
 //     cb::emulate::Run record = mips::record(r);         // the one run record the judge compares
 //
-// Every instruction decompile/mips decodes. The GTE's registers move (MFC2 CFC2 MTC2 CTC2 LWC2 SWC2) and its commands that need no
-// division run (NCLIP AVSZ3 AVSZ4 SQR OP GPF GPL MVMVA, with the MAC and IR saturation and FLAG bits); RTPS RTPT and the colour commands
-// (NCS NCT NCDS NCDT NCCS NCCT CC CDP DCPL DPCS DPCT INTPL) end the run with "not run" until they are written. It runs as the R3000A does:
-//
-//   * a branch or jump takes effect after the instruction behind it (the delay slot); JAL/JALR/BLTZAL/BGEZAL link to the instruction
-//     after the delay slot;
-//   * a load's value is not there for the next instruction (the load delay slot); a register the delay slot writes keeps what it
-//     wrote; LWL/LWR merge with a load that is still in flight;
-//   * ADD ADDI SUB trap on overflow (the run ends with the reason); DIV and DIVU by zero give what the hardware does (LO = -1 or 1
-//     for DIV, all ones for DIVU, HI the dividend);
-//   * a load or store that is not aligned, or an address no device answers, ends the run with the reason.
+// The run is the R3000A's: a branch or jump takes effect after the instruction behind it (the delay slot), JAL/JALR/BLTZAL/BGEZAL link to the instruction after the delay
+// slot; a load's value is not there for the next instruction (the load delay slot); ADD ADDI SUB trap on overflow (the run ends with the reason); DIV and DIVU by zero give
+// what the hardware does (LO = -1 or 1 for DIV, all ones for DIVU, HI the dividend); a load or store that is not aligned, or an address no device answers, ends the run with
+// the reason. The GTE's registers move and its commands run (pcode_ops_mips.hpp).
 //
 // Addresses: the 2 MB of RAM is seen four times in the first 8 MB, and at $00000000 (KUSEG), $80000000 (KSEG0) and $A0000000 (KSEG1);
 // the scratchpad is 1 KB at $1F800000; devices are at $1F801000-$1F802FFF; the BIOS ROM at $1FC00000 reads zeros unless an image is given.
 // Every access to a device range is logged. A call into the BIOS (a jump to $A0, $B0 or $C0 with the function number in $t1) is
 // logged with its arguments and returns 0, and `syscall` with $a0 of 1 or 2 (EnterCriticalSection, ExitCriticalSection) returns;
 // the BIOS's own code is not run -- what a function asks of it is the effect the judge compares.
-// A Bus, a Cpu and a run belong to one thread.
+// A Bus and a run belong to one thread.
 #pragma once
 
 #include <array>
@@ -48,7 +39,7 @@ inline constexpr std::size_t kScratchSize = 0x400;
 inline constexpr std::uint32_t kScratchBase = 0x1F800000;
 inline constexpr std::uint32_t kDeviceLow = 0x1F801000;
 inline constexpr std::uint32_t kDeviceHigh = 0x1F802FFF;
-// The return address run() gives: reaching it ends the run (a word of KSEG1 no program has code at).
+// The return address a run gives: reaching it ends the run (a word of KSEG1 no program has code at).
 inline constexpr std::uint32_t kReturnAddress = 0xBFC0FF00;
 
 // One access to a device range: a read or a write of 1, 2 or 4 bytes at a physical address.
@@ -117,7 +108,7 @@ private:
 struct Fault {
     enum class Kind : std::uint8_t {
         NoInstruction,   // the bytes at pc are not an instruction
-        NotRun,          // an instruction this interpreter does not run (`mnemonic`)
+        NotRun,          // an instruction the core does not run (`mnemonic`)
         AddressError,    // a load or store that is not aligned, or an instruction fetch that is not
         BusError,        // an address nothing answers
         Overflow,        // ADD, ADDI or SUB overflowed
@@ -134,45 +125,7 @@ struct Fault {
     std::string text() const;
 };
 
-class Cpu {
-public:
-    explicit Cpu(Bus& bus);
-
-    std::array<std::uint32_t, 32> r{};        // $0-$31 ($0 stays zero)
-    std::uint32_t pc = 0;                      // the instruction about to run
-    std::uint32_t next_pc = 4;                 // the one after it (what a branch in the delay slot's place changes)
-    std::uint32_t hi = 0, lo = 0;
-    std::array<std::uint32_t, 32> cop0{};      // the system control coprocessor's registers
-    std::array<std::uint32_t, 32> gte_data{};  // the GTE's data registers
-    std::array<std::uint32_t, 32> gte_control{};
-    std::uint64_t steps = 0;                   // instructions executed
-
-    // Start at `address`: pc there, the instruction after it next (no branch pending).
-    void jump_to(std::uint32_t address);
-
-    // Execute the instruction at pc. nullopt: it ran. A Fault: it did not finish (the step is not counted; for a Break or Syscall pc is
-    // already past it).
-    std::optional<Fault> step();
-
-    Bus& bus() { return *bus_; }
-
-private:
-    struct Load {
-        std::uint8_t reg = 0;
-        std::uint32_t value = 0;
-    };
-    std::optional<Fault> execute(const decompile::mips::Insn& insn, std::uint32_t at);
-    std::optional<Fault> load(const decompile::mips::Insn& insn, std::uint32_t at, std::uint32_t address);
-    std::optional<Fault> store(const decompile::mips::Insn& insn, std::uint32_t at, std::uint32_t address);
-    void set(unsigned reg, std::uint32_t value);
-    void queue_load(unsigned reg, std::uint32_t value);
-
-    Bus* bus_;
-    std::optional<Load> pending_;   // the load whose value arrives after the next instruction
-    std::optional<Load> issued_;    // the load this instruction made
-};
-
-// What run() starts from: $a0-$a3 and $s0-$s7 (the arguments and the callee-saved registers, absent: zero), $sp, $gp and the other
+// What a run starts from: $a0-$a3 and $s0-$s7 (the arguments and the callee-saved registers, absent: zero), $sp, $gp and the other
 // registers as zero.
 struct RunOptions {
     std::uint64_t max_steps = kMaxSteps;
@@ -197,23 +150,8 @@ struct RunResult {
     std::string exit() const;                     // "return" | "stopped: <why>" | "limit"
 };
 
-// Call the function at `entry` as JAL would ($ra = kReturnAddress) and run it until it returns, stops, or takes `max_steps`
-// instructions. What the function wrote is in the bus's memory.
-RunResult run(Bus& bus, std::uint32_t entry, const RunOptions& options = {});
-
 // The run as the one run record: the registers as results ($v0 $v1 $s0-$s7 $gp $sp $fp $ra HI LO), the bus's accesses as io, the BIOS
 // calls as calls, little-endian, truncated when it hit the step limit; the RunResult is the record's `raw`.
 cb::emulate::Run record(const RunResult& result);
-
-// run + record: the platform's runner.
-cb::emulate::Run recorded(Bus& bus, std::uint32_t entry, const RunOptions& options = {});
-
-// The GTE as a coprocessor on its own, for the p-code adapter (engine/pcode_cpu_mips.cpp): `cpu`'s gte_data and gte_control are its register file. A data register
-// read or write is what MFC2/MTC2/LWC2/SWC2 do (the special registers: SXYP, IRGB, ORGB, LZCS ...), a control read or write what CFC2/CTC2 do, and a command is
-// run by name when the core has code for it (NCLIP AVSZ3 AVSZ4 SQR OP GPF GPL MVMVA); false: it has not.
-std::uint32_t gte_register(const Cpu& cpu, unsigned n);
-void gte_set_register(Cpu& cpu, unsigned n, std::uint32_t value);
-std::uint32_t gte_control_register(const Cpu& cpu, unsigned n);
-bool gte_run_command(Cpu& cpu, std::uint32_t command, std::string_view name);
 
 }  // namespace cb::emulate::mips

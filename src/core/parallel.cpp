@@ -3,6 +3,7 @@
 
 #include <algorithm>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/sys.hpp"
 #include "core/text.hpp"
@@ -14,21 +15,13 @@ int cpu_count() {
     return n == 0 ? 4 : static_cast<int>(n);
 }
 
-namespace {
-bool truthy(const std::string& v) {
-    const std::string s = text::lower(text::trim(v));
-    return !(s.empty() || s == "0" || s == "false" || s == "no" || s == "off" || s == "none");
-}
-}  // namespace
-
 int workers(const WorkerPolicy& policy) {
     int n = policy.workers;
-    if (auto v = fs::get_env("CB_JOBS")) {
+    if (auto v = env::get("CB_JOBS")) {
         if (auto parsed = text::parse_int<int>(text::trim(*v))) n = *parsed;
     }
     if (n <= 0) n = std::max(1, cpu_count() - 2);   // (two left for the machine's owner and the process handing out work)
-    bool low = policy.low_load;
-    if (auto v = fs::get_env("CB_LOW_LOAD")) low = truthy(*v);
+    const bool low = env::flag("CB_LOW_LOAD", policy.low_load);
     return low ? std::min(n, kLowLoad) : n;
 }
 

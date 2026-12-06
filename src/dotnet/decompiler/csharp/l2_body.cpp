@@ -8,6 +8,7 @@
 #include <utility>
 #include <variant>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "dotnet/decompiler/il/instructions.hpp"
 #include "dotnet/cil/cil_names.hpp"
@@ -20,7 +21,7 @@
 
 namespace cb::dotnet::decompiler::csharp {
 
-L2Lane::L2Lane() : check_(fs::get_env("CB_DN_L2_CHECK").has_value()) {}
+L2Lane::L2Lane() : check_(env::flag("CB_DN_L2_CHECK")) {}
 L2Lane::~L2Lane() = default;
 
 void L2Lane::keep(std::unique_ptr<L2Body> body) {

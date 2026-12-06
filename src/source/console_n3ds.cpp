@@ -34,7 +34,7 @@
 #include "source/isa.hpp"
 #include "source/dialect.hpp"
 #include "source/risc_source.hpp"
-#include "verify/stage_timer.hpp"
+#include "base/stage_timer.hpp"
 
 namespace cb::source::console_writer::n3ds_code {
 
@@ -183,7 +183,7 @@ iw::Written write(const Description& description, const Loaded& loaded, const Va
     const std::string stem = std::get<std::string>(values.at("stem"));
     const ByteView file = program.file;
     const N3dsFlow flow(file, program);
-    std::optional<verify::StageTimer> stage;   // (CB_PROFILE: where the writer's time goes)
+    std::optional<base::StageTimer> stage;   // (CB_PROFILE: where the writer's time goes)
     stage.emplace("n3ds.entries");
 
     // where flow starts: the entry, the symbols, and (a 3DSX) the code the relocation table says is pointed at

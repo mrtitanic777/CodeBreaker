@@ -1,6 +1,6 @@
 // java/parse.hpp -- Java source text -> IR (java/ir.hpp).
 //
-// This is the front-end. It extracts STRUCTURE only -- it does not translate anything. Decompiled-Minecraft Java is a
+// This is the front-end. It extracts STRUCTURE only -- it does not translate anything. Decompiled Java is a
 // constrained, well-formatted subset (tab-indented, obfuscated `var1` locals, one declarator per line), so a
 // brace/paren-aware scan is enough; no full Java grammar is required.
 //
@@ -21,7 +21,7 @@
 
 namespace cb::java::parse {
 
-// `int[][]` / `List<ItemStack>` / `net.minecraft.Block` -> a JType (a package qualifier is dropped: emit uses simple
+// `int[][]` / `List<ItemStack>` / `net.example.Block` -> a JType (a package qualifier is dropped: emit uses simple
 // names; varargs are not handled here, see the parameter list of a method).
 ir::JType parse_type(std::string_view text);
 

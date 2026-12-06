@@ -14,16 +14,16 @@ namespace {
 // render(). It also fixes the original per-frame HitResult leak.
 constexpr std::string_view kRaycastPickBody =
 R"cpp(
-	// [J2X-BUGFIX raycast-pick] GL selection-mode picking has no Direct3D equivalent; replaced at the
+	// [CBJ-BUGFIX raycast-pick] GL selection-mode picking has no Direct3D equivalent; replaced at the
 	// converter level with a screen-center raycast that ray-marches the voxel grid from the interpolated
 	// eye along the view vector. Emits the same HitResult(x,y,z,0,face); the face convention matches the
 	// place/destroy offsets in the game's render(). Also fixes the original per-frame HitResult leak.
 	delete this->hitResult;
 	this->hitResult = NULL;
 	if (this->player == NULL || this->level == NULL) { return; }
-	const float j2xD2R = 3.14159265358979f / 180.0f;
-	float yawRad   = this->player->yRot * j2xD2R;
-	float pitchRad = this->player->xRot * j2xD2R;
+	const float cbjD2R = 3.14159265358979f / 180.0f;
+	float yawRad   = this->player->yRot * cbjD2R;
+	float pitchRad = this->player->xRot * cbjD2R;
 	// Camera-forward vector (world space) for the RubyDung view matrix Rx(xRot)*Ry(yRot):
 	//   forward = ( sin(yaw)cos(pitch), -sin(pitch), -cos(yaw)cos(pitch) ).
 	// xRot is POSITIVE looking DOWN (Entity::turn does xRot -= yo), hence dirY = -sin(pitch); the
@@ -41,7 +41,7 @@ R"cpp(
 		int by = (int)floorf(py + dirY * dist);
 		int bz = (int)floorf(pz + dirZ * dist);
 		if (this->level->isSolidTile(bx, by, bz)) {
-			// J2X-REVIEW[side-effect-in-branch]: confirmed intentional -- the raycast records exactly one
+			// CBJ-REVIEW[side-effect-in-branch]: confirmed intentional -- the raycast records exactly one
 			// HitResult under the solid-tile guard, then returns; the side effect must stay guarded here.
 			int face = 1;
 			if (hadLast) {
@@ -62,7 +62,7 @@ R"cpp(
 
 constexpr std::string_view kEmptyPickHelper =
 R"cpp(
-	// [J2X-BUGFIX raycast-pick] GL-selection helper removed -- pick() now raycasts the voxel grid
+	// [CBJ-BUGFIX raycast-pick] GL-selection helper removed -- pick() now raycasts the voxel grid
 	// directly, so this name-stack / pick-matrix code is dead (no GL selection semantics remain).
 )cpp";
 

@@ -15,6 +15,7 @@
 #include "core/capstone_api.hpp"
 #include "core/crypto.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "emulate/unicorn_uc.hpp"
@@ -1380,7 +1381,7 @@ Trace16 Runner::probe(const std::filesystem::path& path, const ProbeOptions& opt
     // The structures a Windows call fills through a far pointer (the model's `fill`), written the same way on every run: byte i is 0x40 + i * 5 mod 0x3B,
     // never zero, so a read of what was not filled shows. Only with CB_FILL=1 (under test).
     const auto fill_structures = [&](const ImportHit& hit, Uc& machine) {
-        if (!impl_->env.models || !fs::get_env("CB_FILL").has_value()) return;
+        if (!impl_->env.models || !env::flag("CB_FILL")) return;
         const std::optional<StubModel> model = impl_->env.models(hit.api);
         if (!model) return;
         for (const FillArgument& f : model->fills) {

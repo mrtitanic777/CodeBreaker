@@ -58,7 +58,7 @@ const Regex& key_site() {
     return re;
 }
 
-constexpr std::string_view kMarker = "J2X-KEYBIND[";
+constexpr std::string_view kMarker = "CBJ-KEYBIND[";
 
 std::string label_of(const std::vector<std::string>& keys) {
     std::vector<std::string> parts;
@@ -104,7 +104,7 @@ Result mark(const stdfs::path& src_dir, bool dry_run) {
                 continue;
             }
             if (!dry_run) {
-                lines[i] = std::string(text::rtrim(lines[i])) + "   // J2X-KEYBIND[" + label +
+                lines[i] = std::string(text::rtrim(lines[i])) + "   // CBJ-KEYBIND[" + label +
                            " | keyboard is DEAD on console -- ROUTE TO: controller button OR menu toggle]";
                 changed = true;
             }
@@ -122,7 +122,7 @@ std::string render_index(const Result& result) {
         "# KEYBIND_INDEX.md -- every hardcoded keyboard action (route to controller OR menu)",
         "",
         "Minecraft binds these actions to physical keys. The console has NO keyboard, so each site is DEAD until "
-        "re-routed. Every site carries a greppable `// J2X-KEYBIND[...]` marker (`grep -rn \"J2X-KEYBIND\" .`). "
+        "re-routed. Every site carries a greppable `// CBJ-KEYBIND[...]` marker (`grep -rn \"CBJ-KEYBIND\" .`). "
         "Decide, per key, whether it becomes a **controller button** or a **menu toggle** (a GameSettings option, "
         "like Show FPS -> the debug panel), then wire it and clear the marker.",
         "",

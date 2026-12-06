@@ -10,6 +10,9 @@
 #include "core/error.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
+#if defined(_WIN32)
+#include "x86cc_identity.hpp"
+#endif
 
 #ifdef _WIN32
 extern "C" {
@@ -64,6 +67,8 @@ const Compiler& compiler(Target t) {
 
 bool available() { return true; }
 
+std::string_view identity() { return CB_X86CC_IDENTITY; }
+
 Run compile(Target target, const std::vector<std::string>& args, const stdfs::path& folder,
             const std::map<std::string, std::string>& environment, BodySource* bodies) {
     const Compiler& c = compiler(target);
@@ -88,6 +93,8 @@ void install() {
 #else
 
 bool available() { return false; }
+
+std::string_view identity() { return {}; }
 
 void install() {}
 

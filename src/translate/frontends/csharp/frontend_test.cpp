@@ -13,6 +13,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
@@ -58,7 +59,7 @@ struct CsfWork {
     }
     ~CsfWork() {
         std::error_code ec;
-        if (cb::fs::get_env("CB_CSF_KEEP")) return;
+        if (cb::env::flag("CB_CSF_KEEP")) return;
         stdfs::remove_all(path, ec);
     }
 };
@@ -245,8 +246,8 @@ CB_TEST("translate.csharp.pairs.a_refused_construct_is_a_refused_verdict", [] {
 CB_TEST("translate.csharp.pairs.java_programs_round_trip_to_equivalent", [] {
     const dn::Sdk* sdk = csf_installed();
     const stdfs::path jdk = "C:/Program Files/Java/jdk-21/bin";
-    const std::string javac = cb::fs::get_env("CB_JAVAC").value_or((jdk / "javac.exe").string());
-    const std::string java = cb::fs::get_env("CB_JAVA").value_or((jdk / "java.exe").string());
+    const std::string javac = cb::env::get("CB_JAVAC").value_or((jdk / "javac.exe").string());
+    const std::string java = cb::env::get("CB_JAVA").value_or((jdk / "java.exe").string());
     std::error_code ec;
     if (!stdfs::is_regular_file(javac, ec) || !stdfs::is_regular_file(java, ec)) throw cb::testing::Skipped("needs a JDK (java and javac)");
     static const cb::java::apimap::Registry registry = cb::java::apimap::Registry::load(cb::testing::data_path("../config/java/api_maps"));
@@ -279,8 +280,8 @@ CB_TEST("translate.csharp.pairs.java_programs_round_trip_to_equivalent", [] {
 CB_TEST("translate.csharp.pairs.decompiled_java_programs_round_trip_to_equivalent", [] {
     const dn::Sdk* sdk = csf_installed();
     const stdfs::path jdk = "C:/Program Files/Java/jdk-21/bin";
-    const std::string javac = cb::fs::get_env("CB_JAVAC").value_or((jdk / "javac.exe").string());
-    const std::string java = cb::fs::get_env("CB_JAVA").value_or((jdk / "java.exe").string());
+    const std::string javac = cb::env::get("CB_JAVAC").value_or((jdk / "javac.exe").string());
+    const std::string java = cb::env::get("CB_JAVA").value_or((jdk / "java.exe").string());
     std::error_code ec;
     if (!stdfs::is_regular_file(javac, ec) || !stdfs::is_regular_file(java, ec)) throw cb::testing::Skipped("needs a JDK (java and javac)");
     static const cb::java::apimap::Registry registry = cb::java::apimap::Registry::load(cb::testing::data_path("../config/java/api_maps"));
@@ -313,8 +314,8 @@ CB_TEST("translate.csharp.pairs.decompiled_java_programs_round_trip_to_equivalen
 CB_TEST("translate.csharp.pairs.decompiled_kits_round_trip", [] {
     const dn::Sdk* sdk = csf_installed();
     const stdfs::path jdk = "C:/Program Files/Java/jdk-21/bin";
-    const std::string javac = cb::fs::get_env("CB_JAVAC").value_or((jdk / "javac.exe").string());
-    const std::string java = cb::fs::get_env("CB_JAVA").value_or((jdk / "java.exe").string());
+    const std::string javac = cb::env::get("CB_JAVAC").value_or((jdk / "javac.exe").string());
+    const std::string java = cb::env::get("CB_JAVA").value_or((jdk / "java.exe").string());
     std::error_code ec;
     if (!stdfs::is_regular_file(javac, ec) || !stdfs::is_regular_file(java, ec)) throw cb::testing::Skipped("needs a JDK (java and javac)");
     static const cb::java::apimap::Registry registry = cb::java::apimap::Registry::load(cb::testing::data_path("../config/java/api_maps"));
@@ -387,7 +388,7 @@ CB_TEST("translate.csharp.frontend.proof_run", [] {
         const auto t0 = std::chrono::steady_clock::now();
         const cs::Dumped dumped = frontend.dump(files, dir / "native_dump");
         const auto t1 = std::chrono::steady_clock::now();
-        if (const auto repeat = cb::fs::get_env("CB_CS_PROOF_REPEAT")) {   // the same dump again, for timing: the tool, the run, the reading
+        if (const auto repeat = cb::env::get("CB_CS_PROOF_REPEAT")) {   // the same dump again, for timing: the tool, the run, the reading
             for (int i = 0; i < std::stoi(*repeat); ++i) {
                 const auto a = std::chrono::steady_clock::now();
                 (void)frontend.tool();
@@ -409,7 +410,7 @@ CB_TEST("translate.csharp.frontend.proof_run", [] {
             for (const cs::Refusal& r : one.refused)
                 refused.push_back(Json::array({f.name + ":" + std::to_string(r.line), r.kind ? Json(*r.kind) : Json(nullptr), r.why}));
         }
-        if (const auto repeat = cb::fs::get_env("CB_CS_PROOF_REPEAT")) {   // the lowering alone, 20 times over, for timing
+        if (const auto repeat = cb::env::get("CB_CS_PROOF_REPEAT")) {   // the lowering alone, 20 times over, for timing
             const auto a = std::chrono::steady_clock::now();
             for (int i = 0; i < 20; ++i) {
                 cb::Arena again;

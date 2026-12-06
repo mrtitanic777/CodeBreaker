@@ -2,6 +2,7 @@
 // translate/conform_adapters_kotlin.cpp -- the adapters of the programs written as Scala (backends/scala_l2): Java as it is, C# through the rule set csharp (rules/csharp_java).
 // One program of the suite, written, built with scalac where the computer has it (CB_SCALAC or the PATH) and run on the JVM; without scalac it is skipped, and the proof is
 // the golden text (translate.scala_l2).
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/text.hpp"
@@ -47,7 +48,7 @@ Outcome cs_run(Job& job, std::span<ir::Node* const> units) {
     std::string main;
     for (const backends::scala_l2::File& f : files) {
         fs::write_text(folder / "src" / fs::from_text(f.path), f.text);
-        if (const auto keep = fs::get_env("CB_KEEP_SRC")) fs::write_text(fs::from_text(*keep) / "scala" / job.program.id / fs::from_text(f.path), f.text);
+        if (const auto keep = env::get("CB_KEEP_SRC")) fs::write_text(fs::from_text(*keep) / "scala" / job.program.id / fs::from_text(f.path), f.text);
         build.argv.push_back(fs::to_text(folder / "src" / fs::from_text(f.path)));
     }
     build.err = process::Capture::Merge;

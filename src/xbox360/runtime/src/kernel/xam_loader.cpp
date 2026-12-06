@@ -13,6 +13,7 @@
 #include "kernel/users.h"
 #include "settings.h"
 #include "xex.h"
+#include "../../tables/uri.h"
 
 #include "transition/transition.h"
 
@@ -358,16 +359,7 @@ GUEST_IMPORT(XamLaunchURI)
         return;
     }
 
-    const xex::HostImage& xam = kernel::XamImage();
-    auto cString = [&xam](uint32_t address) -> std::string {
-        if (address == 0)
-            return {};
-        const uint8_t* p = xam.At(address, 1);
-        if (p == nullptr)
-            Fatal("XamLaunchURI: XAM string {:08X} lies outside xam.xex", address);
-        return reinterpret_cast<const char*>(p);
-    };
-    auto be32 = [](const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]; };
+    auto cString = [](const char* s) { return s ? std::string(s) : std::string(); };
     auto equalNoCase = [](const std::string& a, const std::string& b) { return _stricmp(a.c_str(), b.c_str()) == 0; };
 
     bool trusted = (flags >> 31) != 0;
@@ -391,14 +383,11 @@ GUEST_IMPORT(XamLaunchURI)
             break;
         }
         bool found = false;
-        for (uint32_t row = 0x81637700;; row += 12)
+        for (const tables::UriTitle& r : tables::kUriTitles)
         {
-            const uint8_t* r = xam.At(row, 12);
-            if (r == nullptr || be32(r) == 0)
-                break;
-            if (!equalNoCase(scheme, cString(be32(r))))
+            if (!equalNoCase(scheme, r.scheme))
                 continue;
-            const uint32_t title = be32(r + 4), kind = be32(r + 8);
+            const uint32_t title = r.title, kind = r.kind;
             if (kind < 3 && !trusted)
                 hr = kHrAccessDenied;
             else if (kind < 3)
@@ -425,22 +414,19 @@ GUEST_IMPORT(XamLaunchURI)
                 }
                 continue;
             }
-        for (uint32_t row = 0x81637748;; row += 16)
+        for (const tables::UriAlias& r : tables::kUriAliases)
         {
-            const uint8_t* r = xam.At(row, 16);
-            if (r == nullptr || be32(r) == 0)
-                break;
-            if (!equalNoCase(scheme, cString(be32(r))))
+            if (!equalNoCase(scheme, r.scheme))
                 continue;
-            if (!trusted && be32(r + 4) == 0)
+            if (!trusted && !r.trusted)
             {
                 hr = kHrAccessDenied;
                 found = true;
                 break;
             }
             trusted = true;
-            std::string onlineFormat = online ? cString(be32(r + 12)) : std::string();
-            const std::string offlineFormat = cString(be32(r + 8));
+            std::string onlineFormat = online ? cString(r.online) : std::string();
+            const std::string offlineFormat = cString(r.offline);
             // PC port: an online page whose module never came from Xbox LIVE opens the offline one (owner: My
             // Games online gave "temporarily unavailable"); without an offline template it stays as on a console.
             if (!onlineFormat.empty() && !offlineFormat.empty() && NeedsMissingModule(onlineFormat))

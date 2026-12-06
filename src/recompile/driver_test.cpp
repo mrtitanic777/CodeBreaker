@@ -11,6 +11,7 @@
 
 #include "base/config.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "recompile/import_names.hpp"
@@ -148,7 +149,7 @@ CB_TEST("recompile.import_names.xenias_tables_name_the_thunks", [] {
 
 CB_TEST("recompile.driver.the_comments_are_codebreakers_disassembler", [] {
     std::filesystem::path dir = config::current().checkout_root() / "src" / "decompile" / "engine" / "languages";
-    if (const std::optional<std::string> env = fs::get_env("CB_LANGUAGES_DIR"); env && !env->empty()) dir = fs::from_text(*env);
+    if (const auto env = env::path("CB_LANGUAGES_DIR")) dir = *env;
     const recompile::pcode_emit::Translator translator(dir / "ppc_64_xenonexact_be.sla");
     const dr::WordDecoder decode = dr::sleigh_words(translator);
     const emt::Word blr = decode(kDriverBase, 0x4E800020);

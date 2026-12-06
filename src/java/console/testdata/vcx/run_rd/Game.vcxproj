@@ -20,7 +20,7 @@
       </TitleID>
     </ImageXex>
   </ItemDefinitionGroup>
-  <ItemDefinitionGroup Label="J2XTitleId">
+  <ItemDefinitionGroup Label="CBJTitleId">
     <ImageXex>
       <TitleID>0x11111111</TitleID>
     </ImageXex>

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <iostream>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
@@ -24,7 +25,7 @@ bool has(const std::string& text, std::string_view part) { return text.find(part
 
 // CB_SH2_KEEP=<folder>: the written source is kept there, to be looked at.
 void keep(const image_writer::Written& r, std::string_view name) {
-    const auto folder = fs::get_env("CB_SH2_KEEP");
+    const auto folder = env::get("CB_SH2_KEEP");
     if (!folder || folder->empty()) return;
     fs::make_dirs(fs::from_text(*folder));
     fs::write_file(fs::from_text(*folder) / (std::string(name) + ".s"), fs::read_file(r.source));

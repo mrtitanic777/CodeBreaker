@@ -5,15 +5,16 @@
 // change. Windows is the first implementation (platform/win32/). Plain C++ only: no system types. Modelled on the Native
 // dashboard's core/platform/platform.h.
 //
-// Moved so far: the program, time, files and volumes, guest memory, faults, threads, random bytes. Still Windows in their own
-// files, to come: the window and the GPU (gpu/: Direct3D 12 stays one
-// backend), sound out (audio/host_output.cpp, XAudio2), controllers (input), the network (xam_net.cpp, xboxkrnl_nic.cpp:
-// Winsock), hashing and ciphers (BCrypt), the system UI's image decoding (WIC), and the debugging tools (kernel/profiler.cpp,
+// Moved so far: the program, time, files and volumes, controllers, sound out, the network, the window with its keyboard and
+// mouse, guest memory, faults, threads, random bytes; hashes and ciphers need no system at all (crypto/crypto.h). Still
+// Windows in their own files: the GPU (gpu/: Direct3D 12 is the Windows backend; a software Xenos renderer is to come),
+// the system UI's host dialogs and image decoding (WIC), and the debugging tools (kernel/profiler.cpp,
 // kernel/watchpoint.cpp: debug registers and thread sampling).
 
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -143,6 +144,181 @@ namespace platform
     // The machine's fixed and removable volumes that have a medium (optical, network and RAM drives are not storage).
     // `skipped` gets a line for each other one.
     std::vector<Volume> Volumes(std::vector<std::string>* skipped = nullptr);
+
+    // ---- controllers ----
+
+    // XINPUT_GAMEPAD: buttons (0x0400 the Guide button, where the system reports it), triggers 0-255, sticks.
+    struct Pad
+    {
+        uint16_t buttons = 0;
+        uint8_t leftTrigger = 0, rightTrigger = 0;
+        int16_t leftX = 0, leftY = 0, rightX = 0, rightY = 0;
+    };
+    // Controller `index` (0-3); false when none is connected there. Cheap to call every frame for every index (an
+    // empty slot is asked again only now and then).
+    bool ReadPad(int index, Pad& pad);
+    // Rumble, 0-65535 per motor (left: the low-frequency one). False when no controller is connected there.
+    bool SetRumble(int index, uint16_t left, uint16_t right);
+
+    // ---- sound ----
+
+    // Speaker positions (the bits of WAVEFORMATEXTENSIBLE's channel mask): a device's channels are its positions in
+    // ascending bit order.
+    namespace speaker
+    {
+        constexpr uint32_t kFrontLeft = 0x1, kFrontRight = 0x2, kFrontCenter = 0x4, kLowFrequency = 0x8;
+        constexpr uint32_t kBackLeft = 0x10, kBackRight = 0x20, kBackCenter = 0x100, kSideLeft = 0x200,
+                           kSideRight = 0x400;
+    }
+
+    // The output device as opened: its channels and their positions, its own mix rate (the stream's rate is converted
+    // to it by the system), the frames it buffers.
+    struct AudioDevice
+    {
+        uint32_t channels = 0, positions = 0, deviceRate = 0, bufferFrames = 0;
+    };
+    // Opens the default output device for a float stream at `rate` in the device's own channel layout, and starts it:
+    // `fill` is called on the platform's own high-priority thread for `frames` frames of interleaved samples (silence
+    // until it writes them) whenever the device needs more; it may be called before StartAudio returns. `mute`: the stream runs with the device's timing, silenced in the system's mixer. False
+    // with `error` set when there is no device.
+    bool StartAudio(uint32_t rate, bool mute, AudioDevice& device, std::function<void(float* out, uint32_t frames)> fill,
+                    std::string& error);
+
+    // ---- the window ----
+    //
+    // One window: the game's picture, its keys and its mouse. It is opened on one thread, whose Pump delivers its
+    // events to the handler; the GPU backend draws into it through NativeHandle (Direct3D 12's swap chain on Windows),
+    // a host without one shows CPU frames with PresentPixels.
+    namespace window
+    {
+        // Key numbers are Windows' virtual-key numbers ('A'-'Z', '0'-'9', and these), which a host with other numbers
+        // translates; left and right Shift and Ctrl are told apart, Alt is kAlt.
+        namespace key
+        {
+            constexpr int kBack = 0x08, kTab = 0x09, kReturn = 0x0D, kAlt = 0x12, kPause = 0x13, kEscape = 0x1B,
+                          kSpace = 0x20, kPageUp = 0x21, kPageDown = 0x22, kHome = 0x24, kLeft = 0x25, kUp = 0x26,
+                          kRight = 0x27, kDown = 0x28, kF1 = 0x70, kF4 = 0x73, kF9 = 0x78, kF11 = 0x7A,
+                          kLeftShift = 0xA0, kRightShift = 0xA1, kLeftControl = 0xA2, kRightControl = 0xA3;
+        }
+
+        enum class EventType
+        {
+            kFocus,       // the window has the keyboard
+            kBlur,        // it lost it
+            kKey,         // key, down, repeat, alt, system
+            kCharacter,   // character: typed text (after the keyboard layout)
+            kMouseButton, // button (0 left, 1 right), down
+            kWheel,       // notches (+ away from the player)
+            kMouseMotion, // dx, dy: raw relative motion (only while the mouse is captured)
+            kResized,     // the client area changed size (not minimized)
+            kPaint,       // the picture must be drawn again
+            kClose,       // the player closes the window
+        };
+        struct Event
+        {
+            EventType type;
+            int key = 0;
+            bool down = false, repeat = false;
+            bool alt = false;    // Alt was held
+            bool system = false; // a key the system sees with Alt (Windows' WM_SYSKEY*): unhandled ones reach it
+            char16_t character = 0;
+            int button = 0;
+            int notches = 0;
+            int32_t dx = 0, dy = 0;
+        };
+        // Returns true when the event was handled (the system does nothing more with it).
+        using Handler = std::function<bool(const Event&)>;
+
+        struct Options
+        {
+            std::string title;
+            uint32_t width = 0, height = 0; // the client area
+            uint64_t parent = 0;            // a host's window to fill as its child (a native handle's number), or 0
+        };
+        // Opens the window (hidden until Show) on the calling thread; false with `error` when it cannot.
+        bool Open(const Options& options, Handler handler, std::string& error);
+        void Show();
+        // The calling (window) thread: delivers the waiting events; Wait sleeps until an event comes, Wake is called
+        // (from any thread), or `timeoutMs` passes (-1: no limit).
+        void Pump();
+        void Wait(int timeoutMs);
+        void Wake();
+        bool Hosted(); // a child of the parent given to Open
+        bool Focused();
+        void ClientSize(uint32_t& width, uint32_t& height);
+        // Borderless full screen on the window's monitor; windowed again restores its size and place.
+        void SetFullscreen(bool fullscreen);
+        bool Fullscreen();
+        // The mouse kept inside the window and hidden, its motion coming as kMouseMotion; released on kBlur.
+        void CaptureMouse(bool capture);
+        bool MouseCaptured();
+        // The window's native handle (an HWND on Windows) for the GPU backend.
+        void* NativeHandle();
+        // A CPU frame (32-bit B8G8R8X8 rows `stride` bytes apart) scaled into the window keeping its aspect ratio,
+        // black around it.
+        void PresentPixels(const uint32_t* pixels, uint32_t width, uint32_t height, uint32_t stride);
+    }
+
+    // ---- the network (IPv4, as the console's) ----
+    //
+    // The console's sockets are sockets of the machine. Addresses and ports are in host byte order (0x7F000001 =
+    // 127.0.0.1). Errors, option levels and option names are Winsock's numbers, which the console's Winsock shares (a
+    // host with other numbers translates): WSAEWOULDBLOCK 10035, SOL_SOCKET 0xFFFF, SO_BROADCAST 0x20 ...
+    namespace net
+    {
+        // The adapter the internet is routed through (its route to a public address; nothing is sent), else the first
+        // that is up and has a gateway: its address, mask, gateways and DNS servers (up to 4, 0 after the last),
+        // whether DHCP set it, its name. False: no connected adapter.
+        struct Adapter
+        {
+            uint32_t address = 0, mask = 0;
+            uint32_t gateways[4] = {}, dnsServers[4] = {};
+            bool dhcp = false, hasDns = false;
+            std::string name;
+        };
+        bool PrimaryAdapter(Adapter& adapter);
+        // A host name's IPv4 addresses (a dotted address is its own); false when it has none.
+        bool Resolve(const std::string& host, std::vector<uint32_t>& addresses);
+
+        using Socket = intptr_t;
+        constexpr Socket kNoSocket = -1;
+        constexpr int kWouldBlock = 10035, kInvalidArgument = 10022, kNotSocket = 10038;
+        constexpr int kSolSocket = 0xFFFF, kIpProtoTcp = 6;
+        // The calling thread's last socket error (Winsock numbering).
+        int LastError();
+
+        Socket OpenTcp();
+        Socket OpenUdp();
+        void Close(Socket s);
+        bool Bind(Socket s, uint32_t address, uint16_t port); // address 0: any; port 0: the system picks
+        bool Connect(Socket s, uint32_t address, uint16_t port);
+        bool Listen(Socket s, int backlog);
+        Socket Accept(Socket s, uint32_t* address, uint16_t* port);
+        bool Shutdown(Socket s, int how); // 0 receives, 1 sends, 2 both
+        // Bytes sent / received (0 received: the peer closed), -1 on an error. `flags` are Winsock's (MSG_PEEK 2 ...).
+        int Send(Socket s, const void* data, size_t size, int flags = 0);
+        int Receive(Socket s, void* data, size_t size, int flags = 0);
+        int SendTo(Socket s, const void* data, size_t size, int flags, uint32_t address, uint16_t port);
+        int ReceiveFrom(Socket s, void* data, size_t size, int flags, uint32_t* address, uint16_t* port);
+        // A whole-number option (BOOLs, sizes, timeouts in ms), and SO_LINGER's pair.
+        bool SetOption(Socket s, int level, int option, uint32_t value);
+        bool GetOption(Socket s, int level, int option, uint32_t& value);
+        bool SetLinger(Socket s, bool on, uint16_t seconds);
+        bool SetBlocking(Socket s, bool blocking);
+        // Bytes waiting to be received (FIONREAD).
+        bool Pending(Socket s, uint32_t& bytes);
+        // The socket's own address (after Bind or Connect) and its peer's.
+        bool LocalAddress(Socket s, uint32_t& address, uint16_t& port);
+        bool PeerAddress(Socket s, uint32_t& address, uint16_t& port);
+        // Waits until a socket of `read` can be read (or the peer closed), one of `write` written, or one of `error` has
+        // failed, or `timeoutUs` passed (-1: no limit); each set is left with its ready sockets. The number ready, -1 on
+        // an error.
+        int Select(std::vector<Socket>* read, std::vector<Socket>* write, std::vector<Socket>* error, int64_t timeoutUs);
+        // Data waiting (or the peer closed) within `timeoutMs` (0: now).
+        bool Readable(Socket s, int timeoutMs);
+        // An ICMP echo to `address` carrying `data`: true when it answered within `timeoutMs` (blocks until then).
+        bool Ping(uint32_t address, const void* data, size_t size, int timeoutMs);
+    }
 
     // ---- guest memory ----
     //

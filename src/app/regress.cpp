@@ -15,6 +15,7 @@
 #include "core/crypto.hpp"
 #include "core/error.hpp"
 #include "core/file_lock.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/log.hpp"
@@ -353,7 +354,7 @@ namespace {
 class ScopedEnv {
 public:
     ScopedEnv(std::string name, const char* value) : name_(std::move(name)) {
-        if (const std::optional<std::string> old = fs::get_env(name_)) old_ = *old;
+        if (const std::optional<std::string> old = env::get(name_)) old_ = *old;
         fs::set_env(name_, std::string_view(value));
     }
     ~ScopedEnv() { fs::set_env(name_, old_ ? std::optional<std::string_view>(*old_) : std::nullopt); }

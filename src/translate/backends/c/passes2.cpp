@@ -638,7 +638,12 @@ struct Locals {
             if (!locs.empty()) region += "\n  ";
         }
         std::set<std::string> names;
-        for (auto& v : locs) names.insert(sym_name(v));
+        for (auto& v : locs) {
+            names.insert(sym_name(v));
+            // (and the far pointer far_locals made of a near one and the segment beside it: `char __far *_pcStack_e`)
+            const auto d = now->decls.find(loc_name(v));
+            if (d != now->decls.end() && d->second.find(" __far *_" + loc_name(v)) != std::string::npos) names.insert("_" + loc_name(v));
+        }
         for (auto& np : nodes)
             if (seen.count(id(np.e)) && x_bare_name(np.e, std::nullopt) && names.count(name_of(np.e))) refs.push_back({np.e, name_of(np.e), "plain"});
         for (auto& np : nodes) {
@@ -790,7 +795,7 @@ std::string resized(const std::string& line, int64_t count) {
     return p.a + "[" + std::to_string(count) + "]" + p.b.substr(p.b.find(']') + 1);
 }
 
-std::string far_record(Locals& lv, std::string region, int64_t place, const std::string& ss, const Nodes& nodes) {
+std::string far_record(Locals& lv, std::string region, int64_t place, const std::string& ss, const Nodes& nodes, const std::string& reg = "ss") {
     struct Word {
         std::string line, name;
         int64_t size;
@@ -815,7 +820,7 @@ std::string far_record(Locals& lv, std::string region, int64_t place, const std:
     }
     std::string rec = "codebreaker_far_" + pyx(place + 2);
     Strs fields;
-    for (auto& w : words) fields.push_back(!w ? std::string("    int2 codebreaker_ss;") : "  " + py::strip(w->line));
+    for (auto& w : words) fields.push_back(!w ? ("    int2 codebreaker_" + reg + ";") : "  " + py::strip(w->line));
     for (auto& w : words)
         if (w) region = py::replace(region, w->line + "\n", "", 1);
     region = "\n  _Packed struct {\n" + py::join("\n", fields) + "\n  } " + rec + ";\n" + (py::startswith(region, "\n") ? region.substr(1) : region);
@@ -831,7 +836,7 @@ std::string far_record(Locals& lv, std::string region, int64_t place, const std:
         if (a.get("node") != "Assign" || py::truthy(a.get("op"))) continue;
         const X t = at(a, "target");
         if (x_bare_name(t, first->name) || (in_whole(t) && t.get("node") == "Name" && name_of(t) == first->name)) {
-            now->after[id(e)].push_back(rec + ".codebreaker_ss = " + ss + ";");
+            now->after[id(e)].push_back(rec + ".codebreaker_" + reg + " = " + ss + ";");
             break;
         }
     }
@@ -840,9 +845,13 @@ std::string far_record(Locals& lv, std::string region, int64_t place, const std:
 
 }  // namespace
 
-void p_stack_segment_stores(Nodes& nodes, const std::set<std::string>&) {
-    static const re::Regex ARR("  +(.+?)\\b(\\w*Stack_([0-9a-f]+)) \\[(\\d+)\\];[ \\t]*"), SSR("\\bunaff_SS\\b");
-    const V& places = now->facts.get("ss_stores");
+// Where the function stores SS (or DS: a far pointer's segment word) into its frame: the store, in C, before the first call given the
+// array (or the far record of the words beside it).
+static void segment_stores(Nodes& nodes, const std::string& reg) {
+    static const re::Regex ARR("  +(.+?)\\b(\\w*Stack_([0-9a-f]+)) \\[(\\d+)\\];[ \\t]*");
+    const std::string REG = reg == "ds" ? "DS" : "SS";
+    const re::Regex& SSR = re::rx("\\bunaff_" + REG + "\\b");
+    const V& places = now->facts.get(reg + "_stores");
     if (!py::truthy(places)) return;
     std::vector<X> locs = live_locals();
     Locals lv(nodes, locs);
@@ -864,7 +873,7 @@ void p_stack_segment_stores(Nodes& nodes, const std::set<std::string>&) {
             if (!have) arrays.push_back({m.group(2), py::int_parse(m.group(3), 16), py::int_parse(m.group(4), 10), py::strip(m.group(1))});
         }
     }
-    std::string ss = SSR.search(lv.text) ? "unaff_SS" : "codebreaker_ss()";
+    std::string ss = SSR.search(lv.text) ? "unaff_" + REG : "codebreaker_" + reg + "()";
     std::set<std::string> made;
     std::set<int64_t> pls;
     for (auto& p : places.seq()) pls.insert(p.as_int());
@@ -877,6 +886,27 @@ void p_stack_segment_stores(Nodes& nodes, const std::set<std::string>&) {
             int64_t atb = a.ao - place;
             std::string store = "(*(int2 *)((uint1 *)" + local_text(a.name) + " + 0x" + pyx(atb) + ")) = " + ss + ";";
             if (lv.text.find(store) != std::string::npos || made.count(store)) break;
+            if (reg == "ds") {
+                // DS is the segment of a far pointer whose offset word is the one below it (Windows 1.01 WRITE: a class's menu and class
+                // names, set again after each clearing of the class): the store goes after each write of that offset.
+                const re::Regex& OFF = re::rx("(?<![\\w.])" + re::escape(a.name) + "(?:\\s*\\+\\s*0x" + pyx(atb - 2) + "\\)|\\[" +
+                                              std::to_string((atb - 2) / std::max<int64_t>(elem, 1)) + "\\]$)");
+                bool after_offset = false;
+                for (auto& np : nodes) {
+                    const X& e = np.e;
+                    if (at(e, "node") != "ExprStmt" || !seen.count(id(e))) continue;
+                    const X x = at(e, "expr");
+                    if (x.get("node") != "Assign" || py::truthy(x.get("op"))) continue;
+                    if (((atb - 2) % elem == 0 || expr(at(x, "target")).find('+') != std::string::npos) && OFF.search(expr(at(x, "target")))) {
+                        now->after[id(e)].push_back(store);
+                        after_offset = true;
+                    }
+                }
+                if (after_offset) {
+                    made.insert(store);
+                    break;
+                }
+            }
             X best;
             for (auto& np : nodes) {
                 const X& e = np.e;
@@ -904,13 +934,18 @@ void p_stack_segment_stores(Nodes& nodes, const std::set<std::string>&) {
             }
             break;
         }
-        if (!hit_arr) region = far_record(lv, region, place, ss, nodes);
+        if (!hit_arr) region = far_record(lv, region, place, ss, nodes, reg);
     }
     if (region != lv.region) now->locals_text = region;
 }
 
+void p_stack_segment_stores(Nodes& nodes, const std::set<std::string>&) {
+    segment_stores(nodes, "ss");
+    segment_stores(nodes, "ds");
+}
+
 void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
-    static const re::Regex LOCAL16("(?m)^  (\\w+?)(\\d)?(\\s*\\*+\\s*|\\s+)(\\w*Stack_([0-9a-f]+))( \\[(\\d+)\\])?;\\s*$");
+    static const re::Regex LOCAL16("(?m)^  (\\w+?)(\\d)?(\\s+__far\\s*\\*+\\s*|\\s*\\*+\\s*|\\s+)(\\w*Stack_([0-9a-f]+))( \\[(\\d+)\\])?;\\s*$");
     std::vector<X> locs = live_locals();
     if (locs.empty()) return;
     Locals lv(nodes, locs);
@@ -943,7 +978,8 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
     for (auto& mm : LOCAL16.finditer(region)) {
         std::string typ = mm.group(1), width = mm.has(2) ? mm.group(2) : "", stars = py::strip(mm.has(3) ? mm.group(3) : ""), name = mm.group(4),
                     off = mm.group(5), count = mm.has(7) ? mm.group(7) : "";
-        int64_t elem = !stars.empty() ? 2 : !width.empty() ? elem_of_width(width, 2) : elem16(typ);
+        // (a far pointer -- `char __far *_pcStack_e`, Windows 1.01 NOTEPAD's -- is four bytes: inside a buffer's bytes it is folded into the buffer too)
+        int64_t elem = stars.find("__far") != std::string::npos ? 4 : !stars.empty() ? 2 : !width.empty() ? elem_of_width(width, 2) : elem16(typ);
         int64_t size = !count.empty() ? py::int_parse(count, 10) * elem : elem;
         dset(name, {py::int_parse(off, 16), size, !count.empty(), mm.group(0), typ + width + (stars.empty() ? "" : " " + stars)});
     }
@@ -964,7 +1000,9 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
             const std::string& other = by_off[atb];
             D* od = dfind(other);
             int64_t osize = od ? od->size : 0;
-            if (!(osize == d.size && std::find(run.begin(), run.end(), other) == run.end() && od && od->typ == d.typ && !lv.addressed(other))) break;
+            // (any type of the same width: Windows 1.01 CALC's first triangle for Polygon is a WORD and five ints -- kept apart, the compiler laid
+            // them out where it liked and Polygon read three points of other things)
+            if (!(osize == d.size && std::find(run.begin(), run.end(), other) == run.end() && od && !od->is_array && !lv.addressed(other))) break;
             run.push_back(other);
             atb -= d.size;
         }
@@ -973,9 +1011,12 @@ void p_buffer_fields(Nodes& nodes, const std::set<std::string>&) {
         std::string t = d.typ.empty() ? "int2" : d.typ;
         replace(d.line, "  " + t + " " + arr + " [" + std::to_string(run.size()) + "];");
         for (size_t k = 0; k < run.size(); k++) {
-            if (k) replace(dfind(run[k])->line, "");
+            const D* rd = dfind(run[k]);
+            const std::string own = rd->typ.empty() ? "int2" : rd->typ;
+            if (k) replace(rd->line, "");
             int kk = (int)k;
-            lv.rename(run[k], [arr, kk]() { return local_text(arr) + "[" + std::to_string(kk) + "]"; });
+            if (own == t) lv.rename(run[k], [arr, kk]() { return local_text(arr) + "[" + std::to_string(kk) + "]"; });
+            else lv.rename(run[k], [arr, kk, own]() { return "(*(" + pops(own + " *") + ")&" + local_text(arr) + "[" + std::to_string(kk) + "])"; });
             dpop(run[k]);
         }
         dset(arr, {d.off, d.size * (int64_t)run.size(), true, "  " + t + " " + arr + " [" + std::to_string(run.size()) + "];", d.typ});

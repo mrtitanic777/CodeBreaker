@@ -79,7 +79,7 @@ Plain::Plain(Gap* g)
 	, tag(0)
 	, flag(0)
 {
-	// J2X-GAP: constructor Plain(Gap* g) was not translated (see the ledger)
+	// CBJ-GAP: constructor Plain(Gap* g) was not translated (see the ledger)
 	throw new UnsupportedOperationException();
 }
 
@@ -106,7 +106,7 @@ Foo* Plain::find(Foo* f, const JavaString& s)
 
 void Plain::gapMethod()
 {
-	// J2X-GAP: method gapMethod was not translated (see the ledger)
+	// CBJ-GAP: method gapMethod was not translated (see the ledger)
 	throw new UnsupportedOperationException();
 }
 
@@ -115,20 +115,20 @@ Plain* Plain::make()
 	// body Plain.make/0
 }
 
-bool Plain::j2xInitStarted = false;
+bool Plain::cbjInitStarted = false;
 
 void Plain::initStatics()
 {
-	if (j2xInitStarted) return;
-	j2xInitStarted = true;
+	if (cbjInitStarted) return;
+	cbjInitStarted = true;
 	Plain::s_shared = INIT(new Foo());
 	Plain::s_computed = INIT(compute(2));
 	Plain::s_made[0] = new Foo();
 	Plain::s_made[1] = null;
 	Plain::s_grid = INIT(new int[][]{{1, 2}, {3}});
-	// J2X-GAP: static field Plain.gapItems was not translated (see the ledger)
+	// CBJ-GAP: static field Plain.gapItems was not translated (see the ledger)
 	throw new UnsupportedOperationException();
-	// J2X-GAP: static field Plain.gapInit was not translated (see the ledger)
+	// CBJ-GAP: static field Plain.gapInit was not translated (see the ledger)
 	throw new UnsupportedOperationException();
 	// static block 0
 }

@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 
 #include "core/arena.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "translate/backends/c/entry.hpp"
@@ -177,7 +178,7 @@ std::pair<int, std::string> Library::call_raw(std::string_view name, std::string
 // to be held to (docs/design/engines.md, item 1).
 void Library::record(std::string_view fn, std::string_view arguments, int status, std::string_view answer) {
     static const std::optional<std::string> folder = [] {
-        const std::optional<std::string> v = fs::get_env("CB_L2_RECORD");
+        const std::optional<std::string> v = env::get("CB_L2_RECORD");
         return v && !v->empty() ? v : std::nullopt;
     }();
     if (!folder) return;

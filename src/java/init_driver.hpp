@@ -4,8 +4,8 @@
 // lazily, on first use. The converter therefore defers every order-sensitive static initialiser into a per-class `initStatics()`
 // (emit/source.hpp) and writes ONE driver that calls them all, in dependency order, at startup:
 //
-//     j2x_init.h / j2x_init.cpp   void j2x_initAll()      every class's initStatics(), a class after every class whose statics it reads
-//     j2x_rtti.h / j2x_rtti.cpp   j2xRegisterRtti() ...   the class-ancestry registry `instanceof` (JObject::is<T>()) reads, and the
+//     cbj_init.h / cbj_init.cpp   void cbj_initAll()      every class's initStatics(), a class after every class whose statics it reads
+//     cbj_rtti.h / cbj_rtti.cpp   cbjRegisterRtti() ...   the class-ancestry registry `instanceof` (JObject::is<T>()) reads, and the
 //                                                         value-equality hooks of classes that define equals() or hashCode()
 #pragma once
 
@@ -27,7 +27,7 @@ using NameSet = std::set<std::string, std::less<>>;
 //     invisible to a text scan, because Material is named in BlockStone's constructor, not in Block's static init). The seed is a
 //     HARD chain: each seeded class runs after the previous one. (FIXED BUG static-init-order-seed: CraftingManager::initStatics() is
 //     only `s_instance = new CraftingManager()`, so a text scan saw no dependency, it floated to the front, ran before Item and Block
-//     and dereferenced null Item statics -- a black screen in j2x_initAll.)
+//     and dereferenced null Item statics -- a black screen in cbj_initAll.)
 //   * the DERIVED dependencies: DIRECT reads -- a class whose static field initialisers, static{} blocks or enum constant arguments
 //     name another initable class's statics. They catch the registries the seed does not list (Achievement, StatList, typed enums
 //     reading Material ...). A class whose initStatics() CONSTRUCTS objects (`new X`) runs X's constructor chain, and those constructors
@@ -37,7 +37,7 @@ using NameSet = std::set<std::string, std::less<>>;
 // Stable and deterministic: among classes that are ready, the seed's order and then the name decide; a cycle is broken the same way.
 std::vector<std::string> compute_static_init_order(std::span<const ir::JClass> classes, const NameSet& callable_init, const std::vector<std::string>& seed);
 
-// Writes j2x_init.h, j2x_init.cpp, j2x_rtti.h and j2x_rtti.cpp into `out_dir`. `init_classes` are the classes whose initStatics() does
+// Writes cbj_init.h, cbj_init.cpp, cbj_rtti.h and cbj_rtti.cpp into `out_dir`. `init_classes` are the classes whose initStatics() does
 // real work. The class-ancestry registry is a separate translation unit that includes every header, so a bad include cannot break the
 // init driver. Every class is pre-registered at boot (FIXED BUG classreg-multithread-race): the registry stays READ-ONLY under the
 // multiplayer network threads, so no reader thread races the main thread on a lazy insertion into it.

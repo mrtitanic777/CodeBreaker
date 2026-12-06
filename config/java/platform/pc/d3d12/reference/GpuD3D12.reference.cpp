@@ -22,7 +22,7 @@
 #include "stdafx.h"
 #include "GpuD3D12.h"
 #include "GpuShaders.h"
-#include "Common.h"     // DbgPrintF / J2X_UNHANDLED
+#include "Common.h"     // DbgPrintF / CBJ_UNHANDLED
 #if defined(__MINGW32__) && !defined(WIDL_EXPLICIT_AGGREGATE_RETURNS)
 #define WIDL_EXPLICIT_AGGREGATE_RETURNS   // (MinGW's headers: GetDesc and the heap-start handles return their structures as Direct3D 12 does)
 #endif
@@ -38,7 +38,7 @@
 #include <vector>
 #include <string.h>
 
-namespace j2xgl {
+namespace cbj_gl {
 namespace gpu {
 
 struct TextureObject {   // (gpu::Texture)
@@ -123,7 +123,7 @@ static void _pageFree(Page* pg, UINT64 at, UINT64 size) {   // back into the fre
 
 template<class T> static void _release(T*& p) { if (p) { p->Release(); p = 0; } }
 
-// J2X_D3D_DEBUG=1 (the Display turned the debug layer on before making the device): the layer's errors and warnings on stderr,
+// CBJ_D3D_DEBUG=1 (the Display turned the debug layer on before making the device): the layer's errors and warnings on stderr,
 // each kind once, as frames are presented.
 static ID3D12InfoQueue* g_info = 0;
 static void _debugMessages() {
@@ -137,7 +137,7 @@ static void _debugMessages() {
 		D3D12_MESSAGE* m = (D3D12_MESSAGE*)&buf[0];
 		if (FAILED(g_info->GetMessage(i, m, &len))) continue;
 		if (m->Severity > D3D12_MESSAGE_SEVERITY_WARNING || !said.insert((int)m->ID).second) continue;
-		DbgPrintF("[J2X] Direct3D 12 debug layer (%s): %s\n", m->Severity <= D3D12_MESSAGE_SEVERITY_ERROR ? "error" : "warning", m->pDescription);
+		DbgPrintF("[CodeBreaker] Direct3D 12 debug layer (%s): %s\n", m->Severity <= D3D12_MESSAGE_SEVERITY_ERROR ? "error" : "warning", m->pDescription);
 	}
 	g_info->ClearStoredMessages();
 }
@@ -326,11 +326,11 @@ static ID3DBlob* _compile(const std::string& src, const char* profile) {
 		HMODULE dll = LoadLibraryA("d3dcompiler_47.dll");
 		if (dll) compile = (pD3DCompile)GetProcAddress(dll, "D3DCompile");
 	}
-	if (!compile) { DbgPrintF("[J2X] Direct3D 12: no shader compiler (d3dcompiler_47.dll)\n"); return 0; }
+	if (!compile) { DbgPrintF("[CodeBreaker] Direct3D 12: no shader compiler (d3dcompiler_47.dll)\n"); return 0; }
 	ID3DBlob* code = 0;
 	ID3DBlob* err = 0;
 	const HRESULT hr = compile(src.c_str(), src.size(), 0, 0, 0, "main", profile, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &err);
-	if (FAILED(hr)) DbgPrintF("[J2X] Direct3D 12 %s compile: %s\n", profile, err ? (const char*)err->GetBufferPointer() : "failed");
+	if (FAILED(hr)) DbgPrintF("[CodeBreaker] Direct3D 12 %s compile: %s\n", profile, err ? (const char*)err->GetBufferPointer() : "failed");
 	if (err) err->Release();
 	return SUCCEEDED(hr) ? code : 0;
 }
@@ -364,7 +364,7 @@ static ID3D12RootSignature* _makeRootSignature() {
 	ID3DBlob* blob = 0;
 	ID3DBlob* err = 0;
 	if (FAILED(D3D12SerializeRootSignature(&d, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &err))) {
-		DbgPrintF("[J2X] Direct3D 12 root signature: %s\n", err ? (const char*)err->GetBufferPointer() : "failed");
+		DbgPrintF("[CodeBreaker] Direct3D 12 root signature: %s\n", err ? (const char*)err->GetBufferPointer() : "failed");
 		_release(err);
 		return 0;
 	}
@@ -480,7 +480,7 @@ static ID3D12PipelineState* _pso(Prim prim, const RenderState& rs) {
 	d.SampleDesc.Count = 1;
 	ID3D12PipelineState* pso = 0;
 	const HRESULT hr = g_dev->CreateGraphicsPipelineState(&d, __uuidof(ID3D12PipelineState), (void**)&pso);
-	if (FAILED(hr)) DbgPrintF("[J2X] Direct3D 12: a pipeline state could not be made (0x%08x)\n", (unsigned)hr);
+	if (FAILED(hr)) DbgPrintF("[CodeBreaker] Direct3D 12: a pipeline state could not be made (0x%08x)\n", (unsigned)hr);
 	s_psos[key] = pso;
 	return pso;
 }
@@ -529,7 +529,7 @@ bool attachD3D12(ID3D12Device* device, ID3D12CommandQueue* queue, IDXGISwapChain
 	g_dev = device; g_queue = queue; g_swap = swapChain;
 	g_dev->AddRef(); g_queue->AddRef(); g_swap->AddRef();
 	if (FAILED(g_dev->QueryInterface(__uuidof(ID3D12InfoQueue), (void**)&g_info))) g_info = 0;   // (there with the debug layer only)
-	if (g_info) DbgPrintF("[J2X] Direct3D 12: the debug layer is on\n");
+	if (g_info) DbgPrintF("[CodeBreaker] Direct3D 12: the debug layer is on\n");
 	g_vsCode = _compile(std::string(kVSHead) + kGlVertexStage + kVSMain, "vs_5_0");
 	g_psCode = _compile(std::string(kPSHead) + kGlFragmentStage + kPSMain, "ps_5_0");
 	g_root = _makeRootSignature();
@@ -557,7 +557,7 @@ bool attachD3D12(ID3D12Device* device, ID3D12CommandQueue* queue, IDXGISwapChain
 	if (FAILED(g_dev->CreateDescriptorHeap(&hd, __uuidof(ID3D12DescriptorHeap), (void**)&g_srvHeap))) ok = false;
 	hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER; hd.NumDescriptors = kSamplers;
 	if (FAILED(g_dev->CreateDescriptorHeap(&hd, __uuidof(ID3D12DescriptorHeap), (void**)&g_sampHeap))) ok = false;
-	if (!ok) { DbgPrintF("[J2X] Direct3D 12: setup FAILED (see above)\n"); return false; }
+	if (!ok) { DbgPrintF("[CodeBreaker] Direct3D 12: setup FAILED (see above)\n"); return false; }
 	g_rtvStep = g_dev->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
 	g_srvStep = g_dev->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 	g_sampStep = g_dev->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
@@ -583,7 +583,7 @@ bool attachD3D12(ID3D12Device* device, ID3D12CommandQueue* queue, IDXGISwapChain
 	D3D12_RANGE none = { 0, 0 };
 	if (FAILED(g_dev->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_GENERIC_READ, 0, __uuidof(ID3D12Resource), (void**)&g_ring)) ||
 	    !g_ring || FAILED(g_ring->Map(0, &none, &cpu))) {
-		DbgPrintF("[J2X] Direct3D 12: the upload ring could not be made\n");
+		DbgPrintF("[CodeBreaker] Direct3D 12: the upload ring could not be made\n");
 		return false;
 	}
 	g_ringCpu = (unsigned char*)cpu;   // (an upload heap stays mapped)
@@ -593,7 +593,7 @@ bool attachD3D12(ID3D12Device* device, ID3D12CommandQueue* queue, IDXGISwapChain
 
 	_makeTargets(w, h);
 	_beginFrame();
-	DbgPrintF("[J2X] Direct3D 12: shaders, root signature and buffers ready\n");
+	DbgPrintF("[CodeBreaker] Direct3D 12: shaders, root signature and buffers ready\n");
 	return g_back[g_frame] && g_depth;
 }
 
@@ -642,7 +642,7 @@ bool resizeD3D12(int w, int h) {
 	g_head = g_tail = 0;
 	_dropTargets();
 	const HRESULT hr = g_swap->ResizeBuffers(kFrames, (UINT)w, (UINT)h, DXGI_FORMAT_UNKNOWN, 0);
-	if (FAILED(hr)) DbgPrintF("[J2X] Direct3D 12: ResizeBuffers failed: 0x%08x\n", (unsigned)hr);
+	if (FAILED(hr)) DbgPrintF("[CodeBreaker] Direct3D 12: ResizeBuffers failed: 0x%08x\n", (unsigned)hr);
 	DXGI_SWAP_CHAIN_DESC sd;
 	if (SUCCEEDED(g_swap->GetDesc(&sd))) { w = (int)sd.BufferDesc.Width; h = (int)sd.BufferDesc.Height; }
 	_makeTargets(w, h);
@@ -758,7 +758,7 @@ static Page* _newPage(UINT64 bytes) {
 	d.SampleDesc.Count = 1; d.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
 	ID3D12Resource* res = 0;
 	if (FAILED(g_dev->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_COMMON, 0, __uuidof(ID3D12Resource), (void**)&res)) || !res) {
-		DbgPrintF("[J2X] Direct3D 12: a %u KB buffer page could not be made\n", (unsigned)(bytes >> 10));
+		DbgPrintF("[CodeBreaker] Direct3D 12: a %u KB buffer page could not be made\n", (unsigned)(bytes >> 10));
 		return 0;
 	}
 	Page* pg = new Page;
@@ -858,7 +858,7 @@ Texture createTexture(int w, int h, int levels) {
 	UINT slot = 0;
 	if (!g_freeSlots.empty()) { slot = g_freeSlots.back(); g_freeSlots.pop_back(); }
 	else if (g_nextSlot < kSrvSlots) slot = g_nextSlot++;
-	else { J2X_UNHANDLED("more textures alive at once than the Direct3D 12 backend's view heap holds", (int)kSrvSlots); return 0; }
+	else { CBJ_UNHANDLED("more textures alive at once than the Direct3D 12 backend's view heap holds", (int)kSrvSlots); return 0; }
 	D3D12_HEAP_PROPERTIES heap;
 	memset(&heap, 0, sizeof(heap));
 	heap.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -869,7 +869,7 @@ Texture createTexture(int w, int h, int levels) {
 	d.SampleDesc.Count = 1;
 	ID3D12Resource* res = 0;
 	if (FAILED(g_dev->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, D3D12_RESOURCE_STATE_COPY_DEST, 0, __uuidof(ID3D12Resource), (void**)&res)) || !res) {
-		DbgPrintF("[J2X] Direct3D 12: a %dx%d texture could not be made\n", w, h);
+		DbgPrintF("[CodeBreaker] Direct3D 12: a %dx%d texture could not be made\n", w, h);
 		g_freeSlots.push_back(slot);
 		return 0;
 	}
@@ -889,7 +889,7 @@ bool writeTexture(Texture t, int level, int x, int y, int w, int h, const unsign
 	const UINT pitch = ((UINT)w * 4 + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1) & ~(UINT)(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1);
 	UINT64 at = 0;
 	if (!_ringAlloc((UINT64)pitch * h, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT, at)) {
-		J2X_UNHANDLED("a texture upload bigger than the Direct3D 12 backend's upload ring", w * h);
+		CBJ_UNHANDLED("a texture upload bigger than the Direct3D 12 backend's upload ring", w * h);
 		return false;
 	}
 	for (int r = 0; r < h; ++r) memcpy(g_ringCpu + at + (size_t)r * pitch, argb + (size_t)r * w, (size_t)w * 4);
@@ -964,4 +964,4 @@ bool readFrame(std::vector<unsigned int>& argb, int& w, int& h) {
 }
 
 }  // namespace gpu
-}  // namespace j2xgl
+}  // namespace cbj_gl

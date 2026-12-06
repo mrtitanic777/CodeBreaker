@@ -4,6 +4,7 @@
 
 #include "core/crypto.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "knowledge/describe.hpp"
@@ -62,7 +63,7 @@ DataFolders DataFolders::under(const std::filesystem::path& checkout) {
 }
 
 DataFolders DataFolders::from_environment() {
-    const std::optional<std::string> root = fs::get_env("CB_CHECKOUT_ROOT");
+    const std::optional<std::string> root = env::get("CB_CHECKOUT_ROOT");
     return under(root && !root->empty() ? fs::from_text(*root) : std::filesystem::current_path());
 }
 

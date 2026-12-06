@@ -9,6 +9,7 @@
 #include "base/cache_codec.hpp"
 #include "core/crypto.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/text.hpp"
@@ -163,13 +164,13 @@ Locations Locations::of_checkout(const stdfs::path& checkout_root) {
                     if (folder.is_string()) l.kits[name] = fs::from_text(folder.get<std::string>());
         }
     }
-    if (const auto tag = fs::get_env("CB_STAGE_TAG")) l.stage_tag = *tag;
+    if (const auto tag = env::get("CB_STAGE_TAG")) l.stage_tag = *tag;
     return l;
 }
 
 stdfs::path Locations::kit(std::string_view name) const {
     stdfs::path path;
-    if (const auto env = fs::get_env("CB_KIT_" + text::upper(name)); env && !env->empty()) {
+    if (const auto env = env::family("CB_KIT_", text::upper(name)); env && !env->empty()) {
         path = fs::from_text(*env);
     } else if (const auto it = kits.find(std::string(name)); it != kits.end()) {
         path = it->second;
@@ -707,8 +708,7 @@ Toolchains::Toolchains(Locations locations, const PassRunner* runner, base::cach
     context_.cache = cache_;
     context_.hooks = &hooks_;
     context_.tags = &tags_;
-    const auto memfs = fs::get_env("CB_MEMFS");
-    context_.memfs = !(memfs && *memfs == "0");
+    context_.memfs = env::flag("CB_MEMFS", true);
 }
 
 void Toolchains::register_hook(std::string name, HookFn fn) { hooks_[std::move(name)] = std::move(fn); }

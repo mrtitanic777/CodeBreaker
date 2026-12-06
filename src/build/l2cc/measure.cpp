@@ -5,6 +5,7 @@
 #include <format>
 
 #include "build/l2cc/l2cc.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/text.hpp"
@@ -113,7 +114,7 @@ Measured measure(x86cc::Target target, const std::string& header, const std::vec
         m.functions[what].push_back(name);
     };
     std::error_code ec;
-    const bool keep = fs::get_env("CB_L2CC_KEEP").value_or("") == "1";
+    const bool keep = env::flag("CB_L2CC_KEEP");
     for (const BuiltFunction& f : functions) {
         if (f.stand_in) {   // (not compiled from its text either)
             ++m.text_fails;

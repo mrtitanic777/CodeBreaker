@@ -1004,13 +1004,41 @@ define pcodeop SYNC;
 
 # 0000 00ss ssst tttt 0000 0000 0001 1010
 :div RS32src, RT32src               is $(AMODE) & REL6=0 & prime=0 & fct=0x1A & RS32src & RT32src & rd=0 & sa=0 {
+@ifdef EXACT
+    # CodeBreaker: what the R3000A and the R4300 do with a zero divisor (the manuals leave the result undefined, a program can see it): LO is 1 for a negative
+    # dividend and -1 for any other, HI the dividend.
+    local n:4 = RS32src;
+    local d:4 = RT32src;
+    if (d == 0) goto <by_zero>;
+    lo = sext(n s/ d);
+    hi = sext(n s% d);
+    goto inst_next;
+    <by_zero>
+    local neg:4 = zext(n s< 0);
+    lo = sext((neg * 2) - 1);
+    hi = sext(n);
+@else
     lo = sext(RS32src s/ RT32src); 
     hi = sext(RS32src s% RT32src); 
+@endif
 }
 # 0000 00ss ssst tttt 0000 0000 0001 1011
 :divu RS32src, RT32src              is $(AMODE) & REL6=0 & prime=0 & fct=0x1B & RS32src & RT32src & rd=0 & sa=0 {
+@ifdef EXACT
+    # (CodeBreaker: a zero divisor gives LO all ones and HI the dividend)
+    local n:4 = RS32src;
+    local d:4 = RT32src;
+    if (d == 0) goto <by_zero>;
+    lo = sext(n / d);
+    hi = sext(n % d);
+    goto inst_next;
+    <by_zero>
+    lo = sext(n | ~n);
+    hi = sext(n);
+@else
     lo = sext(RS32src / RT32src); 
     hi = sext(RS32src % RT32src);   
+@endif
 }
 @ifdef ISA_VARIANT
 # 0111 01aa aaaa aaaa aaaa aaaa aaaa aaaa
@@ -1033,6 +1061,9 @@ define pcodeop SYNC;
 # 1100 00bb bbbt tttt iiii iiii iiii iiii
 :ll RT, OFF_BASE                is $(AMODE) & REL6=0 & prime=0x30 & OFF_BASE & RT {
     RT = sext(*[ram]:4 OFF_BASE);
+@ifdef EXACT
+    LLbit = 1;
+@endif
 }
 
 # 0011 1100 000t tttt iiii iiii iiii iiii
@@ -1262,8 +1293,20 @@ define pcodeop SYNC;
 
 # 1110 00bb bbbt tttt iiii iiii iiii iiii
 :sc RTsrc, OFF_BASE             is $(AMODE) & REL6=0 & prime=0x38 & OFF_BASE & RT & RTsrc {
+@ifdef EXACT
+    # (the store happens only while the link holds; either way the link is gone, and RT says which)
+    local linked:1 = LLbit;
+    LLbit = 0;
+    if (linked == 0) goto <failed>;
     *[ram]:4 OFF_BASE = RTsrc:$(SIZETO4);
     RT = 1;
+    goto inst_next;
+    <failed>
+    RT = 0;
+@else
+    *[ram]:4 OFF_BASE = RTsrc:$(SIZETO4);
+    RT = 1;
+@endif
 }
 
 @if ENDIAN == "big"

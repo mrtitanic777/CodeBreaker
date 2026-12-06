@@ -9,7 +9,7 @@
 #include "stdafx.h"
 #include "GpuD3D11.h"
 #include "GpuShaders.h"
-#include "Common.h"     // DbgPrintF / J2X_UNHANDLED
+#include "Common.h"     // DbgPrintF / CBJ_UNHANDLED
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <map>
@@ -18,7 +18,7 @@
 #include <vector>
 #include <string.h>
 
-namespace j2xgl {
+namespace cbj_gl {
 namespace gpu {
 
 struct TextureObject {   // (gpu::Texture)
@@ -49,7 +49,7 @@ static UINT g_streamAt = 0;
 
 template<class T> static void _release(T*& p) { if (p) { p->Release(); p = 0; } }
 
-// J2X_D3D_DEBUG=1 (the Display made the device with the debug layer): the layer's errors and warnings on stderr, each kind once,
+// CBJ_D3D_DEBUG=1 (the Display made the device with the debug layer): the layer's errors and warnings on stderr, each kind once,
 // as frames are presented.
 static ID3D11InfoQueue* g_info = 0;
 static void _debugMessages() {
@@ -63,7 +63,7 @@ static void _debugMessages() {
 		D3D11_MESSAGE* m = (D3D11_MESSAGE*)&buf[0];
 		if (FAILED(g_info->GetMessage(i, m, &len))) continue;
 		if (m->Severity > D3D11_MESSAGE_SEVERITY_WARNING || !said.insert((int)m->ID).second) continue;
-		DbgPrintF("[J2X] Direct3D 11 debug layer (%s): %s\n", m->Severity <= D3D11_MESSAGE_SEVERITY_ERROR ? "error" : "warning", m->pDescription);
+		DbgPrintF("[CodeBreaker] Direct3D 11 debug layer (%s): %s\n", m->Severity <= D3D11_MESSAGE_SEVERITY_ERROR ? "error" : "warning", m->pDescription);
 	}
 	g_info->ClearStoredMessages();
 }
@@ -109,11 +109,11 @@ static ID3DBlob* _compile(const std::string& src, const char* profile) {
 		if (!dll) dll = LoadLibraryA("d3dcompiler_43.dll");
 		if (dll) compile = (pD3DCompile)GetProcAddress(dll, "D3DCompile");
 	}
-	if (!compile) { DbgPrintF("[J2X] Direct3D 11: no shader compiler (d3dcompiler_47.dll)\n"); return 0; }
+	if (!compile) { DbgPrintF("[CodeBreaker] Direct3D 11: no shader compiler (d3dcompiler_47.dll)\n"); return 0; }
 	ID3DBlob* code = 0;
 	ID3DBlob* err = 0;
 	const HRESULT hr = compile(src.c_str(), src.size(), 0, 0, 0, "main", profile, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &err);
-	if (FAILED(hr)) DbgPrintF("[J2X] Direct3D 11 %s compile: %s\n", profile, err ? (const char*)err->GetBufferPointer() : "failed");
+	if (FAILED(hr)) DbgPrintF("[CodeBreaker] Direct3D 11 %s compile: %s\n", profile, err ? (const char*)err->GetBufferPointer() : "failed");
 	if (err) err->Release();
 	return SUCCEEDED(hr) ? code : 0;
 }
@@ -152,13 +152,13 @@ bool attachD3D11(ID3D11Device* device, ID3D11DeviceContext* context) {
 	_release(vs);
 	_release(ps);
 	if (FAILED(g_dev->QueryInterface(__uuidof(ID3D11InfoQueue), (void**)&g_info))) g_info = 0;   // (there with the debug layer only)
-	if (g_info) DbgPrintF("[J2X] Direct3D 11: the debug layer is on\n");
+	if (g_info) DbgPrintF("[CodeBreaker] Direct3D 11: the debug layer is on\n");
 	g_vsCB = _makeBuffer(kVSConsts * 16, D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0);
 	g_psCB = _makeBuffer(kPSConsts * 16, D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0);
 	g_stream = _makeBuffer(kStreamBytes, D3D11_USAGE_DYNAMIC, D3D11_BIND_VERTEX_BUFFER, D3D11_CPU_ACCESS_WRITE, 0);
 	g_streamAt = kStreamBytes;   // (the first write renames it)
 	const bool ok = g_vs && g_ps && g_layout && g_vsCB && g_psCB && g_stream;
-	DbgPrintF(ok ? "[J2X] Direct3D 11: shaders, layout and buffers ready\n" : "[J2X] Direct3D 11: setup FAILED (see above)\n");
+	DbgPrintF(ok ? "[CodeBreaker] Direct3D 11: shaders, layout and buffers ready\n" : "[CodeBreaker] Direct3D 11: setup FAILED (see above)\n");
 	forgetState();
 	return ok;
 }
@@ -416,7 +416,7 @@ void endUploads() {}
 void clear(bool color, bool depth, bool stencil, float r, float g, float b, float a, float z, const RenderState& rs) {
 	if (!g_ctx || !g_rtv) return;
 	if (rs.scissor && (rs.scX > 0 || rs.scY > 0 || rs.scW < g_w || rs.scH < g_h))
-		J2X_UNHANDLED("glClear inside a scissor box on Direct3D 11 (clears the whole target)", 0);
+		CBJ_UNHANDLED("glClear inside a scissor box on Direct3D 11 (clears the whole target)", 0);
 	if (color) { const float c[4] = { r, g, b, a }; g_ctx->ClearRenderTargetView(g_rtv, c); }
 	if ((depth || stencil) && g_dsv)
 		g_ctx->ClearDepthStencilView(g_dsv, (depth ? D3D11_CLEAR_DEPTH : 0) | (stencil ? D3D11_CLEAR_STENCIL : 0), z, 0);
@@ -437,7 +437,7 @@ Texture createTexture(int w, int h, int levels) {
 	d.Usage = D3D11_USAGE_DEFAULT;
 	d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
 	ID3D11Texture2D* tex = 0;
-	if (FAILED(g_dev->CreateTexture2D(&d, 0, &tex)) || !tex) { DbgPrintF("[J2X] Direct3D 11: a %dx%d texture could not be made\n", w, h); return 0; }
+	if (FAILED(g_dev->CreateTexture2D(&d, 0, &tex)) || !tex) { DbgPrintF("[CodeBreaker] Direct3D 11: a %dx%d texture could not be made\n", w, h); return 0; }
 	ID3D11ShaderResourceView* srv = 0;
 	if (FAILED(g_dev->CreateShaderResourceView(tex, 0, &srv))) { tex->Release(); return 0; }
 	TextureObject* t = new TextureObject;
@@ -498,4 +498,4 @@ bool readFrame(std::vector<unsigned int>& argb, int& w, int& h) {
 }
 
 }  // namespace gpu
-}  // namespace j2xgl
+}  // namespace cbj_gl

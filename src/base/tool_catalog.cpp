@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 
 #include "base/host_tools.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/process.hpp"
@@ -83,7 +84,7 @@ Tool tc_tool(const Json& j) {
 }
 
 std::optional<stdfs::path> tc_env_path(std::string_view name) {
-    const std::optional<std::string> v = fs::get_env(name);
+    const std::optional<std::string> v = env::get(name);
     if (!v || text::trim(*v).empty()) return std::nullopt;
     return fs::from_text(std::string(text::trim(*v, "\" ")));
 }
@@ -98,7 +99,7 @@ std::vector<stdfs::path> tc_program_files() {
 
 std::vector<stdfs::path> tc_path_dirs() {
     std::vector<stdfs::path> out;
-    const std::string path_var = fs::get_env("PATH").value_or("");   // (kept: the pieces are views of it)
+    const std::string path_var = env::get("PATH").value_or("");   // (kept: the pieces are views of it)
     for (std::string_view dir : text::split(path_var, ';')) {
         dir = text::trim(dir, "\" ");
         if (!dir.empty()) out.push_back(fs::from_text(std::string(dir)));
@@ -277,7 +278,7 @@ std::vector<Detected> scan(const std::vector<Tool>& catalog) {
 }
 
 stdfs::path attached_file(const stdfs::path& main_checkout) {
-    if (const auto named = fs::get_env("CB_TOOLS_FILE"); named && !named->empty()) return fs::from_text(*named);
+    if (const auto named = env::path("CB_TOOLS_FILE")) return *named;
     return main_checkout / "config" / "attached_tools.json";
 }
 

@@ -87,7 +87,7 @@ Outcome one(const stdfs::path& case_dir, const stdfs::path& blobs, const stdfs::
     const auto& root = c.root;
     std::error_code ec;
 
-    // a resource the scripts link in that the capture did not keep (captures before core/wlink_capture read `option
+    // a resource the scripts link in that the capture did not keep (captures before build/capture read `option
     // resource`): the case cannot be linked again, which is said, not counted as a difference
     for (const auto& in : c.json.at("inputs")) {
         if (!is_text_input(in.at("as").get<std::string>())) continue;

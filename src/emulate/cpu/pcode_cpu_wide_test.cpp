@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "base/config.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "decompile/engine/core/cpp/opcodes.hh"
@@ -962,7 +963,7 @@ CB_TEST("emulate.pcode_cpu.x87_extended_float_operations_match_the_hosts_long_do
 namespace {
 
 std::filesystem::path languages_dir() {
-    if (const std::optional<std::string> env = fs::get_env("CB_LANGUAGES_DIR"); env && !env->empty()) return fs::from_text(*env);
+    if (const auto env = env::path("CB_LANGUAGES_DIR")) return *env;
     return config::current().checkout_root() / "src" / "decompile" / "engine" / "languages";
 }
 

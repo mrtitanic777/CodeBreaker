@@ -5,7 +5,7 @@
 
 #include <string>
 
-#include "build/a64_asm.hpp"
+#include "source/a64_asm.hpp"
 #include "core/bytes.hpp"
 #include "formats/nro.hpp"
 
@@ -75,7 +75,7 @@ bssptr:
 )";
 }
 
-inline Bytes nro_bytes() { return build::a64_asm::build(nro_source()).data; }
+inline Bytes nro_bytes() { return source::a64_asm::build(nro_source()).data; }
 
 // The same with an asset section: ASET, the icon at 0x38, the control data at 0x40 and the RomFS at 0x48 (8 bytes each).
 inline Bytes nro_with_assets() {

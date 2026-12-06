@@ -15,6 +15,7 @@
 #include <cmath>
 #include <set>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/testing.hpp"
@@ -41,7 +42,7 @@ bool contains(const std::vector<std::string>& v, const std::string& s) {
 std::string link_script(const stdfs::path& dir, const LinkOptions& options, std::string_view device = "VKD") {
     // (a program that rejects any argument: `where @script` is an invalid pattern)
     Tools tools;
-    tools.wlink = fs::from_text(fs::get_env("SystemRoot").value_or("C:/Windows")) / "System32" / "where.exe";
+    tools.wlink = fs::from_text(env::get("SystemRoot").value_or("C:/Windows")) / "System32" / "where.exe";
     const ToolResult r = link(tools, dir / "vkd.obj", device, dir / "out" / "vkd.vxd", options);
     CB_CHECK(!r.file.has_value()); // it made no image
     return fs::read_text(dir / "out" / "vkd.lnk");

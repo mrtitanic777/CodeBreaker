@@ -11,5 +11,5 @@ Packet* Reg_createByReflection(Class* c)
 	return NULL;
 }
 
-void f() { registerEntity(j2xClassOf(typeid(Zombie)), 1); registerEntity(j2xClassOf(typeid(Skeleton)), 2); addMapping(j2xClassOf(typeid(Hidden)), 3); }
+void f() { registerEntity(cbjClassOf(typeid(Zombie)), 1); registerEntity(cbjClassOf(typeid(Skeleton)), 2); addMapping(cbjClassOf(typeid(Hidden)), 3); }
 Packet* g(int id) { return Reg_createByReflection(classes[id]); }

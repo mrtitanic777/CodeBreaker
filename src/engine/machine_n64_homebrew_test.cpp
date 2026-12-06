@@ -7,8 +7,10 @@
 #include <iostream>
 #include <map>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
+#include "emulate/cpu/pcode_cpu.hpp"
 #include "emulate/r4300.hpp"
 #include "engine/machine_n64.hpp"
 #include "formats/n64.hpp"
@@ -18,7 +20,7 @@ namespace {
 
 std::filesystem::path samples() {
     std::filesystem::path root = cb::testing::beside_checkout("homebrew-samples");
-    if (const auto env = fs::get_env("CB_HOMEBREW_SAMPLES"); env && !env->empty()) root = fs::from_text(*env);
+    if (const auto env = env::path("CB_HOMEBREW_SAMPLES")) root = *env;
     return root / "n64";
 }
 
@@ -45,13 +47,13 @@ void judge(const std::filesystem::path& file) {
     emulate::r4300::Bus bus(rom.memory(), rom.data);
     emulate::r4300::RunOptions whole;
     whole.max_steps = 3000000;
-    const emulate::r4300::RunResult entry_run = emulate::r4300::run(bus, rom.load_address(), whole);
+    const emulate::r4300::RunResult entry_run = emulate::pcode_cpu::run(bus, rom.load_address(), whole);
     std::cout << file.filename().string() << " from the entry: " << entry_run.exit() << " after " << entry_run.steps << " steps, " << entry_run.io.size() << " register accesses\n";
     CB_CHECK(entry_run.end != emulate::r4300::End::Stopped || (entry_run.fault->kind != emulate::r4300::Fault::Kind::NoInstruction && entry_run.fault->kind != emulate::r4300::Fault::Kind::NotRun));
     std::cout << file.filename().string() << ": " << w.functions.size() << " functions, " << (w.same ? "identical" : "DIFFERENT") << ", " << same << " of " << runs << " runs the same;";
     for (const auto& [end, count] : ends) std::cout << " " << end << " " << count << ",";
     std::cout << "\n";
-    if (const auto keep = fs::get_env("CB_N64_KEEP"); keep && !keep->empty()) {   // (look at what was written)
+    if (const auto keep = env::get("CB_N64_KEEP"); keep && !keep->empty()) {   // (look at what was written)
         fs::make_dirs(fs::from_text(*keep));
         fs::write_file(fs::from_text(*keep) / (file.filename().string() + ".s"), fs::read_file(w.source));
     }
@@ -64,7 +66,7 @@ void judge(const std::filesystem::path& file) {
 CB_TEST("engine.machine_n64.homebrew", [] {
     const std::filesystem::path root = samples();
     cb::testing::require(root, "the homebrew samples");
-    if (const auto all = fs::get_env("CB_N64_ALL"); all && !all->empty()) {
+    if (const auto all = env::get("CB_N64_ALL"); all && !all->empty()) {
         for (const auto& entry : std::filesystem::recursive_directory_iterator(root))
             if (entry.is_regular_file()) judge(entry.path());
         return;

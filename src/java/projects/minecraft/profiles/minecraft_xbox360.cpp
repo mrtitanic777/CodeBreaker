@@ -120,7 +120,7 @@ const std::vector<java::profiles::FilterRule>& vcxproj_filters() {
     static const std::vector<java::profiles::FilterRule> v = {
     // ---- CodeBreaker runtime & build glue -------------------------------------------------------------
     {R"rx(^(Debug|HeapTrack|ThreadPool|Stack)$)rx", R"rx(Debug)rx"}, // debug apparatus: trace log, heap watchdog, backtrace stack, worker pool
-    {R"rx(^(JavaRT|JavaString|JArray|JList|JObject|JMap|JSet|JCat|Runnable|Iterator|Class|Runtime|j2x_\w*|stdafx|Common|ReflectionFactory)$)rx", R"rx(Runtime)rx"},
+    {R"rx(^(JavaRT|JavaString|JArray|JList|JObject|JMap|JSet|JCat|Runnable|Iterator|Class|Runtime|cbj_\w*|stdafx|Common|ReflectionFactory)$)rx", R"rx(Runtime)rx"},
 
     // ---- Platform layer: hand-written 360 backends + Java-stdlib bridges -----------------------
     {R"rx(^(Kernel|KernelConfig|ControllerConfig|SDKConfig)$)rx", R"rx(Platform\Config)rx"},

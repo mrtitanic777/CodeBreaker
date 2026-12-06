@@ -3,6 +3,7 @@
 
 #include <format>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 
 #ifndef CB_THIRD_PARTY_BIN
@@ -18,7 +19,7 @@ std::vector<std::filesystem::path> DynLib::search_dirs() {
         dirs.push_back(exe);
         dirs.push_back(exe / "third_party" / "bin");
     }
-    if (auto env = fs::get_env("CB_THIRD_PARTY_BIN"); env && !env->empty()) dirs.push_back(fs::from_text(*env));
+    if (auto env = env::get("CB_THIRD_PARTY_BIN"); env && !env->empty()) dirs.push_back(fs::from_text(*env));
     if (std::string_view(CB_THIRD_PARTY_BIN).size() != 0) dirs.push_back(fs::from_text(CB_THIRD_PARTY_BIN));
     return dirs;
 }

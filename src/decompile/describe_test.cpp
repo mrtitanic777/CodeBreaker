@@ -209,6 +209,48 @@ CB_TEST("decompile.describe.a_function_framed_by_windows_1_s_helper_returns_as_t
     const dsc::Return o = dsc::returns(dsc::Code16(Bytes(other.begin(), other.end())), 0);
     CB_CHECK(o.kind && *o.kind == dsc::Distance::Near);
     CB_CHECK_EQ(o.pops, 0);
+    // the near helper (USER's 1:885C): `pop bx / push bp / mov bp, sp / mov dx, cs:[bx] / inc bx / inc bx / ... / call bx / pop cx / mov sp,
+    // bp / pop bp / pop bx / add sp, cx / jmp bx` -- near, the function's `db 4, 1`: two bytes
+    const std::vector<std::uint8_t> near_helper = {0x5B, 0x55, 0x8B, 0xEC, 0x2E, 0x8B, 0x17, 0x43, 0x43, 0xFF, 0xD3, 0x59,
+                                                   0x8B, 0xE5, 0x5D, 0x5B, 0x03, 0xE1, 0xFF, 0xE3};
+    std::vector<std::uint8_t> near_fn = {0xE8, 0x05, 0x00, 0x04, 0x01, 0x90, 0xC3, 0x90};
+    near_fn.insert(near_fn.end(), near_helper.begin(), near_helper.end());
+    const dsc::Return nr = dsc::returns(dsc::Code16(Bytes(near_fn.begin(), near_fn.end())), 0);
+    CB_CHECK(nr.kind && *nr.kind == dsc::Distance::Near);
+    CB_CHECK_EQ(nr.pops, 2);
+    // ... and its frame has no DS: `enter 10h, 0` for four words of locals
+    Bytes framed(near_fn.begin(), near_fn.end());
+    dsc::frame_helper_calls_as_enter(framed);
+    CB_CHECK(Bytes(framed.begin(), framed.begin() + 3) == (Bytes{0xC8, 0x10, 0x00}));
+    // the far helper has the Windows prologue (`mov ax, ds / nop`): a function it frames loads its DS as an export does; the near one not
+    CB_CHECK(dsc::framed_by_windows_prologue(cb::ByteView(bytes.data(), bytes.size()), 0));
+    CB_CHECK(!dsc::framed_by_windows_prologue(cb::ByteView(near_fn.data(), near_fn.size()), 0));
+    CB_CHECK(!dsc::framed_by_windows_prologue(cb::ByteView(bytes.data(), bytes.size()), 8));   // (not a call)
+});
+
+CB_TEST("decompile.describe.an_entry_that_jumps_to_a_helper_call_returns_as_the_helper_does", [] {
+    // Windows 1.01 USER's ClientToScreen: `mov cl, 26h / mov al, 1 / jmp body`, the body `call FARFRAME / db 0, 2 / ... / ret`: far, four bytes
+    const std::vector<std::uint8_t> helper = {0x8C, 0xD8, 0x90, 0x5B, 0x2E, 0x8B, 0x17, 0x43, 0x43, 0x45, 0x55, 0x8B, 0xEC,
+                                              0xFF, 0xD3, 0x59, 0x5D, 0x5B, 0x07, 0x03, 0xE1, 0x06, 0x53, 0xCB};
+    // 0: mov cl, 26h / 2: mov al, 1 / 4: jmp 8 / 6: nop nop / 8: call 10h / db 0, 2 / 0Dh: nop / 0Eh: ret / 0Fh: nop / 10h: the helper
+    std::vector<std::uint8_t> bytes = {0xB1, 0x26, 0xB0, 0x01, 0xEB, 0x02, 0x90, 0x90, 0xE8, 0x05, 0x00, 0x00, 0x02, 0x90, 0xC3, 0x90};
+    bytes.insert(bytes.end(), helper.begin(), helper.end());
+    const dsc::Return r = dsc::returns(dsc::Code16(Bytes(bytes.begin(), bytes.end())), 0);
+    CB_CHECK(r.kind && *r.kind == dsc::Distance::Far);
+    CB_CHECK_EQ(r.pops, 4);
+});
+
+CB_TEST("decompile.describe.a_frame_helper_call_is_read_as_the_frame_it_makes", [] {
+    // call 8 / db 1, 2 (a word of locals, two of arguments) / nop / ret, then the helper: `enter 0Ch, 0 / nop` -- DS, the local, SI, DI, the
+    // argument count and the return into the helper below BP
+    const std::vector<std::uint8_t> helper = {0x8C, 0xD8, 0x90, 0x5B, 0x2E, 0x8B, 0x17, 0x43, 0x43, 0x45, 0x55, 0x8B, 0xEC,
+                                              0xFF, 0xD3, 0x59, 0x5D, 0x5B, 0x07, 0x03, 0xE1, 0x06, 0x53, 0xCB};
+    Bytes code = {0xE8, 0x05, 0x00, 0x01, 0x02, 0x90, 0xC3, 0x90};
+    code.insert(code.end(), helper.begin(), helper.end());
+    CB_CHECK(dsc::frame_helper_calls(code) == std::vector<std::int64_t>{0});
+    dsc::frame_helper_calls_as_enter(code);
+    CB_CHECK(Bytes(code.begin(), code.begin() + 5) == (Bytes{0xC8, 0x0C, 0x00, 0x00, 0x90}));
+    CB_CHECK(dsc::frame_helper_calls(Bytes{0xE8, 0x00, 0x00, 0x90, 0x90, 0xC3}).empty());   // a call to anything else stays
 });
 
 CB_TEST("decompile.describe.prologues_and_windows_far_prologue", [] {
@@ -253,6 +295,11 @@ CB_TEST("decompile.describe.the_small_readers", [] {
     const dsc::Code16 by_hand = code_of({0x58, 0x5B, 0x59, 0x53, 0x50, 0xCB});
     CB_CHECK_EQ(dsc::popped_by_hand(by_hand, 0, dsc::Distance::Far).value_or(-1), 2);
     CB_CHECK(!dsc::popped_by_hand(by_hand, 0, dsc::Distance::Near));
+    // lea bx, [0010h] / jmp 0006 / pop ax / push cs / push ax / jmp bx: a near entry to the far function at 10h
+    const dsc::Code16 near_to_far = code_of({0x8D, 0x1E, 0x10, 0x00, 0xEB, 0x00, 0x58, 0x0E, 0x50, 0xFF, 0xE3});
+    CB_CHECK(dsc::enters_far(near_to_far, 0));
+    CB_CHECK(!dsc::enters_far(near_to_far, 6));   // (the helper itself)
+    CB_CHECK(!dsc::enters_far(code_of({0x8D, 0x1E, 0x10, 0x00, 0xEB, 0x00, 0x58, 0x1E, 0x50, 0xFF, 0xE3}), 0));   // push ds: no
     // push ax / push bx / mov ax, ds / add ax, 8 / mov ds, ax / xor si, si / pop bx / pop ax / ret: moves DS:SI on
     const dsc::Code16 helper = code_of({0x50, 0x53, 0x8C, 0xD8, 0x05, 0x08, 0x00, 0x8E, 0xD8, 0x31, 0xF6, 0x5B, 0x58, 0xC3});
     CB_CHECK(dsc::register_helper(helper, 0));

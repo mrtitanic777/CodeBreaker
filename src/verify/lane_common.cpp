@@ -6,18 +6,13 @@
 
 #include "core/crypto.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 
 namespace cb::verify::lane_common {
 
 namespace {
-
-// An environment switch is on when it is set and not empty.
-bool env_on(const char* name) {
-    const std::optional<std::string> v = fs::get_env(name);
-    return v && !v->empty();
-}
 
 // Byte `i` of an `n`-byte value as the emulator wrote it: little-endian bytes count from the low end, big-endian from
 // the high end. A value holds at most eight bytes; the rest read as zero.
@@ -41,10 +36,10 @@ std::string single_quoted(std::string_view s) {
 
 // ---- the switches ---------------------------------------------------------------------------------------------------
 
-bool fp_cache_on() { return !env_on("CB_NO_FP_CACHE"); }
-bool guided_on() { return !env_on("CB_NO_GUIDED"); }
-bool concolic_on() { return !env_on("CB_NO_CONCOLIC"); }
-bool plain() { return env_on("CB_PLAIN"); }
+bool fp_cache_on() { return !env::flag("CB_NO_FP_CACHE"); }
+bool guided_on() { return !env::flag("CB_NO_GUIDED"); }
+bool concolic_on() { return !env::flag("CB_NO_CONCOLIC"); }
+bool plain() { return env::flag("CB_PLAIN"); }
 
 // ---- fingerprints kept across runs ----------------------------------------------------------------------------------
 

@@ -58,7 +58,7 @@ const std::vector<SubsystemInfo>& table() {
          "strftime / manual formatting (no ICU on 360)",
          {"Calendar", "DateFormat", "DecimalFormat", "Locale", "SimpleDateFormat"}},
         {Subsystem::Reflection, "reflection", "Reflection / Class",
-         "Java reflection stubs (Class, typeid). Minecraft uses these for entity/tile-entity registry lookups.",
+         "Java reflection stubs (Class, typeid). Programs use these for entity/tile-entity registry lookups.",
          "RTTI (typeid) + manual factory registry",
          {"Class"}},
         {Subsystem::Exceptions, "exceptions", "Exceptions",

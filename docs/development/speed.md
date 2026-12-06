@@ -21,7 +21,7 @@ numbers were when last measured, what was learned fixing it, and what is still o
 
 - **`codebreaker measure <module>`** reconstructs and judges one module and prints the stage split:
   `(Ns: decompile Ns, build Ns, judge Ns)`. Run it in a fresh state folder for a cold time and again at once for a warm time.
-- **`CB_PROFILE=1`** adds a table of the judge's stages on stderr (`src/verify/stage_timer.hpp`): seconds summed over every thread,
+- **`CB_PROFILE=1`** adds a table of the judge's stages on stderr (`src/base/stage_timer.hpp`): seconds summed over every thread,
   and calls. Off, a timer costs one cached boolean. A judging worker is a process of its own and prints its own table.
 - **Writers:** `cb_tests_source --filter source.writers_speed` with `CB_WRITER_SPEED_FILES=a;b` and `CB_WRITER_SPEED_OUT=<folder>`
   writes each file as source, builds it again, and prints one line per file: seconds, and the SHA-256 of the source and of the

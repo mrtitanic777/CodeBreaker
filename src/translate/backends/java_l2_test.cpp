@@ -4,6 +4,7 @@
 
 #include <chrono>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/process.hpp"
@@ -72,7 +73,7 @@ std::string run_written(const std::vector<jl::File>& files, const std::string& m
         cb::fs::write_text(to, f.text);
         compile.argv.push_back(cb::fs::to_text(to));
     }
-    if (const auto keep = cb::fs::get_env("CB_JAVA_L2_KEEP")) {
+    if (const auto keep = cb::env::get("CB_JAVA_L2_KEEP")) {
         for (const jl::File& f : files) cb::fs::write_text(cb::fs::from_text(*keep) / cb::fs::from_text(f.path), f.text);
     }
     compile.err = cb::process::Capture::Merge;

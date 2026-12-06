@@ -6,7 +6,7 @@
 #include "JavaString.h"
 #include "NIOBuffers.h"     // IntBuffer for the gluPickMatrix viewport
 
-namespace j2xgl {
+namespace cbj_gl {
 	void gluPerspective(float fovy, float aspect, float zNear, float zFar);
 	void gluLookAt(float ex, float ey, float ez, float cx, float cy, float cz, float ux, float uy, float uz);
 	void gluPickMatrix(float x, float y, float deltaX, float deltaY, IntBuffer* viewport);
@@ -17,5 +17,5 @@ namespace j2xgl {
 	inline void gluProject(...) {}
 	inline void gluUnProject(...) {}
 }
-namespace GLU = j2xgl;
+namespace GLU = cbj_gl;
 #endif // GLU_H

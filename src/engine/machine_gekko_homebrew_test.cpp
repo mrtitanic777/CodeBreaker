@@ -8,6 +8,7 @@
 #include <iostream>
 #include <map>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "engine/machine_gekko.hpp"
@@ -20,7 +21,7 @@ namespace {
 
 std::filesystem::path samples() {
     std::filesystem::path root = cb::testing::beside_checkout("homebrew-samples");
-    if (const auto env = fs::get_env("CB_HOMEBREW_SAMPLES"); env && !env->empty()) root = fs::from_text(*env);
+    if (const auto env = env::path("CB_HOMEBREW_SAMPLES")) root = *env;
     return root;
 }
 
@@ -69,8 +70,8 @@ void judge(const std::string& console, const std::filesystem::path& file) {
     std::cout << console << " " << file.filename().string() << " (read as " << [&] { const auto p = formats::ppc_program::read(file); return p ? std::string(formats::ppc_program::console_text(p->console)) : std::string("nothing"); }() << ")" << ": " << w.functions.size() << " functions, " << (w.same ? "identical" : "DIFFERENT") << ", " << same << " of " << runs << " runs the same;";
     for (const auto& [end, count] : ends) std::cout << " " << end << " " << count << ",";
     std::cout << "\n";
-    if (const auto u = fs::get_env("CB_GEKKO_UNSUPPORTED"); u && !u->empty()) unsupported_report(file, spec, w.functions);
-    if (const auto keep = fs::get_env("CB_GEKKO_KEEP"); keep && !keep->empty()) {   // (look at what was written)
+    if (const auto u = env::get("CB_GEKKO_UNSUPPORTED"); u && !u->empty()) unsupported_report(file, spec, w.functions);
+    if (const auto keep = env::get("CB_GEKKO_KEEP"); keep && !keep->empty()) {   // (look at what was written)
         fs::make_dirs(fs::from_text(*keep));
         fs::write_file(fs::from_text(*keep) / (file.filename().string() + ".s"), fs::read_file(w.source));
     }
@@ -84,7 +85,7 @@ void judge(const std::string& console, const std::filesystem::path& file) {
 void judge_console(const std::string& console, std::initializer_list<const char*> small) {
     const std::filesystem::path root = samples() / console;
     cb::testing::require(root, "the homebrew samples");
-    if (const auto all = fs::get_env("CB_GEKKO_ALL"); all && !all->empty()) {
+    if (const auto all = env::get("CB_GEKKO_ALL"); all && !all->empty()) {
         for (const auto& entry : std::filesystem::recursive_directory_iterator(root)) {
             if (!entry.is_regular_file()) continue;
             const std::string ext = fs::to_text(entry.path().extension());

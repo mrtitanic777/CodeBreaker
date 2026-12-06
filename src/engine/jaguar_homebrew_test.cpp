@@ -5,6 +5,7 @@
 // the files are not on this machine.
 #include <iostream>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "engine/machine_atari.hpp"
@@ -19,7 +20,7 @@ namespace {
 
 void judge_jaguar(const char* name) {
     stdfs::path root = cb::testing::beside_checkout("homebrew-samples");
-    if (const auto env = fs::get_env("CB_HOMEBREW_SAMPLES"); env && !env->empty()) root = fs::from_text(*env);
+    if (const auto env = env::path("CB_HOMEBREW_SAMPLES")) root = *env;
     const stdfs::path file = root / "jaguar" / name;
     cb::testing::require(file, "a homebrew sample");
     engine::register_atari_lanes();

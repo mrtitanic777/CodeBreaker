@@ -15,9 +15,10 @@ namespace cb::java::projects {
 
 // -- the generic project: every hook does nothing -----------------------------------------------------------------------
 
-std::optional<std::string> Project::profile_for(std::string_view edition, std::string_view mc_version, std::span<const ir::JClass>) const {
-    if (!edition.empty() || !mc_version.empty()) {
-        throw UsageError(std::format("the {} project takes no edition or version (edition '{}', mc_version '{}')", name, edition, mc_version));
+std::optional<std::string> Project::profile_for(const ProjectOptions& options, std::span<const ir::JClass>) const {
+    if (const auto names = given(options); !names.empty()) {
+        throw UsageError(std::format("the {} project takes no {} (given: {})", name, names.size() == 1 ? "option" : "options",
+                                     text::join(names, ", ")));
     }
     return std::nullopt;
 }
@@ -88,10 +89,11 @@ bool matches(const Manifest& manifest, std::span<const ir::JClass> classes) {
     return false;
 }
 
-std::set<std::string, std::less<>> ChooseOptions::given() const {
+std::set<std::string, std::less<>> given(const ProjectOptions& options) {
     std::set<std::string, std::less<>> out;
-    if (!edition.empty()) out.insert("edition");
-    if (!mc_version.empty()) out.insert("mc_version");
+    for (const auto& [name, value] : options) {
+        if (!value.empty()) out.insert(name);
+    }
     return out;
 }
 
@@ -125,18 +127,18 @@ Project& ProjectSet::project(std::string_view name) {
     return *it->second;
 }
 
-std::string ProjectSet::choose(std::span<const ir::JClass> classes, std::string_view requested, const ChooseOptions& options) const {
+std::string ProjectSet::choose(std::span<const ir::JClass> classes, std::string_view requested, const ProjectOptions& options) const {
     if (!requested.empty()) {
         const bool known = requested == kGeneric ||
                            std::any_of(manifests_.begin(), manifests_.end(), [&](const Manifest& m) { return m.name == requested; });
         if (!known) throw UsageError(std::format("unknown project '{}' (choices: {})", requested, choices(manifests_)));
         return std::string(requested);
     }
-    const std::set<std::string, std::less<>> given = options.given();
-    if (!given.empty()) {
+    const std::set<std::string, std::less<>> wanted = given(options);
+    if (!wanted.empty()) {
         for (const Manifest& m : manifests_) {
             // every given option is one the project claims
-            const bool claims_all = std::all_of(given.begin(), given.end(), [&](const std::string& g) {
+            const bool claims_all = std::all_of(wanted.begin(), wanted.end(), [&](const std::string& g) {
                 return std::find(m.options.begin(), m.options.end(), g) != m.options.end();
             });
             if (claims_all) return m.name;

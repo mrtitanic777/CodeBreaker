@@ -45,9 +45,9 @@ struct Checkout {
 CB_TEST("java.run.tool_table", [] {
     const auto names = run::tool_names();
     const std::vector<std::string> expected = {
-        "port", "convert", "decompile", "fernflower", "scaffold", "signatures", "report", "worklist", "bugfix-ledger", "apimap", "sdk",
-        "platform-config", "assets", "xact", "achievements", "project-layout", "vcxproj", "build", "debug",
-        "reflect-factories", "sound-fix", "controller-nav", "render-fix", "applet-ping", "ui-mark", "keybind-mark", "scan-project"};
+        "port", "convert", "fernflower", "scaffold", "signatures", "report", "worklist", "bugfix-ledger", "apimap", "sdk",
+        "platform-config", "assets", "xact", "project-layout", "vcxproj", "build", "debug",
+        "reflect-factories", "scan-project"};
     CB_CHECK_EQ(names.size(), expected.size());
     for (std::size_t i = 0; i < expected.size(); ++i) CB_CHECK_EQ(std::string(names[i]), expected[i]);
 
@@ -86,11 +86,37 @@ CB_TEST("java.run.dispatch_to_a_provided_tool", [] {
         seen = a;
         return 0;
     };
-    jrun({"convert", "--mc-version", "a1.2.6", "out"}, tools);
+    jrun({"convert", "src"}, tools);
     CB_CHECK_EQ(seen.value("cpp-std").value_or(""), "C++03");
-    CB_CHECK_EQ(seen.value("mc-version").value_or(""), "a1.2.6");
-    CB_CHECK_EQ(seen.value("java_dir").value_or(""), "out");   // the single positional comes first: the tool decides what it is
+    CB_CHECK_EQ(seen.value("java_dir").value_or(""), "src");
     CB_CHECK(!seen.value("out_dir").has_value());
+});
+
+CB_TEST("java.run.a_project_adds_tools_and_options", [] {
+    // a project's tool is listed after the one it names, an option it adds is parsed and its choices are checked, and a build with no project has none of them
+    run::Tools tools;
+    tools.project_tools.push_back({"fix-a", "a fix", "Rewrites of an emitted tree", {cli::Positional{"dir", "the tree", true}}, {}, [](const cli::Args&) { return 5; }, "reflect-factories"});
+    tools.project_tools.push_back({"fix-b", "another", "Rewrites of an emitted tree", {cli::Positional{"dir", "the tree", true}}, {}, [](const cli::Args&) { return 6; }, "fix-a"});
+    tools.project_tools.push_back({"lone", "no such tool before it", "Console port", {}, {}, [](const cli::Args&) { return 7; }, "nothing"});
+    tools.project_options.push_back({"convert", cli::Option{"--era", "", "the era", cli::Arg::Value, "NAME", ""}, {"old", "new"}, "era"});
+    const auto names = run::tool_names(tools);
+    const auto at = [&](std::string_view n) { return std::find(names.begin(), names.end(), n) - names.begin(); };
+    CB_CHECK_EQ(at("fix-a"), at("reflect-factories") + 1);
+    CB_CHECK_EQ(at("fix-b"), at("fix-a") + 1);
+    CB_CHECK_EQ(at("lone"), at("debug") + 1);   // the end of its area's tools
+    const auto bare = run::tool_names();
+    CB_CHECK(!bare.empty() && std::find(bare.begin(), bare.end(), "fix-a") == bare.end());
+    CB_CHECK_EQ(jrun({"fix-b", "tree"}, tools).code, 6);
+    CB_CHECK_EQ(jrun({"lone"}, tools).code, 7);
+    cli::Args seen;
+    tools.handlers["convert"] = [&](const cli::Args& a) {
+        seen = a;
+        return 0;
+    };
+    CB_CHECK_EQ(jrun({"convert", "src", "out", "--era", "old"}, tools).code, 0);
+    CB_CHECK_EQ(seen.value("era").value_or(""), "old");
+    CB_CHECK_THROWS_AS(UsageError, jrun({"convert", "src", "out", "--era", "middle"}, tools));   // a choice it does not list
+    CB_CHECK_EQ(jrun({"convert", "src", "out", "--era", "old"}).code, 2);   // a build with no project has no such option
 });
 
 CB_TEST("java.run.choices_and_missing_tools", [] {
@@ -105,10 +131,9 @@ CB_TEST("java.run.choices_and_missing_tools", [] {
     CB_CHECK_THROWS_AS(UsageError, jrun({"scaffold", "a", "b", "--language", "cobol"}, tools));   // refused before the handler
     CB_CHECK_EQ(calls, 1);
     CB_CHECK_THROWS_AS(UsageError, jrun({"apimap", "bogus"}));
-    CB_CHECK_THROWS_AS(UsageError, jrun({"signatures", "dir", "--edition", "windows95"}, tools));
+    CB_CHECK_EQ(jrun({"signatures", "dir", "--edition", "windows95"}, tools).code, 2);   // (no project: the option does not exist)
     // no handler provided and none built in
     CB_CHECK_THROWS_AS(UnsupportedError, jrun({"convert", "a", "b"}));
-    CB_CHECK_THROWS_AS(UnsupportedError, jrun({"ui-mark", "dir"}));
     // misuse of the command line itself: a message on stderr, exit 2
     const Ran missing = jrun({"debug"});
     CB_CHECK_EQ(missing.code, 2);
@@ -121,11 +146,11 @@ CB_TEST("java.run.choices_and_missing_tools", [] {
 
 CB_TEST("java.run.debug_tool", [] {
     fs::ScopedTempDir tmp("jrun");
-    const std::string markers = "  J2X-DEBUG marker tags present: 20 (assert, crash-hard, crash-impl, crash-soft, dbg, every, leak-free, "
+    const std::string markers = "  CBJ-DEBUG marker tags present: 20 (assert, crash-hard, crash-impl, crash-soft, dbg, every, leak-free, "
                                 "leak-free-impl, leak-impl, leak-n)\n";
     const Ran on = jrun({"debug", fs::to_text(tmp.path() / "dbg")});
     CB_CHECK_EQ(on.code, 0);
-    CB_CHECK_EQ(on.out, "Emitted Debug.h, Debug.cpp, DEBUG.md (master toggle DEBUG_ENABLED=1; J2X-DEBUG markers).\n" + markers);
+    CB_CHECK_EQ(on.out, "Emitted Debug.h, Debug.cpp, DEBUG.md (master toggle DEBUG_ENABLED=1; CBJ-DEBUG markers).\n" + markers);
     CB_CHECK(fs::read_text(tmp.path() / "dbg" / "Debug.h").find("#define DEBUG_ENABLED 1") != std::string::npos);
     const Ran off = jrun({"debug", fs::to_text(tmp.path() / "dbg_off"), "--off"});
     CB_CHECK_EQ(off.out, "Emitted debug files with DEBUG_ENABLED=0 (opt-in off): Debug.h, Debug.cpp, DEBUG.md\n" + markers);
@@ -163,7 +188,7 @@ CB_TEST("java.run.apimap_tool", [] {
     CB_CHECK_EQ(languages.code, 0);
     CB_CHECK(languages.out.starts_with("  asm.x86      [language] x86-64 assembly (target for lowered hot paths).\n"
                                        "  c            [language] C (ISO).  dialects: c89, c99, c11, c17, c23\n"));
-    CB_CHECK(languages.out.find("  java         [language] Java SE (source language of the Minecraft corpus).  dialects: java5, java6, "
+    CB_CHECK(languages.out.find("  java         [language] Java SE (source language of the converted program).  dialects: java5, java6, "
                                 "java7, java8, java11, java17, java21\n") != std::string::npos);
     CB_CHECK(languages.out.ends_with("  xbox360      [api] Xbox 360 XDK families (xboxkrnl/xam/xnet/d3d9/xact3/xinput2).\n"));
 

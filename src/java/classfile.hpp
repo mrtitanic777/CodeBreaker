@@ -1,8 +1,8 @@
 // java/classfile.hpp -- a Java class file (JVMS chapter 4) read into a tree and written back. The first piece of CodeBreaker's own Java bytecode
-// toolchain: what the Minecraft decompile pipeline reads, remaps and decompiles is class files, and this is where they are read.
+// toolchain: what a program's decompile pipeline reads, remaps and decompiles is class files, and this is where they are read.
 //
 //     const classfile::ClassFile c = classfile::parse(bytes);          // FormatError for a file that is not a class or is damaged
-//     c.name();                                                        // "net/minecraft/client/Minecraft"
+//     c.name();                                                        // "net/example/client/Game"
 //     for (const classfile::Member& m : c.methods) c.utf8(m.name);     // "run", "<init>" ...
 //     classfile::write(c) == bytes                                     // unchanged, the bytes come back exactly
 //

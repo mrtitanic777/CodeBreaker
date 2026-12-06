@@ -109,7 +109,7 @@ std::string Writer::sequenced(const ir::Node* e) {
         if (c.ctype.ends_with("&") && !c.ctype.starts_with("const ")) {   // a reference (an NIO buffer's chain): held by address, not copied
             std::string base = c.ctype.substr(0, c.ctype.size() - 1);
             while (!base.empty() && base.back() == ' ') base.pop_back();
-            const std::string nm = std::format("j2xo{}", ++temps_);
+            const std::string nm = std::format("cbj_o{}", ++temps_);
             pending_.push_back(std::format("{}* {} = NULL;", base, nm));
             parts.push_back(nm + " = &(" + c.code + ")");
             subst_[n] = Code{nm, base + "*"};
@@ -120,7 +120,7 @@ std::string Writer::sequenced(const ir::Node* e) {
         if (ct == "void" || ct.empty()) return "";
         // a collection whose elements the types do not say (a raw Set or List: `JList`) cannot be declared: it stays where it is, in order
         if (ct == "JList" || ct == "JSet" || ct == "JMap") continue;
-        const std::string nm = std::format("j2xo{}", ++temps_);
+        const std::string nm = std::format("cbj_o{}", ++temps_);
         pending_.push_back(std::format("{} {} = {};", ct, nm, zero_of(ct)));
         parts.push_back(nm + " = " + c.code);
         subst_[n] = Code{nm, ct};
@@ -145,7 +145,7 @@ std::vector<const ir::Node*> Writer::unmarked(std::span<ir::Node* const> args) c
 
 std::string Writer::checked(const std::string& recv, const std::string& rtype) const {
     if (npe_ != 0 && is_pointer(rtype) && recv != "this" && !detail::reflection_types().contains(rtype))
-        return "j2xNN<NullPointerException>(" + recv + ")";
+        return "cbjNN<NullPointerException>(" + recv + ")";
     return recv;
 }
 
@@ -260,7 +260,7 @@ Code Writer::write_length(const ir::Length& e) {
         const std::optional<std::string> owner = call->sym ? call->sym->owner_simple() : std::nullopt;
         if (call->sym && call->sym->name == "values" && call->args.empty() && expr_impl::is_type_name(call->target) && owner &&
             r_.data().enums.contains(*owner) && !r_.data().typed_enums.contains(*owner))
-            return {*owner + "::_J2X_COUNT", "int"};   // a constant-only enum's size
+            return {*owner + "::_CBJ_COUNT", "int"};   // a constant-only enum's size
     }
     return {expr(e.arr).code + ".length", "int"};
 }
@@ -309,7 +309,7 @@ Code Writer::write_binary(const ir::Node& e, const ir::Binary& b) {
     // (a String == String compares the text, as the text path does: identity has no meaning for the by-value JavaString)
     if ((b.op == "==" || b.op == "!=") && l.ctype != r.ctype && (detail::has(l.ctype, "JObject") || detail::has(r.ctype, "JObject")) &&
         l.ctype != "void*" && r.ctype != "void*") {
-        const std::string eq = std::format("j2xIdentEq({}, {})", lc, rc);   // identity across a box, as the text path
+        const std::string eq = std::format("cbjIdentEq({}, {})", lc, rc);   // identity across a box, as the text path
         return {b.op == "==" ? eq : "!" + eq, "bool"};
     }
     if (b.op == "%" && (kind_of(e) == "f32" || kind_of(e) == "f64")) {   // Java's floating remainder: C's fmod
@@ -387,7 +387,7 @@ Code Writer::write_cast(const ir::Node& e, const ir::Cast& c) {
         return {x.code, "JObject"};   // (Integer)o stays boxed: o.intValue() is JObject's
     const std::string ct = ctype(e.type);
     if (x.ctype.starts_with("JObject") && detail::starts_with_any_collection(ct))   // (List)o: the boxed list itself, not a copy
-        return {std::format("j2xUnboxRef<{} >({})", ct, x.code), ct};
+        return {std::format("cbjUnboxRef<{} >({})", ct, x.code), ct};
     if (const auto it = detail::saturating_casts().find(ct); it != detail::saturating_casts().end())   // Java's (int)/(long) of a float
         return {std::format("{}({})", it->second, x.code), ct};                                          // saturates; C++'s is undefined out of range
     if (e.type && e.type->is_prim() && !detail::is_simple_chain(x.code)) return {std::format("({})({})", ct, x.code), ct};   // grouped
@@ -422,7 +422,7 @@ Code Writer::write_class_lit(const ir::ClassLit& e) {
     if (!e.of || e.of->kind() != "class") throw Decline("class literal of " + (e.of ? ir::to_text(*e.of) : std::string("None")));
     const std::string simple = e.of->simple();
     const auto it = detail::class_literal_types().find(simple);
-    return {std::format("j2xClassOf(typeid({}))", it != detail::class_literal_types().end() ? it->second : simple), "Class*"};
+    return {std::format("cbjClassOf(typeid({}))", it != detail::class_literal_types().end() ? it->second : simple), "Class*"};
 }
 
 Code Writer::write_new(const ir::Node& e, const ir::New& n) {
@@ -460,7 +460,7 @@ Code Writer::write_new_array(const ir::Node& e, const ir::NewArray& n) {
     if (dims.size() == total && (total == 2 || total == 3)) {                // new T[a][b]([c]): the runtime's nested builders
         std::string inner = ct;
         for (std::size_t i = 0; i < total; ++i) inner = array_element(inner);
-        return {std::format("j2x_newarr{}<{} >({})", total, inner, detail::join_commas(dims)), ct};
+        return {std::format("cbj_newarr{}<{} >({})", total, inner, detail::join_commas(dims)), ct};
     }
     throw Decline("multi-dimensional array");
 }

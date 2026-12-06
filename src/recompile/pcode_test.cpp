@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "base/config.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "decompile/engine/pcode_emulator.hh"
@@ -23,7 +24,7 @@ namespace sl = decompile::sleigh;
 
 std::filesystem::path xenon_sla() {
     std::filesystem::path dir = config::current().checkout_root() / "src" / "decompile" / "engine" / "languages";
-    if (const std::optional<std::string> env = fs::get_env("CB_LANGUAGES_DIR"); env && !env->empty()) dir = fs::from_text(*env);
+    if (const auto env = env::path("CB_LANGUAGES_DIR")) dir = *env;
     return dir / "ppc_64_xenon_be.sla";
 }
 

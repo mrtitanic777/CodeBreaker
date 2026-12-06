@@ -22,6 +22,7 @@
 #include "base/sqlite.hpp"
 #include "core/crypto.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/text.hpp"
@@ -292,8 +293,7 @@ std::string folder_id(const stdfs::path& folder) {
 }
 
 bool Config::disabled_by_environment() {
-    const std::optional<std::string> v = fs::get_env("CB_NO_CACHE");
-    return v.has_value() && !v->empty();
+    return env::flag("CB_NO_CACHE");
 }
 
 // ---- the cache -----------------------------------------------------------------------------------------------

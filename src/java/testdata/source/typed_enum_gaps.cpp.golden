@@ -10,7 +10,7 @@
 GapEn* GapEn::GAPC;
 GapEn* GapEn::D;
 Foo* GapEn::fx;
-JArray<GapEn* > GapEn::_j2x_values;
+JArray<GapEn* > GapEn::_cbj_values;
 
 GapEn::GapEn(int l)
 	: level(0)
@@ -29,22 +29,22 @@ int GapEn::ordinal()
 
 JArray<GapEn* >& GapEn::values()
 {
-	return _j2x_values;
+	return _cbj_values;
 }
 
-bool GapEn::j2xInitStarted = false;
+bool GapEn::cbjInitStarted = false;
 
 void GapEn::initStatics()
 {
-	if (j2xInitStarted) return;   // once: a class that reads this enum's constants may have initialised it first
-	j2xInitStarted = true;
-	// J2X-GAP: enum constant GapEn.GAPC was not translated (see the ledger)
+	if (cbjInitStarted) return;   // once: a class that reads this enum's constants may have initialised it first
+	cbjInitStarted = true;
+	// CBJ-GAP: enum constant GapEn.GAPC was not translated (see the ledger)
 	throw new UnsupportedOperationException();
 	D = new GapEn(1, "D");
 	D->__ordinal = 1;
-	// J2X-GAP: static field GapEn.fx was not translated (see the ledger)
+	// CBJ-GAP: static field GapEn.fx was not translated (see the ledger)
 	throw new UnsupportedOperationException();
-	_j2x_values = JArray<GapEn* >(2);
-	_j2x_values[0] = GAPC;
-	_j2x_values[1] = D;
+	_cbj_values = JArray<GapEn* >(2);
+	_cbj_values[0] = GAPC;
+	_cbj_values[1] = D;
 }

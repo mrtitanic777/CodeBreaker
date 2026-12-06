@@ -40,12 +40,12 @@ StrList guarded_banner(std::string_view name) {
     return lines;
 }
 
-// Every stub method carries a greppable J2X-STUB marker, so one scan (`grep -rn J2X-STUB`) lists the whole placeholder
+// Every stub method carries a greppable CBJ-STUB marker, so one scan (`grep -rn CBJ-STUB`) lists the whole placeholder
 // surface -- a no-op that turns out to be load-bearing (the glPolygonOffset z-fight class) is never left silently undone.
 std::string noop_marker(std::string_view name) {
-    return std::format("   // J2X-STUB[{}]: no-op placeholder -- verify not load-bearing", name);
+    return std::format("   // CBJ-STUB[{}]: no-op placeholder -- verify not load-bearing", name);
 }
-std::string default_marker(std::string_view name) { return std::format("   // J2X-STUB[{}]: returns default -- verify", name); }
+std::string default_marker(std::string_view name) { return std::format("   // CBJ-STUB[{}]: returns default -- verify", name); }
 
 // The frame of a stub header is the same for every kind: lines, then the guard's #endif and a final newline.
 std::string finish(StrList lines, std::string_view name) {
@@ -168,7 +168,7 @@ std::vector<std::string> external_banner(std::string_view name) {
         "",
         "// ============================ EXTERNAL-LIBRARY STUB ============================",
         "// Stands in for " + who + ".",
-        "// This is NOT part of the decompiled Minecraft source -- it is an external Java",
+        "// This is NOT part of the decompiled program source -- it is an external Java",
         "// library. Symbol-only: methods are no-ops / return defaults so the converted game",
         "// code compiles and links; the real behaviour is the Xbox 360 platform layer",
         "// (Direct3D 9 / XInput / file IO / sound)."};
@@ -363,9 +363,9 @@ std::map<std::string, std::string, std::less<>> Runtime::generate_files(const Ge
         out["stdafx.h"] = platforms::generate_stdafx("generic", std_label);
         // ... and the out-of-line pieces of the file layer that a platform's reference layer defines (FileIO.reference.cpp on
         // the 360), in standard C, so a program that opens a file still links.
-        out["j2x_host_io.cpp"] = std::string(verbatim::kHostIoCpp);
+        out["cbj_host_io.cpp"] = std::string(verbatim::kHostIoCpp);
     }
-    if (options.platform == "pc_opengl") out["j2x_host_io.cpp"] = std::string(verbatim::kHostIoCpp);   // the PC's files are the C library's
+    if (options.platform == "pc_opengl") out["cbj_host_io.cpp"] = std::string(verbatim::kHostIoCpp);   // the PC's files are the C library's
 
     const bool non_windows = options.platform == "ps3" || options.platform == "wii" || options.platform == "psp" || options.platform == "nds";
     for (const auto& [name, original] : files_) {

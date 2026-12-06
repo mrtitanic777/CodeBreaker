@@ -18,7 +18,7 @@ JavaString getGamertag()
 		return JavaString("");
 	}
 
-	// Minecraft usernames don't allow spaces; gamertags can ("Major Nelson"). Map space -> '_' and
+	// Game usernames don't allow spaces; gamertags can ("Major Nelson"). Map space -> '_' and
 	// drop anything outside [A-Za-z0-9_] so the offline-mode SMP server (and chat/commands) accept it.
 	std::string out;
 	for (int i = 0; i < XUSER_NAME_SIZE && name[i] != '\0'; ++i) {

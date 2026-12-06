@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
@@ -630,7 +631,7 @@ namespace {
 
 // pcodecheck as the pcode tests find it: the environment's, else the one built beside the tests.
 std::filesystem::path w16shadow_pcodecheck() {
-    if (auto env = fs::get_env("CB_PCODECHECK"); env && !env->empty()) return *env;
+    if (auto env = env::get("CB_PCODECHECK"); env && !env->empty()) return *env;
     // (the one build puts pcodecheck.exe beside the test program)
     const sfs::path beside = cb::fs::executable_path().parent_path() / "pcodecheck.exe";
     return sfs::exists(beside) ? beside : sfs::path();

@@ -215,6 +215,21 @@ bool same_data(ByteView a, ByteView b) {
     return zeros(a.subspan(n)) && zeros(b.subspan(n));
 }
 
+std::optional<std::size_t> font_directory_size(ByteView data) {
+    if (data.size() < 2) return std::nullopt;
+    const std::size_t count = static_cast<std::size_t>(data[0] | (data[1] << 8));
+    std::size_t at = 2;
+    for (std::size_t k = 0; k < count; ++k) {
+        at += 2 + 113;   // the font's ordinal and its header (FONTDIRENTRY)
+        for (int name = 0; name < 2; ++name) {   // the device name, then the face name
+            while (at < data.size() && data[at] != 0) ++at;
+            if (at >= data.size()) return std::nullopt;
+            ++at;
+        }
+    }
+    return at;
+}
+
 // ---- strings -------------------------------------------------------------------------------------------
 
 std::vector<std::string> strings(ByteView data, bool wide) {

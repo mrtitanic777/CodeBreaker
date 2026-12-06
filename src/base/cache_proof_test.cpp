@@ -4,12 +4,13 @@
 #include <sstream>
 
 #include "base/tidy_state_command.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 
 CB_TEST("base.cache_proof.runs_the_command_named_by_the_environment", [] {
     const std::optional<std::string> line = cb::testing::opt_in("CB_PROOF_ARGS", "the cache and tidy-state proof run");
-    const std::optional<std::string> root = cb::fs::get_env("CB_PROOF_ROOT");
+    const std::optional<std::string> root = cb::env::get("CB_PROOF_ROOT");
     const cb::config::Config configuration = cb::config::Config::load(root ? std::filesystem::path(*root) : std::filesystem::current_path());
     cb::base::cache::CommandEnvironment cache_environment;
     cache_environment.cache = cb::base::cache::settings_of(configuration);
@@ -25,6 +26,6 @@ CB_TEST("base.cache_proof.runs_the_command_named_by_the_environment", [] {
         code = cli.run(args);
         out = cap.out();
     }
-    if (const std::optional<std::string> file = cb::fs::get_env("CB_PROOF_OUT")) cb::fs::write_text(*file, out);
+    if (const std::optional<std::string> file = cb::env::get("CB_PROOF_OUT")) cb::fs::write_text(*file, out);
     CB_CHECK_EQ(code, 0);
 });

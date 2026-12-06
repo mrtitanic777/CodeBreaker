@@ -22,7 +22,7 @@
 #include <string.h>
 #include <math.h>
 
-namespace j2xgl {
+namespace cbj_gl {
 namespace gpu {
 namespace fixed {
 
@@ -349,6 +349,6 @@ inline void plan(Plan& p, const RenderState& rs, const Constants& c, const Bindi
 
 }  // namespace fixed
 }  // namespace gpu
-}  // namespace j2xgl
+}  // namespace cbj_gl
 
 #endif // GPU_FIXED_H

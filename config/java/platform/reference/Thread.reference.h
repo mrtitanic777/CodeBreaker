@@ -3,12 +3,12 @@
 // java.lang.Thread. start() is a NO-OP BY DEFAULT: on the console the java daemon threads (StatsSyncher,
 // ThreadDownload*, the timer hack) are DEAD -- they do no useful work (no HTTP/socket) and flipping the global
 // start() to a real OS thread turned them on and FROZE the first menu render frame. The real game-parallelism
-// pool is j2x_pool (ThreadPool.h) -- unaffected by this.
+// pool is cbj_pool (ThreadPool.h) -- unaffected by this.
 //
 // FIXED BUG mp-threads-never-run: multiplayer's connect/reader/writer threads are REAL java Threads, so with a
 // no-op start() ThreadConnectToServer::run() (socket + handshake) and the NetworkManager reader/writer loops
 // never executed -- MP hung forever on "Connecting to the server..." The controlled/gated fix: start() is
-// VIRTUAL, and ONLY the three net-thread classes override it (in the overlay) to call j2x_startReal() (a real
+// VIRTUAL, and ONLY the three net-thread classes override it (in the overlay) to call cbj_startReal() (a real
 // CreateThread). Every other Thread keeps the no-op, so the dead daemons stay dead and the menu-freeze does not
 // return. [360] equivalent: CreateThread / ExCreateThread + Sleep / WaitForSingleObject (xboxkrnl.exe).
 #include <string>
@@ -21,7 +21,7 @@ protected:
 	Runnable* _target;   // the Runnable passed to `new Thread(runnable)`, or 0 for a Thread subclass
 	static DWORD WINAPI _entry(LPVOID p) { ((Thread*)p)->run(); return 0; }
 	// Spawn a REAL OS thread that runs run(). Called ONLY from the net-thread start() overrides (see header note).
-	void j2x_startReal() { if (!_handle) _handle = CreateThread(0, 0, _entry, this, 0, 0); }
+	void cbj_startReal() { if (!_handle) _handle = CreateThread(0, 0, _entry, this, 0, 0); }
 public:
 	Thread() : _handle(0), _target(0) {}
 	Thread(const std::string&) : _handle(0), _target(0) {}
@@ -35,7 +35,7 @@ public:
 	// = "run this task", e.g. the app's main thread) runs it here, SYNCHRONOUSLY -- correct for the
 	// `new Thread(app).start()` main pattern with no process-exit race. A Thread SUBCLASS with NO target
 	// (Beta's dead daemons: StatsSyncher/ThreadDownload/timer) keeps the no-op so the menu-freeze does not
-	// return; the net reader/writer/connect threads still override start() -> j2x_startReal() (real OS thread).
+	// return; the net reader/writer/connect threads still override start() -> cbj_startReal() (real OS thread).
 	virtual void start() { if (_target) _target->run(); }
 	void setDaemon(bool) {}
 	void setName(const std::string&) {}

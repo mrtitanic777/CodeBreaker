@@ -120,6 +120,9 @@ Json facts_json(const ModuleFacts& m) {
         Json stores = Json::array();
         for (const std::int64_t v : m.ss_stores) stores.push_back(v);
         w["ss_stores"] = stores;
+        Json ds_stores = Json::array();
+        for (const std::int64_t v : m.ds_stores) ds_stores.push_back(v);
+        w["ds_stores"] = ds_stores;
         w["selector_structs"] = m.selector_structs;
         w["callee_pops"] = m.callee_pops;
         w["without_notes"] = m.without_notes;

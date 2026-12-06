@@ -132,7 +132,7 @@ struct CounterContainer {
 // The original's StackOverflowError, where the original recurses without end (a lambda that is its own parent): a recursion that must stand for
 // Java's holds a StackDepth; past `limit` levels it throws, and the original's catch of Throwable takes it as it takes the overflow.
 struct JavaStackOverflow : std::runtime_error {
-    JavaStackOverflow() : std::runtime_error("java.lang.StackOverflowError") {}
+    JavaStackOverflow() : std::runtime_error("the recursion has no end") {}
 };
 class StackDepth {
 public:

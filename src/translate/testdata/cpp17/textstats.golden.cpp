@@ -131,8 +131,8 @@ int32_t TextStats::safeDiv(int32_t a, int32_t b) {
 	clinit_();
 	try {
 		return jrt::div<int32_t>(a, b) + jrt::rem<int32_t>(a, b);
-	} catch (jrt::JavaThrow& j2x_t1) {
-		if (auto e = jrt::as<ArithmeticException>(j2x_t1.t)) {
+	} catch (jrt::JavaThrow& cbj_t1) {
+		if (auto e = jrt::as<ArithmeticException>(cbj_t1.t)) {
 			return jrt::Integer_::MIN_VALUE;
 		} else {
 			throw;
@@ -210,22 +210,22 @@ void TextStats::main(ref<Array<ref<String>>> args) {
 		jrt::nn(jrt::System::out_())->println(jrt::concat(jrt::nn(line)->length(), jrt::lit(u": "), TextStats::reverseWords(line)));
 	}
 	jrt::nn(jrt::System::out_())->println(TextStats::histogram(jrt::kept(TextStats::POEM)));
-	ref<String> j2xo1{};
-	int32_t j2xo2{};
-	int64_t j2xo3{};
-	jrt::nn(jrt::System::out_())->println((j2xo1 = TextStats::sortedDigits(907153), j2xo2 = TextStats::mix(12345, 678), j2xo3 = TextStats::mixLong(INT64_C(-987654321), 9), jrt::concat(j2xo1, jrt::lit(u" "), j2xo2, jrt::lit(u" "), j2xo3)));
-	int32_t j2xo4{};
-	int32_t j2xo5{};
-	int32_t j2xo6{};
-	jrt::nn(jrt::System::out_())->println((j2xo4 = TextStats::safeDiv(17, 5), j2xo5 = TextStats::safeDiv(3, 0), j2xo6 = TextStats::safeDiv(jrt::Integer_::MIN_VALUE, -1), jrt::concat(j2xo4, jrt::lit(u" "), j2xo5, jrt::lit(u" "), j2xo6)));
-	int32_t j2xo7{};
-	int32_t j2xo8{};
-	int32_t j2xo9{};
-	jrt::nn(jrt::System::out_())->println((j2xo7 = TextStats::saturate(3.5), j2xo8 = TextStats::saturate(-1.0e+300), j2xo9 = TextStats::saturate(jrt::Double_::NaN), jrt::concat(j2xo7, jrt::lit(u" "), j2xo8, jrt::lit(u" "), j2xo9)));
-	int32_t j2xo10{};
-	bool j2xo11{};
-	ref<String> j2xo12{};
-	jrt::nn(jrt::System::out_())->println((j2xo10 = TextStats::firstPair(12), j2xo11 = TextStats::isPalindrome(jrt::lit(u"A man, a plan, a canal: Panama")), j2xo12 = TextStats::caesar(jrt::lit(u"Hello, World"), 29), jrt::concat(j2xo10, jrt::lit(u" "), j2xo11, jrt::lit(u" "), j2xo12)));
+	ref<String> cbj_o1{};
+	int32_t cbj_o2{};
+	int64_t cbj_o3{};
+	jrt::nn(jrt::System::out_())->println((cbj_o1 = TextStats::sortedDigits(907153), cbj_o2 = TextStats::mix(12345, 678), cbj_o3 = TextStats::mixLong(INT64_C(-987654321), 9), jrt::concat(cbj_o1, jrt::lit(u" "), cbj_o2, jrt::lit(u" "), cbj_o3)));
+	int32_t cbj_o4{};
+	int32_t cbj_o5{};
+	int32_t cbj_o6{};
+	jrt::nn(jrt::System::out_())->println((cbj_o4 = TextStats::safeDiv(17, 5), cbj_o5 = TextStats::safeDiv(3, 0), cbj_o6 = TextStats::safeDiv(jrt::Integer_::MIN_VALUE, -1), jrt::concat(cbj_o4, jrt::lit(u" "), cbj_o5, jrt::lit(u" "), cbj_o6)));
+	int32_t cbj_o7{};
+	int32_t cbj_o8{};
+	int32_t cbj_o9{};
+	jrt::nn(jrt::System::out_())->println((cbj_o7 = TextStats::saturate(3.5), cbj_o8 = TextStats::saturate(-1.0e+300), cbj_o9 = TextStats::saturate(jrt::Double_::NaN), jrt::concat(cbj_o7, jrt::lit(u" "), cbj_o8, jrt::lit(u" "), cbj_o9)));
+	int32_t cbj_o10{};
+	bool cbj_o11{};
+	ref<String> cbj_o12{};
+	jrt::nn(jrt::System::out_())->println((cbj_o10 = TextStats::firstPair(12), cbj_o11 = TextStats::isPalindrome(jrt::lit(u"A man, a plan, a canal: Panama")), cbj_o12 = TextStats::caesar(jrt::lit(u"Hello, World"), 29), jrt::concat(cbj_o10, jrt::lit(u" "), cbj_o11, jrt::lit(u" "), cbj_o12)));
 	int32_t x = jrt::Integer_::MAX_VALUE;
 	x++;
 	int64_t big = jrt::Long_::MAX_VALUE;

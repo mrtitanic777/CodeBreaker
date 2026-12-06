@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "base/config.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "decompile/engine/pcode_emulator.hh"
@@ -30,7 +31,7 @@ namespace {
 namespace sl = decompile::sleigh;
 
 std::filesystem::path languages_dir() {
-    if (const std::optional<std::string> env = fs::get_env("CB_LANGUAGES_DIR"); env && !env->empty()) return fs::from_text(*env);
+    if (const auto env = env::path("CB_LANGUAGES_DIR")) return *env;
     return config::current().checkout_root() / "src" / "decompile" / "engine" / "languages";
 }
 

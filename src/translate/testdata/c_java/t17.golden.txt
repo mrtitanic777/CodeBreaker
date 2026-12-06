@@ -265,20 +265,20 @@ int32_t Modern_area(jobject* s) {
 
 jstring* Modern_name(Modern_Color* c) {
 	{
-		jstring* j2x_sw1 = NULL;
+		jstring* cbj_sw1 = NULL;
 		switch (jrt_Enum_ordinal_(c)) {
 		case 0:
 		{
 			{
-				j2x_sw1 = jrt_lit(&lit_1, u"r", 1);
-				goto j2x_sw2_brk;
+				cbj_sw1 = jrt_lit(&lit_1, u"r", 1);
+				goto cbj_sw2_brk;
 			}
 		}
 		case 1:
 		{
 			{
-				j2x_sw1 = jrt_lit(&lit_2, u"g", 1);
-				goto j2x_sw2_brk;
+				cbj_sw1 = jrt_lit(&lit_2, u"g", 1);
+				goto cbj_sw2_brk;
 			}
 		}
 		default:
@@ -286,23 +286,23 @@ jstring* Modern_name(Modern_Color* c) {
 			{
 				jstring* b = jrt_lit(&lit_3, u"b", 1);
 				{
-					j2x_sw1 = jrt_concat(2, jrt_str_O((jobject*)b), jrt_str_O((jobject*)b));
-					goto j2x_sw2_brk;
+					cbj_sw1 = jrt_concat(2, jrt_str_O((jobject*)b), jrt_str_O((jobject*)b));
+					goto cbj_sw2_brk;
 				}
 			}
 		}
 		}
-		j2x_sw2_brk:;
-		return j2x_sw1;
+		cbj_sw2_brk:;
+		return cbj_sw1;
 	}
 }
 
 int32_t Modern_sum(jobject* xs) {
 	int32_t s = 0;
 	{
-		jobject* j2x_it3 = jrt_List_iterator_(xs);
-		for (; jrt_Iterator_hasNext_(j2x_it3); ) {
-			int32_t v = jrt_unbox_I((jobject*)jrt_Iterator_next_(j2x_it3));
+		jobject* cbj_it3 = jrt_List_iterator_(xs);
+		for (; jrt_Iterator_hasNext_(cbj_it3); ) {
+			int32_t v = jrt_unbox_I((jobject*)jrt_Iterator_next_(cbj_it3));
 			s += v;
 		}
 	}
@@ -315,25 +315,25 @@ int32_t Modern_squares(int32_t n) {
 
 jstring* Modern_words(jstring* s) {
 	{
-		jstring* j2x_sw4 = NULL;
+		jstring* cbj_sw4 = NULL;
 		{
-			jstring* j2x_s6 = (s);
+			jstring* cbj_s6 = (s);
 			{
-				if (jrt_String_equals_O(jrt_lit(&lit_4, u"a", 1), (jobject*)j2x_s6) || jrt_String_equals_O(jrt_lit(&lit_3, u"b", 1), (jobject*)j2x_s6)) {
+				if (jrt_String_equals_O(jrt_lit(&lit_4, u"a", 1), (jobject*)cbj_s6) || jrt_String_equals_O(jrt_lit(&lit_3, u"b", 1), (jobject*)cbj_s6)) {
 					{
-						j2x_sw4 = jrt_lit(&lit_5, u"ab", 2);
-						goto j2x_sw5_brk;
+						cbj_sw4 = jrt_lit(&lit_5, u"ab", 2);
+						goto cbj_sw5_brk;
 					}
 				} else {
 					{
-						j2x_sw4 = jrt_lit(&lit_6, u"other", 5);
-						goto j2x_sw5_brk;
+						cbj_sw4 = jrt_lit(&lit_6, u"other", 5);
+						goto cbj_sw5_brk;
 					}
 				}
 			}
-			j2x_sw5_brk:;
+			cbj_sw5_brk:;
 		}
-		return j2x_sw4;
+		return cbj_sw4;
 	}
 }
 
@@ -366,11 +366,11 @@ void Modern_main(jarray* args) {
 	jrt_PrintStream_println_Str(jrt_System_out, (jrt_o13 = jrt_Stream_map_O(jrt_Stream_filter_O(jrt_Collection_stream_(xs), Lambda4_new()), Lambda3_new()), jrt_o14 = jrt_Collectors_joining_O((jobject*)jrt_lit(&lit_8, u",", 1)), (jstring*)jrt_cast((jobject*)jrt_Stream_collect_O(jrt_o13, jrt_o14), &jrt_String_class)));
 	jobject* m = jrt_HashMap_new_();
 	{
-		jarray* j2x_a7 = jrt_String_split_Str(jrt_lit(&lit_9, u"x y x z y x", 11), jrt_lit(&lit_7, u" ", 1));
+		jarray* cbj_a7 = jrt_String_split_Str(jrt_lit(&lit_9, u"x y x z y x", 11), jrt_lit(&lit_7, u" ", 1));
 		{
-			int32_t j2x_i8 = 0;
-			for (; j2x_i8 < JLEN(j2x_a7); j2x_i8++) {
-				jstring* w = JA(jstring*, j2x_a7, j2x_i8);
+			int32_t cbj_i8 = 0;
+			for (; cbj_i8 < JLEN(cbj_a7); cbj_i8++) {
+				jstring* w = JA(jstring*, cbj_a7, cbj_i8);
 				jrt_Map_merge_OOO(m, (jobject*)w, jrt_box_I(1), Lambda5_new());
 			}
 		}

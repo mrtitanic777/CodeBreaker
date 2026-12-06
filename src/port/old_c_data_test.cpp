@@ -25,6 +25,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/text.hpp"
@@ -126,7 +127,7 @@ void check_record(const ProgramState& st, const Json& rec, const Files& before, 
         for (const auto& [n, h] : want)
             if (!changed.contains(n)) differing += " -" + n;
         CB_CHECK_EQ(differing, std::string());
-        if (const auto dump = fs::get_env("CB_P2_DUMP")) {   // (the actual files, to compare with the golden ones)
+        if (const auto dump = env::get("CB_P2_DUMP")) {   // (the actual files, to compare with the golden ones)
             for (const auto& [n, t] : st.files) {
                 const std::filesystem::path p = std::filesystem::path(*dump) / tag / n;
                 std::filesystem::create_directories(p.parent_path());
@@ -204,7 +205,7 @@ void run_case(const std::string& name, const std::filesystem::path& root = testi
         pass_seconds += timed([&] { pass.run(st); });
         check_record(st, record_of(c, name + ".chain." + pass.name), c.initial, name + ".chain." + pass.name);
     }
-    if (fs::get_env("CB_P2_TIME")) std::fprintf(stderr, "old_c_data %s: %.3f s in the passes\n", name.c_str(), pass_seconds);
+    if (env::flag("CB_P2_TIME")) std::fprintf(stderr, "old_c_data %s: %.3f s in the passes\n", name.c_str(), pass_seconds);
 }
 
 }  // namespace

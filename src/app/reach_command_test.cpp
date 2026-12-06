@@ -10,6 +10,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
@@ -72,7 +73,7 @@ CB_TEST("app.reach_command.proof", [] {
     const int code = s.cli.run(args);
     std::cout << "exit " << code << ", " << std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count() << " s\n";
     std::cout << "results: " << (s.config.state() / "reach" / (parts[0] + ".json")) << "\n";
-    if (const auto keep = fs::get_env("CB_REACH_PROOF_KEEP"); keep && !keep->empty()) {
+    if (const auto keep = env::get("CB_REACH_PROOF_KEEP"); keep && !keep->empty()) {
         fs::make_dirs(fs::from_text(*keep));
         fs::copy_tree(s.config.state() / "reach", fs::from_text(*keep));
     }

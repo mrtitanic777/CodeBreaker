@@ -8,6 +8,7 @@
 #include <map>
 #include <set>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 
@@ -667,7 +668,7 @@ std::optional<std::filesystem::path> find_vb6() {
         std::error_code ec;
         return stdfs::is_regular_file(p, ec);
     };
-    if (const auto env = fs::get_env("CB_VB6"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
+    if (const auto env = env::get("CB_VB6"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
     for (const char* p : {"C:/Program Files (x86)/Microsoft Visual Studio/VB98/VB6.EXE", "C:/Program Files/Microsoft Visual Studio/VB98/VB6.EXE"})
         if (is_file(p)) return stdfs::path(p);
     return std::nullopt;

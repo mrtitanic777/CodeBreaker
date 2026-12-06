@@ -1,7 +1,7 @@
 // java/bugfix_ledger.hpp -- catalog every game-breaking bug fix so none is ever forgotten.
 //
 // The standing rule is that EVERY game-breaking fix is tagged in-code with a greppable `FIXED BUG <slug>` (or the
-// older `J2X-BUGFIX <slug>`) marker. Those markers are the source of truth. This module walks the converter's
+// older `CBJ-BUGFIX <slug>`) marker. Those markers are the source of truth. This module walks the converter's
 // AUTHORED sources -- the layers that survive a reconvert (the platform references + canonicals + companions, and the
 // per-project overlays) -- collects every marker with its slug, location, and the explanatory comment that follows
 // it, and renders BUGFIX_LEDGER.md.

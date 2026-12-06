@@ -39,7 +39,7 @@ struct Options {
     std::optional<CppStd> cpp_std;   // none: C++03 in the banner and no standard-specific rewrites
     std::string platform_label;      // for the banner; empty reads "unknown"
     // Classes built in two phases (the two-phase pass): the constructor only zeroes the fields and each Java
-    // constructor becomes `j2xInit(...)`.
+    // constructor becomes `cbjInit(...)`.
     std::set<std::string, std::less<>> two_phase;
     // Scalar `byte` fields forced back to `unsigned char` ((class, field) pairs; none by default).
     std::set<typemap::ClassField> unsigned_byte_scalar_fields;

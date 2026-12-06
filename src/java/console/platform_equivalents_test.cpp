@@ -70,7 +70,7 @@ CB_TEST("java.console.platform_equivalents.annotation", [] {
                 "// [360] NO XDK EQUIVALENT -- hand-implemented: NO XDK zlib -- bundled puff.c (Inflate.cpp: zlibInflate/rawInflate");   // (strip("()") takes the closing parenthesis of the description too, as the original did)
     // dead on console: the note says why (an entry with no note says nothing after the colon)
     CB_CHECK_EQ(annotation("HttpURLConnection"),
-                "// [360] no equivalent -- dead on console: Only the minecraft.net asset/skin downloader -- dead offline.");
+                "// [360] no equivalent -- dead on console: Only the game's own asset/skin downloader -- dead offline.");
     CB_CHECK_EQ(annotation("CodecWav"), "// [360] no equivalent -- dead on console: ");
     // nothing known: the emitter leaves the stub alone
     CB_CHECK_EQ(annotation("Frobnicator"), "");

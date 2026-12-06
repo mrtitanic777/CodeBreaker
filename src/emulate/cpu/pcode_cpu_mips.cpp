@@ -1,4 +1,4 @@
-// emulate/cpu/pcode_cpu_mips.cpp -- the PlayStation lane's R3000A on the one p-code emulator: emulate::mips::run's call, on languages/mips32le.sla.
+// emulate/cpu/pcode_cpu_mips.cpp -- the PlayStation lane's R3000A on the one p-code emulator: the run of emulate::mips's Bus, on languages/mips32leexact.sla (mips32le.sla with the R3000A's division by zero).
 //
 // What the description leaves to the machine is carried here, one piece at a time: the BIOS calls (a jump to $A0, $B0 or $C0 is logged with its arguments and
 // answered with 0; syscall with $a0 of 1 or 2 is Enter/ExitCriticalSection), the load delay slot (a loaded register gets its value after the next instruction),
@@ -91,7 +91,7 @@ Branch read_branch(std::uint32_t w, std::uint32_t at, std::uint32_t rs_value, st
 }  // namespace
 
 mp::RunResult run(mp::Bus& bus, std::uint32_t entry, const mp::RunOptions& options) {
-    sl::Emulator& emu = emulator_named("mips32le.sla");
+    sl::Emulator& emu = emulator_named("mips32leexact.sla");
     const std::size_t log_start = bus.log().size();
     const std::span<std::uint8_t> memory = bus.memory();
     Mirror& mir = mirror();
@@ -120,7 +120,7 @@ mp::RunResult run(mp::Bus& bus, std::uint32_t entry, const mp::RunOptions& optio
         const std::uint32_t a = static_cast<std::uint32_t>(addr);
         bus.write(a, size, static_cast<std::uint32_t>(value));
         const std::uint32_t phys = a & 0x1FFFFFFFu;
-        if (phys + size <= memory.size()) {   // (the program may run what it wrote: the instruction fetch sees it, as the own core's does)
+        if (phys + size <= memory.size()) {   // (the program may run what it wrote: the instruction fetch sees it, as a plain fetch does)
             std::memcpy(mir.seen.data() + phys, memory.data() + phys, size);
             for (const std::uint32_t base : kViews) emu.write(base + phys, memory.data() + phys, size);
         }
@@ -192,7 +192,7 @@ mp::RunResult run(mp::Bus& bus, std::uint32_t entry, const mp::RunOptions& optio
         out.end = mp::End::Stopped;
         out.fault = mp::Fault{kind, pc, address, {}, 0};
     };
-    // A branch in a delay slot, one instruction at a time as the own core runs it: `follow` is where the instruction now running hands over to, `then` the one after it.
+    // A branch in a delay slot, one instruction at a time as the processor runs it: `follow` is where the instruction now running hands over to, `then` the one after it.
     std::optional<std::uint32_t> follow, then;
     while (steps < options.max_steps) {
         if (follow) {
@@ -247,7 +247,7 @@ mp::RunResult run(mp::Bus& bus, std::uint32_t entry, const mp::RunOptions& optio
                                             ? static_cast<std::uint32_t>(memory[code + 4]) | (static_cast<std::uint32_t>(memory[code + 5]) << 8) |
                                                   (static_cast<std::uint32_t>(memory[code + 6]) << 16) | (static_cast<std::uint32_t>(memory[code + 7]) << 24)
                                             : 0;
-        // What the own core refuses or faults on, for the instruction and for the one in its delay slot (checked before either runs).
+        // What the processor refuses or faults on, for the instruction and for the one in its delay slot (checked before either runs).
         const auto check = [&](std::uint32_t w, std::uint32_t at) -> std::optional<mp::Fault> {
             const std::optional<decompile::mips::Insn> insn = decompile::mips::decode_word(w, at);
             if (!insn) return mp::Fault{mp::Fault::Kind::NoInstruction, at, 0, {}, 0};
@@ -308,7 +308,7 @@ mp::RunResult run(mp::Bus& bus, std::uint32_t entry, const mp::RunOptions& optio
             // a load in flight arrives with the branch (which does not read it), so the slot's check sees it; the branch's link overwrites one to the same register
             if (pending.reg >= 0 && pending.reg != link_reg) set_reg(static_cast<unsigned>(pending.reg), pending.value);
             pending.reg = -1;
-            // the slot is checked as the own core meets it: after the branch has run (its link written)
+            // the slot is checked as the processor meets it: after the branch has run (its link written)
             const std::uint32_t before = link_reg > 0 ? reg(static_cast<unsigned>(link_reg)) : 0;
             if (link_reg > 0) set_reg(static_cast<unsigned>(link_reg), pc + 8);
             const std::optional<mp::Fault> fault = check(slot_word, pc + 4);
@@ -449,9 +449,9 @@ mp::RunResult run(mp::Bus& bus, std::uint32_t entry, const mp::RunOptions& optio
             set_reg(static_cast<unsigned>(last_destination), old_value);
         }
         emu.setReg(refs[0], 0);   // (a write to register 0 goes nowhere)
-        steps += pair ? 2 : 1;   // (the own core counts a branch and its delay slot as two instructions)
+        steps += pair ? 2 : 1;   // (the run counts a branch and its delay slot as two instructions)
     }
-    // (a load still in flight when the run ends is not delivered: the own core's registers are as that instruction left them)
+    // (a load still in flight when the run ends is not delivered: the registers are as that instruction left them)
     for (unsigned i = 0; i < 32; ++i) out.r[i] = reg(i);
     const std::uint64_t ac = emu.reg("ac0");
     out.hi = static_cast<std::uint32_t>(ac >> 32);
@@ -463,7 +463,5 @@ mp::RunResult run(mp::Bus& bus, std::uint32_t entry, const mp::RunOptions& optio
     out.bios = std::move(bios);
     return out;
 }
-
-mp::RunResult call(mp::Bus& bus, std::uint32_t entry, const mp::RunOptions& options) { return enabled() ? pcode_cpu::run(bus, entry, options) : mp::run(bus, entry, options); }
 
 }  // namespace cb::emulate::pcode_cpu

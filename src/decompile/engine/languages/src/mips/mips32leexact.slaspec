@@ -1,0 +1,4 @@
+# CodeBreaker: the R3000A as the one emulator runs it (engine/pcode_cpu): mips32le.slaspec with EXACT, the chip's division by zero (HI the dividend, LO 1 or -1). mips32le.slaspec
+# without EXACT is the decompiler's and the disassembler's description.
+@define EXACT "1"
+@include "mips32le.slaspec"

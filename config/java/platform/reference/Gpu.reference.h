@@ -13,7 +13,7 @@
 
 #include <vector>
 
-namespace j2xgl {
+namespace cbj_gl {
 namespace gpu {
 
 // One vertex: everything GL's fixed-function vertex stage reads, plus the flat-shading copies (see GL11.cpp). 60 bytes.
@@ -95,6 +95,6 @@ bool readTexture(Texture t, int level, std::vector<unsigned int>& argb, int& w, 
 bool readFrame(std::vector<unsigned int>& argb, int& w, int& h);   // what has been drawn so far, rows top to bottom
 
 }  // namespace gpu
-}  // namespace j2xgl
+}  // namespace cbj_gl
 
 #endif // GPU_H

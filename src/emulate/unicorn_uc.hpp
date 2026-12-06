@@ -22,7 +22,7 @@
 #include <utility>
 
 #include "core/error.hpp"
-#include "core16_types.hpp"
+#include "core/core16_types.hpp"
 
 namespace cb::emu::unicorn {
 struct Api;

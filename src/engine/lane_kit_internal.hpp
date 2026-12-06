@@ -22,7 +22,7 @@
 #include "formats/pe.hpp"
 #include "emulate/windows16.hpp"
 #include "knowledge/package.hpp"
-#include "source/assembly.hpp"
+#include "build/assembly.hpp"
 #include "symbols/api_arguments.hpp"
 #include "symbols/driver_services.hpp"
 #include "translate/native_l2.hpp"
@@ -108,7 +108,7 @@ struct LaneKit::Impl {
     std::unique_ptr<build::functions::FunctionBuilder> builder_;
     std::unique_ptr<kit_detail::KitEnvironment> environment_;
     std::unique_ptr<decompile::decompiler::Decompiler> decompiler_;
-    std::unique_ptr<source::assembly::Prober> prober_;
+    std::unique_ptr<build::assembly::Prober> prober_;
     std::optional<jobs::WorkerLauncher> launcher;
     std::unique_ptr<emulate::pcode::LifterSet> lifters_;
     std::shared_ptr<const verify::lanes::Kind> win32_, win16_, driver_, java_, powerpc_, dos_, win64_;

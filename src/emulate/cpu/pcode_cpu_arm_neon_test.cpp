@@ -13,6 +13,7 @@
 #include <random>
 #include <string>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "decompile/arm.hpp"
@@ -36,7 +37,7 @@ using u64 = std::uint64_t;
 constexpr u32 kVitaCode = 0x81000000;
 
 unsigned runs_from_env(const char* name, unsigned fallback) {
-    const std::optional<std::string> v = cb::fs::get_env(name);
+    const std::optional<std::string> v = cb::env::get(name);
     return v && !v->empty() ? static_cast<unsigned>(std::strtoul(v->c_str(), nullptr, 10)) : fallback;
 }
 

@@ -204,8 +204,8 @@ Run cpp(const std::optional<HostBuild>& host, const stdfs::path& cpp_dir, std::s
 
     const std::string simple(main_class.substr(main_class.rfind('.') == std::string_view::npos ? 0 : main_class.rfind('.') + 1));
     const stdfs::path harness = work / "cb_main.cpp";
-    fs::write_text(harness, std::format("#include \"stdafx.h\"\n#include \"JavaRT.h\"\n#include \"{0}.h\"\n#include \"j2x_init.h\"\n"
-                                        "int main() {{\n\tj2x_initAll();\n\t{0}::main(JArray<JavaString >());\n\treturn 0;\n}}\n",
+    fs::write_text(harness, std::format("#include \"stdafx.h\"\n#include \"JavaRT.h\"\n#include \"{0}.h\"\n#include \"cbj_init.h\"\n"
+                                        "int main() {{\n\tcbj_initAll();\n\t{0}::main(JArray<JavaString >());\n\treturn 0;\n}}\n",
                                         simple));
     const stdfs::path exe = work / "program.exe";
     const HostBuild::Native native = host->program(cpp_dir, harness, exe, *library);

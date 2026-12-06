@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <iostream>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/process.hpp"
 #include "core/testing.hpp"
@@ -21,7 +22,7 @@ jpc::Environment jpct_environment() { return {cb::config::Config::load(cb::testi
 bool jpct_python_present() {
     try {
         cb::process::ProcessSpec spec;
-        spec.argv = {cb::fs::get_env("CB_PYTHON").value_or("python"), "--version"};
+        spec.argv = {cb::env::get("CB_PYTHON").value_or("python"), "--version"};
         spec.timeout = std::chrono::seconds(30);
         return cb::process::run(spec).exit_code == 0;
     } catch (const std::exception&) {

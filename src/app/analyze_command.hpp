@@ -1,8 +1,8 @@
-// app/analyze_command.hpp -- `codebreaker analyze`, complete: the report of analyze/report over the corpus, the function store and the decompiler's knowledge.
+// app/analyze_command.hpp -- `codebreaker analyze`, complete: the report of engine/analysis/report over the corpus, the function store and the decompiler's knowledge.
 //
 //     cli::Cli cli("codebreaker", {app::analyze_command::command({.config = config, .corpus = corpus})});
 //
-// analyze/report runs the analyses on a module and files their facts in the function store's fact table; what it asks of the world -- which file a corpus
+// engine/analysis/report runs the analyses on a module and files their facts in the function store's fact table; what it asks of the world -- which file a corpus
 // name is, the module's content hash, the function store to note the module in, the knowledge the 16-bit description is made with and the names of the
 // system's exports -- comes from the corpus, the state folder and the lane kit (engine/lane_kit), all made when the command runs.
 #pragma once

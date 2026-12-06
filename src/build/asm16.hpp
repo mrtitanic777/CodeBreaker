@@ -40,7 +40,7 @@
 #include "core/bytes.hpp"
 #include "formats/ne.hpp"
 #include "platforms/decoder.hpp"
-#include "source/assembly.hpp"
+#include "build/assembly.hpp"
 
 namespace cb::build::asm16 {
 
@@ -161,7 +161,7 @@ public:
     // The instruction at `at` as the assembler reads it. `at` must be in insns().
     std::string mnemonic(std::uint32_t at) const;
     // {offset: the text, the original's bytes, a mask of none} of the instructions the assembler's spelling is probed for.
-    std::map<std::uint32_t, source::assembly::Candidate> candidates() const;
+    std::map<std::uint32_t, build::assembly::Candidate> candidates() const;
     // {symbol: offset} of each function rebuilt from C (a hole) that a near call or jump in the part of the frame NOT
     // followed as code -- written out as its bytes -- goes to (also fills raw_hole_calls). The bytes hold the
     // displacement to where the function was, and it is placed elsewhere (USER's 25:2460 `E8 59 FB`, call 1FBC, in
@@ -182,6 +182,7 @@ private:
     void far_pointer_offsets(const platforms::Decoder& md, const SymbolFor& symbol_for,
                              const std::map<std::uint32_t, std::uint16_t>& selectors, std::uint16_t seg);
     void raw_far_pointers(const SymbolFor& symbol_for, const std::map<std::uint32_t, std::uint16_t>& internal_selector);
+    std::optional<std::string> near_entry_target(std::uint32_t at, ByteView bytes, const SymbolFor& symbol_for, std::uint16_t seg) const;
     std::optional<std::uint16_t> pointer_selector(const platforms::Decoder& md, std::uint32_t at, const Insn& ins,
                                                   const std::map<std::uint32_t, std::uint16_t>& selectors) const;
     bool stays_inside(std::uint32_t at, std::uint32_t lo, std::uint32_t hi) const;

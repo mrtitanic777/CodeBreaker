@@ -1,12 +1,8 @@
 // knowledge/package.hpp -- one knowledge base: what CodeBreaker knows about each platform, kept in one place.
 //
 //     Knowledge kb(store, HeaderFolders::standard(openwatcom, reference));
-//     kb.prototype("win16", "KERNEL.GLOBALALLOC")     how the headers declare it: {returns, convention, parameters, header}
-//     kb.declaration("win16", "LZRead")               "int WINAPI LZRead(HFILE, void FAR *, int)"
-//     kb.spelling("GETDLGITEM")                       "GetDlgItem"
 //     kb.name(body_digest)                            (name, where it is from) of a function's body, in any module
 //     kb.name_body(body_digest, "Name")               ... given once, seen in every module with that body
-//     kb.signature_match("win32", code)               the runtime-library function `code` is
 //     kb.api_model("win16", "GLOBALLOCK")             what the emulator's stand-in for it does
 //     kb.known(platform, kind, key) / kb.learn(platform, kind, key, value, source)   anything else
 //
@@ -29,12 +25,13 @@
 // What a step of the engine reads here is an input of the fact it makes (reads.hpp): a changed prototype or argument size
 // makes stale exactly the facts made from it.
 //
-// `Knowledge` is the one object that brings the base and the symbol readers together; the symbol readers themselves
-// (symbols/api_arguments, symbols/ordinals, symbols/sdk_structs) take the memories this gives (`win32_memory`,
-// `win16_memory`) instead of reaching for a process-wide base.
+// What the symbol readers keep in the base (the headers' prototypes, the runtime-library signatures, the argument sizes' memories)
+// is asked of the base by symbols/knowledge_tables: `symbols::prototype(kb, "win16", "KERNEL.GLOBALALLOC")`, `symbols::spelling(kb,
+// "GETDLGITEM")`, `symbols::signature_match(kb, "win32", code)`, `symbols::win32_memory(kb)`.
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -45,12 +42,10 @@
 
 #include "core/bytes.hpp"
 #include "knowledge/describe.hpp"
+#include "knowledge/header_folders.hpp"
 #include "knowledge/sources.hpp"
 #include "knowledge/store.hpp"
 #include "knowledge/value.hpp"
-#include "symbols/api_arguments.hpp"
-#include "symbols/prototypes.hpp"
-#include "symbols/runtime_library.hpp"
 
 namespace cb::knowledge {
 
@@ -105,7 +100,7 @@ class Knowledge {
 public:
     // `headers`: the header folders the prototypes are read from when they are asked for and the base has none made from
     // the folders as they are now.
-    explicit Knowledge(Store& store, symbols::prototypes::HeaderFolders headers = {});
+    explicit Knowledge(Store& store, HeaderFolders headers = {});
     ~Knowledge();
     Knowledge(const Knowledge&) = delete;
     Knowledge& operator=(const Knowledge&) = delete;
@@ -154,30 +149,16 @@ public:
     // Every description file checked against the schema: header, kinds, ids, shapes.
     ValidationReport validate();
 
-    // ---- prototypes -----------------------------------------------------------------------------------------------
-    // The headers' declarations, read once and kept in the base (made again when the header folders change).
-    const symbols::prototypes::PrototypeTable& prototypes();
-    // How the headers declare a Windows function, or nullptr. Capitals do not matter.
-    const symbols::prototypes::Prototype* prototype(std::string_view platform, std::string_view name);
-    std::optional<std::string> declaration(std::string_view platform, std::string_view name);
-    std::string spelling(std::string_view name);
-
     // ---- names of bodies ------------------------------------------------------------------------------------------
     std::optional<BodyName> name(std::string_view body_digest);
     void name_body(std::string_view body_digest, std::string_view name, std::string_view source = "named by hand");
 
-    // ---- signatures -----------------------------------------------------------------------------------------------
-    // The runtime-library functions' signatures of a platform.
-    std::vector<symbols::runtime_library::SignatureRow> signatures(std::string_view platform);
-    // The runtime-library function `code` starts with, or nullopt (win16 or win32).
-    std::optional<symbols::runtime_library::Identified> signature_match(std::string_view platform, ByteView code);
-
-    // ---- what the argument-size readers remember ------------------------------------------------------------------
-    // The headers' sizes and what scans of exports found, as the base keeps them.
-    std::unique_ptr<symbols::api_arguments::Win32Memory> win32_memory();
-    // The sizes found for 16-bit exports; `scope` is the product and way of reading the sizes belong to (their keys start
-    // with it, so another product's sizes are never taken for these).
-    std::unique_ptr<symbols::api_arguments::Win16Memory> win16_memory(std::string_view scope = {});
+    // ---- what the layers above keep ---------------------------------------------------------------------------------
+    // The header folders this base was made with (symbols/knowledge_tables reads the prototypes from them).
+    const HeaderFolders& header_folders() const;
+    // Something a layer above makes from this base once and keeps for as long as the base lives (the prototypes read from the headers,
+    // the signature tables), by name: `make` runs at the first ask, under the base's lock, and its result is the answer to every ask.
+    std::shared_ptr<void> cached(std::string_view key, const std::function<std::shared_ptr<void>()>& make);
 
 private:
     struct Impl;

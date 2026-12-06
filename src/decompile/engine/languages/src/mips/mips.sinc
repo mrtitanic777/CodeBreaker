@@ -388,6 +388,11 @@ define register offset=0x3200 size=$(REGSIZE) [
 define register offset=0x3F00 size=1 [ ISAModeSwitch ];
 @endif
 
+@ifdef EXACT
+# CodeBreaker: the link bit LL sets and SC tests (the processor keeps it; the description for the decompiler lets every SC succeed).
+define register offset=0x3F10 size=1 [ LLbit ];
+@endif
+
 # Dummy registers for multi-threading
 define register offset=0x3300 size=$(REGSIZE) [
 	thread_zero	thread_at	thread_v0	thread_v1	thread_a0	thread_a1	thread_a2	thread_a3

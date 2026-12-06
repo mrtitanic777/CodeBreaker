@@ -8,6 +8,7 @@
 #include <format>
 
 #include "app/verbs.hpp"
+#include "core/env.hpp"
 #include "core/error.hpp"
 #include "core/log.hpp"
 #include "core/text.hpp"
@@ -165,6 +166,7 @@ std::string CommandTable::usage() const {
     out += "\nAlso:\n";
     rows(verbs::kept_names(), out);
     out += "\n`--corpus NAME` before or after any command selects another product's files (settings.json: corpora).\n";
+    out += "`help env` lists the environment variables CodeBreaker reads.\n";
     return out;
 }
 
@@ -182,7 +184,12 @@ int CommandTable::run(const std::vector<std::string>& line) const {
         args = {"app"};
 
     if (!args.empty() && is_help_word(args[0])) {
-        // `help` lists the verbs; `help convert` says what one does
+        // `help` lists the verbs; `help convert` says what one does; `help env` lists the environment variables
+        if (args.size() >= 2 && args[1] == "env") {
+            const bool markdown = args.size() >= 3 && args[2] == "--markdown";
+            out_text(markdown ? env::reference_page() : env::help_text());
+            return kExitOk;
+        }
         if (args.size() >= 2 && verbs::is_verb(args[1])) {
             out_text(verbs::help(args[1]));
             return kExitOk;

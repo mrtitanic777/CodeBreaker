@@ -198,6 +198,11 @@ NeDescription describe16(const formats::ne::Module& m, const std::filesystem::pa
         }
     }
 
+    // (a function framed by Windows 1.x's helper is read as the frame the helper makes: describe.hpp, frame_helper_calls_as_enter)
+    for (const Segment& s : segs) {
+        if (s.is_data()) continue;
+        if (const auto img = images.find(s.index); img != images.end()) frame_helper_calls_as_enter(img->second);
+    }
     const std::filesystem::path blob = native_path(outdir / "describe.bin");
     std::vector<std::string> lines;
     lines.push_back("arch\t" + std::string(kArchNe));

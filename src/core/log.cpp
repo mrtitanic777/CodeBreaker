@@ -5,6 +5,7 @@
 #include <format>
 #include <mutex>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/sys.hpp"
 #include "core/text.hpp"
@@ -105,8 +106,8 @@ bool set_level_by_name(std::string_view name) {
 }
 
 void init_from_env() {
-    if (auto v = fs::get_env("CB_LOG")) (void)set_level_by_name(*v);
-    if (auto v = fs::get_env("CB_LOG_TIME")) set_timestamps(!v->empty() && *v != "0");
+    if (auto v = env::get("CB_LOG")) (void)set_level_by_name(*v);
+    if (env::is_set("CB_LOG_TIME")) set_timestamps(env::flag("CB_LOG_TIME"));
 }
 
 void set_file(const std::filesystem::path& p) {

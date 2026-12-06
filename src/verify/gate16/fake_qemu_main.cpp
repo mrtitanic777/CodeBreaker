@@ -18,13 +18,14 @@
 #include <string>
 #include <vector>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/socket.hpp"
 
 namespace {
 
 std::string env(const char* name) {
-    return cb::fs::get_env(name).value_or(std::string());
+    return cb::env::get(name).value_or(std::string());
 }
 
 void log(const std::string& line) {

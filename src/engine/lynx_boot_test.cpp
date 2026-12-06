@@ -6,6 +6,7 @@
 #include <format>
 #include <map>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "emulate/cpu/pcode_cpu.hpp"
@@ -65,7 +66,7 @@ CB_TEST("engine.lynx_boot.bus_logs_suzy_and_mikey_and_keeps_ram_quiet", [] {
 // gave them when it was retired (the same text, file by file, from both). A program that is not on this machine is skipped.
 CB_TEST("engine.lynx_boot.the_sample_cartridges_boot_as_they_did", [] {
     std::filesystem::path root = cb::testing::beside_checkout("homebrew-samples");
-    if (const auto env = fs::get_env("CB_HOMEBREW_SAMPLES"); env && !env->empty()) root = fs::from_text(*env);
+    if (const auto env = env::path("CB_HOMEBREW_SAMPLES")) root = *env;
     const std::map<std::string, std::string> expected = {
         {"loader.lnx", "rom steps=109 entries= segments="},
         {"new_bll.lnx", "running steps=31026 entries=100, segments=75@100+cd,"},

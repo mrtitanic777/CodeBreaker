@@ -10,7 +10,7 @@
 GapImplicit::GapImplicit()
 	: a(0)
 {
-	// J2X-GAP: instance initialisers of GapImplicit was not translated (see the ledger)
+	// CBJ-GAP: instance initialisers of GapImplicit was not translated (see the ledger)
 	throw new UnsupportedOperationException();
 }
 
@@ -18,7 +18,7 @@ GapImplicit::~GapImplicit()
 {
 }
 
-bool GapImplicit::j2xInitStarted = false;
+bool GapImplicit::cbjInitStarted = false;
 
 void GapImplicit::initStatics()
 {

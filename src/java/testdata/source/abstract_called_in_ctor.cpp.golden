@@ -32,7 +32,7 @@ Foo* AbstractCall::compute(int a)
 	return NULL;
 }
 
-bool AbstractCall::j2xInitStarted = false;
+bool AbstractCall::cbjInitStarted = false;
 
 void AbstractCall::initStatics()
 {

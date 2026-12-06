@@ -4,6 +4,7 @@
 
 #include <iostream>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
@@ -43,7 +44,7 @@ std::string fl_compare(const std::string& file) {
         return std::string("declined: ") + d.what();
     }
     cb::fs::write_text(work / "fs" / "Program.fs", files.front().text);
-    if (const auto keep = cb::fs::get_env("CB_FSHARP_KEEP")) cb::fs::write_text(cb::fs::from_text(*keep) / (input.stem().string() + ".fs"), files.front().text);
+    if (const auto keep = cb::env::get("CB_FSHARP_KEEP")) cb::fs::write_text(cb::fs::from_text(*keep) / (input.stem().string() + ".fs"), files.front().text);
     if (const auto error = fl::build(*sdk, work / "fs" / "Program.fs", work / "fs")) return "does not compile: " + *error;
     const cb::translate::dotnet::RunResult ran = sdk->run(work / "fs" / "Program.dll");
     const dj::Run original = dj::csharp(dj::CSharpToolchain::of(*sdk), {input}, work / "cs");

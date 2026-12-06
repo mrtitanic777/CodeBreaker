@@ -280,9 +280,9 @@ Generics* Generics_new(void) {
 jobject* Generics_max(jobject* xs) {
 	jobject* best = jrt_List_get_I(xs, 0);
 	{
-		jobject* j2x_it1 = jrt_List_iterator_(xs);
-		for (; jrt_Iterator_hasNext_(j2x_it1); ) {
-			jobject* x = jrt_Iterator_next_(j2x_it1);
+		jobject* cbj_it1 = jrt_List_iterator_(xs);
+		for (; jrt_Iterator_hasNext_(cbj_it1); ) {
+			jobject* x = jrt_Iterator_next_(cbj_it1);
 			if (jrt_natural((jobject*)x, best) > 0) {
 				best = x;
 			}
@@ -294,9 +294,9 @@ jobject* Generics_max(jobject* xs) {
 int32_t Generics_countMatching(jobject* xs, jobject* p) {
 	int32_t n = 0;
 	{
-		jobject* j2x_it2 = jrt_List_iterator_(xs);
-		for (; jrt_Iterator_hasNext_(j2x_it2); ) {
-			jobject* x = jrt_Iterator_next_(j2x_it2);
+		jobject* cbj_it2 = jrt_List_iterator_(xs);
+		for (; jrt_Iterator_hasNext_(cbj_it2); ) {
+			jobject* x = jrt_Iterator_next_(cbj_it2);
 			if (jrt_Predicate_test_O(p, x)) {
 				n++;
 			}
@@ -344,9 +344,9 @@ int32_t Generics_stackSum(int32_t n) {
 	}
 	int32_t sum = 0;
 	{
-		jobject* j2x_it3 = Generics_Stack_iterator_v((jobject*)st);
-		for (; jrt_Iterator_hasNext_(j2x_it3); ) {
-			int32_t v = jrt_unbox_I((jobject*)jrt_Iterator_next_(j2x_it3));
+		jobject* cbj_it3 = Generics_Stack_iterator_v((jobject*)st);
+		for (; jrt_Iterator_hasNext_(cbj_it3); ) {
+			int32_t v = jrt_unbox_I((jobject*)jrt_Iterator_next_(cbj_it3));
 			sum = sum * 3 + v;
 		}
 	}
@@ -389,9 +389,9 @@ void Generics_main(jarray* args) {
 	Generics_Stack_push_v((jobject*)st, (jobject*)jrt_lit(&lit_9, u"b", 1));
 	Generics_Stack_push_v((jobject*)st, (jobject*)jrt_lit(&lit_10, u"c", 1));
 	{
-		jobject* volatile j2x_it4 = Generics_Stack_iterator_v((jobject*)st);
-		for (; jrt_Iterator_hasNext_(j2x_it4); ) {
-			jstring* volatile s = (jstring*)jrt_cast((jobject*)jrt_Iterator_next_(j2x_it4), &jrt_String_class);
+		jobject* volatile cbj_it4 = Generics_Stack_iterator_v((jobject*)st);
+		for (; jrt_Iterator_hasNext_(cbj_it4); ) {
+			jstring* volatile s = (jstring*)jrt_cast((jobject*)jrt_Iterator_next_(cbj_it4), &jrt_String_class);
 			jrt_PrintStream_print_Str(jrt_System_out, s);
 		}
 	}

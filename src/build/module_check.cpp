@@ -213,8 +213,9 @@ std::string name_function_offsets_beside_selectors(std::string_view text,
         std::uint64_t value = 0;   // an offset store
         std::string anchor;        // a selector store: the function whose segment it is
         bool selector = false;
+        std::string_view word_type = "uint2", long_type = "uint4";   // (as the selector store spells them: the SDK's WORD and DWORD in Windows 1.x's C)
     };
-    constexpr std::string_view kSelector = " = ((uint2)((uint4)(void __far *)&";
+    constexpr std::string_view kSelectors[][3] = {{" = ((uint2)((uint4)(void __far *)&", "uint2", "uint4"}, {" = ((WORD)((DWORD)(void __far *)&", "WORD", "DWORD"}};
     constexpr std::string_view kSelectorEnd = " >> 16));";
     const auto parse = [&](std::string_view line) -> std::optional<Line> {
         const std::size_t first = line.find_first_not_of(' ');
@@ -223,22 +224,37 @@ std::string name_function_offsets_beside_selectors(std::string_view text,
         const auto word = [](std::string_view s) {   // (a name, or an element of an array of words, perhaps in the frame structure: `codebreaker_frame.axStack_26[1]`)
             return !s.empty() && std::all_of(s.begin(), s.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '[' || c == ']' || c == '.'; });
         };
+        // (a store's target: a word, or any place written through a pointer -- Windows 1.01 CLOCK's window class,
+        // `*(WORD *)((BYTE *)(...) + 0x2) = 0x36;` -- with no second assignment in it)
+        const auto place = [&](std::string_view s) { return word(s) || (!s.empty() && s.find(" = ") == std::string_view::npos && s.find(';') == std::string_view::npos); };
         Line out;
         out.indent = line.substr(0, first);
-        if (const std::size_t at = rest.find(kSelector); at != std::string_view::npos && rest.ends_with(kSelectorEnd)) {
-            out.target = rest.substr(0, at);
-            const std::size_t from = at + kSelector.size();
-            const std::string_view anchor = rest.substr(from, rest.size() - from - kSelectorEnd.size());
-            if (!word(out.target) || !word(anchor)) return std::nullopt;
-            out.anchor = std::string(anchor);
-            out.selector = true;
+        for (const auto& spelled : kSelectors) {
+            const std::string_view selector = spelled[0];
+            if (const std::size_t at = rest.find(selector); at != std::string_view::npos && rest.ends_with(kSelectorEnd)) {
+                out.target = rest.substr(0, at);
+                const std::size_t from = at + selector.size();
+                const std::string_view anchor = rest.substr(from, rest.size() - from - kSelectorEnd.size());
+                if (!place(out.target) || !word(anchor)) return std::nullopt;
+                out.anchor = std::string(anchor);
+                out.selector = true;
+                out.word_type = spelled[1];
+                out.long_type = spelled[2];
+                return out;
+            }
+        }
+        // (a function at offset 0 of its segment comes as a plain 0: Windows 1.01 CARDFILE's INDEXWNDPROC)
+        if (rest.ends_with(" = 0;")) {
+            out.target = rest.substr(0, rest.size() - 5);
+            if (!place(out.target)) return std::nullopt;
+            out.value = 0;
             return out;
         }
         const std::size_t eq = rest.find(" = 0x");
         if (eq == std::string_view::npos || !rest.ends_with(';')) return std::nullopt;
         out.target = rest.substr(0, eq);
         const std::string_view digits = rest.substr(eq + 5, rest.size() - eq - 6);
-        if (!word(out.target) || digits.empty() || digits.size() > 4) return std::nullopt;
+        if (!place(out.target) || digits.empty() || digits.size() > 4) return std::nullopt;
         const std::optional<std::uint64_t> value = text::parse_int<std::uint64_t>(digits, 16);
         if (!value) return std::nullopt;
         out.value = *value;
@@ -254,9 +270,105 @@ std::string name_function_offsets_beside_selectors(std::string_view text,
         const Line& selector = a->selector ? *a : *b;
         const std::optional<std::string> fn = lookup(selector.anchor, offset.value);
         if (!fn) continue;
-        out[a->selector ? i + 1 : i] = std::string(offset.indent) + std::string(offset.target) + " = (uint2)(uint4)(void __far *)&" + *fn + ";";
+        out[a->selector ? i + 1 : i] = std::string(offset.indent) + std::string(offset.target) + " = (" + std::string(selector.word_type) + ")(" +
+                                      std::string(selector.long_type) + ")(void __far *)&" + *fn + ";";
+    }
+    // ... and the two as arguments side by side, the offset first: Windows 1.01 GDI's AddFontResource hands KERNEL's
+    // SetResourceHandler its font loader as `0,((WORD)((DWORD)(void __far *)&sub_5_0000 >> 16))`
+    for (std::string& line : out) {
+        for (const auto& spelled : kSelectors) {
+            const std::string_view selector = spelled[0].substr(3);   // (without " = ")
+            const std::string_view end = kSelectorEnd.substr(0, kSelectorEnd.size() - 1);   // (without ";")
+            std::size_t from = 0;
+            while (true) {
+                const std::size_t at = line.find(selector, from);
+                if (at == std::string::npos) break;
+                from = at + 1;
+                const std::size_t name_at = at + selector.size();
+                const std::size_t name_end = line.find(end, name_at);
+                if (at < 2 || line[at - 1] != ',' || name_end == std::string::npos) continue;
+                const std::string anchor = line.substr(name_at, name_end - name_at);
+                const std::size_t comma = at - 1;
+                const std::size_t start = line.find_last_of("(,", comma - 1);
+                if (start == std::string::npos) continue;
+                const std::string token = line.substr(start + 1, comma - start - 1);
+                std::optional<std::uint64_t> value;
+                if (token == "0") {
+                    value = 0;
+                } else if (token.starts_with("0x") && token.size() > 2 && token.size() <= 6) {
+                    value = text::parse_int<std::uint64_t>(std::string_view(token).substr(2), 16);
+                }
+                const bool plain = !anchor.empty() && std::all_of(anchor.begin(), anchor.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; });
+                if (!value || !plain) continue;
+                const std::optional<std::string> fn = lookup(anchor, *value);
+                if (!fn) continue;
+                const std::string named = "(" + std::string(spelled[1]) + ")(" + std::string(spelled[2]) + ")(void __far *)&" + *fn;
+                line.replace(start + 1, token.size(), named);
+                from = start + 1 + named.size() + 1;
+            }
+        }
     }
     return text::join(out, "\n");
+}
+
+std::string name_segment_function_pointers(std::string_view text,
+                                           const std::function<std::optional<std::string>(std::string_view anchor, std::uint64_t offset)>& lookup) {
+    // `MK_FP(<segment>, N)`: a far pointer made of a code segment and a number -- where a function begins, that function's address. The segment is
+    // the function's own (`codebreaker_cs()`, anchor "": Windows 1.01 CLOCK's MakeProcInstance(About)) or another function's (`&FNOPEN >> 16`:
+    // CARDFILE's dialog procedures beside FNOPEN); as the number, the loader had no fix-up to give the function's entry for.
+    static constexpr std::string_view kHead = "MK_FP(", kOwn = "codebreaker_cs()";
+    static constexpr std::string_view kSelectors[][2] = {{"((WORD)((DWORD)(void __far *)&", " >> 16))"}, {"((uint2)((uint4)(void __far *)&", " >> 16))"}};
+    const auto word_char = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
+    std::string out;
+    std::size_t from = 0;
+    while (true) {
+        const std::size_t at = text.find(kHead, from);
+        if (at == std::string_view::npos) break;
+        const std::size_t seg = at + kHead.size();
+        std::optional<std::string> fn;
+        std::size_t close = std::string_view::npos;
+        std::optional<std::string_view> anchor;
+        std::size_t after = std::string_view::npos;
+        if (text.substr(seg).starts_with(kOwn)) {
+            anchor = std::string_view();
+            after = seg + kOwn.size();
+        } else {
+            for (const auto& spelled : kSelectors) {
+                if (!text.substr(seg).starts_with(spelled[0])) continue;
+                const std::size_t name = seg + spelled[0].size();
+                std::size_t end = name;
+                while (end < text.size() && word_char(text[end])) ++end;
+                if (end > name && text.substr(end).starts_with(spelled[1])) {
+                    anchor = text.substr(name, end - name);
+                    after = end + spelled[1].size();
+                }
+                break;
+            }
+        }
+        if (anchor && text.substr(after).starts_with(", ")) {
+            const std::size_t num = after + 2;
+            close = text.find(')', num);
+            if (close != std::string_view::npos) {
+                const std::string_view digits = text.substr(num, close - num);
+                const bool hex = digits.starts_with("0x");
+                const std::string_view body = hex ? digits.substr(2) : digits;
+                const auto is_digit = [hex](char c) { return hex ? std::isxdigit(static_cast<unsigned char>(c)) != 0 : std::isdigit(static_cast<unsigned char>(c)) != 0; };
+                if (!body.empty() && body.size() <= 5 && std::all_of(body.begin(), body.end(), is_digit)) {
+                    if (const auto value = text::parse_int<std::uint64_t>(body, hex ? 16 : 10)) fn = lookup(*anchor, *value);
+                }
+            }
+        }
+        out.append(text.substr(from, at - from));
+        if (fn) {
+            out += "(void __far *)&" + *fn;
+            from = close + 1;
+        } else {
+            out.append(kHead);
+            from = seg;
+        }
+    }
+    out.append(text.substr(from));
+    return out;
 }
 
 void whole_file_image(const stdfs::path& original, const stdfs::path& image) {
@@ -341,6 +453,50 @@ ir::Node* module_document32(Arena& arena, std::string_view module, const ct::Com
         }
     }
     return l2::module_node(arena, units);
+}
+
+std::string read_segments_where_used(std::string_view text) {
+    // `WORD unaff_DS = codebreaker_ds();` read once at the top: in real mode (Windows 1.x and 2.x) KERNEL moves the data segment while a call
+    // runs -- a heap that grows -- and puts the new one in DS, and in the DS each far frame saved, but not in a copy the function keeps; the
+    // original pushed DS where it made the far pointer (Windows 1.01 WRITE's CreateWindow, its class name in the moved segment). The
+    // segment is read where it is used, when nothing else is put in the copy and nothing takes its address.
+    std::string out(text);
+    for (const auto& [name, reader] : {std::pair<std::string_view, std::string_view>{"unaff_DS", "codebreaker_ds()"}, {"unaff_SS", "codebreaker_ss()"}}) {
+        const std::string tail = std::string(" ") + std::string(name) + " = " + std::string(reader) + ";";
+        const std::vector<std::string_view> lines = text::split(out, '\n');
+        std::optional<std::size_t> decl;
+        std::string type;
+        for (std::size_t i = 0; i < lines.size(); ++i) {
+            const std::string_view l = text::trim(lines[i]);
+            if (!l.ends_with(tail)) continue;
+            const std::string_view t = l.substr(0, l.size() - tail.size());
+            if (t.empty() || t.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789") != std::string_view::npos) continue;
+            decl = i;
+            type = std::string(t);
+            break;
+        }
+        if (!decl) continue;
+        bool kept = true;   // (another value put in it, or its address taken: left as it is)
+        for (std::size_t i = 0; i < lines.size() && kept; ++i) {
+            if (i == *decl) continue;
+            for (std::size_t at = lines[i].find(name); at != std::string_view::npos; at = lines[i].find(name, at + 1)) {
+                const std::string_view after = text::trim(lines[i].substr(at + name.size()));
+                const bool assigned = after.starts_with("=") && !after.starts_with("==");
+                const bool compound = after.size() > 1 && std::string_view("+-*/%&|^<>").find(after[0]) != std::string_view::npos && after[1] == '=' &&
+                                      !(after[0] == '<' || after[0] == '>');
+                const bool addressed = at > 0 && lines[i][at - 1] == '&' && (at < 2 || lines[i][at - 2] != '&');
+                if (assigned || compound || addressed || after.starts_with("++") || after.starts_with("--") ||
+                    (at >= 2 && (lines[i].substr(at - 2, 2) == "++" || lines[i].substr(at - 2, 2) == "--")))
+                    kept = false;
+            }
+        }
+        if (!kept) continue;
+        std::vector<std::string> rest;
+        for (std::size_t i = 0; i < lines.size(); ++i)
+            if (i != *decl) rest.emplace_back(lines[i]);
+        out = text::replace_identifiers(text::join(rest, "\n"), {{std::string(name), "((" + type + ")" + std::string(reader) + ")"}});
+    }
+    return out;
 }
 
 }  // namespace cb::build::module

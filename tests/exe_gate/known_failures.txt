@@ -1,5 +1,5 @@
 # The gate's known failures: cases (by name) and unit tests ("test NAME") that fail for a reason recorded elsewhere, not a regression.
 # A run whose only failures are these passes, so it becomes the base of tools\gate.cmd --changed. A case here that passes again is
-# reported ("now passes"): take it off the list. Add one only with the reason it fails, as a comment after it.
+# reported ("now passes"): take it off the list. Every entry needs the reason it fails as a comment after it (`NAME  # why`): the runner refuses an entry without one.
 
-test port.verify.run_cases   # flaky: depends on timing under load (CodeBreaker development, 2026-11-26)
+test port.verify.run_cases   # flaky under load: it runs cmd.exe `echo` cases against an 8 s port timeout (src/port/verify_test.cpp), which a machine running the whole gate can exceed

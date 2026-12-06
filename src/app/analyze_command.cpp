@@ -4,8 +4,8 @@
 #include <optional>
 
 #include "analyze/facts.hpp"
-#include "analyze/observe.hpp"
-#include "analyze/report.hpp"
+#include "engine/analysis/observe.hpp"
+#include "engine/analysis/report.hpp"
 #include "decompile/decompiler.hpp"
 #include "decompile/environment.hpp"
 #include "store/function_store.hpp"
@@ -43,8 +43,8 @@ public:
         : config_(environment.config), kit_(environment.config, environment.corpus), modules_(kit_.corpus()),
           store_(config_.state("functions.sqlite"), config_.state("db")), sizes_(kit_.corpus(), kit_.knowledge()), workers_(environment.workers) {}
 
-    analyze::report::Environment report_environment() {
-        analyze::report::Environment e;
+    engine::analysis::report::Environment report_environment() {
+        engine::analysis::report::Environment e;
         base::Corpus& corpus = kit_.corpus();
         e.retail = [&corpus](std::string_view name) -> std::optional<std::filesystem::path> { return corpus.retail(name); };
         e.sha = [&corpus](const std::filesystem::path& path) { return corpus.sha(path); };
@@ -83,19 +83,19 @@ private:
 
 void register_worker_kinds(jobs::WorkerKinds& kinds, const Environment& environment) {
     // A worker makes the surroundings once and keeps them for the life of its process: observe's Setting holds functions of them.
-    analyze::observe::register_worker_kinds(kinds, [environment](analyze::observe::Setting& setting) {
+    engine::analysis::observe::register_worker_kinds(kinds, [environment](engine::analysis::observe::Setting& setting) {
         static const std::unique_ptr<Surroundings> world = std::make_unique<Surroundings>(environment);
-        analyze::report::Environment e = world->report_environment();
+        engine::analysis::report::Environment e = world->report_environment();
         setting.environment = e.emulator;
         setting.argc = e.import_argc;
     });
 }
 
 cli::Command command(const Environment& environment) {
-    cli::Command declared = analyze::report::command(analyze::report::Environment{});
+    cli::Command declared = engine::analysis::report::command(engine::analysis::report::Environment{});
     declared.handler = [environment](const cli::Args& args) {
         Surroundings world(environment);
-        return analyze::report::command(world.report_environment()).handler(args);
+        return engine::analysis::report::command(world.report_environment()).handler(args);
     };
     return declared;
 }

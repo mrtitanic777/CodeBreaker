@@ -10,7 +10,7 @@
 #include "core/fs.hpp"
 #include "emulate/native_shadow.hpp"
 #include "verify/lanes/win32_internal.hpp"
-#include "verify/stage_timer.hpp"
+#include "base/stage_timer.hpp"
 
 namespace cb::verify::lanes::win32 {
 
@@ -288,20 +288,20 @@ std::vector<Vector> directed_and_guided(const Context& context, std::uint64_t fu
                                         std::shared_ptr<concolic::Stats>* found) {
     std::vector<Vector> d;
     {
-        const StageTimer timer("judge.directed");
+        const base::StageTimer timer("judge.directed");
         d = directed_vectors(context, func, reached, shape);
     }
     std::vector<Vector> seeds = Win32Lane::vectors();
     for (Vector& v : Win32Lane::confirm_vectors()) seeds.push_back(std::move(v));
     seeds.insert(seeds.end(), d.begin(), d.end());
     if (lane_common::guided_on() && lane_common::concolic_on() && context.lifter != nullptr) {
-        const StageTimer timer("judge.explore (concolic)");
+        const base::StageTimer timer("judge.explore (concolic)");
         auto [kept, got] = explore_vectors(context, func, std::move(seeds), shape);
         if (found != nullptr) *found = got;
         d.insert(d.end(), kept.begin(), kept.end());
         return d;
     }
-    const StageTimer timer("judge.guided");
+    const base::StageTimer timer("judge.guided");
     const std::vector<Vector> guessed = guided_vectors(context, func, seeds, shape);
     d.insert(d.end(), guessed.begin(), guessed.end());
     return d;

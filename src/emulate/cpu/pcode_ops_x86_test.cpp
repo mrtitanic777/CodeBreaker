@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "base/config.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "emulate/cpu/pcode_ops_x86.hpp"
@@ -23,7 +24,7 @@ using Emu = decompile::sleigh::Emulator;
 using Octets = std::vector<std::uint8_t>;
 
 std::filesystem::path languages_dir() {
-    if (const std::optional<std::string> env = fs::get_env("CB_LANGUAGES_DIR"); env && !env->empty()) return fs::from_text(*env);
+    if (const auto env = env::path("CB_LANGUAGES_DIR")) return *env;
     return config::current().checkout_root() / "src" / "decompile" / "engine" / "languages";
 }
 
@@ -183,7 +184,7 @@ CB_TEST("emulate.pcode_ops_x86.the_table_names_only_operations_of_the_descriptio
         if (name.find("avx512") != std::string::npos || name.find("_vbmi") != std::string::npos || name.find("_bitalg") != std::string::npos || name.find("_vnni") != std::string::npos) ++avx512;
     std::printf("pcode_ops_x86 on x86-64.sla: %zu of the description's %zu operations served, %zu not (%zu of them AVX-512), %zu names of the table that the description has not\n", b.bound,
                 rig.emu->userOpCount(), b.unbound.size(), avx512, b.unknown.size());
-    if (const auto report = fs::get_env("CB_X86_OPS_REPORT"); report && !report->empty()) {
+    if (const auto report = env::get("CB_X86_OPS_REPORT"); report && !report->empty()) {
         for (const std::string& name : b.unbound)
             if (name.find("avx512") == std::string::npos) std::printf("  unserved: %s\n", name.c_str());
         for (const std::string& name : b.unknown) std::printf("  not in the description: %s\n", name.c_str());

@@ -18,6 +18,7 @@
 #include "base/config.hpp"
 #include "core/cpu_time.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "engine/lane_kit.hpp"
@@ -51,7 +52,7 @@ inline void compare_homebrew(const char* kind_name, const char* folder, const ch
     if (lane == nullptr) throw testing::Skipped(std::string("needs the ") + kind_name + " machine lane in the lane kit");
     const verify::lanes::ImageLaneSpec& spec = lane->spec();
     stdfs::path root = testing::beside_checkout("homebrew-samples");
-    if (const auto given = fs::get_env("CB_HOMEBREW_SAMPLES"); given && !given->empty()) root = fs::from_text(*given);
+    if (const auto given = env::path("CB_HOMEBREW_SAMPLES")) root = *given;
     const stdfs::path samples = stdfs::exists(root) ? root : testing::beside_checkout("test-inputs/homebrew-samples");
     unsigned functions = 0, runs = 0, differ = 0, files = 0, judged = 0, disagree = 0;
     unsigned verdicts[2][2] = {};
@@ -59,7 +60,7 @@ inline void compare_homebrew(const char* kind_name, const char* folder, const ch
     std::map<std::string, unsigned> reasons;
     std::map<std::string, std::string> reason_example;
     const unsigned file_limit = [] {
-        const auto given = fs::get_env("CB_PCODE_FILES");
+        const auto given = env::get("CB_PCODE_FILES");
         return given && !given->empty() ? static_cast<unsigned>(std::strtoul(given->c_str(), nullptr, 10)) : 16u;
     }();
     std::error_code ec;
@@ -80,9 +81,9 @@ inline void compare_homebrew(const char* kind_name, const char* folder, const ch
         const auto& image = static_cast<const verify::lanes::ImageLane::PreparedImage&>(*prepared);
         const Bytes original_bytes = fs::read_file(dirent.path());
         unsigned per_file = 0;
-        const std::optional<std::string> only = fs::get_env("CB_PCODE_ONLY");
+        const std::optional<std::string> only = env::get("CB_PCODE_ONLY");
         const unsigned per_file_limit = [] {
-            const auto given = fs::get_env("CB_PCODE_FUNCTIONS");
+            const auto given = env::get("CB_PCODE_FUNCTIONS");
             return given && !given->empty() ? static_cast<unsigned>(std::strtoul(given->c_str(), nullptr, 10)) : 20u;
         }();
         for (const auto& [address, name] : image.written.functions) {

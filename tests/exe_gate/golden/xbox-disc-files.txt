@@ -1,5 +1,5 @@
-exit: 1
+exit: 0
 --- stdout
+36	hello.txt
 --- files
 --- stderr (not compared)
-codebreaker: xdvdfs at offset 0x0: no XDVDFS volume found

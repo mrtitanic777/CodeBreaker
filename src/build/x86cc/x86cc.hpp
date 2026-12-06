@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "build/owide/run.hpp"
@@ -29,6 +30,9 @@ enum class Target { i86, i386 };
 using Run = owide::Run;   // exit_code, out (the program's stdout) and err (its stderr)
 
 bool available();
+// What the compilers built into this program are made of (a hash of build/x86cc: identity.cmake): part of a cached compile's key, in place of
+// the bytes of a wcc.exe the compile never runs. "" where they are not built in.
+std::string_view identity();
 
 // From now on process::run runs `wcc` / `wcc386` (with or without .exe) with these compilers instead of starting them,
 // unless CB_WCC=exe. The program calls it at startup (app/codebreaker_main.cpp), after x86link::install().

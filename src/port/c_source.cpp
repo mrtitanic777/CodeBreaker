@@ -9,6 +9,7 @@
 
 #include "base/ctext.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 
@@ -49,7 +50,7 @@ bool is_type_word(std::string_view w) {
 bool rule_enabled(std::string_view name) {
     // the rules the port keeps on by default: all of them (the set that is off is empty)
     bool on = true;
-    const std::optional<std::string> env = fs::get_env("CB_PORT_RULES");
+    const std::optional<std::string> env = env::get("CB_PORT_RULES");
     if (!env) return on;
     std::string spec;
     for (const char c : *env)

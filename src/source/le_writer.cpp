@@ -10,7 +10,7 @@
 #include "core/io.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
-#include "source/assembly.hpp"
+#include "build/assembly.hpp"
 #include "source/image_writer.hpp"
 
 namespace cb::source::le_writer {
@@ -99,7 +99,7 @@ void add_place(std::vector<Place>& out, const std::optional<le::Place>& p) {
 std::string_view usage() {
     return R"(le_writer -- a virtual device driver (LE, and the W3 bundle VMM32.VXD) as assembly source that builds back byte for byte.
 
-    le-source <driver> [--out DIR]
+    le-source <driver> [--out DIR] [--dialect nasm|masm]
 
 driver_writer writes a driver as the driver kit's macro source, built by wasm and wlink: that is the
 driver as it was written, and it comes back the same in structure. This writes the FILE, the way
@@ -118,6 +118,10 @@ mnemonic where NASM gives back its bytes (checked each round from the assembler'
 otherwise, and always its bytes when a fix-up patches a place inside it (that place labelled).
 A W3 bundle (VMM32.VXD) is its header and each of its drivers, each written as above, its labels named
 by the driver.
+
+--dialect masm writes the source in MASM too (ml), beside the NASM one, as <name>.masm.asm: one segment per
+section, the same instructions, any that MASM would not give back as the original's bytes written as `db`
+(source/x86_dialect). NASM is the default; its output does not change.
 )";
 }
 
@@ -402,7 +406,7 @@ flat_rounds::Source<Key> Image::source(const std::set<Key>& raw, bool mark_all, 
             out.append("");
             out.append(std::format("section part{} {} vstart=0x{:x} align=1", n, place_of_section(std::format("start=0x{:x}", pos)), pos));
             prev = std::format("part{}", n);
-            for (const std::string& x : assembly::data_lines(bytes(pos, rg.lo))) out.append(indented(x));
+            for (const std::string& x : build::assembly::data_lines(bytes(pos, rg.lo))) out.append(indented(x));
             ++n;
         }
         if (end_of_file) break;
@@ -599,7 +603,7 @@ void Image::write_data(l2::Assembly& out, const Driver& dr, std::uint32_t oi, st
             continue;
         }
         if (c > pos) {
-            for (const std::string& x : assembly::data_lines(bytes(base + pos, base + c))) out.append(indented(x));
+            for (const std::string& x : build::assembly::data_lines(bytes(base + pos, base + c))) out.append(indented(x));
             pos = c;
         }
         if (c == to) break;
@@ -731,6 +735,7 @@ flat_rounds::FlatReport Result::report() const {
     r.same = same;
     r.built = image.has_value();
     r.source = source;
+    r.masm = masm;
     return r;
 }
 
@@ -741,8 +746,9 @@ Result reconstruct(const std::filesystem::path& driver, const std::filesystem::p
     Image image = Image::open(driver);
     const std::string name = text::lower(fs::to_text(driver.filename()));
     // (the assembler rejecting only what is already bytes ends the rounds: new_only)
-    const flat_rounds::FlatResult<Key> fr = flat_rounds::flat<Key>(image.data(), image, outdir, name, {.new_only = true, .say = say});
+    const flat_rounds::FlatResult<Key> fr = flat_rounds::flat<Key>(image.data(), image, outdir, name, {.new_only = true, .say = say, .dialect = options.dialect});
     Result r;
+    r.masm = fr.masm;
     r.source = fr.source;
     r.image = fr.image;
     r.same = fr.same;
@@ -756,10 +762,16 @@ Result reconstruct(const std::filesystem::path& driver, const std::filesystem::p
 int command(std::span<const std::string> args, const Environment& env, const std::function<void(std::string_view)>& say) {
     std::vector<std::string> drivers;
     std::optional<std::string> out;
+    x86_dialect::Dialect dialect = x86_dialect::Dialect::Nasm;
     for (std::size_t i = 0; i < args.size(); ++i) {
         if (args[i] == "--out") {
             if (i + 1 >= args.size()) throw UsageError("--out needs a folder");
             out = args[++i];
+        } else if (args[i] == "--dialect") {
+            if (i + 1 >= args.size()) throw UsageError("--dialect needs " + std::string(x86_dialect::choices()));
+            const std::optional<x86_dialect::Dialect> d = x86_dialect::parse(args[++i]);
+            if (!d) throw UsageError("--dialect takes " + std::string(x86_dialect::choices()) + ", not " + args[i]);
+            dialect = *d;
         } else if (!args[i].starts_with("--")) {
             drivers.push_back(args[i]);
         }
@@ -770,7 +782,7 @@ int command(std::span<const std::string> args, const Environment& env, const std
     }
     const std::filesystem::path driver = fs::from_text(drivers.front());
     const std::filesystem::path outdir = out ? fs::from_text(*out) : env.state / "le_source" / text::lower(fs::to_text(driver.stem()));
-    const flat_rounds::ReportText report = flat_rounds::report(driver, reconstruct(driver, outdir, {.say = say}).report());
+    const flat_rounds::ReportText report = flat_rounds::report(driver, reconstruct(driver, outdir, {.say = say, .dialect = dialect}).report());
     say(text::rtrim(report.text));
     return report.exit_code;
 }

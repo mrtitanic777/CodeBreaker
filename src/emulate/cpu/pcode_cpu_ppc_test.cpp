@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "emulate/powerpc.hpp"
@@ -121,7 +122,7 @@ static void random_comparison(po::Flavor flavor, unsigned default_trials) {
     std::map<std::string, std::string> example;
     unsigned runs = 0, different = 0, skipped = 0;
     const unsigned trials = [default_trials] {
-        const auto given = fs::get_env("CB_PCODE_EXHAUSTIVE");
+        const auto given = env::get("CB_PCODE_EXHAUSTIVE");
         return given && !given->empty() && *given != "0" ? static_cast<unsigned>(std::strtoul(given->c_str(), nullptr, 10)) : default_trials;
     }();
     constexpr std::uint32_t kCode = 0x10000000;

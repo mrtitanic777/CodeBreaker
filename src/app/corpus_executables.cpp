@@ -32,7 +32,7 @@ cli::Command command(const Environment& environment) {
                 }
                 cb::out("{}\t{}\n", format.value_or("?"), path);
             }
-            return 0;
+            return kExitOk;
         },
         {}, "", ""};
 }

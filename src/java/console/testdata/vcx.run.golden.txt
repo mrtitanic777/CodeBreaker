@@ -12,7 +12,7 @@ run ra filters=True
   <PropertyGroup Label="Globals">
     <ProjectName>Game</ProjectName>
   </PropertyGroup>
-  <ItemDefinitionGroup Label="J2XTitleId">
+  <ItemDefinitionGroup Label="CBJTitleId">
     <ImageXex>
       <TitleID>0xFFFE0001</TitleID>
     </ImageXex>
@@ -386,7 +386,7 @@ run rd filters=False
       </TitleID>
     </ImageXex>
   </ItemDefinitionGroup>
-  <ItemDefinitionGroup Label="J2XTitleId">
+  <ItemDefinitionGroup Label="CBJTitleId">
     <ImageXex>
       <TitleID>0x11111111</TitleID>
     </ImageXex>
@@ -526,7 +526,7 @@ run rg filters=False
     <Exec Condition="Exists('$(ProjectDir)Debug\Content')" Command="xcopy /E /I /Y /Q /D &quot;$(ProjectDir)Debug\Content&quot; &quot;$(OutDir)Content\&quot;" />
     <Exec Condition="Exists('$(ProjectDir)Debug\Media')" Command="xcopy /E /I /Y /Q /D &quot;$(ProjectDir)Debug\Media&quot; &quot;$(OutDir)Media\&quot;" />
   </Target>
-  <ItemDefinitionGroup Label="J2XTitleId">
+  <ItemDefinitionGroup Label="CBJTitleId">
     <ImageXex>
       <TitleID>0x00000255</TitleID>
     </ImageXex>
@@ -556,7 +556,7 @@ run rh filters=True
       </TitleID>
     </ImageXex>
   </ItemDefinitionGroup>
-  <ItemDefinitionGroup Label="J2XTitleId">
+  <ItemDefinitionGroup Label="CBJTitleId">
     <ImageXex>
       <TitleID>0x11111111</TitleID>
     </ImageXex>

@@ -10,6 +10,7 @@
 #include "formats/xex/src/crypto/aes.h"
 #include "formats/xex/src/crypto/keys.h"
 #include "core/crypto.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/io.hpp"
 #include "core/testing.hpp"
@@ -456,7 +457,7 @@ CB_TEST("formats.lzx.decompress_xex_runs_the_whole_chain", [] {
 // is not checked in; the test runs where the file is (test-inputs/xex, or CB_TEST_XEX) and is skipped
 // where it is not.
 std::filesystem::path real_xex() {
-    if (const auto env = fs::get_env("CB_TEST_XEX")) return fs::from_text(*env);
+    if (const auto env = env::get("CB_TEST_XEX")) return fs::from_text(*env);
     return cb::testing::local_input("xex/Pac-Man_C.E.xex");
 }
 

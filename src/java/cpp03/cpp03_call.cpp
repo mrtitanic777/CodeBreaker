@@ -100,16 +100,16 @@ Code Writer::object_method(const ir::Call& c) {
     if (s.name == "getClass" && args.empty()) {
         if (recv.ctype.starts_with("JObject")) {   // a box: the class of the object it holds
             const char* access = is_pointer(recv.ctype) ? "->" : ".";
-            return {std::format("(({}){}ti ? j2xClassOf(*({}){}ti) : (Class*)NULL)", recv.code, access, recv.code, access), "Class*"};
+            return {std::format("(({}){}ti ? cbjClassOf(*({}){}ti) : (Class*)NULL)", recv.code, access, recv.code, access), "Class*"};
         }
         if (!is_pointer(recv.ctype)) throw Decline("getClass on " + recv.ctype);
-        return {"j2xClassOf(typeid(*" + checked(recv.code, recv.ctype) + "))", "Class*"};
+        return {"cbjClassOf(typeid(*" + checked(recv.code, recv.ctype) + "))", "Class*"};
     }
     if (s.name == "equals" && args.size() == 1 && is_pointer(recv.ctype)) {
         const Code other = expr(args[0]);   // Object.equals is identity
         if ((is_pointer(other.ctype) && other.ctype == recv.ctype) || other.code == "NULL")
             return {"(" + recv.code + " == " + other.code + ")", "bool"};
-        return {std::format("j2xIdentEq({}, {})", recv.code, other.code), "bool"};
+        return {std::format("cbjIdentEq({}, {})", recv.code, other.code), "bool"};
     }
     if (s.name == "equals" && args.size() == 1 && recv.ctype.starts_with("JObject") && !is_pointer(recv.ctype))
         return {"(" + recv.code + ").equals(" + expr(args[0]).code + ")", "bool"};   // the box's own equals

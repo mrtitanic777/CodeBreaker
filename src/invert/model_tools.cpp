@@ -9,6 +9,7 @@
 #include <set>
 
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/log.hpp"
@@ -420,7 +421,7 @@ std::vector<bool> external_branches(ByteView code) {
 
 // The C text the model reads `code` as; throws where it cannot.
 std::string early_source(ByteView code, const std::string& name) {
-    const bool linear = fs::get_env("NO_CFG").value_or("") != "";
+    const bool linear = env::flag("NO_CFG");
     const early_c::Options options = early_c::Options::from_environment();
     const early_c::Recovered r = linear ? early_c::recover(code, 0, {}, options) : early_c::recover_cfg(code, 0, {}, options);
     std::set<std::string> globals;

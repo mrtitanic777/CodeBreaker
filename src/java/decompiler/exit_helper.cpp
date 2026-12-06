@@ -273,7 +273,7 @@ Statement* ExitHelper::add_shared_initializer_return(RootStatement* root) {
     BasicBlockStatement* bstat = new_block_statement();
 
     const std::optional<MethodDescriptor>& md = DecompilerContext::current().current_method_descriptor;
-    if (!md) throw std::runtime_error("NullPointerException: no current method descriptor");
+    if (!md) throw std::runtime_error("a value is missing: no current method descriptor");
     ExitExprent* retexpr = make<ExitExprent>(ExitExprent::EXIT_RETURN, nullptr, md->ret, Offsets{});
     // a changeable list needed
     bstat->set_exprents(std::vector<Exprent*>{retexpr});

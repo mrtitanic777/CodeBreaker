@@ -11,6 +11,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
@@ -22,12 +23,12 @@
 namespace cb::exact::test {
 
 inline std::filesystem::path research_root() {
-    if (const auto env = fs::get_env("CB_RESEARCH")) return fs::from_text(*env);
+    if (const auto env = env::get("CB_RESEARCH")) return fs::from_text(*env);
     return cb::testing::beside_checkout("Microsoft-Assemblers-Compilers/research");
 }
 
 inline std::filesystem::path main_checkout() {
-    if (const auto env = fs::get_env("CB_MAIN_CHECKOUT")) return fs::from_text(*env);
+    if (const auto env = env::get("CB_MAIN_CHECKOUT")) return fs::from_text(*env);
     return (cb::testing::data_path("") / "..").lexically_normal();   // this checkout
 }
 

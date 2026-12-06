@@ -292,7 +292,7 @@ public:
 
     // ---- the file
     // A function written, or -- where the back end declines it -- the explicit gap: its signature and a body that throws with the
-    // reason (the Java lane's J2X-GAP), listed in the notes.
+    // reason (the Java lane's CBJ-GAP), listed in the notes.
     std::vector<std::string> function_or_gap(const ir::MethodDecl& f, const std::function<std::vector<std::string>()>& write,
                                              const std::string& indent = "    ", const std::optional<std::string>& owner = std::nullopt);
     virtual std::optional<std::string> gap_signature(const ir::MethodDecl& f, const std::optional<std::string>& owner);

@@ -10,6 +10,7 @@
 #include <map>
 #include <set>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/text.hpp"
 #include "translate/backends/toolfind.hpp"
@@ -1232,7 +1233,7 @@ std::optional<std::filesystem::path> find_swiftc() {
         std::error_code ec;
         return stdfs::is_regular_file(p, ec);
     };
-    if (const auto env = fs::get_env("CB_SWIFTC"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
+    if (const auto env = env::get("CB_SWIFTC"); env && is_file(fs::from_text(*env))) return fs::from_text(*env);
     if (const auto root = toolfind::windows_toolchain_program("swift/LocalApp/Programs/Swift/Toolchains")) {
         std::error_code ec;
         for (stdfs::directory_iterator v(*root, ec), end; !ec && v != end; v.increment(ec))

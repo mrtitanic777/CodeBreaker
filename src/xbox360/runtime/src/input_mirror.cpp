@@ -1,13 +1,8 @@
 // Controller mirroring between two copies on one PC: input_mirror.h.
 
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <winsock2.h>
-#include <ws2tcpip.h>
-
 #include "input_mirror.h"
 #include "log.h"
+#include "platform/platform.h"
 
 #include <algorithm>
 #include <atomic>
@@ -17,8 +12,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
-
-#pragma comment(lib, "ws2_32.lib")
+#include <vector>
 
 namespace input::mirror
 {
@@ -35,22 +29,16 @@ namespace input::mirror
         };
         static_assert(sizeof(Packet) == 16);
 
-        SOCKET g_sendSocket = INVALID_SOCKET;
+        namespace net = platform::net;
+        constexpr uint32_t kLoopback = 0x7F000001;
+        net::Socket g_sendSocket = net::kNoSocket;
         std::atomic<bool> g_sendOn = false;
-        sockaddr_in g_target = {};
+        uint32_t g_targetAddress = 0;
+        uint16_t g_targetPort = 0;
         std::mutex g_mutex;
         PadState g_received;
         std::chrono::steady_clock::time_point g_receivedAt{};
         bool g_haveReceived = false;
-
-        void StartWinsock()
-        {
-            static std::once_flag once;
-            std::call_once(once, [] {
-                WSADATA data;
-                WSAStartup(MAKEWORD(2, 2), &data);
-            });
-        }
 
         int16_t Further(int16_t a, int16_t b)
         {
@@ -63,7 +51,6 @@ namespace input::mirror
         g_sendOn = scripted;
         if (const char* to = std::getenv("CB_INPUT_MIRROR_TO"); to && *to)
         {
-            StartWinsock();
             std::string text = to;
             std::string host = "127.0.0.1";
             if (const size_t colon = text.rfind(':'); colon != std::string::npos)
@@ -71,27 +58,23 @@ namespace input::mirror
                 host = text.substr(0, colon);
                 text = text.substr(colon + 1);
             }
-            g_target.sin_family = AF_INET;
-            g_target.sin_port = htons(uint16_t(std::atoi(text.c_str())));
-            if (inet_pton(AF_INET, host.c_str(), &g_target.sin_addr) != 1 || g_target.sin_port == 0)
+            g_targetPort = uint16_t(std::atoi(text.c_str()));
+            std::vector<uint32_t> addresses;
+            if (!net::Resolve(host, addresses) || g_targetPort == 0)
                 Log("Input mirror: CB_INPUT_MIRROR_TO \"{}\" is not <port> or <IPv4>:<port>: not sending", to);
             else
             {
-                g_sendSocket = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-                Log("Input mirror: user 0's controller goes to {}:{} every frame{}", host, ntohs(g_target.sin_port),
+                g_targetAddress = addresses.front();
+                g_sendSocket = net::OpenUdp();
+                Log("Input mirror: user 0's controller goes to {}:{} every frame{}", host, g_targetPort,
                     scripted ? "" : " once F9 turns it on");
             }
         }
         if (const char* from = std::getenv("CB_INPUT_MIRROR_FROM"); from && *from)
         {
-            StartWinsock();
             const uint16_t port = uint16_t(std::atoi(from));
-            SOCKET s = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-            sockaddr_in local = {};
-            local.sin_family = AF_INET;
-            local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-            local.sin_port = htons(port);
-            if (s == INVALID_SOCKET || port == 0 || ::bind(s, reinterpret_cast<sockaddr*>(&local), sizeof(local)) != 0)
+            const net::Socket s = net::OpenUdp();
+            if (s == net::kNoSocket || port == 0 || !net::Bind(s, kLoopback, port))
             {
                 Log("Input mirror: cannot receive on 127.0.0.1:{} (CB_INPUT_MIRROR_FROM)", from);
                 return;
@@ -101,10 +84,10 @@ namespace input::mirror
                 for (;;)
                 {
                     Packet p;
-                    const int n = ::recv(s, reinterpret_cast<char*>(&p), sizeof(p), 0);
-                    if (n == SOCKET_ERROR)
+                    const int n = net::Receive(s, &p, sizeof(p));
+                    if (n < 0)
                     {
-                        Sleep(10);
+                        platform::SleepMs(10);
                         continue;
                     }
                     if (n != int(sizeof(p)) || p.magic != kMagic)
@@ -136,17 +119,16 @@ namespace input::mirror
 
     bool Sending()
     {
-        return g_sendSocket != INVALID_SOCKET;
+        return g_sendSocket != net::kNoSocket;
     }
 
     void Send(const PadState& pad)
     {
-        if (g_sendSocket == INVALID_SOCKET || !g_sendOn)
+        if (g_sendSocket == net::kNoSocket || !g_sendOn)
             return;
         const Packet p = { kMagic, pad.buttons, pad.leftTrigger, pad.rightTrigger,
                            pad.thumbLX, pad.thumbLY, pad.thumbRX, pad.thumbRY };
-        ::sendto(g_sendSocket, reinterpret_cast<const char*>(&p), sizeof(p), 0,
-                 reinterpret_cast<const sockaddr*>(&g_target), sizeof(g_target));
+        net::SendTo(g_sendSocket, &p, sizeof(p), 0, g_targetAddress, g_targetPort);
     }
 
     bool Received(PadState& pad)

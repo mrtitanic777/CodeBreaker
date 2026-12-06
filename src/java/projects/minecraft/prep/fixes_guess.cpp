@@ -43,7 +43,7 @@ GenericList to_generic_list(const std::vector<std::string>& v) {
     return out;
 }
 
-[[noreturn]] void null_pointer(const char* what) { throw std::runtime_error(std::string("NullPointerException: ") + what); }
+[[noreturn]] void null_pointer(const char* what) { throw std::runtime_error(std::string("a value is missing: ") + what); }
 
 struct Bridge {
     bc::MethodNode* bridge_method;

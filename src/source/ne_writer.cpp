@@ -11,7 +11,7 @@
 #include "core/io.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
-#include "source/assembly.hpp"
+#include "build/assembly.hpp"
 #include "source/image_writer.hpp"
 
 namespace cb::source::ne_writer {
@@ -92,7 +92,7 @@ bool same_relocation(const ne::Relocation& a, const ne::Relocation& b) {
 std::string_view usage() {
     return R"(ne_writer -- a 16-bit Windows (or OS/2) program as assembly source that builds back into it, byte for byte.
 
-    ne-source <program> [--out DIR] [--keep-stub]
+    ne-source <program> [--out DIR] [--keep-stub] [--dialect nasm|masm]
 
 The way pe_writer writes a 32-bit image, for the segmented kind: one NASM source assembled flat (-f bin),
 each segment a section at its place in the file (start=) whose addresses are its own offsets (vstart=0),
@@ -108,6 +108,10 @@ into a code segment; what is not reached is data. An instruction is written as i
 gives back the original's bytes (checked every round from the assembler's map, as pe_writer does); one that
 holds a place a relocation patches is written as its bytes, with those places as expressions and its
 mnemonic beside it. The DOS program in front (the stub) comes from its own source when that builds back.
+
+--dialect masm writes the source in MASM too (ml), beside the NASM one, as <name>.masm.asm: one segment per
+section, the same instructions, any that MASM would not give back as the original's bytes written as `db`
+(source/x86_dialect). NASM is the default; its output does not change.
 )";
 }
 
@@ -482,13 +486,13 @@ void Image::data_outside_segments(l2::Assembly& out, std::size_t from, std::size
         if (row != rows.end() && has_segment(row->second) && p + 8 <= to) {
             const Segment& s = segment(row->second);
             out.append(std::format("    dw seg{}_start_file >> SHIFT, seg{}_end{}", row->second, row->second, s.length < 0x10000 ? "" : " & 0xffff"));
-            for (const std::string& x : assembly::data_lines(bytes(p + 4, p + 8))) out.append(indented(x));
+            for (const std::string& x : build::assembly::data_lines(bytes(p + 4, p + 8))) out.append(indented(x));
             p += 8;
             continue;
         }
         const auto after = rows.upper_bound(p);
         const std::size_t next = after == rows.end() ? to : std::min(to, after->first);
-        for (const std::string& x : assembly::data_lines(bytes(p, next))) out.append(indented(x));
+        for (const std::string& x : build::assembly::data_lines(bytes(p, next))) out.append(indented(x));
         p = next;
     }
 }
@@ -580,7 +584,7 @@ void Image::write_data(l2::Assembly& out, std::uint32_t segment, std::size_t bas
             continue;
         }
         if (c > pos) {
-            for (const std::string& x : assembly::data_lines(bytes(base + pos, base + c))) out.append(indented(x));
+            for (const std::string& x : build::assembly::data_lines(bytes(base + pos, base + c))) out.append(indented(x));
             pos = c;
         }
         if (c == to) break;
@@ -591,10 +595,10 @@ void Image::write_data(l2::Assembly& out, std::uint32_t segment, std::size_t bas
         if (w.chained) {
             out.append("    dw " + (w.next == kLastOfChain ? std::string("0xffff") : ref(segment, w.next)));
             if (w.width > 2) {
-                for (const std::string& x : assembly::data_lines(bytes(base + c + 2, base + c + w.width))) out.append(indented(x));
+                for (const std::string& x : build::assembly::data_lines(bytes(base + c + 2, base + c + w.width))) out.append(indented(x));
             }
         } else {
-            for (const std::string& x : assembly::data_lines(bytes(base + c, base + c + w.width))) out.append(indented(x));
+            for (const std::string& x : build::assembly::data_lines(bytes(base + c, base + c + w.width))) out.append(indented(x));
         }
         pos = c + w.width;
     }
@@ -653,6 +657,7 @@ flat_rounds::FlatReport Result::report() const {
     r.same = same;
     r.built = image.has_value();
     r.source = source;
+    r.masm = masm;
     return r;
 }
 
@@ -672,10 +677,11 @@ Result reconstruct(const std::filesystem::path& program, const std::filesystem::
     image.set_stub(stub);
 
     const flat_rounds::FlatResult<Place> fr =
-        flat_rounds::flat<Place>(image.module().data(), image, outdir, name, {.say = say});
+        flat_rounds::flat<Place>(image.module().data(), image, outdir, name, {.say = say, .dialect = options.dialect});
     std::set<Place> raw = fr.raw;
     raw.insert(image.written_as_bytes().begin(), image.written_as_bytes().end());
     Result r;
+    r.masm = fr.masm;
     r.source = fr.source;
     r.image = fr.image;
     r.same = fr.same;
@@ -690,10 +696,16 @@ int command(std::span<const std::string> args, const Environment& env, const std
     std::vector<std::string> programs;
     std::optional<std::string> out;
     bool keep_stub = false;
+    x86_dialect::Dialect dialect = x86_dialect::Dialect::Nasm;
     for (std::size_t i = 0; i < args.size(); ++i) {
         if (args[i] == "--out") {
             if (i + 1 >= args.size()) throw UsageError("--out needs a folder");
             out = args[++i];
+        } else if (args[i] == "--dialect") {
+            if (i + 1 >= args.size()) throw UsageError("--dialect needs " + std::string(x86_dialect::choices()));
+            const std::optional<x86_dialect::Dialect> d = x86_dialect::parse(args[++i]);
+            if (!d) throw UsageError("--dialect takes " + std::string(x86_dialect::choices()) + ", not " + args[i]);
+            dialect = *d;
         } else if (args[i] == "--keep-stub") {
             keep_stub = true;
         } else if (!args[i].starts_with("--")) {
@@ -706,7 +718,7 @@ int command(std::span<const std::string> args, const Environment& env, const std
     }
     const std::filesystem::path program = fs::from_text(programs.front());
     const std::filesystem::path outdir = out ? fs::from_text(*out) : env.state / "ne_source" / text::lower(fs::to_text(program.stem()));
-    Options options{.stub = SearchStub{}, .find_stub = env.find_stub, .say = say};
+    Options options{.stub = SearchStub{}, .find_stub = env.find_stub, .say = say, .dialect = dialect};
     if (keep_stub) options.stub = KeepStub{};
     const flat_rounds::ReportText report = flat_rounds::report(program, reconstruct(program, outdir, options).report());
     say(text::rtrim(report.text));

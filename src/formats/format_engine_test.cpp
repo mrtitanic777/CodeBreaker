@@ -6,6 +6,7 @@
 
 #include <filesystem>
 #include <format>
+#include <map>
 
 #include "core/error.hpp"
 #include "core/fs.hpp"
@@ -451,7 +452,9 @@ CB_TEST("formats.format_engine.real_files_agree_with_the_readers", [] {
     const std::filesystem::path nes = testing::beside_checkout("mario-kernel/smb.nes");
     std::error_code ec;
     if (std::filesystem::is_regular_file(nes, ec)) files.push_back(nes);
+    if (files.empty()) throw testing::Skipped("no real files to read (formats/testdata and D:/test-binaries hold none here)");
     std::size_t both_read = 0;
+    std::map<std::string, std::size_t> read_by_format;
     for (const auto& file : files) {
         const Bytes data = fs::read_file(file);
         for (const std::string& format : eng::compared_formats()) {
@@ -459,12 +462,16 @@ CB_TEST("formats.format_engine.real_files_agree_with_the_readers", [] {
             CB_CHECK_EQ(describe(c), "");
             if (c.reader_accepts && c.engine_accepts) {
                 ++both_read;
+                ++read_by_format[format];
                 CB_CHECK(c.round_trip);
                 CB_CHECK(c.covered_round_trip);
             }
         }
     }
-    if (!files.empty()) CB_CHECK(both_read > 0);
+    CB_CHECK(both_read > 0);
+    // The four Windows formats are the ones checked against winnt.h's layouts (format_compare_winnt.cpp, a reader of their own): the
+    // repository's own files hold each of them, so a comparison that read none of a format proves nothing about it.
+    for (const char* format : {"mz", "pe", "ne", "le"}) CB_CHECK_NE(read_by_format[format], std::size_t{0});
 });
 
 // ---- the console cartridge headers: a small image of each, the values the description gives, the bytes written back, and the

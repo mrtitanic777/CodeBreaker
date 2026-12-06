@@ -30,6 +30,7 @@
 #include "compare/image.hpp"
 #include "core/bytes.hpp"
 #include "core/error.hpp"
+#include "source/x86_dialect.hpp"
 
 namespace cb::source::flat_rounds {
 
@@ -79,7 +80,17 @@ struct FlatOptions {
     std::size_t max_rounds = 30;
     bool new_only = false;                                   // the assembler rejecting only what is already bytes ends it
     std::function<void(std::string_view)> say = nullptr;     // progress, one line a round
+    x86_dialect::Dialect dialect = x86_dialect::Dialect::Nasm;   // what the finished source is also written in (the rounds are NASM's whatever this is)
 };
+
+// The finished source said in MASM (source/x86_dialect): <work>/<name>.masm.asm.
+struct MasmFile {
+    std::filesystem::path source;
+    bool verified = false;          // x86asm's MASM mode gave back every instruction as NASM did
+    std::size_t as_bytes = 0;       // instructions MASM would not give back, written as bytes
+    std::string note;               // what the check could not do
+};
+MasmFile write_masm(std::string_view nasm_text, const std::filesystem::path& work, std::string_view name);
 
 template <class Key>
 struct FlatResult {
@@ -89,6 +100,7 @@ struct FlatResult {
     std::size_t rounds = 0;
     std::set<Key> raw;                            // the instructions written as bytes
     std::string log;                              // the end of the assembler's last message
+    std::optional<MasmFile> masm;                 // with FlatOptions::dialect MASM
 };
 
 // The end of a message, at most `n` bytes.
@@ -142,6 +154,7 @@ FlatResult<Key> flat(ByteView original, FlatImage<Key>& image, const std::filesy
     r.rounds = rounds;
     r.log = tail(built.said, 2000);
     if (built.file) {
+        if (options.dialect == x86_dialect::Dialect::Masm) r.masm = write_masm(src.text, work, name);
         const Bytes data = read_all(*built.file);
         r.image = built.file;
         r.same = data.size() == original.size() && std::equal(data.begin(), data.end(), original.begin());
@@ -162,6 +175,7 @@ struct FlatReport {
     bool same = false;
     bool built = false;
     std::filesystem::path source;
+    std::optional<MasmFile> masm;   // the source also written in MASM
 };
 struct ReportText {
     std::string text;

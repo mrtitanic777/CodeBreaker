@@ -177,16 +177,16 @@ int32_t Generics::boxed(int32_t v) {
 	ref<Integer> x = jrt::cast<Integer>(x_in);
 	return jrt::concat(jrt::lit(u"n"), x);
 }));
-	int32_t j2xo1{};
-	ref<Integer> j2xo2{};
-	return (j2xo1 = jrt::nn(jrt::cast<String>(jrt::nn(s)->get()))->length(), j2xo2 = jrt::cast<Integer>(jrt::nn(b)->get()), j2xo1 + jrt::unbox<int32_t>(j2xo2));
+	int32_t cbj_o1{};
+	ref<Integer> cbj_o2{};
+	return (cbj_o1 = jrt::nn(jrt::cast<String>(jrt::nn(s)->get()))->length(), cbj_o2 = jrt::cast<Integer>(jrt::nn(b)->get()), cbj_o1 + jrt::unbox<int32_t>(cbj_o2));
 }
 
 ref<String> Generics::pairText(int32_t a, ref<String> b) {
 	auto p = std::make_shared<Generics_Pair>(jrt::box(a), b);
-	ref<String> j2xo1{};
-	ref<Integer> j2xo2{};
-	return (j2xo1 = jrt::nn(jrt::nn(p)->swap())->toString(), j2xo2 = jrt::cast<Integer>(jrt::nn(p)->first()), jrt::concat(j2xo1, j2xo2));
+	ref<String> cbj_o1{};
+	ref<Integer> cbj_o2{};
+	return (cbj_o1 = jrt::nn(jrt::nn(p)->swap())->toString(), cbj_o2 = jrt::cast<Integer>(jrt::nn(p)->first()), jrt::concat(cbj_o1, cbj_o2));
 }
 
 int32_t Generics::maxOf(int32_t a, int32_t b) {
@@ -236,11 +236,11 @@ int32_t Generics::innerHits(int32_t n) {
 }
 
 void Generics::main(ref<Array<ref<String>>> args) {
-	int32_t j2xo1{};
-	ref<String> j2xo2{};
-	int32_t j2xo3{};
-	ref<String> j2xo4{};
-	jrt::nn(jrt::System::out_())->println((j2xo1 = Generics::boxed(41), j2xo2 = Generics::pairText(7, jrt::lit(u"seven")), j2xo3 = Generics::maxOf(12, 5), j2xo4 = Generics::maxWord(jrt::lit(u"pear"), jrt::lit(u"apple")), jrt::concat(j2xo1, jrt::lit(u" "), j2xo2, jrt::lit(u" "), j2xo3, jrt::lit(u" "), j2xo4)));
+	int32_t cbj_o1{};
+	ref<String> cbj_o2{};
+	int32_t cbj_o3{};
+	ref<String> cbj_o4{};
+	jrt::nn(jrt::System::out_())->println((cbj_o1 = Generics::boxed(41), cbj_o2 = Generics::pairText(7, jrt::lit(u"seven")), cbj_o3 = Generics::maxOf(12, 5), cbj_o4 = Generics::maxWord(jrt::lit(u"pear"), jrt::lit(u"apple")), jrt::concat(cbj_o1, jrt::lit(u" "), cbj_o2, jrt::lit(u" "), cbj_o3, jrt::lit(u" "), cbj_o4)));
 	auto st = jrt::make<Generics_Stack>();
 	jrt::nn(st)->push(jrt::lit(u"a"));
 	jrt::nn(st)->push(jrt::lit(u"b"));
@@ -248,35 +248,35 @@ void Generics::main(ref<Array<ref<String>>> args) {
 	for (ref<String> s : jrt::each<String>(st)) {
 		jrt::nn(jrt::System::out_())->print(s);
 	}
-	ref<String> j2xo5{};
-	ref<String> j2xo6{};
-	bool j2xo7{};
-	jrt::nn(jrt::System::out_())->println((j2xo5 = jrt::cast<String>(jrt::nn(st)->pop()), j2xo6 = jrt::cast<String>(jrt::nn(st)->pop()), j2xo7 = jrt::nn(st)->isEmpty(), jrt::concat(jrt::lit(u" "), j2xo5, j2xo6, jrt::lit(u" "), j2xo7)));
+	ref<String> cbj_o5{};
+	ref<String> cbj_o6{};
+	bool cbj_o7{};
+	jrt::nn(jrt::System::out_())->println((cbj_o5 = jrt::cast<String>(jrt::nn(st)->pop()), cbj_o6 = jrt::cast<String>(jrt::nn(st)->pop()), cbj_o7 = jrt::nn(st)->isEmpty(), jrt::concat(jrt::lit(u" "), cbj_o5, cbj_o6, jrt::lit(u" "), cbj_o7)));
 	try {
 		jrt::cast<String>(jrt::nn(st)->pop());
 		jrt::cast<String>(jrt::nn(st)->pop());
-	} catch (jrt::JavaThrow& j2x_t8) {
-		if (auto e = jrt::as<NoSuchElementException>(j2x_t8.t)) {
+	} catch (jrt::JavaThrow& cbj_t8) {
+		if (auto e = jrt::as<NoSuchElementException>(cbj_t8.t)) {
 			jrt::nn(jrt::System::out_())->println(jrt::concat(jrt::lit(u"caught: "), jrt::nn(e)->getMessage()));
 		} else {
 			throw;
 		}
 	}
-	int32_t j2xo9{};
-	ref<String> j2xo10{};
-	ref<String> j2xo11{};
-	int32_t j2xo12{};
-	jrt::nn(jrt::System::out_())->println((j2xo9 = Generics::stackSum(10), j2xo10 = Generics::visit(4), j2xo11 = Generics::visit(5), j2xo12 = Generics::innerHits(10), jrt::concat(j2xo9, jrt::lit(u" "), j2xo10, jrt::lit(u" "), j2xo11, jrt::lit(u" "), j2xo12)));
+	int32_t cbj_o9{};
+	ref<String> cbj_o10{};
+	ref<String> cbj_o11{};
+	int32_t cbj_o12{};
+	jrt::nn(jrt::System::out_())->println((cbj_o9 = Generics::stackSum(10), cbj_o10 = Generics::visit(4), cbj_o11 = Generics::visit(5), cbj_o12 = Generics::innerHits(10), jrt::concat(cbj_o9, jrt::lit(u" "), cbj_o10, jrt::lit(u" "), cbj_o11, jrt::lit(u" "), cbj_o12)));
 	ref<List> words = jrt::List::of(jrt::lit(u"alpha"), jrt::lit(u"beta"), jrt::lit(u"gamma"), jrt::lit(u"delta"), jrt::lit(u"epsilon"));
-	int32_t j2xo13{};
-	int32_t j2xo14{};
-	jrt::nn(jrt::System::out_())->println((j2xo13 = Generics::countMatching(words, jrt::fn<Predicate>([=](ref<Object> w_in) -> bool {
+	int32_t cbj_o13{};
+	int32_t cbj_o14{};
+	jrt::nn(jrt::System::out_())->println((cbj_o13 = Generics::countMatching(words, jrt::fn<Predicate>([=](ref<Object> w_in) -> bool {
 	ref<String> w = jrt::cast<String>(w_in);
 	return jrt::nn(w)->length() > 4;
-})), j2xo14 = Generics::countMatching(words, jrt::fn<Predicate>([=](ref<Object> w_in) -> bool {
+})), cbj_o14 = Generics::countMatching(words, jrt::fn<Predicate>([=](ref<Object> w_in) -> bool {
 	ref<String> w = jrt::cast<String>(w_in);
 	return jrt::nn(w)->contains(jrt::lit(u"l"));
-})), jrt::concat(j2xo13, jrt::lit(u" "), j2xo14)));
+})), jrt::concat(cbj_o13, jrt::lit(u" "), cbj_o14)));
 }
 
 void Generics_Box::trace_(jrt::gc::Tracer& t) {

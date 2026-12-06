@@ -3,6 +3,7 @@
 
 #include <cstdio>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "ui/mcp_server.hpp"
 
@@ -39,7 +40,7 @@ int mcp_run(const Environment& environment, const cli::Args& args) {
     const std::shared_ptr<base::Corpus> corpus = environment.corpus ? environment.corpus : mcp::standard_corpus(config);
     service::Environment service_environment = mcp::standard_environment(config, *corpus);
     if (!environment.launcher.empty()) service_environment.launcher = environment.launcher;
-    else if (const std::optional<std::string> launcher = fs::get_env("CB_MCP_LAUNCHER"); launcher && !launcher->empty()) service_environment.launcher = {*launcher};
+    else if (const std::optional<std::string> launcher = env::get("CB_MCP_LAUNCHER"); launcher && !launcher->empty()) service_environment.launcher = {*launcher};
     service::Service service(std::move(service_environment));
     service::ServiceLink link(service, {.mode = service::mode_of_environment(), .start = true});   // (the service, started on demand)
     const bool is_public = args.flag("public");
@@ -49,7 +50,7 @@ int mcp_run(const Environment& environment, const cli::Args& args) {
         (void)mcp::token(config.state());   // (made once, so the line below can say where it is)
         std::fprintf(stderr, "CodeBreaker MCP on http://%s:%lld/mcp%s -- token in %s\n", host.c_str(), static_cast<long long>(*port),
                      is_public ? " (public: reading tools only, also at /<token>/mcp)" : "",
-                     fs::get_env("CB_MCP_TOKEN") ? "CB_MCP_TOKEN" : fs::to_text(config.state() / "mcp" / "http_token.txt").c_str());
+                     env::get("CB_MCP_TOKEN") ? "CB_MCP_TOKEN" : fs::to_text(config.state() / "mcp" / "http_token.txt").c_str());
         std::fflush(stderr);
         return server.serve_http(static_cast<std::uint16_t>(*port), host, args.values("allow-host"), is_public);
     }

@@ -14,6 +14,7 @@
 #include <format>
 
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
@@ -29,7 +30,7 @@ Bytes bytes_of(std::string_view s) { return Bytes(s.begin(), s.end()); }
 
 jj::Run run_of(std::string_view out, std::string_view err = "", std::optional<std::int64_t> code = 0) { return {bytes_of(out), bytes_of(err), code}; }
 
-std::string hostname_exe() { return cb::fs::get_env("SystemRoot").value_or("C:\\Windows") + "\\System32\\hostname.exe"; }
+std::string hostname_exe() { return cb::env::get("SystemRoot").value_or("C:\\Windows") + "\\System32\\hostname.exe"; }
 
 // The stand-in tools and the host that uses them.
 struct World {

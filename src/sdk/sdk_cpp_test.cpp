@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "cb/cb.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 
@@ -27,9 +28,9 @@ std::string cpp_testdata(std::string_view name) { return cb::fs::to_text(cb::tes
 
 // cb::sdk::Session over the checkout, the process's settings put back afterwards (sdk_test.cpp's SdkSession, for the wrapper).
 struct CppSession {
-    cb::fs::ScopedEnv keep[6] = {{"CB_CHECKOUT_ROOT", cb::fs::get_env("CB_CHECKOUT_ROOT")}, {"CB_STATE", cb::fs::get_env("CB_STATE")},
-                                 {"CB_KNOWLEDGE_DB", cb::fs::get_env("CB_KNOWLEDGE_DB")},   {"CB_LANGUAGES_DIR", cb::fs::get_env("CB_LANGUAGES_DIR")},
-                                 {"CB_DECOMPILER_BIN", cb::fs::get_env("CB_DECOMPILER_BIN")}, {"CB_THIRD_PARTY_BIN", cb::fs::get_env("CB_THIRD_PARTY_BIN")}};
+    cb::fs::ScopedEnv keep[6] = {{"CB_CHECKOUT_ROOT", cb::env::get("CB_CHECKOUT_ROOT")}, {"CB_STATE", cb::env::get("CB_STATE")},
+                                 {"CB_KNOWLEDGE_DB", cb::env::get("CB_KNOWLEDGE_DB")},   {"CB_LANGUAGES_DIR", cb::env::get("CB_LANGUAGES_DIR")},
+                                 {"CB_DECOMPILER_BIN", cb::env::get("CB_DECOMPILER_BIN")}, {"CB_THIRD_PARTY_BIN", cb::env::get("CB_THIRD_PARTY_BIN")}};
     cb::fs::ScopedTempDir state{"cb-sdk-cpp"};
     cb::sdk::Session session{{cb::fs::to_text(stdfs::path(CB_SOURCE_DIR).parent_path()), cb::fs::to_text(state.path())}};
 };

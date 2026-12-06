@@ -129,6 +129,8 @@ std::optional<std::uint32_t> result_in_ax(ByteView code, std::uint32_t start, st
 // Whether every fix-up the original makes to a place of its own is by the segment's number -- none through the entry table (a
 // movable segment's), none a far pointer.
 bool segment_number_fixups(const formats::ne::Module& ne);
+// Whether the original leaves the offset of one of its own movable entries to the loader (source 5, through the entry table), as LINK 4 did.
+bool entry_offset_fixups(const formats::ne::Module& ne);
 // Whether a function's instructions load DS and do not put it back (`own_data_loads`: the `mov ax, imm` instructions that are fixed to the
 // module's own data segment, whose `mov ds, ax` changes nothing for a caller that has it already).
 bool leaves_ds(const std::vector<decompile::describe::Insn>& ins, const std::set<std::int64_t>& own_data_loads = {});

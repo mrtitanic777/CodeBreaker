@@ -130,8 +130,8 @@ int64_t Bank::simulate(int32_t seed) {
 				} else {
 					jrt::nn(s)->withdraw(amt);
 				}
-			} catch (jrt::JavaThrow& j2x_t1) {
-				if (auto e = jrt::as<Bank_InsufficientFunds>(j2x_t1.t)) {
+			} catch (jrt::JavaThrow& cbj_t1) {
+				if (auto e = jrt::as<Bank_InsufficientFunds>(cbj_t1.t)) {
 					failures += jrt::nn(e)->shortBy;
 				} else {
 					throw;
@@ -161,8 +161,8 @@ ref<String> Bank::wordFreq(ref<String> text) {
 	}
 	auto sb = jrt::make<StringBuilder>();
 	for (auto [e_key, e_value] : jrt::entries<String, Integer>(counts)) {
-		ref<StringBuilder> j2xo1{};
-		jrt::nn((j2xo1 = jrt::nn(jrt::nn(sb)->append(e_key))->append(u'='), jrt::nn(j2xo1)->append(e_value)))->append(u' ');
+		ref<StringBuilder> cbj_o1{};
+		jrt::nn((cbj_o1 = jrt::nn(jrt::nn(sb)->append(e_key))->append(u'='), jrt::nn(cbj_o1)->append(e_value)))->append(u' ');
 	}
 	return jrt::nn(jrt::nn(sb)->toString())->trim();
 }
@@ -175,9 +175,9 @@ ref<String> Bank::ordered(int32_t n) {
 		jrt::cast<String>(jrt::nn(lm)->put(jrt::box(k), jrt::concat(jrt::lit(u"v"), i)));
 		jrt::cast<String>(jrt::nn(tm)->put(jrt::box(k), jrt::concat(jrt::lit(u"v"), i)));
 	}
-	ref<Set> j2xo1{};
-	ref<Collection> j2xo2{};
-	return (j2xo1 = jrt::nn(lm)->keySet(), j2xo2 = jrt::nn(tm)->values(), jrt::concat(j2xo1, jrt::lit(u"|"), j2xo2));
+	ref<Set> cbj_o1{};
+	ref<Collection> cbj_o2{};
+	return (cbj_o1 = jrt::nn(lm)->keySet(), cbj_o2 = jrt::nn(tm)->values(), jrt::concat(cbj_o1, jrt::lit(u"|"), cbj_o2));
 }
 
 int32_t Bank::hashOrder(int32_t n) {
@@ -200,8 +200,8 @@ void Bank::main(ref<Array<ref<String>>> args) {
 		try {
 			jrt::nn(c)->withdraw((int64_t)(50));
 			jrt::nn(c)->withdraw((int64_t)(80));
-		} catch (jrt::JavaThrow& j2x_t1) {
-			if (auto e = jrt::as<Bank_InsufficientFunds>(j2x_t1.t)) {
+		} catch (jrt::JavaThrow& cbj_t1) {
+			if (auto e = jrt::as<Bank_InsufficientFunds>(cbj_t1.t)) {
 				jrt::nn(jrt::System::out_())->println(jrt::concat(jrt::lit(u"failed: "), jrt::nn(e)->getMessage(), jrt::lit(u" by "), jrt::nn(e)->shortBy));
 			} else {
 				throw;
@@ -216,8 +216,8 @@ void Bank::main(ref<Array<ref<String>>> args) {
 	}
 	try {
 		jrt::nn(s)->deposit((int64_t)(-5));
-	} catch (jrt::JavaThrow& j2x_t2) {
-		if (auto e = jrt::as<IllegalArgumentException>(j2x_t2.t)) {
+	} catch (jrt::JavaThrow& cbj_t2) {
+		if (auto e = jrt::as<IllegalArgumentException>(cbj_t2.t)) {
 			jrt::nn(jrt::System::out_())->println(jrt::concat(jrt::lit(u"rejected "), jrt::nn(e)->getMessage()));
 		} else {
 			throw;
@@ -225,13 +225,13 @@ void Bank::main(ref<Array<ref<String>>> args) {
 	}
 	jrt::nn(s)->accrue();
 	jrt::nn(jrt::System::out_())->println(jrt::concat(s, jrt::lit(u" "), jrt::nn(c)->log, jrt::lit(u" "), jrt::nn(s)->log));
-	int64_t j2xo3{};
-	int64_t j2xo4{};
-	jrt::nn(jrt::System::out_())->println((j2xo3 = Bank::simulate(42), j2xo4 = Bank::simulate(7), jrt::concat(j2xo3, jrt::lit(u" "), j2xo4)));
+	int64_t cbj_o3{};
+	int64_t cbj_o4{};
+	jrt::nn(jrt::System::out_())->println((cbj_o3 = Bank::simulate(42), cbj_o4 = Bank::simulate(7), jrt::concat(cbj_o3, jrt::lit(u" "), cbj_o4)));
 	jrt::nn(jrt::System::out_())->println(Bank::wordFreq(jrt::lit(u"to be or not to be that is the question to be")));
-	ref<String> j2xo5{};
-	int32_t j2xo6{};
-	jrt::nn(jrt::System::out_())->println((j2xo5 = Bank::ordered(9), j2xo6 = Bank::hashOrder(33), jrt::concat(j2xo5, jrt::lit(u" "), j2xo6)));
+	ref<String> cbj_o5{};
+	int32_t cbj_o6{};
+	jrt::nn(jrt::System::out_())->println((cbj_o5 = Bank::ordered(9), cbj_o6 = Bank::hashOrder(33), jrt::concat(cbj_o5, jrt::lit(u" "), cbj_o6)));
 }
 
 void Bank_InsufficientFunds::trace_(jrt::gc::Tracer& t) {

@@ -9,6 +9,7 @@
 #include <iostream>
 
 #include "core/crypto.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
@@ -110,7 +111,7 @@ CB_TEST("invert.production.a_compiler_that_agrees_makes_a_function_identical", [
 
 CB_TEST("invert.production.real", [] {
     const std::optional<std::string> proof = cb::testing::opt_in("CB_INVERT_REAL", "the real-corpus invert proof run");
-    const std::optional<std::string> root = fs::get_env("CB_INVERT_CHECKOUT");
+    const std::optional<std::string> root = env::get("CB_INVERT_CHECKOUT");
     const config::Config config = root && !root->empty() ? config::Config::load(fs::from_text(*root)) : config::current();
     std::vector<std::string> args;
     for (const std::string_view piece : text::split(*proof, ';')) args.emplace_back(piece);

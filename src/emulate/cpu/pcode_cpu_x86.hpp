@@ -17,7 +17,7 @@
 #include <memory>
 #include <string>
 
-#include "core16_types.hpp"
+#include "core/core16_types.hpp"
 #include "core/bytes.hpp"
 
 namespace cb::emulate::pcode_cpu {

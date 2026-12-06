@@ -133,21 +133,21 @@ void CalcMain::main(ref<Array<ref<String>>> args) {
 	ref<Array<int32_t>> inputs = jrt::array_of<int32_t>({0, 1, -1, 7, 13, 100, (-2147483647 - 1), 2147483647});
 	for (int32_t i = 0; i < jrt::nn(inputs)->length; i++) {
 		int32_t x = (*jrt::nn(inputs))[i];
-		int32_t j2xo1{};
-		int32_t j2xo2{};
-		ref<String> j2xo3{};
-		int32_t j2xo4{};
-		int32_t j2xo5{};
-		int32_t j2xo6{};
-		int32_t j2xo7{};
-		jrt::nn(jrt::System::out_())->println((j2xo1 = x, j2xo2 = jrt::nn(c)->fill(x), j2xo3 = jrt::nn(c)->label(x), j2xo4 = jrt::nn(c)->guarded(x), j2xo5 = jrt::nn(c)->cleanup(x), j2xo6 = jrt::nn(c)->search(x), j2xo7 = jrt::nn(c)->count(x), jrt::concat(jrt::lit(u"fill("), j2xo1, jrt::lit(u")="), j2xo2, jrt::lit(u" label="), j2xo3, jrt::lit(u" guarded="), j2xo4, jrt::lit(u" cleanup="), j2xo5, jrt::lit(u" search="), j2xo6, jrt::lit(u" count="), j2xo7)));
-		int64_t j2xo8{};
-		float j2xo9{};
-		int32_t j2xo10{};
-		int32_t j2xo11{};
-		int32_t j2xo12{};
-		int32_t j2xo13{};
-		jrt::nn(jrt::System::out_())->println((j2xo8 = Calc::mix((int64_t)x * INT64_C(31), x), j2xo9 = Calc::wrap((float)x / 3.0f), j2xo10 = Calc::sums(x), j2xo11 = Calc::tabled(x), j2xo12 = Calc::made(x), j2xo13 = Sub::build(x), jrt::concat(jrt::lit(u"  mix="), j2xo8, jrt::lit(u" wrap="), j2xo9, jrt::lit(u" sums="), j2xo10, jrt::lit(u" tabled="), j2xo11, jrt::lit(u" made="), j2xo12, jrt::lit(u" build="), j2xo13)));
+		int32_t cbj_o1{};
+		int32_t cbj_o2{};
+		ref<String> cbj_o3{};
+		int32_t cbj_o4{};
+		int32_t cbj_o5{};
+		int32_t cbj_o6{};
+		int32_t cbj_o7{};
+		jrt::nn(jrt::System::out_())->println((cbj_o1 = x, cbj_o2 = jrt::nn(c)->fill(x), cbj_o3 = jrt::nn(c)->label(x), cbj_o4 = jrt::nn(c)->guarded(x), cbj_o5 = jrt::nn(c)->cleanup(x), cbj_o6 = jrt::nn(c)->search(x), cbj_o7 = jrt::nn(c)->count(x), jrt::concat(jrt::lit(u"fill("), cbj_o1, jrt::lit(u")="), cbj_o2, jrt::lit(u" label="), cbj_o3, jrt::lit(u" guarded="), cbj_o4, jrt::lit(u" cleanup="), cbj_o5, jrt::lit(u" search="), cbj_o6, jrt::lit(u" count="), cbj_o7)));
+		int64_t cbj_o8{};
+		float cbj_o9{};
+		int32_t cbj_o10{};
+		int32_t cbj_o11{};
+		int32_t cbj_o12{};
+		int32_t cbj_o13{};
+		jrt::nn(jrt::System::out_())->println((cbj_o8 = Calc::mix((int64_t)x * INT64_C(31), x), cbj_o9 = Calc::wrap((float)x / 3.0f), cbj_o10 = Calc::sums(x), cbj_o11 = Calc::tabled(x), cbj_o12 = Calc::made(x), cbj_o13 = Sub::build(x), jrt::concat(jrt::lit(u"  mix="), cbj_o8, jrt::lit(u" wrap="), cbj_o9, jrt::lit(u" sums="), cbj_o10, jrt::lit(u" tabled="), cbj_o11, jrt::lit(u" made="), cbj_o12, jrt::lit(u" build="), cbj_o13)));
 	}
 	jrt::nn(jrt::System::out_())->println(jrt::concat(jrt::lit(u"total="), (Calc::clinit_(), Calc::total), jrt::lit(u" name="), jrt::nn(c)->name));
 }
@@ -237,8 +237,8 @@ int32_t Calc::guarded(int32_t var1) {
 	ref<Calc> var2 = (var1 > 0 ? nullptr : jrt::self(this));
 	try {
 		return jrt::nn(jrt::nn(var2)->cells)->length + var1;
-	} catch (jrt::JavaThrow& j2x_t1) {
-		if (auto var3 = jrt::as<Exception>(j2x_t1.t)) {
+	} catch (jrt::JavaThrow& cbj_t1) {
+		if (auto var3 = jrt::as<Exception>(cbj_t1.t)) {
 			return -7;
 		} else {
 			throw;
@@ -251,8 +251,8 @@ int32_t Calc::cleanup(int32_t var1) {
 	try {
 		try {
 			var2 = jrt::div<int32_t>(100, (var1 & 3));
-		} catch (jrt::JavaThrow& j2x_t1) {
-			if (auto var3 = jrt::as<ArithmeticException>(j2x_t1.t)) {
+		} catch (jrt::JavaThrow& cbj_t1) {
+			if (auto var3 = jrt::as<ArithmeticException>(cbj_t1.t)) {
 				var2 = -1;
 			} else {
 				throw;
@@ -299,13 +299,13 @@ int32_t Calc::sum(ref<Array<int32_t>> var0) {
 
 int32_t Calc::sums(int32_t var0) {
 	clinit_();
-	int32_t j2xo1{};
-	int32_t j2xo2{};
-	int32_t j2xo3{};
-	int32_t j2xo4{};
-	int32_t j2xo5{};
-	int32_t j2xo6{};
-	return (j2xo5 = (j2xo3 = (j2xo1 = Calc::sum(jrt::array_of<int32_t>({})), j2xo2 = Calc::sum(jrt::array_of<int32_t>({var0})), j2xo1 + j2xo2), j2xo4 = Calc::sum(jrt::array_of<int32_t>({var0, 2, 3})), j2xo3 + j2xo4), j2xo6 = Calc::sum(jrt::array_of<int32_t>({var0, var0})), j2xo5 + j2xo6);
+	int32_t cbj_o1{};
+	int32_t cbj_o2{};
+	int32_t cbj_o3{};
+	int32_t cbj_o4{};
+	int32_t cbj_o5{};
+	int32_t cbj_o6{};
+	return (cbj_o5 = (cbj_o3 = (cbj_o1 = Calc::sum(jrt::array_of<int32_t>({})), cbj_o2 = Calc::sum(jrt::array_of<int32_t>({var0})), cbj_o1 + cbj_o2), cbj_o4 = Calc::sum(jrt::array_of<int32_t>({var0, 2, 3})), cbj_o3 + cbj_o4), cbj_o6 = Calc::sum(jrt::array_of<int32_t>({var0, var0})), cbj_o5 + cbj_o6);
 }
 
 int32_t Calc::tabled(int32_t var0) {

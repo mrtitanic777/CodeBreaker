@@ -4,6 +4,7 @@
 
 #include <iostream>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "emulate/lynx.hpp"
@@ -80,7 +81,7 @@ CB_TEST("engine.machine_lynx.a_cartridge_and_an_object_come_back_identical_and_a
 // does something else. Skipped when the sample is not on this machine.
 CB_TEST("engine.machine_lynx.judges_real_homebrew", [] {
     stdfs::path root = cb::testing::beside_checkout("homebrew-samples");
-    if (const auto given = fs::get_env("CB_HOMEBREW_SAMPLES")) root = fs::from_text(*given);
+    if (const auto given = env::get("CB_HOMEBREW_SAMPLES")) root = fs::from_text(*given);
     const verify::lanes::ImageLane lane(lynx_lane_spec());
     fs::ScopedTempDir dir("cb_lynx_real");
     for (const char* name : {"boing.o", "fire.o", "overlay.lnx"}) {

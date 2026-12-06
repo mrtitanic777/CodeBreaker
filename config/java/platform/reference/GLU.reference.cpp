@@ -8,7 +8,7 @@
 #include <vector>
 #include <math.h>
 
-namespace j2xgl {
+namespace cbj_gl {
 
 void gluPerspective(float fovy, float aspect, float zNear, float zFar) {
 	const float rad = fovy * (3.14159265358979f / 360.0f);   // half the field of view
@@ -104,4 +104,4 @@ JavaString gluErrorString(int err) {
 	}
 }
 
-} // namespace j2xgl
+} // namespace cbj_gl

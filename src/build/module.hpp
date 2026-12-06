@@ -69,7 +69,7 @@
 #include <variant>
 #include <vector>
 
-#include "analyze/origin.hpp"
+#include "decompile/origin.hpp"
 #include "decompile/data.hpp"
 #include "build/definitions.hpp"
 #include "build/functions.hpp"
@@ -79,9 +79,9 @@
 #include "core/bytes.hpp"
 #include "core/cli.hpp"
 #include "core/ordered_map.hpp"
-#include "core16_types.hpp"
+#include "core/core16_types.hpp"
 #include "decompile/c_text.hpp"
-#include "source/assembly.hpp"
+#include "build/assembly.hpp"
 
 namespace cb::build::module {
 
@@ -162,6 +162,7 @@ struct Built {
     std::vector<std::string> lead_ins;                 // 16-bit: object stems linked first into their segment, in order
     std::set<std::string> placed_c;                    // 16-bit: functions kept as C (a frame's pieces fit)
     std::set<std::string> moved_c;                     // 16-bit: functions moved to the segment beside theirs
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::string> mid_entries;   // 16-bit: (segment, offset) entered mid-run -> its label
     OrderedMap<std::string, std::string> resident_overflow;   // {function: why its C finds no room below where a segment is cut}
     std::vector<FrameFit> frame_fit;
     std::string frame_why;                             // why a frame's pieces did not assemble back
@@ -170,7 +171,7 @@ struct Built {
     std::map<std::int64_t, std::int64_t> resident_limit;   // {segment: where it is cut after start-up}
     bool byte_aligned_code = false;                         // the functions' objects are byte-aligned (-os): no pad byte before one at an odd place
     std::map<std::string, PublicSymbol> publics;       // {function: the symbol the linker sees}
-    std::map<std::string, analyze::origin::Origin> origins;   // by function name
+    std::map<std::string, decompile::origin::Origin> origins;   // by function name
     std::optional<std::string> layout;                 // "segments renumbered: ..." when the segments differ
     std::map<std::int64_t, Bytes> carried_segments;    // 16-bit: the data segments the build carried that the module did not
     std::shared_ptr<Arena> l2_arena;                   // owns `l2`
@@ -179,7 +180,7 @@ struct Built {
     // 16-bit: the module's source form (build/source_form.hpp): where, the names it gives the build's placeholders, objects whose
     // making was not noted, and what checking it found ("" = wmake links the same image; nullopt = not checked)
     std::optional<std::filesystem::path> source_form;
-    std::size_t source_renamed_imports = 0, source_renamed_functions = 0, source_named_parameters = 0, source_named_locals = 0;
+    std::size_t source_renamed_imports = 0, source_renamed_functions = 0, source_renamed_globals = 0, source_named_parameters = 0, source_named_locals = 0;
     std::vector<std::string> source_missing;
     std::optional<std::string> source_check;
 
@@ -222,6 +223,13 @@ OrderedMap<std::string, std::string> kept_as_asm(std::string_view text, std::str
 // filler, behind it: BEAR306 and sub_25_0429 of USER, registered as window procedures that way, stopped the boot for that reason and no other.
 // `lookup` gives the name of the far function whose address (selector << 16 | offset) is the value, or nothing. The two stores are consecutive lines, in either order.
 std::string name_function_pointer_stores(std::string_view text, const std::function<std::optional<std::string>(std::uint64_t)>& lookup);
+// `MK_FP(codebreaker_cs(), N)` or `MK_FP(((WORD)((DWORD)(void __far *)&F >> 16)), N)` where a far function begins at N of that segment (the
+// current function's -- anchor "" -- or F's): that function's address, by its name.
+std::string name_segment_function_pointers(std::string_view text,
+                                           const std::function<std::optional<std::string>(std::string_view anchor, std::uint64_t offset)>& lookup);
+// `WORD unaff_DS = codebreaker_ds();` (and SS) kept from the top of a function: read where it is used instead, as `((WORD)codebreaker_ds())`, unless
+// something else is put in it or its address is taken (real mode: the data segment moves while a call runs).
+std::string read_segments_where_used(std::string_view text);
 // The same where the selector is already written as the segment of a function (the decompiler does that for a loader fix-up):
 // `a = 0x1587; b = ((uint2)((uint4)(void __far *)&sub_10_009C >> 16));` -- the offset is then the offset of a function in sub_10_009C's segment, and is written
 // as that function's address. `lookup(anchor, offset)` gives the far function at that offset of the anchor's segment, or nothing.
@@ -260,6 +268,7 @@ struct GateResult {
 struct ReadableNames {
     std::map<std::pair<std::string, std::uint32_t>, std::string> imports;
     std::map<std::string, std::string> functions;
+    std::map<std::string, std::string> globals;   // the automatic data segment's variables by "segment:offset" (a symbol file's names)
     // an exported function's parameters as the SDK headers declare it ({the export's name: (type, name) in the header's order})
     std::map<std::string, std::vector<std::pair<std::string, std::string>>> parameters;
     // where each name is from, as `names` says it: {MODULE.ordinal or "seg:off": source}; {export: the header that declares it}
@@ -272,7 +281,7 @@ struct Services {
     functions::FunctionBuilder* builder = nullptr;       // compiles, and keeps what compiles made
     functions::BuildCache* cache = nullptr;              // the shared build cache (may be null: nothing is kept)
     toolchain::watcom::OpenWatcom open_watcom{std::filesystem::path()};
-    source::assembly::Prober* prober = nullptr;          // which instruction texts the assembler turns back into the original's bytes
+    build::assembly::Prober* prober = nullptr;          // which instruction texts the assembler turns back into the original's bytes
 
     // ---- the corpus and the state
     std::function<std::optional<std::filesystem::path>(std::string_view name)> retail;        // a corpus name to its file
@@ -286,7 +295,7 @@ struct Services {
     // A module's interface: its exports, imports, the names it calls itself.
     std::function<definitions::Interface(const std::filesystem::path&)> interface_of;
     // The origin (C or assembly, and why) of each function of a 16-bit module, by address; `by_va` names them.
-    std::function<std::map<std::int64_t, analyze::origin::Origin>(const std::filesystem::path& module,
+    std::function<std::map<std::int64_t, decompile::origin::Origin>(const std::filesystem::path& module,
                                                                   const std::map<std::int64_t, std::string>& by_va)>
         origins16;
     // The starts of the functions the lane carves from a 32-bit module (for the address constants of its code).

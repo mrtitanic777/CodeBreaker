@@ -12,7 +12,7 @@ struct ID3D12Device;
 struct ID3D12CommandQueue;
 struct IDXGISwapChain3;
 
-namespace j2xgl {
+namespace cbj_gl {
 namespace gpu {
 	// Builds the shaders, the root signature and the frame's resources on the swap chain's w x h buffers; false if they cannot be.
 	bool attachD3D12(ID3D12Device* device, ID3D12CommandQueue* queue, IDXGISwapChain3* swapChain, int w, int h);

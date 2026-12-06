@@ -28,12 +28,12 @@
 #include <set>
 #include <unordered_map>
 
-#include "build/a64_asm.hpp"
+#include "source/a64_asm.hpp"
 #include "build/asm_text.hpp"
 #include "core/fs.hpp"
 #include "core/parallel.hpp"
 #include "decompile/a64.hpp"
-#include "verify/stage_timer.hpp"
+#include "base/stage_timer.hpp"
 #include "emulate/a64.hpp"
 #include "formats/read.hpp"
 
@@ -286,7 +286,7 @@ iw::Written write(const Description& description, const Loaded& loaded, const Va
     const ByteView flat = program.flat;
     const SwitchFlow flow(flat, program);
     const std::uint32_t size = static_cast<std::uint32_t>(flat.size());
-    std::optional<verify::StageTimer> stage;   // (CB_PROFILE: where the writer's time goes)
+    std::optional<base::StageTimer> stage;   // (CB_PROFILE: where the writer's time goes)
     stage.emplace("switch.walk");
 
     // where flow starts: the entry, the symbols, and the code the relocation tables say is pointed at
@@ -512,7 +512,7 @@ iw::Written write(const Description& description, const Loaded& loaded, const Va
     iw::assembled(
         r,
         [&] {
-            build::a64_asm::Image image = build::a64_asm::build(source, folder);
+            source::a64_asm::Image image = source::a64_asm::build(source, folder);
             if (image.base != 0) throw build::AsmError("the image starts at the wrong address");
             return std::move(image.data);
         },

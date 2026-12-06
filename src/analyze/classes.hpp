@@ -33,7 +33,7 @@
 #include "analyze/native.hpp"
 #include "analyze/structures.hpp"
 #include "core/ordered_map.hpp"
-#include "core16_types.hpp"
+#include "core/core16_types.hpp"
 
 namespace cb::analyze::classes {
 

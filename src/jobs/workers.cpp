@@ -7,6 +7,7 @@
 #include "core/log.hpp"
 #include "core/text.hpp"
 #include "core/win.hpp"
+#include "core/env.hpp"
 
 
 namespace cb::jobs {
@@ -58,7 +59,7 @@ std::optional<int> run_as_worker(const WorkerKinds& kinds, int argc, char** argv
 
 // ---- the parent side -----------------------------------------------------------------------------------------------
 WorkerLauncher::WorkerLauncher(std::filesystem::path exe) : exe_(std::move(exe)) {
-    if (fs::get_env("CB_NO_WORKERS")) exe_.clear();
+    if (env::flag("CB_NO_WORKERS")) exe_.clear();
 }
 
 WorkerLauncher WorkerLauncher::for_this_program() {

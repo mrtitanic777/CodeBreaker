@@ -12,6 +12,7 @@
 #include "base/config.hpp"
 #include "core/error.hpp"
 #include "core/dynlib.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "engine/lane_kit.hpp"
 #include "sdk/module_folder.hpp"
@@ -39,7 +40,7 @@ thread_local std::string last_error;
 // The folder CodeBreaker's data is in, when cb_init is not told: CB_CHECKOUT_ROOT; the installed layout (bin/cbsdk.dll beside
 // share/codebreaker); else the checkout this library was built in.
 stdfs::path default_root() {
-    if (const auto env = fs::get_env("CB_CHECKOUT_ROOT"); env && !env->empty()) return fs::from_text(*env);
+    if (const auto env = env::path("CB_CHECKOUT_ROOT")) return *env;
     std::error_code ec;
     const stdfs::path installed = module_folder().parent_path() / "share" / "codebreaker";
     if (stdfs::is_directory(installed / "config", ec)) return installed;
@@ -47,19 +48,19 @@ stdfs::path default_root() {
 }
 
 stdfs::path default_state() {
-    if (const auto env = fs::get_env("CB_STATE"); env && !env->empty()) return fs::from_text(*env);
+    if (const auto env = env::path("CB_STATE")) return *env;
 #ifdef _WIN32
-    if (const auto local = fs::get_env("LOCALAPPDATA"); local && !local->empty()) return fs::from_text(*local) / "CodeBreaker" / "sdk";
+    if (const auto local = env::get("LOCALAPPDATA"); local && !local->empty()) return fs::from_text(*local) / "CodeBreaker" / "sdk";
 #else
-    if (const auto cache = fs::get_env("XDG_CACHE_HOME"); cache && !cache->empty()) return fs::from_text(*cache) / "codebreaker" / "sdk";
-    if (const auto home = fs::get_env("HOME"); home && !home->empty()) return fs::from_text(*home) / ".cache" / "codebreaker" / "sdk";
+    if (const auto cache = env::get("XDG_CACHE_HOME"); cache && !cache->empty()) return fs::from_text(*cache) / "codebreaker" / "sdk";
+    if (const auto home = env::get("HOME"); home && !home->empty()) return fs::from_text(*home) / ".cache" / "codebreaker" / "sdk";
 #endif
     return stdfs::temp_directory_path() / "codebreaker-sdk";
 }
 
 // Sets a setting the engines read for this process, unless it is set already.
 void set_default(std::string_view name, const stdfs::path& value) {
-    if (const auto env = fs::get_env(name); env && !env->empty()) return;
+    if (const auto env = env::get(name); env && !env->empty()) return;
     fs::set_env(name, fs::to_text(value));
 }
 

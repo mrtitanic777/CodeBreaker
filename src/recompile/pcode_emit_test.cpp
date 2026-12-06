@@ -10,6 +10,7 @@
 #include <string>
 
 #include "base/config.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "recompile/pcode_emit.hpp"
@@ -21,7 +22,7 @@ namespace pe = recompile::pcode_emit;
 
 std::filesystem::path pe_xenon_sla() {
     std::filesystem::path dir = config::current().checkout_root() / "src" / "decompile" / "engine" / "languages";
-    if (const std::optional<std::string> env = fs::get_env("CB_LANGUAGES_DIR"); env && !env->empty()) dir = fs::from_text(*env);
+    if (const auto env = env::path("CB_LANGUAGES_DIR")) dir = *env;
     return dir / "ppc_64_xenonexact_be.sla";
 }
 
@@ -57,7 +58,7 @@ std::string pe_declined(std::uint32_t word) {
 }  // namespace
 
 CB_TEST("recompile.pcode_emit.integer_instructions_are_statements_on_the_context", [] {
-    if (fs::get_env("CB_PCODE_EMIT_DUMP")) {
+    if (env::flag("CB_PCODE_EMIT_DUMP")) {
         for (std::uint32_t w : {0x7C642A14u, 0x80640008u, 0x9421FFF0u, 0x2F030000u, 0x7C6803A6u, 0x7C6802A6u, 0x7C632215u, 0x5463103Au, 0xFC22182Au, 0x7C641838u, 0x7C6B5BD6u, 0x7C6B5BD7u, 0x7C6B5B96u, 0x7D6B5910u, 0x7C6A5BD6u})
             std::printf("%08X\n%s\n", w, pe_text(w).value_or("(declined: " + pe_declined(w) + ")\n").c_str());
     }
@@ -70,7 +71,7 @@ CB_TEST("recompile.pcode_emit.what_the_recompiler_writes_itself_is_declined", []
     CB_CHECK_EQ(pe_declined(0x4E800020), std::string("a return"));                                                   // blr
     CB_CHECK_EQ(pe_declined(0x4E800420), std::string("an indirect branch"));                                         // bctr
     CB_CHECK_EQ(pe_declined(0x419A0010), std::string("a branch"));                                                   // beq cr6
-    CB_CHECK_EQ(pe_declined(0x10000402), std::string("the user operation vectorAverageUnsignedByte"));          // vmaddfp128
+    CB_CHECK_EQ(pe_declined(0x10000308), std::string("the user operation vectorMultiplyEvenSignedByte"));        // vmulesb v0,v0,v0
     CB_CHECK(pe_declined(0x7C651828) != std::string("(written)"));                                                   // lwarx r3,r5,r3: the reservation
     // mtfsf 0xFF,f1: the FPSCR's controls are ctx.fpscr's (the rounding mode), set as the context sets them
     CB_CHECK(pe_text(0xFDFE0D8E).value_or("").find("ctx.fpscr.storeFromGuest(") != std::string::npos);
@@ -95,7 +96,7 @@ CB_TEST("recompile.pcode_emit.the_ways_out_are_the_recompilers", [] {
     n.call_indirect = [](const std::string& v) { return std::format("\tPPC_CALL_INDIRECT_FUNC({});\n", v); };
     n.jump_indirect = [](const std::string& v) { return std::format("\tPPC_CALL_INDIRECT_FUNC({});\n\treturn;\n", v); };
     const auto text = [&](std::uint32_t w) { return pe_translator().instruction(0x82000000, w, 0x60000000, n).value_or(pe::Statements{"(declined)"}).text; };
-    if (fs::get_env("CB_PCODE_EMIT_DUMP")) {
+    if (env::flag("CB_PCODE_EMIT_DUMP")) {
         for (std::uint32_t w : {0x4E000020u, 0x4E400020u, 0x4D820020u, 0x4200FFF8u, 0x4D9A0020u, 0x4C800020u, 0x4E800421u, 0x4D820420u})
             std::printf("%08X\n%s\n", w, text(w).c_str());
     }
@@ -131,6 +132,7 @@ CB_TEST("recompile.pcode_emit.the_user_operations_are_the_runtimes", [] {
     CB_CHECK(text(0x7C651828).find("ctx.r3.u64 = (ctx.reserved.u32 = ") != std::string::npos);   // (its comma expression keeps its parentheses)
     CB_CHECK(text(0x7C65192D).find("__sync_bool_compare_and_swap(") != std::string::npos);  // stwcx. r3,r5,r3
     CB_CHECK(text(0x7C0004AC).find("(declined)") == std::string::npos);                     // sync: nothing to do
+    CB_CHECK(text(0x4C00012C).find("(declined)") == std::string::npos);                     // isync: nothing to do
     CB_CHECK_EQ(text(0x7FFFFB78), std::string("\tPPC_SPIN_HINT();\n"));                     // db16cyc
     CB_CHECK(text(0x7C6C42E6).find("PPC_QUERY_TIMEBASE()") != std::string::npos);           // mftb r3
     // a vector operation: XenonRecomp's SIMDe form on the context's vectors, flagged for the VMX flush mode

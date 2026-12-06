@@ -3,7 +3,7 @@
 //
 // A conversion is handed its runtime, its target profiles, its projects and its translator; nothing is global. This is where they
 // are made: the platform layer and API maps read from the lane's folder (`JavaData`), the runtime's headers, the profiles of the
-// projects this build carries (Minecraft's seven eras), the projects themselves, and the C++03 / C++17 back end as the translator. The
+// projects this build carries (each project's eras, for example), the projects themselves, and the C++03 / C++17 back end as the translator. The
 // one thing the assembly does not carry is the Java front end -- javac's typed tree of the sources lowered into the translator's IR --
 // because that is a stage of its own that whoever owns it hands in (`FrontEnd`); the project's IR fixes are applied to what it gives.
 //

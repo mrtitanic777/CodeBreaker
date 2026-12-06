@@ -18,6 +18,7 @@
 #include <nlohmann/json.hpp>
 
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
@@ -102,7 +103,7 @@ CB_TEST("engine.lane_kit.proof", [] {
     const config::Config config = config::Config::load(config::current().main_checkout());
     LaneKit kit(config);
     // CB_LANE_KIT_WORKERS: the functions are judged in worker processes (cb_lane_worker.exe, beside the tests)
-    if (const auto workers = fs::get_env("CB_LANE_KIT_WORKERS"); workers && !workers->empty() && *workers != "0")
+    if (const auto workers = env::get("CB_LANE_KIT_WORKERS"); workers && !workers->empty() && *workers != "0")
         kit.set_worker_launcher(jobs::WorkerLauncher(jobs::WorkerLauncher::for_this_program().exe().parent_path() / "cb_lane_worker.exe"));
     verify::reconstruct::Kinds kinds;
     kit.add_lanes(kinds);

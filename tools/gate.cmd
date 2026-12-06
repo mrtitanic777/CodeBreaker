@@ -54,7 +54,7 @@ if %JOBS% LSS 1 set JOBS=1
 rem the run's pool: 8 unless CB_GATE_JOBS or --jobs set it
 set GJOBS=%CB_GATE_JOBS%
 if not defined VCINSTALLDIR set "PATH=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer;%PATH%"
-call "%~dp0vcvars.cmd" || exit /b 1
+call "%HERE%vcvars.cmd" || exit /b 1
 if not exist "%B%\build.ninja" cmake -S "%ROOT%\src" -B "%B%" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl || exit /b 1
 set TARGETS=cb_exe_gate
 if "%UNIT%"=="1" set TARGETS=cb_tests cb_exe_gate

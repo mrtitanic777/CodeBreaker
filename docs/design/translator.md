@@ -127,7 +127,7 @@ Rule sets that restate one language as another's shape are small modules:
    knows a target.
 4. **The core names no program.** Anything that knows a particular program (Minecraft's `Block`, say) lives in a project profile.
 5. **Honest gaps.** What cannot be translated faithfully is refused with its reason, or listed in the notes. Nothing is dropped
-   silently. A function a back end declines can be written as its signature and a body that throws, and listed (Java's `J2X-GAP`).
+   silently. A function a back end declines can be written as its signature and a body that throws, and listed (Java's `CBJ-GAP`).
 6. **Work on trees, never on lines.** Text rewriting is where the early bugs were born. It survives only where a token rename must
    also reach hand-written platform code, in the Java lane.
 
@@ -217,7 +217,7 @@ Round trips are judged too: A to B to A must still match A. A result is one of `
 The Java lane reads Java through javac's typed tree. Every method body, constructor and initialiser reaches the back ends through
 L2. Two C++ dialects exist:
 
-- **C++03** (`java/cpp03`) is the Xbox 360 lane's writer. It declines a construct explicitly (a `J2X-GAP`, the body throws).
+- **C++03** (`java/cpp03`) is the Xbox 360 lane's writer. It declines a construct explicitly (a `CBJ-GAP`, the body throws).
   [The Java guide](../guides/java.md) covers the lane.
 - **C++17** is one back end for every front end (`backends/cpp17_tree`, rule sets `java.cpp` and `python.cpp`, Java's object model in
   `jmodel.cpp`). It writes a whole program against `config/translate/runtime/cpp17/jrt.hpp`.

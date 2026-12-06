@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <unordered_set>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
@@ -28,7 +29,7 @@ namespace omf = cb::formats::omf;
 namespace {
 
 stdfs::path kit_dir() {
-    if (const auto env = fs::get_env("CB_KIT_MSC300")) return fs::from_text(*env);
+    if (const auto env = env::get("CB_KIT_MSC300")) return fs::from_text(*env);
     return cb::testing::beside_checkout("Microsoft-Assemblers-Compilers/MicrosoftC3.0/corpus");
 }
 

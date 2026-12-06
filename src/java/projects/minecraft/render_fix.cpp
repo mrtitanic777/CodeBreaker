@@ -48,7 +48,7 @@ std::string update_loop_replacement(const RegexMatch& m) {
     const std::string size_var(m.group(1)), field(m.group(2)), bound(m.group(3)), loop(m.group(4)), type(m.group(5)),
         chunk(m.group(6));
     return std::format(
-        "// J2X render-budget: rebuild at most {0} chunks/frame (nearest first), not the whole dirty\n"
+        "// CBJ render-budget: rebuild at most {0} chunks/frame (nearest first), not the whole dirty\n"
         "\t// set in one blocking frame -- a fresh world is 1000+ dirty chunks and would never present\n"
         "\t// (stuck on \"Spawning\"). The rest keep needsUpdate and rebuild over the next frames. "
         "[generator: render_fix]\n"
@@ -77,7 +77,7 @@ const Regex& hurt_guard() {
 std::string hurt_guard_replacement(const RegexMatch& m) {
     const std::string v3(m.group(1)), ws(m.group(2)), v3b(m.group(3)), v2(m.group(4));
     return std::format(
-        "if({0} >= 0.0F && {1}->hurtTime > 0) {{  // J2X hurt-NaN guard: on spawn hurtTime=0 & partialTick=0 -> "
+        "if({0} >= 0.0F && {1}->hurtTime > 0) {{  // CBJ hurt-NaN guard: on spawn hurtTime=0 & partialTick=0 -> "
         "{0}=0 entered -> 0/0 NaN camera -> invisible world [render_fix]{2}{3} /= (float){1}->maxHurtTime;",
         v3, v2, ws, v3b);
 }

@@ -6,7 +6,7 @@
 //@end
 //@define device_notes_1
 // The device is the card's, else WARP, Windows' own software rasterizer (a virtual machine or a remote desktop without a
-// Direct3D @V@ card still runs the game). J2X_D3D_DEBUG=1 makes it with the debug layer, whose errors and warnings the backend
+// Direct3D @V@ card still runs the game). CBJ_D3D_DEBUG=1 makes it with the debug layer, whose errors and warnings the backend
 // prints. A resized window resizes the swap chain's buffers and the
 // depth buffer; a removed device (a driver update or crash) is reported, as Direct3D @V@ cannot get it back without remaking
 // every texture.
@@ -33,11 +33,11 @@
 		d.Usage = D3D@V@_USAGE_DEFAULT; d.BindFlags = D3D@V@_BIND_DEPTH_STENCIL;
 		if (FAILED(g_dev->CreateTexture2D(&d, 0, &g_depth)) || FAILED(g_dev->CreateDepthStencilView(g_depth, 0, &g_dsv))) return false;
 		g_bw = w; g_bh = h;
-		j2xgl::gpu::setTargetsD3D@V@(g_rtv, g_dsv, g_back, w, h);
+		cbj_gl::gpu::setTargetsD3D@V@(g_rtv, g_dsv, g_back, w, h);
 		return true;
 	}
 	void drop_targets() {
-		j2xgl::gpu::setTargetsD3D@V@(0, 0, 0, 0, 0);
+		cbj_gl::gpu::setTargetsD3D@V@(0, 0, 0, 0, 0);
 		release(g_rtv); release(g_back); release(g_dsv); release(g_depth);
 	}
 	// Resize the swap chain's buffers to the window (ResizeBuffers needs every view on them released first).
@@ -59,7 +59,7 @@
 	sd.SampleDesc.Count = 1;
 	sd.Windowed = TRUE;
 	sd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
-	const UINT flags = std::getenv("J2X_D3D_DEBUG") ? D3D@V@_CREATE_DEVICE_DEBUG : 0;   // (Direct3D's validation, the Graphics Tools feature)
+	const UINT flags = std::getenv("CBJ_D3D_DEBUG") ? D3D@V@_CREATE_DEVICE_DEBUG : 0;   // (Direct3D's validation, the Graphics Tools feature)
 	// The card's device, else WARP (Windows' software rasterizer): the game runs where there is no Direct3D @V@ card at all.
 	HRESULT hr = D3D@V@CreateDeviceAndSwapChain(0, D3D@V@_DRIVER_TYPE_HARDWARE, 0, flags, D3D@V@_SDK_VERSION, &sd, &g_swap, &g_dev);
 	if (FAILED(hr)) {
@@ -76,14 +76,14 @@
 		factory->MakeWindowAssociation(g_hwnd, DXGI_MWA_NO_ALT_ENTER);
 		factory->Release();
 	}
-	if (!j2xgl::gpu::attachD3D@V@(g_dev) || !make_targets(w, h)) {
+	if (!cbj_gl::gpu::attachD3D@V@(g_dev) || !make_targets(w, h)) {
 //@end
 //@define destroy_device_1
 	drop_targets();
-	j2xgl::gpu::detachD3D@V@();
+	cbj_gl::gpu::detachD3D@V@();
 	release(g_swap); release(g_dev);
 //@end
 //@define present_body_1
 	const HRESULT hr = g_swap->Present(g_vsync ? 1 : 0, 0);
-	j2xgl::gpu::frameDoneD3D@V@();
+	cbj_gl::gpu::frameDoneD3D@V@();
 //@end

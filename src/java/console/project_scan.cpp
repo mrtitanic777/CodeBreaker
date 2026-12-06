@@ -1,5 +1,6 @@
 #include "java/console/project_scan.hpp"
 
+#include <algorithm>
 #include <array>
 #include <system_error>
 
@@ -56,13 +57,13 @@ stdfs::path find_base(const stdfs::path& project_dir) {
     return absolute_dir(project_dir);
 }
 
-std::optional<stdfs::path> find_jar(const stdfs::path& base) {
+std::optional<stdfs::path> find_jar(const stdfs::path& base, const Hints& hints) {
     std::optional<stdfs::path> found, fallback;
     tree::walk(base, scan_options(5), [&](const tree::Listing& l) {
         for (const std::string& f : l.files) {
             const std::string low = text::lower(f);
             if (!low.ends_with(".jar") || low.find("source") != std::string::npos) continue;
-            if (low == "deobfuscated.jar" || low == "minecraft.jar") {
+            if (std::find(hints.jar_names.begin(), hints.jar_names.end(), low) != hints.jar_names.end()) {
                 found = l.dir / f;
                 return false;
             }
@@ -73,13 +74,13 @@ std::optional<stdfs::path> find_jar(const stdfs::path& base) {
     return found ? found : fallback;
 }
 
-std::optional<stdfs::path> find_resources(const stdfs::path& base) {
+std::optional<stdfs::path> find_resources(const stdfs::path& base, const Hints& hints) {
     std::optional<stdfs::path> found;
     tree::walk(base, scan_options(5), [&](const tree::Listing& l) {
         if (!named(l.dir, "resources")) return true;
         for (const std::string& d : l.subdirs) {
             const std::string low = text::lower(d);
-            if (low == "newsound" || low == "sound" || low == "newmusic" || low == "music" || low == "streaming") {
+            if (low == "sound" || low == "music" || low == "streaming" || std::find(hints.sound_folders.begin(), hints.sound_folders.end(), low) != hints.sound_folders.end()) {
                 found = l.dir;
                 return false;
             }
@@ -123,11 +124,11 @@ std::optional<stdfs::path> find_lang(const stdfs::path& base) {
     return found ? found : first;
 }
 
-Resolved resolve(const stdfs::path& project_dir) {
+Resolved resolve(const stdfs::path& project_dir, const Hints& hints) {
     Resolved r;
     r.base = find_base(project_dir);
-    r.jar = find_jar(r.base);
-    r.resources = find_resources(r.base);
+    r.jar = find_jar(r.base, hints);
+    r.resources = find_resources(r.base, hints);
     r.java_src = find_java_src(project_dir, r.base);
     r.lang = find_lang(r.base);
     return r;

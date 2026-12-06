@@ -21,6 +21,7 @@
 #include "formats/powerpc_image.hpp"
 #include "platforms/decoder.hpp"
 #include "naming/workbench.hpp"
+#include "symbols/knowledge_tables.hpp"
 
 namespace cb::naming::identify {
 
@@ -40,7 +41,7 @@ struct Identifier::Impl {
     const rl::SignatureTable& table(rl::Bits bits) {
         std::optional<rl::SignatureTable>& slot = bits == rl::Bits::X32 ? table32 : bits == rl::Bits::X64 ? table64 : table16;
         if (!slot) {
-            const std::vector<rl::SignatureRow> rows = s.knowledge.signatures(knowledge::platform(static_cast<int>(bits)));
+            const std::vector<rl::SignatureRow> rows = symbols::signatures(s.knowledge, knowledge::platform(static_cast<int>(bits)));
             slot = rl::SignatureTable::from_rows(rows);
         }
         return *slot;

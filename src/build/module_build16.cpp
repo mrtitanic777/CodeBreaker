@@ -18,6 +18,7 @@
 #include "decompile/period16.hpp"
 #include "core/crypto.hpp"
 #include "toolchain/msc6.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include <nlohmann/json.hpp>
 
@@ -241,7 +242,7 @@ void measure_through_l2(const Ctx16& c) {
     const std::string text = l2cc::report(c.b.name, m);
     fs::write_text(c.folder / "l2cc.txt", text);
     std::fputs(text.c_str(), stderr);
-    if (m.differing.empty() && env_text("CB_L2CC_KEEP") != "1") {
+    if (m.differing.empty() && !env::flag("CB_L2CC_KEEP")) {
         std::error_code ec;
         stdfs::remove_all(scratch, ec);
     }
@@ -254,6 +255,13 @@ void compile_functions(Ctx16& c) {
         c.by_segment[place.seg].push_back(name);
         c.segment_of[name] = place.seg;
     }
+    // (Windows 1.x and 2.x: a far function the original does not export -- its entry only a way into a movable segment -- is not exported by ours
+    // either: their loader rewrites an exported function's prologue to take DS from AX, as an instance thunk sets it, and the module's own far
+    // calls to it come with AX holding anything -- Windows 1.01 CALENDAR's sub_9_0116, called with AX = 10h)
+    std::set<Place> exported;
+    for (const formats::ne::Entry& e : c.ne.entries())
+        if (e.kind != formats::ne::Entry::Kind::Unused && (e.flags & 1)) exported.insert(Place{e.segment, e.offset});
+    const bool real_mode_loader = c.ne.header().linker_version < 5;
     // A call the decompiler left as an address goes to the function reconstructed at that address -- when it can be reached from this segment.
     for (const auto& [name, seg] : c.segment_of) {
         c.texts[name] = name_addressed_calls(c.mtexts.at(name), [&](std::uint64_t va) -> std::optional<std::string> {
@@ -266,9 +274,17 @@ void compile_functions(Ctx16& c) {
             }
             return std::nullopt;
         });
+        if (real_mode_loader) c.texts[name] = read_segments_where_used(c.texts[name]);
+        if (real_mode_loader && c.texts[name].find(" __export ") != std::string::npos) {
+            const auto own = std::find_if(c.at.begin(), c.at.end(), [&](const auto& kv) { return kv.second == name; });
+            if (own != c.at.end() && !exported.contains(own->first)) {
+                c.texts[name] = text::replace_first(c.texts[name], " __export ", " ");
+                c.mheader = text::replace_first(c.mheader, " __export " + name + "(", " " + name + "(");   // (and its declaration)
+            }
+        }
         // A function's address stored as two plain words (a window class built on the stack) goes to the function where it lands. On by default (proved by
         // the all-15 and install regressions: USER's BEAR306 and sub_25_0429 came right); CB_FN_PTR_STORES=0 turns it off.
-        const bool fn_ptr_stores = env_text("CB_FN_PTR_STORES") != "0";
+        const bool fn_ptr_stores = env::flag("CB_FN_PTR_STORES", true);
         if (fn_ptr_stores) {
             c.texts[name] = name_function_pointer_stores(c.texts[name], [&](std::uint64_t va) -> std::optional<std::string> {
                 const std::string* target = c.by_va.find(va);
@@ -284,6 +300,16 @@ void compile_functions(Ctx16& c) {
                 if (at == c.at.end() || c.m.near.contains(at->second) || !c.segment_of.contains(at->second)) return std::nullopt;
                 return at->second;
             });
+            // (and a far pointer made of its own segment, or another function's, and the offset where a far function of that segment begins)
+            if (const auto home = c.segment_of.find(name); home != c.segment_of.end()) {
+                c.texts[name] = name_segment_function_pointers(c.texts[name], [&](std::string_view anchor, std::uint64_t offset) -> std::optional<std::string> {
+                    const auto seg = anchor.empty() ? c.segment_of.find(name) : c.segment_of.find(std::string(anchor));
+                    if (seg == c.segment_of.end()) return std::nullopt;
+                    const auto at = c.at.find(Place{static_cast<std::uint32_t>(seg->second), static_cast<std::uint32_t>(offset)});
+                    if (at == c.at.end() || c.m.near.contains(at->second) || !c.segment_of.contains(at->second)) return std::nullopt;
+                    return at->second;
+                });
+            }
         }
         {
             const std::size_t before = c.texts[name].size();
@@ -321,7 +347,7 @@ void compile_functions(Ctx16& c) {
         for (const auto& [name, why] : done.dropped) b.rejected.insert_or_assign(name, why);
     }
     fs::write_text(c.folder / "m.h", c.mheader);   // for what is compiled beside the functions
-    if (env_text("CB_L2CC_MEASURE") == "1") measure_through_l2(c);
+    if (env::flag("CB_L2CC_MEASURE")) measure_through_l2(c);
 }
 
 // The module's data as C, linked first so that it starts at offset 0 of the automatic data segment.
@@ -371,7 +397,7 @@ std::shared_ptr<const decompile::data::Data> make_data(Ctx16& c) {
 void decide_forced(Ctx16& c) {
     Built& b = c.b;
     const ct::Module16& m = c.m;
-    // A function written in assembly is rebuilt as assembly (analyze/origin says which, from what its code does), not as a C translation of
+    // A function written in assembly is rebuilt as assembly (decompile/origin says which, from what its code does), not as a C translation of
     // it -- where its instructions can be written so that they assemble back to the original's bytes; the C stays only where that cannot be done.
     std::map<std::int64_t, std::string> by_va;
     for (const auto& [va, name] : c.by_va) by_va[static_cast<std::int64_t>(va)] = name;
@@ -381,7 +407,7 @@ void decide_forced(Ctx16& c) {
     }
     for (const std::string& n : c.order) {
         const auto o = b.origins.find(n);
-        if (c.stems.contains(n) && o != b.origins.end() && o->second.language == analyze::origin::Language::Assembly) c.forced.insert(n);
+        if (c.stems.contains(n) && o != b.origins.end() && o->second.language == decompile::origin::Language::Assembly) c.forced.insert(n);
     }
     // A function of a 32-bit code segment (NE flag 2000h: GDI's 36 and 38, its flat thunks, which the thunk compiler wrote as use32 assembly)
     // is its instructions: the C compiler here makes 16-bit code, which would run as 32-bit code in that segment
@@ -516,6 +542,15 @@ void decide_forced(Ctx16& c) {
             }
         }
     }
+    for (const std::string& n : c.order) {
+        // (where the decompiler met bytes that are no instructions -- the entry is data in a code segment: Windows 1.01 SYSTEM's 14th, its
+        // table of timers -- C would put a stub in place of the bytes)
+        const auto t = c.texts.find(n);
+        if (c.stems.contains(n) && !c.forced.contains(n) && t != c.texts.end() && t->second.find("halt_baddata()") != std::string::npos) {
+            c.forced.insert(n);
+            c.evidence(n, "its bytes are no instructions the decompiler could follow (data where code was expected) -- kept as its bytes, at its place");
+        }
+    }
     for (const std::string& n : near_pointer_tables(c.ne, c.at)) {
         // (its address is a number in the data segment: it must stay where it is)
         if (c.stems.contains(n) && !c.forced.contains(n)) {
@@ -632,7 +667,7 @@ void decide_resident(Ctx16& c, bool self_loading) {
         // in their places and went after the frame, Setup could no longer start the program after its Welcome page: "There is not enough memory to
         // run Setup". (At C63Ch it still could; C778h -- the same build with sub_1_3514's C made 300 bytes longer, nothing else -- could not.) So a
         // function with no room in the frame stays as its instructions. (CB_FIXED_GROWS=1: let them grow, as before)
-        if (!s.is_data() && !(s.flags & 0x0010) && env_text("CB_FIXED_GROWS") != "1") {
+        if (!s.is_data() && !(s.flags & 0x0010) && !env::flag("CB_FIXED_GROWS")) {
             const std::int64_t current = b.resident_limit.contains(n) ? b.resident_limit.at(n) : static_cast<std::int64_t>(s.length);
             b.resident_limit[n] = std::min<std::int64_t>(current, s.length);
         }
@@ -769,6 +804,14 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
             const auto recovered = known.functions.find(std::format("{}:{:04x}", place->second.seg, place->second.off));
             if (recovered != known.functions.end()) in.names[name] = recovered->second;
         }
+        // the data segment's variables (g_0064, the decompiler's name for the word at 0x64) by the symbol file's names
+        const std::string data_prefix = std::format("{}:", c.autodata);
+        for (const auto& [key, name] : known.globals)
+            if (key.starts_with(data_prefix))
+                if (const auto off = text::parse_int<std::uint32_t>(std::string_view(key).substr(data_prefix.size()), 16)) {
+                    const std::string global = std::format("g_{:04x}", *off);
+                    if (c.mheader.find("#define " + global + " ") != std::string::npos) in.names[global] = name;   // (one the C has)
+                }
     }
     if (b.resources && b.resources->rc && b.resources->link_res) {
         in.rc = b.resources->rc;
@@ -818,8 +861,10 @@ void write_source_form(Ctx16& c, const std::map<std::string, asm16::Import>& imp
     b.source_named_locals = form.named_locals;
     b.source_renamed_imports = 0;
     b.source_renamed_functions = 0;
+    b.source_renamed_globals = 0;
     for (const auto& [from, to] : form.renamed) {
         if (imports.contains(from)) ++b.source_renamed_imports;
+        else if (from.starts_with("g_")) ++b.source_renamed_globals;
         else ++b.source_renamed_functions;
     }
 }
@@ -856,8 +901,11 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         b.hidden = decompile::describe::hidden_functions(c.ne, known);
     }
     // (the medium model; MCODE: see the link order; size: a function rebuilt from C goes back into its place when it fits)
+    // (a module for Windows before 3.0 runs on an 8086, in real mode: 8086 instructions, and the far frames marked with `inc bp` that its KERNEL
+    // walks to fix return addresses when it moves a code segment -- the compiler marks them only below the 386)
+    const bool real_mode = c.ne.header().linker_version < 5;   // (LINK 4: Windows 1.x and 2.x; their headers have no expected version)
     for (const std::string& f : functions::cflags16()) {
-        if (f != "-ms") c.cflags.push_back(f);
+        if (f != "-ms") c.cflags.push_back(real_mode && f == "-3" ? "-0" : f);
     }
     for (const char* f : {"-mm", "-fpi87", "-os", "-nc=MCODE"}) c.cflags.push_back(f);
     b.byte_aligned_code = true;   // (-os: the code segment of each object is byte-aligned)
@@ -931,7 +979,10 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         const ByteView file = c.ne.data();
         const std::size_t ne_at = c.ne.ne_offset();
         const std::uint32_t expected = ne_at + 0x40 <= file.size() ? static_cast<std::uint32_t>(file[ne_at + 0x3E]) | static_cast<std::uint32_t>(file[ne_at + 0x3F]) << 8 : 0;
-        if (expected != 0) lines.push_back(std::format("option version={}.{}", expected >> 8, expected & 0xFF));
+        // (LINK 4, Windows 1 and 2's, knew no such field: what is there is no version, and a module of theirs expects none -- and is
+        // for a real-mode loader: no protected-mode privilege level in its segments' flags, which Windows 1's loader reads otherwise)
+        if (c.ne.header().linker_version < 5) lines.push_back("option version=0.0, realmode");
+        else if (expected != 0) lines.push_back(std::format("option version={}.{}", expected >> 8, expected & 0xFF));
         if (header.flags & 0x0008) lines.push_back("option protmode");
         if (!(header.flags & 0x0300)) lines.push_back("option noapptype");
     }
@@ -1038,7 +1089,20 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
     // its file alignment, and -- where its loader fixes are all by segment number, chained, as the original linker wrote KRNL386's (which relocates
     // itself, before there is an entry table to go through) -- ours the same
     lines.push_back(std::format("option alignment={}", 1u << header.alignment_shift));
+    // ... and its resources' own, when that is another (LINK 4's: 16 bytes in a file of 512 -- a resource's length is counted in it, and Windows 1
+    // reads a resource as long as it says)
+    if (header.resource_table != header.resident_names_table) {
+        const ByteView file = c.ne.data();
+        const std::size_t at = c.ne.ne_offset() + header.resource_table;
+        if (at + 2 <= file.size()) {
+            const unsigned shift = static_cast<unsigned>(file[at]) | static_cast<unsigned>(file[at + 1]) << 8;
+            if (shift != header.alignment_shift && shift > 0 && shift < 16) lines.push_back(std::format("option resalignment={}", 1u << shift));
+        }
+    }
     if (segment_number_fixups(c.ne)) lines.push_back("option selectorfixups");
+    // ... and where the original leaves an exported function's offset to the loader, through the entry table (LINK 4: Windows 1.01's
+    // MakeProcInstance(About) pairs it with the entry's segment), ours does as well
+    else if (entry_offset_fixups(c.ne)) lines.push_back("option entryoffsets");
     // ... and where the original's was: its code segments first, by their numbers (segment n is the original's segment n -- what reaches one by its
     // number finds it), what the build adds (CODE<n>X, the runtime's _TEXT) after them
     std::vector<std::uint32_t> code_numbers, data_numbers;   // (data_numbers: the ones that are not code)
@@ -1137,6 +1201,40 @@ std::optional<stdfs::path> ModuleBuilder::build16(Built& b, const stdfs::path& o
         definitions::Directives directives = definitions::export_directives(iface, symbol_at);
         lines.insert(lines.end(), directives.lines.begin(), directives.lines.end());
         b.exports_missing = std::move(directives.missing);
+    }
+    // Windows 1.x and 2.x: the original's entries that it does not export, at their ordinals (LINK 4 made one for each far function of a movable
+    // segment a far pointer reaches -- a far pointer to it is the entry's, its offset filled in by the loader: Windows 1.01 GDI's callbacks -- and
+    // a module may list data: SYSTEM's 14th, its timer table). Ours made only as its fixups met them would be numbered otherwise, and a far
+    // pointer's offset half, met first, would be the function's own.
+    if (c.ne.header().linker_version < 5) {
+        // (in the automatic data segment: the variable the data is cut into there, as decompile/data names it -- the export's name, else
+        // export_N; of two at one offset the higher ordinal's -- WINOLDAP's 3 to 8)
+        std::map<std::uint32_t, std::string> data_at;
+        {
+            std::map<std::uint32_t, std::string> names;
+            for (const std::vector<formats::ne::Name>& table : {c.ne.resident_names(), c.ne.nonresident_names()})
+                for (const formats::ne::Name& n : table)
+                    if (n.ordinal != 0) names[n.ordinal] = n.name;
+            std::map<std::uint32_t, formats::ne::Entry> by_ordinal;
+            for (const formats::ne::Entry& e : c.ne.entries())
+                if (e.kind != formats::ne::Entry::Kind::Unused) by_ordinal[e.ordinal] = e;
+            for (const auto& [ordinal, e] : by_ordinal) {
+                if (e.segment != c.ne.header().autodata_segment || e.offset == 0) continue;
+                const auto n = names.find(ordinal);
+                data_at[e.offset] = "_" + (n != names.end() ? n->second : std::format("export_{}", ordinal));
+            }
+        }
+        for (const formats::ne::Entry& e : c.ne.entries()) {
+            if (e.kind == formats::ne::Entry::Kind::Unused || (e.flags & 1) || e.segment == 0xFE) continue;
+            const auto fn = c.at.find(Place{e.segment, e.offset});
+            const auto mid = b.mid_entries.find({e.segment, e.offset});   // (in the middle of a function written in assembly: its label)
+            std::string symbol;
+            if (fn != c.at.end() && c.publics.contains(fn->second)) symbol = c.publics.at(fn->second).symbol;
+            else if (mid != b.mid_entries.end()) symbol = mid->second;
+            else if (e.segment == c.ne.header().autodata_segment && data_at.contains(e.offset)) symbol = data_at.at(e.offset);
+            else continue;
+            lines.push_back(std::format("export codebreaker_entry_{0}.{0}='{1}' internal", e.ordinal, symbol));
+        }
     }
     lines.push_back("library clibm.lib");
     const auto stand_in = [&](const std::string& symbol) { return stand_in_from_header(c.mheader, symbol); };

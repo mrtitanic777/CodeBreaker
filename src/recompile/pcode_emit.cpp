@@ -1198,7 +1198,8 @@ private:
             // no effect a title sees (XenonRecomp writes them as nothing too)
             "sync", "enforceInOrderExecutionIO", "dataCacheBlockTouch", "dataCacheBlockTouchForStore", "dataCacheBlockFlush", "dataCacheBlockStore",
             "instructionCacheBlockInvalidate", "trapWord", "trapDoubleWord", "trapDoubleWordImmediate", "dataStreamStop", "dataStreamStopAll",
-            "dataStreamTouch", "dataStreamTouchSoon", "dataStreamTouchForStore", "dataStreamTouchForStoreTransient"};
+            "dataStreamTouch", "dataStreamTouchSoon", "dataStreamTouchForStore", "dataStreamTouchForStoreTransient",
+            "instructionSynchronize"};   // (isync, which XenonRecomp did not write: Terraria's RuntimeHost.xex has one)
         return names.contains(name) || vmx::known(name);
     }
     // Whether a user operation with an output also changes memory (a conditional store).

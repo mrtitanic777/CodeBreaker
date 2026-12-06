@@ -227,6 +227,9 @@ CB_TEST("decompile.c_text.ss_store_places", [] {
     const cb::Bytes code = {0x8c, 0x56, 0xfc, 0x8c, 0x56, 0xfe};   // mov [bp-4], ss ; mov [bp-2], ss
     CB_CHECK(ct::ss_store_places(code, 0, 6) == (std::vector<std::int64_t>{6, 4}));
     CB_CHECK(ct::ss_store_places(code, 0, 0).empty());
+    CB_CHECK(ct::ss_store_places(code, 0, 6, "ds").empty());
+    const cb::Bytes ds = {0x8c, 0x5e, 0xfa};   // mov [bp-6], ds: the segment of a far pointer (Windows 1.01 WRITE's class names)
+    CB_CHECK(ct::ss_store_places(ds, 0, 3, "ds") == (std::vector<std::int64_t>{8}));
 });
 
 CB_TEST("decompile.c_text.call_counts", [] {

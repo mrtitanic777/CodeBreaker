@@ -13,7 +13,7 @@
 //     output compared.                                                           judge_program(host, src, work, backend)
 //
 // Verdicts: Equivalent (every result alike), Divergent (one differs, with the case), Refused (the back end declined -- a
-// J2X-GAP body, a decline, or what it wrote does not compile), NotRun (nothing it could compare).
+// CBJ-GAP body, a decline, or what it wrote does not compile), NotRun (nothing it could compare).
 //
 // What the judge needs of the rest of the program it is given, not reached for: the Java front end (javac's tree into L2), the
 // probe's inputs and result reader, the whole-program builds, and the java lane. Each is a small interface of the host's
@@ -76,7 +76,7 @@ public:
     virtual std::vector<std::string> prepare(const std::filesystem::path& src, const std::filesystem::path& work, Backend backend) = 0;
     // The class judged. May throw: the judge says so and goes on.
     virtual LaneResult judge(const std::string& cls) = 0;
-    // How many `J2X-GAP:` markers the written text of the class holds (the places the back end said it could not).
+    // How many `CBJ-GAP:` markers the written text of the class holds (the places the back end said it could not).
     virtual std::size_t gaps(const std::string& cls) = 0;
 };
 
@@ -100,7 +100,7 @@ OrderedMap<std::string, ClassJudgement> judge_tree(TreeLane& lane, const std::fi
 // ---- whole programs from L2 -----------------------------------------------------------------------------------------
 
 // The class the harness is: a program's own classes may not be called this.
-inline constexpr std::string_view kHarness = "J2XProbe";
+inline constexpr std::string_view kHarness = "CBJProbe";
 
 // The Java name of a primitive or String type ("int", "String" ...), else nothing.
 std::optional<std::string_view> java_name(const ir::TypeP& type);
@@ -142,7 +142,7 @@ struct ProbeCase {
 };
 
 struct Harness {
-    std::string source;                         // the Java source of J2XProbe
+    std::string source;                         // the Java source of CBJProbe
     OrderedMap<std::string, ProbeCase> cases;   // by key ("<method number>.<case number>"), as the harness prints it
 };
 

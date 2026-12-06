@@ -5,7 +5,7 @@
 //     SoundPoolEntry var4 = this.soundPoolMusic.getRandomSoundFromSoundPool("calm");
 //     this.sndSystem.newStreamingSource(true, "BgMusic", var4.soundUrl, ...);
 //
-// The pool is filled by ThreadDownloadResources from minecraft.net (RetroMCP's launcher serves it); with no music there the JVM throws a
+// The pool is filled by ThreadDownloadResources from minecraft.net (the original tool's launcher serves it); with no music there the JVM throws a
 // NullPointerException that ends the game the moment a world starts, and the converted game faults. The pass puts
 // `if (var4 == NULL) return;` after the pick in the emitted C++ (the method returns nothing), so a game without its music plays without it.
 // Idempotent; a file without the pick is returned unchanged.

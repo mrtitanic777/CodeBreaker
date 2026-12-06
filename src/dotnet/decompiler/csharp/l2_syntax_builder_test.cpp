@@ -9,6 +9,7 @@
 // With CB_L2CS_OUT set to a folder, each corpus test writes the C# it made there (NAME.cs), to read or build.
 #include "dotnet/decompiler/csharp/l2_syntax_builder.hpp"
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/json.hpp"
 #include "core/testing.hpp"
@@ -29,7 +30,7 @@ void l2cs_check_corpus(const std::string& name) {
     const auto& files = p.files();
     CB_CHECK_EQ(files.size(), std::size_t{1});
     if (files.empty()) return;
-    if (const auto out = cb::fs::get_env("CB_L2CS_OUT")) {
+    if (const auto out = cb::env::get("CB_L2CS_OUT")) {
         cb::fs::make_dirs(*out);
         cb::fs::write_text(std::filesystem::path(*out) / (name + ".cs"), files[0].text);
     }
@@ -82,7 +83,7 @@ void l2cs_check_java(const std::string& name) {
         text += "// ==== " + f.name + " ====\n" + f.text;
     }
     for (const dcs::L2Gap& g : p.ledger()) ledger += g.where + "\t" + g.kind + "\t" + g.why + "\n";
-    if (const auto out = cb::fs::get_env("CB_L2CS_OUT")) {
+    if (const auto out = cb::env::get("CB_L2CS_OUT")) {
         const std::filesystem::path dir = std::filesystem::path(*out) / "java" / name;
         cb::fs::make_dirs(dir);
         for (const dcs::L2File& f : p.files()) cb::fs::write_text(dir / f.name, f.text);

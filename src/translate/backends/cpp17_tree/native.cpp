@@ -26,8 +26,6 @@ struct Declined {
     std::string what;
 };
 
-bool word_char(char c) { return c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
-
 // A decompiler scalar's standard spelling: `int4` is std::int32_t, `xunknown8` std::uint64_t, `float8` double. Empty: not one.
 std::string scalar_name(std::string_view n) {
     static const std::map<std::string_view, std::string_view, std::less<>> table = {

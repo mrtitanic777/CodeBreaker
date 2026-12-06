@@ -13,7 +13,7 @@ struct IDirect3D7;
 struct IDirect3DDevice7;
 struct IDirectDrawSurface7;
 
-namespace j2xgl {
+namespace cbj_gl {
 namespace gpu {
 	// DirectDraw (textures are its surfaces), Direct3D (vertex buffers), the device, its render target (w x h); systemMemory: the
 	// software device, whose textures and buffers live in system memory.

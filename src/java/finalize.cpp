@@ -102,7 +102,7 @@ std::string fin_free_discarded_news(std::string_view text, const std::set<std::s
                     out.append(text.substr(line_start, at - line_start));
                     out += "delete ";
                     out.append(stmt);
-                    out += "  // J2X-BUGFIX discarded-new-leak";
+                    out += "  // CBJ-BUGFIX discarded-new-leak";
                     // the statement may have run over several lines; the rest of its last line is blank
                     const std::size_t newline = text.find('\n', end);
                     consumed_to = newline == std::string_view::npos ? text.size() : newline;
@@ -150,14 +150,14 @@ std::string trace_guest_throws(std::string_view text) {
         if (!first) out += '\n';
         first = false;
         const std::string_view stripped = text::ltrim(line);
-        const bool traced = line.find("J2X_GUEST_THROW") != std::string_view::npos;
+        const bool traced = line.find("CBJ_GUEST_THROW") != std::string_view::npos;
         const char after = stripped.size() > 5 ? stripped[5] : '\0';   // the character right after `throw`
         if (traced || !stripped.starts_with("throw") || !(after == ' ' || after == '\t' || after == ';')) {   // 'throw <expr>' or bare 'throw;', not 'throws'
             out.append(line);
             continue;
         }
         out.append(line.substr(0, line.size() - stripped.size()));
-        out += "J2X_GUEST_THROW(); ";
+        out += "CBJ_GUEST_THROW(); ";
         out.append(stripped);
     }
     return out;
@@ -165,7 +165,7 @@ std::string trace_guest_throws(std::string_view text) {
 
 std::string finalize_emitted(std::string_view text_in, const Options& options) {
     std::string text = emit::std_transforms::sanitize_reserved_members(text_in);
-    // the project's last word (Minecraft: its memory line in gigabytes; on the console GL picking -> a raycast), BEFORE the namespace rename
+    // the project's last word (for example a project that rewrites a line of its program for the console), BEFORE the namespace rename
     if (options.project != nullptr) text = options.project->finalize_text(std::move(text), options.gl_to_d3d9 ? "xbox360" : "pc_opengl");
     if (options.gl_to_d3d9) text = convert_gl_to_d3d9(text);
     if (options.trace_throws) text = trace_guest_throws(text);   // tag every throw with its site: throws are no-op landmines here

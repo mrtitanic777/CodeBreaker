@@ -1,4 +1,5 @@
 #include "build/functions.hpp"
+#include "build/x86cc/x86cc.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -10,6 +11,7 @@
 
 #include "core/crypto.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/log.hpp"
 #include "core/process.hpp"
@@ -338,7 +340,7 @@ std::vector<std::string> adjust_flags(std::span<const std::string> cflags, std::
 // ---- objects --------------------------------------------------------------------------------------------------------
 
 std::optional<Bytes> omf_here(ByteView object, const stdfs::path& folder) {
-    if (fs::get_env("TZ")) return std::nullopt;   // (its dates are then of that zone: the tool says)
+    if (env::get("TZ")) return std::nullopt;   // (its dates are then of that zone: the tool says)
     const auto parsed = omf_records(object);
     if (!parsed || parsed->empty() || parsed->front().kind != kOmfTheadr || parsed->front().body.empty()) return std::nullopt;
     const std::vector<OmfRecord>& recs = *parsed;
@@ -595,6 +597,13 @@ std::string FunctionBuilder::tool_inputs(const Compiler& cc, std::string_view op
     };
     h.update(as_bytes("exe"));
     add_file(cc.exe);
+    // (and, where process::run gives wcc / wcc386 to the compilers built into this program, what those are made of: an edit to them
+    // makes every object again, as a new wcc.exe would)
+    if (const std::string stem = text::lower(fs::to_text(cc.exe.stem())); x86cc::available() && env::get("CB_WCC").value_or("") != "exe" &&
+                                                                         (stem == "wcc" || stem == "wcc386")) {
+        h.update(as_bytes("x86cc"));
+        h.update(as_bytes(x86cc::identity()));
+    }
     for (std::string_view folder_text_part : text::split(include, ';')) {
         if (folder_text_part.empty()) continue;
         const stdfs::path folder = fs::from_text(folder_text_part);
@@ -1193,7 +1202,7 @@ BuiltPowerPc FunctionBuilder::build_msvc(const MsvcBuild& tools, std::string_vie
     // cl.exe reads INCLUDE and CL from the environment it is started in
     Compiler ppc{tools.cl, {}};
     for (const char* name : {"INCLUDE", "CL"})
-        if (const auto v = fs::get_env(name)) ppc.env[name] = *v;
+        if (const auto v = env::get(name)) ppc.env[name] = *v;
     const std::string folder_key = folder_fingerprint(tools.cl.parent_path());
     // (a C++ method -- its name is `Class::member` -- is compiled as C++: the same options with /TP for /TC, a .cpp file)
     std::vector<std::string> cppflags = tools.cflags;

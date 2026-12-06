@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <map>
 
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/testing.hpp"
 #include "core/text.hpp"
@@ -199,7 +200,7 @@ CB_TEST("translate.python.package.types_of_names_the_programs_own_types", [] {
 // goes through without an error; the numbers are the report. Where no Python is installed it does nothing.
 CB_TEST("translate.python.package.the_standard_library_census", [] {
     std::vector<std::filesystem::path> libs;
-    if (const auto env = cb::fs::get_env("CB_PYTHON_STDLIB")) libs.emplace_back(*env);
+    if (const auto env = cb::env::get("CB_PYTHON_STDLIB")) libs.emplace_back(*env);
     for (const char* v : {"C:/Python314/Lib", "C:/Python313/Lib", "C:/Python312/Lib", "/usr/lib/python3/lib", "/usr/lib/python3.12"}) libs.emplace_back(v);
     std::filesystem::path lib;
     for (const auto& c : libs) {

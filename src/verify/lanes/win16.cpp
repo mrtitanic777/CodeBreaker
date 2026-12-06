@@ -8,6 +8,7 @@
 #include "core/capstone_api.hpp"
 #include "core/crypto.hpp"
 #include "core/error.hpp"
+#include "core/env.hpp"
 #include "core/fs.hpp"
 #include "core/regex.hpp"
 #include "core/text.hpp"
@@ -753,8 +754,7 @@ std::map<std::uint16_t, std::string> Win16Lane::named_segments(const std::vector
 
 std::map<int, Bytes> Win16Lane::code_images(const decompile::c_text::Module16& module, const formats::ne::Module& ne) {
     std::set<int> want;
-    const auto env = fs::get_env("CB_CODE_DATA");
-    if (env && *env == "0") {   // every segment whose C reads through CS
+    if (!env::flag("CB_CODE_DATA", true)) {   // every segment whose C reads through CS
         const OrderedMap<std::string, std::string> texts = module.made.texts();
         for (const auto& [va, name] : module.made.by_va()) {
             const auto where = module.where.find(static_cast<std::int64_t>(va));

@@ -24,7 +24,7 @@
 
 #include "core/bytes.hpp"
 #include "core/ordered_map.hpp"
-#include "core16_types.hpp"
+#include "core/core16_types.hpp"
 #include "emulate/emulator.hpp"
 #include "emulate/native_driver.hpp"
 #include "emulate/native_shadow.hpp"

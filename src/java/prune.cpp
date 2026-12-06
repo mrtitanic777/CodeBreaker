@@ -231,11 +231,11 @@ std::vector<std::string> prune_unreferenced(const stdfs::path& out_dir, const Na
 
     // The build-critical spine and entry glue are always roots. They are reachable from the game anyway (it includes JavaRT and the
     // rest); listing them is insurance, so a gap in the scan can never drop the foundation.
-    static const Names kFoundation = {"stdafx", "JavaRT", "JavaString", "JArray", "JList", "JMap", "JSet", "JObject", "JCat", "Common", "j2x_init", "j2x_rtti", "Main"};
+    static const Names kFoundation = {"stdafx", "JavaRT", "JavaString", "JArray", "JList", "JMap", "JSet", "JObject", "JCat", "Common", "cbj_init", "cbj_rtti", "Main"};
     Names roots = game_classes;
     roots.insert(kFoundation.begin(), kFoundation.end());
     for (const std::string& f : files) {   // link-critical files declare themselves (HeapTrack, ...)
-        if (raw[f].find("J2X-ALWAYS-LINK") != std::string::npos) roots.insert(prn_base(f));
+        if (raw[f].find("CBJ-ALWAYS-LINK") != std::string::npos) roots.insert(prn_base(f));
     }
     // Overlay-written files are roots by definition. Only the base name matters: the prune works on the flat listing.
     for (const std::string& relative : overlay_files) {

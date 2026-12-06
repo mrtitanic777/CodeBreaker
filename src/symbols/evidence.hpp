@@ -1,6 +1,6 @@
 // symbols/evidence.hpp -- what is known of one function that could name it: its calls, the strings it uses, who calls it, what shape it has.
 //
-// The facts a proposal rests on, as plain data. analyze/function_evidence.hpp reads them from a module; symbols/proposals.hpp turns them into
+// The facts a proposal rests on, as plain data. engine/analysis/function_evidence.hpp reads them from a module; symbols/proposals.hpp turns them into
 // proposed names (rules) or into the packet an assistant reads (JSON). A call's target is an import (named as the loader names it,
 // "KERNEL32!CloseHandle"), another function of the module (by address; its name is the namer's to give) or not known (a call through a register).
 #pragma once

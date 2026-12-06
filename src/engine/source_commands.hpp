@@ -51,7 +51,7 @@ public:
     Runner dos_source() const;
     // `dos-build <folder> [--against ORIGINAL]`.
     cli::Command dos_build() const;
-    // `boot-floppy [--image ORIGINAL.img] [--out FILE.img] [--extract DIR]`: the Windows 95 Setup boot floppy (build/floppy.hpp), its programs
+    // `boot-floppy [--image ORIGINAL.img] [--out FILE.img] [--extract DIR]`: the Windows 95 Setup boot floppy (source/floppy.hpp), its programs
     // written and built by the DOS writer with the same surroundings `dos-source` has.
     cli::Command boot_floppy() const;
     // `driver-judge <rebuilt> <original> | --self-check <original>`: every entry point of both drivers run and compared.

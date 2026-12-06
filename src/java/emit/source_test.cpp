@@ -147,7 +147,7 @@ public class Holder extends Base implements Tickable {
         "members": {"Hop": {"fields": {"next": "Node"}}, "Node": {"fields": {"inner": "Deep"}}}})"));
     // the signature's types, the capitalised words of the body, `Class` for the RTTI calls, and what the member chains reach;
     // never the class itself or what is not a user or runtime type
-    const std::vector<std::string> got = src::referenced_types(cls, resolver, "x = new Body(); Foo::bar; j2xClassOf(typeid(x));");
+    const std::vector<std::string> got = src::referenced_types(cls, resolver, "x = new Body(); Foo::bar; cbjClassOf(typeid(x));");
     CB_CHECK(got == (std::vector<std::string>{"Base", "Body", "Class", "Deep", "Hop", "Leaf", "Node", "Other", "Tickable"}));
 });
 

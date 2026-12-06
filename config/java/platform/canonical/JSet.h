@@ -2,7 +2,7 @@
 #define JSET_H
 #include <set>
 #include "JIterator.h"
-#include "JList.h"                              // J2xNull
+#include "JList.h"                              // CbjNull
 template<class T> class JSet : public std::set<T> {
 public:
 	typedef typename std::set<T>::const_iterator _cit;
@@ -21,9 +21,9 @@ public:
 	template<class U> bool contains(const U& v) const { return this->find((T)v) != this->end(); }
 	bool isEmpty() const { return this->empty(); }
 	T first() const { return *this->begin(); }
-	Iterator* iterator() const { return j2xIter(*this); }   // .iterator() on a chained/temporary receiver
+	Iterator* iterator() const { return cbjIter(*this); }   // .iterator() on a chained/temporary receiver
 	bool operator==(long long v) const { return v == 0 && isNull(); }   // Java `set == null`
 	bool operator!=(long long v) const { return !(v == 0 && isNull()); }
 };
-template<class T> struct J2xNull<JSet<T> > { static JSet<T> get() { return JSet<T>(0LL); } };
+template<class T> struct CbjNull<JSet<T> > { static JSet<T> get() { return JSet<T>(0LL); } };
 #endif // JSET_H
