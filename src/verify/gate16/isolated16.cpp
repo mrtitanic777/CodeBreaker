@@ -235,7 +235,10 @@ std::optional<std::string> gate_difference(const GatePrint& a, const GatePrint& 
         return std::format("{}: original [{}], ours [{}]", what, text::join(mine, ", "), text::join(theirs, ", "));
     }
     // the result: a function that sets none matches anything; a byte result is matched by its low byte
-    if (a.result_kind != GatePrint::ResultKind::NoResult) {
+    // (nor does one that leaves its own data selector in AX where it came in with it: a far function's Windows prologue loads AX with DS -- `push ds / pop
+    // ax`, `mov ax, ds` -- and a function that sets no result leaves it there: WRITE's sub_18_0483, all of whose returns are bare, "returned" DS and its C
+    // the 5 last in AX)
+    if (a.result_kind != GatePrint::ResultKind::NoResult && a.result_kind != GatePrint::ResultKind::DataSelector) {
         bool same = a.result_kind == b.result_kind && a.result == b.result;
         if (!same && a.result_kind == GatePrint::ResultKind::Byte) {   // (the original returns a byte: AL is all)
             const std::int64_t low = b.result_kind == GatePrint::ResultKind::Byte ? b.result : b.result_kind == GatePrint::ResultKind::Number ? (b.result & 0xFF) : -1;
