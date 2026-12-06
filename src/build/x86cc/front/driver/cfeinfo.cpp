@@ -801,7 +801,12 @@ static void addDefaultImports( FrontRun& front )
         CM_NULL         = 0x00
     } check_mask;
 
-    if( HasAnyMain( front ) ) {
+    /*
+     * CodeBreaker: under -zl (no library names in the object) no start-up either -- a program's own WinMain, rebuilt from its original, has
+     * the original's start-up beside it, and a reference to the library's (_wstart_) pulled OpenWatcom's Windows 3 start-up into the link,
+     * with imports Windows 1.01 has not (Notepad: DialogBoxIndirect, GetKBCodePage)
+     */
+    if( front.cvars.CompFlags.emit_library_names && HasAnyMain( front ) ) {
         check_mask control;
 
         if( front.cvars.CompFlags.bd_switch_used ) {
