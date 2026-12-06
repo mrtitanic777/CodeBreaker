@@ -58,7 +58,11 @@ std::optional<std::string> sf_linked_object(std::string_view line) {
 
 // The command line of a tool the build ran (without the program's folder: wmake finds it on PATH).
 std::string sf_command_of(const functions::MadeObject& made, std::string_view object, std::string_view source) {
-    std::string out = made.tool;
+    // (C by CodeBreaker's compiler, x86cc, the one the build compiled with: it has gone on from OpenWatcom's wcc -- a real-mode module's
+    // far frames, for one -- so OpenWatcom's own wcc.exe would not make the build's objects)
+    std::string out = made.tool == "wcc"      ? std::string("codebreaker compile --target i86")
+                      : made.tool == "wcc386" ? std::string("codebreaker compile --target i386")
+                                              : made.tool;
     for (const std::string& f : made.flags) out += " " + f;
     out += std::format(" -fo={} {}", object, source);
     return out;
@@ -67,9 +71,11 @@ std::string sf_command_of(const functions::MadeObject& made, std::string_view ob
 // What the makefile says of itself.
 constexpr std::string_view sf_kMakefileHead =
     "# {0} -- the module's source form, as `codebreaker build` wrote it from the module it rebuilt: every object of the image\n"
-    "# from the sources beside this file, with OpenWatcom's tools and the options the build used.\n"
+    "# from the sources beside this file, with OpenWatcom's tools, CodeBreaker's linker (the one that linked the build) and the\n"
+    "# options the build used.\n"
     "#\n"
     "#     set WATCOM=<OpenWatcom>  (its binnt64 or binnt on PATH; INCLUDE as OpenWatcom's setvars sets it, for the resources)\n"
+    "#                              (codebreaker.exe on PATH: `codebreaker link` is the linker)\n"
     "#     wmake                    links m.dll, the image the build made of {0}\n"
     "#\n"
     "# The C pieces are the functions written in C; the asm pieces are those written in assembly, each with its reason as its first\n"
@@ -254,7 +260,9 @@ std::string makefile(std::string_view module, const std::vector<Rule>& rules, st
     out += "objects =";
     for (const Rule& r : rules) out += " &\n    " + r.object;
     out += "\n\nm.dll: $(objects) m.lnk\n";
-    out += std::format("    wlink libpath $(%WATCOM)\\{} @m.lnk\n", libpath);
+    // (CodeBreaker's linker, x86link: wlink's directives and those it added for the modules it rebuilds -- a Windows 1 module's
+    // `option realmode`, `export ... internal`, `option entryoffsets`, `option resalignment` -- that OpenWatcom's own wlink does not know)
+    out += std::format("    codebreaker link libpath $(%WATCOM)\\{} @m.lnk\n", libpath);
     for (const Rule& r : rules) {
         out += "\n" + r.object + ":";
         for (const std::string& n : r.needs) out += " " + n;
@@ -418,7 +426,7 @@ std::string recovery(const RecoveryInput& in, const SourceForm& form) {
                                   in.module, in.size, in.sha256);
     out += "## How it is made\n\n"
            "`wmake` in this folder (OpenWatcom: `WATCOM` set, its `binnt64` or `binnt` on `PATH`) compiles each C piece with `wcc`, "
-           "assembles each assembly piece with `wasm`, compiles the resources with `wrc` and links `m.dll` with `wlink`, with the "
+           "assembles each assembly piece with `wasm`, compiles the resources with `wrc` and links `m.dll` with `codebreaker link` (CodeBreaker's linker, the one the build used), with the "
            "options the build used (`makefile`, `m.lnk`). `--check-source` makes this folder alone that way and checks that it links "
            "the build's image byte for byte; a folder goes into the tree only when it does.\n\n";
     out += std::format("## What is C, what is assembly\n\n{} functions: {} rebuilt from C (one file each, `s<segment>/<name>.c`), {} kept "
@@ -490,7 +498,8 @@ std::string check(const SourceForm& form, const toolchain::watcom::OpenWatcom& o
     spec.cwd = scratch;
     spec.env = ow.environment(toolchain::watcom::Target::Win16);
     // (its tools by their names, as a person's PATH finds them)
-    const std::string path = fs::to_text(wmake.parent_path()) + ";" + env::get("PATH").value_or("");
+    // (and this program, whose `link` is the linker: codebreaker.exe is beside the running one)
+    const std::string path = fs::to_text(wmake.parent_path()) + ";" + fs::to_text(fs::executable_path().parent_path()) + ";" + env::get("PATH").value_or("");
     spec.env["PATH"] = path;
     spec.timeout = std::chrono::minutes(60);
     const process::ProcessResult r = process::run(spec);

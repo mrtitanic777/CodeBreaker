@@ -324,8 +324,26 @@ build::module::Services LaneKit::module_services() {
                 if (p != nullptr) {
                     std::vector<std::pair<std::string, std::string>> params;
                     for (const symbols::prototypes::Parameter& a : p->parameters) params.emplace_back(a.type, a.name);
+                    std::string header = p->header;
+                    // the 16-bit headers (OpenWatcom's, the Windows 1 SDK's) leave most parameters unnamed: the Windows SDK's declaration of
+                    // the same function names them, where it has as many (its ANSI form for one of text: LoadString, LoadStringA); the 16-bit
+                    // types stay, they say the words
+                    if (std::ranges::any_of(params, [](const auto& a) { return a.second.empty(); })) {
+                        const std::string proper = symbols::spelling(kb, f.name);
+                        const symbols::prototypes::Prototype* sdk_proto = symbols::prototype(kb, "win64", proper);
+                        if (sdk_proto == nullptr) sdk_proto = symbols::prototype(kb, "win64", proper + "A");
+                        if (sdk_proto != nullptr && sdk_proto->parameters.size() == params.size()) {
+                            bool filled = false;
+                            for (std::size_t k = 0; k < params.size(); ++k)
+                                if (params[k].second.empty() && text::is_identifier(sdk_proto->parameters[k].name)) {
+                                    params[k].second = sdk_proto->parameters[k].name;
+                                    filled = true;
+                                }
+                            if (filled) header += " (names: " + sdk_proto->header + ")";
+                        }
+                    }
                     out.parameters[f.name] = std::move(params);
-                    out.headers[f.name] = p->header;
+                    out.headers[f.name] = header;
                 }
             }
             for (const symbols::names::FunctionName& g : named.data)
